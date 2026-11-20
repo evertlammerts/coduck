@@ -8,6 +8,7 @@
   const HEAD_ROOM = 48;
   const PANE_OFFSET = 40;
   const BADGE_ROOM = 24;
+  const HOVER_BAND = 24;
   const POLL_MS = 3000;
   const CONVERSATION = "conversation";
   const STATUS = { A: "Added", M: "Modified", D: "Deleted", T: "Type changed" };
@@ -289,7 +290,7 @@
   // The anchor and lines a draft's suggestions replace: a drafted thread's own while it is current, and a drafted
   // reply's thread's, as for a reply not drafted.
   function draftContext(d) {
-    if (d.kind === "thread") return d.position ? { anchor: Object.assign({}, d.anchor, d.position), lines: R.anchorLines(textOf(placeOf(d.anchor), d.anchor.side) || "", d.position) } : { anchor: null, lines: [] };
+    if (d.kind === "thread") return readable(d) ? { anchor: Object.assign({}, d.anchor, d.position), lines: R.anchorLines(textOf(placeOf(d.anchor), d.anchor.side), d.position) } : { anchor: d.anchor, lines: d.lines || [] };
     const t = threadById(d.thread);
     return t && t.anchor && t.position ? { anchor: Object.assign({}, t.anchor, t.position), lines: firstEvent(t).lines || [] } : { anchor: null, lines: [] };
   }
@@ -549,19 +550,24 @@
     else block.insertAdjacentHTML("afterend", items);
   }
 
-  const spans = (el, y) => {
+  const spans = (el, y, least) => {
     const r = el.getBoundingClientRect();
-    return r.top <= y && y < r.bottom;
+    return r.top <= y && y < Math.max(r.bottom, r.top + (least || 0));
   };
 
   // The block a comment starts on is the one at the pointer's height, so that the whole band from the button in the
   // margin to the text keeps the button; of nested blocks there, as an item in its list, the innermost, which comes
-  // last in the document. Threads placed among the blocks hold no button.
+  // last in the document. Below a block shorter than the button, as a rule, the band goes on for the button's height
+  // where no other block is. Threads placed among the blocks hold no button.
   function blockAtHeight(root, y) {
     if (Array.from(root.querySelectorAll(".flow-items")).some((el) => spans(el, y))) return null;
     let found = null;
-    for (const block of root.querySelectorAll("[data-ls]")) if (spans(block, y)) found = block;
-    return found;
+    let near = null;
+    for (const block of root.querySelectorAll("[data-ls]")) {
+      if (spans(block, y)) found = block;
+      else if (spans(block, y, HOVER_BAND)) near = block;
+    }
+    return found || near;
   }
 
   // Rendered text with its threads after their blocks; in a split, where the threads sit in the source beside it,
@@ -603,7 +609,8 @@
         return;
       }
       const [ls, le] = R.lineRange(b);
-      tool.style.top = `${Math.round(b.getBoundingClientRect().top - inner.getBoundingClientRect().top)}px`;
+      const view = (inner.closest(".split-pane") || scroller() || document.documentElement).getBoundingClientRect();
+      tool.style.top = `${Math.round(Math.max(b.getBoundingClientRect().top, view.top) - inner.getBoundingClientRect().top)}px`;
       tool.style.left = `${root.offsetLeft - 52}px`;
       tool.innerHTML = `<button type="button" class="ht-btn primary" data-act="block-comment" data-place="${place == null ? "" : esc(place)}" data-desc="${place == null}" data-from="${ls}" data-to="${le}" title="Comment on ${lineWords(ls, le)}">${I.plus}</button>`;
       tool.classList.add("show");
@@ -883,7 +890,7 @@
     const drafted = rv.drafts.filter((d) => d.kind === "describe");
     const note = drafted
       .map((d) => {
-        const change = `<div class="desc-draft" data-rl="describe-draft-change">${patchHtml(d.patch)}<div class="desc-draft-ren prose" data-rl="describe-draft-text"><div class="rl-md">${R.renderMarkdownPlain(d.text)}</div></div></div>`;
+        const change = `<div class="desc-draft" data-rl="describe-draft-change">${patchHtml(d.patch)}<div class="desc-draft-ren prose" data-rl="describe-draft-text">${draftPreview(d)}</div></div>`;
         return `<div class="th-event pending" data-rl="describe-draft"><span class="lbl lbl-draft">Draft</span><span>A new description is drafted and replaces this one when you post: its changes, then the text as it will read</span><span class="grow"></span><button type="button" class="btn xs" data-act="edit-description">Edit</button><button type="button" class="btn xs danger" data-act="draft-delete" data-id="${esc(d.id)}">Delete</button></div>${change}`;
       })
       .join("");
@@ -891,6 +898,13 @@
     const head = `<header class="desc-head"><span class="av av-agent sm">${I.bot}</span><span class="who">${esc(rv.review.author)}</span><span class="tag tag-agent">Agent</span><span class="muted">wrote the description</span>${edit}</header>`;
     if (c) return `<section class="desc-card editing">${head}${editorHtml(c)}${editorFootHtml(c)}</section>`;
     return `<section class="desc-card">${head}${note}<div class="ren-inner desc-inner"></div></section>`;
+  }
+
+  // Rendered with its source lines and a place of its own, so that a refresh keeps the text read in it in place.
+  function draftPreview(d) {
+    const md = R.renderMarkdown(d.text);
+    md.dataset.place = `draft:${d.id}`;
+    return md.outerHTML;
   }
 
   // An editor replaces a whole text: a file of the branch, at the commit it was opened on, or the description.
@@ -1542,7 +1556,7 @@
   // An editor of a drafted message knows its draft as last seen: what it says, where it sat, on which lines, and the
   // head, merge base and version that place was worked out at.
   function seen(d) {
-    const lines = d.kind === "thread" && d.position ? R.anchorLines(textOf(placeOf(d.anchor), d.anchor.side) || "", d.position) : [];
+    const lines = d.kind !== "thread" ? [] : readable(d) ? R.anchorLines(textOf(placeOf(d.anchor), d.anchor.side), d.position) : d.lines || [];
     return { origin: d, originAt: shownAt(), originLines: lines };
   }
 
@@ -1614,6 +1628,7 @@
       const fields = Object.assign({}, d, { body });
       delete fields.id;
       delete fields.position;
+      delete fields.lines;
       run = () => send("PUT", `/drafts/${encodeURIComponent(d.id)}`, fields);
     } else if (c.kind === "comment") run = () => act({ kind: "thread", anchor: c.anchor, body }, mode);
     else run = () => act({ kind: "reply", thread: c.thread, body }, mode);

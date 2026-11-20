@@ -583,3 +583,22 @@ def test_drafts_post_after_the_commit_they_were_made_on_is_pruned(repo, redline,
     assert in_worktree(repo, "notes.txt") == g.NOTES_ON_BRANCH + "epsilon\n"
     assert in_worktree(repo, "calc.py").split("\n")[12] == "    return 0"
     assert server.drafts(repo.name, 1) == []
+
+
+@pytest.mark.parametrize(("old", "new"), [("alpha\n", "alpha"), ("alpha", "alpha\n"), ("a\rb\nc\n", "a\rB\nc\n"), ("one\ntwo\u2028three\nfour\n", "one\nTWO\u2028three\nfour\n")])
+def test_a_drafted_edit_shows_its_change_as_git_would(repo, redline, server, note, old, new):
+    g.commit_files(repo.worktree, {"plain.txt": "placeholder\n"}, "Add a file")
+    (repo.worktree / "plain.txt").write_bytes(old.encode())
+    g.git(repo.worktree, "add", "plain.txt")
+    head = g.commit_staged(repo.worktree, "Give the file its bytes")
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+
+    server.act_ok(repo.name, 1, "scratch", "edit", path="plain.txt", commit=head, text=new)
+    (drafted,) = server.drafts(repo.name, 1)
+    server.post_all(repo.name, 1, "comment").expect_ok()
+    (posted,) = [e["patch"] for e in server.review(repo.name, 1)["edits"]]
+
+    def hunks(patch: str) -> str:
+        return patch[patch.index("@@") :]
+
+    assert hunks(drafted["patch"]) == hunks(posted)

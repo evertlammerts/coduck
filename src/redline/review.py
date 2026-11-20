@@ -1067,8 +1067,11 @@ def public(draft: dict) -> dict:
 
 def unified(old: str, new: str) -> str:
     """The change from old to new as hunks of a unified diff with three lines of context, as a pending edit's patch
-    shows them, made without git so that a draft's text stays out of git's objects."""
-    return "".join(f"{line}\n" if not line.endswith("\n") else line for line in difflib.unified_diff(old.splitlines(keepends=True), new.splitlines(keepends=True), "a", "b", n=3))
+    shows them, made without git so that a draft's text stays out of git's objects: lines end at LF alone, as git's
+    do, and a last line without one is marked as git marks it."""
+    before, after = (re.findall(r"[^\n]*\n|[^\n]+$", text) for text in (old, new))
+    marked = "\n\\ No newline at end of file\n"
+    return "".join(line if line.endswith("\n") else line + marked for line in difflib.unified_diff(before, after, "a", "b", n=3))
 
 
 def draft_view(draft: dict, description: str, positions: Positions) -> dict:
@@ -1076,7 +1079,7 @@ def draft_view(draft: dict, description: str, positions: Positions) -> dict:
     with the change it makes, so that what Post all would write is in view."""
     shown = public(draft)
     if draft.get("kind") == "thread" and isinstance(draft.get("anchor"), dict):
-        return shown | {"position": positions.of(draft["anchor"])}
+        return shown | {"position": positions.of(draft["anchor"])} | ({"lines": draft[KEPT]["lines"]} if "lines" in draft.get(KEPT, {}) else {})
     if draft.get("kind") == "describe" and isinstance(draft.get("text"), str):
         return shown | {"patch": unified(description, draft["text"])}
     if draft.get("kind") == "edit" and isinstance(draft.get("text"), str) and "base" in draft.get(KEPT, {}):

@@ -599,17 +599,18 @@ def test_an_editor_of_a_drafted_thread_keeps_its_lines_when_a_change_of_base_tak
     expect(kept.locator("[data-act=cmp-suggest]")).to_have_count(1 if side == "new" else 0)
 
 
-def walk_to_the_plus(page, scope, block) -> None:
+def walk_to_the_plus(page, scope, block, below: float | None = None) -> None:
     """Hovers the block's text, then moves the pointer a few pixels at a time to the plus beside it, as a hand does,
-    checking that the plus stays on the way, and clicks it."""
+    at the plus's middle or at below pixels under the block's top, checking that the plus stays on the way, and
+    clicks it."""
     plus = scope.locator(".hovertool [data-act=block-comment]")
     text = block.bounding_box()
     assert text is not None
-    page.mouse.move(text["x"] + 12, text["y"] + 6)
+    page.mouse.move(text["x"] + 12, text["y"] + min(6, text["height"] / 2))
     expect(plus).to_be_visible()
     target = plus.bounding_box()
     assert target is not None
-    x, y = text["x"] + 12, target["y"] + target["height"] / 2
+    x, y = text["x"] + 12, target["y"] + target["height"] / 2 if below is None else text["y"] + below
     page.mouse.move(x, y)
     while x > target["x"] + target["width"] / 2:
         x -= 4
@@ -668,3 +669,80 @@ def test_a_shift_click_on_another_line_widens_a_composer_opened_with_the_plus(re
     composer = doc(page).locator("[data-rl=composer]")
     expect(composer).to_have_count(1)
     expect(composer).to_contain_text("Lines 19 to 22 at")
+
+
+def test_the_editor_of_a_drafted_thread_opened_after_it_went_outdated_has_the_lines_it_was_written_on(repo, server, page):
+    head = g.head(repo.worktree)
+    server.act_ok(repo.name, 1, "scratch", "thread", anchor=server.anchor("doc.md", "new", (21, 22), head), body="Shorter:\n\n```suggestion\nIt fails loudly.\n```")
+    g.commit_files(repo.worktree, {"doc.md": g.DOC_ON_BRANCH.replace("and exits with a status", "and exits, with a status")}, "Reword a line")
+    open_files(page, server, repo)
+
+    doc(page).locator("[data-rl=draft] [data-act=draft-edit]").click()
+    editor = doc(page).locator('.composer[data-key^="draft:"]')
+    expect(editor.locator("[data-act=cmp-suggest]")).to_have_count(1)
+    editor.locator("[data-act=cmp-tab][data-tab=preview]").click()
+    expect(editor.locator(".rl-sg-del")).to_contain_text(["When the command fails, it says why on its error output", "and exits with a status other than zero."])
+    editor.locator("[data-act=cmp-tab][data-tab=write]").click()
+    editor.locator("textarea").fill("Changed after it went outdated.")
+    drop_every_draft(server, repo)
+
+    kept = page.locator('.composer[data-key^="kept:"]')
+    expect(kept.locator("textarea")).to_have_value("Changed after it went outdated.")
+    expect(kept).to_contain_text("When the command fails, it says why on its error output")
+
+
+def test_the_plus_of_a_block_shorter_than_the_plus_stays_in_reach(repo, server, page):
+    server.act_ok(repo.name, 1, "direct", "describe", text=g.DESCRIPTION + "\n***\n\nAfter the rule.\n")
+    rule = g.line_number(g.DESCRIPTION + "\n***\n", "***")
+    page.goto(server.url(f"/r/{repo.name}/1"))
+    scope = page.locator(".desc-inner")
+    block = scope.locator("hr")
+    after = scope.locator("p", has_text="After the rule.").bounding_box()
+    box = block.bounding_box()
+    assert box is not None and after is not None and box["height"] < 6 and after["y"] - box["y"] > 6
+
+    walk_to_the_plus(page, scope, block, below=(box["height"] + after["y"] - box["y"]) / 2)
+
+    expect(scope.locator("[data-rl=composer]")).to_contain_text(f"Line {rule} at")
+
+
+def test_the_plus_of_a_block_taller_than_the_view_sits_in_its_visible_part(repo, server, page):
+    code = "".join(f"line {n} of the listing\n" for n in range(1, 201))
+    g.commit_files(repo.worktree, {"listing.md": f"# Listing\n\n```\n{code}```\n\nAfter the listing.\n"}, "Add a listing")
+    open_files(page, server, repo)
+    card = page.locator('[data-rl=file][data-path="listing.md"]')
+    card.locator("[data-rl=view][data-view=rendered]").click()
+    block = card.locator(".ren-inner pre")
+    block.evaluate("(el) => el.scrollIntoView({ block: 'center' })")
+    col = page.locator("#col").bounding_box()
+    box = block.bounding_box()
+    assert col is not None and box is not None and box["y"] < col["y"]
+
+    page.mouse.move(box["x"] + 40, col["y"] + col["height"] / 2)
+
+    plus = card.locator(".hovertool [data-act=block-comment]")
+    expect(plus).to_be_visible()
+    at = plus.bounding_box()
+    assert at is not None and col["y"] <= at["y"] <= col["y"] + col["height"] - at["height"]
+    plus.click()
+    expect(card.locator("[data-rl=composer]")).to_contain_text("Lines 3 to 204 at")
+
+
+def test_a_refresh_keeps_the_text_being_read_in_a_drafted_description(repo, server, page):
+    text = "# A long description\n\n" + LONG
+    draft = server.act_ok(repo.name, 1, "scratch", "describe", text=text).json["id"]
+    page.goto(server.url(f"/r/{repo.name}/1"))
+    preview = page.locator("[data-rl=describe-draft-text]")
+    expect(preview).to_contain_text("Paragraph 30 stands alone.")
+    offset = """(text) => {
+      const el = [...document.querySelectorAll('[data-rl=describe-draft-text] p')].find((x) => x.textContent.includes(text));
+      return el.getBoundingClientRect().top - document.querySelector('#body .ov').getBoundingClientRect().top;
+    }"""
+    page.evaluate("(at) => { document.querySelector('#body .ov').scrollTop += at - 150; }", page.evaluate(offset, "Paragraph 30 stands alone."))
+    before = page.evaluate(offset, "Paragraph 30 stands alone.")
+
+    server.put(f"/api/reviews/{repo.name}/1/drafts/{draft}", {"kind": "describe", "text": text.replace("Paragraph 1 stands", "An inserted paragraph.\n\nParagraph 1 stands")}).expect_ok()
+
+    expect(preview).to_contain_text("An inserted paragraph.")
+    assert abs(before - 150) <= 2
+    assert abs(page.evaluate(offset, "Paragraph 30 stands alone.") - before) <= 2

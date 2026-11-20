@@ -1,0 +1,458 @@
+"""The page's core.js on files served by a real review: diff rows, highlighting, Markdown blocks and aligned scrolling."""
+
+from dataclasses import dataclass
+
+import pytest
+from playwright.sync_api import Page, expect, sync_playwright
+
+import gitfixtures as g
+from redline.review import suggestions
+
+FILLER = "".join(f"\n## Section {n}\n\nSection {n} says a little, over\ntwo short lines.\n" for n in range(1, 41))
+
+GUIDE = (
+    "# Guide\n\nThe introduction stays as it is.\n\n| key | value |\n| - | - |\n| alpha | one |\n| beta | two |\n\n"
+    "The second paragraph in its old wording.\n" + FILLER
+)
+
+GUIDE_ON_BRANCH = (
+    GUIDE.replace("| beta | two |", "| beta | three |").replace("in its old wording.", "in its new wording.")
+    + "\n## Added at the end\n\nA new closing paragraph.\n"
+)
+
+CODE = '"""A docstring\nover three\nlines."""\n\nVALUE = 1\n'
+
+CODE_ON_BRANCH = CODE.replace("VALUE = 1", "VALUE = 2")
+
+PREPARE = """async (path) => {
+  const response = await fetch(location.pathname.replace("/r/", "/api/reviews/") + "/file?path=" + encodeURIComponent(path));
+  window.testFile = await response.json();
+}"""
+
+
+@pytest.fixture
+def core(repo, redline, server, note):
+    """A page with core.js loaded, on a review that changes a long Markdown guide and a Python file."""
+    g.commit_on_main(repo, {"guide.md": GUIDE, "code.py": CODE}, "Add the guide and the code")
+    g.merge_into_branch(repo.worktree, "main")
+    g.commit_files(repo.worktree, {"guide.md": GUIDE_ON_BRANCH, "code.py": CODE_ON_BRANCH}, "Reword the guide and change the code")
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        try:
+            page = browser.new_page(viewport={"width": 1400, "height": 900})
+            errors: list[str] = []
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            page.goto(server.url(f"/r/{repo.name}/1"))
+            page.wait_for_function("() => window.Redline && document.querySelector('[data-rl=tab]')")
+            yield page
+            assert errors == []
+        finally:
+            browser.close()
+
+
+def load(page, path: str) -> None:
+    page.evaluate(PREPARE, path)
+
+
+@pytest.mark.parametrize("path", ["guide.md", "code.py"])
+def test_rows_and_highlighting_cover_every_line_of_both_sides(core, path):
+    load(core, path)
+
+    found = core.evaluate("""() => {
+      const R = window.Redline, f = window.testFile;
+      const full = R.fileRows(f, "full");
+      return {
+        oldLines: R.splitLines(f.oldText),
+        newLines: R.splitLines(f.newText),
+        oldHighlighted: R.highlightLines(f.oldText, f.language).length,
+        newHighlighted: R.highlightLines(f.newText, f.language).length,
+        oldRows: full.filter((r) => r.oldNo != null).map((r) => [r.oldNo, r.text]),
+        newRows: full.filter((r) => r.newNo != null).map((r) => [r.newNo, r.text]),
+        pairs: R.sideBySide(R.fileRows(f, "hunks")).filter((p) => p.type === "change").map((p) => [p.left && p.left.text, p.right && p.right.text]),
+      };
+    }""")
+
+    assert found["oldHighlighted"] == len(found["oldLines"])
+    assert found["newHighlighted"] == len(found["newLines"])
+    assert found["oldRows"] == [[n, line] for n, line in enumerate(found["oldLines"], start=1)]
+    assert found["newRows"] == [[n, line] for n, line in enumerate(found["newLines"], start=1)]
+    assert found["pairs"]
+    assert all(left is not None or right is not None for left, right in found["pairs"])
+
+
+def test_highlighting_keeps_a_multiline_string_whole(core):
+    load(core, "code.py")
+
+    lines = core.evaluate("() => window.Redline.highlightLines(window.testFile.newText, 'python')")
+
+    assert [line.count('<span class="hljs-string">') for line in lines[:3]] == [1, 1, 1]
+    assert all(line.count("<span") == line.count("</span>") for line in lines)
+
+
+def test_markdown_blocks_carry_their_source_lines_and_changes(core):
+    load(core, "guide.md")
+    intro = g.line_number(GUIDE_ON_BRANCH, "The introduction stays")
+    closing = g.line_number(GUIDE_ON_BRANCH, "A new closing paragraph.")
+
+    found = core.evaluate(
+        r"""([intro, closing]) => {
+      const R = window.Redline, f = window.testFile;
+      const text = (el) => el.textContent.replace(/\s+/g, " ").trim();
+      const root = R.renderMarkdown(f.newText);
+      document.body.appendChild(root);
+      R.markBlocks(root, R.fileRows(f, "full"));
+      return {
+        rows: root.querySelectorAll("tr").length,
+        mappedRows: root.querySelectorAll("tr[data-ls]").length,
+        intro: text(R.blockForLine(root, intro)),
+        added: [...root.querySelectorAll(".rl-block-added")].map(text),
+        changed: [...root.querySelectorAll(".rl-block-changed")].map(text),
+        closing: text(R.blockForLine(root, closing)),
+      };
+    }""",
+        [intro, closing],
+    )
+
+    assert found["rows"] == found["mappedRows"] == 3
+    assert found["intro"] == "The introduction stays as it is."
+    assert found["closing"] == "A new closing paragraph."
+    assert found["added"] == ["Added at the end", "A new closing paragraph."]
+    assert found["changed"] == ["beta three", "The second paragraph in its new wording."]
+
+
+def test_suggestions_and_old_side_anchors(core):
+    load(core, "code.py")
+    changed = g.line_number(CODE, "VALUE = 1")
+
+    found = core.evaluate(
+        """(line) => {
+      const R = window.Redline, f = window.testFile;
+      const anchor = { path: f.path, side: "old", startLine: line, endLine: line };
+      const lines = R.anchorLines(f.oldText, anchor);
+      return {
+        lines,
+        matches: R.fileRows(f, "hunks").filter((r) => R.rowMatchesAnchor(r, anchor)).map((r) => [r.type, r.text]),
+        segments: R.parseBody("a\\n```suggestion\\nx\\ny\\n```\\nb").map((s) => s.kind),
+        body: R.renderBody("Better:\\n\\n```suggestion\\nVALUE = 3\\n```", lines),
+      };
+    }""",
+        changed,
+    )
+
+    assert found["lines"] == ["VALUE = 1"]
+    assert found["matches"] == [["del", "VALUE = 1"]]
+    assert found["segments"] == ["md", "suggestion", "md"]
+    assert 'rl-sg-del"><span class="rl-sg-sign">-</span>VALUE = 1' in found["body"]
+    assert 'rl-sg-add"><span class="rl-sg-sign">+</span>VALUE = 3' in found["body"]
+
+
+def test_suggestions_are_fences_named_suggestion_and_hold_any_backticks(core):
+    found = core.evaluate(r"""() => {
+      const R = window.Redline;
+      const kinds = (body) => R.parseBody(body).map((s) => s.kind);
+      const fenced = ["```python", "print(1)", "```"];
+      return {
+        named: kinds("```suggestion-example\nx\n```"),
+        inside: kinds("````md\n```suggestion\nx\n```\n````"),
+        text: kinds("a\n```suggestion\nx\n```\nb"),
+        round: R.parseBody("Better:\n\n" + R.suggestionBlock(fenced)).map((s) => s.lines || s.kind),
+        fenced,
+      };
+    }""")
+
+    assert found["named"] == ["md"]
+    assert found["inside"] == ["md"]
+    assert found["text"] == ["md", "suggestion", "md"]
+    assert found["round"] == ["md", found["fenced"]]
+
+
+F = "```"
+
+# Suggestion fences in and out of lists, quotes, other fences and code, with lazy lines, tabs and odd info strings.
+FENCE_BODIES = [
+    f"Shorter.\n\n{F}suggestion\nWhen x.\n{F}",
+    f"{F}suggestion\n{F}",
+    f"{F}suggestion\na\n\nb\n{F}\n",
+    f"{F}suggestion\nunclosed\nlines",
+    f"{F}suggestion\nunclosed with a newline\n",
+    f"{F}suggestion\nunclosed with a blank line\n\n",
+    f"{F} suggestion \nx\n{F}",
+    f"{F}suggestion-x\nx\n{F}",
+    f"{F}suggestion `x`\nx\n{F}",
+    f"~~~suggestion\nwith {F} inside\n~~~",
+    "~~~ suggestion `ok`\nx\n~~~",
+    f"- a\n  {F}suggestion\n  x\n  {F}",
+    f"- a\n{F}suggestion\nx\n{F}",
+    f"- a\nlazy\n  {F}suggestion\n  x\n  {F}",
+    f"- a\n\nlazy\n  {F}suggestion\n  x\n  {F}",
+    f"1. a\n   {F}suggestion\n   x\n   {F}",
+    f"1. a\n  {F}suggestion\n  x\n  {F}",
+    f"text\n- item\n  {F}suggestion\n  x\n  {F}",
+    f"text\n2. item\n   {F}suggestion\n   x\n   {F}",
+    f"text\n-\n  {F}suggestion\n  x\n  {F}",
+    f"> {F}suggestion\n> x\n> {F}",
+    f"> quote\n{F}suggestion\nx\n{F}",
+    f"> quote\nlazy\n> {F}suggestion\n> x",
+    f"> {F}\n> code\nlazy\n  {F}suggestion\n  x\n  {F}",
+    f"{F}{F[0]}\n{F}suggestion\nx\n{F}\n{F}{F[0]}",
+    f"    {F}suggestion\n    x\n    {F}",
+    f"para\n    {F}suggestion\n    x",
+    f"   {F}suggestion\n    four\n  two\n {F}",
+    f"\t{F}suggestion\nx\n{F}",
+    f"  {F}suggestion\n\t\tx\n   {F}",
+    f"{F}suggestion\none\n{F}\n\n{F}suggestion\ntwo\n{F}",
+    f"{F}suggestion\nx\n  {F}  \ny\n{F}",
+    f"{F}suggestion\nx\n{F}{F[0]}\ny",
+    f"{F}{F[0]}suggestion\nx\n{F}\ny\n{F}{F[0]}",
+    f"# Heading\n{F}suggestion\nx\n{F}",
+    f"- a\n  - b\nlazy\n  {F}suggestion\n  x\n  {F}",
+    f"- a\n  - b\n\n    {F}suggestion\n    x\n    {F}",
+    f"* * *\n{F}suggestion\nx\n{F}",
+    f"-\n\n  {F}suggestion\n  x\n  {F}",
+    f"-\n  {F}suggestion\n  x\n  {F}",
+    f"- a\n___\n  {F}suggestion\n  x\n  {F}",
+    f"| a | b |\n| - | - |\n{F}suggestion\nx\n{F}",
+    f"<div>\n{F}suggestion\nx\n{F}\n</div>",
+    f"a\r\n{F}suggestion\r\nx\r\n{F}\r\n",
+    f"10. a\n    {F}suggestion\n    x\n    {F}",
+    f"-    a\n  {F}suggestion\n  x\n  {F}",
+    f"-     code\n  {F}suggestion\n  x\n  {F}",
+    f"> - a\n>   {F}suggestion\n>   x",
+    f"- > a\n  > {F}suggestion\n  > x",
+    f"[ref]: /url\n{F}suggestion\nx\n{F}",
+    f"a\n=\n{F}suggestion\nx\n{F}",
+    f"- a\n\n      code\n  {F}suggestion\n  x",
+    f"1) a\n2) b\n   {F}suggestion\n   x",
+    f"- a\n+ b\n  {F}suggestion\n  x",
+    f"- a\n * b\n   {F}suggestion\n   x",
+    f"- {F}\n{F}suggestion\nx\n{F}",
+    f"- a\n\n  {F}{F[0]}\n{F}suggestion\nx\n{F}\n  {F}{F[0]}",
+    f">\t{F}suggestion\n>\tx",
+    f">> {F}suggestion\n>> x",
+    f"> a\n- b\n  {F}suggestion\n  x",
+    f"  - a\n    {F}suggestion\n    x",
+    f"  - a\n  {F}suggestion\n  x",
+    f"   - a\n   {F}suggestion\n   x",
+    f"- a\n # h\n  {F}suggestion\n  x",
+    f"- a\n  b\n\n  c\n {F}suggestion\n x\n {F}",
+    f"1. a\n\n   - b\n\n     {F}suggestion\n     x",
+    f"text\n1. item\n   {F}suggestion\n   x",
+    f"text\n01. item\n   {F}suggestion\n   x",
+    f"a\n\n-\n\n  {F}suggestion\n  x",
+    f"{F}suggestion\n{F}\n{F}suggestion\nsecond\n{F}",
+    "~~~~suggestion\nx\n~~~\ny\n~~~~",
+    f"{F}suggestion\nx\n    {F}\ny\n{F}",
+    f"{F}suggestion\nx\n   {F}\ny",
+    f"- a\n   > {F}suggestion\n   > x",
+    f"*\ta\n  {F}suggestion\n  x",
+    f"-\ta\n    {F}suggestion\n    x",
+    f"- a\n\t{F}suggestion\n\tx",
+    f"1.\ta\n    {F}suggestion\n    x",
+    "a\n```suggestion\nx\n```\nb",
+    f"> a\n>\n{F}suggestion\nx",
+    f"- a\n-\n{F}suggestion\nx",
+    f"- [ ] task\n  {F}suggestion\n  x",
+    f"> - a\nlazy\n>   {F}suggestion\n>   x",
+]
+
+
+def test_the_server_finds_the_suggestions_the_page_finds(core):
+    on_page = core.evaluate(
+        "(bodies) => bodies.map((b) => window.Redline.parseBody(b).filter((s) => s.kind === 'suggestion').map((s) => s.lines))",
+        FENCE_BODIES,
+    )
+
+    assert {body: found for body, found in zip(FENCE_BODIES, on_page, strict=True) if suggestions(body) != found} == {}
+    assert sum(1 for found in on_page if found) > 20
+
+
+def test_sync_scroll_aligns_the_source_row_and_its_rendered_block(core):
+    load(core, "guide.md")
+    line = g.line_number(GUIDE_ON_BRANCH, "## Section 30")
+
+    found = core.evaluate(
+        """(line) => {
+      const R = window.Redline, f = window.testFile;
+      const style = document.createElement("style");
+      style.textContent = ".tpane{position:fixed;top:0;height:400px;width:600px;overflow:auto;background:#fff;z-index:99}.trow{height:20px;white-space:pre;overflow:hidden}";
+      document.head.appendChild(style);
+      const source = document.createElement("div");
+      const rendered = document.createElement("div");
+      source.className = rendered.className = "tpane";
+      rendered.style.left = "620px";
+      document.body.append(source, rendered);
+      const rows = R.fileRows(f, "full");
+      source.innerHTML = rows.map((r) => `<div class="trow"${r.newNo != null ? ` data-new="${r.newNo}"` : ""}>${R.escapeHtml(r.text)}</div>`).join("");
+      const root = R.renderMarkdown(f.newText);
+      rendered.appendChild(root);
+      const sync = R.syncScroll(source, rendered, root);
+      source.scrollTop = source.querySelector(`[data-new="${line}"]`).offsetTop;
+      sync.fromDiff();
+      const top = rendered.getBoundingClientRect().top;
+      const shown = R.leafBlocks(root).find((b) => b.getBoundingClientRect().bottom > top + 1);
+      const fromDiff = [Number(shown.dataset.ls), Number(shown.dataset.le), shown.textContent];
+      rendered.scrollTop = 0;
+      sync.fromRendered();
+      return { fromDiff, sourceTop: source.scrollTop };
+    }""",
+        line,
+    )
+
+    assert found["fromDiff"] == [line, line, "Section 30"]
+    assert found["sourceTop"] < 60
+
+
+def test_mermaid_is_not_fetched_for_a_page_without_a_diagram(core):
+    core.locator("[data-rl=tab][data-tab=files]").click()
+    core.locator('[data-rl=file][data-path="guide.md"] [data-rl=view][data-view=rendered]').click()
+
+    assert core.evaluate("() => [typeof window.mermaid, document.querySelectorAll('script[src*=mermaid]').length]") == ["undefined", 0]
+
+
+def test_mermaid_is_fetched_once_and_draws_the_diagrams(repo, redline, server, note):
+    diagram = "```mermaid\ngraph LR\n  A ==> B\n```\n"
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION + "\n" + diagram))
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.goto(server.url(f"/r/{repo.name}/1"))
+            page.wait_for_selector(".desc-inner pre.mermaid svg")
+            page.locator("[data-rl=tab][data-tab=files]").click()
+            page.locator("[data-rl=tab][data-tab=overview]").click()
+            page.wait_for_selector(".desc-inner pre.mermaid svg")
+
+            assert page.evaluate("() => document.querySelectorAll('script[src*=mermaid]').length") == 1
+        finally:
+            browser.close()
+
+
+@dataclass(frozen=True)
+class Watched:
+    """A headless page and the errors its scripts threw."""
+
+    page: Page
+    errors: list[str]
+
+
+@pytest.fixture
+def watched():
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        try:
+            page = browser.new_page(viewport={"width": 1400, "height": 900})
+            errors: list[str] = []
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            yield Watched(page, errors)
+        finally:
+            browser.close()
+
+
+def open_files(page, server, repo, number: int = 1) -> None:
+    page.goto(server.url(f"/r/{repo.name}/{number}"))
+    page.locator("[data-rl=tab][data-tab=files]").click()
+
+
+CONSTRUCTOR = "".join(f"line {n}\n" for n in range(1, 31))
+
+
+def test_files_named_like_object_properties_open_and_expand(repo, redline, server, note, watched):
+    g.commit_on_main(repo, {"constructor": CONSTRUCTOR}, "Add a file named constructor")
+    g.merge_into_branch(repo.worktree, "main")
+    changed = CONSTRUCTOR.replace("line 1\n", "first\n").replace("line 30\n", "last\n")
+    g.commit_files(repo.worktree, {"__proto__": "kept in the open\n", "constructor": changed}, "Add and change oddly named files")
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+
+    open_files(watched.page, server, repo)
+    proto = watched.page.locator('[data-rl=file][data-path="__proto__"]')
+    constructor = watched.page.locator('[data-rl=file][data-path="constructor"]')
+    expect(proto).to_contain_text("kept in the open")
+    proto.locator("[data-act=toggle-file]").click()
+    expect(proto).not_to_contain_text("kept in the open")
+    proto.locator("[data-act=toggle-file]").click()
+    expect(proto).to_contain_text("kept in the open")
+    expect(constructor.locator('[data-rl=line][data-side=new][data-line="15"]')).to_have_count(0)
+    constructor.locator("[data-act=expand]").first.click()
+
+    expect(constructor.locator('[data-rl=line][data-side=new][data-line="15"]')).to_have_count(1)
+    assert watched.errors == []
+
+
+@pytest.fixture
+def rendered_reviews(repo, redline, note):
+    """Reviews 1 to 3, each changing one Markdown file: a nested list's parent item, a removal after the last block, a new file."""
+    g.commit_on_main(repo, {"nested.md": "- old parent\n  - child\n", "trailing.md": "Keep.\n\nRemove.\n"}, "Add two documents")
+    branches = [
+        ("nested", {"nested.md": "- new parent\n  - child\n"}),
+        ("trailing", {"trailing.md": "Keep.\n"}),
+        ("added", {"added.md": "# Guide\n"}),
+    ]
+    for branch, files in branches:
+        worktree = g.branch_worktree(repo, branch, files, f"Change the {branch} document")
+        redline.ok(worktree, "open", note(f"# Change the {branch} document\n"))
+
+
+@pytest.mark.parametrize(
+    ("number", "path", "block", "mark"),
+    [
+        (1, "nested.md", "li", "rl-block-changed"),
+        (2, "trailing.md", "p", "rl-block-changed"),
+        (3, "added.md", "h1", "rl-block-added"),
+    ],
+)
+def test_rendered_view_marks_and_navigates_every_change(repo, server, rendered_reviews, watched, number, path, block, mark):
+    open_files(watched.page, server, repo, number)
+    section = watched.page.locator(f'[data-rl=file][data-path="{path}"]')
+    section.locator("[data-rl=view][data-view=rendered]").click()
+
+    marked = section.locator(f".{mark}")
+    expect(marked).to_have_count(1)
+    assert marked.evaluate("(el) => el.tagName.toLowerCase()") == block
+    watched.page.keyboard.press("n")
+    expect(watched.page.locator("#navpos")).to_have_text("Change 1 of 1")
+    assert watched.errors == []
+
+
+REMOVALS = {
+    "refdef.md": ("Keep.\n\nRemove.\n\n[ref]: https://example.test\n", "Keep.\n\n[ref]: https://example.test\n", "p", "Keep."),
+    "between.md": ("First.\n\nRemove.\n\nSecond.\n", "First.\n\nSecond.\n", "p", "Second."),
+    "child.md": ("- parent\n  - removed\n  - child\n", "- parent\n  - child\n", "li", "child"),
+}
+
+
+@pytest.fixture
+def removal_reviews(repo, redline, note):
+    """One review per document of REMOVALS, each removing lines before others that render no block of their own."""
+    g.commit_on_main(repo, {path: old for path, (old, _, _, _) in REMOVALS.items()}, "Add the documents")
+    for n, (path, (_, new, _, _)) in enumerate(REMOVALS.items(), start=1):
+        worktree = g.branch_worktree(repo, f"remove-{n}", {path: new}, f"Change {path}")
+        redline.ok(worktree, "open", note(f"# Change {path}\n"))
+
+
+@pytest.mark.parametrize("number", [1, 2, 3])
+def test_a_removal_marks_the_block_of_the_next_line_kept(repo, server, removal_reviews, watched, number):
+    path, (_, _, block, text) = list(REMOVALS.items())[number - 1]
+    open_files(watched.page, server, repo, number)
+    section = watched.page.locator(f'[data-rl=file][data-path="{path}"]')
+    section.locator("[data-rl=view][data-view=rendered]").click()
+
+    marked = section.locator(".rl-block-changed")
+    expect(marked).to_have_count(1)
+    assert marked.evaluate("(el) => [el.tagName.toLowerCase(), el.firstChild.textContent.trim()]") == [block, text]
+    watched.page.keyboard.press("n")
+    expect(watched.page.locator("#navpos")).to_have_text("Change 1 of 1")
+    assert watched.errors == []
+
+
+def test_a_file_that_fails_to_load_shows_its_error_and_the_rest_of_the_review(repo, redline, server, note, watched):
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    watched.page.route("**/file?path=calc.py*", lambda route: route.fulfill(status=500, content_type="application/json", body='{"error": "file unavailable"}'))
+
+    watched.page.goto(server.url(f"/r/{repo.name}/1"))
+    expect(watched.page.locator("body")).to_contain_text("The notes gain a fourth item.")
+    watched.page.locator("[data-rl=tab][data-tab=files]").click()
+
+    expect(watched.page.locator('[data-rl=file][data-path="calc.py"]')).to_contain_text("file unavailable")
+    expect(watched.page.locator('[data-rl=file][data-path="notes.txt"]')).to_contain_text("delta")
+    assert watched.errors == []

@@ -1,0 +1,319 @@
+"""The redline command."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+
+from redline import git, review, server
+
+POLL_SECONDS = 2
+WAIT_SECONDS = 1800
+
+
+class Parser(argparse.ArgumentParser):
+    """A parser whose help is the short option alone."""
+
+    def __init__(self, **kwargs) -> None:
+        super().__init__(add_help=False, allow_abbrev=False, **kwargs)
+        self.add_argument("-h", action="help", help="show this help and exit")
+
+
+def positive(value: str) -> int:
+    if not value.isdigit() or int(value) < 1:
+        raise argparse.ArgumentTypeError(f"not a review number: {value}")
+    return int(value)
+
+
+def port(value: str) -> int:
+    if not value.isascii() or not value.isdigit() or int(value) > 65535:
+        raise argparse.ArgumentTypeError(f"not a port number: {value}")
+    return int(value)
+
+
+def seconds(value: str) -> int:
+    if not value.isascii() or not value.isdigit():
+        raise argparse.ArgumentTypeError(f"not a number of seconds: {value}")
+    return int(value)
+
+
+def parser() -> argparse.ArgumentParser:
+    top = Parser(prog="redline", description="Code reviews kept in git refs.")
+    commands = top.add_subparsers(dest="command", required=True, metavar="COMMAND", parser_class=Parser)
+
+    def command(name: str, summary: str, description: str, *, numbered: bool = True) -> argparse.ArgumentParser:
+        sub = commands.add_parser(name, help=summary, description=description)
+        if numbered:
+            sub.add_argument("-r", dest="number", type=positive, metavar="N", help="review N instead of the current branch's open review")
+        return sub
+
+    opening = command("open", "open a review of the current branch", "Open a review of the current branch.", numbered=False)
+    opening.add_argument("-b", dest="base", metavar="BASE", help="the local or remote tracking branch to review against, by its short or full name (default origin's HEAD, else main, else master)")
+    opening.add_argument("file", metavar="FILE", help="the description, or - for standard input")
+
+    basing = command("base", "change the base", "Change the branch the review is against, a local or remote tracking branch, by its short or full name.")
+    basing.add_argument("base", metavar="BASE", help="the new base")
+
+    describing = command("describe", "replace the description", "Replace the description, and with it the title.")
+    describing.add_argument("file", metavar="FILE", help="the description, or - for standard input")
+
+    showing = command("show", "show the description, threads and pending edits", "Show the review; the last line is its version.")
+    showing.add_argument("-u", dest="unanswered", action="store_true", help="only what waits on the agents")
+    showing.add_argument("-j", dest="json", action="store_true", help="print JSON")
+
+    replying = command("reply", "add a message to a thread", "Add a message to a thread, or to the conversation.")
+    replying.add_argument("thread", metavar="THREAD", help="a thread id, or conversation")
+    replying.add_argument("file", metavar="FILE", help="the message, or - for standard input")
+
+    for name, verb in (("resolve", "Resolve"), ("reopen", "Reopen")):
+        sub = command(name, f"{name} a thread", f"{verb} a thread.")
+        sub.add_argument("thread", metavar="THREAD", help="a thread id")
+
+    commenting = command("comment", "start a thread on lines of the branch", "Start a thread on lines of the branch head, or with old of the merge base.")
+    commenting.usage = "redline comment [-h] [-r N] PATH:N[-M] [old] FILE"
+    commenting.add_argument("where", metavar="PATH:N[-M]", help="the file and its lines N to M")
+    commenting.add_argument("rest", nargs="+", metavar="[old] FILE", help="old for the merge base's lines; the message, or - for standard input")
+    commenting.set_defaults(usage=commenting)
+
+    command("pull", "take in the pending edits", "Apply the review's pending edits to the worktree and its index, oldest first, and mark them taken; committing them is yours.")
+    command("close", "close the review without merging", "Close the review without merging it.")
+
+    waiting = command("wait", "wait for news on the review", "Return once the review holds news for the agents: exit 0 on news, 1 on timeout.")
+    waiting.add_argument("-s", dest="since", metavar="VERSION", help="count news after this version, as show printed it")
+    waiting.add_argument("-t", dest="timeout", type=seconds, default=WAIT_SECONDS, metavar="SECONDS", help=f"give up after this long (default {WAIT_SECONDS})")
+
+    bundling = command("bundle", "write a git bundle of the repo's reviews", "Write every review ref of the current repo to a git bundle, for the backup.", numbered=False)
+    bundling.add_argument("file", metavar="FILE", help="the bundle file to write, replaced whole")
+
+    command("register", "add the current repo to the server's list", "Add the current repo to the list the server shows, without opening a review, as after restoring its reviews from a bundle.", numbered=False)
+
+    command("list", "list the open reviews of every registered repo", "List the open reviews of every registered repo.", numbered=False)
+
+    serving = command("serve", "run the review server", "Run the review server on 127.0.0.1.", numbered=False)
+    serving.add_argument("-p", dest="port", type=port, default=8090, metavar="PORT", help="the port (default 8090; 0 picks a free one)")
+    return top
+
+
+def read_text(file: str) -> str:
+    try:
+        return sys.stdin.read() if file == "-" else Path(file).read_text(encoding="utf-8")
+    except UnicodeDecodeError as error:
+        raise review.Refused(f"{'standard input' if file == '-' else file} is not UTF-8 text: {error}") from None
+
+
+def target(git_dir: Path, number: int | None) -> int:
+    if number is not None:
+        return number
+    branch = git.current_branch(Path.cwd())
+    if branch is None:
+        raise review.Refused("HEAD is detached; name a review with -r N")
+    return review.open_review_of(git_dir, branch)
+
+
+def run(args: argparse.Namespace) -> int:
+    if args.command == "comment" and (len(args.rest) > 2 or (len(args.rest) == 2 and args.rest[0] != "old")):
+        args.usage.error("give the message FILE, after the word old for lines of the merge base")
+    names = review.screen_names(cwd=Path.cwd())
+    name = names.cli
+    if args.command == "serve":
+        if names.web is None:
+            raise review.Refused(f"git has neither {review.WEBUSER} nor user.name set, and the server needs a name to write as")
+        server.serve(args.port)
+        return 0
+    if args.command == "list":
+        list_reviews()
+        return 0
+    git_dir = git.common_dir(Path.cwd())
+    if args.command == "register":
+        repo = review.repo_name(git_dir)
+        print(f"registered {repo} at {git_dir}" if review.register(git_dir) else f"{repo} at {git_dir} is registered already")
+        return 0
+    if args.command == "bundle":
+        count = review.bundle(git_dir, Path(args.file).absolute())
+        print(f"wrote {count} review {'ref' if count == 1 else 'refs'} of {review.repo_name(git_dir)} to {args.file}")
+        return 0
+    if args.command == "open":
+        branch = git.current_branch(Path.cwd())
+        if branch is None:
+            raise review.Refused("HEAD is detached; check out the branch to review")
+        number = review.open_review(git_dir, branch, review.base_of(git_dir, args.base), read_text(args.file), name)
+        print(f"opened review {number} of {branch} in {review.repo_name(git_dir)}")
+        return 0
+    if args.command == "show":
+        caller = name if args.unanswered else None
+        show(review.state_view(git_dir, review.load(git_dir, target(git_dir, args.number))), caller, args.json)
+        return 0
+    if args.command == "wait":
+        return wait(git_dir, target(git_dir, args.number), name, args.since, args.timeout)
+    number = target(git_dir, args.number)
+    if args.command == "pull":
+        return pull(git_dir, number, name)
+    if args.command == "close":
+        review.close(git_dir, number, name)
+        print(f"closed review {number}")
+        return 0
+    if args.command == "base":
+        print(f"review {number} is against {review.short_ref(review.change_base(git_dir, number, name, args.base)['base'])}")
+        return 0
+    if args.command == "describe":
+        action = {"kind": "describe", "text": read_text(args.file)}
+    elif args.command == "reply":
+        action = {"kind": "reply", "thread": args.thread, "body": read_text(args.file)}
+    elif args.command in ("resolve", "reopen"):
+        action = {"kind": args.command, "thread": args.thread}
+    else:
+        old, file = len(args.rest) == 2, args.rest[-1]
+        record = review.load(git_dir, number).review
+        action = {"kind": "thread", "anchor": review.agent_anchor(git_dir, record, args.where, old), "body": read_text(file)}
+    made = review.act(git_dir, number, name, args.command, review.action_of(action))
+    print(f"{args.command}: review {number}" + (f", thread {made['thread']}" if "thread" in made else ""))
+    return 0
+
+
+def pull(git_dir: Path, number: int, name: str) -> int:
+    """Rule 5: exits 1 when an edit clashed or could not be applied at all."""
+    outcomes = review.pull(git_dir, Path.cwd(), number, name)
+    if not outcomes:
+        print(f"review {number} has no pending edits")
+    for edit in outcomes:
+        what = f"edit {edit['id']} of {edit['path']} by {edit['author']}"
+        if edit["outcome"] == "taken":
+            print(f"took {what} into the worktree and its index")
+        elif edit["outcome"] == "clash":
+            print(f"{what} clashes with the branch: resolve the conflict markers in {edit['path']}; the edit counts as taken", file=sys.stderr)
+        else:
+            print(f"{what} was not taken in, so it stays pending: {edit['reason']}", file=sys.stderr)
+        if edit.get("state") == "withdrawn":
+            print(f"{what} was withdrawn while it was taken in; undo its change if the withdrawal stands", file=sys.stderr)
+    return 0 if all(edit["outcome"] == "taken" and edit["state"] == "taken" for edit in outcomes) else 1
+
+
+def lines_words(start: int, end: int) -> str:
+    return f"line {start}" if start == end else f"lines {start} to {end}"
+
+
+def where(anchor: dict | None) -> str:
+    if anchor is None:
+        return "conversation"
+    place = anchor.get("path", "the description")
+    side = "old " if anchor["side"] == "old" else ""
+    return f"{place}, {side}{lines_words(anchor['startLine'], anchor['endLine'])}"
+
+
+def indented(text: str, by: str) -> list[str]:
+    return [f"{by}{line}" if line else "" for line in text.rstrip("\n").split("\n")]
+
+
+def event_lines(item: dict) -> list[str]:
+    kind, who, at = item["type"], item["author"], item["at"]
+    if kind == "message":
+        return [f"  {who} at {at}:", *indented(item["body"], "    ")]
+    if kind == "verdict":
+        said = "approved" if item["verdict"] == "approve" else "reviewed"
+        return [f"  {who} {said} at {at}" + (":" if item.get("summary") else ""), *indented(item.get("summary", ""), "    ")]
+    if kind == "open":
+        return [f"  on {where(item['anchor'])} at {item['anchor']['commit']}:", *indented("\n".join(item["lines"]), "  | ")]
+    if kind == "apply":
+        return [f"  {who} applied the suggestion of message {item['message']} at {at}"]
+    if kind == "base":
+        return [f"  {who} changed the base from {review.short_ref(item['from'])} to {review.short_ref(item['to'])} at {at}"]
+    return [f"  {who} {'resolved' if kind == 'resolve' else 'reopened'} it at {at}"]
+
+
+def heading(thread: dict) -> str:
+    return "conversation" if thread["id"] == review.CONVERSATION else f"thread {thread['id']} on {where(thread['anchor'])}"
+
+
+def thread_lines(thread: dict) -> list[str]:
+    head = heading(thread)
+    if thread["id"] != review.CONVERSATION:
+        position = thread["position"]
+        head += f", {thread['state']}, " + ("outdated" if position is None else f"now {lines_words(position['startLine'], position['endLine'])}")
+    return [head, *[line for item in thread["events"] for line in event_lines(item)]]
+
+
+def edit_lines(edit: dict) -> list[str]:
+    head = f"edit {edit['id']} of {edit['path']} by {edit['author']} at {edit['at']}, {edit['state']}"
+    return [head, *(indented(edit["patch"], "  ") if edit.get("patch") else [])]
+
+
+def waits_on(thread: dict, caller: str) -> bool:
+    return thread["state"] == "open" and bool(thread["events"]) and thread["events"][-1]["author"] != caller
+
+
+def show(view: dict, caller: str | None, as_json: bool) -> None:
+    threads = view["threads"] if caller is None else [t for t in view["threads"] if waits_on(t, caller)]
+    edits = [e for e in view["edits"] if e["state"] == "pending"]
+    if as_json:
+        found = {"review": view["review"], "threads": threads, "edits": edits, "version": view["version"]}
+        print(json.dumps(found if caller else view | found, indent=2, ensure_ascii=False))
+        return
+    record = view["review"]
+    out = []
+    if caller is None:
+        out += [
+            f"{record['title']}",
+            f"{record['branch']} into {review.short_ref(record['base'])}, {record['state']}, opened by {record['author']} at {record['opened']}",
+            f"head {view['head'] or 'gone'}, merge base {view['mergeBase'] or 'none'}",
+            "",
+            "description",
+            *indented(view["description"], "  "),
+        ]
+    for block in [thread_lines(t) for t in threads] + [edit_lines(e) for e in edits]:
+        out += ["", *block] if out else block
+    print("\n".join([*out, "", f"version: {view['version']}"] if out else [f"version: {view['version']}"]))
+
+
+def news_lines(item: dict) -> list[str]:
+    out = [item["subject"]]
+    for thread in item["threads"]:
+        out += [f"  {heading(thread)}", *[f"  {line}" for e in thread["events"] for line in event_lines(e)]]
+    for edit in item["edits"]:
+        out += [f"  {line}" for line in edit_lines(edit)]
+    if item["description"] is not None:
+        out += ["  the description now reads:", *indented(item["description"], "    ")]
+    if item["state"] is not None:
+        out += [f"  the review is {item['state']} now"]
+    return out
+
+
+def wait(git_dir: Path, number: int, caller: str, since: str | None, timeout: int) -> int:
+    """Returns 0 once the review holds news for caller after since, checking every two seconds, and 1 on timeout."""
+    if since is None:
+        since = review.own_last(git_dir, number, caller)
+    else:
+        review.check_version(git_dir, number, since)
+    deadline = time.monotonic() + timeout
+    while True:
+        head, found = review.news(git_dir, number, since, caller)
+        if found:
+            print("\n".join([line for item in found for line in news_lines(item)] + [f"version: {head}"]))
+            return 0
+        left = deadline - time.monotonic()
+        if left <= 0:
+            print(f"no news on review {number} since {since}", file=sys.stderr)
+            return 1
+        time.sleep(min(POLL_SECONDS, left))
+
+
+def list_reviews() -> None:
+    found = review.listing()
+    rows = [(f"{r['repo']}/{r['number']}", f"{r['branch']} into {review.short_ref(r['base'])}", r["title"]) for r in found["reviews"] if r["state"] == "open"]
+    widths = [max((len(row[i]) for row in rows), default=0) for i in range(2)]
+    for place, branches, title in rows:
+        print(f"{place.ljust(widths[0])}  {branches.ljust(widths[1])}  {title}")
+    for repo in found["repos"]:
+        if repo["missing"]:
+            print(f"{repo['name']}: missing")
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parser().parse_args(argv)
+    try:
+        return run(args)
+    except (review.Refused, git.GitError, OSError) as error:
+        print(f"redline: {error}", file=sys.stderr)
+        return 1

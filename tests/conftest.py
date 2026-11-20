@@ -1,0 +1,428 @@
+"""Fixtures for the redline tests: an isolated environment, the command runner and a running server."""
+
+from __future__ import annotations
+
+import http.client
+import itertools
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+
+import gitfixtures
+
+AGENT = "oracle-agent"
+REVIEWER = "Evert"
+CLIUSER = "redline.cliuser"
+WEBUSER = "redline.webuser"
+NAMES = {CLIUSER: AGENT, WEBUSER: REVIEWER}
+
+
+def git_config(settings: Mapping[str, str]) -> dict[str, str]:
+    """The environment through which git takes exactly these settings as its own, above every configuration file,
+    in place of the ones the tests set."""
+    env = {"GIT_CONFIG_COUNT": str(len(settings))}
+    for n, (key, value) in enumerate(settings.items()):
+        env |= {f"GIT_CONFIG_KEY_{n}": key, f"GIT_CONFIG_VALUE_{n}": value}
+    return env
+
+
+# Playwright finds its browsers through HOME, which the isolated environment replaces.
+BROWSERS = os.environ.get("PLAYWRIGHT_BROWSERS_PATH") or str(Path.home() / ".cache" / "ms-playwright")
+
+
+@dataclass(frozen=True)
+class Isolation:
+    home: Path
+    state: Path
+
+    @property
+    def repos_file(self) -> Path:
+        return self.state / "redline" / "repos"
+
+    @property
+    def drafts_dir(self) -> Path:
+        return self.state / "redline" / "drafts"
+
+
+@pytest.fixture(autouse=True)
+def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Isolation:
+    home = tmp_path / "home"
+    home.mkdir()
+    state = tmp_path / "state"
+    for name in list(os.environ):
+        if name.startswith(("GIT_", "XDG_")):
+            monkeypatch.delenv(name)
+    for name, value in git_config(NAMES).items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_STATE_HOME", str(state))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
+    monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", BROWSERS)
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("GIT_AUTHOR_NAME", "Oracle Agent")
+    monkeypatch.setenv("GIT_AUTHOR_EMAIL", "agent@example.invalid")
+    monkeypatch.setenv("GIT_COMMITTER_NAME", "Oracle Agent")
+    monkeypatch.setenv("GIT_COMMITTER_EMAIL", "agent@example.invalid")
+    return Isolation(home=home, state=state)
+
+
+def environment(overrides: dict[str, str | None] | None = None) -> dict[str, str]:
+    """The current environment with overrides applied; a value of None removes the variable."""
+    env = dict(os.environ)
+    for name, value in (overrides or {}).items():
+        if value is None:
+            env.pop(name, None)
+        else:
+            env[name] = value
+    return env
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> gitfixtures.Repo:
+    return gitfixtures.make_repo(tmp_path / "repos")
+
+
+@pytest.fixture
+def note(tmp_path: Path):
+    """Writes a text to a new file outside every worktree and returns its path."""
+    folder = tmp_path / "notes"
+    folder.mkdir()
+    counter = itertools.count(1)
+
+    def write(text: str) -> Path:
+        path = folder / f"note-{next(counter)}.md"
+        path.write_text(text)
+        return path
+
+    return write
+
+
+@dataclass(frozen=True)
+class Result:
+    status: int
+    out: str
+    err: str
+
+
+class Redline:
+    """Runs `python -m redline` in a directory."""
+
+    def __init__(self) -> None:
+        self.spawned: list[subprocess.Popen[str]] = []
+
+    def command(self, *args: object) -> list[str]:
+        return [sys.executable, "-m", "redline", *map(str, args)]
+
+    def __call__(
+        self,
+        cwd: Path,
+        *args: object,
+        env: dict[str, str | None] | None = None,
+        input: str | None = None,
+        timeout: float = 60,
+    ) -> Result:
+        proc = subprocess.run(
+            self.command(*args),
+            cwd=cwd,
+            env=environment(env),
+            input=input,
+            stdin=None if input is not None else subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+        return Result(proc.returncode, proc.stdout, proc.stderr)
+
+    def ok(self, cwd: Path, *args: object, **kwargs) -> Result:
+        """Runs an arrange step that must succeed."""
+        result = self(cwd, *args, **kwargs)
+        assert result.status == 0, f"redline {' '.join(map(str, args))} exited with {result.status}: {result.err.strip()}"
+        return result
+
+    def version(self, cwd: Path, *args: object) -> str:
+        """The review's version, which `show` prints on its last line as `version: <sha>`."""
+        last = self.ok(cwd, "show", *args).out.rstrip("\n").rsplit("\n", 1)[-1]
+        assert last.startswith("version: "), f"show ends with {last!r}, not with the review's version"
+        return last.removeprefix("version: ")
+
+    def spawn(self, cwd: Path, *args: object, env: dict[str, str | None] | None = None, stdin=subprocess.DEVNULL) -> subprocess.Popen[str]:
+        proc = subprocess.Popen(
+            self.command(*args),
+            cwd=cwd,
+            env=environment(env),
+            stdin=stdin,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        self.spawned.append(proc)
+        return proc
+
+    def finish(self, proc: subprocess.Popen[str], timeout: float) -> Result:
+        try:
+            out, err = proc.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            out, err = proc.communicate()
+            raise AssertionError(f"redline did not finish within {timeout} seconds: {err.strip()}") from None
+        return Result(proc.returncode, out, err)
+
+    def stop_all(self) -> None:
+        for proc in self.spawned:
+            if proc.poll() is None:
+                proc.kill()
+                proc.communicate()
+
+
+@pytest.fixture
+def redline() -> Iterator[Redline]:
+    runner = Redline()
+    yield runner
+    runner.stop_all()
+
+
+@dataclass(frozen=True)
+class Response:
+    status: int
+    body: bytes
+    headers: dict[str, str]
+
+    @property
+    def ok(self) -> bool:
+        return 200 <= self.status < 300
+
+    @property
+    def refused(self) -> bool:
+        return 400 <= self.status < 500
+
+    @property
+    def json(self):
+        return json.loads(self.body) if self.body else None
+
+    def expect_ok(self) -> Response:
+        """Checks an arrange step that must succeed."""
+        if not self.ok:
+            raise AssertionError(f"the server answered {self.status}: {self.body!r}")
+        return self
+
+
+NO_HOST = object()
+
+
+class Server:
+    """A `redline serve -p 0` process and a small JSON client for it."""
+
+    def __init__(self, folder: Path, env: dict[str, str | None] | None = None) -> None:
+        self.folder = folder
+        self.env = env
+        self.proc: subprocess.Popen[bytes] | None = None
+        self.port = 0
+        self.first_line = ""
+        self.starts = 0
+
+    def start(self) -> None:
+        self.starts += 1
+        self.folder.mkdir(parents=True, exist_ok=True)
+        out_path = self.folder / f"serve-{self.starts}.out"
+        err_path = self.folder / f"serve-{self.starts}.err"
+        with out_path.open("wb") as out, err_path.open("wb") as err:
+            self.proc = subprocess.Popen(
+                [sys.executable, "-m", "redline", "serve", "-p", "0"],
+                cwd=self.folder,
+                env=environment(self.env),
+                stdin=subprocess.DEVNULL,
+                stdout=out,
+                stderr=err,
+                start_new_session=True,
+            )
+        deadline = time.monotonic() + 20
+        while "\n" not in out_path.read_text():
+            if self.proc.poll() is not None:
+                raise RuntimeError(f"redline serve exited with {self.proc.returncode}: {err_path.read_text().strip()}")
+            if time.monotonic() > deadline:
+                raise RuntimeError("redline serve printed no first line within 20 seconds")
+            time.sleep(0.05)
+        self.first_line = out_path.read_text().split("\n", 1)[0]
+        match = re.fullmatch(r"listening on http://127\.0\.0\.1:(\d+)/", self.first_line)
+        if match is None:
+            raise RuntimeError(f"unexpected first line from redline serve: {self.first_line!r}")
+        self.port = int(match.group(1))
+
+    def stop(self) -> None:
+        if self.proc is None or self.proc.poll() is not None:
+            return
+        os.killpg(self.proc.pid, signal.SIGTERM)
+        try:
+            self.proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            os.killpg(self.proc.pid, signal.SIGKILL)
+            self.proc.wait()
+
+    def restart(self) -> None:
+        self.stop()
+        self.start()
+
+    def url(self, path: str) -> str:
+        return f"http://127.0.0.1:{self.port}{path}"
+
+    def request(
+        self,
+        method: str,
+        path: str,
+        body: object = None,
+        *,
+        host: object = None,
+        write_header: bool = True,
+    ) -> Response:
+        """Sends one request; host replaces the Host header, NO_HOST leaves it out."""
+        data = b"" if body is None else json.dumps(body).encode()
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+        try:
+            conn.putrequest(method, path, skip_host=True, skip_accept_encoding=True)
+            if host is not NO_HOST:
+                conn.putheader("Host", f"127.0.0.1:{self.port}" if host is None else str(host))
+            if write_header:
+                conn.putheader("X-Redline", "1")
+            if body is not None:
+                conn.putheader("Content-Type", "application/json")
+            conn.putheader("Content-Length", str(len(data)))
+            conn.endheaders(data)
+            resp = conn.getresponse()
+            return Response(resp.status, resp.read(), dict(resp.getheaders()))
+        finally:
+            conn.close()
+
+    def get(self, path: str, **kwargs) -> Response:
+        return self.request("GET", path, **kwargs)
+
+    def post(self, path: str, body: object = None, **kwargs) -> Response:
+        return self.request("POST", path, {} if body is None else body, **kwargs)
+
+    def put(self, path: str, body: object, **kwargs) -> Response:
+        return self.request("PUT", path, body, **kwargs)
+
+    def delete(self, path: str, **kwargs) -> Response:
+        return self.request("DELETE", path, **kwargs)
+
+    @staticmethod
+    def anchor(path: str | None, side: str, lines: tuple[int, int], commit: str) -> dict:
+        """An anchor as the API takes it; a path of None anchors on the description."""
+        anchor = {"side": side, "startLine": lines[0], "endLine": lines[1], "commit": commit}
+        return anchor if path is None else {"path": path, **anchor}
+
+    def reviews(self) -> dict:
+        resp = self.get("/api/reviews")
+        assert resp.status == 200, resp.body
+        return resp.json
+
+    def review(self, repo: str, number: int = 1) -> dict:
+        resp = self.get(f"/api/reviews/{repo}/{number}")
+        assert resp.status == 200, resp.body
+        return resp.json
+
+    def thread(self, repo: str, number: int, thread: str) -> dict:
+        found = [t for t in self.review(repo, number)["threads"] if t["id"] == thread]
+        assert len(found) == 1, f"thread {thread} is not in review {repo}/{number}"
+        return found[0]
+
+    def drafts(self, repo: str, number: int = 1) -> list[dict]:
+        return self.review(repo, number)["drafts"]
+
+    def act(self, repo: str, number: int, mode: str, kind: str, **fields) -> Response:
+        return self.post(f"/api/reviews/{repo}/{number}/actions", {"mode": mode, "kind": kind, **fields})
+
+    def act_ok(self, repo: str, number: int, mode: str, kind: str, **fields) -> Response:
+        """Runs an arrange step that must succeed."""
+        return self.act(repo, number, mode, kind, **fields).expect_ok()
+
+    def new_thread(self, repo: str, number: int, *, path: str | None, side: str, lines: tuple[int, int], commit: str, body: str) -> str:
+        """Starts a thread in direct mode and returns its id."""
+        self.act_ok(repo, number, "direct", "thread", anchor=self.anchor(path, side, lines, commit), body=body)
+        found = [
+            t["id"]
+            for t in self.review(repo, number)["threads"]
+            if any(e.get("type") == "message" and e.get("body") == body for e in t["events"])
+        ]
+        assert len(found) == 1, f"no single thread holds {body!r}"
+        return found[0]
+
+    def post_all(self, repo: str, number: int, verdict: str, summary: str | None = None) -> Response:
+        body: dict = {"verdict": verdict}
+        if summary is not None:
+            body["summary"] = summary
+        return self.post(f"/api/reviews/{repo}/{number}/post", body)
+
+    def merge(self, repo: str, number: int = 1) -> Response:
+        return self.post(f"/api/reviews/{repo}/{number}/merge")
+
+    def close(self, repo: str, number: int = 1) -> Response:
+        return self.post(f"/api/reviews/{repo}/{number}/close")
+
+
+RIVAL_GIT = """#!{python}
+import os
+import subprocess
+import sys
+
+args = sys.argv[1:]
+if "update-ref" in args and not os.path.exists({marker!r}):
+    open({marker!r}, "x").close()
+    count = int(os.environ.get("GIT_CONFIG_COUNT", "0"))
+    rival_name = {{"GIT_CONFIG_COUNT": str(count + 1), f"GIT_CONFIG_KEY_{{count}}": "redline.cliuser", f"GIT_CONFIG_VALUE_{{count}}": "rival-agent"}}
+    env = dict(os.environ, PATH={path!r}, **rival_name)
+    subprocess.run([{python!r}, "-m", "redline", *{rival!r}], cwd={cwd!r}, env=env, stdin=subprocess.DEVNULL, check=True)
+os.execv({git!r}, [{git!r}, *args])
+"""
+
+
+def rival_git(tmp_path: Path, cwd: Path, *rival: object) -> tuple[dict[str, str], Path]:
+    """A PATH whose git lets a rival redline command run with the real git just before the first ref update."""
+    real = next(Path(folder) / "git" for folder in os.environ["PATH"].split(os.pathsep) if (Path(folder) / "git").is_file())
+    marker = tmp_path / "rival-ran"
+    folder = tmp_path / "rival-bin"
+    folder.mkdir()
+    wrapper = folder / "git"
+    wrapper.write_text(
+        RIVAL_GIT.format(
+            python=sys.executable,
+            marker=str(marker),
+            path=os.environ["PATH"],
+            rival=[str(arg) for arg in rival],
+            cwd=str(cwd),
+            git=str(real),
+        )
+    )
+    wrapper.chmod(0o755)
+    return {"PATH": f"{folder}{os.pathsep}{os.environ['PATH']}"}, marker
+
+
+@pytest.fixture
+def start_server(tmp_path: Path):
+    """Starts a server with environment overrides; every server it starts is stopped after the test."""
+    servers: list[Server] = []
+
+    def start(env: dict[str, str | None] | None = None) -> Server:
+        server = Server(tmp_path / f"server-{len(servers) + 1}", env)
+        servers.append(server)
+        server.start()
+        return server
+
+    yield start
+    for server in servers:
+        server.stop()
+
+
+@pytest.fixture
+def server(start_server) -> Server:
+    return start_server()

@@ -1,0 +1,138 @@
+# Installing redline on the box
+
+redline runs on the box as one user service, installed from a tagged commit, so that the server never runs code
+that is still changing in the checkout. These are the steps for the first install and for an upgrade. They start
+after the reviewed tree is committed; the repo has no commit yet.
+
+## First install
+
+1. Tag the reviewed commit, in `~/projects/redline`:
+
+   ```sh
+   git tag v0.1.0
+   ```
+
+2. Install the command from the tag. uv builds it from the tagged commit, not from the files in the checkout, and
+   links it as `~/.local/bin/redline`:
+
+   ```sh
+   uv tool install -p 3.12 "git+file://$HOME/projects/redline@v0.1.0"
+   ```
+
+   `redline -h` then lists the commands, `bundle` among them.
+
+3. Check that lingering is on for your user, so that the server runs with no session open:
+
+   ```sh
+   loginctl show-user "$USER" -p Linger
+   ```
+
+   It prints `Linger=yes` where bootstrap.sh has run. If it prints `Linger=no`, turn lingering on with
+   `sudo loginctl enable-linger "$USER"`.
+
+4. Make the folder for user units, put the unit there, enable it and start it. The systemctl lines pass a long
+   option, which has no short form, to reach your own service manager instead of the system's:
+
+   ```sh
+   mkdir -p ~/.config/systemd/user
+   cp ~/projects/redline/deploy/redline.service ~/.config/systemd/user/
+   systemctl --user daemon-reload
+   systemctl --user enable redline.service
+   systemctl --user start redline.service
+   ```
+
+   The server's journal starts with `listening on http://127.0.0.1:8090/`, and the server restarts by itself when
+   it fails.
+
+5. On each laptop, add the forward to the `Host box` block of `~/.ssh/config`:
+
+   ```
+   LocalForward 8090 localhost:8090
+   ```
+
+   The port is the same on both ends because the server refuses a request whose `Host` header names another
+   port. While `ssh box` is open, `http://localhost:8090/` lists the reviews.
+
+## Upgrade
+
+1. Tag the newly reviewed commit, for example `git tag v0.2.0`.
+2. Install from the new tag; uv replaces the installed tool:
+
+   ```sh
+   uv tool install -p 3.12 "git+file://$HOME/projects/redline@v0.2.0"
+   ```
+
+3. Restart the server. The systemctl line passes the same long option as in the first install:
+
+   ```sh
+   systemctl --user restart redline.service
+   ```
+
+The reviews live in the refs of each repo, and the drafts and the list of registered repos in
+`~/.local/state/redline/`, so an upgrade or a restart loses none of them.
+
+## Names and identities
+
+redline has two settings, both git configuration keys, read with git's own layering: a setting of one repo wins over
+the user's, and the user's over the machine's, and a setting given with `git -c` or in git's environment wins over
+all of them. The configuration of a single worktree is not read, so that a repo's commands and its server always
+read the same names. `redline.webuser` is the name the server writes as, the name of whoever acts in the page; it
+defaults to git's `user.name`, and the server refuses to start when neither is set. `redline.cliuser` is the name
+every `redline` command writes as, the one name all agents share; it defaults to `agent`. A name is one line that
+git stores as a commit's author exactly as given: no `<` or `>`, and no white space, control character or one of
+`,:;"'\` at either end, the characters git trims from a name (it keeps a `.`). A command and the server refuse to
+run when the two names are equal, ignoring case, so `agent` and `AGENT` clash. redline reads no environment
+variables of its own.
+
+On the box neither needs setting for the agents. To show Evert in the page as `Evert` rather than as his
+`user.name`, set `redline.webuser`, for example for every user of the machine, for your own user, or in one repo,
+run inside it. `git config` names the first two layers with a long option, which has no short form:
+
+```sh
+sudo git config --system redline.webuser Evert
+git config --global redline.webuser Evert
+git config redline.webuser Evert
+```
+
+The server reads `redline.webuser` from each repo's own configuration whenever it writes to that repo, and a
+command reads `redline.cliuser` from the configuration of the repo it runs in. Settings in git's environment,
+`GIT_CONFIG_COUNT` with `GIT_CONFIG_KEY_0`, `GIT_CONFIG_VALUE_0` and so on, win over every file; the tests set the
+names that way.
+
+The merge commit is an ordinary git commit, with the `user.name` and `user.email` that the repo's or your own git
+configuration gives and signed as that configuration says; git's identity variables in the environment do not
+count, and without a configured identity the page refuses to merge. On this box your own git configuration (`~/.gitconfig.local`, included by `~/.gitconfig`) signs every commit
+as Evert with the box's key, and the server, a user service, reads it too, so a merge is signed without asking the
+laptop. Nothing about signing goes into the unit.
+
+The commits on a review ref are not signed: their author and committer are the screen name of whoever acted, with
+an empty email.
+
+## The other two pieces
+
+- The hourly backup: add the lines of `deploy/backup.sh` to
+  `~/projects/agent-setup/work/clouddesktop/backup/agent-data-backup`, before its last line. They upload one git
+  bundle of review refs per registered repo to `s3://elammert-agent-data/redline/`. The new store is registered
+  with the system-manager session, which runs the backup's timer.
+- The skill for agents: copy `deploy/SKILL.md` to `~/projects/agent-setup/skills/redline/SKILL.md`.
+
+bootstrap.sh writes the box's other user units; writing this unit and running the install from the tag there too
+would keep a rebuilt box the same as this one.
+
+## Restoring reviews from the backup
+
+When the repo comes back at a new path, first remove its old entry, which the review list shows as missing, with
+its Remove button: `redline register` refuses a name that another entry holds.
+
+In a repo with no review refs, a fresh clone or the repo itself once its review refs are gone, copy its bundle
+from the bucket to a scratch folder outside the worktree, fetch the review refs from it, and register the repo, so
+that the server lists its reviews again:
+
+```sh
+mkdir -p ~/scratch/redline-restore
+aws s3 cp s3://elammert-agent-data/redline/<repo>.bundle ~/scratch/redline-restore/
+git fetch ~/scratch/redline-restore/<repo>.bundle "refs/redline/*:refs/redline/*"
+redline register
+```
+
+Every review comes back with its description, its threads and its pending edits.

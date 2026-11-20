@@ -1,0 +1,547 @@
+"""Temporary git repos for the redline oracle tests, and readers of their refs and trees.
+
+The one test file where git's long options may appear, and only in the argument lists passed to git.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+
+BRANCH = "feature"
+
+TITLE = "Edit the guide, the calculator and the notes"
+
+DESCRIPTION = f"""# {TITLE}
+
+The guide gains a section on troubleshooting, and the
+calculator a mean.
+
+The notes gain a fourth item.
+"""
+
+DOC = """# Field guide
+
+This guide shows how the tool works. It is short, and its
+paragraphs wrap over two lines on purpose.
+
+## Setup
+
+Install the tool and run it once. The first run creates
+the state directory and prints where it lives.
+
+- one item
+- another item
+
+## Use
+
+Run the command in a worktree. Read what it prints.
+The last paragraph ends the guide.
+"""
+
+DOC_ON_BRANCH = (
+    DOC.replace("in a worktree.", "in its own worktree.")
+    + """
+## Troubleshooting
+
+When the command fails, it says why on its error output
+and exits with a status other than zero.
+"""
+)
+
+CALC = """def add(a, b):
+    return a + b
+
+
+def scale(values, factor):
+    result = []
+    for value in values:
+        result.append(value * factor)
+    return result
+"""
+
+CALC_ON_BRANCH = (
+    CALC
+    + """
+
+def mean(values):
+    return sum(values) / len(values)
+"""
+)
+
+NOTES = "alpha\nbeta\ngamma\n"
+
+NOTES_ON_BRANCH = NOTES + "delta\n"
+
+MAIN_FILES = {"doc.md": DOC, "calc.py": CALC, "notes.txt": NOTES}
+
+BRANCH_FILES = {"doc.md": DOC_ON_BRANCH, "calc.py": CALC_ON_BRANCH, "notes.txt": NOTES_ON_BRANCH}
+
+
+class GitError(RuntimeError):
+    pass
+
+
+def git_run(cwd: Path, *args: str, input: str | None = None, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", *args],
+        cwd=cwd,
+        input=input,
+        env=None if env is None else {**os.environ, **env},
+        stdin=None if input is not None else subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def git(cwd: Path, *args: str, input: str | None = None, env: dict[str, str] | None = None) -> str:
+    proc = git_run(cwd, *args, input=input, env=env)
+    if proc.returncode != 0:
+        raise GitError(f"git {' '.join(args)} in {cwd} exited with {proc.returncode}: {proc.stderr.strip()}")
+    return proc.stdout
+
+
+def line_number(text: str, needle: str) -> int:
+    hits = [i for i, line in enumerate(text.splitlines(), start=1) if needle in line]
+    if len(hits) != 1:
+        raise ValueError(f"{needle!r} is on lines {hits}, not on exactly one")
+    return hits[0]
+
+
+@dataclass(frozen=True)
+class Repo:
+    """A repo whose main worktree is detached at main, and the agent's linked worktree on BRANCH."""
+
+    root: Path
+    worktree: Path
+    branch: str = BRANCH
+
+    @property
+    def name(self) -> str:
+        return self.root.name
+
+    @property
+    def git_dir(self) -> Path:
+        return self.root / ".git"
+
+
+# The identity the repo's configuration gives, which redline's own ordinary commits (a merge, the commits of pull)
+# carry; the fixtures' commits carry the environment's identity instead.
+OWNER_NAME = "Repo Owner"
+OWNER_EMAIL = "owner@example.invalid"
+
+
+def make_repo(parent: Path, name: str = "demo") -> Repo:
+    parent.mkdir(parents=True, exist_ok=True)
+    root = parent / name
+    git(parent, "init", "--quiet", "--initial-branch=main", str(root))
+    git(root, "config", "user.name", OWNER_NAME)
+    git(root, "config", "user.email", OWNER_EMAIL)
+    write_files(root, MAIN_FILES)
+    git(root, "add", *MAIN_FILES)
+    git(root, "commit", "--quiet", "--message=Start the guide, the calculator and the notes")
+    git(root, "switch", "--quiet", "--detach", "main")
+    worktree = add_worktree(root, parent / f"{name}-{BRANCH}", BRANCH)
+    commit_files(worktree, BRANCH_FILES, "Edit the guide, the calculator and the notes")
+    return Repo(root=root, worktree=worktree)
+
+
+def forget_identity(root: Path, *names: str) -> None:
+    """Removes the named settings, user.name and user.email by default, from the repo's configuration."""
+    for name in names or ("user.name", "user.email"):
+        git(root, "config", "--unset", name)
+
+
+def add_worktree(root: Path, path: Path, branch: str, start: str = "main") -> Path:
+    git(root, "worktree", "add", "--quiet", "-b", branch, str(path), start)
+    return path
+
+
+def branch_worktree(repo: Repo, branch: str, files: Mapping[str, str | None], message: str, start: str = "main") -> Path:
+    path = add_worktree(repo.root, repo.root.parent / f"{repo.name}-{branch}", branch, start)
+    commit_files(path, files, message)
+    return path
+
+
+def checkout_worktree(repo: Repo, path: Path, branch: str) -> Path:
+    git(repo.root, "worktree", "add", "--quiet", str(path), branch)
+    return path
+
+
+def remove_worktree(repo: Repo, path: Path) -> None:
+    git(repo.root, "worktree", "remove", "--force", str(path))
+
+
+def write_files(folder: Path, files: Mapping[str, str | None]) -> None:
+    for path, text in files.items():
+        target = folder / path
+        if text is None:
+            target.unlink()
+        else:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text)
+
+
+def commit_files(worktree: Path, files: Mapping[str, str | None], message: str) -> str:
+    for path, text in files.items():
+        if text is None:
+            git(worktree, "rm", "--quiet", path)
+        else:
+            write_files(worktree, {path: text})
+            git(worktree, "add", path)
+    git(worktree, "commit", "--quiet", f"--message={message}")
+    return head(worktree)
+
+
+def rename_file(worktree: Path, old: str, new: str, message: str) -> str:
+    git(worktree, "mv", old, new)
+    git(worktree, "commit", "--quiet", f"--message={message}")
+    return head(worktree)
+
+
+def commit_on_main(repo: Repo, files: Mapping[str, str | None], message: str, branch: str = "main") -> str:
+    """Commits on a branch through a temporary worktree, so the branch stays checked out nowhere."""
+    path = Path(tempfile.mkdtemp(prefix=f"{branch}-", dir=repo.root.parent))
+    git(repo.root, "worktree", "add", "--quiet", str(path), branch)
+    try:
+        return commit_files(path, files, message)
+    finally:
+        git(repo.root, "worktree", "remove", "--force", str(path))
+
+
+def switch(worktree: Path, branch: str) -> None:
+    git(worktree, "switch", "--quiet", branch)
+
+
+def detach(worktree: Path) -> None:
+    git(worktree, "switch", "--quiet", "--detach")
+
+
+def rebase(worktree: Path, onto: str = "main") -> str:
+    git(worktree, "rebase", "--quiet", onto)
+    return head(worktree)
+
+
+def merge_into_branch(worktree: Path, ref: str) -> str:
+    git(worktree, "merge", "--quiet", "--no-edit", ref)
+    return head(worktree)
+
+
+def commit_staged(worktree: Path, message: str) -> str:
+    git(worktree, "commit", "--quiet", f"--message={message}")
+    return head(worktree)
+
+
+def replace_last_commit(worktree: Path, files: Mapping[str, str | None], message: str) -> str:
+    """Rewrites the branch: its last commit gives way to one that also commits files."""
+    git(worktree, "reset", "--quiet", "--soft", "HEAD~1")
+    return commit_files(worktree, files, message)
+
+
+def orphan_branch(worktree: Path, branch: str, files: Mapping[str, str | None], message: str) -> str:
+    """Switches the worktree to a new branch that shares no history with any other, and commits files on it."""
+    git(worktree, "switch", "--quiet", "--orphan", branch)
+    return commit_files(worktree, files, message)
+
+
+def create_branch(cwd: Path, branch: str, start: str) -> None:
+    git(cwd, "branch", "--quiet", branch, start)
+
+
+def delete_branch(cwd: Path, branch: str) -> None:
+    git(cwd, "branch", "--quiet", "--delete", "--force", branch)
+
+
+def set_worktree_config(worktree: Path, key: str, value: str) -> None:
+    """Sets the key in the worktree's own configuration, turning git's per worktree configuration on first."""
+    git(worktree, "config", "extensions.worktreeConfig", "true")
+    git(worktree, "config", "--worktree", key, value)
+
+
+def rename_branch(cwd: Path, old: str, new: str) -> None:
+    git(cwd, "branch", "--quiet", "--move", old, new)
+
+
+def fetched(cwd: Path, remote_branch: str, commit: str) -> None:
+    """Sets the remote tracking branch, as remote/branch, to the commit, as a fetch from that remote would."""
+    git(cwd, "update-ref", "--no-deref", f"refs/remotes/{remote_branch}", commit)
+
+
+def set_remote_head(cwd: Path, remote: str, branch: str | None) -> None:
+    """Points the remote's HEAD at its tracking branch, as a clone or git remote set-head does, or removes it."""
+    if branch is None:
+        git(cwd, "symbolic-ref", "--delete", f"refs/remotes/{remote}/HEAD")
+    else:
+        git(cwd, "symbolic-ref", f"refs/remotes/{remote}/HEAD", f"refs/remotes/{remote}/{branch}")
+
+
+def prune_unreachable(cwd: Path) -> None:
+    git(cwd, "reflog", "expire", "--expire=now", "--all")
+    git(cwd, "gc", "--quiet", "--prune=now")
+
+
+def author_date(cwd: Path, rev: str) -> str:
+    return git(cwd, "log", "-1", "--format=%aI", rev).strip()
+
+
+def start_merge(worktree: Path, ref: str) -> None:
+    """Leaves a merge of ref in progress that changes nothing, so the worktree looks clean while MERGE_HEAD is set."""
+    git(worktree, "merge", "--quiet", "--strategy=ours", "--no-commit", "--no-ff", ref)
+
+
+def own_git_dir(worktree: Path) -> Path:
+    return Path(git(worktree, "rev-parse", "--absolute-git-dir").strip())
+
+
+def discard_changes(worktree: Path, path: str) -> None:
+    git(worktree, "restore", "--staged", "--worktree", "--source=HEAD", path)
+
+
+def head(worktree: Path) -> str:
+    return commit_of(worktree, "HEAD")
+
+
+def commit_of(cwd: Path, rev: str) -> str:
+    sha = rev_parse(cwd, rev)
+    if sha is None:
+        raise GitError(f"{rev} names no commit in {cwd}")
+    return sha
+
+
+def rev_parse(cwd: Path, rev: str) -> str | None:
+    proc = git_run(cwd, "rev-parse", "--quiet", "--verify", f"{rev}^{{commit}}")
+    return proc.stdout.strip() if proc.returncode == 0 else None
+
+
+def refs(cwd: Path, prefix: str = "refs/") -> dict[str, str]:
+    out = git(cwd, "for-each-ref", "--format=%(refname) %(objectname)", prefix)
+    return dict(line.split(" ", 1) for line in out.splitlines() if line)
+
+
+def merge_base(cwd: Path, one: str, other: str) -> str:
+    return git(cwd, "merge-base", one, other).strip()
+
+
+def is_ancestor(cwd: Path, ancestor: str, descendant: str) -> bool:
+    return git_run(cwd, "merge-base", "--is-ancestor", ancestor, descendant).returncode == 0
+
+
+def history(cwd: Path, rev: str) -> list[str]:
+    """The first parent chain of rev, newest first."""
+    return git(cwd, "rev-list", "--first-parent", rev).split()
+
+
+@dataclass(frozen=True)
+class Commit:
+    sha: str
+    tree: str
+    parents: list[str]
+    author_name: str
+    author_email: str
+    committer_name: str
+    message: str
+
+
+def commit_info(cwd: Path, rev: str) -> Commit:
+    sha = commit_of(cwd, rev)
+    raw = git(cwd, "cat-file", "commit", sha)
+    header, _, message = raw.partition("\n\n")
+    fields: dict[str, list[str]] = {}
+    for line in header.splitlines():
+        key, _, value = line.partition(" ")
+        fields.setdefault(key, []).append(value)
+
+    def person(value: str) -> tuple[str, str]:
+        name, _, rest = value.partition(" <")
+        return name, rest.partition(">")[0]
+
+    author_name, author_email = person(fields["author"][0])
+    committer_name, _ = person(fields["committer"][0])
+    return Commit(
+        sha=sha,
+        tree=fields["tree"][0],
+        parents=fields.get("parent", []),
+        author_name=author_name,
+        author_email=author_email,
+        committer_name=committer_name,
+        message=message,
+    )
+
+
+def tree_files(cwd: Path, rev: str) -> dict[str, str]:
+    """Every file of rev's tree, by path, as its blob id."""
+    out = git(cwd, "ls-tree", "-r", "--full-tree", "-z", rev)
+    files = {}
+    for entry in out.split("\0"):
+        if entry:
+            meta, _, path = entry.partition("\t")
+            files[path] = meta.split()[2]
+    return files
+
+
+def changed_paths(cwd: Path, rev: str) -> set[str]:
+    """The paths whose content differs between rev and its first parent."""
+    info = commit_info(cwd, rev)
+    after = tree_files(cwd, info.sha)
+    before = tree_files(cwd, info.parents[0]) if info.parents else {}
+    return {path for path in after.keys() | before.keys() if after.get(path) != before.get(path)}
+
+
+def read_blob(cwd: Path, rev: str, path: str) -> str | None:
+    proc = git_run(cwd, "cat-file", "blob", f"{rev}:{path}")
+    return proc.stdout if proc.returncode == 0 else None
+
+
+def status(worktree: Path) -> str:
+    return git(worktree, "status", "--porcelain=v1", "--ignored", "--untracked-files=all")
+
+
+def worktrees(cwd: Path) -> dict[Path, str | None]:
+    """Every worktree of the repo, by resolved path, with the branch it has checked out or None."""
+    out = git(cwd, "worktree", "list", "--porcelain")
+    found: dict[Path, str | None] = {}
+    current: Path | None = None
+    for line in out.splitlines():
+        if line.startswith("worktree "):
+            current = Path(line.removeprefix("worktree ")).resolve()
+            found[current] = None
+        elif line.startswith("branch ") and current is not None:
+            found[current] = line.removeprefix("branch ")
+    return found
+
+
+def merge_tree(cwd: Path, base: str, branch: str) -> str | None:
+    """The tree of a clean merge of branch into base, or None when they clash."""
+    proc = git_run(cwd, "merge-tree", "--write-tree", base, branch)
+    return proc.stdout.split()[0] if proc.returncode == 0 else None
+
+
+def apply_patch(cwd: Path, commit: str, patch: str, path: str) -> str | None:
+    """The text of path after applying patch to commit's tree, without a worktree; None when it does not apply."""
+    with tempfile.TemporaryDirectory() as folder:
+        index = {"GIT_INDEX_FILE": str(Path(folder) / "index")}
+        git(cwd, "read-tree", commit, env=index)
+        if git_run(cwd, "apply", "--cached", input=patch, env=index).returncode != 0:
+            return None
+        proc = git_run(cwd, "cat-file", "blob", f":{path}", env=index)
+        return proc.stdout if proc.returncode == 0 else None
+
+
+def init_repo(path: Path) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    git(path.parent, "init", "--quiet", str(path))
+    return path
+
+
+def fetch_bundle(cwd: Path, bundle: Path) -> None:
+    git(cwd, "fetch", "--quiet", str(bundle), "refs/redline/*:refs/redline/*")
+
+
+def bundle_heads(cwd: Path, bundle: Path) -> list[str]:
+    out = git(cwd, "bundle", "list-heads", str(bundle))
+    return [line.split(" ", 1)[1] for line in out.splitlines() if line]
+
+
+def has_object(cwd: Path, sha: str) -> bool:
+    return git_run(cwd, "cat-file", "-e", sha).returncode == 0
+
+
+@dataclass
+class ReviewTree:
+    """The tree of one commit of a review ref, read as the plan lays it out."""
+
+    commit: str
+    files: dict[str, str]
+    review: dict
+    description: str | None
+    threads: dict[str, list[dict]] = field(default_factory=dict)
+    edits: dict[str, dict] = field(default_factory=dict)
+    patches: dict[str, str] = field(default_factory=dict)
+
+    def messages(self, thread: str) -> list[str]:
+        return [event["body"] for event in self.threads.get(thread, []) if event["type"] == "message"]
+
+    def thread_with(self, body: str) -> str:
+        found = [tid for tid in self.threads if body in self.messages(tid)]
+        assert len(found) == 1, f"{body!r} is in threads {found}, not in exactly one"
+        return found[0]
+
+
+def read_review(cwd: Path, number: int, rev: str | None = None) -> ReviewTree:
+    """The tree of review number's ref, or of rev, one of its commits; raises when there is no such commit."""
+    commit = commit_of(cwd, rev or f"refs/redline/{number}")
+    files = {path: git(cwd, "cat-file", "blob", blob) for path, blob in tree_files(cwd, commit).items()}
+    threads = {
+        path.removeprefix("threads/").removesuffix(".jsonl"): [json.loads(line) for line in text.splitlines() if line.strip()]
+        for path, text in files.items()
+        if path.startswith("threads/") and path.endswith(".jsonl")
+    }
+    edits = {
+        path.removeprefix("edits/").removesuffix(".json"): json.loads(text)
+        for path, text in files.items()
+        if path.startswith("edits/") and path.endswith(".json")
+    }
+    patches = {
+        path.removeprefix("edits/").removesuffix(".patch"): text
+        for path, text in files.items()
+        if path.startswith("edits/") and path.endswith(".patch")
+    }
+    review = json.loads(files["review.json"]) if "review.json" in files else {}
+    return ReviewTree(commit, files, review, files.get("PR.md"), threads, edits, patches)
+
+
+CLASHING_GIT = """#!{python}
+import os
+import subprocess
+import sys
+
+args = sys.argv[1:]
+if "update-ref" in args and not os.path.exists({marker!r}):
+    open({marker!r}, "x").close()
+    count = int(os.environ.get("GIT_CONFIG_COUNT", "0"))
+    rival_name = {{"GIT_CONFIG_COUNT": str(count + 1), f"GIT_CONFIG_KEY_{{count}}": "redline.cliuser", f"GIT_CONFIG_VALUE_{{count}}": {author!r}}}
+    env = dict(os.environ, PATH={path!r}, **rival_name)
+    subprocess.run(
+        [{python!r}, "-m", "redline", "reply", "conversation", {body!r}],
+        cwd={worktree!r},
+        env=env,
+        stdin=subprocess.DEVNULL,
+        check=True,
+    )
+os.execv({git!r}, [{git!r}, *args])
+"""
+
+
+def install_clashing_git(bin_dir: Path, *, worktree: Path, body_file: Path, author: str, marker: Path) -> None:
+    """Puts a git in bin_dir that, the first time it is asked to update a ref, lets a rival redline reply land first.
+
+    The rival runs with the real git, so the ref moves between the caller's read of the ref and its conditional update.
+    """
+    real_git = None
+    for folder in os.environ["PATH"].split(os.pathsep):
+        candidate = Path(folder) / "git"
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            real_git = str(candidate)
+            break
+    assert real_git is not None
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    wrapper = bin_dir / "git"
+    wrapper.write_text(
+        CLASHING_GIT.format(
+            python=sys.executable,
+            marker=str(marker),
+            path=os.environ["PATH"],
+            author=author,
+            body=str(body_file),
+            worktree=str(worktree),
+            git=real_git,
+        )
+    )
+    wrapper.chmod(0o755)

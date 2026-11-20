@@ -1,0 +1,585 @@
+"""Edits taken in by pull, suggestions applied, and pending edits withdrawn."""
+
+import time
+
+import pytest
+
+import gitfixtures as g
+from conftest import AGENT, NAMES, REVIEWER, WEBUSER, Server, git_config
+from redline import git as redline_git
+from redline import review
+
+TROUBLESHOOTING = (21, 22)
+LAST_PARAGRAPH = "The last paragraph ends the guide."
+
+
+def pending_edit(server, repo, path: str, text: str, commit: str | None = None) -> str:
+    server.act_ok(repo.name, 1, "direct", "edit", path=path, commit=commit or g.head(repo.worktree), text=text)
+    return [e["id"] for e in server.review(repo.name, 1)["edits"] if e["path"] == path][-1]
+
+
+def states(repo) -> dict[str, str]:
+    return {eid: edit["state"] for eid, edit in g.read_review(repo.root, 1).edits.items()}
+
+
+def in_worktree(repo, path: str) -> str:
+    return (repo.worktree / path).read_text()
+
+
+def patched_lines(repo, commit: str, patch: str, path: str) -> list[str]:
+    text = g.apply_patch(repo.root, commit, patch, path)
+    assert text is not None, f"the patch does not apply to {path} at {commit}"
+    return text.split("\n")
+
+
+def test_pull_from_a_subfolder_applies_the_edit_and_names_its_author(repo, redline, start_server, note):
+    g.commit_files(repo.worktree, {"sub/inner.txt": "inside\n"}, "Add a subfolder")
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    server = start_server(git_config(NAMES | {WEBUSER: "Ada Reviewer"}))
+    edit = pending_edit(server, repo, "doc.md", g.DOC_ON_BRANCH.replace(LAST_PARAGRAPH, "The last paragraph ends it."))
+    head = g.head(repo.worktree)
+
+    pulled = redline(repo.worktree / "sub", "pull")
+
+    assert pulled.status == 0, pulled.err
+    assert f"edit {edit} of doc.md by Ada Reviewer" in pulled.out
+    assert g.head(repo.worktree) == head
+    assert "The last paragraph ends it." in in_worktree(repo, "doc.md")
+    assert states(repo) == {edit: "taken"}
+    assert g.status(repo.worktree) == "M  doc.md\n"
+
+
+def test_pull_goes_oldest_first_past_an_edit_it_cannot_apply_and_stops_at_a_clash(repo, redline, server, note):
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    head = g.head(repo.worktree)
+    cannot = pending_edit(server, repo, "notes.txt", g.NOTES_ON_BRANCH + "epsilon\n")
+    time.sleep(1.1)
+    clashes = pending_edit(server, repo, "doc.md", g.DOC_ON_BRANCH.replace(LAST_PARAGRAPH, "Evert's last words."), head)
+    time.sleep(1.1)
+    later = pending_edit(server, repo, "calc.py", g.CALC_ON_BRANCH.replace("return a + b", "return sum((a, b))"), head)
+    g.commit_files(repo.worktree, {"notes.txt": None, "doc.md": g.DOC_ON_BRANCH.replace(LAST_PARAGRAPH, "The agent's last words.")}, "Drop the notes")
+    before = g.head(repo.worktree)
+
+    first = redline(repo.worktree, "pull")
+
+    assert first.status == 1
+    assert "notes.txt" in first.err and "doc.md" in first.err
+    assert states(repo) == {cannot: "pending", clashes: "taken", later: "pending"}
+    assert g.head(repo.worktree) == before
+    assert "<<<<<<<" in (repo.worktree / "doc.md").read_text()
+    assert (repo.worktree / "calc.py").read_text() == g.CALC_ON_BRANCH
+
+    g.write_files(repo.worktree, {"doc.md": g.DOC_ON_BRANCH.replace(LAST_PARAGRAPH, "Both last words.")})
+    g.git(repo.worktree, "add", "doc.md")
+    g.commit_staged(repo.worktree, "Resolve the clash")
+    second = redline(repo.worktree, "pull")
+
+    assert second.status == 1
+    assert states(repo) == {cannot: "pending", clashes: "taken", later: "taken"}
+    assert "sum((a, b))" in in_worktree(repo, "calc.py")
+    assert g.status(repo.worktree) == "M  calc.py\n"
+
+
+def test_pull_marks_taken_an_edit_the_branch_holds_already(repo, redline, server, note):
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    edited = g.NOTES_ON_BRANCH + "epsilon\n"
+    edit = pending_edit(server, repo, "notes.txt", edited)
+    agent = g.commit_files(repo.worktree, {"notes.txt": edited}, "Add a fifth note myself")
+
+    pulled = redline(repo.worktree, "pull")
+
+    assert pulled.status == 0, pulled.err
+    assert g.head(repo.worktree) == agent
+    assert states(repo) == {edit: "taken"}
+
+
+def test_pull_merges_through_the_base_file_the_review_keeps_after_the_commit_is_pruned(repo, redline, server, note):
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    edited = pending_edit(server, repo, "doc.md", g.DOC_ON_BRANCH.replace(LAST_PARAGRAPH, "The last paragraph ends it."))
+    lost = g.head(repo.worktree)
+    g.replace_last_commit(repo.worktree, {"doc.md": g.DOC_ON_BRANCH.replace("## Troubleshooting", "## When things go wrong")}, "Edit again, differently")
+    g.prune_unreachable(repo.root)
+    assert not g.has_object(repo.root, lost)
+
+    pulled = redline(repo.worktree, "pull")
+
+    assert pulled.status == 0, pulled.err
+    doc = in_worktree(repo, "doc.md")
+    assert "The last paragraph ends it." in doc and "## When things go wrong" in doc
+    assert states(repo) == {edited: "taken"}
+
+
+def test_pull_runs_no_hooks_and_takes_whitespace_as_it_was_written(repo, redline, server, note, tmp_path):
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    hook = repo.git_dir / "hooks" / "post-index-change"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text(f"#!/bin/sh\ntouch {tmp_path / 'hook-ran'}\n")
+    hook.chmod(0o755)
+    g.git(repo.root, "config", "apply.whitespace", "error")
+    edit = pending_edit(server, repo, "notes.txt", g.NOTES_ON_BRANCH + "trailing   \n")
+
+    pulled = redline(repo.worktree, "pull")
+
+    assert pulled.status == 0, pulled.err
+    assert in_worktree(repo, "notes.txt") == g.NOTES_ON_BRANCH + "trailing   \n"
+    assert not (tmp_path / "hook-ran").exists()
+    assert states(repo) == {edit: "taken"}
+
+
+def test_pull_runs_only_in_a_clean_worktree_of_the_review_branch(repo, redline, server, note):
+    second = g.branch_worktree(repo, "second", {"extra.txt": "extra\n"}, "Add an unrelated file")
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    edit = pending_edit(server, repo, "notes.txt", g.NOTES_ON_BRANCH + "epsilon\n")
+    (repo.worktree / "calc.py").write_text(g.CALC_ON_BRANCH + "# staged\n")
+    g.git(repo.worktree, "add", "calc.py")
+    heads = {path: g.head(path) for path in (repo.root, second, repo.worktree)}
+
+    refused = {path: redline(path, "pull", "-r", "1") for path in (repo.root, second, repo.worktree)}
+
+    assert {path: (r.status, bool(r.err.strip())) for path, r in refused.items()} == {path: (1, True) for path in refused}
+    assert {path: g.head(path) for path in heads} == heads
+    assert g.status(repo.worktree) == "M  calc.py\n"
+    assert states(repo) == {edit: "pending"}
+
+
+def test_pull_with_nothing_pending_writes_nothing(repo, redline, server, note):
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    ref_before = g.rev_parse(repo.root, "refs/redline/1")
+    head = g.head(repo.worktree)
+
+    pulled = redline(repo.worktree, "pull")
+
+    assert pulled.status == 0, pulled.err
+    assert "no pending edits" in pulled.out
+    assert g.rev_parse(repo.root, "refs/redline/1") == ref_before
+    assert g.head(repo.worktree) == head
+
+
+def test_a_withdrawn_edit_is_news_and_is_not_taken(repo, redline, server, note):
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    edit = pending_edit(server, repo, "notes.txt", g.NOTES_ON_BRANCH + "epsilon\n")
+    version = redline.version(repo.worktree)
+    head = g.head(repo.worktree)
+
+    withdrawn = server.act(repo.name, 1, "direct", "withdraw", edit=edit)
+    news = redline(repo.worktree, "wait", "-s", version, "-t", "5")
+    pulled = redline(repo.worktree, "pull")
+
+    assert withdrawn.ok, withdrawn.body
+    assert news.status == 0 and "withdrawn" in news.out
+    assert pulled.status == 0, pulled.err
+    assert g.head(repo.worktree) == head
+    assert states(repo) == {edit: "withdrawn"}
+    assert [e["state"] for e in server.review(repo.name, 1)["edits"]] == ["withdrawn"]
+
+
+def test_only_a_pending_edit_is_withdrawn(repo, redline, server, note):
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    taken = pending_edit(server, repo, "notes.txt", g.NOTES_ON_BRANCH + "epsilon\n")
+    redline.ok(repo.worktree, "pull")
+    ref_before = g.rev_parse(repo.root, "refs/redline/1")
+
+    statuses = [
+        server.act(repo.name, 1, mode, "withdraw", edit=eid).status
+        for mode in ("direct", "scratch")
+        for eid in (taken, "0123abcd", "../edits")
+    ]
+
+    assert statuses == [409, 404, 400, 409, 404, 400]
+    assert g.rev_parse(repo.root, "refs/redline/1") == ref_before
+    assert server.drafts(repo.name, 1) == []
+
+
+def test_a_drafted_withdraw_waits_for_post_all_and_leaves_an_edit_taken_meanwhile_taken(repo, redline, server, note):
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    taken = pending_edit(server, repo, "notes.txt", g.NOTES_ON_BRANCH + "epsilon\n")
+    server.act_ok(repo.name, 1, "scratch", "withdraw", edit=taken)
+    redline.ok(repo.worktree, "pull")
+    pending = pending_edit(server, repo, "calc.py", g.CALC_ON_BRANCH.replace("return a + b", "return sum((a, b))"))
+    server.act_ok(repo.name, 1, "scratch", "withdraw", edit=pending)
+    ref_before = g.rev_parse(repo.root, "refs/redline/1")
+
+    assert states(repo) == {taken: "taken", pending: "pending"}
+    posted = server.post_all(repo.name, 1, "comment")
+
+    assert posted.ok, posted.body
+    assert g.commit_info(repo.root, "refs/redline/1").parents == [ref_before]
+    assert states(repo) == {taken: "taken", pending: "withdrawn"}
+    assert server.drafts(repo.name, 1) == []
+
+
+def test_apply_on_a_thread_that_moved_edits_the_head_where_the_thread_sits_now(repo, redline, server, note):
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    written_on = g.head(repo.worktree)
+    tid = server.new_thread(repo.name, 1, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=written_on, body="```suggestion\nIt fails loudly.\n```")
+    head = g.commit_files(repo.worktree, {"doc.md": "A new first line.\n" + g.DOC_ON_BRANCH}, "Add a first line")
+    assert server.thread(repo.name, 1, tid)["position"] == {"startLine": 22, "endLine": 23}
+
+    applied = server.act(repo.name, 1, "direct", "apply", thread=tid, message=0)
+
+    assert applied.ok, applied.body
+    review = g.read_review(repo.root, 1)
+    (edit,) = review.edits
+    assert applied.json["edit"] == edit
+    assert review.edits[edit]["commit"] == head
+    assert patched_lines(repo, head, review.patches[edit], "doc.md")[21:23] == ["It fails loudly.", ""]
+    redline.ok(repo.worktree, "pull")
+    lines = in_worktree(repo, "doc.md").split("\n")
+    assert lines[0] == "A new first line."
+    assert lines[21:23] == ["It fails loudly.", ""]
+
+
+def test_apply_replaces_a_last_line_without_a_newline_and_removes_lines_for_an_empty_suggestion(repo, redline, server, note):
+    g.commit_files(repo.worktree, {"bare.txt": "one\ntwo\nthree"}, "Add a file without a final newline")
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    head = g.head(repo.worktree)
+    last = server.new_thread(repo.name, 1, path="bare.txt", side="new", lines=(3, 3), commit=head, body="```suggestion\nTHREE\n```")
+    middle = server.new_thread(repo.name, 1, path="bare.txt", side="new", lines=(2, 2), commit=head, body="Drop it.\n\n```suggestion\n```")
+
+    for tid in (last, middle):
+        server.act_ok(repo.name, 1, "direct", "apply", thread=tid, message=0)
+
+    review = g.read_review(repo.root, 1)
+    patched = sorted((g.apply_patch(repo.root, head, patch, "bare.txt") for patch in review.patches.values()), key=str)
+    assert patched == ["one\nthree", "one\ntwo\nTHREE"]
+
+
+def test_apply_is_refused_where_no_one_suggestion_fits(repo, redline, server, note):
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    head = g.head(repo.worktree)
+    base = g.merge_base(repo.root, "main", "feature")
+    version = g.rev_parse(repo.root, "refs/redline/1")
+    block = "```suggestion\nNew words.\n```"
+    threads = {
+        "outdated": server.new_thread(repo.name, 1, path="doc.md", side="new", lines=(17, 17), commit=head, body=f"Outdated.\n\n{block}"),
+        "old side": server.new_thread(repo.name, 1, path="doc.md", side="old", lines=(16, 16), commit=base, body=f"Removed.\n\n{block}"),
+        "description": server.new_thread(repo.name, 1, path=None, side="new", lines=(1, 1), commit=version, body=f"Retitle.\n\n{block}"),
+        "plain": server.new_thread(repo.name, 1, path="calc.py", side="new", lines=(13, 13), commit=head, body="No suggestion."),
+        "two": server.new_thread(repo.name, 1, path="calc.py", side="new", lines=(12, 12), commit=head, body=f"{block}\n\n{block}"),
+        "same": server.new_thread(repo.name, 1, path="notes.txt", side="new", lines=(4, 4), commit=head, body="```suggestion\ndelta\n```"),
+    }
+    g.commit_files(repo.worktree, {"doc.md": g.DOC_ON_BRANCH.replace(LAST_PARAGRAPH, "Reworded by the agent.")}, "Reword")
+    ref_before = g.rev_parse(repo.root, "refs/redline/1")
+
+    statuses = {name: server.act(repo.name, 1, "direct", "apply", thread=tid, message=0).status for name, tid in threads.items()}
+    statuses |= {
+        "the conversation": server.act(repo.name, 1, "direct", "apply", thread="conversation", message=0).status,
+        "an unknown thread": server.act(repo.name, 1, "direct", "apply", thread="0123abcd", message=0).status,
+        "a message past the last": server.act(repo.name, 1, "scratch", "apply", thread=threads["plain"], message=1).status,
+    }
+    statuses |= {f"message {value!r}": server.act(repo.name, 1, "scratch", "apply", thread=threads["plain"], message=value).status for value in (True, -1, "0", 0.0)}
+
+    assert statuses == {
+        "outdated": 400,
+        "old side": 400,
+        "description": 400,
+        "plain": 400,
+        "two": 400,
+        "same": 400,
+        "the conversation": 400,
+        "an unknown thread": 404,
+        "a message past the last": 404,
+        "message True": 400,
+        "message -1": 400,
+        "message '0'": 400,
+        "message 0.0": 400,
+    }
+    assert g.rev_parse(repo.root, "refs/redline/1") == ref_before
+    assert server.drafts(repo.name, 1) == []
+
+
+def test_a_drafted_apply_reaches_git_at_post_all_with_its_edit(repo, redline, server, note):
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    head = g.head(repo.worktree)
+    tid = server.new_thread(repo.name, 1, path="calc.py", side="new", lines=(13, 13), commit=head, body="```suggestion\n    return sum(values) / max(len(values), 1)\n```")
+    ref_before = g.rev_parse(repo.root, "refs/redline/1")
+
+    drafted = server.act(repo.name, 1, "scratch", "apply", thread=tid, message=0)
+
+    assert drafted.ok, drafted.body
+    assert g.rev_parse(repo.root, "refs/redline/1") == ref_before
+    assert [(d["kind"], d["thread"], d["message"]) for d in server.drafts(repo.name, 1)] == [("apply", tid, 0)]
+    server.post_all(repo.name, 1, "comment").expect_ok()
+    review = g.read_review(repo.root, 1)
+    assert g.commit_info(repo.root, "refs/redline/1").parents == [ref_before]
+    assert [e["type"] for e in review.threads[tid]] == ["open", "message", "apply"]
+    (edit,) = review.edits.values()
+    assert (edit["path"], edit["state"], edit["commit"]) == ("calc.py", "pending", head)
+
+
+def test_apply_and_withdraw_are_refused_on_a_finished_review(repo, redline, server, note):
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    head = g.head(repo.worktree)
+    tid = server.new_thread(repo.name, 1, path="notes.txt", side="new", lines=(4, 4), commit=head, body="```suggestion\nDELTA\n```")
+    edit = pending_edit(server, repo, "calc.py", g.CALC_ON_BRANCH.replace("return a + b", "return sum((a, b))"))
+    server.close(repo.name, 1).expect_ok()
+    ref_before = g.rev_parse(repo.root, "refs/redline/1")
+
+    statuses = [
+        server.act(repo.name, 1, "direct", "apply", thread=tid, message=0).status,
+        server.act(repo.name, 1, "direct", "withdraw", edit=edit).status,
+        server.act(repo.name, 1, "direct", "thread", anchor=Server.anchor("notes.txt", "new", (1, 1), head), body="Late.").status,
+    ]
+    pulled = redline(repo.worktree, "pull")
+
+    assert statuses == [409, 409, 409]
+    assert pulled.status == 1 and pulled.err.strip()
+    assert g.rev_parse(repo.root, "refs/redline/1") == ref_before
+    assert g.head(repo.worktree) == head
+
+
+def test_taking_an_edit_no_longer_pending_adds_no_commit(repo, redline, server, note):
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    edit = pending_edit(server, repo, "notes.txt", g.NOTES_ON_BRANCH + "epsilon\n")
+    server.act_ok(repo.name, 1, "direct", "withdraw", edit=edit)
+    ref_before = g.rev_parse(repo.root, "refs/redline/1")
+
+    ends = review.take(repo.git_dir.resolve(), 1, AGENT, edit)
+
+    assert ends == "withdrawn"
+    assert g.rev_parse(repo.root, "refs/redline/1") == ref_before
+    assert states(repo) == {edit: "withdrawn"}
+
+
+def test_a_suggestion_is_applied_once(repo, redline, server, note):
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    head = g.head(repo.worktree)
+    tid = server.new_thread(repo.name, 1, path="notes.txt", side="new", lines=(4, 4), commit=head, body="```suggestion\nDELTA\n```")
+    other = server.new_thread(repo.name, 1, path="calc.py", side="new", lines=(13, 13), commit=head, body="```suggestion\n    return 0\n```")
+
+    first = server.act(repo.name, 1, "direct", "apply", thread=tid, message=0)
+    again = server.act(repo.name, 1, "direct", "apply", thread=tid, message=0)
+    drafted = [server.act(repo.name, 1, "scratch", "apply", thread=other, message=0) for _ in range(2)]
+
+    assert (first.status, again.status) == (200, 409)
+    assert len(g.read_review(repo.root, 1).edits) == 1
+    assert [d.status for d in drafted] == [200, 200]
+    assert drafted[1].json["replaced"] == drafted[0].json["id"]
+    assert [d["id"] for d in server.drafts(repo.name, 1)] == [drafted[1].json["id"]]
+
+
+def test_pull_takes_edits_in_whatever_signing_the_repo_asks_for(repo, redline, server, note):
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    first = pending_edit(server, repo, "notes.txt", g.NOTES_ON_BRANCH + "epsilon\n")
+    head = g.head(repo.worktree)
+    g.git(repo.root, "config", "commit.gpgSign", "true")
+    g.git(repo.root, "config", "gpg.program", "false")
+
+    pulled = redline(repo.worktree, "pull")
+
+    assert pulled.status == 0, pulled.err
+    assert g.head(repo.worktree) == head
+    assert in_worktree(repo, "notes.txt") == g.NOTES_ON_BRANCH + "epsilon\n"
+    assert states(repo) == {first: "taken"}
+
+
+def test_pull_says_so_when_an_edit_is_withdrawn_while_it_is_taken_in(repo, redline, server, note, monkeypatch):
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    edit = pending_edit(server, repo, "notes.txt", g.NOTES_ON_BRANCH + "epsilon\n")
+    git_dir = repo.git_dir.resolve()
+    real = redline_git.apply_three_way
+
+    def withdrawn_meanwhile(*args, **kwargs):
+        applied = real(*args, **kwargs)
+        review.act(git_dir, 1, REVIEWER, "withdraw", {"kind": "withdraw", "edit": edit})
+        return applied
+
+    monkeypatch.setattr(redline_git, "apply_three_way", withdrawn_meanwhile)
+
+    (outcome,) = review.pull(git_dir, repo.worktree, 1, AGENT)
+
+    assert (outcome["outcome"], outcome["state"]) == ("taken", "withdrawn")
+    assert in_worktree(repo, "notes.txt") == g.NOTES_ON_BRANCH + "epsilon\n"
+    assert states(repo) == {edit: "withdrawn"}
+
+
+def test_post_all_applies_no_suggestion_applied_since_it_was_drafted(repo, redline, server, note):
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    head = g.head(repo.worktree)
+    tid = server.new_thread(repo.name, 1, path="notes.txt", side="new", lines=(4, 4), commit=head, body="```suggestion\nDELTA\n```")
+    server.act_ok(repo.name, 1, "scratch", "apply", thread=tid, message=0)
+    server.act_ok(repo.name, 1, "direct", "apply", thread=tid, message=0)
+
+    server.post_all(repo.name, 1, "comment").expect_ok()
+
+    review_tree = g.read_review(repo.root, 1)
+    assert len(review_tree.edits) == 1
+    assert [e["type"] for e in review_tree.threads[tid]].count("apply") == 1
+
+
+@pytest.mark.parametrize(("data", "kept"), [("one\ntwo", "one\n"), ("one\r\ntwo", "one\r\n"), ("one\ntwo\n", "one\n")])
+def test_removing_the_last_line_keeps_the_line_before_it_as_it_was(repo, redline, server, note, data, kept):
+    g.commit_files(repo.worktree, {"bare.txt": "placeholder\n"}, "Add a file")
+    (repo.worktree / "bare.txt").write_bytes(data.encode())
+    g.git(repo.worktree, "add", "bare.txt")
+    g.commit_staged(repo.worktree, "Give the file its bytes")
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    tid = server.new_thread(repo.name, 1, path="bare.txt", side="new", lines=(2, 2), commit=g.head(repo.worktree), body="Drop it.\n\n```suggestion\n```")
+    git_dir = repo.git_dir.resolve()
+
+    current = review.load(git_dir, 1)
+    edit = review.suggested_edit(git_dir, current, current.files, {"thread": tid, "message": 0})
+
+    assert edit["text"] == kept
+
+
+def test_pull_takes_edits_in_the_order_they_were_made_whatever_their_ids(repo, redline, note, monkeypatch):
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    git_dir = repo.git_dir.resolve()
+    head = g.head(repo.worktree)
+    ids = iter(["ffffffff", "00000000"])
+    monkeypatch.setattr(review, "fresh_id", lambda taken: next(ids))
+    monkeypatch.setattr(review, "now", lambda: "2026-11-19T12:00:00+00:00")
+    edits = {
+        "doc.md": g.DOC_ON_BRANCH.replace("The last paragraph ends the guide.", "Evert's last words."),
+        "calc.py": g.CALC_ON_BRANCH.replace("return a + b", "return sum((a, b))"),
+    }
+    for path, text in edits.items():
+        review.act(git_dir, 1, REVIEWER, "edit", {"kind": "edit", "path": path, "commit": head, "text": text})
+    g.commit_files(repo.worktree, {"doc.md": g.DOC_ON_BRANCH.replace("The last paragraph ends the guide.", "The agent's last words.")}, "Reword")
+
+    pulled = redline(repo.worktree, "pull")
+
+    assert pulled.status == 1
+    assert states(repo) == {"ffffffff": "taken", "00000000": "pending"}
+    assert [e["seq"] for e in sorted(g.read_review(repo.root, 1).edits.values(), key=lambda e: e["path"])] == [2, 1]
+
+
+def test_a_merge_is_made_again_when_the_branch_moves_during_it(repo, redline, note, monkeypatch):
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    git_dir = repo.git_dir.resolve()
+    main_before = g.rev_parse(repo.root, "main")
+    real = redline_git.update_refs
+    moved: list[str] = []
+
+    def branch_moves_first(*args, **kwargs) -> None:
+        if not moved:
+            moved.append(g.commit_files(repo.worktree, {"late.txt": "late\n"}, "A late commit"))
+        real(*args, **kwargs)
+
+    monkeypatch.setattr(redline_git, "update_refs", branch_moves_first)
+
+    review.merge(git_dir, 1, REVIEWER)
+
+    assert g.commit_info(repo.root, "main").parents == [main_before, moved[0]]
+    assert g.read_review(repo.root, 1).review["mergedHead"] == moved[0]
+
+
+@pytest.mark.parametrize("operation", ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer"])
+def test_pull_refuses_while_another_git_operation_is_in_progress(repo, redline, server, note, operation):
+    g.create_branch(repo.root, "other", "main")
+    g.commit_on_main(repo, {"other.txt": "other\n"}, "Add a file on another branch", branch="other")
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    edit = pending_edit(server, repo, "notes.txt", g.NOTES_ON_BRANCH + "epsilon\n")
+    head = g.head(repo.worktree)
+    marker = g.own_git_dir(repo.worktree) / operation
+    if operation == "MERGE_HEAD":
+        g.start_merge(repo.worktree, "other")
+    elif operation in ("CHERRY_PICK_HEAD", "REVERT_HEAD"):
+        marker.write_text(head + "\n")
+    else:
+        marker.mkdir()
+    assert g.status(repo.worktree) == ""
+
+    refused = redline(repo.worktree, "pull")
+
+    assert refused.status == 1 and operation in refused.err
+    assert marker.exists()
+    assert g.head(repo.worktree) == head
+    assert states(repo) == {edit: "pending"}
+
+
+@pytest.mark.parametrize("then", ["commit", "discard"])
+def test_a_pull_interrupted_before_it_marks_the_edit_taken_is_finished_by_the_next_pull(repo, redline, server, note, monkeypatch, then):
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    edit = pending_edit(server, repo, "notes.txt", g.NOTES_ON_BRANCH + "epsilon\n")
+    head = g.head(repo.worktree)
+    real = review.take
+
+    def interrupted(*args, **kwargs) -> str:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(review, "take", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        review.pull(repo.git_dir.resolve(), repo.worktree, 1, AGENT)
+    monkeypatch.setattr(review, "take", real)
+    assert g.status(repo.worktree) == "M  notes.txt\n"
+    assert states(repo) == {edit: "pending"}
+
+    if then == "commit":
+        own = g.commit_staged(repo.worktree, "Commit what the pull staged")
+    else:
+        g.discard_changes(repo.worktree, "notes.txt")
+    pulled = redline(repo.worktree, "pull")
+
+    assert pulled.status == 0, pulled.err
+    assert states(repo) == {edit: "taken"}
+    assert in_worktree(repo, "notes.txt") == g.NOTES_ON_BRANCH + "epsilon\n"
+    assert g.head(repo.worktree) == (own if then == "commit" else head)
+    assert g.status(repo.worktree) == ("" if then == "commit" else "M  notes.txt\n")
+
+
+@pytest.mark.parametrize("mode", ["direct", "scratch"])
+def test_a_thread_that_followed_its_lines_through_a_rebase_can_be_applied(repo, redline, server, note, mode):
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    written_on = g.head(repo.worktree)
+    tid = server.new_thread(repo.name, 1, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=written_on, body="```suggestion\nIt fails loudly.\n```")
+    g.commit_on_main(repo, {"doc.md": g.DOC.replace("# Field guide\n", "# The field guide\n\nVersion two.\n")}, "Retitle the guide")
+    rebased = g.rebase(repo.worktree, "main")
+    assert server.thread(repo.name, 1, tid)["position"] == {"startLine": 23, "endLine": 24}
+
+    applied = server.act(repo.name, 1, mode, "apply", thread=tid, message=0)
+    if mode == "scratch":
+        server.post_all(repo.name, 1, "comment").expect_ok()
+
+    assert applied.ok, applied.body
+    review = g.read_review(repo.root, 1)
+    (edit,) = review.edits.values()
+    assert (edit["commit"], edit["state"]) == (rebased, "pending")
+    (patch,) = review.patches.values()
+    assert patched_lines(repo, rebased, patch, "doc.md")[:4] == ["# The field guide", "", "Version two.", ""]
+    assert patched_lines(repo, rebased, patch, "doc.md")[22:24] == ["It fails loudly.", ""]
+    assert [e["type"] for e in review.threads[tid]][-1] == "apply"
+
+
+def test_a_drafted_apply_posts_the_edit_it_made_when_it_was_drafted(repo, redline, server, note):
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    written_on = g.head(repo.worktree)
+    tid = server.new_thread(repo.name, 1, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=written_on, body="```suggestion\nIt fails loudly.\n```")
+    server.act_ok(repo.name, 1, "scratch", "apply", thread=tid, message=0)
+    g.commit_files(repo.worktree, {"doc.md": g.DOC_ON_BRANCH.replace("and exits with a status", "and exits, with a status")}, "Reword a line")
+    assert server.thread(repo.name, 1, tid)["outdated"] is True
+
+    server.post_all(repo.name, 1, "comment").expect_ok()
+
+    review = g.read_review(repo.root, 1)
+    (edit,) = review.edits.values()
+    (patch,) = review.patches.values()
+    assert edit["commit"] == written_on
+    assert patched_lines(repo, written_on, patch, "doc.md")[20:22] == ["It fails loudly.", ""]
+
+
+def test_drafts_post_after_the_commit_they_were_made_on_is_pruned(repo, redline, server, note):
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    written_on = g.head(repo.worktree)
+    suggested = server.new_thread(repo.name, 1, path="calc.py", side="new", lines=(13, 13), commit=written_on, body="```suggestion\n    return 0\n```")
+    server.act_ok(repo.name, 1, "scratch", "thread", anchor=Server.anchor("doc.md", "new", TROUBLESHOOTING, written_on), body="A drafted thread.")
+    server.act_ok(repo.name, 1, "scratch", "edit", path="notes.txt", commit=written_on, text=g.NOTES_ON_BRANCH + "epsilon\n")
+    server.act_ok(repo.name, 1, "scratch", "apply", thread=suggested, message=0)
+    g.replace_last_commit(repo.worktree, {"extra.txt": "extra\n"}, "Edit the guide, the calculator and the notes, and add a file")
+    g.prune_unreachable(repo.root)
+    assert not g.has_object(repo.root, written_on)
+
+    posted = server.post_all(repo.name, 1, "comment")
+
+    assert posted.ok, posted.body
+    review = g.read_review(repo.root, 1)
+    tid = review.thread_with("A drafted thread.")
+    assert (review.threads[tid][0]["anchor"]["commit"], review.threads[tid][0]["lines"]) == (written_on, g.DOC_ON_BRANCH.splitlines()[20:22])
+    assert server.thread(repo.name, 1, tid)["outdated"] is True
+    assert sorted((e["path"], e["commit"], e["state"]) for e in review.edits.values()) == [("calc.py", written_on, "pending"), ("notes.txt", written_on, "pending")]
+    assert {review.files[f"edits/{eid}.base"] for eid in review.edits} == {g.CALC_ON_BRANCH, g.NOTES_ON_BRANCH}
+    redline.ok(repo.worktree, "pull")
+    assert in_worktree(repo, "notes.txt") == g.NOTES_ON_BRANCH + "epsilon\n"
+    assert in_worktree(repo, "calc.py").split("\n")[12] == "    return 0"
+    assert server.drafts(repo.name, 1) == []

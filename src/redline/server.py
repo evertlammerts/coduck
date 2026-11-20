@@ -1,0 +1,225 @@
+"""The review server: a JSON API over the review refs of every registered repo, and the review page."""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlsplit
+
+from redline import review
+
+LOG = logging.getLogger("redline")
+PAGE = Path(__file__).resolve().parent / "page"
+HOSTS = ("localhost", "127.0.0.1")
+MAX_BODY = 64 * 1024 * 1024
+IDLE_SECONDS = 30
+COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
+
+
+class Failure(Exception):
+    def __init__(self, status: int, reason: str) -> None:
+        super().__init__(reason)
+        self.status = status
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "redline"
+    timeout = IDLE_SECONDS
+
+    def do_GET(self) -> None:
+        self.respond("GET")
+
+    def do_POST(self) -> None:
+        self.respond("POST")
+
+    def do_PUT(self) -> None:
+        self.respond("PUT")
+
+    def do_DELETE(self) -> None:
+        self.respond("DELETE")
+
+    def log_request(self, code: int | str = "-", size: int | str = "-") -> None:
+        pass
+
+    def respond(self, method: str) -> None:
+        try:
+            length = self.content_length()
+            try:
+                self.check(method)
+            except Failure:
+                # A body left unread makes closing the connection reset it under the client, before it reads the refusal.
+                if length is not None and length <= MAX_BODY:
+                    self.rfile.read(length)
+                raise
+            if length is None:
+                raise Failure(400, "a request carries at most one Content-Length, and it is a number")
+            if length > MAX_BODY:
+                raise Failure(413, f"a request body may hold at most {MAX_BODY} bytes")
+            data = self.rfile.read(length)
+            if len(data) != length:
+                raise Failure(400, "the request body is shorter than its Content-Length")
+            kind, body = self.route(method, data)
+            status = 200
+        except TimeoutError:
+            raise
+        except Failure as failure:
+            status, kind, body = failure.status, "application/json", error(failure)
+        except review.NotFound as failure:
+            status, kind, body = 404, "application/json", error(failure)
+        except review.Malformed as failure:
+            status, kind, body = 400, "application/json", error(failure)
+        except review.Refused as failure:
+            status, kind, body = 409, "application/json", error(failure)
+        except Exception as failure:
+            LOG.exception("%s %s failed", method, self.path)
+            status, kind, body = 500, "application/json", error(failure)
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def content_length(self) -> int | None:
+        """The body's length, or None when the length fields are not one number."""
+        lengths = self.headers.get_all("Content-Length") or ["0"]
+        if len(lengths) != 1 or not lengths[0].isascii() or not lengths[0].isdigit():
+            return None
+        return int(lengths[0])
+
+    def check(self, method: str) -> None:
+        """Rule 9: only pages of this server may reach it, and only they can make a write."""
+        port = self.connection.getsockname()[1]
+        hosts = self.headers.get_all("Host") or []
+        if len(hosts) != 1 or hosts[0].lower() not in {f"{host}:{port}" for host in HOSTS}:
+            raise Failure(403, "the Host header must name this server")
+        if method != "GET" and self.headers.get("X-Redline") != "1":
+            raise Failure(403, "a write must carry the header X-Redline: 1")
+
+    def route(self, method: str, data: bytes) -> tuple[str, bytes]:
+        url = urlsplit(self.path)
+        parts = [unquote(part) for part in url.path.split("/")[1:]]
+        match method, parts:
+            case "GET", [""]:
+                return static(["index.html"])
+            case "GET", ["r", _, number] if number.isascii() and number.isdigit():
+                return static(["index.html"])
+            case "GET", ["static", *rest]:
+                return static(rest)
+            case "GET", ["api", "reviews"]:
+                return reply(review.listing())
+            case "GET", ["api", "reviews", repo, number]:
+                return reply(review.review_view(repo, review_number(number)))
+            case "GET", ["api", "reviews", repo, number, "version"]:
+                return reply(review.version_view(repo, review_number(number)))
+            case "GET", ["api", "reviews", repo, number, "file"]:
+                query = parse_qs(url.query, keep_blank_values=True)
+                if any(not value or "\0" in value for values in query.values() for value in values):
+                    raise Failure(400, "a query value is empty or holds a NUL")
+                paths = query.get("path", [])
+                if len(paths) != 1:
+                    raise Failure(400, "name one file with ?path=")
+                return reply(review.file_view(repo, review_number(number), paths[0], span_of(query)))
+            case "POST", ["api", "reviews", repo, number, "actions"]:
+                fields = json_object(data)
+                mode = fields.pop("mode", None)
+                if mode not in ("direct", "scratch"):
+                    raise Failure(400, "an action's mode is direct or scratch")
+                git_dir, n, action = review.find_repo(repo), review_number(number), review.action_of(fields)
+                if mode == "scratch":
+                    return reply(review.add_draft(git_dir, n, review.webuser(git_dir), action))
+                return reply(review.act(git_dir, n, review.webuser(git_dir), action["kind"], action))
+            case "PUT", ["api", "reviews", repo, number, "drafts", draft]:
+                action = review.action_of(json_object(data))
+                git_dir = review.find_repo(repo)
+                return reply(review.change_draft(git_dir, review_number(number), review.webuser(git_dir), draft, action))
+            case "DELETE", ["api", "reviews", repo, number, "drafts", draft]:
+                review.drop_draft(review.find_repo(repo), review_number(number), draft)
+                return reply({})
+            case "POST", ["api", "reviews", repo, number, "post"]:
+                fields = json_object(data)
+                verdict, summary = fields.pop("verdict", None), fields.pop("summary", None)
+                if fields or verdict not in review.VERDICTS:
+                    raise Failure(400, "Post all takes a verdict, approve or comment, and an optional summary")
+                summary = None if summary is None else review.text_of(summary, "summary")
+                git_dir = review.find_repo(repo)
+                return reply(review.post_all(git_dir, review_number(number), review.webuser(git_dir), verdict, summary))
+            case "POST", ["api", "reviews", repo, number, ("merge" | "close") as finish]:
+                if json_object(data):
+                    raise Failure(400, f"a {finish} takes an empty JSON object")
+                git_dir, n = review.find_repo(repo), review_number(number)
+                return reply((review.merge if finish == "merge" else review.close)(git_dir, n, review.webuser(git_dir)))
+            case "POST", ["api", "reviews", repo, number, "base"]:
+                fields = json_object(data)
+                if set(fields) != {"base"}:
+                    raise Failure(400, "a change of base takes the base, the short or full name of a branch")
+                base = review.text_of(fields["base"], "base")
+                if not base or "\0" in base:
+                    raise Failure(400, "the base is the short or full name of a branch")
+                git_dir = review.find_repo(repo)
+                return reply(review.change_base(git_dir, review_number(number), review.webuser(git_dir), base))
+            case "DELETE", ["api", "repos", repo]:
+                review.unregister(repo)
+                return reply({})
+        raise Failure(404, f"nothing at {method} {url.path}")
+
+
+def review_number(text: str) -> int:
+    if not text.isascii() or not text.isdigit():
+        raise Failure(404, f"not a review number: {text}")
+    return int(text)
+
+
+def span_of(query: dict[str, list[str]]) -> review.Span | None:
+    """The merge base and head a page read the review at, so that its file views match that reading."""
+    if "mergeBase" not in query and "head" not in query:
+        return None
+    start, head = query.get("mergeBase", []), query.get("head", [])
+    if len(start) != 1 or len(head) != 1 or not all(COMMIT.fullmatch(sha) for sha in start + head):
+        raise Failure(400, "name a commit each with mergeBase= and head=")
+    return review.Span(start[0], head[0])
+
+
+def json_object(data: bytes) -> dict:
+    try:
+        found = json.loads(data)
+    except (ValueError, RecursionError):
+        found = None
+    if not isinstance(found, dict):
+        raise Failure(400, "the request body must be a JSON object")
+    return found
+
+
+def error(failure: Exception) -> bytes:
+    return json.dumps({"error": str(failure)}).encode()
+
+
+def reply(data: object) -> tuple[str, bytes]:
+    return "application/json", json.dumps(data).encode()
+
+
+def static(parts: list[str]) -> tuple[str, bytes]:
+    try:
+        path = PAGE.joinpath(*parts).resolve()
+    except ValueError:
+        path = PAGE
+    if not path.is_relative_to(PAGE) or not path.is_file():
+        raise Failure(404, f"no page file {'/'.join(parts)}")
+    return TYPES.get(path.suffix, "application/octet-stream"), path.read_bytes()
+
+
+def serve(port: int) -> None:
+    httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    httpd.daemon_threads = True
+    print(f"listening on http://127.0.0.1:{httpd.server_port}/", flush=True)
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        print("stopped", file=sys.stderr)
+    finally:
+        httpd.server_close()

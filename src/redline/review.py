@@ -1538,3 +1538,14 @@ def file_view(name: str, number: int, path: str, at: Span | None = None) -> dict
         "newText": None if new is None else new.decode(errors="replace"),
         "hunks": parse_hunks(git.patch(git_dir, between.start, between.head, path)),
     }
+
+
+def blob_view(name: str, number: int, path: str) -> dict:
+    """Any file of the review's branch head, read whole."""
+    path = path_of(path)
+    git_dir = find_repo(name)
+    head = span(git_dir, load(git_dir, number).review).head
+    data = git.read_blobs(git_dir, [f"{head}:{path}"])[0] if head else None
+    if data is None:
+        raise NotFound(f"no such file at the head: {path}")
+    return {"path": path, "head": head, "language": language_of(path), "text": None if is_binary(data) else data.decode(errors="replace")}

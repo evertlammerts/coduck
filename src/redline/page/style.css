@@ -2271,6 +2271,12 @@ button.rl-apply:hover {
   text-decoration: underline;
 }
 
+.rl-nolink::after {
+  content: " (" attr(data-note) ")";
+  color: #6a737d;
+  font-size: 0.85em;
+}
+
 .hovertool {
   position: absolute;
   z-index: 4;

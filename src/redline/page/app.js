@@ -28,6 +28,7 @@
     number: null,
     rv: null,
     files: [],
+    blob: null,
     tab: "overview",
     treeOpen: true,
     menu: null,
@@ -94,6 +95,7 @@
   const baseRef = (ref) => `<code class="ref" data-rl="base" data-remote="${isRemote(ref)}"${isRemote(ref) ? ' title="A remote tracking branch, as the last fetch left it"' : ""}>${esc(shortRef(ref))}</code>`;
   const reviewUrl = (repo, n) => `/r/${encodeURIComponent(repo)}/${n}`;
   const apiUrl = (repo, n) => `/api/reviews/${encodeURIComponent(repo)}/${n}`;
+  const blobUrl = (path) => `${reviewUrl(S.repo, S.number)}/blob/${path.split("/").map(encodeURIComponent).join("/")}`;
   const fileIndex = (path) => S.files.findIndex((f) => f.path === path);
   const fileOf = (path) => S.files.find((f) => f.path === path);
   const isMd = (f) => f.language === "markdown" && f.newText != null;
@@ -210,7 +212,7 @@
 
   function msgHtml(m, o) {
     const when = o.draft ? '<span class="lbl lbl-draft">Draft</span>' : `<time datetime="${esc(m.at)}" title="${esc(fmtDate(m.at))}">${R.relTime(m.at)}</time>`;
-    const body = R.renderBody(m.body, o.lines || [], { canApply: o.canApply, applied: o.applied });
+    const body = R.renderBody(m.body, o.lines || [], { canApply: o.canApply, applied: o.applied, doc: o.doc });
     const mi = o.index == null ? "" : ` data-mi="${o.index}"`;
     return `<div class="msg ${isHuman(m.author) ? "human" : "agent"}${o.draft ? " pending" : ""}"${mi}>${avatar(m.author)}<div class="msg-main"><div class="msg-head"><span class="who">${esc(m.author)}</span>${agentTag(m.author)}${when}${o.tools || ""}</div><div class="msg-body prose">${body}</div></div></div>`;
   }
@@ -264,14 +266,14 @@
         if (e.type !== "message") return ["resolve", "reopen", "apply"].includes(e.type) ? stateEventHtml(e) : "";
         index += 1;
         const state = applyState(t, index, e.body);
-        return msgHtml(e, { lines, index, canApply: state === "open", applied: state === "applied" });
+        return msgHtml(e, { lines, index, canApply: state === "open", applied: state === "applied", doc: placeOf(t.anchor) });
       })
       .join("");
     const drafted = replies
       .map((d) => {
         const c = S.comp.get(`draft:${d.id}`);
         if (c) return `<div class="msg-edit">${composerHtml(c)}</div>`;
-        return msgHtml({ author: S.rv.reviewer, body: d.body }, { lines, draft: true, tools: draftTools(d.id) });
+        return msgHtml({ author: S.rv.reviewer, body: d.body }, { lines, draft: true, tools: draftTools(d.id), doc: placeOf(t.anchor) });
       })
       .join("");
     const pendingWhat = (d) => (d.kind === "apply" ? `Applies the suggestion of message ${d.message + 1} as a pending edit` : `${d.kind === "resolve" ? "Resolves" : "Reopens"} the thread`);
@@ -301,7 +303,7 @@
     const note = d.position ? "New thread, held until you post" : `New thread on ${lineWords(d.anchor.startLine, d.anchor.endLine)} at <code>${esc(short(d.anchor.commit))}</code>, which have changed since`;
     const head = `<div class="th-head static"><span class="th-loc">${locLabel(d.anchor.side, at.startLine, at.endLine)}</span><span class="lbl lbl-draft">Draft</span><span class="th-note">${note}</span></div>`;
     const lines = draftContext(d).lines;
-    const body = c ? `<div class="msg-edit">${composerHtml(c)}</div>` : `<div class="th-msgs">${msgHtml({ author: S.rv.reviewer, body: d.body }, { lines, draft: true, tools: draftTools(d.id) })}</div>`;
+    const body = c ? `<div class="msg-edit">${composerHtml(c)}</div>` : `<div class="th-msgs">${msgHtml({ author: S.rv.reviewer, body: d.body }, { lines, draft: true, tools: draftTools(d.id), doc: placeOf(d.anchor) })}</div>`;
     return `<div class="thread draft" data-rl="draft" data-draft="${esc(d.id)}" data-nav-thread>${head}${body}</div>`;
   }
 
@@ -338,13 +340,22 @@
     return `<div class="cmp-ctx">${c.place == null ? "Description, " : ""}${locLabel(a.side, a.startLine, a.endLine)} at <code>${esc(short(a.commit))}</code></div><div class="od-src cmp-quote">${rows}</div>`;
   }
 
+  // The file a comment's thread is on, whose folder the comment's relative links start from.
+  function commentDoc(c) {
+    if (c.kind === "comment") return c.place;
+    const d = c.draft && draftById(c.draft);
+    if (d && d.kind === "thread") return placeOf(d.anchor);
+    const t = threadById(c.thread || (d && d.thread));
+    return t ? placeOf(t.anchor) : null;
+  }
+
   function composerHtml(c) {
     const k = esc(c.key);
     const tab = (id, label) => `<button type="button" class="cmp-tab${c.tab === id ? " on" : ""}" data-act="cmp-tab" data-key="${k}" data-tab="${id}">${label}</button>`;
     const suggest = suggestLines(c) ? `<button type="button" class="btn xs ghost" data-act="cmp-suggest" data-key="${k}" title="Insert a suggestion block with the anchored lines">${I.suggest}Suggest change</button>` : "";
     const ctx = c.kind === "comment" ? quoteHtml(c) : "";
     const rows = Math.min(Math.max(c.text.split("\n").length + 1, c.kind === "summary" ? 4 : 5), 16);
-    const preview = c.text.trim() ? R.renderBody(c.text, suggestLines(c) || [], {}) : '<p class="muted">Nothing to preview.</p>';
+    const preview = c.text.trim() ? R.renderBody(c.text, suggestLines(c) || [], { doc: commentDoc(c) }) : '<p class="muted">Nothing to preview.</p>';
     const area = c.tab === "preview" ? `<div class="cmp-preview prose">${preview}</div>` : `<textarea class="cmp-text" data-key="${k}" rows="${rows}" placeholder="${placeholderFor(c)}">${esc(c.text)}</textarea>`;
     const cancel = `<button type="button" class="btn" data-act="cmp-cancel" data-key="${k}"${c.key === "conv" && !c.text ? " hidden" : ""}>${c.key === "conv" ? "Clear" : "Cancel"}</button>`;
     const foot =
@@ -575,7 +586,7 @@
   function mountMarkdown(inner, text, place, rows, split) {
     if (inner._ro) inner._ro.disconnect();
     inner.innerHTML = '<div class="gutter"></div>';
-    const root = R.renderMarkdown(text);
+    const root = R.renderMarkdown(text, place);
     root.dataset.place = place == null ? "" : place;
     inner.appendChild(root);
     if (rows) {
@@ -681,10 +692,10 @@
     const closed = S.fileClosed.has(f.path);
     const p = esc(f.path);
     const ctr = [];
-    if (!closed && !f.binary && f.hunks.length) {
+    if (!closed && !f.binary) {
       const v = viewOf(f);
       if (isMd(f)) ctr.push(seg("view", p, [["diff", "Diff"], ["rendered", "Rendered"], ["split", "Split"]], v, "view"));
-      if (v === "diff") {
+      if (v === "diff" && f.hunks.length) {
         ctr.push(seg("layout", p, [["unified", "Unified"], ["sbs", "Side by side"]], layoutOf(f)));
         ctr.push(seg("extent", p, [["hunks", "Changes"], ["full", "Full file"]], extentOf(f)));
       }
@@ -776,7 +787,7 @@
     if (closed) return;
     const body = card.querySelector(".card-body");
     const items = itemsFor(f.path);
-    const note = f.error ? `<div class="card-note fail">This file did not load: ${esc(f.error)}</div>` : f.binary ? '<div class="card-note">Binary file, not shown.</div>' : f.hunks.length ? "" : '<div class="card-note">No lines changed.</div>';
+    const note = f.error ? `<div class="card-note fail">This file did not load: ${esc(f.error)}</div>` : f.binary ? '<div class="card-note">Binary file, not shown.</div>' : f.hunks.length || viewOf(f) !== "diff" ? "" : '<div class="card-note">No lines changed.</div>';
     if (note) body.innerHTML = editsHtml(f.path) + note + looseHtml(items, "Threads on this file");
     else if (viewOf(f) === "split") mountSplit(card, f, items);
     else if (viewOf(f) === "rendered") {
@@ -907,10 +918,12 @@
     return md.outerHTML;
   }
 
+  const editorPreview = (c) => (c.text.trim() ? `<div class="rl-md">${R.renderMarkdownPlain(c.text, c.path)}</div>` : '<p class="muted">Nothing to preview.</p>');
+
   // An editor replaces a whole text: a file of the branch, at the commit it was opened on, or the description.
   function editorHtml(c) {
     const k = esc(c.key);
-    const preview = c.text.trim() ? `<div class="rl-md">${R.renderMarkdownPlain(c.text)}</div>` : '<p class="muted">Nothing to preview.</p>';
+    const preview = editorPreview(c);
     return `<div class="editor" data-rl="editor" data-key="${k}"><div class="de-col"><div class="de-cap">Markdown</div><textarea class="cmp-text mono de-text" data-key="${k}" spellcheck="false"${c.locked ? " readonly" : ""}>${esc(c.text)}</textarea></div><div class="de-col"><div class="de-cap">Preview</div><div class="de-preview prose">${preview}</div></div></div>`;
   }
 
@@ -933,6 +946,20 @@
 
   function fileModalHtml(c) {
     return `<div class="modal-back" data-act="modal-bg"><div class="modal wide" role="dialog" aria-modal="true" aria-label="Edit ${esc(c.path)}"><header class="modal-head"><h2>Edit <code>${esc(c.path)}</code></h2><span class="muted">at <code>${esc(short(c.commit))}</code></span><button type="button" class="icon-btn" data-act="modal-close" title="Close; the text stays until you cancel it">${I.x}</button></header><div class="modal-body fill">${editorHtml(c)}</div>${editorFootHtml(c, "modal-foot")}</div></div>`;
+  }
+
+  function blobHtml(b) {
+    if (b.error) return `<p class="notice fail">${esc(b.error)}</p>`;
+    if (!b.data) return '<p class="muted">Loading the file.</p>';
+    if (b.data.text == null) return '<p class="muted">Binary file, not shown.</p>';
+    if (b.data.language === "markdown") return `<div class="rl-md">${R.renderMarkdownPlain(b.data.text, b.path)}</div>`;
+    return `<div class="rl-md"><pre class="rl-code"><code class="hljs">${R.highlightLines(b.data.text, b.data.language).join("\n")}</code></pre></div>`;
+  }
+
+  function blobModalHtml() {
+    const b = S.blob;
+    const at = b.data ? `<span class="muted">read only, at <code>${esc(short(b.data.head))}</code></span>` : "";
+    return `<div class="modal-back" data-act="modal-bg"><div class="modal wide" role="dialog" aria-modal="true" aria-label="${esc(b.path)}" data-rl="blob" data-path="${esc(b.path)}"><header class="modal-head"><h2><code>${esc(b.path)}</code></h2>${at}<button type="button" class="icon-btn" data-act="modal-close" title="Close">${I.x}</button></header><div class="modal-body">${blobHtml(b)}</div></div></div>`;
   }
 
   // What holds back a merge or a close: drafts, which the server refuses them for, and text typed but not saved.
@@ -1135,8 +1162,15 @@
 
   function renderModal() {
     const ov = document.getElementById("overlay");
+    if (!ov) return;
     const c = S.modal && S.modal !== "post" && S.modal !== "base" && S.comp.get(S.modal);
-    if (ov) ov.innerHTML = S.modal === "post" ? postModalHtml() : S.modal === "base" ? baseModalHtml() : c ? fileModalHtml(c) : "";
+    // The poll redraws the overlay, which would otherwise put the reader of a file back at its top.
+    const kept = S.modal === "blob" && ov._blob === S.blob && ov.querySelector(".modal-body");
+    const top = kept ? kept.scrollTop : 0;
+    ov.innerHTML = S.modal === "post" ? postModalHtml() : S.modal === "base" ? baseModalHtml() : S.modal === "blob" ? blobModalHtml() : c ? fileModalHtml(c) : "";
+    ov._blob = S.modal === "blob" ? S.blob : null;
+    if (S.modal === "blob") renderMermaid(ov);
+    if (kept) ov.querySelector(".modal-body").scrollTop = top;
   }
 
   function changeBase() {
@@ -1466,6 +1500,43 @@
     if (el) reveal(el);
   }
 
+  // Headings in comments placed among a document's blocks have ids of their own, which a link to the document skips.
+  function showHeading(root, anchor) {
+    const heading = root && anchor && Array.from(root.querySelectorAll("[id]")).find((el) => el.id === `user-content-${anchor}` && el.closest(".rl-md, .prose") === root);
+    if (!heading) return;
+    if (heading.closest(".modal")) heading.scrollIntoView({ block: "start" });
+    else reveal(heading);
+  }
+
+  // A link to a heading of a changed Markdown file shows the file rendered, since its diff has no headings.
+  function openPath(path, anchor) {
+    const f = fileOf(path);
+    if (!f) return openBlob(path, anchor);
+    S.modal = null;
+    renderModal();
+    if (anchor && isMd(f) && viewOf(f) === "diff") {
+      S.view.set(path, "rendered");
+      if (S.tab === "files") fillCard(fileIndex(path));
+    }
+    gotoFile(path);
+    showHeading(document.querySelector(`#card-${fileIndex(path)} .ren-inner > .rl-md`), anchor);
+  }
+
+  async function openBlob(path, anchor) {
+    const blob = { path, data: null, error: null };
+    S.blob = blob;
+    S.modal = "blob";
+    renderModal();
+    try {
+      blob.data = await getJson(`${apiUrl(S.repo, S.number)}/blob?path=${encodeURIComponent(path)}`);
+    } catch (err) {
+      blob.error = err.message;
+    }
+    if (S.blob !== blob || S.modal !== "blob") return;
+    renderModal();
+    showHeading(document.querySelector("#overlay .modal-body > .rl-md"), anchor);
+  }
+
   // A badge shows, of the threads it stands for, the one that comes first in the split's source, opened, below the
   // first of the lines it is on.
   function showFromBadge(el) {
@@ -1710,7 +1781,7 @@
   function syncEditor(ta, c) {
     const box = document.querySelector(`.editor[data-key="${cssEsc(c.key)}"]`);
     const preview = box && box.querySelector(".de-preview");
-    if (preview) preview.innerHTML = c.text.trim() ? `<div class="rl-md">${R.renderMarkdownPlain(c.text)}</div>` : '<p class="muted">Nothing to preview.</p>';
+    if (preview) preview.innerHTML = editorPreview(c);
     syncButtons(c);
     syncFinish();
   }
@@ -2036,6 +2107,16 @@
     if (act && ACT[act]) ACT[act](el, e);
   });
 
+  R.linkFiles((path, anchor) => blobUrl(path) + (anchor ? `#${anchor}` : ""));
+
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest("a[data-path], a[data-anchor]");
+    if (!a || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    if (a.dataset.path == null) showHeading(a.closest(".rl-md, .prose"), a.dataset.anchor);
+    else openPath(a.dataset.path, a.dataset.anchor);
+  });
+
   document.addEventListener("input", (e) => {
     if (e.target.matches && e.target.matches("[data-rl=base-input]")) {
       S.baseText = e.target.value;
@@ -2100,7 +2181,7 @@
   }
 
   async function start() {
-    const m = location.pathname.match(/^\/r\/([^/]+)\/(\d+)$/);
+    const m = location.pathname.match(/^\/r\/([^/]+)\/(\d+)(?:\/blob\/(.+))?$/);
     try {
       if (!m) {
         S.listing = await getJson("/api/reviews");
@@ -2112,6 +2193,7 @@
       const [listing] = await Promise.all([getJson("/api/reviews"), reload()]);
       S.listing = listing;
       renderReview();
+      if (m[3]) openPath(R.decoded(m[3]), R.decoded(location.hash.slice(1)));
       setInterval(poll, POLL_MS);
     } catch (err) {
       renderFailure(err);

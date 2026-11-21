@@ -59,7 +59,8 @@ def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Isolation:
     home.mkdir()
     state = tmp_path / "state"
     for name in list(os.environ):
-        if name.startswith(("GIT_", "XDG_")):
+        # A forwarded ssh agent can hold git's ssh signing until someone on another machine approves it.
+        if name.startswith(("GIT_", "XDG_")) or name in ("SSH_AUTH_SOCK", "SSH_AGENT_PID"):
             monkeypatch.delenv(name)
     for name, value in git_config(NAMES).items():
         monkeypatch.setenv(name, value)

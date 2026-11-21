@@ -109,6 +109,8 @@ class Handler(BaseHTTPRequestHandler):
                 return static(["index.html"])
             case "GET", ["r", _, number] if number.isascii() and number.isdigit():
                 return static(["index.html"])
+            case "GET", ["r", _, number, "blob", *path] if number.isascii() and number.isdigit() and path and all(path):
+                return static(["index.html"])
             case "GET", ["static", *rest]:
                 return static(rest)
             case "GET", ["api", "reviews"]:
@@ -117,13 +119,15 @@ class Handler(BaseHTTPRequestHandler):
                 return reply(review.review_view(repo, review_number(number)))
             case "GET", ["api", "reviews", repo, number, "version"]:
                 return reply(review.version_view(repo, review_number(number)))
-            case "GET", ["api", "reviews", repo, number, "file"]:
+            case "GET", ["api", "reviews", repo, number, ("file" | "blob") as kind]:
                 query = parse_qs(url.query, keep_blank_values=True)
                 if any(not value or "\0" in value for values in query.values() for value in values):
                     raise Failure(400, "a query value is empty or holds a NUL")
                 paths = query.get("path", [])
                 if len(paths) != 1:
                     raise Failure(400, "name one file with ?path=")
+                if kind == "blob":
+                    return reply(review.blob_view(repo, review_number(number), paths[0]))
                 return reply(review.file_view(repo, review_number(number), paths[0], span_of(query)))
             case "POST", ["api", "reviews", repo, number, "actions"]:
                 fields = json_object(data)

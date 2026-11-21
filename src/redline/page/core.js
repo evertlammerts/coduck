@@ -151,8 +151,116 @@
     return escapeHtml(content);
   }
 
+  let fileHref = () => "";
+  function linkFiles(href) {
+    fileHref = href;
+  }
+
+  const SCHEME = /^(?:[a-z][a-z\d+.-]*:|\/\/)/i;
+  const REFERENCE = /(?<![\w/.#-])([a-z\d][a-z\d-]*\/[\w.-]+)#(\d+)(?![\w-])/gi;
+
+  function decoded(text) {
+    try {
+      return decodeURIComponent(text);
+    } catch {
+      return text;
+    }
+  }
+
+  // The path from the repo's root that a link names from the file doc, or null when it leaves the repo. In a text
+  // that is no file of the repo, as the description, and after a leading slash, a link starts at the root, as on GitHub.
+  function repoPath(doc, link) {
+    const parts = link.startsWith("/") || !doc ? [] : doc.split("/").slice(0, -1);
+    for (const part of link.split("/")) {
+      if (part === "..") {
+        if (!parts.length) return null;
+        parts.pop();
+      } else if (part && part !== ".") parts.push(part);
+    }
+    return parts.join("/");
+  }
+
+  const textToken = (state, content) => Object.assign(new state.Token("text", "", 0), { content });
+
+  function references(state) {
+    for (const block of state.tokens) {
+      if (block.type !== "inline") continue;
+      let inLink = false;
+      block.children = block.children.flatMap((t) => {
+        if (t.type === "link_open" || t.type === "link_close") inLink = t.type === "link_open";
+        if (t.type !== "text" || inLink) return [t];
+        const out = [];
+        let at = 0;
+        for (const m of t.content.matchAll(REFERENCE)) {
+          const open = new state.Token("link_open", "a", 1);
+          open.attrs = [["href", `https://github.com/${m[1]}/issues/${m[2]}`]];
+          out.push(textToken(state, t.content.slice(at, m.index)), open, textToken(state, m[0]), new state.Token("link_close", "a", -1));
+          at = m.index + m[0].length;
+        }
+        return out.length ? [...out, textToken(state, t.content.slice(at))] : [t];
+      });
+    }
+  }
+
+  function links(state) {
+    const doc = state.env && state.env.doc;
+    for (const block of state.tokens) {
+      let open = null;
+      for (const t of block.type === "inline" ? block.children : []) {
+        if (t.type === "link_close") t.tag = open.tag;
+        if (t.type !== "link_open") continue;
+        open = t;
+        const href = t.attrGet("href");
+        if (SCHEME.test(href)) {
+          t.attrSet("target", "_blank");
+          t.attrSet("rel", "noopener noreferrer");
+          continue;
+        }
+        const [target, anchor] = href.split(/#(.*)/s);
+        const link = target.split("?")[0];
+        if (!link) {
+          t.attrSet("href", doc && !state.env.comment ? fileHref(doc, anchor) : `#${anchor || ""}`);
+          t.attrSet("data-anchor", decoded(anchor || ""));
+          continue;
+        }
+        if (anchor != null) t.attrSet("data-anchor", decoded(anchor));
+        const path = repoPath(doc, decoded(link));
+        if (path == null) {
+          t.tag = "span";
+          t.attrs = [["class", "rl-nolink"], ["data-note", "outside the repo"]];
+        } else {
+          t.attrSet("href", fileHref(path, anchor));
+          t.attrSet("data-path", path);
+        }
+      }
+    }
+  }
+
+  // GitHub's heading ids: the text in lowercase with only letters (Ⅳ too), digits, underscores, hyphens and spaces kept, each
+  // space a hyphen, and a repeated id followed by -1, -2 and so on, counted over all renderings that share an env;
+  // with GitHub's prefix, which keeps them apart from the page's own ids.
+  function headingIds(state) {
+    if (!state.env.headings) state.env.headings = new Map();
+    const seen = state.env.headings;
+    state.tokens.forEach((t, i) => {
+      if (t.type !== "heading_open") return;
+      const text = state.tokens[i + 1].children.filter((c) => c.type === "text" || c.type === "code_inline").map((c) => c.content).join("");
+      const base = text.toLowerCase().replace(/[^\p{L}\p{M}\p{Nd}\p{Nl}\p{Pc} -]/gu, "").replace(/ /g, "-");
+      let id = base;
+      while (seen.has(id)) {
+        seen.set(base, seen.get(base) + 1);
+        id = `${base}-${seen.get(base)}`;
+      }
+      seen.set(id, 0);
+      t.attrSet("id", `user-content-${id}`);
+    });
+  }
+
   function makeMd(withLines) {
     const md = window.markdownit({ html: false, linkify: true, typographer: false });
+    md.core.ruler.push("redline_references", references);
+    md.core.ruler.push("redline_links", links);
+    md.core.ruler.push("redline_headings", headingIds);
     if (withLines) {
       md.core.ruler.push("redline_lines", (state) => {
         for (const t of state.tokens) {
@@ -182,10 +290,11 @@
   const mdLines = makeMd(true);
   const mdPlain = makeMd(false);
 
-  function renderMarkdown(text) {
+  // doc is the path of the file the text is, whose folder its relative links start from.
+  function renderMarkdown(text, doc) {
     const el = document.createElement("div");
     el.className = "rl-md";
-    el.innerHTML = mdLines.render(text || "");
+    el.innerHTML = mdLines.render(text || "", { doc });
     return el;
   }
 
@@ -303,9 +412,10 @@
 
   function renderBody(body, lines, opts) {
     const o = opts || {};
+    const env = { doc: o.doc, comment: true };
     return parseBody(body)
       .map((s) => {
-        if (s.kind === "md") return mdPlain.render(s.text);
+        if (s.kind === "md") return mdPlain.render(s.text, env);
         const del = (lines || []).map((l) => `<div class="rl-sg-line rl-sg-del"><span class="rl-sg-sign">-</span>${escapeHtml(l) || " "}</div>`).join("");
         const add = s.lines.map((l) => `<div class="rl-sg-line rl-sg-add"><span class="rl-sg-sign">+</span>${escapeHtml(l) || " "}</div>`).join("");
         const button = o.applied
@@ -318,8 +428,8 @@
       .join("");
   }
 
-  function renderMarkdownPlain(text) {
-    return mdPlain.render(text || "");
+  function renderMarkdownPlain(text, doc) {
+    return mdPlain.render(text || "", { doc });
   }
 
   // The fence is longer than any run of backticks in the lines, so lines that hold a fence of their own stay inside.
@@ -424,6 +534,8 @@
     fileRows,
     sideBySide,
     rowHtml,
+    decoded,
+    linkFiles,
     renderMarkdown,
     renderMarkdownPlain,
     leafBlocks,

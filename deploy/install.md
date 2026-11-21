@@ -55,7 +55,7 @@ after the reviewed tree is committed; the repo has no commit yet.
 
 ## Upgrade
 
-1. Tag the newly reviewed commit, for example `git tag v0.2.0`.
+1. Set `version` in `pyproject.toml` to the new version and commit that, then tag the commit, for example `git tag v0.2.0`.
 2. Install from the new tag; uv replaces the installed tool:
 
    ```sh

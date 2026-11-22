@@ -40,6 +40,13 @@ def seconds(value: str) -> int:
     return int(value)
 
 
+def project(value: str) -> str:
+    try:
+        return review.project_name(value)
+    except review.Malformed as error:
+        raise argparse.ArgumentTypeError(str(error)) from None
+
+
 def parser() -> argparse.ArgumentParser:
     top = Parser(prog="redline", description="Code reviews kept in git refs.")
     commands = top.add_subparsers(dest="command", required=True, metavar="COMMAND", parser_class=Parser)
@@ -52,7 +59,14 @@ def parser() -> argparse.ArgumentParser:
 
     opening = command("open", "open a review of the current branch", "Open a review of the current branch.", numbered=False)
     opening.add_argument("-b", dest="base", metavar="BASE", help="the local or remote tracking branch to review against, by its short or full name (default origin's HEAD, else main, else master)")
+    opening.add_argument("-p", dest="project", type=project, metavar="PROJECT", help="the project of the review: the name of the effort's folder in evertlammerts/projects")
     opening.add_argument("file", metavar="FILE", help="the description, or - for standard input")
+
+    projecting = command("project", "set or drop the project", "Set the project of the review, the name of the effort's folder in evertlammerts/projects, or drop it with -d.")
+    projecting.usage = "redline project [-h] [-r N] (PROJECT | -d)"
+    projecting.add_argument("-d", dest="drop", action="store_true", help="drop the project")
+    projecting.add_argument("name", nargs="?", type=project, metavar="PROJECT", help="the project")
+    projecting.set_defaults(usage=projecting)
 
     basing = command("base", "change the base", "Change the branch the review is against, a local or remote tracking branch, by its short or full name.")
     basing.add_argument("base", metavar="BASE", help="the new base")
@@ -116,6 +130,8 @@ def target(git_dir: Path, number: int | None) -> int:
 def run(args: argparse.Namespace) -> int:
     if args.command == "comment" and (len(args.rest) > 2 or (len(args.rest) == 2 and args.rest[0] != "old")):
         args.usage.error("give the message FILE, after the word old for lines of the merge base")
+    if args.command == "project" and args.drop == (args.name is not None):
+        args.usage.error("name a project, or drop the project with -d")
     names = review.screen_names(cwd=Path.cwd())
     name = names.cli
     if args.command == "serve":
@@ -139,7 +155,7 @@ def run(args: argparse.Namespace) -> int:
         branch = git.current_branch(Path.cwd())
         if branch is None:
             raise review.Refused("HEAD is detached; check out the branch to review")
-        number = review.open_review(git_dir, branch, review.base_of(git_dir, args.base), read_text(args.file), name)
+        number = review.open_review(git_dir, branch, review.base_of(git_dir, args.base), read_text(args.file), name, args.project)
         print(f"opened review {number} of {branch} in {review.repo_name(git_dir)}")
         return 0
     if args.command == "show":
@@ -154,6 +170,10 @@ def run(args: argparse.Namespace) -> int:
     if args.command == "close":
         review.close(git_dir, number, name)
         print(f"closed review {number}")
+        return 0
+    if args.command == "project":
+        made = review.change_project(git_dir, number, name, None if args.drop else args.name)
+        print(f"review {number} is in project {made['project']}" if made["project"] else f"review {number} is in no project")
         return 0
     if args.command == "base":
         print(f"review {number} is against {review.short_ref(review.change_base(git_dir, number, name, args.base)['base'])}")
@@ -220,6 +240,8 @@ def event_lines(item: dict) -> list[str]:
         return [f"  {who} applied the suggestion of message {item['message']} at {at}"]
     if kind == "base":
         return [f"  {who} changed the base from {review.short_ref(item['from'])} to {review.short_ref(item['to'])} at {at}"]
+    if kind == "project":
+        return [f"  {who} changed the project from {item.get('from', 'none')} to {item.get('to', 'none')} at {at}"]
     return [f"  {who} {'resolved' if kind == 'resolve' else 'reopened'} it at {at}"]
 
 
@@ -241,7 +263,8 @@ def edit_lines(edit: dict) -> list[str]:
 
 
 def waits_on(thread: dict, caller: str) -> bool:
-    return thread["state"] == "open" and bool(thread["events"]) and thread["events"][-1]["author"] != caller
+    said = review.words(thread["events"])
+    return thread["state"] == "open" and bool(said) and said[-1]["author"] != caller
 
 
 def show(view: dict, caller: str | None, as_json: bool) -> None:
@@ -257,6 +280,7 @@ def show(view: dict, caller: str | None, as_json: bool) -> None:
         out += [
             f"{record['title']}",
             f"{record['branch']} into {review.short_ref(record['base'])}, {record['state']}, opened by {record['author']} at {record['opened']}",
+            *([f"project {record['project']}"] if record.get("project") else []),
             f"head {view['head'] or 'gone'}, merge base {view['mergeBase'] or 'none'}",
             "",
             "description",
@@ -301,10 +325,10 @@ def wait(git_dir: Path, number: int, caller: str, since: str | None, timeout: in
 
 def list_reviews() -> None:
     found = review.listing()
-    rows = [(f"{r['repo']}/{r['number']}", f"{r['branch']} into {review.short_ref(r['base'])}", r["title"]) for r in found["reviews"] if r["state"] == "open"]
-    widths = [max((len(row[i]) for row in rows), default=0) for i in range(2)]
-    for place, branches, title in rows:
-        print(f"{place.ljust(widths[0])}  {branches.ljust(widths[1])}  {title}")
+    rows = [(f"{r['repo']}/{r['number']}", f"{r['branch']} into {review.short_ref(r['base'])}", r["project"] or "", r["title"]) for r in found["reviews"] if r["state"] == "open"]
+    widths = [max((len(row[i]) for row in rows), default=0) for i in range(3)]
+    for row in rows:
+        print("  ".join([*(cell.ljust(width) for cell, width in zip(row, widths, strict=False) if width), row[3]]))
     for repo in found["repos"]:
         if repo["missing"]:
             print(f"{repo['name']}: missing")

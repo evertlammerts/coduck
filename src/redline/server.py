@@ -115,8 +115,12 @@ class Handler(BaseHTTPRequestHandler):
                 return static(rest)
             case "GET", ["api", "reviews"]:
                 return reply(review.listing())
+            case "GET", ["api", "version"]:
+                return reply(review.listing_version())
             case "GET", ["api", "reviews", repo, number]:
-                return reply(review.review_view(repo, review_number(number)))
+                return reply(review.review_view(repo, review_number(number), *seen_of(url.query)))
+            case "GET", ["api", "reviews", repo, number, "news"]:
+                return reply(review.news_view(repo, review_number(number), *seen_of(url.query)))
             case "GET", ["api", "reviews", repo, number, "version"]:
                 return reply(review.version_view(repo, review_number(number)))
             case "GET", ["api", "reviews", repo, number, ("file" | "blob") as kind]:
@@ -167,6 +171,13 @@ class Handler(BaseHTTPRequestHandler):
                     raise Failure(400, "the base is the short or full name of a branch")
                 git_dir = review.find_repo(repo)
                 return reply(review.change_base(git_dir, review_number(number), review.webuser(git_dir), base))
+            case "POST", ["api", "reviews", repo, number, "project"]:
+                fields = json_object(data)
+                if set(fields) != {"project"}:
+                    raise Failure(400, "a change of project takes the project, a name or null")
+                project = None if fields["project"] is None else review.project_name(fields["project"])
+                git_dir = review.find_repo(repo)
+                return reply(review.change_project(git_dir, review_number(number), review.webuser(git_dir), project))
             case "DELETE", ["api", "repos", repo]:
                 review.unregister(repo)
                 return reply({})
@@ -187,6 +198,18 @@ def span_of(query: dict[str, list[str]]) -> review.Span | None:
     if len(start) != 1 or len(head) != 1 or not all(COMMIT.fullmatch(sha) for sha in start + head):
         raise Failure(400, "name a commit each with mergeBase= and head=")
     return review.Span(start[0], head[0])
+
+
+def seen_of(query: str) -> tuple[str | None, str | None]:
+    """The version and the head of a review that a page last showed, each None when the page names none."""
+    found = parse_qs(query, keep_blank_values=True)
+    seen = []
+    for name in ("seenVersion", "seenHead"):
+        given = found.get(name, [])
+        if len(given) > 1 or not all(COMMIT.fullmatch(value) for value in given):
+            raise Failure(400, f"{name} names one commit by its full id")
+        seen.append(given[0] if given else None)
+    return seen[0], seen[1]
 
 
 def json_object(data: bytes) -> dict:

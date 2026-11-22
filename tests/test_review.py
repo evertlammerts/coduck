@@ -252,6 +252,7 @@ def test_review_without_its_branch_still_shows_its_description(repo, redline, se
     assert review.json["description"] == g.DESCRIPTION
     assert (review.json["head"], review.json["mergeBase"], review.json["commits"], review.json["files"]) == (None, None, [], [])
     assert server.get(f"/api/reviews/{repo.name}/1/version").json == {
+        "id": g.history(repo.root, "refs/redline/1")[-1],
         "version": g.rev_parse(repo.root, "refs/redline/1"),
         "head": None,
         "mergeBase": None,

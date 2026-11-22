@@ -557,7 +557,7 @@ def test_a_remote_tracking_base_shows_as_one_and_merge_says_why_it_is_not_offere
     expect(finish.locator("[data-rl=close]")).to_be_enabled()
 
     page.goto(server.url("/"))
-    rows = page.locator(".rv-row [data-rl=base]")
+    rows = page.locator("[data-rl=row] [data-rl=base]")
     expect(rows).to_have_text(["main", "origin/main"])
 
 

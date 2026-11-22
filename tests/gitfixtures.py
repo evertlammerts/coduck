@@ -10,6 +10,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -189,15 +190,40 @@ def write_files(folder: Path, files: Mapping[str, str | None]) -> None:
             target.write_text(text)
 
 
-def commit_files(worktree: Path, files: Mapping[str, str | None], message: str) -> str:
+def dated(when: int) -> dict[str, str]:
+    """The environment through which git gives a commit the author and committer time when, in seconds since the epoch."""
+    stamp = f"@{when} +0000"
+    return {"GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp}
+
+
+def commit_files(worktree: Path, files: Mapping[str, str | None], message: str, when: int | None = None) -> str:
+    """Commits the files, at the time when (seconds since the epoch) when given."""
     for path, text in files.items():
         if text is None:
             git(worktree, "rm", "--quiet", path)
         else:
             write_files(worktree, {path: text})
             git(worktree, "add", path)
-    git(worktree, "commit", "--quiet", f"--message={message}")
+    git(worktree, "commit", "--quiet", f"--message={message}", env=None if when is None else dated(when))
     return head(worktree)
+
+
+def restamp(worktree: Path, when: int) -> str:
+    """Rewrites the worktree's last commit as if it was made at when, in seconds since the epoch."""
+    git(worktree, "commit", "--quiet", "--amend", "--no-edit", f"--date=@{when} +0000", env=dated(when))
+    return head(worktree)
+
+
+def committer_time(cwd: Path, rev: str) -> int:
+    """The committer time of rev, in seconds since the epoch."""
+    return int(git(cwd, "log", "-1", "--format=%ct", rev).strip())
+
+
+def wait_past(second: int) -> None:
+    """Sleeps until the clock is past the second given in seconds since the epoch, so that what git writes next
+    carries a later time at git's one second resolution."""
+    while time.time() < second + 1:
+        time.sleep(0.05)
 
 
 def rename_file(worktree: Path, old: str, new: str, message: str) -> str:
@@ -206,12 +232,12 @@ def rename_file(worktree: Path, old: str, new: str, message: str) -> str:
     return head(worktree)
 
 
-def commit_on_main(repo: Repo, files: Mapping[str, str | None], message: str, branch: str = "main") -> str:
+def commit_on_main(repo: Repo, files: Mapping[str, str | None], message: str, branch: str = "main", when: int | None = None) -> str:
     """Commits on a branch through a temporary worktree, so the branch stays checked out nowhere."""
     path = Path(tempfile.mkdtemp(prefix=f"{branch}-", dir=repo.root.parent))
     git(repo.root, "worktree", "add", "--quiet", str(path), branch)
     try:
-        return commit_files(path, files, message)
+        return commit_files(path, files, message, when)
     finally:
         git(repo.root, "worktree", "remove", "--force", str(path))
 
@@ -472,6 +498,19 @@ class ReviewTree:
         found = [tid for tid in self.threads if body in self.messages(tid)]
         assert len(found) == 1, f"{body!r} is in threads {found}, not in exactly one"
         return found[0]
+
+
+def rewrite_review(cwd: Path, number: int, record: dict, when: int | None = None) -> str:
+    """Adds a commit to review number's ref that replaces its review.json with record, as another version of redline
+    or a clock long ago would have written it, at the time when (seconds since the epoch) when given."""
+    ref = f"refs/redline/{number}"
+    old = commit_of(cwd, ref)
+    blob = git(cwd, "hash-object", "-w", "--stdin", input=json.dumps(record, indent=2, ensure_ascii=False) + "\n").strip()
+    entries = [line for line in git(cwd, "ls-tree", old).splitlines() if line.partition("\t")[2] != "review.json"]
+    tree = git(cwd, "mktree", input="".join(f"{line}\n" for line in [*entries, f"100644 blob {blob}\treview.json"])).strip()
+    commit = git(cwd, "commit-tree", tree, "-p", old, "-m", "rewrite", env=None if when is None else dated(when)).strip()
+    git(cwd, "update-ref", ref, commit, old)
+    return commit
 
 
 def read_review(cwd: Path, number: int, rev: str | None = None) -> ReviewTree:

@@ -30,6 +30,15 @@ redline open description.md
 It prints the review's number. Tell Evert the review is open, with its link. A branch has one open review at a
 time; once that review is merged or closed, a new one gets a new number.
 
+When your effort has a project folder in `evertlammerts/projects`, pass its name with `-p`, so that Evert finds the
+review in the project's view of his list beside the effort's reviews in other repos:
+
+```sh
+redline open -p redline-list description.md
+```
+
+The name is the folder's name exactly: lowercase letters and digits in words joined by single hyphens.
+
 The review is against the branch origin's `HEAD` names when that names an existing branch (a `HEAD` that names none
 counts as no `HEAD`), otherwise `main`, otherwise `master`. Name another base with `-b`: a local branch
 (`-b feature-x`) or a remote tracking branch (`-b origin/main`). A branch stacked on another branch under review is
@@ -45,10 +54,10 @@ read it with `redline show` before you replace it with `redline describe FILE`.
 ## The loop
 
 1. `redline show -u` prints only what waits on you: every thread that is open, the conversation among them, whose
-   last event is someone else's (a message, a reopen, an applied suggestion, a verdict or a change of base), and the
-   pending edits. A resolved thread is not open. Its last line is `version: <id>`; keep that id. Without `-u`,
-   `show` prints the review's title, branches and state, its description, every thread and the pending edits; `-j`
-   prints JSON with the version as a field.
+   last word is someone else's (a message, a reopen, an applied suggestion or a verdict; a change of base or of
+   project is no one's word), and the pending edits. A resolved thread is not open. Its last line is
+   `version: <id>`; keep that id. Without `-u`, `show` prints the review's title, branches and state, its
+   description, every thread and the pending edits; `-j` prints JSON with the version as a field.
 2. Act on each item: answer every thread that waits on you, change what was asked, and take pending edits in with
    `redline pull` (below).
 3. Wait in the background with the version from step 1, not a later one:
@@ -115,6 +124,13 @@ at the new base with `redline base main`, and merge or rebase `main` into your b
 change is one more commit on the review, which Evert sees in the conversation; threads on your lines follow them
 through a rebase. A review whose base is gone shows only its description until its base is changed. Evert can
 change the base in the page too.
+
+## Changing the project
+
+`redline project NAME` puts the review in another project, and `redline project -d` takes it out of its project;
+naming the project it has already changes nothing. Use it when you opened the review without `-p`, or when Evert
+asks. He can change the project in the page too. A change of project is no news for you: when `wait` wakes on one
+from Evert, `show -u` finds nothing that waits on you, and you wait again.
 
 ## What you never do
 

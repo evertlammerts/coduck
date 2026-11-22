@@ -55,7 +55,27 @@
     baseText: "",
     baseError: null,
     baseSending: false,
+    listVersion: null,
+    listPolling: false,
+    listPatched: 0,
+    opening: null,
+    seenBefore: null,
+    visitShas: new Set(),
+    pushed: [],
+    projectText: "",
+    projectError: null,
+    projectSending: false,
+    hides: 0,
+    shown: false,
+    failed: false,
+    listNotice: null,
+    actionNotice: null,
+    drawn: null,
+    menuChoices: null,
+    removal: null,
+    address: null,
   };
+  const F = { q: "", repo: "", project: "", closed: "14" };
 
   function svg(body, size) {
     const s = size || 16;
@@ -80,6 +100,10 @@
     suggest: svg('<path d="M2.5 4.5h6M2.5 8h4M2.5 11.5h6M12 9v5M9.5 11.5h5"/>', 14),
     pencil: svg('<path d="M10.5 2.5l3 3L6 13H3v-3z"/><path d="M9 4l3 3"/>', 14),
     merge: svg('<circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="8" r="1.5"/><path d="M4.5 5v6M4.5 5c0 3 3 3 5.5 3"/>', 16),
+    project: svg('<path d="M8 2l6 3-6 3-6-3z"/><path d="M2 8l6 3 6-3"/><path d="M2 11l6 3 6-3"/>', 13),
+    clock: svg('<circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/>', 13),
+    idle: svg('<path d="M13 9.5A5.5 5.5 0 1 1 6.5 3a4.5 4.5 0 0 0 6.5 6.5z"/>', 12),
+    search: svg('<circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/>', 15),
   };
   const LOGO = '<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><rect width="22" height="22" rx="6" fill="#1f2328"/><path d="M6 7.5h10M6 14.5h7" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/><path d="M6 11h10" stroke="#ff6b6b" stroke-width="1.7" stroke-linecap="round"/></svg>';
 
@@ -126,7 +150,7 @@
   async function getJson(url, options) {
     const resp = await fetch(url, options);
     const body = await resp.json().catch(() => null);
-    if (!resp.ok) throw new Error((body && body.error) || `${resp.status} ${resp.statusText}`);
+    if (!resp.ok) throw Object.assign(new Error((body && body.error) || `${resp.status} ${resp.statusText}`), { status: resp.status });
     return body;
   }
 
@@ -137,6 +161,129 @@
       options.body = JSON.stringify(body);
     }
     return getJson(`${apiUrl(S.repo, S.number)}${path}`, options);
+  }
+
+  const seenKey = (id) => `redline.seen.${id}`;
+  const FULL_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+  function readSeen(id) {
+    let pair = null;
+    try {
+      pair = JSON.parse(localStorage.getItem(seenKey(id)));
+    } catch {
+      return null;
+    }
+    const field = (value) => (typeof value === "string" && FULL_ID.test(value) ? value : null);
+    const seen = pair && typeof pair === "object" ? { version: field(pair.version), head: field(pair.head) } : null;
+    return seen && (seen.version || seen.head) ? seen : null;
+  }
+  function markSeen() {
+    if (!S.opening || !S.rv) return;
+    try {
+      localStorage.setItem(seenKey(S.opening), JSON.stringify({ version: S.rv.version, head: S.rv.head }));
+    } catch {
+      // A page that may not store marks everything new on the next visit.
+    }
+  }
+  function seenQuery(pair) {
+    const p = new URLSearchParams();
+    if (pair && pair.version) p.set("seenVersion", pair.version);
+    if (pair && pair.head) p.set("seenHead", pair.head);
+    return p.toString();
+  }
+
+  const yourTurn = () => (S.listing ? S.listing.reviews.filter((r) => r.turn === "you").length : 0);
+  const badgeTitle = (n) => `${plural(n, "review")} ${n === 1 ? "waits" : "wait"} on you`;
+  function turnBadgeHtml(link) {
+    const n = yourTurn();
+    const attrs = `class="turn-badge${n ? "" : " zero"}" data-rl="turn-badge" data-count="${n}" title="${badgeTitle(n)}"`;
+    return link ? `<a ${attrs} href="/">Your turn<b>${n}</b></a>` : `<span ${attrs}>Your turn<b>${n}</b></span>`;
+  }
+  // Every top bar holds the badge's place from the start, so that a listing arriving late fills it on any page.
+  const badgeSlot = () => `<span class="badge-slot">${S.listing ? turnBadgeHtml(!!S.repo) : ""}</span>`;
+  function updateBadge() {
+    if (!S.listing) return;
+    const n = yourTurn();
+    for (const slot of document.querySelectorAll(".badge-slot")) {
+      const badge = slot.querySelector("[data-rl=turn-badge]");
+      if (!badge) {
+        slot.innerHTML = turnBadgeHtml(!!S.repo);
+        continue;
+      }
+      badge.dataset.count = String(n);
+      badge.title = badgeTitle(n);
+      badge.classList.toggle("zero", !n);
+      badge.querySelector("b").textContent = String(n);
+    }
+  }
+
+  function updateMenus() {
+    const menu = S.menu === "switcher" ? document.querySelector("#chrome .sw-menu") : S.menu === "project" ? document.querySelector("#chrome .pm-choices") : null;
+    if (!menu) return;
+    const html = S.menu === "switcher" ? switcherItemsHtml() : projectChoicesHtml(S.rv.review.project || "");
+    if (html === S.menuChoices) return;
+    const active = menu.contains(document.activeElement) ? document.activeElement : null;
+    const same = active && (active.getAttribute("href") ? `[href="${cssEsc(active.getAttribute("href"))}"]` : active.dataset.project != null ? `[data-project="${cssEsc(active.dataset.project)}"]` : "[data-rl=project-none]");
+    menu.innerHTML = html;
+    S.menuChoices = html;
+    const again = same && menu.querySelector(same);
+    if (again) again.focus();
+  }
+
+  // The digest is read before the listing, so a change landing between the two shows on the next poll.
+  // One listing read runs at a time; a caller that changed something asks for a fresh read, which starts once the
+  // read in flight is done, since that one may have been answered before the change.
+  // Only a read that Evert's own action asked for may redraw the list's rows, since nothing else moves them under him.
+  let listingRead = null;
+  let readsStarted = 0;
+  function loadListing(fresh, own) {
+    if (listingRead && !fresh) return listingRead;
+    const after = listingRead ? listingRead.catch(() => {}) : Promise.resolve();
+    const mine = after.then(() => readListing(own)).finally(() => {
+      if (listingRead === mine) listingRead = null;
+    });
+    listingRead = mine;
+    return mine;
+  }
+
+  async function readListing(own) {
+    readsStarted += 1;
+    const started = readsStarted;
+    const now = await getJson("/api/version");
+    S.listing = await getJson("/api/reviews");
+    S.listVersion = now.version;
+    S.listNotice = null;
+    if (S.removal && started > S.removal.after) S.removal = null;
+    news.clear();
+    newsRead += 1;
+    if (S.repo) {
+      updateBadge();
+      updateMenus();
+    } else {
+      syncFilters();
+      if (own || !S.drawn) renderLists();
+      else if (document.hidden) patchTitle();
+      else patchList();
+    }
+  }
+
+  // Waiting times and idle marks age with no change to the listing, so the list is patched at least once a minute.
+  async function pollListing() {
+    if (S.listPolling || (document.hidden && S.repo)) return;
+    S.listPolling = true;
+    try {
+      const now = await getJson("/api/version");
+      // A removal waits for a read that started after it, which an unchanged digest would never start.
+      const removed = !!S.removal && S.removal.after !== Infinity;
+      if (!S.listing || now.version !== S.listVersion || removed) await loadListing(false, removed);
+      else if (!S.repo && Date.now() - S.listPatched > 60000) {
+        if (document.hidden) patchTitle();
+        else patchList();
+      }
+    } catch {
+      // The next poll tries again.
+    } finally {
+      S.listPolling = false;
+    }
   }
 
   let toastTimer = 0;
@@ -214,7 +361,8 @@
     const when = o.draft ? '<span class="lbl lbl-draft">Draft</span>' : `<time datetime="${esc(m.at)}" title="${esc(fmtDate(m.at))}">${R.relTime(m.at)}</time>`;
     const body = R.renderBody(m.body, o.lines || [], { canApply: o.canApply, applied: o.applied, doc: o.doc });
     const mi = o.index == null ? "" : ` data-mi="${o.index}"`;
-    return `<div class="msg ${isHuman(m.author) ? "human" : "agent"}${o.draft ? " pending" : ""}"${mi}>${avatar(m.author)}<div class="msg-main"><div class="msg-head"><span class="who">${esc(m.author)}</span>${agentTag(m.author)}${when}${o.tools || ""}</div><div class="msg-body prose">${body}</div></div></div>`;
+    const mark = o.fresh ? '<span class="lbl lbl-new" data-rl="message-new">New</span>' : "";
+    return `<div class="msg ${isHuman(m.author) ? "human" : "agent"}${o.draft ? " pending" : ""}${o.fresh ? " fresh" : ""}" data-rl="message"${mi}>${avatar(m.author)}<div class="msg-main"><div class="msg-head"><span class="who">${esc(m.author)}</span>${agentTag(m.author)}${when}${mark}${o.tools || ""}</div><div class="msg-body prose">${body}</div></div></div>`;
   }
 
   function stateEventHtml(e) {
@@ -241,8 +389,16 @@
     return fits && changes && !draftsOn(t.id, ["apply"]).some((d) => d.message === index) ? "open" : null;
   }
 
+  function freshIn(t) {
+    const cut = t.events.length - (t.newEvents || 0);
+    return new Set(t.events.map((e, i) => (i >= cut && e.author === S.rv.agent ? i : -1)).filter((i) => i >= 0));
+  }
+  const newDot = '<span class="tdot" data-rl="thread-new" title="New since you last looked"></span>';
+  const newSince = () => (S.seenBefore ? "New since you last looked" : "New: you have not opened this review here before");
+
   function threadHtml(t) {
     const resolved = t.state === "resolved";
+    const fresh = freshIn(t);
     const open = S.threadOpen.has(t.id) ? S.threadOpen.get(t.id) : !resolved;
     const replies = draftsOn(t.id, ["reply"]);
     const pendingState = draftsOn(t.id, ["resolve", "reopen", "apply"]);
@@ -256,17 +412,17 @@
     if (t.events.some((e) => e.type === "apply")) labels.push(`<span class="lbl lbl-applied">${I.check}Suggestion applied</span>`);
     const first = messagesOf(t)[0];
     const sum = open || !first ? "" : `<span class="th-sum"><b>${esc(first.author)}</b> ${esc(excerpt(first.body))}</span><span class="th-n">${plural(messagesOf(t).length, "message")}</span>`;
-    const head = `<button type="button" class="th-head" data-act="toggle-thread" data-id="${t.id}" aria-expanded="${open}">${open ? I.down : I.right}<span class="th-loc">${locLabel(t.anchor.side, at.startLine, at.endLine)}</span>${labels.join("")}${sum}</button>`;
+    const head = `<button type="button" class="th-head" data-act="toggle-thread" data-id="${t.id}" aria-expanded="${open}">${open ? I.down : I.right}${fresh.size ? newDot : ""}<span class="th-loc">${locLabel(t.anchor.side, at.startLine, at.endLine)}</span>${labels.join("")}${sum}</button>`;
     const attrs = `data-rl="thread" data-thread="${t.id}"${t.position ? ` data-line="${t.position.endLine}"` : ""}${t.outdated ? ' data-outdated="true"' : ""} data-nav-thread id="thread-${t.id}"`;
-    const cls = `thread${resolved ? " resolved" : ""}${t.outdated ? " outdated" : ""}${open ? "" : " collapsed"}`;
+    const cls = `thread${resolved ? " resolved" : ""}${t.outdated ? " outdated" : ""}${open ? "" : " collapsed"}${fresh.size ? " has-news" : ""}`;
     if (!open) return `<div class="${cls}" ${attrs}>${head}</div>`;
     let index = -1;
     const events = t.events
-      .map((e) => {
+      .map((e, i) => {
         if (e.type !== "message") return ["resolve", "reopen", "apply"].includes(e.type) ? stateEventHtml(e) : "";
         index += 1;
         const state = applyState(t, index, e.body);
-        return msgHtml(e, { lines, index, canApply: state === "open", applied: state === "applied", doc: placeOf(t.anchor) });
+        return msgHtml(e, { lines, index, canApply: state === "open", applied: state === "applied", doc: placeOf(t.anchor), fresh: fresh.has(i) });
       })
       .join("");
     const drafted = replies
@@ -849,20 +1005,22 @@
     return `<span class="state ${esc(state)}">${STATE[state] || esc(state)}</span>`;
   }
 
-  function topbarHtml() {
-    const brand = `<a class="brand" href="/">${LOGO}<span>redline</span></a>`;
+  function switcherItemsHtml() {
+    const others = (S.listing ? S.listing.reviews : []).filter((r) => r.state === "open" || (r.repo === S.repo && r.number === S.number));
+    return others
+      .map((r) => {
+        const on = r.repo === S.repo && r.number === S.number;
+        return `<a class="sw-item${on ? " on" : ""}" href="${reviewUrl(r.repo, r.number)}"><span class="sw-t">${esc(r.title)}</span><span class="sw-m"><span class="repo">${esc(r.repo)}</span><code>${esc(r.branch)}</code><span>${plural(r.openThreads, "open thread")}</span></span></a>`;
+      })
+      .join("");
+  }
+
+  function topbarHtml(plain) {
+    const brand = `<a class="brand" href="/">${LOGO}<span>redline</span></a>${badgeSlot()}`;
     const rv = S.rv;
-    if (!rv) return `<header class="topbar">${brand}</header>`;
-    const others = S.listing.reviews.filter((r) => r.state === "open" || (r.repo === S.repo && r.number === S.number));
-    const menu =
-      S.menu === "switcher"
-        ? `<div class="menu sw-menu">${others
-            .map((r) => {
-              const on = r.repo === S.repo && r.number === S.number;
-              return `<a class="sw-item${on ? " on" : ""}" href="${reviewUrl(r.repo, r.number)}"><span class="sw-t">${esc(r.title)}</span><span class="sw-m"><span class="repo">${esc(r.repo)}</span><code>${esc(r.branch)}</code><span>${plural(r.openThreads, "open thread")}</span></span></a>`;
-            })
-            .join("")}</div>`
-        : "";
+    if (!rv || plain) return `<header class="topbar">${brand}</header>`;
+    if (S.menu === "switcher") S.menuChoices = switcherItemsHtml();
+    const menu = S.menu === "switcher" ? `<div class="menu sw-menu">${S.menuChoices}</div>` : "";
     const switcher = `<div class="switcher"><button type="button" class="sw-btn" data-act="toggle-switcher" aria-expanded="${S.menu === "switcher"}" title="Switch review"><span class="repo">${esc(S.repo)}</span><span class="sw-title">${esc(rv.review.title)}</span>${I.down}</button>${menu}</div>`;
     const change = finished() ? "" : `<button type="button" class="btn xs" data-act="open-base" data-rl="change-base" title="Review the branch against another base">Change base</button>`;
     const refs = `<div class="refs" title="The branch under review merges into its base">${I.branch}${baseRef(rv.review.base)}${I.left}<code class="ref">${esc(rv.review.branch)}</code>${change}</div>`;
@@ -878,11 +1036,79 @@
     const rv = S.rv;
     const menu =
       S.menu === "commits"
-        ? `<div class="menu commits-menu">${rv.commits.map((c) => `<div class="cm"><code>${esc(short(c.sha))}</code><span class="cm-s">${esc(c.subject)}</span><time title="${esc(fmtDate(c.at))}">${R.relTime(c.at)}</time></div>`).join("")}</div>`
+        ? `<div class="menu commits-menu">${commitItems(
+            (c) => `<div class="cm${c.new ? " fresh" : ""}"><code>${esc(short(c.sha))}</code><span class="cm-s">${esc(c.subject)}</span><time title="${esc(fmtDate(c.at))}">${R.relTime(c.at)}</time></div>`,
+            (text) => `<div class="new-div">${esc(text)}</div>`,
+          )}</div>`
         : "";
+    const fresh = rv.commits.filter((c) => c.new).length;
+    const newc = fresh ? `<span class="newc" title="Commits new since you last looked">${fresh} new</span>` : "";
     const open = openThreads().length;
     const drafts = rv.drafts.length;
-    return `<section class="prhead"><h1>${esc(rv.review.title)} <span class="num">#${S.number}</span></h1><div class="prmeta">${stateHtml(rv.review.state)}<span class="by"><span class="av av-agent xs">${I.bot}</span><b>${esc(rv.review.author)}</b><span class="tag tag-agent">Agent</span><span>opened this review</span><time title="${esc(fmtDate(rv.review.opened))}">${R.relTime(rv.review.opened)}</time></span><span class="dot"></span><span class="commits"><button type="button" class="link" data-act="toggle-commits" aria-expanded="${S.menu === "commits"}">${I.commit}${plural(rv.commits.length, "commit")}</button>${menu}</span><span class="dot"></span><span>${plural(S.files.length, "file")} changed</span><span class="dot"></span><span class="mc"><b>${open}</b> open ${open === 1 ? "thread" : "threads"}</span><span class="mc${drafts ? " has" : ""}"><b>${drafts}</b> ${drafts === 1 ? "draft" : "drafts"}</span></div></section>`;
+    return `<section class="prhead"><h1>${esc(rv.review.title)} <span class="num">#${S.number}</span></h1><div class="prmeta">${stateHtml(rv.review.state)}${projectHtml()}<span class="dot"></span><span class="by"><span class="av av-agent xs">${I.bot}</span><b>${esc(rv.review.author)}</b><span class="tag tag-agent">Agent</span><span>opened this review</span><time title="${esc(fmtDate(rv.review.opened))}">${R.relTime(rv.review.opened)}</time></span><span class="dot"></span><span class="commits"><button type="button" class="link" data-act="toggle-commits" aria-expanded="${S.menu === "commits"}">${I.commit}${plural(rv.commits.length, "commit")}</button>${menu}</span>${newc}<span class="dot"></span><span>${plural(S.files.length, "file")} changed</span><span class="dot"></span><span class="mc"><b>${open}</b> open ${open === 1 ? "thread" : "threads"}</span><span class="mc${drafts ? " has" : ""}"><b>${drafts}</b> ${drafts === 1 ? "draft" : "drafts"}</span></div></section>`;
+  }
+
+  const projectsInUse = () => [...new Set((S.listing ? S.listing.reviews : []).map((r) => r.project).filter(Boolean))].sort();
+  const projectLinkHtml = (name) => `<a class="pchip" href="/?project=${encodeURIComponent(name)}" data-rl="project-link" title="Every review of ${esc(name)}, across repos">${I.project}${esc(name)}</a>`;
+
+  function projectHtml() {
+    const p = S.rv.review.project || "";
+    const label = p ? projectLinkHtml(p) : '<span class="nochip">No project</span>';
+    const change = `<button type="button" class="btn xs" data-act="toggle-project" data-rl="change-project" aria-expanded="${S.menu === "project"}" title="Set the project this review belongs to">${p ? "Change" : "Set project"}</button>`;
+    return `<span class="projwrap" data-rl="project" data-project="${esc(p)}">${label}${change}${S.menu === "project" ? projectMenuHtml(p) : ""}</span>`;
+  }
+
+  function projectChoicesHtml(p) {
+    const mark = (on) => (on ? I.check : '<span class="pm-gap"></span>');
+    const held = S.projectSending ? " disabled" : "";
+    const item = (name) => {
+      const n = (S.listing ? S.listing.reviews : []).filter((r) => r.project === name);
+      const where = [...new Set(n.map((r) => r.repo))].sort();
+      return `<button type="button" class="sw-item${p === name ? " on" : ""}" data-act="set-project" data-val="${esc(name)}" data-rl="project-choice" data-project="${esc(name)}"${held}><span class="sw-t pm-t">${mark(p === name)}${esc(name)}</span><span class="sw-m">${plural(n.length, "review")} in ${esc(andList(where))}</span></button>`;
+    };
+    const none = `<button type="button" class="sw-item${p ? "" : " on"}" data-act="set-project" data-val="" data-rl="project-none"${held}><span class="sw-t pm-t">${mark(!p)}No project</span><span class="sw-m">the review stays out of every project view</span></button>`;
+    return projectsInUse().map(item).join("") + none;
+  }
+
+  function projectMenuHtml(p) {
+    const error = S.projectError ? `<p class="notice fail pm-err" data-rl="project-error">${esc(S.projectError)}</p>` : "";
+    S.menuChoices = projectChoicesHtml(p);
+    return `<div class="menu pmenu"><div class="pm-cap">Project of this review</div><div class="pm-choices">${S.menuChoices}</div><form class="pm-new" data-form="new-project"><input class="base-input" data-rl="project-input" placeholder="New project name" autocomplete="off" spellcheck="false" value="${esc(S.projectText)}"${S.projectSending ? " disabled" : ""}><button type="submit" class="btn sm" data-rl="project-confirm"${S.projectSending ? " disabled" : ""}>Set</button></form>${error}</div>`;
+  }
+
+  function andList(items) {
+    return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+  }
+
+  function setProject(name) {
+    if (S.projectSending) return;
+    S.projectSending = true;
+    renderChrome();
+    queued(async () => {
+      try {
+        await send("POST", "/project", { project: name });
+      } catch (err) {
+        S.projectSending = false;
+        if (S.menu === "project") S.projectError = err.message;
+        else toast(`The project did not change: ${err.message}`);
+        renderChrome();
+        const field = document.querySelector("[data-rl=project-input]");
+        if (field) field.focus();
+        return;
+      }
+      try {
+        await reload();
+      } catch (err) {
+        S.stale = true;
+        toast(`Saved, but the page could not refresh: ${err.message}`);
+      }
+      S.projectSending = false;
+      if (S.menu === "project") S.menu = null;
+      S.projectError = null;
+      S.projectText = "";
+      rerender();
+      loadListing(true).catch(() => {});
+    });
   }
 
   function tabsHtml() {
@@ -1006,7 +1232,8 @@
   function tlMsgHtml(m, o) {
     const when = o && o.draft ? '<span class="lbl lbl-draft">Draft</span>' : `<time title="${esc(fmtDate(m.at))}">${R.relTime(m.at)}</time>`;
     const keep = o && o.keep ? ` data-keep="${esc(o.keep)}"` : "";
-    return `<div class="tl-item ${isHuman(m.author) ? "human" : "agent"}${o && o.draft ? " pending" : ""}"${keep}>${avatar(m.author, "lg")}<div class="tl-card"><div class="tl-head"><span class="who">${esc(m.author)}</span>${agentTag(m.author)}<span class="muted">commented</span>${when}${(o && o.tools) || ""}</div><div class="tl-body prose">${R.renderBody(m.body, [], {})}</div></div></div>`;
+    const mark = o && o.fresh ? '<span class="lbl lbl-new" data-rl="message-new">New</span>' : "";
+    return `<div class="tl-item ${isHuman(m.author) ? "human" : "agent"}${o && o.draft ? " pending" : ""}${o && o.fresh ? " fresh" : ""}"${keep} data-rl="message">${avatar(m.author, "lg")}<div class="tl-card"><div class="tl-head"><span class="who">${esc(m.author)}</span>${agentTag(m.author)}<span class="muted">commented</span>${when}${mark}${(o && o.tools) || ""}</div><div class="tl-body prose">${R.renderBody(m.body, [], {})}</div></div></div>`;
   }
 
   function verdictHtml(e, keep) {
@@ -1019,10 +1246,18 @@
     return `<div class="tl-event" data-keep="${keep}" data-rl="base-event"><span class="ev-ic">${I.branch}</span><span><b>${esc(e.author)}</b> changed the base from ${baseRef(e.from)} to ${baseRef(e.to)}</span><time title="${esc(fmtDate(e.at))}">${R.relTime(e.at)}</time></div>`;
   }
 
+  function projectEventHtml(e, keep) {
+    const name = (p) => (p ? `<b>${esc(p)}</b>` : "none");
+    return `<div class="tl-event" data-keep="${keep}"><span class="ev-ic">${I.project}</span><span><b>${esc(e.author)}</b> changed the project from ${name(e.from)} to ${name(e.to)}</span><time title="${esc(fmtDate(e.at))}">${R.relTime(e.at)}</time></div>`;
+  }
+
   function convHtml() {
     const t = threadById(CONVERSATION);
-    const shown = { message: (e, k) => tlMsgHtml(e, { keep: k }), verdict: verdictHtml, base: baseEventHtml };
-    const items = (t ? t.events : []).map((e, i) => (shown[e.type] ? shown[e.type](e, `m${i}`) : "")).join("");
+    const shown = { message: (e, k, fresh) => tlMsgHtml(e, { keep: k, fresh }), verdict: verdictHtml, base: baseEventHtml, project: projectEventHtml };
+    const fresh = t ? freshIn(t) : new Set();
+    const first = Math.min(...Array.from(fresh).filter((i) => shown[t.events[i].type]));
+    const mark = `<div class="new-div tl-news">${newDot}${esc(newSince())}</div>`;
+    const items = (t ? t.events : []).map((e, i) => (i === first ? mark : "") + (shown[e.type] ? shown[e.type](e, `m${i}`, fresh.has(i)) : "")).join("");
     const drafts = draftsOn(CONVERSATION, ["reply"])
       .map((d) => {
         const c = S.comp.get(`draft:${d.id}`);
@@ -1037,11 +1272,19 @@
     return `<h2 class="sec-h">Conversation</h2><div class="timeline" data-rl="thread" data-thread="${CONVERSATION}">${items}${drafts}${kept}<div class="tl-item tl-new">${avatar(S.rv.reviewer, "lg")}<div>${composerHtml(c)}</div></div></div>`;
   }
 
+  function commitItems(row, divider) {
+    const at = S.rv.commits.findIndex((c) => c.new);
+    return S.rv.commits.map((c, i) => (i === at ? divider(newSince()) : "") + row(c)).join("");
+  }
+
   function sideHtml() {
     const rv = S.rv;
     const n = rv.drafts.length;
     const modeText = S.mode === "scratch" ? "Scratch mode: what you do stays a draft until you post it all together." : "Direct mode: what you do posts at once.";
-    const commits = rv.commits.map((c) => `<li class="s-commit"><code>${esc(short(c.sha))}</code><span>${esc(c.subject)}</span><time title="${esc(fmtDate(c.at))}">${R.relTime(c.at)}</time></li>`).join("");
+    const commits = commitItems(
+      (c) => `<li class="s-commit${c.new ? " fresh" : ""}" data-rl="commit" data-sha="${esc(c.sha)}"${c.new ? ' data-new="true"' : ""}><code>${esc(short(c.sha))}</code><span>${esc(c.subject)}</span><time title="${esc(fmtDate(c.at))}">${R.relTime(c.at)}</time></li>`,
+      (text) => `<li class="new-div" data-rl="new-divider">${esc(text)}</li>`,
+    );
     const files = S.files
       .map((f) => `<li><button type="button" class="s-file" data-act="goto-file" data-path="${esc(f.path)}" title="${esc(f.path)}"><span class="st st-${esc(f.status)}">${esc(f.status)}</span><span class="s-fn">${esc(baseName(f.path))}</span><span class="a">+${f.additions}</span>${f.deletions ? `<span class="d">${MINUS}${f.deletions}</span>` : ""}</button></li>`)
       .join("");
@@ -1051,14 +1294,14 @@
         const where = t.anchor.path == null ? "Description" : baseName(t.anchor.path);
         const at = t.position || t.anchor;
         const last = messagesOf(t).pop();
-        return `<li><button type="button" class="s-thread" data-act="goto-thread" data-id="${t.id}"><span class="s-loc">${esc(where)}<span class="muted">${t.outdated ? "outdated" : `${t.anchor.side === "old" ? "old " : ""}${lineWords(at.startLine, at.endLine)}`}</span></span><span class="s-ex">${esc(excerpt(last ? last.body : "", 84))}</span></button></li>`;
+        return `<li><button type="button" class="s-thread" data-act="goto-thread" data-id="${t.id}"><span class="s-loc">${freshIn(t).size ? '<span class="tdot" title="New since you last looked"></span>' : ""}${esc(where)}<span class="muted">${t.outdated ? "outdated" : `${t.anchor.side === "old" ? "old " : ""}${lineWords(at.startLine, at.endLine)}`}</span></span><span class="s-ex">${esc(excerpt(last ? last.body : "", 84))}</span></button></li>`;
       })
       .join("");
     const resolved = rv.threads.filter((t) => t.id !== CONVERSATION).length - open.length;
     const yours = finished()
       ? `<p class="side-p">The review is ${esc(rv.review.state)}: it takes only messages, and they post at once.</p>`
       : `<p class="side-p">${modeText}</p><div class="side-row"><span class="mc${n ? " has" : ""}"><b>${n}</b> ${n === 1 ? "draft" : "drafts"} waiting</span><button type="button" class="btn sm" data-act="open-post">Post all</button></div>`;
-    return `<section class="side-sec"><h3 class="side-h">Your review</h3>${yours}</section><section class="side-sec"><h3 class="side-h">Open threads <span class="muted">${open.length} open, ${resolved} resolved</span></h3><ul class="side-list">${threads || '<li class="muted">None open.</li>'}</ul></section><section class="side-sec"><h3 class="side-h">Commits</h3><ul class="side-list">${commits || '<li class="muted">None.</li>'}</ul></section><section class="side-sec"><h3 class="side-h">Files changed</h3><ul class="side-list">${files || '<li class="muted">None.</li>'}</ul></section>`;
+    return `<section class="side-sec"><h3 class="side-h">Your review</h3>${yours}</section><section class="side-sec"><h3 class="side-h">Open threads <span class="muted">${open.length} open, ${resolved} resolved</span></h3><ul class="side-list">${threads || '<li class="muted">None open.</li>'}</ul></section><section class="side-sec"><h3 class="side-h">Commits</h3><ul class="side-list" data-rl="commit-list">${commits || '<li class="muted">None.</li>'}</ul></section><section class="side-sec"><h3 class="side-h">Files changed</h3><ul class="side-list">${files || '<li class="muted">None.</li>'}</ul></section>`;
   }
 
   function missingSpanHtml() {
@@ -1164,11 +1407,12 @@
     const ov = document.getElementById("overlay");
     if (!ov) return;
     const c = S.modal && S.modal !== "post" && S.modal !== "base" && S.comp.get(S.modal);
-    // The poll redraws the overlay, which would otherwise put the reader of a file back at its top.
-    const kept = S.modal === "blob" && ov._blob === S.blob && ov.querySelector(".modal-body");
+    // The poll redraws the overlay, which would otherwise put the reader of a dialog back at its top.
+    const kept = S.modal && ov._modal === S.modal && ov._blob === S.blob && ov.querySelector(".modal-body");
     const top = kept ? kept.scrollTop : 0;
     ov.innerHTML = S.modal === "post" ? postModalHtml() : S.modal === "base" ? baseModalHtml() : S.modal === "blob" ? blobModalHtml() : c ? fileModalHtml(c) : "";
-    ov._blob = S.modal === "blob" ? S.blob : null;
+    ov._modal = S.modal;
+    ov._blob = S.blob;
     if (S.modal === "blob") renderMermaid(ov);
     if (kept) ov.querySelector(".modal-body").scrollTop = top;
   }
@@ -1210,6 +1454,29 @@
     if (input) input.focus();
   }
 
+  const FIELDS = "[data-rl=project-input], [data-rl=base-input]";
+  function keepField() {
+    const el = document.activeElement;
+    if (!el || !el.matches(FIELDS)) return () => {};
+    const hook = el.dataset.rl;
+    const [start, end, direction] = [el.selectionStart, el.selectionEnd, el.selectionDirection];
+    return () => {
+      const again = document.querySelector(`[data-rl=${hook}]`);
+      if (!again || again.disabled) return;
+      again.focus();
+      again.setSelectionRange(start, end, direction);
+    };
+  }
+
+  function keepMenu() {
+    const menu = document.querySelector("#chrome .menu");
+    const top = menu ? menu.scrollTop : 0;
+    return () => {
+      const again = document.querySelector("#chrome .menu");
+      if (again) again.scrollTop = top;
+    };
+  }
+
   function renderChrome() {
     const el = document.getElementById("chrome");
     if (el) el.innerHTML = topbarHtml() + prheadHtml() + tabsHtml();
@@ -1223,8 +1490,9 @@
   }
 
   function renderReview() {
+    S.shown = true;
     document.title = `${S.rv.review.title}: redline`;
-    document.getElementById("app").innerHTML = '<div id="chrome"></div><main id="body" class="body"></main><div id="overlay"></div><div id="toast" class="toast" role="status" aria-live="polite"></div>';
+    document.getElementById("app").innerHTML = `<div id="chrome"></div><main id="body" class="body"></main><div id="overlay"></div><div id="toast" class="toast" role="status" aria-live="polite"></div><div class="toast act push" data-rl="toast" role="status" aria-live="polite"><span class="toast-msg"></span><button type="button" class="tbtn" data-act="show-pushed" data-rl="toast-show">Show them</button><button type="button" class="tx" data-act="toast-close" title="Dismiss">${I.x}</button></div>`;
     renderChrome();
     renderBody();
   }
@@ -1320,10 +1588,12 @@
     const scrolls = new Map(Array.from(document.querySelectorAll("textarea[data-key]"), (ta) => [ta.dataset.key, ta.scrollTop]));
     const focused = document.activeElement && document.activeElement.matches("textarea[data-key]") ? document.activeElement : null;
     const caret = focused && { key: focused.dataset.key, start: focused.selectionStart, end: focused.selectionEnd };
-    const typingBase = document.activeElement && document.activeElement.matches("[data-rl=base-input]");
+    const field = keepField();
+    const menu = keepMenu();
     renderChrome();
     renderBody();
-    if (typingBase) focusBaseInput();
+    menu();
+    field();
     const after = scroller();
     if (after) keepPoint(after, kept);
     keepPanes(document, panes);
@@ -1349,30 +1619,312 @@
     fillCard(i);
   }
 
-  function reviewRowHtml(r) {
-    const counts = [];
-    if (r.openThreads) counts.push(plural(r.openThreads, "open thread"));
-    if (r.drafts) counts.push(plural(r.drafts, "draft"));
-    return `<a class="rv-row" href="${reviewUrl(r.repo, r.number)}">${stateHtml(r.state)}<span class="rv-t">${esc(r.title)}</span><span class="rv-m"><span>#${r.number}</span><code class="ref">${esc(r.branch)}</code><span>into</span>${baseRef(r.base)}<span>by ${esc(r.author)}</span>${counts.map((c) => `<span>${c}</span>`).join("")}</span></a>`;
+  const WINDOWS = [["14", "14 days"], ["30", "30 days"], ["90", "90 days"], ["all", "All"]];
+  const MINUTE = 60000;
+  const HOUR = 60 * MINUTE;
+  const DAY = 24 * HOUR;
+  const IDLE_AFTER = 7 * DAY;
+  const REASONS = {
+    reply: "the agent wrote last in an open thread",
+    commits: "the agent committed after your last action",
+    updated: "the agent changed the description or the base",
+    drafts: "you have drafts to post",
+    unreviewed: "you have not acted on it yet",
+    approved: "you approved it",
+  };
+  const ago = (iso) => Date.now() - new Date(iso).getTime();
+  function span(ms) {
+    const t = Math.max(0, ms);
+    if (t < HOUR) return `${Math.max(1, Math.floor(t / MINUTE))}m`;
+    if (t < DAY) return `${Math.floor(t / HOUR)}h`;
+    return `${Math.floor(t / DAY)}d`;
+  }
+
+  function readFilters() {
+    const p = new URLSearchParams(location.search);
+    F.q = p.get("q") || "";
+    F.repo = p.get("repo") || "";
+    F.project = p.get("project") || "";
+    F.closed = WINDOWS.some((w) => w[0] === p.get("closed")) ? p.get("closed") : "14";
+  }
+
+  function writeFilters() {
+    const p = new URLSearchParams();
+    if (F.q) p.set("q", F.q);
+    if (F.repo) p.set("repo", F.repo);
+    if (F.project) p.set("project", F.project);
+    if (F.closed !== "14") p.set("closed", F.closed);
+    const query = p.toString();
+    history.replaceState(null, "", query ? `/?${query}` : "/");
+  }
+
+  const words = () => F.q.toLowerCase().split(/\s+/).filter(Boolean);
+
+  function matches(r) {
+    if ((F.repo && r.repo !== F.repo) || (F.project && r.project !== F.project)) return false;
+    const hay = [r.title, `#${r.number}`, r.branch, r.repo, r.project || ""].join("\n").toLowerCase();
+    return words().every((w) => hay.includes(w));
+  }
+
+  function sections(list) {
+    const reach = words().length || F.closed === "all" ? Infinity : Number(F.closed) * DAY;
+    const at = (iso) => new Date(iso).getTime();
+    return {
+      you: list.filter((r) => r.turn === "you").sort((a, b) => at(a.waitingSince) - at(b.waitingSince)),
+      agent: list.filter((r) => r.state === "open" && r.turn !== "you").sort((a, b) => at(b.activity) - at(a.activity)),
+      closed: list.filter((r) => r.state !== "open" && ago(r.finished) <= reach).sort((a, b) => at(b.finished) - at(a.finished)),
+    };
+  }
+
+  const news = new Map();
+  const lastNews = new Map();
+  const currentNews = new Map();
+  let newsRead = 0;
+  let asking = [];
+  function unreadOf(r) {
+    const pair = readSeen(r.id);
+    if (pair && pair.version === r.version && pair.head === r.head) {
+      lastNews.delete(r.id);
+      currentNews.delete(r.id);
+      return 0;
+    }
+    const key = `${r.id} ${r.version} ${r.head} ${pair ? `${pair.version} ${pair.head}` : "never"}`;
+    currentNews.set(r.id, key);
+    if (!news.has(key)) {
+      news.set(key, null);
+      asking.push([key, r.id, `${apiUrl(r.repo, r.number)}/news?${seenQuery(pair)}`]);
+    }
+    if (news.get(key) == null) return lastNews.get(r.id) || 0;
+    lastNews.set(r.id, news.get(key));
+    return news.get(key);
+  }
+
+  function askNews() {
+    const batch = asking;
+    const read = newsRead;
+    asking = [];
+    for (const [key, id, url] of batch) {
+      const keep = (count) => {
+        if (read !== newsRead) return false;
+        news.set(key, count);
+        if (currentNews.get(id) !== key) return false;
+        const changed = (lastNews.get(id) || 0) !== count;
+        lastNews.set(id, count);
+        return changed;
+      };
+      getJson(url).then(
+        (n) => keep(n.commits + n.actions) && patchListSoon(),
+        (err) => {
+          // Only invalid screen names refuse news for as long as the listing stays the same; other failures can pass.
+          if (err.status === 409) keep(0) && patchListSoon();
+          else if (read === newsRead) news.delete(key);
+        },
+      );
+    }
+  }
+
+  let listFrame = 0;
+  function patchListSoon() {
+    listFrame =
+      listFrame ||
+      requestAnimationFrame(() => {
+        listFrame = 0;
+        patchList();
+      });
+  }
+
+  function listRowHtml(r, sec) {
+    const meta = [`<button type="button" class="rchip" data-act="filter-repo" data-val="${esc(r.repo)}" title="Show only ${esc(r.repo)}">${esc(r.repo)}</button>`];
+    if (r.project) meta.push(projectLinkHtml(r.project));
+    meta.push(`<code class="ref">${esc(r.branch)}</code><span>into</span>${baseRef(r.base)}`);
+    if (r.openThreads) meta.push(`<span class="chip chip-th">${I.comment}${plural(r.openThreads, "open thread")}</span>`);
+    if (r.drafts) meta.push(`<span class="chip chip-draft" title="Drafts you have not posted">${plural(r.drafts, "draft")}</span>`);
+    if (r.pendingEdits) meta.push(`<span class="chip chip-edit" title="Your edits, waiting for the agent to take them in">${I.pencil}${plural(r.pendingEdits, "pending edit")}</span>`);
+    if (isIdle(r)) meta.push(IDLE_MARK);
+    const side = sec === "you" ? `<span class="wait" data-rl="waited">${I.clock}<span class="wait-t"></span></span>` : '<span class="when"></span>';
+    const href = reviewUrl(r.repo, r.number);
+    const state = r.state === "open" ? "" : stateHtml(r.state);
+    return `<div class="rl-row" data-rl="row" data-review="${esc(r.repo)}/${r.number}" data-href="${href}"><span class="udot"></span><div class="r-top">${state}<a class="r-t" href="${href}">${esc(r.title)}</a><span class="r-num">#${r.number}</span></div><div class="r-side">${side}</div><div class="r-meta">${meta.join("")}</div></div>`;
+  }
+
+  const isIdle = (r) => r.state === "open" && ago(r.activity) > IDLE_AFTER;
+  const IDLE_MARK = `<span class="lbl lbl-idle" data-rl="idle">${I.idle}<span class="idle-t"></span></span>`;
+
+  // A row stays where it was drawn, under Evert's hand; only what does not move it follows the newest listing.
+  function patchRow(el, r) {
+    const sec = el.closest("[data-rl=section]").dataset.section;
+    const waited = el.querySelector("[data-rl=waited]");
+    if (waited) waited.hidden = r.turn !== "you";
+    if (waited && r.turn === "you") {
+      waited.title = `Your turn since ${fmtDate(r.waitingSince)}: ${r.reasons.map((x) => REASONS[x] || x).join("; ")}`;
+      waited.querySelector(".wait-t").textContent = `waiting ${span(ago(r.waitingSince))}`;
+    }
+    const when = el.querySelector(".when");
+    if (when && sec === "agent") {
+      when.title = `Latest activity ${fmtDate(r.activity)}`;
+      when.textContent = `updated ${R.relTime(r.activity)}`;
+    } else if (when && r.finished) {
+      when.title = fmtDate(r.finished);
+      when.textContent = `${r.state} ${R.relTime(r.finished)}`;
+    }
+    let idle = el.querySelector("[data-rl=idle]");
+    if (idle && !isIdle(r)) idle.remove();
+    if (!idle && isIdle(r)) {
+      el.querySelector(".r-meta").insertAdjacentHTML("beforeend", IDLE_MARK);
+      idle = el.querySelector("[data-rl=idle]");
+    }
+    if (isIdle(r)) {
+      idle.title = `No activity since ${fmtDate(r.activity)}`;
+      idle.querySelector(".idle-t").textContent = `idle ${span(ago(r.activity))}`;
+    }
+    const fresh = unreadOf(r);
+    let mark = el.querySelector("[data-rl=unread]");
+    el.classList.toggle("unread", !!fresh);
+    if (!fresh && mark) mark.remove();
+    if (fresh && !mark) {
+      mark = document.createElement("span");
+      mark.className = "newc";
+      mark.dataset.rl = "unread";
+      mark.title = "New since you last looked";
+      el.querySelector(".r-side").append(mark);
+    }
+    if (fresh) mark.textContent = `${fresh} new`;
+  }
+
+  // The bar offers Show only when Show would draw something other than what the rows show, texts patched in place
+  // aside.
+  function rowsKey() {
+    if (!S.listing) return null;
+    const found = sections(S.listing.reviews.filter(matches));
+    const rows = Object.entries(found).map(([sec, list]) => [sec, list.map((r) => [r.repo, r.number, r.title, r.branch, r.base, r.project, r.openThreads, r.drafts, r.pendingEdits, r.state])]);
+    return JSON.stringify([rows, S.listing.repos, projectViewHtml()]);
+  }
+
+  function patchTitle() {
+    updateBadge();
+    const n = yourTurn();
+    document.title = `${n ? `(${n}) ` : ""}Reviews: redline`;
+  }
+
+  function patchList() {
+    const el = document.getElementById("lists");
+    if (!el) return;
+    S.listPatched = Date.now();
+    patchTitle();
+    const byKey = new Map((S.listing ? S.listing.reviews : []).map((r) => [`${r.repo}/${r.number}`, r]));
+    const drawnByKey = new Map((S.drawn ? S.drawn.reviews : []).map((r) => [`${r.repo}/${r.number}`, r]));
+    for (const row of el.querySelectorAll("[data-rl=row]")) {
+      const r = byKey.get(row.dataset.review) || drawnByKey.get(row.dataset.review);
+      if (r) patchRow(row, r);
+    }
+    const bar = document.querySelector("[data-rl=list-changed]");
+    if (bar) bar.hidden = !S.drawn || rowsKey() === S.drawnKey;
+    askNews();
+  }
+
+  function sectionHtml(sec, title, hint, rows, empty, tools) {
+    const body = rows.length ? rows.map((r) => listRowHtml(r, sec)).join("") : `<p class="lsec-empty">${empty}</p>`;
+    return `<section class="lsec" data-rl="section" data-section="${sec}"><h2 class="lsec-h">${title}<span class="muted">${plural(rows.length, "review")}</span><span class="lsec-hint">${hint}</span><span class="grow"></span>${tools || ""}</h2>${body}</section>`;
+  }
+
+  function windowHtml() {
+    if (words().length) return '<span class="lsec-note">The text filter searches finished reviews of any age</span>';
+    return `<div class="seg" role="group" data-rl="closed-window" title="How far back finished reviews go">${WINDOWS.map(([v, label]) => `<button type="button" class="${F.closed === v ? "on" : ""}" data-act="closed-window" data-window="${v}">${label}</button>`).join("")}</div>`;
+  }
+
+  function projectViewHtml() {
+    if (!F.project) return "";
+    const mine = S.listing.reviews.filter((r) => r.project === F.project);
+    const open = mine.filter((r) => r.state === "open").length;
+    const repos = [...new Set(mine.map((r) => r.repo))].sort();
+    const where = repos.length ? `, in ${andList(repos)}` : "";
+    return `<div class="pview"><span class="pview-ic">${I.project}</span><div class="pview-t"><b>${esc(F.project)}</b><span class="muted" data-rl="project-summary">${plural(mine.length, "review")}, ${open} open${esc(where)}</span></div><span class="grow"></span><button type="button" class="btn sm" data-act="all-projects">All projects</button></div>`;
+  }
+
+  function missingHtml() {
+    return S.listing.repos
+      .filter((repo) => repo.missing)
+      .map((repo) => `<div class="notice missing" data-rl="missing-repo" data-repo="${esc(repo.name)}"><span>The repo <b>${esc(repo.name)}</b> is not at its registered path any more.</span><span class="grow"></span><button type="button" class="btn sm" data-act="remove-repo" data-rl="remove-repo" data-repo="${esc(repo.name)}" title="Take the repo off the list"${S.removal ? " disabled" : ""}>Remove</button></div>`)
+      .join("");
+  }
+
+  function filtersHtml() {
+    return `<div class="filters"><label class="search">${I.search}<input type="search" data-rl="filter-text" placeholder="Filter by title, number, branch, repo or project" autocomplete="off" spellcheck="false"></label><select class="pick" data-rl="filter-repo" title="Repo"></select><select class="pick" data-rl="filter-project" title="Project"></select><button type="button" class="link" data-act="clear-filters" hidden>Clear filters</button></div>`;
+  }
+
+  // The address can name a value nothing uses any more, which stays a choice so that the select can show it.
+  function syncFilters() {
+    const text = document.querySelector("[data-rl=filter-text]");
+    if (!text) return;
+    if (text.value !== F.q) text.value = F.q;
+    const fill = (hook, label, values, chosen) => {
+      const el = document.querySelector(`[data-rl=${hook}]`);
+      if (el === document.activeElement) return;
+      const html = [`<option value="">${label}</option>`, ...[...new Set([...values, ...(chosen ? [chosen] : [])])].sort().map((v) => `<option value="${esc(v)}">${esc(v)}</option>`)].join("");
+      if (el.dataset.options !== html) {
+        el.innerHTML = html;
+        el.dataset.options = html;
+      }
+      el.value = chosen;
+    };
+    fill("filter-repo", "All repos", S.listing ? S.listing.repos.filter((repo) => !repo.missing).map((repo) => repo.name) : [], F.repo);
+    fill("filter-project", "All projects", projectsInUse(), F.project);
+    document.querySelector("[data-act=clear-filters]").hidden = !(F.q || F.repo || F.project);
+  }
+
+  // Only Evert's own actions and the first listing draw the rows.
+  function renderLists() {
+    const el = document.getElementById("lists");
+    if (!el) return;
+    drawLists(el);
+    patchList();
+  }
+
+  function drawLists(el) {
+    S.drawn = S.listing;
+    S.drawnKey = rowsKey();
+    const action = S.actionNotice ? `<p class="notice fail action-notice"><span>${esc(S.actionNotice)}</span><span class="grow"></span><button type="button" class="btn sm" data-act="dismiss-notice" data-rl="dismiss-notice">Dismiss</button></p>` : "";
+    const notice = (S.listNotice ? `<p class="notice fail">${esc(S.listNotice)}</p>` : "") + action;
+    if (!S.listing) {
+      el.innerHTML = notice;
+      return;
+    }
+    if (!S.listing.repos.length) {
+      el.innerHTML = `${notice}<p class="notice">No repos are registered. <code>redline open</code> in a worktree opens a review and registers its repo.</p>`;
+      return;
+    }
+    const found = sections(S.listing.reviews.filter(matches));
+    const narrowed = words().length || F.repo || F.project ? "Nothing here matches the filters." : null;
+    const label = WINDOWS.find((w) => w[0] === F.closed)[1].toLowerCase();
+    const anyAge = words().length || F.closed === "all";
+    el.innerHTML =
+      notice +
+      missingHtml() +
+      projectViewHtml() +
+      sectionHtml("you", "Your turn", "oldest waiting first", found.you, narrowed || "Nothing waits on you.") +
+      sectionHtml("agent", "Waiting on agent", "latest activity first", found.agent, narrowed || "Nothing waits on an agent.") +
+      sectionHtml("closed", "Recently closed", anyAge ? "any age, latest first" : `last ${label}, latest first`, found.closed, narrowed || (anyAge ? "Nothing was merged or closed yet." : `Nothing was merged or closed in the last ${label}.`), windowHtml());
   }
 
   function renderList() {
-    document.title = "Reviews: redline";
-    const L = S.listing;
-    const sections = L.repos.map((repo) => {
-      const reviews = L.reviews.filter((r) => r.repo === repo.name);
-      const head = repo.missing
-        ? `<h2 class="repo-h">${esc(repo.name)}<span class="lbl lbl-missing">missing</span><span class="grow"></span><button type="button" class="btn sm" data-act="remove-repo" data-repo="${esc(repo.name)}" title="The repo is gone from its registered path; take it off the list">Remove</button></h2>`
-        : `<h2 class="repo-h">${esc(repo.name)}<span class="muted">${plural(reviews.length, "review")}</span></h2>`;
-      const rows = repo.missing ? '<p class="muted">The repo is not at its registered path any more.</p>' : reviews.map(reviewRowHtml).join("") || '<p class="muted">No reviews yet.</p>';
-      return `<section class="repo">${head}${rows}</section>`;
-    });
-    const empty = '<p class="notice">No repos are registered. <code>redline open</code> in a worktree opens a review and registers its repo.</p>';
-    document.getElementById("app").innerHTML = `<div id="chrome">${topbarHtml()}</div><main id="body" class="body"><div class="ov"><div class="list">${sections.join("") || empty}</div></div></main>`;
+    readFilters();
+    const bar = '<div class="notice list-changed" data-rl="list-changed" hidden><span>The list changed.</span><span class="grow"></span><button type="button" class="btn sm" data-act="list-show" data-rl="list-show">Show</button></div>';
+    document.getElementById("app").innerHTML = `<div id="chrome">${topbarHtml()}</div><main id="body" class="body"><div class="ov"><div class="list">${filtersHtml()}${bar}<div id="lists" tabindex="-1"></div></div></div></main>`;
+    syncFilters();
+    renderLists();
+  }
+
+  function setFilters(changes) {
+    Object.assign(F, changes);
+    writeFilters();
+    syncFilters();
+    renderLists();
   }
 
   function renderFailure(err) {
-    document.getElementById("app").innerHTML = `<div id="chrome">${topbarHtml()}</div><main id="body" class="body"><div class="ov"><div class="list"><p class="notice fail">${esc(err.message)}</p></div></div></main>`;
+    S.shown = false;
+    S.failed = true;
+    document.getElementById("app").innerHTML = `<div id="chrome">${topbarHtml(true)}</div><main id="body" class="body"><div class="ov"><div class="list"><p class="notice fail">${esc(err.message)}</p></div></div></main>`;
   }
 
   function flash(el) {
@@ -1566,29 +2118,56 @@
   }
 
   async function removeRepo(name) {
+    if (S.removal) return;
+    S.removal = { name, after: Infinity };
+    S.actionNotice = null;
+    renderLists();
     try {
       await getJson(`/api/repos/${encodeURIComponent(name)}`, { method: "DELETE", headers: { "X-Redline": "1" } });
-      S.listing = await getJson("/api/reviews");
-      renderList();
     } catch (err) {
-      renderFailure(err);
+      S.removal = null;
+      S.actionNotice = `Could not remove ${name}: ${err.message}`;
+      renderLists();
+      return;
     }
+    S.removal.after = readsStarted;
+    loadListing(true, true).catch(() => {});
   }
 
-  // The version answer is read before the review, so a change landing between the two shows on the next poll.
+  // A version answer and a loaded review compare by these fields alone, so that the page knows what it shows even when
+  // the review moved between the two reads.
+  const shownOf = (v, drafts) => JSON.stringify([v.id, v.version, v.head, v.mergeBase, drafts]);
+
+  // The opening, the pair seen before the visit and the review shown change together, and only from a review read
+  // with the pair kept under its own opening, so that a review replaced at the address inherits nothing.
   async function reload() {
     const base = apiUrl(S.repo, S.number);
     const seen = await getJson(`${base}/version`);
-    const rv = await getJson(base);
-    if (!S.rv || rv.head !== S.rv.head || rv.mergeBase !== S.rv.mergeBase) {
-      const at = `mergeBase=${rv.mergeBase}&head=${rv.head}`;
-      const load = (f) => getJson(`${base}/file?path=${encodeURIComponent(f.path)}&${at}`).catch((err) => Object.assign({}, f, { error: err.message, hunks: [] }));
-      S.files = await Promise.all(rv.files.map(load));
-    }
+    const read = async (opening) => {
+      const before = opening === S.opening ? S.seenBefore : readSeen(opening);
+      const query = seenQuery(before);
+      return { opening, before, rv: await getJson(query ? `${base}?${query}` : base) };
+    };
+    let got = await read(seen.id);
+    if (got.rv.id !== got.opening) got = await read(got.rv.id);
+    if (got.rv.id !== got.opening) throw new Error("the review changed while it was read");
+    const { opening, before, rv } = got;
+    const replaced = !!S.rv && opening !== S.opening;
+    const shown = replaced ? null : S.rv;
+    const at = `mergeBase=${rv.mergeBase}&head=${rv.head}`;
+    const load = (f) => getJson(`${base}/file?path=${encodeURIComponent(f.path)}&${at}`).catch((err) => Object.assign({}, f, { error: err.message, hunks: [] }));
+    if (!shown || rv.head !== shown.head || rv.mergeBase !== shown.mergeBase) S.files = await Promise.all(rv.files.map(load));
+    else if (S.files.some((f) => f.error)) S.files = await Promise.all(S.files.map((f) => (f.error ? load(f) : f)));
+    S.opening = opening;
+    S.seenBefore = before;
     S.rv = rv;
-    S.seen = JSON.stringify(seen);
-    S.stale = false;
+    S.seen = shownOf(rv, rv.draftsDigest);
+    S.stale = S.files.some((f) => f.error);
     reconcile();
+    if (!shown) S.visitShas = new Set(rv.commits.map((c) => c.sha));
+    if (replaced) hidePush();
+    const listed = (v) => v.commits.map((c) => c.sha).join(" ");
+    if (shown && (rv.head !== shown.head || listed(rv) !== listed(shown))) showPush(rv.head === shown.head);
   }
 
   // An editor whose draft went (posted or dropped, here or in another tab) keeps the text it holds: an editor of a
@@ -1698,6 +2277,7 @@
     if (d) {
       const fields = Object.assign({}, d, { body });
       delete fields.id;
+      delete fields.at;
       delete fields.position;
       delete fields.lines;
       run = () => send("PUT", `/drafts/${encodeURIComponent(d.id)}`, fields);
@@ -1943,6 +2523,28 @@
     },
     nav: (el) => navigate(el.dataset.kind, Number(el.dataset.dir)),
     "remove-repo": (el) => removeRepo(el.dataset.repo),
+    "dismiss-notice": () => {
+      S.actionNotice = null;
+      renderLists();
+    },
+    "list-show": () => {
+      renderLists();
+      document.getElementById("lists").focus({ preventScroll: true });
+    },
+    "filter-repo": (el) => setFilters({ repo: el.dataset.val }),
+    "closed-window": (el) => setFilters({ closed: el.dataset.window }),
+    "clear-filters": () => setFilters({ q: "", repo: "", project: "" }),
+    "all-projects": () => setFilters({ project: "" }),
+    "toggle-project": () => {
+      S.menu = S.menu === "project" ? null : "project";
+      S.projectError = null;
+      renderChrome();
+      const input = document.querySelector("[data-rl=project-input]");
+      if (input) input.focus();
+    },
+    "set-project": (el) => setProject(el.dataset.val || null),
+    "show-pushed": () => showPushed(),
+    "toast-close": () => hidePush(),
     "set-mode": (el) => {
       if (S.mode === el.dataset.val) return;
       S.mode = el.dataset.val;
@@ -2100,11 +2702,45 @@
   document.addEventListener("click", (e) => {
     const el = e.target.closest("[data-act]");
     const act = el ? el.dataset.act : null;
-    if (S.menu && act !== "toggle-switcher" && act !== "toggle-commits" && !e.target.closest(".menu")) {
+    if (S.menu && !["toggle-switcher", "toggle-commits", "toggle-project"].includes(act) && !e.target.closest(".menu")) {
       S.menu = null;
       renderChrome();
     }
-    if (act && ACT[act]) ACT[act](el, e);
+    if (act && ACT[act]) {
+      ACT[act](el, e);
+      return;
+    }
+    const row = e.target.closest("[data-rl=row]");
+    const plain = !e.button && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && !String(window.getSelection());
+    if (row && plain && !e.target.closest("a, button, input, select")) location.href = row.dataset.href;
+  });
+
+  document.addEventListener("submit", (e) => {
+    if (!e.target.matches("[data-form=new-project]")) return;
+    e.preventDefault();
+    const name = S.projectText.trim();
+    if (name) setProject(name);
+  });
+
+  document.addEventListener("change", (e) => {
+    if (e.target.matches("[data-rl=filter-repo]")) setFilters({ repo: e.target.value });
+    else if (e.target.matches("[data-rl=filter-project]")) setFilters({ project: e.target.value });
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) S.hides += 1;
+    else if (S.repo) poll();
+    else patchList();
+  });
+  window.addEventListener("pageshow", () => patchList());
+  // Rebuilding a select's options under the hand closes it, so a focused filter takes new choices when it lets go.
+  document.addEventListener("focusout", (e) => {
+    if (e.target.matches && e.target.matches("[data-rl=filter-repo], [data-rl=filter-project]")) setTimeout(syncFilters);
+  });
+  window.addEventListener("storage", (e) => {
+    if (e.key && !e.key.startsWith("redline.seen.")) return;
+    if (document.hidden) patchTitle();
+    else patchList();
   });
 
   R.linkFiles((path, anchor) => blobUrl(path) + (anchor ? `#${anchor}` : ""));
@@ -2118,6 +2754,17 @@
   });
 
   document.addEventListener("input", (e) => {
+    if (e.target.matches && e.target.matches("[data-rl=filter-text]")) {
+      F.q = e.target.value;
+      writeFilters();
+      syncFilters();
+      renderLists();
+      return;
+    }
+    if (e.target.matches && e.target.matches("[data-rl=project-input]")) {
+      S.projectText = e.target.value;
+      return;
+    }
     if (e.target.matches && e.target.matches("[data-rl=base-input]")) {
       S.baseText = e.target.value;
       const go = document.querySelector("[data-rl=base-confirm]");
@@ -2166,35 +2813,108 @@
 
   window.addEventListener("resize", () => document.querySelectorAll("[data-rl=file]").forEach(sizeSplit));
 
+  // The poll is the one place the pair is written: only a tab that stayed visible while it learned that it shows what
+  // is current may write, so that an older tab never writes an older pair over a newer one.
   async function poll() {
     if (S.busy || document.hidden) return;
+    if (!S.shown) {
+      if (S.failed) recover();
+      return;
+    }
+    const hides = S.hides;
     try {
       const now = await getJson(`${apiUrl(S.repo, S.number)}/version`);
-      if (S.busy || (!S.stale && JSON.stringify(now) === S.seen)) return;
-      await queued(async () => {
-        await reload();
-        rerender();
-      });
+      if (S.busy) return;
+      if (S.stale || shownOf(now, now.drafts) !== S.seen) {
+        await queued(async () => {
+          const shownBefore = shownState();
+          await reload();
+          if (shownState() !== shownBefore) rerender();
+        });
+      }
+      if (!document.hidden && S.hides === hides && !S.stale) markSeen();
     } catch {
       // The next poll tries again; a server that is down for a moment loses the page nothing.
     }
   }
 
+  const shownState = () => JSON.stringify([S.seen, S.files.map((f) => f.error || null)]);
+
+  async function recover() {
+    try {
+      await queued(reload);
+    } catch {
+      return;
+    }
+    if (!S.failed) return;
+    S.failed = false;
+    firstRender();
+  }
+
+  function firstRender() {
+    renderReview();
+    if (S.address) openPath(...S.address);
+    poll();
+  }
+
+  let pushTimer = 0;
+  function showPush(onlyShown) {
+    const fresh = S.rv.commits.filter((c) => !S.visitShas.has(c.sha));
+    const t = document.querySelector("[data-rl=toast]");
+    if (!t || (onlyShown && !t.classList.contains("show"))) return;
+    S.pushed = fresh.map((c) => c.sha);
+    if (!fresh.length) {
+      hidePush();
+      return;
+    }
+    t.querySelector(".toast-msg").textContent = `${S.rv.agent} pushed ${plural(fresh.length, "commit")}`;
+    t.classList.add("show");
+    clearTimeout(pushTimer);
+    pushTimer = setTimeout(hidePush, 20000);
+  }
+
+  function hidePush() {
+    clearTimeout(pushTimer);
+    const t = document.querySelector("[data-rl=toast]");
+    if (t) t.classList.remove("show");
+  }
+
+  function showPushed() {
+    hidePush();
+    if (S.modal) ACT["modal-close"]();
+    if (S.tab !== "overview") switchTab("overview");
+    const list = document.querySelector("[data-rl=commit-list]");
+    const rows = S.pushed.map((sha) => list && list.querySelector(`[data-rl=commit][data-sha="${sha}"]`)).filter(Boolean);
+    if (!rows.length) return;
+    rows[rows.length - 1].scrollIntoView({ block: "nearest" });
+    rows[0].scrollIntoView({ block: "nearest" });
+    rows.forEach(flash);
+  }
+
   async function start() {
     const m = location.pathname.match(/^\/r\/([^/]+)\/(\d+)(?:\/blob\/(.+))?$/);
-    try {
-      if (!m) {
-        S.listing = await getJson("/api/reviews");
-        renderList();
-        return;
+    if (!m) {
+      renderList();
+      setInterval(pollListing, POLL_MS);
+      try {
+        await loadListing();
+      } catch (err) {
+        S.listNotice = err.message;
+        renderLists();
       }
-      S.repo = decodeURIComponent(m[1]);
-      S.number = Number(m[2]);
-      const [listing] = await Promise.all([getJson("/api/reviews"), reload()]);
-      S.listing = listing;
-      renderReview();
-      if (m[3]) openPath(R.decoded(m[3]), R.decoded(location.hash.slice(1)));
-      setInterval(poll, POLL_MS);
+      return;
+    }
+    S.repo = decodeURIComponent(m[1]);
+    S.number = Number(m[2]);
+    S.address = m[3] ? [R.decoded(m[3]), R.decoded(location.hash.slice(1))] : null;
+    setInterval(() => {
+      poll();
+      pollListing();
+    }, POLL_MS);
+    loadListing().catch(() => {});
+    try {
+      await reload();
+      firstRender();
     } catch (err) {
       renderFailure(err);
     }

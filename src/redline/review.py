@@ -17,7 +17,7 @@ from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from itertools import pairwise
+from itertools import pairwise, takewhile
 from pathlib import Path, PurePosixPath
 from typing import IO
 
@@ -54,6 +54,8 @@ FENCE = re.compile(r"(`{3,}|~{3,})(.*)")
 RULE = re.compile(r"([*_-])(?:[ \t]*\1){2,}[ \t]*")
 MARKER = re.compile(r"(?:[-+*]|(\d{1,9})[.)])(?=[ \t]|$)")
 HEADING = re.compile(r"#{1,6}(?=[ \t]|$)")
+PROJECT = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+PROJECT_LENGTH = 64
 
 LANGUAGES = {
     ".md": "markdown",
@@ -145,6 +147,22 @@ def webuser(git_dir: Path) -> str:
 
 def now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def iso(when: int) -> str:
+    return datetime.fromtimestamp(when, UTC).isoformat(timespec="seconds")
+
+
+def seconds(when: str) -> int:
+    return int(datetime.fromisoformat(when).timestamp())
+
+
+def project_name(value: object) -> str:
+    """The name of a project, as its folder is named: lowercase letters and digits in words joined by single
+    hyphens, at most 64 characters, rule 17."""
+    if not isinstance(value, str) or len(value) > PROJECT_LENGTH or not PROJECT.fullmatch(value):
+        raise Malformed(f"a project is named in lowercase letters and digits, in words joined by single hyphens, at most {PROJECT_LENGTH} characters: {value!r}")
+    return value
 
 
 def state_dir() -> Path:
@@ -381,8 +399,8 @@ def base_of(git_dir: Path, name: str | None) -> str:
     raise Refused("origin has no HEAD and there is no main or master branch; name the base with -b")
 
 
-def open_review(git_dir: Path, branch: str, base: str, description: str, author: str) -> int:
-    """Opens a review of the local branch against the base, a full ref name."""
+def open_review(git_dir: Path, branch: str, base: str, description: str, author: str, project: str | None = None) -> int:
+    """Opens a review of the local branch against the base, a full ref name, in the project when one is named."""
     if base == LOCAL + branch:
         raise Refused(f"branch {branch} cannot be reviewed against itself")
     if git.ref_commit(git_dir, LOCAL + branch) is None:
@@ -399,7 +417,9 @@ def open_review(git_dir: Path, branch: str, base: str, description: str, author:
         # only when no review was opened since the reviews were read, which makes the check above hold.
         number = max(reviews, default=0) + 1
         record = {"repo": repo_name(git_dir), "branch": branch, "base": base, "title": title, "author": author, "opened": now(), "state": "open"}
-        commit = commit_change(git_dir, None, {"review.json": dump(record), DESCRIPTION: description.encode()}, "open", author)
+        record |= {"project": project} if project else {}
+        # The number makes the opening commit unique in the repo, as the drafts and the page's marks are keyed by it.
+        commit = commit_change(git_dir, None, {"review.json": dump(record), DESCRIPTION: description.encode()}, f"open review {number}", author)
         try:
             git.update_ref(git_dir, ref(number), commit, None)
             return number
@@ -1126,7 +1146,7 @@ def add_draft(git_dir: Path, number: int, author: str, action: dict) -> dict:
     kept = check_draft(git_dir, current, author, action)
     with held_drafts(opening_of(git_dir, current)) as drafts:
         check_draftable(git_dir, number)
-        return public(place_draft(drafts, {"id": fresh_id({d["id"] for d in drafts})} | action | {KEPT: kept}))
+        return public(place_draft(drafts, {"id": fresh_id({d["id"] for d in drafts})} | action | {"at": now(), KEPT: kept}))
 
 
 def change_draft(git_dir: Path, number: int, author: str, draft_id: str, action: dict) -> dict:
@@ -1137,7 +1157,7 @@ def change_draft(git_dir: Path, number: int, author: str, draft_id: str, action:
         check_draftable(git_dir, number)
         if not any(d["id"] == draft_id for d in drafts):
             raise NotFound(f"there is no draft {draft_id}")
-        return public(place_draft(drafts, {"id": draft_id} | action | {KEPT: kept}))
+        return public(place_draft(drafts, {"id": draft_id} | action | {"at": now(), KEPT: kept}))
 
 
 def drop_draft(git_dir: Path, number: int, draft_id: str) -> None:
@@ -1151,7 +1171,7 @@ def post_all(git_dir: Path, number: int, author: str, verdict: str, summary: str
     """Writes every draft, and the verdict with its summary in the conversation, as one commit, and empties the drafts."""
     verdict_fields = {"verdict": verdict} | ({"summary": summary} if summary and summary.strip() else {})
     with held_drafts(opening_of(git_dir, load(git_dir, number))) as drafts:
-        actions = [(action_of({k: v for k, v in public(draft).items() if k != "id"}), draft.get(KEPT)) for draft in drafts]
+        actions = [(action_of({k: v for k, v in public(draft).items() if k not in ("id", "at")}), draft.get(KEPT)) for draft in drafts]
 
         def change(current: Snapshot) -> dict[str, bytes]:
             check_open(current.review, "post")
@@ -1181,7 +1201,7 @@ def close(git_dir: Path, number: int, author: str) -> dict:
 
         def change(current: Snapshot) -> dict[str, bytes]:
             check_open(current.review, "close")
-            return {"review.json": dump(current.review | {"state": "closed"})}
+            return {"review.json": dump(current.review | {"state": "closed", "finished": now()})}
 
         return {"version": update(git_dir, number, author, "close", change)}
 
@@ -1221,7 +1241,7 @@ def merge(git_dir: Path, number: int, author: str) -> dict:
             if tree is None:
                 raise Refused(f"{record['branch']} clashes with {base_name}; the agent merges {base_name} into it first")
             merged = git.merge_commit(git_dir, tree, [base, head], f"{record['title']}\n")
-            finished = record | {"state": "merged", "mergeCommit": merged, "mergedBase": start, "mergedHead": head}
+            finished = record | {"state": "merged", "mergeCommit": merged, "mergedBase": start, "mergedHead": head, "finished": now()}
             commit = commit_change(git_dir, current, {"review.json": dump(finished)}, "merge", author)
             try:
                 git.update_refs(git_dir, [(base_ref, merged, base), (ref(number), commit, current.commit)], {head_ref: head})
@@ -1300,6 +1320,22 @@ def change_base(git_dir: Path, number: int, author: str, name: str) -> dict:
     return {"version": update(git_dir, number, author, "base", change), "base": to}
 
 
+def change_project(git_dir: Path, number: int, author: str, name: str | None) -> dict:
+    """Sets the review's project, or drops it when name is None, in one commit with a project event in the
+    conversation, on an open or a finished review alike: rule 17. The project it has already changes nothing."""
+
+    def change(current: Snapshot) -> dict[str, bytes]:
+        record = current.review
+        was = record.get("project")
+        if was == name:
+            return {}
+        moved = event("project", author, **({"from": was} if was else {}), **({"to": name} if name else {}))
+        kept = {key: value for key, value in record.items() if key != "project"}
+        return {"review.json": dump(kept | ({"project": name} if name else {}))} | appended(current.files, CONVERSATION, moved)
+
+    return {"version": update(git_dir, number, author, "project", change), "project": name}
+
+
 def own_last(git_dir: Path, number: int, caller: str) -> str:
     """The caller's newest commit on the review, or the review's first commit when the caller made none."""
     chain = git.authored(git_dir, head_of(git_dir, number))
@@ -1357,33 +1393,205 @@ def bundle(git_dir: Path, file: Path) -> int:
     return len(refs)
 
 
+@dataclass(frozen=True)
+class Change:
+    """One commit of a review ref: its id, its author, its committer time in seconds since the epoch, and the action
+    its message names."""
+
+    sha: str
+    author: str
+    at: int
+    action: str
+
+
+def changes(git_dir: Path, tips: Mapping[int, str]) -> dict[int, list[Change]]:
+    """Every commit of each review's ref, oldest first."""
+    found = git.chains(git_dir, list(tips.values()))
+    chains = {}
+    for number, tip in tips.items():
+        chain: list[Change] = []
+        sha: str | None = tip
+        while sha is not None:
+            parent, author, at, subject = found[sha]
+            chain.append(Change(sha, author, at, subject.partition(" ")[0]))
+            sha = parent
+        chains[number] = chain[::-1]
+    return chains
+
+
+def words(events: list[dict]) -> list[dict]:
+    """A thread's events without its project and base events, which are no one's word in it; the last of them is the
+    thread's last word, rule 16."""
+    return [e for e in events if e["type"] not in ("project", "base")]
+
+
+def answered_since(events: list[dict], cli: str) -> int | None:
+    """When the command user's last run of events in the thread began, if the thread's last word is theirs."""
+    run = list(takewhile(lambda e: e["author"] == cli, reversed(words(events))))
+    return seconds(run[-1]["at"]) if run else None
+
+
+def whose_turn(record: dict, names: Names, chain: list[Change], threads: Mapping[str, list[dict]], drafted: list[int], branch: list[int], pending: int) -> tuple[str | None, dict[str, int]]:
+    """Rule 16: whether an open review waits on Evert, the web user, or on the agent, and each reason it waits on
+    Evert with the time it waits since, in the rule's order. drafted holds the times of Evert's drafts, and branch the
+    committer times of the commits from the merge base to the head, all in seconds since the epoch; pending counts
+    the pending edits. A project change is no review action of either side. An approval is Evert's turn only while it
+    leaves nothing for the agent: his last action is the Post all that approved, nothing of the agent's came later
+    than its commit, and no edit of his waits to be taken in."""
+    if record["state"] != "open":
+        return None, {}
+    acts = [c for c in chain if c.action != "project"]
+    mine = [i for i, c in enumerate(acts) if c.author == names.web]
+    last = acts[mine[-1]] if mine else None
+    reasons: dict[str, int] = {}
+    replies = [at for tid, events in threads.items() if thread_state(events) == "open" and (at := answered_since(events, names.cli)) is not None]
+    if replies:
+        reasons["reply"] = min(replies)
+    if last is not None:
+        later = [at for at in branch if at >= last.at]
+        if later:
+            reasons["commits"] = min(later)
+        updates = [c.at for c in acts[mine[-1] + 1 :] if c.author == names.cli and c.action in ("describe", "base")]
+        if updates:
+            reasons["updated"] = updates[0]
+    if drafted:
+        reasons["drafts"] = min(drafted)
+    if last is None:
+        reasons["unreviewed"] = seconds(record["opened"])
+    verdicts = [e for e in threads.get(CONVERSATION, []) if e["type"] == "verdict" and e["author"] == names.web]
+    agent_times = [*(c.at for c in acts if c.author == names.cli), *branch]
+    if last is not None and last.action == "post" and not pending and verdicts and verdicts[-1]["verdict"] == "approve" and all(at <= last.at for at in agent_times):
+        reasons["approved"] = seconds(verdicts[-1]["at"])
+    return ("you" if reasons else "agent"), reasons
+
+
+def drafted_times(opening: str) -> list[int]:
+    """When each of Evert's drafts on the review was made or last changed, in seconds since the epoch."""
+    path = drafts_file(opening)
+    try:
+        drafts = json.loads(path.read_text(encoding="utf-8"))
+        written = int(path.stat().st_mtime)
+    except FileNotFoundError:
+        return []
+    # Drafts kept before they carried a time count from the last write of their file.
+    return [seconds(d["at"]) if "at" in d else written for d in drafts]
+
+
+def repo_reviews(git_dir: Path) -> list[dict]:
+    """The listing's entry of each review of the repo, read with a few git calls for the repo and two for each open
+    review."""
+    name = repo_name(git_dir)
+    tips = numbers(git_dir)
+    if not tips:
+        return []
+    chains = changes(git_dir, tips)
+    branches = git.refs(git_dir, *BRANCHES)
+    try:
+        names: Names | None = screen_names(git_dir=git_dir)
+    except Refused:
+        # A repo whose screen names are not valid has no turn, as its review view refuses to load.
+        names = None
+    trees = git.tree_entries(git_dir, [f"{tip}:{folder}" for tip in tips.values() for folder in ("threads", "edits")])
+    contents: list[dict[str, str]] = []
+    for i, tip in enumerate(tips.values()):
+        thread_tree, edit_tree = trees[2 * i] or {}, trees[2 * i + 1] or {}
+        contents.append({"review.json": f"{tip}:review.json"} | {f"threads/{k}": v for k, v in thread_tree.items()} | {f"edits/{k}": v for k, v in edit_tree.items() if k.endswith(".json")})
+    blobs = iter(git.read_blobs(git_dir, [blob for files in contents for blob in files.values()]))
+    files = [{path: next(blobs) or b"" for path in found} for found in contents]
+    records = [json.loads(found["review.json"]) for found in files]
+    heads = {}
+    for number, record in zip(tips, records, strict=True):
+        heads[number] = record.get("mergedHead") if record["state"] == "merged" else branches.get(LOCAL + record["branch"])
+    times = git.commit_times(git_dir, sorted({head for head in heads.values() if head}))
+    entries = []
+    for (number, tip), record, found in zip(tips.items(), records, files, strict=True):
+        chain = chains[number]
+        threads = {path.removeprefix("threads/").removesuffix(".jsonl"): parse_events(data) for path, data in sorted(found.items()) if path.startswith("threads/") and path.endswith(".jsonl")}
+        edits = [json.loads(data) for path, data in found.items() if path.startswith("edits/")]
+        head = heads[number] if heads[number] in times else None
+        drafted = drafted_times(chain[0].sha)
+        branch: list[int] = []
+        if record["state"] == "open" and head is not None and record["base"] in branches:
+            start = git.merge_base(git_dir, branches[record["base"]], head)
+            branch = git.committer_times(git_dir, start, head) if start else []
+        pending = sum(1 for edit in edits if edit["state"] == "pending")
+        turn, reasons = whose_turn(record, names, chain, threads, drafted, branch, pending) if names is not None and names.web is not None else (None, {})
+        entries.append(
+            {
+                "repo": name,
+                "number": number,
+                "id": chain[0].sha,
+                "version": tip,
+                "head": head,
+                "title": record["title"],
+                "branch": record["branch"],
+                "base": record["base"],
+                "state": record["state"],
+                "author": record["author"],
+                "project": record.get("project"),
+                "opened": record["opened"],
+                "finished": None if record["state"] == "open" else record.get("finished", record["opened"]),
+                "activity": iso(max([chain[-1].at, *([times[head]] if head else []), *drafted])),
+                "openThreads": sum(1 for tid, events in threads.items() if tid != CONVERSATION and thread_state(events) == "open"),
+                "drafts": len(drafted),
+                "pendingEdits": pending,
+                "turn": turn,
+            }
+            | ({"reasons": list(reasons), "waitingSince": iso(min(reasons.values()))} if reasons else {})
+        )
+    return entries
+
+
 def listing() -> dict:
     repos = []
     reviews = []
     for git_dir in registered():
-        name = repo_name(git_dir)
         missing = not git.is_repository(git_dir)
-        repos.append({"name": name, "missing": missing})
-        if missing:
-            continue
-        for number, commit in numbers(git_dir).items():
-            current = snapshot(git_dir, commit)
-            record = current.review
-            threads = current.threads()
-            reviews.append(
-                {
-                    "repo": name,
-                    "number": number,
-                    "title": record["title"],
-                    "branch": record["branch"],
-                    "base": record["base"],
-                    "state": record["state"],
-                    "author": record["author"],
-                    "openThreads": sum(1 for tid, events in threads.items() if tid != CONVERSATION and thread_state(events) == "open"),
-                    "drafts": len(read_drafts(git.root_commit(git_dir, commit))),
-                }
-            )
+        repos.append({"name": repo_name(git_dir), "missing": missing})
+        if not missing:
+            reviews += repo_reviews(git_dir)
     return {"repos": repos, "reviews": reviews}
+
+
+def listing_version() -> dict:
+    """What a page compares to learn that the listing changed, rule 19: a digest of what the listing is made of, the
+    registered repos and whether each is present, the refs and screen names of each, and Evert's drafts files with
+    their times of last write, which drafts without a time of their own count from."""
+    digest = hashlib.sha256()
+    for git_dir in registered():
+        present = git.is_repository(git_dir)
+        refs = git.refs(git_dir, REF_PREFIX, *BRANCHES) if present else {}
+        names = git.settings([WEBUSER, CLIUSER, "user.name"], git_dir=git_dir) if present else {}
+        digest.update(json.dumps([str(git_dir), present, sorted(refs.items()), sorted(names.items())]).encode() + b"\n")
+    folder = state_dir() / "drafts"
+    for file in sorted(folder.glob("*.json")) if folder.is_dir() else []:
+        digest.update(json.dumps([file.name, file.stat().st_mtime_ns]).encode() + file.read_bytes() + b"\n")
+    return {"version": digest.hexdigest()[:16]}
+
+
+def seen_commits(git_dir: Path, between: Span, seen_head: str | None) -> set[str]:
+    """The commits of the review that the head Evert last saw does not reach, every one when that head is unknown or
+    gone, rule 20."""
+    if between.start is None or between.head is None:
+        return set()
+    known = seen_head is not None and git.object_type(git_dir, seen_head) == "commit"
+    return git.unseen(git_dir, between.start, between.head, seen_head if known else None)
+
+
+def after_seen(chain: list[Change], seen_version: str | None) -> list[Change]:
+    """The commits of the review ref after the version Evert last saw, every one when it is none of the review's."""
+    shas = [c.sha for c in chain]
+    return chain[shas.index(seen_version) + 1 :] if seen_version in shas else chain
+
+
+def news_view(name: str, number: int, seen_version: str | None, seen_head: str | None) -> dict:
+    """How many branch commits and actions of the agent's are new since Evert last saw the review, rule 20."""
+    git_dir = find_repo(name)
+    chain = changes(git_dir, {number: head_of(git_dir, number)})[number]
+    (data,) = git.read_blobs(git_dir, [f"{chain[-1].sha}:review.json"])
+    record = json.loads(data or b"{}")
+    cli = screen_names(git_dir=git_dir).cli
+    return {"commits": len(seen_commits(git_dir, span(git_dir, record), seen_head)), "actions": sum(1 for c in after_seen(chain, seen_version) if c.author == cli)}
 
 
 def language_of(path: str) -> str:
@@ -1447,23 +1655,34 @@ def state_view(git_dir: Path, current: Snapshot) -> dict:
     }
 
 
-def review_view(name: str, number: int) -> dict:
+def review_view(name: str, number: int, seen_version: str | None = None, seen_head: str | None = None) -> dict:
+    """One review for the page, with what is new since the version and head Evert last saw, rule 20."""
     git_dir = find_repo(name)
     current = load(git_dir, number)
     between = span(git_dir, current.review)
     positions = Positions(git_dir, current.commit, between)
     commits = git.commits(git_dir, between.start, between.head) if between.start and between.head else []
-    drafts = read_drafts(opening_of(git_dir, current))
+    unseen = seen_commits(git_dir, between, seen_head)
+    chain = changes(git_dir, {number: current.commit})[number]
+    drafts = read_drafts(chain[0].sha)
+    threads = threads_view(positions, current)
+    known = seen_version if seen_version in {c.sha for c in chain} else None
+    before = git.read_blobs(git_dir, [f"{known}:{thread_file(t['id'])}" for t in threads]) if known else [None] * len(threads)
+    for thread, data in zip(threads, before, strict=True):
+        thread["newEvents"] = len(thread["events"]) - len(parse_events(data))
     return {
+        "id": chain[0].sha,
         "review": current.review,
         "description": current.description,
         "version": current.commit,
         "head": between.head,
         "mergeBase": between.start,
         "reviewer": webuser(git_dir),
-        "commits": [{"sha": sha, "subject": subject, "author": author, "at": at} for sha, subject, author, at in commits],
+        "agent": screen_names(git_dir=git_dir).cli,
+        "draftsDigest": drafts_digest(drafts),
+        "commits": [{"sha": sha, "subject": subject, "author": author, "at": at, "new": sha in unseen} for sha, subject, author, at in commits],
         "files": changed_files(git_dir, between),
-        "threads": threads_view(positions, current),
+        "threads": threads,
         "edits": current.edits(),
         "drafts": [draft_view(d, current.description, positions) for d in drafts],
     }
@@ -1474,11 +1693,13 @@ def drafts_digest(drafts: list[dict]) -> str:
 
 
 def version_view(name: str, number: int) -> dict:
-    """What a page compares to learn that it shows an old state: the review's version, the span and the drafts."""
+    """What a page compares to learn that it shows an old state: the review's version, the span and the drafts, with
+    the review's opening commit, under which the page keeps what it last showed of the review."""
     git_dir = find_repo(name)
     current = load(git_dir, number)
     between = span(git_dir, current.review)
-    return {"version": current.commit, "head": between.head, "mergeBase": between.start, "drafts": drafts_digest(read_drafts(opening_of(git_dir, current)))}
+    opening = opening_of(git_dir, current)
+    return {"id": opening, "version": current.commit, "head": between.head, "mergeBase": between.start, "drafts": drafts_digest(read_drafts(opening))}
 
 
 def parse_hunks(patch: str) -> list[dict]:

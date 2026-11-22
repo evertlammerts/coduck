@@ -125,9 +125,9 @@ def symbolic_target(git_dir: Path, ref: str) -> str | None:
     return text(proc).strip() if proc.returncode == 0 else None
 
 
-def refs(git_dir: Path, prefix: str) -> dict[str, str]:
-    """Every ref under prefix, with the object it points at."""
-    out = text(run(["for-each-ref", "--format=%(refname)%00%(objectname)", prefix], git_dir=git_dir))
+def refs(git_dir: Path, *prefixes: str) -> dict[str, str]:
+    """Every ref under the prefixes, with the object it points at."""
+    out = text(run(["for-each-ref", "--format=%(refname)%00%(objectname)", *prefixes], git_dir=git_dir))
     return dict(line.split("\0", 1) for line in out.split("\n") if line)
 
 
@@ -137,12 +137,13 @@ def ref_commit(git_dir: Path, ref: str) -> str | None:
     return text(proc).strip() if proc.returncode == 0 else None
 
 
-def read_blobs(git_dir: Path, names: list[str]) -> list[bytes | None]:
-    """The content of each named blob, as an object id or as <commit>:<path>; None for a name that is no blob."""
+def read_objects(git_dir: Path, names: list[str]) -> list[tuple[str, bytes] | None]:
+    """The type and content of each named object, as an object id or as <commit>:<path>; None for a name that names
+    no object."""
     if not names:
         return []
     out = run(["cat-file", "--batch", "-Z"], git_dir=git_dir, input=b"".join(name.encode(errors="surrogateescape") + b"\0" for name in names)).stdout
-    found: list[bytes | None] = []
+    found: list[tuple[str, bytes] | None] = []
     at = 0
     for _ in names:
         end = out.index(b"\0", at)
@@ -150,10 +151,43 @@ def read_blobs(git_dir: Path, names: list[str]) -> list[bytes | None]:
         at = end + 1
         if len(header) == 3 and header[1] in OBJECT_TYPES and header[2].isdigit():
             size = int(header[2])
-            found.append(out[at : at + size] if header[1] == "blob" else None)
+            found.append((header[1], out[at : at + size]))
             at += size + 1
         else:
             found.append(None)
+    return found
+
+
+def read_blobs(git_dir: Path, names: list[str]) -> list[bytes | None]:
+    """The content of each named blob, as an object id or as <commit>:<path>; None for a name that is no blob."""
+    return [found[1] if found is not None and found[0] == "blob" else None for found in read_objects(git_dir, names)]
+
+
+def tree_entries(git_dir: Path, names: list[str]) -> list[dict[str, str] | None]:
+    """The entries of each named tree, as <commit>:<path> with the commit's full id, by name with their object ids;
+    None for a name that is no tree. The commit id's length is the length of the ids inside the trees."""
+    found: list[dict[str, str] | None] = []
+    for name, tree in zip(names, read_objects(git_dir, names), strict=True):
+        if tree is None or tree[0] != "tree":
+            found.append(None)
+            continue
+        size, data, entries, at = len(name.partition(":")[0]) // 2, tree[1], {}, 0
+        while at < len(data):
+            end = data.index(b"\0", at)
+            entries[data[at:end].partition(b" ")[2].decode(errors="surrogateescape")] = data[end + 1 : end + 1 + size].hex()
+            at = end + 1 + size
+        found.append(entries)
+    return found
+
+
+def commit_times(git_dir: Path, commits: list[str]) -> dict[str, int]:
+    """The committer time of each named commit that exists, in seconds since the epoch."""
+    found = {}
+    for sha, commit in zip(commits, read_objects(git_dir, commits), strict=True):
+        if commit is not None and commit[0] == "commit":
+            for line in commit[1].partition(b"\n\n")[0].split(b"\n"):
+                if line.startswith(b"committer "):
+                    found[sha] = int(line.rsplit(b" ", 2)[1])
     return found
 
 
@@ -295,6 +329,32 @@ def authored(git_dir: Path, head: str, start: str | None = None) -> list[tuple[s
     span = head if start is None else f"{start}..{head}"
     out = text(run(["rev-list", "--reverse", "--no-commit-header", "--format=%H%x00%an%x00%s", span], git_dir=git_dir))
     return [(sha, author, subject) for sha, author, subject in (line.split("\0", 2) for line in out.split("\n") if line)]
+
+
+def chains(git_dir: Path, tips: list[str]) -> dict[str, tuple[str | None, str, int, str]]:
+    """Each commit reachable from the tips, whose commits have one parent at most, as review ref commits do: its
+    parent, its author's name, its committer time in seconds since the epoch, and its subject."""
+    if not tips:
+        return {}
+    out = text(run(["rev-list", "--no-commit-header", "--format=%H%x00%P%x00%an%x00%ct%x00%s", *tips], git_dir=git_dir))
+    found = {}
+    for line in out.split("\n"):
+        if line:
+            sha, parent, author, at, subject = line.split("\0", 4)
+            found[sha] = (parent or None, author, int(at), subject)
+    return found
+
+
+def committer_times(git_dir: Path, start: str, head: str) -> list[int]:
+    """The committer time of each commit after start up to head, in seconds since the epoch."""
+    out = text(run(["rev-list", "--no-commit-header", "--format=%ct", f"{start}..{head}"], git_dir=git_dir))
+    return [int(line) for line in out.split("\n") if line]
+
+
+def unseen(git_dir: Path, start: str, head: str, seen: str | None) -> set[str]:
+    """The commits after start up to head that the commit seen does not reach, or all of them without seen."""
+    out = text(run(["rev-list", head, f"^{start}", *([f"^{seen}"] if seen else [])], git_dir=git_dir))
+    return set(out.split())
 
 
 def merge_base(git_dir: Path, one: str, other: str) -> str | None:

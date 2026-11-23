@@ -103,6 +103,9 @@ def parser() -> argparse.ArgumentParser:
     bundling = command("bundle", "write a git bundle of the repo's reviews", "Write every review ref of the current repo to a git bundle, for the backup.", numbered=False)
     bundling.add_argument("file", metavar="FILE", help="the bundle file to write, replaced whole")
 
+    pushing = command("push", "push the repo's reviews to an archive", "Push every review of the current repo to an archive repository, each under a name of its own, only ever fast forwarding.", numbered=False)
+    pushing.add_argument("repository", metavar="REPOSITORY", help="the archive's URL or path; the name of a remote is refused")
+
     command("register", "add the current repo to the server's list", "Add the current repo to the list the server shows, without opening a review, as after restoring its reviews from a bundle.", numbered=False)
 
     checking = command("check", "check the epic and task files of the worktree", "Read epic and task files, whose names end in .epic.md and .task.md, from the worktree, and print what is wrong with the header of each as path:line: problem: exit 0 when nothing is, 1 when something is, 2 for a path it cannot check. It needs no review and writes nothing.", numbered=False)
@@ -162,6 +165,8 @@ def run(args: argparse.Namespace) -> int:
         count = review.bundle(git_dir, Path(args.file).absolute())
         print(f"wrote {count} review {'ref' if count == 1 else 'refs'} of {review.repo_name(git_dir)} to {args.file}")
         return 0
+    if args.command == "push":
+        return push(git_dir, args.repository)
     if args.command == "open":
         branch = git.current_branch(Path.cwd())
         if branch is None:
@@ -234,6 +239,17 @@ def pull(git_dir: Path, number: int, name: str) -> int:
         if edit.get("state") == "withdrawn":
             print(f"{what} was withdrawn while it was taken in; undo its change if the withdrawal stands", file=sys.stderr)
     return 0 if all(edit["outcome"] == "taken" and edit["state"] == "taken" for edit in outcomes) else 1
+
+
+def push(git_dir: Path, repository: str) -> int:
+    """Prints how many reviews went to the archive and each one it refused; exits 1 when it refused one."""
+    outcomes = review.push(git_dir, repository)
+    sent, there = (sum(1 for o in outcomes if o["outcome"] == kind) for kind in ("sent", "there"))
+    print(f"sent {sent} {'review' if sent == 1 else 'reviews'} of {review.repo_name(git_dir)} to {repository}, {there} already there")
+    refused = [o for o in outcomes if o["outcome"] == "refused"]
+    for o in refused:
+        print(f"review {o['number']} was refused as {o['name']}: {o['reason']}", file=sys.stderr)
+    return 1 if refused else 0
 
 
 def lines_words(start: int, end: int) -> str:

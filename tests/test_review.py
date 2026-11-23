@@ -1,8 +1,9 @@
-"""Review refs under rival writers, numbering, their base, their backup bundle, and the server's reading of reviews and
-page files."""
+"""Review refs under rival writers, numbering, their base, their backup bundle, the push to an archive, and the
+server's reading of reviews and page files."""
 
 import shutil
 import socket
+import subprocess
 import threading
 import time
 from http.server import ThreadingHTTPServer
@@ -558,3 +559,23 @@ def test_drafts_belong_to_the_review_that_opened_them_not_to_its_name(redline, s
 
     assert [(r["repo"], r["number"], r["drafts"]) for r in kept] == [("demo", 1, 2)]
     assert [(r["repo"], r["number"], r["drafts"]) for r in server.reviews()["reviews"]] == [("demo", 1, 0)]
+
+
+def test_git_push_runs_only_with_the_refs_to_send_named(repo, monkeypatch, tmp_path):
+    archive = g.init_bare(tmp_path / "archive.git")
+    ran: list[list[str]] = []
+    monkeypatch.setattr(redline_git, "run", lambda args, **_: ran.append(args))
+
+    with pytest.raises(ValueError, match="refs to send named"):
+        redline_git.push(repo.git_dir, str(archive), {})
+
+    assert ran == []
+
+
+def test_git_push_takes_a_ref_it_reports_nothing_of_for_a_failure(repo, monkeypatch, tmp_path):
+    name = "refs/redline/demo/20261123T090807Z-1-fix-the-guide"
+    reported = subprocess.CompletedProcess(["git", "push"], 0, f"To {tmp_path}\nDone\n".encode(), b"")
+    monkeypatch.setattr(redline_git, "run", lambda args, **_: reported)
+
+    with pytest.raises(redline_git.GitError, match=f"reported nothing of {name}"):
+        redline_git.push(repo.git_dir, str(tmp_path), {name: g.commit_of(repo.root, "main")})

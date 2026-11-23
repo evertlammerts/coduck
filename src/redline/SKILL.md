@@ -170,6 +170,7 @@ from Evert, `show -u` finds nothing that waits on you, and you wait again.
 - Merge. Merging is Evert's, in the page. Never merge the branch into its base yourself, and never push the base.
   The page cannot merge into a remote tracking branch such as `origin/main`; that review ends upstream.
 - Close the review, unless Evert asks you to (`redline close`).
+- Run `redline push`, which sends a repo's reviews to their archive, unless Evert asks: the hourly backup runs it.
 
 When `wait` reports the review merged, the branch is left for you to clean up as after any merged work. A merged or
 closed review takes messages only, in its threads and its conversation; it refuses every other change.

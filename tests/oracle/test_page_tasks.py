@@ -813,12 +813,26 @@ def test_page_keeps_the_wait_search_across_a_redraw(page, planned, server):
     assert "  - three.task.md" in edit["after"]
 
 
-def test_closed_review_and_gone_branch_show_no_controls(page, planned, redline, server):
+def test_closed_review_shows_its_tasks_without_controls_also_once_its_branch_is_gone(page, planned, redline, server):
+    controls = page.locator("button[data-rl=state], [data-rl=add-task], [data-rl=new-epic-open]")
     server.close(planned.name).expect_ok()
     open_review(page, server, planned, "tasks")
 
     expect(page.locator("[data-rl=task-item]")).to_have_count(3)
-    expect(page.locator("button[data-rl=state], [data-rl=add-task], [data-rl=new-epic-open]")).to_have_count(0)
+    expect(controls).to_have_count(0)
+
+    g.detach(planned.worktree)
+    g.delete_branch(planned.root, "feature")
+    page.reload()
+    page.locator("[data-rl=tab][data-tab=tasks]").click()
+
+    expect(page.locator("[data-rl=task-item]")).to_have_count(3)
+    expect(controls).to_have_count(0)
+
+
+def test_open_review_whose_branch_is_gone_says_so_and_shows_no_controls(page, planned, redline, server):
+    open_review(page, server, planned, "tasks")
+    expect(page.locator("[data-rl=task-item]")).to_have_count(3)
 
     g.detach(planned.worktree)
     g.delete_branch(planned.root, "feature")

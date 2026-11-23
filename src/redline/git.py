@@ -100,23 +100,41 @@ def is_repository(git_dir: Path) -> bool:
     return run(["rev-parse", "--git-dir"], git_dir=git_dir, check=False).returncode == 0
 
 
-def settings(keys: list[str], *, cwd: Path | None = None, git_dir: Path | None = None) -> dict[str, str]:
-    """The value git's configuration gives each key that is set, read where git runs, in cwd or in the named git
-    directory, from every layer but the one of a single worktree: of a key set more than once, the value git itself
-    would take, the last one."""
+def configured(keys: list[str], *, cwd: Path | None = None, git_dir: Path | None = None) -> list[tuple[str, str]]:
+    """Every value git's configuration gives the keys, with its key, in the order git reads them, where git runs, in
+    cwd or in the named git directory, from every layer but the one of a single worktree."""
     pattern = "^(" + "|".join(re.escape(key) for key in keys) + ")$"
     proc = run(["config", "-z", "--show-scope", "--get-regexp", pattern], cwd=cwd, git_dir=git_dir, check=False)
     if proc.returncode == 1:
-        return {}
+        return []
     if proc.returncode != 0:
         raise GitError(proc.stderr.decode(errors="replace").strip() or f"git config exited with {proc.returncode}")
     fields = text(proc).split("\0")
-    found = {}
+    found = []
     for scope, entry in zip(fields[0::2], fields[1::2], strict=False):
         if scope != "worktree":
             key, _, value = entry.partition("\n")
-            found[key] = value
+            found.append((key, value))
     return found
+
+
+def settings(keys: list[str], *, cwd: Path | None = None, git_dir: Path | None = None) -> dict[str, str]:
+    """The value git's configuration gives each key that is set, read as configured reads it: of a key set more than
+    once, the value git itself would take, the last one."""
+    return dict(configured(keys, cwd=cwd, git_dir=git_dir))
+
+
+def remotes(git_dir: Path) -> set[str]:
+    """The name of each remote the repo configures, whole, as git remote lists one per line, with those of the remotes
+    and branches folders, which git still reads and git remote does not list."""
+    folders = [git_dir / folder for folder in ("remotes", "branches")]
+    legacy = {path.name for folder in folders if folder.is_dir() for path in folder.iterdir() if path.is_file()}
+    return {name for name in text(run(["remote"], git_dir=git_dir)).split("\n") if name} | legacy
+
+
+def is_ref_name(name: str) -> bool:
+    """Whether git takes the full name as the name of a ref."""
+    return run(["check-ref-format", name], check=False).returncode == 0
 
 
 def symbolic_target(git_dir: Path, ref: str) -> str | None:
@@ -336,6 +354,30 @@ def bundle(git_dir: Path, file: Path, refs: list[str]) -> None:
     them ambiguous.
     """
     run(["bundle", "create", "--quiet", str(file), "--stdin"], git_dir=git_dir, input="".join(f"{ref}\n" for ref in refs).encode(errors="surrogateescape"))
+
+
+def push(git_dir: Path, repository: str, updates: Mapping[str, str]) -> dict[str, tuple[str, str]]:
+    """Pushes each commit to the full ref name given for it in the repository at the URL or path, and says what
+    became of each ref by git's flag and summary: * new, a space fast forwarded, = up to date, ! refused. None of the
+    refspecs forces or deletes, no tag follows the commits and no submodule is pushed, whatever the configuration
+    says. Raises when git fails other than by refusing refs, as when the repository cannot be reached, and when it
+    reports nothing of a ref; refuses to run without refs, since git would then push what the configuration says."""
+    if not updates:
+        raise ValueError("git push runs only with the refs to send named")
+    refspecs = [f"{sha}:{name}" for name, sha in updates.items()]
+    args = ["push", "--porcelain", "--no-follow-tags", "--recurse-submodules=no", "--", repository, *refspecs]
+    proc = run(args, git_dir=git_dir, check=False)
+    found = {}
+    for line in text(proc).split("\n"):
+        fields = line.split("\t")
+        if len(fields) == 3:
+            found[fields[1].partition(":")[2]] = (fields[0], fields[2])
+    if proc.returncode != 0 and not any(flag == "!" for flag, _ in found.values()):
+        raise GitError(proc.stderr.decode(errors="replace").strip() or f"git push exited with {proc.returncode}")
+    unreported = [name for name in updates if name not in found]
+    if unreported:
+        raise GitError(f"git push reported nothing of {', '.join(unreported)}")
+    return found
 
 
 def checked_out(git_dir: Path) -> set[str]:

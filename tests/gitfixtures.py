@@ -478,6 +478,39 @@ def init_repo(path: Path) -> Path:
     return path
 
 
+def init_bare(path: Path) -> Path:
+    """A bare repo on the local disk, as an archive that a push reaches without the network."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    git(path.parent, "init", "--quiet", "--bare", str(path))
+    return path
+
+
+def lone_commit(cwd: Path, message: str, files: Mapping[str, str] | None = None) -> str:
+    """A commit with no parent of the files at the top of its tree, none by default, which no other repo has."""
+    blobs = {path: git(cwd, "hash-object", "-w", "--stdin", input=text).strip() for path, text in (files or {}).items()}
+    tree = git(cwd, "mktree", input="".join(f"100644 blob {blob}\t{path}\n" for path, blob in blobs.items())).strip()
+    return git(cwd, "commit-tree", tree, "-m", message).strip()
+
+
+def add_setting(cwd: Path, key: str, value: str) -> None:
+    """Adds one more value to the key in the repo's configuration, after those it has."""
+    git(cwd, "config", "--add", key, value)
+
+
+def forget_setting(cwd: Path, key: str) -> None:
+    """Removes every value of the key from the repo's configuration."""
+    git(cwd, "config", "--unset-all", key)
+
+
+def push_branch(cwd: Path, repository: Path, branch: str) -> None:
+    git(cwd, "push", "--quiet", str(repository), f"refs/heads/{branch}:refs/heads/{branch}")
+
+
+def trailers(cwd: Path, rev: str) -> list[str]:
+    """The trailers git itself finds in rev's message, one per entry as Key: value."""
+    return [line for line in git(cwd, "log", "-1", "--format=%(trailers:only,unfold)", rev).split("\n") if line]
+
+
 def fetch_bundle(cwd: Path, bundle: Path) -> None:
     git(cwd, "fetch", "--quiet", str(bundle), "refs/redline/*:refs/redline/*")
 

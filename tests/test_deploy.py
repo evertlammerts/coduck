@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DEPLOY = ROOT / "deploy"
 DOUBLE = "-" * 2
 LONG_OPTION = re.compile(r"(?<!\S)" + DOUBLE + r"[a-z][a-z-]*")
+ARCHIVE = "git@github.com:evertlammerts/redline-reviews.git"
 
 # The helpers of agent-data-backup that the lines use, with the upload replaced by a copy into a local folder.
 HARNESS = """set -euo pipefail
@@ -38,33 +39,80 @@ def executable(path: Path, text: str) -> None:
     path.chmod(0o755)
 
 
-def backup(isolated, tmp_path: Path, stubs: Path | None = None, before: str = "") -> tuple[subprocess.Popen[str], Path, Path]:
-    """Starts the backup lines with the isolated home's redline, which first runs before, and with the commands in
-    stubs ahead of the others; returns the run, its log and its bucket."""
+def backup(isolated, tmp_path: Path, stubs: Path | None = None, before: str = "", archive: Path | None = None) -> tuple[subprocess.Popen[str], Path, Path, Path]:
+    """Starts the backup lines with the isolated home's redline, which first runs before, with the commands in stubs
+    ahead of the others, and with the archive's URL replaced by a local bare repo, archive or a new one; returns the
+    run, its log, its bucket and the archive."""
     executable(isolated.home / ".local" / "bin" / "redline", f'#!/bin/sh\n{before}\nexec {sys.executable} -m redline "$@"\n')
     script = tmp_path / "harness.sh"
     script.write_text(HARNESS)
+    archive = archive or g.init_bare(tmp_path / "archive.git")
+    lines = (DEPLOY / "backup.sh").read_text()
+    assert lines.count(f"\nredline_archive={ARCHIVE}\n") == 1, "the run must not reach the archive on GitHub"
+    local_lines = tmp_path / "backup-lines.sh"
+    local_lines.write_text(lines.replace(f"\nredline_archive={ARCHIVE}\n", f"\nredline_archive={archive}\n"))
     log, bucket = tmp_path / "backup.log", tmp_path / "bucket"
-    env = {**os.environ, "PATH": f"{stubs}:{os.environ['PATH']}"} if stubs else None
-    proc = subprocess.Popen(["bash", str(script), str(log), str(bucket), str(DEPLOY / "backup.sh")], stdin=subprocess.DEVNULL, text=True, env=env)
-    return proc, log, bucket
+    # An ssh transport fails at once, so a URL the replacement missed never leaves the machine.
+    env = {**os.environ, "GIT_SSH_COMMAND": "false", "PATH": f"{stubs}:{os.environ['PATH']}" if stubs else os.environ["PATH"]}
+    proc = subprocess.Popen(["bash", str(script), str(log), str(bucket), str(local_lines)], stdin=subprocess.DEVNULL, text=True, env=env)
+    return proc, log, bucket, archive
 
 
-def test_backup_lines_bundle_every_registered_repo_and_skip_a_missing_one(repo, redline, note, isolated, tmp_path):
+def test_backup_lines_bundle_and_push_every_registered_repo_and_skip_a_missing_one(repo, redline, note, isolated, tmp_path):
     redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
     with isolated.repos_file.open("a") as listed:
         listed.write(f"{tmp_path / 'gone' / '.git'}\n")
 
-    proc, log, bucket = backup(isolated, tmp_path)
+    proc, log, bucket, archive = backup(isolated, tmp_path)
 
     assert proc.wait(timeout=60) == 0
     lines = log.read_text().splitlines()
     assert f"skip redline/gone.bundle: {tmp_path / 'gone' / '.git'} is missing" in lines
     assert "put redline/demo.bundle" in lines
+    assert f"sent 1 review of demo to {archive}, 0 already there" in lines
     assert lines[-1] == "failed=0"
     restored = g.init_repo(tmp_path / "restored")
     g.fetch_bundle(restored, bucket / "redline" / "demo.bundle")
     assert g.refs(restored, "refs/redline/") == g.refs(repo.root, "refs/redline/")
+    (pushed,) = g.refs(archive).items()
+    assert pushed[0].startswith("refs/redline/demo/") and pushed[1] == g.commit_of(repo.root, "refs/redline/1")
+
+
+def test_backup_lines_log_a_failed_push_and_go_on(repo, redline, note, isolated, tmp_path):
+    other = g.make_repo(tmp_path / "others", "other")
+    for path in (repo.worktree, other.worktree):
+        redline.ok(path, "open", note(g.DESCRIPTION))
+    missing = tmp_path / "nowhere.git"
+
+    proc, log, bucket, _ = backup(isolated, tmp_path, archive=missing)
+
+    assert proc.wait(timeout=60) == 0
+    lines = log.read_text().splitlines()
+    assert [line for line in lines if line.startswith(("put ", "FAILED ", "failed="))] == [
+        "put redline/demo.bundle",
+        f"FAILED redline push of demo to {missing}",
+        "put redline/other.bundle",
+        f"FAILED redline push of other to {missing}",
+        "failed=1",
+    ]
+    assert {path.name for path in (bucket / "redline").iterdir()} == {"demo.bundle", "other.bundle"}
+    assert not missing.exists()
+
+
+def test_backup_lines_give_each_push_a_time_limit_and_log_one_that_runs_out(repo, redline, note, isolated, tmp_path):
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    calls = tmp_path / "timeout-calls"
+    # A stand in for a push that ran out of time: timeout's own exit status, with nothing run.
+    executable(tmp_path / "stubs" / "timeout", f'#!/bin/sh\nprintf "%s\\n" "$*" >> {calls}\nexit 124\n')
+
+    proc, log, _, archive = backup(isolated, tmp_path, tmp_path / "stubs")
+
+    assert proc.wait(timeout=60) == 0
+    redline_command = isolated.home / ".local" / "bin" / "redline"
+    assert calls.read_text() == f"-k 30 300 {redline_command} push {archive}\n"
+    lines = log.read_text().splitlines()
+    assert [line for line in lines if line.startswith(("put ", "FAILED ", "failed="))] == ["put redline/demo.bundle", f"FAILED redline push of demo to {archive}", "failed=1"]
+    assert g.refs(archive) == {}
 
 
 def test_backup_lines_read_the_repo_list_under_its_shared_lock_and_let_it_go_before_bundling(repo, redline, note, isolated, tmp_path):
@@ -74,7 +122,7 @@ def test_backup_lines_read_the_repo_list_under_its_shared_lock_and_let_it_go_bef
     executable(tmp_path / "stubs" / "flock", f'#!/bin/sh\nprintf "%s\\n" "$*" >> {calls}\nexec {real} "$@"\n')
     repos = isolated.repos_file
 
-    proc, _, bucket = backup(isolated, tmp_path, tmp_path / "stubs", f"{real} -n -x {repos} true || touch {held}")
+    proc, _, bucket, _ = backup(isolated, tmp_path, tmp_path / "stubs", f"{real} -n -x {repos} true || touch {held}")
 
     assert proc.wait(timeout=60) == 0
     assert calls.read_text() == f"-s {repos} cat {repos}\n"

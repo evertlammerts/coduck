@@ -9,14 +9,14 @@ after the reviewed tree is committed; the repo has no commit yet.
 1. Tag the reviewed commit, in `~/projects/redline`:
 
    ```sh
-   git tag v0.5.0
+   git tag v0.6.0
    ```
 
 2. Install the command from the tag. uv builds it from the tagged commit, not from the files in the checkout, and
    links it as `~/.local/bin/redline`:
 
    ```sh
-   uv tool install -p 3.12 "git+file://$HOME/projects/redline@v0.5.0"
+   uv tool install -p 3.12 "git+file://$HOME/projects/redline@v0.6.0"
    ```
 
    `redline -h` then lists the commands, `bundle` among them.
@@ -114,8 +114,9 @@ an empty email.
 
 - The hourly backup: add the lines of `deploy/backup.sh` to
   `~/projects/agent-setup/work/clouddesktop/backup/agent-data-backup`, before its last line. They upload one git
-  bundle of review refs per registered repo to `s3://elammert-agent-data/redline/`. The new store is registered
-  with the system-manager session, which runs the backup's timer.
+  bundle of review refs per registered repo to `s3://elammert-agent-data/redline/`, and push each repo's reviews
+  to the archive (below). The new store is registered with the system-manager session, which runs the backup's
+  timer.
 - The skill for agents ships with the command. After the first install and after every upgrade, write it where
   agents read their skills from, then commit that file there:
 
@@ -128,6 +129,21 @@ an empty email.
 
 bootstrap.sh writes the box's other user units; writing this unit and running the install from the tag there too
 would keep a rebuilt box the same as this one.
+
+## The review archive
+
+The private repo `evertlammerts/redline-reviews` on GitHub keeps the history of every review of every registered
+repo: each review's ref, with its descriptions, threads and edits, under
+`refs/redline/<repo>/<opened>-<number>-<title>`, a name taken from the review's opening that never changes. It
+holds the commit ids of the reviewed branches, never their commits. `redline push REPOSITORY`, run in a repo,
+sends its reviews to the repository at that URL or path; it only fast forwards and never deletes, and it refuses
+the name of a remote, whose own settings would take part in the push. The hourly backup runs it for every
+registered repo after the bundle, with the archive's URL at the top of its lines and five minutes for each push,
+and logs a failure; it pushes with git's own credentials, on the box the bot's. Restoring goes through the
+bundles, below: the archive's names are not the local numbers.
+
+Never configure a fetch that writes into `refs/redline/` in a clone that opens reviews: with pruning on, as in your
+git configuration, such a fetch deletes every review the remote lacks.
 
 ## Restoring reviews from the backup
 
@@ -146,3 +162,11 @@ redline register
 ```
 
 Every review comes back with its description, its threads and its pending edits.
+
+A bundle can be older than the archive. Then the next write to a restored review makes it differ from the
+archive's copy, and every later push refuses that review. Before writing to it, fetch that one review from the
+archive onto its number, without a `+`, so that the fetch only fast forwards and brings the newer events back:
+
+```sh
+git fetch git@github.com:evertlammerts/redline-reviews.git "refs/redline/<repo>/<opened>-<number>-<title>:refs/redline/<number>"
+```

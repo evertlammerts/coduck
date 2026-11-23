@@ -154,7 +154,8 @@ def test_the_merge_commit_has_the_configured_identity_and_is_signed_as_the_repo_
     assert (info.author_name, info.author_email, info.committer_name) == (g.OWNER_NAME, g.OWNER_EMAIL, g.OWNER_NAME)
     assert "\ngpgsig " in g.git(repo.root, "cat-file", "commit", "main")
     review_commit = g.commit_info(repo.root, "refs/redline/1")
-    assert (review_commit.author_name, review_commit.author_email, review_commit.committer_name, review_commit.message) == ("Ada Reviewer", "", "Ada Reviewer", "merge by Ada Reviewer\n")
+    trailers = f"Head: {info.parents[1]}\nMerge-Base: {info.parents[0]}\n"
+    assert (review_commit.author_name, review_commit.author_email, review_commit.committer_name, review_commit.message) == ("Ada Reviewer", "", "Ada Reviewer", f"merge by Ada Reviewer\n\n{trailers}")
 
 
 def test_a_merge_with_only_an_identity_in_the_environment_is_refused(repo, redline, server, note):

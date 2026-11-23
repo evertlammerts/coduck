@@ -60,6 +60,11 @@ PROJECT = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 # dots and spaces after it, or a colon and anything.
 GIT_FOLDER = re.compile(r"(?:\.git|git~1)[. ]*(?::.*)?", re.IGNORECASE | re.ASCII | re.DOTALL)
 PROJECT_LENGTH = 64
+ORIGIN = "remote.origin.url"
+SCHEMED_URL = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*://)(?:[^/?#]*@)?([^?#]*)")
+FINISHED_SPAN = {"merged": ("mergedBase", "mergedHead"), "closed": ("closedBase", "closedHead")}
+ARCHIVE_TITLE = 60
+PUSHED = {"*": "sent", " ": "sent", "=": "there", "!": "refused"}
 
 LANGUAGES = {
     ".md": "markdown",
@@ -335,11 +340,17 @@ def dump(record: dict) -> bytes:
 
 
 def commit_change(git_dir: Path, parent: Snapshot | None, changes: dict[str, bytes], action: str, author: str) -> str:
-    """A review ref commit of the changes on top of parent, authored by the screen name and naming the action."""
+    """A review ref commit of the changes on top of parent, authored by the screen name, whose message names the
+    action on its first line, the only line a reader takes, and as git trailers the branch head and merge base that
+    the review it records compares now, each left out when there is no such commit, so that every action says which
+    code it covered."""
     blobs = dict(parent.blobs) if parent else {}
     for path, data in changes.items():
         blobs[path] = git.hash_blob(git_dir, data)
-    return git.commit_tree(git_dir, git.write_tree(git_dir, blobs), [parent.commit] if parent else [], f"{action} by {author}\n", author)
+    between = span(git_dir, json.loads({**(parent.files if parent else {}), **changes}["review.json"]))
+    trailers = "".join(f"{name}: {sha}\n" for name, sha in (("Head", between.head), ("Merge-Base", between.start)) if sha)
+    message = f"{action} by {author}\n" + (f"\n{trailers}" if trailers else "")
+    return git.commit_tree(git_dir, git.write_tree(git_dir, blobs), [parent.commit] if parent else [], message, author)
 
 
 def pause() -> None:
@@ -405,13 +416,24 @@ def base_of(git_dir: Path, name: str | None) -> str:
     raise Refused("origin has no HEAD and there is no main or master branch; name the base with -b")
 
 
+def without_secrets(url: str) -> str:
+    """A URL with a scheme without its user and password part, its query and its fragment, where a token can sit,
+    which a review would keep, with its bundles and its archive, for good; the short form user@host:path whole."""
+    found = SCHEMED_URL.match(url)
+    return found[1] + found[2] if found else url
+
+
 def open_review(git_dir: Path, branch: str, base: str, description: str, author: str, project: str | None = None) -> int:
-    """Opens a review of the local branch against the base, a full ref name, in the project when one is named."""
+    """Opens a review of the local branch against the base, a full ref name, in the project when one is named, and
+    with the URL of the repo's remote origin, when it has one, that git fetches from: the first configured, without
+    the user and password, the query and the fragment of a URL with a scheme."""
     if base == LOCAL + branch:
         raise Refused(f"branch {branch} cannot be reviewed against itself")
     if git.ref_commit(git_dir, LOCAL + branch) is None:
         raise Refused(f"branch {branch} has no commits")
     title = title_of(description)
+    urls = [value for _, value in git.configured([ORIGIN], git_dir=git_dir)]
+    origin = without_secrets(urls[0]) if urls else None
     register(git_dir)
     failure = None
     for _ in range(ATTEMPTS):
@@ -423,7 +445,7 @@ def open_review(git_dir: Path, branch: str, base: str, description: str, author:
         # only when no review was opened since the reviews were read, which makes the check above hold.
         number = max(reviews, default=0) + 1
         record = {"repo": repo_name(git_dir), "branch": branch, "base": base, "title": title, "author": author, "opened": now(), "state": "open"}
-        record |= {"project": project} if project else {}
+        record |= ({"project": project} if project else {}) | ({"origin": origin} if origin is not None else {})
         # The number makes the opening commit unique in the repo, as the drafts and the page's marks are keyed by it.
         commit = commit_change(git_dir, None, {"review.json": dump(record), DESCRIPTION: description.encode()}, f"open review {number}", author)
         try:
@@ -446,12 +468,20 @@ class Span:
     head: str | None
 
 
+def recorded(record: dict) -> tuple[str | None, str | None] | None:
+    """The merge base and head a finished review recorded when it finished, each None when there was no such commit,
+    or None for a review that reads them from its branches: an open one, and one closed before close recorded them."""
+    fields = FINISHED_SPAN.get(record["state"])
+    return None if fields is None or fields[1] not in record else (record[fields[0]], record[fields[1]])
+
+
 def span(git_dir: Path, record: dict) -> Span:
-    """The span of an open or closed review read from its branches now, and of a merged one as it was at the merge,
-    so that a merged review keeps showing its changes when its branch moves on or is deleted."""
-    if record["state"] == "merged":
-        known = [git.object_type(git_dir, record[name]) == "commit" for name in ("mergedBase", "mergedHead")]
-        return Span(record["mergedBase"] if all(known) else None, record["mergedHead"] if known[1] else None)
+    """The span of an open review read from its branches now, and of a finished one as it was when it finished, so
+    that a merged or closed review keeps showing its changes when its branch moves on or is deleted."""
+    kept = recorded(record)
+    if kept is not None:
+        start, head = (sha if sha is not None and git.object_type(git_dir, sha) == "commit" else None for sha in kept)
+        return Span(start if head else None, head)
     head = git.ref_commit(git_dir, LOCAL + record["branch"])
     base = git.ref_commit(git_dir, record["base"])
     return Span(git.merge_base(git_dir, base, head) if head and base else None, head)
@@ -1312,11 +1342,14 @@ def without_drafts(git_dir: Path, number: int) -> Generator[None]:
 
 
 def close(git_dir: Path, number: int, author: str) -> dict:
+    """Closes the review without merging, recording the span it has now, as a merge does, so that it keeps showing
+    what it covered when its branch lives on."""
     with without_drafts(git_dir, number):
 
         def change(current: Snapshot) -> dict[str, bytes]:
             check_open(current.review, "close")
-            return {"review.json": dump(current.review | {"state": "closed", "finished": now()})}
+            between = span(git_dir, current.review)
+            return {"review.json": dump(current.review | {"state": "closed", "finished": now(), "closedBase": between.start, "closedHead": between.head})}
 
         return {"version": update(git_dir, number, author, "close", change)}
 
@@ -1511,6 +1544,54 @@ def bundle(git_dir: Path, file: Path) -> int:
     return len(refs)
 
 
+def archive_name(repo: str, opened: str, number: int, title: str) -> str:
+    """The ref a review goes to in an archive: under the repo's name, the time it was opened in UTC, its number, and
+    the words of its title, its runs of ASCII letters and digits, in lowercase and joined by single hyphens, cut to at
+    most 60 characters without a hyphen at the end, and left out when there are none."""
+    when = datetime.fromisoformat(opened).astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
+    words = re.sub(r"[^A-Za-z0-9]+", "-", title).strip("-")[:ARCHIVE_TITLE].rstrip("-").lower()
+    return f"{REF_PREFIX}{repo}/{when}-{number}" + (f"-{words}" if words else "")
+
+
+def opening_record(data: bytes) -> dict | None:
+    """A review's record as its opening commit holds it, when it is a JSON object whose opened is a time in ISO 8601
+    and whose title is text, or None."""
+    try:
+        record = json.loads(data)
+        datetime.fromisoformat(record["opened"]).astimezone(UTC)
+    except (ValueError, TypeError, KeyError, OverflowError):
+        return None
+    return record if isinstance(record.get("title"), str) else None
+
+
+def push(git_dir: Path, repository: str) -> list[dict]:
+    """Pushes every review of the repo, a numbered ref under refs/redline/, to the repository at the URL or path,
+    under its archive name, taken from its opening commit so that it never changes. Says what became of each review,
+    by number: sent, there already, or refused with git's reason. Refuses before pushing anything when the
+    repository is named as a remote, whose own settings would take part, when a numbered ref is no review, and when
+    the repo's name cannot be part of a ref name."""
+    repo = repo_name(git_dir)
+    if repository in git.remotes(git_dir):
+        raise Refused(f"{repository} is the name of a remote, whose own settings (refspecs, push URLs, mirroring) would take part in the push; name the archive by its URL or path")
+    tips = numbers(git_dir)
+    if not tips:
+        raise Refused(f"repo {repo} has no reviews to push")
+    openings = {number: git.root_commit(git_dir, tip) for number, tip in tips.items()}
+    found = git.read_blobs(git_dir, [f"{opening}:review.json" for opening in openings.values()])
+    names = {}
+    for (number, opening), data in zip(openings.items(), found, strict=True):
+        if data is None:
+            raise Refused(f"{ref(number)} is no review: its first commit {opening} holds no review.json")
+        record = opening_record(data)
+        if record is None:
+            raise Refused(f"{ref(number)} is no review: the review.json of its first commit {opening} does not hold the time and the title of an opening")
+        names[number] = archive_name(repo, record["opened"], number, record["title"])
+        if not git.is_ref_name(names[number]):
+            raise Refused(f"repo {repo} has a name that cannot be part of a ref name, so its reviews cannot be pushed: git refuses {names[number]}")
+    pushed = git.push(git_dir, repository, {name: tips[number] for number, name in names.items()})
+    return [{"number": number, "name": name, "outcome": PUSHED[pushed[name][0]], "reason": pushed[name][1]} for number, name in names.items()]
+
+
 @dataclass(frozen=True)
 class Change:
     """One commit of a review ref: its id, its author, its committer time in seconds since the epoch, and the action
@@ -1619,7 +1700,8 @@ def repo_reviews(git_dir: Path) -> list[dict]:
     records = [json.loads(found["review.json"]) for found in files]
     heads = {}
     for number, record in zip(tips, records, strict=True):
-        heads[number] = record.get("mergedHead") if record["state"] == "merged" else branches.get(LOCAL + record["branch"])
+        kept = recorded(record)
+        heads[number] = kept[1] if kept is not None else branches.get(LOCAL + record["branch"])
     times = git.commit_times(git_dir, sorted({head for head in heads.values() if head}))
     entries = []
     for (number, tip), record, found in zip(tips.items(), records, files, strict=True):

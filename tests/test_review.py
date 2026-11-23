@@ -192,8 +192,8 @@ def test_a_finished_review_keeps_its_base(repo, redline, server, note):
     redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
     redline.ok(second, "open", note("# Add an unrelated file\n"))
     g.create_branch(repo.root, "other", "main")
-    server.merge(repo.name, 1).expect_ok()
-    server.close(repo.name, 2).expect_ok()
+    server.done(repo.name, 1).expect_ok()
+    redline.ok(second, "done")
     refs_before = g.refs(repo.root, "refs/redline/")
 
     by_page = [server.post(f"/api/reviews/{repo.name}/{n}/base", {"base": "other"}).status for n in (1, 2)]

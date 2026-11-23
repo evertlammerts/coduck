@@ -94,7 +94,8 @@ def parser() -> argparse.ArgumentParser:
     commenting.set_defaults(usage=commenting)
 
     command("pull", "take in the pending edits", "Apply the review's pending edits to the worktree and its index, oldest first, and mark them taken; committing them is yours.")
-    command("close", "close the review without merging", "Close the review without merging it.")
+    finishing = command("done", "end the review", "End the review, with an optional note of one line saying where the work landed or that it was dropped.")
+    finishing.add_argument("file", nargs="?", metavar="FILE", help="the note, or - for standard input")
 
     waiting = command("wait", "wait for news on the review", "Return once the review holds news for the agents: exit 0 on news, 1 on timeout.")
     waiting.add_argument("-s", dest="since", metavar="VERSION", help="count news after this version, as show printed it")
@@ -183,9 +184,9 @@ def run(args: argparse.Namespace) -> int:
     number = target(git_dir, args.number)
     if args.command == "pull":
         return pull(git_dir, number, name)
-    if args.command == "close":
-        review.close(git_dir, number, name)
-        print(f"closed review {number}")
+    if args.command == "done":
+        review.done(git_dir, number, name, review.note_of(None if args.file is None else read_text(args.file)))
+        print(f"review {number} is done")
         return 0
     if args.command == "project":
         made = review.change_project(git_dir, number, name, None if args.drop else args.name)
@@ -322,6 +323,7 @@ def show(view: dict, caller: str | None, as_json: bool) -> None:
             f"{record['title']}",
             f"{record['branch']} into {review.short_ref(record['base'])}, {record['state']}, opened by {record['author']} at {record['opened']}",
             *([f"project {record['project']}"] if record.get("project") else []),
+            *([f"note: {record['note']}"] if record.get("note") else []),
             f"head {view['head'] or 'gone'}, merge base {view['mergeBase'] or 'none'}",
             "",
             "description",
@@ -341,7 +343,7 @@ def news_lines(item: dict) -> list[str]:
     if item["description"] is not None:
         out += ["  the description now reads:", *indented(item["description"], "    ")]
     if item["state"] is not None:
-        out += [f"  the review is {item['state']} now"]
+        out += [f"  the review is {item['state']} now" + (f": {item['note']}" if item["note"] else "")]
     return out
 
 

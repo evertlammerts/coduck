@@ -268,24 +268,20 @@ def test_project_change_is_no_review_action(repo, redline, server, note):
     assert since(committed) == second(last)
 
     server.post_all(repo.name, 1, "approve").expect_ok()
-    verdict = [e for e in g.read_review(repo.root, 1).threads["conversation"] if e["type"] == "verdict"][-1]
     g.wait_past(acted(repo))
     redline.ok(repo.worktree, "project", "other-effort")
     approved = listed(server, repo.name)
 
-    assert turn(approved) == ("you", ["approved"])
-    assert since(approved) == moment(verdict["at"])
+    assert turn(approved) == ("agent", None)
+    assert approved["approved"] is True
 
 
-def test_approval_makes_it_your_turn(repo, redline, server, note):
+def test_approval_gives_the_agent_the_turn(repo, redline, server, note):
     open_early(repo, redline, note)
 
     server.post_all(repo.name, 1, "approve").expect_ok()
-    approved = listed(server, repo.name)
 
-    verdict = [e for e in g.read_review(repo.root, 1).threads["conversation"] if e["type"] == "verdict"][-1]
-    assert turn(approved) == ("you", ["approved"])
-    assert since(approved) == moment(verdict["at"])
+    assert turn(listed(server, repo.name)) == ("agent", None)
 
     server.post_all(repo.name, 1, "comment", "One more thing.").expect_ok()
 
@@ -306,7 +302,7 @@ def test_approval_makes_it_your_turn(repo, redline, server, note):
     g.commit_files(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\nzeta\n"}, "Add a sixth note", when=last + 5)
     after_a_later_commit = listed(server, repo.name)
 
-    assert after_an_earlier_commit == ("you", ["approved"])
+    assert after_an_earlier_commit == ("agent", None)
     assert turn(after_a_later_commit) == ("you", ["commits"])
     assert since(after_a_later_commit) == second(last + 5)
 
@@ -377,10 +373,10 @@ def test_finished_review_has_no_turn(repo, redline, server, note):
     redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
     redline.ok(second_branch, "open", note("# Rewrite the notes\n"))
     redline.ok(repo.worktree, "comment", "calc.py:13", note("Should mean refuse an empty list?"))
-    server.merge(repo.name, 1).expect_ok()
-    server.close(repo.name, 2).expect_ok()
-    redline.ok(repo.worktree, "reply", "-r", "1", "conversation", note("Merged, thanks."))
-    redline.ok(second_branch, "reply", "-r", "2", "conversation", note("Closed, as asked."))
+    server.done(repo.name, 1, "Merged into main.").expect_ok()
+    server.done(repo.name, 2).expect_ok()
+    redline.ok(repo.worktree, "reply", "-r", "1", "conversation", note("Landed, thanks."))
+    redline.ok(second_branch, "reply", "-r", "2", "conversation", note("Dropped, as asked."))
 
     entries = [listed(server, repo.name, n) for n in (1, 2)]
 
@@ -527,18 +523,18 @@ def test_project_of_a_finished_review_can_change(repo, redline, server, note):
     second_branch = g.branch_worktree(repo, "second", {"notes.txt": "one\n"}, "Rewrite the notes")
     redline.ok(repo.worktree, "open", "-p", "redline-list", note(g.DESCRIPTION))
     redline.ok(second_branch, "open", note("# Rewrite the notes\n"))
-    server.merge(repo.name, 1).expect_ok()
-    server.close(repo.name, 2).expect_ok()
-    merged = g.read_review(repo.root, 1).review
-    closed = g.read_review(repo.root, 2).review
+    server.done(repo.name, 1).expect_ok()
+    redline.ok(second_branch, "done")
+    first = g.read_review(repo.root, 1).review
+    second = g.read_review(repo.root, 2).review
 
     by_the_page = change_project(server, repo, 1, {"project": "duck-docs"})
     by_the_command = redline(second_branch, "project", "-r", "2", "notes-cleanup")
 
     assert by_the_page.status == 200, by_the_page.body
     assert by_the_command.status == 0, by_the_command.err
-    assert g.read_review(repo.root, 1).review == merged | {"project": "duck-docs"}
-    assert g.read_review(repo.root, 2).review == closed | {"project": "notes-cleanup"}
+    assert g.read_review(repo.root, 1).review == first | {"project": "duck-docs"}
+    assert g.read_review(repo.root, 2).review == second | {"project": "notes-cleanup"}
     assert project_events(repo, 1) == [{"type": "project", "author": REVIEWER, "from": "redline-list", "to": "duck-docs"}]
     assert project_events(repo, 2) == [{"type": "project", "author": AGENT, "to": "notes-cleanup"}]
 
@@ -548,14 +544,14 @@ def test_a_branch_reviewed_again_at_once_gets_a_review_of_its_own(repo, redline,
     for first in range(1, 10, 2):
         g.wait_past(int(time.time()))
         redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
-        server.close(repo.name, first).expect_ok()
+        server.done(repo.name, first).expect_ok()
         redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
         pair = (first, first + 1)
         openings = [g.history(repo.root, f"refs/redline/{n}")[-1] for n in pair]
         landed = [(g.read_review(repo.root, n).review["opened"], g.committer_time(repo.root, sha)) for n, sha in zip(pair, openings, strict=True)]
         if landed[0] == landed[1]:
             break
-        server.close(repo.name, first + 1).expect_ok()
+        server.done(repo.name, first + 1).expect_ok()
     assert landed[0] == landed[1], f"no two opens fell in one second in five tries: {landed}"
     server.act_ok(repo.name, pair[1], "scratch", "reply", thread="conversation", body="A drafted reply.")
 
@@ -566,15 +562,15 @@ def test_a_branch_reviewed_again_at_once_gets_a_review_of_its_own(repo, redline,
     assert server.review(repo.name, pair[0])["drafts"] == []
 
 
-def test_merge_and_close_record_when_they_finished(repo, redline, server, note):
+def test_done_records_when_it_finished(repo, redline, server, note):
     branches = [g.branch_worktree(repo, name, {f"{name}.txt": f"{name}\n"}, f"Add {name}") for name in ("second", "third")]
     redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
     for path in branches:
         redline.ok(path, "open", note(f"# Add {path.name}\n"))
     start = int(time.time())
 
-    server.merge(repo.name, 1).expect_ok()
-    server.close(repo.name, 2).expect_ok()
+    server.done(repo.name, 1).expect_ok()
+    redline.ok(branches[0], "done")
 
     end = time.time()
     records = [g.read_review(repo.root, n).review for n in (1, 2, 3)]

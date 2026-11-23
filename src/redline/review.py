@@ -38,6 +38,7 @@ DESCRIPTION = "PR.md"
 KEPT = "kept"
 ID = re.compile(r"[0-9a-f]{8}")
 COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+COVERED = re.compile(r"(Head|Merge-Base): ([0-9a-f]{40}|[0-9a-f]{64})")
 VERDICTS = ("approve", "comment")
 FIELDS = {
     "thread": {"anchor", "body"},
@@ -62,7 +63,8 @@ GIT_FOLDER = re.compile(r"(?:\.git|git~1)[. ]*(?::.*)?", re.IGNORECASE | re.ASCI
 PROJECT_LENGTH = 64
 ORIGIN = "remote.origin.url"
 SCHEMED_URL = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*://)(?:[^/?#]*@)?([^?#]*)")
-FINISHED_SPAN = {"merged": ("mergedBase", "mergedHead"), "closed": ("closedBase", "closedHead")}
+FINISHED_SPAN = {"done": ("doneBase", "doneHead"), "merged": ("mergedBase", "mergedHead"), "closed": ("closedBase", "closedHead")}
+NOTE_LENGTH = 200
 ARCHIVE_TITLE = 60
 PUSHED = {"*": "sent", " ": "sent", "=": "there", "!": "refused"}
 
@@ -470,14 +472,15 @@ class Span:
 
 def recorded(record: dict) -> tuple[str | None, str | None] | None:
     """The merge base and head a finished review recorded when it finished, each None when there was no such commit,
-    or None for a review that reads them from its branches: an open one, and one closed before close recorded them."""
+    or None for a review that reads them from its branches: an open one, and one closed before redline recorded the
+    span of a closed review."""
     fields = FINISHED_SPAN.get(record["state"])
     return None if fields is None or fields[1] not in record else (record[fields[0]], record[fields[1]])
 
 
 def span(git_dir: Path, record: dict) -> Span:
     """The span of an open review read from its branches now, and of a finished one as it was when it finished, so
-    that a merged or closed review keeps showing its changes when its branch moves on or is deleted."""
+    that a done, merged or closed review keeps showing its changes when its branch moves on or is deleted."""
     kept = recorded(record)
     if kept is not None:
         start, head = (sha if sha is not None and git.object_type(git_dir, sha) == "commit" else None for sha in kept)
@@ -986,7 +989,7 @@ def suggested_edit(git_dir: Path, current: Snapshot, files: Mapping[str, bytes],
 
 
 def check_open(record: dict, kind: str) -> None:
-    """A merged or closed review takes messages in its threads and its conversation, and refuses every other write."""
+    """A finished review takes messages in its threads and its conversation, and refuses every other write."""
     if record["state"] != "open" and kind != "reply":
         raise Refused(f"the review is {record['state']} and takes only messages now")
 
@@ -1278,8 +1281,8 @@ def place_draft(drafts: list[dict], draft: dict) -> dict:
 
 
 def check_draftable(git_dir: Path, number: int) -> None:
-    """A finished review takes no drafts. Read under the drafts lock, which merge and close hold while they finish a
-    review, so that no draft lands on a finished review."""
+    """A finished review takes no drafts. Read under the drafts lock, which done holds while it ends a review, so
+    that no draft lands on a finished review."""
     state = load(git_dir, number).review["state"]
     if state != "open":
         raise Refused(f"the review is {state}; a message to it posts at once, in direct mode")
@@ -1333,71 +1336,59 @@ def post_all(git_dir: Path, number: int, author: str, verdict: str, summary: str
 
 @contextmanager
 def without_drafts(git_dir: Path, number: int) -> Generator[None]:
-    """Holds the drafts lock while the review has no drafts, so that none lands while the block finishes the review:
-    merge and close are refused while Evert has drafts, so that nothing he wrote is lost."""
+    """Holds the drafts lock while the review has no drafts, so that none lands while the block ends the review: done
+    is refused while Evert has drafts, so that nothing he wrote is lost."""
     with held_drafts(opening_of(git_dir, load(git_dir, number))) as drafts:
         if drafts:
             raise Refused(f"review {number} has {len(drafts)} drafts; post or drop them first")
         yield
 
 
-def close(git_dir: Path, number: int, author: str) -> dict:
-    """Closes the review without merging, recording the span it has now, as a merge does, so that it keeps showing
-    what it covered when its branch lives on."""
+def note_of(value: object) -> str | None:
+    """A note of Done: one line of at most 200 characters without the white space at its ends, or None for a value of
+    None or of only white space."""
+    if value is None:
+        return None
+    note = text_of(value, "note").strip()
+    if len(note.splitlines()) > 1 or len(note) > NOTE_LENGTH:
+        raise Malformed(f"a note is one line of at most {NOTE_LENGTH} characters")
+    return note or None
+
+
+def covered(message: str) -> dict[str, str]:
+    """The Head and Merge-Base lines that commit_change writes in the last paragraph of a review ref commit's message,
+    read back in the form it writes them, so that no trailer setting of the repo changes what is read."""
+    last = message.rstrip("\n").rpartition("\n\n")[2]
+    return {found[1]: found[2] for line in last.split("\n") if (found := COVERED.fullmatch(line))}
+
+
+def done_span(git_dir: Path, current: Snapshot) -> Span:
+    """The span a review covered when it is marked done: the one it compares now, or, when that holds no change or a
+    part of it is gone, as after its branch landed in its base or was deleted, the one that the Head and Merge-Base
+    lines of its newest commit name that differ and both still exist, so that it shows what was reviewed."""
+    between = span(git_dir, current.review)
+    if between.start is not None and between.head is not None and between.start != between.head:
+        return between
+    for message in git.messages(git_dir, current.commit):
+        named = covered(message)
+        head, start = named.get("Head"), named.get("Merge-Base")
+        if head and start and head != start and all(git.object_type(git_dir, sha) == "commit" for sha in (head, start)):
+            return Span(start, head)
+    return between
+
+
+def done(git_dir: Path, number: int, author: str, note: str | None) -> dict:
+    """Ends the review, recording when, the note when there is one, and the span it covered, which it shows from then
+    on. Refused while Evert has drafts; an edit of his still pending is never taken in."""
     with without_drafts(git_dir, number):
 
         def change(current: Snapshot) -> dict[str, bytes]:
-            check_open(current.review, "close")
-            between = span(git_dir, current.review)
-            return {"review.json": dump(current.review | {"state": "closed", "finished": now(), "closedBase": between.start, "closedHead": between.head})}
+            check_open(current.review, "done")
+            between = done_span(git_dir, current)
+            ended = {"state": "done", "finished": now(), **({"note": note} if note else {}), "doneBase": between.start, "doneHead": between.head}
+            return {"review.json": dump(current.review | ended)}
 
-        return {"version": update(git_dir, number, author, "close", change)}
-
-
-def merge(git_dir: Path, number: int, author: str) -> dict:
-    """Merges the branch into its base without a worktree, in a commit whose whole message is the review's title,
-    and marks the review merged with the span it had: rule 7. It waits for every pending edit to be taken in or
-    withdrawn, and refuses a base that is a remote tracking branch, which only a fetch moves. The base and the review
-    ref move in one transaction, so that neither moves without the other, and only while the branch is still at the
-    head that was merged."""
-    with without_drafts(git_dir, number):
-        unknown = git.identity_problem(git_dir)
-        if unknown is not None:
-            raise Refused(f"git has no identity configured for the merge commit: {unknown}")
-        failure = None
-        for _ in range(ATTEMPTS):
-            current = load(git_dir, number)
-            record = current.review
-            check_open(record, "merge")
-            base_ref, head_ref, base_name = record["base"], LOCAL + record["branch"], short_ref(record["base"])
-            if not base_ref.startswith(LOCAL):
-                raise Refused(f"the base {base_name} is a remote tracking branch, which redline cannot move; merge upstream and close the review, or change its base")
-            # The edits are read at the commit the transaction below holds the review ref at, so an edit made
-            # meanwhile makes the merge start again and refuse.
-            waiting = sum(1 for e in current.edits() if e["state"] == "pending")
-            if waiting:
-                raise Refused(f"{waiting} pending {'edit' if waiting == 1 else 'edits'} must first be taken in with redline pull or withdrawn")
-            if base_ref in git.checked_out(git_dir):
-                raise Refused(f"{base_name} is checked out in a worktree; a merge would move it under that worktree")
-            base, head = git.ref_commit(git_dir, base_ref), git.ref_commit(git_dir, head_ref)
-            if base is None or head is None:
-                raise Refused(f"there is no branch {base_name if base is None else record['branch']} to merge")
-            start = git.merge_base(git_dir, base, head)
-            if start is None:
-                raise Refused(f"{record['branch']} and {base_name} share no history")
-            tree = git.merge_tree(git_dir, base, head)
-            if tree is None:
-                raise Refused(f"{record['branch']} clashes with {base_name}; the agent merges {base_name} into it first")
-            merged = git.merge_commit(git_dir, tree, [base, head], f"{record['title']}\n")
-            finished = record | {"state": "merged", "mergeCommit": merged, "mergedBase": start, "mergedHead": head, "finished": now()}
-            commit = commit_change(git_dir, current, {"review.json": dump(finished)}, "merge", author)
-            try:
-                git.update_refs(git_dir, [(base_ref, merged, base), (ref(number), commit, current.commit)], {head_ref: head})
-                return {"version": commit, "mergeCommit": merged}
-            except git.GitError as error:
-                failure = error
-            pause()
-        raise Refused(f"could not merge review {number}: {failure}")
+        return {"version": update(git_dir, number, author, "done", change)}
 
 
 def take(git_dir: Path, number: int, author: str, eid: str) -> str:
@@ -1500,7 +1491,8 @@ def check_version(git_dir: Path, number: int, version: str) -> None:
 
 
 def arrived(git_dir: Path, before: str, after: str) -> dict:
-    """What a commit on a review ref added to the one before it: thread events, edits, a description, a state."""
+    """What a commit on a review ref added to the one before it: thread events, edits, a description, a state and the
+    note that came with it."""
     paths = [path for _, path in git.changed_paths(git_dir, before, after)]
     old = dict(zip(paths, git.read_blobs(git_dir, [f"{before}:{p}" for p in paths]), strict=True))
     new = dict(zip(paths, git.read_blobs(git_dir, [f"{after}:{p}" for p in paths]), strict=True))
@@ -1513,22 +1505,26 @@ def arrived(git_dir: Path, before: str, after: str) -> dict:
         patch = new.get(f"edits/{eid}.patch")
         edits.append({"id": eid, **json.loads(new[f"edits/{eid}.json"] or b"{}"), "patch": None if patch is None else patch.decode(errors="replace")})
     description = new.get(DESCRIPTION)
-    states = [json.loads(data)["state"] for data in (old.get("review.json"), new.get("review.json")) if data is not None]
+    records = [json.loads(data) for data in (old.get("review.json"), new.get("review.json")) if data is not None]
+    ended = len(records) == 2 and records[0]["state"] != records[1]["state"]
     return {
         "threads": threads,
         "edits": edits,
         "description": None if description is None else description.decode(errors="replace"),
-        "state": states[1] if len(states) == 2 and states[0] != states[1] else None,
+        "state": records[1]["state"] if ended else None,
+        "note": records[1].get("note") if ended else None,
     }
 
 
 def news(git_dir: Path, number: int, since: str, caller: str) -> tuple[str, list[dict]]:
-    """The review's newest commit, and each commit after since by an author other than caller with what it added."""
+    """The review's newest commit, and each commit after since by an author other than caller with what it added,
+    and a Done by anyone: all agents share one name, so the one that waits cannot be told from the one that ended the
+    review."""
     head = head_of(git_dir, number)
     found = []
     before = since
     for sha, author, subject in git.authored(git_dir, head, since):
-        if author != caller:
+        if author != caller or subject.partition(" ")[0] == "done":
             found.append({"commit": sha, "subject": subject} | arrived(git_dir, before, sha))
         before = sha
     return head, found
@@ -1630,15 +1626,15 @@ def answered_since(events: list[dict], cli: str) -> int | None:
     return seconds(run[-1]["at"]) if run else None
 
 
-def whose_turn(record: dict, names: Names, chain: list[Change], threads: Mapping[str, list[dict]], drafted: list[int], branch: list[int], pending: int) -> tuple[str | None, dict[str, int]]:
-    """Rule 16: whether an open review waits on Evert, the web user, or on the agent, and each reason it waits on
-    Evert with the time it waits since, in the rule's order. drafted holds the times of Evert's drafts, and branch the
-    committer times of the commits from the merge base to the head, all in seconds since the epoch; pending counts
-    the pending edits. A project change is no review action of either side. An approval is Evert's turn only while it
-    leaves nothing for the agent: his last action is the Post all that approved, nothing of the agent's came later
-    than its commit, and no edit of his waits to be taken in."""
+def whose_turn(record: dict, names: Names, chain: list[Change], threads: Mapping[str, list[dict]], drafted: list[int], branch: list[int]) -> tuple[str | None, dict[str, int], bool]:
+    """Whether an open review waits on Evert, the web user, or on the agent, each reason it waits on Evert with the
+    time it waits since, in the order reply, commits, updated, drafts, unreviewed, and whether it is approved: Evert's
+    latest verdict is an approve, and no action of the agent's is later than the Post all that carried it, a tie
+    counting for Evert. drafted holds the times of Evert's drafts, and branch the committer times of the commits from
+    the merge base to the head, all in seconds since the epoch. A project change is no review action of either side,
+    and every Post all carries a verdict. A finished review waits on no one and is not approved."""
     if record["state"] != "open":
-        return None, {}
+        return None, {}, False
     acts = [c for c in chain if c.action != "project"]
     mine = [i for i, c in enumerate(acts) if c.author == names.web]
     last = acts[mine[-1]] if mine else None
@@ -1658,10 +1654,10 @@ def whose_turn(record: dict, names: Names, chain: list[Change], threads: Mapping
     if last is None:
         reasons["unreviewed"] = seconds(record["opened"])
     verdicts = [e for e in threads.get(CONVERSATION, []) if e["type"] == "verdict" and e["author"] == names.web]
+    posts = [c.at for c in acts if c.author == names.web and c.action == "post"]
     agent_times = [*(c.at for c in acts if c.author == names.cli), *branch]
-    if last is not None and last.action == "post" and not pending and verdicts and verdicts[-1]["verdict"] == "approve" and all(at <= last.at for at in agent_times):
-        reasons["approved"] = seconds(verdicts[-1]["at"])
-    return ("you" if reasons else "agent"), reasons
+    approved = bool(verdicts and posts) and verdicts[-1]["verdict"] == "approve" and all(at <= posts[-1] for at in agent_times)
+    return ("you" if reasons else "agent"), reasons, approved
 
 
 def drafted_times(opening: str) -> list[int]:
@@ -1714,8 +1710,7 @@ def repo_reviews(git_dir: Path) -> list[dict]:
         if record["state"] == "open" and head is not None and record["base"] in branches:
             start = git.merge_base(git_dir, branches[record["base"]], head)
             branch = git.committer_times(git_dir, start, head) if start else []
-        pending = sum(1 for edit in edits if edit["state"] == "pending")
-        turn, reasons = whose_turn(record, names, chain, threads, drafted, branch, pending) if names is not None and names.web is not None else (None, {})
+        turn, reasons, approved = whose_turn(record, names, chain, threads, drafted, branch) if names is not None and names.web is not None else (None, {}, False)
         entries.append(
             {
                 "repo": name,
@@ -1734,8 +1729,10 @@ def repo_reviews(git_dir: Path) -> list[dict]:
                 "activity": iso(max([chain[-1].at, *([times[head]] if head else []), *drafted])),
                 "openThreads": sum(1 for tid, events in threads.items() if tid != CONVERSATION and thread_state(events) == "open"),
                 "drafts": len(drafted),
-                "pendingEdits": pending,
+                "pendingEdits": sum(1 for edit in edits if edit["state"] == "pending"),
                 "turn": turn,
+                "approved": approved,
+                "note": record.get("note"),
             }
             | ({"reasons": list(reasons), "waitingSince": iso(min(reasons.values()))} if reasons else {})
         )

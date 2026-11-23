@@ -216,23 +216,23 @@ def test_list_sections_and_their_order(repo, redline, server, note, page, isolat
     other_second = aged_branch(other, "second", now - HOUR)
     redline.ok(other_second, "open", note("# Add the other second\n"))
     server.act_ok(other.name, 2, "direct", "reply", thread="conversation", body="Waiting for the tests too.")
-    # Recently closed: other/3 finished a day ago, demo/4 three days ago, demo/5 twenty days ago.
-    for number, name, days, finish in ((4, "fourth", 3, server.merge), (5, "fifth", 20, server.close)):
+    # Recently done: other/3 finished a day ago, demo/4 three days ago, demo/5 twenty days ago.
+    for number, name, days in ((4, "fourth", 3), (5, "fifth", 20)):
         path = g.branch_worktree(repo, name, {f"{name}.txt": f"{name}\n"}, f"Add {name}")
         redline.ok(path, "open", note(f"# Add {name}\n"))
-        finish(repo.name, number).expect_ok()
+        server.done(repo.name, number).expect_ok()
         finished_at(repo, number, now - days * DAY)
     other_third = g.branch_worktree(other, "third", {"third.txt": "third\n"}, "Add third")
     redline.ok(other_third, "open", note("# Add the other third\n"))
-    server.close(other.name, 3).expect_ok()
+    server.done(other.name, 3).expect_ok()
     finished_at(other, 3, now - DAY)
 
     page.goto(server.url("/"))
 
     expect_rows(section(page, "you"), ["other/1", "demo/1", "demo/2"])
     expect_rows(section(page, "agent"), ["other/2", "demo/3"])
-    expect_rows(section(page, "closed"), ["other/3", "demo/4"])
-    assert page.locator("[data-rl=section]").evaluate_all("(found) => found.map((s) => s.dataset.section)") == ["you", "agent", "closed"]
+    expect_rows(section(page, "done"), ["other/3", "demo/4"])
+    assert page.locator("[data-rl=section]").evaluate_all("(found) => found.map((s) => s.dataset.section)") == ["you", "agent", "done"]
     first = row(page, "demo/1")
     for text in (g.TITLE, "#1", "demo", "feature", "main", "1 open thread", "1 draft", "1 pending edit"):
         expect(first).to_contain_text(text)
@@ -242,8 +242,8 @@ def test_list_sections_and_their_order(repo, redline, server, note, page, isolat
     expect(first.locator("[data-rl=idle]")).to_have_count(0)
     expect(row(page, "other/1").locator("[data-rl=idle]")).to_have_count(1)
     expect(row(page, "demo/3").locator("[data-rl=waited]")).to_have_count(0)
-    expect(row(page, "demo/4")).to_contain_text("Merged")
-    expect(row(page, "other/3")).to_contain_text("Closed")
+    expect(row(page, "demo/4")).to_contain_text("Done")
+    expect(row(page, "other/3")).to_contain_text("Done")
     missing = page.locator('[data-rl=missing-repo][data-repo="gone"]')
     expect(missing).to_have_count(1)
     assert follows(page, missing, page.locator("[data-rl=section]").first)
@@ -260,48 +260,48 @@ def test_list_sections_and_their_order(repo, redline, server, note, page, isolat
     expect_rows(section(page, "you"), ["other/1", "demo/1", "demo/2"])
 
 
-def test_closed_window_and_its_switch(repo, redline, server, note, page):
+def test_done_window_and_its_switch(repo, redline, server, note, page):
     now = int(time.time())
     redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
     days_since = {2: 10, 3: 2, 4: 200, 5: 20, 6: 60}
     for number, days in days_since.items():
         path = g.branch_worktree(repo, f"done-{number}", {f"done-{number}.txt": "done\n"}, f"Add done {number}")
         redline.ok(path, "open", note(f"# Finish part {number}\n"))
-        (server.merge if number % 2 else server.close)(repo.name, number).expect_ok()
+        server.done(repo.name, number).expect_ok()
         finished_at(repo, number, now - days * DAY)
-    closed = section(page, "closed")
-    window = page.locator("[data-rl=closed-window]")
+    done = section(page, "done")
+    window = page.locator("[data-rl=done-window]")
 
     page.goto(server.url("/"))
 
-    expect_rows(closed, ["demo/3", "demo/2"])
+    expect_rows(done, ["demo/3", "demo/2"])
     expect_rows(section(page, "you"), ["demo/1"])
 
     window.locator("[data-window='30']").click()
 
-    expect_rows(closed, ["demo/3", "demo/2", "demo/5"])
-    assert query(page)["closed"] == ["30"]
+    expect_rows(done, ["demo/3", "demo/2", "demo/5"])
+    assert query(page)["done"] == ["30"]
 
     window.locator("[data-window='90']").click()
 
-    expect_rows(closed, ["demo/3", "demo/2", "demo/5", "demo/6"])
+    expect_rows(done, ["demo/3", "demo/2", "demo/5", "demo/6"])
 
     window.locator("[data-window=all]").click()
 
-    expect_rows(closed, ["demo/3", "demo/2", "demo/5", "demo/6", "demo/4"])
-    assert query(page)["closed"] == ["all"]
+    expect_rows(done, ["demo/3", "demo/2", "demo/5", "demo/6", "demo/4"])
+    assert query(page)["done"] == ["all"]
 
     page.reload()
 
-    expect_rows(closed, ["demo/3", "demo/2", "demo/5", "demo/6", "demo/4"])
+    expect_rows(done, ["demo/3", "demo/2", "demo/5", "demo/6", "demo/4"])
 
     window.locator("[data-window='14']").click()
 
-    expect_rows(closed, ["demo/3", "demo/2"])
+    expect_rows(done, ["demo/3", "demo/2"])
 
-    page.goto(server.url("/?closed=30"))
+    page.goto(server.url("/?done=30"))
 
-    expect_rows(closed, ["demo/3", "demo/2", "demo/5"])
+    expect_rows(done, ["demo/3", "demo/2", "demo/5"])
 
 
 def test_text_filter_finds_finished_reviews_and_survives_a_reload(repo, redline, server, note, page, tmp_path):
@@ -310,13 +310,13 @@ def test_text_filter_finds_finished_reviews_and_survives_a_reload(repo, redline,
     redline.ok(repo.worktree, "open", "-p", "redline-list", note(g.DESCRIPTION))
     fifth = g.branch_worktree(repo, "fifth-note", {"notes.txt": g.NOTES + "epsilon\n"}, "Add a fifth note")
     redline.ok(fifth, "open", note("# Add a fifth note\n"))
-    server.close(repo.name, 2).expect_ok()
+    server.done(repo.name, 2).expect_ok()
     finished_at(repo, 2, now - 200 * DAY)
     tidy = g.branch_worktree(repo, "cleanup-pass", {"calc.py": g.CALC.replace("result = []", "result = list()")}, "Tidy the calculator")
     redline.ok(tidy, "open", note("# Tidy the calculator\n"))
     redline.ok(other.worktree, "open", "-p", "duck-docs", note("# Change the other repo\n"))
     text = page.locator("[data-rl=filter-text]")
-    window = page.locator("[data-rl=closed-window]")
+    window = page.locator("[data-rl=done-window]")
 
     page.goto(server.url("/"))
 
@@ -325,7 +325,7 @@ def test_text_filter_finds_finished_reviews_and_survives_a_reload(repo, redline,
 
     text.fill("FIFTH")
 
-    expect_rows(section(page, "closed"), ["demo/2"])
+    expect_rows(section(page, "done"), ["demo/2"])
     expect_rows(page, {"demo/2"})
     expect(window).to_be_hidden()
     assert query(page)["q"] == ["FIFTH"]
@@ -364,7 +364,7 @@ def test_repo_and_project_filters(repo, redline, server, note, page, tmp_path):
     redline.ok(other.worktree, "open", "-p", "redline-list", note("# Change the other repo\n"))
     ended = g.branch_worktree(other, "ended", {"ended.txt": "ended\n"}, "Add ended")
     redline.ok(ended, "open", "-p", "old-effort", note("# An effort that ended\n"))
-    server.close(other.name, 2).expect_ok()
+    server.done(other.name, 2).expect_ok()
     repos = page.locator("[data-rl=filter-repo]")
     projects = page.locator("[data-rl=filter-project]")
 
@@ -406,7 +406,7 @@ def test_project_link_opens_the_project_view(repo, redline, server, note, page, 
     redline.ok(repo.worktree, "open", "-p", "redline-list", note(g.DESCRIPTION))
     done = g.branch_worktree(repo, "done", {"done.txt": "done\n"}, "Add done")
     redline.ok(done, "open", "-p", "redline-list", note("# A finished part\n"))
-    server.merge(repo.name, 2).expect_ok()
+    server.done(repo.name, 2).expect_ok()
     docs = g.branch_worktree(repo, "docs", {"docs.txt": "docs\n"}, "Add docs")
     redline.ok(docs, "open", "-p", "duck-docs", note("# Write the docs\n"))
     redline.ok(other.worktree, "open", "-p", "redline-list", note("# Change the other repo\n"))
@@ -443,7 +443,7 @@ def test_badge_counts_your_turn_only(repo, redline, server, start_server, note, 
     server.act_ok(repo.name, 2, "direct", "reply", thread="conversation", body="Over to you.")
     done = g.branch_worktree(repo, "done", {"done.txt": "done\n"}, "Add done")
     redline.ok(done, "open", note("# Done\n"))
-    server.close(repo.name, 3).expect_ok()
+    server.done(repo.name, 3).expect_ok()
     g.restamp(other.worktree, now - HOUR)
     redline.ok(other.worktree, "open", note("# Change the other repo\n"))
     badge = page.locator("[data-rl=turn-badge]")
@@ -478,17 +478,17 @@ def test_badge_counts_your_turn_only(repo, redline, server, start_server, note, 
     expect(page.locator(".notice.fail")).to_be_visible()
     expect(badge).to_have_attribute("data-count", "1")
 
-    names_from_repos.post_all(repo.name, 2, "approve").expect_ok()
+    names_from_repos.act_ok(repo.name, 2, "scratch", "reply", thread="conversation", body="A drafted reply.")
 
     expect(badge).to_have_attribute("data-count", "2")
 
 
 def test_page_changes_a_reviews_project(repo, redline, server, note, page):
     redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    for name, project in (("docs", "duck-docs"), ("list", "redline-list"), ("merged", None)):
+    for name, project in (("docs", "duck-docs"), ("list", "redline-list"), ("ended", None)):
         path = g.branch_worktree(repo, name, {f"{name}.txt": f"{name}\n"}, f"Add {name}")
         redline.ok(path, "open", *(("-p", project) if project else ()), note(f"# Add {name}\n"))
-    server.merge(repo.name, 4).expect_ok()
+    server.done(repo.name, 4).expect_ok()
     shown = page.locator("[data-rl=project]")
     change = page.locator("[data-rl=change-project]")
     choices = page.locator("[data-rl=project-choice]")
@@ -547,7 +547,7 @@ def test_page_changes_a_reviews_project(repo, redline, server, note, page):
 
     expect(shown).to_have_attribute("data-project", "redline-list")
     until(lambda: project_of(4) == "redline-list")
-    assert g.read_review(repo.root, 4).review["state"] == "merged"
+    assert g.read_review(repo.root, 4).review["state"] == "done"
 
 
 def stored(page, opening: str) -> list[str]:

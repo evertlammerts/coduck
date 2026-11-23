@@ -159,11 +159,13 @@ class Handler(BaseHTTPRequestHandler):
                 summary = None if summary is None else review.text_of(summary, "summary")
                 git_dir = review.find_repo(repo)
                 return reply(review.post_all(git_dir, review_number(number), review.webuser(git_dir), verdict, summary))
-            case "POST", ["api", "reviews", repo, number, ("merge" | "close") as finish]:
-                if json_object(data):
-                    raise Failure(400, f"a {finish} takes an empty JSON object")
-                git_dir, n = review.find_repo(repo), review_number(number)
-                return reply((review.merge if finish == "merge" else review.close)(git_dir, n, review.webuser(git_dir)))
+            case "POST", ["api", "reviews", repo, number, "done"]:
+                fields = json_object(data)
+                if set(fields) != {"note"}:
+                    raise Failure(400, "done takes the note, one line of text or null")
+                note = review.note_of(fields["note"])
+                git_dir = review.find_repo(repo)
+                return reply(review.done(git_dir, review_number(number), review.webuser(git_dir), note))
             case "POST", ["api", "reviews", repo, number, "base"]:
                 fields = json_object(data)
                 if set(fields) != {"base"}:

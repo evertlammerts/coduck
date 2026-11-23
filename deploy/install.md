@@ -9,14 +9,14 @@ after the reviewed tree is committed; the repo has no commit yet.
 1. Tag the reviewed commit, in `~/projects/redline`:
 
    ```sh
-   git tag v0.6.0
+   git tag v0.7.0
    ```
 
 2. Install the command from the tag. uv builds it from the tagged commit, not from the files in the checkout, and
    links it as `~/.local/bin/redline`:
 
    ```sh
-   uv tool install -p 3.12 "git+file://$HOME/projects/redline@v0.6.0"
+   uv tool install -p 3.12 "git+file://$HOME/projects/redline@v0.7.0"
    ```
 
    `redline -h` then lists the commands, `bundle` among them.
@@ -100,12 +100,6 @@ The server reads `redline.webuser` from each repo's own configuration whenever i
 command reads `redline.cliuser` from the configuration of the repo it runs in. Settings in git's environment,
 `GIT_CONFIG_COUNT` with `GIT_CONFIG_KEY_0`, `GIT_CONFIG_VALUE_0` and so on, win over every file; the tests set the
 names that way.
-
-The merge commit is an ordinary git commit, with the `user.name` and `user.email` that the repo's or your own git
-configuration gives and signed as that configuration says; git's identity variables in the environment do not
-count, and without a configured identity the page refuses to merge. On this box your own git configuration (`~/.gitconfig.local`, included by `~/.gitconfig`) signs every commit
-as Evert with the box's key, and the server, a user service, reads it too, so a merge is signed without asking the
-laptop. Nothing about signing goes into the unit.
 
 The commits on a review ref are not signed: their author and committer are the screen name of whoever acted, with
 an empty email.

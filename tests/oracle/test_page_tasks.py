@@ -150,8 +150,8 @@ def test_tasks_view_lists_the_task_and_epic_files(planned, redline, server):
     assert {f["path"]: f["text"] for f in view["files"]} == FILES
     assert [f["path"] for f in view["files"]] == sorted(FILES)
 
-    server.merge(planned.name).expect_ok()
-    g.commit_files(planned.worktree, {TWO: None}, "After the merge")
+    server.done(planned.name).expect_ok()
+    g.commit_files(planned.worktree, {TWO: None}, "After Done")
 
     assert {f["path"] for f in server.get(f"/api/reviews/{planned.name}/1/tasks").json["files"]} == set(FILES)
 
@@ -428,7 +428,7 @@ def test_page_shows_header_problems(page, repo, redline, server, note):
 
 
 def test_finished_review_shows_tasks_without_controls(page, planned, server):
-    server.merge(planned.name).expect_ok()
+    server.done(planned.name).expect_ok()
     open_review(page, server, planned, "tasks")
 
     expect(page.locator("[data-rl=task-item]")).to_have_count(3)
@@ -813,9 +813,9 @@ def test_page_keeps_the_wait_search_across_a_redraw(page, planned, server):
     assert "  - three.task.md" in edit["after"]
 
 
-def test_closed_review_shows_its_tasks_without_controls_also_once_its_branch_is_gone(page, planned, redline, server):
+def test_done_review_shows_its_tasks_without_controls_also_once_its_branch_is_gone(page, planned, redline, server):
     controls = page.locator("button[data-rl=state], [data-rl=add-task], [data-rl=new-epic-open]")
-    server.close(planned.name).expect_ok()
+    server.done(planned.name).expect_ok()
     open_review(page, server, planned, "tasks")
 
     expect(page.locator("[data-rl=task-item]")).to_have_count(3)
@@ -905,7 +905,7 @@ def test_page_keeps_a_dialog_while_the_task_files_are_read_again(page, planned, 
     item(page, THREE).locator("[data-rl=edit-summary]").click()
     expect(page.locator("[data-rl=summary-editor]")).to_be_visible()
     server.post_all(planned.name, 1, "comment").expect_ok()
-    server.close(planned.name).expect_ok()
+    server.done(planned.name).expect_ok()
     expect(page.locator("[data-rl=summary-editor]")).to_have_count(0)
 
 

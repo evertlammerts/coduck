@@ -1,4 +1,4 @@
-"""The page's edits of files and the description, applied suggestions, the base, merging and closing, and finished
+"""The page's edits of files and the description, applied suggestions, the base, marking a review done, and finished
 reviews."""
 
 import pytest
@@ -175,73 +175,55 @@ def test_a_drafted_apply_is_shown_on_its_thread_and_can_be_dropped(repo, server,
     assert g.rev_parse(repo.root, "refs/redline/1") == ref_before
 
 
-def test_merge_in_the_page_waits_for_drafts_shows_a_refusal_and_finishes_the_review(repo, server, page):
+def test_done_in_the_page_waits_for_drafts_and_typed_text_shows_a_refusal_and_finishes_the_review(repo, server, page):
     draft = server.act_ok(repo.name, 1, "scratch", "reply", thread="conversation", body="Not posted yet.").json["id"]
-    main_before = g.rev_parse(repo.root, "main")
     page.goto(server.url(f"/r/{repo.name}/1"))
     finish = page.locator("[data-rl=finish]")
+    done = finish.locator("[data-rl=done]")
 
     expect(finish.locator("[data-rl=finish-held]")).to_contain_text("draft")
-    expect(finish.locator("[data-rl=merge]")).to_be_disabled()
+    expect(done).to_be_disabled()
     page.locator(f'[data-act=draft-delete][data-id="{draft}"]').click()
     expect(finish.locator("[data-rl=finish-held]")).to_have_count(0)
     page.locator('textarea[data-key="conv"]').fill("Typed, not sent.")
-    expect(finish.locator("[data-rl=merge]")).to_be_disabled()
+    expect(done).to_be_disabled()
     page.locator('.composer[data-key="conv"] [data-act=cmp-cancel]').click()
 
-    g.switch(repo.root, "main")
-    finish.locator("[data-rl=merge]").click()
-    finish.locator("[data-rl=finish-confirm]").click()
+    done.click()
+    expect(page.locator("[data-rl=done-pending]")).to_have_count(0)
+    page.locator("[data-rl=done-note]").fill("x" * 201)
+    page.locator("[data-rl=done-note]").press("Enter")
 
-    expect(finish.locator("[data-rl=finish-error]")).to_contain_text("checked out")
-    assert g.rev_parse(repo.root, "main") == main_before
-    g.detach(repo.root)
-    finish.locator("[data-rl=merge]").click()
-    finish.locator("[data-rl=finish-confirm]").click()
+    expect(page.locator("[data-rl=done-error]")).to_contain_text("200")
+    assert g.read_review(repo.root, 1).review["state"] == "open"
+    page.locator("[data-rl=done-note]").fill("Dropped: superseded.")
+    page.locator("[data-rl=done-confirm]").click()
 
-    expect(page.locator(".prhead .state")).to_have_text("Merged")
-    expect(finish).to_contain_text("Merged")
-    assert g.commit_info(repo.root, "main").parents == [main_before, g.head(repo.worktree)]
+    expect(page.locator(".prhead .state")).to_have_text("Done")
+    expect(finish).to_contain_text("Dropped: superseded.")
     expect(page.locator("[data-rl=finished]")).to_contain_text("messages post at once")
     expect(page.locator("[data-rl=post-all], [data-act=open-post]")).to_have_count(0)
     expect(page.locator("[data-rl=mode]")).to_have_count(0)
+    expect(page.locator("#toast")).to_contain_text("done")
 
 
-def test_merge_waits_in_the_page_for_pending_edits_and_close_does_not(repo, server, page):
-    server.act_ok(repo.name, 1, "direct", "edit", path="notes.txt", commit=g.head(repo.worktree), text=g.NOTES_ON_BRANCH + "epsilon\n")
-    page.goto(server.url(f"/r/{repo.name}/1"))
-    finish = page.locator("[data-rl=finish]")
-
-    expect(finish.locator("[data-rl=finish-pending]")).to_contain_text("withdraw it, or have the agent take it in with redline pull")
-    expect(finish.locator("[data-rl=merge]")).to_be_disabled()
-    expect(finish.locator("[data-rl=close]")).to_be_enabled()
-    page.locator("[data-rl=mode] [data-mode=direct]").click()
-    page.locator("[data-rl=tab][data-tab=files]").click()
-    page.locator("[data-rl=withdraw]").click()
-    expect(page.locator("[data-rl=pending-edit]")).to_have_count(0)
-    page.locator("[data-rl=tab][data-tab=overview]").click()
-
-    expect(finish.locator("[data-rl=finish-pending]")).to_have_count(0)
-    expect(finish.locator("[data-rl=merge]")).to_be_enabled()
-
-
-def test_a_closed_review_takes_only_messages_and_they_post_at_once(repo, server, page):
+def test_a_done_review_takes_only_messages_and_they_post_at_once(repo, server, page):
     head = g.head(repo.worktree)
     tid = server.new_thread(repo.name, 1, path="doc.md", side="new", lines=(21, 22), commit=head, body="```suggestion\nIt fails loudly.\n```")
     server.act_ok(repo.name, 1, "direct", "edit", path="notes.txt", commit=head, text=g.NOTES_ON_BRANCH + "epsilon\n")
     page.goto(server.url(f"/r/{repo.name}/1"))
     page.locator("[data-rl=mode] [data-mode=scratch]").click()
-    expect(page.locator("[data-rl=finish-pending]")).to_contain_text("Merge waits for 1 edit of yours")
 
-    page.locator("[data-rl=finish] [data-rl=close]").click()
-    page.locator("[data-rl=finish] [data-rl=finish-confirm]").click()
+    page.locator("[data-rl=finish] [data-rl=done]").click()
+    expect(page.locator("[data-rl=done-pending]")).to_contain_text("1 pending edit")
+    page.locator("[data-rl=done-confirm]").click()
 
-    expect(page.locator(".prhead .state")).to_have_text("Closed")
+    expect(page.locator(".prhead .state")).to_have_text("Done")
     expect(page.locator("[data-rl=edit-description]")).to_have_count(0)
     page.locator('textarea[data-key="conv"]').fill("Thanks all the same.")
     page.locator('.composer[data-key="conv"] [data-rl=composer-submit]').click()
     expect(page.locator(".timeline")).to_contain_text("Thanks all the same.")
-    assert g.read_review(repo.root, 1).messages("conversation") == ["Thanks all the same."]
+    wait_for(page, lambda: g.read_review(repo.root, 1).messages("conversation") == ["Thanks all the same."])
     assert server.drafts(repo.name, 1) == []
     page.locator("[data-rl=tab][data-tab=files]").click()
     thread = page.locator(f'[data-rl=thread][data-thread="{tid}"]')
@@ -395,7 +377,7 @@ def test_a_drafted_withdraw_of_an_edit_taken_meanwhile_can_be_dropped(repo, redl
     assert server.drafts(repo.name, 1) == []
 
 
-def test_an_unsent_summary_holds_merge_and_close_until_it_is_discarded(repo, server, page):
+def test_an_unsent_summary_holds_done_until_it_is_discarded(repo, server, page):
     page.goto(server.url(f"/r/{repo.name}/1"))
     page.locator("[data-rl=post-all]").click()
     page.locator('textarea[data-key="summary"]').fill("A summary not posted yet.")
@@ -403,30 +385,29 @@ def test_an_unsent_summary_holds_merge_and_close_until_it_is_discarded(repo, ser
     finish = page.locator("[data-rl=finish]")
 
     expect(finish.locator("[data-rl=finish-held]")).to_contain_text("summary")
-    expect(finish.locator("[data-rl=merge]")).to_be_disabled()
-    expect(finish.locator("[data-rl=close]")).to_be_disabled()
+    expect(finish.locator("[data-rl=done]")).to_be_disabled()
     finish.locator("[data-rl=summary-discard]").click()
 
     expect(finish.locator("[data-rl=finish-held]")).to_have_count(0)
-    expect(finish.locator("[data-rl=close]")).to_be_enabled()
+    expect(finish.locator("[data-rl=done]")).to_be_enabled()
 
 
-def test_a_queued_close_checks_the_hold_again_when_its_turn_comes(repo, redline, server, note, page):
+def test_a_queued_done_checks_the_hold_again_when_its_turn_comes(repo, redline, server, note, page):
     page.goto(server.url(f"/r/{repo.name}/1"))
-    expect(page.locator("[data-rl=finish] [data-rl=close]")).to_be_enabled()
+    expect(page.locator("[data-rl=finish] [data-rl=done]")).to_be_enabled()
     held = Held(page, "**/api/reviews/**", lambda url: url.endswith(f"/api/reviews/{repo.name}/1"))
     held.armed = True
     redline.ok(repo.worktree, "reply", "conversation", note("A reply that starts a refresh."))
     wait_for(page, lambda: held.routes)
 
-    page.locator("[data-rl=finish] [data-rl=close]").click()
-    page.locator("[data-rl=finish] [data-rl=finish-confirm]").click()
-    page.locator('textarea[data-key="conv"]').fill("Typed while the close waited.")
+    page.locator("[data-rl=finish] [data-rl=done]").click()
+    page.locator("[data-rl=done-confirm]").click()
+    page.locator('textarea[data-key="conv"]').fill("Typed while Done waited.")
     held.release()
 
-    expect(page.locator("[data-rl=finish-error]")).to_contain_text("Send, save or cancel")
+    expect(page.locator("[data-rl=done-error]")).to_contain_text("Send, save or cancel")
     assert g.read_review(repo.root, 1).review["state"] == "open"
-    expect(page.locator('textarea[data-key="conv"]')).to_have_value("Typed while the close waited.")
+    expect(page.locator('textarea[data-key="conv"]')).to_have_value("Typed while Done waited.")
 
 
 def test_apply_is_not_offered_for_a_suggestion_that_changes_nothing(repo, server, page):
@@ -468,12 +449,12 @@ def test_editors_open_when_the_review_finishes_elsewhere_keep_their_text_and_sav
     page.goto(server.url(f"/r/{repo.name}/1"))
     page.locator("[data-rl=mode] [data-mode=direct]").click()
     page.locator("[data-rl=edit-description]").click()
-    page.locator("[data-rl=editor] textarea").fill(g.DESCRIPTION + "\nNot saved before the close.\n")
+    page.locator("[data-rl=editor] textarea").fill(g.DESCRIPTION + "\nNot saved before Done.\n")
 
-    server.close(repo.name, 1).expect_ok()
+    server.done(repo.name, 1).expect_ok()
 
-    expect(page.locator(".prhead .state")).to_have_text("Closed")
-    expect(page.locator("[data-rl=editor] textarea")).to_have_value(g.DESCRIPTION + "\nNot saved before the close.\n")
+    expect(page.locator(".prhead .state")).to_have_text("Done")
+    expect(page.locator("[data-rl=editor] textarea")).to_have_value(g.DESCRIPTION + "\nNot saved before Done.\n")
     expect(page.locator("[data-rl=editor-save]")).to_be_disabled()
     expect(page.locator(".desc-card")).to_contain_text("can no longer be saved")
 
@@ -543,18 +524,15 @@ def test_the_base_shows_short_and_changes_in_the_page_and_by_command(repo, redli
     expect(events.nth(1)).to_contain_text(f"{AGENT} changed the base from feature to main")
 
 
-def test_a_remote_tracking_base_shows_as_one_and_merge_says_why_it_is_not_offered(repo, redline, server, note, page):
+def test_a_remote_tracking_base_shows_as_one(repo, redline, server, note, page):
     g.fetched(repo.root, "origin/main", g.commit_of(repo.root, "main"))
     second = g.branch_worktree(repo, "second", {"extra.txt": "extra\n"}, "Add an unrelated file")
     redline.ok(second, "open", "-b", "origin/main", note("# Add an unrelated file\n"))
     page.goto(server.url(f"/r/{repo.name}/2"))
-    finish = page.locator("[data-rl=finish]")
 
     expect(page.locator(".topbar [data-rl=base]")).to_have_text("origin/main")
     expect(page.locator(".topbar [data-rl=base]")).to_have_attribute("data-remote", "true")
-    expect(finish.locator("[data-rl=finish-base]")).to_contain_text("origin/main is a remote tracking branch")
-    expect(finish.locator("[data-rl=merge]")).to_be_disabled()
-    expect(finish.locator("[data-rl=close]")).to_be_enabled()
+    expect(page.locator("[data-rl=finish] [data-rl=done]")).to_be_enabled()
 
     page.goto(server.url("/"))
     rows = page.locator("[data-rl=row] [data-rl=base]")

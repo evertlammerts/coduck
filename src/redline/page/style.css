@@ -411,14 +411,22 @@ kbd {
   border-top: 1px solid #eaeef2;
 }
 
-.base-input {
+.base-input,
+.note-input {
   display: block;
   width: 100%;
   padding: 8px 10px;
   border: 1px solid #d0d7de;
   border-radius: 6px;
-  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", "DejaVu Sans Mono", monospace;
   font-size: 13px;
+}
+
+.base-input {
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", "DejaVu Sans Mono", monospace;
+}
+
+.modal-body .note-input + .notice {
+  margin-top: 10px;
 }
 
 .prhead {
@@ -465,6 +473,11 @@ kbd {
 
 .state.open {
   background: #1f883d;
+  color: #fff;
+}
+
+.state.done {
+  background: #0969da;
   color: #fff;
 }
 
@@ -2661,10 +2674,6 @@ tr.ln.pair td.num[data-rl="line"]:has(+ td.code:hover) .ln-plus {
   gap: 8px;
 }
 
-.finish .fin-q {
-  font-weight: 600;
-}
-
 .finish .notice {
   margin: 0 0 12px;
 }
@@ -2684,6 +2693,15 @@ tr.ln.pair td.num[data-rl="line"]:has(+ td.code:hover) .ln-plus {
 
 .finish.done.merged .ic {
   color: #8250df;
+}
+
+.finish.done.ended {
+  border-color: #b6d4f5;
+  background: #f6faff;
+}
+
+.finish.done.ended .ic {
+  color: #0969da;
 }
 
 .turn-badge {
@@ -3010,6 +3028,17 @@ a.turn-badge:hover {
   font-weight: 600;
   line-height: 19px;
   flex: none;
+}
+
+.lbl-approved {
+  border: 1px solid #a8dbb4;
+  background: #eefaf1;
+  color: #1a7f37;
+}
+
+.r-note {
+  color: #46525f;
+  font-style: italic;
 }
 
 .lbl-idle {

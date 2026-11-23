@@ -312,7 +312,7 @@ def test_apply_and_withdraw_are_refused_on_a_finished_review(repo, redline, serv
     head = g.head(repo.worktree)
     tid = server.new_thread(repo.name, 1, path="notes.txt", side="new", lines=(4, 4), commit=head, body="```suggestion\nDELTA\n```")
     edit = pending_edit(server, repo, "calc.py", g.CALC_ON_BRANCH.replace("return a + b", "return sum((a, b))"))
-    server.close(repo.name, 1).expect_ok()
+    server.done(repo.name, 1).expect_ok()
     ref_before = g.rev_parse(repo.root, "refs/redline/1")
 
     statuses = [
@@ -443,26 +443,6 @@ def test_pull_takes_edits_in_the_order_they_were_made_whatever_their_ids(repo, r
     assert pulled.status == 1
     assert states(repo) == {"ffffffff": "taken", "00000000": "pending"}
     assert [e["seq"] for e in sorted(g.read_review(repo.root, 1).edits.values(), key=lambda e: e["path"])] == [2, 1]
-
-
-def test_a_merge_is_made_again_when_the_branch_moves_during_it(repo, redline, note, monkeypatch):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    git_dir = repo.git_dir.resolve()
-    main_before = g.rev_parse(repo.root, "main")
-    real = redline_git.update_refs
-    moved: list[str] = []
-
-    def branch_moves_first(*args, **kwargs) -> None:
-        if not moved:
-            moved.append(g.commit_files(repo.worktree, {"late.txt": "late\n"}, "A late commit"))
-        real(*args, **kwargs)
-
-    monkeypatch.setattr(redline_git, "update_refs", branch_moves_first)
-
-    review.merge(git_dir, 1, REVIEWER)
-
-    assert g.commit_info(repo.root, "main").parents == [main_before, moved[0]]
-    assert g.read_review(repo.root, 1).review["mergedHead"] == moved[0]
 
 
 @pytest.mark.parametrize("operation", ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer"])

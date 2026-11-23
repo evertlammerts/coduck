@@ -364,11 +364,8 @@ class Server:
             body["summary"] = summary
         return self.post(f"/api/reviews/{repo}/{number}/post", body)
 
-    def merge(self, repo: str, number: int = 1) -> Response:
-        return self.post(f"/api/reviews/{repo}/{number}/merge")
-
-    def close(self, repo: str, number: int = 1) -> Response:
-        return self.post(f"/api/reviews/{repo}/{number}/close")
+    def done(self, repo: str, number: int = 1, note: str | None = None) -> Response:
+        return self.post(f"/api/reviews/{repo}/{number}/done", {"note": note})
 
 
 RIVAL_GIT = """#!{python}

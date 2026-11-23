@@ -85,10 +85,10 @@ def test_second_open_review_of_a_branch_is_refused(repo, redline, note):
     assert g.read_review(repo.root, 1).description == g.DESCRIPTION
 
 
-def test_branch_reused_after_merge_gets_a_new_review(repo, redline, server, note):
+def test_branch_reused_after_its_review_is_done_gets_a_new_review(repo, redline, server, note):
     redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    server.merge(repo.name, 1).expect_ok()
-    merged = g.rev_parse(repo.root, "refs/redline/1")
+    server.done(repo.name, 1).expect_ok()
+    done = g.rev_parse(repo.root, "refs/redline/1")
     g.commit_files(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\n"}, "Add a fifth note")
 
     result = redline(repo.worktree, "open", note("# Add a fifth note\n"))
@@ -98,8 +98,8 @@ def test_branch_reused_after_merge_gets_a_new_review(repo, redline, server, note
     assert second.review["branch"] == "feature"
     assert second.review["state"] == "open"
     assert second.description == "# Add a fifth note\n"
-    assert g.rev_parse(repo.root, "refs/redline/1") == merged
-    assert g.read_review(repo.root, 1).review["state"] == "merged"
+    assert g.rev_parse(repo.root, "refs/redline/1") == done
+    assert g.read_review(repo.root, 1).review["state"] == "done"
 
 
 def test_open_on_base_or_detached_head_is_refused(repo, redline, note):
@@ -325,7 +325,7 @@ def every_write_command(repo, redline, server, note) -> list[tuple[Path, tuple]]
         (repo.worktree, ("resolve", tid)),
         (repo.worktree, ("reopen", tid)),
         (repo.worktree, ("pull",)),
-        (repo.worktree, ("close",)),
+        (repo.worktree, ("done",)),
     ]
 
 

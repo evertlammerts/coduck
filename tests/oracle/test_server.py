@@ -76,8 +76,7 @@ def test_write_without_header_refused(repo, redline, server, note, isolated):
         ("PUT", f"{base}/drafts/{draft}", {"kind": "reply", "thread": "conversation", "body": "No header."}),
         ("DELETE", f"{base}/drafts/{draft}", None),
         ("POST", f"{base}/post", {"verdict": "approve"}),
-        ("POST", f"{base}/merge", {}),
-        ("POST", f"{base}/close", {}),
+        ("POST", f"{base}/done", {"note": None}),
         ("DELETE", f"/api/repos/{repo.name}", None),
     ]
 

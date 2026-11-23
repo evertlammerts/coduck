@@ -44,7 +44,7 @@ def test_wait_returns_on_evert_reply(repo, redline, server, note):
     assert "Evert has a question." in woke.out
 
 
-def test_wait_returns_on_pending_edit_and_on_merge(repo, redline, server, note):
+def test_wait_returns_on_a_pending_edit(repo, redline, server, note):
     redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
     head = g.head(repo.worktree)
     waiting_for_edit = redline.spawn(repo.worktree, "wait", "-s", redline.version(repo.worktree), "-t", "30")
@@ -54,27 +54,6 @@ def test_wait_returns_on_pending_edit_and_on_merge(repo, redline, server, note):
 
     assert edit_news.status == 0, edit_news.err
     assert "notes.txt" in edit_news.out
-
-    redline.ok(repo.worktree, "pull")
-    g.commit_staged(repo.worktree, "[Evert] Add a fifth note")
-    waiting_for_merge = redline.spawn(repo.worktree, "wait", "-r", "1", "-s", redline.version(repo.worktree), "-t", "30")
-
-    server.merge(repo.name, 1).expect_ok()
-    merge_news = redline.finish(waiting_for_merge, timeout=20)
-
-    assert merge_news.status == 0, merge_news.err
-    assert "merged" in merge_news.out.lower()
-
-
-def test_wait_returns_on_close(repo, redline, server, note):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    waiting = redline.spawn(repo.worktree, "wait", "-r", "1", "-s", redline.version(repo.worktree), "-t", "30")
-
-    server.close(repo.name, 1).expect_ok()
-    woke = redline.finish(waiting, timeout=20)
-
-    assert woke.status == 0, woke.err
-    assert "closed" in woke.out.lower()
 
 
 def test_wait_ignores_own_events(repo, redline, note):

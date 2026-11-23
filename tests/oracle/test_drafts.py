@@ -271,28 +271,6 @@ def test_drafts_can_be_changed_and_dropped(repo, redline, server, note):
     assert "Never posted." not in texts
 
 
-def test_merge_and_close_refused_while_drafts_exist(repo, redline, server, note):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    draft = server.act_ok(repo.name, 1, "scratch", "reply", thread="conversation", body="Not posted yet.").json["id"]
-    main_before = g.rev_parse(repo.root, "main")
-    ref_before = g.rev_parse(repo.root, "refs/redline/1")
-
-    merge = server.merge(repo.name, 1)
-    close = server.close(repo.name, 1)
-
-    assert merge.status == 409, merge.status
-    assert close.status == 409, close.status
-    assert g.rev_parse(repo.root, "main") == main_before
-    assert g.rev_parse(repo.root, "refs/redline/1") == ref_before
-    assert [d["id"] for d in server.drafts(repo.name, 1)] == [draft]
-
-    server.delete(f"/api/reviews/{repo.name}/1/drafts/{draft}").expect_ok()
-    closed = server.close(repo.name, 1)
-
-    assert closed.ok, closed.body
-    assert g.read_review(repo.root, 1).review["state"] == "closed"
-
-
 def test_webuser_defaults_to_user_name_and_follows_git_config(repo, redline, start_server, note, tmp_path):
     redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
     without_a_name = redline(tmp_path, "serve", "-p", "0", env=git_config({CLIUSER: AGENT}), timeout=20)

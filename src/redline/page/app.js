@@ -13,7 +13,7 @@
   const POLL_MS = 3000;
   const CONVERSATION = "conversation";
   const STATUS = { A: "Added", M: "Modified", D: "Deleted", T: "Type changed" };
-  const STATE = { open: "Open", merged: "Merged", closed: "Closed" };
+  const STATE = { open: "Open", done: "Done", merged: "Merged", closed: "Closed" };
 
   function storedMode() {
     try {
@@ -51,8 +51,9 @@
     posting: false,
     seen: null,
     stale: false,
-    finish: null,
-    finishError: null,
+    doneText: "",
+    doneError: null,
+    doneSending: false,
     baseText: "",
     baseError: null,
     baseSending: false,
@@ -82,7 +83,7 @@
     tdialog: null,
     drag: null,
   };
-  const F = { q: "", repo: "", project: "", closed: "14" };
+  const F = { q: "", repo: "", project: "", done: "14" };
 
   function svg(body, size) {
     const s = size || 16;
@@ -312,7 +313,7 @@
   }
   const agentTag = (who) => (isHuman(who) ? "" : '<span class="tag tag-agent">Agent</span>');
 
-  // A merged or closed review takes only messages, and no drafts.
+  // A finished review takes only messages, and no drafts.
   const finished = () => S.rv.review.state !== "open";
   const modeNow = () => (finished() ? "direct" : S.mode);
   const threadById = (id) => S.rv.threads.find((t) => t.id === id);
@@ -1032,7 +1033,7 @@
     const menu = S.menu === "switcher" ? `<div class="menu sw-menu">${S.menuChoices}</div>` : "";
     const switcher = `<div class="switcher"><button type="button" class="sw-btn" data-act="toggle-switcher" aria-expanded="${S.menu === "switcher"}" title="Switch review"><span class="repo">${esc(S.repo)}</span><span class="sw-title">${esc(rv.review.title)}</span>${I.down}</button>${menu}</div>`;
     const change = finished() ? "" : `<button type="button" class="btn xs" data-act="open-base" data-rl="change-base" title="Review the branch against another base">Change base</button>`;
-    const refs = `<div class="refs" title="The branch under review merges into its base">${I.branch}${baseRef(rv.review.base)}${I.left}<code class="ref">${esc(rv.review.branch)}</code>${change}</div>`;
+    const refs = `<div class="refs" title="The base and the branch under review">${I.branch}${baseRef(rv.review.base)}${I.left}<code class="ref">${esc(rv.review.branch)}</code>${change}</div>`;
     const modeBtn = (m, label, title) => `<button type="button" class="${S.mode === m ? "on" : ""}" data-act="set-mode" data-val="${m}" data-mode="${m}" title="${title}">${label}</button>`;
     const mode = `<div class="mode" data-rl="mode"><span class="mode-l">Comments</span><div class="seg">${modeBtn("scratch", "Scratch", "Everything you do is a draft until Post all")}${modeBtn("direct", "Direct", "Everything you do posts at once")}</div></div>`;
     const n = rv.drafts.length;
@@ -1197,7 +1198,7 @@
     return `<div class="modal-back" data-act="modal-bg"><div class="modal wide" role="dialog" aria-modal="true" aria-label="${esc(b.path)}" data-rl="blob" data-path="${esc(b.path)}"><header class="modal-head"><h2><code>${esc(b.path)}</code></h2>${at}<button type="button" class="icon-btn" data-act="modal-close" title="Close">${I.x}</button></header><div class="modal-body">${blobHtml(b)}</div></div></div>`;
   }
 
-  // What holds back a merge or a close: drafts, which the server refuses them for, and text typed but not saved.
+  // What holds back Done: drafts, which the server refuses it for, and text typed but not saved.
   function finishHeld() {
     const n = S.rv.drafts.length;
     if (n) return `Post or drop your ${plural(n, "draft")} first.`;
@@ -1206,36 +1207,22 @@
     return typed.length ? "Send, save or cancel the text you are writing first." : "";
   }
 
-  // A base that is a remote tracking branch moves only with a fetch, so the server refuses to merge into it.
-  function baseRefused() {
-    const base = S.rv.review.base;
-    return isRemote(base) ? `Merge is not offered: the base <code>${esc(shortRef(base))}</code> is a remote tracking branch, which redline cannot move. Merge upstream and close the review, or change its base to a local branch.` : "";
-  }
-
-  // Merge waits for the edits of Evert's that the agent has not taken in; Close does not.
-  function editsWaiting() {
-    const n = S.rv.edits.filter((e) => e.state === "pending").length;
-    const them = n === 1 ? "it" : "them";
-    return n ? `Merge waits for ${plural(n, "edit")} of yours: withdraw ${them}, or have the agent take ${them} in with <code>redline pull</code>. Closing leaves ${them} out.` : "";
-  }
-
   const summaryTyped = () => !!(S.comp.get("summary") && S.comp.get("summary").text.trim());
 
   function finishHtml() {
     const rv = S.rv;
     const state = rv.review.state;
+    if (state === "done") {
+      const note = rv.review.note ? ` with the note “<span data-rl="note">${esc(rv.review.note)}</span>”` : "";
+      return `<section class="finish done ended" data-rl="finish">${I.check}<div><b>Done</b>${note}. The review takes only messages now, and they post at once.</div></section>`;
+    }
     if (state === "merged") return `<section class="finish done merged" data-rl="finish">${I.merge}<div><b>Merged</b> into ${baseRef(rv.review.base)} as <code>${esc(short(rv.review.mergeCommit))}</code>. The review takes only messages now, and they post at once.</div></section>`;
     if (state !== "open") return `<section class="finish done" data-rl="finish">${I.x}<div><b>Closed</b> without merging. The review takes only messages now, and they post at once.</div></section>`;
     const held = finishHeld();
-    const waits = baseRefused() || editsWaiting();
-    const error = S.finishError ? `<p class="notice fail" data-rl="finish-error">${esc(S.finishError)}</p>` : "";
-    const confirm = { merge: `Merge <code class="ref">${esc(rv.review.branch)}</code> into ${baseRef(rv.review.base)} now?`, close: "Close the review without merging?" }[S.finish];
-    const actions = confirm
-      ? `<span class="fin-q">${confirm}</span><span class="grow"></span><button type="button" class="btn" data-act="finish-cancel">Cancel</button><button type="button" class="btn ${S.finish === "merge" ? "primary" : "danger"}" data-act="finish-confirm" data-rl="finish-confirm"${held || (S.finish === "merge" && waits) ? " disabled" : ""}>${S.finish === "merge" ? "Confirm merge" : "Close review"}</button>`
-      : `<span class="grow"></span><button type="button" class="btn" data-act="finish-start" data-val="close" data-rl="close"${held ? " disabled" : ""}>Close without merging</button><button type="button" class="btn primary" data-act="finish-start" data-val="merge" data-rl="merge"${held || waits ? " disabled" : ""}>${I.merge}Merge</button>`;
-    const what = `Merging makes one merge commit of <code class="ref">${esc(rv.review.branch)}</code> into ${baseRef(rv.review.base)}, titled “${esc(rv.review.title)}”. The branch stays for the agent to clean up, and pushing ${baseRef(rv.review.base)} is your own step.`;
-    const left = waits ? `<p class="notice" data-rl="${baseRefused() ? "finish-base" : "finish-pending"}">${waits}</p>` : "";
-    return `<section class="finish" data-rl="finish"><h3 class="fin-h">${I.merge}Merge or close</h3><p class="fin-p">${what}</p>${held ? `<p class="notice" data-rl="finish-held">${held}${summaryTyped() ? ' <button type="button" class="btn xs" data-act="summary-discard" data-rl="summary-discard">Discard the summary</button>' : ""}</p>` : ""}${left}${error}<div class="fin-actions">${actions}</div></section>`;
+    const what = `Mark the review done once its work has landed, upstream or with a merge outside redline, or is dropped. It leaves the open sections of your list, frees <code class="ref">${esc(rv.review.branch)}</code> for a new review, and ends the agent's wait, with a note of one line if you give one.`;
+    const discard = summaryTyped() ? ' <button type="button" class="btn xs" data-act="summary-discard" data-rl="summary-discard">Discard the summary</button>' : "";
+    const button = `<span class="grow"></span><button type="button" class="btn primary" data-act="open-done" data-rl="done"${held ? " disabled" : ""}>${I.check}Done</button>`;
+    return `<section class="finish" data-rl="finish"><h3 class="fin-h">${I.check}Done</h3><p class="fin-p">${what}</p>${held ? `<p class="notice" data-rl="finish-held">${held}${discard}</p>` : ""}<div class="fin-actions">${button}</div></section>`;
   }
 
   function tlMsgHtml(m, o) {
@@ -1386,8 +1373,11 @@
 
   function canPost() {
     const c = S.comp.get("summary");
-    return !unsavedDrafts().length && (S.rv.drafts.length > 0 || S.verdict === "approve" || !!(c && c.text.trim()));
+    return !finished() && !unsavedDrafts().length && (S.rv.drafts.length > 0 || S.verdict === "approve" || !!(c && c.text.trim()));
   }
+
+  // A dialog left open while the review was finished elsewhere keeps what was typed in it, to be copied.
+  const endedHtml = (hook, what) => (finished() ? `<p class="notice" data-rl="${hook}">The review is ${esc(S.rv.review.state)} now and takes no ${what}; what you typed here stays to be copied.</p>` : "");
 
   function postModalHtml() {
     const drafts = S.rv.drafts;
@@ -1400,7 +1390,7 @@
     const n = drafts.length;
     const unsaved = unsavedDrafts().map((c) => draftWhere(draftById(c.draft)));
     const held = unsaved.length ? `<p class="notice" data-rl="post-held">Update or cancel the draft you are editing first: ${esc(unsaved.join(", "))}.</p>` : "";
-    const intro = `${held}<p class="muted">${n ? `${plural(n, "draft")} will post together, in one commit:` : "No drafts. You can still post a summary or approve."}</p>`;
+    const intro = `${endedHtml("post-finished", "Post all")}${held}<p class="muted">${n ? `${plural(n, "draft")} will post together, in one commit:` : "No drafts. You can still post a summary or approve."}</p>`;
     const verdict = (v, title, text) => `<button type="button" class="verdict${S.verdict === v ? " on" : ""}" role="radio" aria-checked="${S.verdict === v}" data-act="verdict" data-val="${v}" data-rl="verdict" data-verdict="${v}"><span class="radio"></span><span><b>${title}</b><span class="muted">${text}</span></span></button>`;
     const c = composer("summary", { kind: "summary" });
     return `<div class="modal-back" data-act="modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="Post your review"><header class="modal-head"><h2>Post your review</h2><button type="button" class="icon-btn" data-act="modal-close" title="Close">${I.x}</button></header><div class="modal-body">${intro}${n ? `<ul class="post-list">${list}</ul>` : ""}<div class="fld">Summary <span class="muted">optional</span></div>${composerHtml(c)}<div class="fld">Verdict</div><div class="verdicts" role="radiogroup">${verdict("comment", "Comment", "Post the drafts and the summary, no verdict.")}${verdict("approve", "Approve", "Post them and approve the branch.")}</div></div><footer class="modal-foot"><button type="button" class="btn" data-act="modal-close">Cancel</button><button type="button" class="btn primary" data-act="post-submit" data-rl="post-confirm"${canPost() ? "" : " disabled"}>Post review</button></footer></div></div>`;
@@ -1408,8 +1398,26 @@
 
   function baseModalHtml() {
     const error = S.baseError ? `<p class="notice fail" data-rl="base-error">${esc(S.baseError)}</p>` : "";
-    const intro = `<p class="muted">The review shows <code class="ref">${esc(S.rv.review.branch)}</code> against ${baseRef(S.rv.review.base)} now. Name a local branch, as <code>main</code>, or a remote tracking branch, as <code>origin/main</code>, by its short or full name. The change posts at once, in both modes.</p>`;
-    return `<div class="modal-back" data-act="modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="Change the base"><header class="modal-head"><h2>Change the base</h2><button type="button" class="icon-btn" data-act="modal-close" title="Close">${I.x}</button></header><div class="modal-body">${intro}<div class="fld">New base</div><input type="text" class="base-input" data-rl="base-input" spellcheck="false" value="${esc(S.baseText)}"${S.baseSending ? " disabled" : ""}>${error}</div><footer class="modal-foot"><button type="button" class="btn" data-act="modal-close">Cancel</button><button type="button" class="btn primary" data-act="base-submit" data-rl="base-confirm"${S.baseText.trim() && !S.baseSending ? "" : " disabled"}>Change base</button></footer></div></div>`;
+    const intro = `${endedHtml("base-finished", "change of base")}<p class="muted">The review shows <code class="ref">${esc(S.rv.review.branch)}</code> against ${baseRef(S.rv.review.base)} now. Name a local branch, as <code>main</code>, or a remote tracking branch, as <code>origin/main</code>, by its short or full name. The change posts at once, in both modes.</p>`;
+    return `<div class="modal-back" data-act="modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="Change the base"><header class="modal-head"><h2>Change the base</h2><button type="button" class="icon-btn" data-act="modal-close" title="Close">${I.x}</button></header><div class="modal-body">${intro}<div class="fld">New base</div><input type="text" class="base-input" data-rl="base-input" spellcheck="false" value="${esc(S.baseText)}"${S.baseSending ? " disabled" : finished() ? " readonly" : ""}>${error}</div><footer class="modal-foot"><button type="button" class="btn" data-act="modal-close">Cancel</button><button type="button" class="btn primary" data-act="base-submit" data-rl="base-confirm"${canChangeBase() ? "" : " disabled"}>Change base</button></footer></div></div>`;
+  }
+
+  function canChangeBase() {
+    return !!S.baseText.trim() && !S.baseSending && !finished();
+  }
+
+  const pendingEdits = () => S.rv.edits.filter((e) => e.state === "pending").length;
+
+  function doneModalHtml() {
+    const n = pendingEdits();
+    const held = finishHeld();
+    const intro = `<p class="muted">The review ends: it takes only messages from then on, <code class="ref">${esc(S.rv.review.branch)}</code> can be reviewed again in a new review, and the agent waiting on it learns of it with your note. Say where the work landed, or that it was dropped.</p>`;
+    const pending = n ? `<p class="notice" data-rl="done-pending">${plural(n, "pending edit")} of yours will never be taken in.</p>` : "";
+    const why = held ? `<p class="notice" data-rl="done-held">${held}</p>` : "";
+    const error = S.doneError ? `<p class="notice fail" data-rl="done-error">${esc(S.doneError)}</p>` : "";
+    const field = `<div class="fld">Note <span class="muted">optional, one line</span></div><input type="text" class="note-input" data-rl="done-note" spellcheck="false" placeholder="Merged into main as 1a2b3c4, or dropped" value="${esc(S.doneText)}"${S.doneSending ? " disabled" : finished() ? " readonly" : ""}>`;
+    const go = !held && !S.doneSending && !finished();
+    return `<div class="modal-back" data-act="modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="Mark the review done"><header class="modal-head"><h2>Mark the review done</h2><button type="button" class="icon-btn" data-act="modal-close" title="Close">${I.x}</button></header><div class="modal-body">${endedHtml("done-finished", "Done")}${intro}${pending}${why}${field}${error}</div><footer class="modal-foot"><button type="button" class="btn" data-act="modal-close">Cancel</button><button type="button" class="btn primary" data-act="done-submit" data-rl="done-confirm"${go ? "" : " disabled"}>Mark done</button></footer></div></div>`;
   }
 
   function renderModal() {
@@ -1417,11 +1425,11 @@
     if (!ov) return;
     // A dialog of the Tasks tab goes with the review's end; while the task files are only being read again it stays.
     if (S.modal === "tasks" && (!S.tdialog || ((finished() || !S.rv.head) && !S.tdialog.sending))) S.modal = null;
-    const c = S.modal && S.modal !== "post" && S.modal !== "base" && S.comp.get(S.modal);
+    const c = S.modal && S.modal !== "post" && S.modal !== "base" && S.modal !== "done" && S.comp.get(S.modal);
     // The poll redraws the overlay, which would otherwise put the reader of a dialog back at its top.
     const kept = S.modal && ov._modal === S.modal && ov._blob === S.blob && ov.querySelector(".modal-body");
     const top = kept ? kept.scrollTop : 0;
-    ov.innerHTML = S.modal === "post" ? postModalHtml() : S.modal === "base" ? baseModalHtml() : S.modal === "blob" ? blobModalHtml() : S.modal === "tasks" && S.tdialog ? taskDialogHtml() : c ? fileModalHtml(c) : "";
+    ov.innerHTML = S.modal === "post" ? postModalHtml() : S.modal === "base" ? baseModalHtml() : S.modal === "done" ? doneModalHtml() : S.modal === "blob" ? blobModalHtml() : S.modal === "tasks" && S.tdialog ? taskDialogHtml() : c ? fileModalHtml(c) : "";
     ov._modal = S.modal;
     ov._blob = S.blob;
     if (S.modal === "blob") renderMermaid(ov);
@@ -1431,7 +1439,7 @@
 
   function changeBase() {
     const base = S.baseText.trim();
-    if (!base || S.baseSending) return;
+    if (!canChangeBase()) return;
     S.baseSending = true;
     renderModal();
     queued(async () => {
@@ -1441,12 +1449,13 @@
       } catch (err) {
         S.baseSending = false;
         S.baseError = err.message;
+        if (S.modal !== "base") toast(err.message);
         renderModal();
         focusBaseInput();
         return;
       }
       S.baseSending = false;
-      S.modal = null;
+      if (S.modal === "base") S.modal = null;
       S.baseError = null;
       let failed = null;
       try {
@@ -1466,9 +1475,68 @@
     if (input) input.focus();
   }
 
+  function markDone() {
+    if (S.doneSending || finished()) return;
+    const shown = pendingEdits();
+    S.doneSending = true;
+    S.doneError = null;
+    renderModal();
+    // Done takes its turn after every write on its way, and reads the review again first, so that it counts what a
+    // save made also when that save's own refresh failed.
+    queued(async () => {
+      const failed = (message) => {
+        S.doneSending = false;
+        S.doneError = message;
+        if (S.modal !== "done") toast(message);
+        rerender();
+        focusDoneNote();
+      };
+      try {
+        await reload();
+      } catch (err) {
+        S.stale = true;
+        failed(`The page could not read the review again, so Done waits: ${err.message}`);
+        return;
+      }
+      const ended = finished() ? `The review is ${S.rv.review.state} already.` : "";
+      const held = ended || finishHeld() || (pendingEdits() !== shown ? "Your pending edits changed while Done waited for its turn; look at what the dialog says now and confirm again." : "");
+      if (held) {
+        failed(held);
+        return;
+      }
+      const note = S.doneText.trim() || null;
+      try {
+        await send("POST", "/done", { note });
+      } catch (err) {
+        failed(err.message);
+        return;
+      }
+      S.doneSending = false;
+      if (S.modal === "done") S.modal = null;
+      S.doneText = "";
+      // The page shows the review finished, as it is, until the refresh brings the rest.
+      S.rv.review = Object.assign({}, S.rv.review, { state: "done" }, note ? { note } : {});
+      rerender();
+      let message = "The review is done.";
+      try {
+        await reload();
+      } catch (err) {
+        S.stale = true;
+        message = `The review is done, but the page could not refresh: ${err.message}`;
+      }
+      rerender();
+      toast(message);
+    });
+  }
+
+  function focusDoneNote() {
+    const input = document.querySelector("[data-rl=done-note]");
+    if (input) input.focus();
+  }
+
   // The Tasks tab's fields that hold what is typed only in the page, so a redraw gives it back to them.
   const TYPED = ["add-task", "pr-input", "wait-find"];
-  const FIELDS = "[data-rl=project-input], [data-rl=base-input], [data-rl=new-title], [data-rl=new-path], [data-rl=new-project], [data-rl=summary-text], [data-rl=add-task], [data-rl=pr-input], [data-rl=wait-find]";
+  const FIELDS = "[data-rl=project-input], [data-rl=base-input], [data-rl=done-note], [data-rl=new-title], [data-rl=new-path], [data-rl=new-project], [data-rl=summary-text], [data-rl=add-task], [data-rl=pr-input], [data-rl=wait-find]";
   function keepField() {
     const el = document.activeElement;
     if (!el || !el.matches(FIELDS)) return () => {};
@@ -1650,7 +1718,6 @@
     updated: "the agent changed the description or the base",
     drafts: "you have drafts to post",
     unreviewed: "you have not acted on it yet",
-    approved: "you approved it",
   };
   const ago = (iso) => Date.now() - new Date(iso).getTime();
   function span(ms) {
@@ -1665,7 +1732,7 @@
     F.q = p.get("q") || "";
     F.repo = p.get("repo") || "";
     F.project = p.get("project") || "";
-    F.closed = WINDOWS.some((w) => w[0] === p.get("closed")) ? p.get("closed") : "14";
+    F.done = WINDOWS.some((w) => w[0] === p.get("done")) ? p.get("done") : "14";
   }
 
   function writeFilters() {
@@ -1673,7 +1740,7 @@
     if (F.q) p.set("q", F.q);
     if (F.repo) p.set("repo", F.repo);
     if (F.project) p.set("project", F.project);
-    if (F.closed !== "14") p.set("closed", F.closed);
+    if (F.done !== "14") p.set("done", F.done);
     const query = p.toString();
     history.replaceState(null, "", query ? `/?${query}` : "/");
   }
@@ -1687,12 +1754,12 @@
   }
 
   function sections(list) {
-    const reach = words().length || F.closed === "all" ? Infinity : Number(F.closed) * DAY;
+    const reach = words().length || F.done === "all" ? Infinity : Number(F.done) * DAY;
     const at = (iso) => new Date(iso).getTime();
     return {
       you: list.filter((r) => r.turn === "you").sort((a, b) => at(a.waitingSince) - at(b.waitingSince)),
       agent: list.filter((r) => r.state === "open" && r.turn !== "you").sort((a, b) => at(b.activity) - at(a.activity)),
-      closed: list.filter((r) => r.state !== "open" && ago(r.finished) <= reach).sort((a, b) => at(b.finished) - at(a.finished)),
+      done: list.filter((r) => r.state !== "open" && ago(r.finished) <= reach).sort((a, b) => at(b.finished) - at(a.finished)),
     };
   }
 
@@ -1759,12 +1826,15 @@
     meta.push(`<code class="ref">${esc(r.branch)}</code><span>into</span>${baseRef(r.base)}`);
     if (r.openThreads) meta.push(`<span class="chip chip-th">${I.comment}${plural(r.openThreads, "open thread")}</span>`);
     if (r.drafts) meta.push(`<span class="chip chip-draft" title="Drafts you have not posted">${plural(r.drafts, "draft")}</span>`);
-    if (r.pendingEdits) meta.push(`<span class="chip chip-edit" title="Your edits, waiting for the agent to take them in">${I.pencil}${plural(r.pendingEdits, "pending edit")}</span>`);
+    const left = r.state === "open" ? "Your edits, waiting for the agent to take them in" : "Your edits that were pending when the review finished, never taken in";
+    if (r.pendingEdits) meta.push(`<span class="chip chip-edit" title="${left}">${I.pencil}${plural(r.pendingEdits, "pending edit")}</span>`);
     if (isIdle(r)) meta.push(IDLE_MARK);
+    if (r.note) meta.push(`<span class="r-note" data-rl="note">${esc(r.note)}</span>`);
     const side = sec === "you" ? `<span class="wait" data-rl="waited">${I.clock}<span class="wait-t"></span></span>` : '<span class="when"></span>';
     const href = reviewUrl(r.repo, r.number);
     const state = r.state === "open" ? "" : stateHtml(r.state);
-    return `<div class="rl-row" data-rl="row" data-review="${esc(r.repo)}/${r.number}" data-href="${href}"><span class="udot"></span><div class="r-top">${state}<a class="r-t" href="${href}">${esc(r.title)}</a><span class="r-num">#${r.number}</span></div><div class="r-side">${side}</div><div class="r-meta">${meta.join("")}</div></div>`;
+    const approved = r.approved ? '<span class="lbl lbl-approved" data-rl="approved" title="Your latest verdict approves it, and the agent has done nothing since">Approved</span>' : "";
+    return `<div class="rl-row" data-rl="row" data-review="${esc(r.repo)}/${r.number}" data-href="${href}"><span class="udot"></span><div class="r-top">${state}<a class="r-t" href="${href}">${esc(r.title)}</a><span class="r-num">#${r.number}</span>${approved}</div><div class="r-side">${side}</div><div class="r-meta">${meta.join("")}</div></div>`;
   }
 
   const isIdle = (r) => r.state === "open" && ago(r.activity) > IDLE_AFTER;
@@ -1816,7 +1886,7 @@
   function rowsKey() {
     if (!S.listing) return null;
     const found = sections(S.listing.reviews.filter(matches));
-    const rows = Object.entries(found).map(([sec, list]) => [sec, list.map((r) => [r.repo, r.number, r.title, r.branch, r.base, r.project, r.openThreads, r.drafts, r.pendingEdits, r.state])]);
+    const rows = Object.entries(found).map(([sec, list]) => [sec, list.map((r) => [r.repo, r.number, r.title, r.branch, r.base, r.project, r.openThreads, r.drafts, r.pendingEdits, r.state, r.approved, r.note])]);
     return JSON.stringify([rows, S.listing.repos, projectViewHtml()]);
   }
 
@@ -1849,7 +1919,7 @@
 
   function windowHtml() {
     if (words().length) return '<span class="lsec-note">The text filter searches finished reviews of any age</span>';
-    return `<div class="seg" role="group" data-rl="closed-window" title="How far back finished reviews go">${WINDOWS.map(([v, label]) => `<button type="button" class="${F.closed === v ? "on" : ""}" data-act="closed-window" data-window="${v}">${label}</button>`).join("")}</div>`;
+    return `<div class="seg" role="group" data-rl="done-window" title="How far back finished reviews go">${WINDOWS.map(([v, label]) => `<button type="button" class="${F.done === v ? "on" : ""}" data-act="done-window" data-window="${v}">${label}</button>`).join("")}</div>`;
   }
 
   function projectViewHtml() {
@@ -1915,15 +1985,15 @@
     }
     const found = sections(S.listing.reviews.filter(matches));
     const narrowed = words().length || F.repo || F.project ? "Nothing here matches the filters." : null;
-    const label = WINDOWS.find((w) => w[0] === F.closed)[1].toLowerCase();
-    const anyAge = words().length || F.closed === "all";
+    const label = WINDOWS.find((w) => w[0] === F.done)[1].toLowerCase();
+    const anyAge = words().length || F.done === "all";
     el.innerHTML =
       notice +
       missingHtml() +
       projectViewHtml() +
       sectionHtml("you", "Your turn", "oldest waiting first", found.you, narrowed || "Nothing waits on you.") +
       sectionHtml("agent", "Waiting on agent", "latest activity first", found.agent, narrowed || "Nothing waits on an agent.") +
-      sectionHtml("closed", "Recently closed", anyAge ? "any age, latest first" : `last ${label}, latest first`, found.closed, narrowed || (anyAge ? "Nothing was merged or closed yet." : `Nothing was merged or closed in the last ${label}.`), windowHtml());
+      sectionHtml("done", "Recently done", anyAge ? "any age, latest first" : `last ${label}, latest first`, found.done, narrowed || (anyAge ? "Nothing is done yet." : `Nothing was done in the last ${label}.`), windowHtml());
   }
 
   function renderList() {
@@ -2448,37 +2518,10 @@
   function syncFinish() {
     const fin = document.querySelector("[data-rl=finish]");
     if (fin) fin.outerHTML = finishHtml();
-  }
-
-  function finishReview() {
-    const what = S.finish;
-    queued(async () => {
-      const held = finishHeld() || (what === "merge" ? (baseRefused() || editsWaiting()).replace(/<\/?code>/g, "") : "");
-      if (held) {
-        S.finish = null;
-        S.finishError = held;
-        syncFinish();
-        return;
-      }
-      try {
-        await send("POST", `/${what}`, {});
-      } catch (err) {
-        S.finish = null;
-        S.finishError = err.message;
-        rerender();
-        return;
-      }
-      S.finish = null;
-      S.finishError = null;
-      try {
-        await reload();
-      } catch (err) {
-        S.stale = true;
-        toast(`Done, but the page could not refresh: ${err.message}`);
-      }
-      rerender();
-      toast(what === "merge" ? `Merged into ${shortRef(S.rv.review.base)}.` : "The review is closed.");
-    });
+    if (S.modal !== "done") return;
+    const field = keepField();
+    renderModal();
+    field();
   }
 
   function openNewComment(place, anchor) {
@@ -3149,7 +3192,7 @@
       document.getElementById("lists").focus({ preventScroll: true });
     },
     "filter-repo": (el) => setFilters({ repo: el.dataset.val }),
-    "closed-window": (el) => setFilters({ closed: el.dataset.window }),
+    "done-window": (el) => setFilters({ done: el.dataset.window }),
     "clear-filters": () => setFilters({ q: "", repo: "", project: "" }),
     "all-projects": () => setFilters({ project: "" }),
     "toggle-project": () => {
@@ -3277,16 +3320,14 @@
       S.comp.delete("summary");
       syncFinish();
     },
-    "finish-start": (el) => {
-      S.finish = el.dataset.val;
-      S.finishError = null;
-      syncFinish();
+    "open-done": () => {
+      S.modal = "done";
+      S.menu = null;
+      S.doneError = null;
+      renderModal();
+      focusDoneNote();
     },
-    "finish-cancel": () => {
-      S.finish = null;
-      syncFinish();
-    },
-    "finish-confirm": () => finishReview(),
+    "done-submit": () => markDone(),
     "open-post": () => {
       S.modal = "post";
       S.menu = null;
@@ -3410,10 +3451,14 @@
       syncTaskDialog();
       return;
     }
+    if (e.target.matches && e.target.matches("[data-rl=done-note]")) {
+      S.doneText = e.target.value;
+      return;
+    }
     if (e.target.matches && e.target.matches("[data-rl=base-input]")) {
       S.baseText = e.target.value;
       const go = document.querySelector("[data-rl=base-confirm]");
-      if (go) go.disabled = !S.baseText.trim();
+      if (go) go.disabled = !canChangeBase();
       return;
     }
     const ta = e.target.closest && e.target.closest("textarea[data-key]");
@@ -3441,6 +3486,11 @@
     if (typing && e.key === "Enter" && e.target.matches("[data-rl=base-input]")) {
       e.preventDefault();
       changeBase();
+      return;
+    }
+    if (typing && e.key === "Enter" && e.target.matches("[data-rl=done-note]")) {
+      e.preventDefault();
+      markDone();
       return;
     }
     if (typing && e.key === "Enter" && e.target.dataset.rl in ENTER) {

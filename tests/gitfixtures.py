@@ -13,6 +13,7 @@ import tempfile
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 
 BRANCH = "feature"
@@ -133,8 +134,8 @@ class Repo:
         return self.root / ".git"
 
 
-# The identity the repo's configuration gives, which redline's own ordinary commits (a merge, the commits of pull)
-# carry; the fixtures' commits carry the environment's identity instead.
+# The identity the repo's configuration gives, which redline makes no commit with; the fixtures' commits carry the
+# environment's identity instead.
 OWNER_NAME = "Repo Owner"
 OWNER_EMAIL = "owner@example.invalid"
 
@@ -245,6 +246,17 @@ def commit_on_main(repo: Repo, files: Mapping[str, str | None], message: str, br
     git(repo.root, "worktree", "add", "--quiet", str(path), branch)
     try:
         return commit_files(path, files, message, when)
+    finally:
+        git(repo.root, "worktree", "remove", "--force", str(path))
+
+
+def land(repo: Repo, branch: str, base: str = "main") -> str:
+    """Merges branch into base through a temporary worktree, as work lands outside redline, and returns the base's
+    new head."""
+    path = Path(tempfile.mkdtemp(prefix=f"{base}-", dir=repo.root.parent))
+    git(repo.root, "worktree", "add", "--quiet", str(path), base)
+    try:
+        return merge_into_branch(path, branch)
     finally:
         git(repo.root, "worktree", "remove", "--force", str(path))
 
@@ -455,12 +467,6 @@ def worktrees(cwd: Path) -> dict[Path, str | None]:
     return found
 
 
-def merge_tree(cwd: Path, base: str, branch: str) -> str | None:
-    """The tree of a clean merge of branch into base, or None when they clash."""
-    proc = git_run(cwd, "merge-tree", "--write-tree", base, branch)
-    return proc.stdout.split()[0] if proc.returncode == 0 else None
-
-
 def apply_patch(cwd: Path, commit: str, patch: str, path: str) -> str | None:
     """The text of path after applying patch to commit's tree, without a worktree; None when it does not apply."""
     with tempfile.TemporaryDirectory() as folder:
@@ -556,6 +562,14 @@ def rewrite_review(cwd: Path, number: int, record: dict, when: int | None = None
     commit = git(cwd, "commit-tree", tree, "-p", old, "-m", "rewrite", env=None if when is None else dated(when)).strip()
     git(cwd, "update-ref", ref, commit, old)
     return commit
+
+
+def finished_before(cwd: Path, number: int, state: str, **fields: object) -> str:
+    """Marks review number merged or closed as a redline that still merged and closed reviews wrote it, with the
+    fields given: a merged one with mergeCommit, mergedBase and mergedHead, a closed one with closedBase and closedHead
+    or, closed before those were recorded, with neither."""
+    finished = datetime.now(UTC).isoformat(timespec="seconds")
+    return rewrite_review(cwd, number, read_review(cwd, number).review | {"state": state, "finished": finished} | fields)
 
 
 def read_review(cwd: Path, number: int, rev: str | None = None) -> ReviewTree:

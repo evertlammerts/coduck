@@ -1,15 +1,15 @@
 ---
 name: redline
-description: Work with Evert's local code reviews in redline, which keeps each review of a branch in a git ref of its repo and shows it to him in a page on the box. Use when Evert asks for his review of a branch in redline, or an effort's instructions say its work is reviewed there; covers opening the review and writing its description, the loop of reading what waits on you, answering and waiting in the background, committing on the branch, taking in his edits with redline pull and committing them, changing the base, writing and checking epic and task files, and what you never do (merge, push).
+description: Work with Evert's local code reviews in redline, which keeps each review of a branch in a git ref of its repo and shows it to him in a page on the box. Use when Evert asks for his review of a branch in redline, or an effort's instructions say its work is reviewed there; covers opening the review and writing its description, the loop of reading what waits on you, answering and waiting in the background, committing on the branch, taking in his edits with redline pull and committing them, changing the base, writing and checking epic and task files, what an approval means, how a review ends with Done, and what you never do.
 ---
 
 # Work with a redline review
 
 redline keeps a review of a branch in the branch's repo, under its own ref, and Evert reads it at
 `http://localhost:8090/r/<repo>/<number>`. He comments on lines, edits Markdown files and the description, applies
-suggestions, approves and merges, all in the page. You open the review, answer him and take his edits in, all with
-the `redline` command, run in the worktree that has the branch checked out (or with `-r N` to name review N). Every
-command has `-h`.
+suggestions and approves, all in the page, and marks the review done once its work has landed or is dropped; redline
+does not merge. You open the review, answer him and take his edits in, all with the `redline` command, run in the
+worktree that has the branch checked out (or with `-r N` to name review N). Every command has `-h`.
 
 ## Who you are
 
@@ -28,7 +28,7 @@ redline open description.md
 ```
 
 It prints the review's number. Tell Evert the review is open, with its link. A branch has one open review at a
-time; once that review is merged or closed, a new one gets a new number.
+time; once that review is done, a new one gets a new number.
 
 When your effort has a project folder in `evertlammerts/projects`, pass its name with `-p`, so that Evert finds the
 review in the project's view of his list beside the effort's reviews in other repos:
@@ -45,8 +45,7 @@ counts as no `HEAD`), otherwise `main`, otherwise `master`. Name another base wi
 opened against that branch.
 
 The description is Markdown. Its first line that is not empty, without its leading `#` marks, is the review's
-title, and when Evert merges, the title is the whole message of the merge commit: start the file with
-`# <title>`, imperative, six to twelve words, naming the part and the behavior. For the text, follow the
+title: start the file with `# <title>`, imperative, six to twelve words, naming the part and the behavior. For the text, follow the
 pr-description skill's sections "The reader", "The shape" and "Words", and its caps as a guide. Its "Output"
 section does not apply: the file is plain Markdown, with no outer fence. Evert may edit the description himself, so
 read it with `redline show` before you replace it with `redline describe FILE`.
@@ -68,8 +67,8 @@ read it with `redline show` before you replace it with `redline describe FILE`.
 
    Run it as a background command, so that you are woken when it ends. It never reads standard input. It returns
    as soon as anyone not writing as `agent` has added something after that version (a message, a resolve, an
-   edit, a new description, a change of base, a merge or a close), prints what arrived, and exits 0. Because it counts from the
-   version `show` printed, nothing that arrived while you acted is missed. Then go back to step 1.
+   edit, a new description, a change of base, or Done with its note), prints what arrived, and exits 0. Because it
+   counts from the version `show` printed, nothing that arrived while you acted is missed. Then go back to step 1.
 
 When `wait` exits 1 and says `no news on review N since <id>`, its 30 minutes ran out and nothing arrived: start
 the same `wait -s <id>` again. Do not poll `show` in a loop instead. Any other message with exit 1 is a refusal,
@@ -104,8 +103,8 @@ no merge, cherry pick, revert or rebase in progress.
 
 Then commit what it applied with `git commit`, in a message that starts with that name in square brackets, for
 example `[Evert] Shorter troubleshooting paragraph`. Commit at once: an edit counts as taken as soon as pull applies
-it, so Evert can merge, and a merge takes only what is committed on the branch. Until the commit, the page also
-takes no further change from Evert to a file whose edit you pulled.
+it, but only the commit puts it on the branch. Until the commit, the page also takes no further change from Evert
+to a file whose edit you pulled.
 
 - An edit can add a file or remove one, and pull stages it as such. Evert's changes on the review's Tasks tab
   arrive this way: a new task is a new file and a line more in its epic.
@@ -118,9 +117,9 @@ takes no further change from Evert to a file whose edit you pulled.
 - A pull that stops halfway leaves its edit staged and still pending. Committing the staged change and pulling
   again marks the edit taken; discarding it and pulling again applies it again.
 
-Take edits in soon after they arrive: Evert cannot merge while one is pending, and the page tells him why. Before
-you tell Evert a review is ready again, run `redline pull` and commit what it applied, so that no edit of his still
-waits.
+Take edits in soon after they arrive: an edit still pending when the review is marked done is never taken in.
+Before you tell Evert a review is ready again, run `redline pull` and commit what it applied, so that no edit of his
+still waits.
 
 ## Epic and task files
 
@@ -152,7 +151,7 @@ and writes nothing.
 
 ## Changing the base
 
-When the branch your review is stacked on lands, for example once Evert merges it into `main`, point your review
+When the branch your review is stacked on lands, for example once it is merged into `main`, point your review
 at the new base with `redline base main`, and merge or rebase `main` into your branch as your rules allow. The
 change is one more commit on the review, which Evert sees in the conversation; threads on your lines follow them
 through a rebase. A review whose base is gone shows only its description until its base is changed. Evert can
@@ -165,15 +164,28 @@ naming the project it has already changes nothing. Use it when you opened the re
 asks. He can change the project in the page too. A change of project is no news for you: when `wait` wakes on one
 from Evert, `show -u` finds nothing that waits on you, and you wait again.
 
+## When Evert approves
+
+An approval means Evert is satisfied with the branch as it stands. Go on with what your effort's instructions say
+comes after a review, and say in the conversation what you did. An approval is no permission to push, merge or
+commit elsewhere, which keep their own rules. Keep waiting: the review is still open, so that later changes, such as
+a fix for a check that fails upstream, come back to him in the same review.
+
+## When the review is done
+
+Done ends a review, once its work has landed or is dropped, with an optional note of one line that says which. `wait`
+reports it with the note; stop waiting then, and clean up as after any finished work. A done review takes messages
+only, in its threads and its conversation, and refuses every other change, as do reviews that an older redline
+merged or closed. Its branch is free for a new review. Run `redline done` only when Evert asks, with the note in a
+file (`redline done FILE`, or `-` for standard input); `show` prints the note.
+
 ## What you never do
 
-- Merge. Merging is Evert's, in the page. Never merge the branch into its base yourself, and never push the base.
-  The page cannot merge into a remote tracking branch such as `origin/main`; that review ends upstream.
-- Close the review, unless Evert asks you to (`redline close`).
+- redline does not merge: merging a branch into its base or another branch is ordinary git work under your own
+  rules for commits and pushes, which redline neither does nor stands in the way of. After a branch landed, the
+  review is marked done with the commit in its note, when Evert asks.
+- Mark the review done, unless Evert asks you to.
 - Run `redline push`, which sends a repo's reviews to their archive, unless Evert asks: the hourly backup runs it.
-
-When `wait` reports the review merged, the branch is left for you to clean up as after any merged work. A merged or
-closed review takes messages only, in its threads and its conversation; it refuses every other change.
 
 ## Other commands
 

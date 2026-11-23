@@ -59,18 +59,17 @@ def every_write(repo, redline, server, note, written) -> None:
     written(1, "project", AGENT, second, start)
     server.post(f"/api/reviews/{repo.name}/1/project", {"project": None}).expect_ok()
     written(1, "project", REVIEWER, second, start)
-    server.merge(repo.name, 1).expect_ok()
-    written(1, "merge", REVIEWER, second, start)
-    g.commit_files(worktree, {"notes.txt": "rewritten\n"}, "Go on after the merge")
-    server.act_ok(repo.name, 1, "direct", "reply", thread="conversation", body="Merged, thanks.")
+    server.done(repo.name, 1, "Landed elsewhere.").expect_ok()
+    written(1, "done", REVIEWER, second, start)
+    g.commit_files(worktree, {"notes.txt": "rewritten\n"}, "Go on after Done")
+    server.act_ok(repo.name, 1, "direct", "reply", thread="conversation", body="Thanks.")
     written(1, "reply", REVIEWER, second, start)
 
     other = g.branch_worktree(repo, "other", {"extra.txt": "extra\n"}, "Add an unrelated file")
-    merged = g.commit_of(root, "main")
     redline.ok(other, "open", note("# Add an unrelated file\n"))
-    written(2, "open review 2", AGENT, g.head(other), merged)
-    redline.ok(other, "close")
-    written(2, "close", AGENT, g.head(other), merged)
+    written(2, "open review 2", AGENT, g.head(other), start)
+    redline.ok(other, "done")
+    written(2, "done", AGENT, g.head(other), start)
 
 
 def test_every_review_commit_names_the_head_and_merge_base(repo, redline, server, note):
@@ -85,7 +84,7 @@ def test_every_review_commit_names_the_head_and_merge_base(repo, redline, server
     every_write(repo, redline, server, note, written)
 
     assert [len(g.history(repo.root, f"refs/redline/{n}")) for n in (1, 2)] == [len(checked[1]), len(checked[2])]
-    kinds = {"open", "thread", "reply", "resolve", "reopen", "comment", "apply", "edit", "withdraw", "pull", "describe", "post", "base", "project", "merge", "close"}
+    kinds = {"open", "thread", "reply", "resolve", "reopen", "comment", "apply", "edit", "withdraw", "pull", "describe", "post", "base", "project", "done"}
     assert set(checked[1] + checked[2]) == kinds
 
 
@@ -154,7 +153,7 @@ def test_open_records_the_origin_without_its_credentials_and_from_the_first_url(
             g.add_setting(repo.root, "remote.origin.url", url)
         redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
         recorded.append(g.read_review(repo.root, number).review["origin"])
-        redline.ok(repo.worktree, "close")
+        redline.ok(repo.worktree, "done")
         g.forget_setting(repo.root, "remote.origin.url")
 
     assert recorded == [
@@ -166,64 +165,6 @@ def test_open_records_the_origin_without_its_credentials_and_from_the_first_url(
         "git@example.invalid:team/demo.git",
         "https://first.example.invalid/team/demo.git",
     ]
-
-
-def entry(server, repo, number: int) -> dict:
-    (found,) = [e for e in server.reviews()["reviews"] if (e["repo"], e["number"]) == (repo.name, number)]
-    return found
-
-
-def test_close_records_the_span_and_a_closed_review_keeps_it(repo, redline, server, note):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    head, start = g.head(repo.worktree), g.commit_of(repo.root, "main")
-    tid = server.new_thread(repo.name, 1, path="notes.txt", side="new", lines=(4, 4), commit=head, body="A fourth note.")
-    before = server.review(repo.name, 1)
-
-    closed = server.close(repo.name, 1)
-
-    assert closed.ok, closed.body
-    record = g.read_review(repo.root, 1).review
-    assert (record["state"], record["closedBase"], record["closedHead"]) == ("closed", start, head)
-
-    g.commit_files(repo.worktree, {"notes.txt": "rewritten\n"}, "Go on after the close")
-    moved_on = server.review(repo.name, 1), entry(server, repo, 1), server.get(f"/api/reviews/{repo.name}/1/news").json
-    g.detach(repo.worktree)
-    g.delete_branch(repo.root, "feature")
-    deleted = server.review(repo.name, 1), entry(server, repo, 1), server.get(f"/api/reviews/{repo.name}/1/news").json
-
-    for view, listed, news in (moved_on, deleted):
-        assert (view["head"], view["mergeBase"]) == (head, start)
-        assert view["files"] == before["files"]
-        assert [c["sha"] for c in view["commits"]] == [head]
-        assert [t["position"] for t in view["threads"] if t["id"] == tid] == [{"startLine": 4, "endLine": 4}]
-        assert listed["head"] == head
-        assert news == {"commits": 1, "actions": 1}
-    shown = server.get(f"/api/reviews/{repo.name}/1/file?path=notes.txt")
-    assert shown.status == 200, shown.body
-    assert shown.json["newText"] == g.NOTES_ON_BRANCH
-
-    g.rewrite_review(repo.root, 1, {name: value for name, value in record.items() if name not in ("closedBase", "closedHead")})
-    closed_before_the_fields = server.review(repo.name, 1)
-
-    assert (closed_before_the_fields["head"], closed_before_the_fields["mergeBase"], closed_before_the_fields["files"]) == (None, None, [])
-    assert entry(server, repo, 1)["head"] is None
-
-
-def test_a_review_closed_without_its_branch_keeps_no_span(repo, redline, server, note):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    head = g.head(repo.worktree)
-    g.detach(repo.worktree)
-    g.delete_branch(repo.root, "feature")
-
-    closed = server.close(repo.name, 1)
-
-    assert closed.ok, closed.body
-    record = g.read_review(repo.root, 1).review
-    assert (record["closedBase"], record["closedHead"]) == (None, None)
-    assert g.commit_info(repo.root, "refs/redline/1").message == f"close by {REVIEWER}\n"
-    g.create_branch(repo.root, "feature", head)
-    view = server.review(repo.name, 1)
-    assert (view["head"], view["mergeBase"], view["files"]) == (None, None, [])
 
 
 def stamp(opened: str) -> str:

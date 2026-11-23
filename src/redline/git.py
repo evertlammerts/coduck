@@ -1,8 +1,8 @@
 """Every git command redline runs, and the only file of the package where git's long options appear.
 
 Commands that take a git directory work on the repo's shared git directory with plumbing only,
-so they never touch a worktree or an index, and a branch only through update_refs. Commands that take
-a worktree are pull's, which takes edits in where the agent runs it.
+so they never touch a worktree, an index or a branch. Commands that take a worktree are pull's, which
+takes edits in where the agent runs it.
 """
 
 from __future__ import annotations
@@ -42,7 +42,6 @@ def run(
     git_dir: Path | None = None,
     input: bytes | None = None,
     env: Mapping[str, str] | None = None,
-    unset: frozenset[str] = frozenset(),
     check: bool = True,
 ) -> subprocess.CompletedProcess[bytes]:
     # Neither the repo's hooks, its replacement objects, its diff settings nor its encodings may steer what redline
@@ -68,7 +67,7 @@ def run(
         input=input,
         stdin=subprocess.DEVNULL if input is None else None,
         capture_output=True,
-        env={**{name: value for name, value in os.environ.items() if name not in ignored_variables() | unset}, **(env or {})},
+        env={**{name: value for name, value in os.environ.items() if name not in ignored_variables()}, **(env or {})},
         check=False,
     )
     if check and proc.returncode != 0:
@@ -305,46 +304,9 @@ def commit_tree(git_dir: Path, tree: str, parents: list[str], message: str, name
     return text(run(args, git_dir=git_dir, input=message.encode(), env=identity)).strip()
 
 
-# The merge commit, an ordinary commit of redline's, has the user.name and user.email of git's configuration and
-# nothing else: git's identity variables in the environment would win over them.
-IDENTITY_VARIABLES = frozenset({"GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "EMAIL"})
-
-
-def identity_problem(git_dir: Path) -> str | None:
-    """Why git's configuration gives no identity to make an ordinary commit of redline's with, or None when it
-    gives one; an identity git would guess from the system does not count."""
-    for who in ("GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"):
-        proc = run(["-c", "user.useConfigOnly=true", "var", who], git_dir=git_dir, unset=IDENTITY_VARIABLES, check=False)
-        if proc.returncode != 0:
-            lines = proc.stderr.decode(errors="replace").strip().split("\n")
-            return lines[-1].removeprefix("fatal: ") if lines[-1] else f"git var {who} exited with {proc.returncode}"
-    return None
-
-
-def signs_commits(git_dir: Path) -> bool:
-    proc = run(["config", "--type=bool", "commit.gpgsign"], git_dir=git_dir, check=False)
-    return text(proc).strip() == "true"
-
-
-def merge_commit(git_dir: Path, tree: str, parents: list[str], message: str) -> str:
-    """An ordinary commit of the tree with the configured identity, signed when the repo's configuration says so,
-    which commit-tree, unlike commit, does not read by itself."""
-    args = ["commit-tree", *(["-S"] if signs_commits(git_dir) else []), tree]
-    for parent in parents:
-        args += ["-p", parent]
-    return text(run(args, git_dir=git_dir, input=message.encode(), unset=IDENTITY_VARIABLES)).strip()
-
-
 def update_ref(git_dir: Path, ref: str, new: str, old: str | None) -> None:
     """Points ref itself, never a ref it names, at new only while it still points at old, or while it does not exist when old is None."""
     run(["update-ref", "--no-deref", ref, new, old or ""], git_dir=git_dir)
-
-
-def update_refs(git_dir: Path, updates: list[tuple[str, str, str]], verified: Mapping[str, str]) -> None:
-    """Points each ref itself at its new commit, all in one transaction that fails as a whole unless every updated
-    ref still points at its old one and every verified ref at the commit given for it."""
-    lines = [f"update {ref}\0{new}\0{old}\0" for ref, new, old in updates] + [f"verify {ref}\0{sha}\0" for ref, sha in verified.items()]
-    run(["update-ref", "--no-deref", "--stdin", "-z"], git_dir=git_dir, input="".join(lines).encode(errors="surrogateescape"))
 
 
 def bundle(git_dir: Path, file: Path, refs: list[str]) -> None:
@@ -380,26 +342,6 @@ def push(git_dir: Path, repository: str, updates: Mapping[str, str]) -> dict[str
     return found
 
 
-def checked_out(git_dir: Path) -> set[str]:
-    """The full name of each branch that a worktree of the repo has checked out."""
-    out = text(run(["worktree", "list", "--porcelain", "-z"], git_dir=git_dir))
-    return {field.removeprefix("branch ") for field in out.split("\0") if field.startswith("branch ")}
-
-
-def merge_tree(git_dir: Path, ours: str, theirs: str) -> str | None:
-    """The tree of a merge of the two commits made without a worktree, or None when they clash."""
-    proc = run(["merge-tree", "--write-tree", "--no-messages", ours, theirs], git_dir=git_dir, check=False)
-    if proc.returncode == 1 and proc.stdout.strip():
-        return None
-    if proc.returncode != 0:
-        raise GitError(proc.stderr.decode(errors="replace").strip() or f"git merge-tree exited with {proc.returncode}")
-    return text(proc).split("\n")[0]
-
-
-def parents(git_dir: Path, commit: str) -> list[str]:
-    return text(run(["rev-list", "--parents", "-n", "1", commit], git_dir=git_dir)).split()[1:]
-
-
 def root_commit(git_dir: Path, commit: str) -> str:
     """The first commit of a chain whose commits each have one parent."""
     return text(run(["rev-list", "--max-parents=0", commit], git_dir=git_dir)).split("\n")[0]
@@ -425,6 +367,12 @@ def chains(git_dir: Path, tips: list[str]) -> dict[str, tuple[str | None, str, i
             sha, parent, author, at, subject = line.split("\0", 4)
             found[sha] = (parent or None, author, int(at), subject)
     return found
+
+
+def messages(git_dir: Path, tip: str) -> list[str]:
+    """The whole message of each commit of the chain that ends at tip, newest first, as it was written."""
+    out = text(run(["rev-list", "--no-commit-header", "--format=%B%x00", tip], git_dir=git_dir))
+    return [entry.removeprefix("\n") for entry in out.split("\0")[:-1]]
 
 
 def committer_times(git_dir: Path, start: str, head: str) -> list[int]:

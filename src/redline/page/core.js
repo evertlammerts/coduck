@@ -180,6 +180,132 @@
     return parts.join("/");
   }
 
+  const FENCE = "-".repeat(3);
+  const KEY = /^([A-Za-z][A-Za-z0-9-]*):(?: (.*))?$/s;
+  const ITEM = /^ {2}- ([^ \t].*)$/s;
+  // Only the space and the tab are space in a header, in the page and in the command alike.
+  const bare = (text) => text.replace(/^[ \t]+|[ \t]+$/g, "");
+
+  function unquoted(value) {
+    const text = bare(value);
+    const quote = text[0];
+    return text.length >= 2 && (quote === '"' || quote === "'") && text[text.length - 1] === quote ? text.slice(1, -1) : text;
+  }
+
+  function whyUnreadable(line) {
+    if (!bare(line)) return "an empty line inside the header";
+    if (bare(line).startsWith("#")) return "a comment, which the header does not take";
+    if (line[0] === " " || line[0] === "\t") return "an indented line that is no list item";
+    return "not a field in the form key: value";
+  }
+
+  // The header of a file, as the command reads it in tasks.py: rule 24. A file has one when its first line is three
+  // hyphens and a later line is too; end is that later line and body the line after it, both counted from 0. A field
+  // knows its line, counted from 1, and a problem is a line and a reason. A first line of three hyphens with no
+  // later one is an unclosed header, and one that ends in a carriage return opens a file with Windows line endings:
+  // neither is a header.
+  function parseHeader(text) {
+    const lines = (text || "").split("\n");
+    const none = { present: false, unclosed: false, crlf: lines[0] === FENCE + "\r", ok: false, end: -1, body: 0, fields: [], problems: [] };
+    if (lines[0] !== FENCE) return none;
+    const end = lines.indexOf(FENCE, 1);
+    if (end < 0) return Object.assign(none, { unclosed: true });
+    const fields = [];
+    const problems = [];
+    const seen = new Set();
+    let at = 1;
+    while (at < end) {
+      const m = KEY.exec(lines[at]);
+      if (!m) {
+        problems.push([at + 1, whyUnreadable(lines[at])]);
+        at += 1;
+        continue;
+      }
+      const key = m[1];
+      const rest = bare(m[2] || "");
+      if (seen.has(key)) problems.push([at + 1, `the field ${key} appears twice`]);
+      seen.add(key);
+      if (!rest) {
+        const items = [];
+        while (at + 1 + items.length < end && ITEM.test(lines[at + 1 + items.length])) items.push(unquoted(ITEM.exec(lines[at + 1 + items.length])[1]));
+        fields.push({ key, line: at + 1, items, block: true, lines: 1 + items.length });
+        at += 1 + items.length;
+      } else if (rest.startsWith("[")) {
+        if (!rest.endsWith("]")) problems.push([at + 1, "a list that opens with [ and never closes"]);
+        const inside = bare(rest.replace(/^\[/, "").replace(/\]$/, ""));
+        fields.push({ key, line: at + 1, items: inside ? inside.split(",").map(unquoted) : [], block: false, lines: 1 });
+        at += 1;
+      } else {
+        fields.push({ key, line: at + 1, value: unquoted(rest), lines: 1 });
+        at += 1;
+      }
+    }
+    return { present: true, unclosed: false, crlf: false, ok: !problems.length, end, body: end + 1, fields, problems };
+  }
+
+  const isTaskFile = (path) => path.endsWith(".task.md") || path.endsWith(".epic.md");
+
+  // A header is the first block of a file, and of nothing else: the description and comments have none. Lines that
+  // look like a header and cannot be read are one only in an epic or a task file, which must have a readable one;
+  // in any other file they are the Markdown they always were, a rule and what follows it. A file with Windows line
+  // endings has no header, and one whose header's last line ends that way has an unclosed one.
+  function headerBlock(state, startLine, endLine, silent) {
+    const env = state.env || {};
+    if (startLine !== 0 || state.level !== 0 || !env.doc || env.comment || env.part) return false;
+    // The header is read from the file's own text: Markdown has turned every line end into a line feed by now.
+    const header = parseHeader(env.raw == null ? state.src : env.raw);
+    const strict = isTaskFile(env.doc);
+    if (!(header.ok || (strict && (header.present || header.unclosed || header.crlf)))) return false;
+    if (silent) return true;
+    // Markdown also ends a line at a carriage return, so the header's lines are counted as Markdown counts them.
+    const raw = env.raw == null ? state.src : env.raw;
+    const end = header.present ? raw.split("\n").slice(0, header.end + 1).join("\n").split(/\r\n?|\n/).length : 1;
+    const token = state.push("redline_header", "", 0);
+    token.block = true;
+    token.map = [0, end];
+    token.meta = { header, lines: state.src.split("\n").slice(0, end) };
+    state.line = end;
+    return true;
+  }
+
+  const referenced = (text) => escapeHtml(text).replace(REFERENCE, (ref, repo, n) => `<a href="https://github.com/${repo}/issues/${n}" target="_blank" rel="noopener noreferrer">${ref}</a>`);
+
+  function headerHtml(token, where) {
+    const header = token.meta.header;
+    if (!header.ok) {
+      const problems = header.unclosed
+        ? [[1, "the header that opens here is never closed by a second line of three hyphens"]]
+        : header.crlf
+          ? [[1, "the file has Windows line endings, and a header needs lines that end in a line feed alone"]]
+          : header.problems;
+      const reasons = problems.map(([line, reason]) => `<li>Line ${line}: ${escapeHtml(reason)}.</li>`).join("");
+      return `<div class="rl-header-bad" data-rl="header-problem"${where}><p><b>This header cannot be read.</b></p><ul>${reasons}</ul><pre class="rl-code"><code class="hljs">${escapeHtml(token.meta.lines.join("\n"))}</code></pre></div>\n`;
+    }
+    const value = (f) => (f.items ? f.items.map((item) => `<span class="rl-hv">${referenced(item)}</span>`).join("") || '<span class="rl-hnone">none</span>' : referenced(f.value));
+    const rows = header.fields.map((f) => `<tr><th>${escapeHtml(f.key)}</th><td>${value(f)}</td></tr>`).join("");
+    return `<table class="rl-header" data-rl="header"${where}><tbody>${rows}</tbody></table>\n`;
+  }
+
+  // A list item that starts with [ ] or [x] shows a checkbox, which can be ticked only where the env says so.
+  function boxes(state) {
+    const tokens = state.tokens;
+    for (let i = 2; i < tokens.length; i += 1) {
+      if (tokens[i].type !== "inline" || tokens[i - 1].type !== "paragraph_open" || tokens[i - 2].type !== "list_item_open") continue;
+      // The box is read from the item's source, so that one written with an escape or an entity, which no tick
+      // could find in the file, is the text it always was.
+      const first = tokens[i].children[0];
+      const m = first && first.type === "text" && first.content.startsWith(tokens[i].content.slice(0, 4)) ? /^\[([ xX])\] /.exec(tokens[i].content) : null;
+      if (!m) continue;
+      first.content = first.content.slice(4);
+      const box = new state.Token("html_inline", "", 0);
+      const line = tokens[i].map ? tokens[i].map[0] + 1 : 0;
+      const ticks = state.env && state.env.boxes ? ` data-act="tick" data-path="${escapeHtml(state.env.doc)}"` : " disabled";
+      box.content = `<input type="checkbox" class="rl-box" data-rl="checkbox" data-line="${line}"${m[1] === " " ? "" : " checked"}${ticks}>`;
+      tokens[i].children.unshift(box);
+      tokens[i - 2].attrJoin("class", "rl-boxed");
+    }
+  }
+
   const textToken = (state, content) => Object.assign(new state.Token("text", "", 0), { content });
 
   function references(state) {
@@ -261,6 +387,8 @@
     md.core.ruler.push("redline_references", references);
     md.core.ruler.push("redline_links", links);
     md.core.ruler.push("redline_headings", headingIds);
+    md.core.ruler.push("redline_boxes", boxes);
+    md.block.ruler.before("table", "redline_header", headerBlock);
     if (withLines) {
       md.core.ruler.push("redline_lines", (state) => {
         for (const t of state.tokens) {
@@ -281,6 +409,7 @@
       const cls = lang ? ` language-${escapeHtml(lang)}` : "";
       return `<pre class="rl-code"${where(t)}><code class="hljs${cls}">${codeFenceHtml(t.content, lang)}</code></pre>\n`;
     };
+    md.renderer.rules.redline_header = (tokens, idx, options, env) => (env && env.noHeader ? "" : headerHtml(tokens[idx], where(tokens[idx])));
     md.renderer.rules.code_block = (tokens, idx) => {
       const t = tokens[idx];
       return `<pre class="rl-code"${where(t)}><code class="hljs">${escapeHtml(t.content)}</code></pre>\n`;
@@ -290,13 +419,17 @@
   const mdLines = makeMd(true);
   const mdPlain = makeMd(false);
 
-  // doc is the path of the file the text is, whose folder its relative links start from.
-  function renderMarkdown(text, doc) {
+  // doc is the path of the file the text is, whose folder its relative links start from; more says what else the
+  // rendering does: boxes lets checkboxes be ticked, noHeader leaves the header out, and part says the text is a
+  // part of that file, which has no header of its own.
+  function renderMarkdown(text, doc, more) {
     const el = document.createElement("div");
     el.className = "rl-md";
-    el.innerHTML = mdLines.render(text || "", { doc });
+    el.innerHTML = mdLines.render(text || "", fileEnv(text, doc, more));
     return el;
   }
+
+  const fileEnv = (text, doc, more) => Object.assign({ doc, raw: text || "" }, more);
 
   function lineRange(el) {
     return [Number(el.dataset.ls), Number(el.dataset.le)];
@@ -428,8 +561,8 @@
       .join("");
   }
 
-  function renderMarkdownPlain(text, doc) {
-    return mdPlain.render(text || "", { doc });
+  function renderMarkdownPlain(text, doc, more) {
+    return mdPlain.render(text || "", fileEnv(text, doc, more));
   }
 
   // The fence is longer than any run of backticks in the lines, so lines that hold a fence of their own stay inside.
@@ -535,6 +668,8 @@
     sideBySide,
     rowHtml,
     decoded,
+    repoPath,
+    parseHeader,
     linkFiles,
     renderMarkdown,
     renderMarkdownPlain,

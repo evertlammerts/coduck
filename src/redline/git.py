@@ -213,6 +213,46 @@ def tree_entry(git_dir: Path, commit: str, path: str) -> tuple[str, str, str] | 
     return None
 
 
+PLAIN_MODES = ("100644", "100755")
+
+
+def plain_files(git_dir: Path, commit: str) -> dict[str, str]:
+    """Every plain file of the commit's tree, by path, as its blob id: no link and no submodule."""
+    out = text(run(["ls-tree", "-r", "-z", "--full-tree", commit], git_dir=git_dir))
+    files = {}
+    for entry in out.split("\0"):
+        meta, _, path = entry.partition("\t")
+        if entry and meta.split()[0] in PLAIN_MODES:
+            files[path] = meta.split()[2]
+    return files
+
+
+def files_at(git_dir: Path, commit: str | None, paths: list[str]) -> dict[str, bytes | bool | None]:
+    """What the commit holds at each path: the bytes of a plain file; None where it holds nothing and a file could
+    be added; False for anything else, which is a folder, a link, a submodule, a path below a file, or any path when
+    there is no commit."""
+    if commit is None or not paths:
+        return dict.fromkeys(paths, False)
+    above = {path: ["/".join(path.split("/")[:depth]) for depth in range(1, path.count("/") + 1)] for path in paths}
+    asked = sorted({*paths, *(folder for folders in above.values() for folder in folders)})
+    # With -t git also lists a folder it goes into for another asked path, which it leaves out otherwise.
+    out = text(run(["ls-tree", "-t", "-z", "--full-tree", commit, "--", *asked], git_dir=git_dir))
+    entries = {}
+    for entry in out.split("\0"):
+        meta, _, path = entry.partition("\t")
+        if entry:
+            entries[path] = meta.split()
+    plain = [path for path in paths if path in entries and entries[path][0] in PLAIN_MODES]
+    contents = dict(zip(plain, read_blobs(git_dir, [entries[path][2] for path in plain]), strict=True))
+    found: dict[str, bytes | bool | None] = {}
+    for path in paths:
+        if path in entries:
+            found[path] = contents[path] if path in contents and contents[path] is not None else False
+        else:
+            found[path] = False if any(folder in entries and entries[folder][1] != "tree" for folder in above[path]) else None
+    return found
+
+
 def object_type(git_dir: Path, sha: str) -> str | None:
     proc = run(["cat-file", "-t", sha], git_dir=git_dir, check=False)
     return text(proc).strip() if proc.returncode == 0 else None
@@ -412,13 +452,14 @@ def patch(git_dir: Path, old: str, new: str, path: str, context: int = 3) -> str
     return proc.stdout.decode(errors="replace")
 
 
-def edit_patch(git_dir: Path, path: str, mode: str, old_blob: str, new_blob: str) -> bytes:
-    """A patch that turns the path's old blob into its new one, applicable to any tree holding the old blob there.
+def edit_patch(git_dir: Path, path: str, mode: str, old_blob: str | None, new_blob: str | None) -> bytes:
+    """A patch that turns the path's old blob into its new one, applicable to any tree holding the old blob there;
+    an old blob of None adds the file and a new one of None removes it.
 
     It names full blob ids so that git's three way fallback finds the old blob, and it is a text patch whatever
     the repo's attributes say.
     """
-    old, new = write_tree(git_dir, {path: old_blob}, mode), write_tree(git_dir, {path: new_blob}, mode)
+    old, new = (write_tree(git_dir, {} if blob is None else {path: blob}, mode) for blob in (old_blob, new_blob))
     args = ["diff-tree", "-p", "-r", "--no-renames", "--no-color", "--full-index", "--text", "--src-prefix=a/", "--dst-prefix=b/", "-U3", old, new, *pathspec(path)]
     return run(args, git_dir=git_dir).stdout
 
@@ -427,6 +468,17 @@ def edit_patch(git_dir: Path, path: str, mode: str, old_blob: str, new_blob: str
 def toplevel(cwd: Path) -> Path:
     """The top folder of the worktree that cwd is in."""
     return Path(text(run(["rev-parse", "--show-toplevel"], cwd=cwd)).removesuffix("\n"))
+
+
+def worktree_files(worktree: Path) -> list[str]:
+    """Every file below the folder that git tracks or would add, by its path from that folder."""
+    out = text(run(["ls-files", "-z", "-c", "-o", "--exclude-standard"], cwd=worktree))
+    return [path for path in out.split("\0") if path]
+
+
+def tracked(worktree: Path, path: str) -> bool:
+    """Whether the worktree's index holds a file at exactly the path."""
+    return path in text(run(["ls-files", "-z", *pathspec(path)], cwd=worktree)).split("\0")
 
 
 def has_tracked_changes(worktree: Path) -> bool:

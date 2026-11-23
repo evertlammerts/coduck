@@ -126,7 +126,9 @@ def malformed_actions(repo) -> dict[str, dict]:
         "the description at a branch commit": {"mode": "scratch", "kind": "thread", "anchor": Server.anchor(None, "new", (1, 1), head), "body": "x"},
         "resolving the conversation": {"mode": "direct", "kind": "resolve", "thread": "conversation"},
         "an edit that changes nothing": {"mode": "scratch", "kind": "edit", "path": "notes.txt", "commit": head, "text": g.NOTES_ON_BRANCH},
-        "an edit of a missing file": {"mode": "direct", "kind": "edit", "path": "missing.txt", "commit": head, "text": "x\n"},
+        "a removal of a missing file": {"mode": "direct", "kind": "edit", "path": "missing.txt", "commit": head, "text": None},
+        "a file added under a file": {"mode": "direct", "kind": "edit", "path": "notes.txt/missing.txt", "commit": head, "text": "x\n"},
+        "an edit that replaces no list": {"mode": "direct", "kind": "edit", "path": "notes.txt", "commit": head, "text": "x\n", "replaces": "none"},
         "a description without a title": {"mode": "scratch", "kind": "describe", "text": "#\n\n"},
     }
 

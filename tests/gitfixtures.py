@@ -208,6 +208,13 @@ def commit_files(worktree: Path, files: Mapping[str, str | None], message: str, 
     return head(worktree)
 
 
+def commit_only(worktree: Path, files: Mapping[str, str], message: str) -> str:
+    """Commits the given files alone, tracked ones, and leaves what else is staged in the worktree as it is."""
+    write_files(worktree, files)
+    git(worktree, "commit", "--quiet", "--only", "-m", message, "--", *files)
+    return head(worktree)
+
+
 def restamp(worktree: Path, when: int) -> str:
     """Rewrites the worktree's last commit as if it was made at when, in seconds since the epoch."""
     git(worktree, "commit", "--quiet", "--amend", "--no-edit", f"--date=@{when} +0000", env=dated(when))
@@ -427,6 +434,11 @@ def read_blob(cwd: Path, rev: str, path: str) -> str | None:
 
 def status(worktree: Path) -> str:
     return git(worktree, "status", "--porcelain=v1", "--ignored", "--untracked-files=all")
+
+
+def staged_paths(worktree: Path) -> list[str]:
+    """The paths whose staged content differs from HEAD, in order, a rename as the path removed and the path added."""
+    return sorted(git(worktree, "diff", "--cached", "--name-only", "--no-renames", "-z").split("\0")[:-1])
 
 
 def worktrees(cwd: Path) -> dict[Path, str | None]:

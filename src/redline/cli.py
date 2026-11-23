@@ -8,7 +8,7 @@ import sys
 import time
 from pathlib import Path
 
-from redline import git, review, server
+from redline import git, review, server, tasks
 
 SKILL = Path(__file__).resolve().parent / "SKILL.md"
 POLL_SECONDS = 2
@@ -105,6 +105,9 @@ def parser() -> argparse.ArgumentParser:
 
     command("register", "add the current repo to the server's list", "Add the current repo to the list the server shows, without opening a review, as after restoring its reviews from a bundle.", numbered=False)
 
+    checking = command("check", "check the epic and task files of the worktree", "Read epic and task files, whose names end in .epic.md and .task.md, from the worktree, and print what is wrong with the header of each as path:line: problem: exit 0 when nothing is, 1 when something is, 2 for a path it cannot check. It needs no review and writes nothing.", numbered=False)
+    checking.add_argument("paths", nargs="*", metavar="PATH", help="an epic or task file, or a folder, which stands for the files below it that git tracks or would add (default: the current folder)")
+
     command("list", "list the open reviews of every registered repo", "List the open reviews of every registered repo.", numbered=False)
 
     serving = command("serve", "run the review server", "Run the review server on 127.0.0.1.", numbered=False)
@@ -138,6 +141,8 @@ def run(args: argparse.Namespace) -> int:
     if args.command == "skill":
         sys.stdout.buffer.write(SKILL.read_bytes())
         return 0
+    if args.command == "check":
+        return check(args.paths)
     names = review.screen_names(cwd=Path.cwd())
     name = names.cli
     if args.command == "serve":
@@ -197,6 +202,20 @@ def run(args: argparse.Namespace) -> int:
     made = review.act(git_dir, number, name, args.command, review.action_of(action))
     print(f"{args.command}: review {number}" + (f", thread {made['thread']}" if "thread" in made else ""))
     return 0
+
+
+def check(paths: list[str]) -> int:
+    """Rule 30: exits 1 when a file has a problem, and 2 for a path that names nothing to check."""
+    try:
+        read, problems = tasks.check(Path.cwd(), paths)
+    except tasks.Unknown as error:
+        print(f"redline: {error}", file=sys.stderr)
+        return 2
+    for problem in problems:
+        print(problem)
+    if not problems:
+        print(f"{len(read)} epic and task {'file' if len(read) == 1 else 'files'}, no problems" if read else "no epic or task files here")
+    return 1 if problems else 0
 
 
 def pull(git_dir: Path, number: int, name: str) -> int:

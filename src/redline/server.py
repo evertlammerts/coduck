@@ -123,6 +123,8 @@ class Handler(BaseHTTPRequestHandler):
                 return reply(review.news_view(repo, review_number(number), *seen_of(url.query)))
             case "GET", ["api", "reviews", repo, number, "version"]:
                 return reply(review.version_view(repo, review_number(number)))
+            case "GET", ["api", "reviews", repo, number, "tasks"]:
+                return reply(review.tasks_view(repo, review_number(number)))
             case "GET", ["api", "reviews", repo, number, ("file" | "blob") as kind]:
                 query = parse_qs(url.query, keep_blank_values=True)
                 if any(not value or "\0" in value for values in query.values() for value in values):

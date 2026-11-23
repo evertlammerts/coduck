@@ -2,6 +2,7 @@
   "use strict";
 
   const R = window.Redline;
+  const T = window.RedlineTasks;
   const esc = R.escapeHtml;
   const MINUS = "−";
   const NAV_OFFSET = 96;
@@ -74,6 +75,12 @@
     menuChoices: null,
     removal: null,
     address: null,
+    tasks: null,
+    epic: null,
+    task: null,
+    tmenu: null,
+    tdialog: null,
+    drag: null,
   };
   const F = { q: "", repo: "", project: "", closed: "14" };
 
@@ -104,6 +111,7 @@
     clock: svg('<circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/>', 13),
     idle: svg('<path d="M13 9.5A5.5 5.5 0 1 1 6.5 3a4.5 4.5 0 0 0 6.5 6.5z"/>', 12),
     search: svg('<circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/>', 15),
+    grip: svg('<g fill="currentColor" stroke="none"><circle cx="6" cy="4" r="1"/><circle cx="10" cy="4" r="1"/><circle cx="6" cy="8" r="1"/><circle cx="10" cy="8" r="1"/><circle cx="6" cy="12" r="1"/><circle cx="10" cy="12" r="1"/></g>', 14),
   };
   const LOGO = '<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><rect width="22" height="22" rx="6" fill="#1f2328"/><path d="M6 7.5h10M6 14.5h7" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/><path d="M6 11h10" stroke="#ff6b6b" stroke-width="1.7" stroke-linecap="round"/></svg>';
 
@@ -860,6 +868,7 @@
       const editing = S.comp.get(`file:${f.path}`);
       ctr.push(`<button type="button" class="btn sm" data-act="edit-file" data-rl="edit-file" data-path="${p}" title="Edit the file; the change waits as a pending edit until the agent takes it in">${I.pencil}${editing && editing.text !== editing.base ? "Continue editing" : "Edit"}</button>`);
     }
+    if (!closed && (T.isTask(f.path) || T.isEpic(f.path)) && f.newText != null) ctr.push(`<button type="button" class="btn sm" data-act="task-open" data-rl="show-in-tasks" data-path="${p}" title="Show it on the Tasks tab">Tasks</button>`);
     const open = S.rv.threads.filter((t) => t.anchor && t.anchor.path === f.path && t.state === "open").length;
     const edits = editCount(f.path);
     const chip = (open ? `<span class="chip chip-th" title="${plural(open, "open thread")}">${I.comment}${open}</span>` : "") + (edits ? `<span class="chip chip-edit" title="${plural(edits, "edit")} waiting for the agent">${I.pencil}${plural(edits, "edit")}</span>` : "");
@@ -900,14 +909,14 @@
         : withdraw
           ? `<span class="lbl lbl-draft">Withdraw drafted</span><button type="button" class="btn xs danger" data-act="draft-delete" data-id="${esc(withdraw.id)}">Delete draft</button>`
           : `<button type="button" class="btn xs" data-act="withdraw" data-rl="withdraw" data-id="${esc(e.id)}" title="Take the edit back before the agent takes it in">Withdraw</button>`;
-      return `<div class="thread editcard" data-rl="pending-edit" data-edit="${esc(e.id)}"><div class="th-head static"><span class="lbl lbl-edit">${I.pencil}Edit by ${esc(e.author)}</span><span class="th-note">${finished() ? `Never taken in: the review is ${esc(S.rv.review.state)}` : "Pending: the agent takes it in with redline pull"}</span><span class="grow"></span>${tools}</div>${patchHtml(e.patch)}</div>`;
+      return `<div class="thread editcard" data-rl="pending-edit" data-edit="${esc(e.id)}"><div class="th-head static"><span class="lbl lbl-edit">${I.pencil}Edit by ${esc(e.author)}</span><span class="th-note">${{ add: "Adds the file. ", remove: "Removes the file. " }[e.change] || ""}${finished() ? `Never taken in: the review is ${esc(S.rv.review.state)}` : "Pending: the agent takes it in with redline pull"}</span><span class="grow"></span>${tools}</div>${patchHtml(e.patch)}</div>`;
     });
     for (const d of S.rv.drafts.filter((x) => x.kind === "withdraw" && editOf(x.edit).path === path && editOf(x.edit).state !== "pending")) {
       boxes.push(`<div class="thread editcard draft" data-rl="withdraw-draft" data-draft="${esc(d.id)}"><div class="th-head static"><span class="lbl lbl-draft">Draft</span><span class="th-note">A withdraw of an edit that is ${esc(editOf(d.edit).state)} now; posting it changes nothing</span><span class="grow"></span><button type="button" class="btn xs danger" data-act="draft-delete" data-id="${esc(d.id)}">Delete</button></div></div>`);
     }
     for (const d of drafted) {
       const edit = `<button type="button" class="btn xs" data-act="edit-file" data-path="${esc(path)}">Edit</button>`;
-      boxes.push(`<div class="thread editcard draft" data-rl="edit-draft" data-draft="${esc(d.id)}"><div class="th-head static"><span class="lbl lbl-draft">Draft</span><span class="th-note">An edit of the whole file at <code>${esc(short(d.commit))}</code>, held until you post</span><span class="grow"></span>${edit}<button type="button" class="btn xs danger" data-act="draft-delete" data-id="${esc(d.id)}">Delete</button></div>${d.patch ? patchHtml(d.patch) : ""}</div>`);
+      boxes.push(`<div class="thread editcard draft" data-rl="edit-draft" data-draft="${esc(d.id)}"><div class="th-head static"><span class="lbl lbl-draft">Draft</span><span class="th-note">${d.text == null ? "A removal of the file" : "An edit of the whole file"} at <code>${esc(short(d.commit))}</code>, held until you post</span><span class="grow"></span>${d.text == null ? "" : edit}<button type="button" class="btn xs danger" data-act="draft-delete" data-id="${esc(d.id)}">Delete</button></div>${d.patch ? patchHtml(d.patch) : ""}</div>`);
     }
     return boxes.length ? `<div class="unplaced">${boxes.join("")}</div>` : "";
   }
@@ -1116,9 +1125,9 @@
     const tree = files && !S.treeOpen ? `<button type="button" class="btn sm" data-act="toggle-tree" title="Show the file tree">${I.sidebar}File tree</button>` : "";
     const group = (kind, label, keys) =>
       `<div class="navgrp"><span class="nav-l">${label}</span><button type="button" class="icon-btn" data-act="nav" data-kind="${kind}" data-dir="-1" title="Previous ${label.toLowerCase()} (${keys[0]})">${I.up}</button><button type="button" class="icon-btn" data-act="nav" data-kind="${kind}" data-dir="1" title="Next ${label.toLowerCase()} (${keys[1]})">${I.dn}</button><span class="keys"><kbd>${keys[0]}</kbd><kbd>${keys[1]}</kbd></span></div>`;
-    const nav = `<div class="nav">${tree}${files ? group("change", "Change", ["p", "n"]) : ""}${group("thread", "Thread", ["k", "j"])}<span id="navpos" class="navpos"></span></div>`;
+    const nav = S.tab === "tasks" ? "" : `<div class="nav">${tree}${files ? group("change", "Change", ["p", "n"]) : ""}${group("thread", "Thread", ["k", "j"])}<span id="navpos" class="navpos"></span></div>`;
     const tab = (id, label) => `<button type="button" class="tab${S.tab === id ? " on" : ""}" data-act="tab" data-rl="tab" data-tab="${id}">${label}</button>`;
-    return `<nav class="tabs"><div class="tabs-l">${tab("overview", "Overview")}${tab("files", `Files changed<span class="cnt">${S.files.length}</span>`)}</div>${nav}</nav>`;
+    return `<nav class="tabs"><div class="tabs-l">${tab("overview", "Overview")}${tab("files", `Files changed<span class="cnt">${S.files.length}</span>`)}${tab("tasks", "Tasks")}</div>${nav}</nav>`;
   }
 
   function descHtml() {
@@ -1406,15 +1415,18 @@
   function renderModal() {
     const ov = document.getElementById("overlay");
     if (!ov) return;
+    // A dialog of the Tasks tab goes with the review's end; while the task files are only being read again it stays.
+    if (S.modal === "tasks" && (!S.tdialog || ((finished() || !S.rv.head) && !S.tdialog.sending))) S.modal = null;
     const c = S.modal && S.modal !== "post" && S.modal !== "base" && S.comp.get(S.modal);
     // The poll redraws the overlay, which would otherwise put the reader of a dialog back at its top.
     const kept = S.modal && ov._modal === S.modal && ov._blob === S.blob && ov.querySelector(".modal-body");
     const top = kept ? kept.scrollTop : 0;
-    ov.innerHTML = S.modal === "post" ? postModalHtml() : S.modal === "base" ? baseModalHtml() : S.modal === "blob" ? blobModalHtml() : c ? fileModalHtml(c) : "";
+    ov.innerHTML = S.modal === "post" ? postModalHtml() : S.modal === "base" ? baseModalHtml() : S.modal === "blob" ? blobModalHtml() : S.modal === "tasks" && S.tdialog ? taskDialogHtml() : c ? fileModalHtml(c) : "";
     ov._modal = S.modal;
     ov._blob = S.blob;
     if (S.modal === "blob") renderMermaid(ov);
-    if (kept) ov.querySelector(".modal-body").scrollTop = top;
+    const body = ov.querySelector(".modal-body");
+    if (kept && body) body.scrollTop = top;
   }
 
   function changeBase() {
@@ -1454,17 +1466,24 @@
     if (input) input.focus();
   }
 
-  const FIELDS = "[data-rl=project-input], [data-rl=base-input]";
+  // The Tasks tab's fields that hold what is typed only in the page, so a redraw gives it back to them.
+  const TYPED = ["add-task", "pr-input", "wait-find"];
+  const FIELDS = "[data-rl=project-input], [data-rl=base-input], [data-rl=new-title], [data-rl=new-path], [data-rl=new-project], [data-rl=summary-text], [data-rl=add-task], [data-rl=pr-input], [data-rl=wait-find]";
   function keepField() {
     const el = document.activeElement;
     if (!el || !el.matches(FIELDS)) return () => {};
     const hook = el.dataset.rl;
-    const [start, end, direction] = [el.selectionStart, el.selectionEnd, el.selectionDirection];
+    const [start, end, direction, typed] = [el.selectionStart, el.selectionEnd, el.selectionDirection, el.value];
     return () => {
       const again = document.querySelector(`[data-rl=${hook}]`);
       if (!again || again.disabled) return;
       again.focus();
       again.setSelectionRange(start, end, direction);
+      if (!TYPED.includes(hook)) return;
+      // What was typed goes back with an input event, so that what follows the typing, as a filter, follows again.
+      again.value = typed;
+      again.setSelectionRange(start, end, direction);
+      again.dispatchEvent(new Event("input", { bubbles: true }));
     };
   }
 
@@ -1485,6 +1504,7 @@
   function renderBody() {
     release(document.getElementById("body"));
     if (S.tab === "overview") renderOverview();
+    else if (S.tab === "tasks") renderTasks();
     else renderFiles();
     renderModal();
   }
@@ -2016,6 +2036,7 @@
     if (S.tab === tab) return;
     S.tab = tab;
     S.menu = null;
+    S.tmenu = null;
     S.navLast = null;
     renderChrome();
     renderBody();
@@ -2062,6 +2083,7 @@
 
   // A link to a heading of a changed Markdown file shows the file rendered, since its diff has no headings.
   function openPath(path, anchor) {
+    if (S.tab === "tasks" && (T.isTask(path) || T.isEpic(path)) && showTaskFile(path)) return;
     const f = fileOf(path);
     if (!f) return openBlob(path, anchor);
     S.modal = null;
@@ -2158,11 +2180,17 @@
     const load = (f) => getJson(`${base}/file?path=${encodeURIComponent(f.path)}&${at}`).catch((err) => Object.assign({}, f, { error: err.message, hunks: [] }));
     if (!shown || rv.head !== shown.head || rv.mergeBase !== shown.mergeBase) S.files = await Promise.all(rv.files.map(load));
     else if (S.files.some((f) => f.error)) S.files = await Promise.all(S.files.map((f) => (f.error ? load(f) : f)));
+    if (!shown || !S.tasks || S.tasks.error || rv.head !== shown.head) {
+      S.tasks = await getJson(`${base}/tasks`).then(
+        (got) => ({ head: got.head, files: new Map(got.files.map((f) => [f.path, f.text])), error: got.head === rv.head ? null : "the branch moved while they were read" }),
+        (err) => ({ head: rv.head, files: new Map(), error: err.message }),
+      );
+    }
     S.opening = opening;
     S.seenBefore = before;
     S.rv = rv;
     S.seen = shownOf(rv, rv.draftsDigest);
-    S.stale = S.files.some((f) => f.error);
+    S.stale = S.files.some((f) => f.error) || !!S.tasks.error;
     reconcile();
     if (!shown) S.visitShas = new Set(rv.commits.map((c) => c.sha));
     if (replaced) hidePush();
@@ -2308,8 +2336,30 @@
     syncButtons(c);
     const text = c.text;
     const mode = modeNow();
-    const fields = c.kind === "file" ? { kind: "edit", path: c.path, commit: c.commit, text } : { kind: "describe", text };
-    const run = c.draft ? () => send("PUT", `/drafts/${encodeURIComponent(c.draft)}`, fields) : () => act(fields, mode);
+    const fields = c.kind === "file" ? Object.assign({ kind: "edit", path: c.path, commit: c.commit, text }, c.replaces && c.replaces.length ? { replaces: c.replaces } : {}) : { kind: "describe", text };
+    // A file saved back as the head has it needs no edit: its draft is dropped and the pending edit withdrawn.
+    // What waits on the file is read now, not when the editor opened: a pull may have come between.
+    const waits = c.kind === "file" ? fileMark(c.path) : NO_MARK;
+    if (waits.taken) {
+      c.sending = false;
+      syncButtons(c);
+      toast(takenNote(c.path));
+      return;
+    }
+    // The editor's text holds the pending edit it opened on; a change of the file it has not seen would be left beside it.
+    const drafted = c.kind === "file" && c.draft ? draftById(c.draft) : null;
+    if (c.kind === "file" && (waits.builds.some((id) => !(c.replaces || []).includes(id)) || (waits.draft && waits.draft !== c.draft) || (drafted && drafted.text !== c.base))) {
+      c.sending = false;
+      syncButtons(c);
+      toast(`Another change of ${c.path} was made since this editor opened. Copy what you typed, cancel, and open the file again to build on that change.`);
+      return;
+    }
+    const restores = c.kind === "file" && text === headText(c.path);
+    const restore = async () => {
+      if (c.draft) await send("DELETE", `/drafts/${encodeURIComponent(c.draft)}`);
+      for (const id of waits.builds) await act({ kind: "withdraw", edit: id }, mode);
+    };
+    const run = restores ? restore : c.draft ? () => send("PUT", `/drafts/${encodeURIComponent(c.draft)}`, fields) : () => act(fields, mode);
     const drafting = !!c.draft || mode === "scratch";
     c.locked = !drafting && c.kind === "file";
     const ta = document.querySelector(`textarea[data-key="${cssEsc(key)}"]`);
@@ -2323,7 +2373,7 @@
         c.base = text;
         if (mode === "scratch" && made && made.id) c.draft = made.id;
       }
-      toast(drafting ? "Saved as a draft until Post all." : c.kind === "file" ? "Saved as a pending edit for the agent to take in." : "The description is saved.");
+      toast(restores ? (c.draft || waits.builds.length ? "The file is as the branch has it again." : "The file is as the branch has it, and nothing of yours waited on it.") : drafting ? "Saved as a draft until Post all." : c.kind === "file" ? "Saved as a pending edit for the agent to take in." : "The description is saved.");
     }).finally(() => {
       c.sending = false;
       c.locked = false;
@@ -2333,13 +2383,42 @@
     });
   }
 
-  function openFileEditor(path) {
+  // What an editor of a file starts from: Evert's draft of the file, else his one pending edit of it when that
+  // edit is current, else the file at the head; and the pending edits that text holds, which the editor's edit
+  // then replaces: rule 23.
+  function editStart(path) {
+    const d = S.rv.drafts.find((x) => x.kind === "edit" && x.path === path);
+    if (d) return { text: d.text, commit: d.commit, draft: d.id, replaces: d.replaces || [] };
+    const head = headText(path);
+    const lay = T.overlay(new Map(head == null ? [] : [[path, head]]), S.rv.edits, S.rv.drafts, (p) => p === path);
+    const m = lay.marks.get(path);
+    return { text: lay.files.has(path) ? lay.files.get(path) : null, commit: S.rv.head, draft: null, replaces: m ? m.builds : [] };
+  }
+
+  // What waits on one file, as the Tasks tab reads it for its files: rule 29.
+  function fileMark(path) {
+    const head = headText(path);
+    return T.overlay(new Map(head == null ? [] : [[path, head]]), S.rv.edits, S.rv.drafts, (p) => p === path).marks.get(path) || NO_MARK;
+  }
+
+  function headText(path) {
     const f = fileOf(path);
+    return f ? f.newText : S.tasks && S.tasks.files.has(path) ? S.tasks.files.get(path) : null;
+  }
+
+  function openFileEditor(path) {
     const key = `file:${path}`;
+    if (!S.comp.has(key) && !finished() && fileMark(path).taken) {
+      toast(takenNote(path));
+      return;
+    }
     if (!S.comp.has(key)) {
-      const d = S.rv.drafts.find((x) => x.kind === "edit" && x.path === path);
-      const text = d ? d.text : f.newText;
-      S.comp.set(key, { key, kind: "file", path, commit: d ? d.commit : S.rv.head, text, base: text, draft: d ? d.id : null });
+      const from = editStart(path);
+      if (from.text == null) {
+        toast(`${path} has no text to edit: it is not on the branch, or a change of yours removes it.`);
+        return;
+      }
+      S.comp.set(key, { key, kind: "file", path, commit: from.commit, text: from.text, base: from.text, draft: from.draft, replaces: from.replaces });
     }
     S.modal = key;
     S.menu = null;
@@ -2481,8 +2560,546 @@
     });
   }
 
+  // The Tasks tab: rules 28 and 29. It shows the epic and task files of the branch head under Evert's waiting
+  // changes, and every control sends the new text of the files it changes as edits.
+  const STATE_CLS = { todo: "todo", "in progress": "prog", paused: "paused", complete: "done", cancelled: "cancel" };
+  const BLOCKS = new Set(["P", "UL", "OL", "PRE", "BLOCKQUOTE", "TABLE", "HR", "DIV", "H1", "H2", "H3", "H4", "H5", "H6"]);
+  const NO_MARK = { draft: null, withdraws: [], pending: [], builds: [], stale: false, taken: false };
+  // The tab changes files only on an open review whose branch exists, and only while it holds the epic and task
+  // files of the head the review is shown at: a change is built on those files.
+  const canChangeTasks = () => !finished() && !!S.rv.head && !!S.tasks && !S.tasks.error && S.tasks.head === S.rv.head;
+
+  function tasksNow() {
+    const head = S.tasks ? S.tasks.files : new Map();
+    const lay = finished() ? { files: new Map(head), marks: new Map() } : T.overlay(head, S.rv.edits, S.rv.drafts);
+    const epics = Array.from(lay.files.keys()).filter(T.isEpic).sort();
+    const path = epics.includes(S.epic) ? S.epic : epics[0] || null;
+    return { head, lay, epics, path, board: path ? T.board(lay.files, path) : null };
+  }
+
+  const taskOf = (v, path) => (v.board && v.board.by.get(path)) || (v.lay.files.has(path) ? T.readTask(v.lay.files, path) : null);
+
+  function waitingHtml(lay, path) {
+    const m = lay.marks.get(path);
+    if (!m) return "";
+    const out = [];
+    if (m.draft || m.withdraws.length) out.push('<span class="lbl lbl-draft" data-rl="waiting" data-waits="draft" title="A draft of yours changes this file; Post all posts it">draft</span>');
+    if (m.pending.length && !m.stale) out.push('<span class="lbl lbl-edit" data-rl="waiting" data-waits="pull" title="An edit of yours changes this file; it is on the branch once redline pull has run and its result is committed">waiting for redline pull</span>');
+    if (m.taken) out.push('<span class="lbl lbl-edit" data-rl="waiting" data-waits="commit" title="redline pull took your edit of this file into the worktree; it is on the branch once that is committed">taken in, not committed yet</span>');
+    if (m.stale) out.push('<span class="lbl lbl-stale" data-rl="waiting" data-waits="earlier" title="An earlier change of yours to this file still waits and does not show here: the file changed on the branch since, or several edits of it wait. A new change builds on the file as the branch has it, and replaces a draft of it.">an earlier change waits</span>');
+    return out.join("");
+  }
+
+  function statePill(t, plain) {
+    if (t.missing) return '<span class="tk-state s-bad" data-rl="state" data-state="" title="The epic links to a file that does not exist">no file</span>';
+    if (!t.header.ok) return '<span class="tk-state s-bad" data-rl="state" data-state="" title="redline cannot read the header of this file">header</span>';
+    const cls = t.state ? STATE_CLS[t.state] : "bad";
+    const label = esc(t.state || (t.stateRaw ? `${t.stateRaw}?` : "no state"));
+    if (plain || !canChangeTasks()) return `<span class="tk-state s-${cls}" data-rl="state" data-state="${esc(t.state || "")}">${label}</span>`;
+    return `<button type="button" class="tk-state s-${cls}" data-act="task-state-menu" data-rl="state" data-state="${esc(t.state || "")}" data-path="${esc(t.path)}" title="${t.state ? "Change the state" : "Not one of the five states; pick one"}">${label}${I.down}</button>`;
+  }
+
+  const projectChip = (name) => `<a class="pchip" href="/?project=${encodeURIComponent(name)}" title="Every review of ${esc(name)}, across repos">${I.project}${esc(name)}</a>`;
+  const requestLink = (raw) => `<a href="https://github.com/${esc(raw.replace("#", "/issues/"))}" target="_blank" rel="noopener noreferrer">${esc(raw)}</a>`;
+
+  function taskMetaHtml(v, t) {
+    const out = [];
+    for (const w of t.waits) {
+      const other = w.path && taskOf(v, w.path);
+      if (!other) out.push(`<span class="tk-m bad">waits for ${esc(w.raw)}</span>`);
+      else out.push(`<span class="tk-m${other.state === "complete" || other.state === "cancelled" ? " done" : ""}">waits for <button type="button" class="link" data-act="task-open" data-path="${esc(w.path)}">${esc(other.title)}</button></span>`);
+    }
+    if (t.requests.length) {
+      const shown = t.requests.slice(0, 2).map((r) => (r.ok ? requestLink(r.raw) : `<span class="bad">${esc(r.raw)}</span>`));
+      out.push(`<span class="tk-m">${shown.join(", ")}${t.requests.length > 2 ? ` and ${t.requests.length - 2} more` : ""}</span>`);
+    }
+    if (t.boxes.total) out.push(`<span class="tk-m${t.boxes.done === t.boxes.total ? " ok" : ""}" title="Boxes ticked in the task's text">${I.check}${t.boxes.done} of ${t.boxes.total}</span>`);
+    const wrong = t.problems.filter(([, reason]) => !reason.startsWith("it waits for ") || reason.includes("itself"));
+    if (wrong.length && t.header.ok && t.state) out.push(`<span class="tk-m bad" title="${esc(wrong.map(([, reason]) => reason).join("; "))}">${plural(wrong.length, "problem")}</span>`);
+    out.push(waitingHtml(v.lay, t.path));
+    return out.join("");
+  }
+
+  // A rendered task item in two parts: its first paragraph, and the rest, which is its summary.
+  function splitItem(li) {
+    const kids = Array.from(li.childNodes).filter((n) => n.nodeType !== 3 || n.nodeValue.trim());
+    const html = (nodes) => nodes.map((n) => (n.nodeType === 3 ? esc(n.nodeValue) : n.outerHTML)).join("");
+    if (kids.length && kids[0].nodeType === 1 && kids[0].tagName === "P") return { head: kids[0].innerHTML, rest: html(kids.slice(1)) };
+    const cut = kids.findIndex((n) => n.nodeType === 1 && BLOCKS.has(n.tagName));
+    return cut < 0 ? { head: html(kids), rest: "" } : { head: html(kids.slice(0, cut)), rest: html(kids.slice(cut)) };
+  }
+
+  function epicDoc(v) {
+    const b = v.board;
+    const can = canChangeTasks();
+    const doc = R.renderMarkdown(b.epic.text, b.epic.path, { boxes: can, noHeader: true });
+    doc.dataset.place = `epic:${b.epic.path}`;
+    const byLine = new Map(b.tasks.map((t) => [String(t.item.line), t]));
+    const found = Array.from(doc.querySelectorAll("li[data-ls]")).filter((li) => byLine.has(li.dataset.ls));
+    let lastList = null;
+    for (const li of found) if (!li.parentElement.closest("li")) lastList = li.parentElement;
+    // Inner items first, so that a task item nested in a summary is decorated before its parent is rebuilt.
+    for (const li of found.slice().reverse()) {
+      const t = byLine.get(li.dataset.ls);
+      const group = T.siblings(b.epic, t.path);
+      const at = group.findIndex((it) => it.path === t.path);
+      const link = li.querySelector("a");
+      link.classList.add("tk-title");
+      link.setAttribute("draggable", "false");
+      const part = splitItem(li);
+      const p = esc(t.path);
+      const tools = can
+        ? `<span class="tk-tools"><button type="button" class="icon-btn" data-act="task-summary-open" data-rl="edit-summary" data-path="${p}" title="${t.item.summary ? "Edit the summary" : "Add a summary: a few lines about the task, in the epic"}">${I.pencil}</button><button type="button" class="icon-btn" data-act="task-up" data-rl="move-up" data-path="${p}" title="Move up, with its summary"${at > 0 ? "" : " disabled"}>${I.up}</button><button type="button" class="icon-btn" data-act="task-down" data-rl="move-down" data-path="${p}" title="Move down, with its summary"${at < group.length - 1 ? "" : " disabled"}>${I.dn}</button></span>`
+        : "";
+      li.dataset.rl = "task-item";
+      li.dataset.task = t.path;
+      li.className = `tk-item${S.task === t.path ? " sel" : ""}`;
+      if (can) li.setAttribute("draggable", "true");
+      li.parentElement.classList.add("tk-list");
+      li.innerHTML = `<span class="tk-grip"${can ? ' title="Drag to move the task within its list"' : ""}>${can ? I.grip : ""}</span>${statePill(t)}<span class="tk-text">${part.head}</span>${tools}<span class="tk-meta">${taskMetaHtml(v, t)}</span><div class="tk-sum" data-rl="summary">${part.rest}</div>`;
+    }
+    if (can) {
+      const add = '<label class="tk-add">' + I.plus + '<input type="text" data-rl="add-task" placeholder="Add a task: type its title and press Enter" autocomplete="off"></label>';
+      if (lastList) lastList.insertAdjacentHTML("afterend", add);
+      else doc.insertAdjacentHTML("beforeend", add);
+    }
+    return doc;
+  }
+
+  function problemsHtml(problems) {
+    return problems.length ? `<ul class="tk-problems">${problems.map(([line, reason]) => `<li data-rl="task-problem">Line ${line}: ${esc(reason)}.</li>`).join("")}</ul>` : "";
+  }
+
+  function epicCardHtml(v) {
+    const epic = v.board.epic;
+    const p = esc(epic.path);
+    const edit = canChangeTasks() ? `<button type="button" class="btn sm" data-act="task-edit-text" data-path="${p}" title="Edit the whole file">${I.pencil}Edit text</button>` : "";
+    const fields = epic.header.ok ? epic.header.fields.map((f) => `<tr><th>${esc(f.key)}</th><td>${f.key === "project" && epic.project ? projectChip(epic.project) : esc(f.items ? f.items.join(", ") : f.value)}</td></tr>`).join("") : "";
+    const head = fields ? `<table class="rl-header tk-header" data-rl="header"><tbody>${fields}</tbody></table>` : "";
+    const wrong = epic.problems.length ? `<div class="notice fail tk-wrong"><b>${epic.header.present && !epic.header.ok ? "redline cannot read this header." : "This epic needs a look."}</b>${problemsHtml(epic.problems)}</div>` : "";
+    return `<section class="desc-card tk-epic" data-rl="epic" data-path="${p}"><header class="desc-head"><code class="path">${p}</code>${waitingHtml(v.lay, epic.path)}<span class="grow"></span>${edit}</header><div class="tk-top">${wrong}${head}</div><div class="desc-inner tk-doc"></div></section>`;
+  }
+
+  function noEpicHtml(v) {
+    const tasks = Array.from(v.lay.files.keys()).filter(T.isTask).sort();
+    if (!S.rv.head) return `<section class="tk-none" data-rl="no-epic"><p class="notice">The branch ${esc(S.rv.review.branch)} is gone, so there are no epic and task files to show.</p></section>`;
+    const start = canChangeTasks() ? `<p><button type="button" class="btn primary" data-act="epic-new-open" data-rl="new-epic-open">${I.plus}New epic</button></p>` : "";
+    const loose = tasks.length ? `<p class="muted">Task files on the branch:</p><ul class="tk-others">${tasks.map((path) => otherTaskHtml(taskOf(v, path))).join("")}</ul>` : "";
+    return `<section class="tk-none" data-rl="no-epic"><p class="notice">The branch holds no epic. An epic is a Markdown file whose name ends in <code>.epic.md</code>; each list item of it that begins with a link to a file ending in <code>.task.md</code> is one of its tasks.</p>${start}${loose}</section>`;
+  }
+
+  const otherTaskHtml = (t) => `<li>${statePill(t, true)}<button type="button" class="link" data-act="task-open" data-path="${esc(t.path)}">${esc(t.title)}</button><code class="muted-sm">${esc(t.path)}</code></li>`;
+
+  function tasksSideHtml(v) {
+    const out = [];
+    const start = canChangeTasks() ? `<button type="button" class="btn xs" data-act="epic-new-open" data-rl="new-epic-open">${I.plus}New epic</button>` : "";
+    if (v.epics.length > 1 || (v.epics.length && start)) {
+      const rows = v.epics.map((path) => `<li><button type="button" class="tk-choice${path === v.path ? " on" : ""}" data-act="epic-choose" data-rl="epic-choice" data-path="${esc(path)}">${esc(T.readEpic(v.lay.files, path).title)}<code class="muted-sm">${esc(path)}</code></button></li>`).join("");
+      out.push(`<section class="side-sec"><h3 class="side-h">Epics on the branch ${start}</h3><ul class="side-list">${rows}</ul></section>`);
+    }
+    if (!v.board) return out.join("");
+    const project = v.board.epic.project;
+    const others = project && S.listing ? S.listing.reviews.filter((r) => r.project === project && r.state === "open" && !(r.repo === S.repo && r.number === S.number)) : [];
+    if (project) {
+      const rows = others.map((r) => `<li><a class="tk-review" href="${reviewUrl(r.repo, r.number)}"><span>${esc(r.title)} <span class="muted">#${r.number}</span></span><span class="muted-sm">${esc(r.repo)}, ${r.turn === "you" ? "your turn" : "waiting on agent"}</span></a></li>`).join("");
+      out.push(`<section class="side-sec"><h3 class="side-h">Other open reviews of ${projectChip(project)}</h3>${rows ? `<ul class="side-list">${rows}</ul>` : '<p class="side-p">None.</p>'}</section>`);
+    }
+    const count = (state) => v.board.tasks.filter((t) => t.state === state).length;
+    const unread = v.board.tasks.filter((t) => !t.state).length;
+    const counts = T.STATES.map((s) => `<div class="side-row"><span class="tk-count"><i class="tk-dot s-${STATE_CLS[s]}"></i>${s}</span><b>${count(s)}</b></div>`).join("") + (unread ? `<div class="side-row"><span class="tk-count"><i class="tk-dot s-bad"></i>no readable state</span><b>${unread}</b></div>` : "");
+    out.push(`<section class="side-sec"><h3 class="side-h">Tasks by state</h3>${counts}</section>`);
+    if (v.board.others.length) out.push(`<section class="side-sec"><h3 class="side-h">Task files that are no task of this epic</h3><ul class="tk-others">${v.board.others.map(otherTaskHtml).join("")}</ul></section>`);
+    return out.join("");
+  }
+
+  function taskPanelHtml(v, path) {
+    const t = taskOf(v, path);
+    const p = esc(path);
+    const can = canChangeTasks();
+    const head = `<header class="tk-phead"><code class="path" title="${p}">${p}</code>${waitingHtml(v.lay, path)}<span class="grow"></span><button type="button" class="icon-btn" data-act="task-close" title="Close">${I.x}</button></header>`;
+    let card;
+    if (!t.header.ok) card = `<div class="notice fail tk-wrong"><b>${t.header.present ? "redline cannot read this header, so its controls are off." : "This file has no header, so it has no state."}</b>${problemsHtml(t.problems)}${can ? "Edit text can repair it." : ""}</div>`;
+    else {
+      const states = T.STATES.map((s) => `<button type="button" class="s-${STATE_CLS[s]}${t.state === s ? " on" : ""}" data-act="task-set-state" data-rl="panel-state" data-state="${s}" data-path="${p}"${can ? "" : " disabled"}>${s}</button>`).join("");
+      const waits = t.waits
+        .map((w) => {
+          const other = w.path && taskOf(v, w.path);
+          const label = other ? `<i class="tk-dot s-${other.state ? STATE_CLS[other.state] : "bad"}" title="${esc(other.state || "no readable state")}"></i><button type="button" class="link" data-act="task-open" data-path="${esc(w.path)}">${esc(other.title)}</button>` : esc(w.raw);
+          const drop = can ? `<button type="button" data-act="task-wait-remove" data-rl="wait-remove" data-path="${esc(w.path || w.raw)}" data-task="${p}" data-raw="${esc(w.raw)}" title="No longer wait for it">${I.x}</button>` : "";
+          return `<span class="tk-chip${other ? "" : " bad"}">${label}${drop}</span>`;
+        })
+        .join("");
+      const requests = t.requests.map((r) => `<span class="tk-chip${r.ok ? "" : " bad"}">${r.ok ? requestLink(r.raw) : esc(r.raw)}${can ? `<button type="button" data-act="task-pr-remove" data-rl="pr-remove" data-pr="${esc(r.raw)}" data-path="${p}" title="Remove it">${I.x}</button>` : ""}</span>`).join("");
+      const more = can ? `<button type="button" class="btn xs" data-act="task-wait-menu" data-rl="wait-add" data-path="${p}">${I.plus}Add</button>` : "";
+      const field = can ? `<input type="text" class="tk-in" data-rl="pr-input" data-path="${p}" placeholder="owner/repo#N, then Enter" spellcheck="false" autocomplete="off">` : "";
+      const unknown = t.unknown.map((f) => `<tr><th>${esc(f.key)}</th><td>${esc(f.text)}<span class="tk-kept">not a field redline knows: shown, and kept as written</span></td></tr>`).join("");
+      const none = '<span class="muted">none</span>';
+      card = `<table class="tk-card"><tbody><tr><th>State</th><td><div class="seg tk-states">${states}</div></td></tr><tr><th>Waits for</th><td><div class="tk-chips">${waits || (can ? "" : none)}${more}</div></td></tr><tr><th>Pull requests</th><td><div class="tk-chips">${requests || (can ? "" : none)}${field}</div></td></tr>${unknown}</tbody></table>${t.problems.length ? `<div class="notice tk-wrong">${problemsHtml(t.problems)}</div>` : ""}`;
+    }
+    const tools = can ? `<footer class="tk-pfoot"><button type="button" class="btn sm" data-act="task-edit-text" data-rl="task-edit" data-path="${p}">${I.pencil}Edit text</button><button type="button" class="btn sm danger" data-act="task-delete-open" data-rl="task-delete" data-path="${p}">Delete task</button></footer>` : "";
+    return `${head}<div class="tk-pbody" data-keep="task-panel">${card}<div class="rl-md tk-ptext">${R.renderMarkdownPlain(t.text, path, { boxes: can, noHeader: true })}</div></div>${tools}`;
+  }
+
+  function taskMenuHtml(v) {
+    const m = S.tmenu;
+    if (!m || !canChangeTasks()) return "";
+    const style = `left:${Math.max(8, Math.min(m.x, window.innerWidth - 340))}px;top:${Math.max(8, Math.min(m.y, window.innerHeight - 280))}px`;
+    const t = taskOf(v, m.path);
+    if (!t) return "";
+    const p = esc(m.path);
+    if (m.kind === "state") {
+      const items = T.STATES.map((s) => `<button type="button" class="tk-mi${t.state === s ? " on" : ""}" data-act="task-set-state" data-rl="state-choice" data-state="${s}" data-path="${p}"><i class="tk-dot s-${STATE_CLS[s]}"></i>${s}</button>`).join("");
+      return `<div class="tk-menu" style="${style}"><div class="tk-cap">The state, in the task's header</div>${items}</div>`;
+    }
+    const has = new Set(t.waits.map((w) => w.path));
+    const from = v.board ? v.board.tasks.filter((o) => !o.missing) : Array.from(v.lay.files.keys()).filter(T.isTask).map((o) => taskOf(v, o));
+    const items = from.filter((o) => o.path !== m.path && !has.has(o.path)).map((o) => `<button type="button" class="tk-mi" data-act="task-wait-add" data-rl="wait-choice" data-path="${esc(o.path)}" data-task="${p}" data-find="${esc(o.title.toLowerCase())}">${statePill(o, true)}<span>${esc(o.title)}</span></button>`).join("");
+    return `<div class="tk-menu wide" style="${style}"><input type="text" class="tk-find" data-rl="wait-find" placeholder="Find a task" autocomplete="off"><div class="tk-mlist">${items || '<div class="tk-cap">No other task to wait for.</div>'}</div></div>`;
+  }
+
+  function renderTasks() {
+    const body = document.getElementById("body");
+    const v = tasksNow();
+    if (S.task && !v.lay.files.has(S.task)) S.task = null;
+    const failed = S.tasks && S.tasks.error ? `<p class="notice fail" data-rl="tasks-unread">The epic and task files could not be read, so nothing can be changed here until they are: ${esc(S.tasks.error)}. The page tries again by itself.</p>` : "";
+    const main = v.board ? epicCardHtml(v) : failed ? "" : noEpicHtml(v);
+    const panel = S.task ? `<aside class="tk-panel" data-rl="task-panel" data-path="${esc(S.task)}">${taskPanelHtml(v, S.task)}</aside>` : "";
+    body.innerHTML = `<div class="tk${panel ? " with-panel" : ""}"><div class="ov" id="ov"><div class="ov-grid"><div class="ov-main">${failed}${main}</div><aside class="ov-side">${tasksSideHtml(v)}</aside></div></div>${panel}</div><div id="tk-menu">${taskMenuHtml(v)}</div>`;
+    const inner = body.querySelector(".tk-doc");
+    if (inner) {
+      inner.appendChild(epicDoc(v));
+      renderMermaid(inner);
+    }
+  }
+
+  function renderTaskMenu() {
+    const el = document.getElementById("tk-menu");
+    if (el) el.innerHTML = taskMenuHtml(tasksNow());
+  }
+
+  function openTaskMenu(kind, el) {
+    const r = el.getBoundingClientRect();
+    const same = S.tmenu && S.tmenu.kind === kind && S.tmenu.path === el.dataset.path;
+    S.tmenu = same ? null : { kind, path: el.dataset.path, x: r.left, y: r.bottom + 4 };
+    renderTaskMenu();
+    const find = document.querySelector("[data-rl=wait-find]");
+    if (find) find.focus();
+  }
+
+  // Runs one change of the Tasks tab, in its turn after every write and refresh before it. make gets what the tab
+  // shows then and answers the files it changes, in order, as {path, text}, a text of null for a file that goes.
+  // Each becomes an edit built on what the tab shows, on the head it was read at, which replaces the pending edit
+  // that text holds; a file with an edit draft has that draft changed, whatever the mode, as the file editor does.
+  // A file that is back at its text at the head, the empty lines at its end aside, needs no edit, so its draft is
+  // dropped and the pending edit withdrawn. after hears how it ended: with the error, or with none.
+  function changeTasks(make, after) {
+    const mode = modeNow();
+    return queued(async () => {
+      let drafted = mode === "scratch";
+      const sent = [];
+      let failed = null;
+      try {
+        if (!canChangeTasks()) throw new Error(finished() ? `The review is ${S.rv.review.state} and takes no changes.` : "The epic and task files are being read again; try once more.");
+        const v = tasksNow();
+        const steps = [];
+        for (const { path, text } of make(v) || []) {
+          const m = v.lay.marks.get(path) || NO_MARK;
+          const head = v.head.has(path) ? v.head.get(path) : null;
+          const shown = v.lay.files.has(path) ? v.lay.files.get(path) : null;
+          if (text === shown) continue;
+          if (m.taken) throw new Error(takenNote(path));
+          if (text != null && [shown, text].some((t) => t != null && t.includes("\r"))) throw new Error(`${path} has Windows line endings or other carriage returns, which the Tasks tab does not write; Edit text changes such a file.`);
+          if (T.same(text, head)) {
+            if (m.draft) steps.push({ path, run: () => send("DELETE", `/drafts/${encodeURIComponent(m.draft)}`) });
+            for (const id of m.builds) steps.push({ path, run: () => act({ kind: "withdraw", edit: id }, mode) });
+            continue;
+          }
+          const fields = Object.assign({ kind: "edit", path, commit: S.rv.head, text }, m.builds.length ? { replaces: m.builds } : {});
+          if (m.draft) drafted = true;
+          steps.push({ path, run: m.draft ? () => send("PUT", `/drafts/${encodeURIComponent(m.draft)}`, fields) : () => act(fields, mode) });
+        }
+        for (const step of steps) {
+          await step.run();
+          sent.push(step.path);
+        }
+      } catch (err) {
+        failed = sent.length ? new Error(`Only a part of this was saved. ${andList(Array.from(new Set(sent)))} went through; then: ${err.message}`) : err;
+      }
+      S.tmenu = null;
+      let note = failed ? failed.message : sent.length ? (drafted ? "Saved as a draft until Post all." : "Saved as a pending edit, taken in with redline pull.") : null;
+      if (sent.length || failed) {
+        try {
+          await reload();
+        } catch (err) {
+          S.stale = true;
+          if (!failed) note = `Saved, but the page could not refresh: ${err.message}`;
+        }
+      }
+      if (after) after(failed);
+      rerender();
+      if (note) toast(note);
+    });
+  }
+
+  const takenNote = (path) => `redline pull took your last change of ${path} into the worktree, and it is not committed yet; the page changes the file again once it is.`;
+  const shownText = (v, path) => (v.lay.files.has(path) ? v.lay.files.get(path) : undefined);
+
+  function changeTaskFile(path, change) {
+    return changeTasks((v) => {
+      const text = shownText(v, path);
+      if (text === undefined) throw new Error(`${path} is no longer among the files the tab shows.`);
+      const next = change(text);
+      return next == null ? [] : [{ path, text: next }];
+    });
+  }
+
+  function changeEpic(change, after) {
+    return changeTasks((v) => {
+      const next = v.board ? change(v.board.epic) : null;
+      return next == null ? [] : [{ path: v.board.epic.path, text: next }];
+    }, after);
+  }
+
+  function stepTask(path, by) {
+    changeEpic((epic) => {
+      const group = T.siblings(epic, path);
+      const at = group.findIndex((it) => it.path === path);
+      const to = at + by;
+      if (at < 0 || to < 0 || to >= group.length) return null;
+      return T.moveItem(epic, path, by < 0 ? group[to].path : to + 1 < group.length ? group[to + 1].path : null);
+    });
+  }
+
+  function dropTask(task, onto) {
+    if (task === onto) return;
+    changeEpic((epic) => {
+      const group = T.siblings(epic, task);
+      const from = group.findIndex((it) => it.path === task);
+      const to = group.findIndex((it) => it.path === onto);
+      if (from < 0 || to < 0) {
+        toast("A task moves within its own list; another list takes it through Edit text.");
+        return null;
+      }
+      return T.moveItem(epic, task, from < to ? (to + 1 < group.length ? group[to + 1].path : null) : onto);
+    });
+  }
+
+  const UNWRITABLE = "names a file of the repo with letters, digits, dots, hyphens, underscores and slashes only";
+
+  function newTaskPreview(d, v) {
+    const title = d.title.trim();
+    if (!v.board || v.board.epic.path !== d.epic) return { error: "The epic is gone." };
+    if (!title) return { error: "Type a title." };
+    if (!T.isTask(d.path) || !T.writable(d.path)) return { error: `The file's path ends in .task.md and ${UNWRITABLE}.` };
+    if (v.board.by.has(d.path)) return { error: `${d.path} is a task of this epic already.` };
+    try {
+      return { file: v.lay.files.has(d.path) ? null : T.newTask(title), epic: T.addItem(v.board.epic, title, d.path), line: T.itemLine(v.board.epic, title, d.path) };
+    } catch (err) {
+      return { error: err.message };
+    }
+  }
+
+  function newEpicPreview(d, v) {
+    const title = d.title.trim();
+    const project = d.project.trim();
+    if (!T.isEpic(d.path) || !T.writable(d.path)) return { error: `The file's path ends in .epic.md and ${UNWRITABLE}.` };
+    if (v.lay.files.has(d.path)) return { error: `${d.path} exists already.` };
+    if (!title) return { error: "Type a title." };
+    if (project && (!T.PROJECT.test(project) || project.length > 64)) return { error: "A project name is lowercase letters and digits in words joined by single hyphens." };
+    return { file: T.newEpic(title, project) };
+  }
+
+  const dialogPreview = (d) => (d.kind === "task-new" ? newTaskPreview(d, tasksNow()) : newEpicPreview(d, tasksNow()));
+
+  const fileLinesHtml = (text) => `<div class="edit-diff">${text.replace(/\n$/, "").split("\n").map((line) => `<div class="rl-sg-line rl-sg-add"><span class="rl-sg-sign">+</span>${esc(line) || " "}</div>`).join("")}</div>`;
+
+  function taskDialogBody(d) {
+    const made = dialogPreview(d);
+    if (made.error) return `<p class="muted" data-rl="new-error">${esc(made.error)}</p>`;
+    const more = d.kind === "task-new" ? `<div class="tk-cap">One line more in <code>${esc(tasksNow().path)}</code></div>${fileLinesHtml(made.line)}` : "";
+    const file = made.file == null ? `<div class="tk-cap" data-rl="new-existing">The file <code>${esc(d.path)}</code> exists and stays as it is; the epic lists it.</div>` : `<div class="tk-cap">New file <code>${esc(d.path)}</code></div>${fileLinesHtml(made.file)}`;
+    return `${file}${more}`;
+  }
+
+  const summaryPreview = (d) => (d.text.trim() ? `<div class="rl-md">${R.renderMarkdownPlain(d.text, tasksNow().path, { part: true })}</div>` : '<p class="muted">Nothing to preview.</p>');
+
+  function taskDialogHtml() {
+    const d = S.tdialog;
+    const frame = (hook, title, body, foot, wide) => `<div class="modal-back" data-act="modal-bg"><div class="modal${wide ? " wide tk-short" : ""}" role="dialog" aria-modal="true" aria-label="${esc(title)}" data-rl="${hook}"><header class="modal-head"><h2>${esc(title)}</h2><button type="button" class="icon-btn" data-act="modal-close" title="Close">${I.x}</button></header>${body}<footer class="modal-foot">${foot}</footer></div></div>`;
+    const cancel = '<button type="button" class="btn" data-act="modal-close">Cancel</button>';
+    const how = modeNow() === "scratch" ? "Save draft" : "Save edit";
+    const refused = d.error ? `<p class="notice fail" data-rl="dialog-error">${esc(d.error)}</p>` : "";
+    const off = d.sending ? " disabled" : "";
+    const held = d.sending ? " readonly" : "";
+    const input = (hook, value) => `<input type="text" class="base-input" data-rl="${hook}" value="${esc(value)}" spellcheck="false" autocomplete="off"${held}>`;
+    if (d.kind === "task-new") {
+      const ok = !dialogPreview(d).error && !d.sending;
+      const body = `<div class="modal-body">${refused}<div class="fld">Title</div>${input("new-title", d.title)}<div class="fld">File <span class="muted">beside the epic's last task unless you change it</span></div>${input("new-path", d.path)}<div class="fld">What it writes</div><div id="tk-preview">${taskDialogBody(d)}</div></div>`;
+      return frame("new-task", "Add a task", body, `<span class="cmp-hint">It starts as todo with its title only.</span><span class="grow"></span>${cancel}<button type="button" class="btn primary" data-act="task-new-confirm" data-rl="new-confirm"${ok ? "" : " disabled"}>${how}</button>`);
+    }
+    if (d.kind === "epic-new") {
+      const ok = !dialogPreview(d).error && !d.sending;
+      const body = `<div class="modal-body">${refused}<div class="fld">File <span class="muted">its name ends in .epic.md</span></div>${input("new-path", d.path)}<div class="fld">Title</div>${input("new-title", d.title)}<div class="fld">Project <span class="muted">optional: the name that groups reviews across repos</span></div>${input("new-project", d.project)}<div class="fld">What it writes</div><div id="tk-preview">${taskDialogBody(d)}</div></div>`;
+      return frame("new-epic", "New epic", body, `<span class="grow"></span>${cancel}<button type="button" class="btn primary" data-act="epic-new-confirm" data-rl="new-confirm"${ok ? "" : " disabled"}>${how}</button>`);
+    }
+    const t = taskOf(tasksNow(), d.path);
+    const name = t ? t.title : d.path;
+    if (d.kind === "task-summary") {
+      const preview = summaryPreview(d);
+      const body = `<div class="modal-body fill"><div class="editor"><div class="de-col"><div class="de-cap">Summary, in Markdown</div><textarea class="cmp-text mono de-text" data-rl="summary-text" spellcheck="false" placeholder="A few lines about the task, for someone reading the epic."${held}>${esc(d.text)}</textarea></div><div class="de-col"><div class="de-cap">Preview</div><div class="de-preview prose" id="tk-preview">${preview}</div></div></div></div>`;
+      return frame("summary-editor", `Summary of ${name}`, body, `<span class="cmp-hint">Written into the epic, indented under the task's line; the task file does not change.</span><span class="grow"></span>${cancel}${refused ? `<span class="cmp-hint" data-rl="dialog-error">${esc(d.error)}</span>` : ""}<button type="button" class="btn primary" data-act="task-summary-save" data-rl="summary-save"${off}>${how}</button>`, true);
+    }
+    const v = tasksNow();
+    const every = v.board ? v.board.tasks.filter((o) => !o.missing).concat(v.board.others) : Array.from(v.lay.files.keys()).filter(T.isTask).sort().map((path) => taskOf(v, path));
+    const waiting = every.filter((o) => o.waits.some((w) => w.path === d.path));
+    const inside = v.board ? T.nested(v.board.epic, d.path) : [];
+    const note =
+      (waiting.length ? `<p class="notice">${esc(andList(waiting.map((o) => o.title)))} ${waiting.length === 1 ? "waits" : "wait"} for it and will say so until that is changed there.</p>` : "") +
+      (inside.length ? `<p class="notice" data-rl="delete-nested">Its item holds ${inside.length === 1 ? "a task item" : "task items"} of its own: ${esc(andList(inside.map((it) => it.title)))}. ${inside.length === 1 ? "It leaves" : "They leave"} the epic with it, and ${inside.length === 1 ? "its file stays" : "their files stay"}.</p>` : "");
+    const body = `<div class="modal-body">${refused}<p>This removes <code>${esc(d.path)}</code> and takes its item, with its summary, out of the epic. To stop work on a task and keep its text, set it to cancelled.</p>${note}</div>`;
+    return frame("delete-task", `Delete the task ${name}`, body, `<span class="grow"></span>${cancel}<button type="button" class="btn primary" data-act="task-delete-confirm" data-rl="delete-confirm"${off}>${modeNow() === "scratch" ? "Delete, as a draft" : "Delete"}</button>`);
+  }
+
+  function openTaskDialog(d, focus) {
+    S.tdialog = d;
+    S.modal = "tasks";
+    S.tmenu = null;
+    renderModal();
+    const field = document.querySelector(`#overlay [data-rl=${focus}]`);
+    if (field) field.focus();
+    if (field && field.setSelectionRange) field.setSelectionRange(field.value.length, field.value.length);
+  }
+
+  function syncTaskDialog() {
+    const d = S.tdialog;
+    const preview = document.getElementById("tk-preview");
+    if (!d || !preview) return;
+    if (d.kind === "task-summary") preview.innerHTML = summaryPreview(d);
+    else {
+      preview.innerHTML = taskDialogBody(d);
+      const go = document.querySelector("#overlay [data-rl=new-confirm]");
+      if (go) go.disabled = !!dialogPreview(d).error || !!d.sending;
+    }
+  }
+
+  // A dialog stays open, with what was typed in it, until its change has landed; a refused change says why in it.
+  function sendDialog(make, landed) {
+    const d = S.tdialog;
+    if (!d || d.sending) return;
+    d.sending = true;
+    d.error = null;
+    renderModal();
+    // What a change does when it ends concerns its own dialog alone: one dismissed meanwhile stays dismissed.
+    changeTasks(make, (err) => {
+      d.sending = false;
+      d.error = err ? err.message : null;
+      if (!err && landed) landed();
+      if (S.tdialog !== d || err) return;
+      S.tdialog = null;
+      if (S.modal === "tasks") S.modal = null;
+    });
+  }
+
+  function confirmNewTask() {
+    const d = S.tdialog;
+    if (!d || d.kind !== "task-new" || dialogPreview(d).error) return;
+    sendDialog((v) => {
+      const made = newTaskPreview(d, v);
+      if (made.error) throw new Error(made.error);
+      return [...(made.file == null ? [] : [{ path: d.path, text: made.file }]), { path: v.board.epic.path, text: made.epic }];
+    });
+  }
+
+  function confirmNewEpic() {
+    const d = S.tdialog;
+    if (!d || d.kind !== "epic-new" || dialogPreview(d).error) return;
+    S.epic = d.path;
+    sendDialog((v) => {
+      const made = newEpicPreview(d, v);
+      if (made.error) throw new Error(made.error);
+      return [{ path: d.path, text: made.file }];
+    });
+  }
+
+  function showTaskFile(path) {
+    const v = tasksNow();
+    if (!v.lay.files.has(path)) return false;
+    if (T.isEpic(path)) S.epic = path;
+    else S.task = path;
+    S.modal = null;
+    S.tmenu = null;
+    if (S.tab !== "tasks") switchTab("tasks");
+    else rerender();
+    return true;
+  }
+
   const ACT = {
     tab: (el) => switchTab(el.dataset.tab),
+    "task-open": (el) => showTaskFile(el.dataset.path),
+    "task-close": () => {
+      S.task = null;
+      rerender();
+    },
+    "epic-choose": (el) => {
+      S.epic = el.dataset.path;
+      S.task = null;
+      rerender();
+    },
+    "task-state-menu": (el) => openTaskMenu("state", el),
+    "task-wait-menu": (el) => openTaskMenu("wait", el),
+    "task-set-state": (el) => changeTaskFile(el.dataset.path, (text) => T.setValue(text, "state", el.dataset.state)),
+    "task-wait-add": (el) => changeTaskFile(el.dataset.task, (text) => T.changeList(text, "waits-for", T.relPath(el.dataset.task, el.dataset.path), true)),
+    "task-wait-remove": (el) => changeTaskFile(el.dataset.task, (text) => T.changeList(text, "waits-for", el.dataset.raw, false)),
+    "task-pr-remove": (el) => changeTaskFile(el.dataset.path, (text) => T.changeList(text, "pull-requests", el.dataset.pr, false)),
+    tick: (el) => {
+      const line = Number(el.dataset.line);
+      const checked = el.checked;
+      const shown = shownText(tasksNow(), el.dataset.path);
+      changeTaskFile(el.dataset.path, (text) => {
+        const next = T.tick(text, line, checked, shown === undefined ? null : shown);
+        if (next == null) toast("The file changed before the box could be ticked; tick it again.");
+        return next;
+      });
+    },
+    "task-up": (el) => stepTask(el.dataset.path, -1),
+    "task-down": (el) => stepTask(el.dataset.path, 1),
+    "task-summary-open": (el) => {
+      const t = taskOf(tasksNow(), el.dataset.path);
+      const v = tasksNow();
+      if (v.board) openTaskDialog({ kind: "task-summary", epic: v.board.epic.path, path: el.dataset.path, text: t && t.item ? t.item.summary : "" }, "summary-text");
+    },
+    "task-summary-save": () => {
+      const d = S.tdialog;
+      if (!d || d.kind !== "task-summary") return;
+      sendDialog((v) => {
+        if (!v.board || v.board.epic.path !== d.epic || !v.board.by.has(d.path)) throw new Error("The task is no longer a task of this epic, so the summary has no place to go.");
+        return [{ path: v.board.epic.path, text: T.setSummary(v.board.epic, d.path, d.text) }].filter((c) => c.text != null);
+      });
+    },
+    "task-new-confirm": () => confirmNewTask(),
+    "epic-new-open": () => openTaskDialog({ kind: "epic-new", path: "", title: "", project: S.rv.review.project || "" }, "new-path"),
+    "epic-new-confirm": () => confirmNewEpic(),
+    "task-delete-open": (el) => {
+      const v = tasksNow();
+      openTaskDialog({ kind: "task-delete", epic: v.board ? v.board.epic.path : null, path: el.dataset.path }, "delete-confirm");
+    },
+    "task-delete-confirm": () => {
+      const d = S.tdialog;
+      if (!d || d.kind !== "task-delete") return;
+      sendDialog(
+        (v) => {
+          if ((v.board ? v.board.epic.path : null) !== d.epic) throw new Error("The epic shown is no longer the one this was opened on; close this and delete the task from the epic shown now.");
+          const epic = v.board && v.board.by.has(d.path) ? [{ path: v.board.epic.path, text: T.removeItem(v.board.epic, d.path) }] : [];
+          if (!epic.length && !v.lay.files.has(d.path)) throw new Error(`${d.path} is gone from the branch already.`);
+          return [...epic, { path: d.path, text: null }];
+        },
+        () => {
+          if (S.task === d.path) S.task = null;
+        },
+      );
+    },
+    "task-edit-text": (el) => openFileEditor(el.dataset.path),
+
     "toggle-switcher": () => {
       S.menu = S.menu === "switcher" ? null : "switcher";
       renderChrome();
@@ -2677,6 +3294,7 @@
       focusComposer("summary");
     },
     "modal-close": () => {
+      if (S.modal === "tasks") S.tdialog = null;
       S.modal = null;
       renderModal();
     },
@@ -2705,6 +3323,10 @@
     if (S.menu && !["toggle-switcher", "toggle-commits", "toggle-project"].includes(act) && !e.target.closest(".menu")) {
       S.menu = null;
       renderChrome();
+    }
+    if (S.tmenu && !["task-state-menu", "task-wait-menu"].includes(act) && !e.target.closest(".tk-menu")) {
+      S.tmenu = null;
+      renderTaskMenu();
     }
     if (act && ACT[act]) {
       ACT[act](el, e);
@@ -2765,6 +3387,29 @@
       S.projectText = e.target.value;
       return;
     }
+    const hook = e.target.dataset ? e.target.dataset.rl : null;
+    if (hook === "wait-find") {
+      const q = e.target.value.trim().toLowerCase();
+      for (const item of document.querySelectorAll("[data-rl=wait-choice]")) item.hidden = !!q && !item.dataset.find.includes(q);
+      return;
+    }
+    if (S.tdialog && ["new-title", "new-path", "new-project", "summary-text"].includes(hook)) {
+      const d = S.tdialog;
+      if (hook === "new-title") {
+        d.title = e.target.value;
+        const v = tasksNow();
+        if (d.kind === "task-new" && !d.pathTyped && v.board) {
+          d.path = T.taskPathFor(v.board.epic, d.title);
+          document.querySelector("#overlay [data-rl=new-path]").value = d.path;
+        }
+      } else if (hook === "new-path") {
+        d.path = e.target.value.trim();
+        d.pathTyped = true;
+      } else if (hook === "new-project") d.project = e.target.value;
+      else d.text = e.target.value;
+      syncTaskDialog();
+      return;
+    }
     if (e.target.matches && e.target.matches("[data-rl=base-input]")) {
       S.baseText = e.target.value;
       const go = document.querySelector("[data-rl=base-confirm]");
@@ -2785,7 +3430,10 @@
       else if (S.menu) {
         S.menu = null;
         renderChrome();
-      }
+      } else if (S.tmenu) {
+        S.tmenu = null;
+        renderTaskMenu();
+      } else if (S.task && S.tab === "tasks") ACT["task-close"]();
       return;
     }
     if (!S.rv) return;
@@ -2793,6 +3441,11 @@
     if (typing && e.key === "Enter" && e.target.matches("[data-rl=base-input]")) {
       e.preventDefault();
       changeBase();
+      return;
+    }
+    if (typing && e.key === "Enter" && e.target.dataset.rl in ENTER) {
+      e.preventDefault();
+      ENTER[e.target.dataset.rl](e.target);
       return;
     }
     if (typing) {
@@ -2809,6 +3462,67 @@
     if (!m) return;
     e.preventDefault();
     navigate(m[0], m[1]);
+  });
+
+  // What Enter does in a field of the Tasks tab.
+  const ENTER = {
+    "add-task": (el) => {
+      const v = tasksNow();
+      const title = el.value.trim();
+      if (!title || !v.board) return;
+      el.value = "";
+      openTaskDialog({ kind: "task-new", epic: v.board.epic.path, title, path: T.taskPathFor(v.board.epic, title), pathTyped: false }, "new-title");
+    },
+    "new-title": () => (S.tdialog && S.tdialog.kind === "task-new" ? confirmNewTask() : confirmNewEpic()),
+    "new-path": () => (S.tdialog && S.tdialog.kind === "task-new" ? confirmNewTask() : confirmNewEpic()),
+    "new-project": () => confirmNewEpic(),
+    "pr-input": (el) => {
+      const ref = el.value.trim();
+      if (!T.PULL_REQUEST.test(ref)) {
+        toast("A pull request is written as owner/repo#N.");
+        return;
+      }
+      const t = taskOf(tasksNow(), el.dataset.path);
+      if (t && t.requests.some((r) => r.raw === ref)) {
+        toast(`${ref} is listed already.`);
+        return;
+      }
+      el.value = "";
+      changeTaskFile(el.dataset.path, (text) => T.changeList(text, "pull-requests", ref, true));
+    },
+    "wait-find": () => {
+      const first = Array.from(document.querySelectorAll("[data-rl=wait-choice]")).find((item) => !item.hidden);
+      if (first) first.click();
+    },
+  };
+
+  const taskItem = (target) => (target.closest ? target.closest("[data-rl=task-item]") : null);
+  document.addEventListener("dragstart", (e) => {
+    const item = taskItem(e.target);
+    if (!item || !item.draggable) return;
+    S.drag = item.dataset.task;
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", S.drag);
+    item.classList.add("dragging");
+  });
+  document.addEventListener("dragover", (e) => {
+    const item = S.drag && taskItem(e.target);
+    if (!item) return;
+    e.preventDefault();
+    for (const el of document.querySelectorAll(".tk-item.over")) if (el !== item) el.classList.remove("over");
+    item.classList.add("over");
+  });
+  document.addEventListener("dragend", () => {
+    S.drag = null;
+    for (const el of document.querySelectorAll(".tk-item.over, .tk-item.dragging")) el.classList.remove("over", "dragging");
+  });
+  document.addEventListener("drop", (e) => {
+    const item = S.drag && taskItem(e.target);
+    if (!item) return;
+    e.preventDefault();
+    const task = S.drag;
+    S.drag = null;
+    dropTask(task, item.dataset.task);
   });
 
   window.addEventListener("resize", () => document.querySelectorAll("[data-rl=file]").forEach(sizeSplit));
@@ -2838,7 +3552,7 @@
     }
   }
 
-  const shownState = () => JSON.stringify([S.seen, S.files.map((f) => f.error || null)]);
+  const shownState = () => JSON.stringify([S.seen, S.files.map((f) => f.error || null), S.tasks && [S.tasks.head, S.tasks.error || null]]);
 
   async function recover() {
     try {

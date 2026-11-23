@@ -21,7 +21,7 @@ from itertools import pairwise, takewhile
 from pathlib import Path, PurePosixPath
 from typing import IO
 
-from redline import git
+from redline import git, tasks
 
 REF_PREFIX = "refs/redline/"
 WEBUSER = "redline.webuser"
@@ -49,12 +49,16 @@ FIELDS = {
     "withdraw": {"edit"},
     "describe": {"text"},
 }
+OPTIONAL = {"edit": {"replaces"}}
 JS_SPACE = " \t\n\v\f\r\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
 FENCE = re.compile(r"(`{3,}|~{3,})(.*)")
 RULE = re.compile(r"([*_-])(?:[ \t]*\1){2,}[ \t]*")
 MARKER = re.compile(r"(?:[-+*]|(\d{1,9})[.)])(?=[ \t]|$)")
 HEADING = re.compile(r"#{1,6}(?=[ \t]|$)")
 PROJECT = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+# A folder name that git reads as .git and keeps no file in: .git or its short name on Windows, in any case, with
+# dots and spaces after it, or a colon and anything.
+GIT_FOLDER = re.compile(r"(?:\.git|git~1)[. ]*(?::.*)?", re.IGNORECASE | re.ASCII | re.DOTALL)
 PROJECT_LENGTH = 64
 
 LANGUAGES = {
@@ -299,11 +303,13 @@ class Snapshot:
         return {tid: parse_events(self.files[thread_file(tid)]) for tid in sorted(ids_under(self.files, "threads/", ".jsonl"))}
 
     def edits(self) -> list[dict]:
-        """Every edit, its record and its patch."""
-        return [
-            {"id": eid, **json.loads(self.files[f"edits/{eid}.json"]), "patch": self.files.get(f"edits/{eid}.patch", b"").decode(errors="replace")}
+        """Every edit, its record and its patch, in the order they were made. An edit recorded before edits could
+        add or remove a file changes one, and one recorded before edits were numbered comes first."""
+        found = [
+            {"id": eid, "change": "edit", "seq": 0, **json.loads(self.files[f"edits/{eid}.json"]), "patch": self.files.get(f"edits/{eid}.patch", b"").decode(errors="replace")}
             for eid in sorted(ids_under(self.files, "edits/", ".json"))
         ]
+        return sorted(found, key=lambda edit: edit["seq"])
 
 
 def snapshot(git_dir: Path, commit: str) -> Snapshot:
@@ -653,24 +659,75 @@ def anchor_of(value: object) -> dict:
     return on | {"side": side, "startLine": start, "endLine": end, "commit": commit_of(value["commit"])}
 
 
+def pulled_under(files: Mapping[str, bytes], eid: str) -> str | None:
+    """The edit that pull took in among an edit and the edits that replaced it in turn, None when there is none: a
+    text built on the edit holds a change that is in the worktree by then."""
+    seen: set[str] = set()
+    at: str | None = eid
+    while at and at not in seen and f"edits/{at}.json" in files:
+        seen.add(at)
+        record = edit_record(files, at)
+        if record["state"] == "taken":
+            return at
+        at = record.get("replacedBy")
+    return None
+
+
+def commit_over_pulled(git_dir: Path, current: Snapshot, files: Mapping[str, bytes], action: dict, pulled: Mapping[str, str]) -> str:
+    """The commit an edit is made on when its text was built on an edit that pull took in meanwhile: the branch
+    head, once the head holds the file as that edit left it, so that the new edit is the change from there, as
+    Evert saw it. Made on its own commit it would say something else at the next pull. Until the head holds it, and
+    when the file is something else by now, the edit is refused: rule 23. pulled maps each edit the action replaces
+    to the pulled edit under it."""
+    path = action["path"]
+    head = span(git_dir, current.review).head
+    if head is None:
+        raise Refused(f"the branch of this review is gone, so {path} takes no edit")
+    at_head = git.files_at(git_dir, head, [path])[path]
+    for replaced, taken in pulled.items():
+        left = None if edit_record(files, taken).get("change") == "remove" else files.get(f"edits/{taken}.text", False)
+        if taken == replaced and at_head is not False and left is not False and at_head == left:
+            continue
+        if taken == replaced and awaits_commit(edit_record(files, taken), at_head, files.get(f"edits/{taken}.base"), head):
+            raise Refused(f"this change of {path} was built on edit {taken}, which redline pull took in and the branch does not hold yet; it can be posted once that edit is committed")
+        which = f"edit {replaced}" if taken == replaced else f"edit {replaced}, replaced since by edit {taken}"
+        raise Refused(f"this change of {path} was built on {which}, which redline pull took in, and the branch does not hold the file as that edit left it; drop it and make the change again")
+    return head
+
+
+def replaces_of(value: object) -> list[str]:
+    if not isinstance(value, list):
+        raise Malformed("replaces is a list of edit ids")
+    found = [edit_of(item) for item in value]
+    if len(set(found)) != len(found):
+        raise Malformed("replaces names an edit twice")
+    return found
+
+
 def action_of(data: object) -> dict:
-    """The action a request or a draft names, checked for its shape: a kind, and exactly that kind's fields."""
+    """The action a request or a draft names, checked for its shape: a kind, that kind's fields, and of the fields
+    it may also take those that are given. An edit's text is None for a file that goes."""
     if not isinstance(data, dict) or not isinstance(data.get("kind"), str) or data["kind"] not in FIELDS:
         raise Malformed(f"an action's kind is one of {', '.join(FIELDS)}")
     kind = data["kind"]
-    if set(data) - {"kind"} != FIELDS[kind]:
-        raise Malformed(f"a {kind} action takes {', '.join(sorted(FIELDS[kind]))}")
+    given = set(data) - {"kind"}
+    if not FIELDS[kind] <= given <= FIELDS[kind] | OPTIONAL.get(kind, set()):
+        may = f", and may take {', '.join(sorted(OPTIONAL[kind]))}" if kind in OPTIONAL else ""
+        raise Malformed(f"a {kind} action takes {', '.join(sorted(FIELDS[kind]))}{may}")
     parse: dict[str, Callable[[object], object]] = {
         "anchor": anchor_of,
         "body": body_of,
         "thread": thread_of,
         "path": path_of,
         "commit": commit_of,
-        "text": lambda value: text_of(value, "text"),
+        "text": lambda value: None if value is None and kind == "edit" else text_of(value, "text"),
         "message": index_of,
         "edit": edit_of,
+        "replaces": replaces_of,
     }
-    return {"kind": kind} | {name: parse[name](data[name]) for name in sorted(FIELDS[kind])}
+    action = {"kind": kind} | {name: parse[name](data[name]) for name in sorted(given)}
+    # An edit that replaces none is the edit without the field, so that the two are one action to every check.
+    return {name: value for name, value in action.items() if name != "replaces" or value}
 
 
 def known_thread(files: Mapping[str, bytes], tid: str) -> None:
@@ -693,22 +750,37 @@ def is_text(data: bytes) -> bool:
 
 @dataclass(frozen=True)
 class Edited:
-    """The text file an edit replaces: its mode, its blob and its bytes at the edit's commit."""
+    """The text file an edit replaces: its mode, and its blob and its bytes at the edit's commit, both None for a
+    file the edit adds."""
 
     mode: str
-    blob: str
-    data: bytes
+    blob: str | None
+    data: bytes | None
 
 
-def edited_file(git_dir: Path, path: str, commit: str, text: str) -> Edited:
-    """The text file at path in commit that an edit replaces with text, which must change it."""
-    entry = git.tree_entry(git_dir, commit, path) if git.object_type(git_dir, commit) == "commit" else None
-    if entry is None or entry[:2] not in (("100644", "blob"), ("100755", "blob")):
+def edited_file(git_dir: Path, path: str, commit: str, text: str | None) -> Edited:
+    """The text file at path in commit that an edit replaces with text, which must change it: rule 22. A path the
+    commit does not hold is a file the edit adds, and a text of None removes the file."""
+    if git.object_type(git_dir, commit) != "commit":
+        raise Malformed(f"{path} is no file of {commit}")
+    entry = git.tree_entry(git_dir, commit, path)
+    if entry is None:
+        if text is None:
+            raise Malformed(f"{commit} has no file {path} to remove")
+        if any(GIT_FOLDER.fullmatch(part) for part in re.split(r"[/\\]", path)):
+            raise Malformed(f"{path} cannot be added: git keeps no file in a folder named .git, or one it reads as that name")
+        folders = path.split("/")[:-1]
+        for depth in range(1, len(folders) + 1):
+            above = git.tree_entry(git_dir, commit, "/".join(folders[:depth]))
+            if above is not None and above[1] != "tree":
+                raise Malformed(f"{path} cannot be added: {'/'.join(folders[:depth])} is a file of {commit}")
+        return Edited("100644", None, None)
+    if entry[:2] not in (("100644", "blob"), ("100755", "blob")):
         raise Malformed(f"{path} is no file of {commit}")
     (old,) = git.read_blobs(git_dir, [entry[2]])
     if old is None or not is_text(old):
         raise Malformed(f"{path} is no text file")
-    if text.encode() == old:
+    if text is not None and text.encode() == old:
         raise Malformed(f"the edit leaves {path} as it is")
     return Edited(entry[0], entry[2], old)
 
@@ -930,16 +1002,20 @@ def admit(git_dir: Path, current: Snapshot, action: dict, known: dict | None = N
         head = span(git_dir, current.review).head
         if head is None or not git.is_ancestor(git_dir, action["commit"], head):
             raise Malformed(f"an edit is made on the branch head or one of its ancestors, and {action['commit']} is neither")
+        for replaced in action.get("replaces", ()):
+            data = current.files.get(f"edits/{replaced}.json")
+            if data is None or json.loads(data)["path"] != action["path"]:
+                raise Malformed(f"{replaced} is no edit of {action['path']} in this review, so an edit of that file cannot replace it")
 
 
 # What the checks of an action read when it is accepted: a draft changed without changing these is not checked again.
-CHECKED = {"apply": ("thread", "message"), "withdraw": ("edit",), "thread": ("anchor",), "edit": ("commit", "path")}
+CHECKED = {"apply": ("thread", "message"), "withdraw": ("edit",), "thread": ("anchor",), "edit": ("commit", "path", "replaces")}
 
 
 def unchanged(known: dict | None, action: dict) -> bool:
     """Whether a draft changed to action keeps everything its checks read when it was accepted."""
     fields = CHECKED.get(action["kind"])
-    return known is not None and fields is not None and known.get("kind") == action["kind"] and all(known.get(f) == action[f] for f in fields)
+    return known is not None and fields is not None and known.get("kind") == action["kind"] and all(known.get(f) == action.get(f) for f in fields)
 
 
 CURRENT = {
@@ -984,13 +1060,34 @@ def write(git_dir: Path, current: Snapshot, files: Mapping[str, bytes], author: 
         record = edit_record(files, action["edit"])
         return ({f"edits/{action['edit']}.json": dump(record | {"state": "withdrawn"})} if record["state"] == "pending" else {}), {}
     if kind == "edit":
-        old = Edited(kept["mode"], git.hash_blob(git_dir, kept["base"].encode()), kept["base"].encode()) if kept else edited_file(git_dir, action["path"], action["commit"], action["text"])
-        patch = git.edit_patch(git_dir, action["path"], old.mode, old.blob, git.hash_blob(git_dir, action["text"].encode()))
+        text = action["text"]
+        commit = action["commit"]
+        pulled = {replaced: taken for replaced in action.get("replaces", ()) if (taken := pulled_under(files, replaced))}
+        if pulled:
+            commit, kept = commit_over_pulled(git_dir, current, files, action, pulled), None
+        if not kept:
+            old = edited_file(git_dir, action["path"], commit, text)
+        elif kept["base"] is None:
+            old = Edited(kept["mode"], None, None)
+        else:
+            old = Edited(kept["mode"], git.hash_blob(git_dir, kept["base"].encode()), kept["base"].encode())
+        patch = git.edit_patch(git_dir, action["path"], old.mode, old.blob, None if text is None else git.hash_blob(git_dir, text.encode()))
         eids = ids_under(files, "edits/", ".json")
         eid = fresh_id(eids)
         seq = 1 + max((json.loads(files[f"edits/{e}.json"]).get("seq", 0) for e in eids), default=0)
-        record = {"author": author, "at": now(), "commit": action["commit"], "path": action["path"], "state": "pending", "seq": seq}
-        return {f"edits/{eid}.json": dump(record), f"edits/{eid}.patch": patch, f"edits/{eid}.base": old.data}, {"edit": eid}
+        change = "add" if old.data is None else "remove" if text is None else "edit"
+        record = {"author": author, "at": now(), "commit": commit, "path": action["path"], "state": "pending", "seq": seq, "change": change}
+        made = {f"edits/{eid}.json": dump(record), f"edits/{eid}.patch": patch}
+        if old.data is not None:
+            made[f"edits/{eid}.base"] = old.data
+        if text is not None:
+            made[f"edits/{eid}.text"] = text.encode()
+        # The new text holds what the edits it replaces changed, so they go when it lands: rule 23.
+        for replaced in action.get("replaces", ()):
+            earlier = edit_record(files, replaced)
+            if earlier["state"] == "pending":
+                made[f"edits/{replaced}.json"] = dump(earlier | {"state": "withdrawn", "replacedBy": eid})
+        return made, {"edit": eid}
     title = title_of(action["text"])
     return {DESCRIPTION: action["text"].encode(), "review.json": dump(json.loads(files["review.json"]) | {"title": title})}, {}
 
@@ -1059,7 +1156,9 @@ def check_draft(git_dir: Path, current: Snapshot, author: str, action: dict, kno
     an applied suggestion's, into git's objects, and says what the draft keeps for Post all."""
     admit(git_dir, current, action, known)
     kept = known[KEPT] if unchanged(known, action) and known is not None and KEPT in known else kept_of(git_dir, current, action)
-    if action["kind"] == "edit" and action["text"].encode() == kept["base"].encode():
+    # An edit built on a pulled edit is made on the branch head, rule 23, so its own commit's file says nothing of it.
+    on_pulled = action["kind"] == "edit" and any(pulled_under(current.files, replaced) for replaced in action.get("replaces", ()))
+    if action["kind"] == "edit" and action["text"] == kept["base"] and not on_pulled:
         raise Malformed(f"the edit leaves {action['path']} as it is")
     if action["kind"] not in ("edit", "apply"):
         write(git_dir, current, current.files, author, action, kept)
@@ -1073,7 +1172,7 @@ def kept_of(git_dir: Path, current: Snapshot, action: dict) -> dict:
         return {"lines": anchored_lines(git_dir, current.commit, action["anchor"])}
     if action["kind"] == "edit":
         old = edited_file(git_dir, action["path"], action["commit"], action["text"])
-        return {"mode": old.mode, "base": old.data.decode()}
+        return {"mode": old.mode, "base": None if old.data is None else old.data.decode()}
     if action["kind"] == "apply":
         edit = suggested_edit(git_dir, current, current.files, action)
         return {"edit": edit} | kept_of(git_dir, current, edit)
@@ -1094,16 +1193,32 @@ def unified(old: str, new: str) -> str:
     return "".join(line if line.endswith("\n") else line + marked for line in difflib.unified_diff(before, after, "a", "b", n=3))
 
 
-def draft_view(draft: dict, description: str, positions: Positions) -> dict:
+def is_current(at_head: bytes | bool | None, base: bytes | None) -> bool:
+    """Whether a path at the branch head, as git.files_at tells it, is still what an edit with that base was made
+    on: the same plain file, or nothing where the edit adds a file."""
+    return at_head is not False and at_head == base
+
+
+def awaits_commit(record: dict, at_head: bytes | bool | None, base: bytes | None, head: str | None) -> bool:
+    """Whether an edit that pull took in is in the worktree and waits for its commit: the file at the branch head
+    is still what the edit was made on, and the head is still the commit pull ran on."""
+    return is_current(at_head, base) and record.get("takenHead") == head
+
+
+def draft_view(draft: dict, description: str, positions: Positions, at_head: Mapping[str, bytes | bool | None]) -> dict:
     """A draft as the page shows it: a drafted thread with where it sits now, and a drafted edit or description
-    with the change it makes, so that what Post all would write is in view."""
+    with the change it makes, so that what Post all would write is in view. A drafted edit also says what it does
+    to its file and whether the file at the branch head is still what the edit was made on: rule 22."""
     shown = public(draft)
     if draft.get("kind") == "thread" and isinstance(draft.get("anchor"), dict):
         return shown | {"position": positions.of(draft["anchor"])} | ({"lines": draft[KEPT]["lines"]} if "lines" in draft.get(KEPT, {}) else {})
     if draft.get("kind") == "describe" and isinstance(draft.get("text"), str):
         return shown | {"patch": unified(description, draft["text"])}
-    if draft.get("kind") == "edit" and isinstance(draft.get("text"), str) and "base" in draft.get(KEPT, {}):
-        return shown | {"patch": unified(draft[KEPT]["base"], draft["text"])}
+    if draft.get("kind") == "edit" and "text" in draft and "base" in draft.get(KEPT, {}):
+        base, text = draft[KEPT]["base"], draft["text"]
+        change = "add" if base is None else "remove" if text is None else "edit"
+        current = is_current(at_head.get(str(draft.get("path")), False), None if base is None else base.encode())
+        return shown | {"patch": unified(base or "", text or ""), "change": change, "current": current}
     return shown
 
 
@@ -1260,7 +1375,7 @@ def take(git_dir: Path, number: int, author: str, eid: str) -> str:
         check_open(current.review, "pull")
         record = edit_record(current.files, eid)
         ends[:] = ["taken" if record["state"] == "pending" else record["state"]]
-        return {f"edits/{eid}.json": dump(record | {"state": "taken"})} if record["state"] == "pending" else {}
+        return {f"edits/{eid}.json": dump(record | {"state": "taken", "takenHead": span(git_dir, current.review).head})} if record["state"] == "pending" else {}
 
     update(git_dir, number, author, "pull", change)
     return ends[0]
@@ -1287,6 +1402,9 @@ def pull(git_dir: Path, worktree: Path, number: int, author: str) -> list[dict]:
         check_open(current.review, "pull")
         edit = edit_record(current.files, eid) | {"id": eid}
         if edit["state"] != "pending":
+            continue
+        if edit.get("change") == "remove" and not git.tracked(top, edit["path"]):
+            outcomes.append(edit | {"outcome": "taken", "state": take(git_dir, number, author, eid)})
             continue
         # The patch names its old side by the blob of edits/<id>.base, so the review keeps what the merge needs.
         applied = git.apply_three_way(top, current.files[f"edits/{eid}.patch"])
@@ -1670,6 +1788,8 @@ def review_view(name: str, number: int, seen_version: str | None = None, seen_he
     before = git.read_blobs(git_dir, [f"{known}:{thread_file(t['id'])}" for t in threads]) if known else [None] * len(threads)
     for thread, data in zip(threads, before, strict=True):
         thread["newEvents"] = len(thread["events"]) - len(parse_events(data))
+    edited = {e["path"] for e in current.edits() if e["state"] in ("pending", "taken")} | {str(d["path"]) for d in drafts if d.get("kind") == "edit"}
+    at_head = git.files_at(git_dir, between.head, sorted(edited))
     return {
         "id": chain[0].sha,
         "review": current.review,
@@ -1683,9 +1803,38 @@ def review_view(name: str, number: int, seen_version: str | None = None, seen_he
         "commits": [{"sha": sha, "subject": subject, "author": author, "at": at, "new": sha in unseen} for sha, subject, author, at in commits],
         "files": changed_files(git_dir, between),
         "threads": threads,
-        "edits": current.edits(),
-        "drafts": [draft_view(d, current.description, positions) for d in drafts],
+        "edits": edits_view(current, at_head, between.head),
+        "drafts": [draft_view(d, current.description, positions, at_head) for d in drafts],
     }
+
+
+def edits_view(current: Snapshot, at_head: Mapping[str, bytes | bool | None], head: str | None) -> list[dict]:
+    """The review's edits for the page: each with the file as it leaves it, when the review holds that, and each
+    pending one and each one that pull took in with whether it is current. A pending edit is current while the file
+    at the branch head is still what it was made on. One that pull took in is current while that holds and the head
+    is still the commit pull ran on: it is in the worktree and waits for its commit. Rules 22 and 29."""
+    edits = current.edits()
+    for edit in edits:
+        after = current.files.get(f"edits/{edit['id']}.text")
+        if edit["change"] == "remove":
+            edit["after"] = None
+        elif after is not None:
+            edit["after"] = after.decode()
+        if edit["state"] in ("pending", "taken"):
+            file, base = at_head.get(edit["path"], False), current.files.get(f"edits/{edit['id']}.base")
+            edit["current"] = is_current(file, base) if edit["state"] == "pending" else awaits_commit(edit, file, base, head)
+    return edits
+
+
+def tasks_view(name: str, number: int) -> dict:
+    """Every epic and task file at the review's branch head, read whole: rule 28. Only plain files that are text."""
+    git_dir = find_repo(name)
+    head = span(git_dir, load(git_dir, number).review).head
+    if head is None:
+        return {"head": None, "files": []}
+    blobs = {path: blob for path, blob in sorted(git.plain_files(git_dir, head).items()) if path.endswith(tasks.SUFFIXES)}
+    contents = git.read_blobs(git_dir, list(blobs.values()))
+    return {"head": head, "files": [{"path": path, "text": data.decode()} for path, data in zip(blobs, contents, strict=True) if data is not None and is_text(data)]}
 
 
 def drafts_digest(drafts: list[dict]) -> str:

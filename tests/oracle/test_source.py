@@ -21,8 +21,10 @@ LAYOUT = [
     "src/redline/page/style.css",
     "src/redline/page/core.js",
     "src/redline/SKILL.md",
+    "src/redline/tasks.py",
+    "src/redline/page/tasks.js",
 ]
-COMMANDS = ["open", "base", "describe", "project", "show", "reply", "resolve", "reopen", "comment", "pull", "wait", "close", "list", "serve", "bundle", "register", "skill"]
+COMMANDS = ["open", "base", "describe", "project", "show", "reply", "resolve", "reopen", "comment", "pull", "wait", "close", "list", "serve", "bundle", "register", "skill", "check"]
 SKIPPED_DIRS = {"__pycache__", ".pytest_cache"}
 STRING_TOKENS = {tokenize.STRING, tokenize.FSTRING_MIDDLE}
 

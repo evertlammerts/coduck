@@ -1,6 +1,6 @@
 ---
 name: redline
-description: Work with Evert's local code reviews in redline, which keeps each review of a branch in a git ref of its repo and shows it to him in a page on the box. Use when Evert asks for his review of a branch in redline, or an effort's instructions say its work is reviewed there; covers opening the review and writing its description, the loop of reading what waits on you, answering and waiting in the background, committing on the branch, taking in his edits with redline pull and committing them, changing the base, and what you never do (merge, push).
+description: Work with Evert's local code reviews in redline, which keeps each review of a branch in a git ref of its repo and shows it to him in a page on the box. Use when Evert asks for his review of a branch in redline, or an effort's instructions say its work is reviewed there; covers opening the review and writing its description, the loop of reading what waits on you, answering and waiting in the background, committing on the branch, taking in his edits with redline pull and committing them, changing the base, writing and checking epic and task files, and what you never do (merge, push).
 ---
 
 # Work with a redline review
@@ -104,8 +104,13 @@ no merge, cherry pick, revert or rebase in progress.
 
 Then commit what it applied with `git commit`, in a message that starts with that name in square brackets, for
 example `[Evert] Shorter troubleshooting paragraph`. Commit at once: an edit counts as taken as soon as pull applies
-it, so Evert can merge, and a merge takes only what is committed on the branch.
+it, so Evert can merge, and a merge takes only what is committed on the branch. Until the commit, the page also
+takes no further change from Evert to a file whose edit you pulled.
 
+- An edit can add a file or remove one, and pull stages it as such. Evert's changes on the review's Tasks tab
+  arrive this way: a new task is a new file and a line more in its epic.
+- A later edit of a file that Evert made on top of an earlier pending one replaces it: the earlier one shows as
+  withdrawn, and only the later one is applied.
 - An edit that clashes with the branch leaves git's conflict markers in the file, counts as taken and ends the
   pull. Resolve the markers, stage the file and commit as above, then pull again for the edits after it.
 - An edit git cannot apply at all stays pending, and pull says why. Tell Evert in the thread or the conversation.
@@ -116,6 +121,34 @@ it, so Evert can merge, and a merge takes only what is committed on the branch.
 Take edits in soon after they arrive: Evert cannot merge while one is pending, and the page tells him why. Before
 you tell Evert a review is ready again, run `redline pull` and commit what it applied, so that no edit of his still
 waits.
+
+## Epic and task files
+
+An epic is a Markdown file whose name ends in `.epic.md`, and a task one whose name ends in `.task.md`, in any
+folder of any repo. Evert reads and changes them on the Tasks tab of a review, where each change becomes a pending
+edit for you to take in, so write them in the form the page reads:
+
+- **The header.** A task file opens with a header: a line of three hyphens, its fields, and a second line of three
+  hyphens. A field is `key: value`, or `key:` followed by lines `  - item`, or `key: [item, item]`. Every value is
+  text. The header takes no comment, no empty line and no value inside a value.
+- **A task's fields.** `state`, which every task has: `todo`, `in progress`, `paused`, `complete` or `cancelled`.
+  `waits-for`, the task files it waits for, each as a plain path from the task's own folder. `pull-requests`, each as
+  `owner/repo#N`, never a bare `#N`. Any other field is kept and shown as written.
+- **A task's title** is its first level one heading.
+- **An epic's tasks.** A list item of the epic whose first line is a marker and then a link to a task file, as
+  `- [Title](tasks/name.task.md)`, is one of its tasks, in the order of the text. What the item holds after its first paragraph, indented under it, is the task's
+  summary in the epic. A link to a task file anywhere else is only a mention.
+- **An epic's header** is optional. Its `project` field is the project name that reviews carry (`redline open -p`),
+  and the page lists the project's other open reviews beside the epic.
+
+Before you commit a change to an epic or a task file, run `redline check` in the worktree. It reads every such file
+below the current folder that git tracks or would add, or the files and folders you name, and prints each problem as
+`path:line: problem`: a
+header it cannot read, a missing or unknown state, a path in `waits-for` that names no task file, tasks that wait
+for each other in a circle, a pull request in another form, a project that is no project name. It reads headers,
+not an epic's list: that every task item's file exists is for you to see to, and the Tasks tab shows where one does
+not. It exits 0 when there is no problem, 1 when there is one, and 2 for a path it cannot check; it needs no review
+and writes nothing.
 
 ## Changing the base
 

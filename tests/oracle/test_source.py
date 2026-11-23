@@ -9,6 +9,8 @@ ROOT = Path(__file__).resolve().parents[2]
 DOUBLE = "-" * 2
 GIT_ARGUMENT_FILES = {ROOT / "src" / "redline" / "git.py", ROOT / "tests" / "gitfixtures.py"}
 VENDORED = ROOT / "src" / "redline" / "page" / "vendor"
+SKILL = ROOT / "src" / "redline" / "SKILL.md"
+FENCE = "-" * 3
 LAYOUT = [
     "src/redline/git.py",
     "src/redline/review.py",
@@ -18,8 +20,9 @@ LAYOUT = [
     "src/redline/page/app.js",
     "src/redline/page/style.css",
     "src/redline/page/core.js",
+    "src/redline/SKILL.md",
 ]
-COMMANDS = ["open", "base", "describe", "project", "show", "reply", "resolve", "reopen", "comment", "pull", "wait", "close", "list", "serve", "bundle", "register"]
+COMMANDS = ["open", "base", "describe", "project", "show", "reply", "resolve", "reopen", "comment", "pull", "wait", "close", "list", "serve", "bundle", "register", "skill"]
 SKIPPED_DIRS = {"__pycache__", ".pytest_cache"}
 STRING_TOKENS = {tokenize.STRING, tokenize.FSTRING_MIDDLE}
 
@@ -72,11 +75,23 @@ def anywhere(path: Path) -> list[str]:
     return [f"{path.relative_to(ROOT)}:{n}" for n, line in enumerate(text.splitlines(), start=1) if DOUBLE in line]
 
 
+def outside_front_matter(path: Path) -> list[str]:
+    """Every double hyphen of the skill file outside the two lines that open and close its front matter, which the
+    skill format requires."""
+    lines = path.read_text().splitlines()
+    closing = next((n for n in range(1, len(lines)) if lines[n] == FENCE), None) if lines[:1] == [FENCE] else None
+    fences = set() if closing is None else {0, closing}
+    return [f"{path.relative_to(ROOT)}:{n + 1}" for n, line in enumerate(lines) if DOUBLE in line and n not in fences]
+
+
+CHECKS = dict.fromkeys(GIT_ARGUMENT_FILES, outside_string_literals) | {SKILL: outside_front_matter}
+
+
 def test_no_double_hyphens_outside_git_arguments():
     missing = [path for path in LAYOUT if not (ROOT / path).is_file()]
     assert missing == [], "the check needs the files of the code layout to look at"
 
-    found = [hit for path in checked_files() for hit in (outside_string_literals if path in GIT_ARGUMENT_FILES else anywhere)(path)]
+    found = [hit for path in checked_files() for hit in CHECKS.get(path, anywhere)(path)]
 
     assert found == []
 

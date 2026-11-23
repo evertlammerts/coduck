@@ -10,6 +10,7 @@ from pathlib import Path
 
 from redline import git, review, server
 
+SKILL = Path(__file__).resolve().parent / "SKILL.md"
 POLL_SECONDS = 2
 WAIT_SECONDS = 1800
 
@@ -108,6 +109,8 @@ def parser() -> argparse.ArgumentParser:
 
     serving = command("serve", "run the review server", "Run the review server on 127.0.0.1.", numbered=False)
     serving.add_argument("-p", dest="port", type=port, default=8090, metavar="PORT", help="the port (default 8090; 0 picks a free one)")
+
+    command("skill", "print the skill for agents", "Print the skill that tells agents how to work with this version of redline, for the folder an agent reads its skills from.", numbered=False)
     return top
 
 
@@ -132,6 +135,9 @@ def run(args: argparse.Namespace) -> int:
         args.usage.error("give the message FILE, after the word old for lines of the merge base")
     if args.command == "project" and args.drop == (args.name is not None):
         args.usage.error("name a project, or drop the project with -d")
+    if args.command == "skill":
+        sys.stdout.buffer.write(SKILL.read_bytes())
+        return 0
     names = review.screen_names(cwd=Path.cwd())
     name = names.cli
     if args.command == "serve":

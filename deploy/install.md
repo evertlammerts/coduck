@@ -9,14 +9,14 @@ after the reviewed tree is committed; the repo has no commit yet.
 1. Tag the reviewed commit, in `~/projects/redline`:
 
    ```sh
-   git tag v0.1.0
+   git tag v0.4.0
    ```
 
 2. Install the command from the tag. uv builds it from the tagged commit, not from the files in the checkout, and
    links it as `~/.local/bin/redline`:
 
    ```sh
-   uv tool install -p 3.12 "git+file://$HOME/projects/redline@v0.1.0"
+   uv tool install -p 3.12 "git+file://$HOME/projects/redline@v0.4.0"
    ```
 
    `redline -h` then lists the commands, `bundle` among them.
@@ -55,11 +55,11 @@ after the reviewed tree is committed; the repo has no commit yet.
 
 ## Upgrade
 
-1. Set `version` in `pyproject.toml` to the new version and commit that, then tag the commit, for example `git tag v0.2.0`.
+1. Set `version` in `pyproject.toml` to the new version and commit that, then tag the commit, for example `git tag v0.4.1`.
 2. Install from the new tag; uv replaces the installed tool:
 
    ```sh
-   uv tool install -p 3.12 "git+file://$HOME/projects/redline@v0.2.0"
+   uv tool install -p 3.12 "git+file://$HOME/projects/redline@v0.4.1"
    ```
 
 3. Restart the server. The systemctl line passes the same long option as in the first install:
@@ -67,6 +67,8 @@ after the reviewed tree is committed; the repo has no commit yet.
    ```sh
    systemctl --user restart redline.service
    ```
+
+4. Write the skill of the new version where agents read it, as under "The other two pieces", and commit it there.
 
 The reviews live in the refs of each repo, and the drafts and the list of registered repos in
 `~/.local/state/redline/`, so an upgrade or a restart loses none of them.
@@ -114,7 +116,15 @@ an empty email.
   `~/projects/agent-setup/work/clouddesktop/backup/agent-data-backup`, before its last line. They upload one git
   bundle of review refs per registered repo to `s3://elammert-agent-data/redline/`. The new store is registered
   with the system-manager session, which runs the backup's timer.
-- The skill for agents: copy `deploy/SKILL.md` to `~/projects/agent-setup/skills/redline/SKILL.md`.
+- The skill for agents ships with the command. After the first install and after every upgrade, write it where
+  agents read their skills from, then commit that file there:
+
+  ```sh
+  redline skill > ~/projects/agent-setup/skills/redline/SKILL.md
+  ```
+
+  The command exists from version 0.4.0 on; an older redline fails here and leaves the file empty. The file is
+  tracked there, so `git diff` shows what changed before you commit.
 
 bootstrap.sh writes the box's other user units; writing this unit and running the install from the tag there too
 would keep a rebuilt box the same as this one.

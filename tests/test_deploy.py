@@ -1,5 +1,5 @@
 """The deployment drafts under deploy/: the lines for the hourly backup, run inside the helpers of the backup script,
-and rule 14's check applied to them with the exceptions the plan states."""
+and rule 14's check applied to them with the exceptions the plan states. Also the package as it is installed."""
 
 import os
 import re
@@ -13,7 +13,6 @@ import gitfixtures as g
 ROOT = Path(__file__).resolve().parents[1]
 DEPLOY = ROOT / "deploy"
 DOUBLE = "-" * 2
-DELIMITER = "-" * 3
 LONG_OPTION = re.compile(r"(?<!\S)" + DOUBLE + r"[a-z][a-z-]*")
 
 # The helpers of agent-data-backup that the lines use, with the upload replaced by a copy into a local folder.
@@ -83,14 +82,6 @@ def test_backup_lines_read_the_repo_list_under_its_shared_lock_and_let_it_go_bef
     assert (bucket / "redline" / "demo.bundle").is_file()
 
 
-def front_matter_delimiters(lines: list[str]) -> set[int]:
-    """The lines that open and close a skill file's front matter."""
-    if not lines or lines[0] != DELIMITER:
-        return set()
-    closing = next((n for n in range(1, len(lines)) if lines[n] == DELIMITER), None)
-    return {0} if closing is None else {0, closing}
-
-
 def fenced(lines: list[str]) -> dict[int, int]:
     """Each line inside a fenced block of a Markdown file, with the line of the fence that opens its block."""
     inside: dict[int, int] = {}
@@ -117,11 +108,10 @@ def reason_before(lines: list[str], n: int, comment: bool) -> str:
 
 def violations(path: Path) -> list[str]:
     lines = path.read_text().splitlines()
-    allowed = front_matter_delimiters(lines) if path.name == "SKILL.md" else set()
     inside = fenced(lines) if path.suffix == ".md" else {}
     found = []
     for n, line in enumerate(lines):
-        if DOUBLE not in line or n in allowed:
+        if DOUBLE not in line:
             continue
         command = n in inside if path.suffix == ".md" else not line.lstrip().startswith("#")
         options_only = LONG_OPTION.sub("", line).count(DOUBLE) == 0
@@ -133,6 +123,25 @@ def violations(path: Path) -> list[str]:
 
 def test_deploy_files_keep_double_hyphens_to_the_stated_exceptions():
     files = sorted(path for path in DEPLOY.rglob("*") if path.is_file())
-    assert {path.name for path in files} >= {"redline.service", "install.md", "backup.sh", "SKILL.md"}
+    assert {path.name for path in files} >= {"redline.service", "install.md", "backup.sh"}
 
     assert [hit for path in files for hit in violations(path)] == []
+
+
+def test_the_installed_command_prints_the_skill(tmp_path):
+    uv = shutil.which("uv")
+    assert uv, "the check builds and installs the package with uv"
+    # A source tree on the import path would stand in for the installed package.
+    env = {name: value for name, value in os.environ.items() if name != "PYTHONPATH"}
+    built = subprocess.run([uv, "build", "-q", f"{DOUBLE}wheel", f"{DOUBLE}offline", "-o", str(tmp_path / "dist"), str(ROOT)], env=env, capture_output=True, text=True, timeout=30, check=False)
+    assert built.returncode == 0, built.stderr
+    (wheel,) = (tmp_path / "dist").glob("*.whl")
+    isolated_run = [uv, "run", "-q", f"{DOUBLE}offline", f"{DOUBLE}no-project", f"{DOUBLE}isolated", f"{DOUBLE}python", sys.executable, f"{DOUBLE}with", str(wheel)]
+
+    located = subprocess.run([*isolated_run, "python", "-c", "import redline; print(redline.__file__)"], cwd=tmp_path, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30, check=False)
+    printed = subprocess.run([*isolated_run, "redline", "skill"], cwd=tmp_path, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=30, check=False)
+
+    assert located.returncode == 0, located.stderr
+    assert not Path(located.stdout.strip()).resolve().is_relative_to(ROOT)
+    assert printed.returncode == 0, printed.stderr.decode()
+    assert printed.stdout == (ROOT / "src" / "redline" / "SKILL.md").read_bytes()

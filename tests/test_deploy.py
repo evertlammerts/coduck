@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import gitfixtures as g
@@ -179,17 +180,28 @@ def test_deploy_files_keep_double_hyphens_to_the_stated_exceptions():
 def test_the_installed_command_prints_the_skill(tmp_path):
     uv = shutil.which("uv")
     assert uv, "the check builds and installs the package with uv"
+    # The package is built from a copy whose version no constant in the source can hold, so that the version the
+    # installed command prints can only come from the package's metadata.
+    source = tmp_path / "source"
+    shutil.copytree(ROOT / "src", source / "src", ignore=shutil.ignore_patterns("__pycache__"))
+    pyproject = (ROOT / "pyproject.toml").read_text()
+    released, unreleased = tomllib.loads(pyproject)["project"]["version"], "99.98.97"
+    (source / "pyproject.toml").write_text(pyproject.replace(f'version = "{released}"', f'version = "{unreleased}"', 1))
+    assert tomllib.loads((source / "pyproject.toml").read_text())["project"]["version"] == unreleased
     # A source tree on the import path would stand in for the installed package.
     env = {name: value for name, value in os.environ.items() if name != "PYTHONPATH"}
-    built = subprocess.run([uv, "build", "-q", f"{DOUBLE}wheel", f"{DOUBLE}offline", "-o", str(tmp_path / "dist"), str(ROOT)], env=env, capture_output=True, text=True, timeout=30, check=False)
+    built = subprocess.run([uv, "build", "-q", f"{DOUBLE}wheel", f"{DOUBLE}offline", "-o", str(tmp_path / "dist"), str(source)], env=env, capture_output=True, text=True, timeout=30, check=False)
     assert built.returncode == 0, built.stderr
     (wheel,) = (tmp_path / "dist").glob("*.whl")
     isolated_run = [uv, "run", "-q", f"{DOUBLE}offline", f"{DOUBLE}no-project", f"{DOUBLE}isolated", f"{DOUBLE}python", sys.executable, f"{DOUBLE}with", str(wheel)]
 
     located = subprocess.run([*isolated_run, "python", "-c", "import redline; print(redline.__file__)"], cwd=tmp_path, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30, check=False)
     printed = subprocess.run([*isolated_run, "redline", "skill"], cwd=tmp_path, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=30, check=False)
+    versioned = subprocess.run([*isolated_run, "redline", "version"], cwd=tmp_path, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30, check=False)
 
     assert located.returncode == 0, located.stderr
     assert not Path(located.stdout.strip()).resolve().is_relative_to(ROOT)
     assert printed.returncode == 0, printed.stderr.decode()
     assert printed.stdout == (ROOT / "src" / "redline" / "SKILL.md").read_bytes()
+    assert versioned.returncode == 0, versioned.stderr
+    assert versioned.stdout == f"redline {unreleased}\n"

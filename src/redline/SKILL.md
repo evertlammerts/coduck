@@ -9,7 +9,10 @@ redline keeps a review of a branch in the branch's repo, under its own ref, and 
 `http://localhost:8090/r/<repo>/<number>`. He comments on lines, edits Markdown files and the description, applies
 suggestions and approves, all in the page, and marks the review done once its work has landed or is dropped; redline
 does not merge. You open the review, answer him and take his edits in, all with the `redline` command, run in the
-worktree that has the branch checked out (or with `-r N` to name review N). Every command has `-h`.
+worktree that has the branch checked out; `-r N` names review N of the repo the command runs in, since each repo
+numbers its reviews from 1. From another folder, start the command as `redline -C DIR COMMAND`, which runs it as if
+it was started in DIR, or name the review as `-r REPO/N`, the form `redline list` prints. `pull` takes edits into the
+worktree it runs in, so from elsewhere point it at that worktree with `-C`. Every command has `-h`.
 
 ## Who you are
 
@@ -70,10 +73,9 @@ read it with `redline show` before you replace it with `redline describe FILE`.
    edit, a new description, a change of base, or Done with its note), prints what arrived, and exits 0. Because it
    counts from the version `show` printed, nothing that arrived while you acted is missed. Then go back to step 1.
 
-When `wait` exits 1 and says `no news on review N since <id>`, its 30 minutes ran out and nothing arrived: start
-the same `wait -s <id>` again. Do not poll `show` in a loop instead. Any other message with exit 1 is a refusal,
-which says why. If your session has to stop while the review is open, say in your last message that review N waits
-on Evert.
+`wait` has no time limit: leave it running for as long as Evert takes, and do not poll `show` in a loop instead.
+When it exits 1, it was refused, and its message says why. If your session has to stop while the review is open,
+say in your last message that review N waits on Evert.
 
 ## Answering
 
@@ -113,8 +115,10 @@ to a file whose edit you pulled.
 
 - An edit can add a file or remove one, and pull stages it as such. Evert's changes on the review's Tasks tab
   arrive this way: a new task is a new file and a line more in its epic.
-- A later edit of a file that Evert made on top of an earlier pending one replaces it: the earlier one shows as
-  withdrawn, and only the later one is applied.
+- A later edit of a file that Evert made on top of an earlier pending one replaces it: the earlier one is withdrawn
+  and never applied, and pull applies the later one. Its line ends with `; it replaces edit <id>`, or with
+  `; it replaces edits <id> and <id>` when it replaced more, oldest first, also those that the edits it replaced
+  had replaced in turn; the line of an edit that clashes ends the same way.
 - An edit that clashes with the branch leaves git's conflict markers in the file, counts as taken and ends the
   pull. Resolve the markers, stage the file and commit as above, then pull again for the edits after it.
 - An edit git cannot apply at all stays pending, and pull says why. Tell Evert in the thread or the conversation.
@@ -194,6 +198,7 @@ the note in a file (`redline done FILE`, or `-` for standard input); `show` prin
 
 ## Other commands
 
-`redline list` shows the open reviews of every repo on the box. `redline bundle FILE` writes a repo's review refs
+`redline list` shows the open reviews of every repo on the box. `redline version` prints the version of redline
+that is installed, as `redline X.Y.Z`, for a report about redline. `redline bundle FILE` writes a repo's review refs
 to a git bundle, and `redline register` lists a repo whose review refs came back from one; the hourly backup and a
 restore use them, and you do not need to.

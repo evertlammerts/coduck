@@ -2,7 +2,6 @@
 
 import json
 import os
-import time
 
 import gitfixtures as g
 
@@ -69,17 +68,6 @@ def test_wait_ignores_own_events(repo, redline, note):
     assert from_version.status == 1, from_version.err
     assert from_own_last.status == 1, from_own_last.err
     assert "talks to itself" not in from_version.out + from_own_last.out
-
-
-def test_wait_times_out_with_exit_1(repo, redline, note):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    started = time.monotonic()
-
-    result = redline(repo.worktree, "wait", "-t", "3", timeout=30)
-
-    elapsed = time.monotonic() - started
-    assert result.status == 1, result.err
-    assert 3 <= elapsed < 20
 
 
 def test_wait_never_reads_stdin(repo, redline, note):

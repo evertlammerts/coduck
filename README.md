@@ -13,12 +13,12 @@ version.
 
 You need git, Python 3.12 or newer, and [uv](https://docs.astral.sh/uv/). redline is developed and run on Linux.
 
-1. **Install the command** from a release tag of a clone, the newest one in place of `v0.7.0`. An install from a
+1. **Install the command** from a release tag of a clone, the newest one in place of `v0.8.0`. An install from a
    tag, not from the working files, keeps a running server on code that does not change under it.
 
    ```sh
    git clone git@github.com:evertlammerts/redline.git
-   uv tool install "git+file://$PWD/redline@v0.7.0"
+   uv tool install "git+file://$PWD/redline@v0.8.0"
    redline -h
    ```
 
@@ -245,9 +245,13 @@ redline does not merge. How a branch lands is ordinary git work outside it.
 ## The command
 
 Run `redline` in a worktree of the repo. A command that works on a review takes the open review of the branch
-that is checked out, or review N with `-r N`. Where a command reads text from FILE, `-` reads standard input.
-There are no long options: help is `-h`, on `redline` and on every command. A refused command prints the reason on
-standard error and exits 1; a usage error exits 2.
+that is checked out, or review N of the repo it runs in with `-r N`. `-r REPO/N`, the form `redline list` prints,
+names review N of the repo registered under the name REPO from any folder, and the command then reads the screen
+names from that repo; a REPO that is not registered, or whose folder is gone, is refused. `redline -C DIR COMMAND`
+runs any command as if redline was started in DIR: the repo, the worktree and every FILE that is not absolute are
+found from DIR, and a DIR that is no folder is refused. Where a command reads text from FILE, `-` reads standard
+input. There are no long options: help is `-h`, on `redline` and on every command. A refused command prints the
+reason on standard error and exits 1; a usage error exits 2.
 
 ### Opening and describing
 
@@ -257,23 +261,25 @@ standard error and exits 1; a usage error exits 2.
   origin's `HEAD` names, else `main`, else `master`. BASE is a local branch (`-b feature-x`) or a remote tracking
   branch (`-b origin/main`). A branch with an open review, a branch with no commits, the base itself and a
   detached `HEAD` are refused.
-- `redline describe [-r N] FILE` replaces the description, and with it the title. The reviewer can edit the
-  description too, so read it with `show` first.
-- `redline base [-r N] BASE` changes the base. The change shows in the conversation.
-- `redline project [-r N] PROJECT` sets the project, and `redline project [-r N] -d` drops it.
+- `redline describe [-r [REPO/]N] FILE` replaces the description, and with it the title. The reviewer can edit
+  the description too, so read it with `show` first.
+- `redline base [-r [REPO/]N] BASE` changes the base. The change shows in the conversation.
+- `redline project [-r [REPO/]N] PROJECT` sets the project, and `redline project [-r [REPO/]N] -d` drops it.
 
 ### Reading and waiting
 
-- `redline show [-r N] [-u] [-j]` prints the title, the branches and the state, the description, every thread and
-  the pending edits, and last the line `version: <id>`. With `-u` it prints only what waits on the caller: the
-  open threads whose last word is someone else's, and the pending edits. With `-j` it prints JSON.
-- `redline wait [-r N] [-s VERSION] [-t SECONDS]` returns as soon as a name other than the caller's has written to
-  the review after VERSION (a message, a verdict, a resolve or reopen, an edit or its withdrawal, a new
+- `redline show [-r [REPO/]N] [-u] [-j]` prints the title, the branches and the state, the description, every
+  thread and the pending edits, and last the line `version: <id>`. With `-u` it prints only what waits on the
+  caller: the open threads whose last word is someone else's, and the pending edits. With `-j` it prints JSON.
+- `redline wait [-r [REPO/]N] [-s VERSION] [-t SECONDS]` returns as soon as a name other than the caller's has
+  written to the review after VERSION (a message, a verdict, a resolve or reopen, an edit or its withdrawal, a new
   description, a change of base or of project), or anyone has marked it done. It prints what arrived and the new
-  version and exits 0. After SECONDS, 1800 unless given, it prints `no news on review N since <id>` and exits 1.
-  VERSION is the full id of one of the review's versions, as `show` prints it. Without `-s`, wait counts from the
-  caller's own last change, or from the opening when the caller made none. It never reads standard input, so it
-  can run in the background.
+  version and exits 0. Without `-t` it has no time limit; with `-t`, after SECONDS it prints
+  `no news on review N since <id>` and exits 1. VERSION is the full id of one of the review's versions, as `show`
+  prints it. Without `-s`, wait counts from the caller's own last change, or from the opening when the caller made
+  none. It never reads standard input, so it can run in the background. When the repo is gone from the path it
+  had when the wait started, as after its folder was moved, the wait says so with that path and exits 1: start it
+  again where the repo is now. Any other failure of git ends it with git's own message.
 - `redline list` prints the open reviews of every registered repo, and a line for each repo that is missing.
 
 The author's loop is `redline show -u`, act on each item, then `redline wait -s` with the version that `show`
@@ -281,26 +287,31 @@ printed. Counting from that version means nothing that arrived in between is mis
 
 ### Answering
 
-- `redline reply [-r N] THREAD FILE` adds a message to a thread; THREAD is a thread id or `conversation`.
-- `redline comment [-r N] PATH:N[-M] [old] FILE` starts a thread on lines N to M of a file at the head of the
-  branch, or with the word `old` on the lines of the merge base.
-- `redline resolve [-r N] THREAD` and `redline reopen [-r N] THREAD`.
+- `redline reply [-r [REPO/]N] THREAD FILE` adds a message to a thread; THREAD is a thread id or `conversation`.
+- `redline comment [-r [REPO/]N] PATH:N[-M] [old] FILE` starts a thread on lines N to M of a file at the head of
+  the branch, or with the word `old` on the lines of the merge base.
+- `redline resolve [-r [REPO/]N] THREAD` and `redline reopen [-r [REPO/]N] THREAD`.
 
 ### Taking in edits
 
-`redline pull [-r N]` applies the pending edits to the worktree and its index, in the order they were made, marks
-them taken, and commits nothing. Commit what it applied at once; only the commit puts the change on the branch.
-The convention is a commit message that starts with the editor's name in square brackets.
+`redline pull [-r [REPO/]N]` applies the pending edits to the worktree and its index, in the order they were made,
+marks them taken, and commits nothing. Commit what it applied at once; only the commit puts the change on the
+branch. The convention is a commit message that starts with the editor's name in square brackets.
 
-Pull needs the review's branch checked out, no uncommitted change to a tracked file, and no merge, cherry pick,
-revert or rebase in progress. It prints one line per edit and exits 0 when every edit was taken, 1 otherwise:
+Pull runs in a worktree of the review's repo that has the review's branch checked out, so with `-r REPO/N` from
+another folder, point it at that worktree with `-C`; anywhere else, a folder in no repo and a worktree of another
+repo included, it is refused and says where it runs. It needs no uncommitted change to a tracked file, and no merge,
+cherry pick, revert or rebase in progress. It prints one line per edit and exits 0 when every edit was taken, 1
+otherwise:
 
 - An edit that clashes with the branch leaves git's conflict markers in the file, counts as taken and ends the
   pull. Resolve the markers, commit, and pull again for the edits after it.
 - An edit that git cannot apply at all stays pending, and pull says why.
 - An edit can add or remove a file, and pull stages it as such.
-- An edit that the reviewer replaced with a later edit of the same file is withdrawn: pull neither applies nor
-  lists it, and applies only the later one.
+- An edit that the reviewer replaced with a later edit of the same file is withdrawn, and pull does not apply it.
+  The line of the later edit names the edits it replaced, oldest first, also those that they had replaced in turn:
+  `took edit C of PATH by NAME into the worktree and its index; it replaces edits A and B`, or `edit A` for one.
+  The line of such an edit that clashes ends the same way.
 - An edit that the reviewer withdraws while pull applies it stays in the worktree; pull says so and exits 1. Undo
   that change before you commit, if the withdrawal stands.
 - A pull that stops halfway leaves its edit staged and still pending. Commit it and pull again to mark it taken,
@@ -311,15 +322,15 @@ An edit still pending when the review is marked done is never taken in.
 
 ### Finishing
 
-`redline done [-r N] [FILE]` ends the review, with an optional note of one line read from FILE. It does what the
-Done button does.
+`redline done [-r [REPO/]N] [FILE]` ends the review, with an optional note of one line read from FILE. It does
+what the Done button does.
 
 ### Checking epic and task files
 
 `redline check [PATH ...]` checks the headers of epic and task files in the worktree; see
 [redline check](#redline-check).
 
-### Server, backup and skill
+### Server, backup, skill and version
 
 - `redline serve [-p PORT]` runs the server on 127.0.0.1, port 8090 unless given; `-p 0` picks a free port. The
   first line it prints is `listening on http://127.0.0.1:<port>/`.
@@ -328,6 +339,8 @@ Done button does.
 - `redline push REPOSITORY` pushes the reviews of the current repo to an archive repository.
 - `redline skill` prints the instructions for agents that ship with this version, for the folder an agent reads
   its skills from: `redline skill > <folder>/redline/SKILL.md`.
+- `redline version` prints the version of redline that is installed, as `redline X.Y.Z`. Like `skill`, it reads
+  no repo and no setting. Run from its source without an installed package, it is refused and says so.
 
 ## Epic and task files
 
@@ -421,8 +434,9 @@ git config redline.webuser Evert
 ```
 
 A name is one line that git stores as given: not empty, no `<` or `>`, and no white space, control character or
-one of `,:;"'\` at either end. The two names must differ, ignoring case: a command and the server refuse to run
-when they are equal, since redline could then not tell the author's words from the reviewer's.
+one of `,:;"'\` at either end. The two names must differ, ignoring case: the server and every command but
+`skill`, `check` and `version`, which read no names, refuse to run when they are equal, since redline could then
+not tell the author's words from the reviewer's.
 
 ## Where things are kept
 

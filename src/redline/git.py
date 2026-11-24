@@ -84,6 +84,14 @@ def common_dir(cwd: Path) -> Path:
     return Path(text(run(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=cwd)).removesuffix("\n")).resolve()
 
 
+def worktree_repo(cwd: Path) -> Path | None:
+    """The shared git directory of the repo whose worktree cwd is in, or None when cwd is in no worktree of a repo
+    that git can read, as in a folder of no repo, a bare repo or a git directory."""
+    proc = run(["rev-parse", "--is-inside-work-tree", "--path-format=absolute", "--git-common-dir"], cwd=cwd, check=False)
+    inside, _, folder = text(proc).partition("\n")
+    return Path(folder.removesuffix("\n")).resolve() if proc.returncode == 0 and inside == "true" else None
+
+
 def current_branch(cwd: Path) -> str | None:
     """The branch checked out in cwd's worktree, or None when its HEAD is detached."""
     proc = run(["symbolic-ref", "--quiet", "HEAD"], cwd=cwd, check=False)
@@ -149,9 +157,14 @@ def refs(git_dir: Path, *prefixes: str) -> dict[str, str]:
 
 
 def ref_commit(git_dir: Path, ref: str) -> str | None:
-    """What the full ref name points at, or None when there is no such ref; no other revision syntax is read."""
+    """What the full ref name points at, or None when there is no such ref; no other revision syntax is read. When
+    git cannot read the repo at all, as when it is gone or holds a setting git cannot read, git's error is raised."""
     proc = run(["show-ref", "--verify", "--hash", ref], git_dir=git_dir, check=False)
-    return text(proc).strip() if proc.returncode == 0 else None
+    if proc.returncode == 0:
+        return text(proc).strip()
+    # show-ref fails alike for a missing ref and a repo git cannot read, so the repo itself is asked.
+    run(["rev-parse", "--git-dir"], git_dir=git_dir)
+    return None
 
 
 def read_objects(git_dir: Path, names: list[str]) -> list[tuple[str, bytes] | None]:

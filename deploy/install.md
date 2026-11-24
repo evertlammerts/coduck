@@ -9,14 +9,14 @@ after the reviewed tree is committed.
 1. Tag the reviewed commit, in `~/projects/redline`. Tags are signed here, and a signed tag needs a message:
 
    ```sh
-   git tag -m "redline 0.7.0" v0.7.0
+   git tag -m "redline 0.8.0" v0.8.0
    ```
 
 2. Install the command from the tag. uv builds it from the tagged commit, not from the files in the checkout, and
    links it as `~/.local/bin/redline`:
 
    ```sh
-   uv tool install -p 3.12 "git+file://$HOME/projects/redline@v0.7.0"
+   uv tool install -p 3.12 "git+file://$HOME/projects/redline@v0.8.0"
    ```
 
    `redline -h` then lists the commands, `bundle` among them.
@@ -56,11 +56,11 @@ after the reviewed tree is committed.
 ## Upgrade
 
 1. Set `version` in `pyproject.toml` to the new version and commit that, then tag the commit, for example
-   `git tag -m "redline 0.7.1" v0.7.1`.
+   `git tag -m "redline 0.8.1" v0.8.1`.
 2. Install from the new tag; uv replaces the installed tool:
 
    ```sh
-   uv tool install -p 3.12 "git+file://$HOME/projects/redline@v0.7.1"
+   uv tool install -p 3.12 "git+file://$HOME/projects/redline@v0.8.1"
    ```
 
 3. Restart the server. The systemctl line passes the same long option as in the first install:
@@ -83,9 +83,9 @@ read the same names. `redline.webuser` is the name the server writes as, the nam
 defaults to git's `user.name`, and the server refuses to start when neither is set. `redline.cliuser` is the name
 every `redline` command writes as, the one name all agents share; it defaults to `agent`. A name is one line that
 git stores as a commit's author exactly as given: no `<` or `>`, and no white space, control character or one of
-`,:;"'\` at either end, the characters git trims from a name (it keeps a `.`). A command and the server refuse to
-run when the two names are equal, ignoring case, so `agent` and `AGENT` clash. redline reads no environment
-variables of its own.
+`,:;"'\` at either end, the characters git trims from a name (it keeps a `.`). The server and every command but
+`skill`, `check` and `version`, which read no names, refuse to run when the two names are equal, ignoring case, so
+`agent` and `AGENT` clash. redline reads no environment variables of its own.
 
 On the box neither needs setting for the agents. To show Evert in the page as `Evert` rather than as his
 `user.name`, set `redline.webuser`, for example for every user of the machine, for your own user, or in one repo,
@@ -98,9 +98,9 @@ git config redline.webuser Evert
 ```
 
 The server reads `redline.webuser` from each repo's own configuration whenever it writes to that repo, and a
-command reads `redline.cliuser` from the configuration of the repo it runs in. Settings in git's environment,
-`GIT_CONFIG_COUNT` with `GIT_CONFIG_KEY_0`, `GIT_CONFIG_VALUE_0` and so on, win over every file; the tests set the
-names that way.
+command that reads names reads `redline.cliuser` from the configuration of the repo it runs in, or of the repo that
+`-r REPO/N` names. Settings in git's environment, `GIT_CONFIG_COUNT` with `GIT_CONFIG_KEY_0`, `GIT_CONFIG_VALUE_0`
+and so on, win over every file; the tests set the names that way.
 
 The commits on a review ref are not signed: their author and committer are the screen name of whoever acted, with
 an empty email.

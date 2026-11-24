@@ -243,9 +243,11 @@ def unregister(name: str) -> None:
 
 
 def find_repo(name: str) -> Path:
+    """The git directory of the repo registered under the name, refused as missing when its folder is gone; one
+    that is there and that git cannot read is left to git, which says why."""
     for path in registered():
         if repo_name(path) == name:
-            if not git.is_repository(path):
+            if not path.exists():
                 raise NotFound(f"repo {name} is missing from {path}")
             return path
     raise NotFound(f"no repo named {name} is registered")
@@ -1405,14 +1407,26 @@ def take(git_dir: Path, number: int, author: str, eid: str) -> str:
     return ends[0]
 
 
+def replaced_by(edits: list[dict], eid: str) -> list[str]:
+    """The edits that edit eid replaced, and those that they had replaced in turn, oldest first, of edits in the order
+    they were made."""
+    chain = {eid}
+    # An edit only replaces edits made before it, so one pass from the newest gathers the whole chain.
+    for edit in reversed(edits):
+        if edit.get("replacedBy") in chain:
+            chain.add(edit["id"])
+    return [edit["id"] for edit in edits if edit["id"] in chain - {eid}]
+
+
 def pull(git_dir: Path, worktree: Path, number: int, author: str) -> list[dict]:
-    """Applies the review's pending edits to the worktree and its index, oldest first, and marks each taken, making
-    no commit: rule 5. An edit that clashes leaves git's conflict markers, counts as taken and ends the pull; one git
-    cannot apply at all stays pending. Says what became of each edit."""
+    """Applies the review's pending edits to the worktree, which must be one of the review's repo, and its index,
+    oldest first, and marks each taken, making no commit: rule 5. An edit that clashes leaves git's conflict markers,
+    counts as taken and ends the pull; one git cannot apply at all stays pending. Says what became of each edit, and
+    which edits each one replaced, oldest first."""
     start = load(git_dir, number)
     check_open(start.review, "pull")
-    if git.current_branch(worktree) != start.review["branch"]:
-        raise Refused(f"review {number} is of {start.review['branch']}; pull runs in the worktree that has it checked out")
+    if git.worktree_repo(worktree) != git_dir or git.current_branch(worktree) != start.review["branch"]:
+        raise Refused(f"review {number} of {repo_name(git_dir)} is of {start.review['branch']}; pull runs in the worktree that has it checked out")
     top = git.toplevel(worktree)
     operation = git.operation_in_progress(top)
     if operation is not None:
@@ -1424,7 +1438,7 @@ def pull(git_dir: Path, worktree: Path, number: int, author: str) -> list[dict]:
     for eid in [e["id"] for e in pending]:
         current = load(git_dir, number)
         check_open(current.review, "pull")
-        edit = edit_record(current.files, eid) | {"id": eid}
+        edit: dict = edit_record(current.files, eid) | {"id": eid, "replaced": replaced_by(current.edits(), eid)}
         if edit["state"] != "pending":
             continue
         if edit.get("change") == "remove" and not git.tracked(top, edit["path"]):

@@ -181,6 +181,16 @@ def remove_worktree(repo: Repo, path: Path) -> None:
     git(repo.root, "worktree", "remove", "--force", str(path))
 
 
+def point_head(cwd: Path, branch: str) -> None:
+    """Points the repo's HEAD at the branch without checking anything out, as in a bare repo."""
+    git(cwd, "symbolic-ref", "HEAD", f"refs/heads/{branch}")
+
+
+def repair_worktrees(root: Path) -> None:
+    """Points the linked worktrees back at the main worktree at root, after the main worktree's folder moved."""
+    git(root, "worktree", "repair")
+
+
 def write_files(folder: Path, files: Mapping[str, str | None]) -> None:
     for path, text in files.items():
         target = folder / path

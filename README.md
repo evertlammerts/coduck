@@ -13,12 +13,13 @@ version.
 
 You need git, Python 3.12 or newer, and [uv](https://docs.astral.sh/uv/). redline is developed and run on Linux.
 
-1. **Install the command** from a release tag of a clone, the newest one in place of `v0.8.0`. An install from a
-   tag, not from the working files, keeps a running server on code that does not change under it.
+1. **Install the command** from a release tag of a clone of redline's repository, the newest tag in place of
+   `v0.9.0`. An install from a tag, not from the working files, keeps a running server on code that does not change
+   under it.
 
    ```sh
-   git clone git@github.com:evertlammerts/redline.git
-   uv tool install "git+file://$PWD/redline@v0.8.0"
+   git clone <the URL of redline's repository> redline
+   uv tool install "git+file://$PWD/redline@v0.9.0"
    redline -h
    ```
 
@@ -36,30 +37,33 @@ You need git, Python 3.12 or newer, and [uv](https://docs.astral.sh/uv/). redlin
    the description to a Markdown file whose first line is the title, and run:
 
    ```sh
-   redline open description.md
+   redline -n docs-session open description.md
    ```
 
    It prints `opened review 1 of feature in myrepo`. The review is against the default branch of the repo; name
-   another base with `-b`.
+   another base with `-b`. `-n` gives the name the command writes under, here `docs-session`; see
+   [Names](#names).
 
 4. **Review it**, as the reviewer, at `http://localhost:8090/`. The list shows the review under "Your turn". Open
    it, read the description on the Overview tab and the diffs on the Files changed tab, and click a line number to
    comment. In Scratch mode, the default, everything you do is a draft until you press Post all.
 
-5. **Answer**, as the author. `show -u` prints what waits on you and ends with the review's version; `wait`
-   returns when the reviewer has added something after that version.
+5. **Answer**, as the author, under the same name. `show -u` prints what waits on you and ends with the review's
+   version; `wait` returns when the reviewer, or another session under another name, has added something after
+   that version.
 
    ```sh
-   redline show -u
-   redline reply 0f5f6ffc answer.md
-   redline wait -s <version>
+   redline -n docs-session show -u
+   redline -n docs-session reply 0f5f6ffc answer.md
+   redline -n docs-session wait -s <version>
    ```
 
-   When the reviewer edited a file in the page, take the edit into your worktree and commit it:
+   When the reviewer edited a file in the page, take the edit into your worktree and commit it, here for a reviewer
+   called Ada:
 
    ```sh
-   redline pull
-   git commit -m "[Evert] Shorter troubleshooting paragraph"
+   redline -n docs-session pull
+   git commit -m "[Ada] Shorter troubleshooting paragraph"
    ```
 
 6. **Finish.** When the reviewer is satisfied they approve, which keeps the review open for later changes. Once
@@ -86,8 +90,10 @@ You need git, Python 3.12 or newer, and [uv](https://docs.astral.sh/uv/). redlin
   it in with `redline pull`.
 - **Version.** The commit the review's ref points at. Every change to a review makes a new version, and
   `redline wait` counts news from one.
-- **Names.** Every command writes as one name, `agent` unless set otherwise, and the page writes as the reviewer's
-  name. That is how redline tells whose turn it is. See [Settings](#settings).
+- **Names and sides.** A command writes under the name its `-n` gives, or else under one shared name, `agent`
+  unless set otherwise, and the page writes as the reviewer's name. Every write also records its side: what the
+  page writes is the reviewer's, what a command writes an author's. That side, not the name, is how redline tells
+  whose turn it is and what is new. See [Names](#names) and [Settings](#settings).
 
 ## The page
 
@@ -98,19 +104,20 @@ You need git, Python 3.12 or newer, and [uv](https://docs.astral.sh/uv/). redlin
 - **Your turn**, the longest waiting first. A review is the reviewer's turn when an open thread has the author's
   word last, when the branch gained a commit after the reviewer's last action, when the author changed the
   description or the base after it, when the reviewer has drafts on it, or when the reviewer has not acted on it
-  yet. The row says how long it has waited, and its tooltip why.
+  yet. The author here is everything written on the author's side, so a session that did not open the review
+  counts too. The row says how long it has waited, and its tooltip why.
 - **Waiting on agent**, the latest activity first: every other open review.
 - **Recently done**, the reviews finished in the last 14 days, the latest first, with a switch for 30 days, 90 days
   and all.
 
-A row shows the title and number, the repo, the project, the branch and its base, and the counts of open threads,
-drafts and pending edits. It shows "Approved" while the reviewer's latest verdict approves the branch and the
-author has done nothing since, an idle mark on an open review with no activity for 7 days, and a dot with
-"N new" for what arrived since this browser last showed the review. A finished row shows the note it was marked
-done with.
+A row shows the title and number, the repo, the author (the name the review was opened under), the project, the
+branch and its base, and the counts of open threads, drafts and pending edits. It shows "Approved" while the
+reviewer's latest verdict approves the branch and the author has done nothing since, an idle mark on an open
+review with no activity for 7 days, and a dot with "N new" for what arrived since this browser last showed the
+review. A finished row shows the note it was marked done with.
 
-Above the sections are a text filter, matched word by word against title, number, branch, repo and project, a repo
-filter and a project filter. The text filter also finds finished reviews of any age. The filters live in the
+Above the sections are a text filter, matched word by word against title, number, author, branch, repo and project,
+a repo filter and a project filter. The text filter also finds finished reviews of any age. The filters live in the
 address, so a reload or a link keeps them. A click on a project opens the project view: the same list for the
 reviews of one project across repos.
 
@@ -205,10 +212,11 @@ links to GitHub, and a link that leaves the repo by a relative path is shown as 
 ### What is new since you last looked
 
 Each browser remembers the version and the branch head it last showed of each review. From that the list shows
-"N new" on a row, and a review shows a dot on threads with new messages from the author, a "New" mark on those
-messages, and a divider "New since you last looked" in the commit list. When the branch moves while you have the
-review open, a notice says how many commits were pushed and takes you to them. A browser that has not shown a
-review before marks everything in it as new.
+"N new" on a row, the new commits and the new actions on the author's side, and a review shows a dot on threads
+with new messages from that side, a "New" mark on those messages, and a divider "New since you last looked" in the
+commit list. When the branch moves while you have the review open, a notice names the review's
+author, says how many commits were pushed and takes you to them. A browser that has not shown a review before marks
+every commit and everything the author's side wrote in it as new.
 
 ### Keys
 
@@ -234,7 +242,10 @@ open and the turn goes to the author, so that later changes, such as a fix for a
 back in the same review.
 
 **Done**, under the conversation on the Overview tab, ends a review once its work has landed or is dropped, with
-an optional note of one line, at most 200 characters, that says which. Done is refused while the reviewer has
+an optional note of one line, at most 200 characters, that says which. The note names where the work landed: on
+the list's row and in the review, the page shows a pull request written as `owner/repo#N` as a link to it on
+GitHub, and an `http://` or `https://` address as a link to itself, both opening in a new tab; the rest of the
+note is plain text. Done is refused while the reviewer has
 drafts, and held back while text is typed and not saved, so that nothing written is lost. Pending edits do not
 stop it, and the dialog says how many will never be taken in. A done review takes only messages, in its threads
 and its conversation, and a change of project; it cannot be opened again. Its branch is free for a new review,
@@ -249,9 +260,32 @@ that is checked out, or review N of the repo it runs in with `-r N`. `-r REPO/N`
 names review N of the repo registered under the name REPO from any folder, and the command then reads the screen
 names from that repo; a REPO that is not registered, or whose folder is gone, is refused. `redline -C DIR COMMAND`
 runs any command as if redline was started in DIR: the repo, the worktree and every FILE that is not absolute are
-found from DIR, and a DIR that is no folder is refused. Where a command reads text from FILE, `-` reads standard
-input. There are no long options: help is `-h`, on `redline` and on every command. A refused command prints the
-reason on standard error and exits 1; a usage error exits 2.
+found from DIR, and a DIR that is no folder is refused. `redline -n NAME COMMAND` runs any command under NAME, see
+[Names](#names). Where a command reads text from FILE, `-` reads standard input. There are no long options: help
+is `-h`, on `redline` and on every command. A refused command prints the reason on standard error and exits 1; a
+usage error exits 2.
+
+### Names
+
+`-n NAME`, before the command's name like `-C`, gives the name the command writes under: the author of every event
+it adds and of the commit on the review's ref, and the review's author when it opens one. It is also the caller's
+name, for `wait` and `show -u`, which count what NAME wrote as the caller's own and what any other name wrote as
+news. Without `-n` the name is the setting `redline.cliuser`. NAME follows the rule of every name (see
+[Settings](#settings)) and must differ from the reviewer's name, ignoring case; both refusals exit 1 before
+anything is written. Every command that reads names checks NAME, also one that writes nothing, such as `show`;
+`skill`, `check`, `version`, `list` and `migrate` read no names and leave it unread.
+
+Give each session its own name, the one under which the reviewer and other sessions find it, and use it on every
+command of a review:
+
+```sh
+redline -n docs-session show -u
+redline -n docs-session wait -s <version>
+```
+
+Whatever the name, a command writes on the author's side and the page on the reviewer's, and the review records
+the side of every write: whose turn a review is, what is new, and the Agent label on messages read that side. Two
+sessions under two names can work on one review, and each one's writes are news for the other.
 
 ### Opening and describing
 
@@ -270,20 +304,23 @@ reason on standard error and exits 1; a usage error exits 2.
 
 - `redline show [-r [REPO/]N] [-u] [-j]` prints the title, the branches and the state, the description, every
   thread and the pending edits, and last the line `version: <id>`. With `-u` it prints only what waits on the
-  caller: the open threads whose last word is someone else's, and the pending edits. With `-j` it prints JSON.
+  caller, the name `-n` gives or else `redline.cliuser`: the open threads whose last word is another name's, and
+  the pending edits. With `-j` it prints JSON.
 - `redline wait [-r [REPO/]N] [-s VERSION] [-t SECONDS]` returns as soon as a name other than the caller's has
   written to the review after VERSION (a message, a verdict, a resolve or reopen, an edit or its withdrawal, a new
-  description, a change of base or of project), or anyone has marked it done. It prints what arrived and the new
-  version and exits 0. Without `-t` it has no time limit; with `-t`, after SECONDS it prints
-  `no news on review N since <id>` and exits 1. VERSION is the full id of one of the review's versions, as `show`
-  prints it. Without `-s`, wait counts from the caller's own last change, or from the opening when the caller made
-  none. It never reads standard input, so it can run in the background. When the repo is gone from the path it
-  had when the wait started, as after its folder was moved, the wait says so with that path and exits 1: start it
-  again where the repo is now. Any other failure of git ends it with git's own message.
+  description, a change of base or of project), or anyone has marked it done, the caller included, since two
+  sessions can share a name. It prints what arrived and the new version and exits 0. Without `-t` it has no time
+  limit; with `-t`, after SECONDS it prints `no news on review N since <id>` and exits 1. VERSION is the full id of
+  one of the review's versions, as `show` prints it. Without `-s`, wait counts from the caller's own last change,
+  or from the opening when the caller made none. It never reads standard input, so it can run in the background.
+  When the repo is gone from the path it had when the wait started, as after its folder was moved, the wait says so
+  with that path and exits 1: start it again where the repo is now. Any other failure of git ends it with git's own
+  message.
 - `redline list` prints the open reviews of every registered repo, and a line for each repo that is missing.
 
-The author's loop is `redline show -u`, act on each item, then `redline wait -s` with the version that `show`
-printed. Counting from that version means nothing that arrived in between is missed.
+The author's loop is `redline -n NAME show -u`, act on each item, then `redline -n NAME wait -s` with the version
+that `show` printed, under the same NAME throughout. Counting from that version means nothing that arrived in
+between is missed, from the reviewer or from another session under another name.
 
 ### Answering
 
@@ -341,6 +378,8 @@ what the Done button does.
   its skills from: `redline skill > <folder>/redline/SKILL.md`.
 - `redline version` prints the version of redline that is installed, as `redline X.Y.Z`. Like `skill`, it reads
   no repo and no setting. Run from its source without an installed package, it is refused and says so.
+- `redline migrate` brings every review of every registered repo to the format this version reads; see
+  [How a review is stored](#how-a-review-is-stored).
 
 ## Epic and task files
 
@@ -358,7 +397,7 @@ Between them, a field is `key: value`, or `key:` followed by lines `  - item`, o
 state: in progress
 waits-for:
   - read-header.task.md
-pull-requests: [evertlammerts/redline#12]
+pull-requests: [example/redline#12]
 ```
 
 Every value is text. The header takes no comment, no empty line and no value inside a value, and a file with
@@ -397,14 +436,14 @@ The tab shows an epic as its own rendered text, where each task item carries:
 
 - the task's state as a button that changes it;
 - a handle and arrows that move the item within its list;
-- the tasks it waits for, its pull requests and its ticked boxes;
+- the tasks it waits for, its pull requests and its ticked checkboxes;
 - a pencil that edits the summary;
 - a mark for what waits: a draft, an edit waiting for `redline pull`, or an edit taken in and not committed yet.
 
 Below the last task a field adds a task: a title and a path. The new file starts with `state: todo` and the title,
 and the epic gains an item for it. A click on a task opens a panel with its state, the tasks it waits for, its
-pull requests, its other fields, its problems, and its text with boxes that can be ticked, and with Edit text and
-Delete task. Delete removes the file and its items in the epic, and names the tasks that wait for it.
+pull requests, its other fields, its problems, and its text with checkboxes that can be ticked, and with Edit text
+and Delete task. Delete removes the file and its items in the epic, and names the tasks that wait for it.
 
 With no epic on the branch the tab offers New epic; with several it lists them. A side column shows the open
 reviews of the epic's project, the count of tasks per state, and the task files that are no task of the epic. A
@@ -427,16 +466,54 @@ and its server read the same names. redline reads no environment variables of it
 
 - `redline.webuser`: the name the page writes as. It defaults to git's `user.name`, and the server refuses to
   start when neither is set.
-- `redline.cliuser`: the name every command writes as. It defaults to `agent`.
+- `redline.cliuser`: the name a command writes as when its `-n` gives none. It defaults to `agent`.
 
 ```sh
-git config redline.webuser Evert
+git config redline.webuser Ada
 ```
 
 A name is one line that git stores as given: not empty, no `<` or `>`, and no white space, control character or
-one of `,:;"'\` at either end. The two names must differ, ignoring case: the server and every command but
-`skill`, `check` and `version`, which read no names, refuse to run when they are equal, since redline could then
-not tell the author's words from the reviewer's.
+one of `,:;"'\` at either end; a name that `-n` gives too. The two settings must differ, ignoring case: the server
+and every command but `skill`, `check`, `version`, `list` and `migrate`, which read no names, refuse to run when
+they are equal, since one thread could then show the same name on both sides. For the same reason a command
+refuses a name from `-n` that is the reviewer's.
+
+A review records the side of every write, so a change of `redline.webuser` changes nothing in the reviews that
+exist: what the reviewer wrote under the old name stays the reviewer's, and what the page writes from then on
+carries the new name.
+
+## How a review is stored
+
+A review is the ref `refs/redline/<number>` in the repo of its branch, a chain of commits. The tree of each commit
+holds `review.json`, the record of the review, `PR.md`, the description, a log per thread under `threads/`, one
+event per line, and the pending edits under `edits/`. Each commit's message names the action on its first line,
+and as trailers below it the branch head and merge base the review compared then (`Head`, `Merge-Base`), the side
+that wrote it (`Role`, `reviewer` or `agent`), and the version of redline that wrote it (`Redline`). Each event
+records its author and its side as `author` and `role`.
+
+`review.json` holds `format`, the number of the form the review is stored in; a review without it is in format 1,
+everything written before redline 0.9.0. This version writes and reads format 2. The package ships a JSON Schema
+(draft 2020-12) for each format, under `redline/schema/<format>/` in the installed package and `src/redline/schema/`
+in its source: `review.schema.json` for `review.json`, `event.schema.json` for one line of a thread's log, and
+`edit.schema.json` for the record of an edit. Format 2's are strict: they name every field and allow no other.
+Format 1's say what earlier versions could write.
+
+A version reads one format. A review in an older one is refused wherever it is read, by every command and by the
+server, with `review N of REPO is in format F; run redline migrate`, and one in a newer format with `written by a
+newer redline`. The list shows such a repo as one line that says so, without its reviews, and `redline register`
+says so too.
+
+`redline migrate` brings every review of every registered repo that is present to the current format, open and
+finished alike, with one commit per step of the format on each review that needs it, named `migrate` and written
+as `redline`, on neither side. It prints per repo how many reviews it migrated, names a repo it cannot migrate
+with the reason and goes on with the others, and exits 1 when it refused one. A migration commit is no news for a
+waiting author and nothing new in the page. The step to format 2 records the reviewer's name in `reviewers`, as
+the setting `redline.webuser` (or git's `user.name`) gives it when the migration runs, so that every older write
+whose author has that name counts as the reviewer's and every other as an author's; it is refused for a repo with
+no such name. It also records, for a finished review that lacks it, when it finished, as the time of the commit
+that finished it, and for a closed review without the span it covered, the span it has at the migration. On an
+upgrade, stop the server, install the new version, run `redline migrate`, and start the server again, so that no
+server of the older version writes into a review of the new format.
 
 ## Where things are kept
 
@@ -465,12 +542,18 @@ setting the names.
 ## Backup and archive
 
 - `redline bundle FILE` writes all review refs of the current repo to a git bundle. A fetch from the bundle into a
-  repo with no review refs brings every review back, and `redline register` then lists the repo again.
+  repo with no review refs brings every review back, and `redline register` then lists the repo again; reviews from
+  a bundle made before their format changed need `redline migrate` after that.
 - `redline push REPOSITORY` pushes every review of the current repo to an archive repository, named by URL or
   path; the name of a remote is refused. A review goes to `refs/redline/<repo>/<opened>-<number>-<title>`: the
   time it was opened, in UTC as `20261124T092712Z`, its number, and the words of its first title in lowercase
   joined by hyphens, at most 60 characters. The name never changes. The push only fast forwards and never deletes,
   and it sends the reviews alone, never the commits of the reviewed branches.
+
+Both copy review refs as they are, whatever their format, so that a backup goes on before a migration; a bundle or
+the archive can hold reviews in an older format, which `redline migrate` brings to the current one once they are
+back in a registered repo. A migrated review is a descendant of the one archived before, so its next push is a fast
+forward.
 
 Neither runs by itself: a scheduled script calls them. [deploy/install.md](deploy/install.md) describes the hourly
 backup used with redline's own reviews, the archive, and how to restore.

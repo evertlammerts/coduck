@@ -3041,6 +3041,19 @@ a.turn-badge:hover {
   font-style: italic;
 }
 
+.r-by {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #46525f;
+  font-weight: 600;
+}
+
+.r-by .ic {
+  width: 13px;
+  height: 13px;
+}
+
 .lbl-idle {
   border: 1px solid #d8dee4;
   background: #f6f8fa;

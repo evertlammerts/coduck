@@ -43,7 +43,7 @@ def test_a_write_racing_done_lands_nowhere(repo, redline, note, tmp_path):
 
 
 def ending(current: review.Snapshot) -> dict[str, bytes]:
-    return {"review.json": review.dump(current.review | {"state": "done"})}
+    return {"review.json": review.dump(current.review | {"state": "done", "finished": review.now(), "doneBase": None, "doneHead": None})}
 
 
 def test_post_all_checks_the_state_again_when_a_rival_moved_the_review(repo, redline, note, monkeypatch):
@@ -55,13 +55,13 @@ def test_post_all_checks_the_state_again_when_a_rival_moved_the_review(repo, red
     def rival_first(*args, **kwargs) -> None:
         if not rivals:
             rivals.append("running")
-            rivals[0] = review.update(git_dir, 1, "rival-agent", "done", ending)
+            rivals[0] = review.update(git_dir, 1, review.Writer("rival-agent", review.AGENT), "done", ending)
         real(*args, **kwargs)
 
     monkeypatch.setattr(redline_git, "update_ref", rival_first)
 
     with pytest.raises(review.Refused, match="done"):
-        review.post_all(git_dir, 1, REVIEWER, "approve", None)
+        review.post_all(git_dir, 1, review.Writer(REVIEWER, review.REVIEWER), "approve", None)
 
     assert rivals == [g.rev_parse(repo.root, "refs/redline/1")]
     assert "conversation" not in g.read_review(repo.root, 1).threads
@@ -77,7 +77,7 @@ def test_a_draft_waiting_for_the_drafts_lock_is_refused_once_the_review_is_finis
         sender = threading.Thread(target=lambda: answers.append(server.act(repo.name, 1, "scratch", "reply", thread="conversation", body="Waited for the lock.")))
         sender.start()
         time.sleep(1)
-        review.update(repo.git_dir.resolve(), 1, "rival-agent", "done", ending)
+        review.update(repo.git_dir.resolve(), 1, review.Writer("rival-agent", review.AGENT), "done", ending)
     sender.join(timeout=30)
 
     assert [a.status for a in answers] == [409]

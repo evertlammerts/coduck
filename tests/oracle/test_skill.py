@@ -19,10 +19,10 @@ def test_skill_prints_the_skill_that_ships_with_the_command(redline, tmp_path):
 def test_skill_reads_no_repo_and_no_names(redline, tmp_path):
     equal_names = git_config({CLIUSER: "Evert", WEBUSER: "evert"})
 
-    refused = redline(tmp_path, "list", env=equal_names)
+    refused = redline(tmp_path, "register", env=equal_names)
     printed = redline(tmp_path, "skill", env=equal_names)
 
-    assert refused.status == 1, "the names must stop a command that reads them, or the next line shows nothing"
+    assert (refused.status, CLIUSER in refused.err) == (1, True), "the names must stop a command that reads them, or the next line shows nothing"
     assert printed.status == 0, printed.err
     assert printed.out == SKILL.read_text()
 

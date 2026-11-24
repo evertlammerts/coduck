@@ -1,5 +1,6 @@
-"""Rules 19 and 20: the list page, the project control of a review, and what the page marks as new since Evert last
-looked, driven through the page's data-rl test hooks."""
+"""Rules 19, 20, 42 and 43: the list page and the author on its rows, the project control of a review, and what the
+page marks as new since Evert last looked, whoever of the agents wrote it, driven through the page's data-rl test
+hooks."""
 
 import json
 import re
@@ -13,11 +14,13 @@ import pytest
 from playwright.sync_api import expect, sync_playwright
 
 import gitfixtures as g
-from conftest import AGENT, REVIEWER, WEBUSER, git_config
+from conftest import AGENT, CLIUSER, REVIEWER, WEBUSER, git_config
 
 TROUBLESHOOTING = (21, 22)
 HOUR = 3600
 DAY = 24 * HOUR
+SESSION = "names-worker"
+OTHER = "tasks-worker"
 
 expect.set_options(timeout=10_000)
 
@@ -236,7 +239,7 @@ def test_list_sections_and_their_order(repo, redline, server, note, page, isolat
     first = row(page, "demo/1")
     for text in (g.TITLE, "#1", "demo", "feature", "main", "1 open thread", "1 draft", "1 pending edit"):
         expect(first).to_contain_text(text)
-    expect(first).not_to_contain_text(AGENT)
+    expect(first.locator("[data-rl=author]")).to_have_text(AGENT)
     expect(first.locator("[data-rl=project-link]")).to_have_attribute("href", "/?project=redline-list")
     expect(first.locator("[data-rl=waited]")).to_have_count(1)
     expect(first.locator("[data-rl=idle]")).to_have_count(0)
@@ -342,7 +345,7 @@ def test_text_filter_finds_finished_reviews_and_survives_a_reload(repo, redline,
         ("redline-list GUIDE", {"demo/1"}),
         ("other", {"other/1"}),
         ("3", {"demo/3"}),
-        (AGENT, set()),
+        (AGENT, {"demo/1", "demo/2", "demo/3", "other/1"}),
         ("main", set()),
     ):
         text.fill(words)
@@ -476,6 +479,10 @@ def test_badge_counts_your_turn_only(repo, redline, server, start_server, note, 
     page.goto(names_from_repos.url("/r/other/1"))
 
     expect(page.locator(".notice.fail")).to_be_visible()
+    expect(badge).to_have_attribute("data-count", "2")
+
+    names_from_repos.act_ok(repo.name, 2, "direct", "reply", thread="conversation", body="Thanks, one more thing.")
+
     expect(badge).to_have_attribute("data-count", "1")
 
     names_from_repos.act_ok(repo.name, 2, "scratch", "reply", thread="conversation", body="A drafted reply.")
@@ -720,6 +727,126 @@ def test_page_toasts_a_push(repo, redline, server, note, page):
     expect(commits.locator("[data-rl=commit]")).to_have_count(0)
 
 
+def test_page_marks_what_any_agent_wrote_as_new(repo, redline, server, note, page):
+    redline.ok(repo.worktree, "-n", SESSION, "open", note(g.DESCRIPTION))
+    tid = server.new_thread(repo.name, 1, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=g.head(repo.worktree), body="Say which status.")
+    opening = g.history(repo.root, "refs/redline/1")[-1]
+    unread = row(page, "demo/1").locator("[data-rl=unread]")
+    toast = page.locator("[data-rl=toast]")
+    conversation = page.locator('[data-rl=thread][data-thread="conversation"]')
+    thread = page.locator(f'[data-rl=file][data-path="doc.md"] [data-rl=thread][data-thread="{tid}"]')
+
+    page.goto(server.url("/"))
+
+    expect(unread).to_have_text("2 new")
+
+    page.goto(server.url(f"/r/{repo.name}/1"))
+    until(lambda: any(g.commit_of(repo.root, "refs/redline/1") in value for value in stored(page, opening)))
+    g.commit_files(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\n"}, "Add a fifth note")
+    head = g.commit_files(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\nzeta\n"}, "Add a sixth note")
+
+    expect(toast).to_be_visible()
+    expect(toast).to_contain_text(f"{SESSION} pushed 2 commits")
+
+    until(lambda: any(head in value for value in stored(page, opening)))
+    page.goto(server.url("/"))
+    expect(row(page, "demo/1")).to_be_visible()
+    redline.ok(repo.worktree, "-n", OTHER, "reply", tid, note("It exits with 1."))
+    redline.ok(repo.worktree, "-n", SESSION, "reply", "conversation", note("Ready for another look."))
+    server.act_ok(repo.name, 1, "direct", "reply", thread="conversation", body="Looking now.")
+    page.reload()
+
+    expect(unread).to_have_text("2 new")
+
+    page.goto(server.url(f"/r/{repo.name}/1"))
+    by_session = conversation.locator("[data-rl=message]", has_text="Ready for another look.")
+    by_reviewer = conversation.locator("[data-rl=message]", has_text="Looking now.")
+
+    expect(by_session.locator("[data-rl=message-new]")).to_have_count(1)
+    expect(by_session).to_contain_text("Agent")
+    expect(by_reviewer.locator("[data-rl=message-new]")).to_have_count(0)
+    expect(by_reviewer).not_to_contain_text("Agent")
+    expect(conversation.locator("[data-rl=thread-new]")).to_have_count(1)
+
+    page.locator("[data-rl=tab][data-tab=files]").click()
+    by_other = thread.locator("[data-rl=message]", has_text="It exits with 1.")
+
+    expect(thread.locator("[data-rl=thread-new]")).to_have_count(1)
+    expect(by_other.locator("[data-rl=message-new]")).to_have_count(1)
+    expect(by_other).to_contain_text("Agent")
+    expect(thread.locator("[data-rl=message]", has_text="Say which status.").locator("[data-rl=message-new]")).to_have_count(0)
+
+
+def test_row_shows_the_author_and_the_filter_finds_it(repo, redline, server, note, page):
+    redline.ok(repo.worktree, "-n", SESSION, "open", note(g.DESCRIPTION))
+    for number, name, given in ((2, "second", ("-n", OTHER)), (3, "third", ()), (4, "fourth", ("-n", OTHER))):
+        path = g.branch_worktree(repo, name, {f"{name}.txt": f"{name}\n"}, f"Add {name}")
+        redline.ok(path, *given, "open", note(f"# Add {name}\n"))
+    server.done(repo.name, 4).expect_ok()
+    finished_at(repo, 4, int(time.time()) - 200 * DAY)
+    text = page.locator("[data-rl=filter-text]")
+
+    page.goto(server.url("/"))
+
+    expect_rows(page, {"demo/1", "demo/2", "demo/3"})
+    for review, author in (("demo/1", SESSION), ("demo/2", OTHER), ("demo/3", AGENT)):
+        expect(row(page, review).locator("[data-rl=author]")).to_have_text(author)
+
+    for words, found in (
+        (SESSION, {"demo/1"}),
+        (OTHER.upper(), {"demo/2", "demo/4"}),
+        ("worker add", {"demo/2", "demo/4"}),
+        (AGENT, {"demo/3"}),
+        (REVIEWER, set()),
+    ):
+        text.fill(words)
+
+        expect_rows(page, found)
+
+    text.fill(OTHER)
+
+    expect(row(page, "demo/4").locator("[data-rl=author]")).to_have_text(OTHER)
+
+
+def test_page_labels_by_the_recorded_side(repo, redline, server, start_server, note, page):
+    redline.ok(repo.worktree, "-n", "Bea", "open", note(g.DESCRIPTION))
+    server.act_ok(repo.name, 1, "direct", "reply", thread="conversation", body="Say which status.")
+    redline.ok(repo.worktree, "-n", "Bea", "reply", "conversation", note("It exits with 1."))
+    # A server whose web user has the name the agent wrote under.
+    bea = start_server(git_config({CLIUSER: AGENT, WEBUSER: "Bea"}))
+    conversation = page.locator('[data-rl=thread][data-thread="conversation"]')
+    by_reviewer = conversation.locator("[data-rl=message]", has_text="Say which status.")
+    by_agent = conversation.locator("[data-rl=message]", has_text="It exits with 1.")
+
+    page.goto(bea.url(f"/r/{repo.name}/1"))
+
+    expect(by_agent).to_contain_text("Agent")
+    expect(by_agent.locator("[data-rl=message-new]")).to_have_count(1)
+    expect(by_reviewer).to_contain_text(REVIEWER)
+    expect(by_reviewer).not_to_contain_text("Agent")
+    expect(by_reviewer.locator("[data-rl=message-new]")).to_have_count(0)
+
+
+def test_list_page_names_a_repo_that_needs_migration(repo, redline, server, note, page, tmp_path):
+    other = g.make_repo(tmp_path / "elsewhere", name="other")
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    redline.ok(other.worktree, "open", note("# Change the other repo\n"))
+    g.as_format_1(repo.root, 1)
+    line = page.locator(f'[data-rl=refused-repo][data-repo="{repo.name}"]')
+
+    page.goto(server.url("/"))
+
+    expect(line).to_contain_text(f"review 1 of {repo.name} is in format 1; run redline migrate")
+    expect_rows(page, {"other/1"})
+    assert follows(page, line, page.locator("[data-rl=section]").first)
+
+    redline.ok(tmp_path, "migrate")
+    page.locator("[data-rl=list-show]").click()
+
+    expect(line).to_have_count(0)
+    expect_rows(page, {"demo/1", "other/1"})
+
+
 def is_listing(url: str) -> bool:
     return urlsplit(url).path == "/api/reviews"
 
@@ -861,25 +988,24 @@ def test_unread_counts_survive_failed_news(repo, redline, start_server, note, pa
     page.route(lambda url: urlsplit(url).path.endswith("/news"), news)
     unread = row(page, f"{repo.name}/1").locator("[data-rl=unread]")
 
-    with page.expect_response(answer(other_news, 409)):
+    with page.expect_response(answer(other_news, 200)):
         page.goto(server.url("/"))
 
-    expect(unread).to_contain_text("1 new")
-    expect(row(page, "other/1")).to_have_count(1)
-    expect(row(page, "other/1").locator("[data-rl=unread]")).to_have_count(0)
+    expect(unread).to_contain_text("2 new")
+    expect(row(page, "other/1").locator("[data-rl=unread]")).to_contain_text("2 new")
 
     troubled["now"] = True
     with page.expect_response(answer(demo_news, 500), timeout=10_000):
         server.act_ok(repo.name, 2, "direct", "reply", thread="conversation", body="A change elsewhere.")
     page.wait_for_timeout(500)
 
-    expect(unread).to_contain_text("1 new")
+    expect(unread).to_contain_text("2 new")
 
     troubled["now"] = False
     with page.expect_response(answer(demo_news, 200), timeout=10_000):
         server.act_ok(repo.name, 2, "direct", "reply", thread="conversation", body="Another change elsewhere.")
 
-    expect(unread).to_contain_text("1 new")
+    expect(unread).to_contain_text("2 new")
 
 
 def test_list_page_shows_its_rows_after_a_failed_first_listing(repo, redline, server, note, page, tmp_path):

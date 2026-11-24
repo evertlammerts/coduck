@@ -241,7 +241,8 @@
   // The digest is read before the listing, so a change landing between the two shows on the next poll.
   // One listing read runs at a time; a caller that changed something asks for a fresh read, which starts once the
   // read in flight is done, since that one may have been answered before the change.
-  // Only a read that Evert's own action asked for may redraw the list's rows, since nothing else moves them under him.
+  // Only a read that the reviewer's own action asked for may redraw the list's rows, so that nothing else moves
+  // them under the reviewer.
   let listingRead = null;
   let readsStarted = 0;
   function loadListing(fresh, own) {
@@ -305,13 +306,14 @@
     toastTimer = setTimeout(() => t.classList.remove("show"), 3200);
   }
 
-  // Who wrote what: the server writes as the reviewer, every other author is an agent.
-  const isHuman = (who) => who === S.rv.reviewer;
-  function avatar(who, size) {
+  // Who wrote what is the side each write recorded, which the review view gives every event as its role.
+  const isReviewer = (m) => m.role === "reviewer";
+  const mine = (m) => ({ ...m, author: S.rv.reviewer, role: "reviewer" });
+  function avatar(m, size) {
     const cls = size ? ` ${size}` : "";
-    return isHuman(who) ? `<span class="av av-human${cls}" title="Reviewer">${esc(who.charAt(0))}</span>` : `<span class="av av-agent${cls}" title="Agent">${I.bot}</span>`;
+    return isReviewer(m) ? `<span class="av av-human${cls}" title="Reviewer">${esc(m.author.charAt(0))}</span>` : `<span class="av av-agent${cls}" title="Agent">${I.bot}</span>`;
   }
-  const agentTag = (who) => (isHuman(who) ? "" : '<span class="tag tag-agent">Agent</span>');
+  const agentTag = (m) => (isReviewer(m) ? "" : '<span class="tag tag-agent">Agent</span>');
 
   // A finished review takes only messages, and no drafts.
   const finished = () => S.rv.review.state !== "open";
@@ -371,7 +373,7 @@
     const body = R.renderBody(m.body, o.lines || [], { canApply: o.canApply, applied: o.applied, doc: o.doc });
     const mi = o.index == null ? "" : ` data-mi="${o.index}"`;
     const mark = o.fresh ? '<span class="lbl lbl-new" data-rl="message-new">New</span>' : "";
-    return `<div class="msg ${isHuman(m.author) ? "human" : "agent"}${o.draft ? " pending" : ""}${o.fresh ? " fresh" : ""}" data-rl="message"${mi}>${avatar(m.author)}<div class="msg-main"><div class="msg-head"><span class="who">${esc(m.author)}</span>${agentTag(m.author)}${when}${mark}${o.tools || ""}</div><div class="msg-body prose">${body}</div></div></div>`;
+    return `<div class="msg ${isReviewer(m) ? "human" : "agent"}${o.draft ? " pending" : ""}${o.fresh ? " fresh" : ""}" data-rl="message"${mi}>${avatar(m)}<div class="msg-main"><div class="msg-head"><span class="who">${esc(m.author)}</span>${agentTag(m)}${when}${mark}${o.tools || ""}</div><div class="msg-body prose">${body}</div></div></div>`;
   }
 
   function stateEventHtml(e) {
@@ -400,7 +402,7 @@
 
   function freshIn(t) {
     const cut = t.events.length - (t.newEvents || 0);
-    return new Set(t.events.map((e, i) => (i >= cut && e.author === S.rv.agent ? i : -1)).filter((i) => i >= 0));
+    return new Set(t.events.map((e, i) => (i >= cut && e.role === "agent" ? i : -1)).filter((i) => i >= 0));
   }
   const newDot = '<span class="tdot" data-rl="thread-new" title="New since you last looked"></span>';
   const newSince = () => (S.seenBefore ? "New since you last looked" : "New: you have not opened this review here before");
@@ -438,7 +440,7 @@
       .map((d) => {
         const c = S.comp.get(`draft:${d.id}`);
         if (c) return `<div class="msg-edit">${composerHtml(c)}</div>`;
-        return msgHtml({ author: S.rv.reviewer, body: d.body }, { lines, draft: true, tools: draftTools(d.id), doc: placeOf(t.anchor) });
+        return msgHtml(mine({ body: d.body }), { lines, draft: true, tools: draftTools(d.id), doc: placeOf(t.anchor) });
       })
       .join("");
     const pendingWhat = (d) => (d.kind === "apply" ? `Applies the suggestion of message ${d.message + 1} as a pending edit` : `${d.kind === "resolve" ? "Resolves" : "Reopens"} the thread`);
@@ -468,7 +470,7 @@
     const note = d.position ? "New thread, held until you post" : `New thread on ${lineWords(d.anchor.startLine, d.anchor.endLine)} at <code>${esc(short(d.anchor.commit))}</code>, which have changed since`;
     const head = `<div class="th-head static"><span class="th-loc">${locLabel(d.anchor.side, at.startLine, at.endLine)}</span><span class="lbl lbl-draft">Draft</span><span class="th-note">${note}</span></div>`;
     const lines = draftContext(d).lines;
-    const body = c ? `<div class="msg-edit">${composerHtml(c)}</div>` : `<div class="th-msgs">${msgHtml({ author: S.rv.reviewer, body: d.body }, { lines, draft: true, tools: draftTools(d.id), doc: placeOf(d.anchor) })}</div>`;
+    const body = c ? `<div class="msg-edit">${composerHtml(c)}</div>` : `<div class="th-msgs">${msgHtml(mine({ body: d.body }), { lines, draft: true, tools: draftTools(d.id), doc: placeOf(d.anchor) })}</div>`;
     return `<div class="thread draft" data-rl="draft" data-draft="${esc(d.id)}" data-nav-thread>${head}${body}</div>`;
   }
 
@@ -1213,7 +1215,7 @@
     const rv = S.rv;
     const state = rv.review.state;
     if (state === "done") {
-      const note = rv.review.note ? ` with the note “<span data-rl="note">${esc(rv.review.note)}</span>”` : "";
+      const note = rv.review.note ? ` with the note “<span data-rl="note">${R.linkedNote(rv.review.note)}</span>”` : "";
       return `<section class="finish done ended" data-rl="finish">${I.check}<div><b>Done</b>${note}. The review takes only messages now, and they post at once.</div></section>`;
     }
     if (state === "merged") return `<section class="finish done merged" data-rl="finish">${I.merge}<div><b>Merged</b> into ${baseRef(rv.review.base)} as <code>${esc(short(rv.review.mergeCommit))}</code>. The review takes only messages now, and they post at once.</div></section>`;
@@ -1229,13 +1231,13 @@
     const when = o && o.draft ? '<span class="lbl lbl-draft">Draft</span>' : `<time title="${esc(fmtDate(m.at))}">${R.relTime(m.at)}</time>`;
     const keep = o && o.keep ? ` data-keep="${esc(o.keep)}"` : "";
     const mark = o && o.fresh ? '<span class="lbl lbl-new" data-rl="message-new">New</span>' : "";
-    return `<div class="tl-item ${isHuman(m.author) ? "human" : "agent"}${o && o.draft ? " pending" : ""}${o && o.fresh ? " fresh" : ""}"${keep} data-rl="message">${avatar(m.author, "lg")}<div class="tl-card"><div class="tl-head"><span class="who">${esc(m.author)}</span>${agentTag(m.author)}<span class="muted">commented</span>${when}${mark}${(o && o.tools) || ""}</div><div class="tl-body prose">${R.renderBody(m.body, [], {})}</div></div></div>`;
+    return `<div class="tl-item ${isReviewer(m) ? "human" : "agent"}${o && o.draft ? " pending" : ""}${o && o.fresh ? " fresh" : ""}"${keep} data-rl="message">${avatar(m, "lg")}<div class="tl-card"><div class="tl-head"><span class="who">${esc(m.author)}</span>${agentTag(m)}<span class="muted">commented</span>${when}${mark}${(o && o.tools) || ""}</div><div class="tl-body prose">${R.renderBody(m.body, [], {})}</div></div></div>`;
   }
 
   function verdictHtml(e, keep) {
     const ok = e.verdict === "approve";
     const ev = `<div class="tl-event" data-keep="${keep}"><span class="ev-ic${ok ? " ok" : ""}">${ok ? I.check : I.comment}</span><span><b>${esc(e.author)}</b> ${ok ? "approved these changes" : "reviewed"}</span><time title="${esc(fmtDate(e.at))}">${R.relTime(e.at)}</time></div>`;
-    return ev + (e.summary ? tlMsgHtml({ author: e.author, at: e.at, body: e.summary }, { keep: `${keep}s` }) : "");
+    return ev + (e.summary ? tlMsgHtml({ author: e.author, role: e.role, at: e.at, body: e.summary }, { keep: `${keep}s` }) : "");
   }
 
   function baseEventHtml(e, keep) {
@@ -1257,15 +1259,15 @@
     const drafts = draftsOn(CONVERSATION, ["reply"])
       .map((d) => {
         const c = S.comp.get(`draft:${d.id}`);
-        if (c) return `<div class="tl-item human pending">${avatar(S.rv.reviewer, "lg")}<div>${composerHtml(c)}</div></div>`;
-        return tlMsgHtml({ author: S.rv.reviewer, body: d.body }, { draft: true, tools: draftTools(d.id), keep: `d${d.id}` });
+        if (c) return `<div class="tl-item human pending">${avatar(mine({}), "lg")}<div>${composerHtml(c)}</div></div>`;
+        return tlMsgHtml(mine({ body: d.body }), { draft: true, tools: draftTools(d.id), keep: `d${d.id}` });
       })
       .join("");
     const c = composer("conv", { kind: "conv", thread: CONVERSATION });
     const kept = composersOf("conv", (x) => x !== c)
-      .map((x) => `<div class="tl-item human pending">${avatar(S.rv.reviewer, "lg")}<div>${composerHtml(x)}</div></div>`)
+      .map((x) => `<div class="tl-item human pending">${avatar(mine({}), "lg")}<div>${composerHtml(x)}</div></div>`)
       .join("");
-    return `<h2 class="sec-h">Conversation</h2><div class="timeline" data-rl="thread" data-thread="${CONVERSATION}">${items}${drafts}${kept}<div class="tl-item tl-new">${avatar(S.rv.reviewer, "lg")}<div>${composerHtml(c)}</div></div></div>`;
+    return `<h2 class="sec-h">Conversation</h2><div class="timeline" data-rl="thread" data-thread="${CONVERSATION}">${items}${drafts}${kept}<div class="tl-item tl-new">${avatar(mine({}), "lg")}<div>${composerHtml(c)}</div></div></div>`;
   }
 
   function commitItems(row, divider) {
@@ -1749,7 +1751,7 @@
 
   function matches(r) {
     if ((F.repo && r.repo !== F.repo) || (F.project && r.project !== F.project)) return false;
-    const hay = [r.title, `#${r.number}`, r.branch, r.repo, r.project || ""].join("\n").toLowerCase();
+    const hay = [r.title, `#${r.number}`, r.author, r.branch, r.repo, r.project || ""].join("\n").toLowerCase();
     return words().every((w) => hay.includes(w));
   }
 
@@ -1802,7 +1804,7 @@
       getJson(url).then(
         (n) => keep(n.commits + n.actions) && patchListSoon(),
         (err) => {
-          // Only invalid screen names refuse news for as long as the listing stays the same; other failures can pass.
+          // Only a review in a format this version does not read refuses news until the listing changes; other failures can pass.
           if (err.status === 409) keep(0) && patchListSoon();
           else if (read === newsRead) news.delete(key);
         },
@@ -1822,6 +1824,7 @@
 
   function listRowHtml(r, sec) {
     const meta = [`<button type="button" class="rchip" data-act="filter-repo" data-val="${esc(r.repo)}" title="Show only ${esc(r.repo)}">${esc(r.repo)}</button>`];
+    meta.push(`<span class="r-by" data-rl="author" title="Opened by ${esc(r.author)}">${I.bot}${esc(r.author)}</span>`);
     if (r.project) meta.push(projectLinkHtml(r.project));
     meta.push(`<code class="ref">${esc(r.branch)}</code><span>into</span>${baseRef(r.base)}`);
     if (r.openThreads) meta.push(`<span class="chip chip-th">${I.comment}${plural(r.openThreads, "open thread")}</span>`);
@@ -1829,7 +1832,7 @@
     const left = r.state === "open" ? "Your edits, waiting for the agent to take them in" : "Your edits that were pending when the review finished, never taken in";
     if (r.pendingEdits) meta.push(`<span class="chip chip-edit" title="${left}">${I.pencil}${plural(r.pendingEdits, "pending edit")}</span>`);
     if (isIdle(r)) meta.push(IDLE_MARK);
-    if (r.note) meta.push(`<span class="r-note" data-rl="note">${esc(r.note)}</span>`);
+    if (r.note) meta.push(`<span class="r-note" data-rl="note">${R.linkedNote(r.note)}</span>`);
     const side = sec === "you" ? `<span class="wait" data-rl="waited">${I.clock}<span class="wait-t"></span></span>` : '<span class="when"></span>';
     const href = reviewUrl(r.repo, r.number);
     const state = r.state === "open" ? "" : stateHtml(r.state);
@@ -1840,7 +1843,8 @@
   const isIdle = (r) => r.state === "open" && ago(r.activity) > IDLE_AFTER;
   const IDLE_MARK = `<span class="lbl lbl-idle" data-rl="idle">${I.idle}<span class="idle-t"></span></span>`;
 
-  // A row stays where it was drawn, under Evert's hand; only what does not move it follows the newest listing.
+  // A row stays where it was drawn, under the reviewer's hand; only what does not move it follows the newest
+  // listing.
   function patchRow(el, r) {
     const sec = el.closest("[data-rl=section]").dataset.section;
     const waited = el.querySelector("[data-rl=waited]");
@@ -1886,7 +1890,7 @@
   function rowsKey() {
     if (!S.listing) return null;
     const found = sections(S.listing.reviews.filter(matches));
-    const rows = Object.entries(found).map(([sec, list]) => [sec, list.map((r) => [r.repo, r.number, r.title, r.branch, r.base, r.project, r.openThreads, r.drafts, r.pendingEdits, r.state, r.approved, r.note])]);
+    const rows = Object.entries(found).map(([sec, list]) => [sec, list.map((r) => [r.repo, r.number, r.title, r.author, r.branch, r.base, r.project, r.openThreads, r.drafts, r.pendingEdits, r.state, r.approved, r.note])]);
     return JSON.stringify([rows, S.listing.repos, projectViewHtml()]);
   }
 
@@ -1938,8 +1942,15 @@
       .join("");
   }
 
+  function refusedHtml() {
+    return S.listing.repos
+      .filter((repo) => repo.refused)
+      .map((repo) => `<div class="notice missing" data-rl="refused-repo" data-repo="${esc(repo.name)}"><span>The reviews of <b>${esc(repo.name)}</b> cannot be read: ${esc(repo.refused)}.</span></div>`)
+      .join("");
+  }
+
   function filtersHtml() {
-    return `<div class="filters"><label class="search">${I.search}<input type="search" data-rl="filter-text" placeholder="Filter by title, number, branch, repo or project" autocomplete="off" spellcheck="false"></label><select class="pick" data-rl="filter-repo" title="Repo"></select><select class="pick" data-rl="filter-project" title="Project"></select><button type="button" class="link" data-act="clear-filters" hidden>Clear filters</button></div>`;
+    return `<div class="filters"><label class="search">${I.search}<input type="search" data-rl="filter-text" placeholder="Filter by title, number, author, branch, repo or project" autocomplete="off" spellcheck="false"></label><select class="pick" data-rl="filter-repo" title="Repo"></select><select class="pick" data-rl="filter-project" title="Project"></select><button type="button" class="link" data-act="clear-filters" hidden>Clear filters</button></div>`;
   }
 
   // The address can name a value nothing uses any more, which stays a choice so that the select can show it.
@@ -1962,7 +1973,7 @@
     document.querySelector("[data-act=clear-filters]").hidden = !(F.q || F.repo || F.project);
   }
 
-  // Only Evert's own actions and the first listing draw the rows.
+  // Only the reviewer's own actions and the first listing draw the rows.
   function renderLists() {
     const el = document.getElementById("lists");
     if (!el) return;
@@ -1990,6 +2001,7 @@
     el.innerHTML =
       notice +
       missingHtml() +
+      refusedHtml() +
       projectViewHtml() +
       sectionHtml("you", "Your turn", "oldest waiting first", found.you, narrowed || "Nothing waits on you.") +
       sectionHtml("agent", "Waiting on agent", "latest activity first", found.agent, narrowed || "Nothing waits on an agent.") +
@@ -2453,9 +2465,9 @@
     });
   }
 
-  // What an editor of a file starts from: Evert's draft of the file, else his one pending edit of it when that
-  // edit is current, else the file at the head; and the pending edits that text holds, which the editor's edit
-  // then replaces: rule 23.
+  // What an editor of a file starts from: the reviewer's draft of the file, else their one pending edit of it when
+  // that edit is current, else the file at the head; and the pending edits that text holds, which the editor's
+  // edit then replaces: rule 23.
   function editStart(path) {
     const d = S.rv.drafts.find((x) => x.kind === "edit" && x.path === path);
     if (d) return { text: d.text, commit: d.commit, draft: d.id, replaces: d.replaces || [] };
@@ -2603,7 +2615,7 @@
     });
   }
 
-  // The Tasks tab: rules 28 and 29. It shows the epic and task files of the branch head under Evert's waiting
+  // The Tasks tab: rules 28 and 29. It shows the epic and task files of the branch head under the reviewer's waiting
   // changes, and every control sends the new text of the files it changes as edits.
   const STATE_CLS = { todo: "todo", "in progress": "prog", paused: "paused", complete: "done", cancelled: "cancel" };
   const BLOCKS = new Set(["P", "UL", "OL", "PRE", "BLOCKQUOTE", "TABLE", "HR", "DIV", "H1", "H2", "H3", "H4", "H5", "H6"]);
@@ -2643,7 +2655,7 @@
   }
 
   const projectChip = (name) => `<a class="pchip" href="/?project=${encodeURIComponent(name)}" title="Every review of ${esc(name)}, across repos">${I.project}${esc(name)}</a>`;
-  const requestLink = (raw) => `<a href="https://github.com/${esc(raw.replace("#", "/issues/"))}" target="_blank" rel="noopener noreferrer">${esc(raw)}</a>`;
+  const requestLink = (raw) => `<a href="${esc(R.referenceUrl(...raw.split("#")))}" target="_blank" rel="noopener noreferrer">${esc(raw)}</a>`;
 
   function taskMetaHtml(v, t) {
     const out = [];
@@ -3631,7 +3643,7 @@
       hidePush();
       return;
     }
-    t.querySelector(".toast-msg").textContent = `${S.rv.agent} pushed ${plural(fresh.length, "commit")}`;
+    t.querySelector(".toast-msg").textContent = `${S.rv.review.author} pushed ${plural(fresh.length, "commit")}`;
     t.classList.add("show");
     clearTimeout(pushTimer);
     pushTimer = setTimeout(hidePush, 20000);

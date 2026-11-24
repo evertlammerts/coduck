@@ -580,10 +580,14 @@ def test_done_records_when_it_finished(repo, redline, server, note):
     assert [moment(e["finished"]) for e in entries[:2]] == [moment(r["finished"]) for r in records[:2]]
     assert entries[2]["finished"] is None
 
-    g.rewrite_review(repo.root, 2, {name: value for name, value in records[1].items() if name != "finished"})
-    finished_before_the_field = listed(server, repo.name, 2)
+    # As 0.1.0 and 0.2.0 closed a review: with no time of finishing, which the migration takes from that commit.
+    g.as_format_1(repo.root, 3)
+    closed_at = int(time.time()) - HOUR
+    g.rewrite_review(repo.root, 3, g.read_review(repo.root, 3).review | {"state": "closed"}, when=closed_at)
+    redline.ok(repo.worktree, "migrate")
+    finished_before_the_field = listed(server, repo.name, 3)
 
-    assert moment(finished_before_the_field["finished"]) == moment(records[1]["opened"])
+    assert moment(finished_before_the_field["finished"]) == second(closed_at)
 
 
 def test_listing_carries_the_turn_times_and_counts(repo, redline, server, note):
@@ -679,20 +683,6 @@ def test_listing_version_changes_with_every_input(repo, redline, start_server, n
         before = after
 
     assert moved == dict.fromkeys(steps, True)
-
-
-def test_a_repo_whose_screen_names_are_equal_lists_its_reviews_without_a_turn(repo, redline, start_server, note, tmp_path):
-    other = g.make_repo(tmp_path / "elsewhere", name="other")
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    redline.ok(other.worktree, "open", note("# Change the other repo\n"))
-    g.git(other.root, "config", "redline.cliuser", REVIEWER)
-    server = start_server(git_config({WEBUSER: REVIEWER}))
-
-    listing = server.get("/api/reviews")
-
-    assert listing.status == 200, listing.body
-    assert turn(listed(server, repo.name)) == ("you", ["unreviewed"])
-    assert turn(listed(server, "other")) == (None, None)
 
 
 def test_a_draft_without_a_time_counts_from_its_file(repo, redline, server, note, isolated):

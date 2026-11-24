@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import http.client
 import itertools
 import json
@@ -13,9 +14,12 @@ import sys
 import time
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
+from importlib import metadata
 from pathlib import Path
 
 import pytest
+from jsonschema import Draft202012Validator
+from jsonschema.protocols import Validator
 
 import gitfixtures
 
@@ -75,6 +79,86 @@ def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Isolation:
     monkeypatch.setenv("GIT_COMMITTER_NAME", "Oracle Agent")
     monkeypatch.setenv("GIT_COMMITTER_EMAIL", "agent@example.invalid")
     return Isolation(home=home, state=state)
+
+
+VERSION = metadata.version("redline")
+
+
+def side_trailers(role: str) -> list[str]:
+    """The trailers that follow Head and Merge-Base on a review ref commit this package writes: the side that wrote
+    it, and the version of the package."""
+    return [f"Role: {role}", f"Redline: {VERSION}"]
+
+
+SCHEMAS = Path(__file__).resolve().parents[1] / "src" / "redline" / "schema"
+KINDS = ("review", "event", "edit")
+# Tests that leave a review in a form no schema allows, to see redline refuse it or pass it over.
+INVALID_ON_PURPOSE = {
+    "test_a_review_in_a_newer_format_is_refused",
+    "test_push_refuses_a_numbered_ref_that_is_no_review",
+    "test_push_refuses_a_numbered_ref_whose_record_holds_no_time_or_title",
+    "test_push_never_forces_and_lands_the_others",
+    "test_migrate_passes_over_a_ref_that_is_no_review",
+    "test_migrate_refuses_a_review_that_states_no_format_it_knows",
+}
+
+
+@functools.cache
+def validators(form: int) -> dict[str, Validator] | None:
+    """The validators of a format's schemas, or None for a format that has none."""
+    folder = SCHEMAS / str(form)
+    if not folder.is_dir():
+        return None
+    return {kind: Draft202012Validator(json.loads((folder / f"{kind}.schema.json").read_text())) for kind in KINDS}
+
+
+def review_problems(git_dir: Path, ref_names: list[str] | None = None) -> list[str]:
+    """What makes the review refs of the repo, or the ones named, invalid in their format's schemas: the tip's
+    review.json, every line of every thread's log and every edit record, each read in the format review.json names."""
+    tips = gitfixtures.refs(git_dir, "refs/redline/")
+    problems = []
+    for name in tips if ref_names is None else ref_names:
+        files = gitfixtures.tree_files(git_dir, tips[name])
+        if "review.json" not in files:
+            problems.append(f"{name} holds no review.json")
+            continue
+        paths = ["review.json", *(p for p in files if p.startswith("threads/") or (p.startswith("edits/") and p.endswith(".json")))]
+        texts = dict(zip(paths, gitfixtures.blobs(git_dir, [files[p] for p in paths]), strict=True))
+        record = json.loads(texts["review.json"])
+        form = record.get("format", 1)
+        found = validators(form)
+        if found is None:
+            problems.append(f"{name} is in format {form}, which has no schemas")
+            continue
+        items = [("review", "review.json", record)]
+        for path, text in texts.items():
+            if path.startswith("threads/"):
+                items += [("event", f"{path} line {n}", json.loads(line)) for n, line in enumerate(text.split("\n"), start=1) if line.strip()]
+            elif path.startswith("edits/"):
+                items.append(("edit", path, json.loads(text)))
+        problems += [f"{name} {where}: {error.message}" for kind, where, item in items for error in found[kind].iter_errors(item)]
+    return problems
+
+
+def git_dirs(folder: Path) -> list[Path]:
+    """Every git directory below the folder, of a repo with a worktree or a bare one."""
+    found = []
+    for top, dirs, files in os.walk(folder, onerror=lambda error: None):
+        here = Path(top)
+        if "HEAD" in files and "objects" in dirs and "refs" in dirs:
+            found.append(here)
+            dirs.clear()
+    return found
+
+
+@pytest.fixture(autouse=True)
+def reviews_are_valid(request: pytest.FixtureRequest, tmp_path: Path, isolated: Isolation) -> Iterator[None]:
+    """After every test, every review ref left in a repo the test made is valid in its format's schemas."""
+    yield
+    if request.node.originalname in INVALID_ON_PURPOSE:
+        return
+    problems = [problem for git_dir in git_dirs(tmp_path) for problem in review_problems(git_dir)]
+    assert problems == []
 
 
 def environment(overrides: dict[str, str | None] | None = None) -> dict[str, str]:
@@ -424,3 +508,16 @@ def start_server(tmp_path: Path):
 @pytest.fixture
 def server(start_server) -> Server:
     return start_server()
+
+
+@pytest.fixture
+def repos_names_server(start_server, tmp_path: Path):
+    """Starts a server that reads the web user's name from each repo's own settings; a global user.name that no repo
+    of the tests uses lets it start."""
+
+    def start() -> Server:
+        user = tmp_path / "server-user.gitconfig"
+        user.write_text("[user]\n\tname = Global Name\n")
+        return start_server({"GIT_CONFIG_GLOBAL": str(user)} | git_config({CLIUSER: AGENT}))
+
+    return start

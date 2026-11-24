@@ -405,12 +405,12 @@ window.RedlineTasks = (function () {
   // Whether two texts of a file are the same but for the empty lines at their ends, which no control means to change.
   const same = (a, b) => a === b || (a != null && b != null && a.replace(/\n+$/, "") === b.replace(/\n+$/, ""));
 
-  // What the page shows of files that Evert's changes wait on, rule 29: the files at the head, as a map from path
-  // to text, with those changes laid over them. Of the files that shows names, each shows a current draft's text;
-  // else the text of the last edit that redline pull took in, while that edit is current: the change is in the
-  // worktree and not on the branch yet; else its one pending edit's, when that edit is current and the review holds
-  // its text. A draft built on an edit that pull took in counts as not current. A pending edit that a draft
-  // withdraws is as good as gone. A file with several such edits, or one that is not
+  // What the page shows of files that the reviewer's changes wait on, rule 29: the files at the head, as a map
+  // from path to text, with those changes laid over them. Of the files that shows names, each shows a current
+  // draft's text; else the text of the last edit that redline pull took in, while that edit is current: the change
+  // is in the worktree and not on the branch yet; else its one pending edit's, when that edit is current and the
+  // review holds its text. A draft built on an edit that pull took in counts as not current. A pending edit that a
+  // draft withdraws is as good as gone. A file with several such edits, or one that is not
   // current, shows as the head has it and is marked stale. A mark says what waits on a path: draft, the edit draft;
   // withdraws, the drafts that withdraw edits; pending, the pending edits; builds, the pending edits the shown text
   // holds, which an edit built on it replaces; taken, that the shown text was pulled and is not committed yet.

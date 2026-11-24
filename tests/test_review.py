@@ -117,7 +117,7 @@ def test_register_lists_a_repo_whose_reviews_came_back_from_a_bundle(repo, redli
 
     assert (first.status, second.status) == (0, 0), first.err + second.err
     listing = server.reviews()
-    assert [r for r in listing["repos"] if r["name"] == "copy"] == [{"name": "copy", "missing": False}]
+    assert [r for r in listing["repos"] if r["name"] == "copy"] == [{"name": "copy", "missing": False, "refused": None}]
     assert [(r["number"], r["title"]) for r in listing["reviews"] if r["repo"] == "copy"] == [(1, g.read_review(repo.root, 1).review["title"])]
     assert isolated.repos_file.read_text().split("\n").count(str(restored / ".git")) == 1
     clash = redline(g.init_repo(tmp_path / "elsewhere" / "copy"), "register")

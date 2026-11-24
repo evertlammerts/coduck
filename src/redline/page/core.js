@@ -268,7 +268,33 @@
     return true;
   }
 
-  const referenced = (text) => escapeHtml(text).replace(REFERENCE, (ref, repo, n) => `<a href="https://github.com/${repo}/issues/${n}" target="_blank" rel="noopener noreferrer">${ref}</a>`);
+  // GitHub forwards the issue address of a number to the pull request when the number is one.
+  const referenceUrl = (repo, n) => `https://github.com/${repo}/issues/${n}`;
+  const newTab = (href, text) => `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(text)}</a>`;
+  const referenced = (text) => escapeHtml(text).replace(REFERENCE, (ref, repo, n) => `<a href="${referenceUrl(repo, n)}" target="_blank" rel="noopener noreferrer">${ref}</a>`);
+
+  // The web addresses of a text as markdown-it's own matcher finds them, with its guesses at addresses that name no
+  // scheme and at mail addresses turned off.
+  let matcher = null;
+  function addressesIn(text) {
+    matcher = matcher || window.markdownit({ linkify: true }).linkify.set({ fuzzyLink: false, fuzzyEmail: false, fuzzyIP: false });
+    return (matcher.match(text) || []).filter((m) => m.schema === "http:" || m.schema === "https:");
+  }
+
+  // A Done note, escaped, with each http or https address a link to itself and each owner/repo#N outside one a link
+  // to that number on GitHub, rule 48.
+  function linkedNote(note) {
+    const addresses = addressesIn(note).map((m) => ({ at: m.index, end: m.lastIndex, href: m.url, text: m.text }));
+    const inAddress = (i) => addresses.some((a) => a.at <= i && i < a.end);
+    const references = [...note.matchAll(REFERENCE)].filter((m) => !inAddress(m.index)).map((m) => ({ at: m.index, end: m.index + m[0].length, href: referenceUrl(m[1], m[2]), text: m[0] }));
+    let out = "";
+    let at = 0;
+    for (const link of [...addresses, ...references].sort((a, b) => a.at - b.at)) {
+      out += escapeHtml(note.slice(at, link.at)) + newTab(link.href, link.text);
+      at = link.end;
+    }
+    return out + escapeHtml(note.slice(at));
+  }
 
   function headerHtml(token, where) {
     const header = token.meta.header;
@@ -319,7 +345,7 @@
         let at = 0;
         for (const m of t.content.matchAll(REFERENCE)) {
           const open = new state.Token("link_open", "a", 1);
-          open.attrs = [["href", `https://github.com/${m[1]}/issues/${m[2]}`]];
+          open.attrs = [["href", referenceUrl(m[1], m[2])]];
           out.push(textToken(state, t.content.slice(at, m.index)), open, textToken(state, m[0]), new state.Token("link_close", "a", -1));
           at = m.index + m[0].length;
         }
@@ -662,6 +688,8 @@
 
   window.Redline = {
     escapeHtml,
+    referenceUrl,
+    linkedNote,
     splitLines,
     highlightLines,
     fileRows,

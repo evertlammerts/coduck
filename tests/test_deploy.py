@@ -205,3 +205,8 @@ def test_the_installed_command_prints_the_skill(tmp_path):
     assert printed.stdout == (ROOT / "src" / "redline" / "SKILL.md").read_bytes()
     assert versioned.returncode == 0, versioned.stderr
     assert versioned.stdout == f"redline {unreleased}\n"
+    shipped, source_schemas = Path(located.stdout.strip()).parent / "schema", ROOT / "src" / "redline" / "schema"
+    schemas = sorted(p.relative_to(source_schemas) for p in source_schemas.rglob("*.schema.json"))
+    assert schemas, "the source holds the schemas of every format"
+    assert sorted(p.relative_to(shipped) for p in shipped.rglob("*.schema.json")) == schemas
+    assert [(shipped / p).read_bytes() for p in schemas] == [(source_schemas / p).read_bytes() for p in schemas]

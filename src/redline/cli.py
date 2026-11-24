@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from importlib import metadata
 from pathlib import Path
 
-from redline import git, review, server, tasks
+from redline import git, migrations, review, server, tasks
 
 SKILL = Path(__file__).resolve().parent / "SKILL.md"
 POLL_SECONDS = 2
@@ -64,6 +64,7 @@ def project(value: str) -> str:
 def parser() -> argparse.ArgumentParser:
     top = Parser(prog="redline", description="Code reviews kept in git refs.")
     top.add_argument("-C", dest="directory", metavar="DIR", help="run as if redline was started in DIR")
+    top.add_argument("-n", dest="caller", metavar="NAME", help="write under NAME, and count what NAME wrote as the caller's own for wait and show -u (default: the git setting redline.cliuser)")
     commands = top.add_subparsers(dest="command", required=True, metavar="COMMAND", parser_class=Parser)
 
     def command(name: str, summary: str, description: str, *, numbered: bool = True) -> argparse.ArgumentParser:
@@ -74,10 +75,10 @@ def parser() -> argparse.ArgumentParser:
 
     opening = command("open", "open a review of the current branch", "Open a review of the current branch.", numbered=False)
     opening.add_argument("-b", dest="base", metavar="BASE", help="the local or remote tracking branch to review against, by its short or full name (default origin's HEAD, else main, else master)")
-    opening.add_argument("-p", dest="project", type=project, metavar="PROJECT", help="the project of the review: the name of the effort's folder in evertlammerts/projects")
+    opening.add_argument("-p", dest="project", type=project, metavar="PROJECT", help="the project of the review: the name of an effort that can span repos, lowercase letters and digits in words joined by single hyphens")
     opening.add_argument("file", metavar="FILE", help="the description, or - for standard input")
 
-    projecting = command("project", "set or drop the project", "Set the project of the review, the name of the effort's folder in evertlammerts/projects, or drop it with -d.")
+    projecting = command("project", "set or drop the project", "Set the project of the review, the name of an effort that can span repos, or drop it with -d.")
     projecting.usage = "redline project [-h] [-r [REPO/]N] (PROJECT | -d)"
     projecting.add_argument("-d", dest="drop", action="store_true", help="drop the project")
     projecting.add_argument("name", nargs="?", type=project, metavar="PROJECT", help="the project")
@@ -90,7 +91,7 @@ def parser() -> argparse.ArgumentParser:
     describing.add_argument("file", metavar="FILE", help="the description, or - for standard input")
 
     showing = command("show", "show the description, threads and pending edits", "Show the review; the last line is its version.")
-    showing.add_argument("-u", dest="unanswered", action="store_true", help="only what waits on the agents")
+    showing.add_argument("-u", dest="unanswered", action="store_true", help="only what waits on the caller: the open threads whose last word is another name's, and the pending edits")
     showing.add_argument("-j", dest="json", action="store_true", help="print JSON")
 
     replying = command("reply", "add a message to a thread", "Add a message to a thread, or to the conversation.")
@@ -111,7 +112,7 @@ def parser() -> argparse.ArgumentParser:
     finishing = command("done", "end the review", "End the review, with an optional note of one line saying where the work landed or that it was dropped.")
     finishing.add_argument("file", nargs="?", metavar="FILE", help="the note, or - for standard input")
 
-    waiting = command("wait", "wait for news on the review", "Return once the review holds news for the agents: exit 0 on news; exit 1 when the time that -t gives runs out, or when the repo is gone from its path, as after its folder was moved, so that the wait must start again where the repo is now.")
+    waiting = command("wait", "wait for news on the review", "Return once the review holds news for the caller, what a name other than the caller's wrote, or a Done by anyone; a migration is no news. Exit 0 on news; exit 1 when the time that -t gives runs out, or when the repo is gone from its path, as after its folder was moved, so that the wait must start again where the repo is now.")
     waiting.add_argument("-s", dest="since", metavar="VERSION", help="count news after this version, as show printed it")
     waiting.add_argument("-t", dest="timeout", type=seconds, metavar="SECONDS", help="give up after this many seconds (default: no limit)")
 
@@ -126,7 +127,8 @@ def parser() -> argparse.ArgumentParser:
     checking = command("check", "check the epic and task files of the worktree", "Read epic and task files, whose names end in .epic.md and .task.md, from the worktree, and print what is wrong with the header of each as path:line: problem: exit 0 when nothing is, 1 when something is, 2 for a path it cannot check. It needs no review and writes nothing.", numbered=False)
     checking.add_argument("paths", nargs="*", metavar="PATH", help="an epic or task file, or a folder, which stands for the files below it that git tracks or would add (default: the current folder)")
 
-    command("list", "list the open reviews of every registered repo", "List the open reviews of every registered repo.", numbered=False)
+    command("list", "list the open reviews of every registered repo", "List the open reviews of every registered repo, and a line for each repo that is missing or holds reviews this version cannot read.", numbered=False)
+    command("migrate", "bring every review to this version's format", "Bring every review of every registered repo that is present to the format this version of redline reads, with one commit per step on each review that needs it, and print per repo how many reviews it migrated. A repo it cannot migrate is named with the reason, and the others are migrated still: exit 1 when it refused one.", numbered=False)
 
     serving = command("serve", "run the review server", "Run the review server on 127.0.0.1.", numbered=False)
     serving.add_argument("-p", dest="port", type=port, default=8090, metavar="PORT", help="the port (default 8090; 0 picks a free one)")
@@ -174,22 +176,29 @@ def run(args: argparse.Namespace) -> int:
         return 0
     if args.command == "check":
         return check(args.paths)
+    if args.command == "list":
+        list_reviews()
+        return 0
+    if args.command == "migrate":
+        return migrate()
     named: Named | None = getattr(args, "review", None)
     registered = None if named is None or named.repo is None else review.find_repo(named.repo)
     names = review.screen_names(cwd=Path.cwd(), git_dir=registered)
-    name = names.cli
+    name = review.caller_name(names, args.caller)
+    writer = review.Writer(name, review.AGENT)
     if args.command == "serve":
         if names.web is None:
             raise review.Refused(f"git has neither {review.WEBUSER} nor user.name set, and the server needs a name to write as")
         server.serve(args.port)
         return 0
-    if args.command == "list":
-        list_reviews()
-        return 0
     git_dir = git.common_dir(Path.cwd()) if registered is None else registered
     if args.command == "register":
         repo = review.repo_name(git_dir)
         print(f"registered {repo} at {git_dir}" if review.register(git_dir) else f"{repo} at {git_dir} is registered already")
+        try:
+            review.check_formats(git_dir)
+        except review.Refused as error:
+            print(error)
         return 0
     if args.command == "bundle":
         count = review.bundle(git_dir, Path(args.file).absolute())
@@ -201,7 +210,7 @@ def run(args: argparse.Namespace) -> int:
         branch = git.current_branch(Path.cwd())
         if branch is None:
             raise review.Refused("HEAD is detached; check out the branch to review")
-        number = review.open_review(git_dir, branch, review.base_of(git_dir, args.base), read_text(args.file), name, args.project)
+        number = review.open_review(git_dir, branch, review.base_of(git_dir, args.base), read_text(args.file), writer, args.project)
         print(f"opened review {number} of {branch} in {review.repo_name(git_dir)}")
         return 0
     if args.command == "show":
@@ -212,17 +221,17 @@ def run(args: argparse.Namespace) -> int:
         return wait(git_dir, target(git_dir, named), name, args.since, args.timeout)
     number = target(git_dir, named)
     if args.command == "pull":
-        return pull(git_dir, number, name)
+        return pull(git_dir, number, writer)
     if args.command == "done":
-        review.done(git_dir, number, name, review.note_of(None if args.file is None else read_text(args.file)))
+        review.done(git_dir, number, writer, review.note_of(None if args.file is None else read_text(args.file)))
         print(f"review {number} is done")
         return 0
     if args.command == "project":
-        made = review.change_project(git_dir, number, name, None if args.drop else args.name)
+        made = review.change_project(git_dir, number, writer, None if args.drop else args.name)
         print(f"review {number} is in project {made['project']}" if made["project"] else f"review {number} is in no project")
         return 0
     if args.command == "base":
-        print(f"review {number} is against {review.short_ref(review.change_base(git_dir, number, name, args.base)['base'])}")
+        print(f"review {number} is against {review.short_ref(review.change_base(git_dir, number, writer, args.base)['base'])}")
         return 0
     if args.command == "describe":
         action = {"kind": "describe", "text": read_text(args.file)}
@@ -234,7 +243,7 @@ def run(args: argparse.Namespace) -> int:
         old, file = len(args.rest) == 2, args.rest[-1]
         record = review.load(git_dir, number).review
         action = {"kind": "thread", "anchor": review.agent_anchor(git_dir, record, args.where, old), "body": read_text(file)}
-    made = review.act(git_dir, number, name, args.command, review.action_of(action))
+    made = review.act(git_dir, number, writer, args.command, review.action_of(action))
     print(f"{args.command}: review {number}" + (f", thread {made['thread']}" if "thread" in made else ""))
     return 0
 
@@ -260,10 +269,10 @@ def replacing(ids: list[str]) -> str:
     return f"; it replaces edit {ids[0]}" if len(ids) == 1 else f"; it replaces edits {', '.join(ids[:-1])} and {ids[-1]}"
 
 
-def pull(git_dir: Path, number: int, name: str) -> int:
+def pull(git_dir: Path, number: int, writer: review.Writer) -> int:
     """Rule 5: exits 1 when an edit clashed or could not be applied at all. The line of an edit that counts as taken
     names the edits it replaced, oldest first."""
-    outcomes = review.pull(git_dir, Path.cwd(), number, name)
+    outcomes = review.pull(git_dir, Path.cwd(), number, writer)
     if not outcomes:
         print(f"review {number} has no pending edits")
     for edit in outcomes:
@@ -390,6 +399,7 @@ def wait(git_dir: Path, number: int, caller: str, since: str | None, timeout: in
     after its folder was moved; any other failure keeps its own message."""
     deadline = math.inf if timeout is None else time.monotonic() + timeout
     try:
+        review.load(git_dir, number)
         if since is None:
             since = review.own_last(git_dir, number, caller)
         else:
@@ -419,6 +429,25 @@ def list_reviews() -> None:
     for repo in found["repos"]:
         if repo["missing"]:
             print(f"{repo['name']}: missing")
+        elif repo["refused"]:
+            print(f"{repo['name']}: {repo['refused']}")
+
+
+def migrate() -> int:
+    """Rule 46: migrates every registered repo that is present, and exits 1 when it refused one."""
+    refused = False
+    for git_dir in review.registered():
+        if not git.is_repository(git_dir):
+            continue
+        repo = review.repo_name(git_dir)
+        try:
+            count = migrations.migrate(git_dir)
+        except (review.Refused, git.GitError) as error:
+            print(f"redline: cannot migrate the reviews of {repo}: {error}", file=sys.stderr)
+            refused = True
+            continue
+        print(f"migrated {count} {'review' if count == 1 else 'reviews'} of {repo}")
+    return 1 if refused else 0
 
 
 def main(argv: list[str] | None = None) -> int:

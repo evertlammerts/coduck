@@ -267,10 +267,10 @@ def test_version_prints_the_package_version(redline, tmp_path):
 def test_version_reads_no_repo_and_no_names(redline, tmp_path):
     equal_names = git_config({CLIUSER: "Evert", WEBUSER: "evert"})
 
-    refused = redline(tmp_path, "list", env=equal_names)
+    refused = redline(tmp_path, "register", env=equal_names)
     printed = redline(tmp_path, "version", env=equal_names)
 
-    assert refused.status == 1, "the names must stop a command that reads them, or the next line shows nothing"
+    assert (refused.status, CLIUSER in refused.err) == (1, True), "the names must stop a command that reads them, or the next line shows nothing"
     assert printed.status == 0, printed.err
     assert printed.out.startswith("redline ")
 

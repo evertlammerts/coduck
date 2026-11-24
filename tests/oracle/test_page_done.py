@@ -1,5 +1,5 @@
-"""Rules 34 and 35 in the page: an approved review's row, Done with its note, and the list's section of finished
-reviews, driven through the page's data-rl test hooks."""
+"""Rules 34, 35 and 48 in the page: an approved review's row, Done with its note and the links in it, and the
+list's section of finished reviews, driven through the page's data-rl test hooks."""
 
 import time
 from datetime import UTC, datetime
@@ -367,3 +367,80 @@ def test_post_all_and_change_base_dialogs_take_nothing_once_the_review_is_finish
     expect(page.locator("[data-rl=base-input]")).to_have_value("stable")
     assert [g.read_review(repo.root, n).review["state"] for n in (1, 2)] == ["done", "done"]
     assert "conversation" not in g.read_review(repo.root, 1).threads
+
+
+LINKED_NOTE = "Landed in owner/demo#7, its run at https://example.invalid/runs/42."
+LINKS = "(found) => found.map((a) => [a.textContent, a.getAttribute('href'), a.target])"
+
+
+def nowhere_else(page, server) -> None:
+    """Answers every request for another site in the page's browser with a page of its own, so a link opens without
+    the network."""
+    page.context.route(lambda url: not url.startswith(server.url("/")), lambda route: route.fulfill(status=200, content_type="text/plain", body="another site"))
+
+
+def opened_by(page, link) -> str:
+    """The address of the tab that a click on the link opens."""
+    with page.context.expect_page() as opened:
+        link.click()
+    opened.value.wait_for_load_state()
+    return opened.value.url
+
+
+def test_a_done_note_links_the_pull_request_it_names(repo, redline, server, note, page):
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    server.done(repo.name, 1, LINKED_NOTE).expect_ok()
+    nowhere_else(page, server)
+    expected = [["owner/demo#7", "https://github.com/owner/demo/issues/7", "_blank"], ["https://example.invalid/runs/42", "https://example.invalid/runs/42", "_blank"]]
+    on_row = row(page, "demo/1").locator("[data-rl=note]")
+
+    page.goto(server.url("/"))
+
+    expect(on_row).to_have_text(LINKED_NOTE)
+    assert on_row.locator("a").evaluate_all(LINKS) == expected
+    assert opened_by(page, on_row.locator("a").first) == "https://github.com/owner/demo/issues/7"
+    page.wait_for_timeout(500)
+    assert page.url == server.url("/")
+    expect(row(page, "demo/1")).to_be_visible()
+
+    page.goto(server.url(f"/r/{repo.name}/1"))
+    in_review = page.locator("[data-rl=finish] [data-rl=note]")
+
+    expect(in_review).to_have_text(LINKED_NOTE)
+    assert in_review.locator("a").evaluate_all(LINKS) == expected
+    assert opened_by(page, in_review.locator("a").last) == "https://example.invalid/runs/42"
+    assert page.url == server.url(f"/r/{repo.name}/1")
+
+
+def test_a_done_note_with_markup_stays_text(repo, redline, server, note, page):
+    marked = """<b>"Tom & Jerry's"</b> landed in owner/demo#7 &amp; <i>more"""
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    server.done(repo.name, 1, marked).expect_ok()
+    on_row = row(page, "demo/1").locator("[data-rl=note]")
+    in_review = page.locator("[data-rl=finish] [data-rl=note]")
+
+    page.goto(server.url("/"))
+
+    expect(on_row).to_have_text(marked)
+    assert on_row.locator("a").evaluate_all(LINKS) == [["owner/demo#7", "https://github.com/owner/demo/issues/7", "_blank"]]
+    expect(on_row.locator("b, i")).to_have_count(0)
+
+    page.goto(server.url(f"/r/{repo.name}/1"))
+
+    expect(in_review).to_have_text(marked)
+    assert in_review.locator("a").evaluate_all(LINKS) == [["owner/demo#7", "https://github.com/owner/demo/issues/7", "_blank"]]
+    expect(in_review.locator("b, i")).to_have_count(0)
+
+
+def test_a_done_note_links_whole_addresses(repo, redline, server, note, page):
+    wrapped = "https://example.invalid/Change_(review)"
+    named = "https://example.invalid/review/O'Reilly"
+    whole = f"See {wrapped}, ({wrapped}) and {named}, then {wrapped}."
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    server.done(repo.name, 1, whole).expect_ok()
+    on_row = row(page, "demo/1").locator("[data-rl=note]")
+
+    page.goto(server.url("/"))
+
+    expect(on_row).to_have_text(whole)
+    assert [href for _, href, _ in on_row.locator("a").evaluate_all(LINKS)] == [wrapped, wrapped, named, wrapped]

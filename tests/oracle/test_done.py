@@ -5,7 +5,7 @@ import time
 from datetime import datetime
 
 import gitfixtures as g
-from conftest import AGENT, REVIEWER, Server
+from conftest import AGENT, REVIEWER, Server, side_trailers
 
 TROUBLESHOOTING = (21, 22)
 HOUR = 3600
@@ -25,6 +25,10 @@ def version(repo, number: int = 1) -> str:
 def acted(repo, number: int = 1) -> int:
     """The committer time of the review ref's newest commit."""
     return g.committer_time(repo.root, f"refs/redline/{number}")
+
+
+def lines(items: list[str]) -> str:
+    return "".join(f"{item}\n" for item in items)
 
 
 def outside(repo) -> dict[str, str]:
@@ -108,7 +112,7 @@ def test_done_ends_the_review_and_records_note_and_span(repo, redline, server, n
     assert record == before["review"] | {"state": "done", "finished": record["finished"], "note": NOTE, "doneBase": start, "doneHead": head}
     assert started <= datetime.fromisoformat(record["finished"]).timestamp() <= time.time()
     commit = g.commit_info(repo.root, "refs/redline/1")
-    assert (commit.parents, commit.author_name, commit.message) == ([version_before], REVIEWER, f"done by {REVIEWER}\n\nHead: {head}\nMerge-Base: {start}\n")
+    assert (commit.parents, commit.author_name, commit.message) == ([version_before], REVIEWER, f"done by {REVIEWER}\n\nHead: {head}\nMerge-Base: {start}\n" + lines(side_trailers("reviewer")))
     assert g.changed_paths(repo.root, "refs/redline/1") == {"review.json"}
 
     g.commit_files(repo.worktree, {"notes.txt": "rewritten\n"}, "Go on after Done")
@@ -314,7 +318,7 @@ def test_done_after_the_branch_landed_keeps_the_span_last_reviewed(repo, redline
     redline.ok(repo.worktree, "reply", "conversation", note(f"Landed in main as {landed}."))
 
     assert (server.review(repo.name, 1)["head"], server.review(repo.name, 1)["mergeBase"]) == (second, second)
-    assert g.trailers(repo.root, "refs/redline/1") == [f"Head: {second}", f"Merge-Base: {second}"]
+    assert g.trailers(repo.root, "refs/redline/1") == [f"Head: {second}", f"Merge-Base: {second}", *side_trailers("agent")]
     g.git(repo.root, "config", "trailer.separators", "=")
     g.git(repo.root, "config", "trailer.head.key", "Kopf")
 
@@ -325,7 +329,7 @@ def test_done_after_the_branch_landed_keeps_the_span_last_reviewed(repo, redline
     assert marked.status == 200, marked.body
     record = g.read_review(repo.root, 1).review
     assert (record["doneBase"], record["doneHead"]) == (start, second)
-    assert g.trailers(repo.root, "refs/redline/1") == [f"Head: {second}", f"Merge-Base: {start}"]
+    assert g.trailers(repo.root, "refs/redline/1") == [f"Head: {second}", f"Merge-Base: {start}", *side_trailers("reviewer")]
     view = server.review(repo.name, 1)
     assert (view["head"], view["mergeBase"]) == (second, start)
     assert view["files"] == reviewed["files"]
@@ -350,7 +354,7 @@ def test_done_after_the_branch_is_gone_keeps_the_span_last_reviewed(repo, redlin
         server.act_ok(repo.name, number, "direct", "reply", thread="conversation", body="Where did it go?")
 
     assert (g.has_object(repo.root, head), g.has_object(repo.root, pruned)) == (True, False)
-    assert [g.trailers(repo.root, f"refs/redline/{n}") for n in (1, 2)] == [[], []]
+    assert [g.trailers(repo.root, f"refs/redline/{n}") for n in (1, 2)] == [side_trailers("reviewer")] * 2
 
     marked = [server.done(repo.name, n, "Dropped.") for n in (1, 2)]
 
@@ -358,8 +362,8 @@ def test_done_after_the_branch_is_gone_keeps_the_span_last_reviewed(repo, redlin
     kept, gone = (g.read_review(repo.root, n).review for n in (1, 2))
     assert (kept["doneBase"], kept["doneHead"]) == (start, head)
     assert (gone["doneBase"], gone["doneHead"]) == (None, None)
-    assert g.commit_info(repo.root, "refs/redline/1").message == f"done by {REVIEWER}\n\nHead: {head}\nMerge-Base: {start}\n"
-    assert g.commit_info(repo.root, "refs/redline/2").message == f"done by {REVIEWER}\n"
+    assert g.commit_info(repo.root, "refs/redline/1").message == f"done by {REVIEWER}\n\nHead: {head}\nMerge-Base: {start}\n" + lines(side_trailers("reviewer"))
+    assert g.commit_info(repo.root, "refs/redline/2").message == f"done by {REVIEWER}\n\n" + lines(side_trailers("reviewer"))
     view = server.review(repo.name, 1)
     assert (view["head"], view["mergeBase"], view["files"]) == (head, start, reviewed["files"])
     nothing = server.review(repo.name, 2)
@@ -456,7 +460,7 @@ def test_the_server_does_not_merge(repo, redline, server, note):
     assert [g.read_review(repo.root, n).review["state"] for n in (1, 2)] == ["done", "done"]
 
 
-def test_reviews_merged_or_closed_before_read_as_before(repo, redline, server, note):
+def test_reviews_merged_or_closed_before_are_migrated_and_keep_their_span(repo, redline, server, note):
     branches = {n: g.branch_worktree(repo, name, {f"{name}.txt": f"{name}\n"}, f"Add {name}") for n, name in ((2, "second"), (3, "third"))}
     worktrees = {1: repo.worktree} | branches
     redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
@@ -468,9 +472,12 @@ def test_reviews_merged_or_closed_before_read_as_before(repo, redline, server, n
     threads = {n: server.new_thread(repo.name, n, path=files[n], side="new", lines=(1, 1), commit=heads[n], body="Still needed?") for n in worktrees}
     before = {n: server.review(repo.name, n) for n in worktrees}
     landed = g.land(repo, "feature")
+    for n in worktrees:
+        g.as_format_1(repo.root, n)
     g.finished_before(repo.root, 1, "merged", mergeCommit=landed, mergedBase=start, mergedHead=heads[1])
     g.finished_before(repo.root, 2, "closed", closedBase=start, closedHead=heads[2])
     g.finished_before(repo.root, 3, "closed")
+    redline.ok(repo.root, "migrate")
     moved_on = {n: g.commit_files(path, {"notes.txt": "rewritten\n"}, "Go on after it finished") for n, path in worktrees.items()}
 
     entries = {n: entry(server, repo, n) for n in worktrees}
@@ -479,21 +486,21 @@ def test_reviews_merged_or_closed_before_read_as_before(repo, redline, server, n
     assert {n: (e["state"], e["turn"], e["approved"], e["head"]) for n, e in entries.items()} == {
         1: ("merged", None, False, heads[1]),
         2: ("closed", None, False, heads[2]),
-        3: ("closed", None, False, moved_on[3]),
+        3: ("closed", None, False, heads[3]),
     }
-    for n in (1, 2):
+    for n in (1, 2, 3):
         assert (views[n]["head"], views[n]["mergeBase"]) == (heads[n], start)
         assert views[n]["files"] == before[n]["files"]
         assert [t["position"] for t in views[n]["threads"] if t["id"] == threads[n]] == [{"startLine": 1, "endLine": 1}]
-    assert (views[3]["head"], views[3]["mergeBase"]) == (moved_on[3], start)
+    assert moved_on[3] != heads[3]
     assert "merged" in redline.ok(repo.root, "show", "-r", "1").out.splitlines()[1]
 
     g.remove_worktree(repo, branches[3])
     g.delete_branch(repo.root, "third")
     without_its_branch = server.review(repo.name, 3)
 
-    assert (without_its_branch["head"], without_its_branch["mergeBase"], without_its_branch["files"]) == (None, None, [])
-    assert entry(server, repo, 3)["head"] is None
+    assert (without_its_branch["head"], without_its_branch["mergeBase"], without_its_branch["files"]) == (heads[3], start, before[3]["files"])
+    assert entry(server, repo, 3)["head"] == heads[3]
     worktrees[3] = repo.root
 
     for n, path in worktrees.items():

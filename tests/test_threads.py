@@ -543,7 +543,7 @@ def test_a_malformed_comment_is_a_usage_error_before_any_lookup(repo, redline, n
 
 def test_every_command_refuses_a_cliuser_that_is_the_webuser_in_any_case(repo, redline, note, tmp_path):
     redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    commands = [("show",), ("show", "-u"), ("wait", "-t", "0"), ("list",), ("register",), ("bundle", tmp_path / "reviews.bundle"), ("serve", "-p", "0")]
+    commands = [("show",), ("show", "-u"), ("wait", "-t", "0"), ("register",), ("bundle", tmp_path / "reviews.bundle"), ("serve", "-p", "0")]
 
     as_webuser = {" ".join(map(str, args)): redline(repo.worktree, *args, env=git_config(NAMES | {CLIUSER: REVIEWER.lower()}), timeout=20) for args in commands}
     as_another_webuser = redline(repo.worktree, "show", env=git_config({CLIUSER: "Ada", WEBUSER: "ada"}))

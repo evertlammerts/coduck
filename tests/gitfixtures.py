@@ -561,15 +561,17 @@ class ReviewTree:
         return found[0]
 
 
-def rewrite_review(cwd: Path, number: int, record: dict, when: int | None = None) -> str:
-    """Adds a commit to review number's ref that replaces its review.json with record, as another version of redline
-    or a clock long ago would have written it, at the time when (seconds since the epoch) when given."""
+def rewrite_review(cwd: Path, number: int, record: dict | str, when: int | None = None, message: str = "rewrite\n") -> str:
+    """Adds a commit to review number's ref that replaces its review.json with record, or with the text given, as
+    another version of redline, other hands or a clock long ago would have written it, at the time when (seconds
+    since the epoch) when given, with the message given."""
     ref = f"refs/redline/{number}"
     old = commit_of(cwd, ref)
-    blob = git(cwd, "hash-object", "-w", "--stdin", input=json.dumps(record, indent=2, ensure_ascii=False) + "\n").strip()
+    text = record if isinstance(record, str) else json.dumps(record, indent=2, ensure_ascii=False) + "\n"
+    blob = git(cwd, "hash-object", "-w", "--stdin", input=text).strip()
     entries = [line for line in git(cwd, "ls-tree", old).splitlines() if line.partition("\t")[2] != "review.json"]
     tree = git(cwd, "mktree", input="".join(f"{line}\n" for line in [*entries, f"100644 blob {blob}\treview.json"])).strip()
-    commit = git(cwd, "commit-tree", tree, "-p", old, "-m", "rewrite", env=None if when is None else dated(when)).strip()
+    commit = git(cwd, "commit-tree", tree, "-p", old, input=message, env=None if when is None else dated(when)).strip()
     git(cwd, "update-ref", ref, commit, old)
     return commit
 
@@ -582,12 +584,73 @@ def finished_before(cwd: Path, number: int, state: str, **fields: object) -> str
     return rewrite_review(cwd, number, read_review(cwd, number).review | {"state": state, "finished": finished} | fields)
 
 
+def hash_text(cwd: Path, text: str) -> str:
+    return git(cwd, "hash-object", "-w", "--stdin", input=text).strip()
+
+
+def nested_tree(cwd: Path, files: Mapping[str, str]) -> str:
+    """A tree of the files, given by path as blob ids, with a tree for each folder."""
+    entries = []
+    folders: dict[str, dict[str, str]] = {}
+    for path, blob in files.items():
+        top, _, rest = path.partition("/")
+        if rest:
+            folders.setdefault(top, {})[rest] = blob
+        else:
+            entries.append(f"100644 blob {blob}\t{path}")
+    entries += [f"040000 tree {nested_tree(cwd, inside)}\t{name}" for name, inside in folders.items()]
+    return git(cwd, "mktree", input="".join(f"{entry}\n" for entry in entries)).strip()
+
+
+# The trailers that redline added to review ref commits with the format of reviews; 0.6.0 to 0.8.0 wrote the others.
+LATER_TRAILERS = ("Role: ", "Redline: ")
+
+
+def as_format_1(cwd: Path, number: int) -> str:
+    """Rewrites review number's ref into the form redline wrote before reviews recorded their format and the side of
+    each write, as 0.6.0 to 0.8.0 wrote it: every commit's review.json without format and reviewers, every event
+    without role, and every message without the Role and Redline trailers, each commit with its author, committer and
+    times as they were. Returns the new tip."""
+    ref = f"refs/redline/{number}"
+    old = commit_of(cwd, ref)
+    tip = None
+    for sha in reversed(history(cwd, ref)):
+        files = tree_files(cwd, sha)
+        for path, blob in files.items():
+            if path == "review.json":
+                record = {k: v for k, v in json.loads(git(cwd, "cat-file", "blob", blob)).items() if k not in ("format", "reviewers")}
+                files[path] = hash_text(cwd, json.dumps(record, indent=2, ensure_ascii=False) + "\n")
+            elif path.startswith("threads/"):
+                events = [json.loads(line) for line in git(cwd, "cat-file", "blob", blob).split("\n") if line.strip()]
+                files[path] = hash_text(cwd, "".join(json.dumps({k: v for k, v in e.items() if k != "role"}, ensure_ascii=False) + "\n" for e in events))
+        author, authored, committer, committed = git(cwd, "log", "-1", "--format=%an%x00%ad%x00%cn%x00%cd", "--date=raw", sha).rstrip("\n").split("\0")
+        lines = [line for line in git(cwd, "log", "-1", "--format=%B", sha).rstrip("\n").split("\n") if not line.startswith(LATER_TRAILERS)]
+        identity = {"GIT_AUTHOR_NAME": author, "GIT_AUTHOR_EMAIL": "", "GIT_AUTHOR_DATE": f"@{authored}", "GIT_COMMITTER_NAME": committer, "GIT_COMMITTER_EMAIL": "", "GIT_COMMITTER_DATE": f"@{committed}"}
+        tip = git(cwd, "commit-tree", nested_tree(cwd, files), *(["-p", tip] if tip else []), input="\n".join(lines).rstrip("\n") + "\n", env=identity).strip()
+    assert tip is not None
+    git(cwd, "update-ref", ref, tip, old)
+    return tip
+
+
+def blobs(cwd: Path, ids: list[str]) -> list[str]:
+    """The text of each blob, read in one git call."""
+    out = subprocess.run(["git", "cat-file", "--batch"], cwd=cwd, input="".join(f"{blob}\n" for blob in ids).encode(), capture_output=True, check=True).stdout
+    found = []
+    at = 0
+    for _ in ids:
+        header_end = out.index(b"\n", at)
+        size = int(out[at:header_end].split()[2])
+        found.append(out[header_end + 1 : header_end + 1 + size].decode())
+        at = header_end + 1 + size + 1
+    return found
+
+
 def read_review(cwd: Path, number: int, rev: str | None = None) -> ReviewTree:
     """The tree of review number's ref, or of rev, one of its commits; raises when there is no such commit."""
     commit = commit_of(cwd, rev or f"refs/redline/{number}")
     files = {path: git(cwd, "cat-file", "blob", blob) for path, blob in tree_files(cwd, commit).items()}
     threads = {
-        path.removeprefix("threads/").removesuffix(".jsonl"): [json.loads(line) for line in text.splitlines() if line.strip()]
+        path.removeprefix("threads/").removesuffix(".jsonl"): [json.loads(line) for line in text.split("\n") if line.strip()]
         for path, text in files.items()
         if path.startswith("threads/") and path.endswith(".jsonl")
     }

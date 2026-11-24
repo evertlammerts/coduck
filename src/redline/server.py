@@ -142,12 +142,12 @@ class Handler(BaseHTTPRequestHandler):
                     raise Failure(400, "an action's mode is direct or scratch")
                 git_dir, n, action = review.find_repo(repo), review_number(number), review.action_of(fields)
                 if mode == "scratch":
-                    return reply(review.add_draft(git_dir, n, review.webuser(git_dir), action))
-                return reply(review.act(git_dir, n, review.webuser(git_dir), action["kind"], action))
+                    return reply(review.add_draft(git_dir, n, review.reviewer(git_dir), action))
+                return reply(review.act(git_dir, n, review.reviewer(git_dir), action["kind"], action))
             case "PUT", ["api", "reviews", repo, number, "drafts", draft]:
                 action = review.action_of(json_object(data))
                 git_dir = review.find_repo(repo)
-                return reply(review.change_draft(git_dir, review_number(number), review.webuser(git_dir), draft, action))
+                return reply(review.change_draft(git_dir, review_number(number), review.reviewer(git_dir), draft, action))
             case "DELETE", ["api", "reviews", repo, number, "drafts", draft]:
                 review.drop_draft(review.find_repo(repo), review_number(number), draft)
                 return reply({})
@@ -158,14 +158,14 @@ class Handler(BaseHTTPRequestHandler):
                     raise Failure(400, "Post all takes a verdict, approve or comment, and an optional summary")
                 summary = None if summary is None else review.text_of(summary, "summary")
                 git_dir = review.find_repo(repo)
-                return reply(review.post_all(git_dir, review_number(number), review.webuser(git_dir), verdict, summary))
+                return reply(review.post_all(git_dir, review_number(number), review.reviewer(git_dir), verdict, summary))
             case "POST", ["api", "reviews", repo, number, "done"]:
                 fields = json_object(data)
                 if set(fields) != {"note"}:
                     raise Failure(400, "done takes the note, one line of text or null")
                 note = review.note_of(fields["note"])
                 git_dir = review.find_repo(repo)
-                return reply(review.done(git_dir, review_number(number), review.webuser(git_dir), note))
+                return reply(review.done(git_dir, review_number(number), review.reviewer(git_dir), note))
             case "POST", ["api", "reviews", repo, number, "base"]:
                 fields = json_object(data)
                 if set(fields) != {"base"}:
@@ -174,14 +174,14 @@ class Handler(BaseHTTPRequestHandler):
                 if not base or "\0" in base:
                     raise Failure(400, "the base is the short or full name of a branch")
                 git_dir = review.find_repo(repo)
-                return reply(review.change_base(git_dir, review_number(number), review.webuser(git_dir), base))
+                return reply(review.change_base(git_dir, review_number(number), review.reviewer(git_dir), base))
             case "POST", ["api", "reviews", repo, number, "project"]:
                 fields = json_object(data)
                 if set(fields) != {"project"}:
                     raise Failure(400, "a change of project takes the project, a name or null")
                 project = None if fields["project"] is None else review.project_name(fields["project"])
                 git_dir = review.find_repo(repo)
-                return reply(review.change_project(git_dir, review_number(number), review.webuser(git_dir), project))
+                return reply(review.change_project(git_dir, review_number(number), review.reviewer(git_dir), project))
             case "DELETE", ["api", "repos", repo]:
                 review.unregister(repo)
                 return reply({})

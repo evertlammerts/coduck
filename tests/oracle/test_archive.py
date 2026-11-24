@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 import pytest
 
 import gitfixtures as g
-from conftest import AGENT, REVIEWER
+from conftest import AGENT, REVIEWER, side_trailers
 from redline import review
 
 TROUBLESHOOTING = (21, 22)
@@ -78,8 +78,9 @@ def test_every_review_commit_names_the_head_and_merge_base(repo, redline, server
     def written(number: int, action: str, author: str, head: str, start: str) -> None:
         tip = f"refs/redline/{number}"
         checked[number].append(action.split(" ")[0])
-        assert g.commit_info(repo.root, tip).message == f"{action} by {author}\n\nHead: {head}\nMerge-Base: {start}\n", action
-        assert g.trailers(repo.root, tip) == [f"Head: {head}", f"Merge-Base: {start}"], action
+        sides = side_trailers("reviewer" if author == REVIEWER else "agent")
+        assert g.commit_info(repo.root, tip).message == f"{action} by {author}\n\nHead: {head}\nMerge-Base: {start}\n" + "".join(f"{line}\n" for line in sides), action
+        assert g.trailers(repo.root, tip) == [f"Head: {head}", f"Merge-Base: {start}", *sides], action
 
     every_write(repo, redline, server, note, written)
 
@@ -116,8 +117,9 @@ def test_trailers_are_left_out_when_the_branch_is_gone(repo, redline, server, no
         server.act_ok(repo.name, number, "direct", "reply", thread="conversation", body="Still there?")
 
     messages = [g.commit_info(repo.root, f"refs/redline/{n}").message for n in (1, 2, 3)]
-    assert messages == [f"reply by {REVIEWER}\n", f"reply by {REVIEWER}\n\nHead: {g.head(second)}\n", f"reply by {REVIEWER}\n\nHead: {lone}\n"]
-    assert [g.trailers(repo.root, f"refs/redline/{n}") for n in (1, 2, 3)] == [[], [f"Head: {g.head(second)}"], [f"Head: {lone}"]]
+    sides = "".join(f"{line}\n" for line in side_trailers("reviewer"))
+    assert messages == [f"reply by {REVIEWER}\n\n{sides}", f"reply by {REVIEWER}\n\nHead: {g.head(second)}\n{sides}", f"reply by {REVIEWER}\n\nHead: {lone}\n{sides}"]
+    assert [g.trailers(repo.root, f"refs/redline/{n}") for n in (1, 2, 3)] == [side_trailers("reviewer"), [f"Head: {g.head(second)}", *side_trailers("reviewer")], [f"Head: {lone}", *side_trailers("reviewer")]]
 
 
 def test_open_records_the_origin(repo, redline, note, tmp_path):
@@ -481,3 +483,20 @@ def test_server_actions_never_push(repo, redline, server, note, tmp_path):
 
     assert seen and all(refs == {} for refs in seen)
     assert g.refs(archive) == {}
+
+
+def test_a_trailer_in_another_form_is_not_read(repo, redline, server, note):
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    start, first = g.commit_of(repo.root, "main"), g.head(repo.worktree)
+    seen = server.reviews()["reviews"][0]
+    g.land(repo, "feature")
+    # A commit by other hands whose last paragraph names a branch where a commit id goes, and a side in another case.
+    record = g.read_review(repo.root, 1).review
+    g.rewrite_review(repo.root, 1, record, message=f"rewrite\n\nHead: main\nMerge-Base: {start}\nRole: Reviewer\n")
+
+    news = server.get(f"/api/reviews/{repo.name}/1/news?seenVersion={seen['version']}&seenHead={seen['head']}").json
+    server.done(repo.name, 1).expect_ok()
+
+    assert news == {"commits": 0, "actions": 1}
+    ended = g.read_review(repo.root, 1).review
+    assert (ended["doneBase"], ended["doneHead"]) == (start, first)

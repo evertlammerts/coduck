@@ -35,12 +35,24 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   files in `src/redline/page/vendor/` are copied unchanged from their projects.
 - redline's settings are the git configuration keys `redline.webuser` and `redline.cliuser`. It has no
   environment variables of its own.
+- Every write records its side: the `role` of each event and the `Role` trailer of each review ref commit,
+  `reviewer` for the server and `agent` for a command; a migration writes for neither side and records none.
+  Whatever tells the two sides apart reads that side and compares no name with a setting. The one reading by name
+  is of a write from before sides were recorded: it is the reviewer's when its author is among the `reviewers` that
+  the review's migration pinned.
+- A review's stored form has a format, the `format` of `review.json`. Any change to what a valid stored review is
+  makes a new format, with a step in `src/redline/migrations.py` and the schemas of the new format under
+  `src/redline/schema/<format>/`. Readers know the current format only and hold no fallback for an older one;
+  `redline migrate` brings older reviews to it.
 
 ## Layout
 
 - `src/redline/git.py`: the only module that runs git.
 - `src/redline/review.py`: review refs, events, numbering, anchors and how they move, edits, drafts, the listing
   and whose turn a review is, bundle and push.
+- `src/redline/migrations.py`: one step per format, and what `redline migrate` runs.
+- `src/redline/schema/<format>/`: the JSON Schemas of `review.json`, of one event of a thread's log and of an
+  edit's record, for each format. redline itself validates nothing with them; the tests do.
 - `src/redline/tasks.py`: the header of epic and task files, and `redline check`.
 - `src/redline/cli.py`: the command, also run as `python -m redline`.
 - `src/redline/server.py`: the HTTP server and its routes.
@@ -76,6 +88,9 @@ uvx ruff check
 All three must be clean before a change is ready. The page tests drive Chromium through Playwright; where it is
 missing, `uv run playwright install chromium` fetches it. Each change of code gets a test that fails without it.
 
+After every test, every review ref the test left in a repo must be valid in the schemas of its format. A test that
+writes an invalid review on purpose opts out by name, in `INVALID_ON_PURPOSE` in `tests/conftest.py`.
+
 The tests run in a home and a state folder of their own. When you try redline by hand, do the same: set
 `XDG_STATE_HOME` to a scratch folder, work in a scratch repo, and run the checkout's own command there by its full
 path, `<checkout>/.venv/bin/redline`, which `uv sync` makes; start the server with its `serve -p 0`. A bare
@@ -106,20 +121,26 @@ Tests enforce these, except where a line says otherwise.
 - Every git call goes through `git.py`, which runs git with hooks and replacement objects off and a pinned diff
   format, so that a repo's own configuration cannot change what a review reads or writes. Do not call git from
   another module.
-- All commands write as one shared name, `redline.cliuser`, and the server as `redline.webuser`. News for a
-  waiting author, and whose turn a review is, are worked out from the author of each commit on the review ref and
-  from the word that names its action in the commit message, so the names of the actions are part of the behavior.
+- A command writes under the name its `-n` gives, or else under `redline.cliuser`, and the server as
+  `redline.webuser`. News for a waiting caller is every commit on the review ref by another name, plus a Done by
+  anyone, and never a migration. Whose turn a review is, and what is new for the reviewer, come from the side each
+  write recorded and from the word that names each commit's action in its message, so the names of the actions are
+  part of the behavior.
 - A thread follows its lines by git's plain line diff from the commit it was written on to the head. There is no
   matching by likeness, no diff that ignores white space and no rename detection, on purpose.
-- Reviews written by older versions stay readable: states `merged` and `closed`, edits without a `change` field,
-  drafts without a time. Nothing is rewritten after the fact.
+- Reviews written by older versions are migrated, not read differently. What an older version wrote and the
+  current format still allows stays as it is: the states `merged` and `closed`, events without a `role`, edits
+  without a `change` field, drafts without a time. A migration adds a commit; it rewrites nothing in a thread's log
+  or in the ref's history.
 - Never configure a fetch that writes into `refs/redline/` in a clone that opens reviews: with pruning on it
   deletes every review the remote lacks.
 
 ## Releasing
 
 The live server runs a release installed from a tag, never this checkout. A release sets `version` in
-`pyproject.toml`, tags that commit with a message (`git tag -m "redline 0.8.0" v0.8.0`; tags are signed, and a tag
-without a message fails), installs from the tag, restarts the service, and refreshes the copy of the skill that
-agents read with `redline skill`. The steps are in `deploy/install.md`; update the version numbers in its examples
-and in the quickstart of `README.md`. Committing, tagging, pushing and installing each need Evert's word.
+`pyproject.toml`, tags that commit with a message (`git tag -m "redline 0.9.0" v0.9.0`; tags are signed, and a tag
+without a message fails), stops the service, installs from the tag, runs `redline migrate`, starts the service, and
+refreshes the copy of the skill that agents read with `redline skill`. The service is stopped first so that no
+server of the older version writes into a review of the new format. The steps are in `deploy/install.md`; update the
+version numbers in its examples and in the quickstart of `README.md`. Committing, tagging, pushing and installing
+each need Evert's word.

@@ -370,15 +370,15 @@ def authored(git_dir: Path, head: str, start: str | None = None) -> list[tuple[s
 
 def chains(git_dir: Path, tips: list[str]) -> dict[str, tuple[str | None, str, int, str]]:
     """Each commit reachable from the tips, whose commits have one parent at most, as review ref commits do: its
-    parent, its author's name, its committer time in seconds since the epoch, and its subject."""
+    parent, its author's name, its committer time in seconds since the epoch, and its whole message."""
     if not tips:
         return {}
-    out = text(run(["rev-list", "--no-commit-header", "--format=%H%x00%P%x00%an%x00%ct%x00%s", *tips], git_dir=git_dir))
+    # A message holds no NUL, so two of them end each commit's entry, whatever lines the message has.
+    out = text(run(["rev-list", "--no-commit-header", "--format=%H%x00%P%x00%an%x00%ct%x00%B%x00%x00", *tips], git_dir=git_dir))
     found = {}
-    for line in out.split("\n"):
-        if line:
-            sha, parent, author, at, subject = line.split("\0", 4)
-            found[sha] = (parent or None, author, int(at), subject)
+    for entry in out.split("\0\0\n")[:-1]:
+        sha, parent, author, at, message = entry.split("\0", 4)
+        found[sha] = (parent or None, author, int(at), message)
     return found
 
 

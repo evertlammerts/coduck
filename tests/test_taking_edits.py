@@ -334,7 +334,7 @@ def test_taking_an_edit_no_longer_pending_adds_no_commit(repo, redline, server, 
     server.act_ok(repo.name, 1, "direct", "withdraw", edit=edit)
     ref_before = g.rev_parse(repo.root, "refs/redline/1")
 
-    ends = review.take(repo.git_dir.resolve(), 1, AGENT, edit)
+    ends = review.take(repo.git_dir.resolve(), 1, review.Writer(AGENT, review.AGENT), edit)
 
     assert ends == "withdrawn"
     assert g.rev_parse(repo.root, "refs/redline/1") == ref_before
@@ -381,12 +381,12 @@ def test_pull_says_so_when_an_edit_is_withdrawn_while_it_is_taken_in(repo, redli
 
     def withdrawn_meanwhile(*args, **kwargs):
         applied = real(*args, **kwargs)
-        review.act(git_dir, 1, REVIEWER, "withdraw", {"kind": "withdraw", "edit": edit})
+        review.act(git_dir, 1, review.Writer(REVIEWER, review.REVIEWER), "withdraw", {"kind": "withdraw", "edit": edit})
         return applied
 
     monkeypatch.setattr(redline_git, "apply_three_way", withdrawn_meanwhile)
 
-    (outcome,) = review.pull(git_dir, repo.worktree, 1, AGENT)
+    (outcome,) = review.pull(git_dir, repo.worktree, 1, review.Writer(AGENT, review.AGENT))
 
     assert (outcome["outcome"], outcome["state"]) == ("taken", "withdrawn")
     assert in_worktree(repo, "notes.txt") == g.NOTES_ON_BRANCH + "epsilon\n"
@@ -435,7 +435,7 @@ def test_pull_takes_edits_in_the_order_they_were_made_whatever_their_ids(repo, r
         "calc.py": g.CALC_ON_BRANCH.replace("return a + b", "return sum((a, b))"),
     }
     for path, text in edits.items():
-        review.act(git_dir, 1, REVIEWER, "edit", {"kind": "edit", "path": path, "commit": head, "text": text})
+        review.act(git_dir, 1, review.Writer(REVIEWER, review.REVIEWER), "edit", {"kind": "edit", "path": path, "commit": head, "text": text})
     g.commit_files(repo.worktree, {"doc.md": g.DOC_ON_BRANCH.replace("The last paragraph ends the guide.", "The agent's last words.")}, "Reword")
 
     pulled = redline(repo.worktree, "pull")
@@ -481,7 +481,7 @@ def test_a_pull_interrupted_before_it_marks_the_edit_taken_is_finished_by_the_ne
 
     monkeypatch.setattr(review, "take", interrupted)
     with pytest.raises(KeyboardInterrupt):
-        review.pull(repo.git_dir.resolve(), repo.worktree, 1, AGENT)
+        review.pull(repo.git_dir.resolve(), repo.worktree, 1, review.Writer(AGENT, review.AGENT))
     monkeypatch.setattr(review, "take", real)
     assert g.status(repo.worktree) == "M  notes.txt\n"
     assert states(repo) == {edit: "pending"}

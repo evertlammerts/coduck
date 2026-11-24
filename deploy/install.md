@@ -2,14 +2,14 @@
 
 redline runs on the box as one user service, installed from a tagged commit, so that the server never runs code
 that is still changing in the checkout. These are the steps for the first install and for an upgrade. They start
-after the reviewed tree is committed; the repo has no commit yet.
+after the reviewed tree is committed.
 
 ## First install
 
-1. Tag the reviewed commit, in `~/projects/redline`:
+1. Tag the reviewed commit, in `~/projects/redline`. Tags are signed here, and a signed tag needs a message:
 
    ```sh
-   git tag v0.7.0
+   git tag -m "redline 0.7.0" v0.7.0
    ```
 
 2. Install the command from the tag. uv builds it from the tagged commit, not from the files in the checkout, and
@@ -55,11 +55,12 @@ after the reviewed tree is committed; the repo has no commit yet.
 
 ## Upgrade
 
-1. Set `version` in `pyproject.toml` to the new version and commit that, then tag the commit, for example `git tag v0.4.1`.
+1. Set `version` in `pyproject.toml` to the new version and commit that, then tag the commit, for example
+   `git tag -m "redline 0.7.1" v0.7.1`.
 2. Install from the new tag; uv replaces the installed tool:
 
    ```sh
-   uv tool install -p 3.12 "git+file://$HOME/projects/redline@v0.4.1"
+   uv tool install -p 3.12 "git+file://$HOME/projects/redline@v0.7.1"
    ```
 
 3. Restart the server. The systemctl line passes the same long option as in the first install:

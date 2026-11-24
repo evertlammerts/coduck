@@ -1,0 +1,125 @@
+# Working on redline
+
+redline is a local code review tool: the author of a branch, usually an agent, opens a review with the `redline`
+command, and the reviewer reads and answers it in a web page served on localhost. Each review lives in the repo of
+its branch as the git ref `refs/redline/<number>`. `README.md` is the user documentation; read it first for what
+redline does and the words it uses.
+
+## Keep the documentation current
+
+A change to how redline behaves is not done until all of these say what redline now does:
+
+- **`README.md`**, the user documentation: the quickstart and the description of every feature.
+- **The help output**, `redline -h` and `redline COMMAND -h`: the summaries, descriptions and argument help in
+  `parser()` of `src/redline/cli.py`.
+- **`src/redline/SKILL.md`**, the instructions for agents that use redline, printed by `redline skill`.
+- **`deploy/install.md`**, when the change touches installing, upgrading, the settings, the backup or the archive.
+
+Check them for every change of a command, an option, an exit code, a default, a page control or label, a file
+format or a setting, and after the change run `uv run redline -h` and the `-h` of each command you touched and
+read the output against `README.md`. A new command also goes into `COMMANDS` in `tests/oracle/test_source.py`.
+
+## What must stay true
+
+- A review lives only in git, under its own numbered ref, and changes only by a new commit on that ref. In git,
+  the server writes nothing but review refs: it never merges, pushes, fetches or moves a branch. `redline pull`
+  writes the worktree it runs in and its index, and marks the edits taken in the review; it commits nothing.
+- Git is the only record and the only signal. The server keeps no database, log, queue or change feed; the page
+  and `redline wait` read the review refs. The only state outside git is the reviewer's drafts and the list of
+  registered repos, under `~/.local/state/redline/` (`XDG_STATE_HOME` moves it).
+- A thread's log only grows, and no write is lost: every write is a ref update on the condition of the ref's old
+  value, tried again on a clash.
+- The server listens on 127.0.0.1 only and never touches the network. Only `redline push` pushes, and only review
+  refs.
+- The server side uses the Python standard library alone. The page is plain JavaScript with no build step; the
+  files in `src/redline/page/vendor/` are copied unchanged from their projects.
+- redline's settings are the git configuration keys `redline.webuser` and `redline.cliuser`. It has no
+  environment variables of its own.
+
+## Layout
+
+- `src/redline/git.py`: the only module that runs git.
+- `src/redline/review.py`: review refs, events, numbering, anchors and how they move, edits, drafts, the listing
+  and whose turn a review is, bundle and push.
+- `src/redline/tasks.py`: the header of epic and task files, and `redline check`.
+- `src/redline/cli.py`: the command, also run as `python -m redline`.
+- `src/redline/server.py`: the HTTP server and its routes.
+- `src/redline/page/`: the page. `app.js` holds the page and its state; `core.js` holds logic without page state
+  (diff rows, Markdown blocks and their source lines, headers, checkboxes); `tasks.js` holds what an epic and a
+  task are and the text each change on the Tasks tab writes.
+- `src/redline/SKILL.md`: the skill for agents, shipped in the package.
+- `deploy/`: the user service, the install and upgrade steps, and the lines of the hourly backup.
+- `tests/oracle/`: the tests that state the behavior redline must have, one file per group of rules. `tests/`:
+  tests of the implementation. `tests/gitfixtures.py` builds the temporary repos. `tests/taskcases.py` is the
+  table of header and task cases.
+
+## The specification
+
+The tests in `tests/oracle/` are the specification. Changing what one of them expects is a change of design:
+propose it to Evert, and do not make it to get a test to pass. When the work meets a case that no test decides,
+stop and bring it to him with a recommendation.
+
+Docstrings cite rules by number, such as "Rule 5". The rules are in `plan.md`, which Evert keeps untracked in his
+checkout; when it is there, read the rule and the tests it names before you change the code under it. `plan.md`
+also holds the history of the design, and parts of it no longer hold: redline no longer merges, for one. Where it
+differs from the code and the tests in `tests/oracle/`, the code and the tests hold, and the difference goes to
+Evert.
+
+## Checks
+
+```sh
+uv run pytest -q
+uv run ty check
+uvx ruff check
+```
+
+All three must be clean before a change is ready. The page tests drive Chromium through Playwright; where it is
+missing, `uv run playwright install chromium` fetches it. Each change of code gets a test that fails without it.
+
+The tests run in a home and a state folder of their own. When you try redline by hand, do the same: set
+`XDG_STATE_HOME` to a scratch folder, work in a scratch repo, and run the checkout's own command there by its full
+path, `<checkout>/.venv/bin/redline`, which `uv sync` makes; start the server with its `serve -p 0`. A bare
+`redline` is the installed release, not this checkout, and so is the live server on port 8090. Without the scratch
+state folder, a command registers its repo with the live server's list.
+
+## Rules on text and form
+
+Tests enforce these, except where a line says otherwise.
+
+- **No double hyphen** anywhere in `src/` and `tests/`, in code, comments, CSS, JavaScript or text. The exceptions:
+  string literals that are no docstrings in `src/redline/git.py` and `tests/gitfixtures.py`, which hold the
+  arguments passed to git; the two lines of three hyphens around the front matter of `SKILL.md`; and the vendored
+  libraries. In `deploy/`, another tool's long option may stand in a command line inside a fenced block, or in a
+  line of a shell file that is no comment, when the paragraph just above the block, or the comment just above the
+  line, holds the words "long option" and says why. Build such a string in a test as `"-" * 3`.
+- **`README.md` and this file** are read by no test: hold them to the same rule by hand. Write Markdown lists where
+  a table would need a row of hyphens, and describe a header's lines of three hyphens in words.
+- **The command has no long options.** Options are single letters or plain words, and help is `-h` only.
+- **The page's test hooks** are `data-rl` attributes. Keep them when you change the page, and give a new control
+  one.
+- **Headers and tasks are read twice**, by `tasks.py` for the command and by `core.js` and `tasks.js` for the
+  page, and both are tested on the table in `tests/taskcases.py`. Change the two readers together, with a case in
+  the table.
+
+## Things that are easy to get wrong
+
+- Every git call goes through `git.py`, which runs git with hooks and replacement objects off and a pinned diff
+  format, so that a repo's own configuration cannot change what a review reads or writes. Do not call git from
+  another module.
+- All commands write as one shared name, `redline.cliuser`, and the server as `redline.webuser`. News for a
+  waiting author, and whose turn a review is, are worked out from the author of each commit on the review ref and
+  from the word that names its action in the commit message, so the names of the actions are part of the behavior.
+- A thread follows its lines by git's plain line diff from the commit it was written on to the head. There is no
+  matching by likeness, no diff that ignores white space and no rename detection, on purpose.
+- Reviews written by older versions stay readable: states `merged` and `closed`, edits without a `change` field,
+  drafts without a time. Nothing is rewritten after the fact.
+- Never configure a fetch that writes into `refs/redline/` in a clone that opens reviews: with pruning on it
+  deletes every review the remote lacks.
+
+## Releasing
+
+The live server runs a release installed from a tag, never this checkout. A release sets `version` in
+`pyproject.toml`, tags that commit with a message (`git tag -m "redline 0.7.0" v0.7.0`; tags are signed, and a tag
+without a message fails), installs from the tag, restarts the service, and refreshes the copy of the skill that
+agents read with `redline skill`. The steps are in `deploy/install.md`; update the version numbers in its examples
+and in the quickstart of `README.md`. Committing, tagging, pushing and installing each need Evert's word.

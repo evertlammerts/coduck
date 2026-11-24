@@ -179,10 +179,10 @@ a fix for a check that fails upstream, come back to him in the same review.
 ## When the review is done
 
 Done ends a review, once its work has landed or is dropped, with an optional note of one line that says which. `wait`
-reports it with the note; stop waiting then, and clean up as after any finished work. A done review takes messages
-only, in its threads and its conversation, and refuses every other change, as do reviews that an older redline
-merged or closed. Its branch is free for a new review. Run `redline done` only when Evert asks, with the note in a
-file (`redline done FILE`, or `-` for standard input); `show` prints the note.
+reports it with the note; stop waiting then, and clean up as after any finished work. A done review takes messages,
+in its threads and its conversation, and a change of project, and refuses every other change, as do reviews that an
+older redline merged or closed. Its branch is free for a new review. Run `redline done` only when Evert asks, with
+the note in a file (`redline done FILE`, or `-` for standard input); `show` prints the note.
 
 ## What you never do
 

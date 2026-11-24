@@ -1,0 +1,472 @@
+# redline
+
+redline is a code review tool for one machine. The author of a branch, usually an agent, opens a review with the
+`redline` command; the reviewer reads it in a web page served on localhost, comments on lines, edits Markdown
+files and approves. Every review lives in the repo of its branch as a git ref of its own, `refs/redline/<number>`,
+and changes only by a new commit on that ref. redline never merges, never fetches and never moves a branch.
+
+This file is the user documentation: a quickstart first, then every feature in detail. Every command also
+explains itself with `-h`, and `redline skill` prints the instructions for agents that ship with the installed
+version.
+
+## Quickstart
+
+You need git, Python 3.12 or newer, and [uv](https://docs.astral.sh/uv/). redline is developed and run on Linux.
+
+1. **Install the command** from a release tag of a clone, the newest one in place of `v0.7.0`. An install from a
+   tag, not from the working files, keeps a running server on code that does not change under it.
+
+   ```sh
+   git clone git@github.com:evertlammerts/redline.git
+   uv tool install "git+file://$PWD/redline@v0.7.0"
+   redline -h
+   ```
+
+2. **Start the server** and leave it running. It serves every registered repo, on 127.0.0.1 only; opening a
+   review registers its repo.
+
+   ```sh
+   redline serve
+   ```
+
+   It prints `listening on http://127.0.0.1:8090/`. To run it as a service that survives a logout, and to reach
+   it from another machine through an ssh port forward, see [deploy/install.md](deploy/install.md).
+
+3. **Open a review**, as the author, in the worktree that has the branch checked out. Commit the work first, write
+   the description to a Markdown file whose first line is the title, and run:
+
+   ```sh
+   redline open description.md
+   ```
+
+   It prints `opened review 1 of feature in myrepo`. The review is against the default branch of the repo; name
+   another base with `-b`.
+
+4. **Review it**, as the reviewer, at `http://localhost:8090/`. The list shows the review under "Your turn". Open
+   it, read the description on the Overview tab and the diffs on the Files changed tab, and click a line number to
+   comment. In Scratch mode, the default, everything you do is a draft until you press Post all.
+
+5. **Answer**, as the author. `show -u` prints what waits on you and ends with the review's version; `wait`
+   returns when the reviewer has added something after that version.
+
+   ```sh
+   redline show -u
+   redline reply 0f5f6ffc answer.md
+   redline wait -s <version>
+   ```
+
+   When the reviewer edited a file in the page, take the edit into your worktree and commit it:
+
+   ```sh
+   redline pull
+   git commit -m "[Evert] Shorter troubleshooting paragraph"
+   ```
+
+6. **Finish.** When the reviewer is satisfied they approve, which keeps the review open for later changes. Once
+   the branch has landed, by a pull request or an ordinary `git merge` outside redline, or the work is dropped,
+   the reviewer presses Done. The review leaves the open sections of the list and its branch is free for a new
+   review.
+
+## Concepts
+
+- **Review.** A branch of a repo, offered for review against a base branch. A branch has at most one open review.
+  Reviews are numbered from 1 in each repo, and a review is named `<repo>/<number>`, the repo being the folder name
+  of its main worktree. Two registered repos cannot share that name: `redline open` and `redline register` refuse
+  a repo whose name another registered repo has.
+- **Base.** The branch the review is against: a local branch or a remote tracking branch. The page shows the
+  changes from the merge base of the two to the head of the branch. redline never fetches, so a remote tracking
+  base is as the last fetch left it.
+- **Thread.** A conversation on lines of a file, on lines of the description, or the general conversation of the
+  review, whose id is `conversation`. Other threads have an id of eight hex digits.
+- **Outdated.** A thread whose lines changed since it was written. It stays visible with the lines it was written
+  on and counts as open until it is resolved.
+- **Draft.** Something the reviewer did in Scratch mode that is not posted yet. Drafts are not in git and the
+  author never sees them.
+- **Pending edit.** A change the reviewer made to a file of the branch, kept in the review until the author takes
+  it in with `redline pull`.
+- **Version.** The commit the review's ref points at. Every change to a review makes a new version, and
+  `redline wait` counts news from one.
+- **Names.** Every command writes as one name, `agent` unless set otherwise, and the page writes as the reviewer's
+  name. That is how redline tells whose turn it is. See [Settings](#settings).
+
+## The page
+
+### The review list
+
+`http://localhost:8090/` lists the reviews of every registered repo in three sections:
+
+- **Your turn**, the longest waiting first. A review is the reviewer's turn when an open thread has the author's
+  word last, when the branch gained a commit after the reviewer's last action, when the author changed the
+  description or the base after it, when the reviewer has drafts on it, or when the reviewer has not acted on it
+  yet. The row says how long it has waited, and its tooltip why.
+- **Waiting on agent**, the latest activity first: every other open review.
+- **Recently done**, the reviews finished in the last 14 days, the latest first, with a switch for 30 days, 90 days
+  and all.
+
+A row shows the title and number, the repo, the project, the branch and its base, and the counts of open threads,
+drafts and pending edits. It shows "Approved" while the reviewer's latest verdict approves the branch and the
+author has done nothing since, an idle mark on an open review with no activity for 7 days, and a dot with
+"N new" for what arrived since this browser last showed the review. A finished row shows the note it was marked
+done with.
+
+Above the sections are a text filter, matched word by word against title, number, branch, repo and project, a repo
+filter and a project filter. The text filter also finds finished reviews of any age. The filters live in the
+address, so a reload or a link keeps them. A click on a project opens the project view: the same list for the
+reviews of one project across repos.
+
+The list follows changes without a reload. Counts and waiting times update in place; when the rows themselves
+would change, a bar "The list changed. Show" appears at the bottom instead of moving rows under your pointer. A
+badge in the top bar of every page counts the reviews that are your turn.
+
+A repo that is no longer at its registered path shows as missing above the sections, with a Remove button.
+
+### A review
+
+The top bar holds the review switcher, the base and the branch, the comment mode and Post all. Below it the
+header shows the title, the state, the project, and the counts of commits, changed files, open threads and drafts,
+and the review has three tabs:
+
+- **Overview**: the description, the general conversation and Done, with a side column that shows the mode, the
+  number of drafts that wait with Post all, the open threads, the commits of the branch, oldest first, and the
+  changed files.
+- **Files changed**: a file tree and one card per changed file. A card shows the diff as Unified or Side by side,
+  with the changes only or the full file. A binary file is named and not shown.
+- **Tasks**: the epic and task files of the branch, see [Epic and task files](#epic-and-task-files).
+
+The page checks the review every three seconds and shows new replies and commits without a reload, keeping the
+text you are reading in place.
+
+### Comment modes and Post all
+
+The mode switch in the top bar reads Comments: Scratch or Direct. The browser remembers the choice.
+
+- **Scratch** holds everything back. New threads, replies, resolves and reopens, applied suggestions, file edits
+  and their withdrawals, and description edits are drafts, marked as such, that you can change or delete. Post all
+  opens the dialog "Post your review", which lists the drafts and takes an optional summary and a verdict, Comment
+  or Approve, and writes all drafts in one commit, so that a waiting author wakes once.
+- **Direct** posts each action at once.
+
+A change of base, a change of project and Done act at once in both modes. Drafts are kept on the server's disk,
+outside git, and survive a reload and a restart.
+
+### Threads
+
+Click a line number in a diff to comment on that line; shift click another line to take the lines between too.
+In rendered text, the description included, the + beside a block starts a thread on the source lines of that
+block. Ctrl or Cmd with Enter submits what you typed. Comments are Markdown. A thread can be on the new text of
+the branch, on removed lines of the old text, or on lines of the description.
+
+A thread follows its lines through later commits, also through a rebase, as long as git's line diff keeps every
+one of its lines unchanged and puts no line between them. Any change to a line of the thread, a change of
+indentation or a rewrap included, a line inserted between its lines, or the removal or rename of its file, makes
+the thread outdated. A thread on removed lines stays current only while the merge base is the commit it was
+written against and the branch still removes those lines, so a change of base or a rebase onto a newer base
+outdates it. Nothing is matched by likeness.
+
+Resolve closes a thread and Reopen opens it again. The general conversation cannot be resolved.
+
+### Suggestions
+
+In a comment on new lines of a file, Suggest change inserts a fenced code block marked `suggestion`, the word
+after the three backticks that open it, which holds the thread's lines. Change them to what you propose. Apply
+appears on a posted message that holds exactly one such block, outside any list or quote, that changes the lines,
+while the review is open and the thread is not outdated. It turns the suggestion into a pending edit of those
+lines, for the author to take in, and works once per message. In Scratch mode an Apply is a draft like any other
+action. A suggestion can be made on any text file.
+
+### Editing files and the description
+
+The Edit button on the card of a Markdown file that the review changes opens the whole file in an editor with a
+preview. Saving makes a pending edit: the branch does not change until the author runs `redline pull` and commits
+the result. The file's card shows each pending edit, which waits for `redline pull`, with a Withdraw button that
+takes it back before the author takes it in, and each drafted edit, held until you post. Once `redline pull` has
+taken an edit into the worktree, the page takes no further change to that file until the result is committed, and
+says so when you try.
+
+An edit made on top of an earlier pending edit of the same file replaces it. Outside the Tasks tab the page edits
+Markdown files only; for other files, make a suggestion.
+
+The description has an Edit button too. A change to it takes effect as soon as it is posted, since the description
+is part of the review and not a file of the branch.
+
+### Markdown views
+
+A Markdown file can be read three ways: **Diff**, the source lines; **Rendered**, the rendered text with changed
+blocks marked; and **Split**, the source and the rendered text side by side, scrolling together by source line. In
+the split view the threads sit in the source, and badges on the rendered side open them. Fenced blocks of code are
+highlighted and Mermaid diagrams are drawn.
+
+Links in rendered Markdown stay inside the review where they can. A relative link is resolved against the folder
+of its document, and against the root of the repo in the description and the conversation. A link to a file the
+review changes opens that file on the Files changed tab; a link to any other file of the repo opens it read only
+at the head of the branch. Headings get the anchors GitHub gives them. A reference in the form `owner/repo#12`
+links to GitHub, and a link that leaves the repo by a relative path is shown as plain text.
+
+### What is new since you last looked
+
+Each browser remembers the version and the branch head it last showed of each review. From that the list shows
+"N new" on a row, and a review shows a dot on threads with new messages from the author, a "New" mark on those
+messages, and a divider "New since you last looked" in the commit list. When the branch moves while you have the
+review open, a notice says how many commits were pushed and takes you to them. A browser that has not shown a
+review before marks everything in it as new.
+
+### Keys
+
+- `n` and `p`: the next and the previous change, on the Files changed tab.
+- `j` and `k`: the next and the previous thread, on the Overview and Files changed tabs.
+- `Esc`: close a dialog, a menu or the task panel.
+- Ctrl or Cmd with `Enter`: submit the comment being typed.
+
+### Base and project
+
+Change base, beside the branches in the top bar, reviews the branch against another base, for example `main` once
+the branch that this one was stacked on has landed. A review whose base no longer exists, or shares no history
+with the branch, shows its description and conversation and no changes until its base is changed.
+
+A review can carry a project: the name of an effort that can span repos, written as lowercase letters and digits
+in words joined by single hyphens, at most 64 characters. The button beside the project in the header, Change or
+Set project, picks a project in use, takes a new name, or drops the project.
+
+### Approve and Done
+
+**Approve**, a verdict of Post all, says the reviewer is satisfied with the branch as it stands. The review stays
+open and the turn goes to the author, so that later changes, such as a fix for a check that fails upstream, come
+back in the same review.
+
+**Done**, under the conversation on the Overview tab, ends a review once its work has landed or is dropped, with
+an optional note of one line, at most 200 characters, that says which. Done is refused while the reviewer has
+drafts, and held back while text is typed and not saved, so that nothing written is lost. Pending edits do not
+stop it, and the dialog says how many will never be taken in. A done review takes only messages, in its threads
+and its conversation, and a change of project; it cannot be opened again. Its branch is free for a new review,
+which gets a new number. It keeps showing the changes it covered after its branch is deleted.
+
+redline does not merge. How a branch lands is ordinary git work outside it.
+
+## The command
+
+Run `redline` in a worktree of the repo. A command that works on a review takes the open review of the branch
+that is checked out, or review N with `-r N`. Where a command reads text from FILE, `-` reads standard input.
+There are no long options: help is `-h`, on `redline` and on every command. A refused command prints the reason on
+standard error and exits 1; a usage error exits 2.
+
+### Opening and describing
+
+- `redline open [-b BASE] [-p PROJECT] FILE` opens a review of the current branch with FILE as its description,
+  and adds the repo to the server's list. The title is the first line of the description that is not empty,
+  without its leading `#` marks; a description without one is refused. Without `-b` the base is the branch that
+  origin's `HEAD` names, else `main`, else `master`. BASE is a local branch (`-b feature-x`) or a remote tracking
+  branch (`-b origin/main`). A branch with an open review, a branch with no commits, the base itself and a
+  detached `HEAD` are refused.
+- `redline describe [-r N] FILE` replaces the description, and with it the title. The reviewer can edit the
+  description too, so read it with `show` first.
+- `redline base [-r N] BASE` changes the base. The change shows in the conversation.
+- `redline project [-r N] PROJECT` sets the project, and `redline project [-r N] -d` drops it.
+
+### Reading and waiting
+
+- `redline show [-r N] [-u] [-j]` prints the title, the branches and the state, the description, every thread and
+  the pending edits, and last the line `version: <id>`. With `-u` it prints only what waits on the caller: the
+  open threads whose last word is someone else's, and the pending edits. With `-j` it prints JSON.
+- `redline wait [-r N] [-s VERSION] [-t SECONDS]` returns as soon as a name other than the caller's has written to
+  the review after VERSION (a message, a verdict, a resolve or reopen, an edit or its withdrawal, a new
+  description, a change of base or of project), or anyone has marked it done. It prints what arrived and the new
+  version and exits 0. After SECONDS, 1800 unless given, it prints `no news on review N since <id>` and exits 1.
+  VERSION is the full id of one of the review's versions, as `show` prints it. Without `-s`, wait counts from the
+  caller's own last change, or from the opening when the caller made none. It never reads standard input, so it
+  can run in the background.
+- `redline list` prints the open reviews of every registered repo, and a line for each repo that is missing.
+
+The author's loop is `redline show -u`, act on each item, then `redline wait -s` with the version that `show`
+printed. Counting from that version means nothing that arrived in between is missed.
+
+### Answering
+
+- `redline reply [-r N] THREAD FILE` adds a message to a thread; THREAD is a thread id or `conversation`.
+- `redline comment [-r N] PATH:N[-M] [old] FILE` starts a thread on lines N to M of a file at the head of the
+  branch, or with the word `old` on the lines of the merge base.
+- `redline resolve [-r N] THREAD` and `redline reopen [-r N] THREAD`.
+
+### Taking in edits
+
+`redline pull [-r N]` applies the pending edits to the worktree and its index, in the order they were made, marks
+them taken, and commits nothing. Commit what it applied at once; only the commit puts the change on the branch.
+The convention is a commit message that starts with the editor's name in square brackets.
+
+Pull needs the review's branch checked out, no uncommitted change to a tracked file, and no merge, cherry pick,
+revert or rebase in progress. It prints one line per edit and exits 0 when every edit was taken, 1 otherwise:
+
+- An edit that clashes with the branch leaves git's conflict markers in the file, counts as taken and ends the
+  pull. Resolve the markers, commit, and pull again for the edits after it.
+- An edit that git cannot apply at all stays pending, and pull says why.
+- An edit can add or remove a file, and pull stages it as such.
+- An edit that the reviewer replaced with a later edit of the same file is withdrawn: pull neither applies nor
+  lists it, and applies only the later one.
+- An edit that the reviewer withdraws while pull applies it stays in the worktree; pull says so and exits 1. Undo
+  that change before you commit, if the withdrawal stands.
+- A pull that stops halfway leaves its edit staged and still pending. Commit it and pull again to mark it taken,
+  or discard it and pull again to apply it again.
+- With no pending edits, pull says so and exits 0.
+
+An edit still pending when the review is marked done is never taken in.
+
+### Finishing
+
+`redline done [-r N] [FILE]` ends the review, with an optional note of one line read from FILE. It does what the
+Done button does.
+
+### Checking epic and task files
+
+`redline check [PATH ...]` checks the headers of epic and task files in the worktree; see
+[redline check](#redline-check).
+
+### Server, backup and skill
+
+- `redline serve [-p PORT]` runs the server on 127.0.0.1, port 8090 unless given; `-p 0` picks a free port. The
+  first line it prints is `listening on http://127.0.0.1:<port>/`.
+- `redline register` adds the current repo to the server's list without opening a review.
+- `redline bundle FILE` writes every review ref of the current repo to a git bundle.
+- `redline push REPOSITORY` pushes the reviews of the current repo to an archive repository.
+- `redline skill` prints the instructions for agents that ship with this version, for the folder an agent reads
+  its skills from: `redline skill > <folder>/redline/SKILL.md`.
+
+## Epic and task files
+
+An epic is a Markdown file whose name ends in `.epic.md`, and a task one whose name ends in `.task.md`, in any
+folder of any repo. They are plain Markdown that reads well without redline. The Tasks tab of a review shows them
+with controls, and every change made there is an edit of the review like any other: a draft in Scratch mode, a
+pending edit once posted, taken in with `redline pull`.
+
+### The files
+
+A task file opens with a header: a line of exactly three hyphens, the fields, and a second line of three hyphens.
+Between them, a field is `key: value`, or `key:` followed by lines `  - item`, or `key: [item, item]`:
+
+```
+state: in progress
+waits-for:
+  - read-header.task.md
+pull-requests: [evertlammerts/redline#12]
+```
+
+Every value is text. The header takes no comment, no empty line and no value inside a value, and a file with
+Windows line endings has no header.
+
+- `state` is required: `todo`, `in progress`, `paused`, `complete` or `cancelled`.
+- `waits-for` lists the task files this task waits for, each as a path from the task's own folder, or from the
+  root of the repo with a leading slash.
+- `pull-requests` lists pull requests as `owner/repo#N`.
+- Any other field is kept and shown as written.
+
+A task's title is its first heading of level one, or without one its file name without the suffix.
+
+An epic lists its tasks in its text. A list item whose first line is the list marker and then a link to a task
+file is a task of the epic, in the order of the text, and what the item holds after its first paragraph is the
+task's summary. A link to a task file anywhere else is only a mention.
+
+```markdown
+# Task files in the page
+
+- [Read the header](tasks/read-header.task.md)
+
+  Both the page and the command read it, from one table of cases.
+- [Render the header as a table](tasks/render-header.task.md)
+```
+
+An epic's header is optional. Its `project` field names the project that reviews carry, and the Tasks tab lists
+the project's other open reviews beside the epic.
+
+In every Markdown file the page shows, a readable header renders as a table of its fields, and a list item that
+starts with `[ ]` or `[x]` renders with a checkbox.
+
+### The Tasks tab
+
+The tab shows an epic as its own rendered text, where each task item carries:
+
+- the task's state as a button that changes it;
+- a handle and arrows that move the item within its list;
+- the tasks it waits for, its pull requests and its ticked boxes;
+- a pencil that edits the summary;
+- a mark for what waits: a draft, an edit waiting for `redline pull`, or an edit taken in and not committed yet.
+
+Below the last task a field adds a task: a title and a path. The new file starts with `state: todo` and the title,
+and the epic gains an item for it. A click on a task opens a panel with its state, the tasks it waits for, its
+pull requests, its other fields, its problems, and its text with boxes that can be ticked, and with Edit text and
+Delete task. Delete removes the file and its items in the epic, and names the tasks that wait for it.
+
+With no epic on the branch the tab offers New epic; with several it lists them. A side column shows the open
+reviews of the epic's project, the count of tasks per state, and the task files that are no task of the epic. A
+finished review shows the tab without controls.
+
+### redline check
+
+`redline check [PATH ...]` reads the epic and task files below the current folder that git tracks or would add,
+or the files and folders named, and prints each problem as `path:line: problem`: a header it cannot read, a
+missing or unknown state, a path in `waits-for` that names no task file, tasks that wait for each other in a
+circle, a pull request in another form, a project that is no project name. It exits 0 with no problem, 1 with
+problems and 2 for a path it cannot check. It needs no review and writes nothing. It reads headers, not an epic's
+list: a task item whose file does not exist shows on the Tasks tab only.
+
+## Settings
+
+redline has two settings, both git configuration keys, read with git's own layering, so that each can be set for
+one repo, for a user or for a machine. A setting made for a single worktree is not read, so that a repo's commands
+and its server read the same names. redline reads no environment variables of its own.
+
+- `redline.webuser`: the name the page writes as. It defaults to git's `user.name`, and the server refuses to
+  start when neither is set.
+- `redline.cliuser`: the name every command writes as. It defaults to `agent`.
+
+```sh
+git config redline.webuser Evert
+```
+
+A name is one line that git stores as given: not empty, no `<` or `>`, and no white space, control character or
+one of `,:;"'\` at either end. The two names must differ, ignoring case: a command and the server refuse to run
+when they are equal, since redline could then not tell the author's words from the reviewer's.
+
+## Where things are kept
+
+- **In the repo**: each review is the ref `refs/redline/<number>`. Its commits hold the description, one log of
+  events per thread, and the pending edits; each commit carries the name of whoever acted as its author, and
+  records the branch head and merge base it covered. Refs outside `refs/heads` are not pushed or fetched unless
+  asked for, so reviews stay out of ordinary pushes.
+- **On the server's disk**, under `~/.local/state/redline/`, or `$XDG_STATE_HOME/redline/` when that is set: the
+  list of registered repos (`repos`) and the reviewer's drafts (`drafts/`).
+- **In the browser**: the comment mode, and what the browser last showed of each review.
+
+The server keeps no database, log or queue. The page and `redline wait` read the review refs, so a restart or an
+upgrade loses nothing.
+
+## The server
+
+One server shows every registered repo. `redline open` registers its repo; `redline register` does so without
+opening a review. The server listens on 127.0.0.1 only, refuses a request whose `Host` header does not name
+localhost or 127.0.0.1 with its own port, and refuses a write without the header `X-Redline: 1`, so that a page
+of another site in the same browser cannot reach it. For that reason a port forward from another machine must use
+the same port number on both ends.
+
+[deploy/install.md](deploy/install.md) has the steps for running the server as a user service, upgrading it, and
+setting the names.
+
+## Backup and archive
+
+- `redline bundle FILE` writes all review refs of the current repo to a git bundle. A fetch from the bundle into a
+  repo with no review refs brings every review back, and `redline register` then lists the repo again.
+- `redline push REPOSITORY` pushes every review of the current repo to an archive repository, named by URL or
+  path; the name of a remote is refused. A review goes to `refs/redline/<repo>/<opened>-<number>-<title>`: the
+  time it was opened, in UTC as `20261124T092712Z`, its number, and the words of its first title in lowercase
+  joined by hyphens, at most 60 characters. The name never changes. The push only fast forwards and never deletes,
+  and it sends the reviews alone, never the commits of the reviewed branches.
+
+Neither runs by itself: a scheduled script calls them. [deploy/install.md](deploy/install.md) describes the hourly
+backup used with redline's own reviews, the archive, and how to restore.
+
+Never configure a fetch that writes into `refs/redline/` in a clone that opens reviews: with pruning on, such a
+fetch deletes every review the remote lacks.
+
+## What redline does not do
+
+- It does not merge, push or fetch branches, and it never writes to a branch or a worktree, except for
+  `redline pull`, which writes the worktree it runs in.
+- It has one reviewer and no accounts: whoever reaches the page writes as `redline.webuser`.
+- It reviews branches of repos on the machine the server runs on.

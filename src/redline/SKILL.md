@@ -82,6 +82,11 @@ on Evert.
   is only what you changed and in which commit.
 - `redline comment PATH:N-M FILE`, or `PATH:N` for one line, starts a thread on those lines of the branch head,
   for a question to Evert; the word `old` before FILE puts it on the lines of the merge base.
+- A question to Evert about this branch goes into its review, not into the questions store: on the lines it
+  concerns with `redline comment`, or in the conversation when it concerns no line. He reads it with the code beside
+  it, and his answer wakes your `wait`. Write it as any question to him: what is to decide, the options with what
+  each costs, and your recommendation. A question that blocks all your work, or is about no branch, goes where your
+  instructions for questions say.
 - Leave resolving to Evert unless he asks you to resolve a thread (`redline resolve THREAD`, and
   `redline reopen THREAD`).
 - A suggestion in his message is his to apply in the page. Once applied, it reaches you as a pending edit.

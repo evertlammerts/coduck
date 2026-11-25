@@ -92,6 +92,8 @@ def side_trailers(role: str) -> list[str]:
 
 SCHEMAS = Path(__file__).resolve().parents[1] / "src" / "redline" / "schema"
 KINDS = ("review", "event", "edit")
+# Each kind of stored record that a later format brought, with the format it came with.
+LATER_KINDS = {"note": 3}
 # Tests that leave a review in a form no schema allows, to see redline refuse it or pass it over.
 INVALID_ON_PURPOSE = {
     "test_a_review_in_a_newer_format_is_refused",
@@ -109,35 +111,45 @@ def validators(form: int) -> dict[str, Validator] | None:
     folder = SCHEMAS / str(form)
     if not folder.is_dir():
         return None
-    return {kind: Draft202012Validator(json.loads((folder / f"{kind}.schema.json").read_text())) for kind in KINDS}
+    return {kind: Draft202012Validator(json.loads((folder / f"{kind}.schema.json").read_text())) for kind in kinds_of(form)}
+
+
+def kinds_of(form: int) -> tuple[str, ...]:
+    """The kinds of stored record that a format has a schema for."""
+    return KINDS + tuple(kind for kind, since in LATER_KINDS.items() if form >= since)
 
 
 def review_problems(git_dir: Path, ref_names: list[str] | None = None) -> list[str]:
-    """What makes the review refs of the repo, or the ones named, invalid in their format's schemas: the tip's
-    review.json, every line of every thread's log and every edit record, each read in the format review.json names."""
+    """What makes the review refs of the repo, or the ones named, invalid in their format's schemas, each read at its
+    tip."""
     tips = gitfixtures.refs(git_dir, "refs/redline/")
-    problems = []
-    for name in tips if ref_names is None else ref_names:
-        files = gitfixtures.tree_files(git_dir, tips[name])
-        if "review.json" not in files:
-            problems.append(f"{name} holds no review.json")
-            continue
-        paths = ["review.json", *(p for p in files if p.startswith("threads/") or (p.startswith("edits/") and p.endswith(".json")))]
-        texts = dict(zip(paths, gitfixtures.blobs(git_dir, [files[p] for p in paths]), strict=True))
-        record = json.loads(texts["review.json"])
-        form = record.get("format", 1)
-        found = validators(form)
-        if found is None:
-            problems.append(f"{name} is in format {form}, which has no schemas")
-            continue
-        items = [("review", "review.json", record)]
-        for path, text in texts.items():
-            if path.startswith("threads/"):
-                items += [("event", f"{path} line {n}", json.loads(line)) for n, line in enumerate(text.split("\n"), start=1) if line.strip()]
-            elif path.startswith("edits/"):
-                items.append(("edit", path, json.loads(text)))
-        problems += [f"{name} {where}: {error.message}" for kind, where, item in items for error in found[kind].iter_errors(item)]
-    return problems
+    return [problem for name in (tips if ref_names is None else ref_names) for problem in commit_problems(git_dir, name, tips[name])]
+
+
+def commit_problems(git_dir: Path, name: str, commit: str) -> list[str]:
+    """What makes one commit of a review, named name in the problems, invalid in its format's schemas: its
+    review.json, every line of every thread's log, every edit record and every note, each read in the format
+    review.json names."""
+    files = gitfixtures.tree_files(git_dir, commit)
+    if "review.json" not in files:
+        return [f"{name} holds no review.json"]
+    paths = ["review.json", *(p for p in files if p.startswith(("threads/", "notes/")) or (p.startswith("edits/") and p.endswith(".json")))]
+    texts = dict(zip(paths, gitfixtures.blobs(git_dir, [files[p] for p in paths]), strict=True))
+    record = json.loads(texts["review.json"])
+    form = record.get("format", 1)
+    found = validators(form)
+    if found is None:
+        return [f"{name} is in format {form}, which has no schemas"]
+    items = [("review", "review.json", record)]
+    for path, text in texts.items():
+        if path.startswith("threads/"):
+            items += [("event", f"{path} line {n}", json.loads(line)) for n, line in enumerate(text.split("\n"), start=1) if line.strip()]
+        elif path.startswith("edits/"):
+            items.append(("edit", path, json.loads(text)))
+        elif path.startswith("notes/"):
+            items.append(("note", path, json.loads(text)))
+    missing = [f"{name} {where} is a {kind}, which format {form} has no schema for" for kind, where, _ in items if kind not in found]
+    return missing + [f"{name} {where}: {error.message}" for kind, where, item in items if kind in found for error in found[kind].iter_errors(item)]
 
 
 def git_dirs(folder: Path) -> list[Path]:
@@ -448,8 +460,8 @@ class Server:
             body["summary"] = summary
         return self.post(f"/api/reviews/{repo}/{number}/post", body)
 
-    def done(self, repo: str, number: int = 1, note: str | None = None) -> Response:
-        return self.post(f"/api/reviews/{repo}/{number}/done", {"note": note})
+    def done(self, repo: str, number: int = 1) -> Response:
+        return self.post(f"/api/reviews/{repo}/{number}/done", {})
 
 
 RIVAL_GIT = """#!{python}

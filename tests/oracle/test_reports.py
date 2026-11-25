@@ -135,7 +135,7 @@ def test_a_review_is_named_by_repo_and_number_from_anywhere(repo, redline, serve
     unanswered = redline(outside, "show", *named, "-u")
     server.act_ok(repo.name, 1, "direct", "reply", thread="conversation", body="Evert answers the review named from elsewhere.")
     waited = redline(outside, "wait", *named, "-s", version, "-t", "10")
-    finished = redline(outside, "done", *named, note("Landed elsewhere.\n"))
+    finished = redline(outside, "done", *named)
 
     assert shown.status == 0, shown.err
     assert shown.out.startswith(f"{g.TITLE}\n")
@@ -147,7 +147,7 @@ def test_a_review_is_named_by_repo_and_number_from_anywhere(repo, redline, serve
     assert "Evert answers the review named from elsewhere." in waited.out
     assert finished.status == 0, finished.err
     review = g.read_review(repo.root, 1)
-    assert (review.review["state"], review.review["note"], review.review["base"], review.review["project"]) == ("done", "Landed elsewhere.", "refs/heads/next", "redline-reqs")
+    assert (review.review["state"], review.review["base"], review.review["project"]) == ("done", "refs/heads/next", "redline-reqs")
     assert review.description == g.DESCRIPTION + "\nDescribed from elsewhere.\n"
     assert [e["type"] for e in review.threads[tid]] == ["open", "message", "message", "resolve", "reopen"]
     assert g.rev_parse(other.root, "refs/redline/1") == other_before

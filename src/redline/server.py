@@ -160,12 +160,21 @@ class Handler(BaseHTTPRequestHandler):
                 git_dir = review.find_repo(repo)
                 return reply(review.post_all(git_dir, review_number(number), review.reviewer(git_dir), verdict, summary))
             case "POST", ["api", "reviews", repo, number, "done"]:
-                fields = json_object(data)
-                if set(fields) != {"note"}:
-                    raise Failure(400, "done takes the note, one line of text or null")
-                note = review.note_of(fields["note"])
+                if json_object(data):
+                    raise Failure(400, "done takes nothing; where the work landed goes into a note")
                 git_dir = review.find_repo(repo)
-                return reply(review.done(git_dir, review_number(number), review.reviewer(git_dir), note))
+                return reply(review.done(git_dir, review_number(number), review.reviewer(git_dir)))
+            case "POST", ["api", "reviews", repo, number, "notes"]:
+                text = note_of(data)
+                git_dir = review.find_repo(repo)
+                return reply(review.add_note(git_dir, review_number(number), review.reviewer(git_dir), text))
+            case "PUT", ["api", "reviews", repo, number, "notes", note]:
+                text = note_of(data)
+                git_dir = review.find_repo(repo)
+                return reply(review.change_note(git_dir, review_number(number), review.reviewer(git_dir), note, text))
+            case "DELETE", ["api", "reviews", repo, number, "notes", note]:
+                git_dir = review.find_repo(repo)
+                return reply(review.remove_note(git_dir, review_number(number), review.reviewer(git_dir), note))
             case "POST", ["api", "reviews", repo, number, "base"]:
                 fields = json_object(data)
                 if set(fields) != {"base"}:
@@ -214,6 +223,14 @@ def seen_of(query: str) -> tuple[str | None, str | None]:
             raise Failure(400, f"{name} names one commit by its full id")
         seen.append(given[0] if given else None)
     return seen[0], seen[1]
+
+
+def note_of(data: bytes) -> str:
+    """The text of a note that a request to write one carries, rule 56."""
+    fields = json_object(data)
+    if set(fields) != {"text"}:
+        raise Failure(400, "a note takes its text, Markdown")
+    return review.note_text(fields["text"])
 
 
 def json_object(data: bytes) -> dict:

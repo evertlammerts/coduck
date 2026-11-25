@@ -18,12 +18,12 @@ def test_done_is_made_again_when_a_rival_moves_the_review_first(repo, redline, s
     env, marker = rival_git(tmp_path, repo.worktree, "reply", "-r", "1", "conversation", note("The rival's last word."))
     server = start_server(env)
 
-    marked = server.done(repo.name, 1, "Landed.")
+    marked = server.done(repo.name, 1)
 
     assert marked.ok, marked.body
     assert marker.exists()
     review_tree = g.read_review(repo.root, 1)
-    assert (review_tree.review["state"], review_tree.review["note"]) == ("done", "Landed.")
+    assert (review_tree.review["state"], "note" in review_tree.review) == ("done", False)
     assert (review_tree.review["doneBase"], review_tree.review["doneHead"]) == (start, head)
     assert review_tree.messages("conversation") == ["The rival's last word."]
     assert "rival-agent" in g.commit_info(repo.root, "refs/redline/1~1").message

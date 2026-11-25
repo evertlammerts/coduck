@@ -66,6 +66,7 @@ def test_foreign_host_header_refused(repo, redline, server, note):
 def test_write_without_header_refused(repo, redline, server, note, isolated):
     redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
     draft = server.act_ok(repo.name, 1, "scratch", "reply", thread="conversation", body="A draft.").json["id"]
+    nid = server.post(f"/api/reviews/{repo.name}/1/notes", {"text": "A note."}).expect_ok().json["note"]
     refs_before = g.refs(repo.root)
     drafts_before = server.drafts(repo.name, 1)
     repos_before = isolated.repos_file.read_text()
@@ -76,7 +77,10 @@ def test_write_without_header_refused(repo, redline, server, note, isolated):
         ("PUT", f"{base}/drafts/{draft}", {"kind": "reply", "thread": "conversation", "body": "No header."}),
         ("DELETE", f"{base}/drafts/{draft}", None),
         ("POST", f"{base}/post", {"verdict": "approve"}),
-        ("POST", f"{base}/done", {"note": None}),
+        ("POST", f"{base}/done", {}),
+        ("POST", f"{base}/notes", {"text": "No header."}),
+        ("PUT", f"{base}/notes/{nid}", {"text": "No header."}),
+        ("DELETE", f"{base}/notes/{nid}", None),
         ("DELETE", f"/api/repos/{repo.name}", None),
     ]
 

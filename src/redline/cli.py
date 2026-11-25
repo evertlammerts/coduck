@@ -90,9 +90,9 @@ def parser() -> argparse.ArgumentParser:
     describing = command("describe", "replace the description", "Replace the description, and with it the title.")
     describing.add_argument("file", metavar="FILE", help="the description, or - for standard input")
 
-    showing = command("show", "show the description, threads and pending edits", "Show the review; the last line is its version. Each thread says where its lines are now, or that it is outdated, with the lines it sits on now when the diff that outdated it put its lines somewhere.")
+    showing = command("show", "show the description, notes, threads and pending edits", "Show the review and its state, needs-input, approved or ready while it is open; the last line is its version. The notes come before the threads, the oldest first, each with its id. Each thread says where its lines are now, or that it is outdated, with the lines it sits on now when the diff that outdated it put its lines somewhere.")
     showing.add_argument("-u", dest="unanswered", action="store_true", help="only what waits on the caller: the open threads whose last word is another name's, and the pending edits")
-    showing.add_argument("-j", dest="json", action="store_true", help="print JSON, in which each thread carries position, its lines while it is current, and place, the lines it sits on")
+    showing.add_argument("-j", dest="json", action="store_true", help="print JSON, in which each thread carries position, its lines while it is current, and place, the lines it sits on, and notes holds the notes")
 
     replying = command("reply", "add a message to a thread", "Add a message to a thread, or to the conversation.")
     replying.add_argument("thread", metavar="THREAD", help="a thread id, or conversation")
@@ -109,10 +109,16 @@ def parser() -> argparse.ArgumentParser:
     commenting.set_defaults(usage=commenting)
 
     command("pull", "take in the pending edits", "Apply the review's pending edits to the worktree and its index, oldest first, and mark them taken; committing them is yours. It runs in the worktree of the review's repo that has the review's branch checked out, also with -r REPO/N, and prints a line per edit; the line of an edit that replaced earlier ones ends with the edits it replaces, oldest first.")
-    finishing = command("done", "end the review", "End the review, with an optional note of one line saying where the work landed or that it was dropped.")
-    finishing.add_argument("file", nargs="?", metavar="FILE", help="the note, or - for standard input")
+    command("ready", "say that nothing more is in flight", "Give the ready signal on an approved review: say that nothing more is in flight. Refused unless the review is approved with no change since the approval; on a review that is ready already it writes nothing. A change after it, such as a commit or a message, takes the review back to needs input.")
+    noting = command("note", "add, change or remove a note", "Add a note to the review: a fact about it that nobody needs to answer, such as where its pull request is, in Markdown of at most 10000 characters. With -e, change note ID; with -d, remove it. A review of any state takes notes. A note changes no state, is new for no one and wakes no waiting caller.")
+    noting.usage = "redline note [-h] [-r [REPO/]N] (FILE | -e ID FILE | -d ID)"
+    noting.add_argument("-e", dest="change", metavar="ID", help="change note ID to the Markdown of FILE")
+    noting.add_argument("-d", dest="remove", metavar="ID", help="remove note ID")
+    noting.add_argument("file", nargs="?", metavar="FILE", help="the note's Markdown, or - for standard input")
+    noting.set_defaults(usage=noting)
+    command("done", "end the review", "End the review, once its work has landed or is dropped. Done takes no note: say where the work landed in a note.")
 
-    waiting = command("wait", "wait for news on the review", "Return once the review holds news for the caller, what a name other than the caller's wrote, or a Done by anyone; a migration is no news. Exit 0 on news; exit 1 when the time that -t gives runs out, or when the repo is gone from its path, as after its folder was moved, so that the wait must start again where the repo is now.")
+    waiting = command("wait", "wait for news on the review", "Return once the review holds news for the caller, what a name other than the caller's wrote, or a Done by anyone; a migration or a note is no news. Exit 0 on news; exit 1 when the time that -t gives runs out, or when the repo is gone from its path, as after its folder was moved, so that the wait must start again where the repo is now.")
     waiting.add_argument("-s", dest="since", metavar="VERSION", help="count news after this version, as show printed it")
     waiting.add_argument("-t", dest="timeout", type=seconds, metavar="SECONDS", help="give up after this many seconds (default: no limit)")
 
@@ -127,7 +133,7 @@ def parser() -> argparse.ArgumentParser:
     checking = command("check", "check the epic and task files of the worktree", "Read epic and task files, whose names end in .epic.md and .task.md, from the worktree, and print what is wrong with the header of each as path:line: problem: exit 0 when nothing is, 1 when something is, 2 for a path it cannot check. It needs no review and writes nothing.", numbered=False)
     checking.add_argument("paths", nargs="*", metavar="PATH", help="an epic or task file, or a folder, which stands for the files below it that git tracks or would add (default: the current folder)")
 
-    command("list", "list the open reviews of every registered repo", "List the open reviews of every registered repo, and a line for each repo that is missing or holds reviews this version cannot read.", numbered=False)
+    command("list", "list the open reviews of every registered repo", "List the open reviews of every registered repo, each with its state: needs-input, approved or ready; and a line for each repo that is missing or holds reviews this version cannot read.", numbered=False)
     command("migrate", "bring every review to this version's format", "Bring every review of every registered repo that is present to the format this version of redline reads, with one commit per step on each review that needs it, and print per repo how many reviews it migrated. A repo it cannot migrate is named with the reason, and the others are migrated still: exit 1 when it refused one.", numbered=False)
 
     serving = command("serve", "run the review server", "Run the review server on 127.0.0.1.", numbered=False)
@@ -164,6 +170,10 @@ def run(args: argparse.Namespace) -> int:
         args.usage.error("give the message FILE, after the word old for lines of the merge base")
     if args.command == "project" and args.drop == (args.name is not None):
         args.usage.error("name a project, or drop the project with -d")
+    if args.command == "note":
+        removing = args.remove is not None
+        if (args.file is None) != removing or (removing and args.change is not None):
+            args.usage.error("give a FILE to add a note, -e ID FILE to change one, or -d ID to remove one")
     if args.command == "skill":
         sys.stdout.buffer.write(SKILL.read_bytes())
         return 0
@@ -215,17 +225,24 @@ def run(args: argparse.Namespace) -> int:
         return 0
     if args.command == "show":
         caller = name if args.unanswered else None
-        show(review.state_view(git_dir, review.load(git_dir, target(git_dir, named))), caller, args.json)
+        number = target(git_dir, named)
+        show(review.state_view(git_dir, number, review.load(git_dir, number)), caller, args.json)
         return 0
     if args.command == "wait":
         return wait(git_dir, target(git_dir, named), name, args.since, args.timeout)
     number = target(git_dir, named)
     if args.command == "pull":
         return pull(git_dir, number, writer)
+    if args.command == "ready":
+        review.ready(git_dir, number, writer)
+        print(f"review {number} is ready")
+        return 0
     if args.command == "done":
-        review.done(git_dir, number, writer, review.note_of(None if args.file is None else read_text(args.file)))
+        review.done(git_dir, number, writer)
         print(f"review {number} is done")
         return 0
+    if args.command == "note":
+        return note(git_dir, number, writer, args)
     if args.command == "project":
         made = review.change_project(git_dir, number, writer, None if args.drop else args.name)
         print(f"review {number} is in project {made['project']}" if made["project"] else f"review {number} is in no project")
@@ -260,6 +277,21 @@ def check(paths: list[str]) -> int:
     if not problems:
         print(f"{len(read)} epic and task {'file' if len(read) == 1 else 'files'}, no problems" if read else "no epic or task files here")
     return 1 if problems else 0
+
+
+def note(git_dir: Path, number: int, writer: review.Writer, args: argparse.Namespace) -> int:
+    """Rule 56: adds a note, changes one with -e, or removes one with -d."""
+    if args.remove is not None:
+        review.remove_note(git_dir, number, writer, args.remove)
+        print(f"removed note {args.remove} from review {number}")
+        return 0
+    text = review.note_text(read_text(args.file))
+    if args.change is not None:
+        review.change_note(git_dir, number, writer, args.change, text)
+        print(f"changed note {args.change} of review {number}")
+        return 0
+    print(f"added note {review.add_note(git_dir, number, writer, text)['note']} to review {number}")
+    return 0
 
 
 def replacing(ids: list[str]) -> str:
@@ -330,6 +362,8 @@ def event_lines(item: dict) -> list[str]:
         return [f"  {who} changed the base from {review.short_ref(item['from'])} to {review.short_ref(item['to'])} at {at}"]
     if kind == "project":
         return [f"  {who} changed the project from {item.get('from', 'none')} to {item.get('to', 'none')} at {at}"]
+    if kind == review.READY:
+        return [f"  {who} gave the ready signal at {at}"]
     return [f"  {who} {'resolved' if kind == 'resolve' else 'reopened'} it at {at}"]
 
 
@@ -346,6 +380,11 @@ def thread_lines(thread: dict) -> list[str]:
         else:
             head += f", {thread['state']}, outdated" + ("" if place is None else f", placed at {lines_words(place['startLine'], place['endLine'])}")
     return [head, *[line for item in thread["events"] for line in event_lines(item)]]
+
+
+def note_lines(note: dict) -> list[str]:
+    changed = f", changed by {note['changedBy']} at {note['changedAt']}" if "changedAt" in note else ""
+    return [f"note {note['id']} by {note['author']} at {note['at']}{changed}", *indented(note["text"], "  ")]
 
 
 def edit_lines(edit: dict) -> list[str]:
@@ -370,15 +409,15 @@ def show(view: dict, caller: str | None, as_json: bool) -> None:
     if caller is None:
         out += [
             f"{record['title']}",
-            f"{record['branch']} into {review.short_ref(record['base'])}, {record['state']}, opened by {record['author']} at {record['opened']}",
+            f"{record['branch']} into {review.short_ref(record['base'])}, {record['state']}{f', {view['status']}' if view['status'] else ''}, opened by {record['author']} at {record['opened']}",
             *([f"project {record['project']}"] if record.get("project") else []),
-            *([f"note: {record['note']}"] if record.get("note") else []),
             f"head {view['head'] or 'gone'}, merge base {view['mergeBase'] or 'none'}",
             "",
             "description",
             *indented(view["description"], "  "),
         ]
-    for block in [thread_lines(t) for t in threads] + [edit_lines(e) for e in edits]:
+    notes = view["notes"] if caller is None else []
+    for block in [note_lines(n) for n in notes] + [thread_lines(t) for t in threads] + [edit_lines(e) for e in edits]:
         out += ["", *block] if out else block
     print("\n".join([*out, "", f"version: {view['version']}"] if out else [f"version: {view['version']}"]))
 
@@ -392,7 +431,7 @@ def news_lines(item: dict) -> list[str]:
     if item["description"] is not None:
         out += ["  the description now reads:", *indented(item["description"], "    ")]
     if item["state"] is not None:
-        out += [f"  the review is {item['state']} now" + (f": {item['note']}" if item["note"] else "")]
+        out += [f"  the review is {item['state']} now"]
     return out
 
 
@@ -425,10 +464,10 @@ def wait(git_dir: Path, number: int, caller: str, since: str | None, timeout: in
 
 def list_reviews() -> None:
     found = review.listing()
-    rows = [(f"{r['repo']}/{r['number']}", f"{r['branch']} into {review.short_ref(r['base'])}", r["project"] or "", r["title"]) for r in found["reviews"] if r["state"] == "open"]
-    widths = [max((len(row[i]) for row in rows), default=0) for i in range(3)]
+    rows = [(f"{r['repo']}/{r['number']}", r["status"], f"{r['branch']} into {review.short_ref(r['base'])}", r["project"] or "", r["title"]) for r in found["reviews"] if r["state"] == "open"]
+    widths = [max((len(row[i]) for row in rows), default=0) for i in range(4)]
     for row in rows:
-        print("  ".join([*(cell.ljust(width) for cell, width in zip(row, widths, strict=False) if width), row[3]]))
+        print("  ".join([*(cell.ljust(width) for cell, width in zip(row, widths, strict=False) if width), row[4]]))
     for repo in found["repos"]:
         if repo["missing"]:
             print(f"{repo['name']}: missing")

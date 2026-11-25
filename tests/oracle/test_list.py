@@ -1,5 +1,5 @@
-"""Rules 16 to 18, the listing version of rule 19 and the API side of rule 20: whose turn a review is, its project,
-when things happened, what changed, and what is new since Evert last looked."""
+"""Rules 17 and 18, the listing version of rule 19 and the API side of rule 20: a review's project, when things
+happened, what changed, and what is new since the reviewer last looked."""
 
 import json
 import os
@@ -18,7 +18,7 @@ WELL_FORMED = ["a", "2026", "a1-b2-c3", "a" * 64]
 
 def open_early(repo, redline, note, *options: str) -> None:
     """Opens the review of the fixture's branch after making its one commit an hour old, so that no branch commit is
-    at or after an action of Evert's unless the test makes one."""
+    at or after a write of the reviewer's unless the test makes one."""
     g.restamp(repo.worktree, int(time.time()) - HOUR)
     redline.ok(repo.worktree, "open", *options, note(g.DESCRIPTION))
 
@@ -29,29 +29,12 @@ def listed(server, repo: str, number: int = 1) -> dict:
     return found[0]
 
 
-def turn(entry: dict) -> tuple[str | None, list[str] | None]:
-    """The entry's turn and its reasons; an entry carries reasons and waitingSince exactly when the turn is Evert's."""
-    assert ("reasons" in entry, "waitingSince" in entry) == (entry["turn"] == "you",) * 2, entry
-    return entry["turn"], entry.get("reasons")
-
-
 def moment(text: str) -> datetime:
     return datetime.fromisoformat(text)
 
 
 def second(when: int) -> datetime:
     return datetime.fromtimestamp(when, UTC)
-
-
-def since(entry: dict) -> datetime:
-    return moment(entry["waitingSince"])
-
-
-def said_at(repo, thread: str, body: str, number: int = 1) -> datetime:
-    """When the one message with this body was written in the thread."""
-    found = [e["at"] for e in g.read_review(repo.root, number).threads[thread] if e["type"] == "message" and e["body"] == body]
-    assert len(found) == 1, f"{body!r} is {len(found)} messages of thread {thread}"
-    return moment(found[0])
 
 
 def acted(repo, number: int = 1) -> int:
@@ -76,311 +59,6 @@ def change_project(server, repo, number: int, body: object):
 def news(server, repo, number: int = 1, **seen: str):
     query = "&".join(f"{name}={value}" for name, value in seen.items())
     return server.get(f"/api/reviews/{repo.name}/{number}/news" + (f"?{query}" if query else ""))
-
-
-def test_new_review_is_your_turn(repo, redline, server, note):
-    open_early(repo, redline, note)
-    opened = moment(g.read_review(repo.root, 1).review["opened"])
-    g.commit_files(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\n"}, "Add a fifth note")
-    redline.ok(repo.worktree, "describe", note(g.DESCRIPTION + "\nOne more paragraph.\n"))
-
-    entry = listed(server, repo.name)
-
-    assert turn(entry) == ("you", ["unreviewed"])
-    assert since(entry) == opened
-
-
-def test_agent_reply_makes_it_your_turn(repo, redline, server, note):
-    open_early(repo, redline, note)
-    tid = server.new_thread(repo.name, 1, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=g.head(repo.worktree), body="Say which status.")
-
-    assert turn(listed(server, repo.name)) == ("agent", None)
-
-    redline.ok(repo.worktree, "reply", tid, note("It exits with 1."))
-    answered = listed(server, repo.name)
-    redline.ok(repo.worktree, "reply", tid, note("And with 2 on a usage error."))
-    answered_twice = listed(server, repo.name)
-
-    assert turn(answered) == turn(answered_twice) == ("you", ["reply"])
-    assert since(answered) == since(answered_twice) == said_at(repo, tid, "It exits with 1.")
-
-    server.act_ok(repo.name, 1, "direct", "reply", thread=tid, body="Say so in the guide.")
-    asked_again = turn(listed(server, repo.name))
-    redline.ok(repo.worktree, "reply", tid, note("The guide says so now."))
-    answered_again = listed(server, repo.name)
-
-    assert asked_again == ("agent", None)
-    assert turn(answered_again) == ("you", ["reply"])
-    assert since(answered_again) == said_at(repo, tid, "The guide says so now.")
-
-    server.act_ok(repo.name, 1, "direct", "resolve", thread=tid)
-    resolved = turn(listed(server, repo.name))
-    redline.ok(repo.worktree, "comment", "calc.py:13", note("Should mean refuse an empty list?"))
-    question = g.read_review(repo.root, 1).thread_with("Should mean refuse an empty list?")
-    asked_by_the_agent = listed(server, repo.name)
-
-    assert resolved == ("agent", None)
-    assert turn(asked_by_the_agent) == ("you", ["reply"])
-    assert since(asked_by_the_agent) == moment(g.read_review(repo.root, 1).threads[question][0]["at"])
-
-    server.act_ok(repo.name, 1, "direct", "reply", thread=question, body="Yes, with a ValueError.")
-    redline.ok(repo.worktree, "reply", "conversation", note("Ready for another look."))
-    in_the_conversation = listed(server, repo.name)
-    change_project(server, repo, 1, {"project": "redline-list"}).expect_ok()
-    after_a_project_event = listed(server, repo.name)
-
-    assert turn(in_the_conversation) == turn(after_a_project_event) == ("you", ["reply"])
-    assert since(in_the_conversation) == since(after_a_project_event) == said_at(repo, "conversation", "Ready for another look.")
-
-
-def test_your_reply_makes_it_the_agents_turn(repo, redline, server, note):
-    open_early(repo, redline, note)
-    redline.ok(repo.worktree, "comment", "calc.py:13", note("Should mean refuse an empty list?"))
-    question = g.read_review(repo.root, 1).thread_with("Should mean refuse an empty list?")
-
-    assert turn(listed(server, repo.name)) == ("you", ["reply", "unreviewed"])
-
-    server.act_ok(repo.name, 1, "direct", "reply", thread=question, body="Yes, with a ValueError.")
-
-    assert turn(listed(server, repo.name)) == ("agent", None)
-
-    redline.ok(repo.worktree, "reply", "conversation", note("Ready for another look."))
-
-    assert turn(listed(server, repo.name)) == ("you", ["reply"])
-
-    server.post_all(repo.name, 1, "comment", "Better, one question left.").expect_ok()
-
-    assert turn(listed(server, repo.name)) == ("agent", None)
-
-
-def test_commit_after_your_last_action_makes_it_your_turn(repo, redline, server, note):
-    open_early(repo, redline, note)
-    server.act_ok(repo.name, 1, "direct", "reply", thread="conversation", body="Please add a fifth note.")
-    last = acted(repo)
-
-    g.commit_on_main(repo, {"extra.txt": "extra\n"}, "Add an unrelated file", when=last + 5)
-    after_a_base_commit = turn(listed(server, repo.name))
-    g.commit_files(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\n"}, "Add a fifth note", when=last - 1)
-    after_an_earlier_commit = turn(listed(server, repo.name))
-    g.commit_files(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\nzeta\n"}, "Add a sixth note", when=last)
-    in_the_same_second = listed(server, repo.name)
-
-    assert after_a_base_commit == ("agent", None)
-    assert after_an_earlier_commit == ("agent", None)
-    assert turn(in_the_same_second) == ("you", ["commits"])
-    assert since(in_the_same_second) == second(last)
-
-    rebased = g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add a second file")
-    g.restamp(rebased, int(time.time()) - HOUR)
-    redline.ok(rebased, "open", note("# Add a second file\n"))
-    server.act_ok(repo.name, 2, "direct", "reply", thread="conversation", body="Rebase it on main, please.")
-    g.commit_on_main(repo, {"later.txt": "later\n"}, "Add a later unrelated file")
-    head = g.rebase(rebased)
-
-    after_the_rebase = listed(server, repo.name, 2)
-
-    assert turn(after_the_rebase) == ("you", ["commits"])
-    assert since(after_the_rebase) == second(g.committer_time(repo.root, head))
-
-
-def test_drafts_make_it_your_turn(repo, redline, server, note):
-    open_early(repo, redline, note)
-    server.act_ok(repo.name, 1, "direct", "reply", thread="conversation", body="A first look.")
-
-    assert turn(listed(server, repo.name)) == ("agent", None)
-
-    first = server.act_ok(repo.name, 1, "scratch", "reply", thread="conversation", body="A drafted reply.").json
-    one_draft = listed(server, repo.name)
-
-    assert turn(one_draft) == ("you", ["drafts"])
-    assert since(one_draft) == moment(first["at"])
-
-    anchor = server.anchor("doc.md", "new", TROUBLESHOOTING, g.head(repo.worktree))
-    server.act_ok(repo.name, 1, "scratch", "thread", anchor=anchor, body="A drafted thread.")
-    changed = server.put(f"/api/reviews/{repo.name}/1/drafts/{first['id']}", {"kind": "reply", "thread": "conversation", "body": "A reworded reply."})
-    drafts = server.drafts(repo.name, 1)
-    two_drafts = listed(server, repo.name)
-
-    assert changed.status == 200, changed.body
-    assert moment(changed.json["at"]) >= moment(first["at"])
-    assert [d["at"] for d in drafts if d["id"] == first["id"]] == [changed.json["at"]]
-    assert (turn(two_drafts), two_drafts["drafts"]) == (("you", ["drafts"]), 2)
-    assert since(two_drafts) == min(moment(d["at"]) for d in drafts)
-
-    for draft in drafts:
-        server.delete(f"/api/reviews/{repo.name}/1/drafts/{draft['id']}").expect_ok()
-
-    assert turn(listed(server, repo.name)) == ("agent", None)
-
-
-def test_agent_update_makes_it_your_turn(repo, redline, server, note):
-    never_reviewed = g.branch_worktree(repo, "second", {"notes.txt": "one\n"}, "Rewrite the notes")
-    g.restamp(never_reviewed, int(time.time()) - HOUR)
-    open_early(repo, redline, note)
-    redline.ok(never_reviewed, "open", note("# Rewrite the notes\n"))
-    g.create_branch(repo.root, "stable", "main")
-    server.act_ok(repo.name, 1, "direct", "reply", thread="conversation", body="Shorten the description.")
-
-    redline.ok(repo.worktree, "describe", note(g.DESCRIPTION + "\nOne more paragraph.\n"))
-    described = listed(server, repo.name)
-
-    assert turn(described) == ("you", ["updated"])
-    assert since(described) == second(acted(repo))
-
-    server.act_ok(repo.name, 1, "direct", "reply", thread="conversation", body="Review it against stable.")
-    redline.ok(repo.worktree, "base", "stable")
-    rebased = listed(server, repo.name)
-
-    assert turn(rebased) == ("you", ["updated"])
-    assert since(rebased) == second(acted(repo))
-
-    server.act_ok(repo.name, 1, "direct", "reply", thread="conversation", body="Thanks.")
-    redline.ok(repo.worktree, "project", "redline-list")
-    labelled = turn(listed(server, repo.name))
-    redline.ok(never_reviewed, "describe", note("# Rewrite the notes\n\nAll of them.\n"))
-    never = listed(server, repo.name, 2)
-
-    assert labelled == ("agent", None)
-    assert turn(never) == ("you", ["unreviewed"])
-    assert since(never) == moment(g.read_review(repo.root, 2).review["opened"])
-
-
-def test_project_change_is_no_review_action(repo, redline, server, note):
-    labelled = g.branch_worktree(repo, "second", {"notes.txt": "one\n"}, "Rewrite the notes")
-    g.restamp(labelled, int(time.time()) - HOUR)
-    open_early(repo, redline, note)
-    redline.ok(labelled, "open", note("# Rewrite the notes\n"))
-
-    change_project(server, repo, 2, {"project": "redline-list"}).expect_ok()
-    never_reviewed = listed(server, repo.name, 2)
-
-    assert turn(never_reviewed) == ("you", ["unreviewed"])
-    assert since(never_reviewed) == moment(g.read_review(repo.root, 2).review["opened"])
-
-    server.act_ok(repo.name, 1, "direct", "reply", thread="conversation", body="Please add a fifth note.")
-    last = acted(repo)
-    g.commit_files(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\n"}, "Add a fifth note", when=last)
-    g.wait_past(last)
-    change_project(server, repo, 1, {"project": "redline-list"}).expect_ok()
-    committed = listed(server, repo.name)
-
-    assert turn(committed) == ("you", ["commits"])
-    assert since(committed) == second(last)
-
-    server.post_all(repo.name, 1, "approve").expect_ok()
-    g.wait_past(acted(repo))
-    redline.ok(repo.worktree, "project", "other-effort")
-    approved = listed(server, repo.name)
-
-    assert turn(approved) == ("agent", None)
-    assert approved["approved"] is True
-
-
-def test_approval_gives_the_agent_the_turn(repo, redline, server, note):
-    open_early(repo, redline, note)
-
-    server.post_all(repo.name, 1, "approve").expect_ok()
-
-    assert turn(listed(server, repo.name)) == ("agent", None)
-
-    server.post_all(repo.name, 1, "comment", "One more thing.").expect_ok()
-
-    assert turn(listed(server, repo.name)) == ("agent", None)
-
-    server.post_all(repo.name, 1, "approve").expect_ok()
-    g.wait_past(acted(repo))
-    redline.ok(repo.worktree, "describe", note(g.DESCRIPTION + "\nOne more paragraph.\n"))
-    described = listed(server, repo.name)
-
-    assert turn(described) == ("you", ["updated"])
-    assert since(described) == second(acted(repo))
-
-    server.post_all(repo.name, 1, "approve").expect_ok()
-    last = acted(repo)
-    g.commit_files(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\n"}, "Add a fifth note", when=last - 5)
-    after_an_earlier_commit = turn(listed(server, repo.name))
-    g.commit_files(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\nzeta\n"}, "Add a sixth note", when=last + 5)
-    after_a_later_commit = listed(server, repo.name)
-
-    assert after_an_earlier_commit == ("agent", None)
-    assert turn(after_a_later_commit) == ("you", ["commits"])
-    assert since(after_a_later_commit) == second(last + 5)
-
-    left_for_the_agent = g.branch_worktree(repo, "second", {"notes.txt": "one\n"}, "Rewrite the notes")
-    g.restamp(left_for_the_agent, int(time.time()) - HOUR)
-    redline.ok(left_for_the_agent, "open", note("# Rewrite the notes\n"))
-    server.post_all(repo.name, 2, "approve").expect_ok()
-    server.act_ok(repo.name, 2, "direct", "reply", thread="conversation", body="One more thing after all.")
-    after_a_direct_reply = turn(listed(server, repo.name, 2))
-    server.act_ok(repo.name, 2, "scratch", "edit", path="notes.txt", commit=g.head(left_for_the_agent), text="one\ntwo\n")
-    server.post_all(repo.name, 2, "approve").expect_ok()
-    with_a_pending_edit = turn(listed(server, repo.name, 2))
-    g.wait_past(acted(repo, 2))
-    redline.ok(left_for_the_agent, "pull")
-    g.commit_staged(left_for_the_agent, "[Evert] Add a second note")
-    after_the_pull = turn(listed(server, repo.name, 2))
-
-    assert after_a_direct_reply == ("agent", None)
-    assert with_a_pending_edit == ("agent", None)
-    assert after_the_pull == ("you", ["commits"])
-
-
-def test_outdated_thread_counts_for_the_turn(repo, redline, server, note):
-    open_early(repo, redline, note)
-    tid = server.new_thread(repo.name, 1, path="calc.py", side="new", lines=(2, 2), commit=g.head(repo.worktree), body="Why not use sum?")
-    last = acted(repo)
-    redline.ok(repo.worktree, "reply", tid, note("Two numbers need no sum."))
-    g.commit_files(repo.worktree, {"calc.py": g.CALC_ON_BRANCH.replace("return a + b", "return b + a")}, "Swap the operands", when=last - 10)
-    assert server.thread(repo.name, 1, tid)["outdated"] is True
-
-    outdated = listed(server, repo.name)
-
-    assert turn(outdated) == ("you", ["reply"])
-    assert since(outdated) == said_at(repo, tid, "Two numbers need no sum.")
-    assert outdated["openThreads"] == 1
-
-    server.act_ok(repo.name, 1, "direct", "resolve", thread=tid)
-
-    assert turn(listed(server, repo.name)) == ("agent", None)
-
-
-def test_waiting_since_is_the_earliest_reason(repo, redline, server, note):
-    open_early(repo, redline, note)
-    opened = moment(g.read_review(repo.root, 1).review["opened"])
-    redline.ok(repo.worktree, "reply", "conversation", note("Ready for review."))
-    redline.ok(repo.worktree, "reply", "conversation", note("The guide changed most."))
-    server.act_ok(repo.name, 1, "scratch", "reply", thread="conversation", body="A drafted answer.")
-    ready = said_at(repo, "conversation", "Ready for review.")
-
-    unreviewed = listed(server, repo.name)
-
-    assert turn(unreviewed) == ("you", ["reply", "drafts", "unreviewed"])
-    assert since(unreviewed) == opened
-
-    server.new_thread(repo.name, 1, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=g.head(repo.worktree), body="Say which status.")
-    reviewed = listed(server, repo.name)
-    g.commit_files(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\n"}, "Add a fifth note", when=acted(repo) + 60)
-    committed = listed(server, repo.name)
-
-    assert turn(reviewed) == ("you", ["reply", "drafts"])
-    assert since(reviewed) == ready
-    assert turn(committed) == ("you", ["reply", "commits", "drafts"])
-    assert since(committed) == ready
-
-
-def test_finished_review_has_no_turn(repo, redline, server, note):
-    second_branch = g.branch_worktree(repo, "second", {"notes.txt": "one\n"}, "Rewrite the notes")
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    redline.ok(second_branch, "open", note("# Rewrite the notes\n"))
-    redline.ok(repo.worktree, "comment", "calc.py:13", note("Should mean refuse an empty list?"))
-    server.done(repo.name, 1, "Merged into main.").expect_ok()
-    server.done(repo.name, 2).expect_ok()
-    redline.ok(repo.worktree, "reply", "-r", "1", "conversation", note("Landed, thanks."))
-    redline.ok(second_branch, "reply", "-r", "2", "conversation", note("Dropped, as asked."))
-
-    entries = [listed(server, repo.name, n) for n in (1, 2)]
-
-    assert [turn(e) for e in entries] == [(None, None), (None, None)]
 
 
 def test_open_records_the_project(repo, redline, server, note):
@@ -590,29 +268,27 @@ def test_done_records_when_it_finished(repo, redline, server, note):
     assert moment(finished_before_the_field["finished"]) == second(closed_at)
 
 
-def test_listing_carries_the_turn_times_and_counts(repo, redline, server, note):
+def test_listing_carries_the_times_and_counts(repo, redline, server, note):
     open_early(repo, redline, note, "-p", "redline-list")
     record = g.read_review(repo.root, 1).review
     head = g.head(repo.worktree)
 
     fresh = listed(server, repo.name)
 
-    assert {k: fresh[k] for k in ("project", "finished", "pendingEdits", "author", "turn", "reasons")} == {
+    assert {k: fresh[k] for k in ("project", "finished", "pendingEdits", "author")} == {
         "project": "redline-list",
         "finished": None,
         "pendingEdits": 0,
         "author": AGENT,
-        "turn": "you",
-        "reasons": ["unreviewed"],
     }
-    assert moment(fresh["opened"]) == since(fresh) == moment(record["opened"])
+    assert moment(fresh["opened"]) == moment(record["opened"])
     assert moment(fresh["activity"]) == second(acted(repo))
 
     server.act_ok(repo.name, 1, "direct", "edit", path="notes.txt", commit=head, text=g.NOTES_ON_BRANCH + "epsilon\n")
     server.act_ok(repo.name, 1, "direct", "edit", path="calc.py", commit=head, text=g.CALC_ON_BRANCH.replace("return a + b", "return b + a"))
     edited = listed(server, repo.name)
 
-    assert (edited["pendingEdits"], turn(edited)) == (2, ("agent", None))
+    assert edited["pendingEdits"] == 2
     assert moment(edited["activity"]) == second(acted(repo))
 
     drafted = server.act_ok(repo.name, 1, "scratch", "reply", thread="conversation", body="A drafted reply.").json
@@ -697,15 +373,15 @@ def test_a_draft_without_a_time_counts_from_its_file(repo, redline, server, note
 
     legacy = listed(server, repo.name)
 
-    assert turn(legacy) == ("you", ["drafts"])
-    assert since(legacy) == moment(legacy["activity"]) == second(written)
+    assert legacy["new"] == ["drafts"]
+    assert moment(legacy["newSince"]) == moment(legacy["activity"]) == second(written)
 
     file.write_bytes(file.read_bytes())
     os.utime(file, (written + 10, written + 10))
     rewritten = listed(server, repo.name)
 
     assert server.get("/api/version").json != before
-    assert since(rewritten) == moment(rewritten["activity"]) == second(written + 10)
+    assert moment(rewritten["newSince"]) == moment(rewritten["activity"]) == second(written + 10)
 
 
 def waiting_threads(redline, repo) -> list[str]:

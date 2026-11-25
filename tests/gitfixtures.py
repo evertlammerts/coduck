@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -576,6 +576,34 @@ def rewrite_review(cwd: Path, number: int, record: dict | str, when: int | None 
     return commit
 
 
+def rewrite_files(cwd: Path, number: int, files: Mapping[str, str | None], message: str = "rewrite\n") -> str:
+    """Adds a commit to review number's ref that gives the files of its tree the texts given, a text of None taking
+    the file away, as other hands would have written it."""
+    ref = f"refs/redline/{number}"
+    old = commit_of(cwd, ref)
+    tree = tree_files(cwd, old)
+    for path, text in files.items():
+        if text is None:
+            tree.pop(path, None)
+        else:
+            tree[path] = hash_text(cwd, text)
+    commit = git(cwd, "commit-tree", nested_tree(cwd, tree), "-p", old, input=message).strip()
+    git(cwd, "update-ref", ref, commit, old)
+    return commit
+
+
+def drop_last_commit(worktree: Path) -> str:
+    """Resets the worktree's branch to the parent of its head, as a reset that takes a commit back does."""
+    git(worktree, "reset", "--quiet", "--hard", "HEAD~1")
+    return head(worktree)
+
+
+def rebase_keeping_times(worktree: Path, onto: str = "main") -> str:
+    """Rebases the worktree's branch onto onto, each new commit keeping the committer time of the one it replays."""
+    git(worktree, "rebase", "--quiet", "--force-rebase", "--committer-date-is-author-date", onto)
+    return head(worktree)
+
+
 def finished_before(cwd: Path, number: int, state: str, **fields: object) -> str:
     """Marks review number merged or closed as a redline that still merged and closed reviews wrote it, with the
     fields given: a merged one with mergeCommit, mergedBase and mergedHead, a closed one with closedBase and closedHead
@@ -606,11 +634,10 @@ def nested_tree(cwd: Path, files: Mapping[str, str]) -> str:
 LATER_TRAILERS = ("Role: ", "Redline: ")
 
 
-def as_format_1(cwd: Path, number: int) -> str:
-    """Rewrites review number's ref into the form redline wrote before reviews recorded their format and the side of
-    each write, as 0.6.0 to 0.8.0 wrote it: every commit's review.json without format and reviewers, every event
-    without role, and every message without the Role and Redline trailers, each commit with its author, committer and
-    times as they were. Returns the new tip."""
+def rewrite_history(cwd: Path, number: int, record: Callable[[dict], dict], event: Callable[[dict], dict], line: Callable[[str], bool]) -> str:
+    """Rewrites every commit of review number's ref, each with its author, committer and times as they were: its
+    review.json as record makes it, every event as event makes it, and its message with the lines that line keeps.
+    Returns the new tip."""
     ref = f"refs/redline/{number}"
     old = commit_of(cwd, ref)
     tip = None
@@ -618,18 +645,39 @@ def as_format_1(cwd: Path, number: int) -> str:
         files = tree_files(cwd, sha)
         for path, blob in files.items():
             if path == "review.json":
-                record = {k: v for k, v in json.loads(git(cwd, "cat-file", "blob", blob)).items() if k not in ("format", "reviewers")}
-                files[path] = hash_text(cwd, json.dumps(record, indent=2, ensure_ascii=False) + "\n")
+                files[path] = hash_text(cwd, json.dumps(record(json.loads(git(cwd, "cat-file", "blob", blob))), indent=2, ensure_ascii=False) + "\n")
             elif path.startswith("threads/"):
-                events = [json.loads(line) for line in git(cwd, "cat-file", "blob", blob).split("\n") if line.strip()]
-                files[path] = hash_text(cwd, "".join(json.dumps({k: v for k, v in e.items() if k != "role"}, ensure_ascii=False) + "\n" for e in events))
+                events = [json.loads(text) for text in git(cwd, "cat-file", "blob", blob).split("\n") if text.strip()]
+                files[path] = hash_text(cwd, "".join(json.dumps(event(e), ensure_ascii=False) + "\n" for e in events))
         author, authored, committer, committed = git(cwd, "log", "-1", "--format=%an%x00%ad%x00%cn%x00%cd", "--date=raw", sha).rstrip("\n").split("\0")
-        lines = [line for line in git(cwd, "log", "-1", "--format=%B", sha).rstrip("\n").split("\n") if not line.startswith(LATER_TRAILERS)]
+        lines = [text for text in git(cwd, "log", "-1", "--format=%B", sha).rstrip("\n").split("\n") if line(text)]
         identity = {"GIT_AUTHOR_NAME": author, "GIT_AUTHOR_EMAIL": "", "GIT_AUTHOR_DATE": f"@{authored}", "GIT_COMMITTER_NAME": committer, "GIT_COMMITTER_EMAIL": "", "GIT_COMMITTER_DATE": f"@{committed}"}
         tip = git(cwd, "commit-tree", nested_tree(cwd, files), *(["-p", tip] if tip else []), input="\n".join(lines).rstrip("\n") + "\n", env=identity).strip()
     assert tip is not None
     git(cwd, "update-ref", ref, tip, old)
     return tip
+
+
+def as_format_1(cwd: Path, number: int, heads: bool = True) -> str:
+    """Rewrites review number's ref into the form redline wrote before reviews recorded their format and the side of
+    each write, as 0.6.0 to 0.8.0 wrote it: every commit's review.json without format and reviewers, every event
+    without role, and every message without the Role and Redline trailers. With heads false the messages also lose
+    the Head and Merge-Base trailers, as redline wrote them before writes recorded what they covered. Returns the new
+    tip."""
+    dropped = LATER_TRAILERS if heads else (*LATER_TRAILERS, "Head: ", "Merge-Base: ")
+    return rewrite_history(
+        cwd,
+        number,
+        lambda record: {k: v for k, v in record.items() if k not in ("format", "reviewers")},
+        lambda event: {k: v for k, v in event.items() if k != "role"},
+        lambda line: not line.startswith(dropped),
+    )
+
+
+def as_format_2(cwd: Path, number: int) -> str:
+    """Rewrites review number's ref into the form 0.9.0 and 0.10.0 wrote, which lacked the ready signal alone: every
+    commit's review.json in format 2. Returns the new tip."""
+    return rewrite_history(cwd, number, lambda record: record | {"format": 2}, lambda event: event, lambda line: True)
 
 
 def blobs(cwd: Path, ids: list[str]) -> list[str]:

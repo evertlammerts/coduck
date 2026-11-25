@@ -14,6 +14,11 @@
   const CONVERSATION = "conversation";
   const STATUS = { A: "Added", M: "Modified", D: "Deleted", T: "Type changed" };
   const STATE = { open: "Open", done: "Done", merged: "Merged", closed: "Closed" };
+  const STATUSES = {
+    "needs-input": ["Needs input", "Not approved, or changed since your latest approval"],
+    approved: ["Approved", "Your latest verdict approves the branch, and nothing changed since"],
+    ready: ["Ready", "Approved, and the author says nothing more is in flight"],
+  };
 
   function storedMode() {
     try {
@@ -49,11 +54,14 @@
     verdict: "comment",
     busy: 0,
     posting: false,
+    postError: null,
     seen: null,
     stale: false,
-    doneText: "",
     doneError: null,
     doneSending: false,
+    noteEdit: null,
+    noteRemoving: null,
+    noteOpen: new Set(),
     baseText: "",
     baseError: null,
     baseSending: false,
@@ -107,6 +115,8 @@
     x: svg('<path d="M4 4l8 8M12 4l-8 8"/>'),
     suggest: svg('<path d="M2.5 4.5h6M2.5 8h4M2.5 11.5h6M12 9v5M9.5 11.5h5"/>', 14),
     pencil: svg('<path d="M10.5 2.5l3 3L6 13H3v-3z"/><path d="M9 4l3 3"/>', 14),
+    trash: svg('<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l0.7 8.5h5.6l0.7-8.5"/>', 14),
+    note: svg('<path d="M3 2.5h10v6.5L8.5 13.5H3z"/><path d="M13 9H8.5v4.5"/><path d="M5.5 5.5h5M5.5 8h3"/>', 14),
     merge: svg('<circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="8" r="1.5"/><path d="M4.5 5v6M4.5 5c0 3 3 3 5.5 3"/>', 16),
     project: svg('<path d="M8 2l6 3-6 3-6-3z"/><path d="M2 8l6 3 6-3"/><path d="M2 11l6 3 6-3"/>', 13),
     clock: svg('<circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/>', 13),
@@ -128,7 +138,7 @@
   const baseRef = (ref) => `<code class="ref" data-rl="base" data-remote="${isRemote(ref)}"${isRemote(ref) ? ' title="A remote tracking branch, as the last fetch left it"' : ""}>${esc(shortRef(ref))}</code>`;
   const reviewUrl = (repo, n) => `/r/${encodeURIComponent(repo)}/${n}`;
   const apiUrl = (repo, n) => `/api/reviews/${encodeURIComponent(repo)}/${n}`;
-  const blobUrl = (path) => `${reviewUrl(S.repo, S.number)}/blob/${path.split("/").map(encodeURIComponent).join("/")}`;
+  const blobUrl = (path, review) => `${review ? reviewUrl(review.repo, review.number) : reviewUrl(S.repo, S.number)}/blob/${path.split("/").map(encodeURIComponent).join("/")}`;
   const fileIndex = (path) => S.files.findIndex((f) => f.path === path);
   const fileOf = (path) => S.files.find((f) => f.path === path);
   const isMd = (f) => f.language === "markdown" && f.newText != null;
@@ -200,22 +210,22 @@
     return p.toString();
   }
 
-  const yourTurn = () => (S.listing ? S.listing.reviews.filter((r) => r.turn === "you").length : 0);
-  const badgeTitle = (n) => `${plural(n, "review")} ${n === 1 ? "waits" : "wait"} on you`;
-  function turnBadgeHtml(link) {
-    const n = yourTurn();
-    const attrs = `class="turn-badge${n ? "" : " zero"}" data-rl="turn-badge" data-count="${n}" title="${badgeTitle(n)}"`;
-    return link ? `<a ${attrs} href="/">Your turn<b>${n}</b></a>` : `<span ${attrs}>Your turn<b>${n}</b></span>`;
+  const newCount = () => (S.listing ? S.listing.reviews.filter((r) => r.new.length).length : 0);
+  const badgeTitle = (n) => `${plural(n, "review")} ${n === 1 ? "has" : "have"} something new for you`;
+  function newBadgeHtml(link) {
+    const n = newCount();
+    const attrs = `class="new-badge${n ? "" : " zero"}" data-rl="new-badge" data-count="${n}" title="${badgeTitle(n)}"`;
+    return link ? `<a ${attrs} href="/">New for you<b>${n}</b></a>` : `<span ${attrs}>New for you<b>${n}</b></span>`;
   }
   // Every top bar holds the badge's place from the start, so that a listing arriving late fills it on any page.
-  const badgeSlot = () => `<span class="badge-slot">${S.listing ? turnBadgeHtml(!!S.repo) : ""}</span>`;
+  const badgeSlot = () => `<span class="badge-slot">${S.listing ? newBadgeHtml(!!S.repo) : ""}</span>`;
   function updateBadge() {
     if (!S.listing) return;
-    const n = yourTurn();
+    const n = newCount();
     for (const slot of document.querySelectorAll(".badge-slot")) {
-      const badge = slot.querySelector("[data-rl=turn-badge]");
+      const badge = slot.querySelector("[data-rl=new-badge]");
       if (!badge) {
-        slot.innerHTML = turnBadgeHtml(!!S.repo);
+        slot.innerHTML = newBadgeHtml(!!S.repo);
         continue;
       }
       badge.dataset.count = String(n);
@@ -315,7 +325,8 @@
   }
   const agentTag = (m) => (isReviewer(m) ? "" : '<span class="tag tag-agent">Agent</span>');
 
-  // A finished review takes only messages, and no drafts.
+  // What a finished review still takes, each at once and never as a draft.
+  const FINISHED_TAKES = "messages, notes and a change of project";
   const finished = () => S.rv.review.state !== "open";
   const modeNow = () => (finished() ? "direct" : S.mode);
   const threadById = (id) => S.rv.threads.find((t) => t.id === id);
@@ -424,7 +435,7 @@
     const first = messagesOf(t)[0];
     const sum = open || !first ? "" : `<span class="th-sum"><b>${esc(first.author)}</b> ${esc(excerpt(first.body))}</span><span class="th-n">${plural(messagesOf(t).length, "message")}</span>`;
     const head = `<button type="button" class="th-head" data-act="toggle-thread" data-id="${t.id}" aria-expanded="${open}">${open ? I.down : I.right}${fresh.size ? newDot : ""}<span class="th-loc" data-rl="thread-lines">${locLabel(t.anchor.side, at.startLine, at.endLine)}</span>${labels.join("")}${sum}</button>`;
-    const attrs = `data-rl="thread" data-thread="${t.id}"${t.place ? ` data-line="${t.place.endLine}"` : ""}${t.outdated ? ' data-outdated="true"' : ""} data-nav-thread id="thread-${t.id}"`;
+    const attrs = `data-rl="thread" data-thread="${t.id}"${t.place ? ` data-line="${t.place.endLine}"` : ""}${t.outdated ? ' data-outdated="true"' : ""}${staysOpen(t) ? " data-nav-thread" : ""} id="thread-${t.id}"`;
     const cls = `thread${resolved ? " resolved" : ""}${t.outdated ? " outdated" : ""}${open ? "" : " collapsed"}${fresh.size ? " has-news" : ""}`;
     if (!open) return `<div class="${cls}" ${attrs}>${head}</div>`;
     let index = -1;
@@ -1017,6 +1028,11 @@
     return `<span class="state ${esc(state)}">${STATE[state] || esc(state)}</span>`;
   }
 
+  function statusHtml(status) {
+    const [label, title] = STATUSES[status] || [status, ""];
+    return `<span class="state ${esc(status)}" data-rl="status" data-status="${esc(status)}" title="${title}">${status === "needs-input" ? "" : I.check}${esc(label)}</span>`;
+  }
+
   function switcherItemsHtml() {
     const others = (S.listing ? S.listing.reviews : []).filter((r) => r.state === "open" || (r.repo === S.repo && r.number === S.number));
     return others
@@ -1037,7 +1053,7 @@
     const change = finished() ? "" : `<button type="button" class="btn xs" data-act="open-base" data-rl="change-base" title="Review the branch against another base">Change base</button>`;
     const refs = `<div class="refs" title="The base and the branch under review">${I.branch}${baseRef(rv.review.base)}${I.left}<code class="ref">${esc(rv.review.branch)}</code>${change}</div>`;
     const modeBtn = (m, label, title) => `<button type="button" class="${S.mode === m ? "on" : ""}" data-act="set-mode" data-val="${m}" data-mode="${m}" title="${title}">${label}</button>`;
-    const mode = `<div class="mode" data-rl="mode"><span class="mode-l">Comments</span><div class="seg">${modeBtn("scratch", "Scratch", "Everything you do is a draft until Post all")}${modeBtn("direct", "Direct", "Everything you do posts at once")}</div></div>`;
+    const mode = `<div class="mode" data-rl="mode"><span class="mode-l">Comments</span><div class="seg">${modeBtn("scratch", "Scratch", "Comments and edits are drafts until Post all")}${modeBtn("direct", "Direct", "Everything you do posts at once")}</div></div>`;
     const n = rv.drafts.length;
     const post = `<button type="button" class="btn primary post" data-act="open-post" data-rl="post-all" title="Post your drafts together, with a summary and a verdict">Post all<span class="post-n${n ? "" : " zero"}">${n}</span></button>`;
     const done = `<span class="mode-note" data-rl="finished">${STATE[rv.review.state]}: messages post at once</span>`;
@@ -1057,7 +1073,7 @@
     const newc = fresh ? `<span class="newc" title="Commits new since you last looked">${fresh} new</span>` : "";
     const open = openThreads().length;
     const drafts = rv.drafts.length;
-    return `<section class="prhead"><h1>${esc(rv.review.title)} <span class="num">#${S.number}</span></h1><div class="prmeta">${stateHtml(rv.review.state)}${projectHtml()}<span class="dot"></span><span class="by"><span class="av av-agent xs">${I.bot}</span><b>${esc(rv.review.author)}</b><span class="tag tag-agent">Agent</span><span>opened this review</span><time title="${esc(fmtDate(rv.review.opened))}">${R.relTime(rv.review.opened)}</time></span><span class="dot"></span><span class="commits"><button type="button" class="link" data-act="toggle-commits" aria-expanded="${S.menu === "commits"}">${I.commit}${plural(rv.commits.length, "commit")}</button>${menu}</span>${newc}<span class="dot"></span><span>${plural(S.files.length, "file")} changed</span><span class="dot"></span><span class="mc"><b>${open}</b> open ${open === 1 ? "thread" : "threads"}</span><span class="mc${drafts ? " has" : ""}"><b>${drafts}</b> ${drafts === 1 ? "draft" : "drafts"}</span></div></section>`;
+    return `<section class="prhead"><h1>${esc(rv.review.title)} <span class="num">#${S.number}</span></h1><div class="prmeta">${finished() ? stateHtml(rv.review.state) : statusHtml(rv.status)}${projectHtml()}<span class="dot"></span><span class="by"><span class="av av-agent xs">${I.bot}</span><b>${esc(rv.review.author)}</b><span class="tag tag-agent">Agent</span><span>opened this review</span><time title="${esc(fmtDate(rv.review.opened))}">${R.relTime(rv.review.opened)}</time></span><span class="dot"></span><span class="commits"><button type="button" class="link" data-act="toggle-commits" aria-expanded="${S.menu === "commits"}">${I.commit}${plural(rv.commits.length, "commit")}</button>${menu}</span>${newc}<span class="dot"></span><span>${plural(S.files.length, "file")} changed</span><span class="dot"></span><span class="mc"><b>${open}</b> open ${open === 1 ? "thread" : "threads"}</span><span class="mc${drafts ? " has" : ""}"><b>${drafts}</b> ${drafts === 1 ? "draft" : "drafts"}</span></div></section>`;
   }
 
   const projectsInUse = () => [...new Set((S.listing ? S.listing.reviews : []).map((r) => r.project).filter(Boolean))].sort();
@@ -1214,14 +1230,11 @@
   function finishHtml() {
     const rv = S.rv;
     const state = rv.review.state;
-    if (state === "done") {
-      const note = rv.review.note ? ` with the note “<span data-rl="note">${R.linkedNote(rv.review.note)}</span>”` : "";
-      return `<section class="finish done ended" data-rl="finish">${I.check}<div><b>Done</b>${note}. The review takes only messages now, and they post at once.</div></section>`;
-    }
-    if (state === "merged") return `<section class="finish done merged" data-rl="finish">${I.merge}<div><b>Merged</b> into ${baseRef(rv.review.base)} as <code>${esc(short(rv.review.mergeCommit))}</code>. The review takes only messages now, and they post at once.</div></section>`;
-    if (state !== "open") return `<section class="finish done" data-rl="finish">${I.x}<div><b>Closed</b> without merging. The review takes only messages now, and they post at once.</div></section>`;
+    if (state === "done") return `<section class="finish done ended" data-rl="finish">${I.check}<div><b>Done</b>. The review takes only ${FINISHED_TAKES} now, and they post at once.</div></section>`;
+    if (state === "merged") return `<section class="finish done merged" data-rl="finish">${I.merge}<div><b>Merged</b> into ${baseRef(rv.review.base)} as <code>${esc(short(rv.review.mergeCommit))}</code>. The review takes only ${FINISHED_TAKES} now, and they post at once.</div></section>`;
+    if (state !== "open") return `<section class="finish done" data-rl="finish">${I.x}<div><b>Closed</b> without merging. The review takes only ${FINISHED_TAKES} now, and they post at once.</div></section>`;
     const held = finishHeld();
-    const what = `Mark the review done once its work has landed, upstream or with a merge outside redline, or is dropped. It leaves the open sections of your list, frees <code class="ref">${esc(rv.review.branch)}</code> for a new review, and ends the agent's wait, with a note of one line if you give one.`;
+    const what = `Mark the review done once its work has landed, upstream or with a merge outside redline, or is dropped. It leaves the open sections of your list, frees <code class="ref">${esc(rv.review.branch)}</code> for a new review, and ends the agent's wait. Say where the work landed in a note, before or after.`;
     const discard = summaryTyped() ? ' <button type="button" class="btn xs" data-act="summary-discard" data-rl="summary-discard">Discard the summary</button>' : "";
     const button = `<span class="grow"></span><button type="button" class="btn primary" data-act="open-done" data-rl="done"${held ? " disabled" : ""}>${I.check}Done</button>`;
     return `<section class="finish" data-rl="finish"><h3 class="fin-h">${I.check}Done</h3><p class="fin-p">${what}</p>${held ? `<p class="notice" data-rl="finish-held">${held}${discard}</p>` : ""}<div class="fin-actions">${button}</div></section>`;
@@ -1249,9 +1262,13 @@
     return `<div class="tl-event" data-keep="${keep}"><span class="ev-ic">${I.project}</span><span><b>${esc(e.author)}</b> changed the project from ${name(e.from)} to ${name(e.to)}</span><time title="${esc(fmtDate(e.at))}">${R.relTime(e.at)}</time></div>`;
   }
 
+  function readyEventHtml(e, keep) {
+    return `<div class="tl-event" data-keep="${keep}" data-rl="ready-event"><span class="ev-ic ok">${I.check}</span><span><b>${esc(e.author)}</b> gave the ready signal: nothing more is in flight</span><time title="${esc(fmtDate(e.at))}">${R.relTime(e.at)}</time></div>`;
+  }
+
   function convHtml() {
     const t = threadById(CONVERSATION);
-    const shown = { message: (e, k, fresh) => tlMsgHtml(e, { keep: k, fresh }), verdict: verdictHtml, base: baseEventHtml, project: projectEventHtml };
+    const shown = { message: (e, k, fresh) => tlMsgHtml(e, { keep: k, fresh }), verdict: verdictHtml, base: baseEventHtml, project: projectEventHtml, ready: readyEventHtml };
     const fresh = t ? freshIn(t) : new Set();
     const first = Math.min(...Array.from(fresh).filter((i) => shown[t.events[i].type]));
     const mark = `<div class="new-div tl-news">${newDot}${esc(newSince())}</div>`;
@@ -1278,7 +1295,7 @@
   function sideHtml() {
     const rv = S.rv;
     const n = rv.drafts.length;
-    const modeText = S.mode === "scratch" ? "Scratch mode: what you do stays a draft until you post it all together." : "Direct mode: what you do posts at once.";
+    const modeText = S.mode === "scratch" ? "Scratch mode: comments and edits stay drafts until you post them all together." : "Direct mode: what you do posts at once.";
     const commits = commitItems(
       (c) => `<li class="s-commit${c.new ? " fresh" : ""}" data-rl="commit" data-sha="${esc(c.sha)}"${c.new ? ' data-new="true"' : ""}><code>${esc(short(c.sha))}</code><span>${esc(c.subject)}</span><time title="${esc(fmtDate(c.at))}">${R.relTime(c.at)}</time></li>`,
       (text) => `<li class="new-div" data-rl="new-divider">${esc(text)}</li>`,
@@ -1297,9 +1314,120 @@
       .join("");
     const resolved = rv.threads.filter((t) => t.id !== CONVERSATION).length - open.length;
     const yours = finished()
-      ? `<p class="side-p">The review is ${esc(rv.review.state)}: it takes only messages, and they post at once.</p>`
+      ? `<p class="side-p">The review is ${esc(rv.review.state)}: it takes only ${FINISHED_TAKES}, and they post at once.</p>`
       : `<p class="side-p">${modeText}</p><div class="side-row"><span class="mc${n ? " has" : ""}"><b>${n}</b> ${n === 1 ? "draft" : "drafts"} waiting</span><button type="button" class="btn sm" data-act="open-post">Post all</button></div>`;
-    return `<section class="side-sec"><h3 class="side-h">Your review</h3>${yours}</section><section class="side-sec"><h3 class="side-h">Open threads <span class="muted">${open.length} open, ${resolved} resolved</span></h3><ul class="side-list">${threads || '<li class="muted">None open.</li>'}</ul></section><section class="side-sec"><h3 class="side-h">Commits</h3><ul class="side-list" data-rl="commit-list">${commits || '<li class="muted">None.</li>'}</ul></section><section class="side-sec"><h3 class="side-h">Files changed</h3><ul class="side-list">${files || '<li class="muted">None.</li>'}</ul></section>`;
+    return `${notesHtml()}<section class="side-sec"><h3 class="side-h">Your review</h3>${yours}</section><section class="side-sec"><h3 class="side-h">Open threads <span class="muted">${open.length} open, ${resolved} resolved</span></h3><ul class="side-list">${threads || '<li class="muted">None open.</li>'}</ul></section><section class="side-sec"><h3 class="side-h">Commits</h3><ul class="side-list" data-rl="commit-list">${commits || '<li class="muted">None.</li>'}</ul></section><section class="side-sec"><h3 class="side-h">Files changed</h3><ul class="side-list">${files || '<li class="muted">None.</li>'}</ul></section>`;
+  }
+
+  function notesHtml() {
+    const notes = S.rv.notes;
+    const count = notes.length ? ` <span class="muted">${notes.length}</span>` : "";
+    const add = `<button type="button" class="btn xs" data-act="note-add" data-rl="note-add" title="Add a fact about this review that nobody needs to answer">${I.plus}Add</button>`;
+    const lede = notes.length ? '<p class="nt-side-def">Facts about this review. Nobody answers a note, and a note wakes nobody.</p>' : '<p class="nt-none">None yet. A note keeps a fact about the review that nobody needs to answer, such as where its pull request is.</p>';
+    return `<section class="side-sec nt-side" data-rl="notes"><h3 class="side-h"><span class="nt-sh">${I.note}Notes${count}</span>${add}</h3>${lede}${notes.map(noteCardHtml).join("")}</section>`;
+  }
+
+  function noteCardHtml(n) {
+    const changed = !!n.changedAt;
+    const [who, side, when] = changed ? [n.changedBy, n.changedRole, n.changedAt] : [n.author, n.role, n.at];
+    const full = `Added by ${n.author} ${fmtDate(n.at)}${changed ? `, changed by ${n.changedBy} ${fmtDate(n.changedAt)}` : ""}`;
+    const by = `<span class="nt-by" data-rl="note-by" title="${esc(full)}">${side === "agent" ? I.bot : ""}<b>${esc(who)}</b>, ${changed ? "changed " : ""}<time>${R.relTime(when)}</time></span>`;
+    const tools = `<span class="nt-tools"><button type="button" class="icon-btn nt-tool" data-act="note-edit" data-rl="note-edit" data-id="${esc(n.id)}" title="Change the note">${I.pencil}</button><button type="button" class="icon-btn nt-tool" data-act="note-remove" data-rl="note-remove" data-id="${esc(n.id)}" title="Remove the note">${I.trash}</button></span>`;
+    const confirm =
+      S.noteRemoving === n.id
+        ? `<div class="nt-confirm"><span>Remove the note for both sides? It wakes nobody.</span><span class="grow"></span><button type="button" class="btn xs" data-act="note-remove-no" data-rl="note-remove-keep">Keep</button><button type="button" class="btn xs danger-solid" data-act="note-remove-yes" data-rl="note-remove-confirm" data-id="${esc(n.id)}">Remove</button></div>`
+        : "";
+    const open = S.noteOpen.has(n.id);
+    const more = `<button type="button" class="link nt-more" data-act="note-more" data-rl="note-more" data-id="${esc(n.id)}"${open ? "" : " hidden"}>${open ? "Show less" : "Show all"}</button>`;
+    return `<article class="nt-card" data-rl="note" data-note="${esc(n.id)}"><div class="nt-body prose${open ? "" : " clamp"}">${R.renderBody(n.text, [], {})}</div>${more}<footer class="nt-foot">${by}<span class="grow"></span>${tools}</footer>${confirm}</article>`;
+  }
+
+  // A folded note shows Show all only when its text runs past the fold, measured again as its images load.
+  function measureNotes() {
+    for (const body of document.querySelectorAll("[data-rl=note] .nt-body.clamp")) {
+      const loading = Array.from(body.querySelectorAll("img")).filter((img) => !img.complete);
+      for (const img of loading) img.addEventListener("load", measureNotes, { once: true });
+      if (body.scrollHeight > body.clientHeight + 4) body.parentElement.querySelector("[data-rl=note-more]").hidden = false;
+      else if (!loading.length) body.classList.remove("clamp");
+    }
+  }
+
+  function noteModalHtml() {
+    const ed = S.noteEdit;
+    const title = ed.id ? "Change the note" : "New note";
+    const preview = ed.text.trim() ? R.renderBody(ed.text, [], {}) : '<p class="muted">Nothing to preview.</p>';
+    const error = ed.error ? `<p class="notice fail ne-error" data-rl="note-error">${esc(ed.error)}</p>` : "";
+    const head = `<div class="ne-head"><span class="nt-ic">${I.note}</span><b>${title}</b><span class="muted">on review ${esc(S.repo)}/${S.number}</span><span class="grow"></span><button type="button" class="icon-btn" data-act="modal-close" title="Close without saving">${I.x}</button></div>`;
+    const area = `<textarea class="cmp-text mono ne-text" data-rl="note-text" spellcheck="false" placeholder="A fact about the review: a link, where the work went, what it waits for."${ed.sending ? " disabled" : ""}>${esc(ed.text)}</textarea>`;
+    const cols = `<div class="ne-cols"><div class="ne-col"><div class="de-cap">Markdown</div>${area}</div><div class="ne-col"><div class="de-cap">Preview</div><div class="ne-preview prose" data-rl="note-preview">${preview}</div></div></div>`;
+    const foot = `<div class="ne-foot"><span class="cmp-hint">Saves at once, also in Scratch mode. A note asks nobody for an answer and wakes nobody.</span><span class="grow"></span><button type="button" class="btn" data-act="modal-close">Cancel</button><button type="button" class="btn nt-save" data-act="note-save" data-rl="note-save"${canSaveNote() ? "" : " disabled"}>Save note</button></div>`;
+    return `<div class="modal-back" data-act="modal-bg"><div class="modal nt-modal" role="dialog" aria-modal="true" aria-label="${title}" data-rl="note-editor"><div class="nt-editor ne-split">${head}${cols}${error}${foot}</div></div></div>`;
+  }
+
+  const canSaveNote = () => !!S.noteEdit && !S.noteEdit.sending && !!S.noteEdit.text.trim() && S.noteEdit.text !== S.noteEdit.base;
+
+  function syncNoteEditor() {
+    const preview = document.querySelector("[data-rl=note-preview]");
+    if (preview) preview.innerHTML = S.noteEdit.text.trim() ? R.renderBody(S.noteEdit.text, [], {}) : '<p class="muted">Nothing to preview.</p>';
+    const save = document.querySelector("[data-rl=note-save]");
+    if (save) save.disabled = !canSaveNote();
+  }
+
+  function openNoteEditor(n) {
+    S.modal = "note";
+    S.menu = null;
+    S.noteRemoving = null;
+    S.noteEdit = { id: n ? n.id : null, text: n ? n.text : "", base: n ? n.text : "", sending: false, error: null };
+    renderModal();
+    const area = document.querySelector("[data-rl=note-text]");
+    if (area) {
+      area.focus();
+      area.setSelectionRange(area.value.length, area.value.length);
+    }
+  }
+
+  // A note is written at once in both comment modes, rule 56, and its dialog keeps what was typed until it lands.
+  function saveNote() {
+    const ed = S.noteEdit;
+    if (!canSaveNote()) return;
+    ed.sending = true;
+    ed.error = null;
+    renderModal();
+    queued(async () => {
+      try {
+        await (ed.id ? send("PUT", `/notes/${encodeURIComponent(ed.id)}`, { text: ed.text }) : send("POST", "/notes", { text: ed.text }));
+      } catch (err) {
+        ed.sending = false;
+        ed.error = err.message;
+        if (S.noteEdit === ed && S.modal === "note") {
+          renderModal();
+          const area = document.querySelector("[data-rl=note-text]");
+          if (area) area.focus();
+        } else toast(err.message);
+        return;
+      }
+      if (S.noteEdit === ed) {
+        S.noteEdit = null;
+        if (S.modal === "note") S.modal = null;
+      }
+      let failed = null;
+      try {
+        await reload();
+      } catch (err) {
+        S.stale = true;
+        failed = err;
+      }
+      rerender();
+      toast(failed ? `Note saved, but the page could not refresh: ${failed.message}` : "Note saved. It wakes no waiting agent and asks nobody for an answer.");
+    });
+  }
+
+  function removeNote(id) {
+    S.noteRemoving = null;
+    write(
+      () => send("DELETE", `/notes/${encodeURIComponent(id)}`),
+      () => toast("Note removed. It wakes nobody."),
+    );
   }
 
   function missingSpanHtml() {
@@ -1338,6 +1466,13 @@
     body.innerHTML = `<div class="ov" id="ov"><div class="ov-grid"><div class="ov-main">${missingSpanHtml()}${descHtml()}${convHtml()}${finishHtml()}</div><aside class="ov-side">${sideHtml()}</aside></div></div>`;
     const desc = body.querySelector(".desc-inner");
     if (desc) mountMarkdown(desc, S.rv.description, null, null);
+    measureNotes();
+  }
+
+  function renderNotes() {
+    const el = document.querySelector("[data-rl=notes]");
+    if (el) el.outerHTML = notesHtml();
+    measureNotes();
   }
 
   function renderFiles() {
@@ -1360,9 +1495,22 @@
     if (d.kind === "describe") return "Description";
     if (d.thread === CONVERSATION) return "Conversation";
     const t = threadById(d.thread);
-    if (!t || !t.anchor) return d.thread;
+    return t && t.anchor ? threadWhere(t) : d.thread;
+  }
+
+  function threadWhere(t) {
     const at = t.position || t.anchor;
     return `${t.anchor.path == null ? "Description" : baseName(t.anchor.path)}, ${t.outdated ? "outdated" : lineWords(at.startLine, at.endLine)}`;
+  }
+
+  // A thread is unresolved as the review will be once the drafts are posted, for Approve and for j and k: rules 54
+  // and 55.
+  const draftedOn = (t, kind) => S.rv.drafts.some((d) => d.kind === kind && d.thread === t.id);
+  const staysOpen = (t) => t.id !== CONVERSATION && (t.state === "open" ? !draftedOn(t, "resolve") : draftedOn(t, "reopen"));
+  function unresolvedItems() {
+    const threads = S.rv.threads.filter(staysOpen).map((t) => ({ id: t.id, hook: `data-thread="${esc(t.id)}"`, where: threadWhere(t), body: (messagesOf(t).pop() || {}).body }));
+    const drafted = S.rv.drafts.filter((d) => d.kind === "thread").map((d) => ({ id: d.id, hook: `data-draft="${esc(d.id)}"`, where: draftWhere(d), body: d.body }));
+    return [...threads, ...drafted];
   }
 
   // Post all writes the drafts as saved, so a draft open in an editor with changes not saved holds it back.
@@ -1395,7 +1543,11 @@
     const intro = `${endedHtml("post-finished", "Post all")}${held}<p class="muted">${n ? `${plural(n, "draft")} will post together, in one commit:` : "No drafts. You can still post a summary or approve."}</p>`;
     const verdict = (v, title, text) => `<button type="button" class="verdict${S.verdict === v ? " on" : ""}" role="radio" aria-checked="${S.verdict === v}" data-act="verdict" data-val="${v}" data-rl="verdict" data-verdict="${v}"><span class="radio"></span><span><b>${title}</b><span class="muted">${text}</span></span></button>`;
     const c = composer("summary", { kind: "summary" });
-    return `<div class="modal-back" data-act="modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="Post your review"><header class="modal-head"><h2>Post your review</h2><button type="button" class="icon-btn" data-act="modal-close" title="Close">${I.x}</button></header><div class="modal-body">${intro}${n ? `<ul class="post-list">${list}</ul>` : ""}<div class="fld">Summary <span class="muted">optional</span></div>${composerHtml(c)}<div class="fld">Verdict</div><div class="verdicts" role="radiogroup">${verdict("comment", "Comment", "Post the drafts and the summary, no verdict.")}${verdict("approve", "Approve", "Post them and approve the branch.")}</div></div><footer class="modal-foot"><button type="button" class="btn" data-act="modal-close">Cancel</button><button type="button" class="btn primary" data-act="post-submit" data-rl="post-confirm"${canPost() ? "" : " disabled"}>Post review</button></footer></div></div>`;
+    const open = S.verdict === "approve" ? unresolvedItems() : [];
+    const links = open.map((x) => `<li><button type="button" class="link pl-where" data-act="post-goto-thread" data-rl="unresolved-thread" ${x.hook} title="Close the dialog and show the thread">${esc(x.where)}</button><span class="pl-ex">${esc(excerpt(x.body, 70))}</span></li>`).join("");
+    const ask = open.length ? `<div class="notice ask" data-rl="unresolved"><p>${open.length === 1 ? "1 thread is" : `${open.length} threads are`} not resolved. Approve anyway, or look at them first:</p><ul class="post-list">${links}</ul></div>` : "";
+    const unread = S.stale && S.postError ? `<p class="notice fail" data-rl="post-error">${esc(S.postError)}</p>` : "";
+    return `<div class="modal-back" data-act="modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="Post your review"><header class="modal-head"><h2>Post your review</h2><button type="button" class="icon-btn" data-act="modal-close" title="Close">${I.x}</button></header><div class="modal-body">${intro}${n ? `<ul class="post-list">${list}</ul>` : ""}<div class="fld">Summary <span class="muted">optional</span></div>${composerHtml(c)}<div class="fld">Verdict</div><div class="verdicts" role="radiogroup">${verdict("comment", "Comment", "Post the drafts and the summary, no verdict.")}${verdict("approve", "Approve", "Post them and approve the branch.")}</div>${ask}${unread}</div><footer class="modal-foot"><button type="button" class="btn" data-act="modal-close">Cancel</button><button type="button" class="btn primary" data-act="post-submit" data-rl="post-confirm"${canPost() ? "" : " disabled"}>${open.length ? "Approve anyway" : "Post review"}</button></footer></div></div>`;
   }
 
   function baseModalHtml() {
@@ -1413,13 +1565,12 @@
   function doneModalHtml() {
     const n = pendingEdits();
     const held = finishHeld();
-    const intro = `<p class="muted">The review ends: it takes only messages from then on, <code class="ref">${esc(S.rv.review.branch)}</code> can be reviewed again in a new review, and the agent waiting on it learns of it with your note. Say where the work landed, or that it was dropped.</p>`;
+    const intro = `<p class="muted">The review ends: it takes only ${FINISHED_TAKES} from then on, <code class="ref">${esc(S.rv.review.branch)}</code> can be reviewed again in a new review, and the agent waiting on it learns of it. Done takes no note: say where the work landed, or that it was dropped, in a note.</p>`;
     const pending = n ? `<p class="notice" data-rl="done-pending">${plural(n, "pending edit")} of yours will never be taken in.</p>` : "";
     const why = held ? `<p class="notice" data-rl="done-held">${held}</p>` : "";
     const error = S.doneError ? `<p class="notice fail" data-rl="done-error">${esc(S.doneError)}</p>` : "";
-    const field = `<div class="fld">Note <span class="muted">optional, one line</span></div><input type="text" class="note-input" data-rl="done-note" spellcheck="false" placeholder="Merged into main as 1a2b3c4, or dropped" value="${esc(S.doneText)}"${S.doneSending ? " disabled" : finished() ? " readonly" : ""}>`;
     const go = !held && !S.doneSending && !finished();
-    return `<div class="modal-back" data-act="modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="Mark the review done"><header class="modal-head"><h2>Mark the review done</h2><button type="button" class="icon-btn" data-act="modal-close" title="Close">${I.x}</button></header><div class="modal-body">${endedHtml("done-finished", "Done")}${intro}${pending}${why}${field}${error}</div><footer class="modal-foot"><button type="button" class="btn" data-act="modal-close">Cancel</button><button type="button" class="btn primary" data-act="done-submit" data-rl="done-confirm"${go ? "" : " disabled"}>Mark done</button></footer></div></div>`;
+    return `<div class="modal-back" data-act="modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="Mark the review done"><header class="modal-head"><h2>Mark the review done</h2><button type="button" class="icon-btn" data-act="modal-close" title="Close">${I.x}</button></header><div class="modal-body">${endedHtml("done-finished", "Done")}${intro}${pending}${why}${error}</div><footer class="modal-foot"><button type="button" class="btn" data-act="modal-close">Cancel</button><button type="button" class="btn primary" data-act="done-submit" data-rl="done-confirm"${go ? "" : " disabled"}>Mark done</button></footer></div></div>`;
   }
 
   function renderModal() {
@@ -1427,11 +1578,12 @@
     if (!ov) return;
     // A dialog of the Tasks tab goes with the review's end; while the task files are only being read again it stays.
     if (S.modal === "tasks" && (!S.tdialog || ((finished() || !S.rv.head) && !S.tdialog.sending))) S.modal = null;
-    const c = S.modal && S.modal !== "post" && S.modal !== "base" && S.modal !== "done" && S.comp.get(S.modal);
+    if (S.modal === "note" && !S.noteEdit) S.modal = null;
+    const c = S.modal && S.modal !== "post" && S.modal !== "base" && S.modal !== "done" && S.modal !== "note" && S.comp.get(S.modal);
     // The poll redraws the overlay, which would otherwise put the reader of a dialog back at its top.
     const kept = S.modal && ov._modal === S.modal && ov._blob === S.blob && ov.querySelector(".modal-body");
     const top = kept ? kept.scrollTop : 0;
-    ov.innerHTML = S.modal === "post" ? postModalHtml() : S.modal === "base" ? baseModalHtml() : S.modal === "done" ? doneModalHtml() : S.modal === "blob" ? blobModalHtml() : S.modal === "tasks" && S.tdialog ? taskDialogHtml() : c ? fileModalHtml(c) : "";
+    ov.innerHTML = S.modal === "post" ? postModalHtml() : S.modal === "base" ? baseModalHtml() : S.modal === "done" ? doneModalHtml() : S.modal === "note" ? noteModalHtml() : S.modal === "blob" ? blobModalHtml() : S.modal === "tasks" && S.tdialog ? taskDialogHtml() : c ? fileModalHtml(c) : "";
     ov._modal = S.modal;
     ov._blob = S.blob;
     if (S.modal === "blob") renderMermaid(ov);
@@ -1491,7 +1643,7 @@
         S.doneError = message;
         if (S.modal !== "done") toast(message);
         rerender();
-        focusDoneNote();
+        focusDone();
       };
       try {
         await reload();
@@ -1506,18 +1658,16 @@
         failed(held);
         return;
       }
-      const note = S.doneText.trim() || null;
       try {
-        await send("POST", "/done", { note });
+        await send("POST", "/done", {});
       } catch (err) {
         failed(err.message);
         return;
       }
       S.doneSending = false;
       if (S.modal === "done") S.modal = null;
-      S.doneText = "";
       // The page shows the review finished, as it is, until the refresh brings the rest.
-      S.rv.review = Object.assign({}, S.rv.review, { state: "done" }, note ? { note } : {});
+      S.rv.review = Object.assign({}, S.rv.review, { state: "done" });
       rerender();
       let message = "The review is done.";
       try {
@@ -1531,14 +1681,14 @@
     });
   }
 
-  function focusDoneNote() {
-    const input = document.querySelector("[data-rl=done-note]");
-    if (input) input.focus();
+  function focusDone() {
+    const button = document.querySelector("[data-rl=done-confirm]");
+    if (button) button.focus();
   }
 
   // The Tasks tab's fields that hold what is typed only in the page, so a redraw gives it back to them.
   const TYPED = ["add-task", "pr-input", "wait-find"];
-  const FIELDS = "[data-rl=project-input], [data-rl=base-input], [data-rl=done-note], [data-rl=new-title], [data-rl=new-path], [data-rl=new-project], [data-rl=summary-text], [data-rl=add-task], [data-rl=pr-input], [data-rl=wait-find]";
+  const FIELDS = "[data-rl=project-input], [data-rl=base-input], [data-rl=note-text], [data-rl=new-title], [data-rl=new-path], [data-rl=new-project], [data-rl=summary-text], [data-rl=add-task], [data-rl=pr-input], [data-rl=wait-find]";
   function keepField() {
     const el = document.activeElement;
     if (!el || !el.matches(FIELDS)) return () => {};
@@ -1714,13 +1864,16 @@
   const HOUR = 60 * MINUTE;
   const DAY = 24 * HOUR;
   const IDLE_AFTER = 7 * DAY;
+  // What is new for the reviewer, rule 51: the words a row shows for its first reason, and the words of its tooltip.
   const REASONS = {
-    reply: "the agent wrote last in an open thread",
-    commits: "the agent committed after your last action",
-    updated: "the agent changed the description or the base",
-    drafts: "you have drafts to post",
-    unreviewed: "you have not acted on it yet",
+    unreviewed: ["Not reviewed yet", "you have not written in it yet"],
+    messages: ["New messages", "the author wrote a message, started a thread or reopened one"],
+    commits: ["New commits", "the branch has commits since your last write"],
+    updated: ["New description or base", "the author changed the description or the base"],
+    ready: ["Said ready", "the author gave the ready signal"],
+    drafts: ["Your drafts", "you have drafts to post"],
   };
+  const reasonWords = (reason, which) => (REASONS[reason] || [reason, reason])[which];
   const ago = (iso) => Date.now() - new Date(iso).getTime();
   function span(ms) {
     const t = Math.max(0, ms);
@@ -1758,9 +1911,10 @@
   function sections(list) {
     const reach = words().length || F.done === "all" ? Infinity : Number(F.done) * DAY;
     const at = (iso) => new Date(iso).getTime();
+    const latest = (a, b) => at(b.activity) - at(a.activity);
     return {
-      you: list.filter((r) => r.turn === "you").sort((a, b) => at(a.waitingSince) - at(b.waitingSince)),
-      agent: list.filter((r) => r.state === "open" && r.turn !== "you").sort((a, b) => at(b.activity) - at(a.activity)),
+      open: list.filter((r) => r.state === "open" && r.status !== "ready").sort(latest),
+      ready: list.filter((r) => r.state === "open" && r.status === "ready").sort(latest),
       done: list.filter((r) => r.state !== "open" && ago(r.finished) <= reach).sort((a, b) => at(b.finished) - at(a.finished)),
     };
   }
@@ -1822,7 +1976,7 @@
       });
   }
 
-  function listRowHtml(r, sec) {
+  function listRowHtml(r) {
     const meta = [`<button type="button" class="rchip" data-act="filter-repo" data-val="${esc(r.repo)}" title="Show only ${esc(r.repo)}">${esc(r.repo)}</button>`];
     meta.push(`<span class="r-by" data-rl="author" title="Opened by ${esc(r.author)}">${I.bot}${esc(r.author)}</span>`);
     if (r.project) meta.push(projectLinkHtml(r.project));
@@ -1832,12 +1986,20 @@
     const left = r.state === "open" ? "Your edits, waiting for the agent to take them in" : "Your edits that were pending when the review finished, never taken in";
     if (r.pendingEdits) meta.push(`<span class="chip chip-edit" title="${left}">${I.pencil}${plural(r.pendingEdits, "pending edit")}</span>`);
     if (isIdle(r)) meta.push(IDLE_MARK);
-    if (r.note) meta.push(`<span class="r-note" data-rl="note">${R.linkedNote(r.note)}</span>`);
-    const side = sec === "you" ? `<span class="wait" data-rl="waited">${I.clock}<span class="wait-t"></span></span>` : '<span class="when"></span>';
+    const mark = r.state === "open" ? `<span class="wait" data-rl="new-mark" hidden>${I.clock}<span class="wait-t"></span></span>` : "";
     const href = reviewUrl(r.repo, r.number);
-    const state = r.state === "open" ? "" : stateHtml(r.state);
-    const approved = r.approved ? '<span class="lbl lbl-approved" data-rl="approved" title="Your latest verdict approves it, and the agent has done nothing since">Approved</span>' : "";
-    return `<div class="rl-row" data-rl="row" data-review="${esc(r.repo)}/${r.number}" data-href="${href}"><span class="udot"></span><div class="r-top">${state}<a class="r-t" href="${href}">${esc(r.title)}</a><span class="r-num">#${r.number}</span>${approved}</div><div class="r-side">${side}</div><div class="r-meta">${meta.join("")}</div></div>`;
+    const state = r.state === "open" ? statusHtml(r.status) : stateHtml(r.state);
+    return `<div class="rl-row" data-rl="row" data-review="${esc(r.repo)}/${r.number}" data-href="${href}"><span class="udot"></span><div class="r-top">${state}<a class="r-t" href="${href}">${esc(r.title)}</a><span class="r-num">#${r.number}</span></div><div class="r-side">${mark}<span class="when"></span></div><div class="r-meta">${meta.join("")}</div>${rowNoteHtml(r)}</div>`;
+  }
+
+  // The first line of the note added or changed last, rule 56, without the marks that would make it a heading, a
+  // list item or a quote, read with the whole note's link definitions and links into the row's own review.
+  function rowNoteHtml(r) {
+    const newest = r.newestNote;
+    if (!newest) return "";
+    const line = (newest.text.split("\n").find((l) => l.trim()) || "").replace(/^\s*(?:#{1,6}|[-*+]|\d{1,9}[.)]|>)\s+/, "");
+    const more = r.noteCount > 1 ? `<span class="dot"></span><span class="r-more">${plural(r.noteCount - 1, "more note")}</span>` : "";
+    return `<div class="r-notes" data-rl="row-note" title="The newest note of the review">${I.note}<span class="r-nt">${R.renderInline(newest.text, line, { repo: r.repo, number: r.number })}</span>${more}</div>`;
   }
 
   const isIdle = (r) => r.state === "open" && ago(r.activity) > IDLE_AFTER;
@@ -1847,14 +2009,15 @@
   // listing.
   function patchRow(el, r) {
     const sec = el.closest("[data-rl=section]").dataset.section;
-    const waited = el.querySelector("[data-rl=waited]");
-    if (waited) waited.hidden = r.turn !== "you";
-    if (waited && r.turn === "you") {
-      waited.title = `Your turn since ${fmtDate(r.waitingSince)}: ${r.reasons.map((x) => REASONS[x] || x).join("; ")}`;
-      waited.querySelector(".wait-t").textContent = `waiting ${span(ago(r.waitingSince))}`;
+    const newMark = el.querySelector("[data-rl=new-mark]");
+    if (newMark) newMark.hidden = !r.new.length;
+    if (newMark && r.new.length) {
+      newMark.dataset.reason = r.new[0];
+      newMark.title = `New for you since ${fmtDate(r.newSince)}: ${r.new.map((x) => reasonWords(x, 1)).join("; ")}`;
+      newMark.querySelector(".wait-t").textContent = `${reasonWords(r.new[0], 0)}, ${span(ago(r.newSince))}`;
     }
     const when = el.querySelector(".when");
-    if (when && sec === "agent") {
+    if (when && sec !== "done") {
       when.title = `Latest activity ${fmtDate(r.activity)}`;
       when.textContent = `updated ${R.relTime(r.activity)}`;
     } else if (when && r.finished) {
@@ -1890,13 +2053,13 @@
   function rowsKey() {
     if (!S.listing) return null;
     const found = sections(S.listing.reviews.filter(matches));
-    const rows = Object.entries(found).map(([sec, list]) => [sec, list.map((r) => [r.repo, r.number, r.title, r.author, r.branch, r.base, r.project, r.openThreads, r.drafts, r.pendingEdits, r.state, r.approved, r.note])]);
+    const rows = Object.entries(found).map(([sec, list]) => [sec, list.map((r) => [r.repo, r.number, r.title, r.author, r.branch, r.base, r.project, r.openThreads, r.drafts, r.pendingEdits, r.state, r.status, r.noteCount, r.newestNote])]);
     return JSON.stringify([rows, S.listing.repos, projectViewHtml()]);
   }
 
   function patchTitle() {
     updateBadge();
-    const n = yourTurn();
+    const n = newCount();
     document.title = `${n ? `(${n}) ` : ""}Reviews: redline`;
   }
 
@@ -1917,7 +2080,7 @@
   }
 
   function sectionHtml(sec, title, hint, rows, empty, tools) {
-    const body = rows.length ? rows.map((r) => listRowHtml(r, sec)).join("") : `<p class="lsec-empty">${empty}</p>`;
+    const body = rows.length ? rows.map((r) => listRowHtml(r)).join("") : `<p class="lsec-empty">${empty}</p>`;
     return `<section class="lsec" data-rl="section" data-section="${sec}"><h2 class="lsec-h">${title}<span class="muted">${plural(rows.length, "review")}</span><span class="lsec-hint">${hint}</span><span class="grow"></span>${tools || ""}</h2>${body}</section>`;
   }
 
@@ -2003,9 +2166,9 @@
       missingHtml() +
       refusedHtml() +
       projectViewHtml() +
-      sectionHtml("you", "Your turn", "oldest waiting first", found.you, narrowed || "Nothing waits on you.") +
-      sectionHtml("agent", "Waiting on agent", "latest activity first", found.agent, narrowed || "Nothing waits on an agent.") +
-      sectionHtml("done", "Recently done", anyAge ? "any age, latest first" : `last ${label}, latest first`, found.done, narrowed || (anyAge ? "Nothing is done yet." : `Nothing was done in the last ${label}.`), windowHtml());
+      sectionHtml("open", "Open", "needs input or approved, latest activity first", found.open, narrowed || "No review is open.") +
+      sectionHtml("ready", "Ready", "nothing more in flight, latest activity first", found.ready, narrowed || "No review is ready.") +
+      sectionHtml("done", "Done", anyAge ? "any age, latest first" : `last ${label}, latest first`, found.done, narrowed || (anyAge ? "Nothing is done yet." : `Nothing was done in the last ${label}.`), windowHtml());
   }
 
   function renderList() {
@@ -2141,7 +2304,16 @@
     const t = threadById(id);
     if (!t || !t.anchor) return;
     S.threadOpen.set(id, true);
-    const path = t.anchor.path;
+    showIn(t.anchor.path, () => document.getElementById(`thread-${id}`));
+  }
+
+  function gotoDraft(id) {
+    const d = draftById(id);
+    if (d && d.anchor) showIn(d.anchor.path, () => document.querySelector(`[data-rl=draft][data-draft="${cssEsc(id)}"]`));
+  }
+
+  // Brings the tab that shows the file, or the description for null, and the element find gives into view.
+  function showIn(path, find) {
     if (path == null) {
       if (S.tab !== "overview") switchTab("overview");
       else renderOverview();
@@ -2151,7 +2323,7 @@
       if (fileIndex(path) >= 0) fillCard(fileIndex(path));
       else renderFiles();
     }
-    const el = document.getElementById(`thread-${id}`);
+    const el = find();
     if (el) reveal(el);
   }
 
@@ -2344,7 +2516,9 @@
   }
 
   // A write that landed retires what it sent after the refresh, so that a text field still shown until the redraw
-  // stays bound to the page's state; when the reload fails, the next poll reloads whatever the version says.
+  // stays bound to the page's state; when the reload fails, the next poll reloads whatever the version says. A run
+  // that answers HELD sent nothing, so there is nothing to refresh or retire.
+  const HELD = Symbol("held");
   function write(run, done) {
     return queued(async () => {
       let made;
@@ -2352,6 +2526,10 @@
         made = await run();
       } catch (err) {
         toast(err.message);
+        return;
+      }
+      if (made === HELD) {
+        rerender();
         return;
       }
       try {
@@ -2593,16 +2771,31 @@
   function postAll() {
     if (!canPost() || S.posting) return;
     S.posting = true;
+    S.postError = null;
     const c = S.comp.get("summary");
     const summary = c && c.text.trim() ? c.text : null;
     const body = summary == null ? { verdict: S.verdict } : { verdict: S.verdict, summary };
     const approved = S.verdict === "approve";
+    const asked = approved ? unresolvedItems().map((x) => x.id).join(" ") : null;
     const n = S.rv.drafts.length;
     const posted = new Set(S.rv.drafts.map((d) => d.id));
     const sent = Array.from(S.comp.values()).filter((x) => posted.has(x.draft)).map((x) => [x, x.text]);
     const summaryText = c ? c.text : null;
+    // A write on its way when Approve was pressed can bring threads the dialog did not name: then it asks again. After
+    // a refresh that failed the page's threads may be old ones, so the review is read again before anything is posted.
     write(
-      () => send("POST", "/post", body),
+      async () => {
+        if (S.stale) {
+          try {
+            await reload();
+          } catch (err) {
+            S.postError = `The review could not be read again, so nothing was posted: ${err.message}. Reload the page before you post.`;
+            if (S.modal !== "post") toast(S.postError);
+            return HELD;
+          }
+        }
+        return approved && unresolvedItems().map((x) => x.id).join(" ") !== asked ? HELD : send("POST", "/post", body);
+      },
       () => {
         S.modal = null;
         S.verdict = "comment";
@@ -2756,7 +2949,7 @@
     const project = v.board.epic.project;
     const others = project && S.listing ? S.listing.reviews.filter((r) => r.project === project && r.state === "open" && !(r.repo === S.repo && r.number === S.number)) : [];
     if (project) {
-      const rows = others.map((r) => `<li><a class="tk-review" href="${reviewUrl(r.repo, r.number)}"><span>${esc(r.title)} <span class="muted">#${r.number}</span></span><span class="muted-sm">${esc(r.repo)}, ${r.turn === "you" ? "your turn" : "waiting on agent"}</span></a></li>`).join("");
+      const rows = others.map((r) => `<li><a class="tk-review" data-rl="project-review" data-review="${esc(r.repo)}/${r.number}" href="${reviewUrl(r.repo, r.number)}"><span>${esc(r.title)} <span class="muted">#${r.number}</span></span><span class="muted-sm">${esc(r.repo)} ${statusHtml(r.status)}</span></a></li>`).join("");
       out.push(`<section class="side-sec"><h3 class="side-h">Other open reviews of ${projectChip(project)}</h3>${rows ? `<ul class="side-list">${rows}</ul>` : '<p class="side-p">None.</p>'}</section>`);
     }
     const count = (state) => v.board.tasks.filter((t) => t.state === state).length;
@@ -3174,6 +3367,30 @@
     },
     "goto-file": (el) => gotoFile(el.dataset.path),
     "goto-thread": (el) => gotoThread(el.dataset.id),
+    "note-add": () => openNoteEditor(null),
+    "note-edit": (el) => {
+      const n = S.rv.notes.find((x) => x.id === el.dataset.id);
+      if (n) openNoteEditor(n);
+    },
+    "note-save": () => saveNote(),
+    "note-remove": (el) => {
+      S.noteRemoving = el.dataset.id;
+      renderNotes();
+    },
+    "note-remove-no": () => {
+      S.noteRemoving = null;
+      renderNotes();
+    },
+    "note-remove-yes": (el) => removeNote(el.dataset.id),
+    "note-more": (el) => {
+      toggle(S.noteOpen, el.dataset.id);
+      renderNotes();
+    },
+    "post-goto-thread": (el) => {
+      ACT["modal-close"]();
+      if (el.dataset.thread) gotoThread(el.dataset.thread);
+      else gotoDraft(el.dataset.draft);
+    },
     "toggle-file": (el) => {
       toggle(S.fileClosed, el.dataset.path);
       fillCard(fileIndex(el.dataset.path));
@@ -3226,7 +3443,7 @@
         // A page that may not store keeps the mode until it is reloaded.
       }
       rerender();
-      toast(S.mode === "scratch" ? "Scratch mode: everything is a draft until Post all." : "Direct mode: everything posts at once.");
+      toast(S.mode === "scratch" ? "Scratch mode: comments and edits are drafts until Post all." : "Direct mode: everything posts at once.");
     },
     line: (el, e) => {
       const path = el.closest("[data-rl=file]").dataset.path;
@@ -3337,12 +3554,13 @@
       S.menu = null;
       S.doneError = null;
       renderModal();
-      focusDoneNote();
+      focusDone();
     },
     "done-submit": () => markDone(),
     "open-post": () => {
       S.modal = "post";
       S.menu = null;
+      S.postError = null;
       renderModal();
       focusComposer("summary");
     },
@@ -3418,11 +3636,12 @@
     else patchList();
   });
 
-  R.linkFiles((path, anchor) => blobUrl(path) + (anchor ? `#${anchor}` : ""));
+  R.linkFiles((path, anchor, review) => blobUrl(path, review) + (anchor ? `#${anchor}` : ""));
 
   document.addEventListener("click", (e) => {
     const a = e.target.closest("a[data-path], a[data-anchor]");
-    if (!a || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    // On the list a link of a row's note opens its own review, so the browser follows it.
+    if (!a || !S.rv || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
     if (a.dataset.path == null) showHeading(a.closest(".rl-md, .prose"), a.dataset.anchor);
     else openPath(a.dataset.path, a.dataset.anchor);
@@ -3463,8 +3682,9 @@
       syncTaskDialog();
       return;
     }
-    if (e.target.matches && e.target.matches("[data-rl=done-note]")) {
-      S.doneText = e.target.value;
+    if (hook === "note-text" && S.noteEdit) {
+      S.noteEdit.text = e.target.value;
+      syncNoteEditor();
       return;
     }
     if (e.target.matches && e.target.matches("[data-rl=base-input]")) {
@@ -3500,9 +3720,9 @@
       changeBase();
       return;
     }
-    if (typing && e.key === "Enter" && e.target.matches("[data-rl=done-note]")) {
+    if (typing && (e.ctrlKey || e.metaKey) && e.key === "Enter" && e.target.matches("[data-rl=note-text]")) {
       e.preventDefault();
-      markDone();
+      saveNote();
       return;
     }
     if (typing && e.key === "Enter" && e.target.dataset.rl in ENTER) {

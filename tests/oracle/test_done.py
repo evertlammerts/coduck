@@ -1,4 +1,4 @@
-"""Rules 34 to 36: an approval leaves the review open, Done ends it, and redline does not merge."""
+"""Rules 35, 36 and 56: Done ends a review and takes no note, and redline does not merge."""
 
 import json
 import time
@@ -8,8 +8,6 @@ import gitfixtures as g
 from conftest import AGENT, REVIEWER, Server, side_trailers
 
 TROUBLESHOOTING = (21, 22)
-HOUR = 3600
-NOTE = "Landed upstream in owner/demo#7."
 SUGGESTION = "Shorter:\n\n```suggestion\nIt says why and exits with status 1.\n```"
 
 
@@ -22,11 +20,6 @@ def version(repo, number: int = 1) -> str:
     return g.commit_of(repo.root, f"refs/redline/{number}")
 
 
-def acted(repo, number: int = 1) -> int:
-    """The committer time of the review ref's newest commit."""
-    return g.committer_time(repo.root, f"refs/redline/{number}")
-
-
 def lines(items: list[str]) -> str:
     return "".join(f"{item}\n" for item in items)
 
@@ -36,80 +29,19 @@ def outside(repo) -> dict[str, str]:
     return {name: sha for name, sha in g.refs(repo.root).items() if not name.startswith("refs/redline/")}
 
 
-def test_listing_says_while_a_review_is_approved(repo, redline, server, note):
-    g.restamp(repo.worktree, int(time.time()) - HOUR)
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    fresh = entry(server, repo)
-
-    server.post_all(repo.name, 1, "approve").expect_ok()
-    approved = entry(server, repo)
-    server.act_ok(repo.name, 1, "direct", "reply", thread="conversation", body="A thought, with no verdict.")
-    server.act_ok(repo.name, 1, "scratch", "reply", thread="conversation", body="A draft, with no verdict.")
-    after_words_of_evert_s = entry(server, repo)
-    server.post_all(repo.name, 1, "comment", "One more thing.").expect_ok()
-    commented = entry(server, repo)
-    server.post_all(repo.name, 1, "approve").expect_ok()
-    approved_again = entry(server, repo)
-    server.done(repo.name, 1).expect_ok()
-    done = entry(server, repo)
-
-    assert fresh["approved"] is False
-    assert (approved["approved"], approved["turn"]) == (True, "agent")
-    assert (after_words_of_evert_s["approved"], after_words_of_evert_s["turn"]) == (True, "you")
-    assert commented["approved"] is False
-    assert approved_again["approved"] is True
-    assert (done["approved"], done["turn"]) == (False, None)
-
-
-def test_agent_action_after_an_approval_ends_it(repo, redline, server, note):
-    g.restamp(repo.worktree, int(time.time()) - HOUR)
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    g.create_branch(repo.root, "stable", "main")
-
-    def approve() -> int:
-        server.post_all(repo.name, 1, "approve").expect_ok()
-        return acted(repo)
-
-    last = approve()
-    g.commit_files(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\n"}, "Add a fifth note", when=last - 5)
-    after_an_earlier_commit = entry(server, repo)["approved"]
-    g.commit_files(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\nzeta\n"}, "Add a sixth note", when=last)
-    in_the_same_second = entry(server, repo)["approved"]
-    redline.ok(repo.worktree, "project", "redline-done")
-    after_a_project_change = entry(server, repo)["approved"]
-    g.commit_files(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\nzeta\neta\n"}, "Add a seventh note", when=last + 5)
-    after_a_later_commit = entry(server, repo)["approved"]
-
-    assert (after_an_earlier_commit, in_the_same_second, after_a_project_change) == (True, True, True)
-    assert after_a_later_commit is False
-
-    ended = {}
-    g.wait_past(last + 5)
-    for what, act in (
-        ("a reply", lambda: redline.ok(repo.worktree, "reply", "conversation", note("Pushed upstream as owner/demo#7."))),
-        ("a description", lambda: redline.ok(repo.worktree, "describe", note(g.DESCRIPTION + "\nOne more paragraph.\n"))),
-        ("a base", lambda: redline.ok(repo.worktree, "base", "stable")),
-    ):
-        g.wait_past(approve())
-        act()
-        ended[what] = entry(server, repo)["approved"]
-
-    assert ended == {"a reply": False, "a description": False, "a base": False}
-
-
-def test_done_ends_the_review_and_records_note_and_span(repo, redline, server, note):
+def test_done_ends_the_review_and_records_its_span(repo, redline, server, note):
     redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
     head, start = g.head(repo.worktree), g.commit_of(repo.root, "main")
     tid = server.new_thread(repo.name, 1, path="notes.txt", side="new", lines=(4, 4), commit=head, body="A fourth note.")
     before, version_before = server.review(repo.name, 1), version(repo)
     started = int(time.time())
 
-    marked = server.done(repo.name, 1, NOTE)
+    marked = server.done(repo.name, 1)
 
     assert marked.status == 200, marked.body
     assert marked.json == {"version": version(repo)}
     record = g.read_review(repo.root, 1).review
-    assert record == before["review"] | {"state": "done", "finished": record["finished"], "note": NOTE, "doneBase": start, "doneHead": head}
+    assert record == before["review"] | {"state": "done", "finished": record["finished"], "doneBase": start, "doneHead": head}
     assert started <= datetime.fromisoformat(record["finished"]).timestamp() <= time.time()
     commit = g.commit_info(repo.root, "refs/redline/1")
     assert (commit.parents, commit.author_name, commit.message) == ([version_before], REVIEWER, f"done by {REVIEWER}\n\nHead: {head}\nMerge-Base: {start}\n" + lines(side_trailers("reviewer")))
@@ -127,13 +59,14 @@ def test_done_ends_the_review_and_records_note_and_span(repo, redline, server, n
         assert view["files"] == before["files"]
         assert [c["sha"] for c in view["commits"]] == [head]
         assert [t["position"] for t in view["threads"] if t["id"] == tid] == [{"startLine": 4, "endLine": 4}]
-        assert {k: listed[k] for k in ("state", "note", "finished", "head", "turn", "approved")} == {
+        assert "note" not in listed
+        assert {k: listed[k] for k in ("state", "finished", "head", "status", "new", "newSince")} == {
             "state": "done",
-            "note": NOTE,
             "finished": record["finished"],
             "head": head,
-            "turn": None,
-            "approved": False,
+            "status": None,
+            "new": [],
+            "newSince": None,
         }
     shown = server.get(f"/api/reviews/{repo.name}/1/file?path=notes.txt")
     assert shown.status == 200, shown.body
@@ -146,7 +79,7 @@ def test_done_is_refused_while_drafts_exist(repo, redline, server, note):
     draft = server.act_ok(repo.name, 1, "scratch", "reply", thread="conversation", body="Not posted yet.").json["id"]
     refs_before = g.refs(repo.root)
 
-    by_the_page = server.done(repo.name, 1, NOTE)
+    by_the_page = server.done(repo.name, 1)
     by_the_command = redline(repo.worktree, "done")
 
     assert by_the_page.status == 409, by_the_page.body
@@ -157,7 +90,7 @@ def test_done_is_refused_while_drafts_exist(repo, redline, server, note):
     assert [d["id"] for d in server.drafts(repo.name, 1)] == [draft]
 
     server.delete(f"/api/reviews/{repo.name}/1/drafts/{draft}").expect_ok()
-    marked = server.done(repo.name, 1, NOTE)
+    marked = server.done(repo.name, 1)
 
     assert marked.status == 200, marked.body
     assert g.read_review(repo.root, 1).review["state"] == "done"
@@ -190,7 +123,7 @@ def test_done_review_takes_messages_only_and_frees_its_branch(repo, redline, ser
     tid = server.new_thread(repo.name, 1, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body=SUGGESTION)
     server.act_ok(repo.name, 1, "direct", "edit", path="notes.txt", commit=head, text=g.NOTES_ON_BRANCH + "epsilon\n")
     (edit,) = g.read_review(repo.root, 1).edits
-    server.done(repo.name, 1, NOTE).expect_ok()
+    server.done(repo.name, 1).expect_ok()
     worktree = repo.worktree
 
     in_the_thread = server.act(repo.name, 1, "direct", "reply", thread=tid, body="A late thought.")
@@ -216,7 +149,7 @@ def test_done_review_takes_messages_only_and_frees_its_branch(repo, redline, ser
         "draft": server.act(repo.name, 1, "scratch", "reply", thread="conversation", body="A draft, too late."),
         "post": server.post_all(repo.name, 1, "approve", summary="Too late."),
         "base": server.post(f"/api/reviews/{repo.name}/1/base", {"base": "stable"}),
-        "done": server.done(repo.name, 1, "Again."),
+        "done": server.done(repo.name, 1),
     }
     by_the_command = {
         "describe": redline(worktree, "describe", "-r", "1", note("# Too late\n")),
@@ -242,69 +175,30 @@ def test_done_review_takes_messages_only_and_frees_its_branch(repo, redline, ser
     assert json.loads(redline.ok(worktree, "show", "-j").out)["review"]["title"] == "The same branch, reviewed again"
 
 
-def test_wait_returns_on_done_with_the_note(repo, redline, server, note):
+def test_wait_returns_on_done(repo, redline, server, note):
     second = g.branch_worktree(repo, "second", {"extra.txt": "extra\n"}, "Add an unrelated file")
     redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
     redline.ok(second, "open", note("# Add an unrelated file\n"))
     waiting = [redline.spawn(path, "wait", "-r", n, "-s", redline.version(path), "-t", "30") for n, path in ((1, repo.worktree), (2, second))]
 
-    server.done(repo.name, 1, NOTE).expect_ok()
+    server.done(repo.name, 1).expect_ok()
     server.done(repo.name, 2).expect_ok()
     woke = [redline.finish(proc, timeout=20) for proc in waiting]
 
     assert [w.status for w in woke] == [0, 0], [w.err for w in woke]
-    assert "the review is done" in woke[0].out
-    assert NOTE in woke[0].out
-    assert "the review is done" in woke[1].out
+    assert ["  the review is done now" in w.out.splitlines() for w in woke] == [True, True]
 
 
 def test_a_done_by_the_command_wakes_a_waiter_of_the_same_name(repo, redline, note):
     redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
     waiting = redline.spawn(repo.worktree, "wait", "-r", "1", "-s", redline.version(repo.worktree), "-t", "30")
 
-    redline.ok(repo.worktree, "done", note(NOTE))
+    redline.ok(repo.worktree, "done")
     woke = redline.finish(waiting, timeout=20)
 
     assert woke.status == 0, woke.err
     assert f"done by {AGENT}" in woke.out
     assert "the review is done" in woke.out
-    assert NOTE in woke.out
-
-
-def test_a_note_of_more_than_one_line_or_200_characters_is_refused(repo, redline, server, note):
-    branches = [g.branch_worktree(repo, name, {f"{name}.txt": f"{name}\n"}, f"Add {name}") for name in ("second", "third")]
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    for path in branches:
-        redline.ok(path, "open", note(f"# Add {path.name}\n"))
-    refs_before = g.refs(repo.root, "refs/redline/")
-    longer = "x" * 201
-    not_notes = [
-        {"note": "Landed.\nAnd more."},
-        {"note": "Landed.\rAnd more."},
-        {"note": longer},
-        {"note": 7},
-        {"note": ["Landed."]},
-        {},
-        {"note": None, "force": True},
-        [],
-    ]
-
-    by_the_page = [server.post(f"/api/reviews/{repo.name}/1/done", body).status for body in not_notes]
-    by_the_command = [redline(repo.worktree, "done", note(text)).status for text in ("Landed.\nAnd more.\n", longer + "\n")]
-
-    assert by_the_page == [400] * len(not_notes)
-    assert by_the_command == [1, 1]
-    assert g.refs(repo.root, "refs/redline/") == refs_before
-
-    longest = server.done(repo.name, 1, "  " + "x" * 200 + "  ")
-    blank_by_the_page = server.done(repo.name, 2, " \t ")
-    blank_by_the_command = redline(branches[1], "done", note("\n"))
-
-    assert [longest.status, blank_by_the_page.status, blank_by_the_command.status] == [200, 200, 0]
-    records = [g.read_review(repo.root, n).review for n in (1, 2, 3)]
-    assert [r["state"] for r in records] == ["done"] * 3
-    assert [r.get("note") for r in records] == ["x" * 200, None, None]
-    assert ["note" in r for r in records] == [True, False, False]
 
 
 def test_done_after_the_branch_landed_keeps_the_span_last_reviewed(repo, redline, server, note):
@@ -322,7 +216,7 @@ def test_done_after_the_branch_landed_keeps_the_span_last_reviewed(repo, redline
     g.git(repo.root, "config", "trailer.separators", "=")
     g.git(repo.root, "config", "trailer.head.key", "Kopf")
 
-    marked = server.done(repo.name, 1, f"Merged into main as {landed}.")
+    marked = server.done(repo.name, 1)
 
     g.forget_setting(repo.root, "trailer.separators")
     g.forget_setting(repo.root, "trailer.head.key")
@@ -356,7 +250,7 @@ def test_done_after_the_branch_is_gone_keeps_the_span_last_reviewed(repo, redlin
     assert (g.has_object(repo.root, head), g.has_object(repo.root, pruned)) == (True, False)
     assert [g.trailers(repo.root, f"refs/redline/{n}") for n in (1, 2)] == [side_trailers("reviewer")] * 2
 
-    marked = [server.done(repo.name, n, "Dropped.") for n in (1, 2)]
+    marked = [server.done(repo.name, n) for n in (1, 2)]
 
     assert [m.status for m in marked] == [200, 200], [m.body for m in marked]
     kept, gone = (g.read_review(repo.root, n).review for n in (1, 2))
@@ -370,32 +264,22 @@ def test_done_after_the_branch_is_gone_keeps_the_span_last_reviewed(repo, redlin
     assert (nothing["head"], nothing["mergeBase"], nothing["files"]) == (None, None, [])
 
 
-def test_command_done_takes_an_optional_note_file(repo, redline, server, note):
-    branches = [g.branch_worktree(repo, name, {f"{name}.txt": f"{name}\n"}, f"Add {name}") for name in ("second", "third")]
+def test_command_done_ends_the_review(repo, redline, server, note):
+    second = g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add second")
     redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    for path in branches:
-        redline.ok(path, "open", note(f"# Add {path.name}\n"))
+    redline.ok(second, "open", note("# Add second\n"))
 
-    without = redline(repo.worktree, "done")
-    from_a_file = redline(branches[0], "done", note("Merged into main as 1a2b3c4.\n"))
-    from_standard_input = redline(branches[1], "done", "-", input="Dropped: superseded by review 2.\n")
+    marked = [redline(repo.worktree, "done"), redline(second, "done", "-r", "2")]
 
-    assert [r.status for r in (without, from_a_file, from_standard_input)] == [0, 0, 0], [r.err for r in (without, from_a_file, from_standard_input)]
-    assert [r.out for r in (without, from_a_file, from_standard_input)] == [f"review {n} is done\n" for n in (1, 2, 3)]
-    records = [g.read_review(repo.root, n).review for n in (1, 2, 3)]
-    assert [r["state"] for r in records] == ["done"] * 3
-    assert [r.get("note") for r in records] == [None, "Merged into main as 1a2b3c4.", "Dropped: superseded by review 2."]
-    assert [g.commit_info(repo.root, f"refs/redline/{n}").author_name for n in (1, 2, 3)] == [AGENT] * 3
-    shown = redline.ok(branches[0], "show", "-r", "2").out.splitlines()
-    assert ", done, opened by" in shown[1]
-    assert "note: Merged into main as 1a2b3c4." in shown
+    assert [(r.status, r.out) for r in marked] == [(0, "review 1 is done\n"), (0, "review 2 is done\n")], [r.err for r in marked]
+    assert [g.read_review(repo.root, n).review["state"] for n in (1, 2)] == ["done"] * 2
+    assert [g.commit_info(repo.root, f"refs/redline/{n}").author_name for n in (1, 2)] == [AGENT] * 2
+    assert ", done, opened by" in redline.ok(second, "show", "-r", "2").out.splitlines()[1]
 
     again = redline(repo.worktree, "done", "-r", "1")
-    two_files = redline(repo.worktree, "done", "-r", "1", note("One."), note("Two."))
 
     assert again.status == 1
     assert again.err.strip()
-    assert two_files.status == 2
 
 
 def test_the_server_does_not_merge(repo, redline, server, note):
@@ -440,7 +324,7 @@ def test_the_server_does_not_merge(repo, redline, server, note):
         "base by the page": lambda: server.post(f"{path}/base", {"base": "main"}).expect_ok(),
         "project by the command": lambda: redline.ok(worktree, "project", "redline-done"),
         "project by the page": lambda: server.post(f"{path}/project", {"project": None}).expect_ok(),
-        "done by the page": lambda: server.done(repo.name, 1, "Landed elsewhere.").expect_ok(),
+        "done by the page": lambda: server.done(repo.name, 1).expect_ok(),
         "a message after done": lambda: server.act_ok(repo.name, 1, "direct", "reply", thread="conversation", body="Thanks."),
         "another open": lambda: redline.ok(other, "open", note("# Add an unrelated file\n")),
         "done by the command": lambda: redline.ok(other, "done"),
@@ -483,10 +367,10 @@ def test_reviews_merged_or_closed_before_are_migrated_and_keep_their_span(repo, 
     entries = {n: entry(server, repo, n) for n in worktrees}
     views = {n: server.review(repo.name, n) for n in worktrees}
 
-    assert {n: (e["state"], e["turn"], e["approved"], e["head"]) for n, e in entries.items()} == {
-        1: ("merged", None, False, heads[1]),
-        2: ("closed", None, False, heads[2]),
-        3: ("closed", None, False, heads[3]),
+    assert {n: (e["state"], e["status"], e["new"], e["head"]) for n, e in entries.items()} == {
+        1: ("merged", None, [], heads[1]),
+        2: ("closed", None, [], heads[2]),
+        3: ("closed", None, [], heads[3]),
     }
     for n in (1, 2, 3):
         assert (views[n]["head"], views[n]["mergeBase"]) == (heads[n], start)
@@ -508,7 +392,7 @@ def test_reviews_merged_or_closed_before_are_migrated_and_keep_their_span(repo, 
         refused = [
             server.act(repo.name, n, "direct", "describe", text="# Too late\n").status,
             server.act(repo.name, n, "direct", "resolve", thread=threads[n]).status,
-            server.done(repo.name, n, "Done after all.").status,
+            server.done(repo.name, n).status,
             redline(path, "done", "-r", n).status,
             redline(path, "describe", "-r", n, note("# Too late\n")).status,
         ]

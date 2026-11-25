@@ -9,14 +9,14 @@ after the reviewed tree is committed.
 1. Tag the reviewed commit, in `~/projects/redline`. Tags are signed here, and a signed tag needs a message:
 
    ```sh
-   git tag -m "redline 0.10.0" v0.10.0
+   git tag -m "redline 0.11.0" v0.11.0
    ```
 
 2. Install the command from the tag. uv builds it from the tagged commit, not from the files in the checkout, and
    links it as `~/.local/bin/redline`:
 
    ```sh
-   uv tool install -p 3.12 "git+file://$HOME/projects/redline@v0.10.0"
+   uv tool install -p 3.12 "git+file://$HOME/projects/redline@v0.11.0"
    ```
 
    `redline -h` then lists the commands, `bundle` among them.
@@ -56,7 +56,7 @@ after the reviewed tree is committed.
 ## Upgrade
 
 1. Set `version` in `pyproject.toml` to the new version and commit that, then tag the commit, for example
-   `git tag -m "redline 0.8.1" v0.8.1`.
+   `git tag -m "redline X.Y.Z" vX.Y.Z`, with the new version in place of `X.Y.Z`.
 2. Stop the server, so that no server of the older version writes into a review of the new format while the
    reviews are migrated. The systemctl line passes the same long option as in the first install:
 
@@ -67,7 +67,7 @@ after the reviewed tree is committed.
 3. Install from the new tag; uv replaces the installed tool:
 
    ```sh
-   uv tool install -p 3.12 "git+file://$HOME/projects/redline@v0.8.1"
+   uv tool install -p 3.12 "git+file://$HOME/projects/redline@vX.Y.Z"
    ```
 
 4. Bring the reviews of every registered repo to the format of the new version. Until this has run, the new

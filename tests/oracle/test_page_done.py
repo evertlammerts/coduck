@@ -1,5 +1,5 @@
-"""Rules 34, 35 and 48 in the page: an approved review's row, Done with its note and the links in it, and the
-list's section of finished reviews, driven through the page's data-rl test hooks."""
+"""Rules 35 and 56 in the page: Done, which takes no note, and the list's section of finished reviews, driven through
+the page's data-rl test hooks."""
 
 import time
 from datetime import UTC, datetime
@@ -12,7 +12,6 @@ import gitfixtures as g
 
 HOUR = 3600
 DAY = 24 * HOUR
-NOTE = "Landed upstream in owner/demo#7."
 REVIEWS = "(rows) => rows.map((row) => row.dataset.review)"
 
 expect.set_options(timeout=10_000)
@@ -55,38 +54,12 @@ def finished_at(repo, number: int, when: int) -> None:
     g.rewrite_review(repo.root, number, g.read_review(repo.root, number).review | {"finished": stamp})
 
 
-def test_row_shows_an_approved_review(repo, redline, server, note, page):
-    g.restamp(repo.worktree, int(time.time()) - HOUR)
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    second = g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add second")
-    g.restamp(second, int(time.time()) - HOUR)
-    redline.ok(second, "open", note("# Add second\n"))
-    server.post_all(repo.name, 1, "approve").expect_ok()
-    g.wait_past(g.committer_time(repo.root, "refs/redline/1"))
-    server.post_all(repo.name, 2, "comment", "Over to you.").expect_ok()
-
-    page.goto(server.url("/"))
-
-    expect_rows(section(page, "agent"), ["demo/2", "demo/1"])
-    expect(row(page, "demo/1").locator("[data-rl=approved]")).to_have_text("Approved")
-    expect(row(page, "demo/2").locator("[data-rl=approved]")).to_have_count(0)
-
-    g.wait_past(g.committer_time(repo.root, "refs/redline/1"))
-    redline.ok(repo.worktree, "reply", "conversation", note("Pushed upstream as owner/demo#7."))
-    expect(page.locator("[data-rl=list-changed]")).to_be_visible()
-    page.locator("[data-rl=list-show]").click()
-
-    expect_rows(section(page, "you"), ["demo/1"])
-    expect(row(page, "demo/1").locator("[data-rl=approved]")).to_have_count(0)
-
-
-def test_page_marks_a_review_done_with_a_note(repo, redline, server, note, page):
+def test_page_marks_a_review_done(repo, redline, server, note, page):
     redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
     server.act_ok(repo.name, 1, "direct", "edit", path="notes.txt", commit=g.head(repo.worktree), text=g.NOTES_ON_BRANCH + "epsilon\n")
     draft = server.act_ok(repo.name, 1, "scratch", "reply", thread="conversation", body="Not posted yet.").json["id"]
     page.goto(server.url(f"/r/{repo.name}/1"))
     done = page.locator("[data-rl=done]")
-    field = page.locator("[data-rl=done-note]")
 
     expect(page.locator("[data-rl=merge], [data-rl=close]")).to_have_count(0)
     expect(done).to_be_disabled()
@@ -100,24 +73,15 @@ def test_page_marks_a_review_done_with_a_note(repo, redline, server, note, page)
 
     expect(page.locator("[data-rl=done-pending]")).to_contain_text("1 pending edit")
     expect(page.locator("[data-rl=done-pending]")).to_contain_text("never be taken in")
+    expect(page.locator("[role=dialog] input, [role=dialog] textarea")).to_have_count(0)
 
-    field.fill("x" * 201)
-    page.locator("[data-rl=done-confirm]").click()
-
-    expect(page.locator("[data-rl=done-error]")).to_be_visible()
-    expect(field).to_have_value("x" * 201)
-    assert g.read_review(repo.root, 1).review["state"] == "open"
-
-    field.fill(NOTE)
     page.locator("[data-rl=done-confirm]").click()
 
     expect(page.locator(".prhead .state")).to_have_text("Done")
-    expect(page.locator("[data-rl=finish] [data-rl=note]")).to_have_text(NOTE)
     expect(page.locator("[data-rl=finished]")).to_contain_text("messages post at once")
     expect(done).to_have_count(0)
-    expect(field).to_have_count(0)
     review = g.read_review(repo.root, 1)
-    assert (review.review["state"], review.review["note"]) == ("done", NOTE)
+    assert (review.review["state"], "note" in review.review) == ("done", False)
     assert [e["state"] for e in review.edits.values()] == ["pending"]
 
 
@@ -128,11 +92,11 @@ def test_list_shows_done_reviews_in_their_section(repo, redline, server, note, p
         path = g.branch_worktree(repo, name, {f"{name}.txt": f"{name}\n"}, f"Add {name}")
         redline.ok(path, "open", note(f"# Add {name}\n"))
     start = g.commit_of(repo.root, "main")
-    server.done(repo.name, 2, NOTE).expect_ok()
+    server.done(repo.name, 2).expect_ok()
     server.done(repo.name, 3).expect_ok()
     g.finished_before(repo.root, 4, "merged", mergeCommit=g.land(repo, "fourth"), mergedBase=start, mergedHead=g.commit_of(repo.root, "fourth"))
     g.finished_before(repo.root, 5, "closed", closedBase=start, closedHead=g.commit_of(repo.root, "fifth"))
-    server.done(repo.name, 6, "Dropped long ago.").expect_ok()
+    server.done(repo.name, 6).expect_ok()
     for number, days in ((2, 1), (3, 2), (4, 3), (5, 4), (6, 20)):
         finished_at(repo, number, now - days * DAY)
     done = section(page, "done")
@@ -140,12 +104,10 @@ def test_list_shows_done_reviews_in_their_section(repo, redline, server, note, p
     page.goto(server.url("/"))
 
     expect_rows(done, ["demo/2", "demo/3", "demo/4", "demo/5"])
-    assert page.locator("[data-rl=section]").evaluate_all("(found) => found.map((s) => s.dataset.section)") == ["you", "agent", "done"]
-    expect(done).to_contain_text("Recently done")
+    assert page.locator("[data-rl=section]").evaluate_all("(found) => found.map((s) => s.dataset.section)") == ["open", "ready", "done"]
+    expect(done.locator("h2")).to_contain_text("Done")
     expect(row(page, "demo/2")).to_contain_text("Done")
-    expect(row(page, "demo/2").locator("[data-rl=note]")).to_have_text(NOTE)
     expect(row(page, "demo/3")).to_contain_text("Done")
-    expect(row(page, "demo/3").locator("[data-rl=note]")).to_have_count(0)
     expect(row(page, "demo/4")).to_contain_text("Merged")
     expect(row(page, "demo/5")).to_contain_text("Closed")
 
@@ -232,18 +194,16 @@ def test_done_waits_for_a_save_on_its_way_and_asks_again(repo, redline, server, 
     expect(page.locator(".prhead .state")).to_have_text("Done")
 
 
-def test_the_done_dialog_keeps_its_note_when_the_review_is_finished_elsewhere(repo, redline, server, note, page):
+def test_the_done_dialog_says_when_the_review_is_finished_elsewhere(repo, redline, server, note, page):
     redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
     page.goto(server.url(f"/r/{repo.name}/1"))
     page.locator("[data-rl=done]").click()
-    page.locator("[data-rl=done-note]").fill("Typed here and not sent.")
 
-    server.done(repo.name, 1, NOTE).expect_ok()
+    server.done(repo.name, 1).expect_ok()
 
     expect(page.locator("[data-rl=done-finished]")).to_be_visible()
-    expect(page.locator("[data-rl=done-note]")).to_have_value("Typed here and not sent.")
     expect(page.locator("[data-rl=done-confirm]")).to_be_disabled()
-    assert g.read_review(repo.root, 1).review["note"] == NOTE
+    assert g.read_review(repo.root, 1).review["state"] == "done"
 
 
 def test_a_done_or_a_change_of_base_refused_after_its_dialog_closed_says_why(repo, redline, server, note, page):
@@ -253,17 +213,18 @@ def test_a_done_or_a_change_of_base_refused_after_its_dialog_closed_says_why(rep
     toast = page.locator("#toast")
 
     for path, opening, field, value, confirm in (
-        ("**/done", "[data-rl=done]", "[data-rl=done-note]", NOTE, "[data-rl=done-confirm]"),
+        ("**/done", "[data-rl=done]", None, None, "[data-rl=done-confirm]"),
         ("**/base", "[data-rl=change-base]", "[data-rl=base-input]", "stable", "[data-rl=base-confirm]"),
     ):
         held = Held(page, path)
         page.locator(opening).click()
-        page.locator(field).fill(value)
+        if field is not None:
+            page.locator(field).fill(value)
         page.locator(confirm).click()
         pumped(page, lambda held=held: held.routes)
         page.keyboard.press("Escape")
 
-        expect(page.locator(field)).to_have_count(0)
+        expect(page.locator(confirm)).to_have_count(0)
 
         held.routes[0].fulfill(status=409, content_type="application/json", body=f'{{"error": "Refused for the test at {path}."}}')
 
@@ -295,7 +256,6 @@ def test_a_done_whose_refresh_fails_shows_the_review_finished_and_says_so(repo, 
     page.route("**/done", done_lands)
     page.route(f"**/api/reviews/{repo.name}/1/version", refreshes_fail_after_it)
     page.locator("[data-rl=done]").click()
-    page.locator("[data-rl=done-note]").fill(NOTE)
     page.locator("[data-rl=done-confirm]").click()
 
     expect(page.locator("#toast")).to_contain_text("could not refresh: down for a moment")
@@ -367,80 +327,3 @@ def test_post_all_and_change_base_dialogs_take_nothing_once_the_review_is_finish
     expect(page.locator("[data-rl=base-input]")).to_have_value("stable")
     assert [g.read_review(repo.root, n).review["state"] for n in (1, 2)] == ["done", "done"]
     assert "conversation" not in g.read_review(repo.root, 1).threads
-
-
-LINKED_NOTE = "Landed in owner/demo#7, its run at https://example.invalid/runs/42."
-LINKS = "(found) => found.map((a) => [a.textContent, a.getAttribute('href'), a.target])"
-
-
-def nowhere_else(page, server) -> None:
-    """Answers every request for another site in the page's browser with a page of its own, so a link opens without
-    the network."""
-    page.context.route(lambda url: not url.startswith(server.url("/")), lambda route: route.fulfill(status=200, content_type="text/plain", body="another site"))
-
-
-def opened_by(page, link) -> str:
-    """The address of the tab that a click on the link opens."""
-    with page.context.expect_page() as opened:
-        link.click()
-    opened.value.wait_for_load_state()
-    return opened.value.url
-
-
-def test_a_done_note_links_the_pull_request_it_names(repo, redline, server, note, page):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    server.done(repo.name, 1, LINKED_NOTE).expect_ok()
-    nowhere_else(page, server)
-    expected = [["owner/demo#7", "https://github.com/owner/demo/issues/7", "_blank"], ["https://example.invalid/runs/42", "https://example.invalid/runs/42", "_blank"]]
-    on_row = row(page, "demo/1").locator("[data-rl=note]")
-
-    page.goto(server.url("/"))
-
-    expect(on_row).to_have_text(LINKED_NOTE)
-    assert on_row.locator("a").evaluate_all(LINKS) == expected
-    assert opened_by(page, on_row.locator("a").first) == "https://github.com/owner/demo/issues/7"
-    page.wait_for_timeout(500)
-    assert page.url == server.url("/")
-    expect(row(page, "demo/1")).to_be_visible()
-
-    page.goto(server.url(f"/r/{repo.name}/1"))
-    in_review = page.locator("[data-rl=finish] [data-rl=note]")
-
-    expect(in_review).to_have_text(LINKED_NOTE)
-    assert in_review.locator("a").evaluate_all(LINKS) == expected
-    assert opened_by(page, in_review.locator("a").last) == "https://example.invalid/runs/42"
-    assert page.url == server.url(f"/r/{repo.name}/1")
-
-
-def test_a_done_note_with_markup_stays_text(repo, redline, server, note, page):
-    marked = """<b>"Tom & Jerry's"</b> landed in owner/demo#7 &amp; <i>more"""
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    server.done(repo.name, 1, marked).expect_ok()
-    on_row = row(page, "demo/1").locator("[data-rl=note]")
-    in_review = page.locator("[data-rl=finish] [data-rl=note]")
-
-    page.goto(server.url("/"))
-
-    expect(on_row).to_have_text(marked)
-    assert on_row.locator("a").evaluate_all(LINKS) == [["owner/demo#7", "https://github.com/owner/demo/issues/7", "_blank"]]
-    expect(on_row.locator("b, i")).to_have_count(0)
-
-    page.goto(server.url(f"/r/{repo.name}/1"))
-
-    expect(in_review).to_have_text(marked)
-    assert in_review.locator("a").evaluate_all(LINKS) == [["owner/demo#7", "https://github.com/owner/demo/issues/7", "_blank"]]
-    expect(in_review.locator("b, i")).to_have_count(0)
-
-
-def test_a_done_note_links_whole_addresses(repo, redline, server, note, page):
-    wrapped = "https://example.invalid/Change_(review)"
-    named = "https://example.invalid/review/O'Reilly"
-    whole = f"See {wrapped}, ({wrapped}) and {named}, then {wrapped}."
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    server.done(repo.name, 1, whole).expect_ok()
-    on_row = row(page, "demo/1").locator("[data-rl=note]")
-
-    page.goto(server.url("/"))
-
-    expect(on_row).to_have_text(whole)
-    assert [href for _, href, _ in on_row.locator("a").evaluate_all(LINKS)] == [wrapped, wrapped, named, wrapped]

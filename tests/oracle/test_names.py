@@ -6,7 +6,7 @@ import itertools
 import json
 import re
 import time
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 import gitfixtures as g
@@ -51,13 +51,17 @@ def listed(server, repo, number: int = 1) -> dict:
     return found
 
 
-def turn(entry: dict) -> tuple[str | None, list[str] | None]:
-    return entry["turn"], entry.get("reasons")
+def state(entry: dict) -> tuple[str | None, list[str]]:
+    """The entry's state and what is new in it for the reviewer."""
+    return entry["status"], entry["new"]
 
 
-def said_at(repo, thread: str, body: str) -> datetime:
-    (found,) = [e["at"] for e in g.read_review(repo.root, 1).threads[thread] if e["type"] == "message" and e["body"] == body]
-    return datetime.fromisoformat(found)
+def since(entry: dict) -> datetime:
+    return datetime.fromisoformat(entry["newSince"])
+
+
+def second(when: int) -> datetime:
+    return datetime.fromtimestamp(when, UTC)
 
 
 def news(server, repo, **seen: str) -> dict:
@@ -107,7 +111,7 @@ def test_a_command_writes_under_the_name_it_is_given(repo, redline, server, note
         ("resolve", repo.worktree, (*AS_SESSION, "resolve", tid)),
         ("reopen", outside, (*AS_SESSION, "reopen", *named, tid)),
         ("pull", outside, ("-C", repo.worktree, *AS_SESSION, "pull")),
-        ("done", outside, (*AS_SESSION, "done", *named, note("Dropped, as asked.\n"))),
+        ("done", outside, (*AS_SESSION, "done", *named)),
     ]
 
     made = []
@@ -125,7 +129,7 @@ def test_a_command_writes_under_the_name_it_is_given(repo, redline, server, note
     assert g.commit_info(repo.root, "refs/redline/1").author_name == AGENT
     review = g.read_review(repo.root, 1)
     assert review.review["author"] == SESSION
-    assert (review.review["state"], review.review["note"], review.review["base"], review.review["project"]) == ("done", "Dropped, as asked.", "refs/heads/stable", "redline-names")
+    assert (review.review["state"], review.review["base"], review.review["project"]) == ("done", "refs/heads/stable", "redline-names")
     question = review.thread_with("A question asked from elsewhere.")
     assert [(e["type"], e["author"]) for e in review.threads[question]] == [("open", SESSION), ("message", SESSION)]
     assert [(e["type"], e["author"]) for e in review.threads[tid]] == [("open", REVIEWER), ("message", REVIEWER), ("resolve", SESSION), ("reopen", SESSION)]
@@ -161,12 +165,12 @@ def test_wait_and_show_count_the_given_name_as_the_caller(repo, redline, server,
     assert waiting(redline, repo.worktree, *AS_SESSION) == []
 
     ending = redline.spawn(repo.worktree, *AS_SESSION, "wait", "-s", version(repo), "-t", "30")
-    redline.ok(repo.worktree, *AS_SESSION, "done", note("Dropped, as asked.\n"))
+    redline.ok(repo.worktree, *AS_SESSION, "done")
     ended = redline.finish(ending, timeout=20)
 
     assert ended.status == 0, ended.err
     assert f"done by {SESSION}" in ended.out
-    assert "the review is done now: Dropped, as asked." in ended.out
+    assert "  the review is done now" in ended.out.splitlines()
 
 
 def test_another_agents_write_is_news(repo, redline, server, note, tmp_path):
@@ -284,47 +288,48 @@ def test_a_given_name_changes_nothing_for_a_command_that_writes_nothing(repo, re
     assert g.refs(repo.root) == refs_before
 
 
-def test_turn_counts_every_name_but_the_reviewers_as_the_agent(repo, redline, server, note):
+def test_what_is_new_counts_every_name_but_the_reviewers_as_the_author(repo, redline, server, note):
     g.restamp(repo.worktree, int(time.time()) - HOUR)
     redline.ok(repo.worktree, *AS_SESSION, "open", note(g.DESCRIPTION))
     g.create_branch(repo.root, "stable", "main")
     tid = server.new_thread(repo.name, 1, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=g.head(repo.worktree), body="Say which status.")
 
-    assert turn(listed(server, repo)) == ("agent", None)
+    assert state(listed(server, repo)) == ("needs-input", [])
 
     redline.ok(repo.worktree, *AS_OTHER, "reply", tid, note("It exits with 1."))
+    answered_at = acted(repo)
     answered = listed(server, repo)
 
-    assert turn(answered) == ("you", ["reply"])
-    assert datetime.fromisoformat(answered["waitingSince"]) == said_at(repo, tid, "It exits with 1.")
+    assert state(answered) == ("needs-input", ["messages"])
+    assert since(answered) == second(answered_at)
 
     server.act_ok(repo.name, 1, "direct", "reply", thread=tid, body="Say so in the guide.")
     redline.ok(repo.worktree, *AS_SESSION, "reply", tid, note("The guide says so now."))
+    first_answer_at = acted(repo)
     redline.ok(repo.worktree, *AS_OTHER, "reply", tid, note("And so does the help."))
     answered_by_two = listed(server, repo)
 
-    assert turn(answered_by_two) == ("you", ["reply"])
-    assert datetime.fromisoformat(answered_by_two["waitingSince"]) == said_at(repo, tid, "The guide says so now.")
+    assert state(answered_by_two) == ("needs-input", ["messages"])
+    assert since(answered_by_two) == second(first_answer_at)
 
     server.act_ok(repo.name, 1, "direct", "resolve", thread=tid)
-    resolved = turn(listed(server, repo))
+    resolved = state(listed(server, repo))
     redline.ok(repo.worktree, *AS_OTHER, "describe", note(g.DESCRIPTION + "\nOne more paragraph.\n"))
-    described = turn(listed(server, repo))
+    described = state(listed(server, repo))
     server.act_ok(repo.name, 1, "direct", "reply", thread="conversation", body="Review it against stable.")
     redline.ok(repo.worktree, *AS_SESSION, "base", "stable")
-    rebased = turn(listed(server, repo))
+    rebased = state(listed(server, repo))
 
-    assert resolved == ("agent", None)
-    assert described == rebased == ("you", ["updated"])
+    assert resolved == ("needs-input", [])
+    assert described == rebased == ("needs-input", ["updated"])
 
     server.post_all(repo.name, 1, "approve").expect_ok()
-    approved = listed(server, repo)
-    g.wait_past(acted(repo))
+    approved = state(listed(server, repo))
     redline.ok(repo.worktree, *AS_OTHER, "reply", "conversation", note("Pushed upstream as owner/demo#7."))
-    after_another_name = listed(server, repo)
+    after_another_name = state(listed(server, repo))
 
-    assert (turn(approved), approved["approved"]) == (("agent", None), True)
-    assert (turn(after_another_name), after_another_name["approved"]) == (("you", ["reply"]), False)
+    assert approved == ("approved", [])
+    assert after_another_name == ("needs-input", ["messages"])
 
 
 def test_news_counts_every_name_but_the_reviewers(repo, redline, server, note):
@@ -346,7 +351,7 @@ def test_news_counts_every_name_but_the_reviewers(repo, redline, server, note):
     assert "agent" not in view
 
 
-def test_a_repo_without_the_webusers_name_still_lists_its_turns_and_news(repo, redline, note, tmp_path):
+def test_a_repo_without_the_webusers_name_still_lists_what_is_new_and_its_news(repo, redline, note, tmp_path):
     other = g.make_repo(tmp_path / "others", "other")
     g.forget_identity(other.root)
     names_of_the_repos = git_config({CLIUSER: AGENT})
@@ -362,12 +367,12 @@ def test_a_repo_without_the_webusers_name_still_lists_its_turns_and_news(repo, r
     client.port = int(match.group(1))
 
     answers = {name: client.get(f"/api/reviews/{name}/1/news") for name in (repo.name, "other")}
-    turns = {r["repo"]: r["turn"] for r in client.reviews()["reviews"]}
+    states = {r["repo"]: state(r) for r in client.reviews()["reviews"]}
 
     assert {name: (a.status, a.json) for name, a in answers.items()} == {repo.name: (200, {"commits": 1, "actions": 1}), "other": (200, {"commits": 1, "actions": 1})}
     assert client.get("/api/reviews/other/1").status == 409
     assert WEBUSER in client.get("/api/reviews/other/1").json["error"]
-    assert turns == {repo.name: "you", "other": "you"}
+    assert states == {repo.name: ("needs-input", ["unreviewed"]), "other": ("needs-input", ["unreviewed"])}
 
 
 def sides_of_the_last_write(repo, number: int, before: str | None) -> tuple[str | None, set]:
@@ -418,7 +423,7 @@ def test_every_write_records_its_side(repo, redline, server, note):
         (reviewer, 1, lambda: server.post(f"/api/reviews/{repo.name}/1/base", {"base": "main"}).expect_ok()),
         (agent, 1, lambda: redline.ok(repo.worktree, *AS_SESSION, "project", "redline-names")),
         (reviewer, 1, lambda: server.post(f"/api/reviews/{repo.name}/1/project", {"project": None}).expect_ok()),
-        (reviewer, 1, lambda: server.done(repo.name, 1, "Landed elsewhere.").expect_ok()),
+        (reviewer, 1, lambda: server.done(repo.name, 1).expect_ok()),
         (agent, 1, lambda: redline.ok(repo.worktree, *AS_SESSION, "reply", "-r", "1", "conversation", note("Thanks."))),
         (agent, 2, lambda: redline.ok(g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add second"), *AS_SESSION, "open", note("# Add second\n"))),
         (agent, 2, lambda: redline.ok(repo.worktree, *AS_SESSION, "done", "-r", "2")),
@@ -437,12 +442,11 @@ def test_every_write_records_its_side(repo, redline, server, note):
     assert [e for e in events if e["role"] != ("reviewer" if e["author"] == REVIEWER else "agent")] == []
 
 
-def listed_turn(server, repo, number: int = 1) -> tuple:
-    entry = listed(server, repo, number)
-    return entry["turn"], entry.get("reasons"), entry["approved"]
+def listed_state(server, repo, number: int = 1) -> tuple:
+    return state(listed(server, repo, number))
 
 
-def test_turn_and_news_read_the_side_from_the_review(repo, redline, start_server, note):
+def test_what_is_new_and_news_read_the_side_from_the_review(repo, redline, start_server, note):
     g.restamp(repo.worktree, int(time.time()) - HOUR)
     evert = start_server()
     redline.ok(repo.worktree, "-n", "Bea", "open", note(g.DESCRIPTION))
@@ -453,9 +457,9 @@ def test_turn_and_news_read_the_side_from_the_review(repo, redline, start_server
 
     def read(server) -> tuple:
         roles = [(e["author"], e["role"]) for e in server.thread(repo.name, 1, tid)["events"]]
-        return listed_turn(server, repo), news(server, repo), roles
+        return listed_state(server, repo), news(server, repo), roles
 
-    assert read(evert) == read(bea) == (("you", ["reply"], False), {"commits": 1, "actions": 2}, [(REVIEWER, "reviewer"), (REVIEWER, "reviewer"), ("Bea", "agent")])
+    assert read(evert) == read(bea) == (("needs-input", ["messages"]), {"commits": 1, "actions": 2}, [(REVIEWER, "reviewer"), (REVIEWER, "reviewer"), ("Bea", "agent")])
 
 
 def test_a_changed_webuser_changes_nothing_in_an_existing_review(repo, redline, repos_names_server, note):
@@ -471,7 +475,7 @@ def test_a_changed_webuser_changes_nothing_in_an_existing_review(repo, redline, 
     def read() -> tuple:
         view = server.review(repo.name, 1)
         roles = [(e["author"], e["role"]) for t in view["threads"] for e in t["events"]]
-        return listed_turn(server, repo), news(server, repo), roles, view["reviewer"]
+        return listed_state(server, repo), news(server, repo), roles, view["reviewer"]
 
     before = read()
     g.git(repo.root, "config", WEBUSER, "Ada")
@@ -479,15 +483,15 @@ def test_a_changed_webuser_changes_nothing_in_an_existing_review(repo, redline, 
 
     assert before[:3] == after[:3]
     assert (before[3], after[3]) == (REVIEWER, "Ada")
-    assert before[0] == ("you", ["reply"], False)
+    assert before[0] == ("needs-input", ["messages"])
 
     server.act_ok(repo.name, 1, "direct", "reply", thread=tid, body="Ada takes over the review.")
 
-    assert listed_turn(server, repo) == ("agent", None, False)
+    assert listed_state(server, repo) == ("needs-input", [])
     assert server.thread(repo.name, 1, tid)["events"][-1]["role"] == "reviewer"
 
 
-def test_a_repo_with_unusable_names_still_lists_turns(repo, redline, start_server, note, tmp_path):
+def test_a_repo_with_unusable_names_still_lists_states(repo, redline, start_server, note, tmp_path):
     other = g.make_repo(tmp_path / "others", "other")
     redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
     redline.ok(other.worktree, "open", note("# Change the other repo\n"))
@@ -495,10 +499,10 @@ def test_a_repo_with_unusable_names_still_lists_turns(repo, redline, start_serve
     g.git(other.root, "config", CLIUSER, "an <agent>")
     server = start_server(git_config({WEBUSER: REVIEWER}))
 
-    turns = {name: listed_turn(server, repo if name == repo.name else other) for name in (repo.name, "other")}
+    states = {name: listed_state(server, repo if name == repo.name else other) for name in (repo.name, "other")}
     counts = {name: server.get(f"/api/reviews/{name}/1/news") for name in (repo.name, "other")}
 
-    assert turns == {repo.name: ("you", ["unreviewed"], False), "other": ("you", ["unreviewed"], False)}
+    assert states == {repo.name: ("needs-input", ["unreviewed"]), "other": ("needs-input", ["unreviewed"])}
     assert {name: (a.status, a.json) for name, a in counts.items()} == {name: (200, {"commits": 1, "actions": 1}) for name in (repo.name, "other")}
     assert [server.get(f"/api/reviews/{name}/1").status for name in (repo.name, "other")] == [409, 409]
 

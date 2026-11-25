@@ -1,6 +1,6 @@
-"""Rules 19, 20, 42 and 43: the list page and the author on its rows, the project control of a review, and what the
-page marks as new since Evert last looked, whoever of the agents wrote it, driven through the page's data-rl test
-hooks."""
+"""Rules 19, 20, 42, 43 and 53: the list page, its sections by state and the author on its rows, the project control
+of a review, and what the page marks as new since the reviewer last looked, whoever of the agents wrote it, driven
+through the page's data-rl test hooks."""
 
 import json
 import re
@@ -127,33 +127,43 @@ def test_list_follows_changes_without_a_reload(repo, redline, server, note, page
     g.restamp(repo.worktree, int(time.time()) - HOUR)
     redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
     server.act_ok(repo.name, 1, "direct", "reply", thread="conversation", body="Over to you.")
-    badge = page.locator("[data-rl=turn-badge]")
+    badge = page.locator("[data-rl=new-badge]")
     bar = page.locator("[data-rl=list-changed]")
     unread = row(page, "demo/1").locator("[data-rl=unread]")
+    mark = row(page, "demo/1").locator("[data-rl=new-mark]")
     page.goto(server.url("/"))
-    expect_rows(section(page, "agent"), ["demo/1"])
+    expect_rows(section(page, "open"), ["demo/1"])
     expect(badge).to_have_attribute("data-count", "0")
     expect(unread).to_contain_text("2 new")
+    expect(mark).to_be_hidden()
     expect(bar).to_be_hidden()
     page.evaluate("() => { window.keptAcrossPolls = true; }")
     top = row(page, "demo/1").bounding_box()["y"]
 
     redline.ok(repo.worktree, "reply", "conversation", note("Done, have a look."))
 
-    expect(bar).to_be_visible()
-    assert row(page, "demo/1").bounding_box()["y"] == top
-    assert page.evaluate(REACHABLE, "[data-rl=filter-text]")
-    assert page.evaluate(REACHABLE, "[data-rl=row]")
+    expect(mark).to_be_visible()
+    expect(mark).to_have_attribute("data-reason", "messages")
     expect(page).to_have_title("(1) Reviews: redline")
     expect(badge).to_have_attribute("data-count", "1")
     expect(unread).to_contain_text("3 new")
-    expect_rows(section(page, "agent"), ["demo/1"])
-    expect_rows(section(page, "you"), [])
+    expect(bar).to_be_hidden()
+
+    server.post_all(repo.name, 1, "approve").expect_ok()
+    redline.ok(repo.worktree, "ready")
+
+    expect(bar).to_be_visible()
+    expect(mark).to_have_attribute("data-reason", "ready")
+    assert row(page, "demo/1").bounding_box()["y"] == top
+    assert page.evaluate(REACHABLE, "[data-rl=filter-text]")
+    assert page.evaluate(REACHABLE, "[data-rl=row]")
+    expect_rows(section(page, "open"), ["demo/1"])
+    expect_rows(section(page, "ready"), [])
 
     page.locator("[data-rl=list-show]").click()
 
-    expect_rows(section(page, "you"), ["demo/1"])
-    expect_rows(section(page, "agent"), [])
+    expect_rows(section(page, "ready"), ["demo/1"])
+    expect_rows(section(page, "open"), [])
     expect(bar).to_be_hidden()
     expect(page.locator("#lists")).to_be_focused()
 
@@ -162,25 +172,25 @@ def test_list_follows_changes_without_a_reload(repo, redline, server, note, page
 
     expect(bar).to_be_visible()
     expect(badge).to_have_attribute("data-count", "2")
-    expect_rows(section(page, "you"), ["demo/1"])
+    expect_rows(section(page, "open"), [])
 
     page.locator("[data-rl=list-show]").click()
 
-    expect_rows(section(page, "you"), {"demo/1", "demo/2"})
+    expect_rows(section(page, "open"), ["demo/2"])
     assert page.evaluate("() => window.keptAcrossPolls") is True
 
     profile = browser.new_context(viewport={"width": 1400, "height": 900})
     profile.add_init_script(HIDDEN)
     hidden = profile.new_page()
     hidden.goto(server.url("/"))
-    expect_rows(section(hidden, "you"), {"demo/1", "demo/2"})
+    expect_rows(section(hidden, "ready"), ["demo/1"])
     expect(hidden).to_have_title("(2) Reviews: redline")
 
     server.act_ok(repo.name, 1, "direct", "reply", thread="conversation", body="Thanks, one more question.")
 
     expect(bar).to_be_visible()
-    expect(row(page, "demo/1").locator("[data-rl=waited]")).to_be_hidden()
-    expect(row(page, "demo/2").locator("[data-rl=waited]")).to_be_visible()
+    expect(mark).to_be_hidden()
+    expect(row(page, "demo/2").locator("[data-rl=new-mark]")).to_be_visible()
     expect(page).to_have_title("(1) Reviews: redline")
     expect(hidden).to_have_title("(1) Reviews: redline")
     expect(hidden.locator("[data-rl=list-changed]")).to_be_hidden()
@@ -190,63 +200,74 @@ def test_list_follows_changes_without_a_reload(repo, redline, server, note, page
     expect(hidden.locator("[data-rl=list-changed]")).to_be_visible()
 
 
-def test_list_sections_and_their_order(repo, redline, server, note, page, isolated, tmp_path):
+def test_list_sections_follow_the_state(repo, redline, server, note, page, isolated, tmp_path):
     now = int(time.time())
     other = g.make_repo(tmp_path / "elsewhere", name="other")
     gone = g.make_repo(tmp_path / "gone", name="gone")
     redline.ok(gone.worktree, "open", note("# A repo that goes away\n"))
     shutil.rmtree(tmp_path / "gone")
-    # Your turn: other/1 waits since its opening eight days ago with nothing done since, demo/1 since its draft,
-    # demo/2 since a commit the agent dated ten minutes after Evert's reply.
     g.restamp(other.worktree, now - 8 * DAY)
     redline.ok(other.worktree, "open", note("# Change the other repo\n"))
     g.rewrite_review(other.root, 1, g.read_review(other.root, 1).review | {"opened": iso(now - 8 * DAY)}, when=now - 8 * DAY)
     g.restamp(repo.worktree, now - HOUR)
     redline.ok(repo.worktree, "open", "-p", "redline-list", note(g.DESCRIPTION))
-    head = g.head(repo.worktree)
-    server.new_thread(repo.name, 1, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status.")
-    server.act_ok(repo.name, 1, "direct", "edit", path="notes.txt", commit=head, text=g.NOTES_ON_BRANCH + "epsilon\n")
-    server.act_ok(repo.name, 1, "scratch", "reply", thread="conversation", body="A drafted reply.")
-    later = aged_branch(repo, "second", now - HOUR)
+    later, third = aged_branch(repo, "second", now - HOUR), aged_branch(repo, "third", now - HOUR)
     redline.ok(later, "open", note("# Add second\n"))
-    server.act_ok(repo.name, 2, "direct", "reply", thread="conversation", body="One more file, please.")
-    g.commit_files(later, {"more.txt": "more\n"}, "Add more", when=g.committer_time(repo.root, "refs/redline/2") + 600)
-    # Waiting on agent: other/2 has the latest activity, a second after demo/3's.
-    third = aged_branch(repo, "third", now - HOUR)
     redline.ok(third, "open", note("# Add third\n"))
-    server.act_ok(repo.name, 3, "direct", "reply", thread="conversation", body="Waiting for the tests.")
-    g.wait_past(g.committer_time(repo.root, "refs/redline/3"))
-    other_second = aged_branch(other, "second", now - HOUR)
-    redline.ok(other_second, "open", note("# Add the other second\n"))
-    server.act_ok(other.name, 2, "direct", "reply", thread="conversation", body="Waiting for the tests too.")
-    # Recently done: other/3 finished a day ago, demo/4 three days ago, demo/5 twenty days ago.
+    # Done: other/3 finished a day ago, demo/4 three days ago, demo/5 twenty days ago.
     for number, name, days in ((4, "fourth", 3), (5, "fifth", 20)):
         path = g.branch_worktree(repo, name, {f"{name}.txt": f"{name}\n"}, f"Add {name}")
         redline.ok(path, "open", note(f"# Add {name}\n"))
         server.done(repo.name, number).expect_ok()
         finished_at(repo, number, now - days * DAY)
+    sixth = aged_branch(repo, "sixth", now - HOUR)
+    redline.ok(sixth, "open", note("# Add sixth\n"))
+    other_second = aged_branch(other, "second", now - HOUR)
+    redline.ok(other_second, "open", note("# Add the other second\n"))
     other_third = g.branch_worktree(other, "third", {"third.txt": "third\n"}, "Add third")
     redline.ok(other_third, "open", note("# Add the other third\n"))
     server.done(other.name, 3).expect_ok()
     finished_at(other, 3, now - DAY)
+    # Open, the latest activity first: demo/2 has a commit dated ten minutes ahead, demo/1 a draft made after demo/3
+    # was approved, and other/1 nothing since its opening eight days ago.
+    server.post_all(repo.name, 3, "approve").expect_ok()
+    g.wait_past(g.committer_time(repo.root, "refs/redline/3"))
+    head = g.head(repo.worktree)
+    server.new_thread(repo.name, 1, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status.")
+    server.act_ok(repo.name, 1, "direct", "edit", path="notes.txt", commit=head, text=g.NOTES_ON_BRANCH + "epsilon\n")
+    server.act_ok(repo.name, 1, "scratch", "reply", thread="conversation", body="A drafted reply.")
+    server.act_ok(repo.name, 2, "direct", "reply", thread="conversation", body="One more file, please.")
+    g.commit_files(later, {"more.txt": "more\n"}, "Add more", when=g.committer_time(repo.root, "refs/redline/2") + 600)
+    # Ready, the latest activity first: other/2 was said ready a second after demo/6.
+    server.post_all(repo.name, 6, "approve").expect_ok()
+    redline.ok(sixth, "ready")
+    g.wait_past(g.committer_time(repo.root, "refs/redline/6"))
+    server.post_all(other.name, 2, "approve").expect_ok()
+    redline.ok(other_second, "ready")
 
     page.goto(server.url("/"))
 
-    expect_rows(section(page, "you"), ["other/1", "demo/1", "demo/2"])
-    expect_rows(section(page, "agent"), ["other/2", "demo/3"])
+    expect_rows(section(page, "open"), ["demo/2", "demo/1", "demo/3", "other/1"])
+    expect_rows(section(page, "ready"), ["other/2", "demo/6"])
     expect_rows(section(page, "done"), ["other/3", "demo/4"])
-    assert page.locator("[data-rl=section]").evaluate_all("(found) => found.map((s) => s.dataset.section)") == ["you", "agent", "done"]
+    assert page.locator("[data-rl=section]").evaluate_all("(found) => found.map((s) => s.dataset.section)") == ["open", "ready", "done"]
     first = row(page, "demo/1")
     for text in (g.TITLE, "#1", "demo", "feature", "main", "1 open thread", "1 draft", "1 pending edit"):
         expect(first).to_contain_text(text)
     expect(first.locator("[data-rl=author]")).to_have_text(AGENT)
     expect(first.locator("[data-rl=project-link]")).to_have_attribute("href", "/?project=redline-list")
-    expect(first.locator("[data-rl=waited]")).to_have_count(1)
     expect(first.locator("[data-rl=idle]")).to_have_count(0)
     expect(row(page, "other/1").locator("[data-rl=idle]")).to_have_count(1)
-    expect(row(page, "demo/3").locator("[data-rl=waited]")).to_have_count(0)
-    expect(row(page, "demo/4")).to_contain_text("Done")
-    expect(row(page, "other/3")).to_contain_text("Done")
+    states = dict.fromkeys(("demo/1", "demo/2", "other/1"), "needs-input") | {"demo/3": "approved", "other/2": "ready", "demo/6": "ready"}
+    for review, state in states.items():
+        expect(row(page, review).locator("[data-rl=status]")).to_have_attribute("data-status", state)
+    marks = {"demo/1": "drafts", "demo/2": "commits", "other/1": "unreviewed", "other/2": "ready", "demo/6": "ready"}
+    for review, reason in marks.items():
+        expect(row(page, review).locator("[data-rl=new-mark]")).to_have_attribute("data-reason", reason)
+    expect(row(page, "demo/3").locator("[data-rl=new-mark]")).to_be_hidden()
+    for review in ("demo/4", "other/3"):
+        expect(row(page, review)).to_contain_text("Done")
+        expect(row(page, review).locator("[data-rl=status], [data-rl=new-mark]")).to_have_count(0)
     missing = page.locator('[data-rl=missing-repo][data-repo="gone"]')
     expect(missing).to_have_count(1)
     assert follows(page, missing, page.locator("[data-rl=section]").first)
@@ -259,8 +280,12 @@ def test_list_sections_and_their_order(repo, redline, server, note, page, isolat
     redline.ok(other.worktree, "reply", "conversation", note("Back at it."))
 
     expect(row(page, "other/1").locator("[data-rl=idle]")).to_have_count(0)
-    expect(page.locator("[data-rl=list-changed]")).to_be_hidden()
-    expect_rows(section(page, "you"), ["other/1", "demo/1", "demo/2"])
+    expect(page.locator("[data-rl=list-changed]")).to_be_visible()
+    expect_rows(section(page, "open"), ["demo/2", "demo/1", "demo/3", "other/1"])
+
+    page.locator("[data-rl=list-show]").click()
+
+    expect_rows(section(page, "open"), ["demo/2", "other/1", "demo/1", "demo/3"])
 
 
 def test_done_window_and_its_switch(repo, redline, server, note, page):
@@ -278,7 +303,7 @@ def test_done_window_and_its_switch(repo, redline, server, note, page):
     page.goto(server.url("/"))
 
     expect_rows(done, ["demo/3", "demo/2"])
-    expect_rows(section(page, "you"), ["demo/1"])
+    expect_rows(section(page, "open"), ["demo/1"])
 
     window.locator("[data-window='30']").click()
 
@@ -437,7 +462,7 @@ def test_project_link_opens_the_project_view(repo, redline, server, note, page, 
     expect_rows(page, {"demo/1", "demo/2", "other/1"})
 
 
-def test_badge_counts_your_turn_only(repo, redline, server, start_server, note, page, tmp_path):
+def test_badge_counts_what_is_new(repo, redline, server, start_server, note, page, tmp_path):
     now = int(time.time())
     other = g.make_repo(tmp_path / "elsewhere", name="other")
     redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
@@ -449,7 +474,7 @@ def test_badge_counts_your_turn_only(repo, redline, server, start_server, note, 
     server.done(repo.name, 3).expect_ok()
     g.restamp(other.worktree, now - HOUR)
     redline.ok(other.worktree, "open", note("# Change the other repo\n"))
-    badge = page.locator("[data-rl=turn-badge]")
+    badge = page.locator("[data-rl=new-badge]")
 
     page.goto(server.url("/"))
 
@@ -893,9 +918,9 @@ def test_page_records_what_it_showed_only_once_shown(repo, redline, server, note
     failing.goto(review)
 
     expect(failing.locator(commits)).to_have_count(1)
-    expect(failing.locator("[data-rl=turn-badge]")).to_have_count(0)
+    expect(failing.locator("[data-rl=new-badge]")).to_have_count(0)
     expect(failing.locator(".notice.fail")).to_have_count(0)
-    expect(failing.locator("[data-rl=turn-badge]")).to_have_attribute("data-count", "1")
+    expect(failing.locator("[data-rl=new-badge]")).to_have_attribute("data-count", "1")
     assert errors == []
 
     file_reads: list = []

@@ -175,7 +175,7 @@ def test_a_drafted_apply_is_shown_on_its_thread_and_can_be_dropped(repo, server,
     assert g.rev_parse(repo.root, "refs/redline/1") == ref_before
 
 
-def test_done_in_the_page_waits_for_drafts_and_typed_text_shows_a_refusal_and_finishes_the_review(repo, server, page):
+def test_done_in_the_page_waits_for_drafts_and_typed_text_and_finishes_the_review(repo, server, page):
     draft = server.act_ok(repo.name, 1, "scratch", "reply", thread="conversation", body="Not posted yet.").json["id"]
     page.goto(server.url(f"/r/{repo.name}/1"))
     finish = page.locator("[data-rl=finish]")
@@ -191,16 +191,11 @@ def test_done_in_the_page_waits_for_drafts_and_typed_text_shows_a_refusal_and_fi
 
     done.click()
     expect(page.locator("[data-rl=done-pending]")).to_have_count(0)
-    page.locator("[data-rl=done-note]").fill("x" * 201)
-    page.locator("[data-rl=done-note]").press("Enter")
-
-    expect(page.locator("[data-rl=done-error]")).to_contain_text("200")
+    expect(page.locator("[data-rl=done-note]")).to_have_count(0)
     assert g.read_review(repo.root, 1).review["state"] == "open"
-    page.locator("[data-rl=done-note]").fill("Dropped: superseded.")
     page.locator("[data-rl=done-confirm]").click()
 
     expect(page.locator(".prhead .state")).to_have_text("Done")
-    expect(finish).to_contain_text("Dropped: superseded.")
     expect(page.locator("[data-rl=finished]")).to_contain_text("messages post at once")
     expect(page.locator("[data-rl=post-all], [data-act=open-post]")).to_have_count(0)
     expect(page.locator("[data-rl=mode]")).to_have_count(0)
@@ -535,8 +530,8 @@ def test_a_remote_tracking_base_shows_as_one(repo, redline, server, note, page):
     expect(page.locator("[data-rl=finish] [data-rl=done]")).to_be_enabled()
 
     page.goto(server.url("/"))
-    rows = page.locator("[data-rl=row] [data-rl=base]")
-    expect(rows).to_have_text(["main", "origin/main"])
+    for review, base in (("demo/1", "main"), ("demo/2", "origin/main")):
+        expect(page.locator(f'[data-rl=row][data-review="{review}"] [data-rl=base]')).to_have_text(base)
 
 
 def test_a_review_whose_base_is_gone_says_so_until_its_base_is_changed_in_the_page(repo, redline, server, note, page):

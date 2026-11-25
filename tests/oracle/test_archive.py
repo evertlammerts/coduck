@@ -59,7 +59,7 @@ def every_write(repo, redline, server, note, written) -> None:
     written(1, "project", AGENT, second, start)
     server.post(f"/api/reviews/{repo.name}/1/project", {"project": None}).expect_ok()
     written(1, "project", REVIEWER, second, start)
-    server.done(repo.name, 1, "Landed elsewhere.").expect_ok()
+    server.done(repo.name, 1).expect_ok()
     written(1, "done", REVIEWER, second, start)
     g.commit_files(worktree, {"notes.txt": "rewritten\n"}, "Go on after Done")
     server.act_ok(repo.name, 1, "direct", "reply", thread="conversation", body="Thanks.")

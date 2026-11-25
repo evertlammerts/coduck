@@ -1,6 +1,6 @@
 ---
 name: redline
-description: Work with local code reviews in redline, which keeps each review of a branch in a git ref of its repo and shows it to the reviewer in a web page served on localhost. Use when you are asked for a review of a branch in redline, or your instructions say an effort's work is reviewed there; covers the name you write under, opening the review and writing its description, the loop of reading what waits on you, answering and waiting, taking in the reviewer's edits with redline pull and committing them, changing the base and the project, writing and checking epic and task files, what an approval means, how a review ends with Done, and what you never do.
+description: Work with local code reviews in redline, which keeps each review of a branch in a git ref of its repo and shows it to the reviewer in a web page served on localhost. Use when you are asked for a review of a branch in redline, or your instructions say an effort's work is reviewed there; covers the name you write under, opening the review and writing its description, the loop of reading what waits on you, answering and waiting, taking in the reviewer's edits with redline pull and committing them, changing the base and the project, writing and checking epic and task files, the states of a review, what an approval means and the ready signal you give after it, notes, how a review ends with Done, and what you never do.
 ---
 
 # Work with a redline review
@@ -82,17 +82,17 @@ Markdown, with no outer fence. The reviewer may edit the description in the page
    it a time limit with `-t SECONDS`, and when it ends without news, go back to step 1 and wait again. It never
    reads standard input. It returns as soon as someone writing under a name other than yours, the reviewer or
    another session, has added something after that version (a message, a resolve, an edit, a new description, a
-   change of base or of project), or anyone has marked the review done, prints what arrived, and exits 0. A
-   migration of the review is no news. Because it counts from the version `show` printed, nothing that arrived while
-   you acted is missed. Then go back to step 1.
+   change of base or of project, the ready signal), or anyone has marked the review done, prints what arrived, and
+   exits 0. A note and a migration of the review are no news. Because it counts from the version `show` printed,
+   nothing that arrived while you acted is missed. Then go back to step 1.
 
 Without `-t`, `wait` has no time limit: leave it running for as long as the reviewer takes, and do not poll `show`
 in a loop instead. It exits 1 when the time that `-t` gives runs out, or when it was refused, with a message that
-says why. If your session has to stop while the review is open, say in your last message that review N waits on the
-reviewer.
+says why. If your session has to stop while the review is open, say in your last message the state of review N, as
+`redline list` or `show` prints it, and what you leave unfinished on it.
 
-What another session writes on your review, under another name, is news for you as the reviewer's is: `wait` wakes
-on it, and `show -u` lists a thread where it has the last word. Answer what is asked of you, and leave what is asked
+What another session writes on your review, under another name, is news for you as the reviewer's is, a note
+left out: `wait` wakes on it, and `show -u` lists a thread where it has the last word. Answer what is asked of you, and leave what is asked
 of someone else.
 
 ## Answering
@@ -149,8 +149,8 @@ change is committed.
   again marks the edit taken; discarding it and pulling again applies it again.
 
 Take edits in soon after they arrive: an edit still pending when the review is marked done is never taken in.
-Before you tell the reviewer a review is ready again, run `redline -n NAME pull` and commit what it applied, so that
-no edit of theirs still waits.
+Before you give the ready signal, or tell the reviewer the branch is worth another look, run `redline -n NAME pull`
+and commit what it applied, so that no edit of theirs still waits.
 
 ## Epic and task files
 
@@ -195,35 +195,60 @@ of its project; naming the project it has already changes nothing. Use it when y
 or when you are asked to. The reviewer can change the project in the page too. When `wait` wakes on a change of
 project, it added nothing for you to answer: act on what `show -u` shows, and wait again when that is nothing.
 
+## The state of the review
+
+An open review needs input, is approved, or is ready; `redline list` and `redline -n NAME show` print the state. It
+is approved while the reviewer's latest verdict is an approval and nothing changed since. A change is another head
+of the branch than the one the approval saw (a new commit, and also a reset, a rebase or a deleted branch), a new
+description or base, a message by either side (a reply, a new thread, a message in the conversation), or a thread
+opened again; a change takes an approved or ready review back to needs input. A note, `pull`, a resolve, a change
+of project and the ready signal are no change.
+
 ## When the reviewer approves
 
-An approval means the reviewer is satisfied with the branch as it stands. Go on with what your instructions say
-comes after a review, and say in the conversation what you did. An approval is no permission to push, merge or
-commit elsewhere, which keep their own rules. Keep waiting: the review is still open, so that later changes, such as
-a fix for a check that fails upstream, come back to the reviewer in the same review.
+An approval means the reviewer is satisfied with the branch as it stands. An approval is no permission to push,
+merge or commit elsewhere, which keep their own rules. Go on with what your instructions say comes after a review.
+After an approval, finish what you have in flight, add the notes the reviewer needs for the next step (such as a
+link that opens the pull request), then say `redline -n NAME ready` last. What you write or commit after that and
+is a change takes the review back to needs input, so say in plain words what happened and why, for a reader who did
+not see what you saw. `ready` is refused unless the review is approved with no change since, and changes nothing on
+a review that is ready already. The reviewer sees the ready signal as new until they write or you write again; once
+the next step has happened (the pull request exists, the branch was merged), write the note that says where the work
+went, which also takes that mark away. Keep waiting: the review is still open, so that later changes, such as a fix
+for a check that fails upstream, come back to the reviewer in the same review.
+
+## Notes
+
+A note is a fact about the review that nobody needs to answer, such as where its pull request is or which review
+it waits for. Use notes sparingly. A note is no log of what happened, and what needs the reviewer's attention is a
+message: a failed check is a message or a commit, never a note. A note changes no state and wakes nobody.
+
+- `redline -n NAME note FILE` adds a note, the Markdown of FILE or `-` for standard input, and prints its id.
+- `redline -n NAME note -e ID FILE` changes note ID, and `redline -n NAME note -d ID` removes it.
+
+Change or remove only notes you added. `show` lists the notes with their ids and who wrote them.
 
 ## When the review is done
 
-Done ends a review, once its work has landed or is dropped, with an optional note of one line that says which. `wait`
-reports it with the note, also when you marked it done yourself; stop waiting then, and clean up as after any
-finished work. A done review takes messages, in its threads and its conversation, and a change of project, and
-refuses every other change, as do reviews that an older redline merged or closed. Its branch is free for a new
-review. Run `redline -n NAME done` only when the reviewer asks, with the note in a file
-(`redline -n NAME done FILE`, or `-` for standard input); `show` prints the note. Let the note name where the work
-landed: the page shows a pull request written as `owner/repo#N`, and an `http://` or `https://` address, as a link.
+Done ends a review, once its work has landed or is dropped. `wait` reports it, also when you marked it done
+yourself; stop waiting then, and clean up as after any finished work. A done review takes messages, in its threads
+and its conversation, notes and a change of project, and refuses every other change, as do reviews that an older
+redline merged or closed. Its branch is free for a new review. Run `redline -n NAME done` only when the reviewer
+asks. Done takes no note: where the work landed goes into a note, in which the page shows a pull request written as
+`owner/repo#N`, and an `http://` or `https://` address, as a link.
 
 ## What you never do
 
 - redline does not merge: merging a branch into its base or another branch is ordinary git work under your own
-  rules for commits and pushes, which redline neither does nor stands in the way of. After a branch landed, the
-  review is marked done with the commit in its note, when the reviewer asks.
+  rules for commits and pushes, which redline neither does nor stands in the way of. After a branch landed, a note
+  says where it went, and the review is marked done when the reviewer asks.
 - Mark the review done, unless the reviewer asks you to.
 - Run `redline push`, which sends a repo's reviews to an archive, unless you are asked to.
 
 ## Other commands
 
-`redline list` shows the open reviews of every registered repo, a registered repo being one on the server's list,
-to which `redline open` adds its repo. `redline version` prints the version of redline
+`redline list` shows the open reviews of every registered repo, each with its state, a registered repo being one on
+the server's list, to which `redline open` adds its repo. `redline version` prints the version of redline
 that is installed, as `redline X.Y.Z`, for a report about redline. `redline bundle FILE` writes a repo's review refs
 to a git bundle, and `redline register` lists a repo whose review refs came back from one; a backup and a restore
 use them, and you do not need to. Reviews that come back from a bundle made before their format changed need

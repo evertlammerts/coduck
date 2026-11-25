@@ -48,11 +48,12 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
 ## Layout
 
 - `src/redline/git.py`: the only module that runs git.
-- `src/redline/review.py`: review refs, events, numbering, anchors and how they move, edits, drafts, the listing
-  and whose turn a review is, bundle and push.
+- `src/redline/review.py`: review refs, events, numbering, anchors and how they move, edits, notes, drafts, the
+  listing, the state of a review and what is new for the reviewer, bundle and push.
 - `src/redline/migrations.py`: one step per format, and what `redline migrate` runs.
-- `src/redline/schema/<format>/`: the JSON Schemas of `review.json`, of one event of a thread's log and of an
-  edit's record, for each format. redline itself validates nothing with them; the tests do.
+- `src/redline/schema/<format>/`: the JSON Schemas of `review.json`, of one event of a thread's log, of an
+  edit's record and, from format 3, of a note, for each format. redline itself validates nothing with them; the
+  tests do.
 - `src/redline/tasks.py`: the header of epic and task files, and `redline check`.
 - `src/redline/cli.py`: the command, also run as `python -m redline`.
 - `src/redline/server.py`: the HTTP server and its routes.
@@ -123,9 +124,16 @@ Tests enforce these, except where a line says otherwise.
   another module.
 - A command writes under the name its `-n` gives, or else under `redline.cliuser`, and the server as
   `redline.webuser`. News for a waiting caller is every commit on the review ref by another name, plus a Done by
-  anyone, and never a migration. Whose turn a review is, and what is new for the reviewer, come from the side each
-  write recorded and from the word that names each commit's action in its message, so the names of the actions are
-  part of the behavior.
+  anyone, and never a migration or a note. The state of a review and what is new for the reviewer come from the
+  side each write recorded and from the word that names each commit's action in its message, so the names of the
+  actions are part of the behavior: `CHANGES`, `NO_WRITE` and `NO_NEWS` in `review.py` list those words, and a new
+  action goes into them on purpose.
+- A review has no turn. Its state (needs input, approved, ready) says how far it is, and a change ends an
+  approval: another head of the branch than the one the approval recorded, a new description or base, a message
+  (a later Post all included), a reopened thread. Heads are compared, not times, so a reset and a rebase are
+  changes too. A note is a fact about the review: it changes no state and is new for no one, and it moves the time
+  of the review's last activity. The ready signal is marked for the reviewer until either side writes again, an
+  author's note included.
 - A thread follows its lines by git's plain line diff from the commit it was written on to the head. There is no
   matching by likeness, no diff that ignores white space and no rename detection, on purpose. An outdated thread
   sits where that same diff put its lines, its `place`, while its `position` stays empty: what needs exact lines,
@@ -133,14 +141,14 @@ Tests enforce these, except where a line says otherwise.
 - Reviews written by older versions are migrated, not read differently. What an older version wrote and the
   current format still allows stays as it is: the states `merged` and `closed`, events without a `role`, edits
   without a `change` field, drafts without a time. A migration adds a commit; it rewrites nothing in a thread's log
-  or in the ref's history.
+  or in the ref's history. The step to format 3 turned the note of a done review into a note.
 - Never configure a fetch that writes into `refs/redline/` in a clone that opens reviews: with pruning on it
   deletes every review the remote lacks.
 
 ## Releasing
 
 The live server runs a release installed from a tag, never this checkout. A release sets `version` in
-`pyproject.toml`, tags that commit with a message (`git tag -m "redline 0.10.0" v0.10.0`; tags are signed, and a tag
+`pyproject.toml`, tags that commit with a message (`git tag -m "redline 0.11.0" v0.11.0`; tags are signed, and a tag
 without a message fails), stops the service, installs from the tag, runs `redline migrate`, starts the service, and
 refreshes the copy of the skill that agents read with `redline skill`. The service is stopped first so that no
 server of the older version writes into a review of the new format. The steps are in `deploy/install.md`; update the

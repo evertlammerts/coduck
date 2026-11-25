@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import cache
 from importlib import metadata
-from itertools import pairwise, takewhile
+from itertools import pairwise
 from pathlib import Path, PurePosixPath
 from typing import IO
 
@@ -42,10 +42,14 @@ ID = re.compile(r"[0-9a-f]{8}")
 COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 # Each trailer commit_change writes, and the one form of its value that is read back.
 TRAILERS = {"Head": COMMIT, "Merge-Base": COMMIT, "Role": re.compile("reviewer|agent"), "Redline": re.compile(r"\S+")}
-FORMAT = 2
+FORMAT = 3
 REVIEWER = "reviewer"
 AGENT = "agent"
 MIGRATE = "migrate"
+# The states of an open review, rule 50; the ready signal's event and commit are named as its state is.
+NEEDS_INPUT = "needs-input"
+APPROVED = "approved"
+READY = "ready"
 VERDICTS = ("approve", "comment")
 FIELDS = {
     "thread": {"anchor", "body"},
@@ -71,7 +75,17 @@ PROJECT_LENGTH = 64
 ORIGIN = "remote.origin.url"
 SCHEMED_URL = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*://)(?:[^/?#]*@)?([^?#]*)")
 FINISHED_SPAN = {"done": ("doneBase", "doneHead"), "merged": ("mergedBase", "mergedHead"), "closed": ("closedBase", "closedHead")}
-NOTE_LENGTH = 200
+NOTE = "note"
+NOTE_LENGTH = 10_000
+# Commits that are no write of the reviewer's for what is new, rules 46, 51 and 56.
+NO_WRITE = ("project", MIGRATE, NOTE)
+# Commits that are no news for a waiting caller and nothing new in the page, rules 46 and 56.
+NO_NEWS = (MIGRATE, NOTE)
+# The actions whose commits are changes, rule 50: a message, a new thread, a reopen, a new description or base, and a
+# Post all after the approving one.
+CHANGES = ("thread", "reply", "comment", "reopen", "describe", "base", "post")
+MESSAGES = ("thread", "reply", "comment", "reopen", "post")
+UPDATES = ("describe", "base")
 ARCHIVE_TITLE = 60
 PUSHED = {"*": "sent", " ": "sent", "=": "there", "!": "refused"}
 
@@ -384,6 +398,37 @@ class Snapshot:
         return sorted(found, key=lambda edit: edit["seq"])
 
 
+def note_file(nid: str) -> str:
+    return f"notes/{nid}.json"
+
+
+def note_record(git_dir: Path, number: int, files: Mapping[str, bytes], nid: str) -> dict:
+    """Note nid of review number, refused with a reason that names both when the review has no such note or holds
+    one that is no JSON object."""
+    data = files.get(note_file(nid))
+    if data is None:
+        raise NotFound(f"the review has no note {nid}")
+    try:
+        record = json.loads(data)
+    except ValueError:
+        record = None
+    if not isinstance(record, dict):
+        raise Refused(f"review {number} of {repo_name(git_dir)} holds a note {nid} that is no JSON object")
+    return record
+
+
+def notes_of(git_dir: Path, number: int, files: Mapping[str, bytes]) -> list[dict]:
+    """The notes among review number's files, each with its id, in the order they were added, so that a changed note
+    keeps its place: rule 56."""
+    found = [{"id": nid} | note_record(git_dir, number, files, nid) for nid in sorted(ids_under(files, "notes/", ".json"))]
+    return sorted(found, key=lambda note: note["seq"])
+
+
+def newest_note(notes: list[dict]) -> dict | None:
+    """The note added or changed last, the one added later of two in one second."""
+    return max(notes, key=lambda note: (note.get("changedAt", note["at"]), note["seq"]), default=None)
+
+
 def snapshot(git_dir: Path, commit: str) -> Snapshot:
     blobs = git.list_tree(git_dir, commit)
     contents = git.read_blobs(git_dir, list(blobs.values()))
@@ -423,16 +468,22 @@ def package_version() -> str | None:
         return None
 
 
-def commit_change(git_dir: Path, parent: Snapshot | None, changes: dict[str, bytes], action: str, by: Writer) -> str:
-    """A review ref commit of the changes on top of parent, authored by the writer's screen name, whose message names
-    the action on its first line, the only line a reader takes, and as git trailers the branch head and merge base
-    that the review it records compares now, each left out when there is no such commit, so that every action says
-    which code it covered; then the side that wrote it, and the version of redline that wrote it, for a reader of
-    the history."""
+def commit_change(git_dir: Path, parent: Snapshot | None, changes: Mapping[str, bytes | None], action: str, by: Writer) -> str:
+    """A review ref commit of the changes on top of parent, a file's new content or None for a file that goes,
+    authored by the writer's screen name, whose message names the action on its first line, the only line a reader
+    takes, and as git trailers the branch head and merge base that the review it records compares now, each left out
+    when there is no such commit, so that every action says which code it covered; then the side that wrote it, and
+    the version of redline that wrote it, for a reader of the history."""
     blobs = dict(parent.blobs) if parent else {}
+    files = dict(parent.files) if parent else {}
     for path, data in changes.items():
-        blobs[path] = git.hash_blob(git_dir, data)
-    between = span(git_dir, json.loads({**(parent.files if parent else {}), **changes}["review.json"]))
+        if data is None:
+            blobs.pop(path, None)
+            files.pop(path, None)
+        else:
+            blobs[path] = git.hash_blob(git_dir, data)
+            files[path] = data
+    between = span(git_dir, json.loads(files["review.json"]))
     named = (("Head", between.head), ("Merge-Base", between.start), ("Role", by.role), ("Redline", package_version()))
     trailers = "".join(f"{name}: {value}\n" for name, value in named if value)
     message = f"{action} by {by.name}\n" + (f"\n{trailers}" if trailers else "")
@@ -443,7 +494,7 @@ def pause() -> None:
     time.sleep(random.uniform(0, 0.02))
 
 
-def update(git_dir: Path, number: int, by: Writer, action: str, change: Callable[[Snapshot], dict[str, bytes]], read: Callable[[Path, int], Snapshot] = load) -> str:
+def update(git_dir: Path, number: int, by: Writer, action: str, change: Callable[[Snapshot], Mapping[str, bytes | None]], read: Callable[[Path, int], Snapshot] = load) -> str:
     """Adds one commit to the review's ref, made by change from the ref's newest commit as read gives it, and makes
     it again from the new newest commit whenever another writer moved the ref first; a change of nothing adds no
     commit."""
@@ -1145,7 +1196,7 @@ def suggested_edit(git_dir: Path, current: Snapshot, files: Mapping[str, bytes],
 def check_open(record: dict, kind: str) -> None:
     """A finished review takes messages in its threads and its conversation, and refuses every other write."""
     if record["state"] != "open" and kind != "reply":
-        raise Refused(f"the review is {record['state']} and takes only messages now")
+        raise Refused(f"the review is {record['state']} and takes only messages, notes and a change of project now")
 
 
 def edit_record(files: Mapping[str, bytes], eid: str) -> dict:
@@ -1498,15 +1549,52 @@ def without_drafts(git_dir: Path, number: int) -> Generator[None]:
         yield
 
 
-def note_of(value: object) -> str | None:
-    """A note of Done: one line of at most 200 characters without the white space at its ends, or None for a value of
-    None or of only white space."""
-    if value is None:
-        return None
-    note = text_of(value, "note").strip()
-    if len(note.splitlines()) > 1 or len(note) > NOTE_LENGTH:
-        raise Malformed(f"a note is one line of at most {NOTE_LENGTH} characters")
-    return note or None
+def note_text(value: object) -> str:
+    """The Markdown of a note as it is given, refused when it holds only white space or more than 10,000 characters,
+    rule 56."""
+    text = text_of(value, "text")
+    if not text.strip():
+        raise Malformed("a note holds text")
+    if len(text) > NOTE_LENGTH:
+        raise Malformed(f"a note holds at most {NOTE_LENGTH} characters")
+    return text
+
+
+def add_note(git_dir: Path, number: int, by: Writer, text: str) -> dict:
+    """Adds a note to a review of any state, numbered one more than the review's notes so far, rule 56, and says the
+    review's new version and the note's id."""
+    made: list[str] = []
+
+    def change(current: Snapshot) -> dict[str, bytes]:
+        seq = 1 + max((note["seq"] for note in notes_of(git_dir, number, current.files)), default=0)
+        made[:] = [fresh_id(ids_under(current.files, "notes/", ".json"))]
+        return {note_file(made[0]): dump({"author": by.name, "role": by.role, "at": now(), "text": text, "seq": seq})}
+
+    return {"version": update(git_dir, number, by, NOTE, change), "note": made[0]}
+
+
+def change_note(git_dir: Path, number: int, by: Writer, nid: str, text: str) -> dict:
+    """Gives a note new text, whoever added it, keeping who added it and when and recording who changed it and when,
+    rule 56. The text it has already changes nothing."""
+
+    def change(current: Snapshot) -> dict[str, bytes]:
+        record = note_record(git_dir, number, current.files, nid)
+        if record["text"] == text:
+            return {}
+        return {note_file(nid): dump(record | {"text": text, "changedBy": by.name, "changedRole": by.role, "changedAt": now()})}
+
+    return {"version": update(git_dir, number, by, NOTE, change)}
+
+
+def remove_note(git_dir: Path, number: int, by: Writer, nid: str) -> dict:
+    """Removes a note, whoever added it and whatever its file holds, rule 56."""
+
+    def change(current: Snapshot) -> dict[str, bytes | None]:
+        if note_file(nid) not in current.files:
+            raise NotFound(f"the review has no note {nid}")
+        return {note_file(nid): None}
+
+    return {"version": update(git_dir, number, by, NOTE, change)}
 
 
 def trailers(message: str) -> dict[str, str]:
@@ -1537,15 +1625,16 @@ def done_span(git_dir: Path, current: Snapshot) -> Span:
     return between
 
 
-def done(git_dir: Path, number: int, by: Writer, note: str | None) -> dict:
-    """Ends the review, recording when, the note when there is one, and the span it covered, which it shows from then
-    on. Refused while the reviewer has drafts; an edit of theirs still pending is never taken in."""
+def done(git_dir: Path, number: int, by: Writer) -> dict:
+    """Ends the review, recording when and the span it covered, which it shows from then on; where the work landed is
+    a note's business, rule 56. Refused while the reviewer has drafts; an edit of theirs still pending is never taken
+    in."""
     with without_drafts(git_dir, number):
 
         def change(current: Snapshot) -> dict[str, bytes]:
             check_open(current.review, "done")
             between = done_span(git_dir, current)
-            ended = {"state": "done", "finished": now(), **({"note": note} if note else {}), "doneBase": between.start, "doneHead": between.head}
+            ended = {"state": "done", "finished": now(), "doneBase": between.start, "doneHead": between.head}
             return {"review.json": dump(current.review | ended)}
 
         return {"version": update(git_dir, number, by, "done", change)}
@@ -1663,8 +1752,7 @@ def check_version(git_dir: Path, number: int, version: str) -> None:
 
 
 def arrived(git_dir: Path, before: str, after: str) -> dict:
-    """What a commit on a review ref added to the one before it: thread events, edits, a description, a state and the
-    note that came with it."""
+    """What a commit on a review ref added to the one before it: thread events, edits, a description and a state."""
     paths = [path for _, path in git.changed_paths(git_dir, before, after)]
     old = dict(zip(paths, git.read_blobs(git_dir, [f"{before}:{p}" for p in paths]), strict=True))
     new = dict(zip(paths, git.read_blobs(git_dir, [f"{after}:{p}" for p in paths]), strict=True))
@@ -1684,20 +1772,19 @@ def arrived(git_dir: Path, before: str, after: str) -> dict:
         "edits": edits,
         "description": None if description is None else description.decode(errors="replace"),
         "state": records[1]["state"] if ended else None,
-        "note": records[1].get("note") if ended else None,
     }
 
 
 def news(git_dir: Path, number: int, since: str, caller: str) -> tuple[str, list[dict]]:
     """The review's newest commit, and each commit after since by an author other than caller with what it added,
     and a Done by anyone: two sessions can share a name, so the one that waits cannot always be told from the one
-    that ended the review. A migration is no news."""
+    that ended the review. A migration and a note are no news."""
     head = head_of(git_dir, number)
     found = []
     before = since
     for sha, author, subject in git.authored(git_dir, head, since):
         action = subject.partition(" ")[0]
-        if action != MIGRATE and (author != caller or action == "done"):
+        if action not in NO_NEWS and (author != caller or action == "done"):
             found.append({"commit": sha, "subject": subject} | arrived(git_dir, before, sha))
         before = sha
     return head, found
@@ -1764,21 +1851,19 @@ def push(git_dir: Path, repository: str) -> list[dict]:
 @dataclass(frozen=True)
 class Change:
     """One commit of a review ref: its id, its author, its committer time in seconds since the epoch, the action its
-    message names, and the side its Role trailer records, None for a commit written before writes recorded their
-    side and for a migration."""
+    message names, the side its Role trailer records, None for a commit written before writes recorded their side and
+    for a migration, and the branch head its Head trailer records, None when the branch was gone or the commit was
+    written before commits recorded it."""
 
     sha: str
     author: str
     at: int
     action: str
     role: str | None
+    head: str | None
 
     def side(self, reviewers: list[str]) -> str:
         return side_of(self.author, self.role, reviewers)
-
-
-# Commits that are no review action of either side, rule 16 and rule 46.
-NO_ACTION = ("project", MIGRATE)
 
 
 def changes(git_dir: Path, tips: Mapping[int, str]) -> dict[int, list[Change]]:
@@ -1790,7 +1875,8 @@ def changes(git_dir: Path, tips: Mapping[int, str]) -> dict[int, list[Change]]:
         sha: str | None = tip
         while sha is not None:
             parent, author, at, message = found[sha]
-            chain.append(Change(sha, author, at, message.partition(" ")[0], trailers(message).get("Role")))
+            named = trailers(message)
+            chain.append(Change(sha, author, at, message.partition(" ")[0], named.get("Role"), named.get("Head")))
             sha = parent
         chains[number] = chain[::-1]
     return chains
@@ -1798,50 +1884,87 @@ def changes(git_dir: Path, tips: Mapping[int, str]) -> dict[int, list[Change]]:
 
 def words(events: list[dict]) -> list[dict]:
     """A thread's events without its project and base events, which are no one's word in it; the last of them is the
-    thread's last word, rule 16."""
+    thread's last word, which show -u reads."""
     return [e for e in events if e["type"] not in ("project", "base")]
 
 
-def answered_since(events: list[dict], reviewers: list[str]) -> int | None:
-    """When the last run of the agent's side's events in the thread began, if the thread's last word is theirs."""
-    run = list(takewhile(lambda e: event_side(e, reviewers) == AGENT, reversed(words(events))))
-    return seconds(run[-1]["at"]) if run else None
-
-
-def whose_turn(record: dict, chain: list[Change], threads: Mapping[str, list[dict]], drafted: list[int], branch: list[int]) -> tuple[str | None, dict[str, int], bool]:
-    """Whether an open review waits on the reviewer or on the agent's side, by the side each write recorded, each
-    reason it waits on the reviewer with the time it waits since, in the order reply, commits, updated, drafts,
-    unreviewed, and whether it is approved: the reviewer's latest verdict is an approve, and no action of the agent's
-    side is later than the Post all that carried it, a tie counting for the reviewer. drafted holds the times of the
-    reviewer's drafts, and branch the committer times of the commits from the merge base to the head, all in seconds
-    since the epoch. A project change and a migration are no review action of either side, and every Post all
-    carries a verdict. A finished review waits on no one and is not approved."""
+def status_of(record: dict, chain: list[Change], conversation: list[dict], head: str | None) -> str | None:
+    """The state of an open review, rule 50: approved while the reviewer's latest verdict is an approve, the branch's
+    head is the head the reviewer's Post all that carried it recorded, and no change is later than that Post all;
+    ready while approved and the author's side gave the ready signal after that Post all; needs input otherwise.
+    conversation holds the conversation's events, and head is the branch's head now, None when the branch is gone.
+    An approval holds only for a head, so a Post all that recorded none approves nothing. What a Post all writes is
+    part of its verdict, and every Post all carries one. A finished review has no state."""
     if record["state"] != "open":
-        return None, {}, False
+        return None
     reviewers = record["reviewers"]
-    acts = [c for c in chain if c.action not in NO_ACTION]
-    mine = [i for i, c in enumerate(acts) if c.side(reviewers) == REVIEWER]
-    last = acts[mine[-1]] if mine else None
-    reasons: dict[str, int] = {}
-    replies = [at for tid, events in threads.items() if thread_state(events) == "open" and (at := answered_since(events, reviewers)) is not None]
-    if replies:
-        reasons["reply"] = min(replies)
-    if last is not None:
-        later = [at for at in branch if at >= last.at]
-        if later:
-            reasons["commits"] = min(later)
-        updates = [c.at for c in acts[mine[-1] + 1 :] if c.action in ("describe", "base")]
-        if updates:
-            reasons["updated"] = updates[0]
+    verdicts = [e for e in conversation if e["type"] == "verdict" and event_side(e, reviewers) == REVIEWER]
+    posts = [i for i, c in enumerate(chain) if c.action == "post" and c.side(reviewers) == REVIEWER]
+    if not verdicts or not posts or verdicts[-1]["verdict"] != "approve":
+        return NEEDS_INPUT
+    after = chain[posts[-1] + 1 :]
+    if chain[posts[-1]].head is None or chain[posts[-1]].head != head or any(c.action in CHANGES for c in after):
+        return NEEDS_INPUT
+    return READY if any(c.action == READY and c.side(reviewers) == AGENT for c in after) else APPROVED
+
+
+def new_of(record: dict, chain: list[Change], drafted: list[int], branch: list[int], head: str | None) -> dict[str, int]:
+    """What is new for the reviewer in an open review since their last write on it, any commit of the reviewer's side
+    that is no project change, no note and no migration, rule 51: each reason with the time it is new since, in the
+    order unreviewed, messages, commits, updated, ready, drafts. Before the reviewer's first write the review is
+    unreviewed, which stands for everything the author's side did, and only drafts can be new beside it. The branch is
+    new when its head is another than the one that write recorded, since the first branch commit at or after the
+    write, or since the write when the head moved without one; a branch gone then and now is nothing new. The ready
+    signal is new while it is the author's side's newest write. drafted holds the times of the reviewer's drafts,
+    branch the committer times of the commits from the merge base to the head, in seconds since the epoch, and head
+    the branch's head now. A finished review has nothing new."""
+    if record["state"] != "open":
+        return {}
+    reviewers = record["reviewers"]
+    found: dict[str, int] = {}
+    written = [i for i, c in enumerate(chain) if c.side(reviewers) == REVIEWER and c.action not in NO_WRITE]
+    if not written:
+        found["unreviewed"] = seconds(record["opened"])
+    else:
+        last = chain[written[-1]]
+        theirs = [c for c in chain[written[-1] + 1 :] if c.side(reviewers) == AGENT and c.action != MIGRATE]
+        times = {
+            "messages": [c.at for c in theirs if c.action in MESSAGES],
+            "commits": [min([at for at in branch if at >= last.at], default=last.at)] if head != last.head else [],
+            "updated": [c.at for c in theirs if c.action in UPDATES],
+            "ready": [theirs[-1].at] if theirs and theirs[-1].action == READY else [],
+        }
+        found |= {reason: min(when) for reason, when in times.items() if when}
     if drafted:
-        reasons["drafts"] = min(drafted)
-    if last is None:
-        reasons["unreviewed"] = seconds(record["opened"])
-    verdicts = [e for e in threads.get(CONVERSATION, []) if e["type"] == "verdict" and event_side(e, reviewers) == REVIEWER]
-    posts = [c.at for c in acts if c.side(reviewers) == REVIEWER and c.action == "post"]
-    agent_times = [*(c.at for c in acts if c.side(reviewers) == AGENT), *branch]
-    approved = bool(verdicts and posts) and verdicts[-1]["verdict"] == "approve" and all(at <= posts[-1] for at in agent_times)
-    return ("you" if reasons else "agent"), reasons, approved
+        found["drafts"] = min(drafted)
+    return found
+
+
+def branch_times(git_dir: Path, between: Span) -> list[int]:
+    """The committer time of each commit of the branch in the span, from the merge base to the head."""
+    return git.committer_times(git_dir, between.start, between.head) if between.start and between.head else []
+
+
+def state_of(current: Snapshot, chain: list[Change], between: Span) -> str | None:
+    """The state of the review at the commit current, whose ref's commits up to it are chain and whose span is
+    between, rule 50."""
+    return status_of(current.review, chain, current.threads().get(CONVERSATION, []), between.head)
+
+
+def ready(git_dir: Path, number: int, by: Writer) -> dict:
+    """The ready signal of the author's side, rule 52: one ready event in the conversation of an approved review. A
+    review that is ready already changes nothing, and any other is refused."""
+
+    def change(current: Snapshot) -> dict[str, bytes]:
+        check_open(current.review, READY)
+        found = state_of(current, changes(git_dir, {number: current.commit})[number], span(git_dir, current.review))
+        if found == READY:
+            return {}
+        if found != APPROVED:
+            raise Refused(f"review {number} needs input; the ready signal is given on an approved review, with no change since the approval")
+        return appended(current.files, CONVERSATION, event(READY, by))
+
+    return {"version": update(git_dir, number, by, READY, change)}
 
 
 def acted_at(chain: list[Change]) -> int:
@@ -1870,11 +1993,12 @@ def repo_reviews(git_dir: Path) -> list[dict]:
         return []
     chains = changes(git_dir, tips)
     branches = git.refs(git_dir, *BRANCHES)
-    trees = git.tree_entries(git_dir, [f"{tip}:{folder}" for tip in tips.values() for folder in ("threads", "edits")])
+    folders = ("threads", "edits", "notes")
+    trees = git.tree_entries(git_dir, [f"{tip}:{folder}" for tip in tips.values() for folder in folders])
     contents: list[dict[str, str]] = []
     for i, tip in enumerate(tips.values()):
-        thread_tree, edit_tree = trees[2 * i] or {}, trees[2 * i + 1] or {}
-        contents.append({"review.json": f"{tip}:review.json"} | {f"threads/{k}": v for k, v in thread_tree.items()} | {f"edits/{k}": v for k, v in edit_tree.items() if k.endswith(".json")})
+        thread_tree, edit_tree, note_tree = (trees[len(folders) * i + n] or {} for n in range(len(folders)))
+        contents.append({"review.json": f"{tip}:review.json"} | {f"threads/{k}": v for k, v in thread_tree.items()} | {f"edits/{k}": v for k, v in edit_tree.items() if k.endswith(".json")} | {f"notes/{k}": v for k, v in note_tree.items()})
     blobs = iter(git.read_blobs(git_dir, [blob for files in contents for blob in files.values()]))
     files = [{path: next(blobs) or b"" for path in found} for found in contents]
     records = [readable(git_dir, number, record_of(git_dir, number, found["review.json"])) for number, found in zip(tips, files, strict=True)]
@@ -1892,9 +2016,9 @@ def repo_reviews(git_dir: Path) -> list[dict]:
         drafted = drafted_times(chain[0].sha)
         branch: list[int] = []
         if record["state"] == "open" and head is not None and record["base"] in branches:
-            start = git.merge_base(git_dir, branches[record["base"]], head)
-            branch = git.committer_times(git_dir, start, head) if start else []
-        turn, reasons, approved = whose_turn(record, chain, threads, drafted, branch)
+            branch = branch_times(git_dir, Span(git.merge_base(git_dir, branches[record["base"]], head), head))
+        new = new_of(record, chain, drafted, branch, head)
+        notes = notes_of(git_dir, number, found)
         entries.append(
             {
                 "repo": name,
@@ -1914,11 +2038,12 @@ def repo_reviews(git_dir: Path) -> list[dict]:
                 "openThreads": sum(1 for tid, events in threads.items() if tid != CONVERSATION and thread_state(events) == "open"),
                 "drafts": len(drafted),
                 "pendingEdits": sum(1 for edit in edits if edit["state"] == "pending"),
-                "turn": turn,
-                "approved": approved,
-                "note": record.get("note"),
+                "status": status_of(record, chain, threads.get(CONVERSATION, []), head),
+                "new": list(new),
+                "newSince": iso(min(new.values())) if new else None,
+                "noteCount": len(notes),
+                "newestNote": newest_note(notes),
             }
-            | ({"reasons": list(reasons), "waitingSince": iso(min(reasons.values()))} if reasons else {})
         )
     return entries
 
@@ -1979,12 +2104,12 @@ def after_seen(chain: list[Change], seen_version: str | None) -> list[Change]:
 
 def news_view(name: str, number: int, seen_version: str | None, seen_head: str | None) -> dict:
     """How many branch commits, and actions of the agent's side, are new since the reviewer last saw the review,
-    rule 20; a migration is none."""
+    rule 20; a migration and a note are none."""
     git_dir = find_repo(name)
     chain = changes(git_dir, {number: head_of(git_dir, number)})[number]
     (data,) = git.read_blobs(git_dir, [f"{chain[-1].sha}:review.json"])
     record = readable(git_dir, number, record_of(git_dir, number, data or b""))
-    actions = [c for c in after_seen(chain, seen_version) if c.action != MIGRATE and c.side(record["reviewers"]) == AGENT]
+    actions = [c for c in after_seen(chain, seen_version) if c.action not in NO_NEWS and c.side(record["reviewers"]) == AGENT]
     return {"commits": len(seen_commits(git_dir, span(git_dir, record), seen_head)), "actions": len(actions)}
 
 
@@ -2039,15 +2164,17 @@ def threads_view(positions: Positions, current: Snapshot) -> list[dict]:
     return found
 
 
-def state_view(git_dir: Path, current: Snapshot) -> dict:
-    """What the command shows of a review: its record, description, threads, edits and version."""
+def state_view(git_dir: Path, number: int, current: Snapshot) -> dict:
+    """What the command shows of a review: its record and state, description, notes, threads, edits and version."""
     between = span(git_dir, current.review)
     return {
         "review": current.review,
+        "status": state_of(current, changes(git_dir, {number: current.commit})[number], between),
         "description": current.description,
         "version": current.commit,
         "head": between.head,
         "mergeBase": between.start,
+        "notes": notes_of(git_dir, number, current.files),
         "threads": threads_view(Positions(git_dir, current.commit, between), current),
         "edits": current.edits(),
     }
@@ -2073,6 +2200,7 @@ def review_view(name: str, number: int, seen_version: str | None = None, seen_he
     return {
         "id": chain[0].sha,
         "review": current.review,
+        "status": state_of(current, chain, between),
         "description": current.description,
         "version": current.commit,
         "head": between.head,
@@ -2081,6 +2209,7 @@ def review_view(name: str, number: int, seen_version: str | None = None, seen_he
         "draftsDigest": drafts_digest(drafts),
         "commits": [{"sha": sha, "subject": subject, "author": author, "at": at, "new": sha in unseen} for sha, subject, author, at in commits],
         "files": changed_files(git_dir, between),
+        "notes": notes_of(git_dir, number, current.files),
         "threads": threads,
         "edits": edits_view(current, at_head, between.head),
         "drafts": [draft_view(d, current.description, positions, at_head) for d in drafts],

@@ -270,31 +270,7 @@
 
   // GitHub forwards the issue address of a number to the pull request when the number is one.
   const referenceUrl = (repo, n) => `https://github.com/${repo}/issues/${n}`;
-  const newTab = (href, text) => `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(text)}</a>`;
   const referenced = (text) => escapeHtml(text).replace(REFERENCE, (ref, repo, n) => `<a href="${referenceUrl(repo, n)}" target="_blank" rel="noopener noreferrer">${ref}</a>`);
-
-  // The web addresses of a text as markdown-it's own matcher finds them, with its guesses at addresses that name no
-  // scheme and at mail addresses turned off.
-  let matcher = null;
-  function addressesIn(text) {
-    matcher = matcher || window.markdownit({ linkify: true }).linkify.set({ fuzzyLink: false, fuzzyEmail: false, fuzzyIP: false });
-    return (matcher.match(text) || []).filter((m) => m.schema === "http:" || m.schema === "https:");
-  }
-
-  // A Done note, escaped, with each http or https address a link to itself and each owner/repo#N outside one a link
-  // to that number on GitHub, rule 48.
-  function linkedNote(note) {
-    const addresses = addressesIn(note).map((m) => ({ at: m.index, end: m.lastIndex, href: m.url, text: m.text }));
-    const inAddress = (i) => addresses.some((a) => a.at <= i && i < a.end);
-    const references = [...note.matchAll(REFERENCE)].filter((m) => !inAddress(m.index)).map((m) => ({ at: m.index, end: m.index + m[0].length, href: referenceUrl(m[1], m[2]), text: m[0] }));
-    let out = "";
-    let at = 0;
-    for (const link of [...addresses, ...references].sort((a, b) => a.at - b.at)) {
-      out += escapeHtml(note.slice(at, link.at)) + newTab(link.href, link.text);
-      at = link.end;
-    }
-    return out + escapeHtml(note.slice(at));
-  }
 
   function headerHtml(token, where) {
     const header = token.meta.header;
@@ -371,7 +347,7 @@
         const [target, anchor] = href.split(/#(.*)/s);
         const link = target.split("?")[0];
         if (!link) {
-          t.attrSet("href", doc && !state.env.comment ? fileHref(doc, anchor) : `#${anchor || ""}`);
+          t.attrSet("href", doc && !state.env.comment ? fileHref(doc, anchor, state.env.review) : `#${anchor || ""}`);
           t.attrSet("data-anchor", decoded(anchor || ""));
           continue;
         }
@@ -381,7 +357,7 @@
           t.tag = "span";
           t.attrs = [["class", "rl-nolink"], ["data-note", "outside the repo"]];
         } else {
-          t.attrSet("href", fileHref(path, anchor));
+          t.attrSet("href", fileHref(path, anchor, state.env.review));
           t.attrSet("data-path", path);
         }
       }
@@ -587,6 +563,14 @@
       .join("");
   }
 
+  // One line of a comment's text without a block around it, with the link definitions of the whole text and links
+  // into the review given: the first line of a note on the list's row, rule 56.
+  function renderInline(text, line, review) {
+    const env = { comment: true, review };
+    mdPlain.parse(text || "", env);
+    return mdPlain.renderInline(line || "", env);
+  }
+
   function renderMarkdownPlain(text, doc, more) {
     return mdPlain.render(text || "", fileEnv(text, doc, more));
   }
@@ -689,7 +673,6 @@
   window.Redline = {
     escapeHtml,
     referenceUrl,
-    linkedNote,
     splitLines,
     highlightLines,
     fileRows,
@@ -710,6 +693,7 @@
     rowMatchesAnchor,
     parseBody,
     renderBody,
+    renderInline,
     suggestionBlock,
     relTime,
     syncScroll,

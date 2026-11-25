@@ -134,7 +134,7 @@
   const isMd = (f) => f.language === "markdown" && f.newText != null;
   const cssEsc = (s) => (window.CSS && CSS.escape ? CSS.escape(s) : s);
   // A thread on the description has no path, so null names the description wherever a file path would go.
-  const placeOf = (anchor) => (anchor && "path" in anchor ? anchor.path : null);
+  const docOf = (anchor) => (anchor && "path" in anchor ? anchor.path : null);
   const newKey = (place) => `new:${place == null ? "" : place}`;
   function fmtDate(iso) {
     return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -332,16 +332,16 @@
     return side === "old" ? f.oldText : f.newText;
   }
 
-  // An item's at is where it sits at the head the page shows, or null when its lines changed.
-  function itemsFor(place) {
+  // An item's at is where it sits at the head the page shows, or null when it sits nowhere there.
+  function itemsFor(doc) {
     const out = [];
     for (const t of S.rv.threads) {
-      if (t.anchor && placeOf(t.anchor) === place) out.push({ kind: "thread", t, at: t.position && { side: t.anchor.side, endLine: t.position.endLine } });
+      if (t.anchor && docOf(t.anchor) === doc) out.push({ kind: "thread", t, at: t.place && { side: t.anchor.side, endLine: t.place.endLine } });
     }
     for (const d of S.rv.drafts) {
-      if (d.kind === "thread" && placeOf(d.anchor) === place) out.push({ kind: "draft", d, at: d.position && { side: d.anchor.side, endLine: d.position.endLine } });
+      if (d.kind === "thread" && docOf(d.anchor) === doc) out.push({ kind: "draft", d, at: d.position && { side: d.anchor.side, endLine: d.position.endLine } });
     }
-    for (const c of composersOf("comment", (x) => x.place === place)) out.push({ kind: "composer", c, at: inPlace(c) ? { side: c.anchor.side, endLine: c.anchor.endLine } : null });
+    for (const c of composersOf("comment", (x) => x.place === doc)) out.push({ kind: "composer", c, at: inPlace(c) ? { side: c.anchor.side, endLine: c.anchor.endLine } : null });
     return out;
   }
 
@@ -360,8 +360,8 @@
     return `<div class="new-wrap">${composerHtml(it.c)}</div>`;
   }
 
-  function looseHtml(items, caption) {
-    return items.length ? `<div class="unplaced"><div class="unplaced-cap">${caption}</div>${items.map(itemHtml).join("")}</div>` : "";
+  function looseHtml(items, caption, hook) {
+    return items.length ? `<div class="unplaced" data-rl="${hook}"><div class="unplaced-cap">${caption}</div>${items.map(itemHtml).join("")}</div>` : "";
   }
 
   function draftTools(id) {
@@ -386,7 +386,7 @@
     const lines = firstEvent(t).lines || [];
     const rows = lines.map((text, i) => `<div class="od-line"><span class="od-n">${a.startLine + i}</span><span class="od-t">${esc(text) || " "}</span></div>`).join("");
     const what = a.side === "old" ? "The merge base has moved, or the branch no longer removes them." : "They have changed since.";
-    return `<div class="od-src"><div class="od-cap">Written on ${a.side === "old" ? "old " : ""}${lineWords(a.startLine, a.endLine)} at <code>${esc(short(a.commit))}</code>. ${what}</div>${rows}</div>`;
+    return `<div class="od-src" data-rl="written-on"><div class="od-cap">Written on ${a.side === "old" ? "old " : ""}${lineWords(a.startLine, a.endLine)} at <code>${esc(short(a.commit))}</code>. ${what}</div>${rows}</div>`;
   }
 
   // A suggestion is applied from a message holding exactly one, on a file's new side lines that are current; the
@@ -414,7 +414,7 @@
     const replies = draftsOn(t.id, ["reply"]);
     const pendingState = draftsOn(t.id, ["resolve", "reopen", "apply"]);
     const lines = firstEvent(t).lines || [];
-    const at = t.position || t.anchor;
+    const at = t.place || t.anchor;
     const labels = [];
     if (t.outdated) labels.push('<span class="lbl lbl-outdated">Outdated</span>');
     if (resolved) labels.push(`<span class="lbl lbl-resolved">${I.check}Resolved</span>`);
@@ -423,8 +423,8 @@
     if (t.events.some((e) => e.type === "apply")) labels.push(`<span class="lbl lbl-applied">${I.check}Suggestion applied</span>`);
     const first = messagesOf(t)[0];
     const sum = open || !first ? "" : `<span class="th-sum"><b>${esc(first.author)}</b> ${esc(excerpt(first.body))}</span><span class="th-n">${plural(messagesOf(t).length, "message")}</span>`;
-    const head = `<button type="button" class="th-head" data-act="toggle-thread" data-id="${t.id}" aria-expanded="${open}">${open ? I.down : I.right}${fresh.size ? newDot : ""}<span class="th-loc">${locLabel(t.anchor.side, at.startLine, at.endLine)}</span>${labels.join("")}${sum}</button>`;
-    const attrs = `data-rl="thread" data-thread="${t.id}"${t.position ? ` data-line="${t.position.endLine}"` : ""}${t.outdated ? ' data-outdated="true"' : ""} data-nav-thread id="thread-${t.id}"`;
+    const head = `<button type="button" class="th-head" data-act="toggle-thread" data-id="${t.id}" aria-expanded="${open}">${open ? I.down : I.right}${fresh.size ? newDot : ""}<span class="th-loc" data-rl="thread-lines">${locLabel(t.anchor.side, at.startLine, at.endLine)}</span>${labels.join("")}${sum}</button>`;
+    const attrs = `data-rl="thread" data-thread="${t.id}"${t.place ? ` data-line="${t.place.endLine}"` : ""}${t.outdated ? ' data-outdated="true"' : ""} data-nav-thread id="thread-${t.id}"`;
     const cls = `thread${resolved ? " resolved" : ""}${t.outdated ? " outdated" : ""}${open ? "" : " collapsed"}${fresh.size ? " has-news" : ""}`;
     if (!open) return `<div class="${cls}" ${attrs}>${head}</div>`;
     let index = -1;
@@ -433,14 +433,14 @@
         if (e.type !== "message") return ["resolve", "reopen", "apply"].includes(e.type) ? stateEventHtml(e) : "";
         index += 1;
         const state = applyState(t, index, e.body);
-        return msgHtml(e, { lines, index, canApply: state === "open", applied: state === "applied", doc: placeOf(t.anchor), fresh: fresh.has(i) });
+        return msgHtml(e, { lines, index, canApply: state === "open", applied: state === "applied", doc: docOf(t.anchor), fresh: fresh.has(i) });
       })
       .join("");
     const drafted = replies
       .map((d) => {
         const c = S.comp.get(`draft:${d.id}`);
         if (c) return `<div class="msg-edit">${composerHtml(c)}</div>`;
-        return msgHtml(mine({ body: d.body }), { lines, draft: true, tools: draftTools(d.id), doc: placeOf(t.anchor) });
+        return msgHtml(mine({ body: d.body }), { lines, draft: true, tools: draftTools(d.id), doc: docOf(t.anchor) });
       })
       .join("");
     const pendingWhat = (d) => (d.kind === "apply" ? `Applies the suggestion of message ${d.message + 1} as a pending edit` : `${d.kind === "resolve" ? "Resolves" : "Reopens"} the thread`);
@@ -459,7 +459,7 @@
   // The anchor and lines a draft's suggestions replace: a drafted thread's own while it is current, and a drafted
   // reply's thread's, as for a reply not drafted.
   function draftContext(d) {
-    if (d.kind === "thread") return readable(d) ? { anchor: Object.assign({}, d.anchor, d.position), lines: R.anchorLines(textOf(placeOf(d.anchor), d.anchor.side), d.position) } : { anchor: d.anchor, lines: d.lines || [] };
+    if (d.kind === "thread") return readable(d) ? { anchor: Object.assign({}, d.anchor, d.position), lines: R.anchorLines(textOf(docOf(d.anchor), d.anchor.side), d.position) } : { anchor: d.anchor, lines: d.lines || [] };
     const t = threadById(d.thread);
     return t && t.anchor && t.position ? { anchor: Object.assign({}, t.anchor, t.position), lines: firstEvent(t).lines || [] } : { anchor: null, lines: [] };
   }
@@ -470,7 +470,7 @@
     const note = d.position ? "New thread, held until you post" : `New thread on ${lineWords(d.anchor.startLine, d.anchor.endLine)} at <code>${esc(short(d.anchor.commit))}</code>, which have changed since`;
     const head = `<div class="th-head static"><span class="th-loc">${locLabel(d.anchor.side, at.startLine, at.endLine)}</span><span class="lbl lbl-draft">Draft</span><span class="th-note">${note}</span></div>`;
     const lines = draftContext(d).lines;
-    const body = c ? `<div class="msg-edit">${composerHtml(c)}</div>` : `<div class="th-msgs">${msgHtml(mine({ body: d.body }), { lines, draft: true, tools: draftTools(d.id), doc: placeOf(d.anchor) })}</div>`;
+    const body = c ? `<div class="msg-edit">${composerHtml(c)}</div>` : `<div class="th-msgs">${msgHtml(mine({ body: d.body }), { lines, draft: true, tools: draftTools(d.id), doc: docOf(d.anchor) })}</div>`;
     return `<div class="thread draft" data-rl="draft" data-draft="${esc(d.id)}" data-nav-thread>${head}${body}</div>`;
   }
 
@@ -511,9 +511,9 @@
   function commentDoc(c) {
     if (c.kind === "comment") return c.place;
     const d = c.draft && draftById(c.draft);
-    if (d && d.kind === "thread") return placeOf(d.anchor);
+    if (d && d.kind === "thread") return docOf(d.anchor);
     const t = threadById(c.thread || (d && d.thread));
-    return t ? placeOf(t.anchor) : null;
+    return t ? docOf(t.anchor) : null;
   }
 
   function composerHtml(c) {
@@ -653,7 +653,7 @@
     const colg = sbs ? '<col class="c-num"><col><col class="c-num"><col>' : compact ? '<col class="c-num"><col>' : '<col class="c-num"><col class="c-num"><col>';
     const outdated = items.filter((it) => !it.at);
     const unseen = items.filter((it) => it.at && !placed.has(it));
-    return `${looseHtml(outdated, "On lines that have changed since")}${looseHtml(unseen, "On lines this view does not show")}<table class="diff ${layout}"><colgroup>${colg}</colgroup><tbody>${out.join("")}</tbody></table>`;
+    return `${looseHtml(outdated, "On lines that have changed since", "changed-since")}${looseHtml(unseen, "On lines this view does not show", "not-shown")}<table class="diff ${layout}"><colgroup>${colg}</colgroup><tbody>${out.join("")}</tbody></table>`;
   }
 
   // Mermaid is most of the page's script weight, so it is fetched only for a page that shows a diagram.
@@ -774,7 +774,7 @@
     }
     if (!split) {
       for (const [block, list] of groups) placeAfter(block, list.map(itemHtml).join(""));
-      if (loose.length) root.insertAdjacentHTML("afterbegin", `<div class="flow-items">${looseHtml(loose, "On lines that have changed since")}</div>`);
+      if (loose.length) root.insertAdjacentHTML("afterbegin", `<div class="flow-items">${looseHtml(loose, "On lines that have changed since", "changed-since")}</div>`);
     }
     const tool = document.createElement("div");
     tool.className = "hovertool";
@@ -863,8 +863,8 @@
       const v = viewOf(f);
       if (isMd(f)) ctr.push(seg("view", p, [["diff", "Diff"], ["rendered", "Rendered"], ["split", "Split"]], v, "view"));
       if (v === "diff" && f.hunks.length) {
-        ctr.push(seg("layout", p, [["unified", "Unified"], ["sbs", "Side by side"]], layoutOf(f)));
-        ctr.push(seg("extent", p, [["hunks", "Changes"], ["full", "Full file"]], extentOf(f)));
+        ctr.push(seg("layout", p, [["unified", "Unified"], ["sbs", "Side by side"]], layoutOf(f), "layout"));
+        ctr.push(seg("extent", p, [["hunks", "Changes"], ["full", "Full file"]], extentOf(f), "extent"));
       }
     }
     if (!closed && !finished() && isMd(f)) {
@@ -884,7 +884,7 @@
   function editCount(path) {
     if (finished()) return 0;
     const pending = S.rv.edits.filter((e) => e.path === path && e.state === "pending").length;
-    const applying = S.rv.drafts.filter((d) => d.kind === "apply" && placeOf((threadById(d.thread) || {}).anchor) === path).length;
+    const applying = S.rv.drafts.filter((d) => d.kind === "apply" && docOf((threadById(d.thread) || {}).anchor) === path).length;
     return pending + applying + S.rv.drafts.filter((d) => d.kind === "edit" && d.path === path).length;
   }
 
@@ -956,7 +956,7 @@
     const body = card.querySelector(".card-body");
     const items = itemsFor(f.path);
     const note = f.error ? `<div class="card-note fail">This file did not load: ${esc(f.error)}</div>` : f.binary ? '<div class="card-note">Binary file, not shown.</div>' : f.hunks.length || viewOf(f) !== "diff" ? "" : '<div class="card-note">No lines changed.</div>';
-    if (note) body.innerHTML = editsHtml(f.path) + note + looseHtml(items, "Threads on this file");
+    if (note) body.innerHTML = editsHtml(f.path) + note + looseHtml(items, "Threads on this file", "file-threads");
     else if (viewOf(f) === "split") mountSplit(card, f, items);
     else if (viewOf(f) === "rendered") {
       body.innerHTML = editsHtml(f.path);
@@ -2207,7 +2207,7 @@
       item = source().querySelector(`[data-rl=thread][data-thread="${t.id}"]`);
     }
     const on = t || draftById(item.dataset.draft);
-    const at = on && on.anchor.side === "new" && on.position;
+    const at = on && on.anchor.side === "new" && (t ? t.place : on.position);
     reveal(item, at && source().querySelector(`[data-new="${at.startLine}"]`));
   }
 
@@ -2311,12 +2311,12 @@
   // A drafted thread that sits nowhere now, or on a file the diff no longer holds, as after a change of base, has no
   // lines to read, so an editor of it keeps the lines it read last, with the head, merge base and version it read
   // them at.
-  const readable = (d) => d.kind !== "thread" || (!!d.position && textOf(placeOf(d.anchor), d.anchor.side) != null);
+  const readable = (d) => d.kind !== "thread" || (!!d.position && textOf(docOf(d.anchor), d.anchor.side) != null);
 
   // An editor of a drafted message knows its draft as last seen: what it says, where it sat, on which lines, and the
   // head, merge base and version that place was worked out at.
   function seen(d) {
-    const lines = d.kind !== "thread" ? [] : readable(d) ? R.anchorLines(textOf(placeOf(d.anchor), d.anchor.side), d.position) : d.lines || [];
+    const lines = d.kind !== "thread" ? [] : readable(d) ? R.anchorLines(textOf(docOf(d.anchor), d.anchor.side), d.position) : d.lines || [];
     return { origin: d, originAt: shownAt(), originLines: lines };
   }
 
@@ -2325,7 +2325,7 @@
   // with its lines or refuses as outdated.
   function anchorNow(c) {
     const d = c.origin;
-    const place = placeOf(d.anchor);
+    const place = docOf(d.anchor);
     if (!d.position || c.originAt !== shownAt()) return { place, anchor: d.anchor, lines: c.originLines };
     const commit = place == null ? S.rv.version : d.anchor.side === "old" ? S.rv.mergeBase : S.rv.head;
     const anchor = Object.assign({}, d.anchor, d.position, { commit });
@@ -2579,13 +2579,13 @@
 
   function placeOfComposer(c) {
     if (c.kind === "comment") return c.place;
-    if (c.kind === "reply") return placeOf(threadById(c.thread).anchor);
+    if (c.kind === "reply") return docOf(threadById(c.thread).anchor);
     if (c.kind === "draft") {
       const d = draftById(c.draft);
       if (!d) return null;
-      if (d.kind === "thread") return placeOf(d.anchor);
+      if (d.kind === "thread") return docOf(d.anchor);
       const t = threadById(d.thread);
-      return t && t.anchor ? placeOf(t.anchor) : null;
+      return t && t.anchor ? docOf(t.anchor) : null;
     }
     return null;
   }
@@ -3247,7 +3247,7 @@
       const t = threadById(el.dataset.id);
       const open = S.threadOpen.has(t.id) ? S.threadOpen.get(t.id) : t.state !== "resolved";
       S.threadOpen.set(t.id, !open);
-      refreshPlace(placeOf(t.anchor));
+      refreshPlace(docOf(t.anchor));
     },
     resolve: (el) => {
       const mode = modeNow();
@@ -3262,7 +3262,7 @@
     "open-reply": (el) => {
       const t = threadById(el.dataset.id);
       const c = composer(`reply:${t.id}`, { kind: "reply", thread: t.id, anchor: t.position ? Object.assign({}, t.anchor, t.position) : null, lines: firstEvent(t).lines || [] });
-      refreshPlace(placeOf(t.anchor));
+      refreshPlace(docOf(t.anchor));
       focusComposer(c.key);
     },
     "draft-edit": (el) => {

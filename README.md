@@ -14,12 +14,12 @@ version.
 You need git, Python 3.12 or newer, and [uv](https://docs.astral.sh/uv/). redline is developed and run on Linux.
 
 1. **Install the command** from a release tag of a clone of redline's repository, the newest tag in place of
-   `v0.9.0`. An install from a tag, not from the working files, keeps a running server on code that does not change
+   `v0.10.0`. An install from a tag, not from the working files, keeps a running server on code that does not change
    under it.
 
    ```sh
    git clone <the URL of redline's repository> redline
-   uv tool install "git+file://$PWD/redline@v0.9.0"
+   uv tool install "git+file://$PWD/redline@v0.10.0"
    redline -h
    ```
 
@@ -83,7 +83,8 @@ You need git, Python 3.12 or newer, and [uv](https://docs.astral.sh/uv/). redlin
 - **Thread.** A conversation on lines of a file, on lines of the description, or the general conversation of the
   review, whose id is `conversation`. Other threads have an id of eight hex digits.
 - **Outdated.** A thread whose lines changed since it was written. It stays visible with the lines it was written
-  on and counts as open until it is resolved.
+  on and counts as open until it is resolved. The page shows it where the diff that outdated it put those lines,
+  its place, or at the top of its file when it has none; see [Threads](#threads).
 - **Draft.** Something the reviewer did in Scratch mode that is not posted yet. Drafts are not in git and the
   author never sees them.
 - **Pending edit.** A change the reviewer made to a file of the branch, kept in the review until the author takes
@@ -169,6 +170,20 @@ indentation or a rewrap included, a line inserted between its lines, or the remo
 the thread outdated. A thread on removed lines stays current only while the merge base is the commit it was
 written against and the branch still removes those lines, so a change of base or a rebase onto a newer base
 outdates it. Nothing is matched by likeness.
+
+An outdated thread on the new text or on the description still has a place, read from the same diff that outdated
+it: a line the diff keeps sits at its new number, a line it replaces sits on the lines that replaced it, and a line
+it deletes sits on the line the deletion follows, or on line 1 when the deletion starts the file. The place runs
+from where the thread's first line went to where its last line went, so a thread on one line of a block that was
+rewritten sits on the whole new block. The page shows the thread there among the lines, as it shows a current
+thread, in every view of a file and in the description: its header names the lines it sits on now, beside the
+Outdated label, and below the header are the lines it was written on. A thread on removed lines has no place, and
+neither has one whose commit is no longer in the repo, or whose file was removed, renamed or emptied, or is no
+plain file, such as a link, at the thread's commit or at the head: such a thread is listed at the top of its file,
+under "On lines that have changed since". The threads of a file the review no longer changes are listed, placed or
+not, under "Threads and edits on files the review no longer changes", and those of a file whose card says "No lines
+changed." in that card. A place is not a position: a suggestion on an outdated thread cannot be applied, wherever
+the thread sits.
 
 Resolve closes a thread and Reopen opens it again. The general conversation cannot be resolved.
 
@@ -305,7 +320,10 @@ sessions under two names can work on one review, and each one's writes are news 
 - `redline show [-r [REPO/]N] [-u] [-j]` prints the title, the branches and the state, the description, every
   thread and the pending edits, and last the line `version: <id>`. With `-u` it prints only what waits on the
   caller, the name `-n` gives or else `redline.cliuser`: the open threads whose last word is another name's, and
-  the pending edits. With `-j` it prints JSON.
+  the pending edits. Each thread's first line says where its lines are now, as `now lines 23 to 24`, or that it is
+  outdated, with its place when it has one, as `outdated, placed at line 18`. With `-j` it prints JSON, in which
+  each thread has `position`, where its lines are while it is current, and `place`, where it sits, the two equal
+  for a current thread.
 - `redline wait [-r [REPO/]N] [-s VERSION] [-t SECONDS]` returns as soon as a name other than the caller's has
   written to the review after VERSION (a message, a verdict, a resolve or reopen, an edit or its withdrawal, a new
   description, a change of base or of project), or anyone has marked it done, the caller included, since two

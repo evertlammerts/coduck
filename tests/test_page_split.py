@@ -164,6 +164,26 @@ def test_a_badge_opens_its_thread_in_the_source_beside_its_block(repo, server, p
     wait_aligned(page, source, rendered)
 
 
+def test_a_badge_opens_an_outdated_thread_beside_the_first_row_of_its_place(repo, server, page):
+    head = g.head(repo.worktree)
+    line = g.line_number(GUIDE_ON_BRANCH, "Paragraph 25 says")
+    tid = server.new_thread(repo.name, 1, path="guide.md", side="new", lines=(line, line + 1), commit=head, body="Say it better.")
+    g.commit_files(repo.worktree, {"guide.md": GUIDE_ON_BRANCH.replace("Paragraph 25 says what section 25 is about,", "Paragraph 25 now says it better,")}, "Say paragraph 25 better")
+    assert server.thread(repo.name, 1, tid)["place"] == {"startLine": line, "endLine": line + 1}
+    _, source, rendered = open_split(page, server, repo)
+    thread = source.locator(f'[data-rl=thread][data-thread="{tid}"]')
+    page.wait_for_timeout(500)
+    rendered.locator("p", has_text="Paragraph 25 now says").evaluate("(block) => { const pane = block.closest('.split-pane'); pane.scrollTop += block.getBoundingClientRect().top - pane.getBoundingClientRect().top - 100; }")
+    wait_aligned(page, source, rendered, ALIGNED_FROM_RENDERED)
+    page.wait_for_timeout(300)
+
+    rendered.locator(f'[data-rl=split-badge][data-items*="{tid}"]').click()
+
+    expect(thread).to_contain_text("Say it better.")
+    assert page.evaluate(INSIDE, [thread.element_handle(), source.element_handle()])
+    assert abs(source.evaluate(ROW_TOP, "Paragraph 25 now says it better,") - 40) <= 2
+
+
 def test_the_plus_on_a_rendered_block_comments_on_its_source_lines(repo, server, page):
     head = g.head(repo.worktree)
     line = g.line_number(GUIDE_ON_BRANCH, "Paragraph 3 says")

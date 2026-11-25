@@ -658,6 +658,31 @@ def follow(hunks: list[dict], start: int, end: int) -> dict | None:
     return {"startLine": places[0], "endLine": places[-1]}
 
 
+def placed(hunks: list[dict], start: int, end: int) -> dict:
+    """Where a diff puts the old side lines start to end on its new side, from where it puts the first to where it
+    puts the last, rule 49.
+
+    A line sits between the new places of the nearest kept lines before and after it: a kept line at its own place,
+    a replaced line on the new lines between them, the first of them for the first line and the last for the last,
+    and a deleted line, with no new line between them, at the line before, or at line 1 when none is before.
+    """
+    # kept reads the rows of every hunk up to the line, so a long run of removed lines is stepped over with this set.
+    gone = {row["oldNo"] for hunk in hunks for row in hunk["lines"] if row["type"] == "-"}
+
+    def kept_near(line: int, step: int) -> int:
+        while line in gone or (found := kept(hunks, line)) is None:
+            line += step
+        return found
+
+    def put(line: int, last: bool) -> int:
+        before, after = kept_near(line, -1), kept_near(line, 1)
+        if after - before > 1:
+            return after - 1 if last else before + 1
+        return max(before, 1)
+
+    return {"startLine": put(start, False), "endLine": put(end, True)}
+
+
 def removed(hunks: list[dict], start: int, end: int) -> bool:
     """Whether a diff removes every one of the old side lines start to end."""
     return all(kept(hunks, line) is None for line in range(start, end + 1))
@@ -672,6 +697,7 @@ class Positions:
         self.between = between
         self.diffs: dict[tuple[str, str, str], list[dict]] = {}
         self.known: dict[str, bool] = {}
+        self.filled: dict[tuple[str, str], bool] = {}
 
     def hunks(self, old: str, new: str, path: str) -> list[dict]:
         key = (old, new, path)
@@ -683,6 +709,19 @@ class Positions:
         if commit not in self.known:
             self.known[commit] = git.object_type(self.git_dir, commit) == "commit"
         return self.known[commit]
+
+    def has_lines(self, commit: str, path: str) -> bool:
+        """Whether the commit holds a plain file at the path with at least one line."""
+        key = (commit, path)
+        if key not in self.filled:
+            found = git.files_at(self.git_dir, commit, [path])[path]
+            self.filled[key] = isinstance(found, bytes) and found != b""
+        return self.filled[key]
+
+    def target(self, anchor: dict) -> tuple[str, str | None]:
+        """What a thread on the new side follows its lines into: its file at the branch head, or the description at
+        the review ref's newest commit."""
+        return (anchor["path"], self.between.head) if "path" in anchor else (DESCRIPTION, self.review_commit)
 
     def of(self, anchor: dict) -> dict | None:
         """The anchor's lines at the head, or None when the thread is outdated.
@@ -698,10 +737,24 @@ class Positions:
                 return None
             hunks = self.hunks(commit, self.between.head, anchor["path"])
             return {"startLine": start, "endLine": end} if removed(hunks, start, end) else None
-        path, head = (anchor["path"], self.between.head) if "path" in anchor else (DESCRIPTION, self.review_commit)
+        path, head = self.target(anchor)
         if head is None or not self.exists(commit):
             return None
         return follow(self.hunks(commit, head, path), start, end)
+
+    def place(self, anchor: dict, position: dict | None) -> dict | None:
+        """Where the anchor's lines sit at the head, given their position there, rule 49: the position while the
+        thread is current, and for an outdated thread on the new side where the same diff puts them, while the commit
+        it was written on is in the repo and its file is a plain file with a line both there and at the head. An
+        outdated thread on removed lines has no place.
+        """
+        if position is not None or anchor["side"] == "old":
+            return position
+        path, head = self.target(anchor)
+        commit = anchor["commit"]
+        if head is None or not self.exists(commit) or not self.has_lines(commit, path) or not self.has_lines(head, path):
+            return None
+        return placed(self.hunks(commit, head, path), anchor["startLine"], anchor["endLine"])
 
 
 def anchored_lines(git_dir: Path, review_commit: str, anchor: dict) -> list[str]:
@@ -1965,7 +2018,8 @@ def changed_files(git_dir: Path, between: Span, path: str | None = None) -> list
 
 
 def threads_view(positions: Positions, current: Snapshot) -> list[dict]:
-    """The threads of a review, each event with the side that wrote it."""
+    """The threads of a review, each with where its lines are at the head and where it sits there, and each event
+    with the side that wrote it."""
     reviewers = current.review["reviewers"]
     found = []
     for tid, events in current.threads().items():
@@ -1976,6 +2030,7 @@ def threads_view(positions: Positions, current: Snapshot) -> list[dict]:
                 "id": tid,
                 "anchor": anchor,
                 "position": position,
+                "place": None if anchor is None else positions.place(anchor, position),
                 "outdated": anchor is not None and position is None,
                 "state": thread_state(events),
                 "events": [e | {"role": event_side(e, reviewers)} for e in events],

@@ -90,9 +90,9 @@ def parser() -> argparse.ArgumentParser:
     describing = command("describe", "replace the description", "Replace the description, and with it the title.")
     describing.add_argument("file", metavar="FILE", help="the description, or - for standard input")
 
-    showing = command("show", "show the description, threads and pending edits", "Show the review; the last line is its version.")
+    showing = command("show", "show the description, threads and pending edits", "Show the review; the last line is its version. Each thread says where its lines are now, or that it is outdated, with the lines it sits on now when the diff that outdated it put its lines somewhere.")
     showing.add_argument("-u", dest="unanswered", action="store_true", help="only what waits on the caller: the open threads whose last word is another name's, and the pending edits")
-    showing.add_argument("-j", dest="json", action="store_true", help="print JSON")
+    showing.add_argument("-j", dest="json", action="store_true", help="print JSON, in which each thread carries position, its lines while it is current, and place, the lines it sits on")
 
     replying = command("reply", "add a message to a thread", "Add a message to a thread, or to the conversation.")
     replying.add_argument("thread", metavar="THREAD", help="a thread id, or conversation")
@@ -340,8 +340,11 @@ def heading(thread: dict) -> str:
 def thread_lines(thread: dict) -> list[str]:
     head = heading(thread)
     if thread["id"] != review.CONVERSATION:
-        position = thread["position"]
-        head += f", {thread['state']}, " + ("outdated" if position is None else f"now {lines_words(position['startLine'], position['endLine'])}")
+        position, place = thread["position"], thread["place"]
+        if position is not None:
+            head += f", {thread['state']}, now {lines_words(position['startLine'], position['endLine'])}"
+        else:
+            head += f", {thread['state']}, outdated" + ("" if place is None else f", placed at {lines_words(place['startLine'], place['endLine'])}")
     return [head, *[line for item in thread["events"] for line in event_lines(item)]]
 
 

@@ -127,7 +127,9 @@ Tests enforce these, except where a line says otherwise.
   write recorded and from the word that names each commit's action in its message, so the names of the actions are
   part of the behavior.
 - A thread follows its lines by git's plain line diff from the commit it was written on to the head. There is no
-  matching by likeness, no diff that ignores white space and no rename detection, on purpose.
+  matching by likeness, no diff that ignores white space and no rename detection, on purpose. An outdated thread
+  sits where that same diff put its lines, its `place`, while its `position` stays empty: what needs exact lines,
+  a suggestion for one, reads `position` only.
 - Reviews written by older versions are migrated, not read differently. What an older version wrote and the
   current format still allows stays as it is: the states `merged` and `closed`, events without a `role`, edits
   without a `change` field, drafts without a time. A migration adds a commit; it rewrites nothing in a thread's log
@@ -138,7 +140,7 @@ Tests enforce these, except where a line says otherwise.
 ## Releasing
 
 The live server runs a release installed from a tag, never this checkout. A release sets `version` in
-`pyproject.toml`, tags that commit with a message (`git tag -m "redline 0.9.0" v0.9.0`; tags are signed, and a tag
+`pyproject.toml`, tags that commit with a message (`git tag -m "redline 0.10.0" v0.10.0`; tags are signed, and a tag
 without a message fails), stops the service, installs from the tag, runs `redline migrate`, starts the service, and
 refreshes the copy of the skill that agents read with `redline skill`. The service is stopped first so that no
 server of the older version writes into a review of the new format. The steps are in `deploy/install.md`; update the

@@ -100,6 +100,12 @@ of someone else.
 - `redline -n NAME reply THREAD FILE` adds a message to a thread; `-` reads it from standard input, so a heredoc
   works. The general conversation is the thread `conversation`. Answer each thread that waits on you, also when the
   answer is only what you changed and in which commit.
+- A thread whose lines changed after it was written is outdated: `show` prints `outdated` and the lines it was
+  written on, and, where git's diff from that commit to the head put those lines, their place, as
+  `outdated, placed at lines 18 to 19`. The place is where those lines went: on the lines that replaced them, or,
+  when they were removed, on the line before them, or on line 1 when nothing is before them; so it can be wider or
+  narrower than the thread was. The reviewer sees the thread there too. An outdated thread stays open until it is
+  resolved: answer it as any other, saying what became of its lines.
 - `redline -n NAME comment PATH:N-M FILE`, or `PATH:N` for one line, starts a thread on those lines of the branch
   head, for a question to the reviewer; the word `old` before FILE puts it on the lines of the merge base.
 - A question for the reviewer about this branch goes into its review: on the lines it concerns with

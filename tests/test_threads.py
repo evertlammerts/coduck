@@ -53,6 +53,45 @@ def test_follow_reads_kept_lines_from_the_rows_whatever_the_context(new, positio
     assert found == (None if position is None else {"startLine": position[0], "endLine": position[1]})
 
 
+@pytest.mark.parametrize("context", [0, 3, 20])
+@pytest.mark.parametrize(
+    ("new", "lines", "place"),
+    [
+        (edited((1, 0, ["a"])), (5, 6), (6, 7)),
+        (edited((5, 5, ["a"])), (5, 6), (5, 6)),
+        (edited((5, 5, ["a", "b"])), (5, 5), (5, 6)),
+        (edited((5, 6, ["a"])), (5, 6), (5, 5)),
+        (edited((4, 4, ["a", "b"]), (6, 6, ["c"])), (4, 6), (4, 7)),
+        (edited((4, 4, ["a"]), (5, 6, [])), (5, 6), (4, 4)),
+        (edited((6, 5, ["between"])), (5, 6), (5, 7)),
+        (edited((5, 6, [])), (5, 6), (4, 4)),
+        (edited((5, 5, [])), (5, 6), (4, 5)),
+        (edited((1, 3, [])), (1, 2), (1, 1)),
+        (edited((9, 10, [])), (9, 10), (8, 8)),
+    ],
+)
+def test_placed_reads_the_lines_around_a_change_whatever_the_context(new, lines, place, context):
+    found = review.placed(diff_of(new, context), *lines)
+
+    assert found == {"startLine": place[0], "endLine": place[1]}
+
+
+def test_the_review_view_follows_each_thread_once(repo, redline, server, note, monkeypatch):
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    head = g.head(repo.worktree)
+    server.new_thread(repo.name, 1, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status.")
+    server.new_thread(repo.name, 1, path="calc.py", side="new", lines=(2, 2), commit=head, body="Why not use sum?")
+    g.commit_files(repo.worktree, {"calc.py": g.CALC_ON_BRANCH.replace("return a + b", "return b + a")}, "Swap the operands")
+    followed: list[dict] = []
+    of = review.Positions.of
+    monkeypatch.setattr(review.Positions, "of", lambda self, anchor: followed.append(anchor) or of(self, anchor))
+
+    view = review.review_view(repo.name, 1)
+
+    assert sorted(t["outdated"] for t in view["threads"]) == [False, True]
+    assert len(followed) == 2
+
+
 @pytest.mark.parametrize("context", [0, 3])
 def test_removed_needs_every_line_removed_whatever_the_context(context):
     diff = diff_of(edited((3, 4, []), (6, 6, ["changed"])), context)

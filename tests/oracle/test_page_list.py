@@ -445,7 +445,8 @@ def test_project_link_opens_the_project_view(repo, redline, server, note, page, 
 
     expect_rows(page, {"demo/1", "demo/2", "demo/3", "other/1"})
     expect(summary).to_have_count(0)
-    link = row(page, "demo/1").locator("[data-rl=project-link]")
+    # The open demo/1 and other/1 form a group whose heading carries the project (rule 60); demo/2 is a row of its own.
+    link = row(page, "demo/2").locator("[data-rl=project-link]")
     expect(link).to_have_attribute("href", "/?project=redline-list")
 
     link.click()

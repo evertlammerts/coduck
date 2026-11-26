@@ -553,6 +553,53 @@
     return window.mermaid.run({ nodes: Array.from(nodes) }).catch(() => {});
   }
 
+  // Mermaid draws a diagram it cannot read as a picture of the error, which it marks with this role.
+  const drawnDiagram = (block) => block.querySelector("pre.mermaid svg:not([aria-roledescription=error])");
+
+  // The attributes whose value is a list of identifiers.
+  const ID_LISTS = new Set(["id", "aria-activedescendant", "aria-controls", "aria-describedby", "aria-details", "aria-errormessage", "aria-flowto", "aria-labelledby", "aria-owns"]);
+
+  // A copy of a drawn diagram that can stand in the page beside it: every identifier inside it gains the prefix, and
+  // so does every reference to one, so that nothing in it names an element of the original. A reference is the value
+  // of an href after its #, a url(#...) anywhere, a name in an attribute that lists identifiers, and a #name in a
+  // selector of the style sheet; a colour or a text that only looks like one stays as it is.
+  function renamedCopy(svg, prefix) {
+    const copy = svg.cloneNode(true);
+    const all = [copy, ...copy.querySelectorAll("*")];
+    const ids = new Set(all.map((el) => el.id).filter(Boolean));
+    const named = (id) => (ids.has(id) ? prefix + id : id);
+    const urls = (text) => text.replace(/url\(\s*(["']?)#([^"')]+)\1\s*\)/g, (whole, quote, id) => (ids.has(id) ? `url(${quote}#${prefix}${id}${quote})` : whole));
+    const selectors = (text) =>
+      text.replace(/#((?:\\[^\n]|[\w-]|[^\x00-\x7f])+)/g, (whole, raw) => {
+        const id = raw.replace(/\\(.)/g, "$1");
+        return ids.has(id) ? `#${CSS.escape(prefix + id)}` : whole;
+      });
+    for (const el of all) {
+      if (el.localName === "style") el.textContent = renamedSheet(el.textContent, selectors, urls);
+      for (const a of el.attributes) {
+        const value = ID_LISTS.has(a.name) ? a.value.replace(/\S+/g, named) : a.localName === "href" && a.value.startsWith("#") ? `#${named(a.value.slice(1))}` : urls(a.value);
+        if (value !== a.value) a.value = value;
+      }
+    }
+    return copy;
+  }
+
+  // A style sheet's runs end at a brace: a run before { is a selector or an at-rule's prelude, whose quoted strings
+  // name nothing, and a run before } holds declarations.
+  function renamedSheet(text, selectors, urls) {
+    let out = "";
+    let run = [];
+    for (const part of text.split(/("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[{}])/)) {
+      if (part !== "{" && part !== "}") {
+        run.push(part);
+        continue;
+      }
+      out += (part === "{" ? run.map((p) => (/^["']/.test(p) ? p : selectors(p))).join("") : urls(run.join(""))) + part;
+      run = [];
+    }
+    return out + urls(run.join(""));
+  }
+
   function anchorLines(text, anchor) {
     return splitLines(text).slice(anchor.startLine - 1, anchor.endLine);
   }
@@ -727,6 +774,8 @@
     blockForLine,
     markBlocks,
     renderMermaid,
+    drawnDiagram,
+    renamedCopy,
     anchorLines,
     rowMatchesAnchor,
     parseBody,

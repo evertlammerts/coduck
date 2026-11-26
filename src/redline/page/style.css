@@ -469,6 +469,20 @@ a.rv-row:hover {
   font-size: 12px;
 }
 
+.rv-ph {
+  margin: 6px 10px 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #6a737d;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.rv-project .rv-row {
+  margin-left: 14px;
+}
+
 .rv-note {
   margin: 4px 10px 8px;
   color: #6a737d;
@@ -1255,12 +1269,97 @@ table.diff tr.hunk td {
 }
 
 .rl-md .rl-mermaid {
+  position: relative;
   padding: 14px;
   border: 1px solid #eceff3;
   border-radius: 8px;
   background: #fcfcfd;
   text-align: center;
   overflow-x: auto;
+}
+
+.rl-mermaid[data-act] {
+  cursor: zoom-in;
+}
+
+.dg-open {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid #d0d7de;
+  border-radius: 7px;
+  background: #fff;
+  color: #46525f;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.rl-mermaid:hover > .dg-open,
+.dg-open:focus-visible {
+  opacity: 1;
+}
+
+.dg-open:hover {
+  background: #f3f6f9;
+  color: #1f2328;
+}
+
+.dg-back {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  place-items: center;
+  background: rgba(31, 35, 40, 0.5);
+}
+
+.dg {
+  position: relative;
+  width: 94vw;
+  height: 92vh;
+  overflow: hidden;
+  border-radius: 14px;
+  background: #fcfcfd;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.25);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.dg:focus {
+  outline: none;
+}
+
+.dg:active {
+  cursor: grabbing;
+}
+
+.dg-stage {
+  position: absolute;
+  inset: 56px 28px 28px;
+}
+
+.dg-stage > svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: none;
+}
+
+.dg-tools {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: default;
 }
 
 .rl-md pre.mermaid {
@@ -3035,6 +3134,24 @@ a.new-badge:hover {
 
 .rl-row + .rl-row {
   margin-top: 8px;
+}
+
+.lgroup + .rl-row,
+.rl-row + .lgroup,
+.lgroup + .lgroup {
+  margin-top: 14px;
+}
+
+.lgroup-h {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 8px;
+  font-size: 12.5px;
+}
+
+.lgroup > .rl-row {
+  margin-left: 22px;
 }
 
 .rl-row:hover {

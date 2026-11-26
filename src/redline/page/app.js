@@ -94,6 +94,7 @@
     tmenu: null,
     tdialog: null,
     drag: null,
+    diagram: null,
   };
   const F = { q: "", repo: "", project: "", done: "14" };
 
@@ -128,6 +129,7 @@
     search: svg('<circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/>', 15),
     grip: svg('<g fill="currentColor" stroke="none"><circle cx="6" cy="4" r="1"/><circle cx="10" cy="4" r="1"/><circle cx="6" cy="8" r="1"/><circle cx="10" cy="8" r="1"/><circle cx="6" cy="12" r="1"/><circle cx="10" cy="12" r="1"/></g>', 14),
     lines: svg('<path d="M2.5 4h11M2.5 8h11M2.5 12h11"/>', 18),
+    enlarge: svg('<path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/>', 14),
     link: svg('<path d="M6.5 9.5l3-3"/><path d="M7.5 4.5l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M8.5 11.5l-1 1A2.5 2.5 0 0 1 4 9l1-1"/>', 13),
   };
   const LOGO = '<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><rect width="22" height="22" rx="6" fill="#1f2328"/><path d="M6 7.5h10M6 14.5h7" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/><path d="M6 11h10" stroke="#ff6b6b" stroke-width="1.7" stroke-linecap="round"/></svg>';
@@ -719,7 +721,131 @@
         document.head.appendChild(script);
       });
     }
-    return mermaidScript.then(() => R.renderMermaid(root, false)).catch(() => {});
+    return mermaidScript.then(() => R.renderMermaid(root, false)).then(() => offerLarge(root)).catch(() => {});
+  }
+
+  const ENLARGE = `<button type="button" class="dg-open" data-act="enlarge-diagram" data-rl="enlarge-diagram" aria-label="Enlarge the diagram" title="Enlarge the diagram">${I.enlarge}</button>`;
+
+  // Rule 61: a drawn diagram opens large from its control or from a click on it.
+  function offerLarge(root) {
+    for (const block of root.querySelectorAll(".rl-mermaid")) {
+      if (!R.drawnDiagram(block) || block.querySelector("[data-rl=enlarge-diagram]")) continue;
+      block.dataset.act = "enlarge-diagram";
+      block.insertAdjacentHTML("beforeend", ENLARGE);
+    }
+  }
+
+  // The dialog stands apart from the overlay of the other dialogs, which it may open over and which a poll redraws.
+  // A poll may also draw the page anew under it, so the diagram's control is known by its place among the page's.
+  let diagramsOpened = 0;
+  const enlargeControls = () => Array.from(document.querySelectorAll("[data-rl=enlarge-diagram]"));
+  function openDiagram(block) {
+    if (S.diagram) return;
+    const drawn = R.drawnDiagram(block);
+    diagramsOpened += 1;
+    const svg = R.renamedCopy(drawn, `rl-large-${diagramsOpened}-`);
+    svg.removeAttribute("style");
+    const layer = document.createElement("div");
+    layer.className = "dg-back";
+    layer.dataset.act = "diagram-bg";
+    layer.dataset.rl = "diagram-backdrop";
+    layer.innerHTML = `<div class="dg" role="dialog" aria-modal="true" aria-label="The diagram, large" data-rl="diagram-dialog" tabindex="-1"><div class="dg-stage" data-rl="diagram-stage"></div><div class="dg-tools"><button type="button" class="btn sm" data-act="diagram-fit" data-rl="diagram-fit" title="Show the whole diagram">Fit</button><button type="button" class="icon-btn" data-act="diagram-close" data-rl="diagram-close" aria-label="Close" title="Close">${I.x}</button></div></div>`;
+    const frame = layer.querySelector(".dg");
+    const stage = layer.querySelector(".dg-stage");
+    stage.append(svg);
+    document.body.append(layer);
+    const view = drawn.viewBox.baseVal;
+    const place = enlargeControls().indexOf(block.querySelector("[data-rl=enlarge-diagram]"));
+    const d = { layer, frame, stage, svg, place, w: view.width, h: view.height, fit: 1, s: 1, x: 0, y: 0, pointers: new Map(), pressedOutside: false, releasedOutside: false };
+    S.diagram = d;
+    // Browsers differ in where they send the click that ends a drag, so a click outside is judged by its press and release.
+    layer.addEventListener("pointerdown", (e) => {
+      d.pressedOutside = !frame.contains(e.target);
+    });
+    layer.addEventListener("pointerup", (e) => {
+      // A touch delivers its release to the element it pressed, wherever the finger lifts, so the place decides.
+      const at = frame.getBoundingClientRect();
+      d.releasedOutside = e.clientX < at.left || e.clientX > at.right || e.clientY < at.top || e.clientY > at.bottom;
+    });
+    layer.addEventListener("wheel", (e) => wheelDiagram(d, e), { passive: false });
+    frame.addEventListener("pointerdown", (e) => pressDiagram(d, e));
+    frame.addEventListener("pointermove", (e) => moveDiagram(d, e));
+    frame.addEventListener("lostpointercapture", (e) => d.pointers.delete(e.pointerId));
+    fitDiagram(d);
+    frame.focus();
+  }
+
+  function closeDiagram() {
+    const d = S.diagram;
+    S.diagram = null;
+    d.layer.remove();
+    const again = enlargeControls()[d.place];
+    if (again) again.focus({ preventScroll: true });
+  }
+
+  function fitDiagram(d) {
+    const [w, h] = [d.stage.clientWidth, d.stage.clientHeight];
+    d.fit = Math.min(w / d.w, h / d.h);
+    d.s = d.fit;
+    d.x = (w - d.w * d.s) / 2;
+    d.y = (h - d.h * d.s) / 2;
+    placeDiagram(d);
+  }
+
+  function placeDiagram(d) {
+    d.svg.style.width = `${d.w * d.s}px`;
+    d.svg.style.height = `${d.h * d.s}px`;
+    d.svg.style.transform = `translate(${d.x}px, ${d.y}px)`;
+  }
+
+  // From the whole diagram up to eight times that.
+  function zoomDiagram(d, x, y, factor) {
+    const s = Math.min(8 * d.fit, Math.max(d.fit, d.s * factor));
+    d.x = x - ((x - d.x) * s) / d.s;
+    d.y = y - ((y - d.y) * s) / d.s;
+    d.s = s;
+    placeDiagram(d);
+  }
+
+  function wheelDiagram(d, e) {
+    e.preventDefault();
+    if (!d.frame.contains(e.target)) return;
+    const at = d.stage.getBoundingClientRect();
+    // Firefox counts a mouse wheel in lines, and a touchpad's pinch comes as a wheel with ctrlKey in small steps.
+    const step = e.deltaY * (e.deltaMode === 1 ? 16 : 1) * (e.ctrlKey ? 0.01 : 0.002);
+    zoomDiagram(d, e.clientX - at.left, e.clientY - at.top, Math.exp(-step));
+  }
+
+  function spreadOf(pointers) {
+    const all = Array.from(pointers.values());
+    const x = all.reduce((sum, p) => sum + p[0], 0) / all.length;
+    const y = all.reduce((sum, p) => sum + p[1], 0) / all.length;
+    return { x, y, apart: all.length > 1 ? Math.hypot(all[0][0] - all[1][0], all[0][1] - all[1][1]) : 0 };
+  }
+
+  function pressDiagram(d, e) {
+    if (e.button || e.target.closest(".dg-tools")) return;
+    d.frame.setPointerCapture(e.pointerId);
+    d.pointers.set(e.pointerId, [e.clientX, e.clientY]);
+  }
+
+  function moveDiagram(d, e) {
+    if (!d.pointers.has(e.pointerId)) return;
+    const before = spreadOf(d.pointers);
+    d.pointers.set(e.pointerId, [e.clientX, e.clientY]);
+    const after = spreadOf(d.pointers);
+    d.x += after.x - before.x;
+    d.y += after.y - before.y;
+    const at = d.stage.getBoundingClientRect();
+    zoomDiagram(d, after.x - at.left, after.y - at.top, before.apart && after.apart ? after.apart / before.apart : 1);
+  }
+
+  // Tab and Shift+Tab go round the dialog's controls, from the frame that holds the focus first.
+  function tabInDiagram(d, back) {
+    const controls = Array.from(d.layer.querySelectorAll("button"));
+    const at = controls.indexOf(document.activeElement);
+    const n = controls.length;
+    controls[at < 0 ? (back ? n - 1 : 0) : (at + (back ? n - 1 : 1)) % n].focus();
   }
 
   // Bars sit in one column left of the text and badges in one right of it, so they are placed by measuring the
@@ -1079,10 +1205,14 @@
     const found = sections(S.listing.reviews);
     const group = (sec, title) => {
       const rows = found[sec];
-      const body = rows.length ? rows.map(menuRowHtml).join("") : `<p class="rv-note" data-rl="menu-empty">${NONE[sec]}</p>`;
+      const body = rows.length ? itemsHtml(groupsOf(rows), menuProjectHtml, menuRowHtml) : `<p class="rv-note" data-rl="menu-empty">${NONE[sec]}</p>`;
       return `<section class="rv-group" data-rl="menu-group" data-group="${sec}"><h2 class="rv-gh" data-rl="menu-heading">${title}<span class="cnt" data-rl="menu-count">${rows.length}</span></h2>${body}</section>`;
     };
     return group("open", "Open") + group("ready", "Ready") + all;
+  }
+
+  function menuProjectHtml(item) {
+    return `<div class="rv-project" data-rl="menu-project-group" data-project="${esc(item.project)}"><h3 class="rv-ph" data-rl="menu-project-heading">${esc(item.project)}</h3>${item.rows.map(menuRowHtml).join("")}</div>`;
   }
 
   function menuRowHtml(r) {
@@ -2020,6 +2150,28 @@
     };
   }
 
+  // Rule 60: two or more reviews of one project in a section's rows stand together where the first of them stands,
+  // in the rows' order; a project with one review there, and a review without one, stays a row. An item of two or
+  // more rows is a group.
+  function groupsOf(rows) {
+    const items = [];
+    const ofProject = new Map();
+    for (const r of rows) {
+      const item = r.project && ofProject.get(r.project);
+      if (item) item.rows.push(r);
+      else {
+        const made = { project: r.project, rows: [r] };
+        if (r.project) ofProject.set(r.project, made);
+        items.push(made);
+      }
+    }
+    return items;
+  }
+
+  // The project's own view draws no groups, since every row there is of the project it names.
+  const listItems = (rows) => (F.project ? rows.map((r) => ({ project: r.project, rows: [r] })) : groupsOf(rows));
+  const itemsHtml = (items, groupHtml, rowHtml) => items.map((item) => (item.rows.length > 1 ? groupHtml(item) : rowHtml(item.rows[0]))).join("");
+
   const news = new Map();
   const lastNews = new Map();
   const currentNews = new Map();
@@ -2077,10 +2229,10 @@
       });
   }
 
-  function listRowHtml(r) {
+  function listRowHtml(r, grouped) {
     const meta = [`<button type="button" class="rchip" data-act="filter-repo" data-val="${esc(r.repo)}" title="Show only ${esc(r.repo)}">${esc(r.repo)}</button>`];
     meta.push(`<span class="r-by" data-rl="author" title="Opened by ${esc(r.author)}">${I.bot}${esc(r.author)}</span>`);
-    if (r.project) meta.push(projectLinkHtml(r.project));
+    if (r.project && !grouped) meta.push(projectLinkHtml(r.project));
     meta.push(`<code class="ref">${esc(r.branch)}</code><span>into</span>${baseRef(r.base)}`);
     if (r.openThreads) meta.push(`<span class="chip chip-th">${I.comment}${plural(r.openThreads, "open thread")}</span>`);
     if (r.drafts) meta.push(`<span class="chip chip-draft" title="Drafts you have not posted">${plural(r.drafts, "draft")}</span>`);
@@ -2154,7 +2306,8 @@
   function rowsKey() {
     if (!S.listing) return null;
     const found = sections(S.listing.reviews.filter(matches));
-    const rows = Object.entries(found).map(([sec, list]) => [sec, list.map((r) => [r.repo, r.number, r.title, r.author, r.branch, r.base, r.project, r.openThreads, r.drafts, r.pendingEdits, r.state, r.status, r.noteCount, r.newestNote])]);
+    const drawn = (r) => [r.repo, r.number, r.title, r.author, r.branch, r.base, r.project, r.openThreads, r.drafts, r.pendingEdits, r.state, r.status, r.noteCount, r.newestNote];
+    const rows = Object.entries(found).map(([sec, list]) => [sec, listItems(list).map((item) => item.rows.map(drawn))]);
     return JSON.stringify([rows, S.listing.repos, projectViewHtml()]);
   }
 
@@ -2171,17 +2324,30 @@
     patchTitle();
     const byKey = new Map((S.listing ? S.listing.reviews : []).map((r) => [`${r.repo}/${r.number}`, r]));
     const drawnByKey = new Map((S.drawn ? S.drawn.reviews : []).map((r) => [`${r.repo}/${r.number}`, r]));
+    const entry = (row) => byKey.get(row.dataset.review) || drawnByKey.get(row.dataset.review);
     for (const row of el.querySelectorAll("[data-rl=row]")) {
-      const r = byKey.get(row.dataset.review) || drawnByKey.get(row.dataset.review);
+      const r = entry(row);
       if (r) patchRow(row, r);
+    }
+    for (const group of el.querySelectorAll("[data-rl=project-group]")) {
+      const n = Array.from(group.querySelectorAll("[data-rl=row]"), entry).filter((r) => r && r.new.length).length;
+      const mark = group.querySelector("[data-rl=group-new]");
+      mark.hidden = !n;
+      mark.title = badgeTitle(n);
+      mark.querySelector(".wait-t").textContent = `${n} new for you`;
     }
     const bar = document.querySelector("[data-rl=list-changed]");
     if (bar) bar.hidden = !S.drawn || rowsKey() === S.drawnKey;
     askNews();
   }
 
+  function listGroupHtml(item) {
+    const heading = `<div class="lgroup-h" data-rl="group-heading">${projectLinkHtml(item.project)}<span class="muted" data-rl="group-count">${plural(item.rows.length, "review")}</span><span class="wait" data-rl="group-new" hidden>${I.clock}<span class="wait-t"></span></span></div>`;
+    return `<div class="lgroup" data-rl="project-group" data-project="${esc(item.project)}">${heading}${item.rows.map((r) => listRowHtml(r, true)).join("")}</div>`;
+  }
+
   function sectionHtml(sec, title, hint, rows, empty, tools) {
-    const body = rows.length ? rows.map((r) => listRowHtml(r)).join("") : `<p class="lsec-empty">${empty}</p>`;
+    const body = rows.length ? itemsHtml(listItems(rows), listGroupHtml, listRowHtml) : `<p class="lsec-empty">${empty}</p>`;
     return `<section class="lsec" data-rl="section" data-section="${sec}"><h2 class="lsec-h">${title}<span class="muted">${plural(rows.length, "review")}</span><span class="lsec-hint">${hint}</span><span class="grow"></span>${tools || ""}</h2>${body}</section>`;
   }
 
@@ -3168,10 +3334,8 @@
     const panel = S.task ? `<aside class="tk-panel" data-rl="task-panel" data-path="${esc(S.task)}">${taskPanelHtml(v, S.task)}</aside>` : "";
     body.innerHTML = `<div class="tk${panel ? " with-panel" : ""}"><div class="ov" id="ov"><div class="ov-grid"><div class="ov-main">${failed}${main}</div><aside class="ov-side">${tasksSideHtml(v)}</aside></div></div>${panel}</div><div id="tk-menu">${taskMenuHtml(v)}</div>`;
     const inner = body.querySelector(".tk-doc");
-    if (inner) {
-      inner.appendChild(epicDoc(v));
-      renderMermaid(inner);
-    }
+    if (inner) inner.appendChild(epicDoc(v));
+    renderMermaid(body);
   }
 
   function renderTaskMenu() {
@@ -3508,6 +3672,16 @@
       e.preventDefault();
       copyLink(el.getAttribute("href"));
     },
+    // The block itself is the drawing, where a click that ends a selection of its text opens nothing.
+    "enlarge-diagram": (el) => {
+      if (el.matches(".rl-mermaid") && String(window.getSelection())) return;
+      openDiagram(el.closest(".rl-mermaid"));
+    },
+    "diagram-fit": () => fitDiagram(S.diagram),
+    "diagram-close": () => closeDiagram(),
+    "diagram-bg": () => {
+      if (S.diagram.pressedOutside && S.diagram.releasedOutside) closeDiagram();
+    },
     "toggle-reviews": () => {
       S.menu = S.menu === "reviews" ? null : "reviews";
       renderChrome();
@@ -3822,6 +3996,7 @@
   });
 
   window.addEventListener("popstate", (e) => {
+    if (S.diagram) closeDiagram();
     if (!S.rv) return;
     unmark();
     const to = R.threadAddress(location.href);
@@ -3898,6 +4073,14 @@
   });
 
   document.addEventListener("keydown", (e) => {
+    if (S.diagram) {
+      if (e.key === "Escape") closeDiagram();
+      if (e.key === "Tab") {
+        e.preventDefault();
+        tabInDiagram(S.diagram, e.shiftKey);
+      }
+      return;
+    }
     if (e.key === "Escape") {
       if (S.modal) ACT["modal-close"]();
       else if (S.menu) {

@@ -14,12 +14,12 @@ version.
 You need git, Python 3.12 or newer, and [uv](https://docs.astral.sh/uv/). redline is developed and run on Linux.
 
 1. **Install the command** from a release tag of a clone of redline's repository, the newest tag in place of
-   `v0.13.0`. An install from a tag, not from the working files, keeps a running server on code that does not change
+   `v0.14.0`. An install from a tag, not from the working files, keeps a running server on code that does not change
    under it.
 
    ```sh
    git clone <the URL of redline's repository> redline
-   uv tool install "git+file://$PWD/redline@v0.13.0"
+   uv tool install "git+file://$PWD/redline@v0.14.0"
    redline -h
    ```
 
@@ -133,15 +133,24 @@ tooltip names every reason. A row also shows the first line of the review's newe
 mark on an open review with no activity for 7 days, and a dot with "N new" for what arrived since this browser last
 showed the review.
 
+Two or more reviews of one project in a section stand together as a group. Its heading shows the project, a link to
+the project view, how many reviews the group holds and, when any of them are new for you, how many, such as "2 new
+for you". Under it are the group's rows, set in a little, each as above but without the project, which the heading
+carries. A group stands where its most recently active review would stand, in Done its most recently finished, and
+its rows keep that order. A project with one review in a section, and a review without a project, is a row of its
+own; a project's reviews in two sections form a group in each section that holds two or more of them.
+
 Above the sections are a text filter, matched word by word against title, number, author, branch, repo and project,
 a repo filter and a project filter. The text filter also finds finished reviews of any age. The filters live in the
 address, so a reload or a link keeps them. A click on a project opens the project view: the same list for the
-reviews of one project across repos.
+reviews of one project across repos, where the rows keep their project and form no groups. A group holds the rows
+that match the filters, and is a group while two or more of them do.
 
-The list follows changes without a reload. The "N new" count, the times and the marks of what is new update in
-place; when the rows themselves would change, as when a review changes its state or its place in the order, a bar
-"The list changed. Show" appears at the bottom instead of moving rows under your pointer. A badge in the top bar of
-every page, "New for you", counts the reviews that are new for you, and so does the list's title.
+The list follows changes without a reload. The "N new" count, the times, the marks of what is new and a group's
+count of them update in place; when the rows themselves would change, as when a review changes its state, its place
+in the order or its project, a bar "The list changed. Show" appears at the bottom instead of moving rows under your
+pointer. A badge in the top bar of every page, "New for you", counts the reviews that are new for you, and so does
+the list's title.
 
 A repo that is no longer at its registered path shows as missing above the sections, with a Remove button.
 
@@ -149,13 +158,14 @@ A repo that is no longer at its registered path shows as missing above the secti
 
 The button of three lines at the left of the top bar of every page, Reviews, opens a panel over the left edge of the
 page with the list's Open and Ready sections in short, in the list's order. Each section says how many reviews it
-holds, or that it holds none. A row is one line: the mark of what is new for you, an "Approved" chip on an approved
-review, the title, and the review's name, such as `myrepo/1`, which a long repo name cuts with an ellipsis. A click
-on a row opens that review; the row of the review the page shows is marked and does nothing. All reviews, under the
-sections, goes to the list. The panel closes on Esc, on a click outside it, on a second click on the button and when
-the page goes to a row's review; a row opened in another tab, with the middle button or with Ctrl or Cmd, leaves it
-open. It shows the list the page already follows, and changes with it while it is open, its marks aging with the
-minute; until the page has read the list for the first time, it says "Loading the reviews".
+holds, or that it holds none. Two or more reviews of one project in a section stand together under the project's name
+in small type, as they do in the list. A row is one line: the mark of what is new for you, an "Approved" chip on an
+approved review, the title, and the review's name, such as `myrepo/1`, which a long repo name cuts with an ellipsis.
+A click on a row opens that review; the row of the review the page shows is marked and does nothing. All reviews,
+under the sections, goes to the list. The panel closes on Esc, on a click outside it, on a second click on the button
+and when the page goes to a row's review; a row opened in another tab, with the middle button or with Ctrl or Cmd,
+leaves it open. It shows the list the page already follows, and changes with it while it is open, its marks aging
+with the minute; until the page has read the list for the first time, it says "Loading the reviews".
 
 ### A review
 
@@ -272,10 +282,18 @@ is part of the review and not a file of the branch.
 
 ### Markdown views
 
-A Markdown file can be read three ways: **Diff**, the source lines; **Rendered**, the rendered text with changed
-blocks marked; and **Split**, the source and the rendered text side by side, scrolling together by source line. In
-the split view the threads sit in the source, and badges on the rendered side open them. Fenced blocks of code are
-highlighted and Mermaid diagrams are drawn.
+A Markdown file can be read three ways: **Diff**, the source lines; **Rendered**, the rendered text with changed blocks
+marked; and **Split**, the source and the rendered text side by side, scrolling together by source line. In the split
+view the threads sit in the source, and badges on the rendered side open them. Fenced blocks of code are highlighted and
+Mermaid diagrams are drawn: in the description, in a Markdown file's rendered and split views, in a file opened read
+only, and in the epic and a task on the Tasks tab, with the comments that stand inside the description or a rendered
+file. A comment under Conversation, a note and a preview show a Mermaid block as its source. A click on a drawn diagram,
+or on the control that shows in its corner on hover or keyboard focus, opens it large in a dialog, scaled to fit; a
+click that ends a selection of its text opens nothing. There the wheel or a pinch zooms around the pointer, from the
+whole diagram up to eight times that, a drag moves it, and Fit shows the whole diagram again. Tab stays among the
+dialog's controls. Esc, a click that begins and ends outside the diagram's frame, the close button and Back close the
+dialog, and the focus returns to the diagram's control. A click on a diagram starts no comment: the plus beside its
+block does, on its source lines.
 
 Links in rendered Markdown stay inside the review where they can. A relative link is resolved against the folder
 of its document, and against the root of the repo in the description and the conversation. A link to a file the

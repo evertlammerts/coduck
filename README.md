@@ -14,12 +14,12 @@ version.
 You need git, Python 3.12 or newer, and [uv](https://docs.astral.sh/uv/). redline is developed and run on Linux.
 
 1. **Install the command** from a release tag of a clone of redline's repository, the newest tag in place of
-   `v0.14.0`. An install from a tag, not from the working files, keeps a running server on code that does not change
+   `v0.14.1`. An install from a tag, not from the working files, keeps a running server on code that does not change
    under it.
 
    ```sh
    git clone <the URL of redline's repository> redline
-   uv tool install "git+file://$PWD/redline@v0.14.0"
+   uv tool install "git+file://$PWD/redline@v0.14.1"
    redline -h
    ```
 
@@ -209,9 +209,20 @@ disk, outside git, and survive a reload and a restart.
 ### Threads
 
 Click a line number in a diff to comment on that line; shift click another line to take the lines between too.
-In rendered text, the description included, the + beside a block starts a thread on the source lines of that
-block. Ctrl or Cmd with Enter submits what you typed. Comments are Markdown. A thread can be on the new text of
-the branch, on removed lines of the old text, or on lines of the description.
+Or press a line number and drag, up or down, over the numbers of the lines you want, and let go: the lines between
+are marked as you go, and the comment opens on them, wherever a click on a line number starts a comment: both
+layouts of the diff, the full file and the source of the split view, though not rendered text. A drag stays on the
+side it started on, the old or the new, and on the old side it starts only on a removed line, as a click does. Once
+it is under way only the pointer's height counts: the line taken is the one of that side at that height, wherever the
+pointer is from left to right, over the code, over the other side's numbers or beside the file, and where that side
+has no line at that height, or the pointer is above or below the file's rows, the nearest line of that side. Near
+the top or bottom of the window the page scrolls, or the split view's source does, and the lines taken follow.
+Escape gives the drag up, and so do a second press and the window losing focus; none of them opens a comment. A
+comment already open on the file moves to the lines you took, with what you typed in it. A drag that starts on the
+code itself selects text to copy, as before. In rendered text, the
+description included, the + beside a block starts a thread on the source lines of that block. Ctrl or Cmd with
+Enter submits what you typed. Comments are Markdown. A thread can be on the new text of the branch, on removed
+lines of the old text, or on lines of the description.
 
 A thread follows its lines through later commits, also through a rebase, as long as git's line diff keeps every
 one of its lines unchanged and puts no line between them. Any change to a line of the thread, a change of
@@ -233,6 +244,21 @@ under "On lines that have changed since". The threads of a file the review no lo
 not, under "Threads and edits on files the review no longer changes", and those of a file whose card says "No lines
 changed." in that card. A place is not a position: a suggestion on an outdated thread cannot be applied, wherever
 the thread sits.
+
+A comment you are still writing sits where its thread would sit. When the branch, its base or the description
+changes while it is open, the page asks the server, once for each comment and each new head or description, where a
+thread on its lines would sit in what the page is about to show, and draws the comment there: beside the same lines
+at their new numbers while they are unchanged, at their place when they changed, and under "On lines that have
+changed since" only when a thread there would have no place. While its lines are unchanged the comment moves with
+them: it names them at their new numbers on the head shown, as it says above what you type, and that is what
+posting records, so a comment written across a commit, or across a rebase that kept its lines, is posted on the head.
+A comment whose lines changed keeps the commit and the lines you opened it on. The page draws what it read only once
+it has those answers for every comment open then, unless a request for one fails or names a head that was rebased
+away before any write recorded it, when that comment waits under the heading until the next read; so a comment does
+not jump away from lines that stayed as they were, and what you typed, the caret and the focus stay as they were, in
+every view. A shift click on another line widens a comment from where it sits now, while its lines are unchanged;
+one whose lines changed opens on the clicked line alone, with what you typed. A drafted thread sits at its place in
+the same way.
 
 Every thread has an address, `/r/<repo>/<number>/thread/<id>` on the server, and every comment in it one of its
 own, `/r/<repo>/<number>/thread/<id>/<k>` for the k-th, counted from 1 in the order the page shows them, with at

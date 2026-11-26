@@ -820,6 +820,12 @@ class Positions:
             return None
         return placed(self.hunks(commit, head, path), anchor["startLine"], anchor["endLine"])
 
+    def where(self, anchor: dict) -> dict:
+        """The anchor's position and its place at the head, as a thread, a drafted thread and a comment still being
+        written all have them: rules 3, 49 and 62."""
+        position = self.of(anchor)
+        return {"position": position, "place": self.place(anchor, position)}
+
 
 def anchored_lines(git_dir: Path, review_commit: str, anchor: dict) -> list[str]:
     """A copy of the lines an anchor names, which must be lines of the text it was written on."""
@@ -1457,12 +1463,13 @@ def awaits_commit(record: dict, at_head: bytes | bool | None, base: bytes | None
 
 
 def draft_view(draft: dict, description: str, positions: Positions, at_head: Mapping[str, bytes | bool | None]) -> dict:
-    """A draft as the page shows it: a drafted thread with where it sits now, and a drafted edit or description
-    with the change it makes, so that what Post all would write is in view. A drafted edit also says what it does
-    to its file and whether the file at the branch head is still what the edit was made on: rule 22."""
+    """A draft as the page shows it: a drafted thread with its position and its place now, as a thread has them
+    (rule 62), and a drafted edit or description with the change it makes, so that what Post all would write is in
+    view. A drafted edit also says what it does to its file and whether the file at the branch head is still what the
+    edit was made on: rule 22."""
     shown = public(draft)
     if draft.get("kind") == "thread" and isinstance(draft.get("anchor"), dict):
-        return shown | {"position": positions.of(draft["anchor"])} | ({"lines": draft[KEPT]["lines"]} if "lines" in draft.get(KEPT, {}) else {})
+        return shown | positions.where(draft["anchor"]) | ({"lines": draft[KEPT]["lines"]} if "lines" in draft.get(KEPT, {}) else {})
     if draft.get("kind") == "describe" and isinstance(draft.get("text"), str):
         return shown | {"patch": unified(description, draft["text"])}
     if draft.get("kind") == "edit" and "text" in draft and "base" in draft.get(KEPT, {}):
@@ -2182,14 +2189,13 @@ def threads_view(positions: Positions, current: Snapshot) -> list[dict]:
     found = []
     for tid, events in current.threads().items():
         anchor = anchor_of_thread(events)
-        position = None if anchor is None else positions.of(anchor)
+        sits = {"position": None, "place": None} if anchor is None else positions.where(anchor)
         found.append(
             {
                 "id": tid,
                 "anchor": anchor,
-                "position": position,
-                "place": None if anchor is None else positions.place(anchor, position),
-                "outdated": anchor is not None and position is None,
+                **sits,
+                "outdated": anchor is not None and sits["position"] is None,
                 "state": thread_state(events),
                 "events": [e | {"role": event_side(e, reviewers)} for e in events],
             }
@@ -2290,6 +2296,51 @@ def version_view(name: str, number: int) -> dict:
     between = span(git_dir, current.review)
     opening = opening_of(git_dir, current)
     return {"id": opening, "version": current.commit, "head": between.head, "mergeBase": between.start, "drafts": drafts_digest(read_drafts(opening))}
+
+
+def check_had(git_dir: Path, current: Snapshot, version: str, between: Span) -> None:
+    """Refuses a version, head or merge base that the review neither has nor had, rule 62. A version is the review
+    ref's newest commit or one before it. A head is the branch head now, one of its ancestors, or one that a write on
+    the review recorded; a head that was read and rebased away before any write recorded it is refused. A merge base is
+    the one now, the one of the head named and the base now, or one that a write recorded. The review's whole history
+    is read only for a state that the cheaper checks did not find, since nearly every request names the current one."""
+    now = span(git_dir, current.review)
+    head, start = between.head, between.start
+    if version == current.commit and head == now.head and start == now.start:
+        return
+    if version != current.commit and not git.is_ancestor(git_dir, version, current.commit):
+        raise Malformed(f"{version} is no version of the review")
+    written: list[dict[str, str]] | None = None
+
+    def recorded(name: str) -> set[str | None]:
+        nonlocal written
+        if written is None:
+            written = [trailers(message) for *_, message in git.chains(git_dir, [current.commit]).values()]
+        return {t.get(name) for t in written}
+
+    if head is not None and head != now.head and not (now.head and git.is_ancestor(git_dir, head, now.head)) and head not in recorded("Head"):
+        raise Malformed(f"{head} is no head the review's branch has or had")
+    if start is None or start == now.start:
+        return
+    base = git.ref_commit(git_dir, current.review["base"])
+    if not (head is not None and base is not None and git.merge_base(git_dir, base, head) == start) and start not in recorded("Merge-Base"):
+        raise Malformed(f"{start} is no merge base the review has or had")
+
+
+def place_view(name: str, number: int, anchor: dict, version: str, between: Span) -> dict:
+    """Where the lines of an anchor sit in the review as the page read it, its version, head and merge base, as a
+    thread with that anchor would sit there, so that the page can draw a comment still being written beside them:
+    rule 62. It writes nothing. An anchor on an object that is no commit, or on lines that its commit's text does not
+    have, is malformed, as for a new thread; one on a commit that is gone from the repo sits nowhere."""
+    git_dir = find_repo(name)
+    current = load(git_dir, number)
+    check_had(git_dir, current, version, between)
+    kind = git.object_type(git_dir, anchor["commit"])
+    if kind not in (None, "commit"):
+        raise Malformed(f"{anchor['commit']} names a {kind}, not a commit")
+    if kind == "commit":
+        anchored_lines(git_dir, version, anchor)
+    return Positions(git_dir, version, between).where(anchor) | {"version": version, "head": between.head, "mergeBase": between.start}
 
 
 def parse_hunks(patch: str) -> list[dict]:

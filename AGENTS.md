@@ -154,7 +154,7 @@ Tests enforce these, except where a line says otherwise.
 ## Releasing
 
 The live server runs a release installed from a tag, never this checkout. A release sets `version` in
-`pyproject.toml`, tags that commit with a message (`git tag -m "redline 0.14.0" v0.14.0`; tags are signed, and a tag
+`pyproject.toml`, tags that commit with a message (`git tag -m "redline 0.14.1" v0.14.1`; tags are signed, and a tag
 without a message fails), stops the service, installs from the tag, runs `redline migrate`, starts the service, and
 refreshes the copy of the skill that agents read with `redline skill`. The service is stopped first so that no
 server of the older version writes into a review of the new format. The steps are in `deploy/install.md`; update the

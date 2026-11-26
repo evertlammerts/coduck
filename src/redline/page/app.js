@@ -371,19 +371,111 @@
       if (t.anchor && docOf(t.anchor) === doc) out.push({ kind: "thread", t, at: t.place && { side: t.anchor.side, endLine: t.place.endLine } });
     }
     for (const d of S.rv.drafts) {
-      if (d.kind === "thread" && docOf(d.anchor) === doc) out.push({ kind: "draft", d, at: d.position && { side: d.anchor.side, endLine: d.position.endLine } });
+      if (d.kind === "thread" && docOf(d.anchor) === doc) out.push({ kind: "draft", d, at: d.place && { side: d.anchor.side, endLine: d.place.endLine } });
     }
-    for (const c of composersOf("comment", (x) => x.place === doc)) out.push({ kind: "composer", c, at: inPlace(c) ? { side: c.anchor.side, endLine: c.anchor.endLine } : null });
+    for (const c of composersOf("comment", (x) => x.place === doc)) {
+      const sits = sitting(c);
+      out.push({ kind: "composer", c, at: sits && sits.place && { side: c.anchor.side, endLine: sits.place.endLine } });
+    }
     return out;
   }
 
   const composersOf = (kind, match) => Array.from(S.comp.values()).filter((c) => c.kind === kind && match(c));
 
-  // An open composer keeps the commit and lines it was opened on; it sits by those line numbers only while the
-  // text the page shows still holds those lines there.
-  function inPlace(c) {
-    const text = textOf(c.place, c.anchor.side);
-    return text != null && R.anchorLines(text, c.anchor).join("\n") === c.lines.join("\n");
+  // Rule 62: an open composer of a new comment sits where a thread with its anchor would, which only the description
+  // shown can change for one on the description, the branch head for one on a file, and the merge base too for one
+  // on removed lines.
+  function readingOf(anchor, v) {
+    if (!("path" in anchor)) return v.description;
+    return anchor.side === "old" ? `${v.mergeBase} ${v.head}` : v.head;
+  }
+  const lineSpan = (anchor) => ({ startLine: anchor.startLine, endLine: anchor.endLine });
+  // A composer keeps where its anchor sits for each read it was asked about, so that an answer for one read never
+  // stands in for another's.
+  const openedHere = (anchor) => new Map([[readingOf(anchor, S.rv), { position: lineSpan(anchor), place: lineSpan(anchor) }]]);
+  const knows = (c, v) => !!c.places && c.places.has(readingOf(c.anchor, v));
+
+  function sitting(c) {
+    return (c.places && c.places.get(readingOf(c.anchor, S.rv))) || null;
+  }
+
+  // The request names the read it asks about, so the answer holds for that read whatever the review did since; an
+  // anchor the server refuses would be refused when posted too, and sits nowhere. A request that fails otherwise
+  // holds no read back: the composer is unplaced for that read, and the next poll reads and asks again.
+  function askPlace(c, v) {
+    const a = c.anchor;
+    const reading = readingOf(a, v);
+    if (c.asking && c.asking.anchor === a && c.asking.reading === reading) return c.asking.run;
+    const state = { head: v.head || "", mergeBase: v.mergeBase || "", version: v.version };
+    const query = new URLSearchParams(Object.assign("path" in a ? { path: a.path } : {}, { side: a.side, startLine: a.startLine, endLine: a.endLine, commit: a.commit }, state));
+    const keep = (sits) => {
+      if (c.anchor === a) c.places.set(reading, sits);
+    };
+    const run = getJson(`${apiUrl(S.repo, S.number)}/place?${query}`)
+      .then(
+        (got) => keep({ position: got.position, place: got.place }),
+        (err) => {
+          if (err.status >= 400 && err.status < 500) keep({ position: null, place: null });
+        },
+      )
+      .finally(() => {
+        if (c.asking && c.asking.run === run) c.asking = null;
+      });
+    c.asking = { anchor: a, reading, run };
+    return run;
+  }
+
+  // Asked before a review read is shown, so that the page shows it with the place of every composer for it, also of
+  // one opened while the answers were on their way; it answers the composers it asked about.
+  async function placeComposers(v, asked = new Set()) {
+    for (;;) {
+      const due = composersOf("comment", (c) => !asked.has(c) && !knows(c, v));
+      if (!due.length) return asked;
+      for (const c of due) asked.add(c);
+      await Promise.all(due.map((c) => askPlace(c, v)));
+    }
+  }
+
+  // Rule 62: a comment whose lines are unchanged at the head shown takes them there, so that a post records that
+  // head; one whose lines changed keeps the commit and lines it was opened on.
+  function followLines() {
+    for (const c of composersOf("comment", () => true)) {
+      const sits = sitting(c);
+      if (!sits || !sits.position) continue;
+      const commit = !("path" in c.anchor) ? S.rv.version : c.anchor.side === "old" ? S.rv.mergeBase : S.rv.head;
+      if (c.anchor.commit === commit && c.anchor.startLine === sits.position.startLine && c.anchor.endLine === sits.position.endLine) continue;
+      c.anchor = Object.assign({}, c.anchor, sits.position, { commit });
+      c.places = openedHere(c.anchor);
+    }
+  }
+
+  // Only the read shown needs its answers: the next read asks for its own.
+  function forgetOtherReads() {
+    for (const c of composersOf("comment", () => true)) {
+      const sits = sitting(c);
+      c.places = sits ? new Map([[readingOf(c.anchor, S.rv), sits]]) : new Map();
+    }
+  }
+
+  // A composer kept from a draft that went is made after the read is shown, so it waits under the heading for its
+  // answer; one the read asked about already is not asked twice for it.
+  function placeTheRest(asked) {
+    const v = S.rv;
+    const rest = composersOf("comment", (c) => !sitting(c) && !asked.has(c));
+    if (!rest.length) return;
+    Promise.all(rest.map((c) => askPlace(c, v))).then(() => {
+      if (S.rv !== v) return;
+      if (rest.some((c) => !knows(c, v))) S.stale = true;
+      if (!rest.some(sitting)) return;
+      followLines();
+      rerender();
+    });
+  }
+
+  // A place is no position, so a composer whose lines changed marks no rows.
+  function marked(c) {
+    const sits = c && sitting(c);
+    return sits && sits.position ? Object.assign({ side: c.anchor.side }, sits.position) : null;
   }
 
   function itemHtml(it) {
@@ -518,7 +610,7 @@
 
   function draftThreadHtml(d) {
     const c = S.comp.get(`draft:${d.id}`);
-    const at = d.position || d.anchor;
+    const at = d.place || d.anchor;
     const note = d.position ? "New thread, held until you post" : `New thread on ${lineWords(d.anchor.startLine, d.anchor.endLine)} at <code>${esc(short(d.anchor.commit))}</code>, which have changed since`;
     const head = `<div class="th-head static"><span class="th-loc">${locLabel(d.anchor.side, at.startLine, at.endLine)}</span><span class="lbl lbl-draft">Draft</span><span class="th-note">${note}</span></div>`;
     const lines = draftContext(d).lines;
@@ -644,13 +736,13 @@
   }
 
   // A thread on the old side sits on removed lines, so only their numbers start one; and only on an open review.
-  function numCell(side, row, cls) {
+  function numCell(side, row, cls, named) {
     const n = side === "old" ? row.oldNo : row.newNo;
     if (n == null) return `<td class="num${cls}"></td>`;
     const act = finished() ? "" : ' data-act="line"';
     const hook = side === "new" || row.type === "del" ? ` data-rl="line"${act} data-side="${side}" data-line="${n}"` : "";
-    const plus = hook && act ? `<button type="button" class="ln-plus" data-rl="line-plus" tabindex="-1" title="Comment on this line; shift click another line to take the lines between too">+</button>` : "";
-    return `<td class="num${cls}"${hook}>${n}${plus}</td>`;
+    const plus = hook && act ? `<button type="button" class="ln-plus" data-rl="line-plus" tabindex="-1" title="Comment on this line; drag over other lines, or shift click one, to take the lines between too">+</button>` : "";
+    return `<td class="num${cls}"${hook}${named ? ` data-${side}="${n}"` : ""}>${n}${plus}</td>`;
   }
   function marker(row) {
     return row.type === "add" ? "+" : row.type === "del" ? "-" : "";
@@ -659,11 +751,12 @@
     return !!sel && sel.side === side && n != null && n >= sel.startLine && n <= sel.endLine;
   }
 
-  // The split's source shows one number, the old one on a removed line, and names the new side line a row shows.
+  // A row names its lines, and a side by side cell its own, so that a drag marks them without drawing the file anew;
+  // the split's source shows one number, the old one on a removed line.
   function uniRow(file, r, start, sel, compact) {
     const on = selected(sel, "old", r.oldNo) || selected(sel, "new", r.newNo);
     const nums = compact ? numCell(r.type === "del" ? "old" : "new", r, "") : numCell("old", r, "") + numCell("new", r, "");
-    const line = compact && r.type !== "del" && r.newNo != null ? ` data-new="${r.newNo}"` : "";
+    const line = `${r.oldNo != null ? ` data-old="${r.oldNo}"` : ""}${r.type !== "del" && r.newNo != null ? ` data-new="${r.newNo}"` : ""}`;
     return `<tr class="ln ${r.type}${on ? " sel" : ""}"${line}${start ? " data-nav-change" : ""}>${nums}<td class="code"><span class="mk">${marker(r)}</span>${R.rowHtml(file, r) || " "}</td></tr>`;
   }
 
@@ -671,7 +764,7 @@
     const cell = (row, side) => {
       if (!row) return '<td class="num empty"></td><td class="code empty"></td>';
       const on = selected(sel, side, side === "old" ? row.oldNo : row.newNo) ? " sel" : "";
-      return `${numCell(side, row, ` ${row.type}${on}`)}<td class="code ${row.type}${on}"><span class="mk">${marker(row)}</span>${R.rowHtml(file, row, side) || " "}</td>`;
+      return `${numCell(side, row, ` ${row.type}${on}`, true)}<td class="code ${row.type}${on}"><span class="mk">${marker(row)}</span>${R.rowHtml(file, row, side) || " "}</td>`;
     };
     return `<tr class="ln pair"${start ? " data-nav-change" : ""}>${cell(p.left, "old")}${cell(p.right, "new")}</tr>`;
   }
@@ -680,7 +773,7 @@
     const sbs = layout === "sbs";
     const compact = layout === "compact";
     const cols = sbs ? 4 : compact ? 2 : 3;
-    const sel = S.comp.get(newKey(file.path));
+    const sel = takingOn(file.path) || marked(S.comp.get(newKey(file.path)));
     const out = [];
     const placed = new Set();
     const emit = (cands) => {
@@ -698,7 +791,7 @@
         continue;
       }
       const start = r.change != null && r.change !== prev;
-      out.push(sbs ? sbsRow(file, r, start, sel && sel.anchor) : uniRow(file, r, start, sel && sel.anchor, compact));
+      out.push(sbs ? sbsRow(file, r, start, sel) : uniRow(file, r, start, sel, compact));
       prev = r.change;
       emit(sbs ? [r.left, r.right] : [r]);
     }
@@ -2699,7 +2792,7 @@
       item = source().querySelector(`[data-rl=thread][data-thread="${t.id}"]`);
     }
     const on = t || draftById(item.dataset.draft);
-    const at = on && on.anchor.side === "new" && (t ? t.place : on.position);
+    const at = on && on.anchor.side === "new" && on.place;
     reveal(item, at && source().querySelector(`[data-new="${at.startLine}"]`));
   }
 
@@ -2752,20 +2845,34 @@
     const shown = replaced ? null : S.rv;
     const at = `mergeBase=${rv.mergeBase}&head=${rv.head}`;
     const load = (f) => getJson(`${base}/file?path=${encodeURIComponent(f.path)}&${at}`).catch((err) => Object.assign({}, f, { error: err.message, hunks: [] }));
-    if (!shown || rv.head !== shown.head || rv.mergeBase !== shown.mergeBase) S.files = await Promise.all(rv.files.map(load));
-    else if (S.files.some((f) => f.error)) S.files = await Promise.all(S.files.map((f) => (f.error ? load(f) : f)));
-    if (!shown || !S.tasks || S.tasks.error || rv.head !== shown.head) {
-      S.tasks = await getJson(`${base}/tasks`).then(
+    let files = S.files;
+    if (!shown || rv.head !== shown.head || rv.mergeBase !== shown.mergeBase) files = await Promise.all(rv.files.map(load));
+    else if (files.some((f) => f.error)) files = await Promise.all(files.map((f) => (f.error ? load(f) : f)));
+    let tasks = S.tasks;
+    if (!shown || !tasks || tasks.error || rv.head !== shown.head) {
+      tasks = await getJson(`${base}/tasks`).then(
         (got) => ({ head: got.head, files: new Map(got.files.map((f) => [f.path, f.text])), error: got.head === rv.head ? null : "the branch moved while they were read" }),
         (err) => ({ head: rv.head, files: new Map(), error: err.message }),
       );
     }
+    const asked = await placeComposers(rv);
+    // A read waits for a drag over line numbers to end, so that the drag takes the lines the reader sees.
+    while (taking) {
+      await taking.ended;
+      await placeComposers(rv, asked);
+    }
+    S.files = files;
+    S.tasks = tasks;
     S.opening = opening;
     S.seenBefore = before;
     S.rv = rv;
     S.seen = shownOf(rv, rv.draftsDigest);
-    S.stale = S.files.some((f) => f.error) || !!S.tasks.error;
+    // A composer whose place request failed has the next poll read again, as a file that could not be read does.
+    S.stale = S.files.some((f) => f.error) || !!S.tasks.error || composersOf("comment", (c) => !knows(c, rv)).length > 0;
+    followLines();
+    forgetOtherReads();
     reconcile();
+    placeTheRest(asked);
     if (!shown) S.visitShas = new Set(rv.commits.map((c) => c.sha));
     if (replaced) hidePush();
     const listed = (v) => v.commits.map((c) => c.sha).join(" ");
@@ -2818,10 +2925,10 @@
   function anchorNow(c) {
     const d = c.origin;
     const place = docOf(d.anchor);
-    if (!d.position || c.originAt !== shownAt()) return { place, anchor: d.anchor, lines: c.originLines };
+    if (!d.position || c.originAt !== shownAt()) return { place, anchor: d.anchor, lines: c.originLines, places: new Map() };
     const commit = place == null ? S.rv.version : d.anchor.side === "old" ? S.rv.mergeBase : S.rv.head;
     const anchor = Object.assign({}, d.anchor, d.position, { commit });
-    return { place, anchor, lines: c.originLines };
+    return { place, anchor, lines: c.originLines, places: openedHere(anchor) };
   }
 
   // Writes and live reloads run one at a time, so that a click made during a reload waits for it instead of racing it.
@@ -2887,6 +2994,7 @@
       delete fields.id;
       delete fields.at;
       delete fields.position;
+      delete fields.place;
       delete fields.lines;
       run = () => send("PUT", `/drafts/${encodeURIComponent(d.id)}`, fields);
     } else if (c.kind === "comment") run = () => act({ kind: "thread", anchor: c.anchor, body }, mode);
@@ -3038,7 +3146,7 @@
     const key = newKey(place);
     const prev = S.comp.get(key);
     const lines = R.anchorLines(textOf(place, anchor.side) || "", anchor);
-    S.comp.set(key, { key, kind: "comment", place, anchor, lines, text: prev ? prev.text : "", tab: "write" });
+    S.comp.set(key, { key, kind: "comment", place, anchor, lines, places: openedHere(anchor), text: prev ? prev.text : "", tab: "write" });
     refreshPlace(place);
     focusComposer(key);
   }
@@ -3793,7 +3901,9 @@
       const n = Number(el.dataset.line);
       const prev = S.comp.get(newKey(path));
       const commit = side === "old" ? S.rv.mergeBase : S.rv.head;
-      const from = e.shiftKey && prev && prev.anchor.side === side && prev.anchor.commit === commit ? prev.anchor.startLine : n;
+      // Rule 62: only a comment whose lines have a position in the review shown widens, from where they sit now.
+      const sits = e.shiftKey && prev && prev.anchor.side === side ? marked(prev) : null;
+      const from = sits ? sits.startLine : n;
       openNewComment(path, { path, side, startLine: Math.min(from, n), endLine: Math.max(from, n), commit });
     },
     "block-comment": (el) => {
@@ -3929,6 +4039,165 @@
     },
     "base-submit": () => changeBase(),
   };
+
+  // Rule 63: a press on a line number and a move over others of its file and side take the lines between for a
+  // comment. The drag lives outside the page's markup, so a redraw while it is under way keeps it and its range.
+  let taking = null;
+  let escaped = false;
+  let swallow = false;
+  const EDGE = 40;
+  const takingOn = (path) => (taking && taking.moved && taking.path === path ? { side: taking.side, startLine: Math.min(taking.start, taking.end), endLine: Math.max(taking.start, taking.end) } : null);
+  const numberAt = (el) => (el && el.closest ? el.closest("[data-rl=line][data-act=line]") : null);
+  const cardOf = (path) => document.querySelector(`[data-rl=file][data-path="${cssEsc(path)}"]`);
+
+  // A file may be a thousand lines shown whole, so a drag marks the rows as the page would draw them by their
+  // classes alone: a row of the unified layouts by its line on the range's side, a side by side cell by its own.
+  function markRows(path, sel) {
+    const card = cardOf(path);
+    if (!card) return;
+    const inside = (n) => !!sel && n != null && Number(n) >= sel.startLine && Number(n) <= sel.endLine;
+    for (const tr of card.querySelectorAll("tr.ln:not(.pair)")) tr.classList.toggle("sel", inside(sel && tr.dataset[sel.side]));
+    for (const td of card.querySelectorAll("tr.ln.pair td.num")) {
+      const on = inside(sel && td.dataset[sel.side]);
+      td.classList.toggle("sel", on);
+      td.nextElementSibling.classList.toggle("sel", on);
+    }
+  }
+  const markTaken = (path) => markRows(path, takingOn(path) || marked(S.comp.get(newKey(path))));
+
+  // What scrolls the drag's rows: the files column, or the split view's source pane.
+  function rowsBox(t) {
+    const card = cardOf(t.path);
+    const pane = t.split ? card && card.querySelector("[data-rl=split-source]") : scroller();
+    if (!pane) return null;
+    const box = pane.getBoundingClientRect();
+    return { pane, top: box.top, bottom: box.bottom };
+  }
+
+  // The number of the drag's side at that height, or the nearest one where that side has none; the rows are in the
+  // order they show from top to bottom.
+  function lineAt(t, y) {
+    const card = cardOf(t.path);
+    const scope = card && (t.split ? card.querySelector("[data-rl=split-source]") : card);
+    const cells = scope ? scope.querySelectorAll(`[data-rl=line][data-act=line][data-side="${t.side}"]`) : [];
+    let lo = 0;
+    let hi = cells.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (cells[mid].getBoundingClientRect().bottom <= y) lo = mid + 1;
+      else hi = mid;
+    }
+    if (!cells.length) return null;
+    if (lo === cells.length) return cells[lo - 1];
+    if (lo === 0 || cells[lo].getBoundingClientRect().top <= y) return cells[lo];
+    return y - cells[lo - 1].getBoundingClientRect().bottom < cells[lo].getBoundingClientRect().top - y ? cells[lo - 1] : cells[lo];
+  }
+
+  // Once a drag is under way only the pointer's height counts, kept inside what scrolls the rows, so that a hand that
+  // drifts off the narrow column of numbers loses nothing, and rows under a file's sticky head are still found.
+  function takeAt(y) {
+    const t = taking;
+    const box = rowsBox(t);
+    const cell = box && lineAt(t, Math.min(Math.max(y, box.top + 1), box.bottom - 1));
+    if (!cell) return;
+    const n = Number(cell.dataset.line);
+    if (n === t.end) return;
+    t.end = n;
+    t.moved = true;
+    markTaken(t.path);
+  }
+
+  // Near the top or bottom of what scrolls the rows, or past it, they scroll faster the closer the pointer is to its
+  // edge, and the range follows.
+  function scrollNearEdge() {
+    const t = taking;
+    if (!t || t.raf) return;
+    const step = () => {
+      t.raf = 0;
+      const box = taking === t && rowsBox(t);
+      if (!box) return;
+      const by = t.y < box.top + EDGE ? Math.max(t.y - box.top - EDGE, -EDGE) : t.y > box.bottom - EDGE ? Math.min(t.y - box.bottom + EDGE, EDGE) : 0;
+      const before = box.pane.scrollTop;
+      if (by) box.pane.scrollTop += Math.sign(by) * Math.max(1, Math.round(Math.abs(by) / 2));
+      if (box.pane.scrollTop === before) return;
+      takeAt(t.y);
+      t.raf = requestAnimationFrame(step);
+    };
+    t.raf = requestAnimationFrame(step);
+  }
+
+  // The click that ends a drag, or a press given up with Escape or by the window losing focus, starts no comment of
+  // its own; a click comes in the same task as the release that makes it.
+  function swallowClick() {
+    swallow = true;
+    setTimeout(() => {
+      swallow = false;
+    });
+  }
+
+  // A read waiting on the drag goes on only after the click of its press has been handled: a press without a move is
+  // that click, which a read redrawing the rows first would lose.
+  function endTaking(cancelled) {
+    const t = taking;
+    taking = null;
+    cancelAnimationFrame(t.raf);
+    setTimeout(t.done);
+    if (cancelled) {
+      if (t.moved) markTaken(t.path);
+      return;
+    }
+    if (!t.moved) return;
+    swallowClick();
+    openNewComment(t.path, { path: t.path, side: t.side, startLine: Math.min(t.start, t.end), endLine: Math.max(t.start, t.end), commit: t.side === "old" ? S.rv.mergeBase : S.rv.head });
+  }
+
+  document.addEventListener("mousedown", (e) => {
+    if (taking) endTaking(true);
+    escaped = false;
+    const cell = !e.button && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey ? numberAt(e.target) : null;
+    if (!cell) return;
+    // A press that starts no text selection also keeps the focus where it is.
+    e.preventDefault();
+    let done;
+    const ended = new Promise((resolve) => {
+      done = resolve;
+    });
+    const n = Number(cell.dataset.line);
+    taking = { path: cell.closest("[data-rl=file]").dataset.path, side: cell.dataset.side, split: !!cell.closest("[data-rl=split-source]"), start: n, end: n, moved: false, y: e.clientY, raf: 0, ended, done };
+  });
+  document.addEventListener("mousemove", (e) => {
+    if (!taking) return;
+    if (!(e.buttons & 1)) {
+      endTaking(true);
+      return;
+    }
+    taking.y = e.clientY;
+    takeAt(e.clientY);
+    scrollNearEdge();
+  });
+  document.addEventListener("mouseup", (e) => {
+    if (e.button) return;
+    if (taking) endTaking(false);
+    else if (escaped) {
+      escaped = false;
+      swallowClick();
+    }
+  });
+  window.addEventListener("blur", () => {
+    if (!taking) return;
+    endTaking(true);
+    escaped = true;
+  });
+  window.addEventListener(
+    "click",
+    (e) => {
+      if (!swallow) return;
+      swallow = false;
+      e.preventDefault();
+      e.stopPropagation();
+    },
+    true,
+  );
 
   document.addEventListener("click", (e) => {
     const el = e.target.closest("[data-act]");
@@ -4073,6 +4342,12 @@
   });
 
   document.addEventListener("keydown", (e) => {
+    if (taking && e.key === "Escape") {
+      e.preventDefault();
+      endTaking(true);
+      escaped = true;
+      return;
+    }
     if (S.diagram) {
       if (e.key === "Escape") closeDiagram();
       if (e.key === "Tab") {
@@ -4218,7 +4493,7 @@
     }
   }
 
-  const shownState = () => JSON.stringify([S.seen, S.files.map((f) => f.error || null), S.tasks && [S.tasks.head, S.tasks.error || null]]);
+  const shownState = () => JSON.stringify([S.seen, S.files.map((f) => f.error || null), S.tasks && [S.tasks.head, S.tasks.error || null], composersOf("comment", () => true).map((c) => !!sitting(c))]);
 
   async function recover() {
     try {

@@ -239,24 +239,23 @@ def test_post_all_waits_for_a_draft_being_edited(repo, server, page):
     assert g.read_review(repo.root, 1).messages("conversation") == ["Unsaved wording."]
 
 
-def test_an_open_composer_keeps_its_commit_and_lines(repo, server, page):
-    first = g.head(repo.worktree)
+def test_an_open_composer_takes_its_lines_at_the_head_and_keeps_changed_ones(repo, server, page):
     open_files(page, server, repo)
     page.locator("[data-rl=mode] [data-mode=direct]").click()
     doc(page).locator('[data-rl=line][data-side=new][data-line="21"]').click()
     doc(page).locator("[data-rl=composer] textarea").fill("On the line as I read it.")
-    g.commit_files(repo.worktree, {"doc.md": "A new first line.\n" + g.DOC_ON_BRANCH}, "Add a first line")
+    moved = g.commit_files(repo.worktree, {"doc.md": "A new first line.\n" + g.DOC_ON_BRANCH}, "Add a first line")
 
     expect(doc(page)).to_contain_text("A new first line.")
     composer = doc(page).locator("[data-rl=composer]")
     expect(composer).to_contain_text("When the command fails, it says why on its error output")
-    expect(composer).to_contain_text(first[:7])
+    expect(composer).to_contain_text(f"Line 22 at {moved[:7]}")
     composer.locator("[data-rl=composer-submit]").click()
 
     expect(doc(page).locator("[data-rl=thread]")).to_contain_text("On the line as I read it.")
     review = g.read_review(repo.root, 1)
     tid = review.thread_with("On the line as I read it.")
-    assert review.threads[tid][0]["anchor"] == {"path": "doc.md", "side": "new", "startLine": 21, "endLine": 21, "commit": first}
+    assert review.threads[tid][0]["anchor"] == {"path": "doc.md", "side": "new", "startLine": 22, "endLine": 22, "commit": moved}
     assert server.thread(repo.name, 1, tid)["position"] == {"startLine": 22, "endLine": 22}
 
     second = g.head(repo.worktree)
@@ -264,6 +263,7 @@ def test_an_open_composer_keeps_its_commit_and_lines(repo, server, page):
     doc(page).locator("[data-rl=composer] textarea").fill("On a line about to change.")
     g.commit_files(repo.worktree, {"doc.md": ("A new first line.\n" + g.DOC_ON_BRANCH).replace("and exits with a status", "and exits, with a status")}, "Reword a line")
     expect(doc(page)).to_contain_text("and exits, with a status")
+    expect(doc(page).locator("[data-rl=composer]")).to_contain_text(f"Line 23 at {second[:7]}")
     doc(page).locator("[data-rl=composer-submit]").click()
 
     expect(page.locator("#toast")).to_contain_text("outdated at once")
@@ -551,6 +551,33 @@ def test_a_composer_kept_from_a_drafted_thread_sits_where_the_thread_sits_now(re
     expect(notes.locator('.unplaced .composer[data-key^="kept:"]')).to_have_count(0)
     kept.locator("[data-rl=composer-submit]").click()
     wait_for(page, lambda: [(d["anchor"]["startLine"], d["anchor"]["commit"], d["body"]) for d in server.drafts(repo.name, 1)] == [(3, moved, "Changed on beta.")])
+
+
+def test_a_composer_kept_from_a_draft_that_went_with_the_head_it_sat_on_sits_where_a_thread_would(repo, server, page):
+    head = g.head(repo.worktree)
+    server.act_ok(repo.name, 1, "scratch", "thread", anchor=server.anchor("notes.txt", "new", (2, 2), head), body="Saved on beta.")
+    open_files(page, server, repo)
+    notes = page.locator('[data-rl=file][data-path="notes.txt"]')
+    notes.locator("[data-rl=draft] [data-act=draft-edit]").click()
+    notes.locator("[data-rl=draft] textarea").fill("Changed on beta.")
+    held: list = []
+    released: list = []
+    page.route(f"**/api/reviews/{repo.name}/1/version", lambda route: route.continue_() if released else held.append(route))
+    wait_for(page, lambda: held)
+
+    # Both land in one read of the review, so the editor's draft goes at a head the page never showed it at.
+    g.commit_files(repo.worktree, {"notes.txt": "zero\n" + g.NOTES_ON_BRANCH}, "Put a line above the notes")
+    drop_every_draft(server, repo)
+    released.append(True)
+    for route in held:
+        route.continue_()
+
+    kept = notes.locator('.composer[data-key^="kept:"]')
+    expect(notes).to_contain_text("zero")
+    expect(kept.locator("textarea")).to_have_value("Changed on beta.")
+    expect(kept).to_contain_text(f"Line 3 at {g.head(repo.worktree)[:7]}")
+    expect(notes.locator('.unplaced .composer[data-key^="kept:"]')).to_have_count(0)
+    assert kept.evaluate("(el) => Number(el.closest('tr.item').previousElementSibling.querySelector('[data-rl=line][data-side=new]').dataset.line)") == 3
 
 
 def test_a_composer_kept_after_post_all_moved_the_description_keeps_its_anchor_as_written(repo, server, page):

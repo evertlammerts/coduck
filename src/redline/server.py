@@ -127,6 +127,8 @@ class Handler(BaseHTTPRequestHandler):
                 return reply(review.version_view(repo, review_number(number)))
             case "GET", ["api", "reviews", repo, number, "tasks"]:
                 return reply(review.tasks_view(repo, review_number(number)))
+            case "GET", ["api", "reviews", repo, number, "place"]:
+                return reply(review.place_view(repo, review_number(number), *place_query(url.query)))
             case "GET", ["api", "reviews", repo, number, ("file" | "blob") as kind]:
                 query = parse_qs(url.query, keep_blank_values=True)
                 if any(not value or "\0" in value for values in query.values() for value in values):
@@ -225,6 +227,25 @@ def seen_of(query: str) -> tuple[str | None, str | None]:
             raise Failure(400, f"{name} names one commit by its full id")
         seen.append(given[0] if given else None)
     return seen[0], seen[1]
+
+
+def place_query(query: str) -> tuple[dict, str, review.Span]:
+    """The anchor a request for a place names in its query and the state it asks about, rule 62: path for a file
+    and none for the description, side, startLine, endLine and commit, and the version, head and merge base the page
+    read, head and mergeBase empty where the review has none; each field once."""
+    found = parse_qs(query, keep_blank_values=True)
+    if not set(found) <= {"path", "side", "startLine", "endLine", "commit", "head", "mergeBase", "version"} or any(len(values) != 1 for values in found.values()):
+        raise Failure(400, "name an anchor with path on a file, side, startLine, endLine and commit, and the state with head, mergeBase and version, each once")
+    head, start, version = (found.pop(name, [None])[0] for name in ("head", "mergeBase", "version"))
+    if head is None or start is None or version is None or not COMMIT.fullmatch(version) or not all(sha == "" or COMMIT.fullmatch(sha) for sha in (head, start)):
+        raise Failure(400, "name the state asked about with head, mergeBase and version, each by its full id, head and mergeBase empty for none")
+    fields: dict[str, object] = {name: values[0] for name, values in found.items()}
+    for name in ("startLine", "endLine"):
+        value = fields.get(name)
+        # A number of more digits names no line of any text, and thousands of them are more than int() reads.
+        if isinstance(value, str) and value.isascii() and value.isdigit() and len(value) <= 9:
+            fields[name] = int(value)
+    return review.anchor_of(fields), version, review.Span(start or None, head or None)
 
 
 def note_of(data: bytes) -> str:

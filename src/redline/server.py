@@ -111,6 +111,8 @@ class Handler(BaseHTTPRequestHandler):
                 return static(["index.html"])
             case "GET", ["r", _, number, "blob", *path] if number.isascii() and number.isdigit() and path and all(path):
                 return static(["index.html"])
+            case "GET", ["r", _, number, "thread", thread, *message] if thread and len(message) <= 1 and all(n.isascii() and n.isdigit() for n in [number, *message]) and all(len(k) <= 6 for k in message):
+                return static(["index.html"])
             case "GET", ["static", *rest]:
                 return static(rest)
             case "GET", ["api", "reviews"]:

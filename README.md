@@ -14,12 +14,12 @@ version.
 You need git, Python 3.12 or newer, and [uv](https://docs.astral.sh/uv/). redline is developed and run on Linux.
 
 1. **Install the command** from a release tag of a clone of redline's repository, the newest tag in place of
-   `v0.11.0`. An install from a tag, not from the working files, keeps a running server on code that does not change
+   `v0.12.0`. An install from a tag, not from the working files, keeps a running server on code that does not change
    under it.
 
    ```sh
    git clone <the URL of redline's repository> redline
-   uv tool install "git+file://$PWD/redline@v0.11.0"
+   uv tool install "git+file://$PWD/redline@v0.12.0"
    redline -h
    ```
 
@@ -34,7 +34,8 @@ You need git, Python 3.12 or newer, and [uv](https://docs.astral.sh/uv/). redlin
    it from another machine through an ssh port forward, see [deploy/install.md](deploy/install.md).
 
 3. **Open a review**, as the author, in the worktree that has the branch checked out. Commit the work first, write
-   the description to a Markdown file whose first line is the title, and run:
+   the description to a Markdown file whose first line is the title, a few words that name the change in at most 60
+   characters, and run:
 
    ```sh
    redline -n docs-session open description.md
@@ -136,19 +137,34 @@ address, so a reload or a link keeps them. A click on a project opens the projec
 reviews of one project across repos.
 
 The list follows changes without a reload. The "N new" count, the times and the marks of what is new update in
-place; when the
-rows themselves would change, as when a review changes its state or its place in the order, a bar "The list
-changed. Show" appears at the bottom instead of moving rows under your pointer. A badge in the top bar of every
-page, "New for you", counts the reviews that are new for you, and so does the list's title.
+place; when the rows themselves would change, as when a review changes its state or its place in the order, a bar
+"The list changed. Show" appears at the bottom instead of moving rows under your pointer. A badge in the top bar of
+every page, "New for you", counts the reviews that are new for you, and so does the list's title.
 
 A repo that is no longer at its registered path shows as missing above the sections, with a Remove button.
 
+### The reviews menu
+
+The button of three lines at the left of the top bar of every page, Reviews, opens a panel over the left edge of the
+page with the list's Open and Ready sections in short, in the list's order. Each section says how many reviews it
+holds, or that it holds none. A row is one line: the mark of what is new for you, an "Approved" chip on an approved
+review, the title, and the review's name, such as `myrepo/1`, which a long repo name cuts with an ellipsis. A click
+on a row opens that review; the row of the review the page shows is marked and does nothing. All reviews, under the
+sections, goes to the list. The panel closes on Esc, on a click outside it, on a second click on the button and when
+the page goes to a row's review; a row opened in another tab, with the middle button or with Ctrl or Cmd, leaves it
+open. It shows the list the page already follows, and changes with it while it is open, its marks aging with the
+minute; until the page has read the list for the first time, it says "Loading the reviews".
+
 ### A review
 
-The top bar holds the review switcher, the base and the branch, the comment mode and Post all. Below it the
-header shows the title, the state as a chip ("Needs input", "Approved" or "Ready" for an open review, and how it
-finished for one that is not), the project, and the counts of commits, changed files, open threads and drafts, and
-the review has three tabs:
+The top bar holds the repo and the title of the review, the base and the branch, the comment mode and Post all. The
+title takes the width of 32 characters at most, cut with an ellipsis; its tooltip holds it whole. In a narrow window
+the bar gives way in this order: the title down to 12 characters, the word Comments, the repo and the branch names
+down to 8 characters each, cut with an ellipsis and whole in their tooltips, the words of the "New for you" badge,
+which keeps its count, and then the rest of the title. The mode switch and Post all stay whole, inside any window
+900 wide or wider. Below the top bar the header shows the title, the state as a chip ("Needs input", "Approved" or
+"Ready" for an open review, and how it finished for one that is not), the project, and the counts of commits,
+changed files, open threads and drafts, and the review has three tabs:
 
 - **Overview**: the description, the general conversation and Done, with a side column that shows the notes, the
   mode, the number of drafts that wait with Post all, the open threads, the commits of the branch, oldest first,
@@ -205,6 +221,22 @@ under "On lines that have changed since". The threads of a file the review no lo
 not, under "Threads and edits on files the review no longer changes", and those of a file whose card says "No lines
 changed." in that card. A place is not a position: a suggestion on an outdated thread cannot be applied, wherever
 the thread sits.
+
+Every thread has an address, `/r/<repo>/<number>/thread/<id>` on the server, and every comment in it one of its
+own, `/r/<repo>/<number>/thread/<id>/<k>` for the k-th, counted from 1 in the order the page shows them, with at
+most six digits; in the conversation, whose id is `conversation`, the summary of a Post all counts as a comment.
+Copy link in a thread's header copies the thread's whole address, and a click on a comment's time copies the
+comment's; the page says "Link copied", and where the browser refuses the clipboard it shows the address in a field
+to copy by hand. Opening an address shows the review where the thread is, unfolds it when it is resolved, and marks
+the thread or the comment until your next click or key. For a thread the review does not hold, the page stays where
+it is and says so; for a comment a thread does not hold, it shows the thread and says so.
+
+In comments, notes and the description, an address of a thread or a comment on this server, under either of its
+names, `localhost` or `127.0.0.1`, or written as a path from `/r/`, is a link to it, and a bare one shows short, as
+`myrepo/1 thread 0f5f6ffc, comment 2`. A click on one of the review shown moves there without loading the page
+again, as a step in the browser's history: the address bar shows it, and Back returns to where you were, the tab and
+the place in it, also when Back comes from another page. One of another review opens in a new tab, and so does any
+of them in a preview or in the dialog of a file the review does not change, so that what it holds stays.
 
 Resolve closes a thread and Reopen opens it again. The general conversation cannot be resolved.
 
@@ -388,10 +420,11 @@ other.
 
 - `redline open [-b BASE] [-p PROJECT] FILE` opens a review of the current branch with FILE as its description,
   and adds the repo to the server's list. The title is the first line of the description that is not empty,
-  without its leading `#` marks; a description without one is refused. Without `-b` the base is the branch that
-  origin's `HEAD` names, else `main`, else `master`. BASE is a local branch (`-b feature-x`) or a remote tracking
-  branch (`-b origin/main`). A branch with an open review, a branch with no commits, the base itself and a
-  detached `HEAD` are refused.
+  without its leading `#` marks; a description without one is refused. Keep the title to a few words that name the
+  change, at most 60 characters: a longer one is not refused, but the page cuts it in its top bar. Without `-b` the
+  base is the branch that origin's `HEAD` names, else `main`, else `master`. BASE is a local branch
+  (`-b feature-x`) or a remote tracking branch (`-b origin/main`). A branch with an open review, a branch with no
+  commits, the base itself and a detached `HEAD` are refused.
 - `redline describe [-r [REPO/]N] FILE` replaces the description, and with it the title. The reviewer can edit
   the description too, so read it with `show` first.
 - `redline base [-r [REPO/]N] BASE` changes the base. The change shows in the conversation.

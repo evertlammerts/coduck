@@ -158,6 +158,7 @@
 
   const SCHEME = /^(?:[a-z][a-z\d+.-]*:|\/\/)/i;
   const REFERENCE = /(?<![\w/.#-])([a-z\d][a-z\d-]*\/[\w.-]+)#(\d+)(?![\w-])/gi;
+  const LOCAL = ["localhost", "127.0.0.1"];
 
   function decoded(text) {
     try {
@@ -165,6 +166,29 @@
     } catch {
       return text;
     }
+  }
+
+  // The review, the thread and the comment that an address of this server names, rule 58, or null. The server
+  // answers under both of its names and decodes each part of a path, so the page reads an address the same way.
+  function threadAddress(href) {
+    let url;
+    try {
+      url = new URL(href, location.href);
+    } catch {
+      return null;
+    }
+    const here = url.origin === location.origin || (url.protocol === location.protocol && url.port === location.port && LOCAL.includes(url.hostname) && LOCAL.includes(location.hostname));
+    const [r, repo, number, word, thread, ...rest] = url.pathname.split("/").slice(1).map(decoded);
+    const named = r === "r" && repo && /^\d+$/.test(number) && word === "thread" && thread && rest.length <= 1 && rest.every((k) => /^\d{1,6}$/.test(k));
+    return here && named ? { repo, number: Number(number), thread, message: rest.length ? Number(rest[0]) : null } : null;
+  }
+
+  const threadName = (to) => `${to.repo}/${to.number} thread ${to.thread}${to.message == null ? "" : `, comment ${to.message}`}`;
+
+  // The review the page shows, whose thread addresses move in place; any other opens in a tab of its own.
+  let shown = null;
+  function showReview(review) {
+    shown = review;
   }
 
   // The path from the repo's root that a link names from the file doc, or null when it leaves the repo. In a text
@@ -334,12 +358,24 @@
     const doc = state.env && state.env.doc;
     for (const block of state.tokens) {
       let open = null;
-      for (const t of block.type === "inline" ? block.children : []) {
+      const kids = block.type === "inline" ? block.children : [];
+      for (const [i, t] of kids.entries()) {
         if (t.type === "link_close") t.tag = open.tag;
         if (t.type !== "link_open") continue;
         open = t;
         const href = t.attrGet("href");
-        if (SCHEME.test(href)) {
+        const to = (SCHEME.test(href) || href.startsWith("/")) && threadAddress(href);
+        if (to) {
+          const text = kids[i + 1];
+          if ((t.markup === "linkify" || t.markup === "autolink") && text && text.type === "text") text.content = threadName(to);
+          // Only the review's own tabs move in place: a preview or a dialog opens a thread in a new tab, so that what
+          // it holds stays.
+          if (!state.env.newTab && shown && shown.repo === to.repo && shown.number === to.number) {
+            t.attrSet("data-thread-link", "");
+            continue;
+          }
+        }
+        if (to || SCHEME.test(href)) {
           t.attrSet("target", "_blank");
           t.attrSet("rel", "noopener noreferrer");
           continue;
@@ -547,7 +583,7 @@
 
   function renderBody(body, lines, opts) {
     const o = opts || {};
-    const env = { doc: o.doc, comment: true };
+    const env = { doc: o.doc, comment: true, newTab: o.newTab };
     return parseBody(body)
       .map((s) => {
         if (s.kind === "md") return mdPlain.render(s.text, env);
@@ -679,6 +715,8 @@
     sideBySide,
     rowHtml,
     decoded,
+    threadAddress,
+    showReview,
     repoPath,
     parseHeader,
     linkFiles,

@@ -84,6 +84,10 @@
     menuChoices: null,
     removal: null,
     address: null,
+    target: null,
+    mark: null,
+    missing: null,
+    link: null,
     tasks: null,
     epic: null,
     task: null,
@@ -123,6 +127,8 @@
     idle: svg('<path d="M13 9.5A5.5 5.5 0 1 1 6.5 3a4.5 4.5 0 0 0 6.5 6.5z"/>', 12),
     search: svg('<circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/>', 15),
     grip: svg('<g fill="currentColor" stroke="none"><circle cx="6" cy="4" r="1"/><circle cx="10" cy="4" r="1"/><circle cx="6" cy="8" r="1"/><circle cx="10" cy="8" r="1"/><circle cx="6" cy="12" r="1"/><circle cx="10" cy="12" r="1"/></g>', 14),
+    lines: svg('<path d="M2.5 4h11M2.5 8h11M2.5 12h11"/>', 18),
+    link: svg('<path d="M6.5 9.5l3-3"/><path d="M7.5 4.5l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M8.5 11.5l-1 1A2.5 2.5 0 0 1 4 9l1-1"/>', 13),
   };
   const LOGO = '<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><rect width="22" height="22" rx="6" fill="#1f2328"/><path d="M6 7.5h10M6 14.5h7" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/><path d="M6 11h10" stroke="#ff6b6b" stroke-width="1.7" stroke-linecap="round"/></svg>';
 
@@ -135,8 +141,9 @@
     return prefix ? ref.slice(prefix.length) : ref;
   }
   const isRemote = (ref) => ref.startsWith("refs/remotes/");
-  const baseRef = (ref) => `<code class="ref" data-rl="base" data-remote="${isRemote(ref)}"${isRemote(ref) ? ' title="A remote tracking branch, as the last fetch left it"' : ""}>${esc(shortRef(ref))}</code>`;
+  const baseRef = (ref) => `<code class="ref" data-rl="base" data-remote="${isRemote(ref)}" title="${esc(shortRef(ref))}${isRemote(ref) ? ": a remote tracking branch, as the last fetch left it" : ""}">${esc(shortRef(ref))}</code>`;
   const reviewUrl = (repo, n) => `/r/${encodeURIComponent(repo)}/${n}`;
+  const threadUrl = (id, k) => `${reviewUrl(S.repo, S.number)}/thread/${encodeURIComponent(id)}${k == null ? "" : `/${k}`}`;
   const apiUrl = (repo, n) => `/api/reviews/${encodeURIComponent(repo)}/${n}`;
   const blobUrl = (path, review) => `${review ? reviewUrl(review.repo, review.number) : reviewUrl(S.repo, S.number)}/blob/${path.split("/").map(encodeURIComponent).join("/")}`;
   const fileIndex = (path) => S.files.findIndex((f) => f.path === path);
@@ -215,7 +222,8 @@
   function newBadgeHtml(link) {
     const n = newCount();
     const attrs = `class="new-badge${n ? "" : " zero"}" data-rl="new-badge" data-count="${n}" title="${badgeTitle(n)}"`;
-    return link ? `<a ${attrs} href="/">New for you<b>${n}</b></a>` : `<span ${attrs}>New for you<b>${n}</b></span>`;
+    const inner = `<span class="nb-words">New for you</span><b>${n}</b>`;
+    return link ? `<a ${attrs} href="/">${inner}</a>` : `<span ${attrs}>${inner}</span>`;
   }
   // Every top bar holds the badge's place from the start, so that a listing arriving late fills it on any page.
   const badgeSlot = () => `<span class="badge-slot">${S.listing ? newBadgeHtml(!!S.repo) : ""}</span>`;
@@ -233,15 +241,22 @@
       badge.classList.toggle("zero", !n);
       badge.querySelector("b").textContent = String(n);
     }
+    fitTopbar();
+  }
+
+  // What names a choice of a menu across a redraw, so that the keyboard's focus stays on it.
+  function choiceOf(el) {
+    if (el.matches("a[href]")) return `[href="${cssEsc(el.getAttribute("href"))}"]`;
+    if (el.matches("[data-rl=project-choice]")) return `[data-project="${cssEsc(el.dataset.project)}"]`;
+    return el.matches("[data-rl=project-none]") ? "[data-rl=project-none]" : null;
   }
 
   function updateMenus() {
-    const menu = S.menu === "switcher" ? document.querySelector("#chrome .sw-menu") : S.menu === "project" ? document.querySelector("#chrome .pm-choices") : null;
+    const menu = S.menu === "reviews" ? document.querySelector("#chrome [data-rl=menu-panel]") : S.menu === "project" ? document.querySelector("#chrome .pm-choices") : null;
     if (!menu) return;
-    const html = S.menu === "switcher" ? switcherItemsHtml() : projectChoicesHtml(S.rv.review.project || "");
+    const html = S.menu === "reviews" ? reviewsMenuHtml() : projectChoicesHtml(S.rv.review.project || "");
     if (html === S.menuChoices) return;
-    const active = menu.contains(document.activeElement) ? document.activeElement : null;
-    const same = active && (active.getAttribute("href") ? `[href="${cssEsc(active.getAttribute("href"))}"]` : active.dataset.project != null ? `[data-project="${cssEsc(active.dataset.project)}"]` : "[data-rl=project-none]");
+    const same = menu.contains(document.activeElement) ? choiceOf(document.activeElement) : null;
     menu.innerHTML = html;
     S.menuChoices = html;
     const again = same && menu.querySelector(same);
@@ -275,10 +290,9 @@
     if (S.removal && started > S.removal.after) S.removal = null;
     news.clear();
     newsRead += 1;
-    if (S.repo) {
-      updateBadge();
-      updateMenus();
-    } else {
+    updateMenus();
+    if (S.repo) updateBadge();
+    else {
       syncFilters();
       if (own || !S.drawn) renderLists();
       else if (document.hidden) patchTitle();
@@ -286,7 +300,8 @@
     }
   }
 
-  // Waiting times and idle marks age with no change to the listing, so the list is patched at least once a minute.
+  // Waiting times and idle marks age with no change to the listing, so the list is patched at least once a minute
+  // and an open menu at every poll.
   async function pollListing() {
     if (S.listPolling || (document.hidden && S.repo)) return;
     S.listPolling = true;
@@ -295,9 +310,12 @@
       // A removal waits for a read that started after it, which an unchanged digest would never start.
       const removed = !!S.removal && S.removal.after !== Infinity;
       if (!S.listing || now.version !== S.listVersion || removed) await loadListing(false, removed);
-      else if (!S.repo && Date.now() - S.listPatched > 60000) {
-        if (document.hidden) patchTitle();
-        else patchList();
+      else {
+        updateMenus();
+        if (!S.repo && Date.now() - S.listPatched > 60000) {
+          if (document.hidden) patchTitle();
+          else patchList();
+        }
       }
     } catch {
       // The next poll tries again.
@@ -379,12 +397,31 @@
     return `<span class="grow"></span><button type="button" class="btn xs" data-act="draft-edit" data-id="${esc(id)}">Edit</button><button type="button" class="btn xs danger" data-act="draft-delete" data-id="${esc(id)}">Delete</button>`;
   }
 
+  function whenHtml(m, o) {
+    if (o.draft) return '<span class="lbl lbl-draft">Draft</span>';
+    const time = `<time datetime="${esc(m.at)}" title="${esc(fmtDate(m.at))}">${R.relTime(m.at)}</time>`;
+    return o.number ? `<a class="msg-link" href="${threadUrl(o.thread, o.number)}" data-act="copy-link" data-rl="message-link">${time}</a>` : time;
+  }
+  const numberAttrs = (o) => (o.number ? ` data-number="${o.number}"` : "");
+  const addressed = (thread, number) => (S.mark && S.mark.thread === thread && S.mark.message === number ? " addressed" : "");
+
+  // A thread's messages are numbered from 1 in the order the page shows them, a verdict's summary among them.
+  function messageNumbers(t) {
+    const out = new Map();
+    (t ? t.events : []).forEach((e, i) => {
+      if (e.type === "message" || (e.type === "verdict" && e.summary)) out.set(i, out.size + 1);
+    });
+    return out;
+  }
+
+  const copyLinkHtml = (id) => `<button type="button" class="th-copy" data-act="copy-thread-link" data-rl="copy-thread-link" data-thread="${esc(id)}" title="Copy the address of this thread">${I.link}Copy link</button>`;
+
   function msgHtml(m, o) {
-    const when = o.draft ? '<span class="lbl lbl-draft">Draft</span>' : `<time datetime="${esc(m.at)}" title="${esc(fmtDate(m.at))}">${R.relTime(m.at)}</time>`;
     const body = R.renderBody(m.body, o.lines || [], { canApply: o.canApply, applied: o.applied, doc: o.doc });
     const mi = o.index == null ? "" : ` data-mi="${o.index}"`;
     const mark = o.fresh ? '<span class="lbl lbl-new" data-rl="message-new">New</span>' : "";
-    return `<div class="msg ${isReviewer(m) ? "human" : "agent"}${o.draft ? " pending" : ""}${o.fresh ? " fresh" : ""}" data-rl="message"${mi}>${avatar(m)}<div class="msg-main"><div class="msg-head"><span class="who">${esc(m.author)}</span>${agentTag(m)}${when}${mark}${o.tools || ""}</div><div class="msg-body prose">${body}</div></div></div>`;
+    const marked = o.number ? addressed(o.thread, o.number) : "";
+    return `<div class="msg ${isReviewer(m) ? "human" : "agent"}${o.draft ? " pending" : ""}${o.fresh ? " fresh" : ""}${marked}" data-rl="message"${mi}${numberAttrs(o)}>${avatar(m)}<div class="msg-main"><div class="msg-head"><span class="who">${esc(m.author)}</span>${agentTag(m)}${whenHtml(m, o)}${mark}${o.tools || ""}</div><div class="msg-body prose">${body}</div></div></div>`;
   }
 
   function stateEventHtml(e) {
@@ -436,15 +473,16 @@
     const sum = open || !first ? "" : `<span class="th-sum"><b>${esc(first.author)}</b> ${esc(excerpt(first.body))}</span><span class="th-n">${plural(messagesOf(t).length, "message")}</span>`;
     const head = `<button type="button" class="th-head" data-act="toggle-thread" data-id="${t.id}" aria-expanded="${open}">${open ? I.down : I.right}${fresh.size ? newDot : ""}<span class="th-loc" data-rl="thread-lines">${locLabel(t.anchor.side, at.startLine, at.endLine)}</span>${labels.join("")}${sum}</button>`;
     const attrs = `data-rl="thread" data-thread="${t.id}"${t.place ? ` data-line="${t.place.endLine}"` : ""}${t.outdated ? ' data-outdated="true"' : ""}${staysOpen(t) ? " data-nav-thread" : ""} id="thread-${t.id}"`;
-    const cls = `thread${resolved ? " resolved" : ""}${t.outdated ? " outdated" : ""}${open ? "" : " collapsed"}${fresh.size ? " has-news" : ""}`;
-    if (!open) return `<div class="${cls}" ${attrs}>${head}</div>`;
+    const cls = `thread${resolved ? " resolved" : ""}${t.outdated ? " outdated" : ""}${open ? "" : " collapsed"}${fresh.size ? " has-news" : ""}${addressed(t.id, null)}`;
+    if (!open) return `<div class="${cls}" ${attrs}>${head}${copyLinkHtml(t.id)}</div>`;
     let index = -1;
+    const numbers = messageNumbers(t);
     const events = t.events
       .map((e, i) => {
         if (e.type !== "message") return ["resolve", "reopen", "apply"].includes(e.type) ? stateEventHtml(e) : "";
         index += 1;
         const state = applyState(t, index, e.body);
-        return msgHtml(e, { lines, index, canApply: state === "open", applied: state === "applied", doc: docOf(t.anchor), fresh: fresh.has(i) });
+        return msgHtml(e, { lines, index, canApply: state === "open", applied: state === "applied", doc: docOf(t.anchor), fresh: fresh.has(i), thread: t.id, number: numbers.get(i) });
       })
       .join("");
     const drafted = replies
@@ -464,7 +502,7 @@
       .join("");
     const reply = rc ? composerHtml(rc) : `<button type="button" class="reply-fake" data-act="open-reply" data-id="${t.id}">Write a reply</button>`;
     const toggle = finished() || draftsOn(t.id, ["resolve", "reopen"]).length ? "" : `<button type="button" class="btn" data-act="${resolved ? "reopen" : "resolve"}" data-id="${t.id}">${resolved ? "Reopen" : "Resolve"}</button>`;
-    return `<div class="${cls}" ${attrs}>${head}${t.outdated ? outdatedHtml(t) : ""}<div class="th-msgs">${events}${drafted}${drafts}${kept}</div><div class="th-foot${rc ? " has-cmp" : ""}">${reply}${toggle}</div></div>`;
+    return `<div class="${cls}" ${attrs}>${head}${copyLinkHtml(t.id)}${t.outdated ? outdatedHtml(t) : ""}<div class="th-msgs">${events}${drafted}${drafts}${kept}</div><div class="th-foot${rc ? " has-cmp" : ""}">${reply}${toggle}</div></div>`;
   }
 
   // The anchor and lines a draft's suggestions replace: a drafted thread's own while it is current, and a drafted
@@ -533,7 +571,7 @@
     const suggest = suggestLines(c) ? `<button type="button" class="btn xs ghost" data-act="cmp-suggest" data-key="${k}" title="Insert a suggestion block with the anchored lines">${I.suggest}Suggest change</button>` : "";
     const ctx = c.kind === "comment" ? quoteHtml(c) : "";
     const rows = Math.min(Math.max(c.text.split("\n").length + 1, c.kind === "summary" ? 4 : 5), 16);
-    const preview = c.text.trim() ? R.renderBody(c.text, suggestLines(c) || [], { doc: commentDoc(c) }) : '<p class="muted">Nothing to preview.</p>';
+    const preview = c.text.trim() ? R.renderBody(c.text, suggestLines(c) || [], { doc: commentDoc(c), newTab: true }) : '<p class="muted">Nothing to preview.</p>';
     const area = c.tab === "preview" ? `<div class="cmp-preview prose">${preview}</div>` : `<textarea class="cmp-text" data-key="${k}" rows="${rows}" placeholder="${placeholderFor(c)}">${esc(c.text)}</textarea>`;
     const cancel = `<button type="button" class="btn" data-act="cmp-cancel" data-key="${k}"${c.key === "conv" && !c.text ? " hidden" : ""}>${c.key === "conv" ? "Clear" : "Cancel"}</button>`;
     const foot =
@@ -1033,31 +1071,45 @@
     return `<span class="state ${esc(status)}" data-rl="status" data-status="${esc(status)}" title="${title}">${status === "needs-input" ? "" : I.check}${esc(label)}</span>`;
   }
 
-  function switcherItemsHtml() {
-    const others = (S.listing ? S.listing.reviews : []).filter((r) => r.state === "open" || (r.repo === S.repo && r.number === S.number));
-    return others
-      .map((r) => {
-        const on = r.repo === S.repo && r.number === S.number;
-        return `<a class="sw-item${on ? " on" : ""}" href="${reviewUrl(r.repo, r.number)}"><span class="sw-t">${esc(r.title)}</span><span class="sw-m"><span class="repo">${esc(r.repo)}</span><code>${esc(r.branch)}</code><span>${plural(r.openThreads, "open thread")}</span></span></a>`;
-      })
-      .join("");
+  // The open and the ready reviews in the groups and the order of the list page, rule 57.
+  function reviewsMenuHtml() {
+    const all = '<a class="rv-all" href="/" data-act="follow-menu" data-rl="menu-all">All reviews</a>';
+    if (!S.listing) return `<p class="rv-note" data-rl="menu-loading">Loading the reviews</p>${all}`;
+    const found = sections(S.listing.reviews);
+    const group = (sec, title) => {
+      const rows = found[sec];
+      const body = rows.length ? rows.map(menuRowHtml).join("") : `<p class="rv-note" data-rl="menu-empty">${NONE[sec]}</p>`;
+      return `<section class="rv-group" data-rl="menu-group" data-group="${sec}"><h2 class="rv-gh" data-rl="menu-heading">${title}<span class="cnt" data-rl="menu-count">${rows.length}</span></h2>${body}</section>`;
+    };
+    return group("open", "Open") + group("ready", "Ready") + all;
   }
 
-  function topbarHtml(plain) {
-    const brand = `<a class="brand" href="/">${LOGO}<span>redline</span></a>${badgeSlot()}`;
+  function menuRowHtml(r) {
+    const name = `${r.repo}/${r.number}`;
+    const mark = r.new.length ? `<span class="wait" data-rl="new-mark" data-reason="${esc(r.new[0])}" title="${esc(newTitle(r))}">${I.clock}<span class="wait-t">${esc(newText(r))}</span></span>` : "";
+    const chip = r.status === "approved" ? statusHtml(r.status) : "";
+    const inner = `${mark}${chip}<span class="rv-t" data-rl="menu-title" title="${esc(r.title)}">${esc(r.title)}</span><span class="rv-where" data-rl="menu-where" title="${esc(name)}">${esc(name)}</span>`;
+    const attrs = `class="rv-row" data-rl="menu-row" data-review="${esc(name)}"`;
+    if (r.repo === S.repo && r.number === S.number) return `<span ${attrs} aria-current="page">${inner}</span>`;
+    return `<a ${attrs} href="${reviewUrl(r.repo, r.number)}" data-act="follow-menu">${inner}</a>`;
+  }
+
+  function topbarHtml() {
+    const open = S.menu === "reviews";
+    if (open) S.menuChoices = reviewsMenuHtml();
+    const panel = open ? `<aside class="menu reviews-menu" data-rl="menu-panel">${S.menuChoices}</aside>` : "";
+    const start = `<button type="button" class="icon-btn menu-btn" data-act="toggle-reviews" data-rl="menu" aria-label="Reviews" title="Reviews" aria-expanded="${open}">${I.lines}</button>${panel}<a class="brand" href="/">${LOGO}<span>redline</span></a>${badgeSlot()}`;
     const rv = S.rv;
-    if (!rv || plain) return `<header class="topbar">${brand}</header>`;
-    if (S.menu === "switcher") S.menuChoices = switcherItemsHtml();
-    const menu = S.menu === "switcher" ? `<div class="menu sw-menu">${S.menuChoices}</div>` : "";
-    const switcher = `<div class="switcher"><button type="button" class="sw-btn" data-act="toggle-switcher" aria-expanded="${S.menu === "switcher"}" title="Switch review"><span class="repo">${esc(S.repo)}</span><span class="sw-title">${esc(rv.review.title)}</span>${I.down}</button>${menu}</div>`;
+    if (!rv) return `<header class="topbar">${start}</header>`;
+    const title = `<span class="top-repo" data-rl="top-repo" title="${esc(S.repo)}">${esc(S.repo)}</span><span class="top-t" data-rl="top-title" title="${esc(rv.review.title)}">${esc(rv.review.title)}</span>`;
     const change = finished() ? "" : `<button type="button" class="btn xs" data-act="open-base" data-rl="change-base" title="Review the branch against another base">Change base</button>`;
-    const refs = `<div class="refs" title="The base and the branch under review">${I.branch}${baseRef(rv.review.base)}${I.left}<code class="ref">${esc(rv.review.branch)}</code>${change}</div>`;
+    const refs = `<div class="refs" title="The base and the branch under review">${I.branch}${baseRef(rv.review.base)}${I.left}<code class="ref" data-rl="branch" title="${esc(rv.review.branch)}">${esc(rv.review.branch)}</code>${change}</div>`;
     const modeBtn = (m, label, title) => `<button type="button" class="${S.mode === m ? "on" : ""}" data-act="set-mode" data-val="${m}" data-mode="${m}" title="${title}">${label}</button>`;
     const mode = `<div class="mode" data-rl="mode"><span class="mode-l">Comments</span><div class="seg">${modeBtn("scratch", "Scratch", "Comments and edits are drafts until Post all")}${modeBtn("direct", "Direct", "Everything you do posts at once")}</div></div>`;
     const n = rv.drafts.length;
     const post = `<button type="button" class="btn primary post" data-act="open-post" data-rl="post-all" title="Post your drafts together, with a summary and a verdict">Post all<span class="post-n${n ? "" : " zero"}">${n}</span></button>`;
     const done = `<span class="mode-note" data-rl="finished">${STATE[rv.review.state]}: messages post at once</span>`;
-    return `<header class="topbar">${brand}${switcher}${refs}<span class="grow"></span>${finished() ? done : mode + post}</header>`;
+    return `<header class="topbar">${start}${title}${refs}<span class="grow"></span>${finished() ? done : mode + post}</header>`;
   }
 
   function prheadHtml() {
@@ -1073,7 +1125,8 @@
     const newc = fresh ? `<span class="newc" title="Commits new since you last looked">${fresh} new</span>` : "";
     const open = openThreads().length;
     const drafts = rv.drafts.length;
-    return `<section class="prhead"><h1>${esc(rv.review.title)} <span class="num">#${S.number}</span></h1><div class="prmeta">${finished() ? stateHtml(rv.review.state) : statusHtml(rv.status)}${projectHtml()}<span class="dot"></span><span class="by"><span class="av av-agent xs">${I.bot}</span><b>${esc(rv.review.author)}</b><span class="tag tag-agent">Agent</span><span>opened this review</span><time title="${esc(fmtDate(rv.review.opened))}">${R.relTime(rv.review.opened)}</time></span><span class="dot"></span><span class="commits"><button type="button" class="link" data-act="toggle-commits" aria-expanded="${S.menu === "commits"}">${I.commit}${plural(rv.commits.length, "commit")}</button>${menu}</span>${newc}<span class="dot"></span><span>${plural(S.files.length, "file")} changed</span><span class="dot"></span><span class="mc"><b>${open}</b> open ${open === 1 ? "thread" : "threads"}</span><span class="mc${drafts ? " has" : ""}"><b>${drafts}</b> ${drafts === 1 ? "draft" : "drafts"}</span></div></section>`;
+    const missing = S.missing ? `<p class="notice addr-missing" data-rl="address-missing">${esc(S.missing)}</p>` : "";
+    return `<section class="prhead"><h1>${esc(rv.review.title)} <span class="num">#${S.number}</span></h1><div class="prmeta">${finished() ? stateHtml(rv.review.state) : statusHtml(rv.status)}${projectHtml()}<span class="dot"></span><span class="by"><span class="av av-agent xs">${I.bot}</span><b>${esc(rv.review.author)}</b><span class="tag tag-agent">Agent</span><span>opened this review</span><time title="${esc(fmtDate(rv.review.opened))}">${R.relTime(rv.review.opened)}</time></span><span class="dot"></span><span class="commits"><button type="button" class="link" data-act="toggle-commits" aria-expanded="${S.menu === "commits"}">${I.commit}${plural(rv.commits.length, "commit")}</button>${menu}</span>${newc}<span class="dot"></span><span>${plural(S.files.length, "file")} changed</span><span class="dot"></span><span class="mc"><b>${open}</b> open ${open === 1 ? "thread" : "threads"}</span><span class="mc${drafts ? " has" : ""}"><b>${drafts}</b> ${drafts === 1 ? "draft" : "drafts"}</span></div>${missing}</section>`;
   }
 
   const projectsInUse = () => [...new Set((S.listing ? S.listing.reviews : []).map((r) => r.project).filter(Boolean))].sort();
@@ -1172,7 +1225,7 @@
     return md.outerHTML;
   }
 
-  const editorPreview = (c) => (c.text.trim() ? `<div class="rl-md">${R.renderMarkdownPlain(c.text, c.path)}</div>` : '<p class="muted">Nothing to preview.</p>');
+  const editorPreview = (c) => (c.text.trim() ? `<div class="rl-md">${R.renderMarkdownPlain(c.text, c.path, { newTab: true })}</div>` : '<p class="muted">Nothing to preview.</p>');
 
   // An editor replaces a whole text: a file of the branch, at the commit it was opened on, or the description.
   function editorHtml(c) {
@@ -1206,7 +1259,7 @@
     if (b.error) return `<p class="notice fail">${esc(b.error)}</p>`;
     if (!b.data) return '<p class="muted">Loading the file.</p>';
     if (b.data.text == null) return '<p class="muted">Binary file, not shown.</p>';
-    if (b.data.language === "markdown") return `<div class="rl-md">${R.renderMarkdownPlain(b.data.text, b.path)}</div>`;
+    if (b.data.language === "markdown") return `<div class="rl-md">${R.renderMarkdownPlain(b.data.text, b.path, { newTab: true })}</div>`;
     return `<div class="rl-md"><pre class="rl-code"><code class="hljs">${R.highlightLines(b.data.text, b.data.language).join("\n")}</code></pre></div>`;
   }
 
@@ -1241,16 +1294,16 @@
   }
 
   function tlMsgHtml(m, o) {
-    const when = o && o.draft ? '<span class="lbl lbl-draft">Draft</span>' : `<time title="${esc(fmtDate(m.at))}">${R.relTime(m.at)}</time>`;
-    const keep = o && o.keep ? ` data-keep="${esc(o.keep)}"` : "";
-    const mark = o && o.fresh ? '<span class="lbl lbl-new" data-rl="message-new">New</span>' : "";
-    return `<div class="tl-item ${isReviewer(m) ? "human" : "agent"}${o && o.draft ? " pending" : ""}${o && o.fresh ? " fresh" : ""}"${keep} data-rl="message">${avatar(m, "lg")}<div class="tl-card"><div class="tl-head"><span class="who">${esc(m.author)}</span>${agentTag(m)}<span class="muted">commented</span>${when}${mark}${(o && o.tools) || ""}</div><div class="tl-body prose">${R.renderBody(m.body, [], {})}</div></div></div>`;
+    const keep = o.keep ? ` data-keep="${esc(o.keep)}"` : "";
+    const mark = o.fresh ? '<span class="lbl lbl-new" data-rl="message-new">New</span>' : "";
+    const marked = o.number ? addressed(CONVERSATION, o.number) : "";
+    return `<div class="tl-item ${isReviewer(m) ? "human" : "agent"}${o.draft ? " pending" : ""}${o.fresh ? " fresh" : ""}${marked}"${keep} data-rl="message"${numberAttrs(o)}>${avatar(m, "lg")}<div class="tl-card"><div class="tl-head"><span class="who">${esc(m.author)}</span>${agentTag(m)}<span class="muted">commented</span>${whenHtml(m, Object.assign({ thread: CONVERSATION }, o))}${mark}${o.tools || ""}</div><div class="tl-body prose">${R.renderBody(m.body, [], {})}</div></div></div>`;
   }
 
-  function verdictHtml(e, keep) {
+  function verdictHtml(e, keep, number) {
     const ok = e.verdict === "approve";
     const ev = `<div class="tl-event" data-keep="${keep}"><span class="ev-ic${ok ? " ok" : ""}">${ok ? I.check : I.comment}</span><span><b>${esc(e.author)}</b> ${ok ? "approved these changes" : "reviewed"}</span><time title="${esc(fmtDate(e.at))}">${R.relTime(e.at)}</time></div>`;
-    return ev + (e.summary ? tlMsgHtml({ author: e.author, role: e.role, at: e.at, body: e.summary }, { keep: `${keep}s` }) : "");
+    return ev + (e.summary ? tlMsgHtml({ author: e.author, role: e.role, at: e.at, body: e.summary }, { keep: `${keep}s`, number }) : "");
   }
 
   function baseEventHtml(e, keep) {
@@ -1268,11 +1321,12 @@
 
   function convHtml() {
     const t = threadById(CONVERSATION);
-    const shown = { message: (e, k, fresh) => tlMsgHtml(e, { keep: k, fresh }), verdict: verdictHtml, base: baseEventHtml, project: projectEventHtml, ready: readyEventHtml };
+    const shown = { message: (e, k, fresh, number) => tlMsgHtml(e, { keep: k, fresh, number }), verdict: (e, k, fresh, number) => verdictHtml(e, k, number), base: baseEventHtml, project: projectEventHtml, ready: readyEventHtml };
     const fresh = t ? freshIn(t) : new Set();
+    const numbers = messageNumbers(t);
     const first = Math.min(...Array.from(fresh).filter((i) => shown[t.events[i].type]));
     const mark = `<div class="new-div tl-news">${newDot}${esc(newSince())}</div>`;
-    const items = (t ? t.events : []).map((e, i) => (i === first ? mark : "") + (shown[e.type] ? shown[e.type](e, `m${i}`, fresh.has(i)) : "")).join("");
+    const items = (t ? t.events : []).map((e, i) => (i === first ? mark : "") + (shown[e.type] ? shown[e.type](e, `m${i}`, fresh.has(i), numbers.get(i)) : "")).join("");
     const drafts = draftsOn(CONVERSATION, ["reply"])
       .map((d) => {
         const c = S.comp.get(`draft:${d.id}`);
@@ -1284,7 +1338,7 @@
     const kept = composersOf("conv", (x) => x !== c)
       .map((x) => `<div class="tl-item human pending">${avatar(mine({}), "lg")}<div>${composerHtml(x)}</div></div>`)
       .join("");
-    return `<h2 class="sec-h">Conversation</h2><div class="timeline" data-rl="thread" data-thread="${CONVERSATION}">${items}${drafts}${kept}<div class="tl-item tl-new">${avatar(mine({}), "lg")}<div>${composerHtml(c)}</div></div></div>`;
+    return `<h2 class="sec-h conv-h">Conversation${copyLinkHtml(CONVERSATION)}</h2><div class="timeline${addressed(CONVERSATION, null)}" data-rl="thread" data-thread="${CONVERSATION}">${items}${drafts}${kept}<div class="tl-item tl-new">${avatar(mine({}), "lg")}<div>${composerHtml(c)}</div></div></div>`;
   }
 
   function commitItems(row, divider) {
@@ -1355,7 +1409,7 @@
   function noteModalHtml() {
     const ed = S.noteEdit;
     const title = ed.id ? "Change the note" : "New note";
-    const preview = ed.text.trim() ? R.renderBody(ed.text, [], {}) : '<p class="muted">Nothing to preview.</p>';
+    const preview = ed.text.trim() ? R.renderBody(ed.text, [], { newTab: true }) : '<p class="muted">Nothing to preview.</p>';
     const error = ed.error ? `<p class="notice fail ne-error" data-rl="note-error">${esc(ed.error)}</p>` : "";
     const head = `<div class="ne-head"><span class="nt-ic">${I.note}</span><b>${title}</b><span class="muted">on review ${esc(S.repo)}/${S.number}</span><span class="grow"></span><button type="button" class="icon-btn" data-act="modal-close" title="Close without saving">${I.x}</button></div>`;
     const area = `<textarea class="cmp-text mono ne-text" data-rl="note-text" spellcheck="false" placeholder="A fact about the review: a link, where the work went, what it waits for."${ed.sending ? " disabled" : ""}>${esc(ed.text)}</textarea>`;
@@ -1368,7 +1422,7 @@
 
   function syncNoteEditor() {
     const preview = document.querySelector("[data-rl=note-preview]");
-    if (preview) preview.innerHTML = S.noteEdit.text.trim() ? R.renderBody(S.noteEdit.text, [], {}) : '<p class="muted">Nothing to preview.</p>';
+    if (preview) preview.innerHTML = S.noteEdit.text.trim() ? R.renderBody(S.noteEdit.text, [], { newTab: true }) : '<p class="muted">Nothing to preview.</p>';
     const save = document.querySelector("[data-rl=note-save]");
     if (save) save.disabled = !canSaveNote();
   }
@@ -1556,6 +1610,10 @@
     return `<div class="modal-back" data-act="modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="Change the base"><header class="modal-head"><h2>Change the base</h2><button type="button" class="icon-btn" data-act="modal-close" title="Close">${I.x}</button></header><div class="modal-body">${intro}<div class="fld">New base</div><input type="text" class="base-input" data-rl="base-input" spellcheck="false" value="${esc(S.baseText)}"${S.baseSending ? " disabled" : finished() ? " readonly" : ""}>${error}</div><footer class="modal-foot"><button type="button" class="btn" data-act="modal-close">Cancel</button><button type="button" class="btn primary" data-act="base-submit" data-rl="base-confirm"${canChangeBase() ? "" : " disabled"}>Change base</button></footer></div></div>`;
   }
 
+  function linkModalHtml() {
+    return `<div class="modal-back" data-act="modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="Copy the link"><header class="modal-head"><h2>Copy the link</h2><button type="button" class="icon-btn" data-act="modal-close" title="Close">${I.x}</button></header><div class="modal-body"><p class="muted">The browser did not let the page copy the address. Copy it from the field.</p><input type="text" class="base-input" data-rl="link-field" readonly value="${esc(S.link)}"></div></div></div>`;
+  }
+
   function canChangeBase() {
     return !!S.baseText.trim() && !S.baseSending && !finished();
   }
@@ -1583,7 +1641,7 @@
     // The poll redraws the overlay, which would otherwise put the reader of a dialog back at its top.
     const kept = S.modal && ov._modal === S.modal && ov._blob === S.blob && ov.querySelector(".modal-body");
     const top = kept ? kept.scrollTop : 0;
-    ov.innerHTML = S.modal === "post" ? postModalHtml() : S.modal === "base" ? baseModalHtml() : S.modal === "done" ? doneModalHtml() : S.modal === "note" ? noteModalHtml() : S.modal === "blob" ? blobModalHtml() : S.modal === "tasks" && S.tdialog ? taskDialogHtml() : c ? fileModalHtml(c) : "";
+    ov.innerHTML = S.modal === "post" ? postModalHtml() : S.modal === "base" ? baseModalHtml() : S.modal === "done" ? doneModalHtml() : S.modal === "note" ? noteModalHtml() : S.modal === "blob" ? blobModalHtml() : S.modal === "link" ? linkModalHtml() : S.modal === "tasks" && S.tdialog ? taskDialogHtml() : c ? fileModalHtml(c) : "";
     ov._modal = S.modal;
     ov._blob = S.blob;
     if (S.modal === "blob") renderMermaid(ov);
@@ -1688,7 +1746,7 @@
 
   // The Tasks tab's fields that hold what is typed only in the page, so a redraw gives it back to them.
   const TYPED = ["add-task", "pr-input", "wait-find"];
-  const FIELDS = "[data-rl=project-input], [data-rl=base-input], [data-rl=note-text], [data-rl=new-title], [data-rl=new-path], [data-rl=new-project], [data-rl=summary-text], [data-rl=add-task], [data-rl=pr-input], [data-rl=wait-find]";
+  const FIELDS = "[data-rl=link-field], [data-rl=project-input], [data-rl=base-input], [data-rl=note-text], [data-rl=new-title], [data-rl=new-path], [data-rl=new-project], [data-rl=summary-text], [data-rl=add-task], [data-rl=pr-input], [data-rl=wait-find]";
   function keepField() {
     const el = document.activeElement;
     if (!el || !el.matches(FIELDS)) return () => {};
@@ -1710,15 +1768,54 @@
   function keepMenu() {
     const menu = document.querySelector("#chrome .menu");
     const top = menu ? menu.scrollTop : 0;
+    const focused = menu && menu.contains(document.activeElement) ? choiceOf(document.activeElement) : null;
     return () => {
       const again = document.querySelector("#chrome .menu");
       if (again) again.scrollTop = top;
+      const choice = focused && again && again.querySelector(focused);
+      if (choice) choice.focus();
     };
+  }
+
+  function focusMenuButton() {
+    const button = document.querySelector("#chrome [data-rl=menu]");
+    if (button) button.focus();
   }
 
   function renderChrome() {
     const el = document.getElementById("chrome");
-    if (el) el.innerHTML = topbarHtml() + prheadHtml() + tabsHtml();
+    if (!el) return;
+    el.innerHTML = S.rv ? topbarHtml() + prheadHtml() + tabsHtml() : topbarHtml();
+    fitTopbar();
+  }
+
+  // Rule 57: as room runs out, the top bar gives way in this order: the title down to 12 characters, the word
+  // Comments, the names down to 8 characters each, the badge's words, and then the rest of the title. No floor is
+  // wider than its part's whole text, which is measured with nothing given way.
+  const GIVE_WAY = ["no-label", "cut-names", "badge-count", "no-title"];
+  function fitTopbar() {
+    const bar = document.querySelector("#chrome .topbar");
+    if (!bar) return;
+    bar.classList.remove(...GIVE_WAY);
+    const title = bar.querySelector(".top-t");
+    const refs = bar.querySelector(".refs");
+    const names = Array.from(bar.querySelectorAll(".top-repo, .refs .ref"));
+    for (const el of [title, refs, ...names]) if (el) el.style.minWidth = "";
+    const padding = (el) => parseFloat(getComputedStyle(el).paddingLeft) + parseFloat(getComputedStyle(el).paddingRight);
+    const wide = names.map((el) => el.getBoundingClientRect().width);
+    const whole = refs ? refs.getBoundingClientRect().width : 0;
+    if (title) title.style.minWidth = `min(12ch, ${title.scrollWidth}px)`;
+    for (const el of names) el.style.minWidth = `min(calc(8ch + ${padding(el)}px), ${el.scrollWidth}px)`;
+    // The base and the branch shrink inside a box of their own, which may shrink only as far as they may.
+    if (refs) {
+      const given = names.reduce((sum, el, i) => sum + (refs.contains(el) ? wide[i] - parseFloat(getComputedStyle(el).minWidth) : 0), 0);
+      refs.style.minWidth = `${whole - given}px`;
+    }
+    for (const step of GIVE_WAY) {
+      if (bar.scrollWidth <= bar.clientWidth) return;
+      bar.classList.add(step);
+      if (step === "no-title" && title) title.style.minWidth = "0px";
+    }
   }
 
   function renderBody() {
@@ -1874,6 +1971,9 @@
     drafts: ["Your drafts", "you have drafts to post"],
   };
   const reasonWords = (reason, which) => (REASONS[reason] || [reason, reason])[which];
+  const newTitle = (r) => `New for you since ${fmtDate(r.newSince)}: ${r.new.map((x) => reasonWords(x, 1)).join("; ")}`;
+  const newText = (r) => `${reasonWords(r.new[0], 0)}, ${span(ago(r.newSince))}`;
+  const NONE = { open: "No review is open.", ready: "No review is ready." };
   const ago = (iso) => Date.now() - new Date(iso).getTime();
   function span(ms) {
     const t = Math.max(0, ms);
@@ -2013,8 +2113,8 @@
     if (newMark) newMark.hidden = !r.new.length;
     if (newMark && r.new.length) {
       newMark.dataset.reason = r.new[0];
-      newMark.title = `New for you since ${fmtDate(r.newSince)}: ${r.new.map((x) => reasonWords(x, 1)).join("; ")}`;
-      newMark.querySelector(".wait-t").textContent = `${reasonWords(r.new[0], 0)}, ${span(ago(r.newSince))}`;
+      newMark.title = newTitle(r);
+      newMark.querySelector(".wait-t").textContent = newText(r);
     }
     const when = el.querySelector(".when");
     if (when && sec !== "done") {
@@ -2166,15 +2266,16 @@
       missingHtml() +
       refusedHtml() +
       projectViewHtml() +
-      sectionHtml("open", "Open", "needs input or approved, latest activity first", found.open, narrowed || "No review is open.") +
-      sectionHtml("ready", "Ready", "nothing more in flight, latest activity first", found.ready, narrowed || "No review is ready.") +
+      sectionHtml("open", "Open", "needs input or approved, latest activity first", found.open, narrowed || NONE.open) +
+      sectionHtml("ready", "Ready", "nothing more in flight, latest activity first", found.ready, narrowed || NONE.ready) +
       sectionHtml("done", "Done", anyAge ? "any age, latest first" : `last ${label}, latest first`, found.done, narrowed || (anyAge ? "Nothing is done yet." : `Nothing was done in the last ${label}.`), windowHtml());
   }
 
   function renderList() {
     readFilters();
     const bar = '<div class="notice list-changed" data-rl="list-changed" hidden><span>The list changed.</span><span class="grow"></span><button type="button" class="btn sm" data-act="list-show" data-rl="list-show">Show</button></div>';
-    document.getElementById("app").innerHTML = `<div id="chrome">${topbarHtml()}</div><main id="body" class="body"><div class="ov"><div class="list">${filtersHtml()}${bar}<div id="lists" tabindex="-1"></div></div></div></main>`;
+    document.getElementById("app").innerHTML = `<div id="chrome"></div><main id="body" class="body"><div class="ov"><div class="list">${filtersHtml()}${bar}<div id="lists" tabindex="-1"></div></div></div></main>`;
+    renderChrome();
     syncFilters();
     renderLists();
   }
@@ -2189,7 +2290,8 @@
   function renderFailure(err) {
     S.shown = false;
     S.failed = true;
-    document.getElementById("app").innerHTML = `<div id="chrome">${topbarHtml(true)}</div><main id="body" class="body"><div class="ov"><div class="list"><p class="notice fail">${esc(err.message)}</p></div></div></main>`;
+    document.getElementById("app").innerHTML = `<div id="chrome"></div><main id="body" class="body"><div class="ov"><div class="list"><p class="notice fail">${esc(err.message)}</p></div></div></main>`;
+    renderChrome();
   }
 
   function flash(el) {
@@ -2305,6 +2407,57 @@
     if (!t || !t.anchor) return;
     S.threadOpen.set(id, true);
     showIn(t.anchor.path, () => document.getElementById(`thread-${id}`));
+  }
+
+  const threadEl = (id) => document.querySelector(`[data-rl=thread][data-thread="${cssEsc(id)}"]`);
+  function targetEl(to) {
+    const box = threadEl(to.thread);
+    return box && to.message != null ? box.querySelector(`[data-rl=message][data-number="${to.message}"]`) : box;
+  }
+
+  // Rule 58: what an address names shows where the review draws it, marked until the reader's next click or key.
+  // Whether the review holds it is read from the review, since what is held need not be drawn, as under an open
+  // editor; every review holds its conversation.
+  function openTarget(to) {
+    const t = threadById(to.thread);
+    if (!t && to.thread !== CONVERSATION) {
+      S.missing = `This review holds no thread ${to.thread}.`;
+      renderChrome();
+      return;
+    }
+    const held = to.message == null || (to.message >= 1 && to.message <= messageNumbers(t).size);
+    if (t) S.threadOpen.set(t.id, true);
+    S.modal = null;
+    renderModal();
+    S.mark = held ? { thread: to.thread, message: to.message } : null;
+    showIn(t && t.anchor ? docOf(t.anchor) : null, () => (held ? targetEl(to) : threadEl(to.thread)));
+    if (held) return;
+    S.missing = `Thread ${to.thread} of this review holds no comment ${to.message}.`;
+    renderChrome();
+  }
+
+  function unmark() {
+    if (!S.mark && !S.missing) return;
+    S.mark = null;
+    S.missing = null;
+    for (const el of document.querySelectorAll(".addressed")) el.classList.remove("addressed");
+    for (const el of document.querySelectorAll("[data-rl=address-missing]")) el.remove();
+  }
+
+  async function copyLink(path) {
+    const address = location.origin + path;
+    try {
+      await navigator.clipboard.writeText(address);
+    } catch {
+      S.link = address;
+      S.modal = "link";
+      renderModal();
+      const field = document.querySelector("[data-rl=link-field]");
+      field.focus();
+      field.select();
+      return;
+    }
+    toast("Link copied");
   }
 
   function gotoDraft(id) {
@@ -3169,7 +3322,7 @@
     return `${file}${more}`;
   }
 
-  const summaryPreview = (d) => (d.text.trim() ? `<div class="rl-md">${R.renderMarkdownPlain(d.text, tasksNow().path, { part: true })}</div>` : '<p class="muted">Nothing to preview.</p>');
+  const summaryPreview = (d) => (d.text.trim() ? `<div class="rl-md">${R.renderMarkdownPlain(d.text, tasksNow().path, { part: true, newTab: true })}</div>` : '<p class="muted">Nothing to preview.</p>');
 
   function taskDialogHtml() {
     const d = S.tdialog;
@@ -3348,8 +3501,22 @@
     },
     "task-edit-text": (el) => openFileEditor(el.dataset.path),
 
-    "toggle-switcher": () => {
-      S.menu = S.menu === "switcher" ? null : "switcher";
+    "copy-thread-link": (el) => copyLink(threadUrl(el.dataset.thread)),
+    "copy-link": (el, e) => {
+      if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      copyLink(el.getAttribute("href"));
+    },
+    "toggle-reviews": () => {
+      S.menu = S.menu === "reviews" ? null : "reviews";
+      renderChrome();
+      focusMenuButton();
+    },
+    // The panel closes as the page itself goes, so that a page brought back by the browser shows it closed; a row
+    // opened in another tab leaves it open.
+    "follow-menu": (el, e) => {
+      if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+      S.menu = null;
       renderChrome();
     },
     "toggle-commits": () => {
@@ -3591,7 +3758,7 @@
   document.addEventListener("click", (e) => {
     const el = e.target.closest("[data-act]");
     const act = el ? el.dataset.act : null;
-    if (S.menu && !["toggle-switcher", "toggle-commits", "toggle-project"].includes(act) && !e.target.closest(".menu")) {
+    if (S.menu && !["toggle-reviews", "toggle-commits", "toggle-project"].includes(act) && !e.target.closest(".menu")) {
       S.menu = null;
       renderChrome();
     }
@@ -3637,6 +3804,34 @@
   });
 
   R.linkFiles((path, anchor, review) => blobUrl(path, review) + (anchor ? `#${anchor}` : ""));
+
+  // The capture runs before the click or key that may mark something new.
+  window.addEventListener("click", unmark, true);
+  window.addEventListener("keydown", unmark, true);
+
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest("a[data-thread-link]");
+    if (!a || !S.rv || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    const to = R.threadAddress(a.getAttribute("href"));
+    // The entry left keeps its view, which Back brings back.
+    history.replaceState(viewNow(), "");
+    history.pushState(null, "", threadUrl(to.thread, to.message));
+    openTarget(to);
+  });
+
+  window.addEventListener("popstate", (e) => {
+    if (!S.rv) return;
+    unmark();
+    const to = R.threadAddress(location.href);
+    if (e.state && e.state.tab) showView(e.state);
+    else if (to) openTarget(to);
+  });
+
+  // An entry that holds a view holds the one the page is left with, for a load that comes back to it.
+  window.addEventListener("pagehide", () => {
+    if (S.shown && history.state && history.state.tab) history.replaceState(viewNow(), "");
+  });
 
   document.addEventListener("click", (e) => {
     const a = e.target.closest("a[data-path], a[data-anchor]");
@@ -3705,8 +3900,10 @@
     if (e.key === "Escape") {
       if (S.modal) ACT["modal-close"]();
       else if (S.menu) {
+        const reviews = S.menu === "reviews";
         S.menu = null;
         renderChrome();
+        if (reviews) focusMenuButton();
       } else if (S.tmenu) {
         S.tmenu = null;
         renderTaskMenu();
@@ -3807,7 +4004,10 @@
     dropTask(task, item.dataset.task);
   });
 
-  window.addEventListener("resize", () => document.querySelectorAll("[data-rl=file]").forEach(sizeSplit));
+  window.addEventListener("resize", () => {
+    fitTopbar();
+    document.querySelectorAll("[data-rl=file]").forEach(sizeSplit);
+  });
 
   // The poll is the one place the pair is written: only a tab that stayed visible while it learned that it shows what
   // is current may write, so that an older tab never writes an older pair over a newer one.
@@ -3847,9 +4047,25 @@
     firstRender();
   }
 
+  function viewNow() {
+    const scroll = scroller();
+    return { tab: S.tab, top: scroll ? scroll.scrollTop : 0 };
+  }
+
+  function showView(view) {
+    switchTab(view.tab);
+    const scroll = scroller();
+    if (scroll) scroll.scrollTop = view.top;
+  }
+
+  // A load that comes back to an entry of the history shows the view the entry holds.
   function firstRender() {
     renderReview();
-    if (S.address) openPath(...S.address);
+    if (history.state && history.state.tab) showView(history.state);
+    else {
+      if (S.address) openPath(...S.address);
+      if (S.target) openTarget(S.target);
+    }
     poll();
   }
 
@@ -3888,8 +4104,9 @@
   }
 
   async function start() {
+    const to = R.threadAddress(location.href);
     const m = location.pathname.match(/^\/r\/([^/]+)\/(\d+)(?:\/blob\/(.+))?$/);
-    if (!m) {
+    if (!m && !to) {
       renderList();
       setInterval(pollListing, POLL_MS);
       try {
@@ -3900,9 +4117,11 @@
       }
       return;
     }
-    S.repo = decodeURIComponent(m[1]);
-    S.number = Number(m[2]);
-    S.address = m[3] ? [R.decoded(m[3]), R.decoded(location.hash.slice(1))] : null;
+    S.repo = to ? to.repo : decodeURIComponent(m[1]);
+    S.number = to ? to.number : Number(m[2]);
+    S.address = m && m[3] ? [R.decoded(m[3]), R.decoded(location.hash.slice(1))] : null;
+    S.target = to;
+    R.showReview({ repo: S.repo, number: S.number });
     setInterval(() => {
       poll();
       pollListing();

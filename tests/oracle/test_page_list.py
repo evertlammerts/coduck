@@ -1294,13 +1294,13 @@ def test_project_menu_waits_for_the_reload_after_a_save(repo, redline, server, n
     page.locator("[data-rl=change-project]").click()
     page.locator("[data-rl=project-none]").click()
     pumped(page, lambda: len(posts) == 2)
-    page.locator("[data-act=toggle-switcher]").click()
-    expect(page.locator(".sw-menu")).to_be_visible()
+    page.locator("[data-rl=menu]").click()
+    expect(page.locator("[data-rl=menu-panel]")).to_be_visible()
 
     posts[1].continue_()
 
     expect(page.locator("[data-rl=project]")).to_have_attribute("data-project", "")
-    expect(page.locator(".sw-menu")).to_be_visible()
+    expect(page.locator("[data-rl=menu-panel]")).to_be_visible()
 
 
 def test_a_slow_news_answer_holds_back_no_other_row(repo, redline, server, note, page):

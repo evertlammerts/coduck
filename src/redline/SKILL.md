@@ -57,11 +57,11 @@ counts as no `HEAD`), otherwise `main`, otherwise `master`. Name another base wi
 (`-b feature-x`) or a remote tracking branch (`-b origin/main`). A branch stacked on another branch under review is
 opened against that branch.
 
-The description is Markdown. Its first line that is not empty, without its leading `#` marks, is the review's
-title: start the file with `# <title>`, imperative, six to twelve words, naming the part and the behavior. Write the
-rest for a reviewer who has a minute: what the branch changes and why, and what to look at first. The file is plain
-Markdown, with no outer fence. The reviewer may edit the description in the page, so read it with
-`redline -n NAME show` before you replace it with `redline -n NAME describe FILE`.
+The description is Markdown. Its first line that is not empty, without its leading `#` marks, is the review's title:
+start the file with `# <title>`, a few words in the imperative that name the change, at most 60 characters. Write
+the rest for a reviewer who has a minute: what the branch changes and why, and what to look at first. The file is
+plain Markdown, with no outer fence. The reviewer may edit the description in the page, so read it with `redline -n
+NAME show` before you replace it with `redline -n NAME describe FILE`.
 
 ## The loop
 
@@ -113,6 +113,9 @@ of someone else.
   beside it, and the answer wakes your `wait`. Say what is to decide, the options with what each costs, and your
   recommendation. A question that blocks all your work, or is about no branch, goes where your instructions for
   questions say.
+- A thread is named by its review, `REPO/N`, and its id, and a comment by its number in the thread, counted from
+  1; the reviewer's page has an address for each, `/r/REPO/N/thread/ID` and `/r/REPO/N/thread/ID/K`, which you can
+  give to the reviewer or to another session.
 - Leave resolving to the reviewer unless you are asked to resolve a thread (`redline -n NAME resolve THREAD`, and
   `redline -n NAME reopen THREAD`).
 - A suggestion in a message of the reviewer's is theirs to apply in the page. Once applied, it reaches you as a

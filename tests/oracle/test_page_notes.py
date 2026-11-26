@@ -281,6 +281,7 @@ def test_a_rows_note_links_files_of_its_review_and_keeps_its_references(repo, re
 
     page.goto(server.url("/"))
 
+    expect(line.locator("a")).to_have_count(2)
     assert line.locator("a").evaluate_all(LINKS) == [["guide", "/r/demo/1/blob/doc.md", ""], ["PR", "https://example.invalid/7", "_blank"]]
 
     line.locator("a", has_text="guide").click()

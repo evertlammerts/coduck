@@ -632,6 +632,12 @@ def nested_tree(cwd: Path, files: Mapping[str, str]) -> str:
 
 # The trailers that redline added to review ref commits with the format of reviews; 0.6.0 to 0.8.0 wrote the others.
 LATER_TRAILERS = ("Role: ", "Redline: ")
+# The trailer of a message posted for the reviewer, which came with format 4 beside the event's through.
+THROUGH = "Through: "
+
+
+def without_through(event: dict) -> dict:
+    return {k: v for k, v in event.items() if k != "through"}
 
 
 def rewrite_history(cwd: Path, number: int, record: Callable[[dict], dict], event: Callable[[dict], dict], line: Callable[[str], bool]) -> str:
@@ -661,23 +667,31 @@ def rewrite_history(cwd: Path, number: int, record: Callable[[dict], dict], even
 def as_format_1(cwd: Path, number: int, heads: bool = True) -> str:
     """Rewrites review number's ref into the form redline wrote before reviews recorded their format and the side of
     each write, as 0.6.0 to 0.8.0 wrote it: every commit's review.json without format and reviewers, every event
-    without role, and every message without the Role and Redline trailers. With heads false the messages also lose
-    the Head and Merge-Base trailers, as redline wrote them before writes recorded what they covered. Returns the new
-    tip."""
-    dropped = LATER_TRAILERS if heads else (*LATER_TRAILERS, "Head: ", "Merge-Base: ")
+    without role and through, and every message without the Role, Through and Redline trailers. With heads false the
+    messages also lose the Head and Merge-Base trailers, as redline wrote them before writes recorded what they
+    covered. Returns the new tip."""
+    dropped = (*LATER_TRAILERS, THROUGH) if heads else (*LATER_TRAILERS, THROUGH, "Head: ", "Merge-Base: ")
     return rewrite_history(
         cwd,
         number,
         lambda record: {k: v for k, v in record.items() if k not in ("format", "reviewers")},
-        lambda event: {k: v for k, v in event.items() if k != "role"},
+        lambda event: {k: v for k, v in without_through(event).items() if k != "role"},
         lambda line: not line.startswith(dropped),
     )
 
 
 def as_format_2(cwd: Path, number: int) -> str:
-    """Rewrites review number's ref into the form 0.9.0 and 0.10.0 wrote, which lacked the ready signal alone: every
-    commit's review.json in format 2. Returns the new tip."""
-    return rewrite_history(cwd, number, lambda record: record | {"format": 2}, lambda event: event, lambda line: True)
+    """Rewrites review number's ref into the form 0.9.0 and 0.10.0 wrote, which lacked the ready signal of format 3
+    and the through of format 4: every commit's review.json in format 2, every event without through and every
+    message without the Through trailer. Returns the new tip."""
+    return rewrite_history(cwd, number, lambda record: record | {"format": 2}, without_through, lambda line: not line.startswith(THROUGH))
+
+
+def as_format_3(cwd: Path, number: int) -> str:
+    """Rewrites review number's ref into the form 0.11.0 and 0.12.0 wrote, which lacked only the record of a session
+    that posted a message for the reviewer: every commit's review.json in format 3, every event without through and
+    every message without the Through trailer. Returns the new tip."""
+    return rewrite_history(cwd, number, lambda record: record | {"format": 3}, without_through, lambda line: not line.startswith(THROUGH))
 
 
 def blobs(cwd: Path, ids: list[str]) -> list[str]:

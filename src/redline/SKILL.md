@@ -1,6 +1,6 @@
 ---
 name: redline
-description: Work with local code reviews in redline, which keeps each review of a branch in a git ref of its repo and shows it to the reviewer in a web page served on localhost. Use when you are asked for a review of a branch in redline, or your instructions say an effort's work is reviewed there; covers the name you write under, opening the review and writing its description, the loop of reading what waits on you, answering and waiting, taking in the reviewer's edits with redline pull and committing them, changing the base and the project, writing and checking epic and task files, the states of a review, what an approval means and the ready signal you give after it, notes, how a review ends with Done, and what you never do.
+description: Work with local code reviews in redline, which keeps each review of a branch in a git ref of its repo and shows it to the reviewer in a web page served on localhost. Use when you are asked for a review of a branch in redline, or your instructions say an effort's work is reviewed there; covers the name you write under, opening the review and writing its description, the loop of reading what waits on you, answering and waiting, posting a message for the reviewer when they tell you to, taking in the reviewer's edits with redline pull and committing them, changing the base and the project, writing and checking epic and task files, the states of a review, what an approval means and the ready signal you give after it, notes, how a review ends with Done, and what you never do.
 ---
 
 # Work with a redline review
@@ -116,6 +116,13 @@ of someone else.
 - A thread is named by its review, `REPO/N`, and its id, and a comment by its number in the thread, counted from
   1; the reviewer's page has an address for each, `/r/REPO/N/thread/ID` and `/r/REPO/N/thread/ID/K`, which you can
   give to the reviewer or to another session.
+- `redline -n NAME reply -w THREAD FILE` and `redline -n NAME comment -w PATH:N FILE` post a message for the
+  reviewer: it is the reviewer's message, under the reviewer's name and on their side, and it records your name as
+  the one it came through. Post for the reviewer only when the reviewer told you to, in your own session, and only
+  what they confirmed: it is their word in the review, under your name as its carrier. It is news for every other
+  name and none for yours, so post for the reviewer under a name of your own, never under the name of a session
+  that waits on the review, which would then not wake. Only messages can be posted so: `-w` exists on `reply` and
+  `comment` alone.
 - Leave resolving to the reviewer unless you are asked to resolve a thread (`redline -n NAME resolve THREAD`, and
   `redline -n NAME reopen THREAD`).
 - A suggestion in a message of the reviewer's is theirs to apply in the page. Once applied, it reaches you as a

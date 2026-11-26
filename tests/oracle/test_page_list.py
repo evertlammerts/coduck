@@ -1,6 +1,6 @@
-"""Rules 19, 20, 42, 43 and 53: the list page, its sections by state and the author on its rows, the project control
-of a review, and what the page marks as new since the reviewer last looked, whoever of the agents wrote it, driven
-through the page's data-rl test hooks."""
+"""Rules 19, 20, 42, 43, 53 and 59: the list page, its sections by state and the author on its rows, the project
+control of a review, what the page marks as new since the reviewer last looked, whoever of the agents wrote it, and
+the session that posted a message for the reviewer, driven through the page's data-rl test hooks."""
 
 import json
 import re
@@ -850,6 +850,46 @@ def test_page_labels_by_the_recorded_side(repo, redline, server, start_server, n
     expect(by_reviewer).to_contain_text(REVIEWER)
     expect(by_reviewer).not_to_contain_text("Agent")
     expect(by_reviewer.locator("[data-rl=message-new]")).to_have_count(0)
+
+
+def test_page_shows_who_posted_for_the_reviewer(repo, redline, server, note, page):
+    redline.ok(repo.worktree, "-n", SESSION, "open", note(g.DESCRIPTION))
+    tid = server.new_thread(repo.name, 1, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=g.head(repo.worktree), body="Say which status.")
+    redline.ok(repo.worktree, "-n", SESSION, "reply", tid, note("Which status do you want?"))
+    redline.ok(repo.worktree, "-n", OTHER, "reply", "-w", tid, note("Status 1, as we agreed."))
+    redline.ok(repo.worktree, "-n", OTHER, "reply", "-w", "conversation", note("Fine by me."))
+    redline.ok(repo.worktree, "-n", SESSION, "reply", "conversation", note("Thanks."))
+    redline.ok(repo.worktree, "-n", OTHER, "comment", "-w", "calc.py:13", note("Refuse an empty list."))
+    question = g.read_review(repo.root, 1).thread_with("Refuse an empty list.")
+    server.act_ok(repo.name, 1, "direct", "resolve", thread=question)
+    conversation = page.locator('[data-rl=thread][data-thread="conversation"]')
+    thread = page.locator(f'[data-rl=file][data-path="doc.md"] [data-rl=thread][data-thread="{tid}"]')
+    folded = page.locator(f'[data-rl=file][data-path="calc.py"] [data-rl=thread][data-thread="{question}"]')
+
+    page.goto(server.url(f"/r/{repo.name}/1"))
+    posted = conversation.locator("[data-rl=message]", has_text="Fine by me.")
+    by_session = conversation.locator("[data-rl=message]", has_text="Thanks.")
+
+    expect(posted.locator("[data-rl=through]")).to_have_text(f"through {OTHER}")
+    expect(posted).to_contain_text(REVIEWER)
+    expect(posted).not_to_contain_text("Agent")
+    expect(posted.locator("[data-rl=message-new]")).to_have_count(0)
+    expect(by_session.locator("[data-rl=through]")).to_have_count(0)
+    expect(by_session.locator("[data-rl=message-new]")).to_have_count(1)
+    expect(by_session).to_contain_text("Agent")
+
+    page.locator("[data-rl=tab][data-tab=files]").click()
+    in_thread = thread.locator("[data-rl=message]", has_text="Status 1, as we agreed.")
+
+    expect(in_thread.locator("[data-rl=through]")).to_have_text(f"through {OTHER}")
+    expect(in_thread).to_contain_text(REVIEWER)
+    expect(in_thread).not_to_contain_text("Agent")
+    expect(in_thread.locator("[data-rl=message-new]")).to_have_count(0)
+    for body in ("Say which status.", "Which status do you want?"):
+        expect(thread.locator("[data-rl=message]", has_text=body).locator("[data-rl=through]")).to_have_count(0)
+    expect(folded.locator("[data-rl=message]")).to_have_count(0)
+    expect(folded).to_contain_text(f"{REVIEWER} through {OTHER} Refuse an empty list.")
+    expect(folded.locator("[data-rl=through]")).to_have_text(f"through {OTHER}")
 
 
 def test_list_page_names_a_repo_that_needs_migration(repo, redline, server, note, page, tmp_path):

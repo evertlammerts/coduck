@@ -9,6 +9,7 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
 from jsonschema import Draft202012Validator
 
 import gitfixtures as g
@@ -27,7 +28,7 @@ from conftest import (
     validators,
 )
 
-FORMAT = 3
+FORMAT = 4
 HOUR = 3600
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "src"
@@ -62,6 +63,11 @@ def version(repo, number: int = 1) -> str:
     return g.commit_of(repo.root, f"refs/redline/{number}")
 
 
+def through_trailers(repo, numbers) -> list[str]:
+    """The Through trailers that any commit of the numbered reviews carries."""
+    return [line for n in numbers for sha in g.history(repo.root, f"refs/redline/{n}") for line in g.trailers(repo.root, sha) if line.startswith("Through:")]
+
+
 def test_a_new_review_is_in_the_current_format(repo, redline, server, note):
     redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
     opening = g.read_review(repo.root, 1).review
@@ -89,21 +95,24 @@ def test_every_review_commit_names_the_version_that_wrote_it(repo, redline, serv
     assert not any(line.startswith("Redline:") for line in g.trailers(repo.root, "refs/redline/1"))
 
 
-def test_a_review_in_an_older_format_is_refused_until_migrated(repo, redline, server, note):
+@pytest.mark.parametrize("form", range(1, FORMAT))
+def test_a_review_in_an_older_format_is_refused_until_migrated(repo, redline, server, note, form):
     redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
     head = g.head(repo.worktree)
     tid = server.new_thread(repo.name, 1, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status.")
     server.act_ok(repo.name, 1, "direct", "edit", path="notes.txt", commit=head, text=g.NOTES_ON_BRANCH + "epsilon\n")
-    older(repo, 1)
+    {1: g.as_format_1, 2: g.as_format_2, 3: g.as_format_3}[form](repo.root, 1)
     second = g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add second")
     refs_before = g.refs(repo.root)
     status_before = g.status(repo.worktree)
     path = f"/api/reviews/{repo.name}/1"
+    refused = refused_as_older(repo, 1, form)
 
     commands = [
         redline(repo.worktree, "show"),
         redline(repo.worktree, "show", "-r", "1", "-u"),
         redline(repo.worktree, "reply", tid, note("Status 1.")),
+        redline(repo.worktree, "-n", "fork-session", "reply", "-w", tid, note("Status 1, as we agreed.")),
         redline(repo.worktree, "wait", "-r", "1", "-t", "1"),
         redline(repo.worktree, "pull"),
         redline(repo.worktree, "describe", note(g.DESCRIPTION)),
@@ -120,8 +129,9 @@ def test_a_review_in_an_older_format_is_refused_until_migrated(repo, redline, se
         server.done(repo.name, 1),
     ]
 
-    assert [(r.status, r.out, r.err) for r in commands] == [(1, "", f"redline: {refused_as_older(repo)}\n")] * len(commands)
-    assert [(a.status, a.json["error"]) for a in answers] == [(409, refused_as_older(repo))] * len(answers)
+    assert [(r.status, r.out, r.err) for r in commands] == [(1, "", f"redline: {refused}\n")] * len(commands)
+    assert [(a.status, a.json["error"]) for a in answers] == [(409, refused)] * len(answers)
+    assert server.reviews() == {"repos": [{"name": repo.name, "missing": False, "refused": refused}], "reviews": []}
     assert g.refs(repo.root) == refs_before
     assert g.status(repo.worktree) == status_before
 
@@ -197,7 +207,7 @@ def test_migrate_brings_every_review_of_every_repo_to_the_current_format(repo, r
     redline.ok(current.worktree, "open", note("# Change the current repo\n"))
     redline.ok(gone.worktree, "open", note("# A repo that goes away\n"))
     tips = {(repo.name, n): older(repo, n) for n in (1, 2)} | {("other", 1): older(other, 1), ("other", 2): g.as_format_2(other.root, 2)}
-    steps = {(repo.name, 1): 2, (repo.name, 2): 2, ("other", 1): 2, ("other", 2): 1}
+    steps = {(repo.name, 1): FORMAT - 1, (repo.name, 2): FORMAT - 1, ("other", 1): FORMAT - 1, ("other", 2): FORMAT - 2}
     current_tip = version(current)
     older(gone, 1)
     shutil.rmtree(tmp_path / "gones")
@@ -307,7 +317,7 @@ def test_a_migrate_commit_is_no_news_and_no_action(repo, redline, server, note):
     view = server.get(f"/api/reviews/{repo.name}/1?seenVersion={tip}&seenHead={head}").json
     entry = listed(server, repo)
 
-    assert len(migrated_since(repo.root, 1, tip)) == 2
+    assert len(migrated_since(repo.root, 1, tip)) == FORMAT - 1
     assert [w.status for w in waited] == [1, 1], [w.out for w in waited]
     assert news == {"commits": 0, "actions": 0}
     assert [t["newEvents"] for t in view["threads"]] == [0]
@@ -375,7 +385,7 @@ def test_the_package_ships_the_schemas_of_every_format(repo, redline, server, no
     samples = {"review": current.review, "event": next(iter(current.threads.values()))[0], "edit": next(iter(current.edits.values())), "note": json.loads(current.files[note_path])}
 
     assert sorted(p.name for p in SCHEMAS.iterdir()) == [str(f) for f in range(1, FORMAT + 1)]
-    assert [kinds_of(form) for form in range(1, FORMAT + 1)] == [("review", "event", "edit")] * 2 + [("review", "event", "edit", "note")]
+    assert [kinds_of(form) for form in range(1, FORMAT + 1)] == [("review", "event", "edit")] * 2 + [("review", "event", "edit", "note")] * 2
     for form in range(1, FORMAT + 1):
         assert sorted(p.name for p in (SCHEMAS / str(form)).iterdir()) == sorted(f"{kind}.schema.json" for kind in kinds_of(form))
         for kind in kinds_of(form):
@@ -396,7 +406,7 @@ def test_the_package_ships_the_schemas_of_every_format(repo, redline, server, no
     assert list(first["event"].iter_errors(samples["event"])) != []
 
 
-def test_migration_takes_valid_format_1_reviews_through_both_steps(repo, redline, server, note):
+def test_migration_takes_valid_format_1_reviews_through_every_step(repo, redline, server, note):
     kinds = ["before projects", "merged before it was timed", "merged", "closed with its span", "closed without", "done", "replaced edits"]
     worktrees = {1: repo.worktree} | {n: g.branch_worktree(repo, f"b{n}", {f"b{n}.txt": f"b{n}\n"}, f"Add b{n}") for n in range(2, len(kinds) + 1)}
     for n, path in worktrees.items():
@@ -409,9 +419,12 @@ def test_migration_takes_valid_format_1_reviews_through_both_steps(repo, redline
     first = server.act_ok(repo.name, 7, "direct", "edit", path="b7.txt", commit=head, text="b7\nmore\n").json["edit"]
     server.act_ok(repo.name, 7, "direct", "edit", path="b7.txt", commit=head, text="b7\nmore\nstill more\n", replaces=[first])
     redline.ok(worktrees[7], "pull")
+    redline.ok(repo.worktree, "-n", "fork-session", "reply", "-w", "conversation", note("Posted for the reviewer."))
     start = g.commit_of(repo.root, "main")
     for n in worktrees:
         older(repo, n)
+    assert [e for events in g.read_review(repo.root, 1).threads.values() for e in events if "through" in e] == []
+    assert through_trailers(repo, worktrees) == []
     record = {n: g.read_review(repo.root, n).review for n in worktrees}
     g.rewrite_review(repo.root, 2, record[2] | {"state": "merged", "mergeCommit": start, "mergedBase": start, "mergedHead": g.head(worktrees[2])})
     g.rewrite_review(repo.root, 3, record[3] | {"state": "merged", "mergeCommit": start, "mergedBase": start, "mergedHead": g.head(worktrees[3]), "finished": iso(int(time.time()))})
@@ -425,12 +438,12 @@ def test_migration_takes_valid_format_1_reviews_through_both_steps(repo, redline
     redline.ok(repo.worktree, "migrate")
 
     steps = {n: migrated_since(repo.root, n, tip) for n, tip in tips.items()}
-    assert {n: [g.read_review(repo.root, n, sha).review["format"] for sha in added] for n, added in steps.items()} == {n: [2, 3] for n in worktrees}
-    assert [problem for n, added in steps.items() for problem in commit_problems(repo.git_dir, f"review {n} in format 2", added[0])] == []
+    assert {n: [g.read_review(repo.root, n, sha).review["format"] for sha in added] for n, added in steps.items()} == {n: list(range(2, FORMAT + 1)) for n in worktrees}
+    assert [problem for n, added in steps.items() for form, sha in enumerate(added, start=2) for problem in commit_problems(repo.git_dir, f"review {n} in format {form}", sha)] == []
     assert review_problems(repo.git_dir) == []
 
 
-def test_migration_takes_valid_format_2_reviews_to_valid_format_3(repo, redline, server, note):
+def test_migration_takes_valid_format_2_reviews_through_every_step(repo, redline, server, note):
     kinds = ["approved with a pending edit", "done", "replaced edits"]
     worktrees = {1: repo.worktree} | {n: g.branch_worktree(repo, f"b{n}", {f"b{n}.txt": f"b{n}\n"}, f"Add b{n}") for n in range(2, len(kinds) + 1)}
     for n, path in worktrees.items():
@@ -444,17 +457,22 @@ def test_migration_takes_valid_format_2_reviews_to_valid_format_3(repo, redline,
     first = server.act_ok(repo.name, 3, "direct", "edit", path="b3.txt", commit=head, text="b3\nmore\n").json["edit"]
     server.act_ok(repo.name, 3, "direct", "edit", path="b3.txt", commit=head, text="b3\nmore\nstill more\n", replaces=[first])
     redline.ok(worktrees[3], "pull")
+    redline.ok(worktrees[3], "-n", "fork-session", "reply", "-w", "conversation", note("Posted for the reviewer."))
     listed_before = {n: {k: v for k, v in listed(server, repo, n).items() if k not in ("version", "id")} for n in worktrees}
     tips = {n: g.as_format_2(repo.root, n) for n in worktrees}
     before = {n: g.read_review(repo.root, n) for n in worktrees}
 
     assert [b.review["format"] for b in before.values()] == [2] * len(kinds)
     assert review_problems(repo.git_dir) == []
+    assert through_trailers(repo, worktrees) == []
 
     redline.ok(repo.worktree, "migrate")
 
     after = {n: g.read_review(repo.root, n) for n in worktrees}
-    assert {n: len(migrated_since(repo.root, n, tip)) for n, tip in tips.items()} == dict.fromkeys(worktrees, 1)
+    steps = {n: migrated_since(repo.root, n, tip) for n, tip in tips.items()}
+    assert {n: [g.read_review(repo.root, n, sha).review["format"] for sha in added] for n, added in steps.items()} == {n: list(range(3, FORMAT + 1)) for n in worktrees}
+    assert {n: g.read_review(repo.root, n, added[0]).review for n, added in steps.items()} == {n: b.review | {"format": 3} for n, b in before.items()}
+    assert [problem for n, added in steps.items() for problem in commit_problems(repo.git_dir, f"review {n} in format 3", added[0])] == []
     assert {n: a.review for n, a in after.items()} == {n: b.review | {"format": FORMAT} for n, b in before.items()}
     assert {n: {p: t for p, t in a.files.items() if p != "review.json"} for n, a in after.items()} == {n: {p: t for p, t in b.files.items() if p != "review.json"} for n, b in before.items()}
     assert {n: {k: v for k, v in listed(server, repo, n).items() if k not in ("version", "id")} for n in worktrees} == listed_before
@@ -462,7 +480,7 @@ def test_migration_takes_valid_format_2_reviews_to_valid_format_3(repo, redline,
     assert review_problems(repo.git_dir) == []
 
     signal = {"type": "ready", "author": AGENT, "role": "agent", "at": before[1].threads["conversation"][-1]["at"]}
-    second_format, third_format = validators(2), validators(FORMAT)
+    second_format, third_format = validators(2), validators(3)
     assert second_format is not None and third_format is not None
     assert list(second_format["event"].iter_errors(signal)) != []
     assert list(third_format["event"].iter_errors(signal)) == []
@@ -545,7 +563,7 @@ def test_migrate_refuses_a_review_that_states_no_format_it_knows(redline, note, 
     assert migrated.status == 1
     assert migrated.out == "migrated 1 review of one\nmigrated 1 review of plain\n"
     assert migrated.err.splitlines() == [f"redline: cannot migrate the reviews of {name}: {reason}" for name, reason in reasons.items()]
-    assert [len(migrated_since(repos[name].root, 1, tips[name])) for name in ("one", "plain")] == [2, 2]
+    assert [len(migrated_since(repos[name].root, 1, tips[name])) for name in ("one", "plain")] == [FORMAT - 1, FORMAT - 1]
     assert g.read_review(repos["one"].root, 1).review["format"] == FORMAT
     assert {name: version(repos[name]) for name in reasons} == {name: tips[name] for name in reasons}
     assert {name: (r.status, r.err) for name, r in shown.items()} == {name: (1, f"redline: {reason}\n") for name, reason in reasons.items()}

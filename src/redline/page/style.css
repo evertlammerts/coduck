@@ -746,6 +746,11 @@ a.rv-row:hover {
   color: #1f2328;
 }
 
+.through {
+  color: #8a94a3;
+  font-size: 12px;
+}
+
 .desc-inner {
   padding: 22px 64px 12px 64px;
 }

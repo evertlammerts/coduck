@@ -48,7 +48,13 @@ def to_3(git_dir: Path, number: int, current: review.Snapshot) -> dict[str, byte
     return made
 
 
-STEPS: dict[int, Callable[[Path, int, review.Snapshot], dict[str, bytes]]] = {1: to_2, 2: to_3}
+def to_4(git_dir: Path, number: int, current: review.Snapshot) -> dict[str, bytes]:
+    """Format 4: a message and the opening of a thread can record the name a command posted them through for the
+    reviewer, rule 59; nothing changes but the format."""
+    return {"review.json": review.dump(current.review | {"format": 4})}
+
+
+STEPS: dict[int, Callable[[Path, int, review.Snapshot], dict[str, bytes]]] = {1: to_2, 2: to_3, 3: to_4}
 
 
 def finishing(git_dir: Path, number: int, tip: str) -> str:

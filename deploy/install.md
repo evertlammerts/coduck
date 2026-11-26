@@ -9,14 +9,14 @@ after the reviewed tree is committed.
 1. Tag the reviewed commit, in `~/projects/redline`. Tags are signed here, and a signed tag needs a message:
 
    ```sh
-   git tag -m "redline 0.12.0" v0.12.0
+   git tag -m "redline 0.13.0" v0.13.0
    ```
 
 2. Install the command from the tag. uv builds it from the tagged commit, not from the files in the checkout, and
    links it as `~/.local/bin/redline`:
 
    ```sh
-   uv tool install -p 3.12 "git+file://$HOME/projects/redline@v0.12.0"
+   uv tool install -p 3.12 "git+file://$HOME/projects/redline@v0.13.0"
    ```
 
    `redline -h` then lists the commands, `bundle` among them.
@@ -123,9 +123,9 @@ command that reads names reads both settings from the configuration of the repo 
 environment, `GIT_CONFIG_COUNT` with `GIT_CONFIG_KEY_0`, `GIT_CONFIG_VALUE_0` and so on, win over every file; the
 tests set the names that way.
 
-Every write records its side, the server's the reviewer's and a command's an agent's, so a change of
-`redline.webuser` changes nothing in the reviews that exist; what the page writes from then on carries the new
-name.
+Every write records its side, the server's the reviewer's, a message that a command posts for the reviewer with
+`-w` the reviewer's too, and every other write of a command an agent's, so a change of `redline.webuser` changes
+nothing in the reviews that exist; what the page, and a command with `-w`, writes from then on carries the new name.
 
 The commits on a review ref are not signed: their author and committer are the screen name of whoever acted, with
 an empty email.

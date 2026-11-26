@@ -362,10 +362,11 @@ def root_commit(git_dir: Path, commit: str) -> str:
 
 def authored(git_dir: Path, head: str, start: str | None = None) -> list[tuple[str, str, str]]:
     """The commits after start up to head, or all of head's when start is None, oldest first, as (id, author's
-    name, subject)."""
+    name, whole message)."""
     span = head if start is None else f"{start}..{head}"
-    out = text(run(["rev-list", "--reverse", "--no-commit-header", "--format=%H%x00%an%x00%s", span], git_dir=git_dir))
-    return [(sha, author, subject) for sha, author, subject in (line.split("\0", 2) for line in out.split("\n") if line)]
+    # A message holds no NUL, so two of them end each commit's entry, whatever lines the message has.
+    out = text(run(["rev-list", "--reverse", "--no-commit-header", "--format=%H%x00%an%x00%B%x00%x00", span], git_dir=git_dir))
+    return [(sha, author, message) for sha, author, message in (entry.split("\0", 2) for entry in out.split("\0\0\n")[:-1])]
 
 
 def chains(git_dir: Path, tips: list[str]) -> dict[str, tuple[str | None, str, int, str]]:

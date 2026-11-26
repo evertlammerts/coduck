@@ -36,7 +36,10 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
 - redline's settings are the git configuration keys `redline.webuser` and `redline.cliuser`. It has no
   environment variables of its own.
 - Every write records its side: the `role` of each event and the `Role` trailer of each review ref commit,
-  `reviewer` for the server and `agent` for a command; a migration writes for neither side and records none.
+  `reviewer` for the server and for a message that a command posts for the reviewer with `-w`, and `agent` for
+  every other write of a command; a migration writes for neither side and records none. A message posted for the
+  reviewer also records the name the command runs under, `through` on its events and the trailer `Through` on its
+  commit, and `wait` and `show -u` count it as that name's own.
   Whatever tells the two sides apart reads that side and compares no name with a setting. The one reading by name
   is of a write from before sides were recorded: it is the reviewer's when its author is among the `reviewers` that
   the review's migration pinned.
@@ -123,11 +126,14 @@ Tests enforce these, except where a line says otherwise.
   format, so that a repo's own configuration cannot change what a review reads or writes. Do not call git from
   another module.
 - A command writes under the name its `-n` gives, or else under `redline.cliuser`, and the server as
-  `redline.webuser`. News for a waiting caller is every commit on the review ref by another name, plus a Done by
-  anyone, and never a migration or a note. The state of a review and what is new for the reviewer come from the
-  side each write recorded and from the word that names each commit's action in its message, so the names of the
-  actions are part of the behavior: `CHANGES`, `NO_WRITE` and `NO_NEWS` in `review.py` list those words, and a new
-  action goes into them on purpose.
+  `redline.webuser`; with `-w`, `reply` and `comment` write as `redline.webuser` through the command's name. News
+  for a waiting caller is every commit on the review ref by another name, a commit's name being its `Through`
+  trailer when it has one beside `Role: reviewer` and its author otherwise, plus a Done by anyone, and never a
+  migration or a note. The state of a review and what is new for the reviewer come from the side each write recorded
+  and from the word that names each commit's action in its message, so the names of the actions are part of the
+  behavior: `CHANGES`, `NO_WRITE` and `NO_NEWS` in `review.py` list those words, and a new action goes into them on
+  purpose. A message the reviewer posted through a session answers the author's messages and is no look at the
+  review: what else is new for the reviewer counts from their last write of their own.
 - A review has no turn. Its state (needs input, approved, ready) says how far it is, and a change ends an
   approval: another head of the branch than the one the approval recorded, a new description or base, a message
   (a later Post all included), a reopened thread. Heads are compared, not times, so a reset and a rebase are
@@ -148,7 +154,7 @@ Tests enforce these, except where a line says otherwise.
 ## Releasing
 
 The live server runs a release installed from a tag, never this checkout. A release sets `version` in
-`pyproject.toml`, tags that commit with a message (`git tag -m "redline 0.12.0" v0.12.0`; tags are signed, and a tag
+`pyproject.toml`, tags that commit with a message (`git tag -m "redline 0.13.0" v0.13.0`; tags are signed, and a tag
 without a message fails), stops the service, installs from the tag, runs `redline migrate`, starts the service, and
 refreshes the copy of the skill that agents read with `redline skill`. The service is stopped first so that no
 server of the older version writes into a review of the new format. The steps are in `deploy/install.md`; update the

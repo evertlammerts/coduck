@@ -239,7 +239,7 @@ def test_what_is_no_change_keeps_an_approval(repo, redline, server, note):
 
     assert kept == dict.fromkeys(steps, APPROVED)
     assert [e["state"] for e in g.read_review(repo.root, 1).edits.values()].count("taken") == 2
-    assert g.read_review(repo.root, 1).review["format"] == 3
+    assert g.read_review(repo.root, 1).review["format"] == 4
 
 
 def test_an_approval_with_edits_bounces_back_when_they_are_committed(repo, redline, server, note):

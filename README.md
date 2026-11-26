@@ -14,12 +14,12 @@ version.
 You need git, Python 3.12 or newer, and [uv](https://docs.astral.sh/uv/). redline is developed and run on Linux.
 
 1. **Install the command** from a release tag of a clone of redline's repository, the newest tag in place of
-   `v0.12.0`. An install from a tag, not from the working files, keeps a running server on code that does not change
+   `v0.13.0`. An install from a tag, not from the working files, keeps a running server on code that does not change
    under it.
 
    ```sh
    git clone <the URL of redline's repository> redline
-   uv tool install "git+file://$PWD/redline@v0.12.0"
+   uv tool install "git+file://$PWD/redline@v0.13.0"
    redline -h
    ```
 
@@ -107,8 +107,10 @@ You need git, Python 3.12 or newer, and [uv](https://docs.astral.sh/uv/). redlin
   [Notes](#notes).
 - **Names and sides.** A command writes under the name its `-n` gives, or else under one shared name, `agent`
   unless set otherwise, and the page writes as the reviewer's name. Every write also records its side: what the
-  page writes is the reviewer's, what a command writes an author's. That side, not the name, is how redline tells
-  what is new for the reviewer and who gave the ready signal. See [Names](#names) and [Settings](#settings).
+  page writes is the reviewer's, what a command writes an author's, except a message that a command posts for the
+  reviewer with `-w`, which is the reviewer's and also records the session that posted it. That side, not the
+  name, is how redline tells what is new for the reviewer and who gave the ready signal. See [Names](#names),
+  [Posting for the reviewer](#posting-for-the-reviewer) and [Settings](#settings).
 
 ## The page
 
@@ -238,6 +240,10 @@ again, as a step in the browser's history: the address bar shows it, and Back re
 the place in it, also when Back comes from another page. One of another review opens in a new tab, and so does any
 of them in a preview or in the dialog of a file the review does not change, so that what it holds stays.
 
+A message that a session posted for you, with `-w` (see [Posting for the reviewer](#posting-for-the-reviewer)), is
+yours: it shows under your name and without the Agent label, with "through NAME" in small type beside the name,
+NAME being the session that posted it, and it is not marked as new. Your drafts never carry such a name.
+
 Resolve closes a thread and Reopen opens it again. The general conversation cannot be resolved.
 
 ### Suggestions
@@ -332,10 +338,12 @@ review needs input again. The page has no control for the ready signal: it is th
 ### What is new for you
 
 A review is new for you, the reviewer, when something happened in it since your last write on it: any write of
-yours except a note and a change of project, a resolve and an approval included. The reasons, in this order:
+yours except a note and a change of project, a resolve and an approval included. A message that a session posted
+for you (see [Posting for the reviewer](#posting-for-the-reviewer)) is your word and no look at the review: it
+answers the author's messages before it, and leaves every other reason as it was. The reasons, in this order:
 
-- **Not reviewed yet**: you have not written in it. Until you do, this stands for everything the author did, and
-  only your drafts can be new beside it.
+- **Not reviewed yet**: you have not written in it yourself. Until you do, this stands for everything the author
+  did, and only your drafts can be new beside it.
 - **New messages**: the author's side wrote a message, started a thread or opened one again, whatever the thread's
   state.
 - **New commits**: the branch's head is another than the one your last write saw; it is new since the first commit
@@ -396,9 +404,11 @@ usage error exits 2.
 ### Names
 
 `-n NAME`, before the command's name like `-C`, gives the name the command writes under: the author of every event
-it adds and of the commit on the review's ref, and the review's author when it opens one. It is also the caller's
-name, for `wait` and `show -u`, which count what NAME wrote as the caller's own and what any other name wrote as
-news. Without `-n` the name is the setting `redline.cliuser`. NAME follows the rule of every name (see
+it adds and of the commit on the review's ref, and the review's author when it opens one. With `-w`, `reply` and
+`comment` write under the reviewer's name instead and record NAME as the name they were posted through (see
+[Posting for the reviewer](#posting-for-the-reviewer)). NAME is also the caller's name, for `wait` and `show -u`,
+which count what NAME wrote or posted as the caller's own and what any other name wrote as news. Without `-n` the
+name is the setting `redline.cliuser`. NAME follows the rule of every name (see
 [Settings](#settings)) and must differ from the reviewer's name, ignoring case; both refusals exit 1 before
 anything is written. Every command that reads names checks NAME, also one that writes nothing, such as `show`;
 `skill`, `check`, `version`, `list` and `migrate` read no names and leave it unread.
@@ -411,10 +421,10 @@ redline -n docs-session show -u
 redline -n docs-session wait -s <version>
 ```
 
-Whatever the name, a command writes on the author's side and the page on the reviewer's, and the review records
-the side of every write: what is new for the reviewer, the ready signal and the Agent label on messages read that
-side. Two sessions under two names can work on one review, and each one's writes, notes left out, are news for the
-other.
+Whatever the name, a command writes on the author's side and the page on the reviewer's; the one exception is a
+message that a command posts for the reviewer with `-w`, which is on the reviewer's side. The review records the
+side of every write: what is new for the reviewer, the ready signal and the Agent label on messages read that side.
+Two sessions under two names can work on one review, and each one's writes, notes left out, are news for the other.
 
 ### Opening and describing
 
@@ -436,17 +446,20 @@ other.
   `approved` or `ready` after `open` (and `status` in its JSON), the description, the notes
   with their ids, oldest first, every thread and the pending edits, and last the line `version: <id>`. A note's
   first line is `note <id> by NAME at TIME`, with `, changed by NAME at TIME` once it was changed, and its Markdown
-  follows, indented. With `-u` it prints only what waits on the
-  caller, the name `-n` gives or else `redline.cliuser`: the open threads whose last word is another name's, and
-  the pending edits. Each thread's first line says where its lines are now, as `now lines 23 to 24`, or that it is
-  outdated, with its place when it has one, as `outdated, placed at line 18`. With `-j` it prints JSON, in which
-  each thread has `position`, where its lines are while it is current, and `place`, where it sits, the two equal
-  for a current thread, and `notes` holds the notes.
+  follows, indented. A message that a session posted for the reviewer shows its author as
+  `REVIEWER (through NAME)`, NAME being that session. With `-u` it prints only what waits on the caller, the name
+  `-n` gives or else `redline.cliuser`: the open threads whose last word is another name's, and the pending edits;
+  a message the caller posted for the reviewer is the caller's own word. Each thread's first
+  line says where its lines are now, as `now lines 23 to 24`, or that it is outdated, with its place when it has
+  one, as `outdated, placed at line 18`. With `-j` it prints JSON, in which each thread has `position`, where its
+  lines are while it is current, and `place`, where it sits, the two equal for a current thread, an event that a
+  session posted for the reviewer has `through`, and `notes` holds the notes.
 - `redline wait [-r [REPO/]N] [-s VERSION] [-t SECONDS]` returns as soon as a name other than the caller's has
   written to the review after VERSION (a message, a verdict, a resolve or reopen, an edit or its withdrawal, a new
   description, a change of base or of project, the ready signal), or anyone has marked it done, the caller
-  included, since two sessions can share a name. A note and a migration are no news. It prints what arrived and
-  the new version and exits 0. Without `-t` it has no time
+  included, since two sessions can share a name. A message that a session posted for the reviewer was written by
+  that session's name: it is news for every other name and none for that session. A note and a migration are no
+  news. It prints what arrived and the new version and exits 0. Without `-t` it has no time
   limit; with `-t`, after SECONDS it prints `no news on review N since <id>` and exits 1. VERSION is the full id of
   one of the review's versions, as `show` prints it. Without `-s`, wait counts from the caller's own last change,
   or from the opening when the caller made none. It never reads standard input, so it can run in the background.
@@ -463,10 +476,35 @@ between is missed, from the reviewer or from another session under another name.
 
 ### Answering
 
-- `redline reply [-r [REPO/]N] THREAD FILE` adds a message to a thread; THREAD is a thread id or `conversation`.
-- `redline comment [-r [REPO/]N] PATH:N[-M] [old] FILE` starts a thread on lines N to M of a file at the head of
-  the branch, or with the word `old` on the lines of the merge base.
+- `redline reply [-r [REPO/]N] [-w] THREAD FILE` adds a message to a thread; THREAD is a thread id or
+  `conversation`.
+- `redline comment [-r [REPO/]N] [-w] PATH:N[-M] [old] FILE` starts a thread on lines N to M of a file at the head
+  of the branch, or with the word `old` on the lines of the merge base.
 - `redline resolve [-r [REPO/]N] THREAD` and `redline reopen [-r [REPO/]N] THREAD`.
+
+### Posting for the reviewer
+
+With `-w`, `reply` and `comment` post the message for the reviewer, as when the reviewer worked out an answer with a
+session and asked it to post the outcome. The message is the reviewer's: its events and its commit are written
+under the reviewer's name, the setting `redline.webuser` or else `user.name` of the review's repo as the command
+reads it when it runs, on the reviewer's side, and both also record the name the command runs under, the one `-n`
+gives or else `redline.cliuser`: each event as `through`, and the commit in a trailer `Through`. A new thread
+records it on its opening as well as on its message. A `Through` trailer counts only beside `Role: reviewer`.
+
+It is the reviewer's word: it is a message and so a change that ends an approval, the page shows it under the
+reviewer's name, and it answers what the author's side wrote before it, so that those messages are no longer [new
+for the reviewer](#what-is-new-for-you). It is no look at the review: commits, a new description or base and the
+ready signal that were new for the reviewer stay new, and a review the reviewer has not written in themselves stays
+not reviewed yet. For `wait` and `show -u` it is the posting session's own: it is news for every other name and
+none for that session, and a thread whose last word it is waits on every other name and not on that session. Two
+sessions under one name take each other's writes for their own, so a session that posts for the reviewer runs
+under a name of its own, never under the name of a session that waits on the review: that session would not wake.
+
+Only a message can be posted for the reviewer: `-w` exists on `reply` and `comment` and on no other command, so a
+session cannot approve, resolve, reopen, describe, change the base or the project, add a note, give the ready
+signal or mark a review done for the reviewer. `-w` is refused, and exits 1 before anything is written, in a repo
+where git sets neither `redline.webuser` nor `user.name`, as the server is; and a name from `-n` that is the
+reviewer's is refused with `-w` as without it. The page never posts through a name, so a draft carries none.
 
 ### Taking in edits
 
@@ -646,16 +684,19 @@ was added, its place in the order the notes were added, its Markdown and, once i
 which side and when. The conversation's log
 also holds the ready signals. Each commit's message names the action on its first line,
 and as trailers below it the branch head and merge base the review compared then (`Head`, `Merge-Base`), the side
-that wrote it (`Role`, `reviewer` or `agent`), and the version of redline that wrote it (`Redline`). Each event
-records its author and its side as `author` and `role`.
+that wrote it (`Role`, `reviewer` or `agent`), for a message a command posted for the reviewer the name it was
+posted through (`Through`), and the version of redline that wrote it (`Redline`). Each event records its author and
+its side as `author` and `role`, and a message and the opening of a thread that a command posted for the reviewer
+the name they were posted through as `through`.
 
 `review.json` holds `format`, the number of the form the review is stored in; a review without it is in format 1,
-everything written before redline 0.9.0, and format 2 what 0.9.0 and 0.10.0 wrote. This version writes and reads
-format 3, which adds the ready signal and notes. The package ships a JSON Schema (draft 2020-12) for each format,
-under `redline/schema/<format>/` in the installed package and `src/redline/schema/` in its source:
-`review.schema.json` for `review.json`, `event.schema.json` for one line of a thread's log, `edit.schema.json` for
-the record of an edit, and from format 3 `note.schema.json` for a note. Format 3's are strict: they name every
-field and allow no other. Format 1's say what earlier versions could write.
+everything written before redline 0.9.0, format 2 what 0.9.0 and 0.10.0 wrote, and format 3 what 0.11.0 and 0.12.0
+wrote, which added the ready signal and notes. This version writes and reads format 4, which adds `through`. The
+package ships a JSON Schema (draft 2020-12) for each format, under `redline/schema/<format>/` in the installed
+package and `src/redline/schema/` in its source: `review.schema.json` for `review.json`, `event.schema.json` for one
+line of a thread's log, `edit.schema.json` for the record of an edit, and from format 3 `note.schema.json` for a
+note. Format 4's are strict: they name every field and allow no other, and allow `through` only beside the role
+`reviewer`. Format 1's say what earlier versions could write.
 
 A version reads one format. A review in an older one is refused wherever it is read, by every command and by the
 server, with `review N of REPO is in format F; run redline migrate`, and one in a newer format with `written by a
@@ -673,8 +714,9 @@ no such name. It also records, for a finished review that lacks it, when it fini
 that finished it, and for a closed review without the span it covered, the span it has at the migration. The step
 to format 3 turns the note that a done review was marked done with into a note, added under the name and on the
 side of the commit that marked it done, at the time it finished, and takes the note out of `review.json`; it
-changes nothing else. On an upgrade, stop the server, install the new version, run `redline migrate`, and start
-the server again, so that no server of the older version writes into a review of the new format.
+changes nothing else. The step to format 4 changes nothing but the format. On an upgrade, stop the server, install
+the new version, run `redline migrate`, and start the server again, so that no server of the older version writes
+into a review of the new format.
 
 ## Where things are kept
 

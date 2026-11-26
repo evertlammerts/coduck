@@ -64,7 +64,7 @@ def project(value: str) -> str:
 def parser() -> argparse.ArgumentParser:
     top = Parser(prog="redline", description="Code reviews kept in git refs.")
     top.add_argument("-C", dest="directory", metavar="DIR", help="run as if redline was started in DIR")
-    top.add_argument("-n", dest="caller", metavar="NAME", help="write under NAME, and count what NAME wrote as the caller's own for wait and show -u (default: the git setting redline.cliuser)")
+    top.add_argument("-n", dest="caller", metavar="NAME", help="write under NAME, or with -w on reply and comment as the reviewer through NAME, and count what NAME wrote or posted as the caller's own for wait and show -u (default: the git setting redline.cliuser)")
     commands = top.add_subparsers(dest="command", required=True, metavar="COMMAND", parser_class=Parser)
 
     def command(name: str, summary: str, description: str, *, numbered: bool = True) -> argparse.ArgumentParser:
@@ -91,10 +91,12 @@ def parser() -> argparse.ArgumentParser:
     describing.add_argument("file", metavar="FILE", help="the description, or - for standard input")
 
     showing = command("show", "show the description, notes, threads and pending edits", "Show the review and its state, needs-input, approved or ready while it is open; the last line is its version. The notes come before the threads, the oldest first, each with its id. Each thread says where its lines are now, or that it is outdated, with the lines it sits on now when the diff that outdated it put its lines somewhere.")
-    showing.add_argument("-u", dest="unanswered", action="store_true", help="only what waits on the caller: the open threads whose last word is another name's, and the pending edits")
+    showing.add_argument("-u", dest="unanswered", action="store_true", help="only what waits on the caller: the open threads whose last word is another name's, a message the caller posted for the reviewer being the caller's own word, and the pending edits")
     showing.add_argument("-j", dest="json", action="store_true", help="print JSON, in which each thread carries position, its lines while it is current, and place, the lines it sits on, and notes holds the notes")
 
-    replying = command("reply", "add a message to a thread", "Add a message to a thread, or to the conversation.")
+    for_reviewer = "Only a message can be posted for the reviewer, and only where git names the reviewer, by redline.webuser or else user.name."
+    replying = command("reply", "add a message to a thread", f"Add a message to a thread, or to the conversation. With -w, post it for the reviewer: it is the reviewer's message, under the reviewer's name and on their side, and it records the caller's name as the one it was posted through. {for_reviewer}")
+    replying.add_argument("-w", dest="for_reviewer", action="store_true", help="post the message for the reviewer, through the caller's name")
     replying.add_argument("thread", metavar="THREAD", help="a thread id, or conversation")
     replying.add_argument("file", metavar="FILE", help="the message, or - for standard input")
 
@@ -102,8 +104,9 @@ def parser() -> argparse.ArgumentParser:
         sub = command(name, f"{name} a thread", f"{verb} a thread.")
         sub.add_argument("thread", metavar="THREAD", help="a thread id")
 
-    commenting = command("comment", "start a thread on lines of the branch", "Start a thread on lines of the branch head, or with old of the merge base.")
-    commenting.usage = "redline comment [-h] [-r [REPO/]N] PATH:N[-M] [old] FILE"
+    commenting = command("comment", "start a thread on lines of the branch", f"Start a thread on lines of the branch head, or with old of the merge base. With -w, start it for the reviewer: it is the reviewer's thread, under the reviewer's name and on their side, and it records the caller's name as the one it was posted through. {for_reviewer}")
+    commenting.usage = "redline comment [-h] [-r [REPO/]N] [-w] PATH:N[-M] [old] FILE"
+    commenting.add_argument("-w", dest="for_reviewer", action="store_true", help="start the thread for the reviewer, through the caller's name")
     commenting.add_argument("where", metavar="PATH:N[-M]", help="the file and its lines N to M")
     commenting.add_argument("rest", nargs="+", metavar="[old] FILE", help="old for the merge base's lines; the message, or - for standard input")
     commenting.set_defaults(usage=commenting)
@@ -118,7 +121,7 @@ def parser() -> argparse.ArgumentParser:
     noting.set_defaults(usage=noting)
     command("done", "end the review", "End the review, once its work has landed or is dropped. Done takes no note: say where the work landed in a note.")
 
-    waiting = command("wait", "wait for news on the review", "Return once the review holds news for the caller, what a name other than the caller's wrote, or a Done by anyone; a migration or a note is no news. Exit 0 on news; exit 1 when the time that -t gives runs out, or when the repo is gone from its path, as after its folder was moved, so that the wait must start again where the repo is now.")
+    waiting = command("wait", "wait for news on the review", "Return once the review holds news for the caller, what a name other than the caller's wrote, a message the caller posted for the reviewer counting as the caller's own, or a Done by anyone; a migration or a note is no news. Exit 0 on news; exit 1 when the time that -t gives runs out, or when the repo is gone from its path, as after its folder was moved, so that the wait must start again where the repo is now.")
     waiting.add_argument("-s", dest="since", metavar="VERSION", help="count news after this version, as show printed it")
     waiting.add_argument("-t", dest="timeout", type=seconds, metavar="SECONDS", help="give up after this many seconds (default: no limit)")
 
@@ -195,7 +198,7 @@ def run(args: argparse.Namespace) -> int:
     registered = None if named is None or named.repo is None else review.find_repo(named.repo)
     names = review.screen_names(cwd=Path.cwd(), git_dir=registered)
     name = review.caller_name(names, args.caller)
-    writer = review.Writer(name, review.AGENT)
+    writer = review.for_reviewer(names, name) if getattr(args, "for_reviewer", False) else review.Writer(name, review.AGENT)
     if args.command == "serve":
         if names.web is None:
             raise review.Refused(f"git has neither {review.WEBUSER} nor user.name set, and the server needs a name to write as")
@@ -348,7 +351,8 @@ def indented(text: str, by: str) -> list[str]:
 
 
 def event_lines(item: dict) -> list[str]:
-    kind, who, at = item["type"], item["author"], item["at"]
+    kind, at = item["type"], item["at"]
+    who = item["author"] + (f" (through {item['through']})" if "through" in item else "")
     if kind == "message":
         return [f"  {who} at {at}:", *indented(item["body"], "    ")]
     if kind == "verdict":
@@ -393,8 +397,10 @@ def edit_lines(edit: dict) -> list[str]:
 
 
 def waits_on(thread: dict, caller: str) -> bool:
+    """Whether the thread is open and its last word is another name's than caller's; a message that caller posted for
+    the reviewer is its own word, rule 59."""
     said = review.words(thread["events"])
-    return thread["state"] == "open" and bool(said) and said[-1]["author"] != caller
+    return thread["state"] == "open" and bool(said) and said[-1].get("through", said[-1]["author"]) != caller
 
 
 def show(view: dict, caller: str | None, as_json: bool) -> None:

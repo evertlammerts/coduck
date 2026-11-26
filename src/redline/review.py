@@ -40,9 +40,10 @@ DESCRIPTION = "PR.md"
 KEPT = "kept"
 ID = re.compile(r"[0-9a-f]{8}")
 COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+SCREEN_NAME = re.compile(f"(?![{re.escape(TRIMMED)}])[^\n\r<>]+(?<![{re.escape(TRIMMED)}])")
 # Each trailer commit_change writes, and the one form of its value that is read back.
-TRAILERS = {"Head": COMMIT, "Merge-Base": COMMIT, "Role": re.compile("reviewer|agent"), "Redline": re.compile(r"\S+")}
-FORMAT = 3
+TRAILERS = {"Head": COMMIT, "Merge-Base": COMMIT, "Role": re.compile("reviewer|agent"), "Through": SCREEN_NAME, "Redline": re.compile(r"\S+")}
+FORMAT = 4
 REVIEWER = "reviewer"
 AGENT = "agent"
 MIGRATE = "migrate"
@@ -151,7 +152,7 @@ class Names:
 def screen_name(setting: str, name: str) -> str:
     """The name, which must be one line that git stores as a commit's author exactly as given, since wait tells the
     caller's own commits by it."""
-    if not name or name.strip(TRIMMED) != name or any(c in name for c in "\n\r<>"):
+    if not SCREEN_NAME.fullmatch(name):
         raise Refused(f"{setting} must be one line that git stores as given: not empty, no < or >, and no white space, control character or one of ,:;\"'\\ at either end: {name!r}")
     return name
 
@@ -159,10 +160,12 @@ def screen_name(setting: str, name: str) -> str:
 @dataclass(frozen=True)
 class Writer:
     """Who writes to a review: the screen name, and the side, the reviewer's for the server and an agent's for a
-    command, which the write records; a migration writes for neither side."""
+    command, which the write records; a migration writes for neither side. A command that posts a message for the
+    reviewer writes as the reviewer, through the name it runs under, which the write records too, rule 59."""
 
     name: str
     role: str | None
+    through: str | None = None
 
 
 def caller_name(names: Names, given: str | None) -> str:
@@ -201,6 +204,14 @@ def webuser(git_dir: Path) -> str:
 def reviewer(git_dir: Path) -> Writer:
     """The server, writing to the repo as its web user, on the reviewer's side."""
     return Writer(webuser(git_dir), REVIEWER)
+
+
+def for_reviewer(names: Names, caller: str) -> Writer:
+    """A command that posts a message for the reviewer, rule 59: it writes as the web user on the reviewer's side,
+    through caller, the name it runs under. Refused, as the server is, where git names no web user."""
+    if names.web is None:
+        raise Refused(f"-w posts the message as the reviewer, under the name that {WEBUSER} or else user.name gives, and git sets neither for the review's repo")
+    return Writer(names.web, REVIEWER, caller)
 
 
 def now() -> str:
@@ -472,8 +483,9 @@ def commit_change(git_dir: Path, parent: Snapshot | None, changes: Mapping[str, 
     """A review ref commit of the changes on top of parent, a file's new content or None for a file that goes,
     authored by the writer's screen name, whose message names the action on its first line, the only line a reader
     takes, and as git trailers the branch head and merge base that the review it records compares now, each left out
-    when there is no such commit, so that every action says which code it covered; then the side that wrote it, and
-    the version of redline that wrote it, for a reader of the history."""
+    when there is no such commit, so that every action says which code it covered; then the side that wrote it, the
+    name it was posted through when a command wrote it for the reviewer, and the version of redline that wrote it, for
+    a reader of the history."""
     blobs = dict(parent.blobs) if parent else {}
     files = dict(parent.files) if parent else {}
     for path, data in changes.items():
@@ -484,7 +496,7 @@ def commit_change(git_dir: Path, parent: Snapshot | None, changes: Mapping[str, 
             blobs[path] = git.hash_blob(git_dir, data)
             files[path] = data
     between = span(git_dir, json.loads(files["review.json"]))
-    named = (("Head", between.head), ("Merge-Base", between.start), ("Role", by.role), ("Redline", package_version()))
+    named = (("Head", between.head), ("Merge-Base", between.start), ("Role", by.role), ("Through", by.through), ("Redline", package_version()))
     trailers = "".join(f"{name}: {value}\n" for name, value in named if value)
     message = f"{action} by {by.name}\n" + (f"\n{trailers}" if trailers else "")
     return git.commit_tree(git_dir, git.write_tree(git_dir, blobs), [parent.commit] if parent else [], message, by.name)
@@ -631,7 +643,8 @@ def span(git_dir: Path, record: dict) -> Span:
 
 
 def event(kind: str, by: Writer, **fields: object) -> dict:
-    return {"type": kind, "author": by.name, "role": by.role, "at": now(), **fields}
+    through = {} if by.through is None else {"through": by.through}
+    return {"type": kind, "author": by.name, "role": by.role, **through, "at": now(), **fields}
 
 
 def side_of(author: str, role: str | None, reviewers: list[str]) -> str:
@@ -1598,9 +1611,9 @@ def remove_note(git_dir: Path, number: int, by: Writer, nid: str) -> dict:
 
 
 def trailers(message: str) -> dict[str, str]:
-    """The Head, Merge-Base, Role and Redline lines that commit_change writes in the last paragraph of a review ref
-    commit's message, read back in the form it writes them, so that no trailer setting of the repo changes what is
-    read."""
+    """The Head, Merge-Base, Role, Through and Redline lines that commit_change writes in the last paragraph of a
+    review ref commit's message, read back in the form it writes them, so that no trailer setting of the repo changes
+    what is read."""
     last = message.rstrip("\n").rpartition("\n\n")[2]
     found = {}
     for line in last.split("\n"):
@@ -1739,10 +1752,23 @@ def change_project(git_dir: Path, number: int, by: Writer, name: str | None) -> 
     return {"version": update(git_dir, number, by, "project", change), "project": name}
 
 
+def through_of(named: Mapping[str, str]) -> str | None:
+    """The name a command posted a review ref commit through for the reviewer, rule 59, read from the commit's
+    trailers: its Through trailer, which counts only beside the Role trailer reviewer, as an event's through is
+    allowed only beside the role reviewer."""
+    return named.get("Through") if named.get("Role") == REVIEWER else None
+
+
+def poster(author: str, message: str) -> str:
+    """The name a review ref commit counts as written by for wait: the name a command posted it through for the
+    reviewer, or else its author."""
+    return through_of(trailers(message)) or author
+
+
 def own_last(git_dir: Path, number: int, caller: str) -> str:
     """The caller's newest commit on the review, or the review's first commit when the caller made none."""
     chain = git.authored(git_dir, head_of(git_dir, number))
-    own = [sha for sha, author, subject in chain if author == caller and subject.partition(" ")[0] != MIGRATE]
+    own = [sha for sha, author, message in chain if poster(author, message) == caller and message.partition(" ")[0] != MIGRATE]
     return own[-1] if own else chain[0][0]
 
 
@@ -1776,15 +1802,16 @@ def arrived(git_dir: Path, before: str, after: str) -> dict:
 
 
 def news(git_dir: Path, number: int, since: str, caller: str) -> tuple[str, list[dict]]:
-    """The review's newest commit, and each commit after since by an author other than caller with what it added,
-    and a Done by anyone: two sessions can share a name, so the one that waits cannot always be told from the one
-    that ended the review. A migration and a note are no news."""
+    """The review's newest commit, and each commit after since that another name than caller wrote, as poster reads
+    it, with what it added, and a Done by anyone: two sessions can share a name, so the one that waits cannot always
+    be told from the one that ended the review. A migration and a note are no news."""
     head = head_of(git_dir, number)
     found = []
     before = since
-    for sha, author, subject in git.authored(git_dir, head, since):
+    for sha, author, message in git.authored(git_dir, head, since):
+        subject = message.partition("\n")[0]
         action = subject.partition(" ")[0]
-        if action not in NO_NEWS and (author != caller or action == "done"):
+        if action not in NO_NEWS and (poster(author, message) != caller or action == "done"):
             found.append({"commit": sha, "subject": subject} | arrived(git_dir, before, sha))
         before = sha
     return head, found
@@ -1852,8 +1879,9 @@ def push(git_dir: Path, repository: str) -> list[dict]:
 class Change:
     """One commit of a review ref: its id, its author, its committer time in seconds since the epoch, the action its
     message names, the side its Role trailer records, None for a commit written before writes recorded their side and
-    for a migration, and the branch head its Head trailer records, None when the branch was gone or the commit was
-    written before commits recorded it."""
+    for a migration, the branch head its Head trailer records, None when the branch was gone or the commit was
+    written before commits recorded it, and the name a command posted it through for the reviewer, as through_of
+    reads it, None for every other commit."""
 
     sha: str
     author: str
@@ -1861,6 +1889,7 @@ class Change:
     action: str
     role: str | None
     head: str | None
+    through: str | None
 
     def side(self, reviewers: list[str]) -> str:
         return side_of(self.author, self.role, reviewers)
@@ -1876,7 +1905,7 @@ def changes(git_dir: Path, tips: Mapping[int, str]) -> dict[int, list[Change]]:
         while sha is not None:
             parent, author, at, message = found[sha]
             named = trailers(message)
-            chain.append(Change(sha, author, at, message.partition(" ")[0], named.get("Role"), named.get("Head")))
+            chain.append(Change(sha, author, at, message.partition(" ")[0], named.get("Role"), named.get("Head"), through_of(named)))
             sha = parent
         chains[number] = chain[::-1]
     return chains
@@ -1911,25 +1940,29 @@ def status_of(record: dict, chain: list[Change], conversation: list[dict], head:
 def new_of(record: dict, chain: list[Change], drafted: list[int], branch: list[int], head: str | None) -> dict[str, int]:
     """What is new for the reviewer in an open review since their last write on it, any commit of the reviewer's side
     that is no project change, no note and no migration, rule 51: each reason with the time it is new since, in the
-    order unreviewed, messages, commits, updated, ready, drafts. Before the reviewer's first write the review is
-    unreviewed, which stands for everything the author's side did, and only drafts can be new beside it. The branch is
-    new when its head is another than the one that write recorded, since the first branch commit at or after the
-    write, or since the write when the head moved without one; a branch gone then and now is nothing new. The ready
-    signal is new while it is the author's side's newest write. drafted holds the times of the reviewer's drafts,
-    branch the committer times of the commits from the merge base to the head, in seconds since the epoch, and head
-    the branch's head now. A finished review has nothing new."""
+    order unreviewed, messages, commits, updated, ready, drafts. A message a command posted for the reviewer is their
+    word and no look, rule 59: messages count from the reviewer's last write of either kind, and the other reasons
+    from their last write of their own. Before the reviewer's first write of their own the review is unreviewed,
+    which stands for everything the author's side did, and only drafts can be new beside it. The branch is new when
+    its head is another than the one that write recorded, since the first branch commit at or after the write, or
+    since the write when the head moved without one; a branch gone then and now is nothing new. The ready signal is
+    new while it is the author's side's newest write. drafted holds the times of the reviewer's drafts, branch the
+    committer times of the commits from the merge base to the head, in seconds since the epoch, and head the branch's
+    head now. A finished review has nothing new."""
     if record["state"] != "open":
         return {}
     reviewers = record["reviewers"]
     found: dict[str, int] = {}
     written = [i for i, c in enumerate(chain) if c.side(reviewers) == REVIEWER and c.action not in NO_WRITE]
-    if not written:
+    looked = [i for i in written if chain[i].through is None]
+    if not looked:
         found["unreviewed"] = seconds(record["opened"])
     else:
-        last = chain[written[-1]]
-        theirs = [c for c in chain[written[-1] + 1 :] if c.side(reviewers) == AGENT and c.action != MIGRATE]
+        last = chain[looked[-1]]
+        theirs = [c for c in chain[looked[-1] + 1 :] if c.side(reviewers) == AGENT and c.action != MIGRATE]
+        unanswered = [c for c in chain[written[-1] + 1 :] if c.side(reviewers) == AGENT]
         times = {
-            "messages": [c.at for c in theirs if c.action in MESSAGES],
+            "messages": [c.at for c in unanswered if c.action in MESSAGES],
             "commits": [min([at for at in branch if at >= last.at], default=last.at)] if head != last.head else [],
             "updated": [c.at for c in theirs if c.action in UPDATES],
             "ready": [theirs[-1].at] if theirs and theirs[-1].action == READY else [],

@@ -342,6 +342,7 @@
     return isReviewer(m) ? `<span class="av av-human${cls}" title="Reviewer">${esc(m.author.charAt(0))}</span>` : `<span class="av av-agent${cls}" title="Agent">${I.bot}</span>`;
   }
   const agentTag = (m) => (isReviewer(m) ? "" : '<span class="tag tag-agent">Agent</span>');
+  const throughTag = (m) => (m.through ? `<span class="through" data-rl="through">through ${esc(m.through)}</span>` : "");
 
   // What a finished review still takes, each at once and never as a draft.
   const FINISHED_TAKES = "messages, notes and a change of project";
@@ -421,7 +422,7 @@
     const mi = o.index == null ? "" : ` data-mi="${o.index}"`;
     const mark = o.fresh ? '<span class="lbl lbl-new" data-rl="message-new">New</span>' : "";
     const marked = o.number ? addressed(o.thread, o.number) : "";
-    return `<div class="msg ${isReviewer(m) ? "human" : "agent"}${o.draft ? " pending" : ""}${o.fresh ? " fresh" : ""}${marked}" data-rl="message"${mi}${numberAttrs(o)}>${avatar(m)}<div class="msg-main"><div class="msg-head"><span class="who">${esc(m.author)}</span>${agentTag(m)}${whenHtml(m, o)}${mark}${o.tools || ""}</div><div class="msg-body prose">${body}</div></div></div>`;
+    return `<div class="msg ${isReviewer(m) ? "human" : "agent"}${o.draft ? " pending" : ""}${o.fresh ? " fresh" : ""}${marked}" data-rl="message"${mi}${numberAttrs(o)}>${avatar(m)}<div class="msg-main"><div class="msg-head"><span class="who">${esc(m.author)}</span>${throughTag(m)}${agentTag(m)}${whenHtml(m, o)}${mark}${o.tools || ""}</div><div class="msg-body prose">${body}</div></div></div>`;
   }
 
   function stateEventHtml(e) {
@@ -470,7 +471,7 @@
     for (const d of pendingState) labels.push(`<span class="lbl lbl-draft">${{ resolve: "Resolve", reopen: "Reopen", apply: "Apply" }[d.kind]} drafted</span>`);
     if (t.events.some((e) => e.type === "apply")) labels.push(`<span class="lbl lbl-applied">${I.check}Suggestion applied</span>`);
     const first = messagesOf(t)[0];
-    const sum = open || !first ? "" : `<span class="th-sum"><b>${esc(first.author)}</b> ${esc(excerpt(first.body))}</span><span class="th-n">${plural(messagesOf(t).length, "message")}</span>`;
+    const sum = open || !first ? "" : `<span class="th-sum"><b>${esc(first.author)}</b> ${throughTag(first)} ${esc(excerpt(first.body))}</span><span class="th-n">${plural(messagesOf(t).length, "message")}</span>`;
     const head = `<button type="button" class="th-head" data-act="toggle-thread" data-id="${t.id}" aria-expanded="${open}">${open ? I.down : I.right}${fresh.size ? newDot : ""}<span class="th-loc" data-rl="thread-lines">${locLabel(t.anchor.side, at.startLine, at.endLine)}</span>${labels.join("")}${sum}</button>`;
     const attrs = `data-rl="thread" data-thread="${t.id}"${t.place ? ` data-line="${t.place.endLine}"` : ""}${t.outdated ? ' data-outdated="true"' : ""}${staysOpen(t) ? " data-nav-thread" : ""} id="thread-${t.id}"`;
     const cls = `thread${resolved ? " resolved" : ""}${t.outdated ? " outdated" : ""}${open ? "" : " collapsed"}${fresh.size ? " has-news" : ""}${addressed(t.id, null)}`;
@@ -1297,7 +1298,7 @@
     const keep = o.keep ? ` data-keep="${esc(o.keep)}"` : "";
     const mark = o.fresh ? '<span class="lbl lbl-new" data-rl="message-new">New</span>' : "";
     const marked = o.number ? addressed(CONVERSATION, o.number) : "";
-    return `<div class="tl-item ${isReviewer(m) ? "human" : "agent"}${o.draft ? " pending" : ""}${o.fresh ? " fresh" : ""}${marked}"${keep} data-rl="message"${numberAttrs(o)}>${avatar(m, "lg")}<div class="tl-card"><div class="tl-head"><span class="who">${esc(m.author)}</span>${agentTag(m)}<span class="muted">commented</span>${whenHtml(m, Object.assign({ thread: CONVERSATION }, o))}${mark}${o.tools || ""}</div><div class="tl-body prose">${R.renderBody(m.body, [], {})}</div></div></div>`;
+    return `<div class="tl-item ${isReviewer(m) ? "human" : "agent"}${o.draft ? " pending" : ""}${o.fresh ? " fresh" : ""}${marked}"${keep} data-rl="message"${numberAttrs(o)}>${avatar(m, "lg")}<div class="tl-card"><div class="tl-head"><span class="who">${esc(m.author)}</span>${throughTag(m)}${agentTag(m)}<span class="muted">commented</span>${whenHtml(m, Object.assign({ thread: CONVERSATION }, o))}${mark}${o.tools || ""}</div><div class="tl-body prose">${R.renderBody(m.body, [], {})}</div></div></div>`;
   }
 
   function verdictHtml(e, keep, number) {

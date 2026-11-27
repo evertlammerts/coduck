@@ -110,6 +110,8 @@
     dn: svg('<path d="M8 3v9.5M4 8.5l4 4 4-4"/>'),
     left: svg('<path d="M13 8H3.5M7 4L3 8l4 4"/>', 14),
     unfold: svg('<path d="M8 1.5v4.5M5.5 3.5L8 6l2.5-2.5M8 14.5V10M5.5 12.5L8 10l2.5 2.5"/>', 14),
+    foldUp: svg('<path d="M8 13V3.5M4 7.5l4-4 4 4"/>', 14),
+    foldDown: svg('<path d="M8 3v9.5M4 8.5l4 4 4-4"/>', 14),
     folder: svg('<path d="M2 4h4l1.5 1.5h6.5v7H2z"/>', 14),
     commit: svg('<circle cx="8" cy="8" r="2.5"/><path d="M1.5 8h4M10.5 8h4"/>', 14),
     branch: svg('<circle cx="5" cy="3.5" r="1.5"/><circle cx="5" cy="12.5" r="1.5"/><circle cx="11" cy="5" r="1.5"/><path d="M5 5v6M11 6.5c0 3-6 2.5-6 4.5"/>', 14),
@@ -367,15 +369,16 @@
   // An item's at is where it sits at the head the page shows, or null when it sits nowhere there.
   function itemsFor(doc) {
     const out = [];
+    const at = (side, place) => place && { side, startLine: place.startLine, endLine: place.endLine };
     for (const t of S.rv.threads) {
-      if (t.anchor && docOf(t.anchor) === doc) out.push({ kind: "thread", t, at: t.place && { side: t.anchor.side, endLine: t.place.endLine } });
+      if (t.anchor && docOf(t.anchor) === doc) out.push({ kind: "thread", t, at: at(t.anchor.side, t.place) });
     }
     for (const d of S.rv.drafts) {
-      if (d.kind === "thread" && docOf(d.anchor) === doc) out.push({ kind: "draft", d, at: d.place && { side: d.anchor.side, endLine: d.place.endLine } });
+      if (d.kind === "thread" && docOf(d.anchor) === doc) out.push({ kind: "draft", d, at: at(d.anchor.side, d.place) });
     }
     for (const c of composersOf("comment", (x) => x.place === doc)) {
       const sits = sitting(c);
-      out.push({ kind: "composer", c, at: sits && sits.place && { side: c.anchor.side, endLine: sits.place.endLine } });
+      out.push({ kind: "composer", c, at: sits && at(c.anchor.side, sits.place) });
     }
     return out;
   }
@@ -691,7 +694,14 @@
     return S.comp.get(key);
   }
 
-  // A fold that holds a thread opens, so that no thread hides in it.
+  // Rule 65: a thread, a draft and a comment being written have as many lines around them shown as git's diff gives
+  // a change. Rule 66: a fold opens this many lines at a time.
+  const CONTEXT = 3;
+  const STEP = 20;
+
+  // Rule 65: the unchanged lines between changes fold, but for the lines the reader opened and those near what sits
+  // on the file, wherever it sits. Each part left folded is one row, and the last one before a change carries that
+  // change's heading, so that the heading stays above the change while lines open under it.
   function rowsFor(file, extent, items) {
     const full = R.fileRows(file, "full");
     if (extent === "full") return full;
@@ -708,31 +718,54 @@
     }
     const last = file.hunks.length;
     gaps[last] = cur;
-    const opened = S.expanded.get(file.path) || new Set();
-    const wanted = (g) => opened.has(g) || (gaps[g] || []).some((r) => items.some((it) => it.at && R.rowMatchesAnchor(r, it.at)));
+    const opened = S.expanded.get(file.path) || [];
+    const at = items.filter((it) => it.at).map((it) => it.at);
+    const line = (a, r) => (a.side === "old" ? r.oldNo : r.newNo);
+    const shown = (r) => opened.some(([a, b]) => r.oldNo >= a && r.oldNo <= b) || at.some((a) => line(a, r) >= a.startLine - CONTEXT && line(a, r) <= a.endLine + CONTEXT);
+    const stretch = (g) => {
+      const gap = gaps[g] || [];
+      const on = gap.map(shown);
+      const out = [];
+      for (let i = 0; i < gap.length; ) {
+        let j = i + 1;
+        while (j < gap.length && on[j] === on[i]) j += 1;
+        if (on[i]) out.push(...gap.slice(i, j));
+        else out.push({ type: "hunk", hunk: null, oldFrom: gap[i].oldNo, oldTo: gap[j - 1].oldNo, newFrom: gap[i].newNo, newTo: gap[j - 1].newNo, first: g === 0 && i === 0, last: g === last && j === gap.length, hidden: j - i, oldNo: null, newNo: null, text: "" });
+        i = j;
+      }
+      return out;
+    };
     const out = [];
     for (const r of R.fileRows(file, "hunks")) {
       if (r.type !== "hunk") {
         out.push(r);
         continue;
       }
-      const gap = gaps[r.hunk] || [];
-      if (gap.length && wanted(r.hunk)) out.push(...gap);
-      else out.push(Object.assign({}, r, { gap: r.hunk, hidden: gap.length }));
+      const before = stretch(r.hunk);
+      const fold = before.findLast((x) => x.type === "hunk");
+      if (fold) fold.hunk = r.hunk;
+      out.push(...before);
+      if (!before.length) out.push(r);
     }
-    if (gaps[last].length) {
-      if (wanted(last)) out.push(...gaps[last]);
-      else out.push({ type: "hunk", trailing: true, gap: last, hidden: gaps[last].length, oldNo: null, newNo: null, text: "" });
-    }
+    out.push(...stretch(last));
     return out;
   }
 
   function hunkHtml(file, r, cols) {
-    const more = (label) => `<button type="button" class="link hmore" data-act="expand" data-path="${esc(file.path)}" data-gap="${r.gap}">${I.unfold}${label}</button>`;
-    if (r.trailing) return `<tr class="hunk"><td class="code" colspan="${cols}">${more(`Show the last ${plural(r.hidden, "line")}`)}</td></tr>`;
-    const h = file.hunks[r.hunk];
-    const range = `@@ -${h.oldStart},${h.oldLines} +${h.newStart},${h.newLines} @@`;
-    return `<tr class="hunk"><td class="code" colspan="${cols}">${r.hidden ? more(`Show ${plural(r.hidden, "line")} above`) : ""}<span class="hrange">${range}</span><span class="hctx">${esc(h.header || "")}</span></td></tr>`;
+    const h = r.hunk == null ? null : file.hunks[r.hunk];
+    const heading = h ? `<span class="hrange">@@ -${h.oldStart},${h.oldLines} +${h.newStart},${h.newLines} @@</span><span class="hctx">${esc(h.header || "")}</span>` : "";
+    return `<tr class="hunk"><td class="code" colspan="${cols}">${r.hidden ? foldHtml(file, r) : ""}${heading}</td></tr>`;
+  }
+
+  // Rule 66: a fold opens a step next to the rows under it, a step next to those over it, or whole; one at the top
+  // of the file has nothing over it, one at its end nothing under it, and one no longer than a step opens only whole.
+  function foldHtml(file, r) {
+    const open = (hook, from, to, icon, label) => `<button type="button" class="link hmore" data-act="expand" data-rl="${hook}" data-path="${esc(file.path)}" data-from="${from}" data-to="${to}">${icon}${label}</button>`;
+    const steps = r.hidden > STEP;
+    const down = steps && !r.first ? open("fold-down", r.oldFrom, r.oldFrom + STEP - 1, I.foldDown, `Show lines ${r.newFrom} to ${r.newFrom + STEP - 1}`) : "";
+    const up = steps && !r.last ? open("fold-up", r.oldTo - STEP + 1, r.oldTo, I.foldUp, `Show lines ${r.newTo - STEP + 1} to ${r.newTo}`) : "";
+    const all = open("fold-all", r.oldFrom, r.oldTo, I.unfold, `Show all ${plural(r.hidden, "line")}`);
+    return `<span class="fold" data-rl="fold" data-hidden="${r.hidden}" data-from="${r.oldFrom}" data-to="${r.oldTo}">${down}${all}${up}</span>`;
   }
 
   // A thread on the old side sits on removed lines, so only their numbers start one; and only on an open review.
@@ -3843,9 +3876,16 @@
       if (el.dataset.thread) gotoThread(el.dataset.thread);
       else gotoDraft(el.dataset.draft);
     },
+    // Rule 68: a file folded from its head stuck at the top of the column keeps that head there, so that the next file
+    // follows it and not whatever the kept scroll would show.
     "toggle-file": (el) => {
+      const i = fileIndex(el.dataset.path);
+      const card = document.getElementById(`card-${i}`);
+      const col = document.getElementById("col");
+      const stuck = !S.fileClosed.has(el.dataset.path) && card && col && card.getBoundingClientRect().top < col.getBoundingClientRect().top;
       toggle(S.fileClosed, el.dataset.path);
-      fillCard(fileIndex(el.dataset.path));
+      fillCard(i);
+      if (stuck) col.scrollTop += card.getBoundingClientRect().top - col.getBoundingClientRect().top;
     },
     "set-view": (el) => {
       setFile("view", el);
@@ -3856,11 +3896,24 @@
     badge: (el) => showFromBadge(el),
     "set-layout": (el) => setFile("layout", el),
     "set-extent": (el) => setFile("extent", el),
+    // Rule 65: opened lines are kept by their numbers on the old side, which a commit on the branch does not move, so
+    // they stay the same lines when the agent adds, moves or takes back a change.
     expand: (el) => {
       const p = el.dataset.path;
-      if (!S.expanded.has(p)) S.expanded.set(p, new Set());
-      S.expanded.get(p).add(Number(el.dataset.gap));
+      const [from, to] = [Number(el.dataset.from), Number(el.dataset.to)];
+      const fold = el.closest("[data-rl=fold]");
+      const [first, last] = [Number(fold.dataset.from), Number(fold.dataset.to)];
+      const rest = from > first ? first : to < last ? last : null;
+      const was = el.getBoundingClientRect().top;
+      if (!S.expanded.has(p)) S.expanded.set(p, []);
+      S.expanded.get(p).push([from, to]);
       fillCard(fileIndex(p));
+      // Rule 66: the control of the same step stays where it was on the screen, so that the next step needs no scrolling.
+      const card = document.getElementById(`card-${fileIndex(p)}`);
+      const left = rest != null && card && Array.from(card.querySelectorAll("[data-rl=fold]")).find((f) => Number(f.dataset.from) <= rest && rest <= Number(f.dataset.to));
+      const col = document.getElementById("col");
+      const again = left && (left.querySelector(`[data-rl=${el.dataset.rl}]`) || left.querySelector("[data-act=expand]"));
+      if (again && col) col.scrollTop += again.getBoundingClientRect().top - was;
     },
     nav: (el) => navigate(el.dataset.kind, Number(el.dataset.dir)),
     "remove-repo": (el) => removeRepo(el.dataset.repo),

@@ -9,14 +9,14 @@ after the reviewed tree is committed.
 1. Tag the reviewed commit, in `~/projects/redline`. Tags are signed here, and a signed tag needs a message:
 
    ```sh
-   git tag -m "redline 0.14.2" v0.14.2
+   git tag -m "redline 0.14.3" v0.14.3
    ```
 
 2. Install the command from the tag. uv builds it from the tagged commit, not from the files in the checkout, and
    links it as `~/.local/bin/redline`:
 
    ```sh
-   uv tool install -p 3.12 "git+file://$HOME/projects/redline@v0.14.2"
+   uv tool install -p 3.12 "git+file://$HOME/projects/redline@v0.14.3"
    ```
 
    `redline -h` then lists the commands, `bundle` among them.
@@ -91,6 +91,11 @@ after the reviewed tree is committed.
 
 The reviews live in the refs of each repo, and the drafts and the list of registered repos in
 `~/.local/state/redline/`, so an upgrade or a restart loses none of them.
+
+From 0.14.3 on, every diff redline makes uses git's default algorithm whatever git's settings say. An earlier
+version followed an algorithm that a user's settings name for one of git's rule sets, on files that the attributes
+assign that rule set, so for such a user threads may now sit elsewhere than before; `diff.algorithm` alone never
+reached redline's diffs.
 
 ## Names and identities
 

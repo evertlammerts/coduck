@@ -15,6 +15,11 @@ from collections.abc import Mapping
 from pathlib import Path
 
 OBJECT_TYPES = {"blob", "tree", "commit", "tag"}
+ATTRIBUTES = Path(__file__).with_name("gitattributes")
+# Every diff names git's default algorithm, because a rule set that the attributes assign may name another in the
+# user's settings, which only an algorithm given on the command line outranks; so no setting changes which lines a
+# diff holds.
+MYERS = "--diff-algorithm=myers"
 
 
 class GitError(Exception):
@@ -429,14 +434,14 @@ def pathspec(path: str | None) -> list[str]:
 
 def changed_paths(git_dir: Path, old: str, new: str, path: str | None = None) -> list[tuple[str, str]]:
     """The paths that differ between two commits, as (status letter, path), with no rename detection."""
-    fields = text(run(["diff-tree", "-r", "-z", "--no-renames", "--name-status", old, new, *pathspec(path)], git_dir=git_dir)).split("\0")
+    fields = text(run(["diff-tree", "-r", "-z", "--no-renames", MYERS, "--name-status", old, new, *pathspec(path)], git_dir=git_dir)).split("\0")
     return [(fields[i], fields[i + 1]) for i in range(0, len(fields) - 1, 2)]
 
 
 def patch_sections(git_dir: Path, old: str, new: str, path: str | None = None) -> list[str]:
     """Git's text diff between two commits, one section per file and two for a file whose type changed, in the
     order of changed_paths."""
-    args = ["diff-tree", "-p", "-r", "--no-renames", "--no-color", "--text", "--src-prefix=a/", "--dst-prefix=b/", "-U0", old, new, *pathspec(path)]
+    args = ["diff-tree", "-p", "-r", "--no-renames", "--no-color", "--text", MYERS, "--src-prefix=a/", "--dst-prefix=b/", "-U0", old, new, *pathspec(path)]
     sections: list[str] = []
     for line in run(args, git_dir=git_dir).stdout.decode(errors="replace").split("\n"):
         if line.startswith("diff --git ") or not sections:
@@ -445,14 +450,21 @@ def patch_sections(git_dir: Path, old: str, new: str, path: str | None = None) -
     return sections
 
 
-def patch(git_dir: Path, old: str, new: str, path: str, context: int = 3) -> str:
+def patch(git_dir: Path, old: str, new: str, path: str, context: int = 3, headings: bool = False) -> str:
     """Git's line diff of one path between two commits, with the given lines of context.
 
     It is a text diff whatever the repo's attributes or the file's bytes say, so that a file git would call binary
-    still shows which of its lines changed.
+    still shows which of its lines changed. With headings, git heads each change by its own rules for the file's
+    language, which the attributes file redline ships assigns by extension in place of the user's own attributes
+    file, after the repo's attributes: they change the text after each @@ and nothing else. That diff runs from
+    inside the git directory, where git takes no folder for the repo's top, so that a .gitattributes in the folder
+    the server runs in plays no part.
     """
-    args = ["diff-tree", "-p", "-r", "--no-renames", "--no-color", "--text", "--src-prefix=a/", "--dst-prefix=b/", f"-U{context}", old, new, *pathspec(path)]
-    proc = run(args, git_dir=git_dir)
+    rules = ["-c", f"core.attributesFile={ATTRIBUTES}"] if headings else []
+    args = [*rules, "diff-tree", "-p", "-r", "--no-renames", "--no-color", "--text", MYERS, "--src-prefix=a/", "--dst-prefix=b/", f"-U{context}", old, new, *pathspec(path)]
+    # A relative git directory would be looked up again from inside itself.
+    there = git_dir.resolve() if headings else git_dir
+    proc = run(args, git_dir=there, cwd=there if headings else None)
     return proc.stdout.decode(errors="replace")
 
 
@@ -464,7 +476,7 @@ def edit_patch(git_dir: Path, path: str, mode: str, old_blob: str | None, new_bl
     the repo's attributes say.
     """
     old, new = (write_tree(git_dir, {} if blob is None else {path: blob}, mode) for blob in (old_blob, new_blob))
-    args = ["diff-tree", "-p", "-r", "--no-renames", "--no-color", "--full-index", "--text", "--src-prefix=a/", "--dst-prefix=b/", "-U3", old, new, *pathspec(path)]
+    args = ["diff-tree", "-p", "-r", "--no-renames", "--no-color", "--full-index", "--text", MYERS, "--src-prefix=a/", "--dst-prefix=b/", "-U3", old, new, *pathspec(path)]
     return run(args, git_dir=git_dir).stdout
 
 

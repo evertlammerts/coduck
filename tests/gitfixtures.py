@@ -384,6 +384,12 @@ def merge_base(cwd: Path, one: str, other: str) -> str:
     return git(cwd, "merge-base", one, other).strip()
 
 
+def text_diff(cwd: Path, old: str, new: str, path: str) -> str:
+    """Git's text diff of one path between two commits with three lines of context, by the attributes git finds
+    from cwd."""
+    return git(cwd, "diff-tree", "-p", "--text", "-U3", old, new, "--", path)
+
+
 def is_ancestor(cwd: Path, ancestor: str, descendant: str) -> bool:
     return git_run(cwd, "merge-base", "--is-ancestor", ancestor, descendant).returncode == 0
 

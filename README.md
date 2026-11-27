@@ -14,12 +14,12 @@ version.
 You need git, Python 3.12 or newer, and [uv](https://docs.astral.sh/uv/). redline is developed and run on Linux.
 
 1. **Install the command** from a release tag of a clone of redline's repository, the newest tag in place of
-   `v0.14.2`. An install from a tag, not from the working files, keeps a running server on code that does not change
+   `v0.14.3`. An install from a tag, not from the working files, keeps a running server on code that does not change
    under it.
 
    ```sh
    git clone <the URL of redline's repository> redline
-   uv tool install "git+file://$PWD/redline@v0.14.2"
+   uv tool install "git+file://$PWD/redline@v0.14.3"
    redline -h
    ```
 
@@ -187,6 +187,38 @@ changed files, open threads and drafts, and the review has three tabs:
 
 The page checks the review every three seconds and shows new replies and commits without a reload, keeping the
 text you are reading in place.
+
+In a card that shows the changes only, each change has three unchanged lines around it and the other unchanged
+lines are folded. A fold says how many lines it hides and opens twenty lines at a time from either side, or whole.
+Its controls name what they show by the lines' new numbers, in this order: "Show lines 551 to 570", the twenty
+just below what comes before the fold, "Show all 63 lines", and "Show lines 594 to 613", the twenty just above what
+follows it. A fold at the top of the file has nothing over it and so no step under it, one at its end has nothing
+under it and so no step over it, and one of twenty lines or fewer opens only whole. The control you click stays
+where it was on the screen, so you can click it again for the next twenty. A thread, a drafted thread and a comment
+you are writing have their lines and three on each side shown, as a change has, wherever they sit: in a fold, on a
+change's own lines around it, or running from one into the other; the rest of a fold stays folded before and after
+them, and such lines that meet other shown lines join them. The lines you open are remembered by their numbers in
+the base of the review, which a commit on the branch does not move, so they stay the same lines when the agent
+adds, moves or takes back a change, and they stay open while the page is open, also when the thread or comment
+that sat beside them goes. A comment you cancel folds its lines again unless you had opened them.
+
+The row above each change names its line numbers and what git finds the change is in, by git's own rules for the
+file's language: the method in Python or Java, the function in Rust, the nearest heading in Markdown. redline ships
+an attributes file that assigns git's built-in rules by file extension and gives it to git for the diff the page
+shows, in place of your own attributes file; no other git command that redline runs reads it, so `redline pull`
+keeps your attributes. `.m` files get no rules, being both MATLAB and Objective C. A repo's own attributes come
+first: its `.git/info/attributes` and the `.gitattributes` files in the index of its main worktree, so a repo that
+names other rules, or none, for a file gets those. The `.gitattributes` files of the branch under review count
+only as far as the main worktree has them, and a `.gitattributes` in the folder the server runs in never counts.
+Without rules git names the nearest line above the change that starts in the first column, such as the class
+around a method. The rules change only that text, never which lines a change holds: every diff redline makes uses
+git's default algorithm whatever git's settings say, so for someone whose settings name another algorithm for one
+of git's rule sets, threads may sit elsewhere than under an earlier version. The row is the fold nearest above its
+change, and stays above the change while lines open under it; once the whole stretch of unchanged lines above the
+change is open, the lines run on without it.
+
+The arrow at the left of a card's head folds the file. When you had scrolled into the file, so that its head stood
+at the top of the column, the page then shows that head at the top, with the next file under it.
 
 ### Comment modes and Post all
 

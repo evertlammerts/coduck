@@ -2398,7 +2398,7 @@ def file_view(name: str, number: int, path: str, at: Span | None = None) -> dict
     return entry | {
         "oldText": None if old is None else old.decode(errors="replace"),
         "newText": None if new is None else new.decode(errors="replace"),
-        "hunks": parse_hunks(git.patch(git_dir, between.start, between.head, path)),
+        "hunks": parse_hunks(git.patch(git_dir, between.start, between.head, path, headings=True)),
     }
 
 

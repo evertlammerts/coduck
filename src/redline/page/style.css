@@ -712,10 +712,8 @@ a.rv-row:hover {
   font-size: 12.5px;
 }
 
-.keys {
-  display: inline-flex;
-  gap: 3px;
-  margin-left: 4px;
+.navgrp kbd + .icon-btn {
+  margin-left: 6px;
 }
 
 .navpos {

@@ -1419,8 +1419,10 @@
   function tabsHtml() {
     const files = S.tab === "files";
     const tree = files && !S.treeOpen ? `<button type="button" class="btn sm" data-act="toggle-tree" title="Show the file tree">${I.sidebar}File tree</button>` : "";
+    const step = (kind, label, dir, key) =>
+      `<button type="button" class="icon-btn" data-act="nav" data-kind="${kind}" data-dir="${dir}" title="${dir > 0 ? "Next" : "Previous"} ${label.toLowerCase()} (${key})">${dir > 0 ? I.dn : I.up}</button><kbd>${key}</kbd>`;
     const group = (kind, label, keys) =>
-      `<div class="navgrp"><span class="nav-l">${label}</span><button type="button" class="icon-btn" data-act="nav" data-kind="${kind}" data-dir="-1" title="Previous ${label.toLowerCase()} (${keys[0]})">${I.up}</button><button type="button" class="icon-btn" data-act="nav" data-kind="${kind}" data-dir="1" title="Next ${label.toLowerCase()} (${keys[1]})">${I.dn}</button><span class="keys"><kbd>${keys[0]}</kbd><kbd>${keys[1]}</kbd></span></div>`;
+      `<div class="navgrp" data-rl="nav-group" data-kind="${kind}"><span class="nav-l">${label}</span>${step(kind, label, 1, keys[1])}${step(kind, label, -1, keys[0])}</div>`;
     const nav = S.tab === "tasks" ? "" : `<div class="nav">${tree}${files ? group("change", "Change", ["p", "n"]) : ""}${group("thread", "Thread", ["k", "j"])}<span id="navpos" class="navpos"></span></div>`;
     const tab = (id, label) => `<button type="button" class="tab${S.tab === id ? " on" : ""}" data-act="tab" data-rl="tab" data-tab="${id}">${label}</button>`;
     return `<nav class="tabs"><div class="tabs-l">${tab("overview", "Overview")}${tab("files", `Files changed<span class="cnt">${S.files.length}</span>`)}${tab("tasks", "Tasks")}</div>${nav}</nav>`;

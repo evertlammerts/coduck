@@ -9,14 +9,14 @@ after the reviewed tree is committed.
 1. Tag the reviewed commit, in `~/projects/redline`. Tags are signed here, and a signed tag needs a message:
 
    ```sh
-   git tag -m "redline 0.14.1" v0.14.1
+   git tag -m "redline 0.14.2" v0.14.2
    ```
 
 2. Install the command from the tag. uv builds it from the tagged commit, not from the files in the checkout, and
    links it as `~/.local/bin/redline`:
 
    ```sh
-   uv tool install -p 3.12 "git+file://$HOME/projects/redline@v0.14.1"
+   uv tool install -p 3.12 "git+file://$HOME/projects/redline@v0.14.2"
    ```
 
    `redline -h` then lists the commands, `bundle` among them.

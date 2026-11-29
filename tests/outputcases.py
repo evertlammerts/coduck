@@ -362,6 +362,31 @@ DOT_AMONG_MANY = lines(
     "  (40 shown) ",
 )
 
+# Real dots in the first rows, as many as DuckDB's own line of dots: only the lines after the first half of the rows
+# shown stand for the rows left out.
+DOTS_BEFORE_THE_GAP = DOT_AMONG_MANY.replace("│ 1          │\n│ 2          │\n", "│ ·          │\n│ ·          │\n")
+
+# With .maxrows 5 DuckDB shows the first three rows, here dots, then its own line of dots, which is drawn as the
+# values are, and the last two.
+DOTS_ON_TOP = lines(
+    "┌───────────┐",
+    "│     v     │",
+    "│  varchar  │",
+    "├───────────┤",
+    *["│ ·         │"] * 6,
+    "│ 98        │",
+    "│ 99        │",
+    "└───────────┘",
+    "  100 rows ",
+    "  (5 shown) ",
+)
+
+
+def many_rows(rows: list[str]) -> str:
+    """A drawn table of one varchar column holding the rows, each of at most eight characters."""
+    return lines("┌──────────┐", "│    v     │", "│ varchar  │", "├──────────┤", *(f"│ {row:<8} │" for row in rows), "└──────────┘")
+
+
 ROW_ADDED = lines(
     "┌────────┬────────┐",
     "│ price  │ cents  │",
@@ -657,6 +682,7 @@ WRITE_REFUSED = [
     ("a next line character", {"packages": "a\x85b"}),
     ("a vertical tab and a form feed", {"extensions": "a\x0bb\x0cc"}),
     ("a name that is none of the six", {"duckdb": "2.0.1", "platform": "linux aarch64"}),
+    ("an empty name", {"duckdb": "2.0.1", "": "x"}),
 ]
 
 
@@ -723,6 +749,12 @@ TABLES = [
         table(["v"], ["varchar"], [["·"]] + [[str(i)] for i in range(1, 20)] + [[str(i)] for i in range(80, 100)], gap=20, footer=("100 rows", "(40 shown)")),
     ),
     ("lines of dots with no footer that says rows were left out are rows", ROUNDED_156.replace("│  1.005 │    1.0 │", "│    ·   │     ·  │"), table(["price", "cents"], ["double", "double"], [["2.675", "2.68"], ["0.125", "0.13"], ["·", "·"], ["0.015", "0.02"]])),
+    (
+        "as many real dots as DuckDB's own line of dots, before it",
+        DOTS_BEFORE_THE_GAP,
+        table(["v"], ["varchar"], [["·"]] * 3 + [[str(i)] for i in range(3, 20)] + [[str(i)] for i in range(80, 100)], gap=20, footer=("100 rows", "(40 shown)")),
+    ),
+    ("real dots that run into DuckDB's own line of dots", DOTS_ON_TOP, table(["v"], ["varchar"], [["·"]] * 3 + [["98"], ["99"]], gap=3, footer=("100 rows", "(5 shown)"))),
 ]
 
 

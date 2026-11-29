@@ -380,6 +380,8 @@ every commit and everything the author's side wrote in it as new, notes left out
   and Files changed tabs.
 - `Esc`: close a dialog, a menu or the task panel.
 - Ctrl or Cmd with `Enter`: submit the comment being typed.
+- `Shift` with `Enter` in the text of a comment being written: run the runnable block the caret is in; elsewhere in
+  the text it makes a line break, as it always did. See [Running a block in the page](#running-a-block-in-the-page).
 
 ### Base and project
 
@@ -760,7 +762,8 @@ Wherever the page renders Markdown (the description, comments, notes, previews, 
 views, a file opened read only, the epic and the tasks), a runnable block has a head: its kind; its file name, with
 "part 2 of 3" and arrows to the part before and after when the script has several parts; what each of its outputs
 ran on, as the DuckDB version, as the Python version (`python 3.14.0`) for an output that names Python and no DuckDB,
-or as "not said"; and Run. In this version Run is shown and disabled: running comes with the server.
+or as "not said"; and Run, with the control beside it that chooses what it runs on: see
+[Running a block in the page](#running-a-block-in-the-page).
 
 Its outputs follow it. One output shows its header as chips (the DuckDB version and source id, the Python version,
 the packages, an exit status, why it stopped) and then its text. Several are compared with the first: a line says
@@ -782,8 +785,11 @@ text too, and so does a table one of whose values holds the line DuckDB draws be
 wrapped over several lines shows as several rows, one per line.
 
 An output of more than 30 lines is folded, and so is a diff of more than 30 lines, with Show all to open it; a folded
-output still scrolls sideways. A comment on a block's lines, or on an output's, sits after the block and its outputs;
-the plus beside the code comments on the code, and the one beside an output on that output.
+output still scrolls sideways. The page builds only what a fold shows, so the browser's find does not see the folded
+part of an output until Show all opens it. Choosing a view, Table or Text, or a fold draws that block's outputs again
+and nothing else. A comment on a block's lines, or on an output's, sits after the block and its outputs; the plus
+beside the code comments on the code, and the one beside an output on that output, or in the Diff view beside the
+diff on the outputs together. In the Split view the badge of a thread stands beside the code or the output it is on.
 
 ## Epic and task files
 
@@ -877,6 +883,65 @@ account on a shared machine, or an agent kept from the user's files but free to 
 to make the server do for it. A request without the key, or with another, is refused with 403. A program that runs
 as the user can read the key as it can read anything of the user's; agents are told never to run `redline key` or
 start a run.
+
+### Running a block in the page
+
+Run is in the head of every runnable block, wherever the page shows one. It runs the block's script: the block
+alone, or for a block with a file name every block of its text with that name, from the first. It runs once for
+each configuration chosen in the block's picker, the control beside Run, and Run reads "Run on 2" when it runs on
+two. The choice holds for every part of the script while the page is open. Before you choose, the picker checks what
+the block's outputs say they ran on, where that can run here, else what you last ran a block of the kind on, else
+the newest DuckDB installed, the branch's build or the newest release for SQL, and the branch's .venv or the first
+run specification for Python. The server takes two runs at once, so the page starts two and queues the rest, which
+say that they wait for their turn.
+
+The picker lists what the server finds, as [What a block runs on](#what-a-block-runs-on) says: for SQL the DuckDB
+programs installed on this machine and those built in the branch's worktree, which run at once, the releases, which
+uv fetches the first time, and a field for a version typed by hand; for Python the branch's .venv, which may build
+first when its duckdb is an editable install, and the review's run specifications, which uv fetches the first time.
+New run specification from this block opens a dialog with a name, a Python version and the requirements, one per
+line, filled in from the block: the newest Python uv has, duckdb pinned to the newest release, and the packages the
+block imports, Python's own left out. Save keeps the specification in the review, for everyone in it, and checks it
+in the picker; Save and run also runs on it. Change, beside a specification, opens the same dialog, with Remove.
+Where nothing can run (no DuckDB installed or built and no uv for SQL, no .venv and no uv for Python) or where runs
+are off, the picker says why and what to install, Run says so when you point at it, and Look again asks the server
+once more.
+
+While a run goes, the block shows under its code, for each configuration, its phase in words (waiting for its turn,
+fetching through uv, building the branch's duckdb, running, stopping), how long it has taken, the last lines that
+part has printed so far, and Cancel. Cancel asks the server to stop the run, and the run shows as stopping until the
+server says it ended, which can take five seconds, and thirty while a build prepares. A run that could not start
+says why. Run on a block whose script runs does nothing.
+
+When the runs of one Run have all ended, each part of the script gets one output for each run, in the order of the
+picker, written from the header and the text the server gives. Terminal colour codes, which DuckDB's command line
+program prints in some cases even into a pipe, as after `.once`, are taken out of the text first. A run in which no
+part ran, as one cancelled while it prepared or one that failed to start, gives no output and says why. Where the
+outputs go depends on where the block stands:
+
+- In a text being written (a comment, a reply, the summary of Post all, the description or a file in its editor, a
+  note in its editor, a task's summary): into the text, after each part of the script, in place of every output that
+  stood there. A part that did not run gets an output whose header says why, as the server reports it. When the code
+  changed while it ran, the text stays as it is and the page says so.
+- On a posted comment, a draft, the description, a note, an epic or a task: to you alone, under the block, with
+  Discard. Under a comment of a thread or of the conversation, Post as a reply writes a reply, a draft in Scratch
+  mode, that holds a line saying whose block it ran, every part of the script as a runnable block, and your outputs
+  after each, so that the reply stands on its own.
+- In a rendered Markdown file: to you alone, with Keep as a suggested edit, which makes an edit of the file as the
+  file editor would, from the text that editor would open on, with your outputs after the block in place of those
+  that stood there. The page never writes a file.
+
+Outputs that are yours alone live in the page's memory and are gone when you reload; the page says so beside them.
+
+In the Write tab of a comment, `Shift` with `Enter` runs the block the caret is in, and its runs show under the text,
+since the blocks are drawn only in Preview; elsewhere in the text the keys make a line break. The SQL and Python
+buttons above the text put an empty runnable block at the caret, with the caret inside it.
+
+Before the first run of a block that someone else wrote (an agent's comment, the description, a file of the branch,
+another's note), the page asks, shows the code, and says that it runs on this machine as you, with your own
+permissions. The answer holds for that author in that review and is kept in the browser's storage. The first run in
+a browser asks for the key that `redline key` prints and keeps it in the browser's storage; a key the server refuses
+asks again, with the server's words. Until a run asks for it, nothing of the page needs the key.
 
 ### What a block runs on
 
@@ -1076,8 +1141,9 @@ into a review of the new format.
   list of registered repos (`repos`), the reviewer's drafts (`drafts/`), the key that running code needs (`key`),
   and the folders of runs (`runs/`), each server's in a folder of its own with its lock beside it, which hold a
   run's folder while it goes.
-- **In the browser**: the comment mode, what the browser last showed of each review, and the key, once the page
-  asked for it.
+- **In the browser**: the comment mode, what the browser last showed of each review, the key, once the page asked
+  for it, and for each review the authors whose code you said may run. The outputs of a run that are yours alone
+  live in the page's memory and are gone when you reload it.
 - **In the server's memory**: the runs of code blocks, the last twenty of which that ended it keeps; a restart
   forgets them.
 

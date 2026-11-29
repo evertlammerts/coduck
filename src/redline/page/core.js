@@ -475,7 +475,7 @@
   function writeOutput(header, text) {
     const given = header || {};
     const unknown = Object.keys(given).find((name) => !OUTPUT_NAMES.includes(name));
-    if (unknown) throw new Error(`an output's header has no field ${unknown}`);
+    if (unknown !== undefined) throw new Error(`an output's header has no field ${JSON.stringify(unknown)}`);
     const rows = [];
     for (const name of OUTPUT_NAMES) {
       const raw = given[name];
@@ -560,25 +560,18 @@
     return { box: { names, types, rows: kept, gap, gapColumn: gapColumn < 0 ? null : gapColumn, footer }, end: at };
   }
 
-  // DuckDB draws the rows it left out as lines of dots, and says under the table how many rows it shows of how many.
-  // Only then are lines of dots rows left out: the run of them that leaves as many rows as are shown. Otherwise, as for
-  // a value that is a dot, they are rows like any other.
+  // DuckDB draws the rows it left out as lines of dots, drawn as values are, and says under the table how many rows it
+  // shows of how many. Only then are lines of dots rows left out, and only those right after the first half of the
+  // rows shown, rounded up, as many as there are lines beyond the rows shown: a value that is a dot looks the same.
   const count = (digits) => Number(digits.replace(/[,.]/g, ""));
   function leftOut(body, foot) {
     const said = /(\d[\d,.]*) rows? \((\d[\d,.]*) shown\)/.exec(foot);
-    const missing = said && count(said[2]) < count(said[1]) ? body.length - count(said[2]) : 0;
+    const shown = said ? count(said[2]) : 0;
+    const missing = said && shown < count(said[1]) ? body.length - shown : 0;
+    const at = Math.ceil(shown / 2);
     const dots = (cells) => cells.includes(ROW_DOT) && cells.every((cell) => cell === ROW_DOT || cell === LEFT_OUT);
-    const runs = [];
-    for (let r = 0; missing > 0 && r < body.length; r += 1) {
-      if (!dots(body[r])) continue;
-      let end = r;
-      while (end < body.length && dots(body[end])) end += 1;
-      runs.push([r, end - r]);
-      r = end;
-    }
-    const run = runs.find(([, length]) => length === missing) || runs.find(([, length]) => length > missing);
-    if (!run) return { kept: body, gap: null };
-    return { kept: [...body.slice(0, run[0]), ...body.slice(run[0] + missing)], gap: run[0] };
+    if (missing <= 0 || at + missing > body.length || !body.slice(at, at + missing).every(dots)) return { kept: body, gap: null };
+    return { kept: [...body.slice(0, at), ...body.slice(at + missing)], gap: at };
   }
 
   // A printed text as its parts: each table of DuckDB's in it, and the text around them, with the row each starts on.
@@ -645,90 +638,111 @@
     return { names: differ(table.names, base.names), types: table.types ? differ(table.types, base.types) : [], rows };
   }
 
-  // A stretch of this many pairs of lines or fewer, with no line in it that stands once on each side, is matched line
-  // by line; a larger one counts as changed whole, so that a diff of two outputs of 64 KiB stays fast.
-  const MOST_PAIRS = 250000;
-  const DEEPEST = 200;
+  // A search for the middle of a diff goes this far, counted as the lines of its stretch times the edits it tried, and
+  // a stretch it does not reach the middle of within that counts as changed whole, so that two outputs of 64 KiB
+  // that share little stay fast.
+  const MOST_WORK = 64000000;
 
-  // A patience diff: the lines that stand once on each side, taken in an order both sides share, anchor the diff, and
-  // the stretches between them are diffed the same way. Each line is the same, taken out of the first text, or put
-  // into the second.
+  // Myers' diff, as git's: the fewest lines taken out of the first text and put into the second, whatever lines
+  // repeat, found from both ends towards the middle so that it needs memory for the lines alone. Each line is the
+  // same, taken out of the first text, or put into the second; in a stretch of changes those taken out come first.
   function lineOps(a, b) {
+    const ids = new Map();
+    const id = (line) => {
+      let n = ids.get(line);
+      if (n === undefined) {
+        n = ids.size;
+        ids.set(line, n);
+      }
+      return n;
+    };
+    const x = Int32Array.from(a, id);
+    const y = Int32Array.from(b, id);
     const ops = [];
-    diffStretch(a, 0, a.length, b, 0, b.length, ops, 0);
-    return ops;
+    diffStretch(x, 0, x.length, y, 0, y.length, (op, n) => ops.push([op, op === "add" ? b[n] : a[n]]));
+    const out = [];
+    for (let i = 0; i < ops.length; ) {
+      if (ops[i][0] === "same") {
+        out.push(ops[i]);
+        i += 1;
+        continue;
+      }
+      let j = i;
+      while (j < ops.length && ops[j][0] !== "same") j += 1;
+      for (const want of ["del", "add"]) for (let n = i; n < j; n += 1) if (ops[n][0] === want) out.push(ops[n]);
+      i = j;
+    }
+    return out;
   }
 
-  function diffStretch(a, a0, a1, b, b0, b1, ops, depth) {
-    while (a0 < a1 && b0 < b1 && a[a0] === b[b0]) {
-      ops.push(["same", a[a0]]);
-      a0 += 1;
-      b0 += 1;
-    }
+  function diffStretch(x, a0, a1, y, b0, b1, emit) {
+    let head = 0;
+    while (a0 + head < a1 && b0 + head < b1 && x[a0 + head] === y[b0 + head]) head += 1;
+    for (let n = 0; n < head; n += 1) emit("same", a0 + n);
+    a0 += head;
+    b0 += head;
     let tail = 0;
-    while (a1 - tail > a0 && b1 - tail > b0 && a[a1 - 1 - tail] === b[b1 - 1 - tail]) tail += 1;
-    const anchors = a0 < a1 - tail && b0 < b1 - tail && depth < DEEPEST ? anchorsOf(a, a0, a1 - tail, b, b0, b1 - tail) : [];
-    if (anchors.length) {
-      let [i, j] = [a0, b0];
-      for (const [x, y] of anchors) {
-        diffStretch(a, i, x, b, j, y, ops, depth + 1);
-        ops.push(["same", a[x]]);
-        [i, j] = [x + 1, y + 1];
-      }
-      diffStretch(a, i, a1 - tail, b, j, b1 - tail, ops, depth + 1);
-    } else matchStretch(a, a0, a1 - tail, b, b0, b1 - tail, ops);
-    for (let n = a1 - tail; n < a1; n += 1) ops.push(["same", a[n]]);
+    while (a1 - tail > a0 && b1 - tail > b0 && x[a1 - 1 - tail] === y[b1 - 1 - tail]) tail += 1;
+    a1 -= tail;
+    b1 -= tail;
+    const split = a0 < a1 && b0 < b1 ? middleOf(x, a0, a1, y, b0, b1) : null;
+    if (split) {
+      diffStretch(x, a0, split[0], y, b0, split[1], emit);
+      diffStretch(x, split[0], a1, y, split[1], b1, emit);
+    } else {
+      for (let n = a0; n < a1; n += 1) emit("del", n);
+      for (let n = b0; n < b1; n += 1) emit("add", n);
+    }
+    for (let n = 0; n < tail; n += 1) emit("same", a1 + n);
   }
 
-  // The lines that stand once in each stretch, as pairs of their places, in the longest order both stretches share.
-  function anchorsOf(a, a0, a1, b, b0, b1) {
-    const seen = new Map();
-    for (let i = a0; i < a1; i += 1) {
-      const s = seen.get(a[i]);
-      if (s) s.a = -1;
-      else seen.set(a[i], { a: i, b: null });
-    }
-    for (let j = b0; j < b1; j += 1) {
-      const s = seen.get(b[j]);
-      if (s) s.b = s.b == null ? j : -1;
-    }
-    const pairs = [];
-    for (const s of seen.values()) if (s.a >= 0 && s.b != null && s.b >= 0) pairs.push([s.a, s.b]);
-    pairs.sort((x, y) => x[0] - y[0]);
-    const tails = [];
-    const before = new Array(pairs.length);
-    pairs.forEach(([, j], n) => {
-      let [lo, hi] = [0, tails.length];
-      while (lo < hi) {
-        const mid = (lo + hi) >> 1;
-        if (pairs[tails[mid]][1] < j) lo = mid + 1;
-        else hi = mid;
+  // A point on a shortest path through the stretch, where the paths from its start and from its end meet, or null when
+  // the search would go past its work; the halves on either side of it are each shorter than the whole.
+  function middleOf(x, a0, a1, y, b0, b1) {
+    const n = a1 - a0;
+    const m = b1 - b0;
+    const most = Math.min(Math.ceil((n + m) / 2), Math.floor(MOST_WORK / (n + m)));
+    const off = most + 1;
+    const forward = new Int32Array(2 * most + 3).fill(-1);
+    const backward = new Int32Array(2 * most + 3).fill(-1);
+    forward[off + 1] = 0;
+    backward[off + 1] = 0;
+    const delta = n - m;
+    const odd = delta % 2 !== 0;
+    let [startF, endF, startB, endB] = [0, 0, 0, 0];
+    for (let d = 0; d <= most; d += 1) {
+      for (let k = -d + startF; k <= d - endF; k += 2) {
+        let i = k === -d || (k !== d && forward[off + k - 1] < forward[off + k + 1]) ? forward[off + k + 1] : forward[off + k - 1] + 1;
+        let j = i - k;
+        while (i < n && j < m && x[a0 + i] === y[b0 + j]) {
+          i += 1;
+          j += 1;
+        }
+        forward[off + k] = i;
+        if (i > n) endF += 2;
+        else if (j > m) startF += 2;
+        else if (odd) {
+          const c = off + delta - k;
+          if (c >= 0 && c < forward.length && backward[c] !== -1 && i >= n - backward[c]) return [a0 + i, b0 + j];
+        }
       }
-      before[n] = lo ? tails[lo - 1] : -1;
-      tails[lo] = n;
-    });
-    const chain = [];
-    for (let n = tails.length ? tails[tails.length - 1] : -1; n >= 0; n = before[n]) chain.push(pairs[n]);
-    return chain.reverse();
-  }
-
-  function matchStretch(a, a0, a1, b, b0, b1, ops) {
-    const [x, y] = [a.slice(a0, a1), b.slice(b0, b1)];
-    if (x.length * y.length > MOST_PAIRS) {
-      for (const line of x) ops.push(["del", line]);
-      for (const line of y) ops.push(["add", line]);
-      return;
+      for (let k = -d + startB; k <= d - endB; k += 2) {
+        let i = k === -d || (k !== d && backward[off + k - 1] < backward[off + k + 1]) ? backward[off + k + 1] : backward[off + k - 1] + 1;
+        let j = i - k;
+        while (i < n && j < m && x[a1 - 1 - i] === y[b1 - 1 - j]) {
+          i += 1;
+          j += 1;
+        }
+        backward[off + k] = i;
+        if (i > n) endB += 2;
+        else if (j > m) startB += 2;
+        else if (!odd) {
+          const c = off + delta - k;
+          if (c >= 0 && c < forward.length && forward[c] !== -1 && forward[c] >= n - i) return [a0 + forward[c], b0 + forward[c] - (c - off)];
+        }
+      }
     }
-    const longest = Array.from({ length: x.length + 1 }, () => new Uint32Array(y.length + 1));
-    for (let i = x.length - 1; i >= 0; i -= 1) for (let j = y.length - 1; j >= 0; j -= 1) longest[i][j] = x[i] === y[j] ? longest[i + 1][j + 1] + 1 : Math.max(longest[i + 1][j], longest[i][j + 1]);
-    let [i, j] = [0, 0];
-    while (i < x.length || j < y.length) {
-      if (i < x.length && j < y.length && x[i] === y[j]) {
-        ops.push(["same", x[i]]);
-        [i, j] = [i + 1, j + 1];
-      } else if (j >= y.length || (i < x.length && longest[i + 1][j] >= longest[i][j + 1])) ops.push(["del", x[i++]]);
-      else ops.push(["add", y[j++]]);
-    }
+    return null;
   }
 
   const diffLines = (one, other) => lineOps(splitLines(one || ""), splitLines(other || ""));
@@ -773,7 +787,8 @@
   const QUOTED_BLANK = /^[\s>]*$/;
 
   // Outputs follow a runnable block with blank lines alone between, as fenced blocks of their own beside it; the first
-  // block that is no output of v1 ends them. A count that the env brings counts the parts of a text rendered in pieces.
+  // block that is no output of v1 ends them. A count that the env brings counts the parts of a text rendered in pieces,
+  // and its textKey names the text for the page, which finds each block by its place among the text's blocks.
   let textsRendered = 0;
   function runs(state) {
     const env = state.env;
@@ -782,6 +797,7 @@
       env.runText = textsRendered;
     }
     if (!env.runParts) env.runParts = new Map();
+    if (env.runIndex == null) env.runIndex = 0;
     const tokens = state.tokens;
     const src = state.src.split("\n");
     const blankBetween = (from, to) => src.slice(from, to).every((row) => QUOTED_BLANK.test(row));
@@ -811,7 +827,9 @@
       const script = run.name ? `${run.kind} ${run.name}` : null;
       const part = script ? (env.runParts.get(script) || 0) + 1 : 1;
       if (script) env.runParts.set(script, part);
-      t.meta = { run: { kind: run.kind, name: run.name, code: t.content, outputs, part, parts: 1, script, textId: env.runText, lines: [t.map[0] + 1, t.map[1]] }, last };
+      const block = { kind: run.kind, name: run.name, code: t.content, outputs, part, parts: 1, script, textId: env.runText, textKey: env.textKey ? JSON.stringify(env.textKey) : null, index: env.runIndex, lines: [t.map[0] + 1, t.map[1]], fence: t.markup };
+      env.runIndex += 1;
+      t.meta = { run: block, last };
       found.push(t.meta.run);
       i = last;
     }
@@ -826,6 +844,74 @@
       .parse(text || "", {})
       .filter((t) => t.meta && t.meta.run)
       .map((t) => t.meta.run);
+  }
+
+  // Rule 78: the text with the outputs of a run after the blocks that ran, each in place of every output that stood
+  // after it. Each write names a block by its index among the text's runnable blocks and gives the output blocks, as
+  // writeOutput writes them. A block in a quote or a list item gives each line it adds the marks of its own first line,
+  // and a fence the text never closed is closed first.
+  function putOutputs(text, writes) {
+    let rows = (text || "").split("\n");
+    const blocks = readRunBlocks(text);
+    for (const w of writes.slice().sort((a, b) => b.index - a.index)) {
+      const b = blocks[w.index];
+      if (!b) throw new Error(`the text holds no runnable block ${w.index + 1}`);
+      const first = rows[b.lines[0] - 1];
+      const mark = first.slice(0, first.indexOf(b.fence)).replace(/[^>\s]/g, " ");
+      const end = b.lines[1];
+      const closing = new RegExp(`^[ \\t>]*${b.fence[0] === "~" ? "~" : "`"}{${b.fence.length},}[ \\t]*$`);
+      const closed = end > b.lines[0] && closing.test(rows[end - 1]);
+      const last = b.outputs.length ? b.outputs[b.outputs.length - 1].lines[1] : end;
+      const put = closed ? [] : [mark + b.fence];
+      for (const block of w.outputs) put.push(mark.trimEnd(), ...splitLines(block).map((row) => (row ? mark + row : mark.trimEnd())));
+      rows = [...rows.slice(0, end), ...put, ...rows.slice(last)];
+    }
+    return rows.join("\n");
+  }
+
+  // Terminal control sequences, as the colours DuckDB's command line program prints in some cases even into a pipe.
+  const CONTROL = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])/g;
+  const withoutColours = (text) => (text || "").replace(CONTROL, "");
+
+  // Python's own modules, as sys.stdlib_module_names lists them, the private ones aside.
+  const PYTHONS_OWN = new Set(
+    "__future__ abc antigravity argparse array ast asyncio atexit base64 bdb binascii bisect builtins bz2 cProfile calendar cmath cmd code codecs codeop collections colorsys compileall concurrent configparser contextlib contextvars copy copyreg csv ctypes curses dataclasses datetime dbm decimal difflib dis doctest email encodings ensurepip enum errno faulthandler fcntl filecmp fileinput fnmatch fractions ftplib functools gc genericpath getopt getpass gettext glob graphlib grp gzip hashlib heapq hmac html http idlelib imaplib importlib inspect io ipaddress itertools json keyword linecache locale logging lzma mailbox marshal math mimetypes mmap modulefinder msvcrt multiprocessing netrc nt ntpath nturl2path numbers opcode operator optparse os pathlib pdb pickle pickletools pkgutil platform plistlib poplib posix posixpath pprint profile pstats pty pwd py_compile pyclbr pydoc pydoc_data pyexpat queue quopri random re readline reprlib resource rlcompleter runpy sched secrets select selectors shelve shlex shutil signal site smtplib socket socketserver sqlite3 sre_compile sre_constants sre_parse ssl stat statistics string stringprep struct subprocess symtable sys sysconfig syslog tabnanny tarfile tempfile termios textwrap this threading time timeit tkinter token tokenize tomllib trace traceback tracemalloc tty turtle turtledemo types typing unicodedata unittest urllib uuid venv warnings wave weakref webbrowser winreg winsound wsgiref xml xmlrpc zipapp zipfile zipimport zlib zoneinfo".split(" "),
+  );
+
+  // The modules a Python block imports, by their top name, in the order they come: none of Python's own and no
+  // relative import.
+  function imports(code) {
+    const found = [];
+    for (const row of splitLines(code || "")) {
+      const plain = /^\s*import\s+(.+)$/.exec(row);
+      const from = /^\s*from\s+([\w.]+)\s+import\b/.exec(row);
+      const names = plain ? plain[1].split(",").map((part) => part.trim().split(/\s+/)[0]) : from ? [from[1]] : [];
+      for (const name of names) {
+        const top = name.split(".")[0];
+        if (/^[A-Za-z_]\w*$/.test(top) && !PYTHONS_OWN.has(top) && !found.includes(top)) found.push(top);
+      }
+    }
+    return found;
+  }
+
+  // The index of the runnable block whose lines, its fences among them, hold the caret, or null.
+  function runBlockAt(text, caret) {
+    const line = (text || "").slice(0, caret).split("\n").length;
+    const found = readRunBlocks(text).find((b) => b.lines[0] <= line && line <= b.lines[1]);
+    return found ? found.index : null;
+  }
+
+  // An output block as the page reads it back.
+  function readWritten(block) {
+    const t = mdPlain.parse(block, {}).find((x) => x.type === "fence");
+    return readOutput(t.info, t.content);
+  }
+
+  // A runnable block's text, with a fence longer than any run of backticks in its code.
+  function runBlockText(kind, name, code) {
+    const body = code.endsWith("\n") ? code : `${code}\n`;
+    const fence = "`".repeat(Math.max(2, ...(body.match(/`+/g) || []).map((run) => run.length)) + 1);
+    return `${fence}${kind} run${name ? ` ${name}` : ""}\n${body}${fence}\n`;
   }
 
   // The page keeps what a reader chose on a block, its view, Table or Text, and an output shown in full, under a key
@@ -843,7 +929,6 @@
   }
 
   const KIND_WORDS = { python: "Python", sql: "SQL" };
-  const RUN_LATER = "Running comes with the server: this version of redline shows blocks and their outputs and runs none";
   const FOLD_LINES = 30;
   // A folded output or diff is built only as far as its fold shows, since the markup of thousands of rows is most of
   // what a redraw costs; Show all builds the rest.
@@ -965,19 +1050,20 @@
     return `<div class="${cls}" data-rl="output" data-form="${output.form}" data-as="${as}"${long ? ` data-fold="${open ? "open" : "shut"}"` : ""} data-run-key="${key}"${where}><div class="rl-out-head">${fieldsHtml(output, group)}<span class="grow"></span>${toggle}${copy}</div><div class="rl-out-body">${shown}</div>${long ? foldHtml("output-fold", count, open) : ""}</div>`;
   }
 
-  function inlineMarks(a, b) {
+  // The line one, marked where it differs from the line other it stands for.
+  function inlineMarks(one, other) {
     let p = 0;
-    while (p < a.length && p < b.length && a[p] === b[p]) p += 1;
+    while (p < one.length && p < other.length && one[p] === other[p]) p += 1;
     let q = 0;
-    while (q < a.length - p && q < b.length - p && a[a.length - 1 - q] === b[b.length - 1 - q]) q += 1;
-    const marked = (x) => `${escapeHtml(x.slice(0, p))}<mark${differs(true)}>${escapeHtml(x.slice(p, x.length - q))}</mark>${escapeHtml(x.slice(x.length - q))}`;
-    return [marked(a), marked(b)];
+    while (q < one.length - p && q < other.length - p && one[one.length - 1 - q] === other[other.length - 1 - q]) q += 1;
+    return `${escapeHtml(one.slice(0, p))}<mark${differs(true)}>${escapeHtml(one.slice(p, one.length - q))}</mark>${escapeHtml(one.slice(one.length - q))}`;
   }
 
-  function opsLines(ops) {
+  // The first most lines of a diff, built as far as they go.
+  function opsLines(ops, most) {
     const out = [];
     const line = (op, html) => `<div class="rl-diff-line" data-op="${op}">${html}</div>`;
-    for (let i = 0; i < ops.length; ) {
+    for (let i = 0; i < ops.length && out.length < most; ) {
       if (ops[i][0] !== "del") {
         out.push(line(ops[i][0], escapeHtml(ops[i][1])));
         i += 1;
@@ -987,11 +1073,13 @@
       while (j < ops.length && ops[j][0] === "del") j += 1;
       let k = j;
       while (k < ops.length && ops[k][0] === "add") k += 1;
-      const [dels, adds] = [ops.slice(i, j), ops.slice(j, k)];
       // Lines are marked within only where as many went as came, so that each one taken out has its own put in.
-      const pairs = dels.length === adds.length ? dels.map((d, n) => inlineMarks(d[1], adds[n][1])) : null;
-      dels.forEach((d, n) => out.push(line("del", pairs ? pairs[n][0] : escapeHtml(d[1]))));
-      adds.forEach((a, n) => out.push(line("add", pairs ? pairs[n][1] : escapeHtml(a[1]))));
+      const went = j - i;
+      const paired = went === k - j;
+      for (let n = i; n < k && out.length < most; n += 1) {
+        const [op, text] = ops[n];
+        out.push(line(op, paired ? inlineMarks(text, ops[op === "del" ? n + went : n - went][1]) : escapeHtml(text)));
+      }
       i = k;
     }
     return out;
@@ -1017,7 +1105,7 @@
     const views = segHtml("run-view", "output-view", "view", [["side", "Side by side"], ["stack", "One under another"], ["diff", "Diff"]], view);
     const head = `<div class="rl-cmp-head"><span class="rl-cmp-verdict${same ? " rl-same" : ""}" data-rl="output-verdict" data-same="${same}">${verdict}</span><span class="grow"></span>${views}</div>`;
     let body;
-    if (view === "diff") body = diffHtml(outs, texts, labels, `${key}:diff`);
+    if (view === "diff") body = diffHtml(outs, texts, labels, `${key}:diff`, lined ? ` data-ls="${outs[0].lines[0]}" data-le="${outs[outs.length - 1].lines[1]}"` : "");
     else {
       const sameEnd = (o) => failed(o) === failed(outs[0]) && stopped(o) === stopped(outs[0]);
       const marks = (o, i) => (i && o.text !== outs[0].text && sameEnd(o) ? outputMarks(outs[0].text, o.text, parts[0], parts[i]) : null);
@@ -1026,25 +1114,26 @@
     return `<div class="rl-outs" data-rl="outputs" data-view="${view}" data-run-key="${key}">${head}${body}</div>`;
   }
 
-  function diffHtml(outs, texts, labels, key) {
+  // The diff of the outputs, which takes the lines of them all, as they stand between the first and the last.
+  function diffHtml(outs, texts, labels, key, where) {
     const baseLines = comparableLines(outs[0].text);
     const compared = outs.slice(1).map((o, n) => {
       const twin = texts.slice(0, n + 1).indexOf(o.text);
-      if (twin >= 0) return { cap: `${labels[n + 1]}: the same as ${labels[twin]}`, lines: [] };
-      return { cap: `${labels[0]}, in lines with a minus, against ${labels[n + 1]}, in lines with a plus`, lines: opsLines(lineOps(baseLines, comparableLines(o.text))) };
+      if (twin >= 0) return { cap: `${labels[n + 1]}: the same as ${labels[twin]}`, ops: [] };
+      return { cap: `${labels[0]}, in lines with a minus, against ${labels[n + 1]}, in lines with a plus`, ops: lineOps(baseLines, comparableLines(o.text)) };
     });
-    const count = compared.reduce((sum, c) => sum + c.lines.length, 0);
+    const count = compared.reduce((sum, c) => sum + c.ops.length, 0);
     const long = count > FOLD_LINES;
     const open = long && runChoice(key, "fold") === "open";
     let left = long && !open ? FOLDED_LINES : Infinity;
     const shown = compared
       .map((c) => {
-        const lines = c.lines.slice(0, Math.max(0, left));
-        left -= c.lines.length;
+        const lines = opsLines(c.ops, Math.max(0, left));
+        left -= c.ops.length;
         return `<div class="rl-diff-cap">${escapeHtml(c.cap)}</div>${lines.length ? `<div class="rl-diff-lines">${lines.join("")}</div>` : ""}`;
       })
       .join("");
-    return `<div class="rl-cmp-diff" data-rl="output-diff"${long ? ` data-fold="${open ? "open" : "shut"}"` : ""} data-run-key="${key}"><div class="rl-diff-body">${shown}</div>${long ? foldHtml("diff-fold", count, open) : ""}</div>`;
+    return `<div class="rl-cmp-diff" data-rl="output-diff"${long ? ` data-fold="${open ? "open" : "shut"}"` : ""} data-run-key="${key}"${where}><div class="rl-diff-body">${shown}</div>${long ? foldHtml("diff-fold", count, open) : ""}</div>`;
   }
 
   function fileChipHtml(run) {
@@ -1058,16 +1147,33 @@
     return `<span class="rl-run-file" data-rl="run-file" title="${escapeHtml(what)}"><code>${escapeHtml(run.name)}</code>${parts}</span>`;
   }
 
-  // Rule 77: a runnable block's head says its kind, its file and part, and what its outputs ran on, and holds Run.
-  function runBlockHtml(run, where, codeWhere) {
-    const key = keyOf(JSON.stringify([run.kind, run.name, run.code, run.outputs.map((o) => [o.fields, o.text])]));
+  const blockKey = (run) => keyOf(JSON.stringify([run.kind, run.name, run.code, run.outputs.map((o) => [o.fields, o.text])]));
+
+  // Rule 78: what the page shows of running a block, its Run and what a run shows under the code, comes from the page,
+  // which knows its runs.
+  let runState = () => ({ go: `<span class="rl-run-go" data-rl="run-go"><button type="button" class="rl-run-btn" data-act="run-block" data-rl="run-block">${PLAY}Run</button></span>`, live: "" });
+  function keepRunState(state) {
+    runState = state;
+  }
+
+  // The outputs written after a block, drawn as the reader chose; lined gives each the lines it stands on.
+  const blockOutputsHtml = (run, lined) => (run.outputs.length ? outputsHtml(run, blockKey(run), lined) : "");
+
+  // Rule 77: a runnable block's head says its kind, its file and part, and what its outputs ran on, and holds Run. A
+  // block drawn with its lines has its code and each output on lines of their own, and the block itself takes the lines
+  // from its code to its last output.
+  function runBlockHtml(run, lined) {
+    const last = run.outputs.length ? run.outputs[run.outputs.length - 1].lines[1] : run.lines[1];
+    const where = lined ? ` data-ls="${run.lines[0]}" data-le="${last}"` : "";
+    const codeWhere = lined ? ` data-ls="${run.lines[0]}" data-le="${run.lines[1]}"` : "";
     const { groups } = compareOutputs(run.outputs.map((o) => o.text));
     const configs = run.outputs.map((o, i) => chipHtml(outputLabel(o), run.outputs.length > 1 ? groups.findIndex((g) => g.includes(i)) : null, "run-config")).join("");
-    const go = `<span class="rl-run-go" title="${RUN_LATER}"><button type="button" class="rl-run-btn" data-rl="run-block" disabled title="${RUN_LATER}">${PLAY}Run</button></span>`;
-    const head = `<div class="rl-run-head"><span class="rl-run-kind"><i></i>${KIND_WORDS[run.kind]}</span>${fileChipHtml(run)}${configs ? `<span class="rl-run-configs">${configs}</span>` : ""}<span class="grow"></span>${go}</div>`;
+    const state = runState(run);
+    const head = `<div class="rl-run-head"><span class="rl-run-kind"><i></i>${KIND_WORDS[run.kind]}</span>${fileChipHtml(run)}${configs ? `<span class="rl-run-configs">${configs}</span>` : ""}<span class="grow"></span>${state.go}</div>`;
     const code = `<div class="rl-run-src"${codeWhere}>${head}<pre class="rl-run-code"><code class="hljs language-${run.kind}">${codeFenceHtml(run.code, run.kind)}</code></pre></div>`;
     const named = run.name ? ` data-name="${escapeHtml(run.name)}" data-script="${escapeHtml(run.script)}"` : "";
-    return `<div class="rl-run rl-run-${run.kind}${run.parts > 1 ? " rl-run-parts" : ""}" data-rl="runnable" data-kind="${run.kind}"${named} data-part="${run.part}" data-parts="${run.parts}" data-text="${run.textId}"${where}>${code}${run.outputs.length ? outputsHtml(run, key, !!codeWhere) : ""}</div>\n`;
+    const placed = run.textKey ? ` data-text-key="${escapeHtml(run.textKey)}" data-index="${run.index}"` : "";
+    return `<div class="rl-run rl-run-${run.kind}${run.parts > 1 ? " rl-run-parts" : ""}" data-rl="runnable" data-kind="${run.kind}"${named} data-part="${run.part}" data-parts="${run.parts}" data-text="${run.textId}"${placed}${where}>${code}<div class="rl-run-live" data-rl="run-live">${state.live}</div>${blockOutputsHtml(run, lined)}</div>\n`;
   }
 
   function plainNote(meta) {
@@ -1099,9 +1205,9 @@
       const t = tokens[idx];
       const meta = t.meta || {};
       if (meta.output) return "";
-      // A block's own lines are its code block, and each output has its own. The block over all their lines takes what
-      // sits on a line none of them shows, as the lines of outputs in the diff.
-      if (meta.run) return runBlockHtml(meta.run, where(t) && ` data-ls="${t.attrGet("data-ls")}" data-le="${tokens[meta.last].attrGet("data-le")}"`, where(t));
+      // A block's own lines are its code block, and each output has its own, as the outputs in the diff together. The
+      // block over all their lines takes what sits on a line none of them shows.
+      if (meta.run) return runBlockHtml(meta.run, !!where(t));
       const lang = (t.info || "").trim().split(/\s+/)[0];
       const note = plainNote(meta);
       const noted = (html) => (note ? `<div class="rl-noted"${where(t)}><p class="rl-block-note" data-rl="block-note">${escapeHtml(note)}</p>${html("")}</div>\n` : html(where(t)));
@@ -1293,7 +1399,7 @@
   // The parts of a script are counted over the whole text, which a suggestion splits into pieces rendered apart.
   function renderBody(body, lines, opts) {
     const o = opts || {};
-    const env = { doc: o.doc, comment: true, newTab: o.newTab, runTotals: countParts(readRunBlocks(body)) };
+    const env = { doc: o.doc, comment: true, newTab: o.newTab, textKey: o.textKey, runTotals: countParts(readRunBlocks(body)) };
     return parseBody(body)
       .map((s) => {
         if (s.kind === "md") return mdPlain.render(s.text, env);
@@ -1458,5 +1564,15 @@
     differentCells,
     diffLines,
     keepRunChoices,
+    keepRunState,
+    blockOutputsHtml,
+    outputsHtml: (outputs, key) => outputsHtml({ outputs }, key, false),
+    putOutputs,
+    withoutColours,
+    imports,
+    runBlockAt,
+    readWritten,
+    runBlockText,
+    keyOf,
   };
 })();

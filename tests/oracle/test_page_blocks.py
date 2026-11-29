@@ -1,6 +1,6 @@
 """Rules 69 to 71 and 77 in the page: which blocks run, which blocks are one script, how an output block is read and
-written, and how a runnable block and its outputs are shown wherever the page renders Markdown. Nothing runs in this
-release: Run is there and disabled, and no test starts DuckDB."""
+written, and how a runnable block and its outputs are shown wherever the page renders Markdown. Run is on every
+runnable block; what it does is in test_page_runs.py, and no test here starts DuckDB."""
 
 import re
 import time
@@ -16,7 +16,6 @@ expect.set_options(timeout=10_000)
 
 F = "-" * 3
 WIDTH, HEIGHT = 1500, 950
-RUN_TIP = re.compile(r"Running comes with the server")
 V156 = "duckdb: 1.5.6 (069cc9f9b5)"
 V201 = "duckdb: 2.0.1 (8d78114e90)"
 EPIC_PATH = "plan/demo.epic.md"
@@ -141,8 +140,7 @@ def test_only_blocks_marked_run_are_runnable(marked, server, page):
         run = scope.locator("[data-rl=run-block]")
         expect(run).to_have_count(2)
         for n in range(2):
-            expect(run.nth(n)).to_be_disabled()
-            expect(run.nth(n)).to_have_attribute("title", RUN_TIP)
+            expect(run.nth(n)).to_be_enabled()
         expect(scope.locator("pre.rl-code code.language-sql")).to_have_count(1)
         expect(scope.locator("pre.rl-code code.language-python")).to_have_count(1)
         expect(scope.locator("pre.rl-code", has_text="duckdb: 2.0.1")).to_have_count(0)
@@ -374,8 +372,7 @@ def test_a_block_shows_its_file_and_its_parts(repo, redline, server, note, page)
     expect(two.locator("[data-rl=run-config]")).to_have_count(0)
     expect(three.locator("[data-rl=run-config]")).to_have_text(["1.5.6"])
     for b in (one, prices, two, unnamed, three):
-        expect(b.locator("[data-rl=run-block]")).to_be_disabled()
-        expect(b.locator("[data-rl=run-block]")).to_have_attribute("title", RUN_TIP)
+        expect(b.locator("[data-rl=run-block]")).to_be_enabled()
 
     expect(one.locator("[data-rl=part-before]")).to_be_disabled()
     expect(three.locator("[data-rl=part-after]")).to_be_disabled()
@@ -578,8 +575,11 @@ def test_a_long_output_is_folded(repo, redline, server, note, page):
     wide = message(page, "Wide and long.").locator("[data-rl=output]")
     expect(wide.locator("[data-rl=output-fold]")).to_have_count(1)
     assert cut(wide)
-    sideways = wide.locator(".rl-out-body").evaluate("(el) => { el.scrollLeft = 80; return [el.scrollWidth > el.clientWidth, el.scrollLeft]; }")
-    assert sideways[0] and sideways[1] > 0
+    sideways = wide.locator(".rl-out-body")
+    sideways.hover()
+    page.mouse.wheel(80, 0)
+    until(lambda: sideways.evaluate("(el) => el.scrollLeft") > 0)
+    assert sideways.evaluate("(el) => el.scrollWidth > el.clientWidth")
 
     compared = message(page, "A thousand prices.").locator("[data-rl=outputs]")
     compared.locator("[data-rl=output-view][data-view=diff]").click()
@@ -726,3 +726,166 @@ def test_a_long_diff_marks_only_what_changed(repo, redline, server, note, page):
     shown.locator("[data-rl=output-fold]").click()
     expect(shown.locator("[data-rl=output-table] tbody tr")).to_have_count(1500)
     expect(shown.locator("[data-rl=output-table] [data-rl=differs]")).to_have_count(649)
+
+
+def test_a_diff_finds_a_short_difference_in_long_texts_whatever_their_lines(repo, redline, server, note, page):
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    review(page, server, repo)
+    same = ["same"] * 800
+    one, other = cases.lines("first", *same, "last"), cases.lines("FIRST", *same, "LAST")
+    tables = cases.many_rows(["first", *same, "last"]), cases.many_rows(["FIRST", *same, "LAST"])
+    # A run keeps 64 KiB of each part: lines that repeat with a few changed among them, texts that share no line, and
+    # texts that share every line in another order.
+    rows = [f"row{n % 7}" for n in range(16400)]
+    changed = {n * 1500 for n in range(10)}
+    few = cases.lines(*rows), cases.lines(*(f"x{n}" if n in changed else row for n, row in enumerate(rows)))
+    apart = cases.lines(*(["a"] * 16000)), cases.lines(*(["b"] * 16000))
+    turned = cases.lines(*(f"{n:05d}" for n in range(9000))), cases.lines(*(f"{n:05d}" for n in reversed(range(9000))))
+
+    ops = core(page, "return R.diffLines(args[0], args[1]);", one, other)
+    cells = core(page, "return R.differentCells(R.readBox(args[0]), R.readBox(args[1])).rows.map((row) => row.map(Number).join(''));", *tables)
+    timed = core(page, "return args[0].map(([a, b]) => { const start = performance.now(); const ops = R.diffLines(a, b); return [performance.now() - start, ops.filter(([op]) => op === 'same').length, ops.length]; });", [few, apart, turned])
+
+    assert ops == [["del", "first"], ["add", "FIRST"], *[["same", "same"]] * 800, ["del", "last"], ["add", "LAST"]]
+    assert [n for n, row in enumerate(cells) if row != "0"] == [0, 801]
+    assert len(few[0]) > 64 * 1024 and timed[0][1:] == [16400 - 10, 16400 + 10]
+    assert timed[1][1:] == [0, 32000]
+    assert timed[2][2] == 18000 - timed[2][1]
+    assert [ms for ms, _, _ in timed if ms >= 5000] == []
+
+
+def test_the_diff_view_and_the_split_keep_the_lines_of_each_output(repo, redline, server, note, page):
+    doc = "\n".join(["# Lines\n", FILLER + "\n", sql("SELECT round(2.675, 2);", output(cases.ROUNDED_156, V156), output(cases.ROUNDED_201, V201)), FILLER + "\n"])
+    g.commit_files(repo.worktree, {"parts.md": doc}, "Add a block with two outputs between long paragraphs")
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    first = lines_of(doc, "```output v1", "```")
+    second = lines_of(doc, "```output v1", "```", first[1])
+    server.new_thread(repo.name, 1, path="parts.md", side="new", lines=(second[0] + 1, second[0] + 1), commit=g.head(repo.worktree), body="On the second output.")
+    review(page, server, repo, "files")
+
+    card = shown_file(page, "parts.md", "split")
+    rendered = card.locator("[data-rl=split-rendered]")
+    badge = card.locator("[data-rl=split-badge]")
+    later = runnable(rendered).locator("[data-rl=output]").nth(1)
+    expect(badge).to_have_count(1)
+    later.scroll_into_view_if_needed()
+    until(lambda: abs(top(badge) - top(later)) <= 4)
+
+    compared = runnable(rendered).locator("[data-rl=outputs]")
+    compared.locator("[data-rl=output-view][data-view=diff]").click()
+    diff = compared.locator("[data-rl=output-diff]")
+    expect(diff).to_have_attribute("data-ls", str(first[0]))
+    expect(diff).to_have_attribute("data-le", str(second[1]))
+    until(lambda: abs(top(badge) - top(diff)) <= 4)
+    source = card.locator("[data-rl=split-source]")
+    source.evaluate("(pane, line) => { const row = pane.querySelector(`tr[data-new='${line}']`); pane.scrollTop += row.getBoundingClientRect().top - pane.getBoundingClientRect().top; }", first[0])
+    until(lambda: abs(top(diff) - top(rendered)) <= 3)
+
+    card.locator("[data-rl=view][data-view=rendered]").click()
+    shown = runnable(card.locator(".ren-inner")).locator("[data-rl=output-diff]")
+    shown.hover()
+    plus = card.locator(".hovertool [data-act=block-comment]")
+    expect(plus).to_be_visible()
+    assert (plus.get_attribute("data-from"), plus.get_attribute("data-to")) == (str(first[0]), str(second[1]))
+
+
+def top(locator) -> float:
+    """How far down the view the element starts, or not a number while it is being drawn again."""
+    found = locator.bounding_box()
+    return found["y"] if found else float("nan")
+
+
+def kept(locator) -> bool:
+    """Whether the element is the one marked before, and not one drawn again in its place."""
+    return locator.evaluate("(el) => el.dataset.keptMark === 'kept'")
+
+
+def mark(locator) -> None:
+    locator.evaluate("(el) => { el.dataset.keptMark = 'kept'; }")
+
+
+LONG_DOC = "\n".join(
+    [
+        "# Long\n",
+        FILLER + "\n",
+        sql("SELECT round(2.675, 2);", output(cases.ROUNDED_156, V156), output(cases.ROUNDED_201, V201)),
+        FILLER + "\n",
+        sql("SELECT (i + 0.5) / 100 AS price, round(price, 2) AS cents FROM range(1000) t(i);", output(cases.PRICES_156, V156)),
+        FILLER + "\n",
+    ]
+)
+
+
+def test_choosing_a_view_draws_only_the_block_again(repo, redline, server, note, page):
+    g.commit_files(repo.worktree, {"long.md": LONG_DOC}, "Add a long file")
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    review(page, server, repo, "files")
+
+    card = shown_file(page, "long.md", "rendered")
+    inner = card.locator(".ren-inner")
+    mark(inner)
+    blocks = runnable(inner)
+    blocks.nth(0).locator("[data-rl=output-view][data-view=diff]").click()
+    expect(blocks.nth(0).locator("[data-rl=output-diff]")).to_be_visible()
+    blocks.nth(1).locator("[data-rl=output-fold]").click()
+    expect(blocks.nth(1).locator("[data-rl=output-fold]")).to_have_text("Show less")
+    blocks.nth(1).locator("[data-rl=output-as][data-as=text]").click()
+    expect(blocks.nth(1).locator("[data-rl=output-text]")).to_be_visible()
+    assert kept(inner)
+
+    card.locator("[data-rl=edit-file]").click()
+    preview = page.locator("[data-rl=editor] .de-preview")
+    shown = runnable(preview).nth(0)
+    shown.locator("[data-rl=outputs]").scroll_into_view_if_needed()
+    mark(preview)
+    before = preview.evaluate("(el) => el.scrollTop")
+    assert before > 0
+    shown.locator("[data-rl=output-view][data-view=stack]").click()
+    expect(shown.locator("[data-rl=outputs]")).to_have_attribute("data-view", "stack")
+    shown.locator("[data-rl=output]").nth(1).locator("[data-rl=output-as][data-as=text]").click()
+    expect(shown.locator("[data-rl=output-text]")).to_have_count(1)
+    assert kept(preview) and preview.evaluate("(el) => el.scrollTop") == before
+    page.locator("[data-act=modal-close]").first.click()
+
+    review(page, server, repo)
+    page.locator('textarea.cmp-text[data-key="conv"]').fill(LONG_DOC)
+    page.locator('[data-act=cmp-tab][data-key="conv"][data-tab=preview]').click()
+    composer = page.locator('[data-rl=composer][data-key="conv"]')
+    written = runnable(composer).nth(0)
+    written.locator("[data-rl=outputs]").scroll_into_view_if_needed()
+    mark(composer)
+    where = top(written)
+    written.locator("[data-rl=output-view][data-view=diff]").click()
+    expect(written.locator("[data-rl=output-diff]")).to_be_visible()
+    assert kept(composer) and abs(top(written) - where) <= 1
+
+
+def test_a_folded_diff_builds_only_what_it_shows(repo, redline, server, note, page):
+    # A line more on one side pairs no line with another, so that each is escaped whole.
+    hidden = [f"hidden {n}" for n in range(400)]
+    one, other = cases.lines("shown a", *hidden), cases.lines("shown b", *(f"{line} zq" for line in hidden), "hidden more zq")
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    conversation(repo, redline, note, "Folded.\n\n" + sql("SELECT 1;", output(one, V156), output(other, V201)))
+    review(page, server, repo)
+    compared = message(page, "Folded.").locator("[data-rl=outputs]")
+    expect(compared).to_have_attribute("data-view", "side")
+    count = """() => {
+      const replace = String.prototype.replace;
+      window.builtHidden = 0;
+      String.prototype.replace = function (...args) {
+        const text = String(this);
+        if (text.startsWith("hidden") && text.endsWith("zq")) window.builtHidden += 1;
+        return replace.apply(this, args);
+      };
+    }"""
+    page.evaluate(count)
+
+    compared.locator("[data-rl=output-view][data-view=diff]").click()
+    fold = compared.locator("[data-rl=diff-fold]")
+    expect(fold).to_have_text(re.compile(r"^Show all \d+ lines$"))
+    expect(compared.locator("[data-rl=output-diff] .rl-diff-line")).to_have_count(30)
+    assert page.evaluate("() => window.builtHidden") == 0
+
+    fold.click()
+    expect(fold).to_have_text("Show less")
+    assert page.evaluate("() => window.builtHidden") > 0

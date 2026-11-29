@@ -134,6 +134,8 @@
     lines: svg('<path d="M2.5 4h11M2.5 8h11M2.5 12h11"/>', 18),
     enlarge: svg('<path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/>', 14),
     link: svg('<path d="M6.5 9.5l3-3"/><path d="M7.5 4.5l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M8.5 11.5l-1 1A2.5 2.5 0 0 1 4 9l1-1"/>', 13),
+    play: svg('<path d="M5 3.5v9l7-4.5z" fill="currentColor"/>', 14),
+    eye: svg('<path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/>', 14),
   };
   const LOGO = '<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><rect width="22" height="22" rx="6" fill="#1f2328"/><path d="M6 7.5h10M6 14.5h7" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/><path d="M6 11h10" stroke="#ff6b6b" stroke-width="1.7" stroke-linecap="round"/></svg>';
 
@@ -516,7 +518,7 @@
   const copyLinkHtml = (id) => `<button type="button" class="th-copy" data-act="copy-thread-link" data-rl="copy-thread-link" data-thread="${esc(id)}" title="Copy the address of this thread">${I.link}Copy link</button>`;
 
   function msgHtml(m, o) {
-    const body = R.renderBody(m.body, o.lines || [], { canApply: o.canApply, applied: o.applied, doc: o.doc });
+    const body = R.renderBody(m.body, o.lines || [], { canApply: o.canApply, applied: o.applied, doc: o.doc, textKey: o.textKey });
     const mi = o.index == null ? "" : ` data-mi="${o.index}"`;
     const mark = o.fresh ? '<span class="lbl lbl-new" data-rl="message-new">New</span>' : "";
     const marked = o.number ? addressed(o.thread, o.number) : "";
@@ -581,14 +583,14 @@
         if (e.type !== "message") return ["resolve", "reopen", "apply"].includes(e.type) ? stateEventHtml(e) : "";
         index += 1;
         const state = applyState(t, index, e.body);
-        return msgHtml(e, { lines, index, canApply: state === "open", applied: state === "applied", doc: docOf(t.anchor), fresh: fresh.has(i), thread: t.id, number: numbers.get(i) });
+        return msgHtml(e, { lines, index, canApply: state === "open", applied: state === "applied", doc: docOf(t.anchor), fresh: fresh.has(i), thread: t.id, number: numbers.get(i), textKey: ["msg", t.id, i] });
       })
       .join("");
     const drafted = replies
       .map((d) => {
         const c = S.comp.get(`draft:${d.id}`);
         if (c) return `<div class="msg-edit">${composerHtml(c)}</div>`;
-        return msgHtml(mine({ body: d.body }), { lines, draft: true, tools: draftTools(d.id), doc: docOf(t.anchor) });
+        return msgHtml(mine({ body: d.body }), { lines, draft: true, tools: draftTools(d.id), doc: docOf(t.anchor), textKey: ["draft", d.id] });
       })
       .join("");
     const pendingWhat = (d) => (d.kind === "apply" ? `Applies the suggestion of message ${d.message + 1} as a pending edit` : `${d.kind === "resolve" ? "Resolves" : "Reopens"} the thread`);
@@ -618,7 +620,7 @@
     const note = d.position ? "New thread, held until you post" : `New thread on ${lineWords(d.anchor.startLine, d.anchor.endLine)} at <code>${esc(short(d.anchor.commit))}</code>, which have changed since`;
     const head = `<div class="th-head static"><span class="th-loc">${locLabel(d.anchor.side, at.startLine, at.endLine)}</span><span class="lbl lbl-draft">Draft</span><span class="th-note">${note}</span></div>`;
     const lines = draftContext(d).lines;
-    const body = c ? `<div class="msg-edit">${composerHtml(c)}</div>` : `<div class="th-msgs">${msgHtml(mine({ body: d.body }), { lines, draft: true, tools: draftTools(d.id), doc: docOf(d.anchor) })}</div>`;
+    const body = c ? `<div class="msg-edit">${composerHtml(c)}</div>` : `<div class="th-msgs">${msgHtml(mine({ body: d.body }), { lines, draft: true, tools: draftTools(d.id), doc: docOf(d.anchor), textKey: ["draft", d.id] })}</div>`;
     return `<div class="thread draft" data-rl="draft" data-draft="${esc(d.id)}" data-nav-thread>${head}${body}</div>`;
   }
 
@@ -670,7 +672,7 @@
     const suggest = suggestLines(c) ? `<button type="button" class="btn xs ghost" data-act="cmp-suggest" data-key="${k}" title="Insert a suggestion block with the anchored lines">${I.suggest}Suggest change</button>` : "";
     const ctx = c.kind === "comment" ? quoteHtml(c) : "";
     const rows = Math.min(Math.max(c.text.split("\n").length + 1, c.kind === "summary" ? 4 : 5), 16);
-    const preview = c.text.trim() ? R.renderBody(c.text, suggestLines(c) || [], { doc: commentDoc(c), newTab: true }) : '<p class="muted">Nothing to preview.</p>';
+    const preview = c.text.trim() ? R.renderBody(c.text, suggestLines(c) || [], { doc: commentDoc(c), newTab: true, textKey: ["comp", c.key] }) : '<p class="muted">Nothing to preview.</p>';
     const area = c.tab === "preview" ? `<div class="cmp-preview prose">${preview}</div>` : `<textarea class="cmp-text" data-key="${k}" rows="${rows}" placeholder="${placeholderFor(c)}">${esc(c.text)}</textarea>`;
     const cancel = `<button type="button" class="btn" data-act="cmp-cancel" data-key="${k}"${c.key === "conv" && !c.text ? " hidden" : ""}>${c.key === "conv" ? "Clear" : "Cancel"}</button>`;
     const foot =
@@ -678,7 +680,10 @@
         ? ""
         : `<div class="cmp-foot"><span class="cmp-hint">${hintFor(c)}</span><span class="grow"></span>${cancel}<button type="button" class="btn primary" data-act="cmp-submit" data-rl="composer-submit" data-key="${k}"${canSubmit(c) ? "" : " disabled"}>${submitLabel(c)}</button></div>`;
     const scratch = modeNow() === "scratch" || c.kind === "draft" ? " scratch" : "";
-    return `<div class="composer kind-${c.kind}${scratch}" data-rl="composer" data-key="${k}"><div class="cmp-tabs">${tab("write", "Write")}${tab("preview", "Preview")}<span class="grow"></span>${suggest}</div>${ctx}${area}${foot}</div>`;
+    const block = (kind, label) => `<button type="button" class="btn xs ghost" data-act="cmp-block" data-kind="${kind}" data-key="${k}" data-rl="insert-${kind}" title="Put an empty ${label} block that runs into the text; Shift Enter in it runs it">${I.plus}${label}</button>`;
+    const blocks = `<span class="cmp-blocks"><span class="muted">Code that runs:</span>${block("sql", "SQL")}${block("python", "Python")}</span>`;
+    const strip = c.tab === "write" ? `<div class="rl-run-strip" data-rl="run-strip" data-key="${k}">${stripHtml(c.key)}</div>` : "";
+    return `<div class="composer kind-${c.kind}${scratch}" data-rl="composer" data-key="${k}"><div class="cmp-tabs">${tab("write", "Write")}${tab("preview", "Preview")}<span class="grow"></span>${blocks}${suggest}</div>${ctx}${area}${strip}${foot}</div>`;
   }
 
   const canSubmit = (c) => !c.sending && !!c.text.trim() && !(finished() && c.kind === "comment");
@@ -1059,7 +1064,7 @@
   function mountMarkdown(inner, text, place, rows, split) {
     if (inner._ro) inner._ro.disconnect();
     inner.innerHTML = '<div class="gutter"></div>';
-    const root = R.renderMarkdown(text, place);
+    const root = R.renderMarkdown(text, place, { textKey: place == null ? ["desc"] : ["file", place] });
     root.dataset.place = place == null ? "" : place;
     inner.appendChild(root);
     if (rows) {
@@ -1067,18 +1072,25 @@
       if (!split) for (const el of root.querySelectorAll(".rl-block-added, .rl-block-changed")) el.setAttribute("data-nav-change", "");
     }
     const items = itemsFor(place).filter((it) => !split || it.kind !== "composer");
-    const groups = new Map();
-    const loose = [];
-    for (const it of items) {
-      const found = it.at && R.blockForLine(root, renderedLine(it.at, rows));
-      const block = found && (found.closest("[data-rl=runnable]") || found);
-      if (!block) {
-        loose.push(it);
-        continue;
+    // A badge stands by the part of a runnable block its lines are on, its code or an output, while threads placed in
+    // the text follow the whole block. Badges are grouped as the blocks stand when they are laid out, since a block's
+    // outputs can be drawn again in another view.
+    const grouped = () => {
+      const found = new Map();
+      const away = [];
+      for (const it of items) {
+        const at = it.at && R.blockForLine(root, renderedLine(it.at, rows));
+        const block = at && (split ? at : at.closest("[data-rl=runnable]") || at);
+        if (!block) {
+          away.push(it);
+          continue;
+        }
+        if (!found.has(block)) found.set(block, []);
+        found.get(block).push(it);
       }
-      if (!groups.has(block)) groups.set(block, []);
-      groups.get(block).push(it);
-    }
+      return { groups: found, loose: away };
+    };
+    const { groups, loose } = grouped();
     if (!split) {
       for (const [block, list] of groups) placeAfter(block, list.map(itemHtml).join(""));
       if (loose.length) root.insertAdjacentHTML("afterbegin", `<div class="flow-items">${looseHtml(loose, "On lines that have changed since", "changed-since")}</div>`);
@@ -1106,7 +1118,8 @@
       tool.classList.add("show");
     });
     inner.addEventListener("mouseleave", () => tool.classList.remove("show"));
-    const layout = () => layoutGutter(inner, root, split ? groups : null);
+    const layout = () => layoutGutter(inner, root, split ? grouped().groups : null);
+    inner._layout = layout;
     layout();
     renderMermaid(root).then(layout);
     inner._ro = new ResizeObserver(layout);
@@ -1489,12 +1502,12 @@
 
   // Rendered with its source lines and a place of its own, so that a refresh keeps the text read in it in place.
   function draftPreview(d) {
-    const md = R.renderMarkdown(d.text);
+    const md = R.renderMarkdown(d.text, undefined, { textKey: ["desc-draft", d.id] });
     md.dataset.place = `draft:${d.id}`;
     return md.outerHTML;
   }
 
-  const editorPreview = (c) => (c.text.trim() ? `<div class="rl-md">${R.renderMarkdownPlain(c.text, c.path, { newTab: true })}</div>` : '<p class="muted">Nothing to preview.</p>');
+  const editorPreview = (c) => (c.text.trim() ? `<div class="rl-md">${R.renderMarkdownPlain(c.text, c.path, { newTab: true, textKey: ["comp", c.key] })}</div>` : '<p class="muted">Nothing to preview.</p>');
 
   // An editor replaces a whole text: a file of the branch, at the commit it was opened on, or the description.
   function editorHtml(c) {
@@ -1528,7 +1541,7 @@
     if (b.error) return `<p class="notice fail">${esc(b.error)}</p>`;
     if (!b.data) return '<p class="muted">Loading the file.</p>';
     if (b.data.text == null) return '<p class="muted">Binary file, not shown.</p>';
-    if (b.data.language === "markdown") return `<div class="rl-md">${R.renderMarkdownPlain(b.data.text, b.path, { newTab: true })}</div>`;
+    if (b.data.language === "markdown") return `<div class="rl-md">${R.renderMarkdownPlain(b.data.text, b.path, { newTab: true, textKey: ["blob", b.path] })}</div>`;
     return `<div class="rl-md"><pre class="rl-code"><code class="hljs">${R.highlightLines(b.data.text, b.data.language).join("\n")}</code></pre></div>`;
   }
 
@@ -1566,13 +1579,13 @@
     const keep = o.keep ? ` data-keep="${esc(o.keep)}"` : "";
     const mark = o.fresh ? '<span class="lbl lbl-new" data-rl="message-new">New</span>' : "";
     const marked = o.number ? addressed(CONVERSATION, o.number) : "";
-    return `<div class="tl-item ${isReviewer(m) ? "human" : "agent"}${o.draft ? " pending" : ""}${o.fresh ? " fresh" : ""}${marked}"${keep} data-rl="message"${numberAttrs(o)}>${avatar(m, "lg")}<div class="tl-card"><div class="tl-head"><span class="who">${esc(m.author)}</span>${throughTag(m)}${agentTag(m)}<span class="muted">commented</span>${whenHtml(m, Object.assign({ thread: CONVERSATION }, o))}${mark}${o.tools || ""}</div><div class="tl-body prose">${R.renderBody(m.body, [], {})}</div></div></div>`;
+    return `<div class="tl-item ${isReviewer(m) ? "human" : "agent"}${o.draft ? " pending" : ""}${o.fresh ? " fresh" : ""}${marked}"${keep} data-rl="message"${numberAttrs(o)}>${avatar(m, "lg")}<div class="tl-card"><div class="tl-head"><span class="who">${esc(m.author)}</span>${throughTag(m)}${agentTag(m)}<span class="muted">commented</span>${whenHtml(m, Object.assign({ thread: CONVERSATION }, o))}${mark}${o.tools || ""}</div><div class="tl-body prose">${R.renderBody(m.body, [], { textKey: o.textKey })}</div></div></div>`;
   }
 
-  function verdictHtml(e, keep, number) {
+  function verdictHtml(e, keep, number, i) {
     const ok = e.verdict === "approve";
     const ev = `<div class="tl-event" data-keep="${keep}"><span class="ev-ic${ok ? " ok" : ""}">${ok ? I.check : I.comment}</span><span><b>${esc(e.author)}</b> ${ok ? "approved these changes" : "reviewed"}</span><time title="${esc(fmtDate(e.at))}">${R.relTime(e.at)}</time></div>`;
-    return ev + (e.summary ? tlMsgHtml({ author: e.author, role: e.role, at: e.at, body: e.summary }, { keep: `${keep}s`, number }) : "");
+    return ev + (e.summary ? tlMsgHtml({ author: e.author, role: e.role, at: e.at, body: e.summary }, { keep: `${keep}s`, number, textKey: ["msg", CONVERSATION, i] }) : "");
   }
 
   function baseEventHtml(e, keep) {
@@ -1590,17 +1603,17 @@
 
   function convHtml() {
     const t = threadById(CONVERSATION);
-    const shown = { message: (e, k, fresh, number) => tlMsgHtml(e, { keep: k, fresh, number }), verdict: (e, k, fresh, number) => verdictHtml(e, k, number), base: baseEventHtml, project: projectEventHtml, ready: readyEventHtml };
+    const shown = { message: (e, k, fresh, number, i) => tlMsgHtml(e, { keep: k, fresh, number, textKey: ["msg", CONVERSATION, i] }), verdict: (e, k, fresh, number, i) => verdictHtml(e, k, number, i), base: baseEventHtml, project: projectEventHtml, ready: readyEventHtml };
     const fresh = t ? freshIn(t) : new Set();
     const numbers = messageNumbers(t);
     const first = Math.min(...Array.from(fresh).filter((i) => shown[t.events[i].type]));
     const mark = `<div class="new-div tl-news">${newDot}${esc(newSince())}</div>`;
-    const items = (t ? t.events : []).map((e, i) => (i === first ? mark : "") + (shown[e.type] ? shown[e.type](e, `m${i}`, fresh.has(i), numbers.get(i)) : "")).join("");
+    const items = (t ? t.events : []).map((e, i) => (i === first ? mark : "") + (shown[e.type] ? shown[e.type](e, `m${i}`, fresh.has(i), numbers.get(i), i) : "")).join("");
     const drafts = draftsOn(CONVERSATION, ["reply"])
       .map((d) => {
         const c = S.comp.get(`draft:${d.id}`);
         if (c) return `<div class="tl-item human pending">${avatar(mine({}), "lg")}<div>${composerHtml(c)}</div></div>`;
-        return tlMsgHtml(mine({ body: d.body }), { draft: true, tools: draftTools(d.id), keep: `d${d.id}` });
+        return tlMsgHtml(mine({ body: d.body }), { draft: true, tools: draftTools(d.id), keep: `d${d.id}`, textKey: ["draft", d.id] });
       })
       .join("");
     const c = composer("conv", { kind: "conv", thread: CONVERSATION });
@@ -1662,7 +1675,7 @@
         : "";
     const open = S.noteOpen.has(n.id);
     const more = `<button type="button" class="link nt-more" data-act="note-more" data-rl="note-more" data-id="${esc(n.id)}"${open ? "" : " hidden"}>${open ? "Show less" : "Show all"}</button>`;
-    return `<article class="nt-card" data-rl="note" data-note="${esc(n.id)}"><div class="nt-body prose${open ? "" : " clamp"}">${R.renderBody(n.text, [], {})}</div>${more}<footer class="nt-foot">${by}<span class="grow"></span>${tools}</footer>${confirm}</article>`;
+    return `<article class="nt-card" data-rl="note" data-note="${esc(n.id)}"><div class="nt-body prose${open ? "" : " clamp"}">${R.renderBody(n.text, [], { textKey: ["note", n.id] })}</div>${more}<footer class="nt-foot">${by}<span class="grow"></span>${tools}</footer>${confirm}</article>`;
   }
 
   // A folded note shows Show all only when its text runs past the fold, measured again as its images load.
@@ -1678,7 +1691,7 @@
   function noteModalHtml() {
     const ed = S.noteEdit;
     const title = ed.id ? "Change the note" : "New note";
-    const preview = ed.text.trim() ? R.renderBody(ed.text, [], { newTab: true }) : '<p class="muted">Nothing to preview.</p>';
+    const preview = ed.text.trim() ? R.renderBody(ed.text, [], { newTab: true, textKey: ["note-edit"] }) : '<p class="muted">Nothing to preview.</p>';
     const error = ed.error ? `<p class="notice fail ne-error" data-rl="note-error">${esc(ed.error)}</p>` : "";
     const head = `<div class="ne-head"><span class="nt-ic">${I.note}</span><b>${title}</b><span class="muted">on review ${esc(S.repo)}/${S.number}</span><span class="grow"></span><button type="button" class="icon-btn" data-act="modal-close" title="Close without saving">${I.x}</button></div>`;
     const area = `<textarea class="cmp-text mono ne-text" data-rl="note-text" spellcheck="false" placeholder="A fact about the review: a link, where the work went, what it waits for."${ed.sending ? " disabled" : ""}>${esc(ed.text)}</textarea>`;
@@ -1691,7 +1704,7 @@
 
   function syncNoteEditor() {
     const preview = document.querySelector("[data-rl=note-preview]");
-    if (preview) preview.innerHTML = S.noteEdit.text.trim() ? R.renderBody(S.noteEdit.text, [], { newTab: true }) : '<p class="muted">Nothing to preview.</p>';
+    if (preview) preview.innerHTML = S.noteEdit.text.trim() ? R.renderBody(S.noteEdit.text, [], { newTab: true, textKey: ["note-edit"] }) : '<p class="muted">Nothing to preview.</p>';
     const save = document.querySelector("[data-rl=note-save]");
     if (save) save.disabled = !canSaveNote();
   }
@@ -1910,7 +1923,9 @@
     // The poll redraws the overlay, which would otherwise put the reader of a dialog back at its top.
     const kept = S.modal && ov._modal === S.modal && ov._blob === S.blob && ov.querySelector(".modal-body");
     const top = kept ? kept.scrollTop : 0;
-    ov.innerHTML = S.modal === "post" ? postModalHtml() : S.modal === "base" ? baseModalHtml() : S.modal === "done" ? doneModalHtml() : S.modal === "note" ? noteModalHtml() : S.modal === "blob" ? blobModalHtml() : S.modal === "link" ? linkModalHtml() : S.modal === "tasks" && S.tdialog ? taskDialogHtml() : c ? fileModalHtml(c) : "";
+    const runs = { "run-pick": () => RUN.pick && pickerHtml(), "run-spec": () => RUN.spec && specHtml(), "run-trust": () => RUN.ask && trustHtml(), "run-key": () => RUN.keyAsk && keyHtml() };
+    const run = runs[S.modal] ? runs[S.modal]() : null;
+    ov.innerHTML = run ? run : S.modal === "post" ? postModalHtml() : S.modal === "base" ? baseModalHtml() : S.modal === "done" ? doneModalHtml() : S.modal === "note" ? noteModalHtml() : S.modal === "blob" ? blobModalHtml() : S.modal === "link" ? linkModalHtml() : S.modal === "tasks" && S.tdialog ? taskDialogHtml() : c ? fileModalHtml(c) : "";
     ov._modal = S.modal;
     ov._blob = S.blob;
     if (S.modal === "blob") renderMermaid(ov);
@@ -2015,7 +2030,7 @@
 
   // The Tasks tab's fields that hold what is typed only in the page, so a redraw gives it back to them.
   const TYPED = ["add-task", "pr-input", "wait-find"];
-  const FIELDS = "[data-rl=link-field], [data-rl=project-input], [data-rl=base-input], [data-rl=note-text], [data-rl=new-title], [data-rl=new-path], [data-rl=new-project], [data-rl=summary-text], [data-rl=add-task], [data-rl=pr-input], [data-rl=wait-find]";
+  const FIELDS = "[data-rl=link-field], [data-rl=project-input], [data-rl=base-input], [data-rl=note-text], [data-rl=new-title], [data-rl=new-path], [data-rl=new-project], [data-rl=summary-text], [data-rl=add-task], [data-rl=pr-input], [data-rl=wait-find], [data-rl=run-version], [data-rl=spec-name], [data-rl=spec-python], [data-rl=spec-requirements], [data-rl=key-input]";
   function keepField() {
     const el = document.activeElement;
     if (!el || !el.matches(FIELDS)) return () => {};
@@ -2785,12 +2800,967 @@
   }
 
   // Only the view that shows is built, and of a folded output only what its fold shows, so another view or the whole
-  // output is drawn by drawing again what holds the block: its file's card, or the review.
+  // output draws the block's outputs again, or what a run of it shows, and nothing else of the page.
   function chooseRun(el, what, value) {
     rememberRun(el.dataset.runKey, what, value);
-    const card = el.closest("[data-rl=file]");
-    if (card && S.tab === "files") fillCard(fileIndex(card.dataset.path));
-    else rerender();
+    const block = el.closest("[data-rl=runnable]");
+    const run = block && blockOf(block);
+    if (!run) rerender();
+    else if (el.closest("[data-rl=run-live]")) refreshBlock(block, run);
+    else redrawOutputs(block, run);
+  }
+
+  // The block an element shows, read again from the text it was rendered from, or null when that text no longer holds
+  // it there.
+  function blockOf(el) {
+    const at = el.dataset.textKey ? textAt(el.dataset.textKey) : null;
+    const run = at && R.readRunBlocks(at.text)[Number(el.dataset.index)];
+    if (!run || run.kind !== el.dataset.kind) return null;
+    return Object.assign(run, { textKey: el.dataset.textKey, textId: el.dataset.text });
+  }
+
+  // A rendered file marks what the branch added or changed, which its outputs drawn anew take again.
+  function redrawOutputs(block, run) {
+    const old = Array.from(block.children).find((c) => c.matches("[data-rl=outputs]"));
+    if (!old) return;
+    const holder = document.createElement("div");
+    holder.innerHTML = R.blockOutputsHtml(run, block.hasAttribute("data-ls"));
+    old.replaceWith(holder.firstElementChild);
+    const root = block.closest(".rl-md[data-place]");
+    const f = root && root.dataset.place ? fileOf(root.dataset.place) : null;
+    if (f && f.newText != null) {
+      R.markBlocks(root, R.fileRows(f, "full"));
+      if (!root.closest("[data-rl=split-rendered]")) for (const el of root.querySelectorAll(".rl-block-added, .rl-block-changed")) el.setAttribute("data-nav-change", "");
+    }
+    const inner = block.closest(".ren-inner");
+    if (inner && inner._layout) inner._layout();
+  }
+
+  // Rule 78: running a block from the page. The server finds what a block can run on, and runs it with the key of
+  // rule 79; two runs go at once, and the page queues the rest. A run's outputs go into a text being written, or are
+  // the reader's alone, in the page's memory, until they are posted as a reply, kept as an edit of a file, or dropped.
+  const MOST_GOING = 2;
+  const WATCH_MS = 300;
+  const SHOWN_LINES = 20;
+  const KEY_ITEM = "redline.key";
+  const KEY_FORM = /^[0-9a-f]{64}$/i;
+  const VERSION_FORM = /^\d+\.\d+\.\d+$/;
+  const UV_INSTALL = "curl -LsSf https://astral.sh/uv/install.sh | sh";
+  const DUCKDB_INSTALL = "curl https://install.duckdb.org | sh";
+  const RUN = { runtimes: null, asking: null, error: null, choices: new Map(), last: {}, typed: new Set(), trusted: new Set(), batches: new Map(), pending: new Set(), queue: [], going: 0, waitingKey: false, key: null, timer: 0, pick: null, spec: null, ask: null, keyAsk: null };
+  const trustItem = () => `redline.trust.${S.opening}`;
+  const onKey = (on) => JSON.stringify(on);
+  const ACTIVE = ["queued", "starting", "going"];
+
+  function storedKey() {
+    try {
+      return localStorage.getItem(KEY_ITEM) || RUN.key;
+    } catch {
+      return RUN.key;
+    }
+  }
+
+  // A page that may not store keeps the key and the answers to its questions until it is reloaded.
+  function store(item, value) {
+    try {
+      if (value == null) localStorage.removeItem(item);
+      else localStorage.setItem(item, value);
+    } catch {
+      // Kept in the page's memory only.
+    }
+  }
+
+  function trusted() {
+    try {
+      const list = JSON.parse(localStorage.getItem(trustItem()) || "[]");
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function trust(author) {
+    const list = trusted();
+    if (!list.includes(author)) list.push(author);
+    store(trustItem(), JSON.stringify(list));
+    RUN.trusted.add(JSON.stringify([trustItem(), author]));
+  }
+
+  const isTrusted = (author) => trusted().includes(author) || RUN.trusted.has(JSON.stringify([trustItem(), author]));
+
+  // A rendered text by the key it was rendered under: its text, who wrote it and whether that is the reader, where it
+  // stands in words, and where a run's outputs go: into the text, or to the reader alone, with the thread a reply can
+  // go to or the file an edit can keep them in.
+  function textAt(textKey) {
+    let k;
+    try {
+      k = JSON.parse(textKey);
+    } catch {
+      return null;
+    }
+    const rv = S.rv;
+    const reader = { author: rv.reviewer, own: true };
+    const theirs = (author) => ({ author, own: false });
+    const branch = theirs(rv.review.author);
+    const noteBy = (n) => ((n.changedAt ? n.changedRole : n.role) === "reviewer" ? reader : theirs(n.changedAt ? n.changedBy : n.author));
+    if (k[0] === "msg") {
+      const t = threadById(k[1]);
+      const e = t && t.events[k[2]];
+      if (!e) return null;
+      const by = isReviewer(e) && !e.through ? reader : theirs(e.through || e.author);
+      return Object.assign({ text: e.type === "verdict" ? e.summary : e.body, where: "a comment", goes: "private", reply: t.id }, by);
+    }
+    if (k[0] === "draft") {
+      const d = draftById(k[1]);
+      return d ? Object.assign({ text: d.body, where: "your draft", goes: "private", reply: d.kind === "reply" ? d.thread : null }, reader) : null;
+    }
+    if (k[0] === "comp") {
+      const c = S.comp.get(k[1]);
+      if (!c) return null;
+      if (c.kind === "file") return Object.assign({ text: c.text, where: `the file ${c.path} on the branch`, goes: "text" }, branch);
+      if (c.kind === "desc") return Object.assign({ text: c.text, where: "the description", goes: "text" }, branch);
+      return Object.assign({ text: c.text, where: "your comment", goes: "text" }, reader);
+    }
+    if (k[0] === "note-edit") {
+      const ed = S.noteEdit;
+      const n = ed && ed.id && rv.notes.find((x) => x.id === ed.id);
+      return ed ? Object.assign({ text: ed.text, where: "a note", goes: "text" }, n ? noteBy(n) : reader) : null;
+    }
+    if (k[0] === "tdialog") return S.tdialog && S.tdialog.text != null ? Object.assign({ text: S.tdialog.text, where: "your summary", goes: "text" }, reader) : null;
+    if (k[0] === "desc") return Object.assign({ text: rv.description, where: "the description", goes: "private" }, branch);
+    if (k[0] === "desc-draft") {
+      const d = draftById(k[1]);
+      return d ? Object.assign({ text: d.text, where: "your draft of the description", goes: "private" }, reader) : null;
+    }
+    if (k[0] === "file") {
+      const f = fileOf(k[1]);
+      return f && f.newText != null ? Object.assign({ text: f.newText, where: `the file ${k[1]} on the branch`, goes: finished() ? "private" : "file", path: k[1] }, branch) : null;
+    }
+    if (k[0] === "blob") return S.blob && S.blob.path === k[1] && S.blob.data && S.blob.data.text != null ? Object.assign({ text: S.blob.data.text, where: `the file ${k[1]}`, goes: "private" }, branch) : null;
+    if (k[0] === "note") {
+      const n = rv.notes.find((x) => x.id === k[1]);
+      return n ? Object.assign({ text: n.text, where: "a note", goes: "private" }, noteBy(n)) : null;
+    }
+    if (k[0] === "epic" || k[0] === "task") {
+      const text = tasksNow().lay.files.get(k[1]);
+      return text == null ? null : Object.assign({ text, where: `the file ${k[1]} on the branch`, goes: "private" }, branch);
+    }
+    return null;
+  }
+
+  // Rule 70: the parts of a named block are the blocks of its text with its kind and name; a block alone is its script.
+  const scriptIdOf = (textKey, b) => JSON.stringify([textKey, b.kind, b.name || b.index]);
+
+  function scriptAt(textKey, index) {
+    const at = textAt(textKey);
+    if (!at) return null;
+    const blocks = R.readRunBlocks(at.text);
+    const b = blocks[index];
+    if (!b) return null;
+    const parts = b.name ? blocks.filter((x) => x.kind === b.kind && x.name === b.name) : [b];
+    return { id: scriptIdOf(textKey, b), textKey, at, block: b, parts, kind: b.kind, name: b.name };
+  }
+
+  function loadRuntimes() {
+    if (RUN.asking) return RUN.asking;
+    RUN.asking = getJson(`${apiUrl(S.repo, S.number)}/runtimes`)
+      .then(
+        (got) => {
+          RUN.runtimes = got;
+          RUN.error = null;
+        },
+        (err) => {
+          RUN.error = err.message;
+        },
+      )
+      .finally(() => {
+        RUN.asking = null;
+      });
+    return RUN.asking;
+  }
+
+  const versionOrder = (a, b) => {
+    const [x, y] = [a.split(".").map(Number), b.split(".").map(Number)];
+    for (let i = 0; i < 3; i += 1) if (x[i] !== y[i]) return x[i] - y[i];
+    return 0;
+  };
+
+  // The releases the picker offers: those uv can fetch that are not installed, and the versions typed by hand.
+  function releasesOffered() {
+    const rt = RUN.runtimes;
+    const have = new Set(rt.sql.installed.map((p) => p.version));
+    return Array.from(new Set([...rt.sql.releases, ...RUN.typed])).filter((v) => !have.has(v)).sort(versionOrder);
+  }
+
+  // Every configuration a block of the kind can run on, in the order the picker lists them.
+  function offered(kind) {
+    const rt = RUN.runtimes;
+    if (!rt || rt.off) return [];
+    if (kind === "sql") return [...rt.sql.installed.map((p) => ({ source: "installed", version: p.version })), ...rt.sql.builds.map((b) => ({ source: "build", build: b.build })), ...(rt.uv ? releasesOffered().map((version) => ({ source: "release", version })) : [])];
+    return [...(rt.python.venv ? [{ source: "venv" }] : []), ...(rt.uv ? S.rv.specs.map((s) => ({ source: "spec", spec: s.id })) : [])];
+  }
+
+  function inOrder(kind, list) {
+    const all = offered(kind).map(onKey);
+    const keys = new Set(list.map(onKey));
+    return offered(kind).filter((on, i) => keys.has(all[i]));
+  }
+
+  // What a script runs on: what its reader chose for it in the page; else what its block's outputs say they ran on,
+  // where that is offered; else what the reader ran a block of the kind on last; else the newest DuckDB at hand, or
+  // the branch's .venv, or the first specification.
+  function chosenFor(id, kind, outputs) {
+    const can = offered(kind);
+    const has = (on) => can.some((c) => onKey(c) === onKey(on));
+    const kept = RUN.choices.get(id);
+    if (kept) return inOrder(kind, kept.filter(has));
+    const said = kind === "sql" ? outputs.map(R.outputLabel).filter((v) => VERSION_FORM.test(v)) : [];
+    const fromOutputs = said.map((version) => [{ source: "installed", version }, { source: "release", version }].find(has)).filter(Boolean);
+    if (fromOutputs.length) return inOrder(kind, fromOutputs);
+    const last = (RUN.last[kind] || []).filter(has);
+    if (last.length) return inOrder(kind, last);
+    const rt = RUN.runtimes;
+    if (!rt || rt.off) return [];
+    if (kind === "sql") {
+      const installed = rt.sql.installed;
+      if (installed.length) return [{ source: "installed", version: installed[installed.length - 1].version }];
+      if (rt.sql.builds.length) return [{ source: "build", build: rt.sql.builds[0].build }];
+      return can.length ? [can[can.length - 1]] : [];
+    }
+    return can.length ? [can[0]] : [];
+  }
+
+  // Why nothing can run a block of the kind, or null.
+  function nothingFor(kind) {
+    const rt = RUN.runtimes;
+    if (!rt) return null;
+    if (rt.off) return rt.off;
+    if (kind === "sql" && !rt.uv && !rt.sql.installed.length && !rt.sql.builds.length) return "Nothing here runs SQL: no DuckDB program is installed or built, and uv, which fetches DuckDB, is not on the server's path";
+    if (kind === "python" && !rt.uv && !rt.python.venv) return "Nothing here runs Python: the branch has no worktree with a .venv, and uv, which makes environments from run specifications, is not on the server's path";
+    return null;
+  }
+
+  function onLabel(on) {
+    if (on.source === "installed") return `DuckDB ${on.version}`;
+    if (on.source === "release") return `DuckDB ${on.version} through uv`;
+    if (on.source === "build") return `the branch's build/${on.build}`;
+    if (on.source === "venv") return "the branch's .venv";
+    const spec = S.rv.specs.find((x) => x.id === on.spec);
+    return spec ? spec.name : "a run specification that is gone";
+  }
+
+  // What an output says it ran on, in a sentence.
+  function outputWords(o) {
+    const label = R.outputLabel(o);
+    return /^\d/.test(label) ? `duckdb ${label}` : label === "not said" ? "what it does not say" : label;
+  }
+
+  // Rule 78: what a block shows of running: Run, which does nothing while its script runs, and under the code each
+  // run as it goes, or what the runs left for the reader.
+  R.keepRunState((run) => runParts(run));
+
+  function runParts(run) {
+    const id = run.textKey ? scriptIdOf(run.textKey, run) : null;
+    const batch = id && RUN.batches.get(id);
+    const shows = !!batch && batch.codes[run.part - 1] === run.code;
+    return { go: goHtml(run, id, shows && batch.active), live: shows ? liveHtml(batch, run.part) : "" };
+  }
+
+  function goHtml(run, id, running) {
+    const chosen = RUN.runtimes ? chosenFor(id, run.kind, run.outputs) : [];
+    const why = nothingFor(run.kind);
+    const label = running ? "Running" : chosen.length > 1 ? `Run on ${chosen.length}` : "Run";
+    const title = running ? "It runs: what it does shows under the code, with Cancel" : why || (chosen.length ? `Run on ${andList(chosen.map(onLabel))}` : run.name ? `Run ${run.name}, from its first part` : "Run the block");
+    return `<span class="rl-run-go" data-rl="run-go"><button type="button" class="rl-run-btn${running ? " running" : ""}" data-act="run-block" data-rl="run-block" title="${esc(title)}"${running ? ' aria-busy="true"' : ""}>${running ? '<span class="rl-spin" aria-hidden="true"></span>' : I.play}${label}</button><button type="button" class="rl-run-pick" data-act="run-pick" data-rl="run-pick" title="Choose what it runs on" aria-label="Choose what it runs on">${I.down}</button></span>`;
+  }
+
+  function phaseOf(r) {
+    const v = r.view;
+    if (r.state === "queued") return ["queued", RUN.waitingKey ? "Waits for the key that redline key prints" : "Waits for its turn: two runs go at once"];
+    if (r.state === "unstarted") return ["unstarted", `Did not start: ${r.error}`];
+    if (r.state === "cancelled") return ["cancelled", "Cancelled before it started"];
+    if (r.state === "lost") return ["lost", r.error];
+    if (!v) return ["starting", "Starting"];
+    if (v.phase === "done") return ["done", v.outcome === "failed" ? `Failed: ${v.error}` : v.outcome === "stopped" ? "Stopped" : "Done"];
+    if (v.stopping) return ["stopping", `Stopping: asked to end, and ended by force if it has not within ${v.preparing === "building" ? 30 : 5} s`];
+    if (v.phase === "preparing") {
+      if (v.preparing === "fetching") return ["fetching", "Fetching through uv, which keeps what it fetched for the next run"];
+      if (v.preparing === "building") return ["building", "Building the branch's duckdb, as its first import after a change does"];
+      return ["preparing", "Preparing"];
+    }
+    return ["running", "Running"];
+  }
+
+  function timeOf(r) {
+    const v = r.view;
+    if (!v || !r.began) return "";
+    if (v.phase === "preparing") return `${Math.round((Date.now() - r.began) / 1000)} s`;
+    if (v.seconds == null) return "";
+    return v.phase === "done" ? `${v.seconds} s` : `${v.seconds} s of ${v.limits.seconds} s`;
+  }
+
+  const lastLines = (text, most) => {
+    const rows = text.replace(/\n$/, "").split("\n");
+    return rows.length > most ? [`(${rows.length - most} lines before these)`, ...rows.slice(-most)].join("\n") : rows.join("\n");
+  };
+
+  // One configuration of a run: its phase, its time, Cancel while it may still end, and what the part printed so far;
+  // a part of null shows what every part printed.
+  function runRowHtml(batch, r, part) {
+    const v = r.view;
+    const [phase, words] = phaseOf(r);
+    const time = timeOf(r);
+    const n = batch.runs.indexOf(r);
+    const going = ACTIVE.includes(r.state);
+    const cancel = going ? `<button type="button" class="btn xs" data-act="run-cancel" data-rl="run-cancel" data-batch="${esc(batch.id)}" data-n="${n}">${v && v.stopping ? "Stopping" : "Cancel"}</button>` : "";
+    const prepared = v && v.phase === "preparing" && v.prepareText ? `<pre class="rl-live-lines rl-live-prepare" data-rl="run-prepare">${esc(lastLines(R.withoutColours(v.prepareText), 4))}</pre>` : "";
+    const printed = !v ? "" : part == null ? v.parts.map((p, i) => (p.text ? (v.parts.length > 1 ? `Part ${i + 1}:\n` : "") + p.text : "")).join("") : (v.parts[part - 1] || {}).text || "";
+    const lines = printed ? `<pre class="rl-live-lines" data-rl="run-lines">${esc(lastLines(R.withoutColours(printed), SHOWN_LINES))}</pre>` : "";
+    return `<div class="rl-live-row" data-rl="run-row" data-phase="${phase}" data-on="${esc(onKey(r.on))}"><div class="rl-live-line"><span class="rl-chip">${esc(onLabel(r.on))}</span><span class="rl-live-phase" data-rl="run-phase">${esc(words)}</span>${time ? `<span class="muted" data-rl="run-time">${time}</span>` : ""}<span class="grow"></span>${cancel}</div>${prepared}${lines}</div>`;
+  }
+
+  function failedHtml(batch) {
+    const list = [...batch.failed, ...(batch.note ? [batch.note] : [])];
+    return list.length ? `<ul class="rl-live-failed" data-rl="run-failed">${list.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>` : "";
+  }
+
+  // What a run shows under a part of its script: each configuration as it goes; then, for outputs that went into the
+  // text, only what did not go, and for outputs of the reader's alone, those outputs with what can be done with them.
+  function liveHtml(batch, part) {
+    const discard = (words) => `<button type="button" class="btn xs" data-act="run-discard" data-rl="run-discard" data-batch="${esc(batch.id)}">${words}</button>`;
+    if (batch.active) {
+      const what = batch.name ? `${esc(batch.name)}, from its first part,` : "the block";
+      return `<div class="rl-live" data-rl="run-progress"><div class="rl-live-head"><span class="rl-spin" aria-hidden="true"></span><b>Running ${what}</b><span class="muted">in a folder of its own, with your permissions</span></div>${batch.runs.map((r) => runRowHtml(batch, r, part)).join("")}</div>`;
+    }
+    if (batch.goes === "text") return batch.failed.length || batch.note ? `<div class="rl-live rl-live-done" data-rl="run-done">${failedHtml(batch)}${discard("Dismiss")}</div>` : "";
+    const outs = batch.result ? batch.result[part - 1] || [] : [];
+    const action = !batch.result ? "" : batch.goes === "file" ? `<button type="button" class="btn xs primary" data-act="run-keep" data-rl="run-keep" data-batch="${esc(batch.id)}" title="Make an edit of the file with these outputs after the block, as the file editor would">Keep as a suggested edit</button>` : batch.reply ? `<button type="button" class="btn xs primary" data-act="run-reply" data-rl="run-reply" data-batch="${esc(batch.id)}" title="Reply with the block and these outputs">Post as a reply</button>` : "";
+    const note = `Only you see it, and it is gone when you reload the page${batch.goes === "file" ? "; the file does not change" : ""}.`;
+    const head = `<div class="rl-mine-head">${I.eye}<b>Your run.</b><span data-rl="run-private">${note}</span><span class="grow"></span>${action}${discard("Discard")}</div>`;
+    const key = `mine.${R.keyOf(JSON.stringify(outs.map((o) => [o.fields, o.text])))}`;
+    return `<div class="rl-mine" data-rl="run-result">${head}${failedHtml(batch)}${outs.length ? R.outputsHtml(outs, key) : ""}</div>`;
+  }
+
+  // In the Write tab the blocks are not drawn, so their runs show under the text.
+  function stripHtml(key) {
+    const textKey = JSON.stringify(["comp", key]);
+    return Array.from(RUN.batches.values())
+      .filter((b) => b.textKey === textKey && (b.active || b.failed.length || b.note))
+      .map((b) => {
+        const what = b.name ? esc(b.name) : `${b.kind === "sql" ? "SQL" : "Python"} block ${b.index + 1}`;
+        const rows = b.active ? b.runs.map((r) => runRowHtml(b, r, null)).join("") : `${failedHtml(b)}<button type="button" class="btn xs" data-act="run-discard" data-rl="run-discard" data-batch="${esc(b.id)}">Dismiss</button>`;
+        return `<div class="rl-live" data-rl="run-progress"><div class="rl-live-head">${b.active ? '<span class="rl-spin" aria-hidden="true"></span>' : ""}<b>${b.active ? "Running" : "Ran"} ${what}</b></div>${rows}</div>`;
+      })
+      .join("");
+  }
+
+  // Draws again what the page shows of a script's runs: on each of its blocks, and under the text it is written in.
+  function refreshScript(textKey, kind, name, index) {
+    const at = textAt(textKey);
+    const blocks = at ? R.readRunBlocks(at.text) : [];
+    for (const el of document.querySelectorAll("[data-rl=runnable]")) {
+      if (el.dataset.textKey !== textKey || el.dataset.kind !== kind) continue;
+      if (name ? el.dataset.name !== name : Number(el.dataset.index) !== index) continue;
+      const run = blocks[Number(el.dataset.index)];
+      if (run && run.kind === kind) refreshBlock(el, Object.assign(run, { textKey }));
+    }
+    const k = JSON.parse(textKey);
+    if (k[0] !== "comp") return;
+    for (const strip of document.querySelectorAll("[data-rl=run-strip]")) if (strip.dataset.key === k[1]) strip.innerHTML = stripHtml(k[1]);
+  }
+
+  const refreshBatch = (batch) => refreshScript(batch.textKey, batch.kind, batch.name, batch.index);
+
+  function refreshBlock(el, run) {
+    const parts = runParts(run);
+    const go = el.querySelector(":scope > .rl-run-src [data-rl=run-go]");
+    if (go) go.outerHTML = parts.go;
+    const live = el.querySelector(":scope > [data-rl=run-live]");
+    if (live) live.innerHTML = parts.live;
+  }
+
+  async function runBlock(textKey, index) {
+    const first = scriptAt(textKey, index);
+    if (!first) {
+      toast("The block is no longer where it was; run it where it stands now.");
+      return;
+    }
+    const was = RUN.batches.get(first.id);
+    if ((was && was.active) || RUN.pending.has(first.id)) return;
+    RUN.pending.add(first.id);
+    try {
+      if (!RUN.runtimes) await loadRuntimes();
+    } finally {
+      RUN.pending.delete(first.id);
+    }
+    const s = scriptAt(textKey, index);
+    if (!s) return;
+    const configs = chosenFor(s.id, s.kind, s.block.outputs);
+    if (!RUN.runtimes || nothingFor(s.kind) || !configs.length) {
+      openPicker(textKey, index);
+      return;
+    }
+    confirmRun(s, configs);
+  }
+
+  // The question before the first run of someone else's code, once per author and review.
+  function confirmRun(s, configs) {
+    const go = () => begin(scriptAt(s.textKey, s.block.index) || s, configs);
+    if (s.at.own || isTrusted(s.at.author)) {
+      go();
+      return;
+    }
+    RUN.ask = { author: s.at.author, where: s.at.where, code: s.parts.map((p) => p.code).join("\n"), go };
+    S.modal = "run-trust";
+    renderModal();
+    const yes = document.querySelector("[data-rl=trust-run]");
+    if (yes) yes.focus();
+  }
+
+  function begin(s, configs) {
+    const was = RUN.batches.get(s.id);
+    if (was && was.active) return;
+    RUN.choices.set(s.id, configs);
+    RUN.last[s.kind] = configs;
+    const runs = configs.map((on) => ({ on, state: "queued", view: null, error: null, rid: null, began: null, cancel: false, reading: false }));
+    const batch = { id: s.id, textKey: s.textKey, kind: s.kind, name: s.name, index: s.block.index, codes: s.parts.map((p) => p.code), goes: s.at.goes, reply: s.at.reply || null, path: s.at.path || null, author: s.at.author, own: s.at.own, runs, active: true, failed: [], note: null, result: null, written: null };
+    RUN.batches.set(s.id, batch);
+    for (const r of runs) RUN.queue.push([batch, r]);
+    refreshBatch(batch);
+    if (storedKey()) pump();
+    else askKey(null);
+  }
+
+  function runRequest(method, url, body) {
+    const options = { method, headers: { "X-Redline-Key": storedKey() || "" } };
+    if (method !== "GET") options.headers["X-Redline"] = "1";
+    if (body !== undefined) {
+      options.headers["Content-Type"] = "application/json";
+      options.body = JSON.stringify(body);
+    }
+    return getJson(url, options);
+  }
+
+  function pump() {
+    while (RUN.going < MOST_GOING && RUN.queue.length && !RUN.waitingKey) {
+      const [batch, r] = RUN.queue.shift();
+      if (r.state === "queued") startRun(batch, r);
+    }
+  }
+
+  async function startRun(batch, r) {
+    RUN.going += 1;
+    r.state = "starting";
+    refreshBatch(batch);
+    try {
+      const got = await runRequest("POST", `${apiUrl(S.repo, S.number)}/runs`, { kind: batch.kind, file: batch.name, parts: batch.codes, on: r.on });
+      r.rid = got.run;
+      r.state = "going";
+      r.began = Date.now();
+      if (r.cancel) stopRun(r);
+      watch();
+    } catch (err) {
+      RUN.going -= 1;
+      if (err.status === 403 && r.cancel) {
+        r.state = "cancelled";
+        settle(batch);
+      } else if (err.status === 403) {
+        r.state = "queued";
+        RUN.queue.unshift([batch, r]);
+        askKey(err.message);
+      } else {
+        r.state = "unstarted";
+        r.error = err.message;
+        settle(batch);
+      }
+      pump();
+    }
+    refreshBatch(batch);
+  }
+
+  function watch() {
+    if (!RUN.timer) RUN.timer = setInterval(watchRuns, WATCH_MS);
+  }
+
+  function watchRuns() {
+    const going = [];
+    for (const batch of RUN.batches.values()) for (const r of batch.runs) if (r.state === "going") going.push([batch, r]);
+    if (!going.length) {
+      clearInterval(RUN.timer);
+      RUN.timer = 0;
+      return;
+    }
+    if (RUN.waitingKey) return;
+    for (const [batch, r] of going) if (!r.reading) readRun(batch, r);
+  }
+
+  // A run ends for the page when the server says so: until then it shows, and Cancel with it.
+  async function readRun(batch, r) {
+    r.reading = true;
+    try {
+      r.view = await runRequest("GET", `/api/runs/${encodeURIComponent(r.rid)}`);
+      if (r.view.phase === "done" && r.state === "going") {
+        r.state = "ended";
+        RUN.going -= 1;
+        settle(batch);
+        pump();
+      }
+    } catch (err) {
+      if (err.status === 403) askKey(err.message);
+      else if (err.status === 404 && r.state === "going") {
+        r.state = "lost";
+        r.error = "The server no longer knows this run: it stopped or started again meanwhile";
+        RUN.going -= 1;
+        settle(batch);
+        pump();
+      }
+    } finally {
+      r.reading = false;
+    }
+    refreshBatch(batch);
+  }
+
+  function cancelRun(batch, n) {
+    const r = batch.runs[n];
+    if (!r) return;
+    if (r.state === "queued") {
+      r.state = "cancelled";
+      settle(batch);
+    } else if (r.state === "starting") r.cancel = true;
+    else if (r.state === "going") stopRun(r);
+    refreshBatch(batch);
+  }
+
+  async function stopRun(r) {
+    try {
+      r.view = await runRequest("DELETE", `/api/runs/${encodeURIComponent(r.rid)}`);
+    } catch (err) {
+      if (err.status === 403) askKey(err.message);
+    }
+  }
+
+  function settle(batch) {
+    if (!batch.active || batch.runs.some((r) => ACTIVE.includes(r.state))) return;
+    batch.active = false;
+    deliver(batch);
+  }
+
+  // Each run that ran a part gives an output for every part, from the header and text the server measured, its
+  // terminal colours taken out; a run in which no part ran gives none, and says why.
+  function deliver(batch) {
+    const made = [];
+    batch.failed = [];
+    for (const r of batch.runs) {
+      const v = r.view;
+      const label = onLabel(r.on);
+      if (r.state !== "ended") {
+        batch.failed.push(`${label}: ${phaseOf(r)[1]}`);
+        continue;
+      }
+      if (v.outcome === "failed" || !v.parts.some((p) => p.ran)) {
+        batch.failed.push(`${label}: ${v.error || "stopped before any part ran"}`);
+        continue;
+      }
+      try {
+        made.push(v.parts.map((p) => R.writeOutput(p.header || {}, R.withoutColours(p.text))));
+      } catch (err) {
+        batch.failed.push(`${label}: ${err.message}`);
+        continue;
+      }
+      if (v.error) batch.failed.push(`${label}: ${v.error}`);
+    }
+    const perPart = batch.codes.map((_, n) => made.map((outputs) => outputs[n]));
+    if (batch.goes === "text") {
+      if (made.length) writeIntoText(batch, perPart);
+      if (!batch.failed.length && !batch.note) RUN.batches.delete(batch.id);
+    } else if (made.length) {
+      batch.written = perPart;
+      batch.result = perPart.map((list) => list.map(R.readWritten));
+    }
+    refreshBatch(batch);
+  }
+
+  // The blocks of a text that are the parts that ran, with the code that ran, or null.
+  function partsIn(batch, text) {
+    const blocks = R.readRunBlocks(text);
+    let parts;
+    if (batch.name) parts = blocks.filter((b) => b.kind === batch.kind && b.name === batch.name);
+    else {
+      const same = blocks.filter((b) => b.kind === batch.kind && !b.name && b.code === batch.codes[0]);
+      parts = same.length ? [same.reduce((a, b) => (Math.abs(b.index - batch.index) < Math.abs(a.index - batch.index) ? b : a))] : [];
+    }
+    return parts.length === batch.codes.length && parts.every((b, n) => b.code === batch.codes[n]) ? parts : null;
+  }
+
+  function writeIntoText(batch, perPart) {
+    const at = textAt(batch.textKey);
+    if (!at) {
+      batch.note = "The text the block stood in was closed, so its outputs were not written.";
+      return;
+    }
+    const parts = partsIn(batch, at.text);
+    if (!parts) {
+      batch.note = "The code changed while it ran, so its outputs were not written into the text.";
+      return;
+    }
+    setText(batch.textKey, R.putOutputs(at.text, parts.map((b, n) => ({ index: b.index, outputs: perPart[n] }))));
+  }
+
+  // A text being written takes the new text where it is shown, with the caret and the scroll where they were.
+  function setText(textKey, text) {
+    const k = JSON.parse(textKey);
+    const field = k[0] === "comp" ? `textarea[data-key="${cssEsc(k[1])}"]` : k[0] === "note-edit" ? "[data-rl=note-text]" : "[data-rl=summary-text]";
+    const ta = document.querySelector(field);
+    const caret = ta && document.activeElement === ta ? [ta.selectionStart, ta.selectionEnd] : null;
+    const scroll = ta ? ta.scrollTop : 0;
+    const old = ta ? ta.value : "";
+    let same = 0;
+    while (same < old.length && same < text.length && old[same] === text[same]) same += 1;
+    const moved = (at) => (at <= same ? at : at + text.length - old.length);
+    if (k[0] === "comp") {
+      const c = S.comp.get(k[1]);
+      if (!c) return;
+      c.text = text;
+      if (c.kind === "file" || c.kind === "desc") {
+        if (ta) {
+          ta.value = text;
+          syncEditor(ta, c);
+        }
+      } else replaceComposer(c.key);
+    } else if (k[0] === "note-edit" && S.noteEdit) {
+      S.noteEdit.text = text;
+      if (ta) ta.value = text;
+      syncNoteEditor();
+    } else if (k[0] === "tdialog" && S.tdialog) {
+      S.tdialog.text = text;
+      if (ta) ta.value = text;
+      syncTaskDialog();
+    }
+    const now = document.querySelector(field);
+    if (!now) return;
+    now.scrollTop = scroll;
+    if (caret) {
+      now.focus({ preventScroll: true });
+      now.setSelectionRange(moved(caret[0]), moved(caret[1]));
+    }
+    if (k[0] === "comp" && S.comp.get(k[1])) syncSubmit(now, S.comp.get(k[1]));
+  }
+
+  // Rule 78: a reply with the block, all its parts, and the outputs of this reader's run, as runnable blocks again,
+  // so that it stands on its own.
+  function replyText(batch) {
+    const said = andList(batch.result[0].map(outputWords));
+    const intro = batch.own ? `Ran my block again on ${said}:` : `Ran ${batch.author}'s block on ${said}:`;
+    const parts = batch.codes.map((code, n) => [R.runBlockText(batch.kind, batch.name, code), ...batch.written[n]].join("\n"));
+    return `${intro}\n\n${parts.join("\n")}`;
+  }
+
+  function postReply(batch) {
+    const mode = modeNow();
+    const body = replyText(batch);
+    write(
+      () => act({ kind: "reply", thread: batch.reply, body }, mode),
+      () => {
+        RUN.batches.delete(batch.id);
+        toast(mode === "scratch" ? "Added as a draft reply with the block and your outputs; Post all posts it." : "Posted as a reply with the block and your outputs.");
+      },
+    );
+  }
+
+  // Rule 78 and rule 22: the outputs kept as an edit of the file, made as the file editor makes one, from the text
+  // the editor would open on, with the outputs after the block in it.
+  function keepAsEdit(batch) {
+    const path = batch.path;
+    const key = `file:${path}`;
+    if (S.comp.has(key)) {
+      toast(`An edit of ${path} is open in the editor: save or cancel it first, then keep the outputs.`);
+      return;
+    }
+    if (fileMark(path).taken) {
+      toast(takenNote(path));
+      return;
+    }
+    const from = editStart(path);
+    const parts = from.text == null ? null : partsIn(batch, from.text);
+    if (!parts) {
+      toast(`The block is not the same in your edit of ${path}, so the outputs have no place there.`);
+      return;
+    }
+    const text = R.putOutputs(from.text, parts.map((b, n) => ({ index: b.index, outputs: batch.written[n] })));
+    S.comp.set(key, { key, kind: "file", path, commit: from.commit, text, base: from.text, draft: from.draft, replaces: from.replaces });
+    RUN.batches.delete(batch.id);
+    refreshBatch(batch);
+    saveEditor(key);
+  }
+
+  function openPicker(textKey, index) {
+    RUN.pick = { textKey, index, typed: "", error: null };
+    S.modal = "run-pick";
+    S.menu = null;
+    renderModal();
+    loadRuntimes().then(() => {
+      if (S.modal === "run-pick" && RUN.pick && RUN.pick.textKey === textKey) renderModal();
+      const s = scriptAt(textKey, index);
+      if (s) refreshScript(textKey, s.kind, s.name, s.block.index);
+    });
+  }
+
+  function pickedScript() {
+    return RUN.pick ? scriptAt(RUN.pick.textKey, RUN.pick.index) : null;
+  }
+
+  // The configurations a picker shows checked, which a click changes for the script as a whole.
+  function choose(on, checked) {
+    const s = pickedScript();
+    if (!s) return;
+    const now = chosenFor(s.id, s.kind, s.block.outputs).filter((c) => onKey(c) !== onKey(on));
+    RUN.choices.set(s.id, inOrder(s.kind, checked ? [...now, on] : now));
+    renderModal();
+    refreshScript(s.textKey, s.kind, s.name, s.block.index);
+  }
+
+  function addTyped() {
+    const p = RUN.pick;
+    const s = pickedScript();
+    if (!p || !s || !RUN.runtimes) return;
+    const version = p.typed.trim().replace(/^v/, "");
+    const rt = RUN.runtimes;
+    p.error = null;
+    if (!VERSION_FORM.test(version)) p.error = "A DuckDB version is three numbers, as 1.5.3.";
+    else if (rt.sql.installed.some((x) => x.version === version)) {
+      p.typed = "";
+      choose({ source: "installed", version }, true);
+      return;
+    } else if (!rt.uv) p.error = `DuckDB ${version} is not installed, and uv, which would fetch it, is not on the server's path.`;
+    else {
+      RUN.typed.add(version);
+      p.typed = "";
+      choose({ source: "release", version }, true);
+      return;
+    }
+    renderModal();
+  }
+
+  function pickerHtml() {
+    const s = pickedScript();
+    const frame = (title, body, foot) => `<div class="modal-back" data-act="modal-bg"><div class="modal rl-picker" role="dialog" aria-modal="true" aria-label="${esc(title)}" data-rl="run-picker"><header class="modal-head"><h2>${esc(title)}</h2><button type="button" class="icon-btn" data-act="modal-close" title="Close">${I.x}</button></header><div class="modal-body">${body}</div><footer class="modal-foot">${foot}</footer></div></div>`;
+    const close = '<button type="button" class="btn" data-act="modal-close">Cancel</button>';
+    const look = '<button type="button" class="btn" data-act="run-look" data-rl="run-look" title="Ask the server again what the block can run on">Look again</button>';
+    if (!s) return frame("Run on", '<p class="muted">The block is no longer where it was.</p>', close);
+    const rt = RUN.runtimes;
+    const title = s.name ? `${s.name} runs on` : "Run on";
+    if (!rt) {
+      const body = RUN.error ? `<p class="notice fail" data-rl="run-off">The page could not ask the server what the block can run on: ${esc(RUN.error)}</p>` : '<p class="muted" data-rl="run-looking">Asking the server what the block can run on.</p>';
+      return frame(title, body, `<span class="grow"></span>${look}${close}`);
+    }
+    const chosen = chosenFor(s.id, s.kind, s.block.outputs);
+    const on = (c) => chosen.some((x) => onKey(x) === onKey(c));
+    const box = (c, label, sub, state, more) => `<label class="rl-pick-row"><input type="checkbox" data-rl="run-choice" data-on="${esc(onKey(c))}"${on(c) ? " checked" : ""}><span class="rl-pick-name">${esc(label)}</span><span class="rl-pick-sub">${sub}</span><span class="rl-pick-state">${state}</span>${more || ""}</label>`;
+    const section = (hook, head, note, body) => `<section class="rl-pick-sec" data-rl="${hook}"><h3>${head}${note ? ` <span class="muted">${note}</span>` : ""}</h3>${body}</section>`;
+    const why = nothingFor(s.kind);
+    let body;
+    if (rt.off) body = `<p class="notice fail" data-rl="run-off">${esc(rt.off)}</p>`;
+    else if (s.kind === "sql") {
+      const installed = rt.sql.installed.map((p) => box({ source: "installed", version: p.version }, `DuckDB ${p.version}`, `<code>${esc(p.path)}</code>`, "ready")).join("");
+      const builds = rt.sql.builds.map((b) => box({ source: "build", build: b.build }, `build/${b.build}`, `<code>${esc(b.path)}</code>`, "ready")).join("");
+      const noBuild = rt.worktree == null ? "The branch is checked out in no worktree, so nothing of it is built." : `No DuckDB program is built in <code>build/</code> of <code>${esc(rt.worktree)}</code>, as <code>build/release/duckdb</code>.`;
+      const chips = releasesOffered().map((v) => `<label class="rl-pick-chip"><input type="checkbox" data-rl="run-choice" data-on="${esc(onKey({ source: "release", version: v }))}"${on({ source: "release", version: v }) ? " checked" : ""}>${esc(v)}</label>`).join("");
+      const typed = `<div class="rl-pick-typed"><span>Another version</span><input type="text" class="base-input" data-rl="run-version" placeholder="for example 1.5.3" autocomplete="off" spellcheck="false" value="${esc(RUN.pick.typed)}"><button type="button" class="btn sm" data-act="run-version-add" data-rl="run-version-add">Add</button></div>${RUN.pick.error ? `<p class="notice fail" data-rl="run-version-error">${esc(RUN.pick.error)}</p>` : ""}`;
+      const releases = rt.uv ? `<div class="rl-pick-chips">${chips}</div>${typed}` : `<p class="muted">uv is not on the server's path; with it, any release from 1.5.0 on would run here, fetched the first time.</p>${rt.sql.installed.length ? typed : ""}`;
+      body =
+        section("pick-installed", "On this machine", "run at once", installed || '<p class="muted">No DuckDB program is installed as <code>~/.duckdb/cli/VERSION/duckdb</code>.</p>') +
+        section("pick-builds", "This branch", builds ? "run at once" : "", builds || `<p class="muted">${noBuild}</p>`) +
+        section("pick-releases", "Released", rt.uv ? "fetched with uv the first time" : "", releases);
+    } else {
+      const venv = rt.python.venv;
+      const sub = venv ? `Python ${esc(venv.python || "of unknown version")}${venv.duckdb ? `, duckdb ${esc(venv.duckdb)}` : ", no duckdb"}${venv.editable ? ", an editable install: its first import after a change of the branch builds it, before the script runs" : ""}` : "";
+      const noVenv = rt.worktree == null ? "The branch is checked out in no worktree, so it has no .venv." : `The worktree <code>${esc(rt.worktree)}</code> has no .venv.`;
+      const specs = S.rv.specs.map((x) => box({ source: "spec", spec: x.id }, x.name, `Python ${esc(x.python)} · ${esc(x.requirements.join(", "))}`, "fetched the first time", `<button type="button" class="btn xs" data-act="spec-change" data-rl="spec-change" data-spec="${esc(x.id)}">Change</button>`)).join("");
+      const make = `<button type="button" class="link" data-act="spec-new" data-rl="spec-new">${I.plus}New run specification from this block</button>`;
+      body =
+        section("pick-venv", "This branch", venv ? (venv.editable ? "may build first" : "runs at once") : "", venv ? box({ source: "venv" }, "The branch's .venv", sub, venv.editable ? "may build first" : "ready") : `<p class="muted">${noVenv}</p>`) +
+        section("pick-specs", "Run specifications of this review", "kept in the review for everyone in it", rt.uv ? `${specs}${make}` : `${specs}<p class="muted">A run specification runs through uv, which is not on the server's path.</p>`);
+    }
+    if (why && !rt.off) body += whatToInstall(s.kind, why);
+    const foot = `<span class="cmp-hint">Check two or more to compare their outputs.</span><span class="grow"></span>${look}${close}<button type="button" class="btn primary" data-act="run-start" data-rl="run-start"${chosen.length ? "" : " disabled"}>${I.play}${chosen.length > 1 ? `Run on ${chosen.length}` : "Run"}</button>`;
+    return frame(title, body, foot);
+  }
+
+  function whatToInstall(kind, why) {
+    const command = (text) => `<pre class="rl-install"><code>${esc(text)}</code></pre>`;
+    const sql = `<p>To run SQL, install uv, which fetches DuckDB releases, or DuckDB's command line program, which then runs at once:</p>${command(UV_INSTALL)}${command(DUCKDB_INSTALL)}<p class="muted">The page finds uv on the server's path and a program in <code>~/.duckdb/cli/VERSION/duckdb</code> once they are there: Look again asks the server.</p>`;
+    const python = `<p>To run Python, install uv, and make a run specification here, or check the branch out in a worktree with a .venv:</p>${command(UV_INSTALL)}<p class="muted">The page finds uv on the server's path once it is there: Look again asks the server.</p>`;
+    return `<div class="notice rl-nothing" data-rl="run-nothing"><p><b>${esc(why)}.</b></p>${kind === "sql" ? sql : python}</div>`;
+  }
+
+  // Rule 73: a run specification made from a block: the newest Python uv has, duckdb pinned to the newest release,
+  // and the packages the block imports.
+  function openSpec(spec) {
+    const s = pickedScript();
+    const rt = RUN.runtimes;
+    if (spec) RUN.spec = { id: spec.id, name: spec.name, python: spec.python, requirements: spec.requirements.join("\n"), error: null, sending: false };
+    else {
+      const pythons = Array.from(new Set((rt ? rt.python.pythons : []).map((p) => p.version.split(".").slice(0, 2).join(".")))).sort((a, b) => versionOrder(`${b}.0`, `${a}.0`));
+      const newest = rt ? rt.sql.releases[rt.sql.releases.length - 1] : null;
+      const imported = s ? Array.from(new Set(s.parts.flatMap((p) => R.imports(p.code)))) : [];
+      const others = imported.filter((name) => name !== "duckdb");
+      const requirements = [newest ? `duckdb==${newest}` : "duckdb", ...others];
+      const name = [newest ? `duckdb ${newest}` : "duckdb", others.length ? `with ${others.join(", ")}` : ""].filter(Boolean).join(" ");
+      RUN.spec = { id: null, name, python: pythons[0] || "", requirements: requirements.join("\n"), imported, error: null, sending: false };
+    }
+    S.modal = "run-spec";
+    renderModal();
+    const name = document.querySelector("[data-rl=spec-name]");
+    if (name) name.focus();
+  }
+
+  function specHtml() {
+    const d = RUN.spec;
+    const rt = RUN.runtimes;
+    const pythons = Array.from(new Set((rt ? rt.python.pythons : []).map((p) => p.version.split(".").slice(0, 2).join("."))));
+    const held = d.sending ? " disabled" : "";
+    const from = d.imported ? `<p class="muted" data-rl="spec-from">${d.imported.length ? `From the block's imports: ${esc(d.imported.join(", "))}.` : "The block imports no package."} A package without a version gets the newest release on each machine; every output says which version it got.</p>` : "";
+    const body = `<p class="muted">A Python version and the packages to install with it, kept in the review so that everyone in it can run on it. An output does not name it: it says what it ran on.</p><div class="fld">Name <span class="muted">how it is listed where one runs</span></div><input type="text" class="base-input" data-rl="spec-name" value="${esc(d.name)}" autocomplete="off"${held}><div class="fld">Python <span class="muted">${pythons.length ? `${esc(andList(pythons))} ${pythons.length === 1 ? "is" : "are"} on this machine; uv fetches any other` : "uv fetches the version named"}</span></div><input type="text" class="base-input" data-rl="spec-python" value="${esc(d.python)}" placeholder="for example 3.13" list="rl-pythons" autocomplete="off"${held}><datalist id="rl-pythons">${pythons.map((v) => `<option value="${esc(v)}"></option>`).join("")}</datalist><div class="fld">Packages, one per line, as for pip</div><textarea class="cmp-text mono rl-spec-text" data-rl="spec-requirements" rows="5" spellcheck="false"${held}>${esc(d.requirements)}</textarea>${from}${d.error ? `<p class="notice fail" data-rl="spec-error">${esc(d.error)}</p>` : ""}`;
+    const remove = d.id ? `<button type="button" class="btn danger" data-act="spec-remove" data-rl="spec-remove"${held}>Remove</button>` : "";
+    const foot = `${remove}<span class="grow"></span><button type="button" class="btn" data-act="spec-back" data-rl="spec-cancel">Cancel</button><button type="button" class="btn" data-act="spec-save" data-rl="spec-save"${held}>Save</button><button type="button" class="btn primary" data-act="spec-save-run" data-rl="spec-save-run"${held}>${I.play}Save and run</button>`;
+    const title = d.id ? "Change the run specification" : "New run specification";
+    return `<div class="modal-back" data-act="modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="${title}" data-rl="spec-dialog"><header class="modal-head"><h2>${title}</h2><button type="button" class="icon-btn" data-act="modal-close" title="Close">${I.x}</button></header><div class="modal-body">${body}</div><footer class="modal-foot">${foot}</footer></div></div>`;
+  }
+
+  // A specification is written at once in both comment modes, as a note is; the picker then has it checked.
+  function saveSpec(remove, thenRun) {
+    const d = RUN.spec;
+    if (!d || d.sending) return;
+    d.sending = true;
+    d.error = null;
+    renderModal();
+    const fields = { name: d.name, python: d.python.trim(), requirements: d.requirements.split("\n").map((r) => r.trim()).filter(Boolean) };
+    queued(async () => {
+      let made;
+      try {
+        if (remove) await send("DELETE", `/specs/${encodeURIComponent(d.id)}`);
+        else made = d.id ? await send("PUT", `/specs/${encodeURIComponent(d.id)}`, fields) : await send("POST", "/specs", fields);
+      } catch (err) {
+        d.sending = false;
+        d.error = err.message;
+        if (RUN.spec === d && S.modal === "run-spec") renderModal();
+        else toast(err.message);
+        return;
+      }
+      try {
+        await reload();
+      } catch (err) {
+        S.stale = true;
+      }
+      const s = pickedScript();
+      const id = d.id || (made && made.spec);
+      if (s && id) {
+        const now = chosenFor(s.id, s.kind, s.block.outputs).filter((c) => !(c.source === "spec" && c.spec === id));
+        RUN.choices.set(s.id, remove ? now : [...now, { source: "spec", spec: id }]);
+      }
+      RUN.spec = null;
+      S.modal = thenRun ? null : "run-pick";
+      rerender();
+      toast(remove ? "The run specification is removed for everyone in the review." : "The run specification is saved in the review, for everyone in it.");
+      if (thenRun && s) confirmRun(s, chosenFor(s.id, s.kind, s.block.outputs));
+    });
+  }
+
+  function trustHtml() {
+    const a = RUN.ask;
+    const body = `<p class="rl-trust">This block is from ${esc(a.where)}, written by <b>${esc(a.author)}</b>. It runs on this machine as you, with your own permissions: it can read and change any of your files, start programs and reach the network. It runs in a folder made for the run, which is removed afterwards.</p><pre class="rl-trust-code" data-rl="trust-code">${esc(a.code)}</pre><p class="muted">The page asks once for code by ${esc(a.author)} in this review, and keeps your answer in this browser.</p>`;
+    const foot = `<span class="grow"></span><button type="button" class="btn" data-act="modal-close" data-rl="trust-cancel">Cancel</button><button type="button" class="btn primary" data-act="trust-run" data-rl="trust-run">${I.play}Run it</button>`;
+    return `<div class="modal-back" data-act="modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="Run code you did not write" data-rl="trust-dialog"><header class="modal-head"><h2>Run code you did not write?</h2><button type="button" class="icon-btn" data-act="modal-close" title="Close">${I.x}</button></header><div class="modal-body">${body}</div><footer class="modal-foot">${foot}</footer></div></div>`;
+  }
+
+  // Rule 79: the first run in a browser asks for the key, and a refused key asks again with the server's words.
+  function askKey(error) {
+    RUN.waitingKey = true;
+    if (error) {
+      store(KEY_ITEM, null);
+      RUN.key = null;
+    }
+    RUN.keyAsk = { error, typed: RUN.keyAsk ? RUN.keyAsk.typed : "", wrong: null };
+    S.modal = "run-key";
+    renderModal();
+    const field = document.querySelector("[data-rl=key-input]");
+    if (field) field.focus();
+  }
+
+  function keyHtml() {
+    const k = RUN.keyAsk;
+    const refused = k.error ? `<p class="notice fail" data-rl="key-error">The server refused the key: ${esc(k.error)}</p>` : "";
+    const wrong = k.wrong ? `<p class="notice fail" data-rl="key-wrong">${esc(k.wrong)}</p>` : "";
+    const body = `<p>Running code on this machine takes the key of this server, so that no other account or program can make it run code as you. Run <code>redline key</code> in a terminal on the machine the server runs on, and paste what it prints here. The page keeps it in this browser and sends it with each request about a run.</p>${refused}<input type="text" class="base-input mono" data-rl="key-input" placeholder="64 hexadecimal digits" autocomplete="off" spellcheck="false" value="${esc(k.typed)}">${wrong}`;
+    const foot = `<span class="grow"></span><button type="button" class="btn" data-act="modal-close" data-rl="key-cancel">Cancel</button><button type="button" class="btn primary" data-act="key-save" data-rl="key-save">Save the key and run</button>`;
+    return `<div class="modal-back" data-act="modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="The key for running code" data-rl="key-dialog"><header class="modal-head"><h2>The key for running code</h2><button type="button" class="icon-btn" data-act="modal-close" title="Close">${I.x}</button></header><div class="modal-body">${body}</div><footer class="modal-foot">${foot}</footer></div></div>`;
+  }
+
+  function saveKey() {
+    const k = RUN.keyAsk;
+    if (!k) return;
+    const key = k.typed.trim();
+    if (!KEY_FORM.test(key)) {
+      k.wrong = "A key is the 64 hexadecimal digits that redline key prints.";
+      renderModal();
+      return;
+    }
+    RUN.key = key;
+    store(KEY_ITEM, key);
+    RUN.keyAsk = null;
+    RUN.waitingKey = false;
+    if (S.modal === "run-key") S.modal = null;
+    renderModal();
+    pump();
+  }
+
+  // Without the key nothing queued starts, and a run already going can no longer be read.
+  function giveUpKey() {
+    RUN.keyAsk = null;
+    RUN.waitingKey = false;
+    const touched = new Set();
+    for (const [batch, r] of RUN.queue.splice(0)) {
+      if (r.state !== "queued") continue;
+      r.state = "unstarted";
+      r.error = "no key was given";
+      touched.add(batch);
+    }
+    for (const batch of RUN.batches.values()) {
+      for (const r of batch.runs) {
+        if (r.state !== "going") continue;
+        r.state = "lost";
+        r.error = "The page cannot read the run without the key; the server ends it as it would";
+        RUN.going -= 1;
+        touched.add(batch);
+      }
+    }
+    for (const batch of touched) settle(batch);
+  }
+
+  function insertBlock(key, kind) {
+    const c = S.comp.get(key);
+    if (!c) return;
+    const ta = c.tab === "write" ? document.querySelector(`textarea[data-key="${cssEsc(key)}"]`) : null;
+    const [from, to] = ta ? [ta.selectionStart, ta.selectionEnd] : [c.text.length, c.text.length];
+    const before = c.text.slice(0, from);
+    const after = c.text.slice(to);
+    const lead = !before || before.endsWith("\n\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n";
+    const open = "`".repeat(3) + `${kind} run\n`;
+    c.text = `${before}${lead}${open}\n${"`".repeat(3)}\n${after && !after.startsWith("\n") ? "\n" : ""}${after}`;
+    c.tab = "write";
+    replaceComposer(key);
+    const caret = before.length + lead.length + open.length;
+    focusComposer(key, { start: caret, end: caret });
+    const now = document.querySelector(`textarea[data-key="${cssEsc(key)}"]`);
+    if (now) syncSubmit(now, c);
+  }
+
+  // The text a field holds, by the key its blocks render under.
+  function fieldTextKey(el) {
+    if (el.matches("textarea[data-key]") && S.comp.has(el.dataset.key)) return JSON.stringify(["comp", el.dataset.key]);
+    if (el.matches("[data-rl=note-text]") && S.noteEdit) return JSON.stringify(["note-edit"]);
+    if (el.matches("[data-rl=summary-text]") && S.tdialog) return JSON.stringify(["tdialog"]);
+    return null;
   }
 
   // Rule 70: a part is found by the text it was rendered from, since a block of the same name in another comment is
@@ -3394,7 +4364,7 @@
   function epicDoc(v) {
     const b = v.board;
     const can = canChangeTasks();
-    const doc = R.renderMarkdown(b.epic.text, b.epic.path, { boxes: can, noHeader: true });
+    const doc = R.renderMarkdown(b.epic.text, b.epic.path, { boxes: can, noHeader: true, textKey: ["epic", b.epic.path] });
     doc.dataset.place = `epic:${b.epic.path}`;
     const byLine = new Map(b.tasks.map((t) => [String(t.item.line), t]));
     const found = Array.from(doc.querySelectorAll("li[data-ls]")).filter((li) => byLine.has(li.dataset.ls));
@@ -3499,7 +4469,7 @@
       card = `<table class="tk-card"><tbody><tr><th>State</th><td><div class="seg tk-states">${states}</div></td></tr><tr><th>Waits for</th><td><div class="tk-chips">${waits || (can ? "" : none)}${more}</div></td></tr><tr><th>Pull requests</th><td><div class="tk-chips">${requests || (can ? "" : none)}${field}</div></td></tr>${unknown}</tbody></table>${t.problems.length ? `<div class="notice tk-wrong">${problemsHtml(t.problems)}</div>` : ""}`;
     }
     const tools = can ? `<footer class="tk-pfoot"><button type="button" class="btn sm" data-act="task-edit-text" data-rl="task-edit" data-path="${p}">${I.pencil}Edit text</button><button type="button" class="btn sm danger" data-act="task-delete-open" data-rl="task-delete" data-path="${p}">Delete task</button></footer>` : "";
-    return `${head}<div class="tk-pbody" data-keep="task-panel">${card}<div class="rl-md tk-ptext">${R.renderMarkdownPlain(t.text, path, { boxes: can, noHeader: true })}</div></div>${tools}`;
+    return `${head}<div class="tk-pbody" data-keep="task-panel">${card}<div class="rl-md tk-ptext">${R.renderMarkdownPlain(t.text, path, { boxes: can, noHeader: true, textKey: ["task", path] })}</div></div>${tools}`;
   }
 
   function taskMenuHtml(v) {
@@ -3681,7 +4651,7 @@
     return `${file}${more}`;
   }
 
-  const summaryPreview = (d) => (d.text.trim() ? `<div class="rl-md">${R.renderMarkdownPlain(d.text, tasksNow().path, { part: true, newTab: true })}</div>` : '<p class="muted">Nothing to preview.</p>');
+  const summaryPreview = (d) => (d.text.trim() ? `<div class="rl-md">${R.renderMarkdownPlain(d.text, tasksNow().path, { part: true, newTab: true, textKey: ["tdialog"] })}</div>` : '<p class="muted">Nothing to preview.</p>');
 
   function taskDialogHtml() {
     const d = S.tdialog;
@@ -3879,6 +4849,76 @@
     },
     "run-copy": (el) => copyOutput(el.dataset.text),
     "run-part": (el) => showPart(el),
+    "run-block": (el) => {
+      const block = el.closest("[data-rl=runnable]");
+      if (block && block.dataset.textKey) runBlock(block.dataset.textKey, Number(block.dataset.index));
+    },
+    "run-pick": (el) => {
+      const block = el.closest("[data-rl=runnable]");
+      if (block && block.dataset.textKey) openPicker(block.dataset.textKey, Number(block.dataset.index));
+    },
+    "run-look": () => {
+      RUN.runtimes = null;
+      renderModal();
+      loadRuntimes().then(() => {
+        renderModal();
+        const s = pickedScript();
+        if (s) refreshScript(s.textKey, s.kind, s.name, s.block.index);
+      });
+    },
+    "run-version-add": () => addTyped(),
+    "run-start": () => {
+      const s = pickedScript();
+      if (!s) return;
+      const configs = chosenFor(s.id, s.kind, s.block.outputs);
+      if (!configs.length) return;
+      S.modal = null;
+      renderModal();
+      confirmRun(s, configs);
+    },
+    "run-cancel": (el) => {
+      const batch = RUN.batches.get(el.dataset.batch);
+      if (batch) cancelRun(batch, Number(el.dataset.n));
+    },
+    "run-discard": (el) => {
+      const batch = RUN.batches.get(el.dataset.batch);
+      if (!batch || batch.active) return;
+      RUN.batches.delete(batch.id);
+      refreshBatch(batch);
+    },
+    "run-reply": (el) => {
+      const batch = RUN.batches.get(el.dataset.batch);
+      if (batch && batch.result && batch.reply) postReply(batch);
+    },
+    "run-keep": (el) => {
+      const batch = RUN.batches.get(el.dataset.batch);
+      if (batch && batch.result && batch.path) keepAsEdit(batch);
+    },
+    "spec-new": () => openSpec(null),
+    "spec-change": (el, e) => {
+      e.preventDefault();
+      const spec = S.rv.specs.find((x) => x.id === el.dataset.spec);
+      if (spec) openSpec(spec);
+    },
+    "spec-back": () => {
+      RUN.spec = null;
+      S.modal = RUN.pick ? "run-pick" : null;
+      renderModal();
+    },
+    "spec-save": () => saveSpec(false, false),
+    "spec-save-run": () => saveSpec(false, true),
+    "spec-remove": () => saveSpec(true, false),
+    "trust-run": () => {
+      const a = RUN.ask;
+      if (!a) return;
+      trust(a.author);
+      RUN.ask = null;
+      S.modal = null;
+      renderModal();
+      a.go();
+    },
+    "key-save": () => saveKey(),
+    "cmp-block": (el) => insertBlock(el.dataset.key, el.dataset.kind),
     "diagram-fit": () => fitDiagram(S.diagram),
     "diagram-close": () => closeDiagram(),
     "diagram-bg": () => {
@@ -4132,6 +5172,9 @@
     },
     "modal-close": () => {
       if (S.modal === "tasks") S.tdialog = null;
+      if (S.modal === "run-key") giveUpKey();
+      if (S.modal === "run-trust") RUN.ask = null;
+      if (S.modal === "run-spec") RUN.spec = null;
       S.modal = null;
       renderModal();
     },
@@ -4343,6 +5386,7 @@
   document.addEventListener("change", (e) => {
     if (e.target.matches("[data-rl=filter-repo]")) setFilters({ repo: e.target.value });
     else if (e.target.matches("[data-rl=filter-project]")) setFilters({ project: e.target.value });
+    else if (e.target.matches("[data-rl=run-choice]")) choose(JSON.parse(e.target.dataset.on), e.target.checked);
   });
 
   document.addEventListener("visibilitychange", () => {
@@ -4442,6 +5486,19 @@
       syncNoteEditor();
       return;
     }
+    if (hook === "run-version" && RUN.pick) {
+      RUN.pick.typed = e.target.value;
+      return;
+    }
+    if (hook === "key-input" && RUN.keyAsk) {
+      RUN.keyAsk.typed = e.target.value;
+      return;
+    }
+    const field = { "spec-name": "name", "spec-python": "python", "spec-requirements": "requirements" }[hook];
+    if (field && RUN.spec) {
+      RUN.spec[field] = e.target.value;
+      return;
+    }
     if (e.target.matches && e.target.matches("[data-rl=base-input]")) {
       S.baseText = e.target.value;
       const go = document.querySelector("[data-rl=base-confirm]");
@@ -4501,6 +5558,16 @@
       ENTER[e.target.dataset.rl](e.target);
       return;
     }
+    // Rule 78: Shift Enter runs the block the caret is in, and anywhere else makes the line break it always made.
+    if (typing && e.key === "Enter" && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && e.target.matches("textarea")) {
+      const key = fieldTextKey(e.target);
+      const index = key ? R.runBlockAt(e.target.value, e.target.selectionStart) : null;
+      if (index != null) {
+        e.preventDefault();
+        runBlock(key, index);
+        return;
+      }
+    }
     if (typing) {
       const ta = e.target.closest("textarea[data-key]");
       if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && ta && ta.dataset.key !== "summary") {
@@ -4547,6 +5614,10 @@
       const first = Array.from(document.querySelectorAll("[data-rl=wait-choice]")).find((item) => !item.hidden);
       if (first) first.click();
     },
+    "run-version": () => addTyped(),
+    "key-input": () => saveKey(),
+    "spec-name": () => saveSpec(false, false),
+    "spec-python": () => saveSpec(false, false),
   };
 
   const taskItem = (target) => (target.closest ? target.closest("[data-rl=task-item]") : null);

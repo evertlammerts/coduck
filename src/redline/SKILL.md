@@ -171,11 +171,11 @@ you, and the output block records what the code printed and what it ran on.
 
 - **The block.** Open its fence with `sql run` or `python run`. Blocks of one text that carry the same file name
   after `run`, as `python run invoice.py`, are the parts of one script, run in order as one file: name only blocks
-  that share state, and run them together as one script. A name holds letters, digits, dots, hyphens and
-  underscores only.
+  that share state, and run them together as one script. A name holds letters a to z in either case, digits, dots,
+  hyphens and underscores, at most 64 characters, and names no folder: `.` and `..` are no names.
 - **The output.** Right after the block, with a blank line between, one fenced block per configuration you ran it
-  on: `output v1`, the header lines, one empty line, and the text exactly as it was printed, errors included, never
-  edited or shortened.
+  on: `output v1`, the header lines, one empty line, and the text as it was printed, errors included. You may edit
+  an output as you may edit the code; redline reads it as you leave it.
 
   ````markdown
   ```output v1

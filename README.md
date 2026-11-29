@@ -353,7 +353,9 @@ click that ends a selection of its text opens nothing. There the wheel or a pinc
 whole diagram up to eight times that, a drag moves it, and Fit shows the whole diagram again. Tab stays among the
 dialog's controls. Esc, a click that begins and ends outside the diagram's frame, the close button and Back close the
 dialog, and the focus returns to the diagram's control. A click on a diagram starts no comment: the plus beside its
-block does, on its source lines.
+block does, on its source lines. Blocks of Python and SQL marked to run, and their outputs, show as
+[Runnable blocks and their outputs](#runnable-blocks-and-their-outputs) says, wherever Markdown is rendered, and a
+comment on their lines sits after the block and its outputs.
 
 Links in rendered Markdown stay inside the review where they can. A relative link is resolved against the folder
 of its document, and against the root of the repo in the description and the conversation. A link to a file the
@@ -657,6 +659,131 @@ under; each exits 1. Each write is one commit named `note`. See [Notes](#notes) 
   setting. It is yours alone: an agent never runs it.
 - `redline migrate` brings every review of every registered repo to the format this version reads; see
   [How a review is stored](#how-a-review-is-stored).
+
+## Runnable blocks and their outputs
+
+A fenced block of Python or SQL can be marked as runnable, and what it printed is kept right after it in an output
+block. Both are plain Markdown, which reads as code wherever Markdown is shown, and both can be written by hand: for
+code you ran in a shell, the output block is the record of what it printed and what it ran on. redline never marks
+an output as current or stale; an author may change the code and its outputs freely.
+
+### A runnable block
+
+A fenced block whose first line goes on, after its backticks, with `python run` or `sql run` is a runnable block; the
+first word is read in any case, so `Python run` runs too. A block marked `python` or `sql` alone is only coloured, so
+that code that shows something never runs.
+
+A third word is the name of a file the block is a part of: `python run invoice.py`, `sql run prices.sql`. A name holds
+letters a to z in either case, digits, dots, hyphens and underscores, at most 64 characters, and names no folder:
+`.` and `..` are no names.
+Within one text (a comment, the description, a note, a Markdown file, a task) the blocks of one kind that carry one
+name are the parts of one script, in the order they stand: a later part sees what an earlier one made. A block
+without a name is a script of its own, and SQL and Python never share anything.
+
+Anything else after `run`, as a second name or a name with a slash, and `run` after another word than `python` or
+`sql`, as `mermaid run`, makes the block a plain block, coloured or drawn as it would be without `run`, and the page
+says why above it.
+
+### An output block
+
+Right after a runnable block, with blank lines only between, comes one output block per configuration the code ran
+on. A SQL block that ran on DuckDB 2.0.1:
+
+````markdown
+```sql run
+SELECT p::DOUBLE AS price, round(price, 2) AS cents FROM (VALUES (2.675), (0.125), (1.005), (0.015)) t(p);
+```
+
+```output v1
+duckdb: 2.0.1 (8d78114e90)
+
+┌────────┬────────┐
+│ price  │ cents  │
+│ double │ double │
+├────────┼────────┤
+│  2.675 │   2.67 │
+│  0.125 │   0.13 │
+│  1.005 │    1.0 │
+│  0.015 │   0.01 │
+└────────┴────────┘
+```
+````
+
+The block opens with `output v1`, `v1` being the version of this form. Then come the header lines, one empty line,
+and the text exactly as it was printed, line by line: a carriage return ends a line as a line feed does, and a NUL
+character reads as the replacement character, as Markdown reads them. A header line is a name, a colon and a value:
+
+- `duckdb`: the version and, in brackets, the source id, as `PRAGMA version` gives them: `duckdb: 2.0.1 (8d78114e90)`.
+- `python`: the interpreter's version, for a Python block: `python: 3.14.0`.
+- `packages`: the name and version of each package the code loaded, apart from duckdb and Python's own, separated by
+  commas: `packages: pandas 2.2.3, numpy 2.1.0`.
+- `extensions`: the DuckDB extensions loaded beyond those built in, separated by commas: `extensions: tpch`.
+- `exit`: the program's exit status, when it is not 0: `exit: 1`.
+- `stopped`: why the run was stopped, or why later parts did not run: `stopped: time limit 60 s`.
+
+Leave out a line that has nothing to say; a line with an empty value says nothing, as if it were not there, and a
+value holds no line break. The header may be empty: the block then starts with the empty line. A
+Python block's output looks like this:
+
+````markdown
+```output v1
+python: 3.14.0
+duckdb: 2.0.1 (8d78114e90)
+packages: pandas 2.2.3, numpy 2.1.0
+
+(2.675, 2.67)
+```
+````
+
+`duckdb -version` prints what the `duckdb` line needs, as `v2.0.1 (Cyanoptera) 8d78114e90`, and that line will do as
+it is: the page reads the first version number in the value, and ten hexadecimal digits anywhere in it as the source
+id. In Python, `sys.version` and `duckdb.sql("PRAGMA version").fetchall()` give the same.
+
+How the page reads an output block, so that one written by hand works:
+
+- The names are read in any case and in any order, and so is the word `output`; `v1` may be left out: `output`
+  alone is read as `v1`.
+- A line is a header line only when it starts with one of the six names and a colon. A block whose first line is
+  neither a header line nor empty has no header and is all text, and the page says that it does not say what it ran
+  on. So an output whose first line is `total: 2.81` is not taken for a header.
+- Without the empty line, the header ends at the first line that is no header line, and the page says it read the
+  header leniently.
+- A name given twice is shown twice.
+- An output block of another version, as `output v2`, is not read: the page shows it as a plain block and says so,
+  and does the same for an output block that follows no runnable block.
+- A text that itself holds a line of three backticks needs a longer fence around the output block: four backticks,
+  or one more than the longest run of backticks in the text.
+
+### What the page shows
+
+Wherever the page renders Markdown (the description, comments, notes, previews, a Markdown file's rendered and split
+views, a file opened read only, the epic and the tasks), a runnable block has a head: its kind; its file name, with
+"part 2 of 3" and arrows to the part before and after when the script has several parts; what each of its outputs
+ran on, as the DuckDB version, as the Python version (`python 3.14.0`) for an output that names Python and no DuckDB,
+or as "not said"; and Run. In this version Run is shown and disabled: running comes with the server.
+
+Its outputs follow it. One output shows its header as chips (the DuckDB version and source id, the Python version,
+the packages, an exit status, why it stopped) and then its text. Several are compared with the first: a line says
+whether they are the same or how many different outputs there are, and they show side by side, one under another,
+or as a diff of their lines. Side by side and one under another mark what differs from the first output, except in
+an output that ended otherwise than the first, by an exit status or a stop, where marking every line would only be
+noise. The view you choose, Table or Text, and an output shown in full stay while the page is open, for the few
+hundred blocks you chose on last, and blocks of the same text share them.
+
+Where an output is a table that DuckDB's command line program drew, the page reads it back into cells and shows a
+table: the column names, their types, the rows, NULL set apart, numbers to the right, the line of dots where DuckDB
+left rows out, the column of dots where it left columns out, and the lines it printed under the table, as
+`1000 rows (40 shown)`. Lines of dots are rows left out only when those lines say that fewer rows are shown than there
+are; otherwise, as for a value that is a dot, they are rows. Compared outputs mark the cells that differ: rows are
+paired by their text first, so that a row that came or went is marked whole and the rows after it are not. The diff
+compares a table row by row, cell by cell, so that a column that grew wider changes no line. Text shows the output as it is stored, and the copy button
+beside it copies it as stored. Text around a table, such as an error, stays text. A table of another program stays
+text too, and so does a table one of whose values holds the line DuckDB draws between cells. A value that DuckDB
+wrapped over several lines shows as several rows, one per line.
+
+An output of more than 30 lines is folded, and so is a diff of more than 30 lines, with Show all to open it; a folded
+output still scrolls sideways. A comment on a block's lines, or on an output's, sits after the block and its outputs;
+the plus beside the code comments on the code, and the one beside an output on that output.
 
 ## Epic and task files
 

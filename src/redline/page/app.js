@@ -95,6 +95,7 @@
     tdialog: null,
     drag: null,
     diagram: null,
+    runChoices: new Map(),
   };
   const F = { q: "", repo: "", project: "", done: "14" };
 
@@ -1039,7 +1040,7 @@
   // margin to the text keeps the button; of nested blocks there, as an item in its list, the innermost, which comes
   // last in the document. Below a block shorter than the button, as a rule, the band goes on for the button's height
   // where no other block is. Threads placed among the blocks hold no button.
-  function blockAtHeight(root, y) {
+  function blockAtHeight(root, y, x) {
     if (Array.from(root.querySelectorAll(".flow-items")).some((el) => spans(el, y))) return null;
     let found = null;
     let near = null;
@@ -1047,6 +1048,9 @@
       if (spans(block, y)) found = block;
       else if (spans(block, y, HOVER_BAND)) near = block;
     }
+    // Outputs side by side share their height: the one under the pointer is meant, or, in the margin, the first.
+    const beside = found && found.matches(".rl-cmp-cols > [data-ls]") ? Array.from(found.parentElement.children).filter((el) => spans(el, y)) : [];
+    if (beside.length > 1) found = beside.find((el) => el.getBoundingClientRect().left <= x && x < el.getBoundingClientRect().right) || (x < beside[0].getBoundingClientRect().left ? beside[0] : found);
     return found || near;
   }
 
@@ -1066,7 +1070,8 @@
     const groups = new Map();
     const loose = [];
     for (const it of items) {
-      const block = it.at && R.blockForLine(root, renderedLine(it.at, rows));
+      const found = it.at && R.blockForLine(root, renderedLine(it.at, rows));
+      const block = found && (found.closest("[data-rl=runnable]") || found);
       if (!block) {
         loose.push(it);
         continue;
@@ -1083,7 +1088,10 @@
     inner.appendChild(tool);
     inner.addEventListener("mousemove", (e) => {
       if (tool.contains(e.target) || finished()) return;
-      const b = blockAtHeight(root, e.clientY);
+      // In the margin, the plus shown stays while the pointer stays at its block's height, so that it can be reached.
+      if (tool._block && tool._block.isConnected && e.clientX < root.getBoundingClientRect().left && spans(tool._block, e.clientY) && tool.classList.contains("show")) return;
+      const b = blockAtHeight(root, e.clientY, e.clientX);
+      tool._block = b;
       if (!b) {
         tool.classList.remove("show");
         return;
@@ -1091,7 +1099,9 @@
       const [ls, le] = R.lineRange(b);
       const view = (inner.closest(".split-pane") || scroller() || document.documentElement).getBoundingClientRect();
       tool.style.top = `${Math.round(Math.max(b.getBoundingClientRect().top, view.top) - inner.getBoundingClientRect().top)}px`;
-      tool.style.left = `${root.offsetLeft - 52}px`;
+      // An output beside another has its plus on its own left edge, where the pointer reaches it from inside the output.
+      const left = b.getBoundingClientRect().left - root.getBoundingClientRect().left;
+      tool.style.left = `${left > 1 && b.matches(".rl-cmp-cols > [data-ls]") ? root.offsetLeft + left - 14 : root.offsetLeft - 52}px`;
       tool.innerHTML = `<button type="button" class="ht-btn primary" data-act="block-comment" data-place="${place == null ? "" : esc(place)}" data-desc="${place == null}" data-from="${ls}" data-to="${le}" title="Comment on ${lineWords(ls, le)}">${I.plus}</button>`;
       tool.classList.add("show");
     });
@@ -2755,6 +2765,47 @@
     toast("Link copied");
   }
 
+  async function copyOutput(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      toast("The browser did not let the page copy the output; select its text instead.");
+      return;
+    }
+    toast("Output copied");
+  }
+
+  // Rule 77: what a reader chose on a runnable block is kept while the page is open, for the blocks chosen on last.
+  const KEPT_CHOICES = 400;
+  function rememberRun(key, what, value) {
+    const kept = S.runChoices.get(key) || {};
+    S.runChoices.delete(key);
+    S.runChoices.set(key, Object.assign(kept, { [what]: value }));
+    while (S.runChoices.size > KEPT_CHOICES) S.runChoices.delete(S.runChoices.keys().next().value);
+  }
+
+  // Only the view that shows is built, and of a folded output only what its fold shows, so another view or the whole
+  // output is drawn by drawing again what holds the block: its file's card, or the review.
+  function chooseRun(el, what, value) {
+    rememberRun(el.dataset.runKey, what, value);
+    const card = el.closest("[data-rl=file]");
+    if (card && S.tab === "files") fillCard(fileIndex(card.dataset.path));
+    else rerender();
+  }
+
+  // Rule 70: a part is found by the text it was rendered from, since a block of the same name in another comment is
+  // a script of its own.
+  function showPart(el) {
+    const from = el.closest("[data-rl=runnable]");
+    const to = Array.from(document.querySelectorAll("[data-rl=runnable]")).find((b) => b.dataset.text === from.dataset.text && b.dataset.script === from.dataset.script && b.dataset.part === el.dataset.to);
+    if (!to) return;
+    if (to.closest(".col, .ov")) reveal(to);
+    else {
+      to.scrollIntoView({ block: "start" });
+      flash(to);
+    }
+  }
+
   function gotoDraft(id) {
     const d = draftById(id);
     if (d && d.anchor) showIn(d.anchor.path, () => document.querySelector(`[data-rl=draft][data-draft="${cssEsc(id)}"]`));
@@ -3820,6 +3871,14 @@
       if (el.matches(".rl-mermaid") && String(window.getSelection())) return;
       openDiagram(el.closest(".rl-mermaid"));
     },
+    "run-view": (el) => chooseRun(el.closest("[data-rl=outputs]"), "view", el.dataset.view),
+    "run-as": (el) => chooseRun(el.closest("[data-rl=output]"), "as", el.dataset.as),
+    "run-fold": (el) => {
+      const folded = el.closest("[data-fold]");
+      chooseRun(folded, "fold", folded.dataset.fold === "open" ? "shut" : "open");
+    },
+    "run-copy": (el) => copyOutput(el.dataset.text),
+    "run-part": (el) => showPart(el),
     "diagram-fit": () => fitDiagram(S.diagram),
     "diagram-close": () => closeDiagram(),
     "diagram-bg": () => {
@@ -4303,6 +4362,7 @@
   });
 
   R.linkFiles((path, anchor, review) => blobUrl(path, review) + (anchor ? `#${anchor}` : ""));
+  R.keepRunChoices((key, what) => (S.runChoices.get(key) || {})[what] || null);
 
   // The capture runs before the click or key that may mark something new.
   window.addEventListener("click", unmark, true);

@@ -420,12 +420,669 @@
     });
   }
 
+  const words = (text) => (text || "").split(/\s+/).filter(Boolean);
+  const lineEnded = (rows) => rows.map((row) => `${row}\n`).join("");
+
+  // Rule 69: a python or sql block whose first line goes on with run runs, and a third word names the file it is a
+  // part of. A block marked run in any other way is a plain block, and the page says why on it. The first word is read
+  // in any case, as the names of an output's header are.
+  const RUN_KINDS = ["python", "sql"];
+  const NAME_LENGTH = 64;
+
+  function runLine(info) {
+    const [first, run, name, ...more] = words(info);
+    if (run !== "run") return null;
+    const kind = first.toLowerCase();
+    if (!RUN_KINDS.includes(kind)) return { why: "only a block marked python run or sql run runs" };
+    if (more.length) return { why: "after run comes one file name and nothing more" };
+    if (name == null) return { kind, name: null };
+    if (name.length > NAME_LENGTH) return { why: `a file name has at most ${NAME_LENGTH} characters` };
+    if (!/^[A-Za-z0-9._-]+$/.test(name)) return { why: `${name} is no plain file name: it holds letters, digits, dots, hyphens and underscores only` };
+    if (name === "." || name === "..") return { why: `${name} names a folder, not a file` };
+    return { kind, name };
+  }
+
+  // Rule 71: an output block is header lines, an empty line and the text as it was printed. The six names are written
+  // in this order and read in any order and case.
+  const OUTPUT_NAMES = ["python", "duckdb", "packages", "extensions", "exit", "stopped"];
+  const HEADER_LINE = new RegExp(`^(${OUTPUT_NAMES.join("|")}):(.*)$`, "i");
+  const BLANK = /^[ \t]*$/;
+
+  // The form is full with the empty line after the header, lenient with header lines run straight into the text, and
+  // none when the first line is neither a header line nor empty, so that the block is all text. A version other than
+  // v1 is not read at all.
+  function readOutput(info, content) {
+    const [kind, ...version] = words(info);
+    if (!kind || kind.toLowerCase() !== "output") return null;
+    if (version.length && version.join(" ") !== "v1") return { version: version.join(" "), plain: true };
+    const rows = splitLines(content || "");
+    const fields = [];
+    let at = 0;
+    for (let m; at < rows.length && (m = HEADER_LINE.exec(rows[at])); at += 1) fields.push([m[1].toLowerCase(), bare(m[2])]);
+    let form = "full";
+    if (at < rows.length && BLANK.test(rows[at])) at += 1;
+    else form = fields.length ? "lenient" : "none";
+    return { version: version.length ? "v1" : null, plain: false, fields, form, text: lineEnded(rows.slice(at)) };
+  }
+
+  const LINE_BREAK = /[\n\v\f\r\u0085\u2028\u2029]/;
+  // What Markdown makes of a text as it reads it: a carriage return ends a line, and a NUL is the replacement
+  // character. The writer does the same, so that what it writes reads back as it was given.
+  const asRead = (text) => text.replace(/\r\n?/g, "\n").replace(/\0/g, "\uFFFD");
+
+  // A value may be a list, written joined by commas; a value left empty is left out, and so is an exit status of 0. A
+  // text that does not end in a line end gets one, since the fence closes on a line of its own.
+  function writeOutput(header, text) {
+    const given = header || {};
+    const unknown = Object.keys(given).find((name) => !OUTPUT_NAMES.includes(name));
+    if (unknown) throw new Error(`an output's header has no field ${unknown}`);
+    const rows = [];
+    for (const name of OUTPUT_NAMES) {
+      const raw = given[name];
+      const value = bare(Array.isArray(raw) ? raw.join(", ") : raw == null ? "" : String(raw)).replace(/\0/g, "\uFFFD");
+      if (LINE_BREAK.test(value)) throw new Error(`the ${name} of an output's header is one line`);
+      if (value && !(name === "exit" && value === "0")) rows.push(`${name}: ${value}`);
+    }
+    const printed = asRead(text || "");
+    const body = `${lineEnded(rows)}\n${printed}${printed && !printed.endsWith("\n") ? "\n" : ""}`;
+    const fence = "`".repeat((body.match(/`+/g) || []).reduce((most, run) => Math.max(most, run.length), 2) + 1);
+    return `${fence}output v1\n${body}${fence}\n`;
+  }
+
+  // An empty value says nothing, as if its line were not there.
+  const fieldOf = (output, name) => (output.fields.find(([n, value]) => n === name && value) || [null, null])[1];
+  const failed = (output) => !!fieldOf(output, "exit") && fieldOf(output, "exit") !== "0";
+  const stopped = (output) => !!fieldOf(output, "stopped");
+
+  // What an output says it ran on, read leniently so that the line duckdb -version prints will do: the first version
+  // number in its duckdb field, and a source id of ten hexadecimal digits anywhere in it.
+  function duckdbOf(value) {
+    const version = /\d+\.\d+\.\d+[\w.+-]*/.exec(value || "");
+    const source = /\b[0-9a-f]{10}\b/.exec(value || "");
+    return { version: version ? version[0] : bare(value || ""), source: source ? source[0] : null };
+  }
+
+  function outputLabel(output) {
+    const duckdb = fieldOf(output, "duckdb");
+    const python = fieldOf(output, "python");
+    return duckdb ? duckdbOf(duckdb).version : python ? `python ${python}` : "not said";
+  }
+
+  // Rule 77: the table DuckDB's command line program draws, read back into cells. It is read only when every line of
+  // it has the form DuckDB draws, so that any other text, a table of another program among them, stays text. A value
+  // that holds the line between cells makes the table text too.
+  const TOP = /^┌─+(?:┬─+)*┐$/;
+  const MIDDLE = /^├─+(?:┼─+)*┤$/;
+  const BOTTOM = /^└─+(?:┴─+)*┘$/;
+  const FOOT = /^ +(?:(?:\d[\d,.]* rows?|\(\d[\d,.]* shown\)|\d[\d,.]* columns?|use \.last to show entire result) *)+$/;
+  const ROW_DOT = "·";
+  const LEFT_OUT = "…";
+
+  const widthsOf = (border) => border.slice(1, -1).split(/[┬┼┴]/).map((run) => run.length).join(" ");
+
+  function cellsOf(row, count) {
+    if (row.length < 2 || row[0] !== "│" || row[row.length - 1] !== "│") return null;
+    const cells = row.slice(1, -1).split("│");
+    if (cells.length !== count || cells.some((cell) => cell[0] !== " " || cell[cell.length - 1] !== " ")) return null;
+    return cells.map((cell) => cell.replace(/^ +| +$/g, ""));
+  }
+
+  // The table that starts at a row, and the row after it, or null. Under the names may stand their types; DuckDB
+  // marks the rows it left out with a line of dots, where the reading keeps how many rows came before it.
+  function boxAt(rows, start) {
+    const widths = widthsOf(rows[start]);
+    const count = widths.split(" ").length;
+    const cellRows = (from) => {
+      const found = [];
+      for (let at = from; at < rows.length && rows[at][0] === "│"; at += 1) found.push(cellsOf(rows[at], count));
+      return found;
+    };
+    const head = cellRows(start + 1);
+    let at = start + 1 + head.length;
+    let body = [];
+    if (at < rows.length && MIDDLE.test(rows[at]) && widthsOf(rows[at]) === widths) {
+      body = cellRows(at + 1);
+      at += 1 + body.length;
+      if (!body.length) return null;
+    }
+    if (head.length < 1 || head.length > 2 || [...head, ...body].some((cells) => !cells)) return null;
+    if (at >= rows.length || !BOTTOM.test(rows[at]) || widthsOf(rows[at]) !== widths) return null;
+    at += 1;
+    const footer = [];
+    const footLines = [];
+    for (; at < rows.length && FOOT.test(rows[at]); at += 1) {
+      footLines.push(rows[at].trim());
+      footer.push(...rows[at].trim().split(/ {2,}/));
+    }
+    const { kept, gap } = leftOut(body, footLines.join(" "));
+    const [names, types] = [head[0], head[1] || null];
+    const gapColumn = names.findIndex((name, c) => name === LEFT_OUT && (!types || types[c] === LEFT_OUT) && kept.every((cells) => cells[c] === LEFT_OUT));
+    return { box: { names, types, rows: kept, gap, gapColumn: gapColumn < 0 ? null : gapColumn, footer }, end: at };
+  }
+
+  // DuckDB draws the rows it left out as lines of dots, and says under the table how many rows it shows of how many.
+  // Only then are lines of dots rows left out: the run of them that leaves as many rows as are shown. Otherwise, as for
+  // a value that is a dot, they are rows like any other.
+  const count = (digits) => Number(digits.replace(/[,.]/g, ""));
+  function leftOut(body, foot) {
+    const said = /(\d[\d,.]*) rows? \((\d[\d,.]*) shown\)/.exec(foot);
+    const missing = said && count(said[2]) < count(said[1]) ? body.length - count(said[2]) : 0;
+    const dots = (cells) => cells.includes(ROW_DOT) && cells.every((cell) => cell === ROW_DOT || cell === LEFT_OUT);
+    const runs = [];
+    for (let r = 0; missing > 0 && r < body.length; r += 1) {
+      if (!dots(body[r])) continue;
+      let end = r;
+      while (end < body.length && dots(body[end])) end += 1;
+      runs.push([r, end - r]);
+      r = end;
+    }
+    const run = runs.find(([, length]) => length === missing) || runs.find(([, length]) => length > missing);
+    if (!run) return { kept: body, gap: null };
+    return { kept: [...body.slice(0, run[0]), ...body.slice(run[0] + missing)], gap: run[0] };
+  }
+
+  // A printed text as its parts: each table of DuckDB's in it, and the text around them, with the row each starts on.
+  function outputParts(text) {
+    const rows = splitLines(text || "");
+    const parts = [];
+    let from = 0;
+    let at = 0;
+    while (at < rows.length) {
+      const found = TOP.test(rows[at]) ? boxAt(rows, at) : null;
+      if (!found) {
+        at += 1;
+        continue;
+      }
+      if (at > from) parts.push({ kind: "text", text: lineEnded(rows.slice(from, at)), line: from });
+      parts.push({ kind: "table", text: lineEnded(rows.slice(at, found.end)), line: at, box: found.box });
+      from = at = found.end;
+    }
+    if (from < rows.length) parts.push({ kind: "text", text: lineEnded(rows.slice(from)), line: from });
+    return parts;
+  }
+
+  // The one table a printed text is, blank lines around it allowed, or null when it is no such table.
+  function readBox(text) {
+    const parts = outputParts(text);
+    const tables = parts.filter((p) => p.kind === "table");
+    return tables.length === 1 && parts.every((p) => p.kind === "table" || !p.text.trim()) ? tables[0].box : null;
+  }
+
+  // Outputs are the same when their texts are; each group holds the outputs of one text, in the order they stand.
+  function compareOutputs(texts) {
+    const groups = [];
+    texts.forEach((text, i) => {
+      const group = groups.find((g) => texts[g[0]] === text);
+      if (group) group.push(i);
+      else groups.push([i]);
+    });
+    return { same: groups.length === 1, groups };
+  }
+
+  // Which cells of a table differ from the base table. Rows are paired first by a diff of their text, so that a row
+  // that came or went is marked whole and the rows around it are not; within a changed stretch the rows pair in order.
+  // Cells are compared only between paired rows, and names and types by their column.
+  function differentCells(base, table) {
+    const differ = (cells, others) => cells.map((cell, c) => !others || cell !== others[c]);
+    const asLine = (cells) => cells.join("\u0000");
+    const ops = lineOps(base.rows.map(asLine), table.rows.map(asLine));
+    const rows = [];
+    let [b, t] = [0, 0];
+    for (let k = 0; k < ops.length; ) {
+      if (ops[k][0] === "same") {
+        rows.push(table.rows[t].map(() => false));
+        [b, t, k] = [b + 1, t + 1, k + 1];
+        continue;
+      }
+      const went = [];
+      const came = [];
+      for (; k < ops.length && ops[k][0] !== "same"; k += 1) {
+        if (ops[k][0] === "del") went.push(b++);
+        else came.push(t++);
+      }
+      came.forEach((row, n) => rows.push(differ(table.rows[row], n < went.length ? base.rows[went[n]] : null)));
+    }
+    return { names: differ(table.names, base.names), types: table.types ? differ(table.types, base.types) : [], rows };
+  }
+
+  // A stretch of this many pairs of lines or fewer, with no line in it that stands once on each side, is matched line
+  // by line; a larger one counts as changed whole, so that a diff of two outputs of 64 KiB stays fast.
+  const MOST_PAIRS = 250000;
+  const DEEPEST = 200;
+
+  // A patience diff: the lines that stand once on each side, taken in an order both sides share, anchor the diff, and
+  // the stretches between them are diffed the same way. Each line is the same, taken out of the first text, or put
+  // into the second.
+  function lineOps(a, b) {
+    const ops = [];
+    diffStretch(a, 0, a.length, b, 0, b.length, ops, 0);
+    return ops;
+  }
+
+  function diffStretch(a, a0, a1, b, b0, b1, ops, depth) {
+    while (a0 < a1 && b0 < b1 && a[a0] === b[b0]) {
+      ops.push(["same", a[a0]]);
+      a0 += 1;
+      b0 += 1;
+    }
+    let tail = 0;
+    while (a1 - tail > a0 && b1 - tail > b0 && a[a1 - 1 - tail] === b[b1 - 1 - tail]) tail += 1;
+    const anchors = a0 < a1 - tail && b0 < b1 - tail && depth < DEEPEST ? anchorsOf(a, a0, a1 - tail, b, b0, b1 - tail) : [];
+    if (anchors.length) {
+      let [i, j] = [a0, b0];
+      for (const [x, y] of anchors) {
+        diffStretch(a, i, x, b, j, y, ops, depth + 1);
+        ops.push(["same", a[x]]);
+        [i, j] = [x + 1, y + 1];
+      }
+      diffStretch(a, i, a1 - tail, b, j, b1 - tail, ops, depth + 1);
+    } else matchStretch(a, a0, a1 - tail, b, b0, b1 - tail, ops);
+    for (let n = a1 - tail; n < a1; n += 1) ops.push(["same", a[n]]);
+  }
+
+  // The lines that stand once in each stretch, as pairs of their places, in the longest order both stretches share.
+  function anchorsOf(a, a0, a1, b, b0, b1) {
+    const seen = new Map();
+    for (let i = a0; i < a1; i += 1) {
+      const s = seen.get(a[i]);
+      if (s) s.a = -1;
+      else seen.set(a[i], { a: i, b: null });
+    }
+    for (let j = b0; j < b1; j += 1) {
+      const s = seen.get(b[j]);
+      if (s) s.b = s.b == null ? j : -1;
+    }
+    const pairs = [];
+    for (const s of seen.values()) if (s.a >= 0 && s.b != null && s.b >= 0) pairs.push([s.a, s.b]);
+    pairs.sort((x, y) => x[0] - y[0]);
+    const tails = [];
+    const before = new Array(pairs.length);
+    pairs.forEach(([, j], n) => {
+      let [lo, hi] = [0, tails.length];
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (pairs[tails[mid]][1] < j) lo = mid + 1;
+        else hi = mid;
+      }
+      before[n] = lo ? tails[lo - 1] : -1;
+      tails[lo] = n;
+    });
+    const chain = [];
+    for (let n = tails.length ? tails[tails.length - 1] : -1; n >= 0; n = before[n]) chain.push(pairs[n]);
+    return chain.reverse();
+  }
+
+  function matchStretch(a, a0, a1, b, b0, b1, ops) {
+    const [x, y] = [a.slice(a0, a1), b.slice(b0, b1)];
+    if (x.length * y.length > MOST_PAIRS) {
+      for (const line of x) ops.push(["del", line]);
+      for (const line of y) ops.push(["add", line]);
+      return;
+    }
+    const longest = Array.from({ length: x.length + 1 }, () => new Uint32Array(y.length + 1));
+    for (let i = x.length - 1; i >= 0; i -= 1) for (let j = y.length - 1; j >= 0; j -= 1) longest[i][j] = x[i] === y[j] ? longest[i + 1][j + 1] + 1 : Math.max(longest[i + 1][j], longest[i][j + 1]);
+    let [i, j] = [0, 0];
+    while (i < x.length || j < y.length) {
+      if (i < x.length && j < y.length && x[i] === y[j]) {
+        ops.push(["same", x[i]]);
+        [i, j] = [i + 1, j + 1];
+      } else if (j >= y.length || (i < x.length && longest[i + 1][j] >= longest[i][j + 1])) ops.push(["del", x[i++]]);
+      else ops.push(["add", y[j++]]);
+    }
+  }
+
+  const diffLines = (one, other) => lineOps(splitLines(one || ""), splitLines(other || ""));
+
+  // The lines a diff of two outputs compares: a table's names, types, rows and footer as rows of cells, so that a
+  // column that grew wider changes no line; text as it is.
+  const CELL_GAP = " │ ";
+  const GAP_LINE = "· · ·";
+  function comparableLines(text) {
+    return outputParts(text).flatMap((part) => {
+      if (part.kind === "text") return splitLines(part.text);
+      const box = part.box;
+      const rows = box.rows.map((cells) => cells.join(CELL_GAP));
+      if (box.gap != null) rows.splice(box.gap, 0, GAP_LINE);
+      return [box.names.join(CELL_GAP), ...(box.types ? [box.types.join(CELL_GAP)] : []), ...rows, ...(box.footer.length ? [box.footer.join("  ")] : [])];
+    });
+  }
+
+  // What of an output differs from the base output: its lines that the line diff puts in, and the cells of each of
+  // its tables against the base's table of the same place.
+  function outputMarks(base, other, baseParts, otherParts) {
+    const lines = new Set();
+    let n = 0;
+    for (const [op] of diffLines(base, other)) {
+      if (op === "add") lines.add(n);
+      if (op !== "del") n += 1;
+    }
+    const baseTables = baseParts.filter((p) => p.kind === "table");
+    const tables = otherParts
+      .filter((p) => p.kind === "table")
+      .map((p, k) => (baseTables[k] ? differentCells(baseTables[k].box, p.box) : differentCells({ names: [], types: [], rows: [] }, p.box)));
+    return { lines, tables };
+  }
+
+  // Rule 70: the blocks of one text that carry one file name and one kind are the parts of one script, in order.
+  function countParts(runs) {
+    const totals = new Map();
+    for (const run of runs) if (run.script) totals.set(run.script, (totals.get(run.script) || 0) + 1);
+    return totals;
+  }
+
+  const QUOTED_BLANK = /^[\s>]*$/;
+
+  // Outputs follow a runnable block with blank lines alone between, as fenced blocks of their own beside it; the first
+  // block that is no output of v1 ends them. A count that the env brings counts the parts of a text rendered in pieces.
+  let textsRendered = 0;
+  function runs(state) {
+    const env = state.env;
+    if (env.runText == null) {
+      textsRendered += 1;
+      env.runText = textsRendered;
+    }
+    if (!env.runParts) env.runParts = new Map();
+    const tokens = state.tokens;
+    const src = state.src.split("\n");
+    const blankBetween = (from, to) => src.slice(from, to).every((row) => QUOTED_BLANK.test(row));
+    const found = [];
+    for (let i = 0; i < tokens.length; i += 1) {
+      const t = tokens[i];
+      if (t.type !== "fence") continue;
+      const run = runLine(t.info);
+      if (!run) {
+        const o = readOutput(t.info, t.content);
+        if (o) t.meta = o.plain ? { version: o.version } : { orphan: true };
+        continue;
+      }
+      if (run.why) {
+        t.meta = { why: run.why };
+        continue;
+      }
+      const outputs = [];
+      let last = i;
+      for (let next = tokens[i + 1]; next && next.type === "fence" && next.level === t.level && blankBetween(tokens[last].map[1], next.map[0]); next = tokens[last + 1]) {
+        const o = readOutput(next.info, next.content);
+        if (!o || o.plain) break;
+        last += 1;
+        next.meta = { output: true };
+        outputs.push(Object.assign(o, { lines: [next.map[0] + 1, next.map[1]] }));
+      }
+      const script = run.name ? `${run.kind} ${run.name}` : null;
+      const part = script ? (env.runParts.get(script) || 0) + 1 : 1;
+      if (script) env.runParts.set(script, part);
+      t.meta = { run: { kind: run.kind, name: run.name, code: t.content, outputs, part, parts: 1, script, textId: env.runText, lines: [t.map[0] + 1, t.map[1]] }, last };
+      found.push(t.meta.run);
+      i = last;
+    }
+    const totals = env.runTotals || countParts(found);
+    for (const run of found) if (run.script) run.parts = Math.max(run.part, totals.get(run.script) || 0);
+  }
+
+  // The runnable blocks of one Markdown text in order, each with its kind, file name, code, the lines it stands on
+  // counted from 1, its outputs, and which part of its script it is, of how many.
+  function readRunBlocks(text) {
+    return mdPlain
+      .parse(text || "", {})
+      .filter((t) => t.meta && t.meta.run)
+      .map((t) => t.meta.run);
+  }
+
+  // The page keeps what a reader chose on a block, its view, Table or Text, and an output shown in full, under a key
+  // made from the block's text, so that a redraw shows the block as it was left.
+  let runChoice = () => null;
+  function keepRunChoices(choice) {
+    runChoice = choice;
+  }
+
+  // The length beside the hash keeps two texts of one hash apart unless their lengths are equal too.
+  function keyOf(text) {
+    let hash = 2166136261;
+    for (let i = 0; i < text.length; i += 1) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
+    return `${(hash >>> 0).toString(36)}.${text.length.toString(36)}`;
+  }
+
+  const KIND_WORDS = { python: "Python", sql: "SQL" };
+  const RUN_LATER = "Running comes with the server: this version of redline shows blocks and their outputs and runs none";
+  const FOLD_LINES = 30;
+  // A folded output or diff is built only as far as its fold shows, since the markup of thousands of rows is most of
+  // what a redraw costs; Show all builds the rest.
+  const FOLDED_LINES = 30;
+  const WIDE_LINE = 70;
+  const NUMERIC = /^(?:u?int\d*|u?(?:tiny|small|big|huge)int|integer|double|float\d*|real|decimal(?:\(.*\))?|numeric(?:\(.*\))?|bignum|varint)$/i;
+  const icon = (body) => `<svg class="ic" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+  const PLAY = icon('<path d="M5 3.5v9l7-4.5z" fill="currentColor"/>');
+  const COPY = icon('<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5V3.5a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"/>');
+  const BEFORE = icon('<path d="M10 4L6 8l4 4"/>');
+  const AFTER = icon('<path d="M6 4l4 4-4 4"/>');
+  const SAME = icon('<path d="M3 8.5l3 3 7-7"/>');
+
+  const andList = (items) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`);
+  const COLOURS = 6;
+  const groupClass = (group) => (group == null ? "" : ` rl-g${group % COLOURS}`);
+  const chipHtml = (text, group, hook) => `<span class="rl-chip${groupClass(group)}"${hook ? ` data-rl="${hook}"` : ""}>${escapeHtml(text)}</span>`;
+  const differs = (yes) => (yes ? ' class="rl-dif" data-rl="differs"' : "");
+
+  function segHtml(act, hook, attr, options, current) {
+    const buttons = options.map(([value, label]) => `<button type="button" class="${value === current ? "on" : ""}" data-act="${act}" data-rl="${hook}" data-${attr}="${value}" aria-pressed="${value === current}">${label}</button>`);
+    return `<span class="rl-seg" role="group">${buttons.join("")}</span>`;
+  }
+
+  function fieldsHtml(output, group) {
+    const kv = (text) => `<span class="rl-out-kv">${escapeHtml(text)}</span>`;
+    const shown = output.fields.map(([name, value]) => {
+      if (!value) return "";
+      if (name === "duckdb") {
+        const read = duckdbOf(value);
+        return chipHtml(`duckdb ${read.version}`, group) + (read.source ? kv(read.source) : "");
+      }
+      if (name === "python") return kv(`python ${value}`);
+      if (name === "packages") return value.split(",").map(bare).filter(Boolean).map(kv).join("");
+      if (name === "exit") return value !== "0" ? `<span class="rl-chip rl-chip-bad">exit ${escapeHtml(value)}</span>` : kv(`exit ${value}`);
+      if (name === "stopped") return `<span class="rl-chip rl-chip-stop">stopped: ${escapeHtml(value)}</span>`;
+      return kv(`${name}: ${value}`);
+    });
+    if (!fieldOf(output, "duckdb") && !fieldOf(output, "python")) shown.push('<span class="rl-chip rl-chip-none" data-rl="output-unsaid">does not say what it ran on</span>');
+    if (output.form === "lenient") shown.push('<span class="rl-out-note" data-rl="output-lenient" title="No empty line follows the header, so it ends at the first line that names none of the six fields">header read leniently</span>');
+    return shown.join("");
+  }
+
+  function textHtml(text, marked, from, most) {
+    return splitLines(text)
+      .slice(0, most)
+      .map((row, n) => (marked && marked.has(from + n) ? `<span${differs(true)}>${escapeHtml(row)}</span>` : escapeHtml(row)))
+      .join("\n");
+  }
+
+  function boxHtml(box, cells, most) {
+    const numeric = box.names.map((_, c) => !!box.types && NUMERIC.test(box.types[c]));
+    const cls = (c, more) => [numeric[c] ? "rl-num" : "", c === box.gapColumn ? "rl-gapcol" : "", ...(more || [])].filter(Boolean).join(" ");
+    const head = box.names
+      .map((name, c) => {
+        const type = box.types ? `<span class="rl-type"><span${differs(cells && cells.types[c])}>${escapeHtml(box.types[c])}</span></span>` : "";
+        return `<th class="${cls(c)}"><span class="rl-name"><span${differs(cells && cells.names[c])}>${escapeHtml(name)}</span></span>${type}</th>`;
+      })
+      .join("");
+    const rowHtml = (row, r) =>
+      `<tr>${row
+        .map((cell, c) => {
+          const marked = !!(cells && cells.rows[r] && cells.rows[r][c]);
+          return `<td class="${cls(c, [cell === "NULL" ? "rl-null" : "", marked ? "rl-dif" : ""])}"${marked ? ' data-rl="differs"' : ""}>${escapeHtml(cell)}</td>`;
+        })
+        .join("")}</tr>`;
+    const all = box.rows.length + (box.gap == null ? 0 : 1);
+    const upTo = Math.min(all, most);
+    const rows = [];
+    for (let r = 0, shown = 0; shown < upTo; shown += 1) {
+      if (r === box.gap && rows.length === box.gap) rows.push(`<tr class="rl-gap"><td colspan="${box.names.length}" title="Rows DuckDB left out">${GAP_LINE}</td></tr>`);
+      else {
+        rows.push(rowHtml(box.rows[r], r));
+        r += 1;
+      }
+    }
+    const foot = box.footer.length && upTo === all ? `<div class="rl-drawn-foot">${box.footer.map((part) => `<span>${escapeHtml(part)}</span>`).join("")}</div>` : "";
+    return `<div class="rl-drawn" data-rl="output-table"><table><thead><tr>${head}</tr></thead><tbody>${rows.join("")}</tbody></table>${foot}</div>`;
+  }
+
+  // HTML drops a line end right after the tag that opens a pre, so one is written there for it to drop.
+  const preHtml = (cls, hook, html) => `<pre class="${cls}"${hook ? ` data-rl="${hook}"` : ""}>\n${html}</pre>`;
+
+  const foldHtml = (hook, count, open) => {
+    const all = `Show all ${count} lines`;
+    return `<button type="button" class="link rl-out-fold" data-act="run-fold" data-rl="${hook}" data-shut="${all}" data-open="Show less">${open ? "Show less" : all}</button>`;
+  };
+
+  // One output: its header read as chips, and its text or its tables read into cells, as the reader chose; only the
+  // one that shows is built. Marks say what differs from the base output it is compared with.
+  function outputHtml(output, parts, key, group, marks, where) {
+    const tables = parts.some((p) => p.kind === "table");
+    const as = tables ? runChoice(key, "as") || "table" : "text";
+    const count = splitLines(output.text).length;
+    const long = count > FOLD_LINES;
+    const open = long && runChoice(key, "fold") === "open";
+    const toggle = tables ? segHtml("run-as", "output-as", "as", [["table", "Table"], ["text", "Text"]], as) : "";
+    const copy = `<button type="button" class="rl-icon" data-act="run-copy" data-rl="output-copy" title="Copy the output as it is stored" aria-label="Copy the output" data-text="${escapeHtml(output.text)}">${COPY}</button>`;
+    let shown = '<p class="rl-out-none">Printed nothing.</p>';
+    let left = long && !open ? FOLDED_LINES : Infinity;
+    if (output.text && as === "text") shown = preHtml("rl-out-text", "output-text", textHtml(output.text, marks && marks.lines, 0, left));
+    else if (output.text) {
+      let tableNo = -1;
+      const built = [];
+      for (const p of parts) {
+        if (left <= 0) break;
+        if (p.kind === "text") {
+          built.push(preHtml("rl-out-part", null, textHtml(p.text, marks && marks.lines, p.line, left)));
+          left -= splitLines(p.text).length;
+        } else {
+          tableNo += 1;
+          built.push(boxHtml(p.box, marks && marks.tables[tableNo], left));
+          left -= p.box.rows.length + 1;
+        }
+      }
+      shown = built.join("");
+    }
+    const cls = `rl-out${failed(output) ? " rl-failed" : stopped(output) ? " rl-stopped" : ""}`;
+    return `<div class="${cls}" data-rl="output" data-form="${output.form}" data-as="${as}"${long ? ` data-fold="${open ? "open" : "shut"}"` : ""} data-run-key="${key}"${where}><div class="rl-out-head">${fieldsHtml(output, group)}<span class="grow"></span>${toggle}${copy}</div><div class="rl-out-body">${shown}</div>${long ? foldHtml("output-fold", count, open) : ""}</div>`;
+  }
+
+  function inlineMarks(a, b) {
+    let p = 0;
+    while (p < a.length && p < b.length && a[p] === b[p]) p += 1;
+    let q = 0;
+    while (q < a.length - p && q < b.length - p && a[a.length - 1 - q] === b[b.length - 1 - q]) q += 1;
+    const marked = (x) => `${escapeHtml(x.slice(0, p))}<mark${differs(true)}>${escapeHtml(x.slice(p, x.length - q))}</mark>${escapeHtml(x.slice(x.length - q))}`;
+    return [marked(a), marked(b)];
+  }
+
+  function opsLines(ops) {
+    const out = [];
+    const line = (op, html) => `<div class="rl-diff-line" data-op="${op}">${html}</div>`;
+    for (let i = 0; i < ops.length; ) {
+      if (ops[i][0] !== "del") {
+        out.push(line(ops[i][0], escapeHtml(ops[i][1])));
+        i += 1;
+        continue;
+      }
+      let j = i;
+      while (j < ops.length && ops[j][0] === "del") j += 1;
+      let k = j;
+      while (k < ops.length && ops[k][0] === "add") k += 1;
+      const [dels, adds] = [ops.slice(i, j), ops.slice(j, k)];
+      // Lines are marked within only where as many went as came, so that each one taken out has its own put in.
+      const pairs = dels.length === adds.length ? dels.map((d, n) => inlineMarks(d[1], adds[n][1])) : null;
+      dels.forEach((d, n) => out.push(line("del", pairs ? pairs[n][0] : escapeHtml(d[1]))));
+      adds.forEach((a, n) => out.push(line("add", pairs ? pairs[n][1] : escapeHtml(a[1]))));
+      i = k;
+    }
+    return out;
+  }
+
+  // Several outputs of one block, compared with the first: side by side, one under another or as a diff, of which only
+  // the view that shows is built. An output that ended otherwise than the first, by an exit status or a stop, is not
+  // marked against it.
+  function outputsHtml(run, key, lined) {
+    const outs = run.outputs;
+    const parts = outs.map((o) => outputParts(o.text));
+    const where = (o) => (lined ? ` data-ls="${o.lines[0]}" data-le="${o.lines[1]}"` : "");
+    if (outs.length === 1) return `<div class="rl-outs" data-rl="outputs" data-run-key="${key}">${outputHtml(outs[0], parts[0], `${key}:0`, null, null, where(outs[0]))}</div>`;
+    const texts = outs.map((o) => o.text);
+    const { same, groups } = compareOutputs(texts);
+    const groupOf = (i) => groups.findIndex((g) => g.includes(i));
+    const labels = outs.map(outputLabel);
+    const widest = texts.reduce((most, t) => splitLines(t).reduce((wide, row) => Math.max(wide, row.length), most), 0);
+    const view = runChoice(key, "view") || (outs.length <= 3 && widest <= WIDE_LINE ? "side" : "stack");
+    const verdict = same
+      ? `${SAME}<b>The same output</b> on ${escapeHtml(andList(labels))}`
+      : `<b>${groups.length} different outputs:</b> ${groups.map((g) => g.map((i) => chipHtml(labels[i], groupOf(i))).join("")).join(' <span class="muted">against</span> ')}`;
+    const views = segHtml("run-view", "output-view", "view", [["side", "Side by side"], ["stack", "One under another"], ["diff", "Diff"]], view);
+    const head = `<div class="rl-cmp-head"><span class="rl-cmp-verdict${same ? " rl-same" : ""}" data-rl="output-verdict" data-same="${same}">${verdict}</span><span class="grow"></span>${views}</div>`;
+    let body;
+    if (view === "diff") body = diffHtml(outs, texts, labels, `${key}:diff`);
+    else {
+      const sameEnd = (o) => failed(o) === failed(outs[0]) && stopped(o) === stopped(outs[0]);
+      const marks = (o, i) => (i && o.text !== outs[0].text && sameEnd(o) ? outputMarks(outs[0].text, o.text, parts[0], parts[i]) : null);
+      body = `<div class="rl-cmp-cols">${outs.map((o, i) => outputHtml(o, parts[i], `${key}:${i}`, groupOf(i), marks(o, i), where(o))).join("")}</div>`;
+    }
+    return `<div class="rl-outs" data-rl="outputs" data-view="${view}" data-run-key="${key}">${head}${body}</div>`;
+  }
+
+  function diffHtml(outs, texts, labels, key) {
+    const baseLines = comparableLines(outs[0].text);
+    const compared = outs.slice(1).map((o, n) => {
+      const twin = texts.slice(0, n + 1).indexOf(o.text);
+      if (twin >= 0) return { cap: `${labels[n + 1]}: the same as ${labels[twin]}`, lines: [] };
+      return { cap: `${labels[0]}, in lines with a minus, against ${labels[n + 1]}, in lines with a plus`, lines: opsLines(lineOps(baseLines, comparableLines(o.text))) };
+    });
+    const count = compared.reduce((sum, c) => sum + c.lines.length, 0);
+    const long = count > FOLD_LINES;
+    const open = long && runChoice(key, "fold") === "open";
+    let left = long && !open ? FOLDED_LINES : Infinity;
+    const shown = compared
+      .map((c) => {
+        const lines = c.lines.slice(0, Math.max(0, left));
+        left -= c.lines.length;
+        return `<div class="rl-diff-cap">${escapeHtml(c.cap)}</div>${lines.length ? `<div class="rl-diff-lines">${lines.join("")}</div>` : ""}`;
+      })
+      .join("");
+    return `<div class="rl-cmp-diff" data-rl="output-diff"${long ? ` data-fold="${open ? "open" : "shut"}"` : ""} data-run-key="${key}"><div class="rl-diff-body">${shown}</div>${long ? foldHtml("diff-fold", count, open) : ""}</div>`;
+  }
+
+  function fileChipHtml(run) {
+    if (!run.name) return "";
+    const step = (hook, to, icon, words) => {
+      const there = to >= 1 && to <= run.parts;
+      return `<button type="button" class="rl-part-go" data-act="run-part" data-rl="${hook}" data-to="${to}" aria-label="${there ? `Part ${to}` : words}" title="${there ? `Show part ${to}` : words}"${there ? "" : " disabled"}>${icon}</button>`;
+    };
+    const parts = run.parts > 1 ? `${step("part-before", run.part - 1, BEFORE, "No part before this one")}<span class="rl-part-n">part <b>${run.part}</b> of ${run.parts}</span>${step("part-after", run.part + 1, AFTER, "No part after this one")}` : "";
+    const what = run.parts > 1 ? `The ${run.parts} blocks named ${run.name} are one script, run from its first part` : `The block is the script ${run.name}`;
+    return `<span class="rl-run-file" data-rl="run-file" title="${escapeHtml(what)}"><code>${escapeHtml(run.name)}</code>${parts}</span>`;
+  }
+
+  // Rule 77: a runnable block's head says its kind, its file and part, and what its outputs ran on, and holds Run.
+  function runBlockHtml(run, where, codeWhere) {
+    const key = keyOf(JSON.stringify([run.kind, run.name, run.code, run.outputs.map((o) => [o.fields, o.text])]));
+    const { groups } = compareOutputs(run.outputs.map((o) => o.text));
+    const configs = run.outputs.map((o, i) => chipHtml(outputLabel(o), run.outputs.length > 1 ? groups.findIndex((g) => g.includes(i)) : null, "run-config")).join("");
+    const go = `<span class="rl-run-go" title="${RUN_LATER}"><button type="button" class="rl-run-btn" data-rl="run-block" disabled title="${RUN_LATER}">${PLAY}Run</button></span>`;
+    const head = `<div class="rl-run-head"><span class="rl-run-kind"><i></i>${KIND_WORDS[run.kind]}</span>${fileChipHtml(run)}${configs ? `<span class="rl-run-configs">${configs}</span>` : ""}<span class="grow"></span>${go}</div>`;
+    const code = `<div class="rl-run-src"${codeWhere}>${head}<pre class="rl-run-code"><code class="hljs language-${run.kind}">${codeFenceHtml(run.code, run.kind)}</code></pre></div>`;
+    const named = run.name ? ` data-name="${escapeHtml(run.name)}" data-script="${escapeHtml(run.script)}"` : "";
+    return `<div class="rl-run rl-run-${run.kind}${run.parts > 1 ? " rl-run-parts" : ""}" data-rl="runnable" data-kind="${run.kind}"${named} data-part="${run.part}" data-parts="${run.parts}" data-text="${run.textId}"${where}>${code}${run.outputs.length ? outputsHtml(run, key, !!codeWhere) : ""}</div>\n`;
+  }
+
+  function plainNote(meta) {
+    if (meta.why) return `This block does not run: ${meta.why}.`;
+    if (meta.version) return `An output block of version ${meta.version}, which this page does not read, so it is shown as it is.`;
+    return meta.orphan ? "An output block that follows no runnable block, so it is shown as it is." : null;
+  }
+
   function makeMd(withLines) {
     const md = window.markdownit({ html: false, linkify: true, typographer: false });
     md.core.ruler.push("redline_references", references);
     md.core.ruler.push("redline_links", links);
     md.core.ruler.push("redline_headings", headingIds);
     md.core.ruler.push("redline_boxes", boxes);
+    md.core.ruler.push("redline_runs", runs);
     md.block.ruler.before("table", "redline_header", headerBlock);
     if (withLines) {
       md.core.ruler.push("redline_lines", (state) => {
@@ -440,12 +1097,17 @@
     const where = (t) => (t.attrGet && t.attrGet("data-ls") ? ` data-ls="${t.attrGet("data-ls")}" data-le="${t.attrGet("data-le")}"` : "");
     md.renderer.rules.fence = (tokens, idx) => {
       const t = tokens[idx];
+      const meta = t.meta || {};
+      if (meta.output) return "";
+      // A block's own lines are its code block, and each output has its own. The block over all their lines takes what
+      // sits on a line none of them shows, as the lines of outputs in the diff.
+      if (meta.run) return runBlockHtml(meta.run, where(t) && ` data-ls="${t.attrGet("data-ls")}" data-le="${tokens[meta.last].attrGet("data-le")}"`, where(t));
       const lang = (t.info || "").trim().split(/\s+/)[0];
-      if (lang === "mermaid") {
-        return `<div class="rl-mermaid"${where(t)}><pre class="mermaid">${escapeHtml(t.content)}</pre></div>\n`;
-      }
+      const note = plainNote(meta);
+      const noted = (html) => (note ? `<div class="rl-noted"${where(t)}><p class="rl-block-note" data-rl="block-note">${escapeHtml(note)}</p>${html("")}</div>\n` : html(where(t)));
+      if (lang === "mermaid") return noted((at) => `<div class="rl-mermaid"${at}><pre class="mermaid">${escapeHtml(t.content)}</pre></div>\n`);
       const cls = lang ? ` language-${escapeHtml(lang)}` : "";
-      return `<pre class="rl-code"${where(t)}><code class="hljs${cls}">${codeFenceHtml(t.content, lang)}</code></pre>\n`;
+      return noted((at) => `<pre class="rl-code"${at}><code class="hljs${cls}">${codeFenceHtml(t.content, lang)}</code></pre>\n`);
     };
     md.renderer.rules.redline_header = (tokens, idx, options, env) => (env && env.noHeader ? "" : headerHtml(tokens[idx], where(tokens[idx])));
     md.renderer.rules.code_block = (tokens, idx) => {
@@ -628,9 +1290,10 @@
     return segments;
   }
 
+  // The parts of a script are counted over the whole text, which a suggestion splits into pieces rendered apart.
   function renderBody(body, lines, opts) {
     const o = opts || {};
-    const env = { doc: o.doc, comment: true, newTab: o.newTab };
+    const env = { doc: o.doc, comment: true, newTab: o.newTab, runTotals: countParts(readRunBlocks(body)) };
     return parseBody(body)
       .map((s) => {
         if (s.kind === "md") return mdPlain.render(s.text, env);
@@ -784,5 +1447,16 @@
     suggestionBlock,
     relTime,
     syncScroll,
+    runLine,
+    readOutput,
+    writeOutput,
+    readRunBlocks,
+    outputLabel,
+    readBox,
+    outputParts,
+    compareOutputs,
+    differentCells,
+    diffLines,
+    keepRunChoices,
   };
 })();

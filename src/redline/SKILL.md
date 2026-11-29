@@ -163,6 +163,40 @@ Take edits in soon after they arrive: an edit still pending when the review is m
 Before you give the ready signal, or tell the reviewer the branch is worth another look, run `redline -n NAME pull`
 and commit what it applied, so that no edit of theirs still waits.
 
+## Code and what it printed
+
+To show Python or SQL together with what it printed, in a comment, the description, a note or a Markdown file, write
+a runnable block and an output block after it. You run the code yourself, in your shell; the page runs nothing for
+you, and the output block records what the code printed and what it ran on.
+
+- **The block.** Open its fence with `sql run` or `python run`. Blocks of one text that carry the same file name
+  after `run`, as `python run invoice.py`, are the parts of one script, run in order as one file: name only blocks
+  that share state, and run them together as one script. A name holds letters, digits, dots, hyphens and
+  underscores only.
+- **The output.** Right after the block, with a blank line between, one fenced block per configuration you ran it
+  on: `output v1`, the header lines, one empty line, and the text exactly as it was printed, errors included, never
+  edited or shortened.
+
+  ````markdown
+  ```output v1
+  duckdb: 2.0.1 (8d78114e90)
+
+  the text as printed
+  ```
+  ````
+
+- **The header lines.** Every line is optional: write those that say something, and with none the block starts with
+  the empty line. `duckdb`: the version and source id, as `duckdb -version` prints them (`v2.0.1 (Cyanoptera)
+  8d78114e90` will do as it is). `python`: the interpreter's version. `packages`: the packages the code loaded
+  besides duckdb, as `pandas 2.2.3, numpy 2.1.0`. `extensions`: the DuckDB extensions it loaded. `exit`: the exit
+  status, when it is not 0. `stopped`: why the run ended before the code did, as `time limit 60 s`, or why the later
+  parts of a script did not run.
+- **Tables.** Run SQL in DuckDB's command line program with its default output, so that the page reads its tables
+  into cells; with DuckDB 2.0 or later pass `-no-agent`, since in an agent's shell it prints another form otherwise.
+- A text that holds a line of three backticks needs a longer fence around its output block, four or more.
+- An output belongs to the block right above it. When you change the code, run it again and replace its outputs,
+  or remove them: redline does not tell an output that is out of date from one that is not.
+
 ## Epic and task files
 
 An epic is a Markdown file whose name ends in `.epic.md`, and a task one whose name ends in `.task.md`, in any

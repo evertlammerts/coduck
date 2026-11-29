@@ -93,7 +93,7 @@ says why. If your session has to stop while the review is open, say in your last
 `redline list` or `show` prints it, and what you leave unfinished on it.
 
 What another session writes on your review, under another name, is news for you as the reviewer's is, a note
-left out: `wait` wakes on it, and `show -u` lists a thread where it has the last word. Answer what is asked of you, and leave what is asked
+and a run specification left out: `wait` wakes on it, and `show -u` lists a thread where it has the last word. Answer what is asked of you, and leave what is asked
 of someone else.
 
 ## Answering
@@ -277,7 +277,8 @@ Change or remove only notes you added. `show` lists the notes with their ids and
 
 Done ends a review, once its work has landed or is dropped. `wait` reports it, also when you marked it done
 yourself; stop waiting then, and clean up as after any finished work. A done review takes messages, in its threads
-and its conversation, notes and a change of project, and refuses every other change, as do reviews that an older
+and its conversation, notes, run specifications, which only the page writes, and a change of project, and refuses
+every other change, as do reviews that an older
 redline merged or closed. Its branch is free for a new review. Run `redline -n NAME done` only when the reviewer
 asks. Done takes no note: where the work landed goes into a note, in which the page shows a pull request written as
 `owner/repo#N`, and an `http://` or `https://` address, as a link.

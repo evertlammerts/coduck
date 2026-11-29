@@ -10,7 +10,6 @@ is a flag that its thread acts on.
 
 from __future__ import annotations
 
-import array
 import csv
 import errno
 import fcntl
@@ -19,7 +18,6 @@ import hmac
 import json
 import logging
 import os
-import queue
 import re
 import resource
 import secrets
@@ -28,7 +26,6 @@ import shutil
 import signal
 import stat
 import subprocess
-import termios
 import threading
 import time
 from collections.abc import Callable
@@ -77,8 +74,6 @@ BLOCK = "block.py"
 HEADER = ("python", "duckdb", "packages")
 ENDS = ("ok", "raised", "compile", "exit")
 CLEAN = {"LANG": "C.UTF-8", "LC_ALL": "C.UTF-8"}
-# Where the kernel says a program sleeps while it waits to read a pipe, in the kernels since 2.6.
-WAITING = ("pipe_read", "anon_pipe_read", "pipe_wait")
 FINDER = """import importlib.metadata as metadata
 for item in metadata.distribution("duckdb-cli").files or []:
     path = item.locate().resolve()
@@ -221,9 +216,9 @@ def key_file() -> Path:
 
 def read_key(path: Path) -> str:
     """The key in the file, rule 79, refused when there is none yet, or when the file is a link, no plain file, not
-    the user's, readable by another or holds no key."""
+    the user's, readable by another or holds no key. Opening it does not wait, as it would on a named pipe."""
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except FileNotFoundError:
         raise review.Refused(f"there is no key in {path} yet: the server makes it when it first starts (redline serve)") from None
     except OSError as error:
@@ -239,13 +234,23 @@ def read_key(path: Path) -> str:
 
 
 def made_key(path: Path) -> str:
-    """The key in the file, made of 32 random bytes and readable by the user alone when there is none yet."""
-    try:
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-    except FileExistsError:
-        return read_key(path)
-    with os.fdopen(fd, "w", encoding="ascii") as file:
-        file.write(secrets.token_hex(32) + "\n")
+    """The key in the file, made of 32 random bytes and readable by the user alone when there is none yet. A new key
+    is written whole to a file of its own and put in place by a link that fails when another server put its key
+    there first, so that no reader ever sees a key half written."""
+    if not os.path.lexists(path):
+        key = secrets.token_hex(32)
+        draft = path.with_name(f".key-{os.getpid()}-{secrets.token_hex(4)}")
+        fd = os.open(draft, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        try:
+            with os.fdopen(fd, "w", encoding="ascii") as file:
+                file.write(key + "\n")
+                file.flush()
+                os.fsync(file.fileno())
+            os.link(draft, path)
+        except FileExistsError:
+            pass
+        finally:
+            draft.unlink(missing_ok=True)
     return read_key(path)
 
 
@@ -261,10 +266,27 @@ def private_folder(path: Path) -> None:
     unshared(os.lstat(path), path, "folder")
 
 
+def opened(folder: Path) -> None:
+    """Gives the user back every folder below folder, the folder included, which a script may have closed to them
+    (as with mode 000), so that it can be removed; a link is not followed."""
+    below = [folder]
+    while below:
+        here = below.pop()
+        try:
+            if not stat.S_ISDIR(os.lstat(here).st_mode):
+                continue
+            os.chmod(here, 0o700)
+            with os.scandir(here) as entries:
+                below += [Path(entry.path) for entry in entries if entry.is_dir(follow_symlinks=False)]
+        except OSError:
+            continue
+
+
 def removed(path: Path) -> None:
-    """Removes a file, link or folder without following a link."""
+    """Removes a file, link or folder without following a link, whatever the modes of the folders inside it."""
     try:
         if path.is_dir() and not path.is_symlink():
+            opened(path)
             shutil.rmtree(path, ignore_errors=True)
         else:
             path.unlink(missing_ok=True)
@@ -477,13 +499,13 @@ def signal_group(proc: subprocess.Popen, number: int) -> None:
         pass
 
 
-def waits_for_input(pid: int) -> bool | None:
-    """Whether the process sleeps reading a pipe, which a program fed through one does while it waits for its next
-    input, or None where the kernel does not say."""
+def feed_input(stdin, data: bytes) -> None:
+    """Writes a program's whole input and closes it; a program that ended before it read it all takes no more."""
     try:
-        return Path(f"/proc/{pid}/wchan").read_text().strip() in WAITING
+        stdin.write(data)
+        stdin.close()
     except OSError:
-        return None
+        pass
 
 
 @dataclass
@@ -527,69 +549,6 @@ class Head:
 
     def text(self) -> str:
         return whole(bytes(self.data)).decode("utf-8", "replace")
-
-
-class Feed:
-    """The input of a SQL program, written by a thread of its own as the run gives it: block by block, the last one
-    given closing it."""
-
-    def __init__(self, fd: int, blocks: list[bytes]) -> None:
-        self.fd = fd
-        self.blocks = blocks
-        self.given = 0
-        self.lock = threading.Lock()
-        self.waiting = 0
-        self.closed = False
-        self.queue: queue.Queue[bytes | None] = queue.Queue()
-        self.thread = threading.Thread(target=self.write, name="feed", daemon=True)
-        self.thread.start()
-
-    @property
-    def everything(self) -> bool:
-        return self.given == len(self.blocks)
-
-    def give(self, upto: int) -> None:
-        with self.lock:
-            self.waiting += upto - self.given
-        for block in self.blocks[self.given : upto]:
-            self.queue.put(block)
-        self.given = upto
-        if self.everything:
-            self.queue.put(None)
-
-    def written(self) -> bool:
-        """Whether the program has read all it was given: nothing waits to be written, and the pipe is empty."""
-        with self.lock:
-            if self.waiting or self.closed:
-                return False
-            found = array.array("i", [0])
-            try:
-                fcntl.ioctl(self.fd, termios.FIONREAD, found)
-            except OSError:
-                return False
-        return found[0] == 0
-
-    def write(self) -> None:
-        try:
-            while (block := self.queue.get()) is not None:
-                view = memoryview(block)
-                while view:
-                    view = view[os.write(self.fd, view) :]
-                with self.lock:
-                    self.waiting -= 1
-        except OSError:
-            pass
-        finally:
-            with self.lock:
-                self.closed = True
-                os.close(self.fd)
-
-    def end(self) -> None:
-        """Stops giving: what is not written yet is not written."""
-        if not self.everything:
-            self.given = len(self.blocks)
-            self.queue.put(None)
-        self.thread.join(DRAIN)
 
 
 class Run:
@@ -738,7 +697,7 @@ class Run:
                 env = dict(os.environ)
         return subprocess.Popen(argv, cwd=cwd, env=env, start_new_session=True, **streams)
 
-    def watch(self, proc: subprocess.Popen, readers: dict[int, Callable[[bytes], None]], *, deadline: float | None, folder: Path | None = None, tick: Callable[[Callable[[], None]], None] | None = None) -> str | None:
+    def watch(self, proc: subprocess.Popen, readers: dict[int, Callable[[bytes], None]], *, deadline: float | None, folder: Path | None = None) -> str | None:
         """Reads the process's streams as they come until the process has ended and its streams have, and says why it
         stopped the process: cancel when the run was asked to stop, time when the deadline passed, disk when the
         folder holds more than the disk limit, None when it ended by itself. Asked to end, the whole process group
@@ -770,8 +729,6 @@ class Run:
                 drain(0.1)
                 now = time.monotonic()
                 ended = proc.poll() is not None
-                if tick is not None and not ended and why is None:
-                    tick(lambda: drain(0))
                 if why is None and not ended:
                     if self.asked.is_set():
                         why = "cancel"
@@ -905,48 +862,24 @@ class Run:
         return f"disk limit {human(DISK)}"
 
     def run_sql(self, folder: Path, program: Path) -> str | None:
-        """Rule 76: one process of the DuckDB program, the parts fed to it in order as one input, each followed by a
-        line that ends a statement it left open and a line the program prints to tell the outputs apart, and the
-        configuration measured after the last. A part is given once the program printed the line after the one
-        before, and the rest at once when the program waits for input without having printed it, as when the part
-        swallowed it, so that a program that ended before it was given everything ended early. Says why redline
-        stopped it, if it did."""
+        """Rule 76: one process of the DuckDB program, the parts fed to it at once in order as one input, each
+        followed by a line that ends a statement it left open and a line the program prints to tell the outputs apart,
+        and the configuration measured after the last. Which part each output is, and how a part ended, comes from
+        those lines alone. Says why redline stopped it, if it did."""
         flags = ["-no-agent"] if self.knows_no_agent(program, folder) else []
         if self.asked.is_set():
             raise Stopped()
         token = f"redline-{secrets.token_hex(12)}"
-        blocks = [f"{code};\n.print\n.print {token} {n}\n".encode() for n, code in enumerate(self.code, start=1)]
-        blocks.append(f".output\n.print {token} measure\n{MEASURE}.print {token} end\n".encode())
+        script = "".join(f"{code};\n.print\n.print {token} {n}\n" for n, code in enumerate(self.code, start=1))
+        script += f".output\n.print {token} measure\n{MEASURE}.print {token} end\n"
         stream = SqlStream(self, token)
-        reading, writing = os.pipe()
+        proc = self.running([str(program), *flags], folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        assert proc.stdin is not None and proc.stdout is not None
+        threading.Thread(target=feed_input, args=(proc.stdin, script.encode()), name="feed", daemon=True).start()
         try:
-            proc = self.running([str(program), *flags], folder, stdin=reading, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        except BaseException:
-            os.close(writing)
-            raise
-        finally:
-            os.close(reading)
-        assert proc.stdout is not None
-        feed = Feed(writing, blocks)
-        stepwise = waits_for_input(proc.pid) is not None
-        feed.give(1 if stepwise else len(blocks))
-
-        def tick(drain: Callable[[], None]) -> None:
-            if feed.everything:
-                return
-            if stream.current > feed.given:
-                feed.give(feed.given + 1)
-            elif feed.written() and waits_for_input(proc.pid):
-                drain()
-                if stream.current <= feed.given:
-                    feed.give(len(blocks))
-
-        try:
-            why = self.watch(proc, {proc.stdout.fileno(): stream.feed}, deadline=self.deadline(), folder=folder, tick=tick if stepwise else None)
+            why = self.watch(proc, {proc.stdout.fileno(): stream.feed}, deadline=self.deadline(), folder=folder)
         finally:
             proc.stdout.close()
-            given = feed.everything
-            feed.end()
         stream.close()
         why = self.judged(why, proc.returncode)
         found = stream.measured()
@@ -954,7 +887,7 @@ class Run:
             self.failed_measuring("DuckDB printed no version where redline measured it")
         version = {} if "duckdb" in found else self.version_of(program, folder)
         self.measured(found | version)
-        self.settle(why, proc.returncode, stream.current - 1, swallowed=given and proc.returncode >= 0)
+        self.settle(why, proc.returncode, stream.current - 1)
         return why
 
     def run_python(self, folder: Path, python: Path) -> str | None:
@@ -999,7 +932,7 @@ class Run:
             self.measured(self.python_of(python, folder))
         stop = next((n for n in sorted(ends) if ends[n]["end"] != "ok"), None)
         if stop is None:
-            self.settle(why, proc.returncode, next((n for n in range(len(self.code)) if n not in ends), None), swallowed=False)
+            self.settle(why, proc.returncode, next((n for n in range(len(self.code)) if n not in ends), None))
             return why
         reasons = {"raised": f"part {stop + 1} raised {ends[stop].get('error')}", "compile": f"part {stop + 1} does not compile", "exit": f"the program ended in part {stop + 1}"}
         for n in range(len(self.code)):
@@ -1048,12 +981,12 @@ class Run:
         said = (self.ask([str(python), "-I", "-c", PYTHON_VERSION], folder) or "").strip()
         return {"python": said} if said else {}
 
-    def settle(self, why: str | None, status: int, current: int | None, *, swallowed: bool) -> None:
-        """How the parts from current on ended, current being the part that ran when the program ended or was stopped,
-        None when every part ended: stopped by a limit or a cancel, the last part saying so when it came after every
-        part, or ended by the program, whose exit status the part carries. Of a SQL program that ended by itself
-        after it was given everything but before every line was seen, the parts after current ran, and what they
-        printed is under current."""
+    def settle(self, why: str | None, status: int, current: int | None) -> None:
+        """How the parts from current on ended, current being the last part whose beginning the run reached when the
+        program ended or was stopped, None when every part ended: stopped by a limit or a cancel, the last part
+        saying so when it came after every part, or ended by the program, whose exit status the part carries. A part
+        after current was not run; a part whose line did not come but a later one did was joined to an earlier
+        part before."""
         count = len(self.code)
         if current is None or current >= count:
             if why is not None:
@@ -1070,10 +1003,7 @@ class Run:
             self.mark(current, stopped=self.stopped_by(why))
             later = f"not run, {LATER[why]} part {current + 1}"
         for n in range(current + 1, count):
-            if swallowed and why is None:
-                self.mark(n, joined=current + 1, ran=True, done=True)
-            else:
-                self.mark(n, stopped=later)
+            self.mark(n, stopped=later)
 
     def work(self, folder: Path) -> None:
         """The run's thread: prepare, run and end. However it went, the scope is ended, the folder removed and the
@@ -1095,7 +1025,7 @@ class Run:
             LOG.exception("run %s failed", self.id)
             self.finish("failed", f"the run failed: {failure}")
         finally:
-            for step in (self.end_scope, lambda: shutil.rmtree(folder, ignore_errors=True)):
+            for step in (self.end_scope, lambda: removed(folder)):
                 try:
                     step()
                 except Exception:
@@ -1137,6 +1067,8 @@ class SqlStream:
         self.count = len(run.code)
         self.current = 1
         self.pending = bytearray()
+        # Whether what comes goes on with a line whose start was already given out, and so is no line of redline's.
+        self.inside = False
         self.measuring = False
         self.after = False
         self.measurement = bytearray()
@@ -1146,11 +1078,16 @@ class SqlStream:
         while (end := self.pending.find(b"\n")) >= 0:
             line = bytes(self.pending[:end])
             del self.pending[: end + 1]
-            self.line(line)
+            if self.inside:
+                self.text(line + b"\n")
+                self.inside = False
+            else:
+                self.line(line)
         # A line longer than any line redline prints is the program's, whole or not.
         if len(self.pending) > 4 * (len(self.token) + 16):
             self.text(bytes(self.pending))
             self.pending.clear()
+            self.inside = True
 
     def marker(self, body: bytes) -> int | str | None:
         """Which of redline's lines the whole line is: a part's number, measure, end, or None."""
@@ -1256,13 +1193,14 @@ class Runs:
                 self.off = f"runs are off: {error.filename or ''} {error.strerror}".replace("  ", " ")
 
     def admit(self, given: list[str] | None) -> None:
-        """Refuses a request about runs while runs are off, and one without the key, rule 79."""
+        """Refuses a request about runs without the key, rule 79, and then one while runs are off. While the key
+        itself cannot be had, any key is taken for the key, and the request is refused as runs are off."""
         self.begin()
+        found = given[0] if given and len(given) == 1 else ""
+        if not KEY.fullmatch(found) or (self.key is not None and not hmac.compare_digest(found.encode(), self.key.encode())):
+            raise Locked(f"a request about runs carries the key in the header {KEY_HEADER}: run redline key in a terminal and give the page what it prints")
         if self.off is not None:
             raise review.Refused(self.off)
-        assert self.key is not None
-        if not given or len(given) != 1 or not hmac.compare_digest(given[0].encode("latin-1", "replace"), self.key.encode()):
-            raise Locked(f"a request about runs carries the key in the header {KEY_HEADER}: run redline key in a terminal and give the page what it prints")
 
     def add(self, make: Callable[[str, Callable[[Run], None]], Run]) -> Run:
         """Takes a run and starts its thread, refused while two runs go, while runs are off and once the server is
@@ -1279,11 +1217,12 @@ class Runs:
         return run
 
     def ended(self, run: Run) -> None:
-        """Forgets the runs that ended beyond the last twenty, rule 74."""
+        """Forgets the runs that ended beyond the twenty that ended last, rule 74, by when they ended and not by when
+        they started, so that a long run is not forgotten as it ends."""
         with self.lock:
-            done = [rid for rid, found in self.items.items() if not found.going()]
-            for rid in done[:-KEEP_RUNS]:
-                del self.items[rid]
+            done = sorted((found for found in self.items.values() if found.ended is not None), key=lambda found: found.ended or 0.0)
+            for found in done[:-KEEP_RUNS]:
+                del self.items[found.id]
 
     def get(self, rid: str) -> Run:
         with self.lock:
@@ -1304,7 +1243,7 @@ class Runs:
             if run.thread is not None:
                 run.thread.join(BUILD_GRACE + PROBE_SECONDS + 3 * SYSTEMCTL_SECONDS)
         if self.folder is not None and self.holder is not None:
-            shutil.rmtree(self.folder, ignore_errors=True)
+            removed(self.folder)
             Path(f"{self.folder}.lock").unlink(missing_ok=True)
             os.close(self.holder)
             self.folder = self.holder = None

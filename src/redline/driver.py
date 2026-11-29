@@ -123,6 +123,17 @@ def future_flags(tree: ast.Module) -> int:
     return flags
 
 
+def no_later_docstrings(groups: list[list[ast.stmt]]) -> list[list[ast.stmt]]:
+    """The parts' statements, a pass put before a string that opens any part but the one the file's first statement
+    is in, since a part compiled as a module of its own would take that string for the file's docstring."""
+    first = next((n for n, body in enumerate(groups) if body), None)
+    for n, body in enumerate(groups):
+        lead = body[0] if body else None
+        if n != first and isinstance(lead, ast.Expr) and isinstance(lead.value, ast.Constant) and isinstance(lead.value.value, str):
+            body.insert(0, ast.copy_location(ast.Pass(), lead))
+    return groups
+
+
 def first_line(node: ast.stmt) -> int:
     return min([node.lineno, *(d.lineno for d in getattr(node, "decorator_list", []))])
 
@@ -153,12 +164,14 @@ def main(argv: list[str]) -> int:
             stream.reconfigure(line_buffering=True)
     status, groups, flags = 0, [], 0
     try:
-        compile(source, name, "exec", dont_inherit=True)
         tree = ast.parse(source, name)
+        # What only compiling finds, such as a return outside a function, keeps the whole file from running too.
+        compile(tree, name, "exec", dont_inherit=True)
         flags = future_flags(tree)
         groups = [[] for _ in parts]
         for node in tree.body:
             groups[part_of(first_line(node))].append(node)
+        groups = no_later_docstrings(groups)
     except (SyntaxError, ValueError) as error:
         n = part_of(getattr(error, "lineno", None) or 1)
         write_to(fds[n])

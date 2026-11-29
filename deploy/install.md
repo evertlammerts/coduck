@@ -101,15 +101,16 @@ reached redline's diffs.
 
 ## Names and identities
 
-redline has two settings, both git configuration keys, read with git's own layering: a setting of one repo wins over
-the user's, and the user's over the machine's, and a setting given with `git -c` or in git's environment wins over
-all of them. The configuration of a single worktree is not read, so that a repo's commands and its server always
-read the same names. `redline.webuser` is the name the server writes as, the name of whoever acts in the page; it
+redline has four settings, all git configuration keys, read with git's own layering: a setting of one repo wins
+over the user's, and the user's over the machine's, and a setting given with `git -c` or in git's environment wins
+over all of them. The configuration of a single worktree is not read, so that a repo's commands and its server
+always read the same names. Two of them are names, below; the other two, `redline.runseconds` and
+`redline.runmemory`, are the limits of a run, under "Running code blocks". `redline.webuser` is the name the server writes as, the name of whoever acts in the page; it
 defaults to git's `user.name`, and the server refuses to start when neither is set. `redline.cliuser` is the name
 a `redline` command writes as when its `-n NAME` gives none; it defaults to `agent`, and the sessions that pass no
 name share it. A name is one line that git stores as a commit's author exactly as given: no `<` or `>`, and no
 white space, control character or one of `,:;"'\` at either end, the characters git trims from a name (it keeps a
-`.`). The server and every command but `skill`, `check`, `version`, `list` and `migrate`, which read no names,
+`.`). The server and every command but `skill`, `check`, `version`, `key`, `list` and `migrate`, which read no names,
 refuse to run when the two names are equal, ignoring case, so `agent` and `AGENT` clash; a command refuses the
 same way a name from `-n` that is the web user's. redline reads no environment variables of its own.
 

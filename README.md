@@ -466,7 +466,7 @@ open the review. Notes do not show on the Files changed tab.
 takes no note: add a note at any time, also after Done, to say where the work landed. Done is refused while the
 reviewer has drafts, and held back while text is typed and not saved, so that nothing written is lost. Pending
 edits do not stop it, and the dialog says how many will never be taken in. A done review takes only messages, in
-its threads and its conversation, notes and a change of project; it cannot be opened again. Its branch is free for
+its threads and its conversation, notes, run specifications and a change of project; it cannot be opened again. Its branch is free for
 a new review, which gets a new number. It keeps showing the changes it covered after its branch is deleted.
 
 redline does not merge. How a branch lands is ordinary git work outside it.
@@ -1016,21 +1016,19 @@ process group that Cancel stops, and a question has 30 seconds. Then the script 
   after a grace period of five seconds, thirty while a `.venv` builds, that holds until the last process of the
   group has ended, not only the first. A program that closes its outputs is watched all the same until it ends.
 
-SQL runs in one process of the DuckDB program, with the parts as its input in order, as if they were typed one
-after the other. After each part redline adds a line that ends a statement the part left open, and lines that have
-the program print a line of redline's own to tell the parts' outputs apart; only a whole line that is exactly that
-line counts, and the line break before it is redline's too. A part is given to the program once the program has
-printed the line of the part before; when the program waits for more input without having printed it, as when the
-part ends inside a string or a comment and so swallows the lines after it, redline gives it all the rest at once.
-redline parses no SQL: what comes until the next line of redline's it finds is shown under the first of the parts
-that swallowed theirs, and each part after it says that its output could not be told apart. A program that ends
-before it was given every part, as after `.quit`, `.exit N`, or an error after `.bail on`, ended in the part it
-was given last, and the parts after it say `not run, the program ended in part N`. The program goes on after an
+SQL runs in one process of the DuckDB program, with the whole script as its input at once, the parts in order, as
+if they were typed one after the other. After each part redline adds a line that ends a statement the part left
+open, and lines that have the program print a line of redline's own to tell the parts' outputs apart; only a whole
+line that is exactly that line counts, and the line break before it is redline's too. redline parses no SQL, and
+reads how the parts went from those lines alone. A part ends inside a string or a comment, and so swallows the
+lines after it, until the string or comment ends: when a later line of redline's comes, what came until it is shown
+under the first of the parts that swallowed theirs, and each part between says that its output could not be told
+apart. When the program ends and no later line of redline's came, the parts after the last one it reached say `not
+run, the program ended in part N`: so it is after `.quit`, `.exit N` or an error after `.bail on`, and also when a
+string or a comment that a part opened swallowed everything to the end of the input. The program goes on after an
 error, as it does with piped input, and its exit status is that of the whole input. Measuring first sets the
 program's output back to its standard output, so that a part that leaves `.output FILE` or `.once FILE` on never
-gets redline's own lines as its output. redline learns that the program waits for input from the kernel, in
-`/proc`; where the kernel does not say, every part is given at once, and a program that ends early cannot be told
-from a part that swallowed the lines after it.
+gets redline's own lines as its output.
 
 Python runs in a driver that ships with redline, in the interpreter of the `.venv` or of the specification's
 environment. The script is written into the run's folder under its file name, `block.py` for a block alone, and
@@ -1077,9 +1075,9 @@ git config redline.webuser Ada
 ```
 
 A name is one line that git stores as given: not empty, no `<` or `>`, and no white space, control character or
-one of `,:;"'\` at either end; a name that `-n` gives too. The two settings must differ, ignoring case: the server
-and every command but `skill`, `check`, `version`, `list` and `migrate`, which read no names, refuse to run when
-they are equal, since one thread could then show the same name on both sides. For the same reason a command
+one of `,:;"'\` at either end; a name that `-n` gives too. The two names must differ, ignoring case: the server and
+every command but `skill`, `check`, `version`, `key`, `list` and `migrate`, which read no names, refuse to run
+when they are equal, since one thread could then show the same name on both sides. For the same reason a command
 refuses a name from `-n` that is the reviewer's.
 
 A review records the side of every write, so a change of `redline.webuser` changes nothing in the reviews that
@@ -1170,7 +1168,8 @@ server in its `Host` header, and every request but a GET carries `X-Redline: 1`.
 `{"error": REASON}` and 400 for a malformed request, 404 for what is not there and 409 for what redline refuses.
 These are the routes of run specifications and runs. The three routes about runs, to start, read and stop one,
 also carry `X-Redline-Key`, the key that `redline key` prints, and are refused with 403 without it or with another,
-in words that say how to get it, and with 409 and the reason while runs are off; the others need no key:
+in words that say how to get it, also while runs are off; with the key, while runs are off, they are refused with
+409 and the reason. The others need no key:
 
 - `POST /api/reviews/REPO/N/specs` with `{"name", "python", "requirements"}` makes a run specification and answers
   `{"version", "spec"}`, the review's new version and the specification's id. `PUT /api/reviews/REPO/N/specs/ID`

@@ -152,6 +152,10 @@ for line in sys.stdin:
     elif line == "swallow":
         for rest in sys.stdin:
             pass
+    elif line.startswith("swallow until "):
+        for rest in sys.stdin:
+            if rest.rstrip("\\n") == line[len("swallow until "):]:
+                break
 """
 
 STANDIN_UV = """#!{python}

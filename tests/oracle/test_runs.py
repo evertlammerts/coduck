@@ -475,25 +475,34 @@ def test_the_key_is_the_users_alone(repo, redline, start_server, note, tmp_path)
 @pytest.mark.parametrize("kind", ["standin", *REAL_VERSIONS])
 def test_sql_parts_are_told_apart_and_a_swallowed_line_is_said(repo, running, isolated, kind):
     if kind == "standin":
-        on, parts = INSTALLED, ["echo one", "echo two\nswallow", "echo three"]
+        on = INSTALLED
+        middle = ["echo one", "echo two\nswallow until resume", "resume\necho three", "echo four"]
+        to_the_end = ["echo one", "echo two\nswallow", "echo three", "echo four"]
     else:
-        on, parts = installed_real(isolated, kind), [f"{SMALL_SQL}\nselect 1 as a;", "select 'abc", "select 3 as c;"]
+        on = installed_real(isolated, kind)
+        middle = [f"{SMALL_SQL}\nselect 1 as a;", "select 'abc", "x' as s;", "select 4 as d;"]
+        to_the_end = [f"{SMALL_SQL}\nselect 1 as a;", "select 'abc", "select 3 as c;", "select 4 as d;"]
     server = running()
 
-    found = ran(server, repo, "sql", [*parts, parts[0]], on, file="apart.sql")
+    closed = ran(server, repo, "sql", middle, on, file="apart.sql")
+    open_to_the_end = ran(server, repo, "sql", to_the_end, on, file="apart.sql")
 
-    first, second, third, fourth = found["parts"]
+    measured = STANDIN if kind == "standin" else f"{kind} ({REAL_VERSIONS[kind]})"
+    assert [p["joined"] for p in closed["parts"]] == [None, None, 2, None]
+    assert texts(closed)[2] == "[its output could not be told apart from that of part 2, where it is shown]\n"
+    assert [p["joined"] for p in open_to_the_end["parts"]] == [None, None, None, None]
+    assert [h.get("stopped") for h in headers(open_to_the_end)] == [None, None] + ["not run, the program ended in part 2"] * 2
+    assert texts(open_to_the_end)[2:] == ["", ""]
     if kind == "standin":
-        assert (first["text"], second["text"]) == ("one\n", "two\n")
-        measured = STANDIN
+        assert texts(closed) == ["one\n", "two\nthree\n", texts(closed)[2], "four\n"]
+        assert texts(open_to_the_end)[:2] == ["one\n", "two\n"]
     else:
-        assert box_holds(first["text"], "a", "1"), first["text"]
-        assert "Error" in second["text"], second["text"]
-        measured = f"{kind} ({REAL_VERSIONS[kind]})"
-    assert [p["joined"] for p in found["parts"]] == [None, None, 2, 2]
-    for part in (third, fourth):
-        assert part["text"] == "[its output could not be told apart from that of part 2, where it is shown]\n"
-    assert all(h["duckdb"] == measured for h in headers(found))
+        assert box_holds(texts(closed)[0], "a", "1") and box_holds(texts(closed)[3], "d", "4"), texts(closed)
+        assert box_holds(texts(closed)[1], "s") and not box_holds(texts(closed)[1], "d"), texts(closed)[1]
+        assert box_holds(texts(open_to_the_end)[0], "a", "1")
+        assert "Error" in texts(open_to_the_end)[1], texts(open_to_the_end)[1]
+        assert headers(open_to_the_end)[1]["exit"] == "1"
+    assert all(h["duckdb"] == measured for run in (closed, open_to_the_end) for h in headers(run))
 
 
 @pytest.mark.parametrize("version", REAL_VERSIONS)
@@ -507,7 +516,8 @@ def test_only_a_whole_line_redline_printed_tells_parts_apart(repo, running, isol
     assert [p["joined"] for p in echoed["parts"]] == [None, None, None]
     for text, mine, others in zip(texts(echoed), ("1", "2", "3"), (("2", "3"), ("1", "3"), ("1", "2")), strict=True):
         assert box_holds(text, mine) and not any(box_holds(text, other) for other in others), text
-    assert [p["joined"] for p in quoted["parts"]] == [None, None, 2, 2]
+    assert [p["joined"] for p in quoted["parts"]] == [None, None, None, None]
+    assert [h.get("stopped") for h in headers(quoted)] == [None, None] + ["not run, the program ended in part 2"] * 2
     assert "unterminated" in texts(quoted)[1]
     assert not any(box_holds(text, cell) for text in texts(quoted) for cell in ("a", "b", "c"))
 
@@ -905,3 +915,80 @@ def test_a_process_that_ignores_the_end_does_not_keep_a_run(repo, running, tmp_p
     assert [texts(a) for a in after] == [["1\n"], ["2\n"]]
     (own,) = [p for p in runs_root().iterdir() if p.is_dir()]
     assert list(own.iterdir()) == []
+
+
+def test_a_key_that_is_a_pipe_hangs_nothing(repo, redline, start_server, note, tmp_path):
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    state().mkdir(parents=True, exist_ok=True)
+    os.mkfifo(state() / "key", 0o600)
+
+    server = start_server(run_environment(tmp_path))
+    printed = redline(tmp_path, "key", timeout=10)
+    off = runtimes(server, repo)["off"]
+
+    assert off is not None and f"{state() / 'key'} is no file" in off
+    assert (printed.status, printed.out) == (1, "")
+    assert f"{state() / 'key'} is no file" in printed.err
+
+
+def test_the_key_is_checked_first(repo, running, tmp_path):
+    state().mkdir(parents=True, exist_ok=True)
+    (tmp_path / "elsewhere").mkdir()
+    runs_root().symlink_to(tmp_path / "elsewhere")
+    server = running()
+    url, run = f"/api/reviews/{repo.name}/1/runs", "/api/runs/0123456789abcdef"
+    body = {"kind": "sql", "file": None, "parts": ["echo never"], "on": INSTALLED}
+
+    def asked(headers: dict | None) -> list:
+        return [server.post(url, body, headers=headers), server.get(run, headers=headers), server.delete(run, headers=headers)]
+
+    without, wrong, right = asked(None), asked({"X-Redline-Key": "0" * 64}), asked(keyed())
+    off = runtimes(server, repo)["off"]
+
+    assert off is not None
+    assert [a.status for a in without + wrong] == [403] * 6
+    assert all("redline key" in a.json["error"] for a in without + wrong)
+    assert [(a.status, a.json["error"]) for a in right] == [(409, off)] * 3
+
+
+def test_a_python_files_doc_is_what_its_first_statement_makes_it(repo, running):
+    server = running()
+
+    later = ran(server, repo, "python", ["x = 1", "'not the doc'\nprint(repr(__doc__))"], VENV, file="later.py")
+    first = ran(server, repo, "python", ["'the doc'", "print(repr(__doc__))"], VENV, file="first.py")
+    empty = ran(server, repo, "python", ["", "'from part 2'\nprint(repr(__doc__))"], VENV, file="empty.py")
+
+    assert texts(later) == ["", "None\n"]
+    assert texts(first) == ["", "'the doc'\n"]
+    assert texts(empty) == ["", "'from part 2'\n"]
+
+
+def test_a_folder_that_cannot_be_entered_is_removed_too(repo, running):
+    server = running()
+
+    found = ran(server, repo, "python", ["import os\nos.makedirs('locked/inner')\nopen('locked/inner/kept.txt', 'w').write('x')\nos.chmod('locked/inner', 0)\nos.chmod('locked', 0)\nprint(os.getcwd())"], VENV)
+    folder = Path(texts(found)[0].strip())
+    dead = runs_root() / "server-1-dead" / "run-0123" / "work" / "locked"
+    dead.mkdir(parents=True)
+    (dead / "kept.txt").write_text("x")
+    dead.chmod(0)
+    running()
+
+    assert not folder.parent.exists()
+    assert not (runs_root() / "server-1-dead").exists()
+
+
+def test_the_server_keeps_the_last_twenty_runs_that_finished(repo, running, tmp_path):
+    server = running()
+    flag = tmp_path / "go"
+
+    slow = started(server, repo, "sql", [f"wait for {flag}\necho slow"], INSTALLED)
+    quick = []
+    for n in range(20):
+        run = started(server, repo, "sql", [f"echo {n}"], INSTALLED)
+        finished(server, run)
+        quick.append(run)
+    flag.touch()
+    finished(server, slow)
+
+    assert [server.get(f"/api/runs/{run}", headers=keyed()).status for run in [slow, *quick]] == [200, 404] + [200] * 19

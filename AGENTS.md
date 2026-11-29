@@ -103,12 +103,15 @@ Evert.
 ## Checks
 
 ```sh
-uv run pytest -q
+uv run pytest -q -n 12
 uv run ty check
 uvx ruff check
 ```
 
-All three must be clean before a change is ready. The page tests drive Chromium through Playwright; where it is
+All three must be clean before a change is ready. The suite takes about three minutes with twelve workers and
+about half an hour one test at a time (`uv run pytest -q`); every test has a home folder, a repo and a server of
+its own, so they run side by side. A test that fails only when run in parallel is run alone before it is called
+flaky: a failure that depends on load is worth knowing. The page tests drive Chromium through Playwright; where it is
 missing, `uv run playwright install chromium` fetches it. Each change of code gets a test that fails without it.
 
 The tests of runs use stand-in programs for DuckDB and `uv` (`tests/runfixtures.py`); the ones that need the real

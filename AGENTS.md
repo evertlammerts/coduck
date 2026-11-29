@@ -25,16 +25,24 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   the server writes nothing but review refs: it never merges, pushes, fetches or moves a branch. `redline pull`
   writes the worktree it runs in and its index, and marks the edits taken in the review; it commits nothing.
 - Git is the only record and the only signal. The server keeps no database, log, queue or change feed; the page
-  and `redline wait` read the review refs. The only state outside git is the reviewer's drafts and the list of
-  registered repos, under `~/.local/state/redline/` (`XDG_STATE_HOME` moves it).
+  and `redline wait` read the review refs. The only state outside git is the reviewer's drafts, the list of
+  registered repos, the key that guards runs, and the folders of runs while they go, under
+  `~/.local/state/redline/` (`XDG_STATE_HOME` moves it). A run lives in the server's memory: nothing of it is
+  written to git, and nothing of it outlasts it.
 - A thread's log only grows, and no write is lost: every write is a ref update on the condition of the ref's old
   value, tried again on a clash.
-- The server listens on 127.0.0.1 only and never touches the network. Only `redline push` pushes, and only review
-  refs.
+- The server listens on 127.0.0.1 only. It starts a program, and reaches the network, in one case alone: a run
+  that a person asked for in the page, where it starts DuckDB or a Python interpreter on what the page sent, and
+  where `uv` may fetch a release or the packages of a run specification while the run prepares. Reading a review
+  runs nothing and fetches nothing, and neither does any command. Only `redline push` pushes, and only review refs.
+- A run has the permissions of the user the server runs as and is no sandbox against that user's own files. What
+  must hold is narrower: only what the review's runtimes list can be started, every request about runs carries
+  the key (`key` in the state folder, readable by the user alone, printed by `redline key`), a run stays within
+  its limits, and a run can always be stopped, with every process of it.
 - The server side uses the Python standard library alone. The page is plain JavaScript with no build step; the
   files in `src/redline/page/vendor/` are copied unchanged from their projects.
-- redline's settings are the git configuration keys `redline.webuser` and `redline.cliuser`. It has no
-  environment variables of its own.
+- redline's settings are the git configuration keys `redline.webuser`, `redline.cliuser`, `redline.runseconds`
+  and `redline.runmemory`. It has no environment variables of its own.
 - Every write records its side: the `role` of each event and the `Role` trailer of each review ref commit,
   `reviewer` for the server and for a message that a command posts for the reviewer with `-w`, and `agent` for
   every other write of a command; a migration writes for neither side and records none. A message posted for the
@@ -60,8 +68,13 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
 - `src/redline/tasks.py`: the header of epic and task files, and `redline check`.
 - `src/redline/cli.py`: the command, also run as `python -m redline`.
 - `src/redline/server.py`: the HTTP server and its routes.
+- `src/redline/runs.py`: what a block can run on, the key, the limits, the folders of runs, and the runs
+  themselves: SQL through DuckDB's command line program, Python through the driver.
+- `src/redline/driver.py`: the program that runs a Python script's parts inside the interpreter of the run. It
+  uses the standard library alone, is started as a file and is never imported by redline.
 - `src/redline/page/`: the page. `app.js` holds the page and its state; `core.js` holds logic without page state
-  (diff rows, Markdown blocks and their source lines, headers, checkboxes); `tasks.js` holds what an epic and a
+  (diff rows, Markdown blocks and their source lines, headers, checkboxes, runnable blocks and the `output v1`
+  block, DuckDB's drawn table read into cells, the comparison of outputs); `tasks.js` holds what an epic and a
   task are and the text each change on the Tasks tab writes.
 - `src/redline/SKILL.md`: the skill for agents, shipped in the package.
 - `deploy/`: the user service, the install and upgrade steps, and the lines of the hourly backup.
@@ -91,6 +104,11 @@ uvx ruff check
 
 All three must be clean before a change is ready. The page tests drive Chromium through Playwright; where it is
 missing, `uv run playwright install chromium` fetches it. Each change of code gets a test that fails without it.
+
+The tests of runs use stand-in programs for DuckDB and `uv` (`tests/runfixtures.py`); the ones that need the real
+thing run when the machine has it and are skipped with a reason otherwise: DuckDB 1.5.6 and 2.0.1 under
+`~/.duckdb/cli/` in the real home, and for a run specification what `uv` holds in its cache. No test fetches or
+builds anything, and after every test nothing of a run may be left: no process, no scope, no folder.
 
 After every test, every review ref the test left in a repo must be valid in the schemas of its format. A test that
 writes an invalid review on purpose opts out by name, in `INVALID_ON_PURPOSE` in `tests/conftest.py`.
@@ -131,8 +149,9 @@ Tests enforce these, except where a line says otherwise.
   trailer when it has one beside `Role: reviewer` and its author otherwise, plus a Done by anyone, and never a
   migration or a note. The state of a review and what is new for the reviewer come from the side each write recorded
   and from the word that names each commit's action in its message, so the names of the actions are part of the
-  behavior: `CHANGES`, `NO_WRITE` and `NO_NEWS` in `review.py` list those words, and a new action goes into them on
-  purpose. A message the reviewer posted through a session answers the author's messages and is no look at the
+  behavior: `CHANGES`, `NO_WRITE`, `NO_NEWS` and `NO_ACTIVITY` in `review.py` list those words, and a new action
+  goes into them on purpose. A run specification (`spec`) is in the last three: it changes no state, is news for no
+  one and does not move the review's last activity. A message the reviewer posted through a session answers the author's messages and is no look at the
   review: what else is new for the reviewer counts from their last write of their own.
 - A review has no turn. Its state (needs input, approved, ready) says how far it is, and a change ends an
   approval: another head of the branch than the one the approval recorded, a new description or base, a message
@@ -148,6 +167,14 @@ Tests enforce these, except where a line says otherwise.
   current format still allows stays as it is: the states `merged` and `closed`, events without a `role`, edits
   without a `change` field, drafts without a time. A migration adds a commit; it rewrites nothing in a thread's log
   or in the ref's history. The step to format 3 turned the note of a done review into a note.
+- The form of a runnable block and of an output block is read by the page alone (`core.js`), on the table of cases
+  in `tests/outputcases.py`; the server never reads Markdown for it. It returns the fields of an output's header
+  and the text, and the page writes the block. Change the form with a case in the table.
+- An output stands alone and proves nothing: redline never marks one as stale or as verified, and anyone may write
+  one by hand. Do not add a check that ties an output to its code.
+- A run is stopped by its process group and its scope, asked first and killed after a grace period. Never wait on
+  a process, a pipe or `systemctl` without a bound, and never let the end of a run skip its bookkeeping: a run
+  that reads as going for good holds one of the two places.
 - Never configure a fetch that writes into `refs/redline/` in a clone that opens reviews: with pruning on it
   deletes every review the remote lacks.
 

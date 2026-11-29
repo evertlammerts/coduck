@@ -849,9 +849,11 @@
   // Rule 78: the text with the outputs of a run after the blocks that ran, each in place of every output that stood
   // after it. Each write names a block by its index among the text's runnable blocks and gives the output blocks, as
   // writeOutput writes them. A block in a quote or a list item gives each line it adds the marks of its own first line,
-  // and a fence the text never closed is closed first.
+  // a fence the text never closed is closed first, and a text whose lines end in a carriage return and a line feed
+  // gets lines that end so too.
   function putOutputs(text, writes) {
     let rows = (text || "").split("\n");
+    const cr = /\r\n/.test(text || "") ? "\r" : "";
     const blocks = readRunBlocks(text);
     for (const w of writes.slice().sort((a, b) => b.index - a.index)) {
       const b = blocks[w.index];
@@ -859,30 +861,43 @@
       const first = rows[b.lines[0] - 1];
       const mark = first.slice(0, first.indexOf(b.fence)).replace(/[^>\s]/g, " ");
       const end = b.lines[1];
-      const closing = new RegExp(`^[ \\t>]*${b.fence[0] === "~" ? "~" : "`"}{${b.fence.length},}[ \\t]*$`);
+      const closing = new RegExp(`^[ \\t>]*${b.fence[0] === "~" ? "~" : "`"}{${b.fence.length},}[ \\t]*\\r?$`);
       const closed = end > b.lines[0] && closing.test(rows[end - 1]);
       const last = b.outputs.length ? b.outputs[b.outputs.length - 1].lines[1] : end;
       const put = closed ? [] : [mark + b.fence];
       for (const block of w.outputs) put.push(mark.trimEnd(), ...splitLines(block).map((row) => (row ? mark + row : mark.trimEnd())));
-      rows = [...rows.slice(0, end), ...put, ...rows.slice(last)];
+      // A line ends in the carriage return only where a line feed follows it, as one does unless nothing comes after.
+      const ended = put.map((row, n) => (n < put.length - 1 || last < rows.length ? row + cr : row));
+      if (cr && last >= rows.length && end > 0 && !rows[end - 1].endsWith("\r")) rows[end - 1] += cr;
+      rows = [...rows.slice(0, end), ...ended, ...rows.slice(last)];
     }
     return rows.join("\n");
   }
 
-  // Terminal control sequences, as the colours DuckDB's command line program prints in some cases even into a pipe.
-  const CONTROL = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])/g;
-  const withoutColours = (text) => (text || "").replace(CONTROL, "");
+  // Of what a run prints the page keeps text: terminal escape sequences, as the colours DuckDB's command line program
+  // prints in some cases even into a pipe, in their two byte and their one byte forms and also cut off, and every
+  // control character but the tab and the line ends, are taken out.
+  const ESCAPES = new RegExp(
+    [
+      "(?:\\x1b\\[|\\x9b)[\\x30-\\x3f]*[\\x20-\\x2f]*[\\x40-\\x7e]?",
+      "(?:\\x1b[\\]PX^_]|[\\x90\\x98\\x9d\\x9e\\x9f])[^\\x07\\x1b\\x9c\\n]*(?:\\x07|\\x1b\\\\|\\x9c)?",
+      "\\x1b[\\x20-\\x2f]*[\\x30-\\x7e]?",
+      "[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f-\\x9f]",
+    ].join("|"),
+    "g",
+  );
+  const printable = (text) => (text || "").replace(ESCAPES, "");
 
-  // Python's own modules, as sys.stdlib_module_names lists them, the private ones aside.
+  // Python's own modules, as sys.stdlib_module_names of Python 3.14 lists them, the private ones aside.
   const PYTHONS_OWN = new Set(
-    "__future__ abc antigravity argparse array ast asyncio atexit base64 bdb binascii bisect builtins bz2 cProfile calendar cmath cmd code codecs codeop collections colorsys compileall concurrent configparser contextlib contextvars copy copyreg csv ctypes curses dataclasses datetime dbm decimal difflib dis doctest email encodings ensurepip enum errno faulthandler fcntl filecmp fileinput fnmatch fractions ftplib functools gc genericpath getopt getpass gettext glob graphlib grp gzip hashlib heapq hmac html http idlelib imaplib importlib inspect io ipaddress itertools json keyword linecache locale logging lzma mailbox marshal math mimetypes mmap modulefinder msvcrt multiprocessing netrc nt ntpath nturl2path numbers opcode operator optparse os pathlib pdb pickle pickletools pkgutil platform plistlib poplib posix posixpath pprint profile pstats pty pwd py_compile pyclbr pydoc pydoc_data pyexpat queue quopri random re readline reprlib resource rlcompleter runpy sched secrets select selectors shelve shlex shutil signal site smtplib socket socketserver sqlite3 sre_compile sre_constants sre_parse ssl stat statistics string stringprep struct subprocess symtable sys sysconfig syslog tabnanny tarfile tempfile termios textwrap this threading time timeit tkinter token tokenize tomllib trace traceback tracemalloc tty turtle turtledemo types typing unicodedata unittest urllib uuid venv warnings wave weakref webbrowser winreg winsound wsgiref xml xmlrpc zipapp zipfile zipimport zlib zoneinfo".split(" "),
+    "__future__ abc annotationlib antigravity argparse array ast asyncio atexit base64 bdb binascii bisect builtins bz2 cProfile calendar cmath cmd code codecs codeop collections colorsys compileall compression concurrent configparser contextlib contextvars copy copyreg csv ctypes curses dataclasses datetime dbm decimal difflib dis doctest email encodings ensurepip enum errno faulthandler fcntl filecmp fileinput fnmatch fractions ftplib functools gc genericpath getopt getpass gettext glob graphlib grp gzip hashlib heapq hmac html http idlelib imaplib importlib inspect io ipaddress itertools json keyword linecache locale logging lzma mailbox marshal math mimetypes mmap modulefinder msvcrt multiprocessing netrc nt ntpath nturl2path numbers opcode operator optparse os pathlib pdb pickle pickletools pkgutil platform plistlib poplib posix posixpath pprint profile pstats pty pwd py_compile pyclbr pydoc pydoc_data pyexpat queue quopri random re readline reprlib resource rlcompleter runpy sched secrets select selectors shelve shlex shutil signal site smtplib socket socketserver sqlite3 sre_compile sre_constants sre_parse ssl stat statistics string stringprep struct subprocess symtable sys sysconfig syslog tabnanny tarfile tempfile termios textwrap this threading time timeit tkinter token tokenize tomllib trace traceback tracemalloc tty turtle turtledemo types typing unicodedata unittest urllib uuid venv warnings wave weakref webbrowser winreg winsound wsgiref xml xmlrpc zipapp zipfile zipimport zlib zoneinfo".split(" "),
   );
 
   // The modules a Python block imports, by their top name, in the order they come: none of Python's own and no
-  // relative import.
+  // relative import. A line may hold several statements, apart by semicolons.
   function imports(code) {
     const found = [];
-    for (const row of splitLines(code || "")) {
+    for (const row of splitLines(code || "").flatMap((line) => line.split(";"))) {
       const plain = /^\s*import\s+(.+)$/.exec(row);
       const from = /^\s*from\s+([\w.]+)\s+import\b/.exec(row);
       const names = plain ? plain[1].split(",").map((part) => part.trim().split(/\s+/)[0]) : from ? [from[1]] : [];
@@ -1087,8 +1102,8 @@
 
   // Several outputs of one block, compared with the first: side by side, one under another or as a diff, of which only
   // the view that shows is built. An output that ended otherwise than the first, by an exit status or a stop, is not
-  // marked against it.
-  function outputsHtml(run, key, lined) {
+  // marked against it. Names, when given, stand for what the outputs ran on in the words over them.
+  function outputsHtml(run, key, lined, names) {
     const outs = run.outputs;
     const parts = outs.map((o) => outputParts(o.text));
     const where = (o) => (lined ? ` data-ls="${o.lines[0]}" data-le="${o.lines[1]}"` : "");
@@ -1096,7 +1111,7 @@
     const texts = outs.map((o) => o.text);
     const { same, groups } = compareOutputs(texts);
     const groupOf = (i) => groups.findIndex((g) => g.includes(i));
-    const labels = outs.map(outputLabel);
+    const labels = names || outs.map(outputLabel);
     const widest = texts.reduce((most, t) => splitLines(t).reduce((wide, row) => Math.max(wide, row.length), most), 0);
     const view = runChoice(key, "view") || (outs.length <= 3 && widest <= WIDE_LINE ? "side" : "stack");
     const verdict = same
@@ -1566,9 +1581,9 @@
     keepRunChoices,
     keepRunState,
     blockOutputsHtml,
-    outputsHtml: (outputs, key) => outputsHtml({ outputs }, key, false),
+    outputsHtml: (outputs, key, names) => outputsHtml({ outputs }, key, false, names),
     putOutputs,
-    withoutColours,
+    printable,
     imports,
     runBlockAt,
     readWritten,

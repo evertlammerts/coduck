@@ -808,3 +808,24 @@ SCRIPTS = [
     ("the outputs stop at an output of another version", SQL_RUN + "\n" + OUT + "\n" + block("output v2", "x") + "\n" + OUT, [script("sql", None, 1, 1, 1)]),
     ("an output after a plain block belongs to no block", block("sql", "SELECT 1;") + "\n" + OUT, []),
 ]
+
+# What a run prints and the text the page keeps of it, rule 78: terminal escape sequences, in their two byte and
+# their one byte forms and also unfinished, and every control character but the tab and the line ends, taken out.
+ESC = "\x1b"
+PRINTED = [
+    ("colours", f"{ESC}[1;32mok{ESC}[0m\n", "ok\n"),
+    ("the one byte form of a colour", "\x9b31mok\x9b0m\n", "ok\n"),
+    ("a colour cut off at the end", f"ok{ESC}[3", "ok"),
+    ("a colour cut off at a line end", f"a{ESC}[3\nb\n", "a\nb\n"),
+    ("a title ended by a bell", f"{ESC}]0;title\x07ok\n", "ok\n"),
+    ("a link ended by the string terminator", f"{ESC}]8;;https://example.invalid{ESC}\\ok{ESC}]8;;{ESC}\\\n", "ok\n"),
+    ("the one byte form of a title", "\x9d0;title\x9cok\n", "ok\n"),
+    ("a title cut off at the end", f"ok{ESC}]0;tit", "ok"),
+    ("a character set chosen", f"{ESC}(Bok\n", "ok\n"),
+    ("an escape alone", f"ok{ESC}", "ok"),
+    ("tabs and line ends are kept", "a\tb\r\nc\rd\n", "a\tb\r\nc\rd\n"),
+    ("a bell, a backspace and a NUL", "a\x07b\x08c\x00d\n", "abcd\n"),
+    ("delete and the controls of the one byte range", "a\x7fb\x85c\x8fd\n", "abcd\n"),
+    ("a form feed and a vertical tab", "a\x0cb\x0bc\n", "abc\n"),
+    ("text with no control is the same", "│  2.675 │   2.67 │\n", "│  2.675 │   2.67 │\n"),
+]

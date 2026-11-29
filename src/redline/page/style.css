@@ -5420,3 +5420,83 @@ pre.rl-trust-code {
   border: 1px solid #d0d7de;
   border-radius: 6px;
 }
+
+.rl-live-unanswered {
+  margin: 0;
+  padding: 0 10px 6px;
+  color: #9a6700;
+  font-size: 12.5px;
+}
+
+.rl-prepared {
+  margin: 4px 0 2px;
+  color: #1f2328;
+}
+
+.rl-prepared summary {
+  color: #59636e;
+  cursor: pointer;
+}
+
+.rl-prepared pre {
+  max-height: 260px;
+  margin: 4px 0 0;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: #f6f8fa;
+  font-size: 12px;
+  overflow: auto;
+}
+
+.rl-mine-same,
+.rl-mine-differs > p {
+  margin: 0;
+  padding: 6px 10px;
+  border-top: 1px solid #cfe3fb;
+  color: #1a7f37;
+  font-size: 12.5px;
+}
+
+.rl-mine-same .ic {
+  vertical-align: -2px;
+  margin-right: 4px;
+}
+
+.rl-mine-differs > p {
+  color: #9a6700;
+}
+
+.rl-pick-off {
+  cursor: default;
+}
+
+.rl-pick-off .rl-pick-state {
+  color: #9a6700;
+}
+
+.rl-pick-limits {
+  margin: 12px 0 0;
+  font-size: 12.5px;
+}
+
+.rl-others {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border: 1px solid #d8dee4;
+  border-radius: 6px;
+  background: #fbfcfd;
+  font-size: 12.5px;
+}
+
+.rl-others-p {
+  margin: 0 0 6px;
+  color: #59636e;
+}
+
+.rl-other {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 3px 0;
+}

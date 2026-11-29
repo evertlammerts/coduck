@@ -889,3 +889,12 @@ def test_a_folded_diff_builds_only_what_it_shows(repo, redline, server, note, pa
     fold.click()
     expect(fold).to_have_text("Show less")
     assert page.evaluate("() => window.builtHidden") > 0
+
+
+def test_what_a_run_prints_is_kept_as_text(repo, redline, server, note, page):
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    review(page, server, repo)
+
+    kept = core(page, "return args[0].map((text) => R.printable(text));", [printed for _, printed, _ in cases.PRINTED])
+
+    assert {name: got for (name, _, expected), got in zip(cases.PRINTED, kept, strict=True) if got != expected} == {}

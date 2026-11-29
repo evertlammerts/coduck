@@ -243,6 +243,45 @@ def test_a_third_run_is_refused(repo, running, tmp_path):
     assert texts(finished(server, going[1])) == ["2\n"]
 
 
+def test_the_runs_that_go_for_a_review_are_listed(repo, redline, running, note, tmp_path):
+    other = g.branch_worktree(repo, "other", {"other.txt": "other\n"}, "Add other")
+    redline.ok(other, "open", note("# Add other\n"))
+    server = running(settings={"redline.runseconds": "30", "redline.runmemory": "2G"})
+    flag = tmp_path / "go"
+    listing = f"/api/reviews/{repo.name}/1/runs"
+    sql = started(server, repo, "sql", [f"wait for {flag}"], INSTALLED, file="waits.sql")
+    elsewhere = started(server, repo, "sql", [f"wait for {flag}"], INSTALLED, number=2)
+    until(server, sql, lambda found: found["phase"] == "running")
+
+    listed = server.get(listing, headers=keyed())
+    beside = server.get(f"/api/reviews/{repo.name}/2/runs", headers=keyed())
+    refused = [server.get(listing), server.get(listing, headers={"X-Redline-Key": "0" * 64}), server.get(f"/api/reviews/{repo.name}/9/runs", headers=keyed())]
+    flag.touch()
+    finished(server, sql)
+    finished(server, elsewhere)
+    after = server.get(listing, headers=keyed())
+
+    assert listed.status == 200, listed.body
+    assert listed.json == {"runs": [{"id": sql, "kind": "sql", "file": "waits.sql", "on": INSTALLED, "phase": "running"}], "going": 2, "most": 2, "limits": {"seconds": 30, "memory": "2G", "scope": listed.json["limits"]["scope"]}}
+    assert [run["id"] for run in beside.json["runs"]] == [elsewhere] and beside.json["going"] == 2
+    assert [r.status for r in refused] == [403, 403, 404]
+    assert (after.json["runs"], after.json["going"]) == ([], 0)
+
+
+def test_a_cancelled_run_says_what_it_ran_on(repo, running):
+    server = running()
+    runs = [started(server, repo, "sql", ["echo start\nsleep 300"], INSTALLED), started(server, repo, "python", ["import time\nprint('start', flush=True)\ntime.sleep(300)"], VENV)]
+    for run in runs:
+        until(server, run, lambda found: found["parts"][0]["text"] == "start\n")
+
+    for run in runs:
+        stop(server, run).expect_ok()
+    sql, python = (headers(finished(server, run))[0] for run in runs)
+
+    assert re.fullmatch(r"cancelled at \d+ s", sql.pop("stopped")) and re.fullmatch(r"cancelled at \d+ s", python.pop("stopped"))
+    assert (sql, python) == ({"duckdb": STANDIN}, {"python": PYTHON})
+
+
 def test_a_run_writes_nothing_to_git_or_the_state_folder(repo, running, isolated):
     server = running()
     refs, status = g.refs(repo.root), g.status(repo.worktree)
@@ -408,6 +447,7 @@ def test_runs_are_off_when_their_folder_is_not_the_users_alone(repo, running, tm
     for name, (served, off, status, error) in found.items():
         assert served, name
         assert off is not None and str(runs_root()) in off, name
+        assert off.endswith("The server looks again only when it starts again."), name
         assert (status, error) == (409, off), name
     assert "link" in found["a link"][1] and "other" in found["open to others"][1] and "folder" in found["no folder"][1]
     assert (elsewhere / "server-1-dead" / "run-0123").is_dir() and Path(f"{elsewhere / 'server-1-dead'}.lock").exists()

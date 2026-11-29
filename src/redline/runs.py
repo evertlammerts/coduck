@@ -89,6 +89,8 @@ select 'redline-version', library_version, source_id from pragma_version();
 select 'redline-extension', extension_name, extension_version from duckdb_extensions() where loaded and install_mode <> 'STATICALLY_LINKED' order by extension_name;
 """
 PYTHON_VERSION = "import platform; print(platform.python_version())"
+# The key and the folder of runs are read once, when the server starts, so a fix of either takes effect then.
+LOOKS_AGAIN = "The server looks again only when it starts again."
 # How a limit names itself in the part it stopped, and in the parts after it.
 LATER = {"time": "the time limit stopped", "cancel": "cancelled in", "memory": "the memory limit stopped", "disk": "the disk limit stopped"}
 
@@ -697,7 +699,7 @@ class Run:
                 env = dict(os.environ)
         return subprocess.Popen(argv, cwd=cwd, env=env, start_new_session=True, **streams)
 
-    def watch(self, proc: subprocess.Popen, readers: dict[int, Callable[[bytes], None]], *, deadline: float | None, folder: Path | None = None) -> str | None:
+    def watch(self, proc: subprocess.Popen, readers: dict[int, Callable[[bytes], None]], *, deadline: float | None, folder: Path | None = None, stoppable: bool = True) -> str | None:
         """Reads the process's streams as they come until the process has ended and its streams have, and says why it
         stopped the process: cancel when the run was asked to stop, time when the deadline passed, disk when the
         folder holds more than the disk limit, None when it ended by itself. Asked to end, the whole process group
@@ -730,7 +732,7 @@ class Run:
                 now = time.monotonic()
                 ended = proc.poll() is not None
                 if why is None and not ended:
-                    if self.asked.is_set():
+                    if stoppable and self.asked.is_set():
                         why = "cancel"
                     elif deadline is not None and now >= deadline:
                         why = "time"
@@ -761,12 +763,13 @@ class Run:
         proc.wait()
         return why
 
-    def ask(self, argv: list[str], folder: Path) -> str | None:
+    def ask(self, argv: list[str], folder: Path, *, after: bool = False) -> str | None:
         """Asks a program a short question before or after its run, its help or its version, with the small
-        environment, outside the limits and the scope, but watched as the run is: Cancel and the time a question may
-        take end its whole group. Returns the first 64 KiB of what it printed, or None when it was stopped, ended
-        with another status than 0 or could not start."""
-        if self.asked.is_set():
+        environment, outside the limits and the scope, but watched as the run is: the time a question may take ends
+        its whole group, and so does Cancel before the run, while a question after it measures what a cancelled run
+        ran on as for one a limit stopped. Returns the first 64 KiB of what it printed, or None when it was stopped,
+        ended with another status than 0 or could not start."""
+        if self.asked.is_set() and not after:
             return None
         try:
             proc = subprocess.Popen(argv, cwd=folder / "work", env=small_environment(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
@@ -775,7 +778,7 @@ class Run:
         assert proc.stdout is not None
         said = Head()
         try:
-            why = self.watch(proc, {proc.stdout.fileno(): said.add}, deadline=time.monotonic() + PROBE_SECONDS)
+            why = self.watch(proc, {proc.stdout.fileno(): said.add}, deadline=time.monotonic() + PROBE_SECONDS, stoppable=not after)
         finally:
             proc.stdout.close()
         return said.text() if why is None and proc.returncode == 0 else None
@@ -973,12 +976,12 @@ class Run:
 
     def version_of(self, program: Path, folder: Path) -> dict[str, str]:
         """The version and source id the DuckDB program says it is, when its run could not measure them."""
-        words = (self.ask([str(program), "-version"], folder) or "").split()
+        words = (self.ask([str(program), "-version"], folder, after=True) or "").split()
         return {"duckdb": f"{words[0].removeprefix('v')} ({words[-1]})"} if len(words) >= 2 else {}
 
     def python_of(self, python: Path, folder: Path) -> dict[str, str]:
         """The interpreter's version, when its run could not measure it."""
-        said = (self.ask([str(python), "-I", "-c", PYTHON_VERSION], folder) or "").strip()
+        said = (self.ask([str(python), "-I", "-c", PYTHON_VERSION], folder, after=True) or "").strip()
         return {"python": said} if said else {}
 
     def settle(self, why: str | None, status: int, current: int | None) -> None:
@@ -1188,9 +1191,9 @@ class Runs:
                 private_folder(folder / "runs")
                 self.folder, self.holder = claimed(folder / "runs")
             except review.Refused as error:
-                self.off = f"runs are off: {error}"
+                self.off = f"runs are off: {error}. {LOOKS_AGAIN}"
             except OSError as error:
-                self.off = f"runs are off: {error.filename or ''} {error.strerror}".replace("  ", " ")
+                self.off = f"runs are off: {error.filename or ''} {error.strerror}. {LOOKS_AGAIN}".replace("  ", " ")
 
     def admit(self, given: list[str] | None) -> None:
         """Refuses a request about runs without the key, rule 79, and then one while runs are off. While the key
@@ -1223,6 +1226,12 @@ class Runs:
             done = sorted((found for found in self.items.values() if found.ended is not None), key=lambda found: found.ended or 0.0)
             for found in done[:-KEEP_RUNS]:
                 del self.items[found.id]
+
+    def going_for(self, where: dict) -> tuple[list[Run], int]:
+        """The runs that go for one review, oldest first, and how many go on the server."""
+        with self.lock:
+            going = [run for run in self.items.values() if run.going()]
+        return [run for run in going if run.where == where], len(going)
 
     def get(self, rid: str) -> Run:
         with self.lock:
@@ -1262,3 +1271,22 @@ def start(name: str, number: int, data: dict) -> dict:
     limits = limits_of(git_dir)
     run = RUNS.add(lambda rid, ended: Run(rid, {"repo": name, "number": number}, kind, file, parts, on, target, limits, ended))
     return {"run": run.id}
+
+
+def listed(name: str, number: int) -> dict:
+    """The runs that go for review number, so that a page that did not start one, as after a reload or in another
+    tab, can show it and stop it; how many go on the server, of the most it takes; and the limits a run of the
+    review has, null while their settings are wrong. The request was admitted with its key."""
+    git_dir = review.find_repo(name)
+    review.load(git_dir, number)
+    going, count = RUNS.going_for({"repo": name, "number": number})
+    try:
+        found = limits_of(git_dir)
+        limits = {"seconds": found.seconds, "memory": found.memory, "scope": found.scope}
+    except review.Refused:
+        limits = None
+    runs = []
+    for run in going:
+        with run.lock:
+            runs.append({"id": run.id, "kind": run.kind, "file": run.file, "on": run.on, "phase": run.phase})
+    return {"runs": runs, "going": count, "most": MOST_RUNS, "limits": limits}

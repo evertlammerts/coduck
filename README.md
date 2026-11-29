@@ -888,60 +888,81 @@ start a run.
 
 Run is in the head of every runnable block, wherever the page shows one. It runs the block's script: the block
 alone, or for a block with a file name every block of its text with that name, from the first. It runs once for
-each configuration chosen in the block's picker, the control beside Run, and Run reads "Run on 2" when it runs on
-two. The choice holds for every part of the script while the page is open. Before you choose, the picker checks what
-the block's outputs say they ran on, where that can run here, else what you last ran a block of the kind on, else
-the newest DuckDB installed, the branch's build or the newest release for SQL, and the branch's .venv or the first
-run specification for Python. The server takes two runs at once, so the page starts two and queues the rest, which
-say that they wait for their turn.
+each configuration chosen in the block's picker, the control beside Run, and Run names what it runs on: "Run on
+2.0.1", "Run on this branch" for the branch's build or .venv, "Run on NAME" for a run specification, "Run on 2" for
+two. The choice holds for every part of the script while the page is open. Before you choose, a SQL block runs on
+the DuckDB versions its outputs say they ran on, where they can run here; otherwise, and for Python, on what you last
+ran a block of the kind on; else on the newest DuckDB installed, the branch's build or the newest release for SQL,
+and on the branch's .venv or the first run specification for Python. The server takes two runs at once, of all its
+reviews: the page starts two and queues the rest, which say that they wait for their turn, and a run that finds both
+places taken by others waits until one ends and says so.
 
 The picker lists what the server finds, as [What a block runs on](#what-a-block-runs-on) says: for SQL the DuckDB
-programs installed on this machine and those built in the branch's worktree, which run at once, the releases, which
-uv fetches the first time, and a field for a version typed by hand; for Python the branch's .venv, which may build
-first when its duckdb is an editable install, and the review's run specifications, which uv fetches the first time.
-New run specification from this block opens a dialog with a name, a Python version and the requirements, one per
-line, filled in from the block: the newest Python uv has, duckdb pinned to the newest release, and the packages the
-block imports, Python's own left out. Save keeps the specification in the review, for everyone in it, and checks it
-in the picker; Save and run also runs on it. Change, beside a specification, opens the same dialog, with Remove.
-Where nothing can run (no DuckDB installed or built and no uv for SQL, no .venv and no uv for Python) or where runs
-are off, the picker says why and what to install, Run says so when you point at it, and Look again asks the server
-once more.
+programs installed on this machine and those built in the branch's worktree, which run at once, the releases, newest
+first, which uv fetches the first time, and a field for a version typed by hand; for Python the branch's .venv,
+which may build first when its duckdb is an editable install, and the review's run specifications, which uv fetches
+the first time. It says the limits a run of the review has, once the page knows the key. New run specification from
+this block opens a dialog with a name, a Python version and the requirements, one per line, filled in from the
+block: the newest Python uv has, duckdb pinned to the newest release, and the packages the block imports, Python's
+own left out. Save keeps the specification in the review, for everyone in it, and checks it in the picker; Save and
+run also runs on it. Change, beside a specification, opens the same dialog, with Remove. Without uv a specification
+is listed as one that cannot run, and why. Where nothing can run (no DuckDB installed or built and no uv for SQL, no
+.venv and no uv for Python) or where runs are off, the picker says why and what to install, Run says so when you
+point at it, and Look again asks the server once more. A Run with nothing to run on starts nothing and says why.
 
 While a run goes, the block shows under its code, for each configuration, its phase in words (waiting for its turn,
 fetching through uv, building the branch's duckdb, running, stopping), how long it has taken, the last lines that
 part has printed so far, and Cancel. Cancel asks the server to stop the run, and the run shows as stopping until the
-server says it ended, which can take five seconds, and thirty while a build prepares. A run that could not start
-says why. Run on a block whose script runs does nothing.
+server says it ended, which can take five seconds, and thirty while a build prepares. A run that could not start, or
+that failed while it prepared, says why, with what it printed while it prepared, folded when that is long. When the
+server refuses to say how a run goes, as after a restart with runs off, the run ends in the page with the server's
+words; while the server does not answer, the run says so and the page goes on asking. Run on a block whose script
+runs does nothing. Runs of the review that this page did not start, as in another tab or before a reload, show under
+the review's title, with Cancel.
 
 When the runs of one Run have all ended, each part of the script gets one output for each run, in the order of the
-picker, written from the header and the text the server gives. Terminal colour codes, which DuckDB's command line
-program prints in some cases even into a pipe, as after `.once`, are taken out of the text first. A run in which no
-part ran, as one cancelled while it prepared or one that failed to start, gives no output and says why. Where the
-outputs go depends on where the block stands:
+picker, written from the header and the text the server gives. Of what a run prints the page keeps text: terminal
+escape sequences, as the colours DuckDB's command line program prints in some cases even into a pipe, after `.once`,
+in their two byte and their one byte forms and also cut off, and every control character but the tab and the line
+ends, are taken out before an output is shown or written. A run in which no part ran, as one cancelled while it
+prepared or one that failed to start, gives no output and says why. Where the outputs go depends on where the block
+stands:
 
 - In a text being written (a comment, a reply, the summary of Post all, the description or a file in its editor, a
   note in its editor, a task's summary): into the text, after each part of the script, in place of every output that
-  stood there. A part that did not run gets an output whose header says why, as the server reports it. When the code
-  changed while it ran, the text stays as it is and the page says so.
+  stood there, in the line ends the text uses. They go to the block at the place the run started from, and only while
+  its code is what ran: when the code changed while it ran, the text stays as it is and the page says so. A part
+  that did not run gets an output whose header says why, as the server reports it. Saving or posting the text while
+  its block runs stops the run, and the page says that its outputs were not written.
 - On a posted comment, a draft, the description, a note, an epic or a task: to you alone, under the block, with
-  Discard. Under a comment of a thread or of the conversation, Post as a reply writes a reply, a draft in Scratch
-  mode, that holds a line saying whose block it ran, every part of the script as a runnable block, and your outputs
-  after each, so that the reply stands on its own.
+  Discard. An output of yours that ran on what a stored output of the block ran on, the same `duckdb` and `python`,
+  says whether it is the same as that one, and otherwise stands compared with it, in the views the stored outputs
+  have. Under a comment of a thread or of the conversation, Post as a reply writes a reply, a draft in Scratch mode,
+  that holds a line saying whose block it ran, every part of the script as a runnable block, and your outputs after
+  each, so that the reply stands on its own. Post as a reply and Discard stand once for a run, under its first part.
 - In a rendered Markdown file: to you alone, with Keep as a suggested edit, which makes an edit of the file as the
   file editor would, from the text that editor would open on, with your outputs after the block in place of those
-  that stood there. The page never writes a file.
+  that stood there, in the file's own line ends. The page never writes a file.
 
 Outputs that are yours alone live in the page's memory and are gone when you reload; the page says so beside them.
 
 In the Write tab of a comment, `Shift` with `Enter` runs the block the caret is in, and its runs show under the text,
 since the blocks are drawn only in Preview; elsewhere in the text the keys make a line break. The SQL and Python
-buttons above the text put an empty runnable block at the caret, with the caret inside it.
+buttons above the text put an empty runnable block at the caret, with the caret inside it. The picker, the question
+below and the one for the key open over a dialog that is open, as the note editor or the file editor, and give it
+back as it was: its text, its caret and where it was scrolled.
 
-Before the first run of a block that someone else wrote (an agent's comment, the description, a file of the branch,
-another's note), the page asks, shows the code, and says that it runs on this machine as you, with your own
-permissions. The answer holds for that author in that review and is kept in the browser's storage. The first run in
-a browser asks for the key that `redline key` prints and keeps it in the browser's storage; a key the server refuses
-asks again, with the server's words. Until a run asks for it, nothing of the page needs the key.
+Before the first run of a block that someone else wrote (an agent's comment, a file of the branch, the description,
+the epic or a task), the page asks, shows the code, and says that it runs on this machine as you, with your own
+permissions. Code in the branch's own texts, its files, the description, the epic and tasks, counts as the review's
+author's, whoever committed it, so the branch takes one question in a review. Such a text opened for editing, in
+the file editor, the description editor, a draft of the description or a task's summary, holds that author's code
+until you change it: a block whose code differs from every block of the text it was opened on is yours. The answer
+holds for that author in that review and is kept in the browser's storage, and it runs the code the question
+showed: when the block changed while the question was open, it is asked again for what is there now. The first run
+in a browser asks for the key that `redline key` prints and keeps it in the browser's storage, in small letters
+however it was typed; a key the server refuses asks again. Until a run asks for it, nothing of the page needs the
+key.
 
 ### What a block runs on
 
@@ -983,7 +1004,8 @@ they stand. First it prepares, without a limit, since a build needs the machine'
 specification is fetched through uv, and the branch's `.venv` imports duckdb once. Before the script, redline asks
 a DuckDB program for its help, to learn whether it knows `-no-agent`; after it, where the run could not measure
 them, for its version, or the interpreter for its own. Each such question, like every step of preparing, is a
-process group that Cancel stops, and a question has 30 seconds. Then the script runs:
+process group that Cancel stops, and a question has 30 seconds; the questions after the script are asked also after
+a Cancel, so that a cancelled run says what it ran on as one a limit stopped does. Then the script runs:
 
 - In a new folder of its own as its working directory, removed when the run ends. The folders of runs are in the
   state folder, under `runs/`, which the server makes for the user alone, and not in the machine's shared temporary
@@ -992,7 +1014,8 @@ process group that Cancel stops, and a question has 30 seconds. Then the script 
   folder of its own beside a lock that it holds while it lives; when a server starts, it removes what no living
   server holds and any link it finds there. When `runs/` cannot be made, or is no folder of the user's that nobody
   else can enter, or the key cannot be had, runs are off: `runtimes` says why, every request about runs is refused
-  with that reason, and the review server serves all the same.
+  with that reason, and the review server serves all the same. The server looks at the folder and the key when it
+  starts, so a fix, as a `chmod`, takes effect when it starts again, and the reason says so.
 - With a small environment: `HOME`, `PATH` and the locale `C.UTF-8`, and nothing else of the server's, so that no
   variable around the server changes what a program prints. DuckDB 2.0's command line program prints for an AI
   agent when it sees an agent's variables; it is also started with `-no-agent`, which a program that knows that
@@ -1166,7 +1189,7 @@ setting the names.
 The page reads and writes through a JSON API under `/api/`, behind the guard above: every request names this
 server in its `Host` header, and every request but a GET carries `X-Redline: 1`. A refused request is answered with
 `{"error": REASON}` and 400 for a malformed request, 404 for what is not there and 409 for what redline refuses.
-These are the routes of run specifications and runs. The three routes about runs, to start, read and stop one,
+These are the routes of run specifications and runs. The four routes about runs, to start, list, read and stop them,
 also carry `X-Redline-Key`, the key that `redline key` prints, and are refused with 403 without it or with another,
 in words that say how to get it, also while runs are off; with the key, while runs are off, they are refused with
 409 and the reason. The others need no key:
@@ -1204,6 +1227,10 @@ in words that say how to get it, also while runs are off; with the key, while ru
   It refuses with 404 a program, build, `.venv` or specification that is not there, and with 409 a release or a
   specification while `uv` is not on the path, a limit that its setting does not give, a third run, a run while the
   server stops, and every run while runs are off.
+- `GET /api/reviews/REPO/N/runs` answers the runs that go for the review, so that a page that did not start one,
+  as after a reload or in another tab, can show it and stop it: `runs`, the oldest first, each with `id`, `kind`,
+  `file`, `on` and `phase`; `going`, how many runs go on the server, for every review; `most`, how many it takes at
+  once; and `limits`, as a run's view has them, or null while their settings are wrong.
 - `GET /api/runs/ID` answers the run as it is now:
   - `phase`: `preparing`, `running` or `done`. While it prepares, `preparing` says `fetching` (through uv) or
     `building` (the `.venv`'s first import), and `prepareText` holds the last 64 KiB of what that printed.

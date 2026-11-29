@@ -135,6 +135,9 @@ class Handler(BaseHTTPRequestHandler):
             case "POST", ["api", "reviews", repo, number, "runs"]:
                 runs.RUNS.admit(self.headers.get_all(runs.KEY_HEADER))
                 return reply(runs.start(repo, review_number(number), json_object(data)))
+            case "GET", ["api", "reviews", repo, number, "runs"]:
+                runs.RUNS.admit(self.headers.get_all(runs.KEY_HEADER))
+                return reply(runs.listed(repo, review_number(number)))
             case "GET", ["api", "runs", run]:
                 runs.RUNS.admit(self.headers.get_all(runs.KEY_HEADER))
                 return reply(runs.RUNS.get(run).view())

@@ -105,6 +105,8 @@ You need git, Python 3.12 or newer, and [uv](https://docs.astral.sh/uv/). redlin
   you](#what-is-new-for-you).
 - **Note.** A fact about a review that nobody is asked to answer, such as where its pull request is; see
   [Notes](#notes).
+- **Run specification.** A named Python version and list of requirements, kept in a review, that its Python blocks
+  can run on; see [Run specifications](#run-specifications).
 - **Names and sides.** A command writes under the name its `-n` gives, or else under one shared name, `agent`
   unless set otherwise, and the page writes as the reviewer's name. Every write also records its side: what the
   page writes is the reviewer's, what a command writes an author's, except a message that a command posts for the
@@ -529,13 +531,13 @@ Two sessions under two names can work on one review, and each one's writes, note
   line says where its lines are now, as `now lines 23 to 24`, or that it is outdated, with its place when it has
   one, as `outdated, placed at line 18`. With `-j` it prints JSON, in which each thread has `position`, where its
   lines are while it is current, and `place`, where it sits, the two equal for a current thread, an event that a
-  session posted for the reviewer has `through`, and `notes` holds the notes.
+  session posted for the reviewer has `through`, `notes` holds the notes and `specs` the run specifications.
 - `redline wait [-r [REPO/]N] [-s VERSION] [-t SECONDS]` returns as soon as a name other than the caller's has
   written to the review after VERSION (a message, a verdict, a resolve or reopen, an edit or its withdrawal, a new
   description, a change of base or of project, the ready signal), or anyone has marked it done, the caller
   included, since two sessions can share a name. A message that a session posted for the reviewer was written by
-  that session's name: it is news for every other name and none for that session. A note and a migration are no
-  news. It prints what arrived and the new version and exits 0. Without `-t` it has no time
+  that session's name: it is news for every other name and none for that session. A note, a run specification
+  and a migration are no news. It prints what arrived and the new version and exits 0. Without `-t` it has no time
   limit; with `-t`, after SECONDS it prints `no news on review N since <id>` and exits 1. VERSION is the full id of
   one of the review's versions, as `show` prints it. Without `-s`, wait counts from the caller's own last change,
   or from the opening when the caller made none. It never reads standard input, so it can run in the background.
@@ -639,7 +641,9 @@ under; each exits 1. Each write is one commit named `note`. See [Notes](#notes) 
 ### Server, backup, skill and version
 
 - `redline serve [-p PORT]` runs the server on 127.0.0.1, port 8090 unless given; `-p 0` picks a free port. The
-  first line it prints is `listening on http://127.0.0.1:<port>/`.
+  first line it prints is `listening on http://127.0.0.1:<port>/`. It runs a code block only when someone asks for
+  it in the page ([Running code blocks](#running-code-blocks)), and when it stops, on Ctrl-C or SIGTERM, it stops
+  the runs still going first.
 - `redline register` adds the current repo to the server's list without opening a review.
 - `redline bundle FILE` writes every review ref of the current repo to a git bundle.
 - `redline push REPOSITORY` pushes the reviews of the current repo to an archive repository.
@@ -727,15 +731,107 @@ circle, a pull request in another form, a project that is no project name. It ex
 problems and 2 for a path it cannot check. It needs no review and writes nothing. It reads headers, not an epic's
 list: a task item whose file does not exist shows on the Tasks tab only.
 
+## Running code blocks
+
+A `sql run` or `python run` block runs only when someone presses Run on it in the page: reading a review, in the
+page or with a command, runs nothing, and no command runs a block. The server does the running, with the
+permissions of the user it runs as.
+
+### What a block runs on
+
+The page offers what the server finds for the review. redline installs nothing and keeps no environment of its
+own:
+
+- SQL on each DuckDB command line program installed as `~/.duckdb/cli/VERSION/duckdb`.
+- SQL on a released version from 1.5.0 on, or on a version typed by hand, which uv fetches as the PyPI package
+  `duckdb-cli` the first time it is used and keeps in its cache, when `uv` is on the server's path.
+- SQL on each `duckdb` program built in a folder under `build/` of the worktree that has the review's branch
+  checked out, such as `build/release/duckdb`.
+- Python in that worktree's `.venv`, when it has one. Its duckdb is imported once before the script runs, so that
+  an editable install that rebuilds the client on import builds while the run prepares.
+- Python on one of the review's run specifications, through uv.
+
+Without `uv` only what is installed or built is offered. DuckDB extensions are not managed: a block says `INSTALL`
+and `LOAD` itself.
+
+### Run specifications
+
+A run specification is a name, a Python version and a list of requirements as pip reads them, such as
+`duckdb==2.0.1` and `pandas>=2`. Anyone in the review makes, changes and removes one in the page; no command writes
+one. Its name is how the page lists it where one runs, and it never appears in an output. It is a file of its own
+in the review, written like a note, but it moves nothing: it changes no state, is new for no one, wakes no waiting
+author and does not move the review's activity. `redline show -j` carries the review's specifications as `specs`.
+
+- The name is one line of at most 64 characters, and not all white space.
+- The Python version is `MAJOR.MINOR` or `MAJOR.MINOR.PATCH`, such as `3.12` or `3.12.3`.
+- At most 50 requirements, each a line of at most 200 characters without white space at either end; an option,
+  which starts with `-`, and a comment, which starts with `#`, are refused.
+
+A run on a specification has uv make the environment from a script whose header names the Python version and the
+requirements (PEP 723). uv keeps it in its cache, and fetches what its cache lacks.
+
+### How a run goes
+
+A run is one script: a block alone, or the blocks of one Markdown text that carry the same file name, in the order
+they stand. First it prepares, without a limit, since a build needs the machine's resources: a release or a
+specification is fetched through uv, and the branch's `.venv` imports duckdb once. Then the script runs:
+
+- In a new folder of its own as its working directory, removed when the run ends. Folders that a server killed
+  meanwhile left behind are removed when the next server starts.
+- With a small environment: `HOME`, `PATH` and the locale `C.UTF-8`, and nothing else of the server's, so that no
+  variable around the server changes what a program prints. DuckDB 2.0's command line program prints for an AI
+  agent when it sees an agent's variables; it is also started with `-no-agent`, which a program that knows that
+  option gets.
+- With the user's permissions and the network as it is: a block can read and write every file the user can, run
+  programs and reach the network. The limits guard a shared machine against accidents, not against a block
+  written to do harm.
+- Within limits that hold for its whole process group: the time limit `redline.runseconds` (60 seconds), the
+  memory limit `redline.runmemory` (4G), and 64 KiB of output kept per part; the rest is counted and dropped, and
+  the output says how many bytes. Where systemd runs a manager for the user, the script runs in a scope of the
+  user's own (`systemd-run`) with that memory and four CPUs, from which DuckDB takes its own memory limit and
+  number of threads, and the end of a run stops the scope, which ends every process the script started, also one
+  that left its process group. Elsewhere the time and output limits hold, and DuckDB's own memory setting is the
+  limit. A program that crashes writes no core dump.
+
+SQL runs in one process of the DuckDB program, with the parts as its input in order, as if they were typed one
+after the other. After each part redline adds a line that ends a statement the part left open and a line the
+program prints to tell the parts' outputs apart. A part that ends inside a string or a comment swallows those
+lines: redline parses no SQL, so what comes until the next such line it finds is shown under the first of those
+parts, and each part after it says that its output could not be told apart. The program goes on after an error,
+as it does with piped input, and its exit status is that of the whole input.
+
+Python runs in a driver that ships with redline, in the interpreter of the `.venv` or of the specification's
+environment. The parts run in one namespace as one file: line numbers count through the file, tracebacks name the
+file (`<block>` for a block alone), a part that does not compile keeps the file from running, and an exception
+that is not caught ends the file, so the parts after it are not run and say so. Each part's standard output and
+error go to a pipe of the part's own, so nothing is guessed.
+
+After the last part the run measures what it ran on: for SQL `PRAGMA version` and the extensions loaded beyond
+the built in ones, for Python the interpreter's version, duckdb's version and source id when the script loaded it,
+and the packages the script loaded. Where the script swallowed the measuring lines or ended before them, the
+program's own `-version`, or the interpreter's version, stands in.
+
+At most two runs go at once; a third is refused. A run lives in the server's memory and nowhere else: nothing of
+it is written to git or to the state folder, and a server that restarts forgets it. The page can read a run that
+ended for ten minutes. A server that stops, on Ctrl-C or when its service stops, first stops every run it has.
+
 ## Settings
 
-redline has two settings, both git configuration keys, read with git's own layering, so that each can be set for
+redline has four settings, all git configuration keys, read with git's own layering, so that each can be set for
 one repo, for a user or for a machine. A setting made for a single worktree is not read, so that a repo's commands
 and its server read the same names. redline reads no environment variables of its own.
 
 - `redline.webuser`: the name the page writes as. It defaults to git's `user.name`, and the server refuses to
   start when neither is set.
 - `redline.cliuser`: the name a command writes as when its `-n` gives none. It defaults to `agent`.
+- `redline.runseconds`: how long the running phase of a run may take, in whole seconds from 1 to 86400. It
+  defaults to 60.
+- `redline.runmemory`: how much memory a run may take, a number with `K`, `M`, `G` or `T` after it (powers of
+  1024; a `B` after that is allowed), such as `4G` or `512M`. It defaults to `4G`, and holds where a scope holds
+  the run.
+
+The server reads the two limits from the configuration of the repo whose review runs a block, at each run, and
+refuses a run while either holds something else than it takes.
 
 ```sh
 git config redline.webuser Ada
@@ -757,8 +853,9 @@ A review is the ref `refs/redline/<number>` in the repo of its branch, a chain o
 holds `review.json`, the record of the review, `PR.md`, the description, a log per thread under `threads/`, one
 event per line, the pending edits under `edits/`, and a file per note under `notes/`: its author and side, when it
 was added, its place in the order the notes were added, its Markdown and, once it was changed, who changed it, on
-which side and when. The conversation's log
-also holds the ready signals. Each commit's message names the action on its first line,
+which side and when, and a file per run specification under `specs/`: its name, Python version and requirements,
+who made it, when and in which place of their order, and once it was changed, who changed it and when. The
+conversation's log also holds the ready signals. Each commit's message names the action on its first line,
 and as trailers below it the branch head and merge base the review compared then (`Head`, `Merge-Base`), the side
 that wrote it (`Role`, `reviewer` or `agent`), for a message a command posted for the reviewer the name it was
 posted through (`Through`), and the version of redline that wrote it (`Redline`). Each event records its author and
@@ -767,12 +864,13 @@ the name they were posted through as `through`.
 
 `review.json` holds `format`, the number of the form the review is stored in; a review without it is in format 1,
 everything written before redline 0.9.0, format 2 what 0.9.0 and 0.10.0 wrote, and format 3 what 0.11.0 and 0.12.0
-wrote, which added the ready signal and notes. This version writes and reads format 4, which adds `through`. The
-package ships a JSON Schema (draft 2020-12) for each format, under `redline/schema/<format>/` in the installed
+wrote, which added the ready signal and notes, and format 4 what 0.13.0 to 0.14.3 wrote, which added `through`.
+This version writes and reads format 5, which adds run specifications. The package ships a JSON Schema (draft 2020-12) for each format, under `redline/schema/<format>/` in the installed
 package and `src/redline/schema/` in its source: `review.schema.json` for `review.json`, `event.schema.json` for one
-line of a thread's log, `edit.schema.json` for the record of an edit, and from format 3 `note.schema.json` for a
-note. Format 4's are strict: they name every field and allow no other, and allow `through` only beside the role
-`reviewer`. Format 1's say what earlier versions could write.
+line of a thread's log, `edit.schema.json` for the record of an edit, from format 3 `note.schema.json` for a
+note, and from format 5 `spec.schema.json` for a run specification. Format 5's are strict: they name every field
+and allow no other, and allow `through` only beside the role `reviewer`. Format 1's say what earlier versions could
+write.
 
 A version reads one format. A review in an older one is refused wherever it is read, by every command and by the
 server, with `review N of REPO is in format F; run redline migrate`, and one in a newer format with `written by a
@@ -790,22 +888,25 @@ no such name. It also records, for a finished review that lacks it, when it fini
 that finished it, and for a closed review without the span it covered, the span it has at the migration. The step
 to format 3 turns the note that a done review was marked done with into a note, added under the name and on the
 side of the commit that marked it done, at the time it finished, and takes the note out of `review.json`; it
-changes nothing else. The step to format 4 changes nothing but the format. On an upgrade, stop the server, install
+changes nothing else. The steps to format 4 and to format 5 change nothing but the format. On an upgrade, stop the server, install
 the new version, run `redline migrate`, and start the server again, so that no server of the older version writes
 into a review of the new format.
 
 ## Where things are kept
 
 - **In the repo**: each review is the ref `refs/redline/<number>`. Its commits hold the description, one log of
-  events per thread, the pending edits and the notes; each commit carries the name of whoever acted as its author,
+  events per thread, the pending edits, the notes and the run specifications; each commit carries the name of whoever acted as its author,
   and records the branch head and merge base it covered. Refs outside `refs/heads` are not pushed or fetched unless
   asked for, so reviews stay out of ordinary pushes.
 - **On the server's disk**, under `~/.local/state/redline/`, or `$XDG_STATE_HOME/redline/` when that is set: the
   list of registered repos (`repos`) and the reviewer's drafts (`drafts/`).
 - **In the browser**: the comment mode, and what the browser last showed of each review.
+- **In the server's memory**: the runs of code blocks, which a restart forgets. While a run goes, its folder is
+  under the temporary folder (`$TMPDIR`, or else `/tmp`), in `redline-runs-<uid>/`, in the folder of the server
+  that runs it.
 
 The server keeps no database, log or queue. The page and `redline wait` read the review refs, so a restart or an
-upgrade loses nothing.
+upgrade loses nothing but the runs that were going.
 
 ## The server
 
@@ -813,10 +914,75 @@ One server shows every registered repo. `redline open` registers its repo; `redl
 opening a review. The server listens on 127.0.0.1 only, refuses a request whose `Host` header does not name
 localhost or 127.0.0.1 with its own port, and refuses a write without the header `X-Redline: 1`, so that a page
 of another site in the same browser cannot reach it. For that reason a port forward from another machine must use
-the same port number on both ends.
+the same port number on both ends. It starts programs only to run a code block that someone asked for in the page,
+and reaches the network only through uv, while such a run prepares; see [Running code blocks](#running-code-blocks).
 
 [deploy/install.md](deploy/install.md) has the steps for running the server as a user service, upgrading it, and
 setting the names.
+
+## The HTTP API
+
+The page reads and writes through a JSON API under `/api/`, behind the guard above: every request names this
+server in its `Host` header, and every request but a GET carries `X-Redline: 1`. A refused request is answered with
+`{"error": REASON}` and 400 for a malformed request, 404 for what is not there and 409 for what redline refuses.
+These are the routes of run specifications and runs:
+
+- `POST /api/reviews/REPO/N/specs` with `{"name", "python", "requirements"}` makes a run specification and answers
+  `{"version", "spec"}`, the review's new version and the specification's id. `PUT /api/reviews/REPO/N/specs/ID`
+  with the same three fields changes it, and `DELETE /api/reviews/REPO/N/specs/ID` removes it; both answer
+  `{"version"}`, and a change to what the specification holds already writes nothing. The review's data
+  (`GET /api/reviews/REPO/N`) has them as `specs`, in the order they were made, each with its `id`, the three
+  fields, `author`, `role`, `at`, `seq` and, once changed, `changedBy`, `changedRole` and `changedAt`.
+- `GET /api/reviews/REPO/N/runtimes` answers what the review's blocks can run on, found as
+  [What a block runs on](#what-a-block-runs-on) says:
+  - `worktree`: the folder of the worktree that has the branch checked out, or null.
+  - `uv`: whether `uv` is on the server's path.
+  - `sql`: `installed`, each with `version` and `path`; `releases`, the versions uv can fetch from 1.5.0 on; and
+    `builds`, each with `build`, the folder's name under `build/`, and `path`.
+  - `python`: `venv`, null or `path`, `python` (its version), `duckdb` (the version of the duckdb it holds, or
+    null) and `editable` (whether that duckdb is an editable install, whose import may build); `pythons`, the
+    Python versions uv has, each with `version` and `implementation`, empty without uv; and `specs`, as in the
+    review's data.
+
+  It starts no program but uv, which it asks with the network off which Pythons it has.
+- `POST /api/reviews/REPO/N/runs` asks for a run with `{"kind", "file", "parts", "on"}`, and answers at once with
+  `{"run": ID}`:
+  - `kind`: `sql` or `python`.
+  - `file`: the file name of the blocks, or null for a block alone.
+  - `parts`: the code of each part, in order: 1 to 100 texts without NUL, of at most 1 MiB together.
+  - `on`: what to run on, for SQL `{"source": "installed", "version": "2.0.1"}`,
+    `{"source": "release", "version": "1.5.3"}` or `{"source": "build", "build": "release"}`, for Python
+    `{"source": "venv"}` or `{"source": "spec", "spec": ID}`.
+
+  It refuses with 404 a program, build, `.venv` or specification that is not there, and with 409 a release or a
+  specification while `uv` is not on the path, a limit that its setting does not give, and a third run.
+- `GET /api/runs/ID` answers the run as it is now:
+  - `phase`: `preparing`, `running` or `done`. While it prepares, `preparing` says `fetching` (through uv) or
+    `building` (the `.venv`'s first import), and `prepareText` holds the last 64 KiB of what that printed.
+  - `stopping`: whether a stop was asked and the run has not ended; `seconds`: how long it has run, or ran, from
+    the start of its script, null before.
+  - `outcome`, once done: `finished`, when the script ended by itself, with any exit status; `stopped`, by Cancel or
+    the time limit, also while it prepared; `failed`, when it could not prepare or start, with the reason in
+    `error`.
+  - `limits`: `seconds`, `memory` as its setting gives it, and `scope`, whether a scope holds them.
+  - `configuration`: what the run measured, as the header fields below.
+  - `parts`, one for each part, in order: `text`, what it printed so far; `dropped`, how many bytes the output limit
+    dropped; `done`; `ran`, whether it started; `joined`, the number of the part whose text holds its output when
+    the two could not be told apart, or null; and `header` once the run is done, else null.
+- `DELETE /api/runs/ID` stops a run: its whole process group is asked to end, and is killed when it has not ended
+  five seconds later, thirty while the `.venv`'s import builds. It answers as `GET` does, at once, and changes
+  nothing of a run that ended.
+
+A part's `header` holds the header fields of its output block, each only where it applies, for the page to write
+the block from: `duckdb`, the version and source id, as `2.0.1 (8d78114e90)`; `python`, the interpreter's version;
+`packages`, as `pandas 2.2.3, numpy 2.1.0`; `extensions`, as `httpfs v1.5.6, spatial`; `exit`, the exit status
+when it is not 0, or `killed by SIGKILL` when a signal ended the program; and `stopped`, as `time limit 60 s`,
+`cancelled at 8 s`, or why the part did not run: `not run, part 2 raised ValueError`, `not run, part 2 does not
+compile`, `not run, the program ended in part 2`, `not run, the time limit stopped part 2`, `not run, cancelled in
+part 2` or `not run, cancelled while preparing`. A program's exit status goes on the part during which it ended,
+the last part when it ended after them all. Once the run is done, the `text` of a part that dropped output ends
+with a line that says how many bytes, and the `text` of a part whose output could not be told apart is a line that
+names the part whose text holds it; both lines are in square brackets.
 
 ## Backup and archive
 
@@ -846,3 +1012,5 @@ fetch deletes every review the remote lacks.
   `redline pull`, which writes the worktree it runs in.
 - It has one reviewer and no accounts: whoever reaches the page writes as `redline.webuser`.
 - It reviews branches of repos on the machine the server runs on.
+- It runs a code block only when someone asks for it in the page, never for a command and never on reading; it
+  installs nothing for a run and keeps no environment of its own.

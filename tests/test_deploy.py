@@ -210,3 +210,5 @@ def test_the_installed_command_prints_the_skill(tmp_path):
     assert schemas, "the source holds the schemas of every format"
     assert sorted(p.relative_to(shipped) for p in shipped.rglob("*.schema.json")) == schemas
     assert [(shipped / p).read_bytes() for p in schemas] == [(source_schemas / p).read_bytes() for p in schemas]
+    # The driver of Python runs is started as a file of the installed package, never imported.
+    assert (shipped.parent / "driver.py").read_bytes() == (ROOT / "src" / "redline" / "driver.py").read_bytes()

@@ -43,7 +43,7 @@ COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 SCREEN_NAME = re.compile(f"(?![{re.escape(TRIMMED)}])[^\n\r<>]+(?<![{re.escape(TRIMMED)}])")
 # Each trailer commit_change writes, and the one form of its value that is read back.
 TRAILERS = {"Head": COMMIT, "Merge-Base": COMMIT, "Role": re.compile("reviewer|agent"), "Through": SCREEN_NAME, "Redline": re.compile(r"\S+")}
-FORMAT = 4
+FORMAT = 5
 REVIEWER = "reviewer"
 AGENT = "agent"
 MIGRATE = "migrate"
@@ -78,10 +78,18 @@ SCHEMED_URL = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*://)(?:[^/?#]*@)?([^?#]*)")
 FINISHED_SPAN = {"done": ("doneBase", "doneHead"), "merged": ("mergedBase", "mergedHead"), "closed": ("closedBase", "closedHead")}
 NOTE = "note"
 NOTE_LENGTH = 10_000
-# Commits that are no write of the reviewer's for what is new, rules 46, 51 and 56.
-NO_WRITE = ("project", MIGRATE, NOTE)
-# Commits that are no news for a waiting caller and nothing new in the page, rules 46 and 56.
-NO_NEWS = (MIGRATE, NOTE)
+SPEC = "spec"
+SPEC_NAME = 64
+SPEC_REQUIREMENTS = 50
+REQUIREMENT_LENGTH = 200
+PYTHON_VERSION = re.compile(r"[0-9]+\.[0-9]+(?:\.[0-9]+)?")
+CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+# Commits that are no write of the reviewer's for what is new, rules 46, 51, 56 and 73.
+NO_WRITE = ("project", MIGRATE, NOTE, SPEC)
+# Commits that are no news for a waiting caller and nothing new in the page, rules 46, 56 and 73.
+NO_NEWS = (MIGRATE, NOTE, SPEC)
+# Commits that do not move the time of a review's last activity, rules 46 and 73.
+NO_ACTIVITY = (MIGRATE, SPEC)
 # The actions whose commits are changes, rule 50: a message, a new thread, a reopen, a new description or base, and a
 # Post all after the approving one.
 CHANGES = ("thread", "reply", "comment", "reopen", "describe", "base", "post")
@@ -413,19 +421,23 @@ def note_file(nid: str) -> str:
     return f"notes/{nid}.json"
 
 
-def note_record(git_dir: Path, number: int, files: Mapping[str, bytes], nid: str) -> dict:
-    """Note nid of review number, refused with a reason that names both when the review has no such note or holds
-    one that is no JSON object."""
-    data = files.get(note_file(nid))
+def record_in(git_dir: Path, number: int, data: bytes | None, what: str) -> dict:
+    """A record of review number kept in a file of its own, named by what, refused with a reason that names both
+    when the review has no such file or holds one that is no JSON object."""
     if data is None:
-        raise NotFound(f"the review has no note {nid}")
+        raise NotFound(f"the review has no {what}")
     try:
         record = json.loads(data)
     except ValueError:
         record = None
     if not isinstance(record, dict):
-        raise Refused(f"review {number} of {repo_name(git_dir)} holds a note {nid} that is no JSON object")
+        raise Refused(f"review {number} of {repo_name(git_dir)} holds a {what} that is no JSON object")
     return record
+
+
+def note_record(git_dir: Path, number: int, files: Mapping[str, bytes], nid: str) -> dict:
+    """Note nid of review number, rule 56."""
+    return record_in(git_dir, number, files.get(note_file(nid)), f"note {nid}")
 
 
 def notes_of(git_dir: Path, number: int, files: Mapping[str, bytes]) -> list[dict]:
@@ -433,6 +445,21 @@ def notes_of(git_dir: Path, number: int, files: Mapping[str, bytes]) -> list[dic
     keeps its place: rule 56."""
     found = [{"id": nid} | note_record(git_dir, number, files, nid) for nid in sorted(ids_under(files, "notes/", ".json"))]
     return sorted(found, key=lambda note: note["seq"])
+
+
+def spec_file(sid: str) -> str:
+    return f"specs/{sid}.json"
+
+
+def spec_record(git_dir: Path, number: int, files: Mapping[str, bytes], sid: str) -> dict:
+    """Run specification sid of review number, rule 73."""
+    return record_in(git_dir, number, files.get(spec_file(sid)), f"run specification {sid}")
+
+
+def specs_of(git_dir: Path, number: int, files: Mapping[str, bytes]) -> list[dict]:
+    """The run specifications among review number's files, each with its id, in the order they were made, rule 73."""
+    found = [{"id": sid} | spec_record(git_dir, number, files, sid) for sid in sorted(ids_under(files, "specs/", ".json"))]
+    return sorted(found, key=lambda spec: spec["seq"])
 
 
 def newest_note(notes: list[dict]) -> dict | None:
@@ -1617,6 +1644,65 @@ def remove_note(git_dir: Path, number: int, by: Writer, nid: str) -> dict:
     return {"version": update(git_dir, number, by, NOTE, change)}
 
 
+def is_requirement(value: object) -> bool:
+    """Whether the value is one requirement as pip reads one: a line of at most 200 characters, without white space
+    at either end, that is no option and no comment."""
+    return isinstance(value, str) and 0 < len(value) <= REQUIREMENT_LENGTH and value == value.strip() and not CONTROL.search(value) and not value.startswith(("-", "#"))
+
+
+def spec_of(value: object) -> dict:
+    """The fields of a run specification as a request gives them, rule 73: a name of one line of at most 64
+    characters that is not all white space, the Python version as MAJOR.MINOR or MAJOR.MINOR.PATCH, and at most 50
+    requirements."""
+    if not isinstance(value, dict) or set(value) != {"name", "python", "requirements"}:
+        raise Malformed("a run specification takes its name, its Python version and its requirements")
+    name, python, requirements = value["name"], value["python"], value["requirements"]
+    if not isinstance(name, str) or not name.strip() or len(name) > SPEC_NAME or CONTROL.search(name):
+        raise Malformed(f"a run specification's name is one line of at most {SPEC_NAME} characters")
+    if not isinstance(python, str) or not PYTHON_VERSION.fullmatch(python):
+        raise Malformed("a run specification names its Python version as MAJOR.MINOR or MAJOR.MINOR.PATCH, such as 3.12")
+    if not isinstance(requirements, list) or len(requirements) > SPEC_REQUIREMENTS or not all(map(is_requirement, requirements)):
+        raise Malformed(f"a run specification's requirements are a list of at most {SPEC_REQUIREMENTS}, each a requirement as pip reads it on a line of at most {REQUIREMENT_LENGTH} characters, and no option or comment")
+    return {"name": name, "python": python, "requirements": requirements}
+
+
+def add_spec(git_dir: Path, number: int, by: Writer, fields: dict) -> dict:
+    """Adds a run specification to a review of any state, numbered one more than the review's specifications so far,
+    rule 73, and says the review's new version and the specification's id."""
+    made: list[str] = []
+
+    def change(current: Snapshot) -> dict[str, bytes]:
+        seq = 1 + max((spec["seq"] for spec in specs_of(git_dir, number, current.files)), default=0)
+        made[:] = [fresh_id(ids_under(current.files, "specs/", ".json"))]
+        return {spec_file(made[0]): dump(fields | {"author": by.name, "role": by.role, "at": now(), "seq": seq})}
+
+    return {"version": update(git_dir, number, by, SPEC, change), "spec": made[0]}
+
+
+def change_spec(git_dir: Path, number: int, by: Writer, sid: str, fields: dict) -> dict:
+    """Gives a run specification a new name, Python version or requirements, keeping who made it and when and
+    recording who changed it and when, rule 73. The fields it has already change nothing."""
+
+    def change(current: Snapshot) -> dict[str, bytes]:
+        record = spec_record(git_dir, number, current.files, sid)
+        if all(record.get(name) == value for name, value in fields.items()):
+            return {}
+        return {spec_file(sid): dump(record | fields | {"changedBy": by.name, "changedRole": by.role, "changedAt": now()})}
+
+    return {"version": update(git_dir, number, by, SPEC, change)}
+
+
+def remove_spec(git_dir: Path, number: int, by: Writer, sid: str) -> dict:
+    """Removes a run specification, whatever its file holds, rule 73."""
+
+    def change(current: Snapshot) -> dict[str, bytes | None]:
+        if spec_file(sid) not in current.files:
+            raise NotFound(f"the review has no run specification {sid}")
+        return {spec_file(sid): None}
+
+    return {"version": update(git_dir, number, by, SPEC, change)}
+
+
 def trailers(message: str) -> dict[str, str]:
     """The Head, Merge-Base, Role, Through and Redline lines that commit_change writes in the last paragraph of a
     review ref commit's message, read back in the form it writes them, so that no trailer setting of the repo changes
@@ -2008,8 +2094,9 @@ def ready(git_dir: Path, number: int, by: Writer) -> dict:
 
 
 def acted_at(chain: list[Change]) -> int:
-    """When the newest commit of the review ref that is no migration was made, the review's own last write."""
-    return next(c.at for c in reversed(chain) if c.action != MIGRATE)
+    """When the newest commit of the review ref that is no migration and no run specification was made, the review's
+    own last write, rules 46 and 73."""
+    return next(c.at for c in reversed(chain) if c.action not in NO_ACTIVITY)
 
 
 def drafted_times(opening: str) -> list[int]:
@@ -2204,7 +2291,8 @@ def threads_view(positions: Positions, current: Snapshot) -> list[dict]:
 
 
 def state_view(git_dir: Path, number: int, current: Snapshot) -> dict:
-    """What the command shows of a review: its record and state, description, notes, threads, edits and version."""
+    """What the command shows of a review: its record and state, description, notes, run specifications, threads,
+    edits and version."""
     between = span(git_dir, current.review)
     return {
         "review": current.review,
@@ -2214,6 +2302,7 @@ def state_view(git_dir: Path, number: int, current: Snapshot) -> dict:
         "head": between.head,
         "mergeBase": between.start,
         "notes": notes_of(git_dir, number, current.files),
+        "specs": specs_of(git_dir, number, current.files),
         "threads": threads_view(Positions(git_dir, current.commit, between), current),
         "edits": current.edits(),
     }
@@ -2249,6 +2338,7 @@ def review_view(name: str, number: int, seen_version: str | None = None, seen_he
         "commits": [{"sha": sha, "subject": subject, "author": author, "at": at, "new": sha in unseen} for sha, subject, author, at in commits],
         "files": changed_files(git_dir, between),
         "notes": notes_of(git_dir, number, current.files),
+        "specs": specs_of(git_dir, number, current.files),
         "threads": threads,
         "edits": edits_view(current, at_head, between.head),
         "drafts": [draft_view(d, current.description, positions, at_head) for d in drafts],

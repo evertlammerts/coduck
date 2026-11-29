@@ -700,6 +700,12 @@ def as_format_3(cwd: Path, number: int) -> str:
     return rewrite_history(cwd, number, lambda record: record | {"format": 3}, without_through, lambda line: not line.startswith(THROUGH))
 
 
+def as_format_4(cwd: Path, number: int) -> str:
+    """Rewrites review number's ref into the form 0.13.0 to 0.14.3 wrote, which lacked only run specifications: every
+    commit's review.json in format 4. Returns the new tip."""
+    return rewrite_history(cwd, number, lambda record: record | {"format": 4}, lambda event: event, lambda line: True)
+
+
 def blobs(cwd: Path, ids: list[str]) -> list[str]:
     """The text of each blob, read in one git call."""
     out = subprocess.run(["git", "cat-file", "--batch"], cwd=cwd, input="".join(f"{blob}\n" for blob in ids).encode(), capture_output=True, check=True).stdout

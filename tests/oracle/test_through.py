@@ -21,6 +21,8 @@ from conftest import (
 from redline import cli
 
 FORMAT = 4
+# The format this version writes, which a review of format 3 reaches through the step to FORMAT.
+CURRENT = 5
 TROUBLESHOOTING = (21, 22)
 HOUR = 3600
 SESSION = "author-session"
@@ -406,9 +408,10 @@ def test_migration_to_format_4_changes_only_the_format(repo, redline, server, no
 
     after = {n: g.read_review(repo.root, n) for n in worktrees}
     added = {n: g.history(repo.root, f"refs/redline/{n}")[: g.history(repo.root, f"refs/redline/{n}").index(tip)] for n, tip in tips.items()}
-    assert {n: len(commits) for n, commits in added.items()} == dict.fromkeys(worktrees, 1)
+    assert {n: len(commits) for n, commits in added.items()} == dict.fromkeys(worktrees, CURRENT - 3)
     assert [g.commit_info(repo.root, commits[0]).message.split("\n")[0] for commits in added.values()] == ["migrate by redline"] * len(kinds)
-    assert {n: a.review for n, a in after.items()} == {n: b.review | {"format": FORMAT} for n, b in before.items()}
+    assert {n: g.read_review(repo.root, n, commits[-1]).review for n, commits in added.items()} == {n: b.review | {"format": FORMAT} for n, b in before.items()}
+    assert {n: a.review for n, a in after.items()} == {n: b.review | {"format": CURRENT} for n, b in before.items()}
     assert {n: {p: t for p, t in a.files.items() if p != "review.json"} for n, a in after.items()} == {n: {p: t for p, t in b.files.items() if p != "review.json"} for n, b in before.items()}
     assert {n: {k: v for k, v in listed(server, repo, n).items() if k not in ("version", "id")} for n in worktrees} == listed_before
     assert (listed_before[1]["status"], listed_before[1]["noteCount"]) == (READY, 1)

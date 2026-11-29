@@ -28,7 +28,7 @@ from conftest import (
     validators,
 )
 
-FORMAT = 4
+FORMAT = 5
 HOUR = 3600
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "src"
@@ -101,7 +101,7 @@ def test_a_review_in_an_older_format_is_refused_until_migrated(repo, redline, se
     head = g.head(repo.worktree)
     tid = server.new_thread(repo.name, 1, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status.")
     server.act_ok(repo.name, 1, "direct", "edit", path="notes.txt", commit=head, text=g.NOTES_ON_BRANCH + "epsilon\n")
-    {1: g.as_format_1, 2: g.as_format_2, 3: g.as_format_3}[form](repo.root, 1)
+    {1: g.as_format_1, 2: g.as_format_2, 3: g.as_format_3, 4: g.as_format_4}[form](repo.root, 1)
     second = g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add second")
     refs_before = g.refs(repo.root)
     status_before = g.status(repo.worktree)
@@ -380,12 +380,14 @@ def test_the_package_ships_the_schemas_of_every_format(repo, redline, server, no
     server.new_thread(repo.name, 1, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=g.head(repo.worktree), body="Say which status.")
     server.act_ok(repo.name, 1, "direct", "edit", path="notes.txt", commit=g.head(repo.worktree), text=g.NOTES_ON_BRANCH + "epsilon\n")
     server.post(f"/api/reviews/{repo.name}/1/notes", {"text": "Waits for review demo/2."}).expect_ok()
+    sid = server.post(f"/api/reviews/{repo.name}/1/specs", {"name": "pandas", "python": "3.12", "requirements": ["duckdb", "pandas"]}).expect_ok().json["spec"]
+    server.put(f"/api/reviews/{repo.name}/1/specs/{sid}", {"name": "pandas", "python": "3.12", "requirements": ["duckdb==2.0.1", "pandas"]}).expect_ok()
     current = g.read_review(repo.root, 1)
     (note_path,) = [path for path in current.files if path.startswith("notes/")]
-    samples = {"review": current.review, "event": next(iter(current.threads.values()))[0], "edit": next(iter(current.edits.values())), "note": json.loads(current.files[note_path])}
+    samples = {"review": current.review, "event": next(iter(current.threads.values()))[0], "edit": next(iter(current.edits.values())), "note": json.loads(current.files[note_path]), "spec": json.loads(current.files[f"specs/{sid}.json"])}
 
     assert sorted(p.name for p in SCHEMAS.iterdir()) == [str(f) for f in range(1, FORMAT + 1)]
-    assert [kinds_of(form) for form in range(1, FORMAT + 1)] == [("review", "event", "edit")] * 2 + [("review", "event", "edit", "note")] * 2
+    assert [kinds_of(form) for form in range(1, FORMAT + 1)] == [("review", "event", "edit")] * 2 + [("review", "event", "edit", "note")] * 2 + [("review", "event", "edit", "note", "spec")]
     for form in range(1, FORMAT + 1):
         assert sorted(p.name for p in (SCHEMAS / str(form)).iterdir()) == sorted(f"{kind}.schema.json" for kind in kinds_of(form))
         for kind in kinds_of(form):

@@ -481,6 +481,17 @@ def edit_patch(git_dir: Path, path: str, mode: str, old_blob: str | None, new_bl
 
 
 
+def worktree_of(git_dir: Path, branch: str) -> Path | None:
+    """The folder of the worktree that has the local branch checked out, by its short name, or None when none has or
+    the folder git names for it is gone."""
+    out = text(run(["worktree", "list", "--porcelain", "-z"], git_dir=git_dir))
+    for entry in out.split("\0\0"):
+        fields = dict(line.partition(" ")[::2] for line in entry.split("\0") if line)
+        if fields.get("branch") == f"refs/heads/{branch}" and "worktree" in fields and Path(fields["worktree"]).is_dir():
+            return Path(fields["worktree"])
+    return None
+
+
 def toplevel(cwd: Path) -> Path:
     """The top folder of the worktree that cwd is in."""
     return Path(text(run(["rev-parse", "--show-toplevel"], cwd=cwd)).removesuffix("\n"))

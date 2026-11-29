@@ -5,12 +5,13 @@ from __future__ import annotations
 import json
 import logging
 import re
+import signal
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from redline import review
+from redline import review, runs
 
 LOG = logging.getLogger("redline")
 PAGE = Path(__file__).resolve().parent / "page"
@@ -127,6 +128,14 @@ class Handler(BaseHTTPRequestHandler):
                 return reply(review.version_view(repo, review_number(number)))
             case "GET", ["api", "reviews", repo, number, "tasks"]:
                 return reply(review.tasks_view(repo, review_number(number)))
+            case "GET", ["api", "reviews", repo, number, "runtimes"]:
+                return reply(runs.runtimes(repo, review_number(number)))
+            case "POST", ["api", "reviews", repo, number, "runs"]:
+                return reply(runs.start(repo, review_number(number), json_object(data)))
+            case "GET", ["api", "runs", run]:
+                return reply(runs.RUNS.get(run).view())
+            case "DELETE", ["api", "runs", run]:
+                return reply(runs.RUNS.get(run).stop())
             case "GET", ["api", "reviews", repo, number, "place"]:
                 return reply(review.place_view(repo, review_number(number), *place_query(url.query)))
             case "GET", ["api", "reviews", repo, number, ("file" | "blob") as kind]:
@@ -179,6 +188,17 @@ class Handler(BaseHTTPRequestHandler):
             case "DELETE", ["api", "reviews", repo, number, "notes", note]:
                 git_dir = review.find_repo(repo)
                 return reply(review.remove_note(git_dir, review_number(number), review.reviewer(git_dir), note))
+            case "POST", ["api", "reviews", repo, number, "specs"]:
+                fields = review.spec_of(json_object(data))
+                git_dir = review.find_repo(repo)
+                return reply(review.add_spec(git_dir, review_number(number), review.reviewer(git_dir), fields))
+            case "PUT", ["api", "reviews", repo, number, "specs", spec]:
+                fields = review.spec_of(json_object(data))
+                git_dir = review.find_repo(repo)
+                return reply(review.change_spec(git_dir, review_number(number), review.reviewer(git_dir), spec, fields))
+            case "DELETE", ["api", "reviews", repo, number, "specs", spec]:
+                git_dir = review.find_repo(repo)
+                return reply(review.remove_spec(git_dir, review_number(number), review.reviewer(git_dir), spec))
             case "POST", ["api", "reviews", repo, number, "base"]:
                 fields = json_object(data)
                 if set(fields) != {"base"}:
@@ -284,13 +304,24 @@ def static(parts: list[str]) -> tuple[str, bytes]:
     return TYPES.get(path.suffix, "application/octet-stream"), path.read_bytes()
 
 
+def interrupted(number: int, frame: object) -> None:
+    raise KeyboardInterrupt
+
+
 def serve(port: int) -> None:
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    httpd.daemon_threads = True
-    print(f"listening on http://127.0.0.1:{httpd.server_port}/", flush=True)
+    """Serves until interrupted or asked to end; either way the runs still going are stopped first, rule 74, since a
+    run's processes may sit in a scope of their own that ending the server's own processes does not reach."""
+    runs.RUNS.begin()
+    signal.signal(signal.SIGTERM, interrupted)
     try:
-        httpd.serve_forever()
-    except KeyboardInterrupt:
-        print("stopped", file=sys.stderr)
+        httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        httpd.daemon_threads = True
+        print(f"listening on http://127.0.0.1:{httpd.server_port}/", flush=True)
+        try:
+            httpd.serve_forever()
+        except KeyboardInterrupt:
+            print("stopped", file=sys.stderr)
+        finally:
+            httpd.server_close()
     finally:
-        httpd.server_close()
+        runs.RUNS.end()

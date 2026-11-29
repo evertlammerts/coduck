@@ -1,0 +1,210 @@
+"""Rule 73: a run specification, a name, a Python version and a list of requirements, is a file of its own in the
+review ref, made, changed and removed in the page alone, written like a note but moving nothing: no state, nothing
+new, no news and no activity."""
+
+import json
+import time
+
+import gitfixtures as g
+from conftest import REVIEWER, side_trailers
+
+HOUR = 3600
+SPEC = {"name": "pandas on 3.12", "python": "3.12", "requirements": ["duckdb==2.0.1", "pandas==2.2.3"]}
+CHANGED = {"name": "polars on 3.13", "python": "3.13.1", "requirements": ["duckdb==1.5.6", "polars", "pyarrow>=17"]}
+
+
+def specs_url(repo, number: int = 1, sid: str | None = None) -> str:
+    return f"/api/reviews/{repo.name}/{number}/specs" + (f"/{sid}" if sid else "")
+
+
+def version(repo, number: int = 1) -> str:
+    return g.commit_of(repo.root, f"refs/redline/{number}")
+
+
+def acted(repo, number: int = 1) -> int:
+    return g.committer_time(repo.root, f"refs/redline/{number}")
+
+
+def stored(repo, number: int = 1) -> dict[str, dict]:
+    """The run specifications of the review's tree, by id."""
+    files = g.read_review(repo.root, number).files
+    return {path.removeprefix("specs/").removesuffix(".json"): json.loads(text) for path, text in files.items() if path.startswith("specs/")}
+
+
+def listed(server, repo, number: int = 1) -> dict:
+    (found,) = [r for r in server.reviews()["reviews"] if (r["repo"], r["number"]) == (repo.name, number)]
+    return found
+
+
+def lines(items: list[str]) -> str:
+    return "".join(f"{item}\n" for item in items)
+
+
+def test_a_specification_is_made_changed_and_removed(repo, redline, server, note):
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    head, start = g.head(repo.worktree), g.merge_base(repo.root, "main", "feature")
+    before = version(repo)
+
+    made = server.post(specs_url(repo), SPEC)
+
+    assert made.status == 200, made.body
+    sid = made.json["spec"]
+    assert made.json == {"version": version(repo), "spec": sid}
+    assert len(sid) == 8 and int(sid, 16) >= 0
+    commit = g.commit_info(repo.root, "refs/redline/1")
+    assert (commit.parents, commit.author_name, commit.message) == ([before], REVIEWER, f"spec by {REVIEWER}\n\nHead: {head}\nMerge-Base: {start}\n" + lines(side_trailers("reviewer")))
+    assert g.changed_paths(repo.root, "refs/redline/1") == {f"specs/{sid}.json"}
+    record = stored(repo)[sid]
+    assert {k: v for k, v in record.items() if k != "at"} == SPEC | {"author": REVIEWER, "role": "reviewer", "seq": 1}
+    assert server.review(repo.name, 1)["specs"] == [{"id": sid} | record]
+    assert json.loads(redline.ok(repo.worktree, "show", "-j").out)["specs"] == [{"id": sid} | record]
+
+    second = server.post(specs_url(repo), {"name": "plain 3.14", "python": "3.14", "requirements": []}).expect_ok().json["spec"]
+    changed = server.put(specs_url(repo, sid=sid), CHANGED)
+
+    assert changed.status == 200, changed.body
+    assert changed.json == {"version": version(repo)}
+    now = stored(repo)
+    assert {k: now[sid][k] for k in ("author", "role", "at", "seq")} == {k: record[k] for k in ("author", "role", "at", "seq")}
+    assert {k: now[sid][k] for k in (*CHANGED, "changedBy", "changedRole")} == CHANGED | {"changedBy": REVIEWER, "changedRole": "reviewer"}
+    assert now[second]["seq"] == 2
+    assert [s["id"] for s in server.review(repo.name, 1)["specs"]] == [sid, second]
+    unchanged = version(repo)
+
+    again = server.put(specs_url(repo, sid=sid), CHANGED)
+
+    assert (again.status, again.json) == (200, {"version": unchanged})
+    assert (version(repo), stored(repo)) == (unchanged, now)
+
+    removed = server.delete(specs_url(repo, sid=sid))
+
+    assert removed.status == 200, removed.body
+    assert removed.json == {"version": version(repo)}
+    assert list(stored(repo)) == [second]
+    assert [s["id"] for s in server.review(repo.name, 1)["specs"]] == [second]
+    history = g.history(repo.root, "refs/redline/1")
+    assert [g.commit_info(repo.root, sha).message.split(" by ")[0] for sha in history[:4]] == ["spec"] * 4
+    refs = g.refs(repo.root, "refs/redline/")
+
+    gone = [
+        server.delete(specs_url(repo, sid=sid)).status,
+        server.put(specs_url(repo, sid=sid), SPEC).status,
+        server.put(specs_url(repo, sid="notanid"), SPEC).status,
+        server.post(specs_url(repo, 2), SPEC).status,
+    ]
+
+    assert gone == [404, 404, 404, 404]
+    assert g.refs(repo.root, "refs/redline/") == refs
+
+
+def test_a_specification_changes_no_state_and_wakes_no_one(repo, redline, server, note):
+    g.restamp(repo.worktree, int(time.time()) - HOUR)
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    approved = g.branch_worktree(repo, "approved", {"approved.txt": "approved\n"}, "Add approved")
+    g.restamp(approved, int(time.time()) - HOUR)
+    redline.ok(approved, "open", note("# Add approved\n"))
+    server.post_all(repo.name, 2, "approve").expect_ok()
+    redline.ok(approved, "ready")
+    answered = g.branch_worktree(repo, "answered", {"answered.txt": "answered\n"}, "Add answered")
+    g.restamp(answered, int(time.time()) - HOUR)
+    redline.ok(answered, "open", note("# Add answered\n"))
+    server.act_ok(repo.name, 3, "direct", "reply", thread="conversation", body="Why this file?")
+    redline.ok(answered, "reply", "conversation", note("It holds the answer."))
+    numbers = (1, 2, 3)
+    seen = {n: (version(repo, n), listed(server, repo, n)["head"]) for n in numbers}
+
+    def read(number: int) -> tuple:
+        entry = listed(server, repo, number)
+        return entry["status"], entry["new"], entry["activity"]
+
+    before = {n: read(n) for n in numbers}
+    waiting = [redline.spawn(path, "wait", "-s", seen[n][0], "-t", "4") for n, path in zip(numbers, (repo.worktree, approved, answered), strict=True)]
+    g.wait_past(max(acted(repo, n) for n in numbers))
+
+    for n in numbers:
+        sid = server.post(specs_url(repo, n), SPEC).expect_ok().json["spec"]
+        server.put(specs_url(repo, n, sid), CHANGED).expect_ok()
+        server.post(specs_url(repo, n), SPEC).expect_ok()
+        server.delete(specs_url(repo, n, sid)).expect_ok()
+    after = {n: read(n) for n in numbers}
+    news = {n: server.get(f"/api/reviews/{repo.name}/{n}/news?seenVersion={seen[n][0]}&seenHead={seen[n][1]}").json for n in numbers}
+    woke = [redline.finish(w, timeout=20) for w in waiting]
+
+    assert [b[:2] for b in before.values()] == [("needs-input", ["unreviewed"]), ("ready", ["ready"]), ("needs-input", ["messages"])]
+    assert after == before
+    assert news == {n: {"commits": 0, "actions": 0} for n in numbers}
+    assert [(w.status, w.out) for w in woke] == [(1, "")] * len(numbers)
+    assert all(len(stored(repo, n)) == 1 for n in numbers)
+
+
+def test_a_specification_must_be_well_formed(repo, redline, server, note):
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    sid = server.post(specs_url(repo), SPEC).expect_ok().json["spec"]
+    refs = g.refs(repo.root, "refs/redline/")
+    bodies = [
+        {},
+        {k: v for k, v in SPEC.items() if k != "name"},
+        SPEC | {"name": ""},
+        SPEC | {"name": "   "},
+        SPEC | {"name": "two\nlines"},
+        SPEC | {"name": "x" * 65},
+        SPEC | {"name": 5},
+        SPEC | {"python": "three"},
+        SPEC | {"python": "3"},
+        SPEC | {"python": "3.12\n"},
+        SPEC | {"python": 3.12},
+        SPEC | {"requirements": "duckdb"},
+        SPEC | {"requirements": [""]},
+        SPEC | {"requirements": [" duckdb"]},
+        SPEC | {"requirements": ["duckdb\npandas"]},
+        SPEC | {"requirements": ["-r requirements.txt"]},
+        SPEC | {"requirements": ["# a comment"]},
+        SPEC | {"requirements": [5]},
+        SPEC | {"requirements": ["x" * 201]},
+        SPEC | {"requirements": [f"package{n}" for n in range(51)]},
+        SPEC | {"more": 1},
+    ]
+
+    made = [server.post(specs_url(repo), body).status for body in bodies]
+    changed = [server.put(specs_url(repo, sid=sid), body).status for body in bodies]
+
+    assert made == changed == [400] * len(bodies)
+    assert g.refs(repo.root, "refs/redline/") == refs
+
+    longest = server.post(specs_url(repo), {"name": "x" * 64, "python": "3.12.11", "requirements": [f"package{n}" for n in range(50)]})
+
+    assert longest.status == 200, longest.body
+
+
+def test_a_finished_review_takes_specifications(repo, redline, server, note):
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    server.done(repo.name, 1).expect_ok()
+    record = g.read_review(repo.root, 1).review
+
+    sid = server.post(specs_url(repo), SPEC).expect_ok().json["spec"]
+    server.put(specs_url(repo, sid=sid), CHANGED).expect_ok()
+
+    assert [s["name"] for s in server.review(repo.name, 1)["specs"]] == [CHANGED["name"]]
+    assert g.read_review(repo.root, 1).review == record
+
+    server.delete(specs_url(repo, sid=sid)).expect_ok()
+
+    assert stored(repo) == {}
+
+
+def test_a_specification_that_is_no_json_refuses_its_review_and_can_be_removed(repo, redline, server, note):
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    server.post(specs_url(repo), SPEC).expect_ok()
+    g.rewrite_files(repo.root, 1, {"specs/0abcdef0.json": "[]"})
+    reason = f"review 1 of {repo.name} holds a run specification 0abcdef0 that is no JSON object"
+
+    viewed = server.get(f"/api/reviews/{repo.name}/1")
+    shown = redline(repo.worktree, "show", "-j")
+
+    assert (viewed.status, viewed.json) == (409, {"error": reason})
+    assert (shown.status, shown.err) == (1, f"redline: {reason}\n")
+
+    removed = server.delete(specs_url(repo, sid="0abcdef0"))
+
+    assert removed.status == 200, removed.body
+    assert [s["name"] for s in server.review(repo.name, 1)["specs"]] == [SPEC["name"]]

@@ -92,7 +92,7 @@ def parser() -> argparse.ArgumentParser:
 
     showing = command("show", "show the description, notes, threads and pending edits", "Show the review and its state, needs-input, approved or ready while it is open; the last line is its version. The notes come before the threads, the oldest first, each with its id. Each thread says where its lines are now, or that it is outdated, with the lines it sits on now when the diff that outdated it put its lines somewhere.")
     showing.add_argument("-u", dest="unanswered", action="store_true", help="only what waits on the caller: the open threads whose last word is another name's, a message the caller posted for the reviewer being the caller's own word, and the pending edits")
-    showing.add_argument("-j", dest="json", action="store_true", help="print JSON, in which each thread carries position, its lines while it is current, and place, the lines it sits on, and notes holds the notes")
+    showing.add_argument("-j", dest="json", action="store_true", help="print JSON, in which each thread carries position, its lines while it is current, and place, the lines it sits on, notes holds the notes and specs the run specifications")
 
     for_reviewer = "Only a message can be posted for the reviewer, and only where git names the reviewer, by redline.webuser or else user.name."
     replying = command("reply", "add a message to a thread", f"Add a message to a thread, or to the conversation. With -w, post it for the reviewer: it is the reviewer's message, under the reviewer's name and on their side, and it records the caller's name as the one it was posted through. {for_reviewer}")
@@ -121,7 +121,7 @@ def parser() -> argparse.ArgumentParser:
     noting.set_defaults(usage=noting)
     command("done", "end the review", "End the review, once its work has landed or is dropped. Done takes no note: say where the work landed in a note.")
 
-    waiting = command("wait", "wait for news on the review", "Return once the review holds news for the caller, what a name other than the caller's wrote, a message the caller posted for the reviewer counting as the caller's own, or a Done by anyone; a migration or a note is no news. Exit 0 on news; exit 1 when the time that -t gives runs out, or when the repo is gone from its path, as after its folder was moved, so that the wait must start again where the repo is now.")
+    waiting = command("wait", "wait for news on the review", "Return once the review holds news for the caller, what a name other than the caller's wrote, a message the caller posted for the reviewer counting as the caller's own, or a Done by anyone; a migration, a note or a run specification is no news. Exit 0 on news; exit 1 when the time that -t gives runs out, or when the repo is gone from its path, as after its folder was moved, so that the wait must start again where the repo is now.")
     waiting.add_argument("-s", dest="since", metavar="VERSION", help="count news after this version, as show printed it")
     waiting.add_argument("-t", dest="timeout", type=seconds, metavar="SECONDS", help="give up after this many seconds (default: no limit)")
 
@@ -139,7 +139,7 @@ def parser() -> argparse.ArgumentParser:
     command("list", "list the open reviews of every registered repo", "List the open reviews of every registered repo, each with its state: needs-input, approved or ready; and a line for each repo that is missing or holds reviews this version cannot read.", numbered=False)
     command("migrate", "bring every review to this version's format", "Bring every review of every registered repo that is present to the format this version of redline reads, with one commit per step on each review that needs it, and print per repo how many reviews it migrated. A repo it cannot migrate is named with the reason, and the others are migrated still: exit 1 when it refused one.", numbered=False)
 
-    serving = command("serve", "run the review server", "Run the review server on 127.0.0.1.", numbered=False)
+    serving = command("serve", "run the review server", "Run the review server on 127.0.0.1. It runs a code block of a review only when someone asks for it in the page, within the limits that redline.runseconds and redline.runmemory set, and stops the runs still going when it stops.", numbered=False)
     serving.add_argument("-p", dest="port", type=port, default=8090, metavar="PORT", help="the port (default 8090; 0 picks a free one)")
 
     command("skill", "print the skill for agents", "Print the skill that tells agents how to work with this version of redline, for the folder an agent reads its skills from.", numbered=False)

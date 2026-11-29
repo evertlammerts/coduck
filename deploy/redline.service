@@ -3,6 +3,8 @@ Description=redline review server on 127.0.0.1:8090
 
 [Service]
 ExecStart=%h/.local/bin/redline serve
+# The user manager's own path lacks ~/.local/bin, where uv lives, which runs of code blocks use.
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 Restart=on-failure
 RestartSec=5
 

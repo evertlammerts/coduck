@@ -54,7 +54,13 @@ def to_4(git_dir: Path, number: int, current: review.Snapshot) -> dict[str, byte
     return {"review.json": review.dump(current.review | {"format": 4})}
 
 
-STEPS: dict[int, Callable[[Path, int, review.Snapshot], dict[str, bytes]]] = {1: to_2, 2: to_3, 3: to_4}
+def to_5(git_dir: Path, number: int, current: review.Snapshot) -> dict[str, bytes]:
+    """Format 5: a review can hold run specifications, files of their own, rule 73; nothing changes but the
+    format."""
+    return {"review.json": review.dump(current.review | {"format": 5})}
+
+
+STEPS: dict[int, Callable[[Path, int, review.Snapshot], dict[str, bytes]]] = {1: to_2, 2: to_3, 3: to_4, 4: to_5}
 
 
 def finishing(git_dir: Path, number: int, tip: str) -> str:

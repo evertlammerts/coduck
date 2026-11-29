@@ -81,7 +81,9 @@ after the reviewed tree is committed.
    step to format 2 takes the reviewer's name from `redline.webuser` as it is set when it runs, so run it with the
    setting the reviews were written under.
 
-5. Start the server again. The systemctl line passes the same long option as in the first install:
+5. Start the server again. When `deploy/redline.service` changed, as it did for 0.15.0, copy it and reload the
+   user manager first, as under "Running code blocks" below. The systemctl line passes the same long option as in
+   the first install:
 
    ```sh
    systemctl --user start redline.service
@@ -134,6 +136,46 @@ nothing in the reviews that exist; what the page, and a command with `-w`, write
 
 The commits on a review ref are not signed: their author and committer are the screen name of whoever acted, with
 an empty email.
+
+## Running code blocks
+
+From 0.15.0 the server runs a `sql run` or `python run` block when someone presses Run on it in the page, and
+never otherwise. A run has the permissions of the user the service runs as, and the network as it is: only its
+preparing fetches, through uv. What it needs on the machine:
+
+- DuckDB's command line programs installed as `~/.duckdb/cli/VERSION/duckdb`, as DuckDB's install script puts
+  them. They run at once.
+- `uv` on the service's path, for the released versions that are not installed and for run specifications. uv
+  fetches what its cache lacks on the first run that needs it, from the indexes of the user's own uv settings.
+- The user's systemd manager, which a user service has, for the scope that holds a run's memory limit and ends
+  every process of it. Without one the time and output limits still hold, and DuckDB's own memory setting is the
+  limit.
+- For a duckdb-python branch, its worktree's `.venv`: a run imports duckdb there once before the script, which
+  rebuilds an editable install with the service's own environment and path.
+
+The unit sets the service's path, since the user manager's own lacks `~/.local/bin`, where uv lives and, on the
+box, the ninja that joins the machine's pool of build slots. An upgrade from an older version copies the unit
+again, as in the first install, and reloads the user manager; the systemctl line passes the long option of the
+first install:
+
+```sh
+cp ~/projects/redline/deploy/redline.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+```
+
+Two settings, git configuration keys read from the repo of the review whose block runs, at each run, bound a run:
+`redline.runseconds`, the seconds its script may run, 60 by default, and `redline.runmemory`, the memory it may
+take, `4G` by default, a number with `K`, `M`, `G` or `T`. Preparing, a fetch or a build, is outside both. To give
+every repo of your user other limits, `git config` names that layer with a long option, which has no short form:
+
+```sh
+git config --global redline.runseconds 120
+git config --global redline.runmemory 8G
+```
+
+A run's folder is in the temporary folder, `/tmp` for the service, under `redline-runs-<uid>/`; on the box `/tmp`
+lives in memory, so what a script writes there takes memory until the run ends and its folder is removed. A server
+that was killed leaves its runs' folders, and the next one to start removes them.
 
 ## The other two pieces
 

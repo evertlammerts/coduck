@@ -169,10 +169,11 @@ To show Python or SQL together with what it printed, in a comment, the descripti
 a runnable block and an output block after it. You run the code yourself, in your shell; the page runs nothing for
 you, and the output block records what the code printed and what it ran on.
 
-- **The block.** Open its fence with `sql run` or `python run`. Blocks of one text that carry the same file name
-  after `run`, as `python run invoice.py`, are the parts of one script, run in order as one file: name only blocks
-  that share state, and run them together as one script. A name holds letters a to z in either case, digits, dots,
-  hyphens and underscores, at most 64 characters, and names no folder: `.` and `..` are no names.
+- **The block.** Open its fence with `sql run` or `python run`. Blocks of one kind in one text that carry the same
+  file name after `run`, as `python run invoice.py`, are the parts of one script, run in order as one file; a
+  `sql run` and a `python run` block of one name are two scripts. Name only blocks that share state, and run them
+  together as one script. A name holds letters a to z in either case, digits, dots, hyphens and underscores, at
+  most 64 characters, and names no folder: `.` and `..` are no names.
 - **The output.** Right after the block, with a blank line between, one fenced block per configuration you ran it
   on: `output v1`, the header lines, one empty line, and the text as it was printed, errors included. You may edit
   an output as you may edit the code; redline reads it as you leave it.
@@ -188,9 +189,9 @@ you, and the output block records what the code printed and what it ran on.
 - **The header lines.** Every line is optional: write those that say something, and with none the block starts with
   the empty line. `duckdb`: the version and source id, as `duckdb -version` prints them (`v2.0.1 (Cyanoptera)
   8d78114e90` will do as it is). `python`: the interpreter's version. `packages`: the packages the code loaded
-  besides duckdb, as `pandas 2.2.3, numpy 2.1.0`. `extensions`: the DuckDB extensions it loaded. `exit`: the exit
-  status, when it is not 0. `stopped`: why the run ended before the code did, as `time limit 60 s`, or why the later
-  parts of a script did not run.
+  besides duckdb, as `pandas 2.2.3, numpy 2.1.0`. `extensions`: the DuckDB extensions it loaded, those built in
+  left out. `exit`: the exit status, when it is not 0. `stopped`: why the run ended before the code did, as
+  `time limit 60 s`, or why the later parts of a script did not run.
 - **Tables.** Run SQL in DuckDB's command line program with its default output, so that the page reads its tables
   into cells; with DuckDB 2.0 or later pass `-no-agent`, since in an agent's shell it prints another form otherwise.
 - A text that holds a line of three backticks needs a longer fence around its output block, four or more.
@@ -246,8 +247,8 @@ An open review needs input, is approved, or is ready; `redline list` and `redlin
 is approved while the reviewer's latest verdict is an approval and nothing changed since. A change is another head
 of the branch than the one the approval saw (a new commit, and also a reset, a rebase or a deleted branch), a new
 description or base, a message by either side (a reply, a new thread, a message in the conversation), or a thread
-opened again; a change takes an approved or ready review back to needs input. A note, `pull`, a resolve, a change
-of project and the ready signal are no change.
+opened again; a change takes an approved or ready review back to needs input. A note, a run specification, `pull`,
+a resolve, a change of project and the ready signal are no change.
 
 ## When the reviewer approves
 

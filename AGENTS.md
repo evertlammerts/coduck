@@ -25,18 +25,24 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   the server writes nothing but review refs: it never merges, pushes, fetches or moves a branch. `redline pull`
   writes the worktree it runs in and its index, and marks the edits taken in the review; it commits nothing.
 - Git is the only record and the only signal. The server keeps no database, log, queue or change feed; the page
-  and `redline wait` read the review refs. The only state outside git is the reviewer's drafts, the list of
-  registered repos, the key that guards runs, and the folders of runs while they go, under
+  and `redline wait` read the review refs. The only state the server keeps outside git is the reviewer's drafts,
+  the list of registered repos, the key that guards runs, and the folders of runs while they go, under
   `~/.local/state/redline/` (`XDG_STATE_HOME` moves it). A run lives in the server's memory: nothing of it is
-  written to git, and nothing of it outlasts it.
+  written to git, its folder is removed when it ends, and what the server remembers of finished runs (the last
+  twenty, for the page to read) is gone when the server stops. The browser keeps the key, the authors whose code
+  the reader agreed to run, and the reader's private results, none of which the server stores.
 - A thread's log only grows, and no write is lost: every write is a ref update on the condition of the ref's old
   value, tried again on a clash.
-- The server listens on 127.0.0.1 only. It starts a program, and reaches the network, in one case alone: a run
-  that a person asked for in the page, where it starts DuckDB or a Python interpreter on what the page sent, and
-  where `uv` may fetch a release or the packages of a run specification while the run prepares. Reading a review
-  runs nothing and fetches nothing, and neither does any command. Only `redline push` pushes, and only review refs.
+- The server listens on 127.0.0.1 only. It runs code from a review in one case alone: a run that a person asked
+  for in the page, where it starts DuckDB or a Python interpreter on what the page sent. Only for such a run does
+  redline itself reach the network, through `uv`, which may fetch a release or the packages of a run specification
+  while the run prepares; what the script then does on the network is the script's own business. To say what a
+  block can run on, the server asks `uv` which Pythons are installed, offline, and systemd whether it can make a
+  scope: neither runs anything of a review. Reading a review runs none of its code and fetches nothing, and
+  neither does any command. Only `redline push` pushes, and only review refs.
 - A run has the permissions of the user the server runs as and is no sandbox against that user's own files. What
-  must hold is narrower: only what the review's runtimes list can be started, every request about runs carries
+  must hold is narrower: only a program of the kinds rule 72 names can be started (an installed or built DuckDB,
+  a released version by its number, the branch's `.venv`, a run specification), every request about runs carries
   the key (`key` in the state folder, readable by the user alone, printed by `redline key`), a run stays within
   its limits, and a run can always be stopped, with every process of it.
 - The server side uses the Python standard library alone. The page is plain JavaScript with no build step; the

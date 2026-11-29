@@ -282,6 +282,51 @@ def test_a_cancelled_run_says_what_it_ran_on(repo, running):
     assert (sql, python) == ({"duckdb": STANDIN}, {"python": PYTHON})
 
 
+def test_measuring_after_a_cancel_is_short_and_keeps_the_cancel(repo, running, isolated):
+    standin_duckdb(program(isolated), "9.9.9", slow_version=True)
+    server = running()
+    run = started(server, repo, "sql", ["echo start\nsleep 300"], INSTALLED)
+    until(server, run, lambda found: found["parts"][0]["text"] == "start\n")
+
+    asked = time.monotonic()
+    stop(server, run).expect_ok()
+    found = finished(server, run, timeout=40)
+    took = time.monotonic() - asked
+
+    assert took < 9, took
+    assert headers(found) == [{"stopped": "cancelled at 0 s"}]
+    assert found["outcome"] == "stopped"
+
+
+def test_a_cancel_while_measuring_leaves_it_five_seconds(repo, running, isolated):
+    duckdb = standin_duckdb(program(isolated), "9.9.9", slow_version=True)
+    server = running()
+    run = started(server, repo, "sql", ["swallow"], INSTALLED)
+    deadline = time.monotonic() + 30
+    while not any("-version" in start["argv"] for start in starts(duckdb)):
+        assert time.monotonic() < deadline, "the run never asked the program for its version"
+        time.sleep(0.05)
+
+    asked = time.monotonic()
+    stop(server, run).expect_ok()
+    found = finished(server, run, timeout=40)
+    took = time.monotonic() - asked
+
+    assert took < 9, took
+    assert (found["outcome"], headers(found)) == ("finished", [{}])
+
+
+@pytest.mark.parametrize("name", ["...", "a..b", ".hidden"])
+def test_a_file_of_dots_and_letters_is_a_name_and_a_dot_is_none(repo, running, name):
+    server = running()
+
+    found = ran(server, repo, "python", ["print(__file__.rsplit('/', 1)[-1])"], VENV, file=name)
+    refused = [start_run(server, repo, "python", ["print(1)"], VENV, file=dots) for dots in (".", "..")]
+
+    assert texts(found) == [f"{name}\n"]
+    assert [r.status for r in refused] == [400, 400]
+
+
 def test_a_run_writes_nothing_to_git_or_the_state_folder(repo, running, isolated):
     server = running()
     refs, status = g.refs(repo.root), g.status(repo.worktree)
@@ -347,6 +392,19 @@ def test_the_time_limit_stops_a_script(repo, running, tmp_path):
 
     assert [r.status for r in refused] == [409, 409]
     assert "redline.runseconds" in refused[0].json["error"] and "redline.runmemory" in refused[1].json["error"]
+
+
+def test_the_memory_setting_takes_bytes_and_units_in_either_case(repo, running):
+    server = running()
+    taken = ["4G", "512m", "2048KB", "3tb", "1073741824", "1024B"]
+    refused = ["0", "0G", "4GiB", "1 G", "G", "1234567890123"]
+
+    def limits(value: str):
+        g.git(repo.worktree, "config", "redline.runmemory", value)
+        return server.get(f"/api/reviews/{repo.name}/1/runs", headers=keyed()).json["limits"]
+
+    assert [limits(value)["memory"] for value in taken] == taken
+    assert [limits(value) for value in refused] == [None] * len(refused)
 
 
 def test_output_beyond_the_limit_is_dropped_and_counted(repo, running):
@@ -510,6 +568,21 @@ def test_the_key_is_the_users_alone(repo, redline, start_server, note, tmp_path)
         assert str(path) in command.err
     assert "other" in readable[0] and "link" in linked[0]
     assert elsewhere.read_text() == key
+
+
+def test_a_server_without_its_key_refuses_every_request_about_runs_as_off(repo, running):
+    server = running()
+    (state() / "key").chmod(0o640)
+    server.restart()
+    listing = f"/api/reviews/{repo.name}/1/runs"
+    some_key = {"X-Redline-Key": "0" * 64}
+
+    asked = [server.get(listing, headers=some_key), server.get("/api/runs/0123456789abcdef", headers=some_key), server.delete("/api/runs/0123456789abcdef", headers=some_key)]
+    unkeyed = [server.get(listing), server.get(listing, headers={"X-Redline-Key": "not a key"})]
+
+    assert [r.status for r in asked] == [409, 409, 409]
+    assert all(r.json["error"].startswith("runs are off: ") for r in asked)
+    assert [r.status for r in unkeyed] == [403, 403]
 
 
 @pytest.mark.parametrize("kind", ["standin", *REAL_VERSIONS])

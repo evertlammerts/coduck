@@ -2857,9 +2857,10 @@
   const VERSION_FORM = /^\d+\.\d+\.\d+$/;
   const UV_INSTALL = "curl -LsSf https://astral.sh/uv/install.sh | sh";
   const DUCKDB_INSTALL = "curl https://install.duckdb.org | sh";
-  const RUN = { runtimes: null, asking: null, error: null, choices: new Map(), last: {}, typed: new Set(), trusted: new Set(), batches: new Map(), pending: new Set(), queue: [], going: 0, waitingKey: false, slotWait: false, key: null, timer: 0, pick: null, spec: null, ask: null, keyAsk: null, under: null, lastField: null, others: [], stopping: new Set(), limits: null, listing: null, listTimer: 0 };
+  const RUN = { runtimes: null, asking: null, error: null, choices: new Map(), last: {}, typed: new Set(), trusted: new Set(), batches: new Map(), pending: new Set(), queue: [], going: 0, waitingKey: false, slotWait: false, key: null, timer: 0, pick: null, spec: null, ask: null, keyAsk: null, under: null, lastField: null, others: [], stopping: new Set(), cancelLater: new Set(), limits: null, listing: null, listTimer: 0 };
   const RUN_DIALOGS = ["run-pick", "run-spec", "run-trust", "run-key"];
   const STOPPED_BY_SAVE = "The run was stopped and its outputs were not written: the text was saved while its block ran.";
+  const STOPPED_BY_CLOSE = "The run was stopped and its outputs were not written: the text was closed while its block ran.";
   const trustItem = () => `redline.trust.${S.opening}`;
   const onKey = (on) => JSON.stringify(on);
   const ACTIVE = ["queued", "waiting", "starting", "going"];
@@ -2930,14 +2931,14 @@
     if (k[0] === "comp") {
       const c = S.comp.get(k[1]);
       if (!c) return null;
-      if (c.kind === "file") return Object.assign({ text: c.text, origin: headText(c.path), where: `the file ${c.path} on the branch`, goes: "text" }, branch);
-      if (c.kind === "desc") return Object.assign({ text: c.text, origin: rv.description, where: "the description", goes: "text" }, branch);
+      if (c.kind === "file") return Object.assign({ text: c.text, origin: c.base, where: `the file ${c.path} on the branch`, goes: "text" }, branch);
+      if (c.kind === "desc") return Object.assign({ text: c.text, origin: c.base, where: "the description", goes: "text" }, branch);
       return Object.assign({ text: c.text, where: "your comment", goes: "text" }, reader);
     }
     if (k[0] === "note-edit") {
       const ed = S.noteEdit;
       const n = ed && ed.id && rv.notes.find((x) => x.id === ed.id);
-      return ed ? Object.assign({ text: ed.text, origin: n ? n.text : null, where: "a note", goes: "text" }, n ? noteBy(n) : reader) : null;
+      return ed ? Object.assign({ text: ed.text, origin: n ? ed.base : null, where: "a note", goes: "text" }, n ? noteBy(n) : reader) : null;
     }
     if (k[0] === "tdialog") return S.tdialog && S.tdialog.text != null ? Object.assign({ text: S.tdialog.text, origin: S.tdialog.opened == null ? null : S.tdialog.opened, where: "a task's summary in the epic", goes: "text" }, S.tdialog.opened == null ? reader : branch) : null;
     if (k[0] === "desc") return Object.assign({ text: rv.description, where: "the description", goes: "private" }, branch);
@@ -3174,19 +3175,30 @@
   // An output's value of a field of its header, or null.
   const valueOf = (o, name) => (o.fields.find(([n, value]) => n === name && value) || [null, null])[1];
 
+  // How an output ended, by the fields that say so; an exit status of 0 says nothing.
+  const endOf = (o, name) => {
+    const value = valueOf(o, name);
+    return name === "exit" && value === "0" ? null : value;
+  };
+
   // Each of the reader's outputs that ran on what a stored output ran on, the same duckdb and python, says whether it
-  // is the same, and else stands compared with it; the others show as they are.
+  // is the same, the same text that ended the same way, and else stands compared with it, with what differs in how
+  // the two ended; the others show as they are.
   function mineHtml(outs, stored) {
     const html = [];
     const rest = [];
     for (const o of outs) {
       const twin = stored.find((s) => valueOf(s, "duckdb") === valueOf(o, "duckdb") && valueOf(s, "python") === valueOf(o, "python"));
-      if (!twin) rest.push(o);
-      else if (twin.text === o.text) html.push(`<p class="rl-mine-same" data-rl="run-same">${I.check}Your output on ${esc(R.outputLabel(o))} is the same as the stored one.</p>`);
-      else {
-        const key = `mine.${R.keyOf(JSON.stringify([twin.text, o.fields, o.text]))}`;
-        html.push(`<div class="rl-mine-differs" data-rl="run-differs"><p>Your output on ${esc(R.outputLabel(o))} differs from the stored one:</p>${R.outputsHtml([twin, o], key, ["the stored one", "yours"])}</div>`);
+      if (!twin) {
+        rest.push(o);
+        continue;
       }
+      const ends = ["exit", "stopped"].filter((name) => endOf(twin, name) !== endOf(o, name)).map((name) => `${name}: ${endOf(o, name) || "none"} in yours, ${endOf(twin, name) || "none"} in the stored one`);
+      const label = esc(R.outputLabel(o));
+      const key = `mine.${R.keyOf(JSON.stringify([twin.fields, twin.text, o.fields, o.text]))}`;
+      if (twin.text === o.text && !ends.length) html.push(`<p class="rl-mine-same" data-rl="run-same">${I.check}Your output on ${label} is the same as the stored one.</p>`);
+      else if (twin.text === o.text) html.push(`<div class="rl-mine-differs" data-rl="run-differs"><p>Your output on ${label} differs from the stored one in how it ended: ${esc(ends.join("; "))}. The text is the same; the stored one shows first.</p>${R.outputsHtml([twin], `${key}:stored`)}${R.outputsHtml([o], `${key}:yours`)}</div>`);
+      else html.push(`<div class="rl-mine-differs" data-rl="run-differs"><p>Your output on ${label} differs from the stored one${ends.length ? `, also in how it ended: ${esc(ends.join("; "))}` : ""}:</p>${R.outputsHtml([twin, o], key, ["the stored one", "yours"])}</div>`);
     }
     if (rest.length) html.push(R.outputsHtml(rest, `mine.${R.keyOf(JSON.stringify(rest.map((o) => [o.fields, o.text])))}`));
     return html.join("");
@@ -3372,14 +3384,26 @@
     else askKey(null);
   }
 
-  function runRequest(method, url, body) {
+  // A request about runs that gets no answer within a few seconds counts as unanswered, and is asked again.
+  const ANSWER_MS = 6000;
+  async function runRequest(method, url, body) {
     const options = { method, headers: { "X-Redline-Key": storedKey() || "" } };
     if (method !== "GET") options.headers["X-Redline"] = "1";
     if (body !== undefined) {
       options.headers["Content-Type"] = "application/json";
       options.body = JSON.stringify(body);
     }
-    return getJson(url, options);
+    const late = new AbortController();
+    const timer = setTimeout(() => late.abort(), ANSWER_MS);
+    options.signal = late.signal;
+    try {
+      return await getJson(url, options);
+    } catch (err) {
+      if (late.signal.aborted) throw new Error(`no answer within ${ANSWER_MS / 1000} s`);
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   function pump() {
@@ -3389,7 +3413,8 @@
     }
   }
 
-  // A start the server refuses while it runs two, of this review or another, waits for one of them to end.
+  // A start the server refuses while it runs two, of this review or another, waits for one of them to end; one it
+  // refuses while the listing then shows a free place is tried once again, as the place may have freed meanwhile.
   async function startRun(batch, r) {
     RUN.going += 1;
     const waited = r.state === "waiting";
@@ -3404,25 +3429,26 @@
       watch();
     } catch (err) {
       RUN.going -= 1;
-      const full = err.status === 409 && !r.cancel ? await serverFull() : false;
-      if (err.status === 403 && r.cancel) {
+      const place = err.status === 409 && !r.cancel ? await placeOnServer() : null;
+      if (r.cancel) {
         r.state = "cancelled";
         settle(batch);
-      } else if (err.status === 403) {
+      } else if (err.status === 403 || (place && place.refused && place.refused.status === 403)) {
         r.state = waited ? "waiting" : "queued";
         RUN.queue.unshift([batch, r]);
-        askKey(err.message);
-      } else if (full) {
+        askKey(err.status === 403 ? err.message : place.refused.message);
+      } else if (place && place.full) {
         r.state = "waiting";
         RUN.queue.unshift([batch, r]);
         RUN.slotWait = true;
         listSoon();
-      } else if (r.cancel) {
-        r.state = "cancelled";
-        settle(batch);
+      } else if (place && place.free && !r.retried) {
+        r.retried = true;
+        r.state = "queued";
+        RUN.queue.unshift([batch, r]);
       } else {
         r.state = "unstarted";
-        r.error = err.message;
+        r.error = place && place.refused ? place.refused.message : err.message;
         settle(batch);
       }
       pump();
@@ -3430,14 +3456,40 @@
     refreshBatch(batch);
   }
 
-  async function serverFull() {
+  // Whether the server has a free place, has none, or refused to say.
+  async function placeOnServer() {
     try {
       const got = await runRequest("GET", `${apiUrl(S.repo, S.number)}/runs`);
       noteListed(got);
-      return got.going >= got.most;
-    } catch {
-      return false;
+      return got.going >= got.most ? { full: true } : { free: true };
+    } catch (err) {
+      return { refused: err };
     }
+  }
+
+  const waitingForPlace = () => Array.from(RUN.batches.values()).some((b) => b.runs.some((r) => r.state === "waiting"));
+
+  // A listing refused while a run waits for a place ends the wait as a refused read ends a run: for the key it asks
+  // for the key, otherwise the waiting runs end with the server's words.
+  function listingRefused(err) {
+    if (!waitingForPlace() || !refusal(err)) return;
+    if (err.status === 403) {
+      askKey(err.message);
+      return;
+    }
+    for (const [batch, r] of RUN.queue.splice(0)) {
+      if (r.state !== "waiting") {
+        RUN.queue.push([batch, r]);
+        continue;
+      }
+      r.state = "unstarted";
+      r.error = err.message;
+      settle(batch);
+      refreshBatch(batch);
+    }
+    RUN.slotWait = false;
+    listSoon();
+    pump();
   }
 
   function watch() {
@@ -3515,8 +3567,10 @@
       r.view = await runRequest("DELETE", `/api/runs/${encodeURIComponent(r.rid)}`);
       r.unanswered = null;
     } catch (err) {
-      if (err.status === 403) askKey(err.message);
-      else if (refusal(err) && batch) lose(batch, r, err.message);
+      if (err.status === 403) {
+        r.stopWanted = true;
+        askKey(err.message);
+      } else if (refusal(err) && batch) lose(batch, r, err.message);
       else {
         r.unanswered = unanswered(err);
         r.stopWanted = true;
@@ -3533,6 +3587,11 @@
     deliver(batch);
   }
 
+  // A text closed while its block runs keeps no outputs of that run, which is stopped, and the page says so.
+  function closeText(textKey) {
+    if (abandonRuns(textKey)) toast(STOPPED_BY_CLOSE);
+  }
+
   // Rule 78: a text saved or posted while its block runs keeps no outputs of that run, which is stopped.
   function abandonRuns(textKey) {
     let any = false;
@@ -3545,9 +3604,11 @@
     return any;
   }
 
+  const printableHeader = (header) => Object.fromEntries(Object.entries(header || {}).map(([name, value]) => [name, Array.isArray(value) ? value.map((v) => R.printable(String(v))) : value == null ? value : R.printable(String(value))]));
+
   // Each run that ran a part gives an output for every part, from the header and text the server measured, as text:
-  // terminal sequences and control characters taken out. A run in which no part ran gives none, and says why, with
-  // what it printed while it prepared.
+  // terminal sequences and control characters taken out of both. A run in which no part ran gives none, and says why,
+  // with what it printed while it prepared.
   function deliver(batch) {
     if (batch.abandoned) {
       RUN.batches.delete(batch.id);
@@ -3568,7 +3629,7 @@
         continue;
       }
       try {
-        made.push(v.parts.map((p) => R.writeOutput(p.header || {}, R.printable(p.text))));
+        made.push(v.parts.map((p) => R.writeOutput(printableHeader(p.header), R.printable(p.text))));
       } catch (err) {
         failure(r, err.message);
         continue;
@@ -3750,14 +3811,14 @@
     renderModal();
   }
 
-  // A path under the home folder shows as ~/..., the home folder being read from where DuckDB programs are installed,
-  // which runtimes gives; without one installed, a path shows whole.
+  // A path under the server's home folder, which runtimes gives, shows as ~/...
   function shownPath(path) {
-    const rt = RUN.runtimes;
-    const p = rt && rt.sql.installed.find((x) => x.path.endsWith(`/.duckdb/cli/${x.version}/duckdb`));
-    const home = p ? p.path.slice(0, -`/.duckdb/cli/${p.version}/duckdb`.length) : null;
+    const home = ((RUN.runtimes && RUN.runtimes.home) || "").replace(/\/+$/, "");
     return home && path && path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
   }
+
+  // Without a scope nothing holds a run's memory but DuckDB's own setting, so the page does not name the server's.
+  const limitsWords = (l) => (l.scope ? `A run here has ${l.seconds} s and ${l.memory} of memory, preparing aside.` : `A run here has ${l.seconds} s, preparing aside. No scope holds its memory here, so DuckDB's own memory setting is its limit, not ${l.memory}.`);
 
   function pickerHtml() {
     const s = pickedScript();
@@ -3804,7 +3865,7 @@
         section("pick-specs", "Run specifications of this review", "kept in the review for everyone in it", rt.uv ? `${specs}${make}` : `${specs}<p class="muted">A run specification runs through uv, which is not on the server's path.</p>`);
     }
     if (why && !rt.off) body += whatToInstall(s.kind, why);
-    const limits = RUN.limits ? `<p class="muted rl-pick-limits" data-rl="run-limits">A run here has ${RUN.limits.seconds} s and ${esc(RUN.limits.memory)} of memory, preparing aside.</p>` : "";
+    const limits = RUN.limits ? `<p class="muted rl-pick-limits" data-rl="run-limits">${esc(limitsWords(RUN.limits))}</p>` : "";
     const foot = `<span class="cmp-hint">Check two or more to compare their outputs.</span><span class="grow"></span>${look}${close}<button type="button" class="btn primary" data-act="run-start" data-rl="run-start"${chosen.length ? "" : " disabled"}>${I.play}${esc(runLabel(chosen))}</button>`;
     return frame(title, body + limits, foot);
   }
@@ -3934,6 +3995,9 @@
     RUN.keyAsk = null;
     RUN.waitingKey = false;
     if (S.modal === "run-key") closeRunDialog();
+    const again = Array.from(RUN.cancelLater);
+    RUN.cancelLater.clear();
+    again.forEach(cancelOther);
     pump();
     listRuns();
   }
@@ -3942,6 +4006,7 @@
   function giveUpKey() {
     RUN.keyAsk = null;
     RUN.waitingKey = false;
+    RUN.cancelLater.clear();
     const touched = new Set();
     for (const [batch, r] of RUN.queue.splice(0)) {
       if (r.state !== "queued" && r.state !== "waiting") continue;
@@ -3968,7 +4033,7 @@
     if (!storedKey() || !S.rv || RUN.waitingKey) return Promise.resolve();
     if (RUN.listing) return RUN.listing;
     RUN.listing = runRequest("GET", `${apiUrl(S.repo, S.number)}/runs`)
-      .then(noteListed, () => {})
+      .then(noteListed, listingRefused)
       .finally(() => {
         RUN.listing = null;
       });
@@ -3996,6 +4061,7 @@
 
   // While runs of others show or one of the page's waits for a place, the list is asked for every second.
   function listSoon() {
+    if (RUN.slotWait && !waitingForPlace()) RUN.slotWait = false;
     const wanted = RUN.others.length > 0 || RUN.slotWait;
     if (wanted && !RUN.listTimer) RUN.listTimer = setInterval(listRuns, 1000);
     if (!wanted && RUN.listTimer) {
@@ -4021,8 +4087,10 @@
       await runRequest("DELETE", `/api/runs/${encodeURIComponent(id)}`);
     } catch (err) {
       RUN.stopping.delete(id);
-      if (err.status === 403) askKey(err.message);
-      else toast(`The run was not stopped: ${err.message}`);
+      if (err.status === 403) {
+        RUN.cancelLater.add(id);
+        askKey(err.message);
+      } else toast(`The run was not stopped: ${err.message}`);
       renderChrome();
     }
     listRuns();
@@ -4253,10 +4321,12 @@
       const d = c.origin;
       if (c.kind !== "draft" && c.text !== c.base) c.draft = null;
       else if (c.kind !== "draft" || !d || c.text === d.body) {
+        closeText(JSON.stringify(["comp", key]));
         S.comp.delete(key);
         if (S.modal === key) S.modal = null;
       }
       else {
+        closeText(JSON.stringify(["comp", key]));
         S.comp.delete(key);
         const kept = `kept:${d.id}`;
         const fresh = { key: kept, text: c.text, tab: "write" };
@@ -4589,11 +4659,12 @@
         return approved && unresolvedItems().map((x) => x.id).join(" ") !== asked ? HELD : send("POST", "/post", body);
       },
       () => {
+        const stopped = [abandonRuns(JSON.stringify(["comp", "summary"])), ...sent.map(([x]) => abandonRuns(JSON.stringify(["comp", x.key])))].some(Boolean);
         S.modal = null;
         S.verdict = "comment";
         if (c && S.comp.get("summary") === c && c.text === summaryText) S.comp.delete("summary");
         for (const [x, text] of sent) if (S.comp.get(x.key) === x && x.text === text) S.comp.delete(x.key);
-        toast(`Review posted${n ? ` with ${plural(n, "draft")}` : ""}${approved ? ", approved" : ""}.`);
+        toast(`Review posted${n ? ` with ${plural(n, "draft")}` : ""}${approved ? ", approved" : ""}.${stopped ? ` ${STOPPED_BY_SAVE}` : ""}`);
       },
     ).finally(() => {
       S.posting = false;
@@ -5403,6 +5474,7 @@
     "draft-delete": (el) => {
       const id = el.dataset.id;
       const editors = Array.from(S.comp.values()).filter((c) => c.draft === id);
+      for (const c of editors) closeText(JSON.stringify(["comp", c.key]));
       write(
         () => send("DELETE", `/drafts/${encodeURIComponent(id)}`),
         () => {
@@ -5422,6 +5494,7 @@
     "cmp-cancel": (el) => {
       const c = S.comp.get(el.dataset.key);
       if (!c) return;
+      closeText(JSON.stringify(["comp", c.key]));
       if (c.key === "conv") {
         c.text = "";
         c.tab = "write";
@@ -5438,6 +5511,7 @@
     "edit-description": () => openDescriptionEditor(),
     "editor-save": (el) => saveEditor(el.dataset.key),
     "editor-cancel": (el) => {
+      closeText(JSON.stringify(["comp", el.dataset.key]));
       S.comp.delete(el.dataset.key);
       if (S.modal === el.dataset.key) S.modal = null;
       rerender();
@@ -5457,6 +5531,7 @@
       });
     },
     "summary-discard": () => {
+      closeText(JSON.stringify(["comp", "summary"]));
       S.comp.delete("summary");
       syncFinish();
     },
@@ -5483,7 +5558,11 @@
         closeRunDialog();
         return;
       }
-      if (S.modal === "tasks") S.tdialog = null;
+      if (S.modal === "tasks") {
+        closeText(JSON.stringify(["tdialog"]));
+        S.tdialog = null;
+      }
+      if (S.modal === "note") closeText(JSON.stringify(["note-edit"]));
       S.modal = null;
       renderModal();
     },

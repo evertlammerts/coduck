@@ -69,6 +69,7 @@ def user_scopes() -> dict[str, str]:
 STANDIN_DUCKDB = """#!{python}
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -78,6 +79,7 @@ KNOWS_NO_AGENT = {no_agent!r}
 LOG = {log!r}
 EXTENSIONS = {extensions!r}
 HANG = {hang!r}
+SLOW_VERSION = {slow_version!r}
 STUBBORN = "import os, signal, sys, time\\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\\nopen(sys.argv[1], 'w').write(str(os.getpid()))\\ntime.sleep(300)"
 
 args = sys.argv[1:]
@@ -96,6 +98,9 @@ if "-help" in args:
 if "-no-agent" in args and not KNOWS_NO_AGENT:
     print("Error: unknown option: -no-agent", file=sys.stderr)
     sys.exit(1)
+if "-version" in args and SLOW_VERSION:
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    time.sleep(300)
 if "-version" in args:
     print(f"v{{VERSION}} (Standin) standin")
     sys.exit(0)
@@ -230,10 +235,11 @@ def executable(path: Path, text: str) -> Path:
     return path
 
 
-def standin_duckdb(path: Path, version: str = "9.9.9", *, no_agent: bool = True, extensions: tuple = (), hang: Path | None = None) -> Path:
+def standin_duckdb(path: Path, version: str = "9.9.9", *, no_agent: bool = True, extensions: tuple = (), hang: Path | None = None, slow_version: bool = False) -> Path:
     """A stand-in DuckDB program at path that reports version, knows -no-agent or not, and logs every start to the
-    file named path.log. With hang, asked for its help it starts a child, writes the child's pid to hang and waits."""
-    text = STANDIN_DUCKDB.format(python=sys.executable, version=version, no_agent=no_agent, log=str(path) + ".log", extensions=list(extensions), hang=str(hang or ""))
+    file named path.log. With hang, asked for its help it starts a child, writes the child's pid to hang and waits;
+    with slow_version, asked for its version it waits and does not end when asked to."""
+    text = STANDIN_DUCKDB.format(python=sys.executable, version=version, no_agent=no_agent, log=str(path) + ".log", extensions=list(extensions), hang=str(hang or ""), slow_version=slow_version)
     return executable(path, text)
 
 

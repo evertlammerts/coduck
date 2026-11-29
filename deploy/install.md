@@ -141,8 +141,9 @@ an empty email.
 ## Running code blocks
 
 From 0.15.0 the server runs a `sql run` or `python run` block when someone presses Run on it in the page, and
-never otherwise. A run has the permissions of the user the service runs as, and the network as it is: only its
-preparing fetches, through uv. What it needs on the machine:
+never otherwise. A run has the permissions of the user the service runs as, and the network as it is. redline
+itself reaches the network only through uv, which fetches what a run needs while it prepares; what a block's script
+does on the network, as a SQL block's `INSTALL` of an extension, is the script's own. What it needs on the machine:
 
 - DuckDB's command line programs installed as `~/.duckdb/cli/VERSION/duckdb`, as DuckDB's install script puts
   them. They run at once.
@@ -166,7 +167,9 @@ systemctl --user daemon-reload
 
 Two settings, git configuration keys read from the repo of the review whose block runs, at each run, bound a run:
 `redline.runseconds`, the seconds its script may run, 60 by default, and `redline.runmemory`, the memory it may
-take, `4G` by default, a number with `K`, `M`, `G` or `T`. Preparing, a fetch or a build, is outside both. To give
+take, `4G` by default: a number of bytes, or a number followed by `K`, `M`, `G` or `T` (powers of 1024), with a `B`
+after either if you like and the letters small or capital, as `512m` or `2048KB`. Preparing, a fetch or a build, is
+outside both. To give
 every repo of your user other limits, `git config` names that layer with a long option, which has no short form:
 
 ```sh

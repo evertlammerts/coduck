@@ -70,6 +70,7 @@ def test_installed_programs_and_the_branch_build_are_found(repo, redline, start_
     assert [s["id"] for s in specs] == [sid] and specs[0]["requirements"] == SPEC["requirements"]
     assert found == {
         "off": None,
+        "home": str(isolated.home),
         "worktree": str(repo.worktree),
         "uv": True,
         "sql": {

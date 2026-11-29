@@ -1,8 +1,8 @@
 """Running the code blocks of a review, rules 72 to 76 and 79: what a block can run on, the key that every request
 about runs carries, and the runs the server keeps in its memory while they prepare, run and end.
 
-A run is started only by an explicit request that carries the key, and only its preparing reaches the network,
-through uv. It runs in a folder of its own inside the server's folder of runs, under the state folder's runs/, which
+A run is started only by an explicit request that carries the key. Of redline's own doing only its preparing
+reaches the network, through uv; what the script does there is the script's. It runs in a folder of its own inside the server's folder of runs, under the state folder's runs/, which
 a lock file beside it marks as the server's for as long as the server lives, so that the next server to start
 removes what a killed one left. A run holds a thread of its own; requests read its state under its lock, and a stop
 is a flag that its thread acts on.
@@ -63,6 +63,8 @@ CONTROL_LINE = 16 * 1024
 GRACE = 5
 BUILD_GRACE = 30
 PROBE_SECONDS = 30
+# What measuring may take once a Cancel came, so that a stop stays short.
+MEASURE_AFTER_CANCEL = 5
 SYSTEMCTL_SECONDS = 10
 # After the last kill, how long a run still reads what processes outside its group may hold open.
 DRAIN = 2
@@ -191,6 +193,7 @@ def runtimes(name: str, number: int) -> dict:
     RUNS.begin()
     return {
         "off": RUNS.off,
+        "home": str(Path.home()),
         "worktree": None if worktree is None else str(worktree),
         "uv": uv is not None,
         "sql": {"installed": installed(), "releases": list(RELEASES), "builds": builds(worktree)},
@@ -396,7 +399,7 @@ def request_of(data: dict) -> tuple[str, str | None, list[str], dict]:
     kind, file, parts, on = data["kind"], data["file"], data["parts"], data["on"]
     if kind not in KINDS:
         raise review.Malformed("a run's kind is sql or python")
-    if file is not None and (not isinstance(file, str) or not FILE_NAME.fullmatch(file) or not file.strip(".")):
+    if file is not None and (not isinstance(file, str) or not FILE_NAME.fullmatch(file) or file in (".", "..")):
         raise review.Malformed("a run's file is null or a name of letters, digits, dots, hyphens and underscores, at most 64 characters")
     if not isinstance(parts, list) or not 0 < len(parts) <= MOST_PARTS or not all(isinstance(part, str) and "\0" not in part and review.is_unicode(part) for part in parts) or sum(map(len, parts)) > MOST_CODE:
         raise review.Malformed(f"a run's parts are 1 to {MOST_PARTS} texts without NUL, of at most {MOST_CODE} characters together")
@@ -699,13 +702,16 @@ class Run:
                 env = dict(os.environ)
         return subprocess.Popen(argv, cwd=cwd, env=env, start_new_session=True, **streams)
 
-    def watch(self, proc: subprocess.Popen, readers: dict[int, Callable[[bytes], None]], *, deadline: float | None, folder: Path | None = None, stoppable: bool = True) -> str | None:
+    def watch(self, proc: subprocess.Popen, readers: dict[int, Callable[[bytes], None]], *, deadline: float | None, folder: Path | None = None, stoppable: bool = True, records: bool = True, after_cancel: float | None = None) -> str | None:
         """Reads the process's streams as they come until the process has ended and its streams have, and says why it
         stopped the process: cancel when the run was asked to stop, time when the deadline passed, disk when the
-        folder holds more than the disk limit, None when it ended by itself. Asked to end, the whole process group
-        and the scope have the grace period, which holds until the last process of the group has ended, before they
-        are killed. What is left of the group when the process ended by itself is asked to end the same way. A reader
-        that fails kills the group before the failure goes on."""
+        folder holds more than the disk limit, None when it ended by itself. A watch that a cancel does not stop has,
+        with after_cancel, at most that many seconds from the cancel, or from its start when the cancel came before,
+        and its group is killed when they are over, grace period included. Asked to end, the whole process group and
+        the scope have the grace period, which holds until the last process of the group has ended, before they are
+        killed. What is left of the group when the process ended by itself is asked to end the same way. Only a watch
+        that records it marks when the run was stopped, the time a cancel names. A reader that fails kills the group
+        before the failure goes on."""
         chooser = selectors.DefaultSelector()
         for fd, reader in readers.items():
             os.set_blocking(fd, False)
@@ -725,12 +731,16 @@ class Run:
                 else:
                     chooser.unregister(key.fd)
 
-        why, asked_at, killed_at, looked = None, None, None, 0.0
+        why, asked_at, killed_at, looked, cut = None, None, None, 0.0, None
         try:
             while True:
                 drain(0.1)
                 now = time.monotonic()
                 ended = proc.poll() is not None
+                if after_cancel is not None and self.asked.is_set():
+                    cut = now + after_cancel
+                    deadline = cut if deadline is None else min(deadline, cut)
+                    after_cancel = None
                 if why is None and not ended:
                     if stoppable and self.asked.is_set():
                         why = "cancel"
@@ -739,14 +749,14 @@ class Run:
                     elif folder is not None and now >= looked + DISK_EVERY:
                         looked = now
                         why = "disk" if written(folder) > DISK else None
-                    if why is not None:
+                    if why is not None and records:
                         self.halted = now
                 if asked_at is None and (why is not None or ended):
                     asked_at = now
                     if not (ended and group_gone(proc)):
                         signal_group(proc, signal.SIGTERM)
                         self.signal_scope("SIGTERM")
-                if killed_at is None and asked_at is not None and ((ended and group_gone(proc)) or now >= asked_at + self.grace):
+                if killed_at is None and asked_at is not None and ((ended and group_gone(proc)) or now >= asked_at + self.grace or (cut is not None and now >= cut)):
                     if not group_gone(proc) or not ended:
                         signal_group(proc, signal.SIGKILL)
                         self.signal_scope("SIGKILL")
@@ -767,7 +777,8 @@ class Run:
         """Asks a program a short question before or after its run, its help or its version, with the small
         environment, outside the limits and the scope, but watched as the run is: the time a question may take ends
         its whole group, and so does Cancel before the run, while a question after it measures what a cancelled run
-        ran on as for one a limit stopped. Returns the first 64 KiB of what it printed, or None when it was stopped,
+        ran on as for one a limit stopped, within five seconds of the cancel, and leaves the time and reason of the
+        stop as they were. Returns the first 64 KiB of what it printed, or None when it was stopped,
         ended with another status than 0 or could not start."""
         if self.asked.is_set() and not after:
             return None
@@ -778,7 +789,7 @@ class Run:
         assert proc.stdout is not None
         said = Head()
         try:
-            why = self.watch(proc, {proc.stdout.fileno(): said.add}, deadline=time.monotonic() + PROBE_SECONDS, stoppable=not after)
+            why = self.watch(proc, {proc.stdout.fileno(): said.add}, deadline=time.monotonic() + PROBE_SECONDS, stoppable=not after, records=False, after_cancel=MEASURE_AFTER_CANCEL if after else None)
         finally:
             proc.stdout.close()
         return said.text() if why is None and proc.returncode == 0 else None

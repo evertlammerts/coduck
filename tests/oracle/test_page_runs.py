@@ -665,7 +665,7 @@ def test_the_picker_lists_what_the_block_can_run_on(repo, redline, start_server,
     expect(picker(page).locator("[data-rl=pick-installed]")).to_contain_text("run at once")
     expect(picker(page).locator("[data-rl=pick-installed]")).to_contain_text("~/.duckdb/cli/1.5.6/duckdb")
     expect(picker(page).locator("[data-rl=pick-releases]")).to_contain_text("fetched with uv the first time")
-    expect(picker(page).locator("[data-rl=run-limits]")).to_have_text("A run here has 60 s and 4G of memory, preparing aside.")
+    expect(picker(page).locator("[data-rl=run-limits]")).to_contain_text("A run here has 60 s")
     expect(choice(page, NEWER)).to_be_checked()
     picker(page).locator("[data-rl=run-version]").fill("v1.4.4")
     picker(page).locator("[data-rl=run-version]").press("Enter")
@@ -682,6 +682,26 @@ def test_the_picker_lists_what_the_block_can_run_on(repo, redline, start_server,
     expect(choice(page, VENV)).to_be_checked()
     expect(picker(page).locator("[data-rl=pick-specs]")).to_contain_text("kept in the review for everyone in it")
     expect(picker(page).locator("[data-rl=spec-new]")).to_be_visible()
+
+
+@pytest.mark.parametrize(
+    ("scope", "words"),
+    [
+        (True, "A run here has 60 s and 4G of memory, preparing aside."),
+        (False, "A run here has 60 s, preparing aside. No scope holds its memory here, so DuckDB's own memory setting is its limit, not 4G."),
+    ],
+)
+def test_the_picker_says_what_holds_a_runs_memory(repo, redline, start_server, note, isolated, tmp_path, page, scope, words):
+    installed(isolated, "1.5.6")
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION + "\n" + block("sql run", "SELECT 1;")))
+    server = serve(start_server, tmp_path)
+    listing = json.dumps({"runs": [], "going": 0, "most": 2, "limits": {"seconds": 60, "memory": "4G", "scope": scope}})
+    page.route(f"**/api/reviews/{repo.name}/1/runs", lambda route: route.fulfill(content_type="application/json", body=listing) if route.request.method == "GET" else route.continue_())
+    knows_the_key(page)
+    review(page, server, repo)
+    runnable(page.locator(".desc-inner")).locator("[data-rl=run-pick]").click()
+
+    expect(picker(page).locator("[data-rl=run-limits]")).to_have_text(words)
 
 
 @pytest.mark.parametrize("version", sorted(REAL_VERSIONS))
@@ -1019,3 +1039,419 @@ def test_a_private_run_is_compared_with_the_stored_outputs(repo, redline, start_
     compared.locator("[data-rl=output-view][data-view=diff]").click()
     expect(compared.locator("[data-rl=output-diff] [data-op=del]")).to_have_text(["typed wrongly"])
     expect(compared.locator("[data-rl=output-diff] [data-op=add]")).to_have_text(["right"])
+
+
+STOPPED_BY_SAVE = "The run was stopped and its outputs were not written: the text was saved while its block ran."
+STOPPED_BY_CLOSE = "The run was stopped and its outputs were not written: the text was closed while its block ran."
+
+
+def going_runs(server, repo) -> list:
+    return server.get(f"/api/reviews/{repo.name}/1/runs", headers=keyed()).json["runs"]
+
+
+def ends_stopped(server, repo) -> None:
+    """Every run of the review that goes ends, stopped."""
+    for run in going_runs(server, repo):
+        assert finished(server, run["id"])["outcome"] == "stopped"
+
+
+def test_an_editor_compares_with_the_text_it_was_opened_on(repo, redline, start_server, note, isolated, tmp_path, page):
+    installed(isolated, "1.5.6")
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION + "\n" + block("sql run", "echo first")))
+    server = serve(start_server, tmp_path)
+    knows_the_key(page)
+    review(page, server, repo)
+    page.locator("[data-rl=edit-description]").click()
+    editor = page.locator("[data-rl=editor]")
+    expect(runnable(editor.locator(".de-preview"))).to_have_count(1)
+
+    redline.ok(repo.worktree, "describe", note("# A new title\n\n" + block("sql run", "echo replaced")))
+    expect(page.locator(".prhead h1")).to_contain_text("A new title")
+    runnable(editor.locator(".de-preview")).locator("[data-rl=run-block]").click()
+    expect(trust_dialog(page)).to_contain_text(AGENT)
+    expect(trust_dialog(page).locator("[data-rl=trust-code]")).to_have_text("echo first")
+
+
+def test_a_note_editor_compares_with_the_note_it_was_opened_on(repo, redline, start_server, note, isolated, tmp_path, page):
+    installed(isolated, "1.5.6")
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    redline.ok(repo.worktree, "note", note("Noted.\n\n" + block("sql run", "echo first")))
+    server = serve(start_server, tmp_path)
+    knows_the_key(page)
+    review(page, server, repo)
+    (noted,) = server.get(f"/api/reviews/{repo.name}/1").json["notes"]
+    page.locator("[data-rl=note-edit]").click()
+    preview = page.locator("[data-rl=note-editor] [data-rl=note-preview]")
+    expect(runnable(preview)).to_have_count(1)
+
+    redline.ok(repo.worktree, "note", "-e", noted["id"], note("Noted again.\n\n" + block("sql run", "echo replaced")))
+    expect(page.locator("[data-rl=note]")).to_contain_text("Noted again.")
+    runnable(preview).locator("[data-rl=run-block]").click()
+    expect(trust_dialog(page)).to_contain_text(AGENT)
+    expect(trust_dialog(page).locator("[data-rl=trust-code]")).to_have_text("echo first")
+
+
+def test_a_file_editor_compares_with_the_file_it_was_opened_on(repo, redline, start_server, note, isolated, tmp_path, page):
+    installed(isolated, "1.5.6")
+    g.commit_files(repo.worktree, {"guide.md": "# Guide\n\n" + block("sql run", "echo first")}, "Add the guide")
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    server = serve(start_server, tmp_path)
+    knows_the_key(page)
+    review(page, server, repo, "files")
+    page.locator('[data-rl=file][data-path="guide.md"] [data-rl=edit-file]').click()
+    preview = page.locator("[data-rl=editor] .de-preview")
+    expect(runnable(preview)).to_have_count(1)
+
+    g.commit_files(repo.worktree, {"guide.md": "# Guide\n\n" + block("sql run", "echo replaced")}, "Replace the guide's block")
+    expect(page.locator('[data-rl=file][data-path="guide.md"]')).to_contain_text("echo replaced")
+    runnable(preview).locator("[data-rl=run-block]").click()
+    expect(trust_dialog(page)).to_contain_text(AGENT)
+    expect(trust_dialog(page).locator("[data-rl=trust-code]")).to_have_text("echo first")
+
+
+def test_saving_posting_or_closing_a_text_stops_its_runs_and_says_so(repo, redline, start_server, note, isolated, tmp_path, page):
+    installed(isolated, "1.5.6")
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    server = serve(start_server, tmp_path)
+    knows_the_key(page)
+    review(page, server, repo)
+    long = block("sql run", "echo going\nsleep 300")
+
+    page.locator("[data-rl=open-post], [data-act=open-post]").first.click()
+    page.locator('textarea.cmp-text[data-key="summary"]').fill("A summary.\n\n" + long)
+    page.locator('[data-act=cmp-tab][data-key="summary"][data-tab=preview]').click()
+    summary = runnable(page.locator('[data-rl=composer][data-key="summary"]'))
+    summary.locator("[data-rl=run-block]").click()
+    expect(summary.locator("[data-rl=run-lines]")).to_have_text("going")
+    page.locator("[data-rl=post-confirm]").click()
+    expect(page.locator("#toast")).to_contain_text(STOPPED_BY_SAVE)
+    ends_stopped(server, repo)
+
+    page.locator(f"{CONV} textarea").fill(long)
+    shown = runnable(preview_tab(page))
+    shown.locator("[data-rl=run-block]").click()
+    expect(shown.locator("[data-rl=run-lines]")).to_have_text("going")
+    page.locator(f'{CONV} [data-act=cmp-cancel]').click()
+    expect(page.locator("#toast")).to_have_text(STOPPED_BY_CLOSE)
+    ends_stopped(server, repo)
+
+    page.locator(f"{CONV} textarea").fill("Drafted.\n\n" + long)
+    page.locator(f"{CONV} [data-rl=composer-submit]").click()
+    drafted = message(page, "Drafted.")
+    drafted.locator("[data-act=draft-edit]").click()
+    editing = page.locator('[data-rl=composer][data-key^="draft:"]')
+    editing.locator("[data-act=cmp-tab][data-tab=preview]").click()
+    runnable(editing).locator("[data-rl=run-block]").click()
+    expect(runnable(editing).locator("[data-rl=run-lines]")).to_have_text("going")
+    (draft,) = server.drafts(repo.name, 1)
+    server.delete(f"/api/reviews/{repo.name}/1/drafts/{draft['id']}").expect_ok()
+    expect(page.locator("#toast")).to_have_text(STOPPED_BY_CLOSE)
+    ends_stopped(server, repo)
+
+
+GOING = block("sql run", "echo going\nsleep 300")
+
+
+def run_until_going(scope) -> None:
+    runnable(scope).locator("[data-rl=run-block]").click()
+    expect(runnable(scope).locator("[data-rl=run-lines]")).to_have_text("going")
+
+
+def cancel_the_description_editor(page) -> str:
+    page.locator("[data-rl=edit-description]").click()
+    editor = page.locator("[data-rl=editor]")
+    area = editor.locator(".de-text")
+    area.fill(area.input_value() + "\n" + GOING)
+    run_until_going(editor.locator(".de-preview"))
+    page.locator(".desc-card [data-act=editor-cancel]").click()
+    return STOPPED_BY_CLOSE
+
+
+def cancel_the_note_editor(page) -> str:
+    page.locator("[data-rl=note-add]").click()
+    page.locator("[data-rl=note-text]").fill("A note.\n\n" + GOING)
+    run_until_going(page.locator("[data-rl=note-preview]"))
+    page.locator("[data-rl=note-editor] .ne-foot [data-act=modal-close]").click()
+    return STOPPED_BY_CLOSE
+
+
+def save_the_editor_of_a_draft(page) -> str:
+    page.locator(f"{CONV} textarea").fill("Drafted.")
+    page.locator(f"{CONV} [data-rl=composer-submit]").click()
+    message(page, "Drafted.").locator("[data-act=draft-edit]").click()
+    editing = page.locator('[data-rl=composer][data-key^="draft:"]')
+    editing.locator("textarea").fill("Drafted.\n\n" + GOING)
+    editing.locator("[data-act=cmp-tab][data-tab=preview]").click()
+    run_until_going(editing)
+    editing.locator("[data-rl=composer-submit]").click()
+    return STOPPED_BY_SAVE
+
+
+def delete_a_drafted_edit_whose_editor_runs(page) -> str:
+    page.locator("[data-rl=tab][data-tab=files]").click()
+    page.locator('[data-rl=file][data-path="guide.md"] [data-rl=edit-file]').click()
+    area = page.locator("[data-rl=editor] .de-text")
+    area.fill(area.input_value() + "A line of mine.\n")
+    page.locator("[data-rl=editor-save]").click()
+    drafted = page.locator("[data-rl=edit-draft]")
+    drafted.locator("[data-act=edit-file]").click()
+    area.fill(area.input_value() + "\n" + GOING)
+    run_until_going(page.locator("[data-rl=editor] .de-preview"))
+    dialog = page.locator('[role=dialog][aria-label="Edit guide.md"]')
+    dialog.locator(".modal-head [data-act=modal-close]").click()
+    expect(dialog).to_have_count(0)
+    drafted.locator("[data-act=draft-delete]").click()
+    return STOPPED_BY_CLOSE
+
+
+@pytest.mark.parametrize("close", [cancel_the_description_editor, cancel_the_note_editor, save_the_editor_of_a_draft, delete_a_drafted_edit_whose_editor_runs], ids=lambda close: close.__name__)
+def test_every_way_a_text_is_closed_or_saved_stops_its_runs(repo, redline, start_server, note, isolated, tmp_path, page, close):
+    installed(isolated, "1.5.6")
+    g.commit_files(repo.worktree, {"guide.md": "# Guide\n\nThe text.\n"}, "Add the guide")
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    server = serve(start_server, tmp_path)
+    knows_the_key(page)
+    review(page, server, repo)
+
+    said = close(page)
+
+    expect(page.locator("#toast")).to_contain_text(said)
+    ends_stopped(server, repo)
+
+
+def test_a_wait_for_a_place_ends_with_a_refused_listing(repo, redline, start_server, note, isolated, tmp_path, page):
+    installed(isolated, "1.5.6")
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    server = serve(start_server, tmp_path)
+    go = tmp_path / "go"
+    others = [started(server, repo, "sql", [f"wait for {go}"], INSTALLED) for _ in range(2)]
+    knows_the_key(page)
+    review(page, server, repo)
+    page.locator(f"{CONV} textarea").fill(block("sql run", "echo waits") + "\n" + block("sql run", "echo also waits"))
+    shown = runnable(preview_tab(page))
+    listing = f"**/api/reviews/{repo.name}/1/runs"
+    refusal = json.dumps({"error": "runs are off: the folder of runs is gone. The server looks again only when it starts again."})
+
+    shown.nth(0).locator("[data-rl=run-block]").click()
+    expect(shown.nth(0).locator("[data-rl=run-row]")).to_have_attribute("data-phase", "waiting")
+    page.route(listing, lambda route: route.fulfill(status=409, content_type="application/json", body=refusal) if route.request.method == "GET" else route.continue_())
+    expect(shown.nth(0).locator("[data-rl=run-failed]")).to_contain_text("runs are off: the folder of runs is gone")
+    page.unroute(listing)
+
+    shown.nth(1).locator("[data-rl=run-block]").click()
+    expect(shown.nth(1).locator("[data-rl=run-row]")).to_have_attribute("data-phase", "waiting")
+    page.route(listing, lambda route: route.fulfill(status=403, content_type="application/json", body=json.dumps({"error": "no key"})) if route.request.method == "GET" else route.continue_())
+    expect(page.locator("[data-rl=key-dialog]")).to_be_visible()
+    page.unroute(listing)
+    page.locator("[data-rl=key-input]").fill(keyed()["X-Redline-Key"])
+    page.locator("[data-rl=key-save]").click()
+    expect(shown.nth(1).locator("[data-rl=run-row]")).to_have_attribute("data-phase", "waiting")
+
+    shown.nth(1).locator("[data-rl=run-cancel]").click()
+    expect(shown.nth(1).locator("[data-rl=run-row]")).to_have_count(0)
+    go.touch()
+    assert [finished(server, run)["outcome"] for run in others] == ["finished", "finished"]
+
+
+# Counts the page's intervals that ask for the listing of runs, by the function they call, so that a test can wait
+# for the asking to end.
+LISTING_TIMERS = """(() => {
+  const live = new Set();
+  const set = window.setInterval.bind(window);
+  const clear = window.clearInterval.bind(window);
+  window.setInterval = (fn, ms, ...rest) => {
+    const id = set(fn, ms, ...rest);
+    if (fn && fn.name === "listRuns") live.add(id);
+    return id;
+  };
+  window.clearInterval = (id) => {
+    live.delete(id);
+    return clear(id);
+  };
+  window.listingTimers = () => live.size;
+})();"""
+
+
+def test_cancelling_the_last_run_that_waits_for_a_place_ends_the_asking(repo, redline, start_server, note, isolated, tmp_path, page):
+    installed(isolated, "1.5.6")
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    other = g.branch_worktree(repo, "other", {"other.txt": "other\n"}, "Add other")
+    redline.ok(other, "open", note("# Add other\n"))
+    server = serve(start_server, tmp_path)
+    go = tmp_path / "go"
+    elsewhere = [started(server, repo, "sql", [f"wait for {go}"], INSTALLED, number=2) for _ in range(2)]
+    page.add_init_script(LISTING_TIMERS)
+    knows_the_key(page)
+    review(page, server, repo)
+    page.locator(f"{CONV} textarea").fill(block("sql run", "echo waits"))
+    shown = runnable(preview_tab(page))
+
+    shown.locator("[data-rl=run-block]").click()
+    expect(shown.locator("[data-rl=run-row]")).to_have_attribute("data-phase", "waiting")
+    page.wait_for_function("() => window.listingTimers() === 1")
+    shown.locator("[data-rl=run-cancel]").click()
+    expect(shown.locator("[data-rl=run-row]")).to_have_count(0)
+
+    page.wait_for_function("() => window.listingTimers() === 0", timeout=15_000)
+    go.touch()
+    assert [finished(server, run)["outcome"] for run in elsewhere] == ["finished", "finished"]
+
+
+def test_a_start_refused_as_a_place_frees_is_tried_again(repo, redline, start_server, note, isolated, tmp_path, page):
+    installed(isolated, "1.5.6")
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    server = serve(start_server, tmp_path)
+    knows_the_key(page)
+    review(page, server, repo)
+    page.locator(f"{CONV} textarea").fill(block("sql run", "echo started"))
+    shown = runnable(preview_tab(page))
+    starts = f"**/api/reviews/{repo.name}/1/runs"
+    refused = []
+
+    def refuse_once(route) -> None:
+        if route.request.method == "POST" and not refused:
+            refused.append(route.request.url)
+            route.fulfill(status=409, content_type="application/json", body=json.dumps({"error": "two runs go at once at most: wait for one to end, or stop one"}))
+        else:
+            route.continue_()
+
+    page.route(starts, refuse_once)
+    shown.locator("[data-rl=run-block]").click()
+    expect(shown.locator("[data-rl=output-text]")).to_have_text("started")
+    assert len(refused) == 1
+
+
+def test_a_cancel_refused_for_the_key_is_sent_again_with_it(repo, redline, start_server, note, isolated, tmp_path, page):
+    installed(isolated, "1.5.6")
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    server = serve(start_server, tmp_path)
+    knows_the_key(page)
+    review(page, server, repo)
+    page.locator(f"{CONV} textarea").fill(block("sql run", "echo held\nsleep 300"))
+    shown = runnable(preview_tab(page))
+    shown.locator("[data-rl=run-block]").click()
+    expect(shown.locator("[data-rl=run-lines]")).to_have_text("held")
+    refused = []
+
+    def refuse_once(route) -> None:
+        if route.request.method == "DELETE" and not refused:
+            refused.append(route.request.url)
+            route.fulfill(status=403, content_type="application/json", body=json.dumps({"error": "no key"}))
+        else:
+            route.continue_()
+
+    page.route("**/api/runs/*", refuse_once)
+    shown.locator("[data-rl=run-cancel]").click()
+    expect(page.locator("[data-rl=key-dialog]")).to_be_visible()
+    page.locator("[data-rl=key-input]").fill(keyed()["X-Redline-Key"])
+    page.locator("[data-rl=key-save]").click()
+    expect(shown.locator("[data-rl=output]")).to_have_count(1)
+    (_, outs), = outputs_of(page, write_tab(page).input_value())
+    assert dict(outs[0][0])["stopped"].startswith("cancelled at")
+
+
+def test_a_cancel_of_another_pages_run_refused_for_the_key_is_sent_again(repo, redline, start_server, note, isolated, tmp_path, page):
+    installed(isolated, "1.5.6")
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    server = serve(start_server, tmp_path)
+    run = started(server, repo, "sql", ["echo held\nsleep 300"], INSTALLED)
+    knows_the_key(page)
+    review(page, server, repo)
+    elsewhere = page.locator("[data-rl=other-runs] [data-rl=other-run]")
+    expect(elsewhere).to_have_count(1)
+    refused = []
+
+    def refuse_once(route) -> None:
+        if route.request.method == "DELETE" and not refused:
+            refused.append(route.request.url)
+            route.fulfill(status=403, content_type="application/json", body=json.dumps({"error": "no key"}))
+        else:
+            route.continue_()
+
+    page.route("**/api/runs/*", refuse_once)
+    elsewhere.locator("[data-rl=other-cancel]").click()
+    expect(page.locator("[data-rl=key-dialog]")).to_be_visible()
+    page.locator("[data-rl=key-input]").fill(keyed()["X-Redline-Key"])
+    page.locator("[data-rl=key-save]").click()
+
+    assert finished(server, run)["outcome"] == "stopped"
+    expect(elsewhere).to_have_count(0)
+
+
+def test_a_request_about_a_run_that_never_ends_counts_as_unanswered(repo, redline, start_server, note, isolated, tmp_path, page):
+    installed(isolated, "1.5.6")
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    server = serve(start_server, tmp_path)
+    knows_the_key(page)
+    review(page, server, repo)
+    go = tmp_path / "go"
+    page.locator(f"{CONV} textarea").fill(block("sql run", f"echo held\nwait for {go}"))
+    shown = runnable(preview_tab(page))
+    shown.locator("[data-rl=run-block]").click()
+    expect(shown.locator("[data-rl=run-lines]")).to_have_text("held")
+
+    page.route("**/api/runs/*", lambda route: None)
+    expect(shown.locator("[data-rl=run-unanswered]")).to_contain_text("The server does not answer", timeout=20_000)
+    page.unroute("**/api/runs/*")
+    go.touch()
+    expect(shown.locator("[data-rl=output-text]")).to_have_text("held", timeout=20_000)
+
+
+def test_the_same_text_with_another_end_is_not_the_same_output(repo, redline, start_server, note, isolated, tmp_path, page):
+    installed(isolated, "1.5.6")
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    redline.ok(repo.worktree, "reply", "conversation", note("Ends.\n\n" + block("sql run", "echo x\nsleep 300") + "\n" + output("duckdb: 1.5.6 (standin)", "", "x")))
+    server = serve(start_server, tmp_path)
+    knows_the_key(page)
+    review(page, server, repo)
+    shown = runnable(message(page, "Ends."))
+    shown.locator("[data-rl=run-block]").click()
+    answer_yes(page)
+    expect(shown.locator("[data-rl=run-lines]")).to_have_text("x")
+    shown.locator("[data-rl=run-cancel]").click()
+
+    differs = shown.locator("[data-rl=run-differs]")
+    expect(differs).to_contain_text("Your output on 1.5.6 differs from the stored one in how it ended: stopped: cancelled at")
+    expect(shown.locator("[data-rl=run-same]")).to_have_count(0)
+    expect(differs.locator("[data-rl=output]")).to_have_count(2)
+
+
+def test_the_same_text_without_the_stored_exit_status_is_not_the_same_output(repo, redline, start_server, note, isolated, tmp_path, page):
+    installed(isolated, "1.5.6")
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    redline.ok(repo.worktree, "reply", "conversation", note("Exits.\n\n" + block("sql run", "echo x") + "\n" + output("duckdb: 1.5.6 (standin)", "exit: 3", "", "x")))
+    server = serve(start_server, tmp_path)
+    knows_the_key(page)
+    review(page, server, repo)
+    shown = runnable(message(page, "Exits."))
+    shown.locator("[data-rl=run-block]").click()
+    answer_yes(page)
+
+    differs = shown.locator("[data-rl=run-differs]")
+    expect(differs).to_contain_text("Your output on 1.5.6 differs from the stored one in how it ended: exit: none in yours, 3 in the stored one.")
+    expect(shown.locator("[data-rl=run-same]")).to_have_count(0)
+
+
+def test_header_values_a_run_reports_are_kept_as_text(repo, redline, start_server, note, isolated, tmp_path, page):
+    standin_duckdb(isolated.home / ".duckdb" / "cli" / "1.5.6" / "duckdb", "1.5.6\x1b[1m\x07")
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    server = serve(start_server, tmp_path)
+    knows_the_key(page)
+    review(page, server, repo)
+    page.locator(f"{CONV} textarea").fill(block("sql run", "echo plain"))
+    shown = runnable(preview_tab(page))
+    shown.locator("[data-rl=run-block]").click()
+    expect(shown.locator("[data-rl=output]")).to_have_count(1)
+
+    assert write_tab(page).input_value() == block("sql run", "echo plain") + "\n" + output("duckdb: 1.5.6 (standin)", "", "plain")
+
+
+def test_paths_under_the_home_folder_are_short_without_an_installed_duckdb(redline, start_server, note, isolated, tmp_path, page):
+    home_repo = g.make_repo(isolated.home / "work")
+    redline.ok(home_repo.worktree, "open", note(g.DESCRIPTION + "\n" + block("sql run", "SELECT 1;")))
+    server = serve(start_server, tmp_path)
+    knows_the_key(page)
+    review(page, server, home_repo)
+    runnable(page.locator(".desc-inner")).locator("[data-rl=run-pick]").click()
+
+    expect(picker(page).locator("[data-rl=pick-builds]")).to_contain_text(f"~/{home_repo.worktree.relative_to(isolated.home)}")

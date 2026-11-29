@@ -827,5 +827,7 @@ PRINTED = [
     ("a bell, a backspace and a NUL", "a\x07b\x08c\x00d\n", "abcd\n"),
     ("delete and the controls of the one byte range", "a\x7fb\x85c\x8fd\n", "abcd\n"),
     ("a form feed and a vertical tab", "a\x0cb\x0bc\n", "abc\n"),
+    ("an escape that begins no sequence goes alone", f"{ESC}hello\n", "hello\n"),
+    ("an escape before a capital goes alone", f"{ESC}Hi\n", "Hi\n"),
     ("text with no control is the same", "│  2.675 │   2.67 │\n", "│  2.675 │   2.67 │\n"),
 ]

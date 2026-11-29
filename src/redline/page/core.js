@@ -876,12 +876,12 @@
 
   // Of what a run prints the page keeps text: terminal escape sequences, as the colours DuckDB's command line program
   // prints in some cases even into a pipe, in their two byte and their one byte forms and also cut off, and every
-  // control character but the tab and the line ends, are taken out.
+  // control character but the tab and the line ends, are taken out; an escape that begins no sequence goes alone.
   const ESCAPES = new RegExp(
     [
       "(?:\\x1b\\[|\\x9b)[\\x30-\\x3f]*[\\x20-\\x2f]*[\\x40-\\x7e]?",
       "(?:\\x1b[\\]PX^_]|[\\x90\\x98\\x9d\\x9e\\x9f])[^\\x07\\x1b\\x9c\\n]*(?:\\x07|\\x1b\\\\|\\x9c)?",
-      "\\x1b[\\x20-\\x2f]*[\\x30-\\x7e]?",
+      "\\x1b[\\x20-\\x2f]+[\\x30-\\x7e]?",
       "[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f-\\x9f]",
     ].join("|"),
     "g",

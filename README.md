@@ -918,11 +918,13 @@ server says it ended, which can take ten seconds, five for the script to end and
 thirty while a build prepares. A run that could not start, or that failed while it prepared, says why, with what it
 printed while it prepared, folded when that is long. When the server refuses to say how a run goes, as after a
 restart with runs off, the run ends in the page with the server's words; while the server does not answer, the run
-says so and the page goes on asking, and a request about a run that has no answer within six seconds counts as not
-answered. A run that waits for a place ends with the server's words when the server refuses to list the runs, and
-one refused as the place freed is tried again. A Cancel refused for the key is sent again once the key is given.
-Run on a block whose script runs does nothing. Runs of the review that this page did not start, as in another tab
-or before a reload, show under the review's title, with Cancel.
+says so and the page goes on asking, and a read or a Cancel that has no answer within six seconds counts as not
+answered. A start is never sent twice, since the server starts a run before it answers: when its answer takes more
+than six seconds, the run says that the server has not answered yet and the page waits for that answer, and a Cancel
+pressed meanwhile is sent once the answer names the run. A run that waits for a place ends with the server's words
+when the server refuses to list the runs, and one refused as the place freed is tried again. A Cancel refused for
+the key is sent again once the key is given. Run on a block whose script runs does nothing. Runs of the review that
+this page did not start, as in another tab or before a reload, show under the review's title, with Cancel.
 
 When the runs of one Run have all ended, each part of the script gets one output for each run, in the order of the
 picker, written from the header and the text the server gives. Of what a run prints the page keeps text: terminal
@@ -946,7 +948,9 @@ stands:
   outputs have where the texts differ, and one under the other where only the end does. Under a comment of a thread
   or of the conversation, Post as a reply writes a reply, a draft in Scratch mode, that holds a line saying whose
   block it ran, every part of the script as a runnable block, and your outputs after each, so that the reply stands
-  on its own. Post as a reply and Discard stand once for a run, under its first part.
+  on its own. Post as a reply and Discard stand once for a run, under its first part. A run whose text leaves the
+  page while it goes, as a draft posted with Post all or deleted, or a note removed, here or in another tab, is
+  stopped, and the page says so.
 - In a rendered Markdown file: to you alone, with Keep as a suggested edit, which makes an edit of the file as the
   file editor would, from the text that editor would open on, with your outputs after the block in place of those
   that stood there, in the file's own line ends. The page never writes a file.
@@ -965,13 +969,14 @@ your own permissions. Code in the branch's own texts, its files, the description
 review's author's, whoever committed it, so the branch takes one question in a review. Such a text opened for
 editing, in the file editor, the description editor, the note editor or a task's summary, holds that author's code
 until you change it: a block whose code differs from every block of the text the editor was opened on is yours,
-also when the text changed in the review since. A draft of the description, shown under it, holds that author's
-code where a block is as one of the description as it is now. The answer
-holds for that author in that review and is kept in the browser's storage, and it runs the code the question
-showed: when the block changed while the question was open, it is asked again for what is there now. The first run
-in a browser asks for the key that `redline key` prints and keeps it in the browser's storage, in small letters
-however it was typed; a key the server refuses asks again. Until a run asks for it, nothing of the page needs the
-key.
+and a block that is as one of them stays the code of whoever the text was by when the editor opened. Both hold
+whatever became of the text in the review since: changed by someone else, by you in another tab, or removed. A
+draft of the description, shown under it, holds that author's code where a block is as one of the description as
+it is now. The answer holds for that author in that review and is kept in the browser's storage, and it runs the
+code the question showed: when the block changed while the question was open, it is asked again for what is there
+now. The first run in a browser asks for the key that `redline key` prints and keeps it in the browser's storage,
+in small letters however it was typed; a key the server refuses asks again. Until a run asks for it, nothing of the
+page needs the key.
 
 ### What a block runs on
 

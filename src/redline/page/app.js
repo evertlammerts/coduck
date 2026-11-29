@@ -341,6 +341,7 @@
   }
 
   let toastTimer = 0;
+  let toastGiven = false;
   function toast(msg) {
     const t = document.getElementById("toast");
     if (!t) return;
@@ -348,6 +349,16 @@
     t.classList.add("show");
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => t.classList.remove("show"), 3200);
+    toastGiven = true;
+    queueMicrotask(() => {
+      toastGiven = false;
+    });
+  }
+
+  // A notice that comes in the same turn as another joins it, so that neither hides the other.
+  function toastToo(msg) {
+    const t = document.getElementById("toast");
+    toast(toastGiven && t && t.textContent ? `${t.textContent} ${msg}` : msg);
   }
 
   // Who wrote what is the side each write recorded, which the review view gives every event as its role.
@@ -1722,7 +1733,7 @@
     S.modal = "note";
     S.menu = null;
     S.noteRemoving = null;
-    S.noteEdit = { id: n ? n.id : null, text: n ? n.text : "", base: n ? n.text : "", sending: false, error: null };
+    S.noteEdit = { id: n ? n.id : null, text: n ? n.text : "", base: n ? n.text : "", by: n ? noteOwner(n) : readerOwns(), sending: false, error: null };
     renderModal();
     const area = document.querySelector("[data-rl=note-text]");
     if (area) {
@@ -1924,6 +1935,7 @@
   }
 
   function renderModal() {
+    sweepRuns();
     const ov = document.getElementById("overlay");
     if (!ov) return;
     // A dialog of the Tasks tab goes with the review's end; while the task files are only being read again it stays.
@@ -2213,6 +2225,7 @@
 
   // Redraws the review so that the text being read stays where it was, whatever grew or went above it.
   function rerender() {
+    sweepRuns();
     const box = scroller();
     const kept = { pixels: box ? box.scrollTop : 0, point: box && readingPoint(box) };
     const panes = panePoints(document);
@@ -2861,6 +2874,7 @@
   const RUN_DIALOGS = ["run-pick", "run-spec", "run-trust", "run-key"];
   const STOPPED_BY_SAVE = "The run was stopped and its outputs were not written: the text was saved while its block ran.";
   const STOPPED_BY_CLOSE = "The run was stopped and its outputs were not written: the text was closed while its block ran.";
+  const STOPPED_BY_LEAVING = "The run was stopped: the text its block stood in is no longer on the page.";
   const trustItem = () => `redline.trust.${S.opening}`;
   const onKey = (on) => JSON.stringify(on);
   const ACTIVE = ["queued", "waiting", "starting", "going"];
@@ -2901,6 +2915,12 @@
 
   const isTrusted = (author) => trusted().includes(author) || RUN.trusted.has(JSON.stringify([trustItem(), author]));
 
+  // Whose a text is: the reader's, or another author's. A note is whoever changed it last, or else wrote it. An editor
+  // keeps whose its text was when it opened, whatever became of that text in the review since.
+  const readerOwns = () => ({ author: S.rv.reviewer, own: true });
+  const branchOwns = () => ({ author: S.rv.review.author, own: false });
+  const noteOwner = (n) => ((n.changedAt ? n.changedRole : n.role) === "reviewer" ? readerOwns() : { author: n.changedAt ? n.changedBy : n.author, own: false });
+
   // A rendered text by the key it was rendered under: its text, who wrote it and whether that is the reader, the text
   // it was opened on when it is someone else's open for editing, where it stands in words, and where a run's outputs
   // go: into the text, or to the reader alone, with the thread a reply can go to or the file an edit can keep them in.
@@ -2913,10 +2933,9 @@
       return null;
     }
     const rv = S.rv;
-    const reader = { author: rv.reviewer, own: true };
+    const reader = readerOwns();
     const theirs = (author) => ({ author, own: false });
-    const branch = theirs(rv.review.author);
-    const noteBy = (n) => ((n.changedAt ? n.changedRole : n.role) === "reviewer" ? reader : theirs(n.changedAt ? n.changedBy : n.author));
+    const branch = branchOwns();
     if (k[0] === "msg") {
       const t = threadById(k[1]);
       const e = t && t.events[k[2]];
@@ -2931,16 +2950,15 @@
     if (k[0] === "comp") {
       const c = S.comp.get(k[1]);
       if (!c) return null;
-      if (c.kind === "file") return Object.assign({ text: c.text, origin: c.base, where: `the file ${c.path} on the branch`, goes: "text" }, branch);
-      if (c.kind === "desc") return Object.assign({ text: c.text, origin: c.base, where: "the description", goes: "text" }, branch);
+      if (c.kind === "file") return Object.assign({ text: c.text, origin: c.base, where: `the file ${c.path} on the branch`, goes: "text" }, c.by);
+      if (c.kind === "desc") return Object.assign({ text: c.text, origin: c.base, where: "the description", goes: "text" }, c.by);
       return Object.assign({ text: c.text, where: "your comment", goes: "text" }, reader);
     }
     if (k[0] === "note-edit") {
       const ed = S.noteEdit;
-      const n = ed && ed.id && rv.notes.find((x) => x.id === ed.id);
-      return ed ? Object.assign({ text: ed.text, origin: n ? ed.base : null, where: "a note", goes: "text" }, n ? noteBy(n) : reader) : null;
+      return ed ? Object.assign({ text: ed.text, origin: ed.id ? ed.base : null, where: "a note", goes: "text" }, ed.by) : null;
     }
-    if (k[0] === "tdialog") return S.tdialog && S.tdialog.text != null ? Object.assign({ text: S.tdialog.text, origin: S.tdialog.opened == null ? null : S.tdialog.opened, where: "a task's summary in the epic", goes: "text" }, S.tdialog.opened == null ? reader : branch) : null;
+    if (k[0] === "tdialog") return S.tdialog && S.tdialog.text != null ? Object.assign({ text: S.tdialog.text, origin: S.tdialog.opened == null ? null : S.tdialog.opened, where: "a task's summary in the epic", goes: "text" }, S.tdialog.opened == null ? reader : S.tdialog.by) : null;
     if (k[0] === "desc") return Object.assign({ text: rv.description, where: "the description", goes: "private" }, branch);
     if (k[0] === "desc-draft") {
       const d = draftById(k[1]);
@@ -2953,7 +2971,7 @@
     if (k[0] === "blob") return S.blob && S.blob.path === k[1] && S.blob.data && S.blob.data.text != null ? Object.assign({ text: S.blob.data.text, where: `the file ${k[1]}`, goes: "private" }, branch) : null;
     if (k[0] === "note") {
       const n = rv.notes.find((x) => x.id === k[1]);
-      return n ? Object.assign({ text: n.text, where: "a note", goes: "private" }, noteBy(n)) : null;
+      return n ? Object.assign({ text: n.text, where: "a note", goes: "private" }, noteOwner(n)) : null;
     }
     if (k[0] === "epic" || k[0] === "task") {
       const text = tasksNow().lay.files.get(k[1]);
@@ -3153,7 +3171,7 @@
     const time = timeOf(r);
     const n = batch.runs.indexOf(r);
     const going = ACTIVE.includes(r.state);
-    const cancel = going ? `<button type="button" class="btn xs" data-act="run-cancel" data-rl="run-cancel" data-batch="${esc(batch.id)}" data-n="${n}">${(v && v.stopping) || r.stopAsked ? "Stopping" : "Cancel"}</button>` : "";
+    const cancel = going ? `<button type="button" class="btn xs" data-act="run-cancel" data-rl="run-cancel" data-batch="${esc(batch.id)}" data-n="${n}">${(v && v.stopping) || r.stopAsked || r.cancel ? "Stopping" : "Cancel"}</button>` : "";
     const prepared = v && v.phase === "preparing" && v.prepareText ? `<pre class="rl-live-lines rl-live-prepare" data-rl="run-prepare">${esc(lastLines(R.printable(v.prepareText), 4))}</pre>` : "";
     const printed = !v ? "" : part == null ? v.parts.map((p, i) => (p.text ? (v.parts.length > 1 ? `Part ${i + 1}:\n` : "") + p.text : "")).join("") : (v.parts[part - 1] || {}).text || "";
     const lines = printed ? `<pre class="rl-live-lines" data-rl="run-lines">${esc(lastLines(R.printable(printed), SHOWN_LINES))}</pre>` : "";
@@ -3384,22 +3402,24 @@
     else askKey(null);
   }
 
-  // A request about runs that gets no answer within a few seconds counts as unanswered, and is asked again.
+  // A read or a stop that gets no answer within a few seconds counts as unanswered, and is asked again. A start is
+  // never given up, since the server starts a run before it answers: past the deadline late is called, and the same
+  // request is waited for.
   const ANSWER_MS = 6000;
-  async function runRequest(method, url, body) {
+  async function runRequest(method, url, body, late) {
     const options = { method, headers: { "X-Redline-Key": storedKey() || "" } };
     if (method !== "GET") options.headers["X-Redline"] = "1";
     if (body !== undefined) {
       options.headers["Content-Type"] = "application/json";
       options.body = JSON.stringify(body);
     }
-    const late = new AbortController();
-    const timer = setTimeout(() => late.abort(), ANSWER_MS);
-    options.signal = late.signal;
+    const ended = new AbortController();
+    const timer = setTimeout(() => (late ? late() : ended.abort()), ANSWER_MS);
+    if (!late) options.signal = ended.signal;
     try {
       return await getJson(url, options);
     } catch (err) {
-      if (late.signal.aborted) throw new Error(`no answer within ${ANSWER_MS / 1000} s`);
+      if (ended.signal.aborted) throw new Error(`no answer within ${ANSWER_MS / 1000} s`);
       throw err;
     } finally {
       clearTimeout(timer);
@@ -3414,14 +3434,20 @@
   }
 
   // A start the server refuses while it runs two, of this review or another, waits for one of them to end; one it
-  // refuses while the listing then shows a free place is tried once again, as the place may have freed meanwhile.
+  // refuses while the listing then shows a free place is tried once again, as the place may have freed meanwhile. A
+  // Cancel pressed before the server answered is sent once the answer names the run.
   async function startRun(batch, r) {
     RUN.going += 1;
     const waited = r.state === "waiting";
     r.state = "starting";
     refreshBatch(batch);
+    const late = () => {
+      r.unanswered = "The server has not answered the start yet; the page waits for its answer and sends it no second start.";
+      refreshBatch(batch);
+    };
     try {
-      const got = await runRequest("POST", `${apiUrl(S.repo, S.number)}/runs`, { kind: batch.kind, file: batch.name, parts: batch.codes, on: r.on });
+      const got = await runRequest("POST", `${apiUrl(S.repo, S.number)}/runs`, { kind: batch.kind, file: batch.name, parts: batch.codes, on: r.on }, late);
+      r.unanswered = null;
       r.rid = got.run;
       r.state = "going";
       r.began = Date.now();
@@ -3429,6 +3455,7 @@
       watch();
     } catch (err) {
       RUN.going -= 1;
+      r.unanswered = null;
       const place = err.status === 409 && !r.cancel ? await placeOnServer() : null;
       if (r.cancel) {
         r.state = "cancelled";
@@ -3590,6 +3617,20 @@
   // A text closed while its block runs keeps no outputs of that run, which is stopped, and the page says so.
   function closeText(textKey) {
     if (abandonRuns(textKey)) toast(STOPPED_BY_CLOSE);
+  }
+
+  // Every run of the page whose text left it, however it left (posted, deleted, removed, here or in another tab), is
+  // stopped, and the page says so; what such a run gave to the reader alone has nowhere to show and goes too. A read
+  // of the review that failed in part says nothing of what left.
+  function sweepRuns() {
+    if (!S.rv || S.stale) return;
+    let stopped = false;
+    for (const batch of Array.from(RUN.batches.values())) {
+      if (batch.abandoned || textAt(batch.textKey)) continue;
+      if (batch.active) stopped = abandonRuns(batch.textKey) || stopped;
+      else RUN.batches.delete(batch.id);
+    }
+    if (stopped) toastToo(STOPPED_BY_LEAVING);
   }
 
   // Rule 78: a text saved or posted while its block runs keeps no outputs of that run, which is stopped.
@@ -3757,7 +3798,7 @@
       return;
     }
     const text = R.putOutputs(from.text, parts.map((b, n) => ({ index: b.index, outputs: batch.written[n] })));
-    S.comp.set(key, { key, kind: "file", path, commit: from.commit, text, base: from.text, draft: from.draft, replaces: from.replaces });
+    S.comp.set(key, { key, kind: "file", path, commit: from.commit, text, base: from.text, by: branchOwns(), draft: from.draft, replaces: from.replaces });
     RUN.batches.delete(batch.id);
     refreshBatch(batch);
     saveEditor(key);
@@ -4540,7 +4581,7 @@
         toast(`${path} has no text to edit: it is not on the branch, or a change of yours removes it.`);
         return;
       }
-      S.comp.set(key, { key, kind: "file", path, commit: from.commit, text: from.text, base: from.text, draft: from.draft, replaces: from.replaces });
+      S.comp.set(key, { key, kind: "file", path, commit: from.commit, text: from.text, base: from.text, by: branchOwns(), draft: from.draft, replaces: from.replaces });
     }
     S.modal = key;
     S.menu = null;
@@ -4552,7 +4593,7 @@
     if (!S.comp.has("desc")) {
       const d = S.rv.drafts.find((x) => x.kind === "describe");
       const text = d ? d.text : S.rv.description;
-      S.comp.set("desc", { key: "desc", kind: "desc", text, base: text, draft: d ? d.id : null });
+      S.comp.set("desc", { key: "desc", kind: "desc", text, base: text, by: branchOwns(), draft: d ? d.id : null });
     }
     if (S.tab !== "overview") switchTab("overview");
     else rerender();
@@ -5177,7 +5218,7 @@
       const t = taskOf(tasksNow(), el.dataset.path);
       const v = tasksNow();
       const summary = t && t.item ? t.item.summary : "";
-      if (v.board) openTaskDialog({ kind: "task-summary", epic: v.board.epic.path, path: el.dataset.path, text: summary, opened: summary }, "summary-text");
+      if (v.board) openTaskDialog({ kind: "task-summary", epic: v.board.epic.path, path: el.dataset.path, text: summary, opened: summary, by: branchOwns() }, "summary-text");
     },
     "task-summary-save": () => {
       const d = S.tdialog;

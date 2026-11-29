@@ -1091,6 +1091,44 @@ def test_a_note_editor_compares_with_the_note_it_was_opened_on(repo, redline, st
     expect(trust_dialog(page).locator("[data-rl=trust-code]")).to_have_text("echo first")
 
 
+OTHER = "other-session"
+
+
+@pytest.mark.parametrize("since", ["deleted in another tab", "changed by the reviewer in another tab", "changed by an author the reader trusts"])
+def test_a_note_editor_keeps_whose_note_it_opened_on(repo, redline, start_server, note, isolated, tmp_path, page, since):
+    installed(isolated, "1.5.6")
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    redline.ok(repo.worktree, "note", note("Noted.\n\n" + block("sql run", "echo first")))
+    redline.ok(repo.worktree, "-n", OTHER, "reply", "conversation", note("Trusted.\n\n" + block("sql run", "echo trusted")))
+    server = serve(start_server, tmp_path)
+    knows_the_key(page)
+    review(page, server, repo)
+    (noted,) = server.get(f"/api/reviews/{repo.name}/1").json["notes"]
+    trusting = runnable(message(page, "Trusted."))
+    trusting.locator("[data-rl=run-block]").click()
+    expect(trust_dialog(page)).to_contain_text(OTHER)
+    answer_yes(page)
+    expect(trusting.locator("[data-rl=run-result] [data-rl=output-text]")).to_have_text("trusted")
+    page.locator("[data-rl=note-edit]").click()
+    preview = page.locator("[data-rl=note-editor] [data-rl=note-preview]")
+    expect(runnable(preview)).to_have_count(1)
+
+    url = f"/api/reviews/{repo.name}/1/notes/{noted['id']}"
+    if since == "deleted in another tab":
+        server.delete(url).expect_ok()
+        expect(page.locator("[data-rl=note]")).to_have_count(0)
+    elif since == "changed by the reviewer in another tab":
+        server.put(url, {"text": "Changed.\n\n" + block("sql run", "echo replaced")}).expect_ok()
+        expect(page.locator("[data-rl=note]")).to_contain_text("Changed.")
+    else:
+        redline.ok(repo.worktree, "-n", OTHER, "note", "-e", noted["id"], note("Changed.\n\n" + block("sql run", "echo replaced")))
+        expect(page.locator("[data-rl=note]")).to_contain_text("Changed.")
+    runnable(preview).locator("[data-rl=run-block]").click()
+
+    expect(trust_dialog(page)).to_contain_text(AGENT)
+    expect(trust_dialog(page).locator("[data-rl=trust-code]")).to_have_text("echo first")
+
+
 def test_a_file_editor_compares_with_the_file_it_was_opened_on(repo, redline, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6")
     g.commit_files(repo.worktree, {"guide.md": "# Guide\n\n" + block("sql run", "echo first")}, "Add the guide")
@@ -1216,6 +1254,71 @@ def test_every_way_a_text_is_closed_or_saved_stops_its_runs(repo, redline, start
     said = close(page)
 
     expect(page.locator("#toast")).to_contain_text(said)
+    ends_stopped(server, repo)
+
+
+STOPPED_BY_LEAVING = "The run was stopped: the text its block stood in is no longer on the page."
+
+
+def a_shown_draft(page):
+    """A draft of a message as the page shows it, and its Delete."""
+    page.locator(f"{CONV} textarea").fill("Drafted.\n\n" + GOING)
+    page.locator(f"{CONV} [data-rl=composer-submit]").click()
+    shown = message(page, "Drafted.")
+    return shown, shown.locator("[data-act=draft-delete]")
+
+
+def a_shown_draft_of_the_description(page):
+    """A draft of the description as the page shows it, and its Delete."""
+    page.locator("[data-rl=edit-description]").click()
+    area = page.locator("[data-rl=editor] .de-text")
+    area.fill(area.input_value() + "\n" + GOING)
+    page.locator("[data-rl=editor-save]").click()
+    return page.locator("[data-rl=describe-draft-text]"), page.locator("[data-rl=describe-draft] [data-act=draft-delete]")
+
+
+@pytest.mark.parametrize("leave", ["posted with Post all", "deleted"])
+@pytest.mark.parametrize("draft", [a_shown_draft, a_shown_draft_of_the_description], ids=lambda draft: draft.__name__)
+def test_a_run_from_a_shown_draft_stops_when_the_draft_leaves(repo, redline, start_server, note, isolated, tmp_path, page, draft, leave):
+    installed(isolated, "1.5.6")
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    server = serve(start_server, tmp_path)
+    knows_the_key(page)
+    review(page, server, repo)
+    shown, delete = draft(page)
+    run_until_going(shown)
+
+    if leave == "deleted":
+        delete.click()
+    else:
+        page.locator("[data-rl=open-post], [data-act=open-post]").first.click()
+        page.locator("[data-rl=post-confirm]").click()
+
+    expect(page.locator("#toast")).to_contain_text(STOPPED_BY_LEAVING)
+    ends_stopped(server, repo)
+
+
+@pytest.mark.parametrize("where", ["here", "in another tab"])
+def test_a_run_from_a_note_stops_when_the_note_is_removed(repo, redline, start_server, note, isolated, tmp_path, page, where):
+    installed(isolated, "1.5.6")
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    server = serve(start_server, tmp_path)
+    knows_the_key(page)
+    review(page, server, repo)
+    page.locator("[data-rl=note-add]").click()
+    page.locator("[data-rl=note-text]").fill("A note.\n\n" + GOING)
+    page.locator("[data-rl=note-save]").click()
+    card = page.locator("[data-rl=note]")
+    run_until_going(card)
+
+    if where == "here":
+        card.locator("[data-rl=note-remove]").click()
+        card.locator("[data-rl=note-remove-confirm]").click()
+    else:
+        (noted,) = server.get(f"/api/reviews/{repo.name}/1").json["notes"]
+        server.delete(f"/api/reviews/{repo.name}/1/notes/{noted['id']}").expect_ok()
+
+    expect(page.locator("#toast")).to_contain_text(STOPPED_BY_LEAVING)
     ends_stopped(server, repo)
 
 
@@ -1395,6 +1498,55 @@ def test_a_request_about_a_run_that_never_ends_counts_as_unanswered(repo, redlin
     page.unroute("**/api/runs/*")
     go.touch()
     expect(shown.locator("[data-rl=output-text]")).to_have_text("held", timeout=20_000)
+
+
+def held_starts(page, repo) -> list:
+    """Sends every start of a run to the server but holds back its answer: each held start is its route and the
+    server's answer, for the test to let through."""
+    held: list = []
+
+    def hold(route) -> None:
+        if route.request.method == "POST":
+            held.append((route, route.fetch()))
+        else:
+            route.continue_()
+
+    page.route(f"**/api/reviews/{repo.name}/1/runs", hold)
+    return held
+
+
+@pytest.mark.parametrize("cancel", [False, True], ids=["waited for", "cancelled meanwhile"])
+def test_a_start_answered_late_is_waited_for_and_never_sent_twice(repo, redline, start_server, note, isolated, tmp_path, page, cancel):
+    installed(isolated, "1.5.6")
+    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    server = serve(start_server, tmp_path)
+    knows_the_key(page)
+    review(page, server, repo)
+    go = tmp_path / "go"
+    page.locator(f"{CONV} textarea").fill(block("sql run", f"echo held\nwait for {go}"))
+    shown = runnable(preview_tab(page))
+    held = held_starts(page, repo)
+
+    shown.locator("[data-rl=run-block]").click()
+    expect(shown.locator("[data-rl=run-unanswered]")).to_contain_text("The server has not answered the start yet", timeout=20_000)
+    expect(shown.locator("[data-rl=run-row]")).to_have_attribute("data-phase", "starting")
+    shown.locator("[data-rl=run-block]").click()
+    if cancel:
+        shown.locator("[data-rl=run-cancel]").click()
+    ((route, answer),) = held
+    route.fulfill(response=answer)
+    run = answer.json()["run"]
+
+    assert [r["id"] for r in going_runs(server, repo)] in ([run], [])
+    if cancel:
+        assert finished(server, run)["outcome"] == "stopped"
+        expect(shown.locator("[data-rl=run-row]")).to_have_count(0)
+    else:
+        expect(shown.locator("[data-rl=run-lines]")).to_have_text("held")
+        expect(shown.locator("[data-rl=run-unanswered]")).to_have_count(0)
+        go.touch()
+        expect(shown.locator("[data-rl=output-text]")).to_have_text("held")
+    assert len(held) == 1
 
 
 def test_the_same_text_with_another_end_is_not_the_same_output(repo, redline, start_server, note, isolated, tmp_path, page):

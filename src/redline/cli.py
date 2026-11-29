@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from importlib import metadata
 from pathlib import Path
 
-from redline import git, migrations, review, server, tasks
+from redline import git, migrations, review, runs, server, tasks
 
 SKILL = Path(__file__).resolve().parent / "SKILL.md"
 POLL_SECONDS = 2
@@ -144,6 +144,7 @@ def parser() -> argparse.ArgumentParser:
 
     command("skill", "print the skill for agents", "Print the skill that tells agents how to work with this version of redline, for the folder an agent reads its skills from.", numbered=False)
     command("version", "print the version", "Print the version of redline that is installed.", numbered=False)
+    command("key", "print the key that running code needs", "Print the key that the page asks for the first time someone runs a code block in a browser, and sends with every request about runs. The server makes it in the state folder when it first starts, readable by the user alone. It is the reviewer's: an agent never runs this command.", numbered=False)
     return top
 
 
@@ -179,6 +180,9 @@ def run(args: argparse.Namespace) -> int:
             args.usage.error("give a FILE to add a note, -e ID FILE to change one, or -d ID to remove one")
     if args.command == "skill":
         sys.stdout.buffer.write(SKILL.read_bytes())
+        return 0
+    if args.command == "key":
+        print(runs.read_key(runs.key_file()))
         return 0
     if args.command == "version":
         try:

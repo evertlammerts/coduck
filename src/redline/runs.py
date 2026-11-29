@@ -1,34 +1,39 @@
-"""Running the code blocks of a review, rules 72 to 76: what a block can run on, and the runs the server keeps in its
-memory while they prepare, run and end.
+"""Running the code blocks of a review, rules 72 to 76 and 79: what a block can run on, the key that every request
+about runs carries, and the runs the server keeps in its memory while they prepare, run and end.
 
-A run is started only by an explicit request, and only its preparing reaches the network, through uv. It runs in a
-folder of its own under the server's folder of runs, which a lock file beside it marks as the server's for as long
-as the server lives, so that the next server to start removes what a killed one left. A run holds a thread of its
-own; requests read its state under its lock, and a stop is a flag that its thread acts on.
+A run is started only by an explicit request that carries the key, and only its preparing reaches the network,
+through uv. It runs in a folder of its own inside the server's folder of runs, under the state folder's runs/, which
+a lock file beside it marks as the server's for as long as the server lives, so that the next server to start
+removes what a killed one left. A run holds a thread of its own; requests read its state under its lock, and a stop
+is a flag that its thread acts on.
 """
 
 from __future__ import annotations
 
+import array
 import csv
+import errno
 import fcntl
 import functools
+import hmac
 import json
 import logging
 import os
+import queue
 import re
 import resource
 import secrets
 import selectors
 import shutil
 import signal
+import stat
 import subprocess
-import tempfile
+import termios
 import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import IO
 
 from redline import git, review
 
@@ -40,29 +45,40 @@ SOURCES = {"sql": {"installed": {"version"}, "release": {"version"}, "build": {"
 RELEASES = ("1.5.0", "1.5.1", "1.5.2", "1.5.3", "1.5.4", "1.5.5", "1.5.6", "2.0.0", "2.0.1")
 VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
 FILE_NAME = re.compile(r"[A-Za-z0-9._-]{1,64}")
+KEY_HEADER = "X-Redline-Key"
+KEY = re.compile(r"[0-9a-f]{64}")
 SECONDS_SETTING = "redline.runseconds"
 MEMORY_SETTING = "redline.runmemory"
 DEFAULT_SECONDS = 60
 DEFAULT_MEMORY = "4G"
 MOST_SECONDS = 86_400
 MEMORY = re.compile(r"([0-9]{1,12})([KMGT]?)B?", re.IGNORECASE)
+# What a run may write into its folder, in allocated blocks: DuckDB puts there what does not fit in its memory.
+DISK = 4 * 1024**3
+DISK_EVERY = 0.5
+TASKS = 256
 MOST_RUNS = 2
+KEEP_RUNS = 20
 MOST_PARTS = 100
 MOST_CODE = 1024 * 1024
 KEPT = 64 * 1024
+CONTROL_LINE = 16 * 1024
 GRACE = 5
 BUILD_GRACE = 30
+PROBE_SECONDS = 30
+SYSTEMCTL_SECONDS = 10
 # After the last kill, how long a run still reads what processes outside its group may hold open.
 DRAIN = 2
 # A scope's CPU quota, from which DuckDB takes its number of threads as it takes its memory from the memory limit.
 CPUS = 4
-# How long the view of a run that ended stays for the page to read.
-KEEP = 600
 DRIVER = Path(__file__).with_name("driver.py")
+BLOCK = "block.py"
 # What the driver measures, and how it says a part ended.
 HEADER = ("python", "duckdb", "packages")
 ENDS = ("ok", "raised", "compile", "exit")
 CLEAN = {"LANG": "C.UTF-8", "LC_ALL": "C.UTF-8"}
+# Where the kernel says a program sleeps while it waits to read a pipe, in the kernels since 2.6.
+WAITING = ("pipe_read", "anon_pipe_read", "pipe_wait")
 FINDER = """import importlib.metadata as metadata
 for item in metadata.distribution("duckdb-cli").files or []:
     path = item.locate().resolve()
@@ -72,21 +88,26 @@ for item in metadata.distribution("duckdb-cli").files or []:
         break
 """
 IMPORT_FIRST = "import importlib.util\nif importlib.util.find_spec('duckdb') is not None:\n    import duckdb\n"
-MEASURE = """.output
-.mode csv
+MEASURE = """.mode csv
 .headers off
 select 'redline-version', library_version, source_id from pragma_version();
 select 'redline-extension', extension_name, extension_version from duckdb_extensions() where loaded and install_mode <> 'STATICALLY_LINKED' order by extension_name;
 """
 PYTHON_VERSION = "import platform; print(platform.python_version())"
+# How a limit names itself in the part it stopped, and in the parts after it.
+LATER = {"time": "the time limit stopped", "cancel": "cancelled in", "memory": "the memory limit stopped", "disk": "the disk limit stopped"}
 
 
 class Failed(review.Refused):
-    """A run that could not be prepared or started; the message says why."""
+    """A run that could not be prepared, started or watched; the message says why."""
 
 
 class Stopped(Exception):
     """A run stopped while it prepared."""
+
+
+class Locked(review.Refused):
+    """A request about runs without the key, rule 79."""
 
 
 def home_programs() -> Path:
@@ -99,6 +120,14 @@ def version_key(version: str) -> tuple[int, ...]:
 
 def is_program(path: Path) -> bool:
     return path.is_file() and os.access(path, os.X_OK)
+
+
+def human(size: int) -> str:
+    """A size in the largest power of 1024 that divides it, as the settings write it."""
+    for unit, power in (("TB", 4), ("GB", 3), ("MB", 2), ("KB", 1)):
+        if size % 1024**power == 0:
+            return f"{size // 1024**power} {unit}"
+    return f"{size} B"
 
 
 def installed() -> list[dict]:
@@ -157,17 +186,133 @@ def pythons(uv: str | None) -> list[dict]:
 
 def runtimes(name: str, number: int) -> dict:
     """What a block of review number can run on, rule 72, found without starting any program that fetches: uv is
-    asked only which Pythons it has, with the network off."""
+    asked only which Pythons it has, with the network off. off says why runs are off, or is null."""
     git_dir = review.find_repo(name)
     current = review.load(git_dir, number)
     worktree = git.worktree_of(git_dir, current.review["branch"])
     uv = shutil.which("uv")
+    RUNS.begin()
     return {
+        "off": RUNS.off,
         "worktree": None if worktree is None else str(worktree),
         "uv": uv is not None,
         "sql": {"installed": installed(), "releases": list(RELEASES), "builds": builds(worktree)},
         "python": {"venv": venv_of(worktree), "pythons": pythons(uv), "specs": review.specs_of(git_dir, number, current.files)},
     }
+
+
+def unshared(info: os.stat_result, path: Path, what: str) -> None:
+    """Refuses a file or folder, as lstat found it, that is no plain one of its kind, belongs to another user, or that
+    another user can read or enter."""
+    kind = stat.S_ISDIR if what == "folder" else stat.S_ISREG
+    if stat.S_ISLNK(info.st_mode):
+        raise review.Refused(f"{path} is a link, and it must be a {what} of its own: remove it, and the server makes a new one when it starts")
+    if not kind(info.st_mode):
+        raise review.Refused(f"{path} is no {what}: remove it, and the server makes one when it starts")
+    if info.st_uid != os.getuid():
+        raise review.Refused(f"{path} belongs to another user")
+    if stat.S_IMODE(info.st_mode) & 0o077:
+        raise review.Refused(f"other users can {'enter' if what == 'folder' else 'read'} {path}: make it yours alone with chmod {'700' if what == 'folder' else '600'} {path}")
+
+
+def key_file() -> Path:
+    return review.state_dir() / "key"
+
+
+def read_key(path: Path) -> str:
+    """The key in the file, rule 79, refused when there is none yet, or when the file is a link, no plain file, not
+    the user's, readable by another or holds no key."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        raise review.Refused(f"there is no key in {path} yet: the server makes it when it first starts (redline serve)") from None
+    except OSError as error:
+        if error.errno == errno.ELOOP:
+            unshared(os.lstat(path), path, "file")
+        raise review.Refused(f"cannot read the key {path}: {error.strerror}") from None
+    with os.fdopen(fd, "rb") as file:
+        unshared(os.fstat(file.fileno()), path, "file")
+        text = file.read(256).decode("ascii", "replace").strip()
+    if not KEY.fullmatch(text):
+        raise review.Refused(f"{path} holds no key: remove it, and the server makes a new one when it starts")
+    return text
+
+
+def made_key(path: Path) -> str:
+    """The key in the file, made of 32 random bytes and readable by the user alone when there is none yet."""
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    except FileExistsError:
+        return read_key(path)
+    with os.fdopen(fd, "w", encoding="ascii") as file:
+        file.write(secrets.token_hex(32) + "\n")
+    return read_key(path)
+
+
+def private_folder(path: Path) -> None:
+    """Makes the folder for the user alone when it is not there, and refuses one that is not: a link, no folder, or
+    a folder of another user or that another can enter, rule 75."""
+    try:
+        path.mkdir(mode=0o700)
+    except FileExistsError:
+        pass
+    except OSError as error:
+        raise review.Refused(f"the folder of runs {path} cannot be made: {error.strerror}") from None
+    unshared(os.lstat(path), path, "folder")
+
+
+def removed(path: Path) -> None:
+    """Removes a file, link or folder without following a link."""
+    try:
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path, ignore_errors=True)
+        else:
+            path.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def sweep(root: Path, own: str) -> None:
+    """Removes what servers that no longer live left in the folder of runs: a server's folder whose lock no one
+    holds, a folder without a lock, which no living server has since each makes its lock first, and any link. The
+    caller holds the folder's own lock, so that no server is between making its lock and taking it."""
+    for entry in sorted(root.iterdir()):
+        name = entry.name
+        if name.startswith((".", own)):
+            continue
+        if entry.is_symlink():
+            removed(entry)
+        elif name.endswith(".lock"):
+            try:
+                fd = os.open(entry, os.O_RDWR | os.O_NOFOLLOW)
+            except OSError:
+                continue
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                os.close(fd)
+                continue
+            removed(root / name.removesuffix(".lock"))
+            removed(entry)
+            os.close(fd)
+        elif entry.is_dir() and not (root / f"{name}.lock").exists():
+            removed(entry)
+
+
+def claimed(root: Path) -> tuple[Path, int]:
+    """The server's own folder of runs in root, with the descriptor of the lock it holds on it while it lives, made
+    after sweeping, all under root's own lock, which two servers that start at once take in turn."""
+    gate = os.open(root / ".lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(gate, fcntl.LOCK_EX)
+        name = f"server-{os.getpid()}-{secrets.token_hex(4)}"
+        held = os.open(root / f"{name}.lock", os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        fcntl.flock(held, fcntl.LOCK_EX)
+        sweep(root, name)
+        (root / name).mkdir(mode=0o700)
+    finally:
+        os.close(gate)
+    return root / name, held
 
 
 @dataclass(frozen=True)
@@ -211,7 +356,7 @@ def limits_of(git_dir: Path) -> Limits:
 @dataclass(frozen=True)
 class Target:
     """What a run runs on: its kind and source, the program to start, None for a release or a specification that uv
-    must fetch first, the version to fetch, the specification, and the worktree of the review's branch."""
+    must fetch first, the version to fetch, and the specification."""
 
     kind: str
     source: str
@@ -229,7 +374,7 @@ def request_of(data: dict) -> tuple[str, str | None, list[str], dict]:
         raise review.Malformed("a run's kind is sql or python")
     if file is not None and (not isinstance(file, str) or not FILE_NAME.fullmatch(file) or not file.strip(".")):
         raise review.Malformed("a run's file is null or a name of letters, digits, dots, hyphens and underscores, at most 64 characters")
-    if not isinstance(parts, list) or not 0 < len(parts) <= MOST_PARTS or not all(isinstance(part, str) and "\0" not in part for part in parts) or sum(map(len, parts)) > MOST_CODE:
+    if not isinstance(parts, list) or not 0 < len(parts) <= MOST_PARTS or not all(isinstance(part, str) and "\0" not in part and review.is_unicode(part) for part in parts) or sum(map(len, parts)) > MOST_CODE:
         raise review.Malformed(f"a run's parts are 1 to {MOST_PARTS} texts without NUL, of at most {MOST_CODE} characters together")
     if not isinstance(on, dict):
         raise review.Malformed("a run names what it runs on as an object with its source")
@@ -305,6 +450,42 @@ def whole(data: bytes) -> bytes:
     return data
 
 
+def written(folder: Path) -> int:
+    """The blocks allocated to what the folder holds, in bytes, links not followed."""
+    total = 0
+    for top, folders, files in os.walk(folder):
+        for name in folders + files:
+            try:
+                total += os.lstat(os.path.join(top, name)).st_blocks * 512
+            except OSError:
+                pass
+    return total
+
+
+def group_gone(proc: subprocess.Popen) -> bool:
+    try:
+        os.killpg(proc.pid, 0)
+    except (ProcessLookupError, PermissionError):
+        return True
+    return False
+
+
+def signal_group(proc: subprocess.Popen, number: int) -> None:
+    try:
+        os.killpg(proc.pid, number)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+def waits_for_input(pid: int) -> bool | None:
+    """Whether the process sleeps reading a pipe, which a program fed through one does while it waits for its next
+    input, or None where the kernel does not say."""
+    try:
+        return Path(f"/proc/{pid}/wchan").read_text().strip() in WAITING
+    except OSError:
+        return None
+
+
 @dataclass
 class Part:
     """What one part of a run printed, the first 64 KiB kept and the rest counted, and how it ended."""
@@ -335,19 +516,96 @@ class Part:
         return text, dropped
 
 
+class Head:
+    """The first 64 KiB of what a stream gives."""
+
+    def __init__(self) -> None:
+        self.data = bytearray()
+
+    def add(self, data: bytes) -> None:
+        self.data += data[: KEPT - len(self.data)]
+
+    def text(self) -> str:
+        return whole(bytes(self.data)).decode("utf-8", "replace")
+
+
+class Feed:
+    """The input of a SQL program, written by a thread of its own as the run gives it: block by block, the last one
+    given closing it."""
+
+    def __init__(self, fd: int, blocks: list[bytes]) -> None:
+        self.fd = fd
+        self.blocks = blocks
+        self.given = 0
+        self.lock = threading.Lock()
+        self.waiting = 0
+        self.closed = False
+        self.queue: queue.Queue[bytes | None] = queue.Queue()
+        self.thread = threading.Thread(target=self.write, name="feed", daemon=True)
+        self.thread.start()
+
+    @property
+    def everything(self) -> bool:
+        return self.given == len(self.blocks)
+
+    def give(self, upto: int) -> None:
+        with self.lock:
+            self.waiting += upto - self.given
+        for block in self.blocks[self.given : upto]:
+            self.queue.put(block)
+        self.given = upto
+        if self.everything:
+            self.queue.put(None)
+
+    def written(self) -> bool:
+        """Whether the program has read all it was given: nothing waits to be written, and the pipe is empty."""
+        with self.lock:
+            if self.waiting or self.closed:
+                return False
+            found = array.array("i", [0])
+            try:
+                fcntl.ioctl(self.fd, termios.FIONREAD, found)
+            except OSError:
+                return False
+        return found[0] == 0
+
+    def write(self) -> None:
+        try:
+            while (block := self.queue.get()) is not None:
+                view = memoryview(block)
+                while view:
+                    view = view[os.write(self.fd, view) :]
+                with self.lock:
+                    self.waiting -= 1
+        except OSError:
+            pass
+        finally:
+            with self.lock:
+                self.closed = True
+                os.close(self.fd)
+
+    def end(self) -> None:
+        """Stops giving: what is not written yet is not written."""
+        if not self.everything:
+            self.given = len(self.blocks)
+            self.queue.put(None)
+        self.thread.join(DRAIN)
+
+
 class Run:
     """One run of a script, from its request to its end, rule 74. Its thread changes it and requests read it, each
     under its lock."""
 
-    def __init__(self, rid: str, where: dict, kind: str, file: str | None, parts: list[str], on: dict, target: Target, limits: Limits) -> None:
+    def __init__(self, rid: str, where: dict, kind: str, file: str | None, parts: list[str], on: dict, target: Target, limits: Limits, ended: Callable[[Run], None]) -> None:
         self.id = rid
         self.where = where
         self.kind = kind
         self.file = file
-        self.code = parts
+        self.code = [code if code.endswith("\n") else code + "\n" for code in parts]
         self.on = on
         self.target = target
         self.limits = limits
+        self.on_end = ended
         self.lock = threading.Lock()
         self.asked = threading.Event()
         self.phase = "preparing"
@@ -414,6 +672,57 @@ class Run:
             self.parts[n].add(data)
             self.parts[n].ran = True
 
+    def take_back_line_break(self, n: int) -> None:
+        """Takes back the line break that redline had the program print before the line that ends part n."""
+        with self.lock:
+            part = self.parts[n]
+            if part.dropped:
+                part.dropped -= 1
+            elif part.kept.endswith(b"\n"):
+                del part.kept[-1:]
+
+    def mark(self, n: int, **fields: object) -> None:
+        with self.lock:
+            for name, value in fields.items():
+                setattr(self.parts[n], name, value)
+
+    def systemctl(self, *args: str) -> str:
+        """What systemctl printed for the user's own manager, or nothing when it failed or took too long: ending a
+        run must not stop at a scope that does not answer."""
+        try:
+            proc = subprocess.run([shutil.which("systemctl") or "systemctl", LONG + "user", *args], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=SYSTEMCTL_SECONDS, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            return ""
+        return proc.stdout
+
+    def signal_scope(self, name: str) -> None:
+        if self.unit is not None:
+            self.systemctl("kill", "-s", name, f"{self.unit}.scope")
+
+    def scope_state(self) -> dict[str, str]:
+        said = self.systemctl("show", "-p", "ActiveState", "-p", "Result", f"{self.unit}.scope")
+        return dict(line.partition("=")[::2] for line in said.splitlines() if "=" in line)
+
+    def killed_for_memory(self) -> bool:
+        """Whether the scope says the kernel killed the run for its memory, once systemd has seen the scope end."""
+        deadline = time.monotonic() + DRAIN
+        while True:
+            found = self.scope_state()
+            if found.get("ActiveState") not in ("active", "activating", "deactivating") or time.monotonic() > deadline:
+                return found.get("Result") == "oom-kill"
+            time.sleep(0.05)
+
+    def end_scope(self) -> None:
+        """Kills whatever is left in the run's scope, also what ignores being asked to end, and unloads the scope."""
+        if self.unit is None:
+            return
+        self.signal_scope("SIGKILL")
+        deadline = time.monotonic() + DRAIN
+        while self.scope_state().get("ActiveState") in ("active", "activating", "deactivating") and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.systemctl("stop", LONG + "no-block", f"{self.unit}.scope")
+        self.systemctl("reset-failed", f"{self.unit}.scope")
+
     def start(self, argv: list[str], *, cwd: Path, limited: bool, **streams) -> subprocess.Popen:
         """Starts a program in a process group of its own: a script with the small environment and, where systemd can,
         in a scope of the user's own that holds the limits; a step of preparing with the server's own environment, so
@@ -422,62 +731,102 @@ class Run:
         if limited:
             env = small_environment()
             if self.limits.scope:
-                self.unit = f"redline-run-{self.id}"
-                properties = [f"MemoryMax={self.limits.bytes}", "MemorySwapMax=0", f"CPUQuota={CPUS * 100}%", f"RuntimeMaxSec={self.limits.seconds + 2 * BUILD_GRACE}"]
-                scope = [shutil.which("systemd-run") or "systemd-run", LONG + "user", LONG + "scope", "-q", LONG + "collect", "-u", self.unit]
+                self.unit = f"redline-run-{os.getpid()}-{self.id}"
+                properties = [f"MemoryMax={self.limits.bytes}", "MemorySwapMax=0", f"CPUQuota={CPUS * 100}%", f"TasksMax={TASKS}", f"RuntimeMaxSec={self.limits.seconds + 2 * BUILD_GRACE}"]
+                scope = [shutil.which("systemd-run") or "systemd-run", LONG + "user", LONG + "scope", "-q", "-u", self.unit]
                 argv = [*scope, *(item for name in properties for item in ("-p", name)), shutil.which("env") or "/usr/bin/env", "-i", *(f"{k}={v}" for k, v in env.items()), *argv]
                 env = dict(os.environ)
         return subprocess.Popen(argv, cwd=cwd, env=env, start_new_session=True, **streams)
 
-    def pump(self, proc: subprocess.Popen, readers: dict[int, Callable[[bytes], None]], deadline: float | None) -> str | None:
-        """Reads the process's streams as they come until each ends, and says why it stopped the process: cancel when
-        the run was asked to stop, time when the deadline passed, None when it ended by itself. Asked to end, the
-        whole process group has the grace period before it is killed; once the process itself is gone, what is left
-        of its group is killed at once, and its scope stopped. A reader that fails kills the group before the failure
-        goes on."""
+    def watch(self, proc: subprocess.Popen, readers: dict[int, Callable[[bytes], None]], *, deadline: float | None, folder: Path | None = None, tick: Callable[[Callable[[], None]], None] | None = None) -> str | None:
+        """Reads the process's streams as they come until the process has ended and its streams have, and says why it
+        stopped the process: cancel when the run was asked to stop, time when the deadline passed, disk when the
+        folder holds more than the disk limit, None when it ended by itself. Asked to end, the whole process group
+        and the scope have the grace period, which holds until the last process of the group has ended, before they
+        are killed. What is left of the group when the process ended by itself is asked to end the same way. A reader
+        that fails kills the group before the failure goes on."""
         chooser = selectors.DefaultSelector()
         for fd, reader in readers.items():
             os.set_blocking(fd, False)
             chooser.register(fd, selectors.EVENT_READ, reader)
-        why, asked_at, killed_at = None, None, None
+
+        def drain(timeout: float) -> None:
+            if not chooser.get_map():
+                time.sleep(timeout)
+                return
+            for key, _ in chooser.select(timeout):
+                try:
+                    data = os.read(key.fd, 65536)
+                except BlockingIOError:
+                    continue
+                if data:
+                    key.data(data)
+                else:
+                    chooser.unregister(key.fd)
+
+        why, asked_at, killed_at, looked = None, None, None, 0.0
         try:
-            while chooser.get_map():
-                for key, _ in chooser.select(0.1):
-                    try:
-                        data = os.read(key.fd, 65536)
-                    except BlockingIOError:
-                        continue
-                    if data:
-                        key.data(data)
-                    else:
-                        chooser.unregister(key.fd)
+            while True:
+                drain(0.1)
                 now = time.monotonic()
-                if why is None and (self.asked.is_set() or (deadline is not None and now >= deadline)):
-                    why = "cancel" if self.asked.is_set() else "time"
-                    signal_group(proc, signal.SIGTERM)
-                    asked_at = self.halted = now
-                if killed_at is None and (proc.poll() is not None or (asked_at is not None and now >= asked_at + self.grace)):
-                    signal_group(proc, signal.SIGKILL)
-                    self.end_scope()
+                ended = proc.poll() is not None
+                if tick is not None and not ended and why is None:
+                    tick(lambda: drain(0))
+                if why is None and not ended:
+                    if self.asked.is_set():
+                        why = "cancel"
+                    elif deadline is not None and now >= deadline:
+                        why = "time"
+                    elif folder is not None and now >= looked + DISK_EVERY:
+                        looked = now
+                        why = "disk" if written(folder) > DISK else None
+                    if why is not None:
+                        self.halted = now
+                if asked_at is None and (why is not None or ended):
+                    asked_at = now
+                    if not (ended and group_gone(proc)):
+                        signal_group(proc, signal.SIGTERM)
+                        self.signal_scope("SIGTERM")
+                if killed_at is None and asked_at is not None and ((ended and group_gone(proc)) or now >= asked_at + self.grace):
+                    if not group_gone(proc) or not ended:
+                        signal_group(proc, signal.SIGKILL)
+                        self.signal_scope("SIGKILL")
                     killed_at = now
-                if killed_at is not None and now >= killed_at + DRAIN:
+                if killed_at is not None and ended and (not chooser.get_map() or now >= killed_at + DRAIN):
                     break
         except BaseException:
             signal_group(proc, signal.SIGKILL)
-            self.end_scope()
+            self.signal_scope("SIGKILL")
+            proc.wait()
             raise
         finally:
             chooser.close()
         proc.wait()
         return why
 
-    def end_scope(self) -> None:
-        if self.unit is not None:
-            subprocess.run([shutil.which("systemctl") or "systemctl", LONG + "user", "stop", f"{self.unit}.scope"], stdin=subprocess.DEVNULL, capture_output=True, timeout=30, check=False)
+    def ask(self, argv: list[str], folder: Path) -> str | None:
+        """Asks a program a short question before or after its run, its help or its version, with the small
+        environment, outside the limits and the scope, but watched as the run is: Cancel and the time a question may
+        take end its whole group. Returns the first 64 KiB of what it printed, or None when it was stopped, ended
+        with another status than 0 or could not start."""
+        if self.asked.is_set():
+            return None
+        try:
+            proc = subprocess.Popen(argv, cwd=folder / "work", env=small_environment(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+        except OSError:
+            return None
+        assert proc.stdout is not None
+        said = Head()
+        try:
+            why = self.watch(proc, {proc.stdout.fileno(): said.add}, deadline=time.monotonic() + PROBE_SECONDS)
+        finally:
+            proc.stdout.close()
+        return said.text() if why is None and proc.returncode == 0 else None
 
     def prepare_step(self, argv: list[str], *, cwd: Path, what: str | None, grace: int = GRACE, answer: bool = False) -> str:
-        """Runs one step of preparing, showing what it prints as it comes, and returns its standard output when answer
-        holds, which is then not shown; Stopped when the run was asked to stop, Failed when the step failed."""
+        """Runs one step of preparing, showing what it prints as it comes, and returns the last 64 KiB of its standard
+        output when answer holds, which is then not shown; Stopped when the run was asked to stop, Failed when the
+        step failed."""
         with self.lock:
             self.preparing, self.grace = what, grace
         try:
@@ -485,16 +834,22 @@ class Run:
         except OSError as error:
             raise Failed(f"{argv[0]} could not start: {error}") from None
         said = bytearray()
+
+        def keep(data: bytes) -> None:
+            said.extend(data)
+            del said[:-KEPT]
+
         assert proc.stdout is not None and proc.stderr is not None
-        out = said.extend if answer else self.show_prepared
-        why = self.pump(proc, {proc.stdout.fileno(): out, proc.stderr.fileno(): self.show_prepared}, None)
-        proc.stdout.close()
-        proc.stderr.close()
+        try:
+            why = self.watch(proc, {proc.stdout.fileno(): keep if answer else self.show_prepared, proc.stderr.fileno(): self.show_prepared}, deadline=None)
+        finally:
+            proc.stdout.close()
+            proc.stderr.close()
         if why is not None:
             raise Stopped()
         if proc.returncode != 0:
             raise Failed(f"{Path(argv[0]).name} exited with {exit_text(proc.returncode)} while preparing")
-        return said.decode("utf-8", "replace")
+        return whole(bytes(said)).decode("utf-8", "replace")
 
     def fetched(self, folder: Path, argv: list[str], what: str) -> Path:
         """The program that a uv step fetched and named on its last line of output."""
@@ -519,96 +874,6 @@ class Run:
         self.prepare_step([str(target.program), "-c", IMPORT_FIRST], cwd=folder / "work", what="building", grace=BUILD_GRACE)
         return target.program
 
-    def knows_no_agent(self, program: Path, folder: Path) -> bool:
-        """Whether the DuckDB program takes -no-agent, which 2.0 needs and 1.x refuses, read from its help."""
-        try:
-            proc = subprocess.run([str(program), "-help"], cwd=folder / "work", env=small_environment(), stdin=subprocess.DEVNULL, capture_output=True, timeout=30, check=False)
-        except (OSError, subprocess.TimeoutExpired):
-            return False
-        return b"-no-agent" in proc.stdout + proc.stderr
-
-    def mark(self, n: int, **fields: object) -> None:
-        with self.lock:
-            for name, value in fields.items():
-                setattr(self.parts[n], name, value)
-
-    def run_sql(self, folder: Path, program: Path) -> str | None:
-        """Rule 76: one process of the DuckDB program, the parts fed to it as one input with a line printed after
-        each to tell their outputs apart, and the configuration measured after the last. Says why redline stopped
-        it, if it did."""
-        token = f"redline-{secrets.token_hex(12)}"
-        feed = "".join(f"{code}\n;\n.print {token} {n}\n" for n, code in enumerate(self.code, start=1)) + MEASURE + f".print {token} end\n"
-        argv = [str(program), *(["-no-agent"] if self.knows_no_agent(program, folder) else [])]
-        stream = SqlStream(self, token)
-        proc = self.running(argv, folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        assert proc.stdin is not None and proc.stdout is not None
-        threading.Thread(target=feed_input, args=(proc.stdin, feed.encode()), daemon=True).start()
-        try:
-            why = self.pump(proc, {proc.stdout.fileno(): stream.feed}, self.deadline())
-        finally:
-            proc.stdout.close()
-        stream.close()
-        found = stream.measured()
-        self.measured(found if "duckdb" in found else found | version_of(program, folder))
-        self.settle(why, proc.returncode, stream.current - 1, ended_by_itself=proc.returncode >= 0)
-        return why
-
-    def run_python(self, folder: Path, python: Path) -> str | None:
-        """Rule 76: the driver runs the parts in the interpreter as one file, each part's output on a pipe of its
-        own, and reports how each part ended, and what it measured, on a pipe of its own. What the interpreter
-        prints before the first part, as when the driver cannot start, is the first part's. Says why redline
-        stopped it, if it did."""
-        job = folder / "job.json"
-        job.write_text(json.dumps({"file": self.file, "parts": self.code}), encoding="utf-8")
-        ends: dict[int, dict] = {}
-        lines = bytearray()
-
-        def control(data: bytes) -> None:
-            lines.extend(data)
-            while b"\n" in lines:
-                line, _, rest = bytes(lines).partition(b"\n")
-                lines[:] = rest
-                try:
-                    message = json.loads(line)
-                except ValueError:
-                    continue
-                part = message.get("part") if isinstance(message, dict) else None
-                if isinstance(message, dict) and isinstance(message.get("measured"), dict):
-                    self.measured({k: v for k, v in message["measured"].items() if k in HEADER and isinstance(v, str)})
-                elif type(part) is int and 0 < part <= len(self.code) and message.get("end") in ENDS:
-                    ends[part - 1] = message
-                    self.mark(part - 1, done=True, ran=True)
-
-        (control_out, control_in), (start_out, start_in) = os.pipe(), os.pipe()
-        pipes = [os.pipe() for _ in self.code]
-        readers: dict[int, Callable[[bytes], None]] = {control_out: control, start_out: functools.partial(self.output, 0)}
-        readers |= {out: functools.partial(self.output, n) for n, (out, _) in enumerate(pipes)}
-        writing = [control_in, *(fd for _, fd in pipes)]
-        try:
-            try:
-                argv = [str(python), "-I", str(DRIVER), str(job), str(control_in), *(str(fd) for fd in writing[1:])]
-                proc = self.running(argv, folder, stdin=subprocess.DEVNULL, stdout=start_in, stderr=start_in, pass_fds=tuple(writing))
-            finally:
-                for fd in (start_in, *writing):
-                    os.close(fd)
-            why = self.pump(proc, readers, self.deadline())
-        finally:
-            for fd in readers:
-                os.close(fd)
-        if "python" not in self.configuration:
-            self.measured(python_of(python, folder))
-        stop = next((n for n in sorted(ends) if ends[n]["end"] != "ok"), None)
-        if stop is None:
-            self.settle(why, proc.returncode, next((n for n in range(len(self.code)) if n not in ends), None), ended_by_itself=False)
-            return why
-        reasons = {"raised": f"part {stop + 1} raised {ends[stop].get('error')}", "compile": f"part {stop + 1} does not compile", "exit": f"the program ended in part {stop + 1}"}
-        for n in range(len(self.code)):
-            if n not in ends:
-                self.mark(n, stopped=f"not run, {reasons[ends[stop]['end']]}")
-        if why is None and proc.returncode != 0:
-            self.mark(stop, exit=exit_text(proc.returncode))
-        return why
-
     def running(self, argv: list[str], folder: Path, **streams) -> subprocess.Popen:
         with self.lock:
             self.phase, self.preparing, self.grace = "running", None, GRACE
@@ -622,38 +887,199 @@ class Run:
         assert self.began is not None
         return self.began + self.limits.seconds
 
-    def settle(self, why: str | None, status: int, current: int | None, *, ended_by_itself: bool) -> None:
+    def judged(self, why: str | None, status: int) -> str | None:
+        """Why the run stopped: as the watch said, or the memory limit when the scope says the kernel killed it for
+        its memory."""
+        if why is None and status < 0 and self.unit is not None and self.killed_for_memory():
+            return "memory"
+        return why
+
+    def stopped_by(self, why: str) -> str:
+        if why == "time":
+            return f"time limit {self.limits.seconds} s"
+        if why == "cancel":
+            assert self.began is not None and self.halted is not None
+            return f"cancelled at {int(self.halted - self.began)} s"
+        if why == "memory":
+            return f"memory limit {human(self.limits.bytes)}"
+        return f"disk limit {human(DISK)}"
+
+    def run_sql(self, folder: Path, program: Path) -> str | None:
+        """Rule 76: one process of the DuckDB program, the parts fed to it in order as one input, each followed by a
+        line that ends a statement it left open and a line the program prints to tell the outputs apart, and the
+        configuration measured after the last. A part is given once the program printed the line after the one
+        before, and the rest at once when the program waits for input without having printed it, as when the part
+        swallowed it, so that a program that ended before it was given everything ended early. Says why redline
+        stopped it, if it did."""
+        flags = ["-no-agent"] if self.knows_no_agent(program, folder) else []
+        if self.asked.is_set():
+            raise Stopped()
+        token = f"redline-{secrets.token_hex(12)}"
+        blocks = [f"{code};\n.print\n.print {token} {n}\n".encode() for n, code in enumerate(self.code, start=1)]
+        blocks.append(f".output\n.print {token} measure\n{MEASURE}.print {token} end\n".encode())
+        stream = SqlStream(self, token)
+        reading, writing = os.pipe()
+        try:
+            proc = self.running([str(program), *flags], folder, stdin=reading, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        except BaseException:
+            os.close(writing)
+            raise
+        finally:
+            os.close(reading)
+        assert proc.stdout is not None
+        feed = Feed(writing, blocks)
+        stepwise = waits_for_input(proc.pid) is not None
+        feed.give(1 if stepwise else len(blocks))
+
+        def tick(drain: Callable[[], None]) -> None:
+            if feed.everything:
+                return
+            if stream.current > feed.given:
+                feed.give(feed.given + 1)
+            elif feed.written() and waits_for_input(proc.pid):
+                drain()
+                if stream.current <= feed.given:
+                    feed.give(len(blocks))
+
+        try:
+            why = self.watch(proc, {proc.stdout.fileno(): stream.feed}, deadline=self.deadline(), folder=folder, tick=tick if stepwise else None)
+        finally:
+            proc.stdout.close()
+            given = feed.everything
+            feed.end()
+        stream.close()
+        why = self.judged(why, proc.returncode)
+        found = stream.measured()
+        if stream.measuring and "duckdb" not in found:
+            self.failed_measuring("DuckDB printed no version where redline measured it")
+        version = {} if "duckdb" in found else self.version_of(program, folder)
+        self.measured(found | version)
+        self.settle(why, proc.returncode, stream.current - 1, swallowed=given and proc.returncode >= 0)
+        return why
+
+    def run_python(self, folder: Path, python: Path) -> str | None:
+        """Rule 76: the driver runs the parts in the interpreter as one file, written into the run's folder under its
+        name, each part's output on a pipe of its own, and reports how each part ended, and what it measured, on a
+        pipe of its own. What the interpreter prints before the first part, as when the driver cannot start, is the
+        first part's. Says why redline stopped it, if it did."""
+        name = self.file or BLOCK
+        (folder / "work" / name).write_text("".join(self.code), encoding="utf-8")
+        job = folder / "job.json"
+        job.write_text(json.dumps({"file": name, "parts": self.code}), encoding="utf-8")
+        ends: dict[int, dict] = {}
+        lines = bytearray()
+
+        def control(data: bytes) -> None:
+            lines.extend(data)
+            while b"\n" in lines:
+                line, _, rest = bytes(lines).partition(b"\n")
+                lines[:] = rest
+                self.reported(line, ends)
+            if len(lines) > CONTROL_LINE:
+                raise Failed(f"the driver reported a line of more than {CONTROL_LINE // 1024} KiB, which it never writes: something in the run wrote to the driver's own pipe")
+
+        (control_out, control_in), (start_out, start_in) = os.pipe(), os.pipe()
+        pipes = [os.pipe() for _ in self.code]
+        readers: dict[int, Callable[[bytes], None]] = {control_out: control, start_out: functools.partial(self.output, 0)}
+        readers |= {out: functools.partial(self.output, n) for n, (out, _) in enumerate(pipes)}
+        writing = [control_in, *(fd for _, fd in pipes)]
+        try:
+            try:
+                argv = [str(python), "-I", str(DRIVER), str(job), str(control_in), *(str(fd) for fd in writing[1:])]
+                proc = self.running(argv, folder, stdin=subprocess.DEVNULL, stdout=start_in, stderr=start_in, pass_fds=tuple(writing))
+            finally:
+                for fd in (start_in, *writing):
+                    os.close(fd)
+            why = self.watch(proc, readers, deadline=self.deadline(), folder=folder)
+        finally:
+            for fd in readers:
+                os.close(fd)
+        why = self.judged(why, proc.returncode)
+        if "python" not in self.configuration:
+            self.measured(self.python_of(python, folder))
+        stop = next((n for n in sorted(ends) if ends[n]["end"] != "ok"), None)
+        if stop is None:
+            self.settle(why, proc.returncode, next((n for n in range(len(self.code)) if n not in ends), None), swallowed=False)
+            return why
+        reasons = {"raised": f"part {stop + 1} raised {ends[stop].get('error')}", "compile": f"part {stop + 1} does not compile", "exit": f"the program ended in part {stop + 1}"}
+        for n in range(len(self.code)):
+            if n not in ends:
+                self.mark(n, stopped=f"not run, {reasons[ends[stop]['end']]}")
+        if why is not None:
+            self.mark(stop, stopped=self.stopped_by(why))
+        elif proc.returncode != 0:
+            self.mark(stop, exit=exit_text(proc.returncode))
+        return why
+
+    def reported(self, line: bytes, ends: dict[int, dict]) -> None:
+        """What one line the driver reported says: how a part ended, what the run measured, or that measuring
+        failed. A line that is none of these is passed over."""
+        try:
+            message = json.loads(line)
+        except ValueError:
+            return
+        if not isinstance(message, dict):
+            return
+        part = message.get("part")
+        if isinstance(message.get("measured"), dict):
+            self.measured({k: v for k, v in message["measured"].items() if k in HEADER and isinstance(v, str)})
+        elif isinstance(message.get("measuring"), str):
+            self.failed_measuring(message["measuring"])
+        elif type(part) is int and 0 < part <= len(self.code) and message.get("end") in ENDS:
+            ends[part - 1] = message
+            self.mark(part - 1, done=True, ran=True)
+
+    def failed_measuring(self, why: str) -> None:
+        with self.lock:
+            self.error = f"measuring what the run ran on failed: {why}"
+
+    def knows_no_agent(self, program: Path, folder: Path) -> bool:
+        """Whether the DuckDB program takes -no-agent, which 2.0 needs and 1.x refuses, read from its help."""
+        said = self.ask([str(program), "-help"], folder)
+        return said is not None and "-no-agent" in said
+
+    def version_of(self, program: Path, folder: Path) -> dict[str, str]:
+        """The version and source id the DuckDB program says it is, when its run could not measure them."""
+        words = (self.ask([str(program), "-version"], folder) or "").split()
+        return {"duckdb": f"{words[0].removeprefix('v')} ({words[-1]})"} if len(words) >= 2 else {}
+
+    def python_of(self, python: Path, folder: Path) -> dict[str, str]:
+        """The interpreter's version, when its run could not measure it."""
+        said = (self.ask([str(python), "-I", "-c", PYTHON_VERSION], folder) or "").strip()
+        return {"python": said} if said else {}
+
+    def settle(self, why: str | None, status: int, current: int | None, *, swallowed: bool) -> None:
         """How the parts from current on ended, current being the part that ran when the program ended or was stopped,
-        None when every part ended: stopped by the time limit or a cancel, or ended by the program, whose exit status
-        the part carries. Of a SQL program that ended by itself before every line was seen, the parts after current
-        ran, and what they printed is under current."""
+        None when every part ended: stopped by a limit or a cancel, the last part saying so when it came after every
+        part, or ended by the program, whose exit status the part carries. Of a SQL program that ended by itself
+        after it was given everything but before every line was seen, the parts after current ran, and what they
+        printed is under current."""
         count = len(self.code)
         if current is None or current >= count:
-            if why is None and status != 0:
+            if why is not None:
+                self.mark(count - 1, stopped=self.stopped_by(why))
+            elif status != 0:
                 self.mark(count - 1, exit=exit_text(status))
             return
         self.mark(current, ran=True)
-        if why == "time":
-            self.mark(current, stopped=f"time limit {self.limits.seconds} s")
-            later = f"not run, the time limit stopped part {current + 1}"
-        elif why == "cancel":
-            assert self.began is not None and self.halted is not None
-            self.mark(current, stopped=f"cancelled at {int(self.halted - self.began)} s")
-            later = f"not run, cancelled in part {current + 1}"
-        else:
+        if why is None:
             if status != 0:
                 self.mark(current, exit=exit_text(status))
             later = f"not run, the program ended in part {current + 1}"
+        else:
+            self.mark(current, stopped=self.stopped_by(why))
+            later = f"not run, {LATER[why]} part {current + 1}"
         for n in range(current + 1, count):
-            if ended_by_itself and why is None:
+            if swallowed and why is None:
                 self.mark(n, joined=current + 1, ran=True, done=True)
             else:
                 self.mark(n, stopped=later)
 
     def work(self, folder: Path) -> None:
-        """The run's thread: prepare, run and end, and remove the run's folder."""
+        """The run's thread: prepare, run and end. However it went, the scope is ended, the folder removed and the
+        run done."""
         try:
-            (folder / "work").mkdir(parents=True)
+            (folder / "work").mkdir(parents=True, mode=0o700)
             program = self.prepared_program(folder)
             if self.asked.is_set():
                 raise Stopped()
@@ -669,30 +1095,23 @@ class Run:
             LOG.exception("run %s failed", self.id)
             self.finish("failed", f"the run failed: {failure}")
         finally:
-            self.end_scope()
-            shutil.rmtree(folder, ignore_errors=True)
+            for step in (self.end_scope, lambda: shutil.rmtree(folder, ignore_errors=True)):
+                try:
+                    step()
+                except Exception:
+                    LOG.exception("ending run %s failed", self.id)
             with self.lock:
                 self.phase = "done"
                 self.ended = time.monotonic()
+            try:
+                self.on_end(self)
+            except Exception:
+                LOG.exception("ending run %s failed", self.id)
 
     def finish(self, outcome: str, error: str | None = None) -> None:
         with self.lock:
-            self.outcome, self.error = outcome, error
-
-
-def signal_group(proc: subprocess.Popen, number: int) -> None:
-    try:
-        os.killpg(proc.pid, number)
-    except (ProcessLookupError, PermissionError):
-        pass
-
-
-def feed_input(stdin: IO[bytes], data: bytes) -> None:
-    try:
-        stdin.write(data)
-        stdin.close()
-    except (BrokenPipeError, OSError):
-        pass
+            self.outcome = outcome
+            self.error = error or self.error
 
 
 def spec_script(spec: dict) -> str:
@@ -704,61 +1123,62 @@ def spec_script(spec: dict) -> str:
     return f"# /// script\n# requires-python = {json.dumps(pinned)}\n# dependencies = [\n{requirements}# ]\n# ///\nimport sys\n\nprint(sys.executable)\n"
 
 
-def version_of(program: Path, folder: Path) -> dict[str, str]:
-    """The version and source id the DuckDB program says it is, when its run could not measure them."""
-    try:
-        proc = subprocess.run([str(program), "-version"], cwd=folder / "work", env=small_environment(), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30, check=False)
-    except (OSError, subprocess.TimeoutExpired):
-        return {}
-    words = proc.stdout.split()
-    return {"duckdb": f"{words[0].removeprefix('v')} ({words[-1]})"} if proc.returncode == 0 and len(words) >= 2 else {}
-
-
-def python_of(python: Path, folder: Path) -> dict[str, str]:
-    """The interpreter's version, when its run could not measure it."""
-    try:
-        proc = subprocess.run([str(python), "-I", "-c", PYTHON_VERSION], cwd=folder / "work", env=small_environment(), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30, check=False)
-    except (OSError, subprocess.TimeoutExpired):
-        return {}
-    return {"python": proc.stdout.strip()} if proc.returncode == 0 and proc.stdout.strip() else {}
-
-
 class SqlStream:
     """The output of a SQL run as it comes, given to the part it belongs to by the lines redline has the program
-    print after each part, rule 76. A line that ends with one of them ends that part; when a part swallowed the
-    lines of the parts after it, what comes until the next line found is the first part's. After the last part come
-    the lines that measure the configuration."""
+    print after each part, rule 76. Only a whole line that is exactly one of them ends a part, and the line break
+    before it is redline's own, taken back from the part when the line comes; when a part swallowed the lines of the
+    parts after it, what comes until the next line found is the first part's. After the parts come the lines that
+    measure the configuration, which are never a part's, and what the program prints after them is the last
+    part's."""
 
     def __init__(self, run: Run, token: str) -> None:
         self.run = run
-        self.marker = token.encode()
+        self.token = token.encode()
         self.count = len(run.code)
         self.current = 1
         self.pending = bytearray()
+        self.measuring = False
+        self.after = False
         self.measurement = bytearray()
 
     def feed(self, data: bytes) -> None:
         self.pending += data
         while (end := self.pending.find(b"\n")) >= 0:
-            line = bytes(self.pending[: end + 1])
+            line = bytes(self.pending[:end])
             del self.pending[: end + 1]
             self.line(line)
-        # A long line without its end yet holds no marker but in its last bytes.
-        keep = len(self.marker) + 32
-        if len(self.pending) > 4 * keep:
-            self.out(bytes(self.pending[:-keep]))
-            del self.pending[:-keep]
+        # A line longer than any line redline prints is the program's, whole or not.
+        if len(self.pending) > 4 * (len(self.token) + 16):
+            self.text(bytes(self.pending))
+            self.pending.clear()
+
+    def marker(self, body: bytes) -> int | str | None:
+        """Which of redline's lines the whole line is: a part's number, measure, end, or None."""
+        if not body.startswith(self.token + b" "):
+            return None
+        word = body[len(self.token) + 1 :].decode("ascii", "replace")
+        if word in ("measure", "end"):
+            return word
+        return int(word) if len(word) <= 3 and word.isascii() and word.isdigit() and 1 <= int(word) <= self.count else None
 
     def line(self, line: bytes) -> None:
-        body = line.rstrip(b"\r\n")
-        at = body.rfind(self.marker)
-        rest = body[at + len(self.marker) :] if at >= 0 else b""
-        which = rest[1:].decode("ascii", "replace")
-        if at >= 0 and rest[:1] == b" " and (which == "end" or (which.isdigit() and 1 <= int(which) <= self.count)):
-            self.out(body[:at])
-            self.reached(self.count + 1 if which == "end" else int(which))
+        body = line.removesuffix(b"\r")
+        which = self.marker(body)
+        if which is None and body.startswith(b".print ") and self.marker(body[len(b".print ") :]) is not None:
+            # The program echoes redline's own command, as .echo on has it do.
             return
-        self.out(line)
+        if which is None:
+            self.text(body + b"\n")
+        elif isinstance(which, int):
+            if self.current <= which:
+                self.run.take_back_line_break(self.current - 1)
+            self.reached(which)
+        else:
+            if which == "measure":
+                self.reached(self.count + 1)
+                self.measuring = True
+            else:
+                self.after = True
 
     def reached(self, n: int) -> None:
         if n < self.current:
@@ -769,23 +1189,25 @@ class SqlStream:
                 self.run.mark(later - 1, joined=self.current, done=True, ran=True)
         self.current = n + 1
 
-    def out(self, data: bytes) -> None:
+    def text(self, data: bytes) -> None:
         if not data:
             return
-        if self.current <= self.count:
+        if self.after:
+            self.run.output(self.count - 1, data)
+        elif self.current <= self.count:
             self.run.output(self.current - 1, data)
-        elif self.current == self.count + 1:
+        else:
             self.measurement += data[: KEPT - len(self.measurement)]
 
     def close(self) -> None:
-        self.out(bytes(self.pending))
+        self.text(bytes(self.pending))
         self.pending.clear()
         self.current = min(self.current, self.count + 1)
 
     def measured(self) -> dict[str, str]:
         """The configuration that the lines after the last part measured: the version and source id, and the
-        extensions loaded beyond the built in ones; nothing when the end line was not seen."""
-        if self.current <= self.count:
+        extensions loaded beyond the built in ones; nothing when the measuring line was not seen."""
+        if not self.measuring:
             return {}
         found: dict[str, str] = {}
         extensions = []
@@ -800,99 +1222,104 @@ class SqlStream:
 
 
 class Runs:
-    """The runs the server keeps in its memory, under a lock, and the folder its runs are made in."""
+    """The runs the server keeps in its memory, under a lock, the key, and the folder its runs are made in."""
 
     def __init__(self) -> None:
         self.lock = threading.Lock()
         self.items: dict[str, Run] = {}
         self.folder: Path | None = None
-        self.holder: IO[str] | None = None
+        self.holder: int | None = None
+        self.key: str | None = None
+        self.off: str | None = None
+        self.begun = False
+        self.closing = False
 
     def begin(self) -> None:
-        """Makes the server's folder of runs, marked as its own by a lock it holds while it lives, after removing
-        what servers that no longer live left, rule 75. A crash of a run's program then dumps no core."""
-        resource.setrlimit(resource.RLIMIT_CORE, (0, resource.getrlimit(resource.RLIMIT_CORE)[1]))
-        root = Path(tempfile.gettempdir()) / f"redline-runs-{os.getuid()}"
-        root.mkdir(mode=0o700, exist_ok=True)
-        if root.stat().st_uid != os.getuid():
-            raise review.Refused(f"{root} belongs to another user")
-        name = f"server-{os.getpid()}-{secrets.token_hex(4)}"
-        holder = (root / f"{name}.lock").open("a")
-        fcntl.flock(holder, fcntl.LOCK_EX)
-        sweep(root, name)
-        (root / name).mkdir(mode=0o700)
-        self.folder, self.holder = root / name, holder
-
-    def add(self, make: Callable[[str], Run]) -> Run:
-        if self.folder is None:
-            self.begin()
+        """Once: makes the key, rule 79, and the server's folder of runs under the state folder, marked as its own by
+        a lock it holds while it lives, after removing what servers that no longer live left, rule 75. When either
+        cannot be had, runs are off and off says why; the server serves all the same. A crash of a run's program
+        then dumps no core."""
         with self.lock:
-            self.forget()
+            if self.begun:
+                return
+            self.begun = True
+            resource.setrlimit(resource.RLIMIT_CORE, (0, resource.getrlimit(resource.RLIMIT_CORE)[1]))
+            try:
+                folder = review.state_dir()
+                folder.mkdir(parents=True, exist_ok=True)
+                self.key = made_key(folder / "key")
+                private_folder(folder / "runs")
+                self.folder, self.holder = claimed(folder / "runs")
+            except review.Refused as error:
+                self.off = f"runs are off: {error}"
+            except OSError as error:
+                self.off = f"runs are off: {error.filename or ''} {error.strerror}".replace("  ", " ")
+
+    def admit(self, given: list[str] | None) -> None:
+        """Refuses a request about runs while runs are off, and one without the key, rule 79."""
+        self.begin()
+        if self.off is not None:
+            raise review.Refused(self.off)
+        assert self.key is not None
+        if not given or len(given) != 1 or not hmac.compare_digest(given[0].encode("latin-1", "replace"), self.key.encode()):
+            raise Locked(f"a request about runs carries the key in the header {KEY_HEADER}: run redline key in a terminal and give the page what it prints")
+
+    def add(self, make: Callable[[str, Callable[[Run], None]], Run]) -> Run:
+        """Takes a run and starts its thread, refused while two runs go, while runs are off and once the server is
+        stopping."""
+        with self.lock:
+            if self.closing or self.folder is None:
+                raise review.Refused(self.off or "the server is stopping, and starts no run")
             if sum(1 for run in self.items.values() if run.going()) >= MOST_RUNS:
                 raise review.Refused("two runs go at once at most: wait for one to end, or stop one")
-            run = make(secrets.token_hex(8))
+            run = make(secrets.token_hex(8), self.ended)
             self.items[run.id] = run
-        assert self.folder is not None
-        run.thread = threading.Thread(target=run.work, args=(self.folder / f"run-{run.id}",), name=f"run-{run.id}", daemon=True)
-        run.thread.start()
+            run.thread = threading.Thread(target=run.work, args=(self.folder / f"run-{run.id}",), name=f"run-{run.id}", daemon=True)
+            run.thread.start()
         return run
+
+    def ended(self, run: Run) -> None:
+        """Forgets the runs that ended beyond the last twenty, rule 74."""
+        with self.lock:
+            done = [rid for rid, found in self.items.items() if not found.going()]
+            for rid in done[:-KEEP_RUNS]:
+                del self.items[rid]
 
     def get(self, rid: str) -> Run:
         with self.lock:
-            self.forget()
             found = self.items.get(rid)
         if found is None:
             raise review.NotFound(f"there is no run {rid}")
         return found
 
-    def forget(self) -> None:
-        now = time.monotonic()
-        for rid in [rid for rid, run in self.items.items() if run.ended is not None and now - run.ended > KEEP]:
-            del self.items[rid]
-
     def end(self) -> None:
-        """Stops every run and waits for each to end, then removes the server's folder of runs and its lock."""
+        """Takes no more runs, stops every run and waits for each to end, then removes the server's folder of runs
+        and its lock."""
         with self.lock:
+            self.closing = True
             going = [run for run in self.items.values() if run.going()]
         for run in going:
             run.asked.set()
         for run in going:
             if run.thread is not None:
-                run.thread.join(BUILD_GRACE + 2 * DRAIN)
+                run.thread.join(BUILD_GRACE + PROBE_SECONDS + 3 * SYSTEMCTL_SECONDS)
         if self.folder is not None and self.holder is not None:
             shutil.rmtree(self.folder, ignore_errors=True)
             Path(f"{self.folder}.lock").unlink(missing_ok=True)
-            self.holder.close()
+            os.close(self.holder)
             self.folder = self.holder = None
-
-
-def sweep(root: Path, own: str) -> None:
-    """Removes the folders of runs whose server no longer lives: those whose lock no one holds, and those without
-    a lock, which a server makes before its folder."""
-    for entry in sorted(root.iterdir()):
-        if entry.name.startswith(own):
-            continue
-        if entry.name.endswith(".lock") and entry.is_file():
-            with entry.open("a") as lock:
-                try:
-                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                except BlockingIOError:
-                    continue
-                shutil.rmtree(root / entry.name.removesuffix(".lock"), ignore_errors=True)
-                entry.unlink(missing_ok=True)
-        elif entry.is_dir() and not (root / f"{entry.name}.lock").exists():
-            shutil.rmtree(entry, ignore_errors=True)
 
 
 RUNS = Runs()
 
 
 def start(name: str, number: int, data: dict) -> dict:
-    """Takes a request for a run of review number, rule 74, and answers at once with the run's id."""
+    """Takes a request for a run of review number, rule 74, and answers at once with the run's id; the request was
+    admitted with its key."""
     kind, file, parts, on = request_of(data)
     git_dir = review.find_repo(name)
     current = review.load(git_dir, number)
     target = target_of(git_dir, number, current, kind, on)
     limits = limits_of(git_dir)
-    run = RUNS.add(lambda rid: Run(rid, {"repo": name, "number": number}, kind, file, parts, on, target, limits))
+    run = RUNS.add(lambda rid, ended: Run(rid, {"repo": name, "number": number}, kind, file, parts, on, target, limits, ended))
     return {"run": run.id}

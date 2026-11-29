@@ -18,6 +18,8 @@ from pathlib import Path
 
 import pytest
 
+from conftest import USER_MANAGER
+
 DOUBLE = "-" * 2
 # Read before the tests replace the home folder with one of their own.
 REAL_HOME = Path(os.environ.get("HOME", "/nonexistent"))
@@ -51,8 +53,6 @@ def uv_dirs() -> dict[str, str] | None:
 
 
 REAL_UV = uv_dirs()
-# What systemd-run needs to reach the user's own service manager, which the isolated environment removes.
-USER_MANAGER = {name: os.environ[name] for name in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS") if name in os.environ}
 
 
 def user_scopes() -> dict[str, str]:
@@ -77,10 +77,17 @@ VERSION = {version!r}
 KNOWS_NO_AGENT = {no_agent!r}
 LOG = {log!r}
 EXTENSIONS = {extensions!r}
+HANG = {hang!r}
+STUBBORN = "import os, signal, sys, time\\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\\nopen(sys.argv[1], 'w').write(str(os.getpid()))\\ntime.sleep(300)"
 
 args = sys.argv[1:]
 with open(LOG, "a") as log:
     log.write(json.dumps({{"argv": args, "env": dict(os.environ), "cwd": os.getcwd(), "pid": os.getpid()}}) + "\\n")
+if "-help" in args and HANG:
+    child = subprocess.Popen(["sleep", "300"])
+    with open(HANG, "w") as out:
+        out.write(str(child.pid))
+    time.sleep(300)
 if "-help" in args:
     print("usage: duckdb [OPTIONS] FILENAME [SQL]")
     if KNOWS_NO_AGENT:
@@ -92,9 +99,16 @@ if "-no-agent" in args and not KNOWS_NO_AGENT:
 if "-version" in args:
     print(f"v{{VERSION}} (Standin) standin")
     sys.exit(0)
+echoing = False
 for line in sys.stdin:
     line = line.rstrip("\\n")
-    if line.startswith(".print "):
+    if echoing:
+        print(line, flush=True)
+    if line == ".print":
+        print(flush=True)
+    elif line == "echo on":
+        echoing = True
+    elif line.startswith(".print "):
         print(line[len(".print "):], flush=True)
     elif "pragma_version()" in line:
         print(f"redline-version,v{{VERSION}},standin", flush=True)
@@ -127,8 +141,14 @@ for line in sys.stdin:
         child = subprocess.Popen(["sleep", "300"], start_new_session=True)
         with open(line[len("escape "):], "w") as out:
             out.write(str(child.pid))
-    elif line == "quit 3":
-        sys.exit(3)
+    elif line.startswith("quit "):
+        sys.exit(int(line[len("quit "):]))
+    elif line.startswith("stubborn "):
+        subprocess.Popen([sys.executable, "-c", STUBBORN, line[len("stubborn "):]], start_new_session=True)
+    elif line == "close outputs":
+        os.close(1)
+        os.close(2)
+        time.sleep(300)
     elif line == "swallow":
         for rest in sys.stdin:
             pass
@@ -206,10 +226,11 @@ def executable(path: Path, text: str) -> Path:
     return path
 
 
-def standin_duckdb(path: Path, version: str = "9.9.9", *, no_agent: bool = True, extensions: tuple = ()) -> Path:
+def standin_duckdb(path: Path, version: str = "9.9.9", *, no_agent: bool = True, extensions: tuple = (), hang: Path | None = None) -> Path:
     """A stand-in DuckDB program at path that reports version, knows -no-agent or not, and logs every start to the
-    file named path.log."""
-    return executable(path, STANDIN_DUCKDB.format(python=sys.executable, version=version, no_agent=no_agent, log=str(path) + ".log", extensions=list(extensions)))
+    file named path.log. With hang, asked for its help it starts a child, writes the child's pid to hang and waits."""
+    text = STANDIN_DUCKDB.format(python=sys.executable, version=version, no_agent=no_agent, log=str(path) + ".log", extensions=list(extensions), hang=str(hang or ""))
+    return executable(path, text)
 
 
 def starts(program: Path) -> list[dict]:
@@ -283,13 +304,27 @@ def run_environment(tmp_path: Path, *, path: tuple[Path, ...] = (), settings: di
     return found | extra
 
 
-def runs_root(tmp_path: Path) -> Path:
-    """The folder under which a server started with run_environment keeps the folders of its runs."""
-    return tmp_path / "tmp" / f"redline-runs-{os.getuid()}"
+def state() -> Path:
+    """The state folder of the test's servers, which the isolated environment names."""
+    return Path(os.environ["XDG_STATE_HOME"]) / "redline"
+
+
+def runs_root() -> Path:
+    """The folder under which the test's servers keep the folders of their runs."""
+    return state() / "runs"
+
+
+def keyed() -> dict[str, str]:
+    """The header that every request about runs carries: the key the first server made."""
+    return {"X-Redline-Key": (state() / "key").read_text().strip()}
 
 
 def start_run(server, repo, kind: str, parts: list[str], on: dict, *, file: str | None = None, number: int = 1):
-    return server.post(f"/api/reviews/{repo.name}/{number}/runs", {"kind": kind, "file": file, "parts": parts, "on": on})
+    return server.post(f"/api/reviews/{repo.name}/{number}/runs", {"kind": kind, "file": file, "parts": parts, "on": on}, headers=keyed())
+
+
+def stop(server, run: str):
+    return server.delete(f"/api/runs/{run}", headers=keyed())
 
 
 def started(server, repo, kind: str, parts: list[str], on: dict, *, file: str | None = None, number: int = 1) -> str:
@@ -298,7 +333,7 @@ def started(server, repo, kind: str, parts: list[str], on: dict, *, file: str | 
 
 
 def view(server, run: str) -> dict:
-    found = server.get(f"/api/runs/{run}")
+    found = server.get(f"/api/runs/{run}", headers=keyed())
     assert found.status == 200, found.body
     return found.json
 

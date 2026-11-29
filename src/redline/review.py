@@ -882,13 +882,20 @@ def agent_anchor(git_dir: Path, record: dict, where: str, old: bool) -> dict:
     return {"path": path, "side": "old" if old else "new", "startLine": int(first), "endLine": int(last or first), "commit": commit}
 
 
-def text_of(value: object, name: str) -> str:
-    if not isinstance(value, str):
-        raise Malformed(f"{name} must be a string")
+def is_unicode(value: str) -> bool:
+    """Whether the text can be written as UTF-8, which a lone surrogate cannot."""
     try:
         value.encode()
     except UnicodeEncodeError:
-        raise Malformed(f"{name} is not valid Unicode") from None
+        return False
+    return True
+
+
+def text_of(value: object, name: str) -> str:
+    if not isinstance(value, str):
+        raise Malformed(f"{name} must be a string")
+    if not is_unicode(value):
+        raise Malformed(f"{name} is not valid Unicode")
     return value
 
 
@@ -1647,7 +1654,7 @@ def remove_note(git_dir: Path, number: int, by: Writer, nid: str) -> dict:
 def is_requirement(value: object) -> bool:
     """Whether the value is one requirement as pip reads one: a line of at most 200 characters, without white space
     at either end, that is no option and no comment."""
-    return isinstance(value, str) and 0 < len(value) <= REQUIREMENT_LENGTH and value == value.strip() and not CONTROL.search(value) and not value.startswith(("-", "#"))
+    return isinstance(value, str) and 0 < len(value) <= REQUIREMENT_LENGTH and value == value.strip() and not CONTROL.search(value) and not value.startswith(("-", "#")) and is_unicode(value)
 
 
 def spec_of(value: object) -> dict:
@@ -1657,7 +1664,7 @@ def spec_of(value: object) -> dict:
     if not isinstance(value, dict) or set(value) != {"name", "python", "requirements"}:
         raise Malformed("a run specification takes its name, its Python version and its requirements")
     name, python, requirements = value["name"], value["python"], value["requirements"]
-    if not isinstance(name, str) or not name.strip() or len(name) > SPEC_NAME or CONTROL.search(name):
+    if not isinstance(name, str) or not name.strip() or len(name) > SPEC_NAME or CONTROL.search(name) or not is_unicode(name):
         raise Malformed(f"a run specification's name is one line of at most {SPEC_NAME} characters")
     if not isinstance(python, str) or not PYTHON_VERSION.fullmatch(python):
         raise Malformed("a run specification names its Python version as MAJOR.MINOR or MAJOR.MINOR.PATCH, such as 3.12")

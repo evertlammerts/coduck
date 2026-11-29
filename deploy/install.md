@@ -173,9 +173,17 @@ git config --global redline.runseconds 120
 git config --global redline.runmemory 8G
 ```
 
-A run's folder is in the temporary folder, `/tmp` for the service, under `redline-runs-<uid>/`; on the box `/tmp`
-lives in memory, so what a script writes there takes memory until the run ends and its folder is removed. A server
-that was killed leaves its runs' folders, and the next one to start removes them.
+Every request about runs carries a key, which the server makes at its first start as `key` in the state folder,
+`~/.local/state/redline/key`, readable by you alone. Print it with `redline key` and give it to the page the first
+time you run a block in a browser; the page keeps it there. Never put it in a file another account can read, and
+do not let an agent run `redline key`: whoever holds the key can run code as you through the server.
+
+A run's folder is in the state folder, under `~/.local/state/redline/runs/`, which the server makes for you alone,
+and not in `/tmp`, which on the box lives in memory and which other accounts share. A run may write 4 GB there,
+what DuckDB puts aside when a query does not fit in memory. A server that was killed leaves its runs' folders, and
+the next one to start removes them. When that folder, or the key, is not yours alone (a link, another kind of file,
+another owner, or open to other users), runs are off and the page says why, while the review server serves as
+before: remove or fix what the reason names and restart the server.
 
 ## The other two pieces
 

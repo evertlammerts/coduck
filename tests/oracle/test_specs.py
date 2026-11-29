@@ -118,7 +118,7 @@ def test_a_specification_changes_no_state_and_wakes_no_one(repo, redline, server
         return entry["status"], entry["new"], entry["activity"]
 
     before = {n: read(n) for n in numbers}
-    waiting = [redline.spawn(path, "wait", "-s", seen[n][0], "-t", "4") for n, path in zip(numbers, (repo.worktree, approved, answered), strict=True)]
+    waiting = [redline.spawn(path, "wait", "-s", seen[n][0], "-t", "60") for n, path in zip(numbers, (repo.worktree, approved, answered), strict=True)]
     g.wait_past(max(acted(repo, n) for n in numbers))
 
     for n in numbers:
@@ -128,12 +128,21 @@ def test_a_specification_changes_no_state_and_wakes_no_one(repo, redline, server
         server.delete(specs_url(repo, n, sid)).expect_ok()
     after = {n: read(n) for n in numbers}
     news = {n: server.get(f"/api/reviews/{repo.name}/{n}/news?seenVersion={seen[n][0]}&seenHead={seen[n][1]}").json for n in numbers}
+    # Long enough for each waiter to look at the review again after the specifications, as it does every two seconds.
+    time.sleep(2.5)
+    asleep = [w.poll() for w in waiting]
+    for n in numbers:
+        server.act_ok(repo.name, n, "direct", "reply", thread="conversation", body=f"Something new in review {n}.")
     woke = [redline.finish(w, timeout=20) for w in waiting]
 
     assert [b[:2] for b in before.values()] == [("needs-input", ["unreviewed"]), ("ready", ["ready"]), ("needs-input", ["messages"])]
     assert after == before
     assert news == {n: {"commits": 0, "actions": 0} for n in numbers}
-    assert [(w.status, w.out) for w in woke] == [(1, "")] * len(numbers)
+    assert asleep == [None] * len(numbers)
+    assert [w.status for w in woke] == [0] * len(numbers)
+    for n, w in zip(numbers, woke, strict=True):
+        assert f"Something new in review {n}." in w.out
+        assert [line for line in w.out.splitlines() if line.startswith("spec by")] == []
     assert all(len(stored(repo, n)) == 1 for n in numbers)
 
 
@@ -162,6 +171,8 @@ def test_a_specification_must_be_well_formed(repo, redline, server, note):
         SPEC | {"requirements": [5]},
         SPEC | {"requirements": ["x" * 201]},
         SPEC | {"requirements": [f"package{n}" for n in range(51)]},
+        SPEC | {"requirements": ["duckdb\ud800"]},
+        SPEC | {"name": "pandas \udfff"},
         SPEC | {"more": 1},
     ]
 

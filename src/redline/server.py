@@ -70,6 +70,8 @@ class Handler(BaseHTTPRequestHandler):
             raise
         except Failure as failure:
             status, kind, body = failure.status, "application/json", error(failure)
+        except runs.Locked as failure:
+            status, kind, body = 403, "application/json", error(failure)
         except review.NotFound as failure:
             status, kind, body = 404, "application/json", error(failure)
         except review.Malformed as failure:
@@ -131,10 +133,13 @@ class Handler(BaseHTTPRequestHandler):
             case "GET", ["api", "reviews", repo, number, "runtimes"]:
                 return reply(runs.runtimes(repo, review_number(number)))
             case "POST", ["api", "reviews", repo, number, "runs"]:
+                runs.RUNS.admit(self.headers.get_all(runs.KEY_HEADER))
                 return reply(runs.start(repo, review_number(number), json_object(data)))
             case "GET", ["api", "runs", run]:
+                runs.RUNS.admit(self.headers.get_all(runs.KEY_HEADER))
                 return reply(runs.RUNS.get(run).view())
             case "DELETE", ["api", "runs", run]:
+                runs.RUNS.admit(self.headers.get_all(runs.KEY_HEADER))
                 return reply(runs.RUNS.get(run).stop())
             case "GET", ["api", "reviews", repo, number, "place"]:
                 return reply(review.place_view(repo, review_number(number), *place_query(url.query)))

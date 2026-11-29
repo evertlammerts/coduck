@@ -8,6 +8,7 @@ import itertools
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -23,6 +24,11 @@ from jsonschema.protocols import Validator
 
 import gitfixtures
 
+# How long a test waits for a server to end before it kills it: past the longest a server takes to stop its runs.
+STOPPING = 75
+# What systemd-run needs to reach the user's own service manager, read before the tests remove it from their
+# environment.
+USER_MANAGER = {name: os.environ[name] for name in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS") if name in os.environ}
 AGENT = "oracle-agent"
 REVIEWER = "Evert"
 CLIUSER = "redline.cliuser"
@@ -329,6 +335,7 @@ class Server:
         self.port = 0
         self.first_line = ""
         self.starts = 0
+        self.pids: list[int] = []
 
     def start(self) -> None:
         self.starts += 1
@@ -359,11 +366,14 @@ class Server:
         self.port = int(match.group(1))
 
     def stop(self) -> None:
+        """Asks the server to end, and kills it when it has not ended after a while longer than it may take to stop
+        its runs, each with the longest grace period a run has."""
         if self.proc is None or self.proc.poll() is not None:
             return
+        self.pids.append(self.proc.pid)
         os.killpg(self.proc.pid, signal.SIGTERM)
         try:
-            self.proc.wait(timeout=10)
+            self.proc.wait(timeout=STOPPING)
         except subprocess.TimeoutExpired:
             os.killpg(self.proc.pid, signal.SIGKILL)
             self.proc.wait()
@@ -383,8 +393,10 @@ class Server:
         *,
         host: object = None,
         write_header: bool = True,
+        headers: Mapping[str, str] | None = None,
     ) -> Response:
-        """Sends one request; host replaces the Host header, NO_HOST leaves it out."""
+        """Sends one request with the headers given besides its own; host replaces the Host header, NO_HOST leaves it
+        out."""
         data = b"" if body is None else json.dumps(body).encode()
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
         try:
@@ -393,6 +405,8 @@ class Server:
                 conn.putheader("Host", f"127.0.0.1:{self.port}" if host is None else str(host))
             if write_header:
                 conn.putheader("X-Redline", "1")
+            for name, value in (headers or {}).items():
+                conn.putheader(name, value)
             if body is not None:
                 conn.putheader("Content-Type", "application/json")
             conn.putheader("Content-Length", str(len(data)))
@@ -517,6 +531,31 @@ def start_server(tmp_path: Path):
     yield start
     for server in servers:
         server.stop()
+    left_behind(tmp_path, [pid for server in servers for pid in server.pids])
+
+
+def left_behind(folder: Path, servers: list[int]) -> None:
+    """Ends what a test's servers and their runs left, as when a test failed before a run ended: every process whose
+    working folder is in the test's folder, with its process group unless that is the tests' own, and the scopes the
+    servers made for their runs."""
+    own = os.getpgid(0)
+    for entry in Path("/proc").iterdir():
+        try:
+            pid = int(entry.name)
+            working = Path(os.readlink(entry / "cwd"))
+        except (ValueError, OSError):
+            continue
+        if pid != os.getpid() and working.is_relative_to(folder):
+            try:
+                group = os.getpgid(pid)
+                os.killpg(group, signal.SIGKILL) if group != own else os.kill(pid, signal.SIGKILL)
+            except OSError:
+                pass
+    systemctl = shutil.which("systemctl")
+    if systemctl and servers and "XDG_RUNTIME_DIR" in USER_MANAGER:
+        units = [f"redline-run-{pid}-*" for pid in servers]
+        for action in (["kill", "-s", "SIGKILL"], ["reset-failed"]):
+            subprocess.run([systemctl, "-" * 2 + "user", *action, *units], env=os.environ | USER_MANAGER, capture_output=True, timeout=30, check=False)
 
 
 @pytest.fixture

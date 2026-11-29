@@ -651,6 +651,10 @@ under; each exits 1. Each write is one commit named `note`. See [Notes](#notes) 
   its skills from: `redline skill > <folder>/redline/SKILL.md`.
 - `redline version` prints the version of redline that is installed, as `redline X.Y.Z`. Like `skill`, it reads
   no repo and no setting. Run from its source without an installed package, it is refused and says so.
+- `redline key` prints the key that every request about runs carries, for you to give the page the first time you
+  run a block in a browser. The server makes it when it first starts; before that, and when the key file is a
+  link, no plain file, or readable by other users, the command is refused and says why. It reads no repo and no
+  setting. It is yours alone: an agent never runs it.
 - `redline migrate` brings every review of every registered repo to the format this version reads; see
   [How a review is stored](#how-a-review-is-stored).
 
@@ -737,6 +741,16 @@ A `sql run` or `python run` block runs only when someone presses Run on it in th
 page or with a command, runs nothing, and no command runs a block. The server does the running, with the
 permissions of the user it runs as.
 
+Every request about runs, to start, read or stop one, carries the key: the header `X-Redline-Key` with what
+`redline key` prints, 64 hex digits of 32 random bytes that the server makes at its first start in `key` in the
+state folder, readable by the user alone. The page asks for it once in each browser, the first time someone runs a
+block there, and keeps it in the browser's storage. The guard of every other write, the `Host` header and
+`X-Redline: 1`, stops a page of another site; it stops no program on the machine, and running code is what any
+account on a shared machine, or an agent kept from the user's files but free to reach localhost, must not be able
+to make the server do for it. A request without the key, or with another, is refused with 403. A program that runs
+as the user can read the key as it can read anything of the user's; agents are told never to run `redline key` or
+start a run.
+
 ### What a block runs on
 
 The page offers what the server finds for the review. redline installs nothing and keeps no environment of its
@@ -774,10 +788,19 @@ requirements (PEP 723). uv keeps it in its cache, and fetches what its cache lac
 
 A run is one script: a block alone, or the blocks of one Markdown text that carry the same file name, in the order
 they stand. First it prepares, without a limit, since a build needs the machine's resources: a release or a
-specification is fetched through uv, and the branch's `.venv` imports duckdb once. Then the script runs:
+specification is fetched through uv, and the branch's `.venv` imports duckdb once. Before the script, redline asks
+a DuckDB program for its help, to learn whether it knows `-no-agent`; after it, where the run could not measure
+them, for its version, or the interpreter for its own. Each such question, like every step of preparing, is a
+process group that Cancel stops, and a question has 30 seconds. Then the script runs:
 
-- In a new folder of its own as its working directory, removed when the run ends. Folders that a server killed
-  meanwhile left behind are removed when the next server starts.
+- In a new folder of its own as its working directory, removed when the run ends. The folders of runs are in the
+  state folder, under `runs/`, which the server makes for the user alone, and not in the machine's shared temporary
+  folder, where another account could plant a link that the removal would follow into the user's own folders, and
+  where on some machines what a query writes would take memory. Each server keeps the folders of its runs in a
+  folder of its own beside a lock that it holds while it lives; when a server starts, it removes what no living
+  server holds and any link it finds there. When `runs/` cannot be made, or is no folder of the user's that nobody
+  else can enter, or the key cannot be had, runs are off: `runtimes` says why, every request about runs is refused
+  with that reason, and the review server serves all the same.
 - With a small environment: `HOME`, `PATH` and the locale `C.UTF-8`, and nothing else of the server's, so that no
   variable around the server changes what a program prints. DuckDB 2.0's command line program prints for an AI
   agent when it sees an agent's variables; it is also started with `-no-agent`, which a program that knows that
@@ -786,34 +809,58 @@ specification is fetched through uv, and the branch's `.venv` imports duckdb onc
   programs and reach the network. The limits guard a shared machine against accidents, not against a block
   written to do harm.
 - Within limits that hold for its whole process group: the time limit `redline.runseconds` (60 seconds), the
-  memory limit `redline.runmemory` (4G), and 64 KiB of output kept per part; the rest is counted and dropped, and
-  the output says how many bytes. Where systemd runs a manager for the user, the script runs in a scope of the
-  user's own (`systemd-run`) with that memory and four CPUs, from which DuckDB takes its own memory limit and
-  number of threads, and the end of a run stops the scope, which ends every process the script started, also one
-  that left its process group. Elsewhere the time and output limits hold, and DuckDB's own memory setting is the
-  limit. A program that crashes writes no core dump.
+  memory limit `redline.runmemory` (4G), 4 GB of what it writes into its folder, counted as the blocks allocated
+  to it, links not followed, and looked at twice a second, since DuckDB puts there what does not fit in its memory,
+  at most 256 processes and threads, and 64 KiB of output kept per part; the rest of the output is counted and
+  dropped, and the output says how many bytes. Where systemd runs a manager for the user, the script runs in a
+  scope of the user's own (`systemd-run`) with that memory, those processes and four CPUs, from which DuckDB takes
+  its own memory limit and number of threads. The end of a run kills whatever is left in the scope, also a process
+  that left its process group or ignores being asked to end, so a run always ends and gives its place back.
+  Elsewhere the time, disk and output limits hold, and DuckDB's own memory setting is the limit. A program that
+  crashes writes no core dump.
+- A run that a limit ended says which one in the part it stopped: `time limit 60 s`, `memory limit 4 GB`, when the
+  scope says the kernel killed it for its memory, or `disk limit 4 GB`; Cancel says `cancelled at 8 s`, the time
+  since the script started. Cancel and a limit ask the whole process group, and the scope, to end, and kill them
+  after a grace period of five seconds, thirty while a `.venv` builds, that holds until the last process of the
+  group has ended, not only the first. A program that closes its outputs is watched all the same until it ends.
 
 SQL runs in one process of the DuckDB program, with the parts as its input in order, as if they were typed one
-after the other. After each part redline adds a line that ends a statement the part left open and a line the
-program prints to tell the parts' outputs apart. A part that ends inside a string or a comment swallows those
-lines: redline parses no SQL, so what comes until the next such line it finds is shown under the first of those
-parts, and each part after it says that its output could not be told apart. The program goes on after an error,
-as it does with piped input, and its exit status is that of the whole input.
+after the other. After each part redline adds a line that ends a statement the part left open, and lines that have
+the program print a line of redline's own to tell the parts' outputs apart; only a whole line that is exactly that
+line counts, and the line break before it is redline's too. A part is given to the program once the program has
+printed the line of the part before; when the program waits for more input without having printed it, as when the
+part ends inside a string or a comment and so swallows the lines after it, redline gives it all the rest at once.
+redline parses no SQL: what comes until the next line of redline's it finds is shown under the first of the parts
+that swallowed theirs, and each part after it says that its output could not be told apart. A program that ends
+before it was given every part, as after `.quit`, `.exit N`, or an error after `.bail on`, ended in the part it
+was given last, and the parts after it say `not run, the program ended in part N`. The program goes on after an
+error, as it does with piped input, and its exit status is that of the whole input. Measuring first sets the
+program's output back to its standard output, so that a part that leaves `.output FILE` or `.once FILE` on never
+gets redline's own lines as its output. redline learns that the program waits for input from the kernel, in
+`/proc`; where the kernel does not say, every part is given at once, and a program that ends early cannot be told
+from a part that swallowed the lines after it.
 
 Python runs in a driver that ships with redline, in the interpreter of the `.venv` or of the specification's
-environment. The parts run in one namespace as one file: line numbers count through the file, tracebacks name the
-file (`<block>` for a block alone), a part that does not compile keeps the file from running, and an exception
+environment. The script is written into the run's folder under its file name, `block.py` for a block alone, and
+runs as the module `__main__` with `__file__` naming it, as `python FILE` would run it: a function defined in it
+can be pickled, `multiprocessing` can start processes from it, and tracebacks show its lines. The file is parsed
+once as a whole, so a syntax error anywhere keeps it from running; each part then runs the statements that start in
+it, compiled with the file's own `from __future__` imports, and line numbers count through the file. An exception
 that is not caught ends the file, so the parts after it are not run and say so. Each part's standard output and
-error go to a pipe of the part's own, so nothing is guessed.
+error go to a pipe of the part's own, so nothing is guessed: output goes under the part during which it is written,
+so a thread that part 1 started and that prints during part 2 prints under part 2, and what the program prints
+after its last part, at its exit and from its threads, goes under the last part that ran.
 
 After the last part the run measures what it ran on: for SQL `PRAGMA version` and the extensions loaded beyond
 the built in ones, for Python the interpreter's version, duckdb's version and source id when the script loaded it,
 and the packages the script loaded. Where the script swallowed the measuring lines or ended before them, the
-program's own `-version`, or the interpreter's version, stands in.
+program's own `-version`, or the interpreter's version, stands in. A failure while measuring is the run's `error`
+and leaves the parts' outputs and headers as they were.
 
-At most two runs go at once; a third is refused. A run lives in the server's memory and nowhere else: nothing of
-it is written to git or to the state folder, and a server that restarts forgets it. The page can read a run that
-ended for ten minutes. A server that stops, on Ctrl-C or when its service stops, first stops every run it has.
+At most two runs go at once; a third is refused, and so is a run while the server stops. A run lives in the
+server's memory and nowhere else: nothing of it is written to git, and nothing of it outlasts it; a server that
+restarts forgets it. The server keeps the last twenty runs that ended for the page to read. A server that stops, on
+Ctrl-C or when its service stops, first stops every run it has.
 
 ## Settings
 
@@ -895,15 +942,17 @@ into a review of the new format.
 ## Where things are kept
 
 - **In the repo**: each review is the ref `refs/redline/<number>`. Its commits hold the description, one log of
-  events per thread, the pending edits, the notes and the run specifications; each commit carries the name of whoever acted as its author,
-  and records the branch head and merge base it covered. Refs outside `refs/heads` are not pushed or fetched unless
+  events per thread, the pending edits, the notes and the run specifications; each commit carries the name of
+  whoever acted as its author, and records the branch head and merge base it covered. Refs outside `refs/heads` are not pushed or fetched unless
   asked for, so reviews stay out of ordinary pushes.
 - **On the server's disk**, under `~/.local/state/redline/`, or `$XDG_STATE_HOME/redline/` when that is set: the
-  list of registered repos (`repos`) and the reviewer's drafts (`drafts/`).
-- **In the browser**: the comment mode, and what the browser last showed of each review.
-- **In the server's memory**: the runs of code blocks, which a restart forgets. While a run goes, its folder is
-  under the temporary folder (`$TMPDIR`, or else `/tmp`), in `redline-runs-<uid>/`, in the folder of the server
-  that runs it.
+  list of registered repos (`repos`), the reviewer's drafts (`drafts/`), the key that running code needs (`key`),
+  and the folders of runs (`runs/`), each server's in a folder of its own with its lock beside it, which hold a
+  run's folder while it goes.
+- **In the browser**: the comment mode, what the browser last showed of each review, and the key, once the page
+  asked for it.
+- **In the server's memory**: the runs of code blocks, the last twenty of which that ended it keeps; a restart
+  forgets them.
 
 The server keeps no database, log or queue. The page and `redline wait` read the review refs, so a restart or an
 upgrade loses nothing but the runs that were going.
@@ -915,7 +964,8 @@ opening a review. The server listens on 127.0.0.1 only, refuses a request whose 
 localhost or 127.0.0.1 with its own port, and refuses a write without the header `X-Redline: 1`, so that a page
 of another site in the same browser cannot reach it. For that reason a port forward from another machine must use
 the same port number on both ends. It starts programs only to run a code block that someone asked for in the page,
-and reaches the network only through uv, while such a run prepares; see [Running code blocks](#running-code-blocks).
+with the key that `redline key` prints, and reaches the network only through uv, while such a run prepares; see
+[Running code blocks](#running-code-blocks).
 
 [deploy/install.md](deploy/install.md) has the steps for running the server as a user service, upgrading it, and
 setting the names.
@@ -925,7 +975,9 @@ setting the names.
 The page reads and writes through a JSON API under `/api/`, behind the guard above: every request names this
 server in its `Host` header, and every request but a GET carries `X-Redline: 1`. A refused request is answered with
 `{"error": REASON}` and 400 for a malformed request, 404 for what is not there and 409 for what redline refuses.
-These are the routes of run specifications and runs:
+These are the routes of run specifications and runs. The three routes about runs, to start, read and stop one,
+also carry `X-Redline-Key`, the key that `redline key` prints, and are refused with 403 without it or with another,
+in words that say how to get it, and with 409 and the reason while runs are off; the others need no key:
 
 - `POST /api/reviews/REPO/N/specs` with `{"name", "python", "requirements"}` makes a run specification and answers
   `{"version", "spec"}`, the review's new version and the specification's id. `PUT /api/reviews/REPO/N/specs/ID`
@@ -944,6 +996,9 @@ These are the routes of run specifications and runs:
     Python versions uv has, each with `version` and `implementation`, empty without uv; and `specs`, as in the
     review's data.
 
+  - `off`: null while runs can go, else the reason they are off, such as a folder of runs that is a link or that
+    other users can enter, or a key that others can read. Every request about runs is then refused with it.
+
   It starts no program but uv, which it asks with the network off which Pythons it has.
 - `POST /api/reviews/REPO/N/runs` asks for a run with `{"kind", "file", "parts", "on"}`, and answers at once with
   `{"run": ID}`:
@@ -955,31 +1010,36 @@ These are the routes of run specifications and runs:
     `{"source": "venv"}` or `{"source": "spec", "spec": ID}`.
 
   It refuses with 404 a program, build, `.venv` or specification that is not there, and with 409 a release or a
-  specification while `uv` is not on the path, a limit that its setting does not give, and a third run.
+  specification while `uv` is not on the path, a limit that its setting does not give, a third run, a run while the
+  server stops, and every run while runs are off.
 - `GET /api/runs/ID` answers the run as it is now:
   - `phase`: `preparing`, `running` or `done`. While it prepares, `preparing` says `fetching` (through uv) or
     `building` (the `.venv`'s first import), and `prepareText` holds the last 64 KiB of what that printed.
   - `stopping`: whether a stop was asked and the run has not ended; `seconds`: how long it has run, or ran, from
     the start of its script, null before.
   - `outcome`, once done: `finished`, when the script ended by itself, with any exit status; `stopped`, by Cancel or
-    the time limit, also while it prepared; `failed`, when it could not prepare or start, with the reason in
-    `error`.
+    a limit, also while it prepared; `failed`, when it could not prepare, start or be watched, as when something
+    wrote to the driver's own pipe, with the reason in `error`. A finished run whose measuring failed says so in
+    `error` too.
   - `limits`: `seconds`, `memory` as its setting gives it, and `scope`, whether a scope holds them.
   - `configuration`: what the run measured, as the header fields below.
   - `parts`, one for each part, in order: `text`, what it printed so far; `dropped`, how many bytes the output limit
     dropped; `done`; `ran`, whether it started; `joined`, the number of the part whose text holds its output when
     the two could not be told apart, or null; and `header` once the run is done, else null.
-- `DELETE /api/runs/ID` stops a run: its whole process group is asked to end, and is killed when it has not ended
-  five seconds later, thirty while the `.venv`'s import builds. It answers as `GET` does, at once, and changes
-  nothing of a run that ended.
+- `DELETE /api/runs/ID` stops a run: its whole process group and its scope are asked to end, and are killed when
+  the group has not ended five seconds later, thirty while the `.venv`'s import builds. It answers as `GET` does,
+  at once, and changes nothing of a run that ended. A run the server no longer keeps, past the last twenty that
+  ended, answers 404.
 
 A part's `header` holds the header fields of its output block, each only where it applies, for the page to write
 the block from: `duckdb`, the version and source id, as `2.0.1 (8d78114e90)`; `python`, the interpreter's version;
 `packages`, as `pandas 2.2.3, numpy 2.1.0`; `extensions`, as `httpfs v1.5.6, spatial`; `exit`, the exit status
 when it is not 0, or `killed by SIGKILL` when a signal ended the program; and `stopped`, as `time limit 60 s`,
-`cancelled at 8 s`, or why the part did not run: `not run, part 2 raised ValueError`, `not run, part 2 does not
-compile`, `not run, the program ended in part 2`, `not run, the time limit stopped part 2`, `not run, cancelled in
-part 2` or `not run, cancelled while preparing`. A program's exit status goes on the part during which it ended,
+`memory limit 4 GB`, `disk limit 4 GB`, `cancelled at 8 s`, or why the part did not run: `not run, part 2 raised
+ValueError`, `not run, part 2 does not compile`, `not run, the program ended in part 2`, `not run, the time limit
+stopped part 2`, `not run, the memory limit stopped part 2`, `not run, the disk limit stopped part 2`, `not run,
+cancelled in part 2` or `not run, cancelled while preparing`. A limit or a Cancel that came after the last part
+ended says so in the last part's `stopped`. A program's exit status goes on the part during which it ended,
 the last part when it ended after them all. Once the run is done, the `text` of a part that dropped output ends
 with a line that says how many bytes, and the `text` of a part whose output could not be told apart is a line that
 names the part whose text holds it; both lines are in square brackets.

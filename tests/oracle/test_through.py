@@ -287,6 +287,7 @@ def test_only_messages_can_be_posted_for_the_reviewer(repo, redline, server, not
         "serve": (repo.worktree, ("-p", "0")),
         "skill": (repo.worktree, ()),
         "version": (repo.worktree, ()),
+        "key": (repo.worktree, ()),
     }
     (commands,) = [action.choices for action in cli.parser()._actions if isinstance(action, argparse._SubParsersAction)]
     refs_before = g.refs(repo.root)

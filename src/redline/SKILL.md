@@ -83,7 +83,8 @@ NAME show` before you replace it with `redline -n NAME describe FILE`.
    reads standard input. It returns as soon as someone writing under a name other than yours, the reviewer or
    another session, has added something after that version (a message, a resolve, an edit, a new description, a
    change of base or of project, the ready signal), or anyone has marked the review done, prints what arrived, and
-   exits 0. A note and a migration of the review are no news. Because it counts from the version `show` printed,
+   exits 0. A note, a run specification and a migration of the review are no news. Because it counts from the
+   version `show` printed,
    nothing that arrived while you acted is missed. Then go back to step 1.
 
 Without `-t`, `wait` has no time limit: leave it running for as long as the reviewer takes, and do not poll `show`
@@ -254,6 +255,9 @@ asks. Done takes no note: where the work landed goes into a note, in which the p
   says where it went, and the review is marked done when the reviewer asks.
 - Mark the review done, unless the reviewer asks you to.
 - Run `redline push`, which sends a repo's reviews to an archive, unless you are asked to.
+- Run `redline key`, or start, read or stop a run of a code block. The key it prints lets whoever holds it run code
+  as the user, and it is the reviewer's, for the page alone. A run happens only when the reviewer presses Run in the
+  page.
 
 ## Other commands
 

@@ -3,7 +3,7 @@
 import gitfixtures as g
 
 NEW = "tasks/notes.md"
-NEW_TEXT = "# Notes\n\nA file that Evert added.\n"
+NEW_TEXT = "# Notes\n\nA file that Eva added.\n"
 
 
 def edits_of(server, repo, path: str) -> list[dict]:
@@ -11,7 +11,7 @@ def edits_of(server, repo, path: str) -> list[dict]:
 
 
 def pending_edit(server, repo, path: str, text: str | None, **fields) -> str:
-    """Has Evert edit, add or remove a file of the branch in direct mode and returns the edit's id."""
+    """Has Eva edit, add or remove a file of the branch in direct mode and returns the edit's id."""
     made = server.act_ok(repo.name, 1, "direct", "edit", path=path, commit=g.head(repo.worktree), text=text, **fields)
     return made.json["edit"]
 
@@ -232,7 +232,7 @@ def test_edit_built_on_a_pulled_edit_waits_for_its_commit(repo, coduck, server, 
     assert g.rev_parse(repo.root, "refs/coduck/1") == before
     assert len(server.drafts(repo.name)) == 1
 
-    committed = g.commit_staged(repo.worktree, "[Evert] Say status 1")
+    committed = g.commit_staged(repo.worktree, "[Eva] Say status 1")
     posted = server.post_all(repo.name, 1, "comment")
 
     assert posted.ok, posted.body
@@ -255,7 +255,7 @@ def test_draft_built_on_a_pulled_edit_can_take_it_back_whole(repo, coduck, serve
     drafted = server.act_ok(repo.name, 1, "scratch", "edit", path="doc.md", commit=head, text=first_text + "\nMore.\n", replaces=[first])
     (draft,) = server.drafts(repo.name)
     coduck.ok(repo.worktree, "pull")
-    g.commit_staged(repo.worktree, "[Evert] Say status 1")
+    g.commit_staged(repo.worktree, "[Eva] Say status 1")
 
     changed = server.put(f"/api/reviews/{repo.name}/1/drafts/{draft['id']}", {"kind": "edit", "path": "doc.md", "commit": head, "text": g.DOC_ON_BRANCH, "replaces": [first]})
     without_a_pulled_edit = server.act(repo.name, 1, "scratch", "edit", path="notes.txt", commit=head, text=g.NOTES_ON_BRANCH)
@@ -276,7 +276,7 @@ def test_edit_built_on_a_pulled_edit_is_refused_when_the_branch_holds_the_file_o
     first = pending_edit(server, repo, "doc.md", first_text)
     second = pending_edit(server, repo, "doc.md", second_text, replaces=[first])
     coduck.ok(repo.worktree, "pull")
-    g.commit_staged(repo.worktree, "[Evert] Say status 1, in a worktree of its own")
+    g.commit_staged(repo.worktree, "[Eva] Say status 1, in a worktree of its own")
 
     on_a_replaced_edit = server.act(repo.name, 1, "direct", "edit", path="doc.md", commit=head, text=on_the_first, replaces=[first])
     g.commit_files(repo.worktree, {"doc.md": second_text + "\nThe agent went on.\n"}, "Go on")
@@ -426,7 +426,7 @@ def test_a_taken_edit_is_current_until_the_branch_holds_it(repo, coduck, server,
     assert (taken["state"], taken["current"]) == ("taken", True)
     assert (already["id"], already["state"], already["current"]) == (held, "taken", False)
 
-    g.commit_staged(repo.worktree, "[Evert] Say status 1")
+    g.commit_staged(repo.worktree, "[Eva] Say status 1")
 
     assert edits_of(server, repo, "doc.md")[0]["current"] is False
 

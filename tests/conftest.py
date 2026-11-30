@@ -30,7 +30,7 @@ STOPPING = 75
 # environment.
 USER_MANAGER = {name: os.environ[name] for name in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS") if name in os.environ}
 AGENT = "oracle-agent"
-REVIEWER = "Evert"
+REVIEWER = "Eva"
 CLIUSER = "coduck.cliuser"
 WEBUSER = "coduck.webuser"
 NAMES = {CLIUSER: AGENT, WEBUSER: REVIEWER}

@@ -508,7 +508,7 @@ def test_page_shows_waiting_changes_on_the_tab(page, planned, coduck, server):
     expect(page.locator(f'[data-cd=epic][data-path="{EPIC_PATH}"] > header [data-cd=waiting]')).to_have_count(0)
 
     coduck.ok(planned.worktree, "pull")
-    g.commit_staged(planned.worktree, "[Evert] Complete two")
+    g.commit_staged(planned.worktree, "[Eva] Complete two")
 
     expect(item(page, TWO).locator("[data-cd=waiting]")).to_have_count(0)
     expect(pill(page, TWO)).to_have_attribute("data-state", "complete")
@@ -788,7 +788,7 @@ def test_page_marks_an_edit_that_was_pulled_and_not_committed(page, planned, cod
     expect(item(page, TWO).locator('[data-cd=waiting][data-waits="commit"]')).to_be_visible()
     expect(pill(page, TWO)).to_have_attribute("data-state", "complete")
 
-    g.commit_staged(planned.worktree, "[Evert] Complete two")
+    g.commit_staged(planned.worktree, "[Eva] Complete two")
 
     expect(item(page, TWO).locator("[data-cd=waiting]")).to_have_count(0)
     expect(pill(page, TWO)).to_have_attribute("data-state", "complete")
@@ -1185,7 +1185,7 @@ def test_page_says_why_a_draft_built_on_a_pulled_edit_is_not_posted(page, planne
     assert posted.status == 409 and "the branch does not hold yet" in posted.json["error"]
 
     g.git(planned.worktree, "add", TWO)
-    g.commit_staged(planned.worktree, "[Evert] Pause two")
+    g.commit_staged(planned.worktree, "[Eva] Pause two")
     expect(item(page, TWO).locator('[data-cd=waiting][data-waits="commit"]')).to_have_count(0)
     choose_state(page, TWO, "complete")
 
@@ -1205,7 +1205,7 @@ def test_page_posts_a_draft_built_on_a_pulled_edit_once_it_is_committed(page, pl
     until(lambda: [d for d in server.drafts(planned.name) if d["kind"] == "edit"])
     coduck.ok(planned.worktree, "pull")
     g.git(planned.worktree, "add", TWO)
-    g.commit_staged(planned.worktree, "[Evert] Pause two")
+    g.commit_staged(planned.worktree, "[Eva] Pause two")
     expect(item(page, TWO).locator('[data-cd=waiting][data-waits="commit"]')).to_have_count(0)
 
     posted = server.post_all(planned.name, 1, "comment")

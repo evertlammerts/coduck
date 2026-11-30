@@ -82,7 +82,7 @@ def test_post_all_writes_drafts_summary_and_verdict_in_one_commit(repo, coduck, 
     to_reply = server.new_thread(repo.name, 1, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status.")
     to_resolve = server.new_thread(repo.name, 1, path="calc.py", side="new", lines=(2, 2), commit=head, body="Why not use sum?")
     edited = g.CALC_ON_BRANCH.replace("return a + b", "return sum((a, b))")
-    described = g.DESCRIPTION + "\nThe description as Evert wrote it.\n"
+    described = g.DESCRIPTION + "\nThe description as Eva wrote it.\n"
     server.act_ok(repo.name, 1, "scratch", "thread", anchor=Server.anchor("calc.py", "new", (13, 13), head), body=SUGGESTION)
     server.act_ok(repo.name, 1, "scratch", "reply", thread=to_reply, body="Status 1 would do.")
     server.act_ok(repo.name, 1, "scratch", "reply", thread="conversation", body="Nearly there.")
@@ -158,7 +158,7 @@ def test_direct_mode_writes_each_action_at_once(repo, coduck, server, note):
     coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     head = g.head(repo.worktree)
     edited = g.NOTES_ON_BRANCH + "epsilon\n"
-    described = g.DESCRIPTION + "\nThe description as Evert wrote it.\n"
+    described = g.DESCRIPTION + "\nThe description as Eva wrote it.\n"
 
     def one_commit(kind: str, **fields) -> g.ReviewTree:
         before = g.rev_parse(repo.root, "refs/coduck/1")

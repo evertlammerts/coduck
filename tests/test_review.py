@@ -346,7 +346,7 @@ def test_command_refuses_the_reviewer_name_in_any_case_and_a_description_that_is
     latin = tmp_path / "latin.md"
     latin.write_bytes("# Café\n".encode("latin-1"))
 
-    as_reviewer = coduck(repo.worktree, "open", note(g.DESCRIPTION), env=git_config(NAMES | {CLIUSER: "evert"}))
+    as_reviewer = coduck(repo.worktree, "open", note(g.DESCRIPTION), env=git_config(NAMES | {CLIUSER: "eva"}))
     not_utf8 = coduck(repo.worktree, "open", latin)
 
     assert (as_reviewer.status, not_utf8.status) == (1, 1)

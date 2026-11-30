@@ -17,7 +17,7 @@ def test_skill_prints_the_skill_that_ships_with_the_command(coduck, tmp_path):
 
 
 def test_skill_reads_no_repo_and_no_names(coduck, tmp_path):
-    equal_names = git_config({CLIUSER: "Evert", WEBUSER: "evert"})
+    equal_names = git_config({CLIUSER: "Eva", WEBUSER: "eva"})
 
     refused = coduck(tmp_path, "register", env=equal_names)
     printed = coduck(tmp_path, "skill", env=equal_names)

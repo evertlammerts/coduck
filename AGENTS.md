@@ -117,7 +117,7 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
     `threads.css`, `dialogs.css`, `list.css`, `tasks.css`, `runs.css`. A new stylesheet must be linked, and where
     it stands in that order decides which rule wins.
 - `src/coduck/SKILL.md`: the skill for agents, shipped in the package.
-- `deploy/`: the user service, the install and upgrade steps, and the lines of the hourly backup.
+- `deploy/`: the user service, the install and upgrade steps, and the backup script.
 - `tests/oracle/`: the tests that state the behavior CoDuck must have, one file per group of rules. `tests/`:
   tests of the implementation. `tests/gitfixtures.py` builds the temporary repos. `tests/taskcases.py` is the
   table of header and task cases.
@@ -125,14 +125,14 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
 ## The specification
 
 The tests in `tests/oracle/` are the specification. Changing what one of them expects is a change of design:
-propose it to Evert, and do not make it to get a test to pass. When the work meets a case that no test decides,
-stop and bring it to him with a recommendation.
+propose it to the maintainer, and do not make it to get a test to pass. When the work meets a case that no test
+decides, stop and bring it to the maintainer with a recommendation.
 
-Docstrings cite rules by number, such as "Rule 5". The rules are in `plan.md`, which Evert keeps untracked in his
-checkout; when it is there, read the rule and the tests it names before you change the code under it. `plan.md`
-also holds the history of the design, and parts of it no longer hold: CoDuck no longer merges, for one. Where it
-differs from the code and the tests in `tests/oracle/`, the code and the tests hold, and the difference goes to
-Evert.
+Docstrings cite rules by number, such as "Rule 5". The rules are in `plan.md`, the maintainer's untracked notes on
+the design, present in some checkouts; when it is there, read the rule and the tests it names before you change the
+code under it. `plan.md` also holds the history of the design, and parts of it no longer hold: CoDuck no longer
+merges, for one. Where it differs from the code and the tests in `tests/oracle/`, the code and the tests hold, and
+the difference goes to the maintainer.
 
 ## Checks
 
@@ -159,8 +159,8 @@ writes an invalid review on purpose opts out by name, in `INVALID_ON_PURPOSE` in
 The tests run in a home and a state folder of their own. When you try CoDuck by hand, do the same: set
 `XDG_STATE_HOME` to a scratch folder, work in a scratch repo, and run the checkout's own command there by its full
 path, `<checkout>/.venv/bin/coduck`, which `uv sync` makes; start the server with its `serve -p 0`. A bare
-`coduck` is the installed release, not this checkout, and so is the live server on port 8090. Without the scratch
-state folder, a command registers its repo with the live server's list.
+`coduck` is the installed release, not this checkout, and so is a server that runs as the service. Without the
+scratch state folder, a command registers its repo with that server's list.
 
 ## Rules on text and form
 
@@ -227,12 +227,12 @@ Tests enforce these, except where a line says otherwise.
 ## Releasing
 
 The live server runs a release installed from a tag, never this checkout. A release sets `version` in
-`pyproject.toml`, tags that commit with a message (`git tag -m "coduck 0.15.0" v0.15.0`; tags are signed, and a tag
+`pyproject.toml`, tags that commit with a message (`git tag -m "coduck 0.15.0" v0.15.0`; where git signs tags, a tag
 without a message fails), stops the service, installs from the tag, runs `coduck migrate`, starts the service, and
 refreshes the copy of the skill that agents read with `coduck skill`. The service is stopped first so that no
 server of the older version writes into a review of the new format. The steps are in `deploy/install.md`; update the
 version numbers in its examples and in the quickstart of `README.md`. Committing, tagging, pushing and installing
-each need Evert's word.
+each need the maintainer's word.
 
 Pushing a release tag publishes: the workflow `.github/workflows/publish.yml` builds the package from a pushed tag
 `vX.Y.Z` and uploads it to PyPI as `coduck`, by trusted publishing, with no token stored anywhere. It refuses a tag

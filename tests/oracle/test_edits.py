@@ -9,7 +9,7 @@ TROUBLESHOOTING = (21, 22)
 
 
 def pending_edit(server, repo, path: str, text: str) -> str:
-    """Has Evert edit a file of the branch in direct mode and returns the edit's id."""
+    """Has Eva edit a file of the branch in direct mode and returns the edit's id."""
     head = g.head(repo.worktree)
     server.act_ok(repo.name, 1, "direct", "edit", path=path, commit=head, text=text)
     (edit,) = [e["id"] for e in server.review(repo.name, 1)["edits"] if e["path"] == path and e["state"] == "pending"]
@@ -19,8 +19,8 @@ def pending_edit(server, repo, path: str, text: str) -> str:
 def test_description_edit_takes_effect_when_it_reaches_git(repo, coduck, server, note):
     coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     branch_before = g.rev_parse(repo.root, "feature")
-    drafted = g.DESCRIPTION + "\nA paragraph Evert drafted.\n"
-    direct = g.DESCRIPTION + "\nA paragraph Evert wrote at once.\n"
+    drafted = g.DESCRIPTION + "\nA paragraph Eva drafted.\n"
+    direct = g.DESCRIPTION + "\nA paragraph Eva wrote at once.\n"
 
     scratch = server.act(repo.name, 1, "scratch", "describe", text=drafted)
 
@@ -35,7 +35,7 @@ def test_description_edit_takes_effect_when_it_reaches_git(repo, coduck, server,
     assert server.review(repo.name, 1)["description"] == drafted
     shown = coduck(repo.worktree, "show")
     assert shown.status == 0, shown.err
-    assert "A paragraph Evert drafted." in shown.out
+    assert "A paragraph Eva drafted." in shown.out
 
     before_direct = g.rev_parse(repo.root, "refs/coduck/1")
     written = server.act(repo.name, 1, "direct", "describe", text=direct)

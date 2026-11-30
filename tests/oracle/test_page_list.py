@@ -499,7 +499,7 @@ def test_badge_counts_what_is_new(repo, coduck, server, start_server, note, page
 
     expect(badge).to_have_attribute("data-count", "2")
 
-    # A server that leaves the command user to each repo's configuration, where the other repo names Evert.
+    # A server that leaves the command user to each repo's configuration, where the other repo names Eva.
     g.git(other.root, "config", "coduck.cliuser", REVIEWER)
     names_from_repos = start_server(git_config({WEBUSER: REVIEWER}))
     page.goto(names_from_repos.url("/r/other/1"))
@@ -1036,7 +1036,7 @@ def test_unread_counts_survive_failed_news(repo, coduck, start_server, note, pag
     second = g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add second")
     coduck.ok(second, "open", note("# Add second\n"))
     coduck.ok(other.worktree, "open", note("# Change the other repo\n"))
-    # A server that leaves the command user to each repo's configuration, where the other repo names Evert.
+    # A server that leaves the command user to each repo's configuration, where the other repo names Eva.
     g.git(other.root, "config", "coduck.cliuser", REVIEWER)
     server = start_server(git_config({WEBUSER: REVIEWER}))
     demo_news, other_news = f"/api/reviews/{repo.name}/1/news", "/api/reviews/other/1/news"

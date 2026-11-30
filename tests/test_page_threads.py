@@ -310,9 +310,9 @@ def test_a_refresh_keeps_a_textarea_scrolled_where_it_was(repo, coduck, note, se
     before = composer.evaluate("(ta) => ta.scrollTop")
     assert before == 300
 
-    coduck.ok(repo.worktree, "reply", "conversation", note("A reply while Evert types."))
+    coduck.ok(repo.worktree, "reply", "conversation", note("A reply while Eva types."))
 
-    expect(page.locator(".timeline")).to_contain_text("A reply while Evert types.")
+    expect(page.locator(".timeline")).to_contain_text("A reply while Eva types.")
     assert page.locator('textarea[data-key="conv"]').evaluate("(ta) => ta.scrollTop") == before
 
 

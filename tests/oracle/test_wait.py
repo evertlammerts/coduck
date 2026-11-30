@@ -13,13 +13,13 @@ def test_wait_returns_at_once_on_news_after_the_given_version(repo, coduck, serv
     before = coduck.version(repo.worktree)
     shown = coduck(repo.worktree, "show", "-j")
     assert before == g.rev_parse(repo.root, "refs/coduck/1")
-    server.act_ok(repo.name, 1, "direct", "reply", thread="conversation", body="Evert answered before the agent waited.")
+    server.act_ok(repo.name, 1, "direct", "reply", thread="conversation", body="Eva answered before the agent waited.")
 
     news = coduck(repo.worktree, "wait", "-s", before, "-t", "1")
 
     assert json.loads(shown.out)["version"] == before
     assert news.status == 0, news.err
-    assert "Evert answered before the agent waited." in news.out
+    assert "Eva answered before the agent waited." in news.out
 
     after = coduck.version(repo.worktree)
     nothing_new = coduck(repo.worktree, "wait", "-s", after, "-t", "1")
@@ -28,19 +28,19 @@ def test_wait_returns_at_once_on_news_after_the_given_version(repo, coduck, serv
     assert after == g.rev_parse(repo.root, "refs/coduck/1") != before
     assert nothing_new.status == 1, nothing_new.err
     assert from_own_last.status == 0, from_own_last.err
-    assert "Evert answered before the agent waited." in from_own_last.out
+    assert "Eva answered before the agent waited." in from_own_last.out
 
 
-def test_wait_returns_on_evert_reply(repo, coduck, server, note):
+def test_wait_returns_on_the_reviewers_reply(repo, coduck, server, note):
     coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     version = coduck.version(repo.worktree)
     waiting = coduck.spawn(repo.worktree, "wait", "-s", version, "-t", "30")
 
-    server.act_ok(repo.name, 1, "direct", "reply", thread="conversation", body="Evert has a question.")
+    server.act_ok(repo.name, 1, "direct", "reply", thread="conversation", body="Eva has a question.")
     woke = coduck.finish(waiting, timeout=20)
 
     assert woke.status == 0, woke.err
-    assert "Evert has a question." in woke.out
+    assert "Eva has a question." in woke.out
 
 
 def test_wait_returns_on_a_pending_edit(repo, coduck, server, note):

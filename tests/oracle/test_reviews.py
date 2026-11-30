@@ -122,16 +122,16 @@ def test_thread_ids_are_eight_hex_digits(repo, coduck, server, note):
     coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     head = g.head(repo.worktree)
 
-    evert = server.new_thread(repo.name, 1, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status.")
+    eva = server.new_thread(repo.name, 1, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status.")
     coduck.ok(repo.worktree, "comment", "calc.py:13", note("Should mean refuse an empty list?"))
     coduck.ok(repo.worktree, "reply", "conversation", note("Ready for review."))
 
     review = g.read_review(repo.root, 1)
     agent = review.thread_with("Should mean refuse an empty list?")
-    assert re.fullmatch(r"[0-9a-f]{8}", evert)
+    assert re.fullmatch(r"[0-9a-f]{8}", eva)
     assert re.fullmatch(r"[0-9a-f]{8}", agent)
-    assert evert != agent
-    assert {f"threads/{evert}.jsonl", f"threads/{agent}.jsonl", "threads/conversation.jsonl"} <= set(review.files)
+    assert eva != agent
+    assert {f"threads/{eva}.jsonl", f"threads/{agent}.jsonl", "threads/conversation.jsonl"} <= set(review.files)
     assert review.messages("conversation") == ["Ready for review."]
     assert "conversation" in {t["id"] for t in server.review(repo.name, 1)["threads"]}
 
@@ -140,22 +140,22 @@ def test_concurrent_replies_both_land(repo, coduck, server, note):
     coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     opened = g.rev_parse(repo.root, "refs/coduck/1")
     agent_bodies = [f"Agent reply {i}." for i in range(4)]
-    evert_bodies = [f"Evert reply {i}." for i in range(4)]
+    eva_bodies = [f"Eva reply {i}." for i in range(4)]
     agent_files = [note(body) for body in agent_bodies]
 
     procs = [coduck.spawn(repo.worktree, "reply", "conversation", path) for path in agent_files]
-    with ThreadPoolExecutor(len(evert_bodies)) as pool:
+    with ThreadPoolExecutor(len(eva_bodies)) as pool:
         responses = list(
-            pool.map(lambda body: server.act(repo.name, 1, "direct", "reply", thread="conversation", body=body), evert_bodies)
+            pool.map(lambda body: server.act(repo.name, 1, "direct", "reply", thread="conversation", body=body), eva_bodies)
         )
     results = [coduck.finish(proc, timeout=60) for proc in procs]
 
     assert [r.status for r in results] == [0, 0, 0, 0], [r.err for r in results]
     assert all(resp.ok for resp in responses), [resp.status for resp in responses]
     review = g.read_review(repo.root, 1)
-    assert sorted(review.messages("conversation")) == sorted(agent_bodies + evert_bodies)
+    assert sorted(review.messages("conversation")) == sorted(agent_bodies + eva_bodies)
     chain = g.history(repo.root, "refs/coduck/1")
-    assert len(chain) == 1 + len(agent_bodies) + len(evert_bodies)
+    assert len(chain) == 1 + len(agent_bodies) + len(eva_bodies)
     assert chain[-1] == opened
 
 
@@ -373,8 +373,8 @@ def test_events_and_commits_carry_the_author(repo, coduck, server, note):
     opened = g.commit_info(repo.root, "refs/coduck/1")
     coduck.ok(repo.worktree, "reply", "conversation", note("The agent writes first."))
     agent_reply = g.commit_info(repo.root, "refs/coduck/1")
-    server.act_ok(repo.name, 1, "direct", "reply", thread="conversation", body="Evert answers.")
-    evert_reply = g.commit_info(repo.root, "refs/coduck/1")
+    server.act_ok(repo.name, 1, "direct", "reply", thread="conversation", body="Eva answers.")
+    eva_reply = g.commit_info(repo.root, "refs/coduck/1")
     coduck.ok(repo.worktree, "comment", "calc.py:13", note("A question from the agent."))
     agent_comment = g.commit_info(repo.root, "refs/coduck/1")
 
@@ -382,17 +382,17 @@ def test_events_and_commits_carry_the_author(repo, coduck, server, note):
     assert review.review["author"] == AGENT
     assert [(e["author"], e["body"]) for e in review.threads["conversation"] if e["type"] == "message"] == [
         (AGENT, "The agent writes first."),
-        (REVIEWER, "Evert answers."),
+        (REVIEWER, "Eva answers."),
     ]
     comment = review.thread_with("A question from the agent.")
     assert {e["author"] for e in review.threads[comment]} == {AGENT}
     for events in review.threads.values():
         for event in events:
             datetime.fromisoformat(event["at"])
-    writers = [(c.author_name, c.author_email, c.committer_name) for c in (opened, agent_reply, evert_reply, agent_comment)]
+    writers = [(c.author_name, c.author_email, c.committer_name) for c in (opened, agent_reply, eva_reply, agent_comment)]
     assert writers == [(AGENT, "", AGENT), (AGENT, "", AGENT), (REVIEWER, "", REVIEWER), (AGENT, "", AGENT)]
     assert "open" in opened.message
-    assert "reply" in agent_reply.message and "reply" in evert_reply.message
+    assert "reply" in agent_reply.message and "reply" in eva_reply.message
 
 
 def test_describe_replaces_the_description(repo, coduck, note):

@@ -1,4 +1,4 @@
-"""Threads, their anchors, the actions that write them, Evert's drafts and Post all, and the agent's show, comment and wait."""
+"""Threads, their anchors, the actions that write them, Eva's drafts and Post all, and the agent's show, comment and wait."""
 
 import difflib
 import hashlib
@@ -234,7 +234,7 @@ def test_an_edit_needs_a_text_file_and_keeps_its_mode(repo, coduck, server, note
 
 def test_a_drafted_edit_reaches_git_only_at_post_all(repo, coduck, server, note):
     coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    text = g.NOTES_ON_BRANCH + "a line only Evert wrote\n"
+    text = g.NOTES_ON_BRANCH + "a line only Eva wrote\n"
     data = text.encode()
     blob = hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
 
@@ -260,7 +260,7 @@ def test_post_all_takes_a_verdict_and_writes_only_it_without_drafts(repo, coduck
     (verdict,) = g.read_review(repo.root, 1).threads["conversation"]
     assert {key: verdict[key] for key in ("type", "author", "verdict")} == {"type": "verdict", "author": REVIEWER, "verdict": "comment"}
     assert "summary" not in verdict
-    assert "post by Evert" in g.commit_info(repo.root, "refs/coduck/1").message
+    assert "post by Eva" in g.commit_info(repo.root, "refs/coduck/1").message
 
 
 def test_drafts_made_at_once_all_land_and_leave_only_the_drafts_file(repo, coduck, server, note, isolated):
@@ -288,7 +288,7 @@ def test_a_drafted_thread_says_where_its_lines_sit_now(repo, coduck, server, not
 
 
 def three_threads(repo, coduck, server, note) -> dict[str, str]:
-    """Review 1 with a thread Evert waits on, one the agent answered, one resolved, and a pending edit."""
+    """Review 1 with a thread Eva waits on, one the agent answered, one resolved, and a pending edit."""
     coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     head = g.head(repo.worktree)
     threads = {
@@ -315,7 +315,7 @@ def test_show_prints_the_description_threads_and_edits_and_ends_with_the_version
     assert f"thread {threads['resolved']} on notes.txt, line 4, resolved, now line 4" in shown
     assert "  | When the command fails, it says why on its error output" in shown
     assert f"  {AGENT} at " in shown and "    Because two numbers need no sum." in shown
-    assert "+epsilon" in shown and "of notes.txt by Evert" in shown
+    assert "+epsilon" in shown and "of notes.txt by Eva" in shown
     assert shown.rstrip("\n").rsplit("\n", 1)[-1] == f"version: {g.rev_parse(repo.root, 'refs/coduck/1')}"
 
 
@@ -387,12 +387,12 @@ def test_wait_prints_what_others_added_and_the_version_it_read(repo, coduck, ser
     coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     since = coduck.version(repo.worktree)
     coduck.ok(repo.worktree, "reply", "conversation", note("The agent's own words."))
-    server.act_ok(repo.name, 1, "direct", "describe", text="# A new title\n\nEvert's description.\n")
+    server.act_ok(repo.name, 1, "direct", "describe", text="# A new title\n\nEva's description.\n")
 
     woke = coduck(repo.worktree, "wait", "-s", since, "-t", "1")
 
     assert woke.status == 0, woke.err
-    assert "describe by Evert" in woke.out and "    Evert's description." in woke.out
+    assert "describe by Eva" in woke.out and "    Eva's description." in woke.out
     assert "The agent's own words." not in woke.out
     assert woke.out.rstrip("\n").rsplit("\n", 1)[-1] == f"version: {g.rev_parse(repo.root, 'refs/coduck/1')}"
 
@@ -627,7 +627,7 @@ def accepted(name: str) -> bool:
 
 
 def test_a_name_git_keeps_as_it_is_is_a_screen_name_of_either_setting(repo, coduck, start_server, note, tmp_path):
-    cliuser, webuser = "St. Agent.", "Mr. Evert."
+    cliuser, webuser = "St. Agent.", "Ms. Eva."
     coduck.ok(repo.worktree, "open", note(g.DESCRIPTION), env=git_config({CLIUSER: cliuser, WEBUSER: webuser}))
     server = start_server(git_config({CLIUSER: cliuser, WEBUSER: webuser}))
 

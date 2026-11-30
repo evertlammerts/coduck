@@ -495,7 +495,7 @@ which count what NAME wrote or posted as the caller's own and what any other nam
 name is the setting `coduck.cliuser`. NAME follows the rule of every name (see
 [Settings](#settings)) and must differ from the reviewer's name, ignoring case; both refusals exit 1 before
 anything is written. Every command that reads names checks NAME, also one that writes nothing, such as `show`;
-`skill`, `check`, `version`, `list` and `migrate` read no names and leave it unread.
+`skill`, `check`, `version`, `list` and `migrate` leave it unread.
 
 Give each session its own name, the one under which the reviewer and other sessions find it, and use it on every
 command of a review:
@@ -1120,8 +1120,8 @@ git config coduck.webuser Ada
 
 A name is one line that git stores as given: not empty, no `<` or `>`, and no white space, control character or
 one of `,:;"'\` at either end; a name that `-n` gives too. The two names must differ, ignoring case: the server and
-every command but `skill`, `check`, `version`, `key`, `list` and `migrate`, which read no names, refuse to run
-when they are equal, since one thread could then show the same name on both sides. For the same reason a command
+every command but `skill`, `check`, `version`, `key`, `list` and `migrate`, which read no names (`migrate` reads
+them for a review in format 1 alone), refuse to run when they are equal, since one thread could then show the same name on both sides. For the same reason a command
 refuses a name from `-n` that is the reviewer's.
 
 A review records the side of every write, so a change of `coduck.webuser` changes nothing in the reviews that
@@ -1147,9 +1147,9 @@ the name they were posted through as `through`.
 `review.json` holds `format`, the number of the form the review is stored in; a review without it is in format 1,
 everything written before version 0.9.0, format 2 what 0.9.0 and 0.10.0 wrote, and format 3 what 0.11.0 and 0.12.0
 wrote, which added the ready signal and notes, format 4 what 0.13.0 to 0.14.3 wrote, which added `through`, and
-format 5 what 0.15.0 wrote, which added run specifications. Through format 5 CoDuck was named redline, and a review
-was the ref `refs/redline/<number>`. This version writes and reads format 6, which is format 5 under the ref
-`refs/coduck/<number>`. The package ships a JSON Schema (draft 2020-12) for each format, under
+format 5 what the last version named redline wrote, which was never released and added run specifications. Through
+format 5 CoDuck was named redline, and a review was the ref `refs/redline/<number>`. This version writes and reads
+format 6, which is format 5 under the ref `refs/coduck/<number>`. The package ships a JSON Schema (draft 2020-12) for each format, under
 `coduck/schema/<format>/` in the installed package and `src/coduck/schema/` in its source: `review.schema.json` for
 `review.json`, `event.schema.json` for one line of a thread's log, `edit.schema.json` for the record of an edit,
 from format 3 `note.schema.json` for a note, and from format 5 `spec.schema.json` for a run specification. Format
@@ -1328,8 +1328,9 @@ the archive can hold reviews in an older format, which `coduck migrate` brings t
 back in a registered repo. A migrated review is a descendant of the one archived before, so its next push is a fast
 forward.
 
-Neither runs by itself: a scheduled script calls them. [deploy/install.md](deploy/install.md) describes the hourly
-backup used with CoDuck's own reviews, the archive, and how to restore.
+Neither runs by itself: a scheduled script calls them. [deploy/install.md](deploy/install.md) describes
+`deploy/backup.sh`, a script that does both for every registered repo and that a timer can run, the archive, and
+how to restore.
 
 Never configure a fetch that writes into `refs/coduck/` in a clone that opens reviews: with pruning on, such a
 fetch deletes every review the remote lacks.

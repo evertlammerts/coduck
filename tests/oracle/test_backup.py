@@ -1,4 +1,4 @@
-"""Rule 13: reviews are backed up, through `coduck bundle FILE`, the piece of the hourly backup that CoDuck owns."""
+"""Rule 13: reviews are backed up, through `coduck bundle FILE`, the piece of a backup that CoDuck owns."""
 
 import gitfixtures as g
 

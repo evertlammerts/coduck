@@ -448,9 +448,9 @@ def listed_state(server, repo, number: int = 1) -> tuple:
 
 def test_what_is_new_and_news_read_the_side_from_the_review(repo, coduck, start_server, note):
     g.restamp(repo.worktree, int(time.time()) - HOUR)
-    evert = start_server()
+    eva = start_server()
     coduck.ok(repo.worktree, "-n", "Bea", "open", note(g.DESCRIPTION))
-    tid = evert.new_thread(repo.name, 1, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=g.head(repo.worktree), body="Say which status.")
+    tid = eva.new_thread(repo.name, 1, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=g.head(repo.worktree), body="Say which status.")
     coduck.ok(repo.worktree, "-n", "Bea", "reply", tid, note("It exits with 1."))
     # A server whose web user has the name the agent wrote under.
     bea = start_server(git_config({CLIUSER: AGENT, WEBUSER: "Bea"}))
@@ -459,7 +459,7 @@ def test_what_is_new_and_news_read_the_side_from_the_review(repo, coduck, start_
         roles = [(e["author"], e["role"]) for e in server.thread(repo.name, 1, tid)["events"]]
         return listed_state(server, repo), news(server, repo), roles
 
-    assert read(evert) == read(bea) == (("needs-input", ["messages"]), {"commits": 1, "actions": 2}, [(REVIEWER, "reviewer"), (REVIEWER, "reviewer"), ("Bea", "agent")])
+    assert read(eva) == read(bea) == (("needs-input", ["messages"]), {"commits": 1, "actions": 2}, [(REVIEWER, "reviewer"), (REVIEWER, "reviewer"), ("Bea", "agent")])
 
 
 def test_a_changed_webuser_changes_nothing_in_an_existing_review(repo, coduck, repos_names_server, note):

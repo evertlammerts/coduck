@@ -56,10 +56,10 @@ def test_an_edit_of_a_markdown_file_is_a_pending_edit_on_its_card_and_in_the_tre
     head = g.head(repo.worktree)
     open_files(page, server, repo, "direct")
     expect(page.locator('[data-cd=file][data-path="calc.py"] [data-cd=edit-file]')).to_have_count(0)
-    edited = g.DOC_ON_BRANCH.replace(LAST_PARAGRAPH, "Evert's last words.")
+    edited = g.DOC_ON_BRANCH.replace(LAST_PARAGRAPH, "Eva's last words.")
 
     edit_doc(page, edited)
-    expect(page.locator("[data-cd=editor] .de-preview")).to_contain_text("Evert's last words.")
+    expect(page.locator("[data-cd=editor] .de-preview")).to_contain_text("Eva's last words.")
     page.locator("[data-cd=editor-save]").click()
 
     expect(page.locator("[data-cd=editor]")).to_have_count(0)
@@ -68,7 +68,7 @@ def test_an_edit_of_a_markdown_file_is_a_pending_edit_on_its_card_and_in_the_tre
     assert (review.edits[eid]["state"], review.edits[eid]["commit"]) == ("pending", head)
     assert g.apply_patch(repo.root, head, review.patches[eid], "doc.md") == edited
     pending = doc(page).locator(f'[data-cd=pending-edit][data-edit="{eid}"]')
-    expect(pending).to_contain_text("+Evert's last words.")
+    expect(pending).to_contain_text("+Eva's last words.")
     expect(page.locator('.tfile[data-path="doc.md"] [data-cd=tree-edit]')).to_have_count(1)
     assert g.rev_parse(repo.root, "feature") == head
 
@@ -624,7 +624,7 @@ def test_a_drafted_description_and_a_drafted_file_edit_show_what_they_would_post
     page.locator("[data-cd=edit-description]").click()
     page.locator("[data-cd=editor] textarea").fill(drafted)
     page.locator("[data-cd=editor-save]").click()
-    server.act_ok(repo.name, 1, "scratch", "edit", path="doc.md", commit=g.head(repo.worktree), text=g.DOC_ON_BRANCH.replace(LAST_PARAGRAPH, "Evert's last words."))
+    server.act_ok(repo.name, 1, "scratch", "edit", path="doc.md", commit=g.head(repo.worktree), text=g.DOC_ON_BRANCH.replace(LAST_PARAGRAPH, "Eva's last words."))
 
     for reloaded in (False, True):
         if reloaded:
@@ -635,6 +635,6 @@ def test_a_drafted_description_and_a_drafted_file_edit_show_what_they_would_post
         expect(change.locator("[data-cd=describe-draft-text]")).to_contain_text("The guide gains a section on troubleshooting")
         expect(page.locator(".desc-inner")).not_to_contain_text("delta")
     page.locator("[data-cd=tab][data-tab=files]").click()
-    expect(doc(page).locator("[data-cd=edit-draft] .edit-diff")).to_contain_text("+Evert's last words.")
+    expect(doc(page).locator("[data-cd=edit-draft] .edit-diff")).to_contain_text("+Eva's last words.")
     expect(doc(page).locator("[data-cd=edit-draft] .edit-diff")).to_contain_text(f"-{LAST_PARAGRAPH}")
     assert g.read_review(repo.root, 1).description == g.DESCRIPTION

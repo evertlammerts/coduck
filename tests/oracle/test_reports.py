@@ -20,7 +20,7 @@ DECADE = 10 * 365 * 24 * 3600
 FIRST = g.DOC_ON_BRANCH.replace("a status other than zero.", "status 1.")
 SECOND = g.DOC_ON_BRANCH.replace("in its own worktree.", "in a worktree of its own.")
 BOTH = FIRST.replace("in its own worktree.", "in a worktree of its own.") + "\nA closing line.\n"
-CALC_NOTED = g.CALC_ON_BRANCH + "\n# A note of Evert's\n"
+CALC_NOTED = g.CALC_ON_BRANCH + "\n# A note of Eva's\n"
 
 
 def elsewhere(tmp_path: Path) -> Path:
@@ -133,7 +133,7 @@ def test_a_review_is_named_by_repo_and_number_from_anywhere(repo, coduck, server
     ]
     version = coduck.version(outside, *named)
     unanswered = coduck(outside, "show", *named, "-u")
-    server.act_ok(repo.name, 1, "direct", "reply", thread="conversation", body="Evert answers the review named from elsewhere.")
+    server.act_ok(repo.name, 1, "direct", "reply", thread="conversation", body="Eva answers the review named from elsewhere.")
     waited = coduck(outside, "wait", *named, "-s", version, "-t", "10")
     finished = coduck(outside, "done", *named)
 
@@ -144,7 +144,7 @@ def test_a_review_is_named_by_repo_and_number_from_anywhere(repo, coduck, server
     assert unanswered.status == 0, unanswered.err
     assert unanswered.out == f"version: {version}\n"
     assert waited.status == 0, waited.err
-    assert "Evert answers the review named from elsewhere." in waited.out
+    assert "Eva answers the review named from elsewhere." in waited.out
     assert finished.status == 0, finished.err
     review = g.read_review(repo.root, 1)
     assert (review.review["state"], review.review["base"], review.review["project"]) == ("done", "refs/heads/next", "coduck-reqs")
@@ -265,7 +265,7 @@ def test_version_prints_the_package_version(coduck, tmp_path):
 
 
 def test_version_reads_no_repo_and_no_names(coduck, tmp_path):
-    equal_names = git_config({CLIUSER: "Evert", WEBUSER: "evert"})
+    equal_names = git_config({CLIUSER: "Eva", WEBUSER: "eva"})
 
     refused = coduck(tmp_path, "register", env=equal_names)
     printed = coduck(tmp_path, "version", env=equal_names)
@@ -295,10 +295,10 @@ def test_wait_without_a_limit_outlasts_the_old_default(repo, coduck, server, not
     time.sleep(4)
 
     assert waiting.poll() is None, "a wait without -t ended without news"
-    server.act_ok(repo.name, 1, "direct", "reply", thread="conversation", body="Evert answers a waiting agent.")
+    server.act_ok(repo.name, 1, "direct", "reply", thread="conversation", body="Eva answers a waiting agent.")
     woke = coduck.finish(waiting, timeout=20)
     assert woke.status == 0, woke.err
-    assert "Evert answers a waiting agent." in woke.out
+    assert "Eva answers a waiting agent." in woke.out
 
     # A clock that moves on ten years at every reading would end a wait with any time limit at its first look.
     clocks = {name: itertools.count(time.monotonic(), DECADE) for name in ("monotonic", "time")}
@@ -307,7 +307,7 @@ def test_wait_without_a_limit_outlasts_the_old_default(repo, coduck, server, not
     def sleep(seconds: float) -> None:
         looks.append(seconds)
         if len(looks) == 3:
-            server.act_ok(repo.name, 1, "direct", "reply", thread="conversation", body="Evert answers decades later.")
+            server.act_ok(repo.name, 1, "direct", "reply", thread="conversation", body="Eva answers decades later.")
 
     version = coduck.version(repo.worktree)
     with monkeypatch.context() as patched:
@@ -320,7 +320,7 @@ def test_wait_without_a_limit_outlasts_the_old_default(repo, coduck, server, not
 
     assert status == 0
     assert len(looks) == 3
-    assert "Evert answers decades later." in capsys.readouterr().out
+    assert "Eva answers decades later." in capsys.readouterr().out
 
 
 def test_wait_with_a_limit_times_out_with_exit_1(repo, coduck, note):

@@ -1,40 +1,65 @@
-# Lines for ~/projects/agent-setup/work/clouddesktop/backup/agent-data-backup, to go before its last line, the one
-# that reports "done". They use the script's own work folder, log and put_file, so they do not run on their own.
+#!/usr/bin/env bash
+# Backs up the reviews of every repo registered with CoDuck, for a timer to run. Each repo gets one git bundle of its
+# review refs, FOLDER/<repo>.bundle, from which a fetch restores its reviews; when ARCHIVE names an archive
+# repository by its URL or path, coduck push then sends the repo's reviews there, with git's own credentials. A repo
+# missing from its registered path is skipped, and its last bundle stays in FOLDER. A failure is said on standard
+# error and the next repo goes on; the script exits 1 at the end when anything failed. With no repo registered yet
+# there is nothing to back up, which is no failure.
 #
-# Every repo registered with CoDuck gets one git bundle of its review refs, uploaded as coduck/<repo>.bundle; a
-# fetch from it restores the repo's reviews. Then coduck push sends the repo's reviews to the archive below, with
-# git's own credentials. A repo missing from its registered path is skipped, and its last bundle stays in the bucket
-# and its reviews in the archive. A failed bundle or push is logged and the next repo goes on. The store is
-# registered with the system-manager session, which runs this timer. The archive below is an example: put the URL
-# of your own archive repository in its place.
-coduck_archive=git@example.com:you/coduck-reviews.git
+# Usage: backup.sh FOLDER [ARCHIVE]
+set -u -o pipefail
+
+if (($# < 1 || $# > 2)); then
+    echo "usage: ${0##*/} FOLDER [ARCHIVE]" >&2
+    exit 2
+fi
 coduck=$HOME/.local/bin/coduck
-coduck_repos=${XDG_STATE_HOME:-$HOME/.local/state}/coduck/repos
+repos=${XDG_STATE_HOME:-$HOME/.local/state}/coduck/repos
+folder=$1
+archive=${2:-}
+# Each coduck command runs in a repo's git directory, so a relative path is made absolute first.
+[[ $folder == /* ]] || folder=$PWD/$folder
+if [[ -d $archive && $archive != /* ]]; then
+    archive=$PWD/$archive
+fi
+if ! mkdir -p "$folder"; then
+    echo "FAILED: cannot write bundles into $folder" >&2
+    exit 1
+fi
+if [[ ! -x $coduck ]]; then
+    echo "FAILED: there is no coduck command at $coduck" >&2
+    exit 1
+fi
 # CoDuck rewrites the list under an exclusive lock, so it is read whole under a shared one, and the lock is let go
 # before any bundle is made.
-if [[ ! -x $coduck || ! -f $coduck_repos ]]; then
-    say "skip coduck: $coduck or $coduck_repos is missing"
-elif ! registered=$(flock -s "$coduck_repos" cat "$coduck_repos"); then
-    say "FAILED coduck: could not read $coduck_repos"; failed=1
-else
-    mkdir -p "$work/coduck"
-    while IFS= read -r git_dir; do
-        [[ -n $git_dir ]] || continue
-        # A repo is named after its main worktree, the folder above its .git, as CoDuck names it.
-        name=${git_dir%/.git}
-        name=${name##*/}
-        if [[ ! -d $git_dir ]]; then
-            say "skip coduck/$name.bundle: $git_dir is missing"
-            continue
-        fi
-        if (cd "$git_dir" && "$coduck" bundle "$work/coduck/$name.bundle") >> "$log" 2>&1; then
-            put_file "$work/coduck/$name.bundle" coduck
-        else
-            say "FAILED coduck/$name.bundle: coduck bundle (nothing uploaded)"; failed=1
-        fi
-        # A push that hangs on the network would hold up the rest of the backup.
-        if ! (cd "$git_dir" && timeout -k 30 300 "$coduck" push "$coduck_archive") >> "$log" 2>&1; then
-            say "FAILED coduck push of $name to $coduck_archive"; failed=1
-        fi
-    done <<< "$registered"
+if [[ ! -f $repos ]]; then
+    echo "nothing to back up: no repo is registered in $repos"
+    exit 0
 fi
+if ! registered=$(flock -s "$repos" cat "$repos"); then
+    echo "FAILED: cannot read the list of registered repos, $repos" >&2
+    exit 1
+fi
+failed=0
+while IFS= read -r git_dir; do
+    [[ -n $git_dir ]] || continue
+    # A repo is named after its main worktree, the folder above its .git, as CoDuck names it.
+    name=${git_dir%/.git}
+    name=${name##*/}
+    if [[ ! -d $git_dir ]]; then
+        echo "skip $name: $git_dir is missing"
+        continue
+    fi
+    # The loop's standard input is the list, which no command inside it may read.
+    if ! (cd "$git_dir" && "$coduck" bundle "$folder/$name.bundle" < /dev/null); then
+        echo "FAILED bundle of $name" >&2
+        failed=1
+    fi
+    [[ -n $archive ]] || continue
+    # A push that hangs on the network would hold up the other repos.
+    if ! (cd "$git_dir" && timeout -k 30 300 "$coduck" push "$archive" < /dev/null); then
+        echo "FAILED push of $name to $archive" >&2
+        failed=1
+    fi
+done <<< "$registered"
+exit "$failed"

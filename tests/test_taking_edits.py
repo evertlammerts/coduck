@@ -54,7 +54,7 @@ def test_pull_goes_oldest_first_past_an_edit_it_cannot_apply_and_stops_at_a_clas
     head = g.head(repo.worktree)
     cannot = pending_edit(server, repo, "notes.txt", g.NOTES_ON_BRANCH + "epsilon\n")
     time.sleep(1.1)
-    clashes = pending_edit(server, repo, "doc.md", g.DOC_ON_BRANCH.replace(LAST_PARAGRAPH, "Evert's last words."), head)
+    clashes = pending_edit(server, repo, "doc.md", g.DOC_ON_BRANCH.replace(LAST_PARAGRAPH, "Eva's last words."), head)
     time.sleep(1.1)
     later = pending_edit(server, repo, "calc.py", g.CALC_ON_BRANCH.replace("return a + b", "return sum((a, b))"), head)
     g.commit_files(repo.worktree, {"notes.txt": None, "doc.md": g.DOC_ON_BRANCH.replace(LAST_PARAGRAPH, "The agent's last words.")}, "Drop the notes")
@@ -431,7 +431,7 @@ def test_pull_takes_edits_in_the_order_they_were_made_whatever_their_ids(repo, c
     monkeypatch.setattr(review, "fresh_id", lambda taken: next(ids))
     monkeypatch.setattr(review, "now", lambda: "2026-11-19T12:00:00+00:00")
     edits = {
-        "doc.md": g.DOC_ON_BRANCH.replace("The last paragraph ends the guide.", "Evert's last words."),
+        "doc.md": g.DOC_ON_BRANCH.replace("The last paragraph ends the guide.", "Eva's last words."),
         "calc.py": g.CALC_ON_BRANCH.replace("return a + b", "return sum((a, b))"),
     }
     for path, text in edits.items():

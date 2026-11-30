@@ -12,6 +12,8 @@ version.
 ## Quickstart
 
 You need git, Python 3.12 or newer, and [uv](https://docs.astral.sh/uv/). CoDuck is developed and run on Linux.
+It is not tested on macOS, where the limits on a run's memory and processes do not exist. It does not run on
+Windows, which lacks the file locks and process groups it uses.
 
 1. **Install the command** from a release tag of a clone of CoDuck's repository, the newest tag in place of
    `v0.15.0`. An install from a tag, not from the working files, keeps a running server on code that does not change
@@ -1337,3 +1339,10 @@ fetch deletes every review the remote lacks.
 - It reviews branches of repos on the machine the server runs on.
 - It runs a code block only when someone asks for it in the page, never for a command and never on reading; it
   installs nothing for a run and keeps no environment of its own.
+
+## Licence
+
+CoDuck is released under the MIT licence; see `LICENSE`. The page ships three libraries, unchanged, under
+`src/coduck/page/vendor/`, each with its licence beside it: Highlight.js with its GitHub theme (BSD 3-Clause),
+markdown-it (MIT) and Mermaid (MIT). The Mermaid file holds the code of the projects it is built from, and lists
+their licences at its end.

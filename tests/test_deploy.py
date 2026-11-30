@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DEPLOY = ROOT / "deploy"
 DOUBLE = "-" * 2
 LONG_OPTION = re.compile(r"(?<!\S)" + DOUBLE + r"[a-z][a-z-]*")
-ARCHIVE = "git@github.com:evertlammerts/coduck-reviews.git"
+ARCHIVE = "git@example.com:you/coduck-reviews.git"
 
 # The helpers of agent-data-backup that the lines use, with the upload replaced by a copy into a local folder.
 HARNESS = """set -euo pipefail
@@ -49,7 +49,7 @@ def backup(isolated, tmp_path: Path, stubs: Path | None = None, before: str = ""
     script.write_text(HARNESS)
     archive = archive or g.init_bare(tmp_path / "archive.git")
     lines = (DEPLOY / "backup.sh").read_text()
-    assert lines.count(f"\ncoduck_archive={ARCHIVE}\n") == 1, "the run must not reach the archive on GitHub"
+    assert lines.count(f"\ncoduck_archive={ARCHIVE}\n") == 1, "the run must not reach an archive outside the test"
     local_lines = tmp_path / "backup-lines.sh"
     local_lines.write_text(lines.replace(f"\ncoduck_archive={ARCHIVE}\n", f"\ncoduck_archive={archive}\n"))
     log, bucket = tmp_path / "backup.log", tmp_path / "bucket"
@@ -184,6 +184,8 @@ def test_the_installed_command_prints_the_skill(tmp_path):
     # installed command prints can only come from the package's metadata.
     source = tmp_path / "source"
     shutil.copytree(ROOT / "src", source / "src", ignore=shutil.ignore_patterns("__pycache__"))
+    for named_by_the_metadata in ("LICENSE", "README.md"):
+        shutil.copy(ROOT / named_by_the_metadata, source / named_by_the_metadata)
     pyproject = (ROOT / "pyproject.toml").read_text()
     released, unreleased = tomllib.loads(pyproject)["project"]["version"], "99.98.97"
     (source / "pyproject.toml").write_text(pyproject.replace(f'version = "{released}"', f'version = "{unreleased}"', 1))
@@ -212,3 +214,10 @@ def test_the_installed_command_prints_the_skill(tmp_path):
     assert [(shipped / p).read_bytes() for p in schemas] == [(source_schemas / p).read_bytes() for p in schemas]
     # The driver of Python runs is started as a file of the installed package, never imported.
     assert (shipped.parent / "driver.py").read_bytes() == (ROOT / "src" / "coduck" / "driver.py").read_bytes()
+    # Each vendored library ships with its licence beside it, and the package's metadata carries them with its own.
+    vendored = ["highlight.js.LICENSE", "markdown-it.LICENSE", "mermaid.LICENSE"]
+    assert sorted(p.name for p in (shipped.parent / "page" / "vendor").glob("*.LICENSE")) == vendored
+    (info,) = shipped.parent.parent.glob("coduck-*.dist-info")
+    assert (info / "licenses" / "LICENSE").read_bytes() == (ROOT / "LICENSE").read_bytes()
+    assert sorted(p.name for p in (info / "licenses").rglob("*.LICENSE")) == vendored
+    assert "License-Expression: MIT\n" in (info / "METADATA").read_text()

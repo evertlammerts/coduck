@@ -231,8 +231,8 @@ before: remove or fix what the reason names and restart the server.
 
 - The hourly backup: add the lines of `deploy/backup.sh` to
   `~/projects/agent-setup/work/clouddesktop/backup/agent-data-backup`, before its last line. They upload one git
-  bundle of review refs per registered repo to `s3://elammert-agent-data/coduck/`, and push each repo's reviews
-  to the archive (below). The new store is registered with the system-manager session, which runs the backup's
+  bundle of review refs per registered repo to `s3://<bucket>/coduck/`, in the bucket the backup script names,
+  and push each repo's reviews to the archive (below). The new store is registered with the system-manager session, which runs the backup's
   timer.
 - The skill for agents ships with the command. After the first install and after every upgrade, write it where
   agents read their skills from, then commit that file there:
@@ -249,10 +249,10 @@ would keep a rebuilt box the same as this one.
 
 ## The review archive
 
-The private repo `evertlammerts/coduck-reviews` on GitHub keeps the history of every review of every registered
-repo: each review's ref, with its descriptions, threads and edits, under
-`refs/coduck/<repo>/<opened>-<number>-<title>`, a name taken from the review's opening that never changes. It
-holds the commit ids of the reviewed branches, never their commits. `coduck push REPOSITORY`, run in a repo,
+A private repository of your own, the archive, keeps the history of every review of every registered repo. Its
+URL stands at the top of the backup's lines, in place of the example there. It holds each review's ref, with its
+descriptions, threads and edits, under `refs/coduck/<repo>/<opened>-<number>-<title>`, a name taken from the
+review's opening that never changes, and the commit ids of the reviewed branches, never their commits. `coduck push REPOSITORY`, run in a repo,
 sends its reviews to the repository at that URL or path; it only fast forwards and never deletes, and it refuses
 the name of a remote, whose own settings would take part in the push. The hourly backup runs it for every
 registered repo after the bundle, with the archive's URL at the top of its lines and five minutes for each push,
@@ -273,7 +273,7 @@ that the server lists its reviews again:
 
 ```sh
 mkdir -p ~/scratch/coduck-restore
-aws s3 cp s3://elammert-agent-data/coduck/<repo>.bundle ~/scratch/coduck-restore/
+aws s3 cp s3://<bucket>/coduck/<repo>.bundle ~/scratch/coduck-restore/
 git fetch ~/scratch/coduck-restore/<repo>.bundle "refs/coduck/*:refs/coduck/*"
 coduck register
 ```
@@ -287,5 +287,5 @@ archive's copy, and every later push refuses that review. Before writing to it, 
 archive onto its number, without a `+`, so that the fetch only fast forwards and brings the newer events back:
 
 ```sh
-git fetch git@github.com:evertlammerts/coduck-reviews.git "refs/coduck/<repo>/<opened>-<number>-<title>:refs/coduck/<number>"
+git fetch <the archive's URL> "refs/coduck/<repo>/<opened>-<number>-<title>:refs/coduck/<number>"
 ```

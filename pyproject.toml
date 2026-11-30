@@ -2,8 +2,26 @@
 name = "coduck"
 version = "0.15.0"
 description = "A local review tool that keeps code reviews in git refs"
+readme = "README.md"
 requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE", "src/coduck/page/vendor/*.LICENSE"]
+authors = [{ name = "Evert Lammerts" }]
+keywords = ["code review", "git", "agents"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Environment :: Web Environment",
+    "Intended Audience :: Developers",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Software Development :: Version Control :: Git",
+]
 dependencies = []
+
+[project.urls]
+Repository = "https://github.com/evertlammerts/coduck"
 
 [project.scripts]
 coduck = "coduck.cli:main"

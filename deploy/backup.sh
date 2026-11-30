@@ -5,8 +5,9 @@
 # fetch from it restores the repo's reviews. Then coduck push sends the repo's reviews to the archive below, with
 # git's own credentials. A repo missing from its registered path is skipped, and its last bundle stays in the bucket
 # and its reviews in the archive. A failed bundle or push is logged and the next repo goes on. The store is
-# registered with the system-manager session, which runs this timer.
-coduck_archive=git@github.com:evertlammerts/coduck-reviews.git
+# registered with the system-manager session, which runs this timer. The archive below is an example: put the URL
+# of your own archive repository in its place.
+coduck_archive=git@example.com:you/coduck-reviews.git
 coduck=$HOME/.local/bin/coduck
 coduck_repos=${XDG_STATE_HOME:-$HOME/.local/state}/coduck/repos
 # CoDuck rewrites the list under an exclusive lock, so it is read whole under a shared one, and the lock is let go

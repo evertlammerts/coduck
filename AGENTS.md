@@ -46,7 +46,8 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   the key (`key` in the state folder, readable by the user alone, printed by `coduck key`), a run stays within
   its limits, and a run can always be stopped, with every process of it.
 - The server side uses the Python standard library alone. The page is plain JavaScript with no build step; the
-  files in `src/coduck/page/vendor/` are copied unchanged from their projects.
+  files in `src/coduck/page/vendor/` are copied unchanged from their projects, each library with its licence
+  beside it, which `pyproject.toml` names so that the package carries them.
 - CoDuck's settings are the git configuration keys `coduck.webuser`, `coduck.cliuser`, `coduck.runseconds`
   and `coduck.runmemory`. It has no environment variables of its own.
 - Every write records its side: the `role` of each event and the `Role` trailer of each review ref commit,

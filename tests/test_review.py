@@ -288,7 +288,17 @@ def test_every_stylesheet_of_the_page_is_linked():
     own = [name for name in linked if not name.startswith("vendor/")]
 
     assert sorted(own) == sorted(path.name for path in page.glob("*.css"))
-    assert len(own) == len(set(own))
+    assert own == ["style.css", "files.css", "threads.css", "dialogs.css", "list.css", "tasks.css", "runs.css"]
+
+
+def test_every_module_of_the_page_is_fetched_in_the_first_round():
+    """The browser learns of a module only from the file that imports it, a round of requests later, unless the
+    document names it: over a forwarded port each round costs a round trip, so index.html names them all."""
+    page = Path(serving.__file__).parent / "page"
+    named = re.findall(r'<link rel="modulepreload" href="/static/([^"]+)">', (page / "index.html").read_text())
+
+    assert sorted(named) == sorted(path.name for path in page.glob("*.js"))
+    assert len(named) == len(set(named))
 
 
 def test_unknown_review_and_repo_are_not_found(repo, redline, server, note):

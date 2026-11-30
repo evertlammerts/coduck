@@ -80,7 +80,8 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   uses the standard library alone, is started as a file and is never imported by redline.
 - `src/redline/page/`: the page, plain JavaScript modules that the browser loads as they are, with no build step.
   `index.html` links the stylesheets and loads `app.js`, which imports the rest; each file names at its top what
-  it takes from the others and at its end what it offers them.
+  it takes from the others and what it offers them. `index.html` also names every module in a `modulepreload`
+  link, so that the browser fetches them in one round: a new file gets a line there.
   - `core.js` holds logic without page state (diff rows, highlighting, Markdown and its links, headers and
     checkboxes, aligned scrolling, copies of drawn diagrams) and offers it as one object, `Redline`, also
     `window.Redline`. `blocks.js` holds runnable blocks and the `output v1` block, DuckDB's drawn table read into
@@ -93,9 +94,14 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
     (edits and the editor of a whole text), `tasktab.js` (the Tasks tab), `runs.js` and `picker.js` (running
     blocks: the runs; what a block runs on and its dialogs), `actions.js` (what each control does), `app.js` (the
     events, moving through the review, the poll, the start).
-  - A name a file imports is read only there, so a variable lives in the file whose code changes it. A value that
-    is built while a file loads may use only `state.js` and `core.js`, which import nothing else of the page and
-    so always load first; functions may call across files freely.
+  - A name a file imports is read only there, so a variable lives in the file whose code changes it.
+  - The files load in one order, which follows from the imports starting at `app.js`: `blocks.js`, `core.js`,
+    `tasks.js`, `state.js`, then the rest, `app.js` last. Functions may call across files freely, since a call
+    happens after everything has loaded. A value that is built while a file loads (a top level `const` that reads
+    another file's name) may read only files that loaded before it: today such values read `blocks.js`,
+    `core.js` and `state.js` and nothing else. `core.js` and `blocks.js` import each other: `core.js` puts
+    `blocks.js`'s functions into `Redline` while it loads, which works because `app.js` is the one way in. Load
+    nothing of the page from another starting point, and add no such value that reads a file later in the order.
   - The stylesheets, joined in the order `index.html` links them, are one cascade: `style.css`, `files.css`,
     `threads.css`, `dialogs.css`, `list.css`, `tasks.css`, `runs.css`. A new stylesheet must be linked, and where
     it stands in that order decides which rule wins.

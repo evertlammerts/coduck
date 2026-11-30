@@ -159,12 +159,15 @@ class Handler(BaseHTTPRequestHandler):
             case "POST", ["api", "reviews", repo, number, "actions"]:
                 fields = json_object(data)
                 mode = fields.pop("mode", None)
+                marked = mark_of(fields)
                 if mode not in ("direct", "scratch"):
                     raise Failure(400, "an action's mode is direct or scratch")
+                if marked and mode != "direct":
+                    raise Failure(400, f"a draft carries no mark {review.NEEDS_INPUT}: a message takes it when it posts at once, in direct mode")
                 git_dir, n, action = review.find_repo(repo), review_number(number), review.action_of(fields)
                 if mode == "scratch":
                     return reply(review.add_draft(git_dir, n, review.reviewer(git_dir), action))
-                return reply(review.act(git_dir, n, review.reviewer(git_dir), action["kind"], action))
+                return reply(review.act(git_dir, n, review.reviewer(git_dir), action["kind"], action, marked))
             case "PUT", ["api", "reviews", repo, number, "drafts", draft]:
                 action = review.action_of(json_object(data))
                 git_dir = review.find_repo(repo)
@@ -174,12 +177,12 @@ class Handler(BaseHTTPRequestHandler):
                 return reply({})
             case "POST", ["api", "reviews", repo, number, "post"]:
                 fields = json_object(data)
-                verdict, summary = fields.pop("verdict", None), fields.pop("summary", None)
+                verdict, summary, marked = fields.pop("verdict", None), fields.pop("summary", None), mark_of(fields)
                 if fields or verdict not in review.VERDICTS:
-                    raise Failure(400, "Post all takes a verdict, approve or comment, and an optional summary")
+                    raise Failure(400, "Post all takes a verdict, approve or comment, an optional summary and, with comment, an optional needsInput")
                 summary = None if summary is None else review.text_of(summary, "summary")
                 git_dir = review.find_repo(repo)
-                return reply(review.post_all(git_dir, review_number(number), review.reviewer(git_dir), verdict, summary))
+                return reply(review.post_all(git_dir, review_number(number), review.reviewer(git_dir), verdict, summary, marked))
             case "POST", ["api", "reviews", repo, number, "done"]:
                 if json_object(data):
                     raise Failure(400, "done takes nothing; where the work landed goes into a note")
@@ -274,6 +277,15 @@ def place_query(query: str) -> tuple[dict, str, review.Span]:
         if isinstance(value, str) and value.isascii() and value.isdigit() and len(value) <= 9:
             fields[name] = int(value)
     return review.anchor_of(fields), version, review.Span(start or None, head or None)
+
+
+def mark_of(fields: dict) -> bool:
+    """Whether a write asks for the mark needs input, rule 85, taken out of its fields: needsInput, true or false, and
+    false when it is not there."""
+    marked = fields.pop("needsInput", False)
+    if not isinstance(marked, bool):
+        raise Failure(400, "needsInput is true or false")
+    return marked
 
 
 def note_of(data: bytes) -> str:

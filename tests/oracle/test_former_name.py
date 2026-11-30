@@ -9,7 +9,9 @@ import pytest
 import gitfixtures as g
 from conftest import AGENT, CLIUSER, VERSION, WEBUSER, git_config, review_problems
 
-FORMAT = 6
+FORMAT = 7
+# The formats written while CoDuck had another name.
+FORMER_FORMATS = range(1, 6)
 TROUBLESHOOTING = (21, 22)
 
 
@@ -26,7 +28,7 @@ def listed(server, repo, number: int = 1) -> dict:
     return {k: v for k, v in found.items() if k not in ("version", "id")}
 
 
-@pytest.mark.parametrize("form", range(1, FORMAT))
+@pytest.mark.parametrize("form", FORMER_FORMATS)
 def test_a_review_kept_under_the_former_name_is_refused_until_migrated(repo, coduck, server, note, form):
     coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     head = g.head(repo.worktree)

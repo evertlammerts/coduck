@@ -22,12 +22,12 @@ Windows, which lacks the file locks and process groups it uses.
    coduck -h
    ```
 
-   Or from a release tag of a clone of CoDuck's repository, the newest tag in place of `v0.15.1`. An install from a
+   Or from a release tag of a clone of CoDuck's repository, the newest tag in place of `v0.15.2`. An install from a
    tag, not from the working files, keeps a running server on code that does not change under it.
 
    ```sh
    git clone <the URL of CoDuck's repository> coduck
-   uv tool install "git+file://$PWD/coduck@v0.15.1"
+   uv tool install "git+file://$PWD/coduck@v0.15.2"
    ```
 
 2. **Start the server** and leave it running. It serves every registered repo, on 127.0.0.1 only; opening a
@@ -236,13 +236,18 @@ The mode switch in the top bar reads Comments: Scratch or Direct. The browser re
 - **Scratch** holds comments and edits back. New threads, replies, resolves and reopens, applied suggestions, file
   edits and their withdrawals, and description edits are drafts, marked as such, that you can change or delete. Post all
   opens the dialog "Post your review", which lists the drafts and takes an optional summary and a verdict, Comment
-  or Approve, and writes all drafts in one commit, so that a waiting author wakes once. When you choose Approve
+  or Approve, and writes all drafts in one commit, so that a waiting author wakes once. On a review that is approved
+  or ready the dialog has a third choice, Comment and mark not ready: it posts as Comment does, with the mark needs
+  input that ends the approval (see [The state of a review](#the-state-of-a-review)), and like Comment it needs
+  drafts or a summary to post. When you choose Approve
   while threads are not resolved, the dialog says how many, lists each with a link to it, and its button reads
   "Approve anyway". A thread counts as the review will hold it once the drafts are posted: a drafted resolve
   resolves it, and a drafted reopen and a drafted new thread are not resolved. When a write still on its way
   brings a thread the dialog did not name, Post review asks again before it posts. Approving with open threads is
   allowed.
-- **Direct** posts each action at once.
+- **Direct** posts each action at once. On a review that is approved or ready, a composer of a comment, a reply or
+  a message in the conversation has a second button beside its submit, Comment and mark not ready, which posts the
+  message with the mark needs input. Ctrl or Cmd with Enter posts it without the mark.
 
 A change of base, a change of project, a note and Done act at once in both modes. Drafts are kept on the server's
 disk, outside git, and survive a reload and a restart.
@@ -405,21 +410,38 @@ Set project, picks a project in use, takes a new name, or drops the project.
 
 An open review is in one of three states, read from what the review holds:
 
-- **Approved**: the reviewer's latest verdict is Approve, the branch's head is still the head that Post all saw, and
-  no other change came after it. A Post all that saw no head, because the branch was gone or the review was written
-  before writes recorded heads, approves nothing.
+- **Approved**: the reviewer approved the branch with a Post all, the branch's head is still the head that Post all
+  saw, and nothing since ended the approval. A Post all that saw no head, because the branch was gone or the review
+  was written before writes recorded heads, approves nothing.
 - **Ready**: approved, and the author gave the ready signal, `coduck ready`, after that Post all: nothing more is
   in flight.
 - **Needs input**: every other open review.
 
-A change is what can make a reader look again: another head of the branch than the one a write saw (every write
-records the head it saw, so a new commit, a reset, a rebase and a deleted branch all count, whatever the commits'
-times), a new description, a new base, a message (a new thread, a reply, a message in the conversation, by either
-side, or a Post all after the approving one), or a thread opened again. A change ends an approval and the ready signal with it, so a review that was approved goes
-back to needs input. What an approving Post all writes itself, its drafts and its summary, is part of the approval.
-None of these is a change: a note, the author taking in edits with `coduck pull`, a resolve, a change of project,
-an edit or a suggestion applied by the reviewer and its withdrawal, a migration, an approval and the ready signal.
-A commit on the base is no change either. A finished review has no such state.
+An approval, and the ready signal with it, ends when:
+
+- the branch's head is another than the one the approving Post all saw: every write records the head it saw, so a
+  new commit, a reset, a rebase and a deleted branch all count, whatever the commits' times;
+- the description or the base is another than the one the approving Post all left, by either side, a description
+  drafted in Scratch mode and posted with Post all included; what that Post all wrote itself is part of the
+  approval, and a description or a base changed back to what it was ends nothing;
+- a message is posted with the mark needs input, by either side: in the page with Comment and mark not ready, a
+  second button beside the submit of a comment, a reply or a message in the conversation in Direct mode, or the
+  third choice of Post all; with the command, `coduck reply -i` or `coduck comment -i`, also together with `-w`.
+
+A message without the mark ends nothing, whoever writes it: a reply, a new thread, a message in the conversation,
+a Post all with the verdict Comment. Nor does any of these: a resolve or a reopen, a note, the author taking in
+edits with `coduck pull`, a change of project, an edit or a suggestion applied by the reviewer and its withdrawal,
+a migration, an approval, the ready signal, a commit on the base. What is new for the reviewer
+does not depend on the mark: every message is new for them as [What is new for you](#what-is-new-for-you) says,
+with the mark or without it. A finished review has no state.
+
+The mark is for a message that asks something of the other side or reports something that needs their action, such
+as a check that failed upstream; an acknowledgement, or a report that needs nothing, goes without it. It is recorded
+as an event `needs-input` at the end of the conversation, in the commit of its message, under the writer's name and
+on their side, and the conversation shows it as a line, "NAME marked the review as needing input". The page offers
+it only on a review that is approved or ready. A command takes `-i` on any open review, where it changes the state
+only of an approved or ready one, and a finished review refuses it. The mark is no one's word in the conversation:
+which threads `coduck show -u` lists does not depend on it.
 
 **Approve**, a verdict of Post all, says the reviewer is satisfied with the branch as it stands. The review stays
 open, so that later changes, such as a fix for a check that fails upstream, come back in the same review, and the
@@ -449,6 +471,9 @@ A look that writes nothing leaves the mark; a reply, a resolve or a verdict take
 word is the author's is no reason by itself: once you have written anywhere in the review, it is not new. This is
 read from the review alone, so `coduck list` and other tools see the same; what this browser last showed is the
 row's own "N new".
+
+A message with the mark needs input (see [The state of a review](#the-state-of-a-review)) counts here as any
+message does: the mark changes none of these reasons.
 
 ### Notes
 
@@ -537,7 +562,9 @@ Two sessions under two names can work on one review, and each one's writes, note
   with their ids, oldest first, every thread and the pending edits, and last the line `version: <id>`. A note's
   first line is `note <id> by NAME at TIME`, with `, changed by NAME at TIME` once it was changed, and its Markdown
   follows, indented. A message that a session posted for the reviewer shows its author as
-  `REVIEWER (through NAME)`, NAME being that session. With `-u` it prints only what waits on the caller, the name
+  `REVIEWER (through NAME)`, NAME being that session. The conversation shows the ready signal as
+  `NAME gave the ready signal at TIME` and the mark needs input as `NAME marked the review as needing input at
+  TIME`. With `-u` it prints only what waits on the caller, the name
   `-n` gives or else `coduck.cliuser`: the open threads whose last word is another name's, and the pending edits;
   a message the caller posted for the reviewer is the caller's own word. Each thread's first
   line says where its lines are now, as `now lines 23 to 24`, or that it is outdated, with its place when it has
@@ -566,10 +593,13 @@ between is missed, from the reviewer or from another session under another name.
 
 ### Answering
 
-- `coduck reply [-r [REPO/]N] [-w] THREAD FILE` adds a message to a thread; THREAD is a thread id or
+- `coduck reply [-r [REPO/]N] [-w] [-i] THREAD FILE` adds a message to a thread; THREAD is a thread id or
   `conversation`.
-- `coduck comment [-r [REPO/]N] [-w] PATH:N[-M] [old] FILE` starts a thread on lines N to M of a file at the head
-  of the branch, or with the word `old` on the lines of the merge base.
+- `coduck comment [-r [REPO/]N] [-w] [-i] PATH:N[-M] [old] FILE` starts a thread on lines N to M of a file at the
+  head of the branch, or with the word `old` on the lines of the merge base.
+- `-i`, on either, posts the message with the mark needs input, also together with `-w`: on an approved or ready
+  review it ends the approval and the ready signal; see [The state of a review](#the-state-of-a-review). It is
+  taken on any open review and refused, with exit 1 and nothing written, on a finished one.
 - `coduck resolve [-r [REPO/]N] THREAD` and `coduck reopen [-r [REPO/]N] THREAD`.
 
 ### Posting for the reviewer
@@ -581,8 +611,9 @@ reads it when it runs, on the reviewer's side, and both also record the name the
 gives or else `coduck.cliuser`: each event as `through`, and the commit in a trailer `Through`. A new thread
 records it on its opening as well as on its message. A `Through` trailer counts only beside `Role: reviewer`.
 
-It is the reviewer's word: it is a message and so a change that ends an approval, the page shows it under the
-reviewer's name, and it answers what the author's side wrote before it, so that those messages are no longer [new
+It is the reviewer's word: with `-i` it carries the mark needs input on the reviewer's side, recorded with the
+same `through`, and ends an approval as the reviewer's own mark does; the page shows it under the reviewer's name,
+and it answers what the author's side wrote before it, so that those messages are no longer [new
 for the reviewer](#what-is-new-for-you). It is no look at the review: commits, a new description or base and the
 ready signal that were new for the reviewer stay new, and a review the reviewer has not written in themselves stays
 not reviewed yet. For `wait` and `show -u` it is the posting session's own: it is news for every other name and
@@ -627,10 +658,12 @@ An edit still pending when the review is marked done is never taken in.
 ### Saying it is ready
 
 `coduck ready [-r [REPO/]N]` gives the ready signal on an approved review: nothing more is in flight. It writes a
-`ready` event in the conversation, in one commit named `ready`, and prints `review N is ready`. It is refused, and
-exits 1, unless the review is approved with no change since the approval; on a review that is ready already it
-writes nothing and exits 0. It is news for the reviewer and no change. Anything written or committed after it that
-is a change, such as a commit or a message, takes the review back to needs input.
+`ready` event in the conversation, in one commit named `ready`, and prints `review N is ready`. It is given on a
+review that is approved, as [The state of a review](#the-state-of-a-review) has it, and refused, with exit 1, on any
+other, so also after a message with the mark needs input until the reviewer approves again; on a review that is
+ready already it writes nothing and exits 0. It is news for the reviewer and ends nothing. After it, another head
+of the branch, a new description or base, or a message with the mark needs input takes the review back to needs
+input; a message without the mark, by either side, leaves it ready.
 
 ### Notes
 
@@ -1167,25 +1200,26 @@ event per line, the pending edits under `edits/`, and a file per note under `not
 was added, its place in the order the notes were added, its Markdown and, once it was changed, who changed it, on
 which side and when, and a file per run specification under `specs/`: its name, Python version and requirements,
 who made it, when and in which place of their order, and once it was changed, who changed it and when. The
-conversation's log also holds the ready signals. Each commit's message names the action on its first line,
-and as trailers below it the branch head and merge base the review compared then (`Head`, `Merge-Base`), the side
-that wrote it (`Role`, `reviewer` or `agent`), for a message a command posted for the reviewer the name it was
-posted through (`Through`), and the version of CoDuck that wrote it (`Coduck`; `Redline` on a commit written through
-format 5, when CoDuck had that name). Each event records its author and
-its side as `author` and `role`, and a message and the opening of a thread that a command posted for the reviewer
-the name they were posted through as `through`.
+conversation's log also holds the ready signals and the marks needs input. Each commit's message names the action
+on its first line, and as trailers below it the branch head and merge base the review compared then (`Head`,
+`Merge-Base`), the side that wrote it (`Role`, `reviewer` or `agent`), for a message a command posted for the
+reviewer the name it was posted through (`Through`), and the version of CoDuck that wrote it (`Coduck`; `Redline` on
+a commit written through format 5, when CoDuck had that name). Each event records its author and its side as
+`author` and `role`, and a message, the opening of a thread and the mark needs input that a command posted for the
+reviewer the name they were posted through as `through`.
 
 `review.json` holds `format`, the number of the form the review is stored in; a review without it is in format 1,
 everything written before version 0.9.0, format 2 what 0.9.0 and 0.10.0 wrote, and format 3 what 0.11.0 and 0.12.0
 wrote, which added the ready signal and notes, format 4 what 0.13.0 to 0.14.3 wrote, which added `through`, and
 format 5 what the last version named redline wrote, which was never released and added run specifications. Through
-format 5 CoDuck was named redline, and a review was the ref `refs/redline/<number>`. This version writes and reads
-format 6, which is format 5 under the ref `refs/coduck/<number>`. The package ships a JSON Schema (draft 2020-12) for each format, under
+format 5 CoDuck was named redline, and a review was the ref `refs/redline/<number>`. Format 6, what 0.15.0 and 0.15.1
+wrote, is format 5 under the ref `refs/coduck/<number>`. This version writes and reads format 7, which adds the mark
+needs input, an event of the conversation. The package ships a JSON Schema (draft 2020-12) for each format, under
 `coduck/schema/<format>/` in the installed package and `src/coduck/schema/` in its source: `review.schema.json` for
 `review.json`, `event.schema.json` for one line of a thread's log, `edit.schema.json` for the record of an edit,
-from format 3 `note.schema.json` for a note, and from format 5 `spec.schema.json` for a run specification. Format
-6's are strict: they name every field and allow no other, and allow `through` only beside the role `reviewer`.
-Format 1's say what earlier versions could write.
+from format 3 `note.schema.json` for a note, and from format 5 `spec.schema.json` for a run specification. The
+schemas of formats 6 and 7 are strict: they name every field and allow no other, and allow `through` only beside the
+role `reviewer`. Format 1's say what earlier versions could write.
 
 A version reads one format. A review in an older one is refused wherever it is read, by every command and by the
 server, with `review N of REPO is in format F; run coduck migrate`, and one in a newer format with `written by a
@@ -1218,6 +1252,10 @@ holds, give way, each named in a line that starts with `left behind`. Its key is
 what the browser kept for the page under the old name: paste the key that `coduck key` prints once more, and
 every review shows as unread once. The settings are not taken over either: set `coduck.webuser` and
 `coduck.cliuser` where `redline.webuser` and `redline.cliuser` were set.
+
+The step to format 7 changes nothing but the format. The state of a review is read by the rule of this version
+whatever format its past was written in: an open review whose approval only messages without the mark followed is
+approved again after the migration, and ready when the ready signal came after that approval.
 
 On an upgrade, stop the server, install the new version, run `coduck migrate`, and start the server again, so that
 no server of the older version writes into a review of the new format.

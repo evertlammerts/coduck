@@ -95,8 +95,11 @@ def parser() -> argparse.ArgumentParser:
     showing.add_argument("-j", dest="json", action="store_true", help="print JSON, in which each thread carries position, its lines while it is current, and place, the lines it sits on, notes holds the notes and specs the run specifications")
 
     for_reviewer = "Only a message can be posted for the reviewer, and only where git names the reviewer, by coduck.webuser or else user.name."
-    replying = command("reply", "add a message to a thread", f"Add a message to a thread, or to the conversation. With -w, post it for the reviewer: it is the reviewer's message, under the reviewer's name and on their side, and it records the caller's name as the one it was posted through. {for_reviewer}")
+    marking = "With -i, the message carries the mark needs input, recorded in the conversation: it ends the approval of an approved or ready review, and the ready signal with it, and changes the state of no other open review; a finished review refuses it. A message without the mark ends no approval."
+    mark_help = "mark the message needs input, for one that asks something of the reviewer or reports what needs their action; it ends an approval"
+    replying = command("reply", "add a message to a thread", f"Add a message to a thread, or to the conversation. With -w, post it for the reviewer: it is the reviewer's message, under the reviewer's name and on their side, and it records the caller's name as the one it was posted through. {for_reviewer} {marking}")
     replying.add_argument("-w", dest="for_reviewer", action="store_true", help="post the message for the reviewer, through the caller's name")
+    replying.add_argument("-i", dest="needs_input", action="store_true", help=mark_help)
     replying.add_argument("thread", metavar="THREAD", help="a thread id, or conversation")
     replying.add_argument("file", metavar="FILE", help="the message, or - for standard input")
 
@@ -104,15 +107,16 @@ def parser() -> argparse.ArgumentParser:
         sub = command(name, f"{name} a thread", f"{verb} a thread.")
         sub.add_argument("thread", metavar="THREAD", help="a thread id")
 
-    commenting = command("comment", "start a thread on lines of the branch", f"Start a thread on lines of the branch head, or with old of the merge base. With -w, start it for the reviewer: it is the reviewer's thread, under the reviewer's name and on their side, and it records the caller's name as the one it was posted through. {for_reviewer}")
-    commenting.usage = "coduck comment [-h] [-r [REPO/]N] [-w] PATH:N[-M] [old] FILE"
+    commenting = command("comment", "start a thread on lines of the branch", f"Start a thread on lines of the branch head, or with old of the merge base. With -w, start it for the reviewer: it is the reviewer's thread, under the reviewer's name and on their side, and it records the caller's name as the one it was posted through. {for_reviewer} {marking}")
+    commenting.usage = "coduck comment [-h] [-r [REPO/]N] [-w] [-i] PATH:N[-M] [old] FILE"
     commenting.add_argument("-w", dest="for_reviewer", action="store_true", help="start the thread for the reviewer, through the caller's name")
+    commenting.add_argument("-i", dest="needs_input", action="store_true", help=mark_help)
     commenting.add_argument("where", metavar="PATH:N[-M]", help="the file and its lines N to M")
     commenting.add_argument("rest", nargs="+", metavar="[old] FILE", help="old for the merge base's lines; the message, or - for standard input")
     commenting.set_defaults(usage=commenting)
 
     command("pull", "take in the pending edits", "Apply the review's pending edits to the worktree and its index, oldest first, and mark them taken; committing them is yours. It runs in the worktree of the review's repo that has the review's branch checked out, also with -r REPO/N, and prints a line per edit; the line of an edit that replaced earlier ones ends with the edits it replaces, oldest first.")
-    command("ready", "say that nothing more is in flight", "Give the ready signal on an approved review: say that nothing more is in flight. Refused unless the review is approved with no change since the approval; on a review that is ready already it writes nothing. A change after it, such as a commit or a message, takes the review back to needs input.")
+    command("ready", "say that nothing more is in flight", "Give the ready signal on an approved review: say that nothing more is in flight. Given on a review that is approved, and refused on any other; on a review that is ready already it writes nothing. Another head of the branch, a new description or base, or a message with the mark needs input (reply -i, comment -i) after it takes the review back to needs input; a message without the mark does not.")
     noting = command("note", "add, change or remove a note", "Add a note to the review: a fact about it that nobody needs to answer, such as where its pull request is, in Markdown of at most 10000 characters. With -e, change note ID; with -d, remove it. A review of any state takes notes. A note changes no state, is new for no one and wakes no waiting caller.")
     noting.usage = "coduck note [-h] [-r [REPO/]N] (FILE | -e ID FILE | -d ID)"
     noting.add_argument("-e", dest="change", metavar="ID", help="change note ID to the Markdown of FILE")
@@ -267,7 +271,7 @@ def run(args: argparse.Namespace) -> int:
         old, file = len(args.rest) == 2, args.rest[-1]
         record = review.load(git_dir, number).review
         action = {"kind": "thread", "anchor": review.agent_anchor(git_dir, record, args.where, old), "body": read_text(file)}
-    made = review.act(git_dir, number, writer, args.command, review.action_of(action))
+    made = review.act(git_dir, number, writer, args.command, review.action_of(action), getattr(args, "needs_input", False))
     print(f"{args.command}: review {number}" + (f", thread {made['thread']}" if "thread" in made else ""))
     return 0
 
@@ -372,6 +376,8 @@ def event_lines(item: dict) -> list[str]:
         return [f"  {who} changed the project from {item.get('from', 'none')} to {item.get('to', 'none')} at {at}"]
     if kind == review.READY:
         return [f"  {who} gave the ready signal at {at}"]
+    if kind == review.NEEDS_INPUT:
+        return [f"  {who} marked the review as needing input at {at}"]
     return [f"  {who} {'resolved' if kind == 'resolve' else 'reopened'} it at {at}"]
 
 

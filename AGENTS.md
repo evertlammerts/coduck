@@ -192,16 +192,17 @@ Tests enforce these, except where a line says otherwise.
   trailer when it has one beside `Role: reviewer` and its author otherwise, plus a Done by anyone, and never a
   migration or a note. The state of a review and what is new for the reviewer come from the side each write recorded
   and from the word that names each commit's action in its message, so the names of the actions are part of the
-  behavior: `CHANGES`, `NO_WRITE`, `NO_NEWS` and `NO_ACTIVITY` in `review.py` list those words, and a new action
+  behavior: `NO_WRITE`, `NO_NEWS` and `NO_ACTIVITY` in `review.py` list those words, and a new action
   goes into them on purpose. A run specification (`spec`) is in the last three: it changes no state, is news for no
   one and does not move the review's last activity. A message the reviewer posted through a session answers the author's messages and is no look at the
   review: what else is new for the reviewer counts from their last write of their own.
-- A review has no turn. Its state (needs input, approved, ready) says how far it is, and a change ends an
-  approval: another head of the branch than the one the approval recorded, a new description or base, a message
-  (a later Post all included), a reopened thread. Heads are compared, not times, so a reset and a rebase are
-  changes too. A note is a fact about the review: it changes no state and is new for no one, and it moves the time
-  of the review's last activity. The ready signal is marked for the reviewer until either side writes again, an
-  author's note included.
+- A review has no turn. Its state (needs input, approved, ready) says how far it is, and three things end an
+  approval: another head of the branch than the one the approval recorded, a description or base other than the
+  approval's, and a message with the mark needs input, an event `needs-input` in the conversation written in the
+  message's commit. A message without the mark, a later Post all with Comment and a reopened thread end nothing.
+  Heads are compared, not times, so a reset and a rebase end it too. A note is a fact about the review: it changes
+  no state and is new for no one, and it moves the time of the review's last activity. The ready signal is marked
+  for the reviewer until either side writes again, an author's note included.
 - A thread follows its lines by git's plain line diff from the commit it was written on to the head. There is no
   matching by likeness, no diff that ignores white space and no rename detection, on purpose. An outdated thread
   sits where that same diff put its lines, its `place`, while its `position` stays empty: what needs exact lines,
@@ -227,7 +228,7 @@ Tests enforce these, except where a line says otherwise.
 ## Releasing
 
 The live server runs a release installed from a tag, never this checkout. A release sets `version` in
-`pyproject.toml`, tags that commit with a message (`git tag -m "coduck 0.15.1" v0.15.1`; where git signs tags, a tag
+`pyproject.toml`, tags that commit with a message (`git tag -m "coduck 0.15.2" v0.15.2`; where git signs tags, a tag
 without a message fails), stops the service, installs from the tag, runs `coduck migrate`, starts the service, and
 refreshes the copy of the skill that agents read with `coduck skill`. The service is stopped first so that no
 server of the older version writes into a review of the new format. The steps are in `deploy/install.md`; update the

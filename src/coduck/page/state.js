@@ -14,8 +14,8 @@ const CONVERSATION = "conversation";
 const STATUS = { A: "Added", M: "Modified", D: "Deleted", T: "Type changed" };
 const STATE = { open: "Open", done: "Done", merged: "Merged", closed: "Closed" };
 const STATUSES = {
-  "needs-input": ["Needs input", "Not approved, or changed since your latest approval"],
-  approved: ["Approved", "Your latest verdict approves the branch, and nothing changed since"],
+  "needs-input": ["Needs input", "Not approved, or changed or marked as needing input since your latest approval"],
+  approved: ["Approved", "You approved the branch, and since then it did not change and no message marked it as needing input"],
   ready: ["Ready", "Approved, and the author says nothing more is in flight"],
 };
 

@@ -380,6 +380,7 @@ const ACT = {
     refreshPlace(place);
   },
   "cmp-submit": (el) => submitComposer(el.dataset.key),
+  "cmp-mark": (el) => submitComposer(el.dataset.key, true),
   "edit-file": (el) => openFileEditor(el.dataset.path),
   "edit-description": () => openDescriptionEditor(),
   "editor-save": (el) => saveEditor(el.dataset.key),

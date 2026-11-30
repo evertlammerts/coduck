@@ -707,12 +707,19 @@ def as_format_4(cwd: Path, number: int) -> str:
 
 
 def as_format_5(cwd: Path, number: int) -> str:
-    """Rewrites review number's ref into the form 0.15.0 wrote, the last before reviews moved to the ref they are
-    kept under now: every commit's review.json in format 5. Returns the new tip."""
+    """Rewrites review number's ref into the form the last version under CoDuck's former name wrote, which was never
+    released, the last before reviews moved to the ref they are kept under now: every commit's review.json in format
+    5. Returns the new tip."""
     return rewrite_history(cwd, number, lambda record: record | {"format": 5}, lambda event: event, lambda line: True)
 
 
-AS_FORMAT = {1: as_format_1, 2: as_format_2, 3: as_format_3, 4: as_format_4, 5: as_format_5}
+def as_format_6(cwd: Path, number: int) -> str:
+    """Rewrites review number's ref into the form 0.15.0 and 0.15.1 wrote, which lacked only the mark needs input:
+    every commit's review.json in format 6. Returns the new tip."""
+    return rewrite_history(cwd, number, lambda record: record | {"format": 6}, lambda event: event, lambda line: True)
+
+
+AS_FORMAT = {1: as_format_1, 2: as_format_2, 3: as_format_3, 4: as_format_4, 5: as_format_5, 6: as_format_6}
 # Where the versions that wrote formats 1 to 5 kept a review, the trailer their commits named the version in, and
 # the name of their state folder.
 FORMER_REFS = "refs/redline/"

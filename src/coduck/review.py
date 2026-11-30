@@ -45,11 +45,12 @@ COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 SCREEN_NAME = re.compile(f"(?![{re.escape(TRIMMED)}])[^\n\r<>]+(?<![{re.escape(TRIMMED)}])")
 # Each trailer commit_change writes, and the one form of its value that is read back.
 TRAILERS = {"Head": COMMIT, "Merge-Base": COMMIT, "Role": re.compile("reviewer|agent"), "Through": SCREEN_NAME, "Coduck": re.compile(r"\S+")}
-FORMAT = 6
+FORMAT = 7
 REVIEWER = "reviewer"
 AGENT = "agent"
 MIGRATE = "migrate"
-# The states of an open review, rule 50; the ready signal's event and commit are named as its state is.
+# The states of an open review, rule 50; the ready signal's event and commit are named as its state is, and the mark
+# needs input that a message can carry, rule 85, is an event named as its state is.
 NEEDS_INPUT = "needs-input"
 APPROVED = "approved"
 READY = "ready"
@@ -92,9 +93,8 @@ NO_WRITE = ("project", MIGRATE, NOTE, SPEC)
 NO_NEWS = (MIGRATE, NOTE, SPEC)
 # Commits that do not move the time of a review's last activity, rules 46 and 73.
 NO_ACTIVITY = (MIGRATE, SPEC)
-# The actions whose commits are changes, rule 50: a message, a new thread, a reopen, a new description or base, and a
-# Post all after the approving one.
-CHANGES = ("thread", "reply", "comment", "reopen", "describe", "base", "post")
+# The actions whose message can carry the mark needs input, rule 85.
+MARKABLE = ("thread", "reply")
 MESSAGES = ("thread", "reply", "comment", "reopen", "post")
 UPDATES = ("describe", "base")
 ARCHIVE_TITLE = 60
@@ -1426,15 +1426,23 @@ def write(git_dir: Path, current: Snapshot, files: Mapping[str, bytes], by: Writ
     return {DESCRIPTION: action["text"].encode(), "review.json": dump(json.loads(files["review.json"]) | {"title": title})}, {}
 
 
-def act(git_dir: Path, number: int, by: Writer, name: str, action: dict) -> dict:
-    """Writes one action as one commit named name, and says the review's new version and what it made."""
+def act(git_dir: Path, number: int, by: Writer, name: str, action: dict, marked: bool = False) -> dict:
+    """Writes one action as one commit named name, and says the review's new version and what it made. When marked,
+    the commit also adds the mark needs input to the end of the conversation, rule 85, which only a message takes and
+    only on an open review."""
+    if marked and action["kind"] not in MARKABLE:
+        raise Malformed(f"only a message, a reply or a new thread, carries the mark {NEEDS_INPUT}")
     made: dict = {}
 
     def change(current: Snapshot) -> dict[str, bytes]:
         admit(git_dir, current, action)
+        if marked and current.review["state"] != "open":
+            raise Refused(f"the review is {current.review['state']}, so a message to it cannot mark it as needing input; a message without the mark is taken")
         changes, created = write(git_dir, current, current.files, by, action)
         made.clear()
         made.update(created)
+        if marked:
+            changes |= appended(current.files | changes, CONVERSATION, event(NEEDS_INPUT, by))
         return changes
 
     return {"version": update(git_dir, number, by, name, change), **made}
@@ -1617,11 +1625,17 @@ def drop_draft(git_dir: Path, number: int, draft_id: str) -> None:
         drafts[:] = [d for d in drafts if d["id"] != draft_id]
 
 
-def post_all(git_dir: Path, number: int, by: Writer, verdict: str, summary: str | None) -> dict:
-    """Writes every draft, and the verdict with its summary in the conversation, as one commit, and empties the drafts."""
+def post_all(git_dir: Path, number: int, by: Writer, verdict: str, summary: str | None, marked: bool = False) -> dict:
+    """Writes every draft, and the verdict with its summary in the conversation, as one commit, and empties the drafts.
+    With the verdict comment, and a summary or drafts that make it a message, it can carry the mark needs input, rule
+    85, written last."""
+    if marked and verdict != "comment":
+        raise Malformed(f"the mark {NEEDS_INPUT} goes with the verdict comment, never with an approval")
     verdict_fields = {"verdict": verdict} | ({"summary": summary} if summary and summary.strip() else {})
     with held_drafts(opening_of(git_dir, load(git_dir, number))) as drafts:
         actions = [(action_of({k: v for k, v in public(draft).items() if k not in ("id", "at")}), draft.get(KEPT)) for draft in drafts]
+        if marked and not actions and "summary" not in verdict_fields:
+            raise Malformed(f"the mark {NEEDS_INPUT} goes with a message: a Post all that carries it posts a summary or drafts")
 
         def change(current: Snapshot) -> dict[str, bytes]:
             check_open(current.review, "post")
@@ -1629,6 +1643,8 @@ def post_all(git_dir: Path, number: int, by: Writer, verdict: str, summary: str 
             for action, kept in actions:
                 files.update(write(git_dir, current, files, by, action, kept)[0])
             files.update(appended(files, CONVERSATION, event("verdict", by, **verdict_fields)))
+            if marked:
+                files.update(appended(files, CONVERSATION, event(NEEDS_INPUT, by)))
             return {path: data for path, data in files.items() if current.files.get(path) != data}
 
         version = update(git_dir, number, by, "post", change)
@@ -2061,28 +2077,73 @@ def changes(git_dir: Path, tips: Mapping[int, str]) -> dict[int, list[Change]]:
 
 
 def words(events: list[dict]) -> list[dict]:
-    """A thread's events without its project and base events, which are no one's word in it; the last of them is the
-    thread's last word, which show -u reads."""
-    return [e for e in events if e["type"] not in ("project", "base")]
+    """A thread's events without its project and base events and the marks needs input, which are no one's word in
+    it: a mark belongs to its message, which may stand in another thread. The last of them is the thread's last word,
+    which show -u reads."""
+    return [e for e in events if e["type"] not in ("project", "base", NEEDS_INPUT)]
 
 
-def status_of(record: dict, chain: list[Change], conversation: list[dict], head: str | None) -> str | None:
-    """The state of an open review, rule 50: approved while the reviewer's latest verdict is an approve, the branch's
-    head is the head the reviewer's Post all that carried it recorded, and no change is later than that Post all;
-    ready while approved and the author's side gave the ready signal after that Post all; needs input otherwise.
-    conversation holds the conversation's events, and head is the branch's head now, None when the branch is gone.
-    An approval holds only for a head, so a Post all that recorded none approves nothing. What a Post all writes is
-    part of its verdict, and every Post all carries one. A finished review has no state."""
+@dataclass(frozen=True)
+class Approval:
+    """The reviewer's latest Post all with the verdict approve in an open review: where its commit stands in the
+    chain of the review's ref, and where its verdict stands in the conversation."""
+
+    post: int
+    verdict: int
+
+
+def approval_of(record: dict, chain: list[Change], conversation: list[dict]) -> Approval | None:
+    """The approval of an open review that its state is read from, rules 50 and 85, or None when it has none. Each
+    Post all of the reviewer's is one commit named post that adds one verdict of theirs to the conversation, so their
+    verdicts and those commits pair up in order; a history that other hands made so that they do not holds no
+    approval."""
     if record["state"] != "open":
         return None
     reviewers = record["reviewers"]
-    verdicts = [e for e in conversation if e["type"] == "verdict" and event_side(e, reviewers) == REVIEWER]
+    verdicts = [i for i, e in enumerate(conversation) if e["type"] == "verdict" and event_side(e, reviewers) == REVIEWER]
     posts = [i for i, c in enumerate(chain) if c.action == "post" and c.side(reviewers) == REVIEWER]
-    if not verdicts or not posts or verdicts[-1]["verdict"] != "approve":
+    approvals = [n for n, i in enumerate(verdicts) if conversation[i]["verdict"] == "approve"]
+    if len(verdicts) != len(posts) or not approvals:
+        return None
+    return Approval(posts[approvals[-1]], verdicts[approvals[-1]])
+
+
+def held_at(git_dir: Path, commits: list[str]) -> dict[str, tuple[bytes | None, str | None]]:
+    """The description and the base that each commit of a review ref holds, read in one git call, each None where the
+    commit holds no such thing."""
+    found = iter(git.read_blobs(git_dir, [f"{sha}:{path}" for sha in commits for path in (DESCRIPTION, "review.json")]))
+    held = {}
+    for sha in commits:
+        description, record = next(found), next(found)
+        try:
+            base = json.loads(record or b"")["base"]
+        except (ValueError, TypeError, KeyError):
+            base = None
+        held[sha] = (description, base)
+    return held
+
+
+def status_of(record: dict, description: bytes | None, chain: list[Change], conversation: list[dict], head: str | None, held: Mapping[str, tuple[bytes | None, str | None]]) -> str | None:
+    """The state of an open review, rules 50 and 85: approved while the review holds an approval, as approval_of finds
+    it, the branch's head is the head that its Post all recorded, the description and the base are those its commit
+    holds, and no message with the mark needs input came after its verdict, by either side; ready while approved and
+    the author's side gave the ready signal after that Post all; needs input otherwise. So what the approving Post all
+    wrote itself is part of the approval, a message without the mark ends nothing, a later Post all with the verdict
+    comment among them, and neither does a description or a base that is changed and then changed back.
+    description is the description now, conversation holds the conversation's events, head is the branch's head now,
+    None when the branch is gone, and held what commits hold as held_at reads it, the approving Post all's among them.
+    An approval holds only for a head, so a Post all that recorded none approves nothing. A finished review has no
+    state."""
+    if record["state"] != "open":
+        return None
+    approval = approval_of(record, chain, conversation)
+    if approval is None:
         return NEEDS_INPUT
-    after = chain[posts[-1] + 1 :]
-    if chain[posts[-1]].head is None or chain[posts[-1]].head != head or any(c.action in CHANGES for c in after):
+    approving, after = chain[approval.post], chain[approval.post + 1 :]
+    marked = any(e["type"] == NEEDS_INPUT for e in conversation[approval.verdict + 1 :])
+    if approving.head is None or approving.head != head or marked or held.get(approving.sha) != (description, record["base"]):
         return NEEDS_INPUT
+    reviewers = record["reviewers"]
     return READY if any(c.action == READY and c.side(reviewers) == AGENT for c in after) else APPROVED
 
 
@@ -2127,10 +2188,13 @@ def branch_times(git_dir: Path, between: Span) -> list[int]:
     return git.committer_times(git_dir, between.start, between.head) if between.start and between.head else []
 
 
-def state_of(current: Snapshot, chain: list[Change], between: Span) -> str | None:
+def state_of(git_dir: Path, current: Snapshot, chain: list[Change], between: Span) -> str | None:
     """The state of the review at the commit current, whose ref's commits up to it are chain and whose span is
-    between, rule 50."""
-    return status_of(current.review, chain, current.threads().get(CONVERSATION, []), between.head)
+    between, rules 50 and 85."""
+    conversation = current.threads().get(CONVERSATION, [])
+    approval = approval_of(current.review, chain, conversation)
+    held = held_at(git_dir, [] if approval is None else [chain[approval.post].sha])
+    return status_of(current.review, current.files.get(DESCRIPTION), chain, conversation, between.head, held)
 
 
 def ready(git_dir: Path, number: int, by: Writer) -> dict:
@@ -2139,11 +2203,11 @@ def ready(git_dir: Path, number: int, by: Writer) -> dict:
 
     def change(current: Snapshot) -> dict[str, bytes]:
         check_open(current.review, READY)
-        found = state_of(current, changes(git_dir, {number: current.commit})[number], span(git_dir, current.review))
+        found = state_of(git_dir, current, changes(git_dir, {number: current.commit})[number], span(git_dir, current.review))
         if found == READY:
             return {}
         if found != APPROVED:
-            raise Refused(f"review {number} needs input; the ready signal is given on an approved review, with no change since the approval")
+            raise Refused(f"review {number} needs input; the ready signal is given on a review that is approved, and refused on any other")
         return appended(current.files, CONVERSATION, event(READY, by))
 
     return {"version": update(git_dir, number, by, READY, change)}
@@ -2168,8 +2232,9 @@ def drafted_times(opening: str) -> list[int]:
 
 
 def repo_reviews(git_dir: Path) -> list[dict]:
-    """The listing's entry of each review of the repo, read with a few git calls for the repo and two for each open
-    review; refused when a review is in another format than this version reads."""
+    """The listing's entry of each review of the repo, read with a few git calls for the repo, one of them for what the
+    approving Post all of every open review holds, and two for each open review; refused when a review is in another
+    format than this version reads."""
     name = repo_name(git_dir)
     tips = numbers(git_dir)
     if not tips:
@@ -2181,7 +2246,7 @@ def repo_reviews(git_dir: Path) -> list[dict]:
     contents: list[dict[str, str]] = []
     for i, tip in enumerate(tips.values()):
         thread_tree, edit_tree, note_tree = (trees[len(folders) * i + n] or {} for n in range(len(folders)))
-        contents.append({"review.json": f"{tip}:review.json"} | {f"threads/{k}": v for k, v in thread_tree.items()} | {f"edits/{k}": v for k, v in edit_tree.items() if k.endswith(".json")} | {f"notes/{k}": v for k, v in note_tree.items()})
+        contents.append({"review.json": f"{tip}:review.json", DESCRIPTION: f"{tip}:{DESCRIPTION}"} | {f"threads/{k}": v for k, v in thread_tree.items()} | {f"edits/{k}": v for k, v in edit_tree.items() if k.endswith(".json")} | {f"notes/{k}": v for k, v in note_tree.items()})
     blobs = iter(git.read_blobs(git_dir, [blob for files in contents for blob in files.values()]))
     files = [{path: next(blobs) or b"" for path in found} for found in contents]
     records = [readable(git_dir, number, record_of(git_dir, number, found["review.json"])) for number, found in zip(tips, files, strict=True)]
@@ -2190,10 +2255,13 @@ def repo_reviews(git_dir: Path) -> list[dict]:
         kept = recorded(record)
         heads[number] = kept[1] if kept is not None else branches.get(LOCAL + record["branch"])
     times = git.commit_times(git_dir, sorted({head for head in heads.values() if head}))
+    threads_of = {number: {path.removeprefix("threads/").removesuffix(".jsonl"): parse_events(data) for path, data in sorted(found.items()) if path.startswith("threads/") and path.endswith(".jsonl")} for number, found in zip(tips, files, strict=True)}
+    approvals = {number: approval_of(record, chains[number], threads_of[number].get(CONVERSATION, [])) for number, record in zip(tips, records, strict=True)}
+    held = held_at(git_dir, [chains[number][approval.post].sha for number, approval in approvals.items() if approval is not None])
     entries = []
     for (number, tip), record, found in zip(tips.items(), records, files, strict=True):
         chain = chains[number]
-        threads = {path.removeprefix("threads/").removesuffix(".jsonl"): parse_events(data) for path, data in sorted(found.items()) if path.startswith("threads/") and path.endswith(".jsonl")}
+        threads = threads_of[number]
         edits = [json.loads(data) for path, data in found.items() if path.startswith("edits/")]
         head = heads[number] if heads[number] in times else None
         drafted = drafted_times(chain[0].sha)
@@ -2221,7 +2289,7 @@ def repo_reviews(git_dir: Path) -> list[dict]:
                 "openThreads": sum(1 for tid, events in threads.items() if tid != CONVERSATION and thread_state(events) == "open"),
                 "drafts": len(drafted),
                 "pendingEdits": sum(1 for edit in edits if edit["state"] == "pending"),
-                "status": status_of(record, chain, threads.get(CONVERSATION, []), head),
+                "status": status_of(record, found[DESCRIPTION], chain, threads.get(CONVERSATION, []), head, held),
                 "new": list(new),
                 "newSince": iso(min(new.values())) if new else None,
                 "noteCount": len(notes),
@@ -2352,7 +2420,7 @@ def state_view(git_dir: Path, number: int, current: Snapshot) -> dict:
     between = span(git_dir, current.review)
     return {
         "review": current.review,
-        "status": state_of(current, changes(git_dir, {number: current.commit})[number], between),
+        "status": state_of(git_dir, current, changes(git_dir, {number: current.commit})[number], between),
         "description": current.description,
         "version": current.commit,
         "head": between.head,
@@ -2384,7 +2452,7 @@ def review_view(name: str, number: int, seen_version: str | None = None, seen_he
     return {
         "id": chain[0].sha,
         "review": current.review,
-        "status": state_of(current, chain, between),
+        "status": state_of(git_dir, current, chain, between),
         "description": current.description,
         "version": current.commit,
         "head": between.head,

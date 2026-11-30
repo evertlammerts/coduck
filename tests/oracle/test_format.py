@@ -1,5 +1,6 @@
-"""Rules 46 and 47: a review says which format it is in, older ones are migrated and not read differently, and the
-stored form of a review has a schema."""
+"""Rules 46, 47 and 85: a review says which format it is in, older ones are migrated and not read differently, the
+stored form of a review has a schema, and the state of a review is read by this version's rule whatever format its
+past was written in."""
 
 import json
 import shutil
@@ -28,7 +29,7 @@ from conftest import (
     validators,
 )
 
-FORMAT = 6
+FORMAT = 7
 HOUR = 3600
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "src"
@@ -387,7 +388,7 @@ def test_the_package_ships_the_schemas_of_every_format(repo, coduck, server, not
     samples = {"review": current.review, "event": next(iter(current.threads.values()))[0], "edit": next(iter(current.edits.values())), "note": json.loads(current.files[note_path]), "spec": json.loads(current.files[f"specs/{sid}.json"])}
 
     assert sorted(p.name for p in SCHEMAS.iterdir()) == [str(f) for f in range(1, FORMAT + 1)]
-    assert [kinds_of(form) for form in range(1, FORMAT + 1)] == [("review", "event", "edit")] * 2 + [("review", "event", "edit", "note")] * 2 + [("review", "event", "edit", "note", "spec")] * 2
+    assert [kinds_of(form) for form in range(1, FORMAT + 1)] == [("review", "event", "edit")] * 2 + [("review", "event", "edit", "note")] * 2 + [("review", "event", "edit", "note", "spec")] * 3
     for form in range(1, FORMAT + 1):
         assert sorted(p.name for p in (SCHEMAS / str(form)).iterdir()) == sorted(f"{kind}.schema.json" for kind in kinds_of(form))
         for kind in kinds_of(form):
@@ -619,3 +620,100 @@ def test_migrate_refuses_a_review_whose_history_holds_a_record_that_is_no_json(c
     assert migrated.err == "coduck: cannot migrate the reviews of broken: review 1 of broken holds a review.json that is no JSON object\n"
     assert version(broken) == tip
     assert g.read_review(plain.root, 1).review["format"] == FORMAT
+
+
+def schema_of(form: int, kind: str) -> dict:
+    return json.loads((SCHEMAS / str(form) / f"{kind}.schema.json").read_text())
+
+
+def without(schema: dict, *names: str) -> dict:
+    return {k: v for k, v in schema.items() if k not in names}
+
+
+def test_the_step_to_format_7_changes_nothing_but_the_format(repo, coduck, server, note):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    head = g.head(repo.worktree)
+    server.new_thread(repo.name, 1, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status.")
+    server.act_ok(repo.name, 1, "direct", "edit", path="notes.txt", commit=head, text=g.NOTES_ON_BRANCH + "epsilon\n")
+    server.post(f"/api/reviews/{repo.name}/1/notes", {"text": "Waits for review demo/2."}).expect_ok()
+    server.post(f"/api/reviews/{repo.name}/1/specs", {"name": "pandas", "python": "3.12", "requirements": ["duckdb", "pandas"]}).expect_ok()
+    coduck.ok(repo.worktree, "-n", "fork-session", "reply", "-w", "conversation", note("Posted for the reviewer."))
+    server.post_all(repo.name, 1, "approve").expect_ok()
+    coduck.ok(repo.worktree, "ready")
+    listed_before = {k: v for k, v in listed(server, repo).items() if k not in ("version", "id")}
+    tip = g.as_format_6(repo.root, 1)
+    before = g.read_review(repo.root, 1)
+    refused = coduck(repo.worktree, "show")
+
+    assert (before.review["format"], refused.status, refused.err) == (6, 1, f"coduck: {refused_as_older(repo, 1, 6)}\n")
+    assert review_problems(repo.git_dir) == []
+
+    coduck.ok(repo.worktree, "migrate")
+
+    after = g.read_review(repo.root, 1)
+    assert len(migrated_since(repo.root, 1, tip)) == 1
+    assert after.review == before.review | {"format": FORMAT}
+    assert {p: t for p, t in after.files.items() if p != "review.json"} == {p: t for p, t in before.files.items() if p != "review.json"}
+    assert {k: v for k, v in listed(server, repo).items() if k not in ("version", "id")} == listed_before
+    assert listed_before["status"] == "ready"
+
+
+def test_the_schemas_of_format_7_take_the_mark_and_are_as_strict_as_format_6s(repo, coduck, server, note):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    server.post_all(repo.name, 1, "approve").expect_ok()
+    coduck.ok(repo.worktree, "reply", "-i", "conversation", note("A check failed upstream."))
+    coduck.ok(repo.worktree, "-n", "fork-session", "reply", "-w", "-i", "conversation", note("Not yet, as we agreed."))
+    current = g.read_review(repo.root, 1)
+    by_the_author, through_a_session = [e for e in current.threads["conversation"] if e["type"] == "needs-input"]
+    strict, previous = validators(FORMAT), validators(FORMAT - 1)
+    assert strict is not None and previous is not None
+    invalid = {
+        "without a role": without(by_the_author, "role"),
+        "through beside the role agent": by_the_author | {"through": "fork-session"},
+        "with a body": by_the_author | {"body": "Not yet."},
+        "on no side": by_the_author | {"role": "coduck"},
+        "without a time": without(by_the_author, "at"),
+        "by no name": by_the_author | {"author": "a <name>"},
+    }
+
+    assert (by_the_author["role"], through_a_session["role"], through_a_session["through"]) == ("agent", "reviewer", "fork-session")
+    assert [list(strict["event"].iter_errors(mark)) for mark in (by_the_author, through_a_session)] == [[], []]
+    assert [list(previous["event"].iter_errors(mark)) != [] for mark in (by_the_author, through_a_session)] == [True, True]
+    assert {what: list(strict["event"].iter_errors(mark)) != [] for what, mark in invalid.items()} == dict.fromkeys(invalid, True)
+    assert list(strict["review"].iter_errors(current.review | {"format": FORMAT - 1})) != []
+    for kind in ("edit", "note", "spec"):
+        assert without(schema_of(FORMAT, kind), "title") == without(schema_of(FORMAT - 1, kind), "title"), kind
+    review_schema = schema_of(FORMAT, "review")
+    assert review_schema["properties"]["format"] == {"const": FORMAT}
+    assert without(review_schema, "title") | {"properties": review_schema["properties"] | {"format": {"const": FORMAT - 1}}} == without(schema_of(FORMAT - 1, "review"), "title")
+    event_schema, earlier = schema_of(FORMAT, "event"), schema_of(FORMAT - 1, "event")
+    assert event_schema["oneOf"][:-1] == earlier["oneOf"]
+    assert without(event_schema, "title", "description", "oneOf") == without(earlier, "title", "description", "oneOf")
+
+
+def test_a_review_approved_before_the_upgrade_is_approved_again_after_it(repo, coduck, server, note):
+    names = {2: "ready", 3: "described", 4: "older"}
+    worktrees = {1: repo.worktree} | {n: g.branch_worktree(repo, name, {f"{name}.txt": f"{name}\n"}, f"Add {name}") for n, name in names.items()}
+    for n, path in worktrees.items():
+        coduck.ok(path, "open", note(f"# Review {n}\n"))
+    tid = server.new_thread(repo.name, 1, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=g.head(repo.worktree), body="Say which status.")
+    server.act_ok(repo.name, 1, "direct", "resolve", thread=tid)
+    for n in worktrees:
+        server.post_all(repo.name, n, "approve").expect_ok()
+    coduck.ok(worktrees[2], "ready")
+    for n, path in worktrees.items():
+        coduck.ok(path, "reply", "conversation", note("Pushed upstream."))
+        server.act_ok(repo.name, n, "direct", "reply", thread="conversation", body="Thanks.")
+    coduck.ok(repo.worktree, "reopen", tid)
+    server.post_all(repo.name, 1, "comment", "One more thought.").expect_ok()
+    coduck.ok(worktrees[2], "-n", "fork-session", "reply", "-w", "conversation", note("As we agreed."))
+    coduck.ok(worktrees[3], "describe", note("# Review 3\n\nOne more paragraph.\n"))
+    for n in (1, 2, 3):
+        g.as_format_6(repo.root, n)
+    older(repo, 4)
+
+    assert server.reviews()["reviews"] == []
+
+    coduck.ok(repo.worktree, "migrate")
+
+    assert {n: listed(server, repo, n)["status"] for n in worktrees} == {1: "approved", 2: "ready", 3: "needs-input", 4: "approved"}

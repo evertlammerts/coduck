@@ -22,7 +22,7 @@ from conftest import (
 
 FORMAT = 4
 # The format this version writes, which a review of format 3 reaches through the step to FORMAT.
-CURRENT = 6
+CURRENT = 7
 TROUBLESHOOTING = (21, 22)
 HOUR = 3600
 SESSION = "author-session"
@@ -164,7 +164,7 @@ def test_a_message_posted_for_the_reviewer_is_the_reviewers_write(repo, coduck, 
     fork = coduck(repo.worktree, *AS_FORK, "wait", "-s", before, "-t", "2")
 
     assert said_ready == (READY, ["ready"])
-    assert after_the_post == (NEEDS_INPUT, ["ready"])
+    assert after_the_post == (READY, ["ready"])
     assert woke.status == 0, woke.err
     assert "Refuse an empty list before it lands." in woke.out
     assert (fork.status, fork.out) == (1, "")
@@ -173,7 +173,7 @@ def test_a_message_posted_for_the_reviewer_is_the_reviewers_write(repo, coduck, 
 
     coduck.ok(repo.worktree, *AS_SESSION, "reply", question, note("Done in the next commit."))
 
-    assert state(server, repo) == (NEEDS_INPUT, ["messages"])
+    assert state(server, repo) == (READY, ["messages"])
     assert waiting(coduck, repo.worktree, *AS_FORK) == sorted(["conversation", question])
 
 
@@ -214,7 +214,7 @@ def test_a_message_posted_for_the_reviewer_is_no_look_at_the_review(repo, coduck
     coduck.ok(repo.worktree, *AS_FORK, "reply", "-w", "conversation", note("One more thing, as we discussed."))
 
     assert ready == (READY, (["ready"], second(said_ready)))
-    assert (status(server, repo), new(server, repo)) == (NEEDS_INPUT, (["ready"], second(said_ready)))
+    assert (status(server, repo), new(server, repo)) == (READY, (["ready"], second(said_ready)))
 
     server.act_ok(repo.name, 1, "direct", "reply", thread="conversation", body="Seen it all.")
 

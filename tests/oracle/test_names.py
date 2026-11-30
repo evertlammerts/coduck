@@ -329,7 +329,7 @@ def test_what_is_new_counts_every_name_but_the_reviewers_as_the_author(repo, cod
     after_another_name = state(listed(server, repo))
 
     assert approved == ("approved", [])
-    assert after_another_name == ("needs-input", ["messages"])
+    assert after_another_name == ("approved", ["messages"])
 
 
 def test_news_counts_every_name_but_the_reviewers(repo, coduck, server, note):
@@ -483,11 +483,11 @@ def test_a_changed_webuser_changes_nothing_in_an_existing_review(repo, coduck, r
 
     assert before[:3] == after[:3]
     assert (before[3], after[3]) == (REVIEWER, "Ada")
-    assert before[0] == ("needs-input", ["messages"])
+    assert before[0] == ("approved", ["messages"])
 
     server.act_ok(repo.name, 1, "direct", "reply", thread=tid, body="Ada takes over the review.")
 
-    assert listed_state(server, repo) == ("needs-input", [])
+    assert listed_state(server, repo) == ("approved", [])
     assert server.thread(repo.name, 1, tid)["events"][-1]["role"] == "reviewer"
 
 

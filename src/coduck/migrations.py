@@ -69,7 +69,13 @@ def to_6(git_dir: Path, number: int, current: review.Snapshot) -> dict[str, byte
     return {"review.json": review.dump(current.review | {"format": 6})}
 
 
-STEPS: dict[int, Callable[[Path, int, review.Snapshot], dict[str, bytes]]] = {1: to_2, 2: to_3, 3: to_4, 4: to_5, 5: to_6}
+def to_7(git_dir: Path, number: int, current: review.Snapshot) -> dict[str, bytes]:
+    """Format 7: the conversation can hold the mark needs input of a message, rule 85; nothing changes but the
+    format."""
+    return {"review.json": review.dump(current.review | {"format": 7})}
+
+
+STEPS: dict[int, Callable[[Path, int, review.Snapshot], dict[str, bytes]]] = {1: to_2, 2: to_3, 3: to_4, 4: to_5, 5: to_6, 6: to_7}
 
 
 def finishing(git_dir: Path, number: int, tip: str) -> str:

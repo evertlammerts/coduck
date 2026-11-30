@@ -186,7 +186,7 @@ def test_list_follows_changes_without_a_reload(repo, coduck, server, note, page,
     expect_rows(section(hidden, "ready"), ["demo/1"])
     expect(hidden).to_have_title("(2) Reviews: CoDuck")
 
-    server.act_ok(repo.name, 1, "direct", "reply", thread="conversation", body="Thanks, one more question.")
+    server.act_ok(repo.name, 1, "direct", "reply", thread="conversation", body="Thanks, one more question.", needsInput=True)
 
     expect(bar).to_be_visible()
     expect(mark).to_be_hidden()

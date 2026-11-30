@@ -1,6 +1,6 @@
-"""Rules 50 and 53 to 55 in the page: the state of a review on its header and its row, what is new for the reviewer
-on the row, the question Approve asks while threads are unresolved, and the keys j and k, driven through the page's
-data-cd test hooks."""
+"""Rules 50, 53 to 55 and 85 in the page: the state of a review on its header and its row, what is new for the
+reviewer on the row, the question Approve asks while threads are unresolved, the keys j and k, and the mark needs
+input that a message can carry, driven through the page's data-cd test hooks."""
 
 import re
 import time
@@ -10,12 +10,17 @@ import pytest
 from playwright.sync_api import expect, sync_playwright
 
 import gitfixtures as g
+from conftest import REVIEWER
 
 TROUBLESHOOTING = (21, 22)
 HOUR = 3600
 DAY = 24 * HOUR
 REVIEWS = "(rows) => rows.map((row) => row.dataset.review)"
 FLASHED = re.compile(r"\bflash\b")
+SESSION = "page-states-worker"
+FORK = "page-states-fork"
+MARK_LABEL = "Comment and mark not ready"
+MARKED = "marked the review as needing input"
 
 expect.set_options(timeout=10_000)
 
@@ -109,7 +114,8 @@ def test_page_shows_the_state_of_a_review(repo, coduck, server, note, page):
     page.goto(server.url(f"/r/{repo.name}/1"))
     coduck.ok(repo.worktree, "reply", "conversation", note("A check failed upstream; the fix follows."))
 
-    expect_status(chip, "needs-input", "Needs input")
+    expect(page.locator('[data-cd=thread][data-thread="conversation"] [data-cd=message]').last).to_contain_text("A check failed upstream")
+    expect_status(chip, "ready", "Ready")
     expect(page.locator('[data-cd=thread][data-thread="conversation"] [data-cd=ready-event]')).to_contain_text("gave the ready signal")
 
     server.done(repo.name, 1).expect_ok()
@@ -175,7 +181,8 @@ def test_row_shows_the_state_and_what_is_new(repo, coduck, server, note, page):
 
     page.locator("[data-cd=list-show]").click()
 
-    expect(row(page, "demo/4").locator("[data-cd=status]")).to_have_attribute("data-status", "needs-input")
+    expect_rows(section(page, "open"), ["demo/4", "demo/3", "demo/1"])
+    expect(row(page, "demo/4").locator("[data-cd=status]")).to_have_attribute("data-status", "approved")
 
 
 def test_the_tasks_tab_shows_the_state_of_the_projects_other_reviews(repo, coduck, server, note, page):
@@ -392,3 +399,243 @@ def test_approve_sends_nothing_while_the_review_could_not_be_read_again(repo, co
 
     until(lambda: listed(server, repo)["status"] == "approved")
     assert len(posted) == 1
+
+
+def conversation_of(page):
+    return page.locator('[data-cd=thread][data-thread="conversation"]')
+
+
+def marks_in(repo) -> list[dict]:
+    return [e for e in g.read_review(repo.root, 1).threads.get("conversation", []) if e["type"] == "needs-input"]
+
+
+def test_a_composer_that_posts_at_once_can_mark_the_review_not_ready(repo, coduck, server, note, page):
+    g.restamp(repo.worktree, int(time.time()) - HOUR)
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    tid = server.new_thread(repo.name, 1, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=g.head(repo.worktree), body="Say which status.")
+    server.post_all(repo.name, 1, "approve").expect_ok()
+    coduck.ok(repo.worktree, "ready")
+    chip = page.locator("[data-cd=status]")
+    conv = page.locator('[data-cd=composer][data-key="conv"]')
+    marks = page.locator("[data-cd=composer-mark]")
+    doc = page.locator('[data-cd=file][data-path="doc.md"]')
+    page.goto(server.url(f"/r/{repo.name}/1"))
+
+    expect_status(chip, "ready", "Ready")
+    expect(conv).to_be_visible()
+    expect(marks).to_have_count(0)
+
+    page.locator("[data-cd=mode] [data-mode=direct]").click()
+
+    expect(conv.locator("[data-cd=composer-mark]")).to_have_text(MARK_LABEL)
+    expect(conv.locator("[data-cd=composer-mark]")).to_be_disabled()
+
+    page.locator("[data-cd=tab][data-tab=files]").click()
+    doc.locator(f'[data-act=open-reply][data-id="{tid}"]').click()
+    doc.locator('[data-cd=line][data-side=new][data-line="21"]').click()
+    reply, comment = (doc.locator(f"[data-cd=composer].kind-{kind}") for kind in ("reply", "comment"))
+
+    expect(reply.locator("[data-cd=composer-mark]")).to_have_text(MARK_LABEL)
+    expect(comment.locator("[data-cd=composer-mark]")).to_have_text(MARK_LABEL)
+
+    reply.locator("textarea").fill("Status 1 is enough.")
+    reply.locator("[data-cd=composer-submit]").click()
+
+    expect(doc.locator(f'[data-cd=thread][data-thread="{tid}"] [data-cd=message]').last).to_contain_text("Status 1 is enough.")
+    expect_status(chip, "ready", "Ready")
+    assert marks_in(repo) == []
+
+    comment.locator("textarea").fill("Say so in the title too.")
+    comment.locator("[data-cd=composer-mark]").click()
+
+    expect_status(chip, "needs-input", "Needs input")
+    expect(marks).to_have_count(0)
+    (mark,) = marks_in(repo)
+    assert {k: v for k, v in mark.items() if k != "at"} == {"type": "needs-input", "author": REVIEWER, "role": "reviewer"}
+    assert sorted(t["events"][-1]["body"] for t in server.review(repo.name, 1)["threads"] if t["events"][-1]["type"] == "message") == ["Say so in the title too.", "Status 1 is enough."]
+
+    page.locator("[data-cd=tab][data-tab=overview]").click()
+
+    expect(conversation_of(page).locator("[data-cd=needs-input-event]")).to_contain_text(f"{REVIEWER} {MARKED}")
+
+
+def test_post_all_can_mark_the_review_not_ready(repo, coduck, server, note, page):
+    g.restamp(repo.worktree, int(time.time()) - HOUR)
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    server.post_all(repo.name, 1, "approve").expect_ok()
+    chip = page.locator("[data-cd=status]")
+    choices = page.locator("[data-cd=verdict]")
+    marking = page.locator("[data-cd=verdict][data-verdict=needs-input]")
+    confirm = page.locator("[data-cd=post-confirm]")
+    page.goto(server.url(f"/r/{repo.name}/1"))
+    expect_status(chip, "approved", "Approved")
+
+    page.locator("[data-cd=post-all]").click()
+
+    expect(choices).to_have_count(3)
+    assert choices.evaluate_all("(found) => found.map((el) => el.dataset.verdict)") == ["comment", "approve", "needs-input"]
+    expect(marking).to_contain_text(MARK_LABEL)
+
+    marking.click()
+
+    expect(marking).to_have_attribute("aria-checked", "true")
+    expect(page.locator("[data-cd=unresolved]")).to_have_count(0)
+    expect(confirm).to_be_disabled()
+
+    page.locator('[data-cd=composer][data-key="summary"] textarea').fill("The guide needs a line on status 2.")
+
+    expect(confirm).to_have_text("Post review")
+    expect(confirm).to_be_enabled()
+
+    confirm.click()
+
+    expect(page.locator("[role=dialog]")).to_have_count(0)
+    expect_status(chip, "needs-input", "Needs input")
+    expect(conversation_of(page).locator("[data-cd=needs-input-event]")).to_contain_text(f"{REVIEWER} {MARKED}")
+    expect(conversation_of(page)).to_contain_text("The guide needs a line on status 2.")
+    events = g.read_review(repo.root, 1).threads["conversation"]
+    assert [(e["type"], e.get("verdict")) for e in events[-2:]] == [("verdict", "comment"), ("needs-input", None)]
+
+    page.locator("[data-cd=post-all]").click()
+
+    expect(choices).to_have_count(2)
+    expect(marking).to_have_count(0)
+
+
+def test_the_mark_is_offered_only_on_an_approved_or_ready_review(repo, coduck, server, note, page):
+    g.restamp(repo.worktree, int(time.time()) - HOUR)
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    chip = page.locator("[data-cd=status]")
+    conv = page.locator('[data-cd=composer][data-key="conv"]')
+    page.goto(server.url(f"/r/{repo.name}/1"))
+    page.locator("[data-cd=mode] [data-mode=direct]").click()
+
+    expect_status(chip, "needs-input", "Needs input")
+    expect(conv).to_be_visible()
+    expect(page.locator("[data-cd=composer-mark]")).to_have_count(0)
+
+    page.locator("[data-cd=post-all]").click()
+
+    expect(page.locator("[data-cd=verdict]")).to_have_count(2)
+    expect(page.locator("[data-cd=verdict][data-verdict=needs-input]")).to_have_count(0)
+
+    page.locator("[role=dialog] [data-act=modal-close]").first.click()
+    server.post_all(repo.name, 1, "approve").expect_ok()
+
+    expect_status(chip, "approved", "Approved")
+    expect(conv.locator("[data-cd=composer-mark]")).to_have_count(1)
+
+    page.locator("[data-cd=mode] [data-mode=scratch]").click()
+
+    expect(page.locator("[data-cd=composer-mark]")).to_have_count(0)
+
+
+def test_the_conversation_shows_who_marked_the_review(repo, coduck, server, note, page):
+    g.restamp(repo.worktree, int(time.time()) - HOUR)
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    tid = server.new_thread(repo.name, 1, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=g.head(repo.worktree), body="Say which status.")
+    server.post_all(repo.name, 1, "approve").expect_ok()
+    coduck.ok(repo.worktree, "-n", SESSION, "reply", "-i", tid, note("Which status do you want?"))
+    coduck.ok(repo.worktree, "-n", FORK, "reply", "-w", "-i", "conversation", note("Status 2, as we agreed."))
+    lines = conversation_of(page).locator("[data-cd=needs-input-event]")
+    page.goto(server.url(f"/r/{repo.name}/1"))
+
+    expect(lines).to_have_count(2)
+    expect(lines.nth(0)).to_contain_text(f"{SESSION} {MARKED}")
+    expect(lines.nth(1)).to_contain_text(MARKED)
+    expect(lines.nth(1)).to_contain_text(REVIEWER)
+    expect(lines.nth(1).locator("[data-cd=through]")).to_have_text(f"through {FORK}")
+    assert conversation_of(page).locator("[data-cd=message], [data-cd=needs-input-event]").evaluate_all("(found) => found.map((el) => el.dataset.cd)") == ["needs-input-event", "message", "needs-input-event"]
+
+
+def test_a_plain_message_leaves_a_ready_review_in_ready(repo, coduck, server, note, page):
+    g.restamp(repo.worktree, int(time.time()) - HOUR)
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    server.post_all(repo.name, 1, "approve").expect_ok()
+    coduck.ok(repo.worktree, "ready")
+    mark = row(page, "demo/1").locator("[data-cd=new-mark]")
+    page.goto(server.url("/"))
+
+    expect_rows(section(page, "ready"), ["demo/1"])
+    expect_rows(section(page, "open"), [])
+
+    coduck.ok(repo.worktree, "reply", "conversation", note("Pushed upstream as owner/demo#7."))
+
+    expect(mark).to_have_attribute("data-reason", "messages")
+
+    server.act_ok(repo.name, 1, "direct", "reply", thread="conversation", body="I merged it.")
+
+    expect(mark).to_be_hidden()
+    expect(page.locator("[data-cd=list-changed]")).to_be_hidden()
+
+    page.reload()
+
+    expect_rows(section(page, "ready"), ["demo/1"])
+    expect_rows(section(page, "open"), [])
+    expect_status(row(page, "demo/1").locator("[data-cd=status]"), "ready", "Ready")
+
+    coduck.ok(repo.worktree, "reply", "-i", "conversation", note("A check failed upstream: the fix is the next commit."))
+
+    expect(page.locator("[data-cd=list-changed]")).to_be_visible()
+
+    page.locator("[data-cd=list-show]").click()
+
+    expect_rows(section(page, "open"), ["demo/1"])
+    expect_rows(section(page, "ready"), [])
+    expect_status(row(page, "demo/1").locator("[data-cd=status]"), "needs-input", "Needs input")
+
+
+def test_post_all_forgets_the_marked_choice_once_the_review_no_longer_offers_it(repo, coduck, server, note, page):
+    g.restamp(repo.worktree, int(time.time()) - HOUR)
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    server.post_all(repo.name, 1, "approve").expect_ok()
+    chip = page.locator("[data-cd=status]")
+    choices = page.locator("[data-cd=verdict]")
+    commenting = page.locator("[data-cd=verdict][data-verdict=comment]")
+    marking = page.locator("[data-cd=verdict][data-verdict=needs-input]")
+    page.goto(server.url(f"/r/{repo.name}/1"))
+    expect_status(chip, "approved", "Approved")
+    page.locator("[data-cd=post-all]").click()
+    marking.click()
+    expect(marking).to_have_attribute("aria-checked", "true")
+
+    coduck.ok(repo.worktree, "reply", "-i", "conversation", note("A check failed upstream: the fix is the next commit."))
+
+    expect_status(chip, "needs-input", "Needs input")
+    expect(choices).to_have_count(2)
+    expect(commenting).to_have_attribute("aria-checked", "true")
+
+    server.post_all(repo.name, 1, "approve").expect_ok()
+
+    expect_status(chip, "approved", "Approved")
+    expect(choices).to_have_count(3)
+    expect(commenting).to_have_attribute("aria-checked", "true")
+    expect(marking).to_have_attribute("aria-checked", "false")
+
+    page.locator('[data-cd=composer][data-key="summary"] textarea').fill("Seen the fix.")
+    page.locator("[data-cd=post-confirm]").click()
+
+    expect(page.locator("[role=dialog]")).to_have_count(0)
+    expect(conversation_of(page)).to_contain_text("Seen the fix.")
+    expect_status(chip, "approved", "Approved")
+    events = g.read_review(repo.root, 1).threads["conversation"]
+    assert (events[-1]["type"], events[-1]["verdict"], len(marks_in(repo))) == ("verdict", "comment", 1)
+
+
+def test_ctrl_enter_posts_a_message_without_the_mark(repo, coduck, server, note, page):
+    g.restamp(repo.worktree, int(time.time()) - HOUR)
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    server.post_all(repo.name, 1, "approve").expect_ok()
+    chip = page.locator("[data-cd=status]")
+    conv = page.locator('[data-cd=composer][data-key="conv"]')
+    page.goto(server.url(f"/r/{repo.name}/1"))
+    page.locator("[data-cd=mode] [data-mode=direct]").click()
+    expect(conv.locator("[data-cd=composer-mark]")).to_have_text(MARK_LABEL)
+
+    conv.locator("textarea").fill("Seen, thanks.")
+    conv.locator("textarea").press("Control+Enter")
+
+    expect(conversation_of(page).locator("[data-cd=message]").last).to_contain_text("Seen, thanks.")
+    expect_status(chip, "approved", "Approved")
+    assert marks_in(repo) == []
+    assert g.read_review(repo.root, 1).threads["conversation"][-1]["body"] == "Seen, thanks."

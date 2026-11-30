@@ -26,9 +26,9 @@ def test_a_move_is_made_again_when_a_writer_moves_a_former_ref_first(repo, coduc
     chain = g.history(repo.root, current)
     assert migrated == 1
     assert former not in g.refs(repo.root)
-    assert chain[2:] == [rivals[0], *g.history(repo.root, tip)]
-    assert [g.read_review(repo.root, 1, sha).review["format"] for sha in chain[:2]] == [6, 5]
-    assert [g.commit_info(repo.root, sha).parents for sha in chain[:2]] == [[chain[1]], [rivals[0]]]
+    assert chain[3:] == [rivals[0], *g.history(repo.root, tip)]
+    assert [g.read_review(repo.root, 1, sha).review["format"] for sha in chain[:3]] == [7, 6, 5]
+    assert [g.commit_info(repo.root, sha).parents for sha in chain[:3]] == [[chain[1]], [chain[2]], [rivals[0]]]
 
 
 def test_a_move_that_meets_a_ref_made_meanwhile_under_the_new_name_moves_nothing(repo, coduck, note, monkeypatch):

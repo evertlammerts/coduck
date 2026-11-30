@@ -298,7 +298,7 @@ def test_migration_turns_a_done_note_into_a_note(repo, coduck, server, note):
 
     after = {n: g.read_review(repo.root, n) for n in worktrees}
     assert {n: before[n].review.get("note") for n in worktrees} == {1: texts[1], 2: texts[2], 3: None, 4: None, 5: texts[5]}
-    assert {n: a.review for n, a in after.items()} == {n: {k: v for k, v in before[n].review.items() if k != "note"} | {"format": 6} | ({"reviewers": [REVIEWER]} if n == 5 else {}) for n in worktrees}
+    assert {n: a.review for n, a in after.items()} == {n: {k: v for k, v in before[n].review.items() if k != "note"} | {"format": 7} | ({"reviewers": [REVIEWER]} if n == 5 else {}) for n in worktrees}
     notes = {n: list(stored(repo, n).values()) for n in worktrees}
     finished = {n: before[n].review.get("finished") for n in worktrees}
     assert notes == {
@@ -390,4 +390,4 @@ def test_migration_drops_a_done_note_that_holds_no_text(repo, coduck, server, no
     coduck.ok(repo.worktree, "migrate")
 
     review = g.read_review(repo.root, 1)
-    assert (review.review["format"], "note" in review.review, stored(repo)) == (6, False, {})
+    assert (review.review["format"], "note" in review.review, stored(repo)) == (7, False, {})

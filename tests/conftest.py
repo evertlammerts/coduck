@@ -471,10 +471,12 @@ class Server:
         assert len(found) == 1, f"no single thread holds {body!r}"
         return found[0]
 
-    def post_all(self, repo: str, number: int, verdict: str, summary: str | None = None) -> Response:
+    def post_all(self, repo: str, number: int, verdict: str, summary: str | None = None, *, needs_input: bool = False) -> Response:
         body: dict = {"verdict": verdict}
         if summary is not None:
             body["summary"] = summary
+        if needs_input:
+            body["needsInput"] = True
         return self.post(f"/api/reviews/{repo}/{number}/post", body)
 
     def done(self, repo: str, number: int = 1) -> Response:

@@ -2,7 +2,7 @@ import { CoDuck as R } from "./core.js";
 import { esc, MINUS, CONVERSATION, STATE, S, I, LOGO, plural, baseName, short, shortRef, baseRef, apiUrl, fileIndex, cssEsc, fmtDate, lineWords, excerpt, getJson, send, readSeen, seenQuery, toast, isReviewer, mine, avatar, agentTag, throughTag, FINISHED_TAKES, finished, threadById, draftsOn, openThreads, messagesOf, composersOf, andList } from "./state.js";
 import { badgeSlot, choiceOf, loadListing, stateHtml, statusHtml, reviewsMenuHtml, projectsInUse, projectLinkHtml } from "./list.js";
 import { renderMermaid, mountMarkdown, release, fillCard, blobModalHtml, renderFiles } from "./files.js";
-import { knows, placeComposers, followLines, forgetOtherReads, placeTheRest, draftTools, whenHtml, numberAttrs, addressed, messageNumbers, copyLinkHtml, freshIn, newDot, newSince, composerHtml, composer, endedHtml, postModalHtml, reconcile } from "./threads.js";
+import { knows, placeComposers, followLines, forgetOtherReads, placeTheRest, draftTools, whenHtml, numberAttrs, addressed, messageNumbers, copyLinkHtml, freshIn, newDot, newSince, composerHtml, composer, endedHtml, postModalHtml, forgetMark, reconcile } from "./threads.js";
 import { patchHtml, editorHtml, editorFootHtml, fileModalHtml } from "./edits.js";
 import { renderTasks, taskDialogHtml } from "./tasktab.js";
 import { RUN, STOPPED_BY_SAVE, readerOwns, noteOwner, sweepRuns, abandonRuns, othersHtml } from "./runs.js";
@@ -188,9 +188,14 @@ function readyEventHtml(e, keep) {
   return `<div class="tl-event" data-keep="${keep}" data-cd="ready-event"><span class="ev-ic ok">${I.check}</span><span><b>${esc(e.author)}</b> gave the ready signal: nothing more is in flight</span><time title="${esc(fmtDate(e.at))}">${R.relTime(e.at)}</time></div>`;
 }
 
+function needsInputEventHtml(e, keep) {
+  const who = e.through ? `<b>${esc(e.author)}</b> ${throughTag(e)}` : `<b>${esc(e.author)}</b>`;
+  return `<div class="tl-event" data-keep="${keep}" data-cd="needs-input-event"><span class="ev-ic mark">${I.comment}</span><span>${who} marked the review as needing input</span><time title="${esc(fmtDate(e.at))}">${R.relTime(e.at)}</time></div>`;
+}
+
 function convHtml() {
   const t = threadById(CONVERSATION);
-  const shown = { message: (e, k, fresh, number, i) => tlMsgHtml(e, { keep: k, fresh, number, textKey: ["msg", CONVERSATION, i] }), verdict: (e, k, fresh, number, i) => verdictHtml(e, k, number, i), base: baseEventHtml, project: projectEventHtml, ready: readyEventHtml };
+  const shown = { message: (e, k, fresh, number, i) => tlMsgHtml(e, { keep: k, fresh, number, textKey: ["msg", CONVERSATION, i] }), verdict: (e, k, fresh, number, i) => verdictHtml(e, k, number, i), base: baseEventHtml, project: projectEventHtml, ready: readyEventHtml, "needs-input": needsInputEventHtml };
   const fresh = t ? freshIn(t) : new Set();
   const numbers = messageNumbers(t);
   const first = Math.min(...Array.from(fresh).filter((i) => shown[t.events[i].type]));
@@ -782,6 +787,7 @@ async function reload() {
   S.opening = opening;
   S.seenBefore = before;
   S.rv = rv;
+  forgetMark();
   S.seen = shownOf(rv, rv.draftsDigest);
   // A composer whose place request failed has the next poll read again, as a file that could not be read does.
   S.stale = S.files.some((f) => f.error) || !!S.tasks.error || composersOf("comment", (c) => !knows(c, rv)).length > 0;

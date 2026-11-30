@@ -1,6 +1,6 @@
 ---
 name: coduck
-description: Work with local code reviews in CoDuck, which keeps each review of a branch in a git ref of its repo and shows it to the reviewer in a web page served on localhost. Use when you are asked for a review of a branch in CoDuck, or your instructions say an effort's work is reviewed there; covers the name you write under, opening the review and writing its description, the loop of reading what waits on you, answering and waiting, posting a message for the reviewer when they tell you to, taking in the reviewer's edits with coduck pull and committing them, changing the base and the project, writing and checking epic and task files, the states of a review, what an approval means and the ready signal you give after it, notes, how a review ends with Done, and what you never do.
+description: Work with local code reviews in CoDuck, which keeps each review of a branch in a git ref of its repo and shows it to the reviewer in a web page served on localhost. Use when you are asked for a review of a branch in CoDuck, or your instructions say an effort's work is reviewed there; covers the name you write under, opening the review and writing its description, the loop of reading what waits on you, answering and waiting, posting a message for the reviewer when they tell you to, taking in the reviewer's edits with coduck pull and committing them, changing the base and the project, writing and checking epic and task files, the states of a review, when a message carries the mark needs input, what an approval means and the ready signal you give after it, notes, how a review ends with Done, and what you never do.
 ---
 
 # Work with a CoDuck review
@@ -67,8 +67,8 @@ NAME show` before you replace it with `coduck -n NAME describe FILE`.
 
 1. `coduck -n NAME show -u` prints only what waits on you: every thread that is open, the conversation among them,
    whose last word is another name's (a message, a reopen, an applied suggestion or a verdict; a change of base or
-   of project is no one's word), and the pending edits. A resolved thread is not open. Its last line is
-   `version: <id>`; keep that id. Without `-u`, `show` prints the review's title, branches and state, its
+   of project and a mark needs input are no one's word), and the pending edits. A resolved thread is not open. Its
+   last line is `version: <id>`; keep that id. Without `-u`, `show` prints the review's title, branches and state, its
    description, every thread and the pending edits; `-j` prints JSON with the version as a field.
 2. Act on each item: answer every thread that waits on you, change what was asked, and take pending edits in with
    `coduck -n NAME pull` (below).
@@ -124,6 +124,13 @@ of someone else.
   name and none for yours, so post for the reviewer under a name of your own, never under the name of a session
   that waits on the review, which would then not wake. Only messages can be posted so: `-w` exists on `reply` and
   `comment` alone.
+- `-i` on `reply` and `comment` posts the message with the mark needs input, also together with `-w`: on an
+  approved or ready review it ends the approval, and the ready signal with it, so the review needs the reviewer
+  again. Use it when your message asks something of the reviewer or reports something that needs an action of
+  theirs, such as a question you cannot go on without, a check that failed upstream, or a change you made after the
+  approval that they must look at. Never use it for an acknowledgement ("done", "thanks", "merged it"), and never
+  for a report that needs nothing of them. A message without `-i` takes no review out of approved or ready. With
+  `-w`, use `-i` only when the reviewer told you to mark their message so.
 - Leave resolving to the reviewer unless you are asked to resolve a thread (`coduck -n NAME resolve THREAD`, and
   `coduck -n NAME reopen THREAD`).
 - A suggestion in a message of the reviewer's is theirs to apply in the page. Once applied, it reaches you as a
@@ -244,23 +251,27 @@ project, it added nothing for you to answer: act on what `show -u` shows, and wa
 ## The state of the review
 
 An open review needs input, is approved, or is ready; `coduck list` and `coduck -n NAME show` print the state. It
-is approved while the reviewer's latest verdict is an approval and nothing changed since. A change is another head
-of the branch than the one the approval saw (a new commit, and also a reset, a rebase or a deleted branch), a new
-description or base, a message by either side (a reply, a new thread, a message in the conversation), or a thread
-opened again; a change takes an approved or ready review back to needs input. A note, a run specification, `pull`,
-a resolve, a change of project and the ready signal are no change.
+is approved from the reviewer's approval until one of these ends it: another head of the branch than the one the
+approval saw (a new commit, and also a reset, a rebase or a deleted branch), a new description or base, or a message
+with the mark needs input, by either side (yours with `-i`; the reviewer's from the page). The end of an approval
+takes an approved or ready review back to needs input. A message without the mark ends nothing, whoever writes it:
+a reply, a new thread, a message in the conversation, a review the reviewer posts with the verdict Comment. Nor does a
+resolve or a reopen, a note, a run specification, `pull`, a change of project or the ready signal. The conversation
+shows each mark as a line, `NAME marked the review as needing input at TIME`.
 
 ## When the reviewer approves
 
 An approval means the reviewer is satisfied with the branch as it stands. An approval is no permission to push,
 merge or commit elsewhere, which keep their own rules. Go on with what your instructions say comes after a review.
 After an approval, finish what you have in flight, add the notes the reviewer needs for the next step (such as a
-link that opens the pull request), then say `coduck -n NAME ready` last. What you write or commit after that and
-is a change takes the review back to needs input, so say in plain words what happened and why, for a reader who did
-not see what you saw. `ready` is refused unless the review is approved with no change since, and changes nothing on
-a review that is ready already. The reviewer sees the ready signal as new until they write or you write again; once
-the next step has happened (the pull request exists, the branch was merged), write the note that says where the work
-went, which also takes that mark away. Keep waiting: the review is still open, so that later changes, such as a fix
+link that opens the pull request), then say `coduck -n NAME ready` last. A message without `-i` after that leaves
+the review ready, so answer and report as usual. A commit, a new description or base, or a message with `-i` takes
+the review back to needs input: when you need the reviewer again, as for a check that fails upstream, say so in a
+message with `-i`, in plain words of what happened and why, for a reader who did not see what you saw. `ready` is
+given on a review that is approved and refused on any other, so also after a mark until the reviewer approves again,
+and changes nothing on a review that is ready already. The reviewer sees the ready signal as new until they write
+or you write again; once the next step has happened (the pull request exists, the branch was merged), write the note
+that says where the work went, which also takes that mark away. Keep waiting: the review is still open, so that later changes, such as a fix
 for a check that fails upstream, come back to the reviewer in the same review.
 
 ## Notes

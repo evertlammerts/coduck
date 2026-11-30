@@ -4,7 +4,7 @@ import { rerender, focusComposer, refreshPlace, reload, HELD, write, act, syncFi
 import { canSave, saveEditor } from "./edits.js";
 import { STOPPED_BY_SAVE, stripHtml, syncCaret, closeText, abandonRuns } from "./runs.js";
 
-export { itemsFor, knows, sitting, placeComposers, followLines, forgetOtherReads, placeTheRest, marked, itemHtml, looseHtml, draftTools, whenHtml, numberAttrs, addressed, messageNumbers, copyLinkHtml, freshIn, newDot, newSince, threadHtml, draftContext, draftThreadHtml, composerHtml, syncButtons, composer, endedHtml, postModalHtml, reconcile, seen, submitComposer, openNewComment, insertSuggestion, copyCode, replaceComposer, syncSubmit, placeOfComposer, postAll };
+export { itemsFor, knows, sitting, placeComposers, followLines, forgetOtherReads, placeTheRest, marked, itemHtml, looseHtml, draftTools, whenHtml, numberAttrs, addressed, messageNumbers, copyLinkHtml, freshIn, newDot, newSince, threadHtml, draftContext, draftThreadHtml, composerHtml, syncButtons, composer, endedHtml, postModalHtml, forgetMark, reconcile, seen, submitComposer, openNewComment, insertSuggestion, copyCode, replaceComposer, syncSubmit, placeOfComposer, postAll };
 
 // An item's at is where it sits at the head the page shows, or null when it sits nowhere there.
 function itemsFor(doc) {
@@ -264,6 +264,13 @@ const SUBMIT = {
   reply: ["Save draft reply", "Reply"],
   conv: ["Save draft", "Comment"],
 };
+const MARK = "needs-input";
+const MARK_LABEL = "Comment and mark not ready";
+
+// Rule 85: the mark needs input is offered where it ends something, on an approved or a ready review.
+const canMark = () => !finished() && (S.rv.status === "approved" || S.rv.status === "ready");
+// A composer that posts at once can carry the mark; one that saves a draft, or edits one, cannot.
+const offersMark = (c) => canMark() && modeNow() === "direct" && c.kind in SUBMIT;
 
 function submitLabel(c) {
   if (c.kind === "draft") return "Update draft";
@@ -339,7 +346,7 @@ function composerHtml(c) {
   const foot =
     c.kind === "summary"
       ? `<div class="cmp-foot cmp-run-hint" data-cd="run-hint"${hidden}>${RUN_HINT}</div>`
-      : `<div class="cmp-foot"><span class="cmp-hints"><span class="cmp-hint">${hintFor(c)}</span><span class="cmp-run-hint" data-cd="run-hint"${hidden}>${RUN_HINT}</span></span><span class="grow"></span>${cancel}<button type="button" class="btn primary" data-act="cmp-submit" data-cd="composer-submit" data-key="${k}"${canSubmit(c) ? "" : " disabled"}>${submitLabel(c)}</button></div>`;
+      : `<div class="cmp-foot"><span class="cmp-hints"><span class="cmp-hint">${hintFor(c)}</span><span class="cmp-run-hint" data-cd="run-hint"${hidden}>${RUN_HINT}</span></span><span class="grow"></span>${cancel}${markHtml(c)}<button type="button" class="btn primary" data-act="cmp-submit" data-cd="composer-submit" data-key="${k}"${canSubmit(c) ? "" : " disabled"}>${submitLabel(c)}</button></div>`;
   const scratch = modeNow() === "scratch" || c.kind === "draft" ? " scratch" : "";
   const block = (kind, label) => `<button type="button" class="btn xs ghost" data-act="cmp-block" data-kind="${kind}" data-key="${k}" data-cd="insert-${kind}" title="Put an empty ${label} block that runs into the text; Shift Enter in it runs it">${I.plus}${label}</button>`;
   const blocks = `<span class="cmp-blocks"><span class="muted">Code that runs:</span>${block("sql", "SQL")}${block("python", "Python")}</span>`;
@@ -349,9 +356,14 @@ function composerHtml(c) {
 
 const canSubmit = (c) => !c.sending && !!c.text.trim() && !(finished() && c.kind === "comment");
 
+function markHtml(c) {
+  if (!offersMark(c)) return "";
+  return `<button type="button" class="btn" data-act="cmp-mark" data-cd="composer-mark" data-key="${esc(c.key)}" title="Post it at once and mark that the review needs input: it ends the approval"${canSubmit(c) ? "" : " disabled"}>${MARK_LABEL}</button>`;
+}
+
 // A submit button is disabled while its text is on its way, so that a click then is not lost without a word.
 function syncButtons(c) {
-  for (const btn of document.querySelectorAll(`[data-act="cmp-submit"][data-key="${cssEsc(c.key)}"], [data-act="editor-save"][data-key="${cssEsc(c.key)}"]`)) {
+  for (const btn of document.querySelectorAll(`[data-act="cmp-submit"][data-key="${cssEsc(c.key)}"], [data-act="cmp-mark"][data-key="${cssEsc(c.key)}"], [data-act="editor-save"][data-key="${cssEsc(c.key)}"]`)) {
     btn.disabled = btn.dataset.act === "editor-save" ? !canSave(c) : !canSubmit(c);
   }
 }
@@ -395,6 +407,12 @@ function unsavedDrafts() {
   });
 }
 
+// A choice of the mark that the review stopped offering becomes Comment for good, so that a later approval does not
+// bring it back to end that approval.
+function forgetMark() {
+  if (S.verdict === MARK && !canMark()) S.verdict = "comment";
+}
+
 function canPost() {
   const c = S.comp.get("summary");
   return !finished() && !unsavedDrafts().length && (S.rv.drafts.length > 0 || S.verdict === "approve" || !!(c && c.text.trim()));
@@ -416,12 +434,13 @@ function postModalHtml() {
   const held = unsaved.length ? `<p class="notice" data-cd="post-held">Update or cancel the draft you are editing first: ${esc(unsaved.join(", "))}.</p>` : "";
   const intro = `${endedHtml("post-finished", "Post all")}${held}<p class="muted">${n ? `${plural(n, "draft")} will post together, in one commit:` : "No drafts. You can still post a summary or approve."}</p>`;
   const verdict = (v, title, text) => `<button type="button" class="verdict${S.verdict === v ? " on" : ""}" role="radio" aria-checked="${S.verdict === v}" data-act="verdict" data-val="${v}" data-cd="verdict" data-verdict="${v}"><span class="radio"></span><span><b>${title}</b><span class="muted">${text}</span></span></button>`;
+  const marking = canMark() ? verdict(MARK, MARK_LABEL, "Post them and the summary, and mark that the review needs input.") : "";
   const c = composer("summary", { kind: "summary" });
   const open = S.verdict === "approve" ? unresolvedItems() : [];
   const links = open.map((x) => `<li><button type="button" class="link pl-where" data-act="post-goto-thread" data-cd="unresolved-thread" ${x.hook} title="Close the dialog and show the thread">${esc(x.where)}</button><span class="pl-ex">${esc(excerpt(x.body, 70))}</span></li>`).join("");
   const ask = open.length ? `<div class="notice ask" data-cd="unresolved"><p>${open.length === 1 ? "1 thread is" : `${open.length} threads are`} not resolved. Approve anyway, or look at them first:</p><ul class="post-list">${links}</ul></div>` : "";
   const unread = S.stale && S.postError ? `<p class="notice fail" data-cd="post-error">${esc(S.postError)}</p>` : "";
-  return `<div class="modal-back" data-act="modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="Post your review"><header class="modal-head"><h2>Post your review</h2><button type="button" class="icon-btn" data-act="modal-close" title="Close">${I.x}</button></header><div class="modal-body">${intro}${n ? `<ul class="post-list">${list}</ul>` : ""}<div class="fld">Summary <span class="muted">optional</span></div>${composerHtml(c)}<div class="fld">Verdict</div><div class="verdicts" role="radiogroup">${verdict("comment", "Comment", "Post the drafts and the summary, no verdict.")}${verdict("approve", "Approve", "Post them and approve the branch.")}</div>${ask}${unread}</div><footer class="modal-foot"><button type="button" class="btn" data-act="modal-close">Cancel</button><button type="button" class="btn primary" data-act="post-submit" data-cd="post-confirm"${canPost() ? "" : " disabled"}>${open.length ? "Approve anyway" : "Post review"}</button></footer></div></div>`;
+  return `<div class="modal-back" data-act="modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="Post your review"><header class="modal-head"><h2>Post your review</h2><button type="button" class="icon-btn" data-act="modal-close" title="Close">${I.x}</button></header><div class="modal-body">${intro}${n ? `<ul class="post-list">${list}</ul>` : ""}<div class="fld">Summary <span class="muted">optional</span></div>${composerHtml(c)}<div class="fld">Verdict</div><div class="verdicts" role="radiogroup">${verdict("comment", "Comment", "Post the drafts and the summary, no verdict.")}${verdict("approve", "Approve", "Post them and approve the branch.")}${marking}</div>${ask}${unread}</div><footer class="modal-foot"><button type="button" class="btn" data-act="modal-close">Cancel</button><button type="button" class="btn primary" data-act="post-submit" data-cd="post-confirm"${canPost() ? "" : " disabled"}>${open.length ? "Approve anyway" : "Post review"}</button></footer></div></div>`;
 }
 
 // An editor whose draft went (posted or dropped, here or in another tab) keeps the text it holds: an editor of a
@@ -480,7 +499,7 @@ function anchorNow(c) {
 
 // A composer of a new message sent while its text grew keeps what was typed meanwhile; an editor of a draft, which
 // replaces the draft whole, keeps its whole latest text.
-function submitComposer(key) {
+function submitComposer(key, withMark = false) {
   const c = S.comp.get(key);
   if (c && (c.kind === "file" || c.kind === "desc")) {
     saveEditor(key);
@@ -502,8 +521,11 @@ function submitComposer(key) {
     delete fields.place;
     delete fields.lines;
     run = () => send("PUT", `/drafts/${encodeURIComponent(d.id)}`, fields);
-  } else if (c.kind === "comment") run = () => act({ kind: "thread", anchor: c.anchor, body }, mode);
-  else run = () => act({ kind: "reply", thread: c.thread, body }, mode);
+  } else {
+    const mark = withMark ? { needsInput: true } : {};
+    if (c.kind === "comment") run = () => act(Object.assign({ kind: "thread", anchor: c.anchor, body }, mark), mode);
+    else run = () => act(Object.assign({ kind: "reply", thread: c.thread, body }, mark), mode);
+  }
   write(run, () => {
     if (stopped) toast(STOPPED_BY_SAVE);
     if (S.comp.get(key) !== c || (d && c.text !== body)) return;
@@ -612,7 +634,8 @@ function postAll() {
   S.postError = null;
   const c = S.comp.get("summary");
   const summary = c && c.text.trim() ? c.text : null;
-  const body = summary == null ? { verdict: S.verdict } : { verdict: S.verdict, summary };
+  const withMark = S.verdict === MARK;
+  const body = Object.assign({ verdict: withMark ? "comment" : S.verdict }, summary == null ? {} : { summary }, withMark ? { needsInput: true } : {});
   const approved = S.verdict === "approve";
   const asked = approved ? unresolvedItems().map((x) => x.id).join(" ") : null;
   const n = S.rv.drafts.length;
@@ -640,7 +663,7 @@ function postAll() {
       S.verdict = "comment";
       if (c && S.comp.get("summary") === c && c.text === summaryText) S.comp.delete("summary");
       for (const [x, text] of sent) if (S.comp.get(x.key) === x && x.text === text) S.comp.delete(x.key);
-      toast(`Review posted${n ? ` with ${plural(n, "draft")}` : ""}${approved ? ", approved" : ""}.${stopped ? ` ${STOPPED_BY_SAVE}` : ""}`);
+      toast(`Review posted${n ? ` with ${plural(n, "draft")}` : ""}${approved ? ", approved" : withMark ? ", marked as needing input" : ""}.${stopped ? ` ${STOPPED_BY_SAVE}` : ""}`);
     },
   ).finally(() => {
     S.posting = false;

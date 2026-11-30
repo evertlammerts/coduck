@@ -1,8 +1,10 @@
-"""Rules 78 and 79 in the page. Run on a runnable block runs its script on what its picker chose, one run for each,
+"""Rules 78 to 82 in the page. Run on a runnable block runs its script on what its picker chose, one run for each,
 shows each run as it goes with Cancel, and puts the outputs where the block stands: into a text being written, in
 place of the outputs that stood there; to this reader alone on a posted comment, with Post as a reply, or in a
 Markdown file, with Keep as a suggested edit. Someone else's code asks first, a run specification is made from a
-block, and every request about runs carries the key that the page asks for once.
+block, and every request about runs carries the key that the page asks for once. A composer says how to run and runs
+from its Write tab, a comment on a code block of a text offers a copy of it that runs, a suggestion says that it
+never runs, and a spinner drawn anew goes on turning.
 
 The DuckDB programs and uv are stand-ins from runfixtures, so that no test fetches or builds anything, except in the
 tests on the real DuckDB programs of the machine, which hold DuckDB to 1 GB and two threads."""
@@ -1607,3 +1609,831 @@ def test_paths_under_the_home_folder_are_short_without_an_installed_duckdb(coduc
     runnable(page.locator(".desc-inner")).locator("[data-cd=run-pick]").click()
 
     expect(picker(page).locator("[data-cd=pick-builds]")).to_contain_text(f"~/{home_repo.worktree.relative_to(isolated.home)}")
+
+
+HOW_TO_RUN = "Shift Enter in Write runs the block the caret is in."
+
+
+def says(scope, words: str) -> None:
+    """The element shows and says the words, since a hidden one keeps its text."""
+    expect(scope).to_be_visible()
+    expect(scope).to_have_text(words)
+
+
+def there_but_hidden(scope) -> None:
+    """The element is on the page and hidden, which to_be_hidden alone does not tell from its being absent."""
+    expect(scope).to_have_count(1)
+    expect(scope).to_be_hidden()
+
+
+def test_the_composer_says_how_to_run_and_runs_from_the_write_tab(repo, coduck, start_server, note, isolated, tmp_path, page):
+    installed(isolated, "1.5.6", "2.0.1")
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    server = serve(start_server, tmp_path)
+    review(page, server, repo)
+    area = page.locator(f"{CONV} textarea")
+    hint = page.locator(f"{CONV} [data-cd=run-hint]")
+    caret = page.locator(f"{CONV} [data-cd=run-strip] [data-cd=run-caret]")
+    area.fill("Nothing here runs.\n\n" + block("python", "print(1)"))
+    expect(page.locator(f"{CONV} [data-cd=run-strip]")).to_have_count(1)
+    there_but_hidden(hint)
+    there_but_hidden(caret)
+
+    written = "Before.\n\n" + block("sql run", "echo from the strip") + "\nAfter."
+    area.fill(written)
+    says(hint, HOW_TO_RUN)
+    expect(caret).to_have_text("Put the caret in a block to run it.")
+    area.evaluate("(ta, at) => { ta.focus(); ta.setSelectionRange(at, at); }", written.index("from the strip"))
+    expect(caret.locator("[data-cd=run-block]")).to_have_text("Run on 2.0.1")
+    expect(caret).to_contain_text("the SQL block the caret is in")
+    choose(page, caret, INSTALLED)
+    picker(page).locator("[data-cd=pick-cancel]").click()
+    expect(caret.locator("[data-cd=run-block]")).to_have_text("Run on 1.5.6")
+
+    caret.locator("[data-cd=run-block]").click()
+    asked = page.locator("[data-cd=key-dialog]")
+    asked.locator("[data-cd=key-input]").fill(keyed()["X-Coduck-Key"])
+    asked.locator("[data-cd=key-save]").click()
+    expect(area).to_have_value("Before.\n\n" + block("sql run", "echo from the strip") + "\n" + output("duckdb: 1.5.6 (standin)", "", "from the strip") + "\nAfter.")
+    assert server.drafts(repo.name, 1) == []
+
+    preview_tab(page)
+    expect(hint).to_be_visible()
+    expect(page.locator(f"{CONV} [data-cd=run-strip]")).to_have_count(0)
+    write_tab(page).fill("No block now.")
+    there_but_hidden(hint)
+    there_but_hidden(caret)
+
+    page.locator("[data-cd=open-post], [data-act=open-post]").first.click()
+    summary = page.locator('[data-cd=composer][data-key="summary"]')
+    there_but_hidden(summary.locator("[data-cd=run-hint]"))
+    summary.locator("textarea").fill("A summary.\n\n" + block("python run", "print(1)"))
+    says(summary.locator("[data-cd=run-hint]"), HOW_TO_RUN)
+
+
+DESIGN = "# Design\n\nA paragraph.\n\n" + block("python", "print(6 * 7)") + "\n" + block("sql run prices.sql", "echo priced") + "\n" + block("text", "not code") + "\nThe end.\n"
+COPIED = block("python run", "print(6 * 7)")
+IN_COPY = len(FENCE + "python run\n")
+
+
+def rendered_design(page, server, repo):
+    review(page, server, repo, "files")
+    card = page.locator('[data-cd=file][data-path="design.md"]')
+    card.locator("[data-cd=view][data-view=rendered]").click()
+    return card
+
+
+def comment_on(card, part):
+    """The composer of a comment started by the plus beside a part of a rendered text."""
+    part.hover()
+    card.locator(".hovertool [data-act=block-comment]").click()
+    composer = card.locator("[data-cd=composer]")
+    expect(composer).to_be_visible()
+    return composer
+
+
+def test_run_this_code_copies_a_block_of_the_text_into_the_comment(repo, coduck, start_server, note, isolated, tmp_path, page):
+    make_venv(repo.worktree / ".venv")
+    g.commit_files(repo.worktree, {"design.md": DESIGN, "notes.txt": block("python", "print(1)")}, "Add the design and notes")
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION + "\n" + block("sql", "select 42;")))
+    server = serve(start_server, tmp_path)
+    knows_the_key(page)
+    card = rendered_design(page, server, repo)
+    copy = card.locator("[data-cd=run-this-code]")
+
+    for part in (card.locator(".ren-inner p", has_text="A paragraph."), card.locator(".ren-inner pre.cd-code", has_text="not code")):
+        composer = comment_on(card, part)
+        expect(composer.locator("[data-cd=composer-submit]")).to_be_visible()
+        expect(copy).to_have_count(0)
+        composer.locator("[data-act=cmp-cancel]").click()
+        expect(composer).to_have_count(0)
+
+    composer = comment_on(card, card.locator(".ren-inner pre.cd-code", has_text="print(6 * 7)"))
+    area = composer.locator("textarea")
+    copy.click()
+    expect(area).to_have_value(COPIED)
+    assert area.evaluate("(ta) => [document.activeElement === ta, ta.selectionStart, ta.selectionEnd]") == [True, IN_COPY, IN_COPY]
+    page.keyboard.press("Shift+Enter")
+    answer_yes(page)
+    ran = COPIED + "\n" + output(f"python: {PYTHON}", "", "42")
+    expect(area).to_have_value(ran)
+    area.evaluate("(ta) => ta.setSelectionRange(0, 0)")
+    copy.click()
+    assert area.input_value() == ran
+    assert area.evaluate("(ta) => ta.selectionStart") == IN_COPY
+    assert server.drafts(repo.name, 1) == []
+    assert (repo.worktree / "design.md").read_text() == DESIGN
+    composer.locator("[data-act=cmp-cancel]").click()
+
+    card.locator("[data-cd=view][data-view=diff]").click()
+    card.locator(f'[data-cd=line][data-side=new][data-line="{DESIGN.splitlines().index("echo priced") + 1}"]').click()
+    composer = card.locator("[data-cd=composer]")
+    composer.locator("textarea").fill("Mine.")
+    copy.click()
+    expect(composer.locator("textarea")).to_have_value("Mine.\n\n" + block("sql run", "echo priced"))
+    composer.locator("[data-act=cmp-cancel]").click()
+
+    notes = page.locator('[data-cd=file][data-path="notes.txt"]')
+    notes.locator('[data-cd=line][data-side=new][data-line="2"]').click()
+    expect(notes.locator("[data-cd=composer] [data-cd=composer-submit]")).to_be_visible()
+    expect(notes.locator("[data-cd=run-this-code]")).to_have_count(0)
+    notes.locator("[data-act=cmp-cancel]").click()
+
+    review(page, server, repo)
+    page.locator(".desc-inner pre.cd-code", has_text="select 42;").hover()
+    page.locator(".desc-inner .hovertool [data-act=block-comment]").click()
+    described = page.locator('[data-cd=composer][data-key="new:"]')
+    described.locator("[data-cd=run-this-code]").click()
+    expect(described.locator("textarea")).to_have_value(block("sql run", "select 42;"))
+    described.locator("[data-cd=composer-submit]").click()
+    expect(described).to_have_count(0)
+    page.locator("[data-cd=draft] [data-act=draft-edit]").click()
+    editing = page.locator('[data-cd=composer][data-key^="draft:"]')
+    editing.locator("[data-cd=run-this-code]").click()
+    expect(editing.locator("textarea")).to_have_value(block("sql run", "select 42;"))
+    assert [(d["kind"], d["body"]) for d in server.drafts(repo.name, 1)] == [("thread", block("sql run", "select 42;"))]
+
+
+DOES_NOT_RUN = "A suggestion is a change of lines and never runs, also when a block in it is marked run."
+
+
+def test_a_suggestion_never_runs_and_says_so(repo, coduck, start_server, note, isolated, tmp_path, page):
+    make_venv(repo.worktree / ".venv")
+    g.commit_files(repo.worktree, {"design.md": DESIGN}, "Add the design")
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    server = serve(start_server, tmp_path)
+    knows_the_key(page)
+    card = rendered_design(page, server, repo)
+    composer = comment_on(card, card.locator(".ren-inner pre.cd-code", has_text="print(6 * 7)"))
+    area = composer.locator("textarea")
+    said = composer.locator("[data-cd=suggestion-runs-not]")
+
+    composer.locator("[data-act=cmp-suggest]").click()
+    suggested = "````suggestion\n" + block("python", "print(6 * 7)") + "````\n"
+    expect(area).to_have_value(suggested)
+    there_but_hidden(said)
+    marked = suggested.replace(FENCE + "python\n", FENCE + "python run\n")
+    area.fill(marked)
+    says(said, f"{DOES_NOT_RUN} Run this code puts a copy of the code into the comment, where Shift Enter runs it.")
+    shown = preview_tab(page, "new:design.md")
+    expect(shown.locator(".cd-suggestion")).to_have_count(1)
+    expect(runnable(shown)).to_have_count(0)
+    expect(said).to_be_visible()
+
+    composer.locator("[data-cd=run-this-code]").click()
+    expect(area).to_have_value(marked + "\n" + COPIED)
+    page.keyboard.press("Shift+Enter")
+    answer_yes(page)
+    ran = marked + "\n" + COPIED + "\n" + output(f"python: {PYTHON}", "", "42")
+    expect(area).to_have_value(ran)
+    starts: list[str] = []
+    page.on("request", lambda r: starts.append(r.url) if r.method == "POST" and r.url.endswith("/runs") else None)
+    inside = ran.index("print(6 * 7)")
+    area.evaluate("(ta, at) => { ta.focus(); ta.setSelectionRange(at, at); }", inside)
+    expect(composer.locator("[data-cd=run-caret]")).to_have_text("Put the caret in a block to run it.")
+    page.keyboard.press("Shift+Enter")
+    expect(area).to_have_value(ran[:inside] + "\n" + ran[inside:])
+    expect(composer.locator("[data-cd=run-caret]")).to_have_text("Put the caret in a block to run it.")
+    assert starts == []
+    composer.locator("[data-act=cmp-cancel]").click()
+    expect(composer).to_have_count(0)
+
+    composer = comment_on(card, card.locator(".ren-inner p", has_text="A paragraph."))
+    composer.locator("[data-act=cmp-suggest]").click()
+    composer.locator("textarea").fill("````suggestion\n" + block("python run", "print(1)") + "````\n")
+    says(said, f"{DOES_NOT_RUN} To run code, write it in a block of its own outside the suggestion.")
+    expect(composer.locator("[data-cd=run-this-code]")).to_have_count(0)
+    assert server.drafts(repo.name, 1) == []
+
+
+# Reads every spinner the selector finds, each with its turn so far, the length of a turn and the time of the page's
+# clock, and marks each as read; while any spinner is one read before, it reads nothing, so that waiting for a
+# reading waits until every spinner has been drawn anew.
+SPINNERS = """(selector) => {
+  const all = Array.from(document.querySelectorAll(selector));
+  if (!all.length || all.some((el) => el.coduckRead)) return null;
+  const now = document.timeline.currentTime;
+  return all.map((el) => {
+    el.coduckRead = true;
+    const [turn] = el.getAnimations();
+    const timing = turn ? turn.effect.getComputedTiming() : null;
+    return timing ? [timing.progress, timing.duration, now] : null;
+  });
+}"""
+
+
+def spinners_go_on(page, selector: str, count: int, redraws: int = 3) -> None:
+    """Each spinner drawn anew stands where the one before it would stand by now, over several redraws."""
+    before = page.wait_for_function(SPINNERS, arg=selector).json_value()
+    assert len(before) == count and None not in before
+    for _ in range(redraws):
+        after = page.wait_for_function(SPINNERS, arg=selector).json_value()
+        assert len(after) == count and None not in after
+        for (was, turn, then), (now, _, at) in zip(before, after):
+            gap = abs(now - (was + (at - then) / turn)) % 1
+            assert min(gap, 1 - gap) < 0.1, (was, now, at - then)
+        before = after
+
+
+def test_the_spinner_goes_on_across_redraws(repo, coduck, start_server, note, isolated, tmp_path, page):
+    installed(isolated, "1.5.6")
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    server = serve(start_server, tmp_path)
+    knows_the_key(page)
+    review(page, server, repo)
+    go = tmp_path / "go"
+    written = block("sql run", f"echo turning\nwait for {go}")
+    page.locator(f"{CONV} textarea").fill(written)
+    shown = runnable(preview_tab(page))
+    shown.locator("[data-cd=run-block]").click()
+    expect(shown.locator("[data-cd=run-lines]")).to_have_text("turning")
+
+    spinners_go_on(page, f"{CONV} .cd-spin", 2)
+    area = write_tab(page)
+    area.evaluate("(ta, at) => { ta.focus(); ta.setSelectionRange(at, at); }", written.index("turning"))
+    expect(page.locator(f"{CONV} [data-cd=run-caret] [data-cd=run-block]")).to_have_text("Running")
+    spinners_go_on(page, f"{CONV} [data-cd=run-strip] [data-cd=run-progress] .cd-spin", 1)
+    go.touch()
+    expect(area).to_have_value(re.compile("duckdb: 1.5.6"))
+
+
+SCRIPT = block("sql run s.sql", "echo one") + "\n" + block("sql run s.sql", "echo two")
+SCRIPT_RAN = block("sql run s.sql", "echo one") + "\n" + output("duckdb: 1.5.6 (standin)", "", "one") + "\n" + block("sql run s.sql", "echo two") + "\n" + output("duckdb: 1.5.6 (standin)", "", "two")
+
+
+def starts_a_run(page):
+    return page.expect_request(lambda r: r.method == "POST" and r.url.endswith("/runs"))
+
+
+def test_the_caret_stays_in_its_block_when_outputs_land_around_it(repo, coduck, start_server, note, isolated, tmp_path, page):
+    installed(isolated, "1.5.6")
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    server = serve(start_server, tmp_path)
+    knows_the_key(page)
+    review(page, server, repo)
+    area = page.locator(f"{CONV} textarea")
+    caret = page.locator(f"{CONV} [data-cd=run-caret]")
+    area.fill(SCRIPT)
+    area.evaluate("(ta, at) => { ta.focus(); ta.setSelectionRange(at, at); }", SCRIPT.index("echo two"))
+    expect(caret).to_contain_text("the script s.sql, from its first part")
+
+    with starts_a_run(page):
+        caret.locator("[data-cd=run-block]").click()
+    expect(area).to_have_value(SCRIPT_RAN)
+    expect(caret).to_contain_text("the script s.sql, from its first part")
+    expect(caret.locator("[data-cd=run-at-caret]")).to_have_attribute("data-index", "1")
+    expect(caret).to_have_attribute("data-caret", str(SCRIPT_RAN.index("echo two")))
+    with starts_a_run(page):
+        caret.locator("[data-cd=run-block]").click()
+    expect(page.locator(f"{CONV} [data-cd=run-strip] [data-cd=run-row]")).to_have_count(0)
+
+    area.fill(SCRIPT)
+    area.evaluate("(ta, at) => { ta.focus(); ta.setSelectionRange(at, at); }", SCRIPT.index("echo two") + 2)
+    page.keyboard.press("Shift+Enter")
+    expect(area).to_have_value(SCRIPT_RAN)
+    there = SCRIPT_RAN.index("echo two") + 2
+    assert area.evaluate("(ta) => [document.activeElement === ta, ta.selectionStart, ta.selectionEnd]") == [True, there, there]
+
+
+# Marks the element the selector finds and says whether it was one not marked before, so that waiting for it waits
+# until the element has been drawn anew.
+DRAWN_ANEW = """(selector) => {
+  const el = document.querySelector(selector);
+  if (!el || el.coduckSeen) return false;
+  el.coduckSeen = true;
+  return true;
+}"""
+
+
+def test_the_strips_run_stays_put_while_another_block_runs(repo, coduck, start_server, note, isolated, tmp_path, page):
+    installed(isolated, "1.5.6")
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    server = serve(start_server, tmp_path)
+    knows_the_key(page)
+    review(page, server, repo)
+    go = tmp_path / "go"
+    written = block("sql run", f"echo going\nwait for {go}") + "\n" + block("sql run", "echo idle")
+    area = page.locator(f"{CONV} textarea")
+    area.fill(written)
+    area.evaluate("(ta, at) => { ta.focus(); ta.setSelectionRange(at, at); }", written.index("going"))
+    page.keyboard.press("Shift+Enter")
+    expect(page.locator(f"{CONV} [data-cd=run-strip] [data-cd=run-lines]")).to_have_text("going")
+
+    area.evaluate("(ta, at) => { ta.focus(); ta.setSelectionRange(at, at); }", written.index("idle"))
+    run = page.locator(f"{CONV} [data-cd=run-caret] [data-cd=run-block]")
+    expect(run).to_have_text("Run on 1.5.6")
+    run.evaluate("(el) => { el.coduckKept = true; }")
+    for _ in range(3):
+        page.wait_for_function(DRAWN_ANEW, arg=f"{CONV} [data-cd=run-strip] [data-cd=run-progress] .cd-spin")
+    assert run.evaluate("(el) => el.coduckKept === true")
+
+    page.evaluate("(at) => { document.querySelector('[data-act=set-mode][data-val=direct]').click(); document.querySelector(at).coduckKept = true; }", f"{CONV} [data-cd=run-caret] [data-cd=run-block]")
+    expect(run).to_have_text("Run on 1.5.6")
+    for _ in range(3):
+        page.wait_for_function(DRAWN_ANEW, arg=f"{CONV} [data-cd=run-strip] [data-cd=run-progress] .cd-spin")
+    assert run.evaluate("(el) => el.coduckKept === true")
+    go.touch()
+    expect(area).to_have_value(re.compile("going\n"))
+
+
+def test_the_strip_follows_a_caret_that_only_the_document_reports(repo, coduck, start_server, note, isolated, tmp_path, page):
+    installed(isolated, "1.5.6")
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    server = serve(start_server, tmp_path)
+    review(page, server, repo)
+    written = "Before.\n\n" + block("sql run", "echo here") + "\nAfter."
+    area = page.locator(f"{CONV} textarea")
+    area.fill(written)
+    caret = page.locator(f"{CONV} [data-cd=run-caret]")
+    expect(caret).to_have_text("Put the caret in a block to run it.")
+
+    area.evaluate("(ta, at) => { ta.addEventListener('selectionchange', (e) => e.stopPropagation()); ta.focus(); ta.setSelectionRange(at, at); }", written.index("here"))
+    expect(caret).to_have_text("Put the caret in a block to run it.")
+    page.evaluate("() => document.dispatchEvent(new Event('selectionchange'))")
+    expect(caret).to_contain_text("the SQL block the caret is in")
+
+
+def test_run_this_code_copies_once_outside_an_open_fence_and_beside_a_named_part(repo, coduck, start_server, note, isolated, tmp_path, page):
+    g.commit_files(repo.worktree, {"design.md": DESIGN}, "Add the design")
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    server = serve(start_server, tmp_path)
+    card = rendered_design(page, server, repo)
+    composer = comment_on(card, card.locator(".ren-inner pre.cd-code", has_text="print(6 * 7)"))
+    area = composer.locator("textarea")
+    copy = composer.locator("[data-cd=run-this-code]")
+
+    unfinished = "````suggestion\n" + block("python run", "print(6 * 7)")
+    area.fill(unfinished)
+    copy.click()
+    closed = unfinished + "````\n\n" + COPIED
+    expect(area).to_have_value(closed)
+    assert [code for code, _ in outputs_of(page, closed)] == ["print(6 * 7)\n"]
+    copy.click()
+    assert area.input_value() == closed
+
+    named = block("python run calc.py", "print(6 * 7)")
+    area.fill(named)
+    copy.click()
+    expect(area).to_have_value(named + "\n" + COPIED)
+
+
+def apart(a: dict, b: dict) -> bool:
+    """Two boxes on the page share no point."""
+    return a["x"] + a["width"] <= b["x"] or b["x"] + b["width"] <= a["x"] or a["y"] + a["height"] <= b["y"] or b["y"] + b["height"] <= a["y"]
+
+
+def test_a_narrow_composer_keeps_its_controls_inside(repo, coduck, start_server, note, isolated, tmp_path, page):
+    g.commit_files(repo.worktree, {"design.md": DESIGN}, "Add the design")
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    server = serve(start_server, tmp_path)
+    card = rendered_design(page, server, repo)
+    composer = comment_on(card, card.locator(".ren-inner pre.cd-code", has_text="print(6 * 7)"))
+    composer.evaluate("(el) => { el.style.width = '420px'; }")
+
+    outer = composer.bounding_box()
+    assert outer and outer["width"] == 420
+    controls = composer.locator(".cmp-tabs button")
+    expect(controls).to_have_count(6)
+    expect(composer.locator(".cmp-tabs [data-cd=run-this-code]")).to_have_count(1)
+    boxes = [control.bounding_box() for control in controls.all()]
+    for inner in boxes:
+        assert inner and outer["x"] <= inner["x"] and inner["x"] + inner["width"] <= outer["x"] + outer["width"], (outer, inner)
+        assert outer["y"] <= inner["y"] and inner["y"] + inner["height"] <= outer["y"] + outer["height"], (outer, inner)
+    assert [(n, m) for n, a in enumerate(boxes) for m, b in enumerate(boxes) if n < m and a and b and not apart(a, b)] == []
+    composer.locator("[data-act=cmp-suggest]").click()
+    expect(composer.locator("textarea")).to_have_value(re.compile("^````suggestion\n"))
+
+
+PY = block("python", "print(1)")
+PY_FOUND = {"kind": "python", "code": "print(1)\n"}
+SQL_FOUND = {"kind": "sql", "code": "select 1;\n"}
+# What a comment on the lines from first to last, counted from 1, of each text finds to copy.
+CODE_BLOCKS = [
+    ("a code line", PY, 2, 2, PY_FOUND),
+    ("the opening fence alone", PY, 1, 1, PY_FOUND),
+    ("the closing fence alone", PY, 3, 3, PY_FOUND),
+    ("the whole block", PY, 1, 3, PY_FOUND),
+    ("lines across two blocks", PY + "\n" + block("sql", "select 1;"), 2, 6, None),
+    ("a tilde fence", "~~~python\nprint(1)\n~~~\n", 2, 2, PY_FOUND),
+    ("a fence indented two spaces", "  ```sql\n  select 1;\n  ```\n", 2, 2, SQL_FOUND),
+    ("a fence in a list item", "- One.\n\n  ```python\n  print(1)\n  ```\n", 4, 4, PY_FOUND),
+    ("a fence in a quote", "> ```sql\n> select 1;\n> ```\n", 2, 2, SQL_FOUND),
+    ("python inside a markdown fence", "````markdown\n" + PY + "````\n", 3, 3, None),
+    ("python with more words", "```python title=x\nprint(1)\n```\n", 2, 2, None),
+    ("Python in capitals", "```Python\nprint(1)\n```\n", 2, 2, PY_FOUND),
+    ("a block marked run", block("sql run", "select 1;"), 2, 2, SQL_FOUND),
+    ("a block marked run with a file name", block("python run calc.py", "print(1)"), 2, 2, PY_FOUND),
+    ("a block marked run with a bad file name", block("sql run bad!name", "select 1;"), 2, 2, None),
+    ("another language", block("text", "print(1)"), 2, 2, None),
+    ("an unclosed fence at the end", "Text.\n\n```python\nprint(1)\n", 4, 4, PY_FOUND),
+    ("lines past the end", PY, 4, 5, None),
+]
+
+
+def test_the_block_a_comment_is_on_is_found_by_its_lines(repo, coduck, start_server, note, isolated, tmp_path, page):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    server = serve(start_server, tmp_path)
+    review(page, server, repo)
+    found = page.evaluate("(cases) => cases.map(([text, first, last]) => window.CoDuck.codeBlockAt(text, first, last))", [[text, first, last] for _, text, first, last, _ in CODE_BLOCKS])
+
+    assert [(what, got) for (what, *_, want), got in zip(CODE_BLOCKS, found) if got != want] == []
+
+
+def test_an_unchanged_copy_asks_as_the_block_it_was_copied_from(repo, coduck, start_server, note, isolated, tmp_path, page):
+    installed(isolated, "1.5.6")
+    g.commit_files(repo.worktree, {"design.md": DESIGN}, "Add the design")
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    server = serve(start_server, tmp_path)
+    knows_the_key(page)
+    card = rendered_design(page, server, repo)
+    dialog = trust_dialog(page)
+    starts: list[str] = []
+    page.on("request", lambda r: starts.append(r.url) if r.method == "POST" and r.url.endswith("/runs") else None)
+    copied = block("sql run", "echo priced")
+
+    composer = comment_on(card, runnable(card.locator(".ren-inner")).locator(".cd-run-code"))
+    composer.locator("[data-cd=run-this-code]").click()
+    area = composer.locator("textarea")
+    expect(area).to_have_value(copied)
+    page.keyboard.press("Shift+Enter")
+    expect(dialog).to_contain_text(AGENT)
+    expect(dialog).to_contain_text("copied from the file design.md on the branch")
+    expect(dialog.locator("[data-cd=trust-code]")).to_have_text("echo priced")
+    dialog.locator("[data-cd=trust-cancel]").click()
+    expect(dialog).to_have_count(0)
+    assert starts == []
+    assert area.input_value() == copied
+
+    changed = block("sql run", "echo prices")
+    area.fill(changed)
+    area.evaluate("(ta) => { ta.focus(); ta.setSelectionRange(ta.value.indexOf('echo'), ta.value.indexOf('echo')); }")
+    page.keyboard.press("Shift+Enter")
+    expect(area).to_have_value(changed + "\n" + output("duckdb: 1.5.6 (standin)", "", "prices"))
+    expect(dialog).to_have_count(0)
+
+    area.fill(copied)
+    composer.locator("[data-cd=composer-submit]").click()
+    drafted = runnable(card.locator("[data-cd=draft]"))
+    drafted.locator("[data-cd=run-block]").click()
+    expect(dialog).to_contain_text(AGENT)
+    dialog.locator("[data-cd=trust-cancel]").click()
+    expect(drafted.locator("[data-cd=run-live] > *")).to_have_count(0)
+
+    page.locator("[data-cd=open-post], [data-act=open-post]").first.click()
+    page.locator("[data-cd=post-confirm]").click()
+    posted = runnable(card.locator("[data-cd=thread] [data-cd=message]"))
+    expect(posted).to_have_count(1)
+    posted.locator("[data-cd=run-block]").click()
+    expect(dialog).to_contain_text(AGENT)
+    answer_yes(page)
+    expect(posted.locator("[data-cd=run-result] [data-cd=output-text]")).to_have_text("priced")
+
+
+def asks_and_is_cancelled(page, block_) -> None:
+    """Run on the block asks before running code of the review's author's, and Cancel runs nothing."""
+    dialog = trust_dialog(page)
+    block_.locator("[data-cd=run-block]").click()
+    expect(dialog).to_contain_text(AGENT)
+    dialog.locator("[data-cd=trust-cancel]").click()
+    expect(dialog).to_have_count(0)
+    expect(block_.locator("[data-cd=run-live] > *")).to_have_count(0)
+
+
+def test_a_block_with_code_of_the_text_asks_wherever_the_comment_is(repo, coduck, start_server, note, isolated, tmp_path, page):
+    installed(isolated, "1.5.6")
+    g.commit_files(repo.worktree, {"design.md": DESIGN, "notes.txt": block("sql", "echo priced")}, "Add the design and notes")
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION + "\n" + block("sql", "echo described")))
+    server = serve(start_server, tmp_path)
+    knows_the_key(page)
+    card = rendered_design(page, server, repo)
+    dialog = trust_dialog(page)
+    copied, mine = block("sql run", "echo priced"), block("sql run", "echo mine")
+
+    comment_on(card, runnable(card.locator(".ren-inner")).locator(".cd-run-code")).locator("[data-cd=run-this-code]").click()
+    composer = comment_on(card, card.locator(".ren-inner pre.cd-code", has_text="print(6 * 7)"))
+    area = composer.locator("textarea")
+    expect(area).to_have_value(copied)
+    written = copied + "\n" + mine
+    area.fill(written)
+    area.evaluate("(ta, at) => { ta.focus(); ta.setSelectionRange(at, at); }", written.index("priced"))
+    page.keyboard.press("Shift+Enter")
+    expect(dialog).to_contain_text(AGENT)
+    dialog.locator("[data-cd=trust-cancel]").click()
+    expect(dialog).to_have_count(0)
+    area.evaluate("(ta, at) => { ta.focus(); ta.setSelectionRange(at, at); }", written.index("mine"))
+    page.keyboard.press("Shift+Enter")
+    expect(area).to_have_value(written + "\n" + output("duckdb: 1.5.6 (standin)", "", "mine"))
+    expect(dialog).to_have_count(0)
+
+    composer.locator("[data-cd=composer-submit]").click()
+    drafted = runnable(card.locator("[data-cd=draft]"))
+    expect(drafted).to_have_count(2)
+    asks_and_is_cancelled(page, drafted.nth(0))
+    drafted.nth(1).locator("[data-cd=run-block]").click()
+    expect(drafted.nth(1).locator("[data-cd=run-same]")).to_have_text("Your output on 1.5.6 is the same as the stored one.")
+    expect(dialog).to_have_count(0)
+
+    page.locator("[data-cd=open-post], [data-act=open-post]").first.click()
+    page.locator("[data-cd=post-confirm]").click()
+    posted = runnable(card.locator("[data-cd=thread] [data-cd=message]"))
+    expect(posted).to_have_count(2)
+    asks_and_is_cancelled(page, posted.nth(0))
+    posted.nth(1).locator("[data-cd=run-block]").click()
+    expect(posted.nth(1).locator("[data-cd=run-same]")).to_have_text("Your output on 1.5.6 is the same as the stored one.")
+    expect(dialog).to_have_count(0)
+
+    card.locator("[data-act=open-reply]").click()
+    replying = card.locator('[data-cd=composer][data-key^="reply:"] textarea')
+    replying.fill(copied)
+    replying.evaluate("(ta, at) => { ta.focus(); ta.setSelectionRange(at, at); }", copied.index("priced"))
+    page.keyboard.press("Shift+Enter")
+    expect(replying).to_have_value(copied + "\n" + output("duckdb: 1.5.6 (standin)", "", "priced"))
+    expect(dialog).to_have_count(0)
+
+    notes = page.locator('[data-cd=file][data-path="notes.txt"]')
+    notes.locator('[data-cd=line][data-side=new][data-line="2"]').click()
+    noted = notes.locator("[data-cd=composer] textarea")
+    noted.fill(copied)
+    noted.evaluate("(ta, at) => { ta.focus(); ta.setSelectionRange(at, at); }", copied.index("priced"))
+    page.keyboard.press("Shift+Enter")
+    expect(noted).to_have_value(copied + "\n" + output("duckdb: 1.5.6 (standin)", "", "priced"))
+    expect(dialog).to_have_count(0)
+
+    review(page, server, repo)
+    page.locator(".desc-inner pre.cd-code", has_text="echo described").hover()
+    page.locator(".desc-inner .hovertool [data-act=block-comment]").click()
+    page.locator('[data-cd=composer][data-key="new:"] [data-cd=run-this-code]').click()
+    page.keyboard.press("Shift+Enter")
+    expect(dialog).to_contain_text(AGENT)
+    expect(dialog).to_contain_text("copied from the description")
+    dialog.locator("[data-cd=trust-cancel]").click()
+    expect(dialog).to_have_count(0)
+
+
+def test_a_copy_in_an_outdated_thread_asks_while_the_text_holds_its_code(repo, coduck, start_server, note, isolated, tmp_path, page):
+    installed(isolated, "1.5.6")
+    g.commit_files(repo.worktree, {"design.md": DESIGN}, "Add the design")
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    server = serve(start_server, tmp_path)
+    line = DESIGN.splitlines().index("A paragraph.") + 1
+    server.new_thread(repo.name, 1, path="design.md", side="new", lines=(line, line), commit=g.head(repo.worktree), body="Outdated.\n\n" + block("sql run", "echo priced"))
+    g.commit_files(repo.worktree, {"design.md": DESIGN.replace("A paragraph.", "A changed paragraph.")}, "Change the paragraph")
+    knows_the_key(page)
+    review(page, server, repo, "files")
+
+    expect(page.locator("[data-cd=thread][data-outdated=true]")).to_have_count(1)
+    asks_and_is_cancelled(page, runnable(message(page, "Outdated.")))
+
+
+def test_run_this_code_is_offered_on_the_branchs_side_only(repo, coduck, start_server, note, isolated, tmp_path, page):
+    g.commit_on_main(repo, {"design.md": DESIGN}, "Add the design")
+    g.rebase(repo.worktree)
+    g.commit_files(repo.worktree, {"design.md": DESIGN.replace("print(6 * 7)", "print(6 * 8)")}, "Change the design")
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    server = serve(start_server, tmp_path)
+    review(page, server, repo, "files")
+    card = page.locator('[data-cd=file][data-path="design.md"]')
+    line = DESIGN.splitlines().index("print(6 * 7)") + 1
+
+    card.locator(f'[data-cd=line][data-side=old][data-line="{line}"]').click()
+    composer = card.locator("[data-cd=composer]")
+    expect(composer.locator("[data-cd=composer-submit]")).to_be_visible()
+    expect(composer.locator("[data-cd=run-this-code]")).to_have_count(0)
+    composer.locator("[data-act=cmp-cancel]").click()
+    card.locator(f'[data-cd=line][data-side=new][data-line="{line}"]').click()
+    expect(composer.locator("[data-cd=run-this-code]")).to_be_visible()
+
+
+def test_a_run_that_changes_the_default_shows_it_on_every_run(repo, coduck, start_server, note, isolated, tmp_path, page):
+    installed(isolated, "1.5.6", "2.0.1")
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION + "\n" + block("sql run", "echo described")))
+    server = serve(start_server, tmp_path)
+    knows_the_key(page)
+    review(page, server, repo)
+    described = runnable(page.locator(".desc-inner"))
+    expect(described.locator("[data-cd=run-block]")).to_have_text("Run on 2.0.1")
+    page.locator(".desc-inner p").first.hover()
+    page.locator(".desc-inner .hovertool [data-act=block-comment]").click()
+    other = page.locator('[data-cd=composer][data-key="new:"]')
+    other.locator("textarea").fill(block("sql run", "echo other"))
+    other.locator("textarea").evaluate("(ta) => { ta.focus(); ta.setSelectionRange(ta.value.indexOf('echo'), ta.value.indexOf('echo')); }")
+    expect(other.locator("[data-cd=run-caret] [data-cd=run-block]")).to_have_text("Run on 2.0.1")
+
+    area = page.locator(f"{CONV} textarea")
+    area.fill(block("sql run", "echo first"))
+    area.evaluate("(ta) => { ta.focus(); ta.setSelectionRange(ta.value.indexOf('echo'), ta.value.indexOf('echo')); }")
+    strip = page.locator(f"{CONV} [data-cd=run-caret]")
+    choose(page, strip, INSTALLED)
+    picker(page).locator("[data-cd=pick-cancel]").click()
+    strip.locator("[data-cd=run-block]").click()
+    expect(area).to_have_value(re.compile("duckdb: 1.5.6"))
+
+    expect(described.locator("[data-cd=run-block]")).to_have_text("Run on 1.5.6")
+    expect(other.locator("[data-cd=run-caret] [data-cd=run-block]")).to_have_text("Run on 1.5.6")
+
+
+# The opening marks of the fence each text leaves open at its end, which would hold what is put after it.
+OPEN_FENCES = [
+    ("an open backtick fence", "Text.\n\n```python\nprint(1)\n", "```"),
+    ("an open tilde fence", "~~~\nx\n", "~~~"),
+    ("an open suggestion of four backticks", "````suggestion\n" + PY, "````"),
+    ("an open fence in a list item", "- One.\n\n  ```python\n  print(1)\n", None),
+    ("an open fence in an ordered list", "1. One.\n\n   ```sql\n   select 1;\n", None),
+    ("an open fence in a quote", "> ```sql\n> select 1;\n", None),
+    ("a closed fence", PY, None),
+    ("a closed fence without a final line end", PY.rstrip("\n"), None),
+    ("an indented opening", "   ```python\nprint(1)\n", "```"),
+    ("four tildes and three after them", "~~~~\nx\n~~~\n", "~~~~"),
+    ("backticks and tildes after them", "```\nx\n~~~\n", "```"),
+    ("an opening line alone", FENCE, FENCE),
+    ("no text", "", None),
+]
+
+
+def test_a_fence_left_open_is_found_by_the_table(repo, coduck, start_server, note, isolated, tmp_path, page):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    server = serve(start_server, tmp_path)
+    review(page, server, repo)
+    found = page.evaluate("(texts) => texts.map((text) => window.CoDuck.fenceLeftOpen(text))", [text for _, text, _ in OPEN_FENCES])
+
+    assert [(what, got) for (what, _, want), got in zip(OPEN_FENCES, found) if got != want] == []
+
+
+def ran(text: str) -> str:
+    return output("duckdb: 1.5.6 (standin)", "", text)
+
+
+def runs_with_the_caret_put(page, go, written: str, start: int, place: tuple[int, int], focused: bool) -> None:
+    """Runs the script of the block at start, from the strip's Run or with Shift Enter, puts the selection at place
+    while it runs, with the focus in the text or not, and lets the run end."""
+    area = page.locator(f"{CONV} textarea")
+    rows = page.locator(f"{CONV} [data-cd=run-strip] [data-cd=run-row]")
+    go.unlink(missing_ok=True)
+    area.fill(written)
+    area.evaluate("(ta, at) => { ta.focus(); ta.setSelectionRange(at, at); }", start)
+    if focused:
+        page.keyboard.press("Shift+Enter")
+    else:
+        page.locator(f"{CONV} [data-cd=run-caret] [data-cd=run-block]").click()
+    expect(rows).to_have_attribute("data-phase", "running")
+    area.evaluate("(ta, [a, b, focused]) => { if (focused) ta.focus(); ta.setSelectionRange(a, b); }", [*place, focused])
+    if not focused:
+        expect(page.locator(f"{CONV} [data-cd=run-caret]")).to_have_attribute("data-caret", str(place[0]))
+    go.touch()
+    expect(rows).to_have_count(0)
+
+
+def test_a_caret_outside_the_blocks_keeps_its_place_when_outputs_land(repo, coduck, start_server, note, isolated, tmp_path, page):
+    installed(isolated, "1.5.6")
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    server = serve(start_server, tmp_path)
+    knows_the_key(page)
+    review(page, server, repo)
+    area = page.locator(f"{CONV} textarea")
+    caret = page.locator(f"{CONV} [data-cd=run-caret]")
+    go = tmp_path / "go"
+    first = block("sql run s.sql", f"echo one\nwait for {go}")
+    second, third = block("sql run s.sql", "echo two"), block("sql run s.sql", "echo three")
+
+    three = "Intro.\n\n" + first + "\nOne.\n\n" + second + "\nTwo.\n\n" + third
+    three_ran = "Intro.\n\n" + first + "\n" + ran("one") + "\nOne.\n\n" + second + "\n" + ran("two") + "\nTwo.\n\n" + third + "\n" + ran("three")
+    longer = first + "\n" + ran("a much longer output of the first part") + "\nOne.\n\n" + second + "\n" + ran("an even longer output of the second part") + "\nEnd.\n"
+    shorter = first + "\n" + ran("one") + "\nOne.\n\n" + second + "\n" + ran("two") + "\nEnd.\n"
+    alone = block("sql run", f"echo x\nwait for {go}")
+    alone_ran = alone + "\n" + ran("x")
+
+    at = three.index("Two.") + 1
+    runs_with_the_caret_put(page, go, three, three.index("echo one"), (at, at), focused=False)
+    expect(area).to_have_value(three_ran)
+    expect(caret).to_have_attribute("data-caret", str(three_ran.index("Two.") + 1))
+    expect(caret).to_have_text("Put the caret in a block to run it.")
+    runs_with_the_caret_put(page, go, three, three.index("echo one"), (at, at), focused=True)
+    expect(area).to_have_value(three_ran)
+    assert area.evaluate("(ta) => [ta.selectionStart, ta.selectionEnd]") == [three_ran.index("Two.") + 1] * 2
+
+    at = longer.index("One.") + 1
+    runs_with_the_caret_put(page, go, longer, longer.index("echo one"), (at, at), focused=False)
+    expect(area).to_have_value(shorter)
+    expect(caret).to_have_attribute("data-caret", str(shorter.index("One.") + 1))
+    runs_with_the_caret_put(page, go, longer, longer.index("echo one"), (at, longer.index("even longer")), focused=True)
+    expect(area).to_have_value(shorter)
+    assert area.evaluate("(ta) => [ta.selectionStart, ta.selectionEnd]") == [shorter.index("One.") + 1, shorter.index("\nEnd.") - 1]
+
+    runs_with_the_caret_put(page, go, alone, alone.index("echo x"), (len(alone), len(alone)), focused=False)
+    expect(area).to_have_value(alone_ran)
+    expect(caret).to_have_attribute("data-caret", str(len(alone_ran)))
+    runs_with_the_caret_put(page, go, alone, alone.index("echo x"), (len(alone), len(alone)), focused=True)
+    expect(area).to_have_value(alone_ran)
+    assert area.evaluate("(ta) => [ta.selectionStart, ta.selectionEnd]") == [len(alone_ran)] * 2
+
+
+PARTS = [block("sql run s.sql", f"echo {n}") for n in ("one", "two", "three")]
+THREE = "Intro.\n\n" + PARTS[0] + "\nOne.\n\n" + PARTS[1] + "\nTwo.\n\n" + PARTS[2]
+THREE_RAN = "Intro.\n\n" + PARTS[0] + "\n" + ran("one") + "\nOne.\n\n" + PARTS[1] + "\n" + ran("two") + "\nTwo.\n\n" + PARTS[2] + "\n" + ran("three")
+LONGER = PARTS[0] + "\n" + ran("a much longer output of the first part") + "\nOne.\n\n" + PARTS[1] + "\n" + ran("an even longer output of the second part") + "\nEnd.\n"
+SHORTER = PARTS[0] + "\n" + ran("one") + "\nOne.\n\n" + PARTS[1] + "\n" + ran("two") + "\nEnd.\n"
+ALONE = block("sql run", "echo x")
+ALONE_RAN = ALONE + "\n" + ran("x")
+# Where a place of the text before outputs were put in goes in the text after: the text before, the text after, the
+# place before, and the place after.
+MOVED = [
+    ("before the first block", THREE, THREE_RAN, THREE.index("Intro.") + 2, THREE_RAN.index("Intro.") + 2),
+    ("in a block's code", THREE, THREE_RAN, THREE.index("echo two") + 3, THREE_RAN.index("echo two") + 3),
+    ("on a block's closing fence", THREE, THREE_RAN, THREE.index("One.") - 3, THREE_RAN.index(ran("one")) - 3),
+    ("in the prose between parts 1 and 2", THREE, THREE_RAN, THREE.index("One.") + 4, THREE_RAN.index("One.") + 4),
+    ("in the prose between parts 2 and 3", THREE, THREE_RAN, THREE.index("Two.") + 1, THREE_RAN.index("Two.") + 1),
+    ("right after a block", THREE, THREE_RAN, THREE.index("One.") - 1, THREE_RAN.index("One.") - 1),
+    ("at the end, right after the last block", THREE, THREE_RAN, len(THREE), len(THREE_RAN)),
+    ("in prose after shorter outputs", LONGER, SHORTER, LONGER.index("One.") + 1, SHORTER.index("One.") + 1),
+    ("in prose at the end after shorter outputs", LONGER, SHORTER, LONGER.index("End.") + 2, SHORTER.index("End.") + 2),
+    ("in an old output", LONGER, SHORTER, LONGER.index("much longer"), SHORTER.index("\nOne.") - 1),
+    ("in the blank line before an old output", LONGER, SHORTER, len(PARTS[0]), SHORTER.index("\nOne.") - 1),
+    ("at the end of the text after one block", ALONE, ALONE_RAN, len(ALONE), len(ALONE_RAN)),
+    ("past the end of a text whose blocks changed", THREE, ALONE, len(THREE), len(ALONE)),
+    ("in a text whose blocks changed", THREE, ALONE, 3, 3),
+    ("before the start", ALONE, ALONE_RAN, -4, 0),
+]
+
+
+def test_a_place_moves_with_the_outputs_by_the_table(repo, coduck, start_server, note, isolated, tmp_path, page):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    server = serve(start_server, tmp_path)
+    review(page, server, repo)
+    made = page.evaluate(
+        "(cases) => cases.map(([old, writes]) => window.CoDuck.putOutputs(old, writes.map(([index, texts]) => ({ index, outputs: texts.map((t) => window.CoDuck.writeOutput({ duckdb: '1.5.6 (standin)' }, t)) }))))",
+        [[THREE, [[0, ["one"]], [1, ["two"]], [2, ["three"]]]], [LONGER, [[0, ["one"]], [1, ["two"]]]], [ALONE, [[0, ["x"]]]]],
+    )
+    assert made == [THREE_RAN, SHORTER, ALONE_RAN]
+    moved = page.evaluate("(cases) => cases.map(([old, text, at]) => window.CoDuck.movedBy(old, text)(at))", [[old, text, at] for _, old, text, at, _ in MOVED])
+
+    assert [(what, got, want) for (what, *_, want), got in zip(MOVED, moved) if got != want] == []
+
+
+def test_a_run_started_elsewhere_leaves_other_blocks_as_they_are_drawn(repo, coduck, start_server, note, isolated, tmp_path, page):
+    installed(isolated, "1.5.6", "2.0.1")
+    stored = output("duckdb: 2.0.1 (standin)", "", "two")
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION + "\n" + block("sql run", "echo one") + "\n" + block("sql run", "echo two") + "\n" + stored))
+    server = serve(start_server, tmp_path)
+    knows_the_key(page)
+    review(page, server, repo)
+    described = runnable(page.locator(".desc-inner"))
+    defaulted, chosen = described.nth(0), described.nth(1)
+    chosen.locator("[data-cd=run-block]").click()
+    answer_yes(page)
+    expect(chosen.locator("[data-cd=run-same]")).to_be_visible()
+    expect(defaulted.locator("[data-cd=run-block]")).to_have_text("Run on 2.0.1")
+    for kept in (chosen.locator("[data-cd=run-go]"), chosen.locator("[data-cd=run-result]")):
+        kept.evaluate("(el) => { el.coduckKept = true; }")
+
+    area = page.locator(f"{CONV} textarea")
+    area.fill(block("sql run", "echo elsewhere"))
+    area.evaluate("(ta) => { ta.focus(); ta.setSelectionRange(ta.value.indexOf('echo'), ta.value.indexOf('echo')); }")
+    strip = page.locator(f"{CONV} [data-cd=run-caret]")
+    choose(page, strip, INSTALLED)
+    picker(page).locator("[data-cd=pick-cancel]").click()
+    strip.locator("[data-cd=run-block]").click()
+    expect(area).to_have_value(re.compile("duckdb: 1.5.6"))
+
+    expect(defaulted.locator("[data-cd=run-block]")).to_have_text("Run on 1.5.6")
+    expect(chosen.locator("[data-cd=run-block]")).to_have_text("Run on 2.0.1")
+    assert chosen.locator("[data-cd=run-go]").evaluate("(el) => el.coduckKept === true")
+    assert chosen.locator("[data-cd=run-result]").evaluate("(el) => el.coduckKept === true")
+
+
+def test_a_comment_on_a_file_that_did_not_load_asks_for_every_block(repo, coduck, start_server, note, isolated, tmp_path, page):
+    installed(isolated, "1.5.6")
+    g.commit_files(repo.worktree, {"design.md": DESIGN}, "Add the design")
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    server = serve(start_server, tmp_path)
+    line = DESIGN.splitlines().index("A paragraph.") + 1
+    server.new_thread(repo.name, 1, path="design.md", side="new", lines=(line, line), commit=g.head(repo.worktree), body="Mine.\n\n" + block("sql run", "echo anything"))
+    knows_the_key(page)
+    page.route(lambda url: "/file?path=design.md" in url, lambda route: route.fulfill(status=500, content_type="application/json", body=json.dumps({"error": "the file could not be read"})))
+    review(page, server, repo, "files")
+
+    expect(page.locator('[data-cd=file][data-path="design.md"]')).to_contain_text("This file did not load")
+    asks_and_is_cancelled(page, runnable(message(page, "Mine.")))
+
+
+OWNED = "# Owned\n\nA paragraph.\n\n" + block("sql linenums", "echo numbered") + "\n" + block("sql run", "echo priced") + "\nThe end.\n"
+
+
+def test_the_code_the_text_holds_now_decides_whose_a_block_is(repo, coduck, start_server, note, isolated, tmp_path, page):
+    installed(isolated, "1.5.6")
+    g.commit_files(repo.worktree, {"owned.md": OWNED}, "Add a text with code")
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    server = serve(start_server, tmp_path)
+    line = OWNED.splitlines().index("A paragraph.") + 1
+    server.new_thread(repo.name, 1, path="owned.md", side="new", lines=(line, line), commit=g.head(repo.worktree), body="Mine.\n\n" + block("sql run", "echo numbered") + "\n" + block("sql run", "echo priced"))
+    knows_the_key(page)
+    review(page, server, repo, "files")
+    blocks_ = runnable(message(page, "Mine."))
+
+    asks_and_is_cancelled(page, blocks_.nth(0))
+    asks_and_is_cancelled(page, blocks_.nth(1))
+    g.commit_files(repo.worktree, {"owned.md": OWNED.replace("echo priced", "echo repriced")}, "Change the code")
+    expect(page.locator('[data-cd=file][data-path="owned.md"]')).to_contain_text("echo repriced")
+    blocks_.nth(1).locator("[data-cd=run-block]").click()
+    expect(blocks_.nth(1).locator("[data-cd=run-result] [data-cd=output-text]")).to_have_text("priced")
+    expect(trust_dialog(page)).to_have_count(0)
+    asks_and_is_cancelled(page, blocks_.nth(0))

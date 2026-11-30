@@ -1,6 +1,6 @@
 import { escapeHtml, splitLines, codeFenceHtml, bare, mdPlain } from "./core.js";
 
-export { runLine, readOutput, writeOutput, outputLabel, outputParts, readBox, compareOutputs, differentCells, diffLines, countParts, runs, readRunBlocks, putOutputs, printable, imports, runBlockAt, readWritten, runBlockText, keepRunChoices, keyOf, outputsHtml, keepRunState, blockOutputsHtml, runBlockHtml, plainNote };
+export { runLine, readOutput, writeOutput, outputLabel, outputParts, readBox, compareOutputs, differentCells, diffLines, countParts, runs, readRunBlocks, putOutputs, printable, imports, runBlockAt, codeBlockAt, codeBlocks, fenceLeftOpen, movedBy, readWritten, runBlockText, keepRunChoices, keyOf, outputsHtml, keepRunState, blockOutputsHtml, runBlockHtml, plainNote };
 
 const words = (text) => (text || "").split(/\s+/).filter(Boolean);
 const lineEnded = (rows) => rows.map((row) => `${row}\n`).join("");
@@ -491,11 +491,75 @@ function imports(code) {
   return found;
 }
 
-// The index of the runnable block whose lines, its fences among them, hold the caret, or null.
-function runBlockAt(text, caret) {
+// The index of the runnable block whose lines, its fences among them, hold the caret, or null; blocks are those of
+// the text, for a caller that has read them already.
+function runBlockAt(text, caret, blocks = readRunBlocks(text)) {
   const line = (text || "").slice(0, caret).split("\n").length;
-  const found = readRunBlocks(text).find((b) => b.lines[0] <= line && line <= b.lines[1]);
+  const found = blocks.find((b) => b.lines[0] <= line && line <= b.lines[1]);
   return found ? found.index : null;
+}
+
+// The opening marks of a fence the text leaves open at its end, which would hold whatever is put after the text, or
+// null. Only a fence outside any list or quote runs on so, since a line at the margin ends a list item or a quote.
+function fenceLeftOpen(text) {
+  const probe = `${text || ""}\n\nx`;
+  const last = probe.split("\n").length;
+  const t = mdPlain.parse(probe, {}).find((x) => x.type === "fence" && x.map && x.map[1] >= last);
+  return t ? t.markup : null;
+}
+
+// Rule 81: the kind and code of a fence that is a python or sql block, plain or marked run; else null.
+function codeOfFence(t) {
+  const [lang, ...more] = words(t.info);
+  const kind = (lang || "").toLowerCase();
+  if (!RUN_KINDS.includes(kind)) return null;
+  const run = more.length ? runLine(t.info) : { kind };
+  return run && !run.why ? { kind, code: t.content } : null;
+}
+
+// The code block whose lines, its fences among them, hold the lines from first to last, counted from 1; else null.
+function codeBlockAt(text, first, last) {
+  const t = mdPlain.parse(text || "", {}).find((x) => x.type === "fence" && x.map && x.map[0] < first && last <= x.map[1]);
+  return t ? codeOfFence(t) : null;
+}
+
+// The kind and code of every fence of a text whose first word is python or sql, whatever follows it, in the order
+// they stand: all the code a copy by hand can come from, wider than what offers a copy.
+function codeBlocks(text) {
+  return mdPlain
+    .parse(text || "", {})
+    .filter((t) => t.type === "fence")
+    .map((t) => ({ kind: (words(t.info)[0] || "").toLowerCase(), code: t.content }))
+    .filter((b) => RUN_KINDS.includes(b.kind));
+}
+
+// Rule 80: a place in a text, in the text putOutputs made of it, whose runnable blocks keep their order. A place
+// before the first block stays; one in a block keeps its block and its offset there; one in a block's old outputs
+// goes to the end of its new ones; any other keeps its distance from the end of the outputs of the block before it.
+// Where the blocks changed, a place only stays inside the text.
+function movedBy(old, text) {
+  const before = readRunBlocks(old);
+  const after = readRunBlocks(text);
+  const inside = (at) => Math.min(Math.max(at, 0), text.length);
+  if (after.length !== before.length) return inside;
+  const starts = (t) => {
+    const found = [0];
+    for (const row of t.split("\n")) found.push(found[found.length - 1] + row.length + 1);
+    return found;
+  };
+  const [was, now] = [starts(old), starts(text)];
+  const lineEnd = (found, line) => found[line] - 1;
+  const outputsEnd = (b) => (b.outputs.length ? b.outputs[b.outputs.length - 1].lines[1] : b.lines[1]);
+  return (at) => {
+    const place = Math.min(Math.max(at, 0), old.length);
+    const line = was.findIndex((start) => start > place);
+    const n = before.findLastIndex((b) => b.lines[0] <= line);
+    if (n < 0) return inside(at);
+    const [b, a] = [before[n], after[n]];
+    if (line <= b.lines[1]) return inside(now[a.lines[0] - 1] + at - was[b.lines[0] - 1]);
+    if (line <= outputsEnd(b)) return inside(lineEnd(now, outputsEnd(a)));
+    return inside(lineEnd(now, outputsEnd(a)) + at - lineEnd(was, outputsEnd(b)));
+  };
 }
 
 // An output block as the page reads it back.

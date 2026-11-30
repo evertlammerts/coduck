@@ -3,7 +3,7 @@ import { S, threadUrl, fileIndex, docOf, newKey, send, toast, modeNow, threadByI
 import { renderLists, setFilters, removeRepo } from "./list.js";
 import { setProject, openNoteEditor, saveNote, removeNote, renderNotes, renderModal, changeBase, focusBaseInput, markDone, focusDone, focusMenuButton, renderChrome, rerender, focusComposer, refreshPlace, write, act, syncFinish, hidePush, showPushed } from "./review.js";
 import { openDiagram, closeDiagram, fitDiagram, fillCard, renderTree, showFromBadge, setFile } from "./files.js";
-import { marked, draftContext, composer, seen, submitComposer, openNewComment, insertSuggestion, replaceComposer, placeOfComposer, postAll } from "./threads.js";
+import { marked, draftContext, composer, seen, submitComposer, openNewComment, insertSuggestion, copyCode, replaceComposer, placeOfComposer, postAll } from "./threads.js";
 import { saveEditor, openFileEditor, openDescriptionEditor } from "./edits.js";
 import { tasksNow, taskOf, openTaskMenu, shownText, changeTaskFile, stepTask, openTaskDialog, sendDialog, confirmNewTask, confirmNewEpic, showTaskFile } from "./tasktab.js";
 import { copyOutput, chooseRun, RUN, RUN_DIALOGS, STOPPED_BY_SAVE, branchOwns, refreshScript, refreshBatch, runBlock, confirmRun, answeredYes, cancelRun, closeText, abandonRuns, postReply, keepAsEdit, cancelOther, insertBlock, showPart } from "./runs.js";
@@ -11,6 +11,9 @@ import { loadRuntimes, chosenFor, closeRunDialog, openPicker, pickedScript, addT
 import { navigate, switchTab, gotoFile, gotoThread, copyLink, gotoDraft } from "./app.js";
 
 export { ACT };
+
+// Run and its picker stand on a drawn block, and in the Write tab of a composer for the block the caret is in.
+const RUNS_FROM = "[data-cd=runnable], [data-cd=run-at-caret]";
 
 const ACT = {
   tab: (el) => switchTab(el.dataset.tab),
@@ -101,11 +104,11 @@ const ACT = {
   "run-copy": (el) => copyOutput(el.dataset.text),
   "run-part": (el) => showPart(el),
   "run-block": (el) => {
-    const block = el.closest("[data-cd=runnable]");
+    const block = el.closest(RUNS_FROM);
     if (block && block.dataset.textKey) runBlock(block.dataset.textKey, Number(block.dataset.index));
   },
   "run-pick": (el) => {
-    const block = el.closest("[data-cd=runnable]");
+    const block = el.closest(RUNS_FROM);
     if (block && block.dataset.textKey) openPicker(block.dataset.textKey, Number(block.dataset.index));
   },
   "run-look": () => {
@@ -360,6 +363,7 @@ const ACT = {
     if (c.tab === "write") focusComposer(c.key);
   },
   "cmp-suggest": (el) => insertSuggestion(el.dataset.key),
+  "cmp-copy-code": (el) => copyCode(el.dataset.key),
   "cmp-cancel": (el) => {
     const c = S.comp.get(el.dataset.key);
     if (!c) return;

@@ -783,6 +783,15 @@ button.cd-apply:hover {
   margin-bottom: 5px;
 }
 
+.cmp-tools {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0 2px;
+  min-width: 0;
+}
+
 .cmp-tab {
   margin-bottom: -1px;
   padding: 5px 12px;

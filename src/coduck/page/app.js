@@ -7,7 +7,7 @@ import { closeDiagram, tabInDiagram, sizeSplit, viewOf, fillCard, renderFiles } 
 import { sitting, marked, messageNumbers, submitComposer, openNewComment, syncSubmit } from "./threads.js";
 import { syncEditor } from "./edits.js";
 import { tasksNow, taskOf, renderTaskMenu, changeTaskFile, dropTask, openTaskDialog, syncTaskDialog, confirmNewTask, confirmNewEpic, showTaskFile } from "./tasktab.js";
-import { RUN, RUN_DIALOGS, runBlock, listRuns, refreshAllGo, fieldTextKey } from "./runs.js";
+import { RUN, RUN_DIALOGS, runBlock, listRuns, refreshAllGo, fieldTextKey, followCaret } from "./runs.js";
 import { loadRuntimes, choose, addTyped, saveSpec, saveKey } from "./picker.js";
 import { ACT } from "./actions.js";
 
@@ -608,6 +608,14 @@ document.addEventListener("keydown", (e) => {
   if (!m) return;
   e.preventDefault();
   navigate(m[0], m[1]);
+});
+
+// Rule 80: the strip under a composer's text names the block its caret is in, wherever keys, the pointer or the page
+// put the caret. Most browsers fire a text control's selection changes at the control; one that fires them at the
+// document leaves the focused control to say where the caret went.
+document.addEventListener("selectionchange", (e) => {
+  const at = e.target.matches ? e.target : document.activeElement;
+  if (at && at.matches("textarea[data-key]")) followCaret(at);
 });
 
 // What Enter does in a field of the Tasks tab.

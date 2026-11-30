@@ -596,7 +596,7 @@
 }
 
 .cd-run-live:empty,
-.cd-run-strip:empty {
+.cd-run-strip > :empty {
   display: none;
 }
 
@@ -698,10 +698,39 @@
   background: #fff;
 }
 
-.cd-run-strip {
+.cd-run-strip > * {
   padding: 6px 10px;
   border-top: 1px solid #eef0f3;
   background: #fbfcfd;
+}
+
+.cd-strip-caret {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  font-size: 12.5px;
+}
+
+.cmp-hints {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.cmp-run-hint {
+  color: #59636e;
+  font-size: 12px;
+}
+
+.cmp-note {
+  margin: 0;
+  padding: 7px 12px;
+  border-top: 1px solid #eadcae;
+  background: #fff8e5;
+  color: #5c4500;
+  font-size: 12.5px;
 }
 
 .cmp-blocks {

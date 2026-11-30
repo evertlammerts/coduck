@@ -1,10 +1,10 @@
 import { CoDuck as R } from "./core.js";
-import { esc, CONVERSATION, S, I, plural, baseName, short, threadUrl, apiUrl, cssEsc, docOf, newKey, fmtDate, lineWords, locLabel, excerpt, getJson, send, toast, isReviewer, mine, avatar, agentTag, throughTag, finished, modeNow, threadById, draftById, draftsOn, firstEvent, messagesOf, textOf, composersOf } from "./state.js";
+import { esc, CONVERSATION, S, I, plural, baseName, short, threadUrl, apiUrl, fileOf, cssEsc, docOf, newKey, fmtDate, lineWords, locLabel, excerpt, getJson, send, toast, isReviewer, mine, avatar, agentTag, throughTag, finished, modeNow, threadById, draftById, draftsOn, firstEvent, messagesOf, textOf, composersOf } from "./state.js";
 import { rerender, focusComposer, refreshPlace, reload, HELD, write, act, syncFinish } from "./review.js";
 import { canSave, saveEditor } from "./edits.js";
-import { STOPPED_BY_SAVE, stripHtml, closeText, abandonRuns } from "./runs.js";
+import { STOPPED_BY_SAVE, stripHtml, syncCaret, closeText, abandonRuns } from "./runs.js";
 
-export { itemsFor, knows, sitting, placeComposers, followLines, forgetOtherReads, placeTheRest, marked, itemHtml, looseHtml, draftTools, whenHtml, numberAttrs, addressed, messageNumbers, copyLinkHtml, freshIn, newDot, newSince, threadHtml, draftContext, draftThreadHtml, composerHtml, syncButtons, composer, endedHtml, postModalHtml, reconcile, seen, submitComposer, openNewComment, insertSuggestion, replaceComposer, syncSubmit, placeOfComposer, postAll };
+export { itemsFor, knows, sitting, placeComposers, followLines, forgetOtherReads, placeTheRest, marked, itemHtml, looseHtml, draftTools, whenHtml, numberAttrs, addressed, messageNumbers, copyLinkHtml, freshIn, newDot, newSince, threadHtml, draftContext, draftThreadHtml, composerHtml, syncButtons, composer, endedHtml, postModalHtml, reconcile, seen, submitComposer, openNewComment, insertSuggestion, copyCode, replaceComposer, syncSubmit, placeOfComposer, postAll };
 
 // An item's at is where it sits at the head the page shows, or null when it sits nowhere there.
 function itemsFor(doc) {
@@ -301,24 +301,50 @@ function commentDoc(c) {
   return t ? docOf(t.anchor) : null;
 }
 
+// Rule 81: the python or sql block of a Markdown text, the description or a Markdown file, that an anchor's lines
+// are, or lie in, at their position at the head shown; else null, also when they have no position there. Removed
+// lines are the merge base's code, not the author's, so only the branch's side offers a copy, as for a suggestion.
+function codeAt(anchor, position) {
+  const place = docOf(anchor);
+  const f = place == null ? null : fileOf(place);
+  if (!position || anchor.side !== "new" || (place != null && (!f || f.language !== "markdown"))) return null;
+  const text = textOf(place, "new");
+  return text == null ? null : R.codeBlockAt(text, position.startLine, position.endLine);
+}
+
+function codeOn(c) {
+  if (c.kind === "comment") return codeAt(c.anchor, marked(c));
+  const d = c.kind === "draft" ? draftById(c.draft) : null;
+  return d && d.kind === "thread" ? codeAt(d.anchor, d.position) : null;
+}
+
+const holdsRuns = (text) => R.readRunBlocks(text).length > 0;
+// Rule 81: a block marked run in a suggestion runs no more than the rest of the suggestion does.
+const suggestsRun = (text) => R.parseBody(text).some((s) => s.kind === "suggestion" && holdsRuns(s.lines.join("\n")));
+const RUN_HINT = "<kbd>Shift</kbd> <kbd>Enter</kbd> in Write runs the block the caret is in.";
+
 function composerHtml(c) {
   const k = esc(c.key);
   const tab = (id, label) => `<button type="button" class="cmp-tab${c.tab === id ? " on" : ""}" data-act="cmp-tab" data-key="${k}" data-tab="${id}">${label}</button>`;
   const suggest = suggestLines(c) ? `<button type="button" class="btn xs ghost" data-act="cmp-suggest" data-key="${k}" title="Insert a suggestion block with the anchored lines">${I.suggest}Suggest change</button>` : "";
+  const code = codeOn(c);
+  const copy = code ? `<button type="button" class="btn xs ghost" data-act="cmp-copy-code" data-cd="run-this-code" data-key="${k}" title="Put a copy of the block's code into the comment as a block that runs, with the caret in it, for Shift Enter; what you comment on does not change">${I.play}Run this code</button>` : "";
   const ctx = c.kind === "comment" ? quoteHtml(c) : "";
   const rows = Math.min(Math.max(c.text.split("\n").length + 1, c.kind === "summary" ? 4 : 5), 16);
   const preview = c.text.trim() ? R.renderBody(c.text, suggestLines(c) || [], { doc: commentDoc(c), newTab: true, textKey: ["comp", c.key] }) : '<p class="muted">Nothing to preview.</p>';
   const area = c.tab === "preview" ? `<div class="cmp-preview prose">${preview}</div>` : `<textarea class="cmp-text" data-key="${k}" rows="${rows}" placeholder="${placeholderFor(c)}">${esc(c.text)}</textarea>`;
+  const runsNot = `<p class="cmp-note" data-cd="suggestion-runs-not"${suggestsRun(c.text) ? "" : " hidden"}>A suggestion is a change of lines and never runs, also when a block in it is marked run. ${code ? "Run this code puts a copy of the code into the comment, where Shift Enter runs it." : "To run code, write it in a block of its own outside the suggestion."}</p>`;
   const cancel = `<button type="button" class="btn" data-act="cmp-cancel" data-key="${k}"${c.key === "conv" && !c.text ? " hidden" : ""}>${c.key === "conv" ? "Clear" : "Cancel"}</button>`;
+  const hidden = holdsRuns(c.text) ? "" : " hidden";
   const foot =
     c.kind === "summary"
-      ? ""
-      : `<div class="cmp-foot"><span class="cmp-hint">${hintFor(c)}</span><span class="grow"></span>${cancel}<button type="button" class="btn primary" data-act="cmp-submit" data-cd="composer-submit" data-key="${k}"${canSubmit(c) ? "" : " disabled"}>${submitLabel(c)}</button></div>`;
+      ? `<div class="cmp-foot cmp-run-hint" data-cd="run-hint"${hidden}>${RUN_HINT}</div>`
+      : `<div class="cmp-foot"><span class="cmp-hints"><span class="cmp-hint">${hintFor(c)}</span><span class="cmp-run-hint" data-cd="run-hint"${hidden}>${RUN_HINT}</span></span><span class="grow"></span>${cancel}<button type="button" class="btn primary" data-act="cmp-submit" data-cd="composer-submit" data-key="${k}"${canSubmit(c) ? "" : " disabled"}>${submitLabel(c)}</button></div>`;
   const scratch = modeNow() === "scratch" || c.kind === "draft" ? " scratch" : "";
   const block = (kind, label) => `<button type="button" class="btn xs ghost" data-act="cmp-block" data-kind="${kind}" data-key="${k}" data-cd="insert-${kind}" title="Put an empty ${label} block that runs into the text; Shift Enter in it runs it">${I.plus}${label}</button>`;
   const blocks = `<span class="cmp-blocks"><span class="muted">Code that runs:</span>${block("sql", "SQL")}${block("python", "Python")}</span>`;
   const strip = c.tab === "write" ? `<div class="cd-run-strip" data-cd="run-strip" data-key="${k}">${stripHtml(c.key)}</div>` : "";
-  return `<div class="composer kind-${c.kind}${scratch}" data-cd="composer" data-key="${k}"><div class="cmp-tabs">${tab("write", "Write")}${tab("preview", "Preview")}<span class="grow"></span>${blocks}${suggest}</div>${ctx}${area}${strip}${foot}</div>`;
+  return `<div class="composer kind-${c.kind}${scratch}" data-cd="composer" data-key="${k}"><div class="cmp-tabs">${tab("write", "Write")}${tab("preview", "Preview")}<span class="grow"></span><span class="cmp-tools">${blocks}${copy}${suggest}</span></div>${ctx}${area}${runsNot}${strip}${foot}</div>`;
 }
 
 const canSubmit = (c) => !c.sending && !!c.text.trim() && !(finished() && c.kind === "comment");
@@ -519,6 +545,31 @@ function insertSuggestion(key) {
   focusComposer(key, { start: caret, end: caret });
 }
 
+// Rule 81: Run this code puts the code into the comment once, after what it says and outside a fence it leaves open,
+// and a copy that stands there already takes the caret instead.
+function copyCode(key) {
+  const c = S.comp.get(key);
+  const code = c && codeOn(c);
+  if (!code) return;
+  const block = R.runBlockText(code.kind, null, code.code);
+  const read = R.readRunBlocks(block)[0];
+  const there = R.readRunBlocks(c.text).find((b) => !b.name && b.kind === read.kind && b.code === read.code);
+  let caret;
+  if (there) caret = c.text.split("\n").slice(0, there.lines[0]).join("\n").length + 1;
+  else {
+    const open = R.fenceLeftOpen(c.text);
+    const before = open ? `${c.text}${c.text.endsWith("\n") ? "" : "\n"}${open}\n` : c.text;
+    const lead = !before || before.endsWith("\n\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n";
+    caret = before.length + lead.length + block.indexOf("\n") + 1;
+    c.text = before + lead + block;
+  }
+  c.tab = "write";
+  replaceComposer(key);
+  focusComposer(key, { start: caret, end: caret });
+  const ta = document.querySelector(`textarea[data-key="${cssEsc(key)}"]`);
+  if (ta) syncSubmit(ta, c);
+}
+
 function replaceComposer(key) {
   const c = S.comp.get(key);
   const el = document.querySelector(`.composer[data-key="${cssEsc(key)}"]`);
@@ -528,6 +579,13 @@ function replaceComposer(key) {
 function syncSubmit(ta, c) {
   const box = ta.closest(".composer");
   syncButtons(c);
+  const said = (hook, shows) => {
+    const el = box && box.querySelector(`[data-cd=${hook}]`);
+    if (el) el.hidden = !shows;
+  };
+  said("run-hint", holdsRuns(c.text));
+  said("suggestion-runs-not", suggestsRun(c.text));
+  syncCaret(c.key);
   const clear = box && box.querySelector('[data-act="cmp-cancel"]');
   if (clear && c.key === "conv") clear.hidden = !c.text;
   const post = document.querySelector('[data-act="post-submit"]');

@@ -15,14 +15,19 @@ You need git, Python 3.12 or newer, and [uv](https://docs.astral.sh/uv/). CoDuck
 It is not tested on macOS, where the limits on a run's memory and processes do not exist. It does not run on
 Windows, which lacks the file locks and process groups it uses.
 
-1. **Install the command** from a release tag of a clone of CoDuck's repository, the newest tag in place of
-   `v0.15.0`. An install from a tag, not from the working files, keeps a running server on code that does not change
-   under it.
+1. **Install the command** from PyPI:
+
+   ```sh
+   uv tool install coduck
+   coduck -h
+   ```
+
+   Or from a release tag of a clone of CoDuck's repository, the newest tag in place of `v0.15.1`. An install from a
+   tag, not from the working files, keeps a running server on code that does not change under it.
 
    ```sh
    git clone <the URL of CoDuck's repository> coduck
-   uv tool install "git+file://$PWD/coduck@v0.15.0"
-   coduck -h
+   uv tool install "git+file://$PWD/coduck@v0.15.1"
    ```
 
 2. **Start the server** and leave it running. It serves every registered repo, on 127.0.0.1 only; opening a
@@ -325,7 +330,8 @@ after the three backticks that open it, which holds the thread's lines. Change t
 appears on a posted message that holds exactly one such block, outside any list or quote, that changes the lines,
 while the review is open and the thread is not outdated. It turns the suggestion into a pending edit of those
 lines, for the author to take in, and works once per message. In Scratch mode an Apply is a draft like any other
-action. A suggestion can be made on any text file.
+action. A suggestion can be made on any text file. It never runs, also when a block in it is marked `run`: see
+[Running a block in the page](#running-a-block-in-the-page).
 
 ### Editing files and the description
 
@@ -960,10 +966,35 @@ stands:
 Outputs that are yours alone live in the page's memory and are gone when you reload; the page says so beside them.
 
 In the Write tab of a comment, `Shift` with `Enter` runs the block the caret is in, and its runs show under the text,
-since the blocks are drawn only in Preview; elsewhere in the text the keys make a line break. The SQL and Python
-buttons above the text put an empty runnable block at the caret, with the caret inside it. The picker, the question
-below and the one for the key open over a dialog that is open, as the note editor or the file editor, and give it
-back as it was: its text, its caret and where it was scrolled.
+since the blocks are drawn only in Preview; elsewhere in the text the keys make a line break. As soon as the text of a
+comment holds a runnable block, its foot says that `Shift` with `Enter` runs the block the caret is in, and in the
+Write tab the strip under the text has Run for that block, with the picker beside it, named for what it runs on as
+Run is everywhere else. It runs the block as the keys do, the same question, key and queue included. With the caret
+outside every block the strip says to put the caret in one, and a text without a runnable block shows neither. The
+SQL and Python buttons above the text put an empty runnable block at the caret, with the caret inside it. The picker,
+the question below and the one for the key open over a dialog that is open, as the note editor or the file editor,
+and give it back as it was: its text, its caret and where it was scrolled.
+
+A new comment on lines of the branch's side of a Markdown text, a file in its Diff, Rendered or Split view or the
+description, offers Run this code above its text when those lines are a fenced `python` or `sql` block, plain or
+marked `run`, or lie inside one; the editor of such a comment drafted offers it too. Removed lines are the merge
+base's, so a comment on them offers no copy. Run this code puts a copy of the block's code into the comment, after
+what the comment already says and outside a fence it leaves open, as a runnable block of the same kind without a file
+name, with the caret in it, so that `Shift` with `Enter` runs it there. When the comment holds such a block with that
+code already, it puts the caret in that one instead. The copy is in the comment only: the file or the description
+does not change.
+
+A comment of yours that starts a thread on a Markdown file or the description, as you write it, in its draft and once
+posted, holds the review author's code in every block whose kind and code are those of a fenced block that the text
+holds now on the branch, one whose first word is `python` or `sql` whatever follows it, as every text of the branch is
+the author's. Such a block asks before its first run as the block of the text would, wherever the comment's lines are
+and whether or not they have changed since; every other block of the comment is yours and asks nothing, a copy whose
+code you changed among them, and so are your replies. A copy asks as long as the text still holds a block with that
+code. On a Markdown file that did not load, every block of such a comment asks, until the file loads.
+
+A suggestion is a change of lines and never runs, also when a block in it is marked `run`, since the page shows it as
+lines that change and not as Markdown; a comment that holds such a block in a suggestion says so, and names Run this
+code where the comment offers it.
 
 Before the first run of a block that someone else wrote (an agent's comment or note, a file of the branch, the
 description, the epic or a task), the page asks, shows the code, and says that it runs on this machine as you, with

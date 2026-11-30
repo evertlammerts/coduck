@@ -1,4 +1,4 @@
-import { runLine, readOutput, writeOutput, outputLabel, outputParts, readBox, compareOutputs, differentCells, diffLines, countParts, runs, readRunBlocks, putOutputs, printable, imports, runBlockAt, readWritten, runBlockText, keepRunChoices, keyOf, outputsHtml, keepRunState, blockOutputsHtml, runBlockHtml, plainNote } from "./blocks.js";
+import { runLine, readOutput, writeOutput, outputLabel, outputParts, readBox, compareOutputs, differentCells, diffLines, countParts, runs, readRunBlocks, putOutputs, printable, imports, runBlockAt, codeBlockAt, codeBlocks, fenceLeftOpen, movedBy, readWritten, runBlockText, keepRunChoices, keyOf, outputsHtml, keepRunState, blockOutputsHtml, runBlockHtml, plainNote } from "./blocks.js";
 
 export { escapeHtml, splitLines, codeFenceHtml, bare, mdPlain, CoDuck };
 
@@ -810,6 +810,10 @@ const CoDuck = {
   printable,
   imports,
   runBlockAt,
+  codeBlockAt,
+  codeBlocks,
+  fenceLeftOpen,
+  movedBy,
   readWritten,
   runBlockText,
   keyOf,

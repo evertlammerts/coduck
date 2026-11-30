@@ -1,5 +1,5 @@
 import { CoDuck as R } from "./core.js";
-import { esc, S, I, plural, apiUrl, fileOf, cssEsc, getJson, toast, toastToo, isReviewer, finished, modeNow, threadById, draftById, andList } from "./state.js";
+import { esc, S, I, plural, apiUrl, fileOf, cssEsc, docOf, getJson, toast, toastToo, isReviewer, finished, modeNow, threadById, draftById, messagesOf, andList } from "./state.js";
 import { syncNoteEditor, renderChrome, rerender, focusComposer, write, act } from "./review.js";
 import { replaceComposer, syncSubmit } from "./threads.js";
 import { saveEditor, editStart, fileMark, syncEditor } from "./edits.js";
@@ -7,7 +7,7 @@ import { tasksNow, takenNote, syncTaskDialog } from "./tasktab.js";
 import { loadRuntimes, chosenFor, nothingFor, onLabel, runLabel, outputWords, openRunDialog, closeRunDialog, openPicker, askKey } from "./picker.js";
 import { flash, reveal } from "./app.js";
 
-export { copyOutput, chooseRun, KEY_ITEM, KEY_FORM, VERSION_FORM, UV_INSTALL, DUCKDB_INSTALL, RUN, RUN_DIALOGS, STOPPED_BY_SAVE, onKey, store, readerOwns, branchOwns, noteOwner, scriptAt, stripHtml, refreshScript, refreshBatch, runBlock, confirmRun, answeredYes, pump, cancelRun, settle, closeText, sweepRuns, abandonRuns, postReply, keepAsEdit, listRuns, othersHtml, cancelOther, refreshAllGo, insertBlock, fieldTextKey, showPart };
+export { copyOutput, chooseRun, KEY_ITEM, KEY_FORM, VERSION_FORM, UV_INSTALL, DUCKDB_INSTALL, RUN, RUN_DIALOGS, STOPPED_BY_SAVE, onKey, store, readerOwns, branchOwns, noteOwner, scriptAt, stripHtml, syncCaret, followCaret, refreshScript, refreshBatch, runBlock, confirmRun, answeredYes, pump, cancelRun, settle, closeText, sweepRuns, abandonRuns, postReply, keepAsEdit, listRuns, othersHtml, cancelOther, refreshAllGo, insertBlock, fieldTextKey, showPart };
 
 async function copyOutput(text) {
   try {
@@ -127,6 +127,31 @@ const readerOwns = () => ({ author: S.rv.reviewer, own: true });
 const branchOwns = () => ({ author: S.rv.review.author, own: false });
 const noteOwner = (n) => ((n.changedAt ? n.changedRole : n.role) === "reviewer" ? readerOwns() : { author: n.changedAt ? n.changedBy : n.author, own: false });
 
+// Rule 81: a comment of the reader's that opens a thread on the description or a Markdown file holds the review
+// author's code in each block whose kind and code are those of a code block that text holds now on the branch's side,
+// however the comment is stored and wherever its lines went; the rest of it is the reader's.
+function copyOwns(anchor, where) {
+  const place = anchor ? docOf(anchor) : undefined;
+  const f = place == null ? null : fileOf(place);
+  // A Markdown file the page could not read may hold any code, so every block on it is the author's until it is read.
+  if (f && f.error && f.language === "markdown") return Object.assign({ where: `${where} on the file ${place}, which did not load` }, branchOwns());
+  const text = !anchor ? null : place == null ? S.rv.description : f && f.language === "markdown" ? f.newText : null;
+  if (text == null) return Object.assign({ where }, readerOwns());
+  const from = place == null ? "the description" : `the file ${place} on the branch`;
+  return Object.assign({ origin: originOf(text), where: `${where}, copied from ${from}` }, branchOwns());
+}
+
+// The code blocks of a text as one text of runnable blocks, read once for each text, since a run that goes asks for
+// it several times a second.
+const ORIGINS = new Map();
+function originOf(text) {
+  if (!ORIGINS.has(text)) {
+    if (ORIGINS.size >= 8) ORIGINS.delete(ORIGINS.keys().next().value);
+    ORIGINS.set(text, R.codeBlocks(text).map((b) => R.runBlockText(b.kind, null, b.code)).join("\n"));
+  }
+  return ORIGINS.get(text);
+}
+
 // A rendered text by the key it was rendered under: its text, who wrote it and whether that is the reader, the text
 // it was opened on when it is someone else's open for editing, where it stands in words, and where a run's outputs
 // go: into the text, or to the reader alone, with the thread a reply can go to or the file an edit can keep them in.
@@ -146,19 +171,23 @@ function textAt(textKey) {
     const t = threadById(k[1]);
     const e = t && t.events[k[2]];
     if (!e) return null;
-    const by = isReviewer(e) && !e.through ? reader : theirs(e.through || e.author);
-    return Object.assign({ text: e.type === "verdict" ? e.summary : e.body, where: "a comment", goes: "private", reply: t.id }, by);
+    const text = { text: e.type === "verdict" ? e.summary : e.body, goes: "private", reply: t.id };
+    if (!isReviewer(e) || e.through) return Object.assign(text, { where: "a comment" }, theirs(e.through || e.author));
+    const opens = !!t.anchor && messagesOf(t)[0] === e;
+    return Object.assign(text, copyOwns(opens ? t.anchor : null, "your comment"));
   }
   if (k[0] === "draft") {
     const d = draftById(k[1]);
-    return d ? Object.assign({ text: d.body, where: "your draft", goes: "private", reply: d.kind === "reply" ? d.thread : null }, reader) : null;
+    return d ? Object.assign({ text: d.body, goes: "private", reply: d.kind === "reply" ? d.thread : null }, copyOwns(d.kind === "thread" ? d.anchor : null, "your draft")) : null;
   }
   if (k[0] === "comp") {
     const c = S.comp.get(k[1]);
     if (!c) return null;
     if (c.kind === "file") return Object.assign({ text: c.text, origin: c.base, where: `the file ${c.path} on the branch`, goes: "text" }, c.by);
     if (c.kind === "desc") return Object.assign({ text: c.text, origin: c.base, where: "the description", goes: "text" }, c.by);
-    return Object.assign({ text: c.text, where: "your comment", goes: "text" }, reader);
+    const d = c.kind === "draft" ? draftById(c.draft) : null;
+    const anchor = c.kind === "comment" ? c.anchor : d && d.kind === "thread" ? d.anchor : null;
+    return Object.assign({ text: c.text, goes: "text" }, copyOwns(anchor, "your comment"));
   }
   if (k[0] === "note-edit") {
     const ed = S.noteEdit;
@@ -213,19 +242,29 @@ function ownerOf(s) {
 // run as it goes, or what the runs left for the reader.
 R.keepRunState((run) => runParts(run));
 
-function runParts(run) {
+// The runs a block shows: those of its script while the block's code is what they ran.
+function shownBatch(run) {
   const id = run.textKey ? scriptIdOf(run.textKey, run) : null;
   const batch = id && RUN.batches.get(id);
-  const shows = !!batch && batch.codes[run.part - 1] === run.code;
-  return { go: goHtml(run, id, shows && batch.active), live: shows ? liveHtml(batch, run.part, run) : "" };
+  return { id, batch: batch && batch.codes[run.part - 1] === run.code ? batch : null };
 }
+
+function runParts(run) {
+  const { id, batch } = shownBatch(run);
+  return { go: goHtml(run, id, !!batch && batch.active), live: batch ? liveHtml(batch, run.part, run) : "" };
+}
+
+// Rule 82: a spinner starts at the angle the clock gives, so that one drawn anew goes on where the last one was.
+const SPIN_MS = 800; // One turn of .cd-spin in runs.css.
+const spinHtml = () => `<span class="cd-spin" style="animation-delay: -${Math.round(performance.now() % SPIN_MS)}ms" aria-hidden="true"></span>`;
 
 function goHtml(run, id, running) {
   const chosen = RUN.runtimes ? chosenFor(id, run.kind, run.outputs) : [];
   const why = nothingFor(run.kind);
   const label = running ? "Running" : runLabel(chosen);
   const title = running ? "It runs: what it does shows under the code, with Cancel" : why || (chosen.length ? `Run on ${andList(chosen.map(onLabel))}` : run.name ? `Run ${run.name}, from its first part` : "Run the block");
-  return `<span class="cd-run-go" data-cd="run-go"><button type="button" class="cd-run-btn${running ? " running" : ""}" data-act="run-block" data-cd="run-block" title="${esc(title)}"${running ? ' aria-busy="true"' : ""}>${running ? '<span class="cd-spin" aria-hidden="true"></span>' : I.play}${esc(label)}</button><button type="button" class="cd-run-pick" data-act="run-pick" data-cd="run-pick" title="Choose what it runs on" aria-label="Choose what it runs on">${I.down}</button></span>`;
+  const inner = `<button type="button" class="cd-run-btn${running ? " running" : ""}" data-act="run-block" data-cd="run-block" title="${esc(title)}"${running ? ' aria-busy="true"' : ""}>${running ? spinHtml() : I.play}${esc(label)}</button><button type="button" class="cd-run-pick" data-act="run-pick" data-cd="run-pick" title="Choose what it runs on" aria-label="Choose what it runs on">${I.down}</button>`;
+  return `<span class="cd-run-go" data-cd="run-go" data-drawn="${drawnKey(inner)}">${inner}</span>`;
 }
 
 function phaseOf(r) {
@@ -325,7 +364,7 @@ function liveHtml(batch, part, run) {
   const discard = (words) => `<button type="button" class="btn xs" data-act="run-discard" data-cd="run-discard" data-batch="${esc(batch.id)}">${words}</button>`;
   if (batch.active) {
     const what = batch.name ? `${esc(batch.name)}, from its first part,` : "the block";
-    return `<div class="cd-live" data-cd="run-progress"><div class="cd-live-head"><span class="cd-spin" aria-hidden="true"></span><b>Running ${what}</b><span class="muted">in a folder of its own, with your permissions</span></div>${batch.runs.map((r) => runRowHtml(batch, r, part)).join("")}</div>`;
+    return `<div class="cd-live" data-cd="run-progress"><div class="cd-live-head">${spinHtml()}<b>Running ${what}</b><span class="muted">in a folder of its own, with your permissions</span></div>${batch.runs.map((r) => runRowHtml(batch, r, part)).join("")}</div>`;
   }
   if (batch.goes === "text") return batch.failed.length || batch.note ? `<div class="cd-live cd-live-done" data-cd="run-done">${failedHtml(batch)}${discard("Dismiss")}</div>` : "";
   const outs = batch.result ? batch.result[part - 1] || [] : [];
@@ -337,17 +376,71 @@ function liveHtml(batch, part, run) {
   return `<div class="cd-mine" data-cd="run-result">${head}${first ? failedHtml(batch) : ""}${outs.length ? mineHtml(outs, run ? run.outputs : []) : ""}</div>`;
 }
 
-// In the Write tab the blocks are not drawn, so their runs show under the text.
+const KIND_WORDS = { sql: "SQL", python: "Python" };
+
+// In the Write tab the blocks are not drawn, so Run for the block the caret is in, and the runs, show under the text.
 function stripHtml(key) {
+  const caret = caretHtml(key);
+  return `<div class="cd-strip-caret" data-cd="run-caret" data-drawn="${drawnKey(caret)}" data-caret="${caretOf(S.comp.get(key))}">${caret}</div><div class="cd-strip-runs">${stripRunsHtml(key)}</div>`;
+}
+
+// The place of the caret the strip's Run follows, which the page shows on the strip.
+const caretOf = (c) => (c && c.caret != null ? String(c.caret) : "");
+
+function stripRunsHtml(key) {
   const textKey = JSON.stringify(["comp", key]);
   return Array.from(RUN.batches.values())
     .filter((b) => b.textKey === textKey && (b.active || b.failed.length || b.note))
     .map((b) => {
-      const what = b.name ? esc(b.name) : `${b.kind === "sql" ? "SQL" : "Python"} block ${b.index + 1}`;
+      const what = b.name ? esc(b.name) : `${KIND_WORDS[b.kind]} block ${b.index + 1}`;
       const rows = b.active ? b.runs.map((r) => runRowHtml(b, r, null)).join("") : `${failedHtml(b)}<button type="button" class="btn xs" data-act="run-discard" data-cd="run-discard" data-batch="${esc(b.id)}">Dismiss</button>`;
-      return `<div class="cd-live" data-cd="run-progress"><div class="cd-live-head">${b.active ? '<span class="cd-spin" aria-hidden="true"></span>' : ""}<b>${b.active ? "Running" : "Ran"} ${what}</b></div>${rows}</div>`;
+      return `<div class="cd-live" data-cd="run-progress"><div class="cd-live-head">${b.active ? spinHtml() : ""}<b>${b.active ? "Running" : "Ran"} ${what}</b></div>${rows}</div>`;
     })
     .join("");
+}
+
+// Rule 80: Run for the block the caret is in, which runs it as Shift Enter does. The caret is where the reader last
+// put it, since a text drawn anew without the focus has its own at the start.
+function caretHtml(key) {
+  const c = S.comp.get(key);
+  const blocks = c ? R.readRunBlocks(c.text) : [];
+  if (!blocks.length) return "";
+  const index = c.caret == null ? null : R.runBlockAt(c.text, c.caret, blocks);
+  if (index == null) return '<span class="muted">Put the caret in a block to run it.</span>';
+  const textKey = JSON.stringify(["comp", key]);
+  const b = Object.assign(blocks[index], { textKey });
+  const { id, batch } = shownBatch(b);
+  const what = b.name ? `the script ${esc(b.name)}, from its first part` : `the ${KIND_WORDS[b.kind]} block the caret is in`;
+  return `<span class="cd-caret-run" data-cd="run-at-caret" data-text-key="${esc(textKey)}" data-index="${index}">${goHtml(b, id, !!batch && batch.active)}</span><span class="muted">${what}</span>`;
+}
+
+// What a Run says, the same for two drawings of one state, which differ only in the clock a spinner starts from.
+const drawnKey = (html) => R.keyOf(html.replace(/animation-delay: -\d+ms/g, ""));
+
+// A button drawn anew between its press and its release gets no click, so the strip's Run is drawn again only when
+// what it says changed. The text and the caret change it, and so do a run, a choice and what the server offers, which
+// ask for it anew.
+function syncCaret(key, anew = false) {
+  const c = S.comp.get(key);
+  for (const el of document.querySelectorAll("[data-cd=run-strip] > [data-cd=run-caret]")) {
+    if (el.parentElement.dataset.key !== key || !c) continue;
+    if (!anew && el._text === c.text && el._caret === c.caret) continue;
+    const html = caretHtml(key);
+    const drawn = drawnKey(html);
+    if (el.dataset.drawn !== drawn) {
+      el.innerHTML = html;
+      el.dataset.drawn = drawn;
+    }
+    Object.assign(el, { _text: c.text, _caret: c.caret });
+    el.dataset.caret = caretOf(c);
+  }
+}
+
+function followCaret(ta) {
+  const c = S.comp.get(ta.dataset.key);
+  if (!c) return;
+  c.caret = ta.selectionStart;
+  syncCaret(c.key);
 }
 
 // Draws again what the page shows of a script's runs: on each of its blocks, and under the text it is written in.
@@ -362,7 +455,11 @@ function refreshScript(textKey, kind, name, index) {
   }
   const k = JSON.parse(textKey);
   if (k[0] !== "comp") return;
-  for (const strip of document.querySelectorAll("[data-cd=run-strip]")) if (strip.dataset.key === k[1]) strip.innerHTML = stripHtml(k[1]);
+  for (const strip of document.querySelectorAll("[data-cd=run-strip]")) {
+    const runs = strip.dataset.key === k[1] && strip.querySelector(":scope > .cd-strip-runs");
+    if (runs) runs.innerHTML = stripRunsHtml(k[1]);
+  }
+  syncCaret(k[1], true);
 }
 
 const refreshBatch = (batch) => refreshScript(batch.textKey, batch.kind, batch.name, batch.index);
@@ -447,6 +544,8 @@ function begin(s, configs, who) {
   RUN.batches.set(s.id, batch);
   for (const r of runs) RUN.queue.push([batch, r]);
   refreshBatch(batch);
+  // What was run on last is what every script without a choice of its own runs on now.
+  refreshAllGo();
   if (storedKey()) pump();
   else askKey(null);
 }
@@ -766,14 +865,13 @@ function setText(textKey, text) {
   const ta = document.querySelector(field);
   const caret = ta && document.activeElement === ta ? [ta.selectionStart, ta.selectionEnd] : null;
   const scroll = ta ? ta.scrollTop : 0;
-  const old = ta ? ta.value : "";
-  let same = 0;
-  while (same < old.length && same < text.length && old[same] === text[same]) same += 1;
-  const moved = (at) => (at <= same ? at : at + text.length - old.length);
+  const c = k[0] === "comp" ? S.comp.get(k[1]) : null;
+  const old = c ? c.text : ta ? ta.value : "";
+  const kept = R.movedBy(old, text);
   if (k[0] === "comp") {
-    const c = S.comp.get(k[1]);
     if (!c) return;
     c.text = text;
+    if (c.caret != null) c.caret = kept(c.caret);
     if (c.kind === "file" || c.kind === "desc") {
       if (ta) {
         ta.value = text;
@@ -794,7 +892,8 @@ function setText(textKey, text) {
   now.scrollTop = scroll;
   if (caret) {
     now.focus({ preventScroll: true });
-    now.setSelectionRange(moved(caret[0]), moved(caret[1]));
+    const from = kept(caret[0]);
+    now.setSelectionRange(from, Math.max(from, kept(caret[1])));
   }
   if (k[0] === "comp" && S.comp.get(k[1])) syncSubmit(now, S.comp.get(k[1]));
 }
@@ -925,6 +1024,7 @@ async function cancelOther(id) {
 
 // Run says what it runs on once the page knows what the server offers, which it asks for when the review opens.
 function refreshAllGo() {
+  for (const strip of document.querySelectorAll("[data-cd=run-strip]")) syncCaret(strip.dataset.key, true);
   const texts = new Map();
   for (const el of document.querySelectorAll("[data-cd=runnable][data-text-key]")) {
     const key = el.dataset.textKey;
@@ -933,8 +1033,20 @@ function refreshAllGo() {
       texts.set(key, at ? R.readRunBlocks(at.text) : []);
     }
     const run = texts.get(key)[Number(el.dataset.index)];
-    if (run && run.kind === el.dataset.kind) refreshBlock(el, Object.assign(run, { textKey: key }));
+    if (run && run.kind === el.dataset.kind) refreshGo(el, Object.assign(run, { textKey: key }));
   }
+}
+
+// What the server offers and what was run on last change only what a Run says, so a Run is drawn again only where
+// that changed: a pointer pressed on it keeps its click, and the rest of its block, the reader's outputs among them,
+// keeps its place.
+function refreshGo(el, run) {
+  const go = el.querySelector(":scope > .cd-run-src [data-cd=run-go]");
+  if (!go) return;
+  const { id, batch } = shownBatch(run);
+  const holder = document.createElement("span");
+  holder.innerHTML = goHtml(run, id, !!batch && batch.active);
+  if (holder.firstElementChild.dataset.drawn !== go.dataset.drawn) go.replaceWith(holder.firstElementChild);
 }
 
 function insertBlock(key, kind) {

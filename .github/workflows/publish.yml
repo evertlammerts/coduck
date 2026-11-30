@@ -1,0 +1,41 @@
+name: Publish to PyPI
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release tag to publish, such as v0.15.0
+        required: true
+
+permissions: {}
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      contents: read
+      # PyPI takes the upload on the word of GitHub that this workflow of this repository runs it: no token is stored.
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - name: Refuse a tag that is not the version of the package
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          version="$(grep -m1 '^version = ' pyproject.toml | cut -d'"' -f2)"
+          if [ "$TAG" != "v$version" ]; then
+            echo "the tag $TAG is not v$version, the version in pyproject.toml" >&2
+            exit 1
+          fi
+      - name: Build the wheel and the source archive
+        run: uv build
+      - name: Check what PyPI will show
+        run: uvx twine check dist/*
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

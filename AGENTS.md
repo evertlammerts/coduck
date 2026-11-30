@@ -233,3 +233,9 @@ refreshes the copy of the skill that agents read with `coduck skill`. The servic
 server of the older version writes into a review of the new format. The steps are in `deploy/install.md`; update the
 version numbers in its examples and in the quickstart of `README.md`. Committing, tagging, pushing and installing
 each need Evert's word.
+
+Pushing a release tag publishes: the workflow `.github/workflows/publish.yml` builds the package from a pushed tag
+`vX.Y.Z` and uploads it to PyPI as `coduck`, by trusted publishing, with no token stored anywhere. It refuses a tag
+that is not the version in `pyproject.toml`. A version on PyPI can never be uploaded again or taken back, only
+yanked, so a tag is pushed only when the release is meant for everyone. The same workflow can be run by hand for a
+tag that is already there.

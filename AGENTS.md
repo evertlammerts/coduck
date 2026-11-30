@@ -78,10 +78,27 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   themselves: SQL through DuckDB's command line program, Python through the driver.
 - `src/redline/driver.py`: the program that runs a Python script's parts inside the interpreter of the run. It
   uses the standard library alone, is started as a file and is never imported by redline.
-- `src/redline/page/`: the page. `app.js` holds the page and its state; `core.js` holds logic without page state
-  (diff rows, Markdown blocks and their source lines, headers, checkboxes, runnable blocks and the `output v1`
-  block, DuckDB's drawn table read into cells, the comparison of outputs); `tasks.js` holds what an epic and a
-  task are and the text each change on the Tasks tab writes.
+- `src/redline/page/`: the page, plain JavaScript modules that the browser loads as they are, with no build step.
+  `index.html` links the stylesheets and loads `app.js`, which imports the rest; each file names at its top what
+  it takes from the others and at its end what it offers them.
+  - `core.js` holds logic without page state (diff rows, highlighting, Markdown and its links, headers and
+    checkboxes, aligned scrolling, copies of drawn diagrams) and offers it as one object, `Redline`, also
+    `window.Redline`. `blocks.js` holds runnable blocks and the `output v1` block, DuckDB's drawn table read into
+    cells and the comparison of outputs, reached through `Redline`. `tasks.js` holds what an epic and a task are
+    and the text each change on the Tasks tab writes, as `RedlineTasks`, also `window.RedlineTasks`.
+  - The page itself: `state.js` (the state, icons, small helpers, requests, the toast), `list.js` (the review list
+    and the reviews menu), `review.js` (reading and writing a review, the top bar and header, the Overview and
+    notes, the dialogs, the redraw that keeps the reader's place), `files.js` (Files changed: cards, tree, diff,
+    folds, rendered and split views, diagrams), `threads.js` (threads, composers, drafts, Post all), `edits.js`
+    (edits and the editor of a whole text), `tasktab.js` (the Tasks tab), `runs.js` and `picker.js` (running
+    blocks: the runs; what a block runs on and its dialogs), `actions.js` (what each control does), `app.js` (the
+    events, moving through the review, the poll, the start).
+  - A name a file imports is read only there, so a variable lives in the file whose code changes it. A value that
+    is built while a file loads may use only `state.js` and `core.js`, which import nothing else of the page and
+    so always load first; functions may call across files freely.
+  - The stylesheets, joined in the order `index.html` links them, are one cascade: `style.css`, `files.css`,
+    `threads.css`, `dialogs.css`, `list.css`, `tasks.css`, `runs.css`. A new stylesheet must be linked, and where
+    it stands in that order decides which rule wins.
 - `src/redline/SKILL.md`: the skill for agents, shipped in the package.
 - `deploy/`: the user service, the install and upgrade steps, and the lines of the hourly backup.
 - `tests/oracle/`: the tests that state the behavior redline must have, one file per group of rules. `tests/`:
@@ -176,7 +193,7 @@ Tests enforce these, except where a line says otherwise.
   current format still allows stays as it is: the states `merged` and `closed`, events without a `role`, edits
   without a `change` field, drafts without a time. A migration adds a commit; it rewrites nothing in a thread's log
   or in the ref's history. The step to format 3 turned the note of a done review into a note.
-- The form of a runnable block and of an output block is read by the page alone (`core.js`), on the table of cases
+- The form of a runnable block and of an output block is read by the page alone (`blocks.js`), on the table of cases
   in `tests/outputcases.py`; the server never reads Markdown for it. It returns the fields of an output's header
   and the text, and the page writes the block. Change the form with a case in the table.
 - An output stands alone and proves nothing: redline never marks one as stale or as verified, and anyone may write

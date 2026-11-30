@@ -23,6 +23,23 @@ LAYOUT = [
     "src/redline/SKILL.md",
     "src/redline/tasks.py",
     "src/redline/page/tasks.js",
+    "src/redline/page/blocks.js",
+    "src/redline/page/state.js",
+    "src/redline/page/list.js",
+    "src/redline/page/review.js",
+    "src/redline/page/files.js",
+    "src/redline/page/threads.js",
+    "src/redline/page/edits.js",
+    "src/redline/page/tasktab.js",
+    "src/redline/page/runs.js",
+    "src/redline/page/picker.js",
+    "src/redline/page/actions.js",
+    "src/redline/page/files.css",
+    "src/redline/page/threads.css",
+    "src/redline/page/dialogs.css",
+    "src/redline/page/list.css",
+    "src/redline/page/tasks.css",
+    "src/redline/page/runs.css",
 ]
 COMMANDS = ["open", "base", "describe", "project", "show", "reply", "resolve", "reopen", "comment", "pull", "wait", "ready", "note", "done", "list", "serve", "bundle", "push", "register", "skill", "check", "version", "migrate", "key"]
 SKIPPED_DIRS = {"__pycache__", ".pytest_cache"}

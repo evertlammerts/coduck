@@ -1,6 +1,7 @@
 """Review refs under rival writers, numbering, their base, their backup bundle, the push to an archive, and the
 server's reading of reviews and page files."""
 
+import re
 import shutil
 import socket
 import subprocess
@@ -277,6 +278,17 @@ def test_static_serves_the_page_scripts(server):
     assert script.headers["Content-Type"] == "text/javascript; charset=utf-8"
     assert b"window.Redline" in script.body
     assert vendored.status == 200
+
+
+def test_every_stylesheet_of_the_page_is_linked():
+    """The page's rules are one cascade over several files, in the order index.html links them: a stylesheet that
+    is in the folder and not linked would drop its rules without a word."""
+    page = Path(serving.__file__).parent / "page"
+    linked = re.findall(r'<link rel="stylesheet" href="/static/([^"]+)">', (page / "index.html").read_text())
+    own = [name for name in linked if not name.startswith("vendor/")]
+
+    assert sorted(own) == sorted(path.name for path in page.glob("*.css"))
+    assert len(own) == len(set(own))
 
 
 def test_unknown_review_and_repo_are_not_found(repo, redline, server, note):

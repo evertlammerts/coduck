@@ -1,0 +1,590 @@
+import { Redline as R } from "./core.js";
+import { esc, CONVERSATION, S, I, plural, baseName, short, threadUrl, apiUrl, cssEsc, docOf, newKey, fmtDate, lineWords, locLabel, excerpt, getJson, send, toast, isReviewer, mine, avatar, agentTag, throughTag, finished, modeNow, threadById, draftById, draftsOn, firstEvent, messagesOf, textOf, composersOf } from "./state.js";
+import { rerender, focusComposer, refreshPlace, reload, HELD, write, act, syncFinish } from "./review.js";
+import { canSave, saveEditor } from "./edits.js";
+import { STOPPED_BY_SAVE, stripHtml, closeText, abandonRuns } from "./runs.js";
+
+export { itemsFor, knows, sitting, placeComposers, followLines, forgetOtherReads, placeTheRest, marked, itemHtml, looseHtml, draftTools, whenHtml, numberAttrs, addressed, messageNumbers, copyLinkHtml, freshIn, newDot, newSince, threadHtml, draftContext, draftThreadHtml, composerHtml, syncButtons, composer, endedHtml, postModalHtml, reconcile, seen, submitComposer, openNewComment, insertSuggestion, replaceComposer, syncSubmit, placeOfComposer, postAll };
+
+// An item's at is where it sits at the head the page shows, or null when it sits nowhere there.
+function itemsFor(doc) {
+  const out = [];
+  const at = (side, place) => place && { side, startLine: place.startLine, endLine: place.endLine };
+  for (const t of S.rv.threads) {
+    if (t.anchor && docOf(t.anchor) === doc) out.push({ kind: "thread", t, at: at(t.anchor.side, t.place) });
+  }
+  for (const d of S.rv.drafts) {
+    if (d.kind === "thread" && docOf(d.anchor) === doc) out.push({ kind: "draft", d, at: at(d.anchor.side, d.place) });
+  }
+  for (const c of composersOf("comment", (x) => x.place === doc)) {
+    const sits = sitting(c);
+    out.push({ kind: "composer", c, at: sits && at(c.anchor.side, sits.place) });
+  }
+  return out;
+}
+
+// Rule 62: an open composer of a new comment sits where a thread with its anchor would, which only the description
+// shown can change for one on the description, the branch head for one on a file, and the merge base too for one
+// on removed lines.
+function readingOf(anchor, v) {
+  if (!("path" in anchor)) return v.description;
+  return anchor.side === "old" ? `${v.mergeBase} ${v.head}` : v.head;
+}
+const lineSpan = (anchor) => ({ startLine: anchor.startLine, endLine: anchor.endLine });
+// A composer keeps where its anchor sits for each read it was asked about, so that an answer for one read never
+// stands in for another's.
+const openedHere = (anchor) => new Map([[readingOf(anchor, S.rv), { position: lineSpan(anchor), place: lineSpan(anchor) }]]);
+const knows = (c, v) => !!c.places && c.places.has(readingOf(c.anchor, v));
+
+function sitting(c) {
+  return (c.places && c.places.get(readingOf(c.anchor, S.rv))) || null;
+}
+
+// The request names the read it asks about, so the answer holds for that read whatever the review did since; an
+// anchor the server refuses would be refused when posted too, and sits nowhere. A request that fails otherwise
+// holds no read back: the composer is unplaced for that read, and the next poll reads and asks again.
+function askPlace(c, v) {
+  const a = c.anchor;
+  const reading = readingOf(a, v);
+  if (c.asking && c.asking.anchor === a && c.asking.reading === reading) return c.asking.run;
+  const state = { head: v.head || "", mergeBase: v.mergeBase || "", version: v.version };
+  const query = new URLSearchParams(Object.assign("path" in a ? { path: a.path } : {}, { side: a.side, startLine: a.startLine, endLine: a.endLine, commit: a.commit }, state));
+  const keep = (sits) => {
+    if (c.anchor === a) c.places.set(reading, sits);
+  };
+  const run = getJson(`${apiUrl(S.repo, S.number)}/place?${query}`)
+    .then(
+      (got) => keep({ position: got.position, place: got.place }),
+      (err) => {
+        if (err.status >= 400 && err.status < 500) keep({ position: null, place: null });
+      },
+    )
+    .finally(() => {
+      if (c.asking && c.asking.run === run) c.asking = null;
+    });
+  c.asking = { anchor: a, reading, run };
+  return run;
+}
+
+// Asked before a review read is shown, so that the page shows it with the place of every composer for it, also of
+// one opened while the answers were on their way; it answers the composers it asked about.
+async function placeComposers(v, asked = new Set()) {
+  for (;;) {
+    const due = composersOf("comment", (c) => !asked.has(c) && !knows(c, v));
+    if (!due.length) return asked;
+    for (const c of due) asked.add(c);
+    await Promise.all(due.map((c) => askPlace(c, v)));
+  }
+}
+
+// Rule 62: a comment whose lines are unchanged at the head shown takes them there, so that a post records that
+// head; one whose lines changed keeps the commit and lines it was opened on.
+function followLines() {
+  for (const c of composersOf("comment", () => true)) {
+    const sits = sitting(c);
+    if (!sits || !sits.position) continue;
+    const commit = !("path" in c.anchor) ? S.rv.version : c.anchor.side === "old" ? S.rv.mergeBase : S.rv.head;
+    if (c.anchor.commit === commit && c.anchor.startLine === sits.position.startLine && c.anchor.endLine === sits.position.endLine) continue;
+    c.anchor = Object.assign({}, c.anchor, sits.position, { commit });
+    c.places = openedHere(c.anchor);
+  }
+}
+
+// Only the read shown needs its answers: the next read asks for its own.
+function forgetOtherReads() {
+  for (const c of composersOf("comment", () => true)) {
+    const sits = sitting(c);
+    c.places = sits ? new Map([[readingOf(c.anchor, S.rv), sits]]) : new Map();
+  }
+}
+
+// A composer kept from a draft that went is made after the read is shown, so it waits under the heading for its
+// answer; one the read asked about already is not asked twice for it.
+function placeTheRest(asked) {
+  const v = S.rv;
+  const rest = composersOf("comment", (c) => !sitting(c) && !asked.has(c));
+  if (!rest.length) return;
+  Promise.all(rest.map((c) => askPlace(c, v))).then(() => {
+    if (S.rv !== v) return;
+    if (rest.some((c) => !knows(c, v))) S.stale = true;
+    if (!rest.some(sitting)) return;
+    followLines();
+    rerender();
+  });
+}
+
+// A place is no position, so a composer whose lines changed marks no rows.
+function marked(c) {
+  const sits = c && sitting(c);
+  return sits && sits.position ? Object.assign({ side: c.anchor.side }, sits.position) : null;
+}
+
+function itemHtml(it) {
+  if (it.kind === "thread") return threadHtml(it.t);
+  if (it.kind === "draft") return draftThreadHtml(it.d);
+  return `<div class="new-wrap">${composerHtml(it.c)}</div>`;
+}
+
+function looseHtml(items, caption, hook) {
+  return items.length ? `<div class="unplaced" data-rl="${hook}"><div class="unplaced-cap">${caption}</div>${items.map(itemHtml).join("")}</div>` : "";
+}
+
+function draftTools(id) {
+  return `<span class="grow"></span><button type="button" class="btn xs" data-act="draft-edit" data-id="${esc(id)}">Edit</button><button type="button" class="btn xs danger" data-act="draft-delete" data-id="${esc(id)}">Delete</button>`;
+}
+
+function whenHtml(m, o) {
+  if (o.draft) return '<span class="lbl lbl-draft">Draft</span>';
+  const time = `<time datetime="${esc(m.at)}" title="${esc(fmtDate(m.at))}">${R.relTime(m.at)}</time>`;
+  return o.number ? `<a class="msg-link" href="${threadUrl(o.thread, o.number)}" data-act="copy-link" data-rl="message-link">${time}</a>` : time;
+}
+const numberAttrs = (o) => (o.number ? ` data-number="${o.number}"` : "");
+const addressed = (thread, number) => (S.mark && S.mark.thread === thread && S.mark.message === number ? " addressed" : "");
+
+// A thread's messages are numbered from 1 in the order the page shows them, a verdict's summary among them.
+function messageNumbers(t) {
+  const out = new Map();
+  (t ? t.events : []).forEach((e, i) => {
+    if (e.type === "message" || (e.type === "verdict" && e.summary)) out.set(i, out.size + 1);
+  });
+  return out;
+}
+
+const copyLinkHtml = (id) => `<button type="button" class="th-copy" data-act="copy-thread-link" data-rl="copy-thread-link" data-thread="${esc(id)}" title="Copy the address of this thread">${I.link}Copy link</button>`;
+
+function msgHtml(m, o) {
+  const body = R.renderBody(m.body, o.lines || [], { canApply: o.canApply, applied: o.applied, doc: o.doc, textKey: o.textKey });
+  const mi = o.index == null ? "" : ` data-mi="${o.index}"`;
+  const mark = o.fresh ? '<span class="lbl lbl-new" data-rl="message-new">New</span>' : "";
+  const marked = o.number ? addressed(o.thread, o.number) : "";
+  return `<div class="msg ${isReviewer(m) ? "human" : "agent"}${o.draft ? " pending" : ""}${o.fresh ? " fresh" : ""}${marked}" data-rl="message"${mi}${numberAttrs(o)}>${avatar(m)}<div class="msg-main"><div class="msg-head"><span class="who">${esc(m.author)}</span>${throughTag(m)}${agentTag(m)}${whenHtml(m, o)}${mark}${o.tools || ""}</div><div class="msg-body prose">${body}</div></div></div>`;
+}
+
+function stateEventHtml(e) {
+  const what = { resolve: "resolved the thread", reopen: "reopened the thread", apply: `applied the suggestion of message ${e.message + 1} as a pending edit` }[e.type];
+  return `<div class="th-event">${e.type === "reopen" ? I.comment : I.check}<span><b>${esc(e.author)}</b> ${what}</span><time title="${esc(fmtDate(e.at))}">${R.relTime(e.at)}</time></div>`;
+}
+
+function outdatedHtml(t) {
+  const a = t.anchor;
+  const lines = firstEvent(t).lines || [];
+  const rows = lines.map((text, i) => `<div class="od-line"><span class="od-n">${a.startLine + i}</span><span class="od-t">${esc(text) || " "}</span></div>`).join("");
+  const what = a.side === "old" ? "The merge base has moved, or the branch no longer removes them." : "They have changed since.";
+  return `<div class="od-src" data-rl="written-on"><div class="od-cap">Written on ${a.side === "old" ? "old " : ""}${lineWords(a.startLine, a.endLine)} at <code>${esc(short(a.commit))}</code>. ${what}</div>${rows}</div>`;
+}
+
+// A suggestion is applied from a message holding exactly one, on a file's new side lines that are current; the
+// server finds the suggestion the same way.
+function applyState(t, index, body) {
+  if (t.events.some((e) => e.type === "apply" && e.message === index)) return "applied";
+  const fits = !finished() && t.anchor && "path" in t.anchor && t.anchor.side === "new" && t.position;
+  const found = R.parseBody(body).filter((seg) => seg.kind === "suggestion");
+  const anchored = firstEvent(t).lines || [];
+  const changes = found.length === 1 && (found[0].lines.length !== anchored.length || found[0].lines.some((line, i) => line !== anchored[i]));
+  return fits && changes && !draftsOn(t.id, ["apply"]).some((d) => d.message === index) ? "open" : null;
+}
+
+function freshIn(t) {
+  const cut = t.events.length - (t.newEvents || 0);
+  return new Set(t.events.map((e, i) => (i >= cut && e.role === "agent" ? i : -1)).filter((i) => i >= 0));
+}
+const newDot = '<span class="tdot" data-rl="thread-new" title="New since you last looked"></span>';
+const newSince = () => (S.seenBefore ? "New since you last looked" : "New: you have not opened this review here before");
+
+function threadHtml(t) {
+  const resolved = t.state === "resolved";
+  const fresh = freshIn(t);
+  const open = S.threadOpen.has(t.id) ? S.threadOpen.get(t.id) : !resolved;
+  const replies = draftsOn(t.id, ["reply"]);
+  const pendingState = draftsOn(t.id, ["resolve", "reopen", "apply"]);
+  const lines = firstEvent(t).lines || [];
+  const at = t.place || t.anchor;
+  const labels = [];
+  if (t.outdated) labels.push('<span class="lbl lbl-outdated">Outdated</span>');
+  if (resolved) labels.push(`<span class="lbl lbl-resolved">${I.check}Resolved</span>`);
+  if (replies.length) labels.push(`<span class="lbl lbl-draft">${plural(replies.length, "draft reply", "draft replies")}</span>`);
+  for (const d of pendingState) labels.push(`<span class="lbl lbl-draft">${{ resolve: "Resolve", reopen: "Reopen", apply: "Apply" }[d.kind]} drafted</span>`);
+  if (t.events.some((e) => e.type === "apply")) labels.push(`<span class="lbl lbl-applied">${I.check}Suggestion applied</span>`);
+  const first = messagesOf(t)[0];
+  const sum = open || !first ? "" : `<span class="th-sum"><b>${esc(first.author)}</b> ${throughTag(first)} ${esc(excerpt(first.body))}</span><span class="th-n">${plural(messagesOf(t).length, "message")}</span>`;
+  const head = `<button type="button" class="th-head" data-act="toggle-thread" data-id="${t.id}" aria-expanded="${open}">${open ? I.down : I.right}${fresh.size ? newDot : ""}<span class="th-loc" data-rl="thread-lines">${locLabel(t.anchor.side, at.startLine, at.endLine)}</span>${labels.join("")}${sum}</button>`;
+  const attrs = `data-rl="thread" data-thread="${t.id}"${t.place ? ` data-line="${t.place.endLine}"` : ""}${t.outdated ? ' data-outdated="true"' : ""}${staysOpen(t) ? " data-nav-thread" : ""} id="thread-${t.id}"`;
+  const cls = `thread${resolved ? " resolved" : ""}${t.outdated ? " outdated" : ""}${open ? "" : " collapsed"}${fresh.size ? " has-news" : ""}${addressed(t.id, null)}`;
+  if (!open) return `<div class="${cls}" ${attrs}>${head}${copyLinkHtml(t.id)}</div>`;
+  let index = -1;
+  const numbers = messageNumbers(t);
+  const events = t.events
+    .map((e, i) => {
+      if (e.type !== "message") return ["resolve", "reopen", "apply"].includes(e.type) ? stateEventHtml(e) : "";
+      index += 1;
+      const state = applyState(t, index, e.body);
+      return msgHtml(e, { lines, index, canApply: state === "open", applied: state === "applied", doc: docOf(t.anchor), fresh: fresh.has(i), thread: t.id, number: numbers.get(i), textKey: ["msg", t.id, i] });
+    })
+    .join("");
+  const drafted = replies
+    .map((d) => {
+      const c = S.comp.get(`draft:${d.id}`);
+      if (c) return `<div class="msg-edit">${composerHtml(c)}</div>`;
+      return msgHtml(mine({ body: d.body }), { lines, draft: true, tools: draftTools(d.id), doc: docOf(t.anchor), textKey: ["draft", d.id] });
+    })
+    .join("");
+  const pendingWhat = (d) => (d.kind === "apply" ? `Applies the suggestion of message ${d.message + 1} as a pending edit` : `${d.kind === "resolve" ? "Resolves" : "Reopens"} the thread`);
+  const drafts = pendingState
+    .map((d) => `<div class="th-event pending" data-rl="draft-state" data-draft="${esc(d.id)}"><span class="lbl lbl-draft">Draft</span><span>${pendingWhat(d)} when you post</span><span class="grow"></span><button type="button" class="btn xs danger" data-act="draft-delete" data-id="${esc(d.id)}">Delete</button></div>`)
+    .join("");
+  const rc = S.comp.get(`reply:${t.id}`);
+  const kept = composersOf("reply", (c) => c.thread === t.id && c !== rc)
+    .map((c) => `<div class="msg-edit">${composerHtml(c)}</div>`)
+    .join("");
+  const reply = rc ? composerHtml(rc) : `<button type="button" class="reply-fake" data-act="open-reply" data-id="${t.id}">Write a reply</button>`;
+  const toggle = finished() || draftsOn(t.id, ["resolve", "reopen"]).length ? "" : `<button type="button" class="btn" data-act="${resolved ? "reopen" : "resolve"}" data-id="${t.id}">${resolved ? "Reopen" : "Resolve"}</button>`;
+  return `<div class="${cls}" ${attrs}>${head}${copyLinkHtml(t.id)}${t.outdated ? outdatedHtml(t) : ""}<div class="th-msgs">${events}${drafted}${drafts}${kept}</div><div class="th-foot${rc ? " has-cmp" : ""}">${reply}${toggle}</div></div>`;
+}
+
+// The anchor and lines a draft's suggestions replace: a drafted thread's own while it is current, and a drafted
+// reply's thread's, as for a reply not drafted.
+function draftContext(d) {
+  if (d.kind === "thread") return readable(d) ? { anchor: Object.assign({}, d.anchor, d.position), lines: R.anchorLines(textOf(docOf(d.anchor), d.anchor.side), d.position) } : { anchor: d.anchor, lines: d.lines || [] };
+  const t = threadById(d.thread);
+  return t && t.anchor && t.position ? { anchor: Object.assign({}, t.anchor, t.position), lines: firstEvent(t).lines || [] } : { anchor: null, lines: [] };
+}
+
+function draftThreadHtml(d) {
+  const c = S.comp.get(`draft:${d.id}`);
+  const at = d.place || d.anchor;
+  const note = d.position ? "New thread, held until you post" : `New thread on ${lineWords(d.anchor.startLine, d.anchor.endLine)} at <code>${esc(short(d.anchor.commit))}</code>, which have changed since`;
+  const head = `<div class="th-head static"><span class="th-loc">${locLabel(d.anchor.side, at.startLine, at.endLine)}</span><span class="lbl lbl-draft">Draft</span><span class="th-note">${note}</span></div>`;
+  const lines = draftContext(d).lines;
+  const body = c ? `<div class="msg-edit">${composerHtml(c)}</div>` : `<div class="th-msgs">${msgHtml(mine({ body: d.body }), { lines, draft: true, tools: draftTools(d.id), doc: docOf(d.anchor), textKey: ["draft", d.id] })}</div>`;
+  return `<div class="thread draft" data-rl="draft" data-draft="${esc(d.id)}" data-nav-thread>${head}${body}</div>`;
+}
+
+const SUBMIT = {
+  comment: ["Save draft", "Comment"],
+  reply: ["Save draft reply", "Reply"],
+  conv: ["Save draft", "Comment"],
+};
+
+function submitLabel(c) {
+  if (c.kind === "draft") return "Update draft";
+  return SUBMIT[c.kind][modeNow() === "scratch" ? 0 : 1];
+}
+function hintFor(c) {
+  if (c.kind === "draft") return "Still a draft until Post all.";
+  if (finished()) return c.kind === "comment" ? `The review is ${S.rv.review.state} and takes no new threads; copy the text or cancel.` : `The review is ${S.rv.review.state}: messages post at once.`;
+  return S.mode === "scratch" ? "Scratch mode: kept as a draft until Post all." : "Direct mode: posts at once.";
+}
+function placeholderFor(c) {
+  if (c.kind === "reply") return "Write a reply";
+  if (c.kind === "conv") return "Add to the conversation";
+  if (c.kind === "summary") return "Sum up the review (optional)";
+  return "Leave a comment";
+}
+
+// The lines a suggestion replaces: those of a new side anchor at the head the page shows, on an open review.
+function suggestLines(c) {
+  return !finished() && c.anchor && c.anchor.side === "new" && c.lines && c.lines.length ? c.lines : null;
+}
+
+function quoteHtml(c) {
+  const a = c.anchor;
+  const rows = c.lines.map((text, i) => `<div class="od-line"><span class="od-n">${a.startLine + i}</span><span class="od-t">${esc(text) || " "}</span></div>`).join("");
+  return `<div class="cmp-ctx">${c.place == null ? "Description, " : ""}${locLabel(a.side, a.startLine, a.endLine)} at <code>${esc(short(a.commit))}</code></div><div class="od-src cmp-quote">${rows}</div>`;
+}
+
+// The file a comment's thread is on, whose folder the comment's relative links start from.
+function commentDoc(c) {
+  if (c.kind === "comment") return c.place;
+  const d = c.draft && draftById(c.draft);
+  if (d && d.kind === "thread") return docOf(d.anchor);
+  const t = threadById(c.thread || (d && d.thread));
+  return t ? docOf(t.anchor) : null;
+}
+
+function composerHtml(c) {
+  const k = esc(c.key);
+  const tab = (id, label) => `<button type="button" class="cmp-tab${c.tab === id ? " on" : ""}" data-act="cmp-tab" data-key="${k}" data-tab="${id}">${label}</button>`;
+  const suggest = suggestLines(c) ? `<button type="button" class="btn xs ghost" data-act="cmp-suggest" data-key="${k}" title="Insert a suggestion block with the anchored lines">${I.suggest}Suggest change</button>` : "";
+  const ctx = c.kind === "comment" ? quoteHtml(c) : "";
+  const rows = Math.min(Math.max(c.text.split("\n").length + 1, c.kind === "summary" ? 4 : 5), 16);
+  const preview = c.text.trim() ? R.renderBody(c.text, suggestLines(c) || [], { doc: commentDoc(c), newTab: true, textKey: ["comp", c.key] }) : '<p class="muted">Nothing to preview.</p>';
+  const area = c.tab === "preview" ? `<div class="cmp-preview prose">${preview}</div>` : `<textarea class="cmp-text" data-key="${k}" rows="${rows}" placeholder="${placeholderFor(c)}">${esc(c.text)}</textarea>`;
+  const cancel = `<button type="button" class="btn" data-act="cmp-cancel" data-key="${k}"${c.key === "conv" && !c.text ? " hidden" : ""}>${c.key === "conv" ? "Clear" : "Cancel"}</button>`;
+  const foot =
+    c.kind === "summary"
+      ? ""
+      : `<div class="cmp-foot"><span class="cmp-hint">${hintFor(c)}</span><span class="grow"></span>${cancel}<button type="button" class="btn primary" data-act="cmp-submit" data-rl="composer-submit" data-key="${k}"${canSubmit(c) ? "" : " disabled"}>${submitLabel(c)}</button></div>`;
+  const scratch = modeNow() === "scratch" || c.kind === "draft" ? " scratch" : "";
+  const block = (kind, label) => `<button type="button" class="btn xs ghost" data-act="cmp-block" data-kind="${kind}" data-key="${k}" data-rl="insert-${kind}" title="Put an empty ${label} block that runs into the text; Shift Enter in it runs it">${I.plus}${label}</button>`;
+  const blocks = `<span class="cmp-blocks"><span class="muted">Code that runs:</span>${block("sql", "SQL")}${block("python", "Python")}</span>`;
+  const strip = c.tab === "write" ? `<div class="rl-run-strip" data-rl="run-strip" data-key="${k}">${stripHtml(c.key)}</div>` : "";
+  return `<div class="composer kind-${c.kind}${scratch}" data-rl="composer" data-key="${k}"><div class="cmp-tabs">${tab("write", "Write")}${tab("preview", "Preview")}<span class="grow"></span>${blocks}${suggest}</div>${ctx}${area}${strip}${foot}</div>`;
+}
+
+const canSubmit = (c) => !c.sending && !!c.text.trim() && !(finished() && c.kind === "comment");
+
+// A submit button is disabled while its text is on its way, so that a click then is not lost without a word.
+function syncButtons(c) {
+  for (const btn of document.querySelectorAll(`[data-act="cmp-submit"][data-key="${cssEsc(c.key)}"], [data-act="editor-save"][data-key="${cssEsc(c.key)}"]`)) {
+    btn.disabled = btn.dataset.act === "editor-save" ? !canSave(c) : !canSubmit(c);
+  }
+}
+
+function composer(key, init) {
+  if (!S.comp.has(key)) S.comp.set(key, Object.assign({ key, text: "", tab: "write" }, init));
+  return S.comp.get(key);
+}
+
+const DRAFT_KIND = { thread: "New thread", resolve: "Resolve", reopen: "Reopen", apply: "Apply suggestion", edit: "Edit", withdraw: "Withdraw edit", describe: "Description" };
+function draftWhere(d) {
+  if (d.kind === "withdraw") return (S.rv.edits.find((e) => e.id === d.edit) || { path: d.edit }).path;
+  if (d.kind === "thread") return `${d.anchor.path == null ? "Description" : baseName(d.anchor.path)}, ${lineWords(d.anchor.startLine, d.anchor.endLine)}`;
+  if (d.kind === "edit") return d.path;
+  if (d.kind === "describe") return "Description";
+  if (d.thread === CONVERSATION) return "Conversation";
+  const t = threadById(d.thread);
+  return t && t.anchor ? threadWhere(t) : d.thread;
+}
+
+function threadWhere(t) {
+  const at = t.position || t.anchor;
+  return `${t.anchor.path == null ? "Description" : baseName(t.anchor.path)}, ${t.outdated ? "outdated" : lineWords(at.startLine, at.endLine)}`;
+}
+
+// A thread is unresolved as the review will be once the drafts are posted, for Approve and for j and k: rules 54
+// and 55.
+const draftedOn = (t, kind) => S.rv.drafts.some((d) => d.kind === kind && d.thread === t.id);
+const staysOpen = (t) => t.id !== CONVERSATION && (t.state === "open" ? !draftedOn(t, "resolve") : draftedOn(t, "reopen"));
+function unresolvedItems() {
+  const threads = S.rv.threads.filter(staysOpen).map((t) => ({ id: t.id, hook: `data-thread="${esc(t.id)}"`, where: threadWhere(t), body: (messagesOf(t).pop() || {}).body }));
+  const drafted = S.rv.drafts.filter((d) => d.kind === "thread").map((d) => ({ id: d.id, hook: `data-draft="${esc(d.id)}"`, where: draftWhere(d), body: d.body }));
+  return [...threads, ...drafted];
+}
+
+// Post all writes the drafts as saved, so a draft open in an editor with changes not saved holds it back.
+function unsavedDrafts() {
+  return Array.from(S.comp.values()).filter((c) => {
+    const d = c.draft && draftById(c.draft);
+    return d && c.text !== (d.kind === "edit" || d.kind === "describe" ? d.text : d.body);
+  });
+}
+
+function canPost() {
+  const c = S.comp.get("summary");
+  return !finished() && !unsavedDrafts().length && (S.rv.drafts.length > 0 || S.verdict === "approve" || !!(c && c.text.trim()));
+}
+
+// A dialog left open while the review was finished elsewhere keeps what was typed in it, to be copied.
+const endedHtml = (hook, what) => (finished() ? `<p class="notice" data-rl="${hook}">The review is ${esc(S.rv.review.state)} now and takes no ${what}; what you typed here stays to be copied.</p>` : "");
+
+function postModalHtml() {
+  const drafts = S.rv.drafts;
+  const list = drafts
+    .map((d) => {
+      const kind = d.kind === "reply" ? (d.thread === CONVERSATION ? "Comment" : "Reply") : DRAFT_KIND[d.kind] || d.kind;
+      return `<li><span class="pl-kind">${esc(kind)}</span><span class="pl-where">${esc(draftWhere(d))}</span><span class="pl-ex">${esc(excerpt(d.body || d.text || "", 70))}</span></li>`;
+    })
+    .join("");
+  const n = drafts.length;
+  const unsaved = unsavedDrafts().map((c) => draftWhere(draftById(c.draft)));
+  const held = unsaved.length ? `<p class="notice" data-rl="post-held">Update or cancel the draft you are editing first: ${esc(unsaved.join(", "))}.</p>` : "";
+  const intro = `${endedHtml("post-finished", "Post all")}${held}<p class="muted">${n ? `${plural(n, "draft")} will post together, in one commit:` : "No drafts. You can still post a summary or approve."}</p>`;
+  const verdict = (v, title, text) => `<button type="button" class="verdict${S.verdict === v ? " on" : ""}" role="radio" aria-checked="${S.verdict === v}" data-act="verdict" data-val="${v}" data-rl="verdict" data-verdict="${v}"><span class="radio"></span><span><b>${title}</b><span class="muted">${text}</span></span></button>`;
+  const c = composer("summary", { kind: "summary" });
+  const open = S.verdict === "approve" ? unresolvedItems() : [];
+  const links = open.map((x) => `<li><button type="button" class="link pl-where" data-act="post-goto-thread" data-rl="unresolved-thread" ${x.hook} title="Close the dialog and show the thread">${esc(x.where)}</button><span class="pl-ex">${esc(excerpt(x.body, 70))}</span></li>`).join("");
+  const ask = open.length ? `<div class="notice ask" data-rl="unresolved"><p>${open.length === 1 ? "1 thread is" : `${open.length} threads are`} not resolved. Approve anyway, or look at them first:</p><ul class="post-list">${links}</ul></div>` : "";
+  const unread = S.stale && S.postError ? `<p class="notice fail" data-rl="post-error">${esc(S.postError)}</p>` : "";
+  return `<div class="modal-back" data-act="modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="Post your review"><header class="modal-head"><h2>Post your review</h2><button type="button" class="icon-btn" data-act="modal-close" title="Close">${I.x}</button></header><div class="modal-body">${intro}${n ? `<ul class="post-list">${list}</ul>` : ""}<div class="fld">Summary <span class="muted">optional</span></div>${composerHtml(c)}<div class="fld">Verdict</div><div class="verdicts" role="radiogroup">${verdict("comment", "Comment", "Post the drafts and the summary, no verdict.")}${verdict("approve", "Approve", "Post them and approve the branch.")}</div>${ask}${unread}</div><footer class="modal-foot"><button type="button" class="btn" data-act="modal-close">Cancel</button><button type="button" class="btn primary" data-act="post-submit" data-rl="post-confirm"${canPost() ? "" : " disabled"}>${open.length ? "Approve anyway" : "Post review"}</button></footer></div></div>`;
+}
+
+// An editor whose draft went (posted or dropped, here or in another tab) keeps the text it holds: an editor of a
+// whole text then saves it as a new action, and an editor of a drafted message turns into a composer of a new one,
+// a composer of its own beside any composer already open in the same place.
+function reconcile() {
+  for (const [key, c] of Array.from(S.comp)) {
+    if (!c.draft) continue;
+    if (draftById(c.draft)) {
+      if (c.kind === "draft") Object.assign(c, readable(draftById(c.draft)) ? seen(draftById(c.draft)) : { origin: draftById(c.draft) });
+      continue;
+    }
+    const d = c.origin;
+    if (c.kind !== "draft" && c.text !== c.base) c.draft = null;
+    else if (c.kind !== "draft" || !d || c.text === d.body) {
+      closeText(JSON.stringify(["comp", key]));
+      S.comp.delete(key);
+      if (S.modal === key) S.modal = null;
+    }
+    else {
+      closeText(JSON.stringify(["comp", key]));
+      S.comp.delete(key);
+      const kept = `kept:${d.id}`;
+      const fresh = { key: kept, text: c.text, tab: "write" };
+      if (d.kind === "thread") S.comp.set(kept, Object.assign(fresh, { kind: "comment" }, anchorNow(c)));
+      else S.comp.set(kept, Object.assign(fresh, { kind: d.thread === CONVERSATION ? "conv" : "reply", thread: d.thread, anchor: c.anchor, lines: c.lines }));
+    }
+  }
+}
+
+const shownAt = () => `${S.rv.head} ${S.rv.mergeBase} ${S.rv.version}`;
+
+// A drafted thread that sits nowhere now, or on a file the diff no longer holds, as after a change of base, has no
+// lines to read, so an editor of it keeps the lines it read last, with the head, merge base and version it read
+// them at.
+const readable = (d) => d.kind !== "thread" || (!!d.position && textOf(docOf(d.anchor), d.anchor.side) != null);
+
+// An editor of a drafted message knows its draft as last seen: what it says, where it sat, on which lines, and the
+// head, merge base and version that place was worked out at.
+function seen(d) {
+  const lines = d.kind !== "thread" ? [] : readable(d) ? R.anchorLines(textOf(docOf(d.anchor), d.anchor.side), d.position) : d.lines || [];
+  return { origin: d, originAt: shownAt(), originLines: lines };
+}
+
+// A drafted thread seen current at the head, merge base and version the page still shows is anchored where it sat,
+// as a comment started there would be; otherwise it keeps the anchor it was written on, which the server moves
+// with its lines or refuses as outdated.
+function anchorNow(c) {
+  const d = c.origin;
+  const place = docOf(d.anchor);
+  if (!d.position || c.originAt !== shownAt()) return { place, anchor: d.anchor, lines: c.originLines, places: new Map() };
+  const commit = place == null ? S.rv.version : d.anchor.side === "old" ? S.rv.mergeBase : S.rv.head;
+  const anchor = Object.assign({}, d.anchor, d.position, { commit });
+  return { place, anchor, lines: c.originLines, places: openedHere(anchor) };
+}
+
+// A composer of a new message sent while its text grew keeps what was typed meanwhile; an editor of a draft, which
+// replaces the draft whole, keeps its whole latest text.
+function submitComposer(key) {
+  const c = S.comp.get(key);
+  if (c && (c.kind === "file" || c.kind === "desc")) {
+    saveEditor(key);
+    return;
+  }
+  const d = c && c.kind === "draft" ? draftById(c.draft) : null;
+  if (!c || !canSubmit(c) || (c.kind === "draft" && !d)) return;
+  c.sending = true;
+  const stopped = abandonRuns(JSON.stringify(["comp", key]));
+  syncButtons(c);
+  const body = c.text;
+  const mode = modeNow();
+  let run;
+  if (d) {
+    const fields = Object.assign({}, d, { body });
+    delete fields.id;
+    delete fields.at;
+    delete fields.position;
+    delete fields.place;
+    delete fields.lines;
+    run = () => send("PUT", `/drafts/${encodeURIComponent(d.id)}`, fields);
+  } else if (c.kind === "comment") run = () => act({ kind: "thread", anchor: c.anchor, body }, mode);
+  else run = () => act({ kind: "reply", thread: c.thread, body }, mode);
+  write(run, () => {
+    if (stopped) toast(STOPPED_BY_SAVE);
+    if (S.comp.get(key) !== c || (d && c.text !== body)) return;
+    if (c.text.startsWith(body) && c.text !== body) c.text = c.text.slice(body.length);
+    else if (c.text !== body) return;
+    else if (key === "conv") {
+      c.text = "";
+      c.tab = "write";
+    } else S.comp.delete(key);
+    if (mode === "scratch" && !d && !stopped) toast("Saved as a draft until Post all.");
+  }).finally(() => {
+    c.sending = false;
+    syncButtons(c);
+  });
+}
+
+function openNewComment(place, anchor) {
+  const key = newKey(place);
+  const prev = S.comp.get(key);
+  const lines = R.anchorLines(textOf(place, anchor.side) || "", anchor);
+  S.comp.set(key, { key, kind: "comment", place, anchor, lines, places: openedHere(anchor), text: prev ? prev.text : "", tab: "write" });
+  refreshPlace(place);
+  focusComposer(key);
+}
+
+function insertSuggestion(key) {
+  const c = S.comp.get(key);
+  const lines = c && suggestLines(c);
+  if (!lines) return;
+  const block = R.suggestionBlock(lines);
+  const ta = document.querySelector(`textarea[data-key="${cssEsc(key)}"]`);
+  const at = ta ? ta.selectionStart : c.text.length;
+  const before = c.text.slice(0, at);
+  const lead = before && !before.endsWith("\n") ? "\n" : "";
+  c.text = before + lead + block + c.text.slice(ta ? ta.selectionEnd : at);
+  c.tab = "write";
+  replaceComposer(key);
+  const caret = before.length + lead.length + block.indexOf("\n") + 1;
+  focusComposer(key, { start: caret, end: caret });
+}
+
+function replaceComposer(key) {
+  const c = S.comp.get(key);
+  const el = document.querySelector(`.composer[data-key="${cssEsc(key)}"]`);
+  if (c && el) el.outerHTML = composerHtml(c);
+}
+
+function syncSubmit(ta, c) {
+  const box = ta.closest(".composer");
+  syncButtons(c);
+  const clear = box && box.querySelector('[data-act="cmp-cancel"]');
+  if (clear && c.key === "conv") clear.hidden = !c.text;
+  const post = document.querySelector('[data-act="post-submit"]');
+  if (post) post.disabled = !canPost();
+  syncFinish();
+}
+
+function placeOfComposer(c) {
+  if (c.kind === "comment") return c.place;
+  if (c.kind === "reply") return docOf(threadById(c.thread).anchor);
+  if (c.kind === "draft") {
+    const d = draftById(c.draft);
+    if (!d) return null;
+    if (d.kind === "thread") return docOf(d.anchor);
+    const t = threadById(d.thread);
+    return t && t.anchor ? docOf(t.anchor) : null;
+  }
+  return null;
+}
+
+function postAll() {
+  if (!canPost() || S.posting) return;
+  S.posting = true;
+  S.postError = null;
+  const c = S.comp.get("summary");
+  const summary = c && c.text.trim() ? c.text : null;
+  const body = summary == null ? { verdict: S.verdict } : { verdict: S.verdict, summary };
+  const approved = S.verdict === "approve";
+  const asked = approved ? unresolvedItems().map((x) => x.id).join(" ") : null;
+  const n = S.rv.drafts.length;
+  const posted = new Set(S.rv.drafts.map((d) => d.id));
+  const sent = Array.from(S.comp.values()).filter((x) => posted.has(x.draft)).map((x) => [x, x.text]);
+  const summaryText = c ? c.text : null;
+  // A write on its way when Approve was pressed can bring threads the dialog did not name: then it asks again. After
+  // a refresh that failed the page's threads may be old ones, so the review is read again before anything is posted.
+  write(
+    async () => {
+      if (S.stale) {
+        try {
+          await reload();
+        } catch (err) {
+          S.postError = `The review could not be read again, so nothing was posted: ${err.message}. Reload the page before you post.`;
+          if (S.modal !== "post") toast(S.postError);
+          return HELD;
+        }
+      }
+      return approved && unresolvedItems().map((x) => x.id).join(" ") !== asked ? HELD : send("POST", "/post", body);
+    },
+    () => {
+      const stopped = [abandonRuns(JSON.stringify(["comp", "summary"])), ...sent.map(([x]) => abandonRuns(JSON.stringify(["comp", x.key])))].some(Boolean);
+      S.modal = null;
+      S.verdict = "comment";
+      if (c && S.comp.get("summary") === c && c.text === summaryText) S.comp.delete("summary");
+      for (const [x, text] of sent) if (S.comp.get(x.key) === x && x.text === text) S.comp.delete(x.key);
+      toast(`Review posted${n ? ` with ${plural(n, "draft")}` : ""}${approved ? ", approved" : ""}.${stopped ? ` ${STOPPED_BY_SAVE}` : ""}`);
+    },
+  ).finally(() => {
+    S.posting = false;
+  });
+}

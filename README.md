@@ -1137,24 +1137,28 @@ who made it, when and in which place of their order, and once it was changed, wh
 conversation's log also holds the ready signals. Each commit's message names the action on its first line,
 and as trailers below it the branch head and merge base the review compared then (`Head`, `Merge-Base`), the side
 that wrote it (`Role`, `reviewer` or `agent`), for a message a command posted for the reviewer the name it was
-posted through (`Through`), and the version of CoDuck that wrote it (`Coduck`). Each event records its author and
+posted through (`Through`), and the version of CoDuck that wrote it (`Coduck`; `Redline` on a commit written through
+format 5, when CoDuck had that name). Each event records its author and
 its side as `author` and `role`, and a message and the opening of a thread that a command posted for the reviewer
 the name they were posted through as `through`.
 
 `review.json` holds `format`, the number of the form the review is stored in; a review without it is in format 1,
 everything written before version 0.9.0, format 2 what 0.9.0 and 0.10.0 wrote, and format 3 what 0.11.0 and 0.12.0
-wrote, which added the ready signal and notes, and format 4 what 0.13.0 to 0.14.3 wrote, which added `through`.
-This version writes and reads format 5, which adds run specifications. The package ships a JSON Schema (draft 2020-12) for each format, under `coduck/schema/<format>/` in the installed
-package and `src/coduck/schema/` in its source: `review.schema.json` for `review.json`, `event.schema.json` for one
-line of a thread's log, `edit.schema.json` for the record of an edit, from format 3 `note.schema.json` for a
-note, and from format 5 `spec.schema.json` for a run specification. Format 5's are strict: they name every field
-and allow no other, and allow `through` only beside the role `reviewer`. Format 1's say what earlier versions could
-write.
+wrote, which added the ready signal and notes, format 4 what 0.13.0 to 0.14.3 wrote, which added `through`, and
+format 5 what 0.15.0 wrote, which added run specifications. Through format 5 CoDuck was named redline, and a review
+was the ref `refs/redline/<number>`. This version writes and reads format 6, which is format 5 under the ref
+`refs/coduck/<number>`. The package ships a JSON Schema (draft 2020-12) for each format, under
+`coduck/schema/<format>/` in the installed package and `src/coduck/schema/` in its source: `review.schema.json` for
+`review.json`, `event.schema.json` for one line of a thread's log, `edit.schema.json` for the record of an edit,
+from format 3 `note.schema.json` for a note, and from format 5 `spec.schema.json` for a run specification. Format
+6's are strict: they name every field and allow no other, and allow `through` only beside the role `reviewer`.
+Format 1's say what earlier versions could write.
 
 A version reads one format. A review in an older one is refused wherever it is read, by every command and by the
 server, with `review N of REPO is in format F; run coduck migrate`, and one in a newer format with `written by a
 newer CoDuck`. The list shows such a repo as one line that says so, without its reviews, and `coduck register`
-says so too.
+says so too. A review still under `refs/redline/` is in an older format and is refused the same way; while a repo
+holds one, none of its reviews is listed, and none is opened or pushed.
 
 `coduck migrate` brings every review of every registered repo that is present to the current format, open and
 finished alike, with one commit per step of the format on each review that needs it, named `migrate` and written
@@ -1167,9 +1171,21 @@ no such name. It also records, for a finished review that lacks it, when it fini
 that finished it, and for a closed review without the span it covered, the span it has at the migration. The step
 to format 3 turns the note that a done review was marked done with into a note, added under the name and on the
 side of the commit that marked it done, at the time it finished, and takes the note out of `review.json`; it
-changes nothing else. The steps to format 4 and to format 5 change nothing but the format. On an upgrade, stop the server, install
-the new version, run `coduck migrate`, and start the server again, so that no server of the older version writes
-into a review of the new format.
+changes nothing else. The steps to format 4 and to format 5 change nothing but the format.
+
+The step to format 6 moves the review to the ref it is kept under now. It adds its commit, as every step does, and
+then, in one git transaction, creates `refs/coduck/<number>` at that commit and deletes `refs/redline/<number>`:
+the review is under one of the two names whatever happens in between, and nothing of its history is rewritten. A
+number that names a review under both is refused, with both names; delete the ref that is not the review and
+migrate again. Before it reads the list of repos, `coduck migrate` also takes over the state folder of those
+versions, `~/.local/state/redline/`, and says so: its registered repos join the list, each file of drafts moves
+unless the new folder holds one of that name, and the folder is removed. Its key is not taken over, and neither is
+what the browser kept for the page under the old name: paste the key that `coduck key` prints once more, and
+every review shows as unread once. The settings are not taken over either: set `coduck.webuser` and
+`coduck.cliuser` where `redline.webuser` and `redline.cliuser` were set.
+
+On an upgrade, stop the server, install the new version, run `coduck migrate`, and start the server again, so that
+no server of the older version writes into a review of the new format.
 
 ## Where things are kept
 
@@ -1294,7 +1310,8 @@ names the part whose text holds it; both lines are in square brackets.
 
 - `coduck bundle FILE` writes all review refs of the current repo to a git bundle. A fetch from the bundle into a
   repo with no review refs brings every review back, and `coduck register` then lists the repo again; reviews from
-  a bundle made before their format changed need `coduck migrate` after that.
+  a bundle made before their format changed need `coduck migrate` after that. A bundle made before format 6 holds
+  its reviews under `refs/redline/`: fetch them to the same names, and the migration moves them.
 - `coduck push REPOSITORY` pushes every review of the current repo to an archive repository, named by URL or
   path; the name of a remote is refused. A review goes to `refs/coduck/<repo>/<opened>-<number>-<title>`: the
   time it was opened, in UTC as `20261124T092712Z`, its number, and the words of its first title in lowercase

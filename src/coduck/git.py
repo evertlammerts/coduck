@@ -327,6 +327,12 @@ def update_ref(git_dir: Path, ref: str, new: str, old: str | None) -> None:
     run(["update-ref", "--no-deref", ref, new, old or ""], git_dir=git_dir)
 
 
+def move_ref(git_dir: Path, ref: str, old: str, to: str, new: str) -> None:
+    """Makes the ref named to, which must not exist, point at new, and deletes ref while it still points at old: both
+    or neither, in one transaction, so that what ref held is under one of the two names whatever happens between."""
+    run(["update-ref", "--no-deref", "--stdin"], git_dir=git_dir, input=f"create {to} {new}\ndelete {ref} {old}\n".encode())
+
+
 def bundle(git_dir: Path, file: Path, refs: list[str]) -> None:
     """Writes a bundle of the refs and every object they reach to file, which git replaces whole through a lock file.
 

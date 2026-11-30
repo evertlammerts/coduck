@@ -137,7 +137,7 @@ def parser() -> argparse.ArgumentParser:
     checking.add_argument("paths", nargs="*", metavar="PATH", help="an epic or task file, or a folder, which stands for the files below it that git tracks or would add (default: the current folder)")
 
     command("list", "list the open reviews of every registered repo", "List the open reviews of every registered repo, each with its state: needs-input, approved or ready; and a line for each repo that is missing or holds reviews this version cannot read.", numbered=False)
-    command("migrate", "bring every review to this version's format", "Bring every review of every registered repo that is present to the format this version of CoDuck reads, with one commit per step on each review that needs it, and print per repo how many reviews it migrated. A repo it cannot migrate is named with the reason, and the others are migrated still: exit 1 when it refused one.", numbered=False)
+    command("migrate", "bring every review to this version's format", "Bring every review of every registered repo that is present to the format this version of CoDuck reads, with one commit per step on each review that needs it, and print per repo how many reviews it migrated. A review that a version before format 6 kept under refs/redline/ is moved to refs/coduck/, and the repos and drafts of the state folder of those versions are taken over first. A repo it cannot migrate is named with the reason, and the others are migrated still: exit 1 when it refused one.", numbered=False)
 
     serving = command("serve", "run the review server", "Run the review server on 127.0.0.1. It runs a code block of a review only when someone asks for it in the page, within the limits that coduck.runseconds and coduck.runmemory set, and stops the runs still going when it stops.", numbered=False)
     serving.add_argument("-p", dest="port", type=port, default=8090, metavar="PORT", help="the port (default 8090; 0 picks a free one)")
@@ -486,7 +486,10 @@ def list_reviews() -> None:
 
 
 def migrate() -> int:
-    """Rule 46: migrates every registered repo that is present, and exits 1 when it refused one."""
+    """Rule 46: migrates every registered repo that is present, and exits 1 when it refused one. The repos and
+    drafts that the versions before format 6 kept in a state folder of another name are taken over first."""
+    if migrations.move_state():
+        print(f"took over the registered repos and the drafts of {review.former_state_dir()}")
     refused = False
     for git_dir in review.registered():
         if not git.is_repository(git_dir):

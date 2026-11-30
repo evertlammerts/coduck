@@ -305,3 +305,5 @@ use them, and you do not need to. Reviews that come back from a bundle made befo
 `coduck migrate` after `register`. `coduck migrate` brings the reviews of every registered repo to the format the
 installed CoDuck reads. When a command refuses a review as being in an older format, tell the user so, and run
 `coduck migrate` only when asked, since it changes every review in an older format, in every registered repo.
+A review that a version named redline wrote is in an older format too: it sits under `refs/redline/<number>` until
+the migration moves it to `refs/coduck/<number>`.

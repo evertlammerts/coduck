@@ -61,6 +61,12 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   makes a new format, with a step in `src/coduck/migrations.py` and the schemas of the new format under
   `src/coduck/schema/<format>/`. Readers know the current format only and hold no fallback for an older one;
   `coduck migrate` brings older reviews to it.
+- Through format 5 CoDuck was named redline: a review was the ref `refs/redline/<number>`, its commits named the
+  version in the trailer `Redline`, and the state folder was `~/.local/state/redline/`. A review still under that
+  ref is in an older format and is refused like one; only a migration reads it, and moves it. The old name stands
+  in `review.py` (the former ref, trailer and state folder), in `tests/gitfixtures.py`, in the schemas of formats
+  1 to 5, and where `README.md`, the skill and `deploy/install.md` tell how to move. A test names those files and
+  counts the lines in the code.
 
 ## Layout
 
@@ -198,7 +204,9 @@ Tests enforce these, except where a line says otherwise.
 - Reviews written by older versions are migrated, not read differently. What an older version wrote and the
   current format still allows stays as it is: the states `merged` and `closed`, events without a `role`, edits
   without a `change` field, drafts without a time. A migration adds a commit; it rewrites nothing in a thread's log
-  or in the ref's history. The step to format 3 turned the note of a done review into a note.
+  or in the ref's history. The step to format 3 turned the note of a done review into a note. The step to format
+  6 moved the ref: its commit, then one transaction that creates the ref under the new name and deletes the old
+  one. A commit written before it keeps its `Redline` trailer.
 - The form of a runnable block and of an output block is read by the page alone (`blocks.js`), on the table of cases
   in `tests/outputcases.py`; the server never reads Markdown for it. It returns the fields of an output's header
   and the text, and the page writes the block. Change the form with a case in the table.

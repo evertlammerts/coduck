@@ -91,6 +91,44 @@ after the reviewed tree is committed.
 
 6. Write the skill of the new version where agents read it, as under "The other two pieces", and commit it there.
 
+## Upgrade from redline
+
+Through 0.15.0 CoDuck was named redline: its command, its service, its settings, its state folder and the refs of
+its reviews carried that name. The first upgrade to a version named CoDuck is the upgrade above with these
+differences, in this order:
+
+1. Tell every session that waits on a review before you start. A `redline wait` that is still running watches a ref
+   that the migration deletes, and never returns; each session starts `coduck wait` again after the upgrade, with
+   the skill of the new version.
+2. Write a bundle of every registered repo's reviews with the old command, `redline bundle FILE`, to a folder that
+   outlives the upgrade. A fetch from such a bundle brings the reviews back under `refs/redline/`.
+3. Stop the old service and take it out of the user manager, and remove the old command. The systemctl lines pass
+   the same long option as in the first install:
+
+   ```sh
+   systemctl --user stop redline.service
+   systemctl --user disable redline.service
+   rm ~/.config/systemd/user/redline.service
+   uv tool uninstall redline
+   ```
+
+4. Install the new command from its tag, as in step 2 of the first install.
+5. Where `redline.webuser` or `redline.cliuser` is set in git's configuration, set `coduck.webuser` and
+   `coduck.cliuser` to the same values, before the migration: the step to format 2 reads the first of them.
+6. Run `coduck migrate`. It first takes over `~/.local/state/redline/`, the registered repos and the drafts, and
+   removes that folder; then it moves every review of every registered repo from `refs/redline/<number>` to
+   `refs/coduck/<number>`, each in one git transaction after the commit of its step. A repo it refuses is named
+   with the reason, and its reviews stay where they were.
+7. Put the new unit in place and start it, as in step 4 of the first install.
+8. Write the skill where agents read it, under its new name, and remove the old one there.
+9. Replace the lines of the hourly backup with those of `deploy/backup.sh`, which name the new command, the new
+   prefix in the bucket and the new archive.
+10. In the browser, paste the key that `coduck key` prints when the page asks for it. Every review shows as unread
+    once, because the page kept what you had seen under the old name.
+
+The archive of the old name keeps what was pushed to it and takes no more. The first push to the new archive sends
+every review whole, since each review ref holds its own history.
+
 The reviews live in the refs of each repo, and the drafts and the list of registered repos in
 `~/.local/state/coduck/`, so an upgrade or a restart loses none of them.
 

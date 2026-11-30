@@ -22,7 +22,7 @@ from conftest import (
 
 FORMAT = 4
 # The format this version writes, which a review of format 3 reaches through the step to FORMAT.
-CURRENT = 5
+CURRENT = 6
 TROUBLESHOOTING = (21, 22)
 HOUR = 3600
 SESSION = "author-session"

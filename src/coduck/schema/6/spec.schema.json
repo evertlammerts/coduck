@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "A run specification of a review in format 6",
+  "description": "What a Python block of the review can run on, kept in specs/<id>.json: a name it is listed under where one runs, a Python version and the requirements uv installs for the run, made in the page and changed there since.",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "\\S",
+      "not": { "pattern": "[\\u0000-\\u001f\\u007f]" }
+    },
+    "python": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+(?:\\.[0-9]+)?$" },
+    "requirements": {
+      "description": "Requirements as pip reads them, one each, duckdb among them where the block uses it.",
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200,
+        "pattern": "^[^\\s#-](?:.*\\S)?$",
+        "not": { "pattern": "[\\u0000-\\u001f\\u007f]" }
+      }
+    },
+    "author": { "$ref": "#/$defs/name" },
+    "role": { "$ref": "#/$defs/role" },
+    "at": { "$ref": "#/$defs/time" },
+    "seq": { "description": "The order the review's run specifications were made in, from 1.", "type": "integer", "minimum": 1 },
+    "changedBy": { "$ref": "#/$defs/name" },
+    "changedRole": { "$ref": "#/$defs/role" },
+    "changedAt": { "$ref": "#/$defs/time" }
+  },
+  "required": ["name", "python", "requirements", "author", "role", "at", "seq"],
+  "dependentRequired": {
+    "changedBy": ["changedRole", "changedAt"],
+    "changedRole": ["changedBy", "changedAt"],
+    "changedAt": ["changedBy", "changedRole"]
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "role": { "enum": ["reviewer", "agent"] },
+    "name": {
+      "description": "A screen name: one line that git stores as a commit's author exactly as given.",
+      "type": "string",
+      "pattern": "^[^\\u0000-\\u0020,:;\"'\\\\<>](?:[^\\n\\r<>]*[^\\u0000-\\u0020,:;\"'\\\\<>])?$",
+      "not": { "pattern": "[\\n\\r]" }
+    },
+    "time": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:[+-][0-9]{2}:[0-9]{2}|Z)$"
+    }
+  }
+}

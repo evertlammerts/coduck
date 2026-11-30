@@ -109,6 +109,7 @@ INVALID_ON_PURPOSE = {
     "test_push_refuses_a_numbered_ref_whose_record_holds_no_time_or_title",
     "test_push_never_forces_and_lands_the_others",
     "test_migrate_passes_over_a_ref_that_is_no_review",
+    "test_a_numbered_ref_under_the_former_name_that_is_no_review_is_passed_over",
     "test_migrate_refuses_a_review_that_states_no_format_it_knows",
 }
 
@@ -130,7 +131,7 @@ def kinds_of(form: int) -> tuple[str, ...]:
 def review_problems(git_dir: Path, ref_names: list[str] | None = None) -> list[str]:
     """What makes the review refs of the repo, or the ones named, invalid in their format's schemas, each read at its
     tip."""
-    tips = gitfixtures.refs(git_dir, "refs/coduck/")
+    tips = gitfixtures.refs(git_dir, "refs/coduck/") | gitfixtures.refs(git_dir, gitfixtures.FORMER_REFS)
     return [problem for name in (tips if ref_names is None else ref_names) for problem in commit_problems(git_dir, name, tips[name])]
 
 

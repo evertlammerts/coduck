@@ -46,6 +46,10 @@ SKIPPED_DIRS = {"__pycache__", ".pytest_cache"}
 OLD_NAME = "red" + "line"
 OLD_NAMES = (OLD_NAME, OLD_NAME.capitalize(), OLD_NAME.upper())
 FORMATS_UNDER_THE_OLD_NAME = [ROOT / "src" / "coduck" / "schema" / str(number) for number in range(1, 6)]
+# The code that names what the versions through format 5 left behind, with its number of lines that do, and the
+# documents that tell how to move from them.
+OLD_NAME_IN_CODE = {"src/coduck/review.py": 3, "src/coduck/cli.py": 1, "tests/gitfixtures.py": 3}
+OLD_NAME_IN_TEXT = {"README.md", "AGENTS.md", "deploy/install.md", "src/coduck/SKILL.md"}
 STRING_TOKENS = {tokenize.STRING, tokenize.FSTRING_MIDDLE}
 
 
@@ -132,8 +136,9 @@ def test_command_has_no_long_options(coduck, tmp_path):
 
 
 def test_old_name_stays_only_where_it_is_history():
-    """CoDuck was named otherwise until format 5. That name stays in the schemas of the formats written under it,
-    which describe what those versions wrote, and nowhere else: not in a path, and not in a line of the source, the
+    """CoDuck was named otherwise through format 5. That name stays in the schemas of the formats written under it,
+    in the few lines of code that name where those versions kept a review, its version trailer and its state
+    folder, and in the documents that tell how to move; it is in no path and in no other line of the source, the
     tests, the documentation or the deployment files."""
     beside = [ROOT / "README.md", ROOT / "AGENTS.md", ROOT / "pyproject.toml", *sorted(path for path in (ROOT / "deploy").rglob("*") if path.is_file())]
     files = [path for path in [*checked_files(), *beside] if not any(path.is_relative_to(kept) for kept in FORMATS_UNDER_THE_OLD_NAME)]
@@ -145,6 +150,8 @@ def test_old_name_stays_only_where_it_is_history():
             return []
 
     named = [str(path.relative_to(ROOT)) for path in files if any(name in str(path.relative_to(ROOT)) for name in OLD_NAMES)]
-    found = [f"{path.relative_to(ROOT)}:{n}" for path in files for n, line in enumerate(lines(path), start=1) if any(name in line for name in OLD_NAMES)]
+    found = {str(path.relative_to(ROOT)): sum(any(name in line for name in OLD_NAMES) for line in lines(path)) for path in files}
+    in_code = {path: count for path, count in found.items() if count and path not in OLD_NAME_IN_TEXT}
 
-    assert (named, found) == ([], [])
+    assert named == []
+    assert in_code == OLD_NAME_IN_CODE

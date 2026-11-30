@@ -646,10 +646,10 @@ def without_through(event: dict) -> dict:
     return {k: v for k, v in event.items() if k != "through"}
 
 
-def rewrite_history(cwd: Path, number: int, record: Callable[[dict], dict], event: Callable[[dict], dict], line: Callable[[str], bool]) -> str:
+def rewrite_history(cwd: Path, number: int, record: Callable[[dict], dict], event: Callable[[dict], dict], line: Callable[[str], bool], reword: Callable[[str], str] = lambda text: text) -> str:
     """Rewrites every commit of review number's ref, each with its author, committer and times as they were: its
-    review.json as record makes it, every event as event makes it, and its message with the lines that line keeps.
-    Returns the new tip."""
+    review.json as record makes it, every event as event makes it, and its message with the lines that line keeps,
+    each as reword makes it. Returns the new tip."""
     ref = f"refs/coduck/{number}"
     old = commit_of(cwd, ref)
     tip = None
@@ -662,7 +662,7 @@ def rewrite_history(cwd: Path, number: int, record: Callable[[dict], dict], even
                 events = [json.loads(text) for text in git(cwd, "cat-file", "blob", blob).split("\n") if text.strip()]
                 files[path] = hash_text(cwd, "".join(json.dumps(event(e), ensure_ascii=False) + "\n" for e in events))
         author, authored, committer, committed = git(cwd, "log", "-1", "--format=%an%x00%ad%x00%cn%x00%cd", "--date=raw", sha).rstrip("\n").split("\0")
-        lines = [text for text in git(cwd, "log", "-1", "--format=%B", sha).rstrip("\n").split("\n") if line(text)]
+        lines = [reword(text) for text in git(cwd, "log", "-1", "--format=%B", sha).rstrip("\n").split("\n") if line(text)]
         identity = {"GIT_AUTHOR_NAME": author, "GIT_AUTHOR_EMAIL": "", "GIT_AUTHOR_DATE": f"@{authored}", "GIT_COMMITTER_NAME": committer, "GIT_COMMITTER_EMAIL": "", "GIT_COMMITTER_DATE": f"@{committed}"}
         tip = git(cwd, "commit-tree", nested_tree(cwd, files), *(["-p", tip] if tip else []), input="\n".join(lines).rstrip("\n") + "\n", env=identity).strip()
     assert tip is not None
@@ -704,6 +704,31 @@ def as_format_4(cwd: Path, number: int) -> str:
     """Rewrites review number's ref into the form 0.13.0 to 0.14.3 wrote, which lacked only run specifications: every
     commit's review.json in format 4. Returns the new tip."""
     return rewrite_history(cwd, number, lambda record: record | {"format": 4}, lambda event: event, lambda line: True)
+
+
+def as_format_5(cwd: Path, number: int) -> str:
+    """Rewrites review number's ref into the form 0.15.0 wrote, the last before reviews moved to the ref they are
+    kept under now: every commit's review.json in format 5. Returns the new tip."""
+    return rewrite_history(cwd, number, lambda record: record | {"format": 5}, lambda event: event, lambda line: True)
+
+
+AS_FORMAT = {1: as_format_1, 2: as_format_2, 3: as_format_3, 4: as_format_4, 5: as_format_5}
+# Where the versions that wrote formats 1 to 5 kept a review, the trailer their commits named the version in, and
+# the name of their state folder.
+FORMER_REFS = "refs/redline/"
+FORMER_VERSION_TRAILER = "Redline: "
+FORMER_STATE = "redline"
+
+
+def as_kept_before(cwd: Path, number: int, form: int = 5) -> str:
+    """Rewrites review number into the form and the place a version before format 6 left it in: in the format
+    given, every commit's version trailer under the name it had then, and the ref under the former name in place
+    of the current one. Returns the new tip."""
+    AS_FORMAT[form](cwd, number)
+    tip = rewrite_history(cwd, number, lambda record: record, lambda event: event, lambda line: True, lambda line: FORMER_VERSION_TRAILER + line.removeprefix("Coduck: ") if line.startswith("Coduck: ") else line)
+    git(cwd, "update-ref", f"{FORMER_REFS}{number}", tip, "")
+    git(cwd, "update-ref", "-d", f"refs/coduck/{number}", tip)
+    return tip
 
 
 def blobs(cwd: Path, ids: list[str]) -> list[str]:

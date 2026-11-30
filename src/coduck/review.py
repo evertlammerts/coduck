@@ -26,6 +26,8 @@ from typing import IO
 from coduck import git, tasks
 
 REF_PREFIX = "refs/coduck/"
+# Where reviews were kept through format 5, when CoDuck had another name. A review there is refused until migrated.
+FORMER_REF_PREFIX = "refs/redline/"
 WEBUSER = "coduck.webuser"
 CLIUSER = "coduck.cliuser"
 DEFAULT_CLIUSER = "agent"
@@ -42,8 +44,10 @@ ID = re.compile(r"[0-9a-f]{8}")
 COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 SCREEN_NAME = re.compile(f"(?![{re.escape(TRIMMED)}])[^\n\r<>]+(?<![{re.escape(TRIMMED)}])")
 # Each trailer commit_change writes, and the one form of its value that is read back.
-TRAILERS = {"Head": COMMIT, "Merge-Base": COMMIT, "Role": re.compile("reviewer|agent"), "Through": SCREEN_NAME, "Coduck": re.compile(r"\S+")}
-FORMAT = 5
+# The name of the version trailer on commits written through format 5, which stay as they were written.
+FORMER_VERSION_TRAILER = "Redline"
+TRAILERS = {"Head": COMMIT, "Merge-Base": COMMIT, "Role": re.compile("reviewer|agent"), "Through": SCREEN_NAME, "Coduck": re.compile(r"\S+"), FORMER_VERSION_TRAILER: re.compile(r"\S+")}
+FORMAT = 6
 REVIEWER = "reviewer"
 AGENT = "agent"
 MIGRATE = "migrate"
@@ -242,8 +246,13 @@ def project_name(value: object) -> str:
     return value
 
 
-def state_dir() -> Path:
-    return Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "coduck"
+def state_dir(name: str = "coduck") -> Path:
+    return Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / name
+
+
+def former_state_dir() -> Path:
+    """The state folder of the versions that wrote formats 1 to 5, which a migration empties into the current one."""
+    return state_dir("redline")
 
 
 def repos_file() -> Path:
@@ -323,14 +332,43 @@ def ref(number: int) -> str:
     return f"{REF_PREFIX}{number}"
 
 
-def numbers(git_dir: Path) -> dict[int, str]:
-    """Every review of the repo, by number, with the commit its ref points at."""
+def former_ref(number: int) -> str:
+    return f"{FORMER_REF_PREFIX}{number}"
+
+
+def numbered(refs: Mapping[str, str], prefix: str) -> dict[int, str]:
+    """The refs under the prefix that a number names, by number, with the commit each points at."""
     found = {}
-    for name, commit in git.refs(git_dir, REF_PREFIX).items():
-        tail = name.removeprefix(REF_PREFIX)
-        if tail.isascii() and tail.isdigit() and str(int(tail)) == tail:
+    for name, commit in refs.items():
+        tail = name.removeprefix(prefix)
+        if name.startswith(prefix) and tail.isascii() and tail.isdigit() and str(int(tail)) == tail:
             found[int(tail)] = commit
     return dict(sorted(found.items()))
+
+
+def numbers_by_place(git_dir: Path) -> tuple[dict[int, str], dict[int, str]]:
+    """Every review of the repo, by number, with the commit its ref points at: the ones kept where this version
+    keeps them, and the ones still kept where formats 1 to 5 were."""
+    refs = git.refs(git_dir, REF_PREFIX, FORMER_REF_PREFIX)
+    return numbered(refs, REF_PREFIX), numbered(refs, FORMER_REF_PREFIX)
+
+
+def refuse_unmoved(git_dir: Path, number: int, commit: str) -> None:
+    """Refuses review number, kept at commit where formats 1 to 5 were, as a review in an older format: rule 46.
+    A numbered ref there that holds no review.json is no review, and is passed over."""
+    (data,) = git.read_blobs(git_dir, [f"{commit}:review.json"])
+    if data is not None:
+        found = format_in(git_dir, number, record_of(git_dir, number, data))
+        raise Refused(f"review {number} of {repo_name(git_dir)} is in format {found}; run coduck migrate")
+
+
+def numbers(git_dir: Path) -> dict[int, str]:
+    """Every review of the repo, by number, with the commit its ref points at; refused while the repo still keeps
+    a review where formats 1 to 5 were, so that nothing reads, lists or numbers reviews beside it."""
+    current, unmoved = numbers_by_place(git_dir)
+    for number, commit in unmoved.items():
+        refuse_unmoved(git_dir, number, commit)
+    return current
 
 
 def record_of(git_dir: Path, number: int, data: bytes) -> dict:
@@ -477,6 +515,9 @@ def head_of(git_dir: Path, number: int) -> str:
     """The newest commit of the review's ref, its version."""
     commit = git.ref_commit(git_dir, ref(number))
     if commit is None:
+        unmoved = git.ref_commit(git_dir, former_ref(number))
+        if unmoved is not None:
+            refuse_unmoved(git_dir, number, unmoved)
         raise NotFound(f"there is no review {number}")
     return commit
 

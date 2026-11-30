@@ -7,7 +7,7 @@ import shutil
 import pytest
 
 import gitfixtures as g
-from conftest import VERSION, review_problems
+from conftest import AGENT, CLIUSER, VERSION, WEBUSER, git_config, review_problems
 
 FORMAT = 6
 TROUBLESHOOTING = (21, 22)
@@ -47,7 +47,6 @@ def test_a_review_kept_under_the_former_name_is_refused_until_migrated(repo, cod
         coduck(repo.worktree, "pull"),
         coduck(repo.worktree, "done", "-r", "1"),
         coduck(second, "open", note("# Add second\n")),
-        coduck(repo.worktree, "push", str(repo.root.parent / "archive.git")),
     ]
     answers = [
         server.get(path),
@@ -64,6 +63,7 @@ def test_a_review_kept_under_the_former_name_is_refused_until_migrated(repo, cod
     assert review_problems(repo.git_dir) == []
 
     migrated = coduck(repo.worktree, "migrate")
+
 
     assert (migrated.status, migrated.out, migrated.err) == (0, f"migrated 1 review of {repo.name}\n", "")
     refs_after = g.refs(repo.root)
@@ -109,35 +109,92 @@ def test_migrate_moves_every_review_once(repo, coduck, server, note, tmp_path):
     assert [g.read_review(repo.root, n).review["format"] for n in (1, 2)] == [FORMAT, FORMAT]
 
 
-def test_migrate_refuses_a_number_kept_under_both_names(repo, coduck, server, note):
+@pytest.mark.parametrize("twin", ["the review", "no review"])
+def test_migrate_refuses_a_number_kept_under_both_names_and_moves_nothing(repo, coduck, server, note, tmp_path, twin):
     coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    tip = g.as_kept_before(repo.root, 1, 5)
-    former, current = kept(repo)
-    g.git(repo.root, "update-ref", current, tip, "")
+    second = g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add second")
+    coduck.ok(second, "open", note("# Add second\n"))
+    tips = {number: g.as_kept_before(repo.root, number, 5) for number in (1, 2)}
+    former, current = kept(repo, 2)
+    g.git(repo.root, "update-ref", current, tips[2] if twin == "the review" else g.head(repo.worktree), "")
     refs_before = g.refs(repo.root)
+    twice = f"review 2 of {repo.name} is kept twice, under {former} and under {current}: delete the ref that is not the review, then migrate again"
 
     migrated = coduck(repo.worktree, "migrate")
-    shown = coduck(repo.worktree, "show")
+    shown = coduck(repo.worktree, "show", "-r", "1")
+    pushed = coduck(repo.worktree, "push", str(tmp_path / "archive.git"))
 
     assert (migrated.status, migrated.out) == (1, "")
-    assert migrated.err == f"coduck: cannot migrate the reviews of {repo.name}: review 1 of {repo.name} is kept twice, under {former} and under {current}: delete the ref that is not the review, then migrate again\n"
+    assert migrated.err == f"coduck: cannot migrate the reviews of {repo.name}: {twice}\n"
     assert (shown.status, shown.err) == (1, f"coduck: {refused_as_older(repo, 5)}\n")
+    assert (pushed.status, pushed.err) == (1, f"coduck: {twice}\n")
     assert g.refs(repo.root) == refs_before
+
+    g.git(repo.root, "update-ref", "-d", current)
+    again = coduck(repo.worktree, "migrate")
+
+    assert (again.status, again.out, again.err) == (0, f"migrated 2 reviews of {repo.name}\n", "")
+
+
+def test_a_step_that_refuses_moves_no_review_of_the_repo(coduck, note, tmp_path):
+    other = g.make_repo(tmp_path / "others", "other")
+    g.forget_identity(other.root)
+    names_of_the_repos = git_config({CLIUSER: AGENT})
+    coduck.ok(other.worktree, "open", note("# Change the other repo\n"), env=names_of_the_repos)
+    second = g.branch_worktree(other, "second", {"second.txt": "second\n"}, "Add second")
+    coduck.ok(second, "open", note("# Add second\n"), env=names_of_the_repos)
+    g.as_kept_before(other.root, 1, 5)
+    g.as_kept_before(other.root, 2, 1)
+    refs_before = g.refs(other.root)
+
+    migrated = coduck(tmp_path, "migrate", env=names_of_the_repos)
+
+    assert (migrated.status, migrated.out) == (1, "")
+    assert migrated.err.startswith("coduck: cannot migrate the reviews of other: ") and WEBUSER in migrated.err
+    assert g.refs(other.root) == refs_before
+
+
+def test_a_backup_copies_reviews_kept_under_the_former_name_as_they_are(repo, coduck, note, tmp_path):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    second = g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add second")
+    coduck.ok(second, "open", note("# Add second\n"))
+    tip = g.as_kept_before(repo.root, 2, 5)
+    archive = g.init_bare(tmp_path / "archive.git")
+    bundle = tmp_path / "demo.bundle"
+
+    bundled = coduck(repo.worktree, "bundle", str(bundle))
+    pushed = coduck(repo.worktree, "push", str(archive))
+
+    assert (bundled.status, bundled.out, bundled.err) == (0, f"wrote 2 review refs of {repo.name} to {bundle}\n", "")
+    assert sorted(g.bundle_heads(repo.root, bundle)) == ["refs/coduck/1", f"{g.FORMER_REFS}2"]
+    assert pushed.status == 0, pushed.err
+    archived = g.refs(archive, f"refs/coduck/{repo.name}/")
+    assert sorted(archived.values()) == sorted([g.commit_of(repo.root, "refs/coduck/1"), tip])
+
+    coduck.ok(repo.worktree, "migrate")
+    after = coduck(repo.worktree, "push", str(archive))
+
+    assert after.status == 0, after.err
+    assert sorted(g.refs(archive, f"refs/coduck/{repo.name}/").values()) == sorted(g.commit_of(repo.root, f"refs/coduck/{n}") for n in (1, 2))
 
 
 def test_a_numbered_ref_under_the_former_name_that_is_no_review_is_passed_over(repo, coduck, server, note):
     coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     stray = f"{g.FORMER_REFS}7"
+    listing_before = server.get("/api/version").json
     g.git(repo.root, "update-ref", stray, g.head(repo.worktree), "")
     refs_before = g.refs(repo.root)
 
     shown = coduck(repo.worktree, "show")
+    missing = coduck(repo.worktree, "show", "-r", "7")
     migrated = coduck(repo.worktree, "migrate")
 
     assert shown.status == 0, shown.err
+    assert (missing.status, missing.err) == (1, "coduck: there is no review 7\n")
     assert (migrated.status, migrated.out, migrated.err) == (0, f"migrated 0 reviews of {repo.name}\n", "")
     assert g.refs(repo.root) == refs_before
     assert [(r["repo"], r["number"]) for r in server.reviews()["reviews"]] == [(repo.name, 1)]
+    assert server.get("/api/version").json != listing_before
 
 
 def test_reviews_fetched_from_a_bundle_of_an_older_version_are_migrated(repo, coduck, server, note, tmp_path):
@@ -208,6 +265,24 @@ def test_the_former_state_folder_gives_way_to_what_the_current_one_holds(repo, c
     migrated = coduck(tmp_path, "migrate")
 
     assert (migrated.status, migrated.err) == (0, "")
+    assert migrated.out.splitlines()[:3] == [
+        f"took over the registered repos and the drafts of {former}",
+        f"left behind: the repo {twin.git_dir}, whose name another registered repo holds",
+        "left behind: the drafts in same.json, which the new folder holds already",
+    ]
     assert (current / "repos").read_text() == f"{repo.git_dir}\n"
     assert (current / "drafts" / "same.json").read_text() == '{"current": true}\n'
+    assert not former.exists()
+
+
+def test_migrate_makes_the_state_folder_when_only_the_former_one_is_there(repo, coduck, note, isolated, tmp_path):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    current, former = isolated.state / "coduck", isolated.state / g.FORMER_STATE
+    shutil.move(current, former)
+    g.as_kept_before(repo.root, 1, 5)
+
+    migrated = coduck(tmp_path, "migrate")
+
+    assert (migrated.status, migrated.out, migrated.err) == (0, f"took over the registered repos and the drafts of {former}\nmigrated 1 review of {repo.name}\n", "")
+    assert (current / "repos").read_text() == f"{repo.git_dir}\n"
     assert not former.exists()

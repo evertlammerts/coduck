@@ -44,9 +44,7 @@ ID = re.compile(r"[0-9a-f]{8}")
 COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 SCREEN_NAME = re.compile(f"(?![{re.escape(TRIMMED)}])[^\n\r<>]+(?<![{re.escape(TRIMMED)}])")
 # Each trailer commit_change writes, and the one form of its value that is read back.
-# The name of the version trailer on commits written through format 5, which stay as they were written.
-FORMER_VERSION_TRAILER = "Redline"
-TRAILERS = {"Head": COMMIT, "Merge-Base": COMMIT, "Role": re.compile("reviewer|agent"), "Through": SCREEN_NAME, "Coduck": re.compile(r"\S+"), FORMER_VERSION_TRAILER: re.compile(r"\S+")}
+TRAILERS = {"Head": COMMIT, "Merge-Base": COMMIT, "Role": re.compile("reviewer|agent"), "Through": SCREEN_NAME, "Coduck": re.compile(r"\S+")}
 FORMAT = 6
 REVIEWER = "reviewer"
 AGENT = "agent"
@@ -362,9 +360,13 @@ def refuse_unmoved(git_dir: Path, number: int, commit: str) -> None:
         raise Refused(f"review {number} of {repo_name(git_dir)} is in format {found}; run coduck migrate")
 
 
+def kept_twice(git_dir: Path, number: int) -> str:
+    return f"review {number} of {repo_name(git_dir)} is kept twice, under {former_ref(number)} and under {ref(number)}: delete the ref that is not the review, then migrate again"
+
+
 def numbers(git_dir: Path) -> dict[int, str]:
     """Every review of the repo, by number, with the commit its ref points at; refused while the repo still keeps
-    a review where formats 1 to 5 were, so that nothing reads, lists or numbers reviews beside it."""
+    a review where formats 1 to 5 were, so that nothing lists or numbers reviews beside it."""
     current, unmoved = numbers_by_place(git_dir)
     for number, commit in unmoved.items():
         refuse_unmoved(git_dir, number, commit)
@@ -1959,9 +1961,10 @@ def news(git_dir: Path, number: int, since: str, caller: str) -> tuple[str, list
 
 
 def bundle(git_dir: Path, file: Path) -> int:
-    """Writes every ref under refs/coduck/ to a bundle file, with the objects they reach and nothing else, so that
-    a fetch from it restores the reviews; returns how many refs it holds."""
-    refs = sorted(git.refs(git_dir, REF_PREFIX))
+    """Writes every ref under refs/coduck/, and every ref still kept where formats 1 to 5 were, to a bundle file,
+    with the objects they reach and nothing else, so that a fetch from it restores the reviews as they are;
+    returns how many refs it holds."""
+    refs = sorted(git.refs(git_dir, REF_PREFIX, FORMER_REF_PREFIX))
     if not refs:
         raise Refused(f"repo {repo_name(git_dir)} has no reviews to bundle")
     git.bundle(git_dir, file, refs)
@@ -1989,15 +1992,20 @@ def opening_record(data: bytes) -> dict | None:
 
 
 def push(git_dir: Path, repository: str) -> list[dict]:
-    """Pushes every review of the repo, a numbered ref under refs/coduck/, to the repository at the URL or path,
-    under its archive name, taken from its opening commit so that it never changes. Says what became of each review,
-    by number: sent, there already, or refused with git's reason. Refuses before pushing anything when the
-    repository is named as a remote, whose own settings would take part, when a numbered ref is no review, and when
-    the repo's name cannot be part of a ref name."""
+    """Pushes every review of the repo, a numbered ref under refs/coduck/ or still where formats 1 to 5 were, to
+    the repository at the URL or path, under its archive name, taken from its opening commit so that it never
+    changes. Says what became of each review, by number: sent, there already, or refused with git's reason. Refuses
+    before pushing anything when the repository is named as a remote, whose own settings would take part, when a
+    numbered ref is no review, when a number names a ref in both places, and when the repo's name cannot be part of
+    a ref name."""
     repo = repo_name(git_dir)
     if repository in git.remotes(git_dir):
         raise Refused(f"{repository} is the name of a remote, whose own settings (refspecs, push URLs, mirroring) would take part in the push; name the archive by its URL or path")
-    tips = numbers(git_dir)
+    current, unmoved = numbers_by_place(git_dir)
+    for number in sorted(set(current) & set(unmoved)):
+        raise Refused(kept_twice(git_dir, number))
+    tips = dict(sorted((current | unmoved).items()))
+    kept = {number: former_ref(number) if number in unmoved else ref(number) for number in tips}
     if not tips:
         raise Refused(f"repo {repo} has no reviews to push")
     openings = {number: git.root_commit(git_dir, tip) for number, tip in tips.items()}
@@ -2005,10 +2013,10 @@ def push(git_dir: Path, repository: str) -> list[dict]:
     names = {}
     for (number, opening), data in zip(openings.items(), found, strict=True):
         if data is None:
-            raise Refused(f"{ref(number)} is no review: its first commit {opening} holds no review.json")
+            raise Refused(f"{kept[number]} is no review: its first commit {opening} holds no review.json")
         record = opening_record(data)
         if record is None:
-            raise Refused(f"{ref(number)} is no review: the review.json of its first commit {opening} does not hold the time and the title of an opening")
+            raise Refused(f"{kept[number]} is no review: the review.json of its first commit {opening} does not hold the time and the title of an opening")
         names[number] = archive_name(repo, record["opened"], number, record["title"])
         if not git.is_ref_name(names[number]):
             raise Refused(f"repo {repo} has a name that cannot be part of a ref name, so its reviews cannot be pushed: git refuses {names[number]}")
@@ -2252,7 +2260,7 @@ def listing_version() -> dict:
     digest = hashlib.sha256()
     for git_dir in registered():
         present = git.is_repository(git_dir)
-        refs = git.refs(git_dir, REF_PREFIX, *BRANCHES) if present else {}
+        refs = git.refs(git_dir, REF_PREFIX, FORMER_REF_PREFIX, *BRANCHES) if present else {}
         names = git.settings([WEBUSER, CLIUSER, "user.name"], git_dir=git_dir) if present else {}
         digest.update(json.dumps([str(git_dir), present, sorted(refs.items()), sorted(names.items())]).encode() + b"\n")
     folder = state_dir() / "drafts"

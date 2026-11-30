@@ -1160,7 +1160,7 @@ A version reads one format. A review in an older one is refused wherever it is r
 server, with `review N of REPO is in format F; run coduck migrate`, and one in a newer format with `written by a
 newer CoDuck`. The list shows such a repo as one line that says so, without its reviews, and `coduck register`
 says so too. A review still under `refs/redline/` is in an older format and is refused the same way; while a repo
-holds one, none of its reviews is listed, and none is opened or pushed.
+holds one, none of its reviews is listed and none is opened.
 
 `coduck migrate` brings every review of every registered repo that is present to the current format, open and
 finished alike, with one commit per step of the format on each review that needs it, named `migrate` and written
@@ -1176,12 +1176,14 @@ side of the commit that marked it done, at the time it finished, and takes the n
 changes nothing else. The steps to format 4 and to format 5 change nothing but the format.
 
 The step to format 6 moves the review to the ref it is kept under now. It adds its commit, as every step does, and
-then, in one git transaction, creates `refs/coduck/<number>` at that commit and deletes `refs/redline/<number>`:
-the review is under one of the two names whatever happens in between, and nothing of its history is rewritten. A
-number that names a review under both is refused, with both names; delete the ref that is not the review and
-migrate again. Before it reads the list of repos, `coduck migrate` also takes over the state folder of those
-versions, `~/.local/state/redline/`, and says so: its registered repos join the list, each file of drafts moves
-unless the new folder holds one of that name, and the folder is removed. Its key is not taken over, and neither is
+then one git transaction, for all the reviews of the repo together, creates each `refs/coduck/<number>` at that
+commit and deletes each `refs/redline/<number>`: every review is under one of the two names whatever happens in
+between, nothing of its history is rewritten, and a repo that is refused keeps every review where it was. A number
+that names a ref under both is refused, with both names; delete the ref that is not the review and migrate again.
+Before it reads the list of repos, `coduck migrate` also takes over the state folder of those versions,
+`~/.local/state/redline/`, and says so: its registered repos join the list, each file of drafts moves, and the folder
+is removed. A repo whose name the new list holds for another path, and a file of drafts whose name the new folder
+holds, give way, each named in a line that starts with `left behind`. Its key is not taken over, and neither is
 what the browser kept for the page under the old name: paste the key that `coduck key` prints once more, and
 every review shows as unread once. The settings are not taken over either: set `coduck.webuser` and
 `coduck.cliuser` where `redline.webuser` and `redline.cliuser` were set.
@@ -1320,7 +1322,8 @@ names the part whose text holds it; both lines are in square brackets.
   joined by hyphens, at most 60 characters. The name never changes. The push only fast forwards and never deletes,
   and it sends the reviews alone, never the commits of the reviewed branches.
 
-Both copy review refs as they are, whatever their format, so that a backup goes on before a migration; a bundle or
+Both copy review refs as they are, whatever their format and also where a review is still under `refs/redline/`,
+so that a backup goes on before a migration; a bundle or
 the archive can hold reviews in an older format, which `coduck migrate` brings to the current one once they are
 back in a registered repo. A migrated review is a descendant of the one archived before, so its next push is a fast
 forward.

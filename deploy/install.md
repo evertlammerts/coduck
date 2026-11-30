@@ -95,11 +95,13 @@ after the reviewed tree is committed.
 
 Through 0.15.0 CoDuck was named redline: its command, its service, its settings, its state folder and the refs of
 its reviews carried that name. The first upgrade to a version named CoDuck is the upgrade above with these
-differences, in this order:
+differences, in this order. The steps of the first install name the checkout `~/projects/coduck`: read the
+checkout's own path there while its folder still has the old name. When you rename the folder, repair its
+worktrees (`git worktree repair`), remove its old entry from the review list and run `coduck register` in it.
 
-1. Tell every session that waits on a review before you start. A `redline wait` that is still running watches a ref
-   that the migration deletes, and never returns; each session starts `coduck wait` again after the upgrade, with
-   the skill of the new version.
+1. Tell every session that waits on a review before you start. A `redline wait` that is still running ends when the
+   migration has moved its review, with `there is no review N`, which a session may take for a deleted review;
+   each session starts `coduck wait` again after the upgrade, with the skill of the new version.
 2. Write a bundle of every registered repo's reviews with the old command, `redline bundle FILE`, to a folder that
    outlives the upgrade. A fetch from such a bundle brings the reviews back under `refs/redline/`.
 3. Stop the old service and take it out of the user manager, and remove the old command. The systemctl lines pass
@@ -117,12 +119,12 @@ differences, in this order:
    `coduck.cliuser` to the same values, before the migration: the step to format 2 reads the first of them.
 6. Run `coduck migrate`. It first takes over `~/.local/state/redline/`, the registered repos and the drafts, and
    removes that folder; then it moves every review of every registered repo from `refs/redline/<number>` to
-   `refs/coduck/<number>`, each in one git transaction after the commit of its step. A repo it refuses is named
-   with the reason, and its reviews stay where they were.
+   `refs/coduck/<number>`, all of a repo's in one git transaction after the commits of their steps. A repo it
+   refuses is named with the reason, and its reviews stay where they were.
 7. Put the new unit in place and start it, as in step 4 of the first install.
 8. Write the skill where agents read it, under its new name, and remove the old one there.
-9. Replace the lines of the hourly backup with those of `deploy/backup.sh`, which name the new command, the new
-   prefix in the bucket and the new archive.
+9. Replace the lines of the hourly backup with those of `deploy/backup.sh`, which name the new command and the new
+   prefix in the bucket, and put the URL of the new archive in place of the example in them.
 10. In the browser, paste the key that `coduck key` prints when the page asks for it. Every review shows as unread
     once, because the page kept what you had seen under the old name.
 

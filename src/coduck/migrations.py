@@ -90,74 +90,86 @@ def migrate(git_dir: Path) -> int:
     """Brings every review of the repo to the format this version reads, one commit per step, and to the ref this
     version keeps it under, and says how many reviews it changed. A numbered ref that holds no review.json is no
     review, and is passed over as the listing passes over it. Refused, before it writes anything, when a review
-    holds no record it can read, states no format or is in a newer format, and when a number names a review both
-    where formats 1 to 5 were kept and where this version keeps reviews."""
+    holds no record it can read, states no format or is in a newer format, and when a number names a review where
+    formats 1 to 5 were kept and a ref where this version keeps reviews. A refusal leaves every review of the repo
+    under the ref it was under."""
     current, unmoved = review.numbers_by_place(git_dir)
     reviews, former = reviews_at(git_dir, current), reviews_at(git_dir, unmoved)
     for number, record in [*reviews.items(), *former.items()]:
         if review.format_in(git_dir, number, record) > review.FORMAT:
             review.readable(git_dir, number, record)
-    for number in sorted(set(reviews) & set(former)):
-        raise review.Refused(f"review {number} of {review.repo_name(git_dir)} is kept twice, under {review.former_ref(number)} and under {review.ref(number)}: delete the ref that is not the review, then migrate again")
+    for number in sorted(set(current) & set(former)):
+        raise review.Refused(review.kept_twice(git_dir, number))
     migrated = 0
-    for number in former:
-        move(git_dir, number)
-        migrated += 1
     for number in reviews:
         changed = False
         while (found := review.format_in(git_dir, number, review.tip_of(git_dir, number).review)) < review.FORMAT:
             review.update(git_dir, number, MIGRATOR, review.MIGRATE, stepped(git_dir, number, found), read=review.tip_of)
             changed = True
         migrated += 1 if changed else 0
-    return migrated
+    return migrated + move(git_dir, set(former))
 
 
-def move(git_dir: Path, number: int) -> None:
-    """Brings a review kept where formats 1 to 5 were to this version's format and ref: the commits of its steps on
-    top of its newest commit, then one transaction that puts the last of them under the review's ref and deletes the
-    former ref while it still holds the commit the steps started from. Made again from the new newest commit when
-    another writer moved the former ref first, so that no write is lost and the review is under one ref throughout."""
+def move(git_dir: Path, numbers: set[int]) -> int:
+    """Brings the numbered reviews kept where formats 1 to 5 were to this version's format and ref, and says how
+    many it moved: for each the commits of its steps on top of its newest commit, then one transaction for all of
+    them that puts the last commit of each under the review's ref and deletes the former ref while it still holds
+    the commit the steps started from. So a step that refuses moves nothing, and every review is under one ref
+    throughout. Made again from the newest commits when another writer changed a former ref meanwhile, so that no
+    write is lost, and refused with git's reason when nothing changed and the transaction still fails."""
     failure = None
     for _ in range(review.ATTEMPTS):
-        start = git.ref_commit(git_dir, review.former_ref(number))
-        if start is None:
-            return
-        current = review.snapshot(git_dir, start)
-        while (found := review.format_in(git_dir, number, current.review)) < review.FORMAT:
-            made = stepped(git_dir, number, found)(current)
-            current = review.snapshot(git_dir, review.commit_change(git_dir, current, made, review.MIGRATE, MIGRATOR))
+        starts = {number: tip for number, tip in review.numbers_by_place(git_dir)[1].items() if number in numbers}
+        moves = []
+        for number, start in starts.items():
+            current = review.snapshot(git_dir, start)
+            while (found := review.format_in(git_dir, number, current.review)) < review.FORMAT:
+                made = stepped(git_dir, number, found)(current)
+                current = review.snapshot(git_dir, review.commit_change(git_dir, current, made, review.MIGRATE, MIGRATOR))
+            moves.append((review.former_ref(number), start, review.ref(number), current.commit))
+        if not moves:
+            return 0
         try:
-            git.move_ref(git_dir, review.former_ref(number), start, review.ref(number), current.commit)
-            return
+            git.move_refs(git_dir, moves)
+            return len(moves)
         except git.GitError as error:
             failure = error
+        if {number: tip for number, tip in review.numbers_by_place(git_dir)[1].items() if number in numbers} == starts:
+            break
         review.pause()
-    raise review.Refused(f"could not move {review.former_ref(number)} to {review.ref(number)}: {failure}")
+    raise review.Refused(f"could not move the reviews under {review.FORMER_REF_PREFIX} to {review.REF_PREFIX}: {failure}")
 
 
-def move_state() -> bool:
-    """Empties the state folder of the versions that wrote formats 1 to 5 into this version's, and says whether
-    there was one: its registered repos join the list, but for one whose name another repo holds there; each file
-    of drafts moves, but for one whose name a file holds there; and the former folder goes, with its key and what
-    it remembers of runs, which a server makes anew."""
+def move_state() -> list[str] | None:
+    """Empties the state folder of the versions that wrote formats 1 to 5 into this version's, and says what it
+    left behind, or None when there was no such folder. Its registered repos join the list, but for one whose name
+    another repo holds there; each file of drafts moves, but for one whose name a file holds there; and the former
+    folder goes, with its key and what it remembers of runs, which a server makes anew."""
     former, current = review.former_state_dir(), review.state_dir()
     if not former.is_dir():
-        return False
+        return None
+    left = []
     listed = former / "repos"
     if listed.is_file():
         with review.repos_list() as (file, paths):
             for path in [Path(line) for line in listed.read_text().split("\n") if line.strip()]:
-                if review.repo_name(path) not in {review.repo_name(held) for held in paths}:
-                    file.write(f"{path}\n")
-                    paths.append(path)
+                if path in paths:
+                    continue
+                if review.repo_name(path) in {review.repo_name(held) for held in paths}:
+                    left.append(f"the repo {path}, whose name another registered repo holds")
+                    continue
+                file.write(f"{path}\n")
+                paths.append(path)
     drafts = former / "drafts"
     if drafts.is_dir():
         (current / "drafts").mkdir(parents=True, exist_ok=True)
         for file in sorted(drafts.iterdir()):
-            if not (current / "drafts" / file.name).exists():
+            if (current / "drafts" / file.name).exists():
+                left.append(f"the drafts in {file.name}, which the new folder holds already")
+            else:
                 file.rename(current / "drafts" / file.name)
     shutil.rmtree(former)
-    return True
+    return left
 
 
 def stepped(git_dir: Path, number: int, start: int) -> Callable[[review.Snapshot], dict[str, bytes]]:

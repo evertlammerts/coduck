@@ -1,0 +1,293 @@
+import { CoDuck as R } from "./core.js";
+
+export { esc, MINUS, NAV_OFFSET, HEAD_ROOM, PANE_OFFSET, BADGE_ROOM, HOVER_BAND, POLL_MS, CONVERSATION, STATUS, STATE, STATUSES, S, F, I, LOGO, plural, baseName, dirName, short, shortRef, baseRef, reviewUrl, threadUrl, apiUrl, blobUrl, fileIndex, fileOf, isMd, cssEsc, docOf, newKey, fmtDate, lineWords, locLabel, excerpt, getJson, send, readSeen, markSeen, seenQuery, toast, toastToo, isReviewer, mine, avatar, agentTag, throughTag, FINISHED_TAKES, finished, modeNow, threadById, draftById, draftsOn, openThreads, firstEvent, messagesOf, textOf, composersOf, andList, toggle };
+
+const esc = R.escapeHtml;
+const MINUS = "−";
+const NAV_OFFSET = 96;
+const HEAD_ROOM = 48;
+const PANE_OFFSET = 40;
+const BADGE_ROOM = 24;
+const HOVER_BAND = 24;
+const POLL_MS = 3000;
+const CONVERSATION = "conversation";
+const STATUS = { A: "Added", M: "Modified", D: "Deleted", T: "Type changed" };
+const STATE = { open: "Open", done: "Done", merged: "Merged", closed: "Closed" };
+const STATUSES = {
+  "needs-input": ["Needs input", "Not approved, or changed since your latest approval"],
+  approved: ["Approved", "Your latest verdict approves the branch, and nothing changed since"],
+  ready: ["Ready", "Approved, and the author says nothing more is in flight"],
+};
+
+function storedMode() {
+  try {
+    return localStorage.getItem("coduck.mode") === "direct" ? "direct" : "scratch";
+  } catch {
+    return "scratch";
+  }
+}
+
+const S = {
+  listing: null,
+  repo: null,
+  number: null,
+  rv: null,
+  files: [],
+  blob: null,
+  tab: "overview",
+  treeOpen: true,
+  menu: null,
+  view: new Map(),
+  layout: new Map(),
+  extent: new Map(),
+  expanded: new Map(),
+  fileClosed: new Set(),
+  dirClosed: new Set(),
+  active: null,
+  navLast: null,
+  colRaf: 0,
+  mode: storedMode(),
+  comp: new Map(),
+  threadOpen: new Map(),
+  modal: null,
+  verdict: "comment",
+  busy: 0,
+  posting: false,
+  postError: null,
+  seen: null,
+  stale: false,
+  doneError: null,
+  doneSending: false,
+  noteEdit: null,
+  noteRemoving: null,
+  noteOpen: new Set(),
+  baseText: "",
+  baseError: null,
+  baseSending: false,
+  listVersion: null,
+  listPolling: false,
+  listPatched: 0,
+  opening: null,
+  seenBefore: null,
+  visitShas: new Set(),
+  pushed: [],
+  projectText: "",
+  projectError: null,
+  projectSending: false,
+  hides: 0,
+  shown: false,
+  failed: false,
+  listNotice: null,
+  actionNotice: null,
+  drawn: null,
+  menuChoices: null,
+  removal: null,
+  address: null,
+  target: null,
+  mark: null,
+  missing: null,
+  link: null,
+  tasks: null,
+  epic: null,
+  task: null,
+  tmenu: null,
+  tdialog: null,
+  drag: null,
+  diagram: null,
+  runChoices: new Map(),
+};
+const F = { q: "", repo: "", project: "", done: "14" };
+
+function svg(body, size) {
+  const s = size || 16;
+  return `<svg class="ic" width="${s}" height="${s}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+}
+const I = {
+  down: svg('<path d="M4 6l4 4 4-4"/>'),
+  right: svg('<path d="M6 4l4 4-4 4"/>'),
+  sidebar: svg('<rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6.5 3v10"/>'),
+  up: svg('<path d="M8 13V3.5M4 7.5l4-4 4 4"/>'),
+  dn: svg('<path d="M8 3v9.5M4 8.5l4 4 4-4"/>'),
+  left: svg('<path d="M13 8H3.5M7 4L3 8l4 4"/>', 14),
+  unfold: svg('<path d="M8 1.5v4.5M5.5 3.5L8 6l2.5-2.5M8 14.5V10M5.5 12.5L8 10l2.5 2.5"/>', 14),
+  foldUp: svg('<path d="M8 13V3.5M4 7.5l4-4 4 4"/>', 14),
+  foldDown: svg('<path d="M8 3v9.5M4 8.5l4 4 4-4"/>', 14),
+  folder: svg('<path d="M2 4h4l1.5 1.5h6.5v7H2z"/>', 14),
+  commit: svg('<circle cx="8" cy="8" r="2.5"/><path d="M1.5 8h4M10.5 8h4"/>', 14),
+  branch: svg('<circle cx="5" cy="3.5" r="1.5"/><circle cx="5" cy="12.5" r="1.5"/><circle cx="11" cy="5" r="1.5"/><path d="M5 5v6M11 6.5c0 3-6 2.5-6 4.5"/>', 14),
+  bot: svg('<rect x="3" y="5.5" width="10" height="7.5" rx="2"/><path d="M8 3.2v2.3"/><circle cx="8" cy="2.6" r="0.9" fill="currentColor" stroke="none"/><circle cx="6.2" cy="9.2" r="1" fill="currentColor" stroke="none"/><circle cx="9.8" cy="9.2" r="1" fill="currentColor" stroke="none"/>'),
+  comment: svg('<path d="M2.5 3h11v7.5H8.5L5 13.5v-3H2.5z"/>', 14),
+  plus: svg('<path d="M8 3.5v9M3.5 8h9"/>', 14),
+  check: svg('<path d="M3 8.5l3 3 7-7"/>', 13),
+  x: svg('<path d="M4 4l8 8M12 4l-8 8"/>'),
+  suggest: svg('<path d="M2.5 4.5h6M2.5 8h4M2.5 11.5h6M12 9v5M9.5 11.5h5"/>', 14),
+  pencil: svg('<path d="M10.5 2.5l3 3L6 13H3v-3z"/><path d="M9 4l3 3"/>', 14),
+  trash: svg('<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l0.7 8.5h5.6l0.7-8.5"/>', 14),
+  note: svg('<path d="M3 2.5h10v6.5L8.5 13.5H3z"/><path d="M13 9H8.5v4.5"/><path d="M5.5 5.5h5M5.5 8h3"/>', 14),
+  merge: svg('<circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="8" r="1.5"/><path d="M4.5 5v6M4.5 5c0 3 3 3 5.5 3"/>', 16),
+  project: svg('<path d="M8 2l6 3-6 3-6-3z"/><path d="M2 8l6 3 6-3"/><path d="M2 11l6 3 6-3"/>', 13),
+  clock: svg('<circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/>', 13),
+  idle: svg('<path d="M13 9.5A5.5 5.5 0 1 1 6.5 3a4.5 4.5 0 0 0 6.5 6.5z"/>', 12),
+  search: svg('<circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/>', 15),
+  grip: svg('<g fill="currentColor" stroke="none"><circle cx="6" cy="4" r="1"/><circle cx="10" cy="4" r="1"/><circle cx="6" cy="8" r="1"/><circle cx="10" cy="8" r="1"/><circle cx="6" cy="12" r="1"/><circle cx="10" cy="12" r="1"/></g>', 14),
+  lines: svg('<path d="M2.5 4h11M2.5 8h11M2.5 12h11"/>', 18),
+  enlarge: svg('<path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/>', 14),
+  link: svg('<path d="M6.5 9.5l3-3"/><path d="M7.5 4.5l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M8.5 11.5l-1 1A2.5 2.5 0 0 1 4 9l1-1"/>', 13),
+  play: svg('<path d="M5 3.5v9l7-4.5z" fill="currentColor"/>', 14),
+  eye: svg('<path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/>', 14),
+};
+const LOGO = '<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><rect width="22" height="22" rx="6" fill="#1f2328"/><path d="M6 7.5h10M6 14.5h7" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/><path d="M6 11h10" stroke="#ff6b6b" stroke-width="1.7" stroke-linecap="round"/></svg>';
+
+const plural = (n, word, many) => `${n} ${n === 1 ? word : many || word + "s"}`;
+const baseName = (p) => p.split("/").pop();
+const dirName = (p) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/") + 1) : "");
+const short = (sha) => (sha ? sha.slice(0, 7) : "");
+function shortRef(ref) {
+  const prefix = ["refs/heads/", "refs/remotes/"].find((p) => ref.startsWith(p));
+  return prefix ? ref.slice(prefix.length) : ref;
+}
+const isRemote = (ref) => ref.startsWith("refs/remotes/");
+const baseRef = (ref) => `<code class="ref" data-cd="base" data-remote="${isRemote(ref)}" title="${esc(shortRef(ref))}${isRemote(ref) ? ": a remote tracking branch, as the last fetch left it" : ""}">${esc(shortRef(ref))}</code>`;
+const reviewUrl = (repo, n) => `/r/${encodeURIComponent(repo)}/${n}`;
+const threadUrl = (id, k) => `${reviewUrl(S.repo, S.number)}/thread/${encodeURIComponent(id)}${k == null ? "" : `/${k}`}`;
+const apiUrl = (repo, n) => `/api/reviews/${encodeURIComponent(repo)}/${n}`;
+const blobUrl = (path, review) => `${review ? reviewUrl(review.repo, review.number) : reviewUrl(S.repo, S.number)}/blob/${path.split("/").map(encodeURIComponent).join("/")}`;
+const fileIndex = (path) => S.files.findIndex((f) => f.path === path);
+const fileOf = (path) => S.files.find((f) => f.path === path);
+const isMd = (f) => f.language === "markdown" && f.newText != null;
+const cssEsc = (s) => (window.CSS && CSS.escape ? CSS.escape(s) : s);
+// A thread on the description has no path, so null names the description wherever a file path would go.
+const docOf = (anchor) => (anchor && "path" in anchor ? anchor.path : null);
+const newKey = (place) => `new:${place == null ? "" : place}`;
+function fmtDate(iso) {
+  return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}
+function lineWords(a, b) {
+  return a === b ? `line ${a}` : `lines ${a} to ${b}`;
+}
+function locLabel(side, a, b) {
+  const w = lineWords(a, b);
+  return side === "old" ? `Old ${w}` : w.charAt(0).toUpperCase() + w.slice(1);
+}
+// The marks of Markdown are taken out of an excerpt, but for the code of a fenced block, whose underscores and stars
+// are its own.
+function excerpt(body, max) {
+  let fence = null;
+  const rows = (body || "")
+    .replace(/```suggestion[\s\S]*?```/g, " (suggested change) ")
+    .split("\n")
+    .map((row) => {
+      const marks = /^\s*(`{3,}|~{3,})/.exec(row);
+      if (!fence && marks) fence = marks[1];
+      else if (fence && marks && marks[1][0] === fence[0] && marks[1].length >= fence.length) fence = null;
+      else if (fence) return row;
+      return marks ? row.replace(/[`~]/g, "") : row.replace(/[`*_#>]/g, "");
+    });
+  const t = rows.join(" ").replace(/\s+/g, " ").trim();
+  const n = max || 90;
+  return t.length > n ? t.slice(0, n - 1).trimEnd() + "…" : t;
+}
+
+async function getJson(url, options) {
+  const resp = await fetch(url, options);
+  const body = await resp.json().catch(() => null);
+  if (!resp.ok) throw Object.assign(new Error((body && body.error) || `${resp.status} ${resp.statusText}`), { status: resp.status });
+  return body;
+}
+
+function send(method, path, body) {
+  const options = { method, headers: { "X-Coduck": "1" } };
+  if (body !== undefined) {
+    options.headers["Content-Type"] = "application/json";
+    options.body = JSON.stringify(body);
+  }
+  return getJson(`${apiUrl(S.repo, S.number)}${path}`, options);
+}
+
+const seenKey = (id) => `coduck.seen.${id}`;
+const FULL_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+function readSeen(id) {
+  let pair = null;
+  try {
+    pair = JSON.parse(localStorage.getItem(seenKey(id)));
+  } catch {
+    return null;
+  }
+  const field = (value) => (typeof value === "string" && FULL_ID.test(value) ? value : null);
+  const seen = pair && typeof pair === "object" ? { version: field(pair.version), head: field(pair.head) } : null;
+  return seen && (seen.version || seen.head) ? seen : null;
+}
+function markSeen() {
+  if (!S.opening || !S.rv) return;
+  try {
+    localStorage.setItem(seenKey(S.opening), JSON.stringify({ version: S.rv.version, head: S.rv.head }));
+  } catch {
+    // A page that may not store marks everything new on the next visit.
+  }
+}
+function seenQuery(pair) {
+  const p = new URLSearchParams();
+  if (pair && pair.version) p.set("seenVersion", pair.version);
+  if (pair && pair.head) p.set("seenHead", pair.head);
+  return p.toString();
+}
+
+let toastTimer = 0;
+let toastGiven = false;
+function toast(msg) {
+  const t = document.getElementById("toast");
+  if (!t) return;
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("show"), 3200);
+  toastGiven = true;
+  queueMicrotask(() => {
+    toastGiven = false;
+  });
+}
+
+// A notice that comes in the same turn as another joins it, so that neither hides the other.
+function toastToo(msg) {
+  const t = document.getElementById("toast");
+  toast(toastGiven && t && t.textContent ? `${t.textContent} ${msg}` : msg);
+}
+
+// Who wrote what is the side each write recorded, which the review view gives every event as its role.
+const isReviewer = (m) => m.role === "reviewer";
+const mine = (m) => ({ ...m, author: S.rv.reviewer, role: "reviewer" });
+function avatar(m, size) {
+  const cls = size ? ` ${size}` : "";
+  return isReviewer(m) ? `<span class="av av-human${cls}" title="Reviewer">${esc(m.author.charAt(0))}</span>` : `<span class="av av-agent${cls}" title="Agent">${I.bot}</span>`;
+}
+const agentTag = (m) => (isReviewer(m) ? "" : '<span class="tag tag-agent">Agent</span>');
+const throughTag = (m) => (m.through ? `<span class="through" data-cd="through">through ${esc(m.through)}</span>` : "");
+
+// What a finished review still takes, each at once and never as a draft.
+const FINISHED_TAKES = "messages, notes and a change of project";
+const finished = () => S.rv.review.state !== "open";
+const modeNow = () => (finished() ? "direct" : S.mode);
+const threadById = (id) => S.rv.threads.find((t) => t.id === id);
+const draftById = (id) => S.rv.drafts.find((d) => d.id === id);
+const draftsOn = (tid, kinds) => S.rv.drafts.filter((d) => d.thread === tid && kinds.includes(d.kind));
+const openThreads = () => S.rv.threads.filter((t) => t.id !== CONVERSATION && t.state === "open");
+const firstEvent = (t) => t.events[0] || {};
+const messagesOf = (t) => t.events.filter((e) => e.type === "message");
+
+function textOf(place, side) {
+  if (place == null) return S.rv.description;
+  const f = fileOf(place);
+  if (!f) return null;
+  return side === "old" ? f.oldText : f.newText;
+}
+
+const composersOf = (kind, match) => Array.from(S.comp.values()).filter((c) => c.kind === kind && match(c));
+
+function andList(items) {
+  return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
+function toggle(set, key) {
+  if (set.has(key)) set.delete(key);
+  else set.add(key);
+}

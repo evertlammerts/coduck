@@ -11,9 +11,9 @@ E = "plan/e.epic.md"
 
 
 @pytest.fixture
-def run(repo, redline, server, note):
-    """Runs a function of the page's RedlineTasks, as T, on arguments, in a page of a review."""
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def run(repo, coduck, server, note):
+    """Runs a function of the page's CoDuckTasks, as T, on arguments, in a page of a review."""
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     with sync_playwright() as p:
         browser = p.chromium.launch()
         try:
@@ -21,8 +21,8 @@ def run(repo, redline, server, note):
             errors: list[str] = []
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.goto(server.url(f"/r/{repo.name}/1"))
-            page.wait_for_function("() => window.RedlineTasks")
-            yield lambda body, *args: page.evaluate(f"(args) => {{ const T = window.RedlineTasks; const epic = (text) => T.readEpic(new Map([['{E}', text]]), '{E}'); {body} }}", list(args))
+            page.wait_for_function("() => window.CoDuckTasks")
+            yield lambda body, *args: page.evaluate(f"(args) => {{ const T = window.CoDuckTasks; const epic = (text) => T.readEpic(new Map([['{E}', text]]), '{E}'); {body} }}", list(args))
             assert errors == []
         finally:
             browser.close()
@@ -147,7 +147,7 @@ def test_a_field_change_rewrites_only_its_lines(run):
     odd = f"{F}\nstate: todo\nwaits-for:\n  - \" a.task.md\"\n  - '\"b\".task.md'\n  - \"'c'\"\n{F}\n"
     added = run("return T.changeList(args[0], 'waits-for', 'd.task.md', true);", odd)
     assert added == odd.replace("  - \"'c'\"\n", "  - \"'c'\"\n  - d.task.md\n")
-    assert run("const h = window.Redline.parseHeader(args[0]); return [h.ok, h.fields[1].items];", added) == [True, [" a.task.md", '"b".task.md', "'c'", "d.task.md"]]
+    assert run("const h = window.CoDuck.parseHeader(args[0]); return [h.ok, h.fields[1].items];", added) == [True, [" a.task.md", '"b".task.md', "'c'", "d.task.md"]]
     assert run("return T.changeList(args[0], 'waits-for', ' a.task.md', false);", added) == added.replace('  - " a.task.md"\n', "")
     assert run("return T.setValue(args[0], 'state', 'paused');", f"{F}\nstate: todo\n\n{F}\n") is None
 
@@ -190,12 +190,12 @@ def test_boxes_and_titles_are_read_as_markdown_reads_them(run):
     assert run(read, head + "## Only a second level\n") == ["t", {"total": 0, "done": 0}]
     no_boxes = "- \\[ ] escaped\n- &#91; ] an entity\n- [x]no space\n- [x] a box\n"
     assert run(read, head + no_boxes)[1] == {"total": 1, "done": 1}
-    shown = run("const el = window.Redline.renderMarkdown(args[0], 't.task.md'); return [el.querySelectorAll('[data-rl=checkbox]').length, el.querySelector('[data-rl=checkbox]').dataset.line];", head + no_boxes)
+    shown = run("const el = window.CoDuck.renderMarkdown(args[0], 't.task.md'); return [el.querySelectorAll('[data-cd=checkbox]').length, el.querySelector('[data-cd=checkbox]').dataset.line];", head + no_boxes)
     assert shown == [1, "8"]
 
 
 def test_a_header_renders_as_the_readers_read_it(run):
-    show = "const el = window.Redline.renderMarkdown(args[0], args[1]); return [el.querySelectorAll('[data-rl=header]').length, el.querySelectorAll('[data-rl=header-problem]').length, el.querySelectorAll('hr').length];"
+    show = "const el = window.CoDuck.renderMarkdown(args[0], args[1]); return [el.querySelectorAll('[data-cd=header]').length, el.querySelectorAll('[data-cd=header-problem]').length, el.querySelectorAll('hr').length];"
     closed_by_windows = f"{F}\nstate: todo\n{F}\r\n\n# T\n"
     all_windows = f"{F}\r\nstate: todo\r\n{F}\r\n\r\n# T\r\n"
 
@@ -204,9 +204,9 @@ def test_a_header_renders_as_the_readers_read_it(run):
     assert run(show, all_windows, "t.task.md") == [0, 1, 0]
     assert run(show, all_windows, "notes.md")[:2] == [0, 0]
     assert run(show, f"{F}\nstate: todo\n\n# T\n", "t.task.md") == [0, 1, 0]
-    assert run("return [window.Redline.parseHeader(args[0]).unclosed, window.Redline.parseHeader(args[1]).crlf];", closed_by_windows, all_windows) == [True, True]
+    assert run("return [window.CoDuck.parseHeader(args[0]).unclosed, window.CoDuck.parseHeader(args[1]).crlf];", closed_by_windows, all_windows) == [True, True]
     a_return_inside = f"{F}\nstate: todo\nnote: a\r\r- [ ] in the header\n{F}\n\n- [ ] in the text\n"
-    boxes = "const el = window.Redline.renderMarkdown(args[0], 't.task.md'); return [el.querySelectorAll('[data-rl=header] tr').length, el.querySelectorAll('[data-rl=checkbox]').length, T.readTask(new Map([['t.task.md', args[0]]]), 't.task.md').boxes.total];"
+    boxes = "const el = window.CoDuck.renderMarkdown(args[0], 't.task.md'); return [el.querySelectorAll('[data-cd=header] tr').length, el.querySelectorAll('[data-cd=checkbox]').length, T.readTask(new Map([['t.task.md', args[0]]]), 't.task.md').boxes.total];"
     assert run(boxes, a_return_inside) == [2, 1, 1]
 
 

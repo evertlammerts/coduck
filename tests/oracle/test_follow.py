@@ -63,10 +63,10 @@ MALFORMED = {
 }
 
 
-def test_the_place_of_an_anchor_is_read_without_writing(repo, redline, server, note, isolated):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_the_place_of_an_anchor_is_read_without_writing(repo, coduck, server, note, isolated):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     first = g.head(repo.worktree)
-    written_on = g.commit_of(repo.root, "refs/redline/1")
+    written_on = g.commit_of(repo.root, "refs/coduck/1")
     merge_base = g.merge_base(repo.root, "main", "feature")
     removed = g.line_number(g.DOC, REMOVED)
     fourth = g.line_number(g.DESCRIPTION, FOURTH)
@@ -87,14 +87,14 @@ def test_the_place_of_an_anchor_is_read_without_writing(repo, redline, server, n
         {"doc.md": rewritten(g.DOC_ON_BRANCH, ABOVE, SPLIT), "notes.txt": g.NOTES, "calc.py": None},
         "Add a version line, split a sentence, drop delta and the calculator",
     )
-    redline.ok(repo.worktree, "describe", note(rewritten(g.DESCRIPTION, (f"# {g.TITLE}\n", f"# {g.TITLE}\n\nA first paragraph.\n"), ("a fourth item.", "a fifth item."))))
+    coduck.ok(repo.worktree, "describe", note(rewritten(g.DESCRIPTION, (f"# {g.TITLE}\n", f"# {g.TITLE}\n\nA first paragraph.\n"), ("a fourth item.", "a fifth item."))))
     gone = g.commit_files(repo.worktree, {"extra.txt": "one\n"}, "Add a file")
     g.replace_last_commit(repo.worktree, {"extra.txt": "two\n"}, "Add a file")
     g.prune_unreachable(repo.root)
     assert not g.has_object(repo.root, gone)
     elsewhere = g.commit_on_main(repo, {"elsewhere.txt": "elsewhere\n"}, "Add a file on main only")
     head = g.head(repo.worktree)
-    version = g.commit_of(repo.root, "refs/redline/1")
+    version = g.commit_of(repo.root, "refs/coduck/1")
     now = state_of(server, repo)
     assert now == {"head": head, "mergeBase": merge_base, "version": version}
     anchors |= {
@@ -150,10 +150,10 @@ def test_the_place_of_an_anchor_is_read_without_writing(repo, redline, server, n
     assert (g.refs(repo.root), state_files(isolated)) == (refs_before, state_before)
 
 
-def test_a_drafted_thread_has_a_place(repo, redline, server, note):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_a_drafted_thread_has_a_place(repo, coduck, server, note):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     first = g.head(repo.worktree)
-    written_on = g.commit_of(repo.root, "refs/redline/1")
+    written_on = g.commit_of(repo.root, "refs/coduck/1")
     fourth = g.line_number(g.DESCRIPTION, FOURTH)
     drafted = {
         "moved": Server.anchor("doc.md", "new", TROUBLESHOOTING, first),
@@ -163,7 +163,7 @@ def test_a_drafted_thread_has_a_place(repo, redline, server, note):
     }
     ids = {name: server.act_ok(repo.name, 1, "scratch", "thread", anchor=anchor, body=f"Drafted {name}.").json["id"] for name, anchor in drafted.items()}
     g.commit_files(repo.worktree, {"doc.md": rewritten(g.DOC_ON_BRANCH, ABOVE, SPLIT), "calc.py": None}, "Add a version line, split a sentence and drop the calculator")
-    redline.ok(repo.worktree, "describe", note(rewritten(g.DESCRIPTION, (f"# {g.TITLE}\n", f"# {g.TITLE}\n\nA first paragraph.\n"), ("a fourth item.", "a fifth item."))))
+    coduck.ok(repo.worktree, "describe", note(rewritten(g.DESCRIPTION, (f"# {g.TITLE}\n", f"# {g.TITLE}\n\nA first paragraph.\n"), ("a fourth item.", "a fifth item."))))
 
     drafts = {d["id"]: d for d in server.drafts(repo.name, 1)}
 

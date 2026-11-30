@@ -1,5 +1,5 @@
 """Rules 35 and 56 in the page: Done, which takes no note, and the list's section of finished reviews, driven through
-the page's data-rl test hooks."""
+the page's data-cd test hooks."""
 
 import time
 from datetime import UTC, datetime
@@ -32,17 +32,17 @@ def page():
 
 
 def section(page, name: str):
-    return page.locator(f"[data-rl=section][data-section={name}]")
+    return page.locator(f"[data-cd=section][data-section={name}]")
 
 
 def row(page, review: str):
-    return page.locator(f'[data-rl=row][data-review="{review}"]')
+    return page.locator(f'[data-cd=row][data-review="{review}"]')
 
 
 def expect_rows(scope, expected: list[str]) -> None:
     """Waits until the scope shows a row for exactly the reviews expected, in their order."""
     deadline = time.monotonic() + 10
-    while (found := scope.locator("[data-rl=row]").evaluate_all(REVIEWS)) != expected:
+    while (found := scope.locator("[data-cd=row]").evaluate_all(REVIEWS)) != expected:
         if time.monotonic() > deadline:
             raise AssertionError(f"the rows are {found}, not {expected}")
         time.sleep(0.1)
@@ -54,16 +54,16 @@ def finished_at(repo, number: int, when: int) -> None:
     g.rewrite_review(repo.root, number, g.read_review(repo.root, number).review | {"finished": stamp})
 
 
-def test_page_marks_a_review_done(repo, redline, server, note, page):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_page_marks_a_review_done(repo, coduck, server, note, page):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     server.act_ok(repo.name, 1, "direct", "edit", path="notes.txt", commit=g.head(repo.worktree), text=g.NOTES_ON_BRANCH + "epsilon\n")
     draft = server.act_ok(repo.name, 1, "scratch", "reply", thread="conversation", body="Not posted yet.").json["id"]
     page.goto(server.url(f"/r/{repo.name}/1"))
-    done = page.locator("[data-rl=done]")
+    done = page.locator("[data-cd=done]")
 
-    expect(page.locator("[data-rl=merge], [data-rl=close]")).to_have_count(0)
+    expect(page.locator("[data-cd=merge], [data-cd=close]")).to_have_count(0)
     expect(done).to_be_disabled()
-    expect(page.locator("[data-rl=finish-held]")).to_contain_text("Post or drop your 1 draft first")
+    expect(page.locator("[data-cd=finish-held]")).to_contain_text("Post or drop your 1 draft first")
 
     page.locator(f'[data-act=draft-delete][data-id="{draft}"]').click()
 
@@ -71,26 +71,26 @@ def test_page_marks_a_review_done(repo, redline, server, note, page):
 
     done.click()
 
-    expect(page.locator("[data-rl=done-pending]")).to_contain_text("1 pending edit")
-    expect(page.locator("[data-rl=done-pending]")).to_contain_text("never be taken in")
+    expect(page.locator("[data-cd=done-pending]")).to_contain_text("1 pending edit")
+    expect(page.locator("[data-cd=done-pending]")).to_contain_text("never be taken in")
     expect(page.locator("[role=dialog] input, [role=dialog] textarea")).to_have_count(0)
 
-    page.locator("[data-rl=done-confirm]").click()
+    page.locator("[data-cd=done-confirm]").click()
 
     expect(page.locator(".prhead .state")).to_have_text("Done")
-    expect(page.locator("[data-rl=finished]")).to_contain_text("messages post at once")
+    expect(page.locator("[data-cd=finished]")).to_contain_text("messages post at once")
     expect(done).to_have_count(0)
     review = g.read_review(repo.root, 1)
     assert (review.review["state"], "note" in review.review) == ("done", False)
     assert [e["state"] for e in review.edits.values()] == ["pending"]
 
 
-def test_list_shows_done_reviews_in_their_section(repo, redline, server, note, page):
+def test_list_shows_done_reviews_in_their_section(repo, coduck, server, note, page):
     now = int(time.time())
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     for name in ("second", "third", "fourth", "fifth", "sixth"):
         path = g.branch_worktree(repo, name, {f"{name}.txt": f"{name}\n"}, f"Add {name}")
-        redline.ok(path, "open", note(f"# Add {name}\n"))
+        coduck.ok(path, "open", note(f"# Add {name}\n"))
     start = g.commit_of(repo.root, "main")
     server.done(repo.name, 2).expect_ok()
     server.done(repo.name, 3).expect_ok()
@@ -104,14 +104,14 @@ def test_list_shows_done_reviews_in_their_section(repo, redline, server, note, p
     page.goto(server.url("/"))
 
     expect_rows(done, ["demo/2", "demo/3", "demo/4", "demo/5"])
-    assert page.locator("[data-rl=section]").evaluate_all("(found) => found.map((s) => s.dataset.section)") == ["open", "ready", "done"]
+    assert page.locator("[data-cd=section]").evaluate_all("(found) => found.map((s) => s.dataset.section)") == ["open", "ready", "done"]
     expect(done.locator("h2")).to_contain_text("Done")
     expect(row(page, "demo/2")).to_contain_text("Done")
     expect(row(page, "demo/3")).to_contain_text("Done")
     expect(row(page, "demo/4")).to_contain_text("Merged")
     expect(row(page, "demo/5")).to_contain_text("Closed")
 
-    page.locator("[data-rl=done-window] [data-window='30']").click()
+    page.locator("[data-cd=done-window] [data-window='30']").click()
 
     expect_rows(done, ["demo/2", "demo/3", "demo/4", "demo/5", "demo/6"])
     assert parse_qs(urlsplit(page.url).query)["done"] == ["30"]
@@ -123,8 +123,8 @@ def test_list_shows_done_reviews_in_their_section(repo, redline, server, note, p
     page.goto(server.url(f"/r/{repo.name}/4"))
 
     expect(page.locator(".prhead .state")).to_have_text("Merged")
-    expect(page.locator("[data-rl=finish]")).to_contain_text("Merged")
-    expect(page.locator("[data-rl=done]")).to_have_count(0)
+    expect(page.locator("[data-cd=finish]")).to_contain_text("Merged")
+    expect(page.locator("[data-cd=done]")).to_have_count(0)
 
 
 class Held:
@@ -151,21 +151,21 @@ def pumped(page, check, timeout: float = 10) -> None:
         page.wait_for_timeout(100)
 
 
-def test_done_waits_for_a_save_on_its_way_and_asks_again(repo, redline, server, note, page):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_done_waits_for_a_save_on_its_way_and_asks_again(repo, coduck, server, note, page):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     tid = server.new_thread(repo.name, 1, path="doc.md", side="new", lines=(21, 22), commit=g.head(repo.worktree), body="```suggestion\nIt fails loudly.\n```")
     page.goto(server.url(f"/r/{repo.name}/1"))
-    page.locator("[data-rl=mode] [data-mode=direct]").click()
-    page.locator("[data-rl=tab][data-tab=files]").click()
+    page.locator("[data-cd=mode] [data-mode=direct]").click()
+    page.locator("[data-cd=tab][data-tab=files]").click()
     held = Held(page, "**/actions")
-    page.locator(f'[data-rl=thread][data-thread="{tid}"] [data-rl=apply]').click()
+    page.locator(f'[data-cd=thread][data-thread="{tid}"] [data-cd=apply]').click()
     pumped(page, lambda: held.routes)
-    page.locator("[data-rl=tab][data-tab=overview]").click()
-    page.locator("[data-rl=done]").click()
+    page.locator("[data-cd=tab][data-tab=overview]").click()
+    page.locator("[data-cd=done]").click()
 
-    expect(page.locator("[data-rl=done-pending]")).to_have_count(0)
+    expect(page.locator("[data-cd=done-pending]")).to_have_count(0)
 
-    page.locator("[data-rl=done-confirm]").click()
+    page.locator("[data-cd=done-confirm]").click()
     page.wait_for_timeout(1000)
 
     assert g.read_review(repo.root, 1).review["state"] == "open"
@@ -183,38 +183,38 @@ def test_done_waits_for_a_save_on_its_way_and_asks_again(repo, redline, server, 
     held.armed = False
     held.routes[0].continue_()
 
-    expect(page.locator("[data-rl=done-pending]")).to_contain_text("1 pending edit")
+    expect(page.locator("[data-cd=done-pending]")).to_contain_text("1 pending edit")
     assert refused
-    expect(page.locator("[data-rl=done-error]")).to_contain_text("changed")
+    expect(page.locator("[data-cd=done-error]")).to_contain_text("changed")
     review = g.read_review(repo.root, 1)
     assert (review.review["state"], [e["state"] for e in review.edits.values()]) == ("open", ["pending"])
 
-    page.locator("[data-rl=done-confirm]").click()
+    page.locator("[data-cd=done-confirm]").click()
 
     expect(page.locator(".prhead .state")).to_have_text("Done")
 
 
-def test_the_done_dialog_says_when_the_review_is_finished_elsewhere(repo, redline, server, note, page):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_the_done_dialog_says_when_the_review_is_finished_elsewhere(repo, coduck, server, note, page):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     page.goto(server.url(f"/r/{repo.name}/1"))
-    page.locator("[data-rl=done]").click()
+    page.locator("[data-cd=done]").click()
 
     server.done(repo.name, 1).expect_ok()
 
-    expect(page.locator("[data-rl=done-finished]")).to_be_visible()
-    expect(page.locator("[data-rl=done-confirm]")).to_be_disabled()
+    expect(page.locator("[data-cd=done-finished]")).to_be_visible()
+    expect(page.locator("[data-cd=done-confirm]")).to_be_disabled()
     assert g.read_review(repo.root, 1).review["state"] == "done"
 
 
-def test_a_done_or_a_change_of_base_refused_after_its_dialog_closed_says_why(repo, redline, server, note, page):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_a_done_or_a_change_of_base_refused_after_its_dialog_closed_says_why(repo, coduck, server, note, page):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     g.create_branch(repo.root, "stable", "main")
     page.goto(server.url(f"/r/{repo.name}/1"))
     toast = page.locator("#toast")
 
     for path, opening, field, value, confirm in (
-        ("**/done", "[data-rl=done]", None, None, "[data-rl=done-confirm]"),
-        ("**/base", "[data-rl=change-base]", "[data-rl=base-input]", "stable", "[data-rl=base-confirm]"),
+        ("**/done", "[data-cd=done]", None, None, "[data-cd=done-confirm]"),
+        ("**/base", "[data-cd=change-base]", "[data-cd=base-input]", "stable", "[data-cd=base-confirm]"),
     ):
         held = Held(page, path)
         page.locator(opening).click()
@@ -235,8 +235,8 @@ def test_a_done_or_a_change_of_base_refused_after_its_dialog_closed_says_why(rep
     assert (record["state"], record["base"]) == ("open", "refs/heads/main")
 
 
-def test_a_done_whose_refresh_fails_shows_the_review_finished_and_says_so(repo, redline, server, note, page):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_a_done_whose_refresh_fails_shows_the_review_finished_and_says_so(repo, coduck, server, note, page):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     answered: list[bool] = []
     refused: list[str] = []
 
@@ -255,19 +255,19 @@ def test_a_done_whose_refresh_fails_shows_the_review_finished_and_says_so(repo, 
     page.goto(server.url(f"/r/{repo.name}/1"))
     page.route("**/done", done_lands)
     page.route(f"**/api/reviews/{repo.name}/1/version", refreshes_fail_after_it)
-    page.locator("[data-rl=done]").click()
-    page.locator("[data-rl=done-confirm]").click()
+    page.locator("[data-cd=done]").click()
+    page.locator("[data-cd=done-confirm]").click()
 
     expect(page.locator("#toast")).to_contain_text("could not refresh: down for a moment")
     expect(page.locator(".prhead .state")).to_have_text("Done")
-    expect(page.locator("[data-rl=done], [data-rl=post-all], [data-rl=mode], [data-rl=edit-description]")).to_have_count(0)
+    expect(page.locator("[data-cd=done], [data-cd=post-all], [data-cd=mode], [data-cd=edit-description]")).to_have_count(0)
     pumped(page, lambda: len(refused) >= 2)
     expect(page.locator(".prhead .state")).to_have_text("Done")
     assert g.read_review(repo.root, 1).review["state"] == "done"
 
 
-def test_the_page_takes_the_review_as_done_the_moment_done_lands(repo, redline, server, note, page):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_the_page_takes_the_review_as_done_the_moment_done_lands(repo, coduck, server, note, page):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     sent: list[str] = []
     refreshes: list = []
 
@@ -285,11 +285,11 @@ def test_the_page_takes_the_review_as_done_the_moment_done_lands(repo, redline, 
     page.goto(server.url(f"/r/{repo.name}/1"))
     page.route("**/done", done_lands)
     page.route(f"**/api/reviews/{repo.name}/1/version", refresh_held_after_it)
-    page.locator("[data-rl=done]").click()
-    page.locator("[data-rl=done-confirm]").click()
+    page.locator("[data-cd=done]").click()
+    page.locator("[data-cd=done-confirm]").click()
     pumped(page, lambda: refreshes)
 
-    expect(page.locator("[data-rl=done], [data-rl=done-confirm], [data-rl=post-all]")).to_have_count(0)
+    expect(page.locator("[data-cd=done], [data-cd=done-confirm], [data-cd=post-all]")).to_have_count(0)
     expect(page.locator(".prhead .state")).to_have_text("Done")
 
     refreshes[0].continue_()
@@ -300,30 +300,30 @@ def test_the_page_takes_the_review_as_done_the_moment_done_lands(repo, redline, 
     assert g.read_review(repo.root, 1).review["state"] == "done"
 
 
-def test_post_all_and_change_base_dialogs_take_nothing_once_the_review_is_finished(repo, redline, server, note, page):
+def test_post_all_and_change_base_dialogs_take_nothing_once_the_review_is_finished(repo, coduck, server, note, page):
     second = g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add second")
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    redline.ok(second, "open", note("# Add second\n"))
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    coduck.ok(second, "open", note("# Add second\n"))
     g.create_branch(repo.root, "stable", "main")
     page.goto(server.url(f"/r/{repo.name}/1"))
-    page.locator("[data-rl=post-all]").click()
+    page.locator("[data-cd=post-all]").click()
     page.locator('textarea[data-key="summary"]').fill("A summary kept to be copied.")
-    page.locator("[data-rl=verdict][data-verdict=approve]").click()
+    page.locator("[data-cd=verdict][data-verdict=approve]").click()
 
     server.done(repo.name, 1).expect_ok()
 
-    expect(page.locator("[data-rl=post-finished]")).to_be_visible()
-    expect(page.locator("[data-rl=post-confirm]")).to_be_disabled()
+    expect(page.locator("[data-cd=post-finished]")).to_be_visible()
+    expect(page.locator("[data-cd=post-confirm]")).to_be_disabled()
     expect(page.locator('textarea[data-key="summary"]')).to_have_value("A summary kept to be copied.")
 
     page.goto(server.url(f"/r/{repo.name}/2"))
-    page.locator("[data-rl=change-base]").click()
-    page.locator("[data-rl=base-input]").fill("stable")
+    page.locator("[data-cd=change-base]").click()
+    page.locator("[data-cd=base-input]").fill("stable")
 
     server.done(repo.name, 2).expect_ok()
 
-    expect(page.locator("[data-rl=base-finished]")).to_be_visible()
-    expect(page.locator("[data-rl=base-confirm]")).to_be_disabled()
-    expect(page.locator("[data-rl=base-input]")).to_have_value("stable")
+    expect(page.locator("[data-cd=base-finished]")).to_be_visible()
+    expect(page.locator("[data-cd=base-confirm]")).to_be_disabled()
+    expect(page.locator("[data-cd=base-input]")).to_have_value("stable")
     assert [g.read_review(repo.root, n).review["state"] for n in (1, 2)] == ["done", "done"]
     assert "conversation" not in g.read_review(repo.root, 1).threads

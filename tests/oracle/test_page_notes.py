@@ -1,6 +1,6 @@
 """Rule 56 in the page: the notes beside the description, the dialog that adds and changes one, removing one, the fold
 of a long note, the newest note on the list's row with the links of its Markdown, and a note written at once in
-scratch mode, driven through the page's data-rl test hooks."""
+scratch mode, driven through the page's data-cd test hooks."""
 
 import json
 import re
@@ -57,11 +57,11 @@ def pumped(page, check, timeout: float = 10) -> None:
 
 
 def row(page, review: str):
-    return page.locator(f'[data-rl=row][data-review="{review}"]')
+    return page.locator(f'[data-cd=row][data-review="{review}"]')
 
 
 def card(page, nid: str):
-    return page.locator(f'[data-rl=note][data-note="{nid}"]')
+    return page.locator(f'[data-cd=note][data-note="{nid}"]')
 
 
 def stored(repo, number: int = 1) -> dict[str, dict]:
@@ -73,8 +73,8 @@ def add_note(server, repo, text: str, number: int = 1) -> str:
     return server.post(f"/api/reviews/{repo.name}/{number}/notes", {"text": text}).expect_ok().json["note"]
 
 
-def agent_note(redline, repo, note, text: str) -> str:
-    return redline.ok(repo.worktree, "-n", SESSION, "note", note(text)).out.split()[2]
+def agent_note(coduck, repo, note, text: str) -> str:
+    return coduck.ok(repo.worktree, "-n", SESSION, "note", note(text)).out.split()[2]
 
 
 def nowhere_else(page, server) -> None:
@@ -91,49 +91,49 @@ def opened_by(page, link) -> str:
     return opened.value.url
 
 
-def test_page_shows_notes_beside_the_description(repo, redline, server, note, page):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    notes = page.locator("[data-rl=notes]")
+def test_page_shows_notes_beside_the_description(repo, coduck, server, note, page):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    notes = page.locator("[data-cd=notes]")
     page.goto(server.url(f"/r/{repo.name}/1"))
 
     expect(notes).to_contain_text("None yet")
-    expect(notes.locator("[data-rl=note]")).to_have_count(0)
+    expect(notes.locator("[data-cd=note]")).to_have_count(0)
 
-    first = agent_note(redline, repo, note, PULL_REQUEST)
-    g.wait_past(g.committer_time(repo.root, "refs/redline/1"))
+    first = agent_note(coduck, repo, note, PULL_REQUEST)
+    g.wait_past(g.committer_time(repo.root, "refs/coduck/1"))
     marked = """<b>"Tom & Jerry's"</b> **landed** in owner/demo#8"""
     second = add_note(server, repo, marked)
     server.put(f"/api/reviews/{repo.name}/1/notes/{first}", {"text": PULL_REQUEST + "\n\nIt is merged."}).expect_ok()
 
-    expect(notes.locator("[data-rl=note]")).to_have_count(2)
-    assert notes.locator("[data-rl=note]").evaluate_all("(found) => found.map((c) => c.dataset.note)") == [first, second]
+    expect(notes.locator("[data-cd=note]")).to_have_count(2)
+    assert notes.locator("[data-cd=note]").evaluate_all("(found) => found.map((c) => c.dataset.note)") == [first, second]
     expect(notes).to_contain_text("Nobody answers a note")
     assert page.evaluate(FOLLOWS, [notes.element_handle(), page.locator(".ov-side [data-act=open-post]").element_handle()])
     assert card(page, first).locator(".nt-body a").evaluate_all(LINKS) == EXPECTED_LINKS
     expect(card(page, first)).to_contain_text("It is merged.")
-    expect(card(page, first).locator("[data-rl=note-by]")).to_contain_text(f"{REVIEWER}, changed")
-    expect(card(page, second).locator("[data-rl=note-by]")).to_contain_text(REVIEWER)
-    expect(card(page, second).locator("[data-rl=note-by]")).not_to_contain_text("changed")
+    expect(card(page, first).locator("[data-cd=note-by]")).to_contain_text(f"{REVIEWER}, changed")
+    expect(card(page, second).locator("[data-cd=note-by]")).to_contain_text(REVIEWER)
+    expect(card(page, second).locator("[data-cd=note-by]")).not_to_contain_text("changed")
     expect(card(page, second).locator(".nt-body")).to_contain_text("""<b>"Tom & Jerry's"</b> landed in owner/demo#8""")
     expect(card(page, second).locator(".nt-body b")).to_have_count(0)
     expect(card(page, second).locator(".nt-body strong")).to_have_text("landed")
-    expect(page.locator("[data-rl=note] [data-act=reply], [data-rl=note] [data-act=resolve], [data-rl=note] .av")).to_have_count(0)
+    expect(page.locator("[data-cd=note] [data-act=reply], [data-cd=note] [data-act=resolve], [data-cd=note] .av")).to_have_count(0)
 
-    page.locator("[data-rl=tab][data-tab=files]").click()
+    page.locator("[data-cd=tab][data-tab=files]").click()
 
-    expect(page.locator("[data-rl=file]").first).to_be_visible()
-    expect(page.locator("[data-rl=notes], [data-rl=note]")).to_have_count(0)
+    expect(page.locator("[data-cd=file]").first).to_be_visible()
+    expect(page.locator("[data-cd=notes], [data-cd=note]")).to_have_count(0)
 
 
-def test_reviewer_adds_changes_and_removes_a_note(repo, redline, server, note, page):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    theirs = agent_note(redline, repo, note, WAITS)
-    editor = page.locator("[data-rl=note-editor]")
-    text = editor.locator("[data-rl=note-text]")
-    save = editor.locator("[data-rl=note-save]")
+def test_reviewer_adds_changes_and_removes_a_note(repo, coduck, server, note, page):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    theirs = agent_note(coduck, repo, note, WAITS)
+    editor = page.locator("[data-cd=note-editor]")
+    text = editor.locator("[data-cd=note-text]")
+    save = editor.locator("[data-cd=note-save]")
     page.goto(server.url(f"/r/{repo.name}/1"))
 
-    page.locator("[data-rl=note-add]").click()
+    page.locator("[data-cd=note-add]").click()
 
     expect(editor).to_be_visible()
     expect(text).to_be_focused()
@@ -142,12 +142,12 @@ def test_reviewer_adds_changes_and_removes_a_note(repo, redline, server, note, p
     text.fill("x" * 10_001)
     save.click()
 
-    expect(editor.locator("[data-rl=note-error]")).to_contain_text("10000")
+    expect(editor.locator("[data-cd=note-error]")).to_contain_text("10000")
     expect(text).to_have_value("x" * 10_001)
 
     text.fill(PULL_REQUEST)
 
-    assert editor.locator("[data-rl=note-preview] a").evaluate_all(LINKS) == EXPECTED_LINKS
+    assert editor.locator("[data-cd=note-preview] a").evaluate_all(LINKS) == EXPECTED_LINKS
     expect(save).to_have_text("Save note")
 
     save.click()
@@ -157,7 +157,7 @@ def test_reviewer_adds_changes_and_removes_a_note(repo, redline, server, note, p
     assert {k: v for k, v in stored(repo)[mine].items() if k != "at"} == {"author": REVIEWER, "role": "reviewer", "text": PULL_REQUEST, "seq": 2}
     expect(card(page, mine)).to_contain_text("owner/demo#7")
 
-    card(page, theirs).locator("[data-rl=note-edit]").click()
+    card(page, theirs).locator("[data-cd=note-edit]").click()
 
     expect(text).to_have_value(WAITS)
 
@@ -168,22 +168,22 @@ def test_reviewer_adds_changes_and_removes_a_note(repo, redline, server, note, p
     changed = stored(repo)[theirs]
     assert (changed["author"], changed["changedBy"], changed["changedRole"], changed["text"]) == (SESSION, REVIEWER, "reviewer", WAITS + " It landed.")
 
-    card(page, mine).locator("[data-rl=note-remove]").click()
+    card(page, mine).locator("[data-cd=note-remove]").click()
 
     expect(card(page, mine)).to_contain_text("Remove the note for both sides?")
 
-    card(page, mine).locator("[data-rl=note-remove-keep]").click()
+    card(page, mine).locator("[data-cd=note-remove-keep]").click()
 
-    expect(card(page, mine).locator("[data-rl=note-remove-confirm]")).to_have_count(0)
+    expect(card(page, mine).locator("[data-cd=note-remove-confirm]")).to_have_count(0)
     assert mine in stored(repo)
 
-    card(page, mine).locator("[data-rl=note-remove]").click()
-    card(page, mine).locator("[data-rl=note-remove-confirm]").click()
+    card(page, mine).locator("[data-cd=note-remove]").click()
+    card(page, mine).locator("[data-cd=note-remove-confirm]").click()
 
     expect(card(page, mine)).to_have_count(0)
     assert list(stored(repo)) == [theirs]
 
-    page.locator("[data-rl=note-add]").click()
+    page.locator("[data-cd=note-add]").click()
     text.fill("Typed and dropped.")
     page.keyboard.press("Escape")
 
@@ -191,17 +191,17 @@ def test_reviewer_adds_changes_and_removes_a_note(repo, redline, server, note, p
     assert list(stored(repo)) == [theirs]
 
 
-def test_a_long_note_folds(repo, redline, server, note, page):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_a_long_note_folds(repo, coduck, server, note, page):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     long = add_note(server, repo, "\n\n".join(f"Paragraph {n} of a long note." for n in range(1, 21)))
     short = add_note(server, repo, WAITS)
     page.goto(server.url(f"/r/{repo.name}/1"))
     body = card(page, long).locator(".nt-body")
-    more = card(page, long).locator("[data-rl=note-more]")
+    more = card(page, long).locator("[data-cd=note-more]")
 
     expect(more).to_be_visible()
     expect(more).to_have_text("Show all")
-    expect(card(page, short).locator("[data-rl=note-more]")).to_be_hidden()
+    expect(card(page, short).locator("[data-cd=note-more]")).to_be_hidden()
     folded = body.bounding_box()["height"]
     assert folded < 200, folded
 
@@ -212,15 +212,15 @@ def test_a_long_note_folds(repo, redline, server, note, page):
     assert body.bounding_box()["height"] > 2 * folded
 
 
-def test_a_row_shows_the_newest_notes_first_line(repo, redline, server, note, page):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_a_row_shows_the_newest_notes_first_line(repo, coduck, server, note, page):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     second = g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add second")
-    redline.ok(second, "open", note("# Add second\n"))
-    older = agent_note(redline, repo, note, f"# {WAITS}\n\nA second paragraph.")
-    g.wait_past(g.committer_time(repo.root, "refs/redline/1"))
+    coduck.ok(second, "open", note("# Add second\n"))
+    older = agent_note(coduck, repo, note, f"# {WAITS}\n\nA second paragraph.")
+    g.wait_past(g.committer_time(repo.root, "refs/coduck/1"))
     add_note(server, repo, f"{PULL_REQUEST}\nAnd a second line.")
     nowhere_else(page, server)
-    line = row(page, "demo/1").locator("[data-rl=row-note]")
+    line = row(page, "demo/1").locator("[data-cd=row-note]")
 
     page.goto(server.url("/"))
 
@@ -228,12 +228,12 @@ def test_a_row_shows_the_newest_notes_first_line(repo, redline, server, note, pa
     expect(line).not_to_contain_text("And a second line.")
     expect(line).to_contain_text("1 more note")
     assert line.locator("a").evaluate_all(LINKS) == EXPECTED_LINKS
-    expect(row(page, "demo/2").locator("[data-rl=row-note]")).to_have_count(0)
+    expect(row(page, "demo/2").locator("[data-cd=row-note]")).to_have_count(0)
     assert opened_by(page, line.locator("a").first) == "https://github.com/owner/demo/issues/7"
     page.wait_for_timeout(500)
     assert page.url == server.url("/")
 
-    g.wait_past(g.committer_time(repo.root, "refs/redline/1"))
+    g.wait_past(g.committer_time(repo.root, "refs/coduck/1"))
     server.put(f"/api/reviews/{repo.name}/1/notes/{older}", {"text": f"# {WAITS} It landed.\n\nA second paragraph."}).expect_ok()
     page.reload()
 
@@ -242,42 +242,42 @@ def test_a_row_shows_the_newest_notes_first_line(repo, redline, server, note, pa
     expect(line).not_to_contain_text("A second paragraph.")
 
 
-def test_a_note_is_written_at_once_in_scratch_mode(repo, redline, server, note, page):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    editor = page.locator("[data-rl=note-editor]")
+def test_a_note_is_written_at_once_in_scratch_mode(repo, coduck, server, note, page):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    editor = page.locator("[data-cd=note-editor]")
     page.goto(server.url(f"/r/{repo.name}/1"))
-    expect(page.locator("[data-rl=mode] [data-mode=scratch]")).to_have_class(re.compile(r"\bon\b"))
-    before = g.commit_of(repo.root, "refs/redline/1")
+    expect(page.locator("[data-cd=mode] [data-mode=scratch]")).to_have_class(re.compile(r"\bon\b"))
+    before = g.commit_of(repo.root, "refs/coduck/1")
 
-    page.locator("[data-rl=note-add]").click()
-    editor.locator("[data-rl=note-text]").fill(WAITS)
-    editor.locator("[data-rl=note-save]").click()
+    page.locator("[data-cd=note-add]").click()
+    editor.locator("[data-cd=note-text]").fill(WAITS)
+    editor.locator("[data-cd=note-save]").click()
 
     nid = until(lambda: list(stored(repo)))[0]
-    assert g.commit_info(repo.root, "refs/redline/1").parents == [before]
+    assert g.commit_info(repo.root, "refs/coduck/1").parents == [before]
     assert server.drafts(repo.name, 1) == []
-    expect(page.locator("[data-rl=post-all] .post-n")).to_have_text("0")
+    expect(page.locator("[data-cd=post-all] .post-n")).to_have_text("0")
 
-    card(page, nid).locator("[data-rl=note-remove]").click()
-    card(page, nid).locator("[data-rl=note-remove-confirm]").click()
+    card(page, nid).locator("[data-cd=note-remove]").click()
+    card(page, nid).locator("[data-cd=note-remove-confirm]").click()
 
     until(lambda: stored(repo) == {})
     assert server.drafts(repo.name, 1) == []
 
     server.done(repo.name, 1).expect_ok()
     expect(page.locator(".prhead .state")).to_have_text("Done")
-    page.locator("[data-rl=note-add]").click()
-    editor.locator("[data-rl=note-text]").fill(PULL_REQUEST)
-    editor.locator("[data-rl=note-save]").click()
+    page.locator("[data-cd=note-add]").click()
+    editor.locator("[data-cd=note-text]").fill(PULL_REQUEST)
+    editor.locator("[data-cd=note-save]").click()
 
     until(lambda: [n["text"] for n in stored(repo).values()] == [PULL_REQUEST])
     assert g.read_review(repo.root, 1).review["state"] == "done"
 
 
-def test_a_rows_note_links_files_of_its_review_and_keeps_its_references(repo, redline, server, note, page):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_a_rows_note_links_files_of_its_review_and_keeps_its_references(repo, coduck, server, note, page):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     add_note(server, repo, "The [guide](doc.md) and the [PR][pr].\n\n[pr]: https://example.invalid/7\n")
-    line = row(page, "demo/1").locator("[data-rl=row-note]")
+    line = row(page, "demo/1").locator("[data-cd=row-note]")
 
     page.goto(server.url("/"))
 
@@ -287,23 +287,23 @@ def test_a_rows_note_links_files_of_its_review_and_keeps_its_references(repo, re
     line.locator("a", has_text="guide").click()
 
     expect(page).to_have_url(server.url("/r/demo/1/blob/doc.md"))
-    expect(page.locator("[data-rl=tab][data-tab=files]")).to_have_class(re.compile(r"\bon\b"))
-    expect(page.locator('[data-rl=file][data-path="doc.md"]')).to_have_count(1)
+    expect(page.locator("[data-cd=tab][data-tab=files]")).to_have_class(re.compile(r"\bon\b"))
+    expect(page.locator('[data-cd=file][data-path="doc.md"]')).to_have_count(1)
 
 
-def test_the_editor_keeps_its_controls_in_view_for_a_long_note(repo, redline, server, note, page):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_the_editor_keeps_its_controls_in_view_for_a_long_note(repo, coduck, server, note, page):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     long = "\n\n".join(f"Paragraph {n}." for n in range(1, 101))
     page.goto(server.url(f"/r/{repo.name}/1"))
-    page.locator("[data-rl=note-add]").click()
-    editor = page.locator("[data-rl=note-editor]")
+    page.locator("[data-cd=note-add]").click()
+    editor = page.locator("[data-cd=note-editor]")
 
-    editor.locator("[data-rl=note-text]").fill(long)
+    editor.locator("[data-cd=note-text]").fill(long)
 
-    expect(editor.locator("[data-rl=note-preview]")).to_contain_text("Paragraph 100.")
-    expect(editor.locator("[data-rl=note-save]")).to_be_in_viewport()
+    expect(editor.locator("[data-cd=note-preview]")).to_contain_text("Paragraph 100.")
+    expect(editor.locator("[data-cd=note-save]")).to_be_in_viewport()
 
-    editor.locator("[data-rl=note-save]").click()
+    editor.locator("[data-cd=note-save]").click()
 
     until(lambda: [n["text"] for n in stored(repo).values()] == [long])
 
@@ -318,12 +318,12 @@ def tall_png(width: int = 4, height: int = 600) -> bytes:
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
 
 
-def test_a_note_folds_once_its_image_has_loaded(repo, redline, server, note, page):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_a_note_folds_once_its_image_has_loaded(repo, coduck, server, note, page):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     nid = add_note(server, repo, "A tall picture:\n\n![tall](https://example.invalid/tall.png)\n")
     held: list = []
     page.route("https://example.invalid/tall.png", lambda route: held.append(route))
-    more = card(page, nid).locator("[data-rl=note-more]")
+    more = card(page, nid).locator("[data-cd=note-more]")
     page.goto(server.url(f"/r/{repo.name}/1"))
     expect(card(page, nid)).to_contain_text("A tall picture:")
     pumped(page, lambda: held)

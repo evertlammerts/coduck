@@ -18,11 +18,11 @@ def specs_url(repo, number: int = 1, sid: str | None = None) -> str:
 
 
 def version(repo, number: int = 1) -> str:
-    return g.commit_of(repo.root, f"refs/redline/{number}")
+    return g.commit_of(repo.root, f"refs/coduck/{number}")
 
 
 def acted(repo, number: int = 1) -> int:
-    return g.committer_time(repo.root, f"refs/redline/{number}")
+    return g.committer_time(repo.root, f"refs/coduck/{number}")
 
 
 def stored(repo, number: int = 1) -> dict[str, dict]:
@@ -40,8 +40,8 @@ def lines(items: list[str]) -> str:
     return "".join(f"{item}\n" for item in items)
 
 
-def test_a_specification_is_made_changed_and_removed(repo, redline, server, note):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_a_specification_is_made_changed_and_removed(repo, coduck, server, note):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     head, start = g.head(repo.worktree), g.merge_base(repo.root, "main", "feature")
     before = version(repo)
 
@@ -51,13 +51,13 @@ def test_a_specification_is_made_changed_and_removed(repo, redline, server, note
     sid = made.json["spec"]
     assert made.json == {"version": version(repo), "spec": sid}
     assert len(sid) == 8 and int(sid, 16) >= 0
-    commit = g.commit_info(repo.root, "refs/redline/1")
+    commit = g.commit_info(repo.root, "refs/coduck/1")
     assert (commit.parents, commit.author_name, commit.message) == ([before], REVIEWER, f"spec by {REVIEWER}\n\nHead: {head}\nMerge-Base: {start}\n" + lines(side_trailers("reviewer")))
-    assert g.changed_paths(repo.root, "refs/redline/1") == {f"specs/{sid}.json"}
+    assert g.changed_paths(repo.root, "refs/coduck/1") == {f"specs/{sid}.json"}
     record = stored(repo)[sid]
     assert {k: v for k, v in record.items() if k != "at"} == SPEC | {"author": REVIEWER, "role": "reviewer", "seq": 1}
     assert server.review(repo.name, 1)["specs"] == [{"id": sid} | record]
-    assert json.loads(redline.ok(repo.worktree, "show", "-j").out)["specs"] == [{"id": sid} | record]
+    assert json.loads(coduck.ok(repo.worktree, "show", "-j").out)["specs"] == [{"id": sid} | record]
 
     second = server.post(specs_url(repo), {"name": "plain 3.14", "python": "3.14", "requirements": []}).expect_ok().json["spec"]
     changed = server.put(specs_url(repo, sid=sid), CHANGED)
@@ -82,9 +82,9 @@ def test_a_specification_is_made_changed_and_removed(repo, redline, server, note
     assert removed.json == {"version": version(repo)}
     assert list(stored(repo)) == [second]
     assert [s["id"] for s in server.review(repo.name, 1)["specs"]] == [second]
-    history = g.history(repo.root, "refs/redline/1")
+    history = g.history(repo.root, "refs/coduck/1")
     assert [g.commit_info(repo.root, sha).message.split(" by ")[0] for sha in history[:4]] == ["spec"] * 4
-    refs = g.refs(repo.root, "refs/redline/")
+    refs = g.refs(repo.root, "refs/coduck/")
 
     gone = [
         server.delete(specs_url(repo, sid=sid)).status,
@@ -94,22 +94,22 @@ def test_a_specification_is_made_changed_and_removed(repo, redline, server, note
     ]
 
     assert gone == [404, 404, 404, 404]
-    assert g.refs(repo.root, "refs/redline/") == refs
+    assert g.refs(repo.root, "refs/coduck/") == refs
 
 
-def test_a_specification_changes_no_state_and_wakes_no_one(repo, redline, server, note):
+def test_a_specification_changes_no_state_and_wakes_no_one(repo, coduck, server, note):
     g.restamp(repo.worktree, int(time.time()) - HOUR)
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     approved = g.branch_worktree(repo, "approved", {"approved.txt": "approved\n"}, "Add approved")
     g.restamp(approved, int(time.time()) - HOUR)
-    redline.ok(approved, "open", note("# Add approved\n"))
+    coduck.ok(approved, "open", note("# Add approved\n"))
     server.post_all(repo.name, 2, "approve").expect_ok()
-    redline.ok(approved, "ready")
+    coduck.ok(approved, "ready")
     answered = g.branch_worktree(repo, "answered", {"answered.txt": "answered\n"}, "Add answered")
     g.restamp(answered, int(time.time()) - HOUR)
-    redline.ok(answered, "open", note("# Add answered\n"))
+    coduck.ok(answered, "open", note("# Add answered\n"))
     server.act_ok(repo.name, 3, "direct", "reply", thread="conversation", body="Why this file?")
-    redline.ok(answered, "reply", "conversation", note("It holds the answer."))
+    coduck.ok(answered, "reply", "conversation", note("It holds the answer."))
     numbers = (1, 2, 3)
     seen = {n: (version(repo, n), listed(server, repo, n)["head"]) for n in numbers}
 
@@ -118,7 +118,7 @@ def test_a_specification_changes_no_state_and_wakes_no_one(repo, redline, server
         return entry["status"], entry["new"], entry["activity"]
 
     before = {n: read(n) for n in numbers}
-    waiting = [redline.spawn(path, "wait", "-s", seen[n][0], "-t", "60") for n, path in zip(numbers, (repo.worktree, approved, answered), strict=True)]
+    waiting = [coduck.spawn(path, "wait", "-s", seen[n][0], "-t", "60") for n, path in zip(numbers, (repo.worktree, approved, answered), strict=True)]
     g.wait_past(max(acted(repo, n) for n in numbers))
 
     for n in numbers:
@@ -133,7 +133,7 @@ def test_a_specification_changes_no_state_and_wakes_no_one(repo, redline, server
     asleep = [w.poll() for w in waiting]
     for n in numbers:
         server.act_ok(repo.name, n, "direct", "reply", thread="conversation", body=f"Something new in review {n}.")
-    woke = [redline.finish(w, timeout=20) for w in waiting]
+    woke = [coduck.finish(w, timeout=20) for w in waiting]
 
     assert [b[:2] for b in before.values()] == [("needs-input", ["unreviewed"]), ("ready", ["ready"]), ("needs-input", ["messages"])]
     assert after == before
@@ -146,10 +146,10 @@ def test_a_specification_changes_no_state_and_wakes_no_one(repo, redline, server
     assert all(len(stored(repo, n)) == 1 for n in numbers)
 
 
-def test_a_specification_must_be_well_formed(repo, redline, server, note):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_a_specification_must_be_well_formed(repo, coduck, server, note):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     sid = server.post(specs_url(repo), SPEC).expect_ok().json["spec"]
-    refs = g.refs(repo.root, "refs/redline/")
+    refs = g.refs(repo.root, "refs/coduck/")
     bodies = [
         {},
         {k: v for k, v in SPEC.items() if k != "name"},
@@ -180,15 +180,15 @@ def test_a_specification_must_be_well_formed(repo, redline, server, note):
     changed = [server.put(specs_url(repo, sid=sid), body).status for body in bodies]
 
     assert made == changed == [400] * len(bodies)
-    assert g.refs(repo.root, "refs/redline/") == refs
+    assert g.refs(repo.root, "refs/coduck/") == refs
 
     longest = server.post(specs_url(repo), {"name": "x" * 64, "python": "3.12.11", "requirements": [f"package{n}" for n in range(50)]})
 
     assert longest.status == 200, longest.body
 
 
-def test_a_finished_review_takes_specifications(repo, redline, server, note):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_a_finished_review_takes_specifications(repo, coduck, server, note):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     server.done(repo.name, 1).expect_ok()
     record = g.read_review(repo.root, 1).review
 
@@ -203,17 +203,17 @@ def test_a_finished_review_takes_specifications(repo, redline, server, note):
     assert stored(repo) == {}
 
 
-def test_a_specification_that_is_no_json_refuses_its_review_and_can_be_removed(repo, redline, server, note):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_a_specification_that_is_no_json_refuses_its_review_and_can_be_removed(repo, coduck, server, note):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     server.post(specs_url(repo), SPEC).expect_ok()
     g.rewrite_files(repo.root, 1, {"specs/0abcdef0.json": "[]"})
     reason = f"review 1 of {repo.name} holds a run specification 0abcdef0 that is no JSON object"
 
     viewed = server.get(f"/api/reviews/{repo.name}/1")
-    shown = redline(repo.worktree, "show", "-j")
+    shown = coduck(repo.worktree, "show", "-j")
 
     assert (viewed.status, viewed.json) == (409, {"error": reason})
-    assert (shown.status, shown.err) == (1, f"redline: {reason}\n")
+    assert (shown.status, shown.err) == (1, f"coduck: {reason}\n")
 
     removed = server.delete(specs_url(repo, sid="0abcdef0"))
 

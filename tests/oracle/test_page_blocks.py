@@ -61,26 +61,26 @@ def review(page, server, repo, tab: str | None = None) -> None:
     page.goto(server.url(f"/r/{repo.name}/1"))
     expect(page.locator(".prhead")).to_be_visible()
     if tab:
-        page.locator(f"[data-rl=tab][data-tab={tab}]").click()
+        page.locator(f"[data-cd=tab][data-tab={tab}]").click()
 
 
 def shown_file(page, path: str, view: str):
-    card = page.locator(f'[data-rl=file][data-path="{path}"]')
-    card.locator(f"[data-rl=view][data-view={view}]").click()
+    card = page.locator(f'[data-cd=file][data-path="{path}"]')
+    card.locator(f"[data-cd=view][data-view={view}]").click()
     return card
 
 
 def message(page, words: str):
-    return page.locator("[data-rl=message]", has_text=words)
+    return page.locator("[data-cd=message]", has_text=words)
 
 
 def runnable(scope):
-    return scope.locator("[data-rl=runnable]")
+    return scope.locator("[data-cd=runnable]")
 
 
 def core(page, body: str, *args):
-    """Runs a function body on the page's Redline, as R, with args."""
-    return page.evaluate(f"(args) => {{ const R = window.Redline; {body} }}", list(args))
+    """Runs a function body on the page's CoDuck, as R, with args."""
+    return page.evaluate(f"(args) => {{ const R = window.CoDuck; {body} }}", list(args))
 
 
 def until(check, timeout: float = 10) -> None:
@@ -98,9 +98,9 @@ def redraw(page, server, repo, words: str) -> None:
     expect(message(page, words)).to_have_count(1)
 
 
-def conversation(repo, redline, note, *texts: str) -> None:
+def conversation(repo, coduck, note, *texts: str) -> None:
     for text in texts:
-        redline.ok(repo.worktree, "reply", "conversation", note(text))
+        coduck.ok(repo.worktree, "reply", "conversation", note(text))
 
 
 MARKED = "\n".join(
@@ -115,7 +115,7 @@ MARKED = "\n".join(
 
 
 @pytest.fixture
-def marked(repo, redline, note):
+def marked(repo, coduck, note):
     """A review with the same blocks in its description, a comment, a note, a Markdown file it adds, an epic and a
     task it adds, and a file it does not change."""
     g.commit_on_main(repo, {"other.md": "# Other\n\n" + MARKED}, "Add a file the review does not change")
@@ -123,9 +123,9 @@ def marked(repo, redline, note):
     epic = f"{F}\nproject: demo\n{F}\n\n# Demo epic\n\n{MARKED}\n- [One](tasks/one.task.md)\n"
     task = f"{F}\nstate: todo\n{F}\n\n# One\n\n{MARKED}"
     g.commit_files(repo.worktree, {"guide.md": "# Guide\n\n" + MARKED, EPIC_PATH: epic, ONE: task}, "Add the guide and the plan")
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION + "\n" + MARKED))
-    conversation(repo, redline, note, MARKED)
-    redline.ok(repo.worktree, "note", note(MARKED))
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION + "\n" + MARKED))
+    conversation(repo, coduck, note, MARKED)
+    coduck.ok(repo.worktree, "note", note(MARKED))
     return repo
 
 
@@ -135,15 +135,15 @@ def test_only_blocks_marked_run_are_runnable(marked, server, page):
         expect(blocks).to_have_count(2)
         expect(blocks.nth(0)).to_have_attribute("data-kind", "sql")
         expect(blocks.nth(1)).to_have_attribute("data-kind", "python")
-        expect(blocks.nth(0).locator("[data-rl=output]")).to_have_count(1)
-        expect(blocks.nth(1).locator("[data-rl=output]")).to_have_count(0)
-        run = scope.locator("[data-rl=run-block]")
+        expect(blocks.nth(0).locator("[data-cd=output]")).to_have_count(1)
+        expect(blocks.nth(1).locator("[data-cd=output]")).to_have_count(0)
+        run = scope.locator("[data-cd=run-block]")
         expect(run).to_have_count(2)
         for n in range(2):
             expect(run.nth(n)).to_be_enabled()
-        expect(scope.locator("pre.rl-code code.language-sql")).to_have_count(1)
-        expect(scope.locator("pre.rl-code code.language-python")).to_have_count(1)
-        expect(scope.locator("pre.rl-code", has_text="duckdb: 2.0.1")).to_have_count(0)
+        expect(scope.locator("pre.cd-code code.language-sql")).to_have_count(1)
+        expect(scope.locator("pre.cd-code code.language-python")).to_have_count(1)
+        expect(scope.locator("pre.cd-code", has_text="duckdb: 2.0.1")).to_have_count(0)
 
     review(page, server, marked)
     read = core(page, "return args[0].map((info) => R.runLine(info));", [info for info, _ in cases.RUN_LINES])
@@ -151,30 +151,30 @@ def test_only_blocks_marked_run_are_runnable(marked, server, page):
 
     holds_the_marked_blocks(page.locator(".desc-inner"))
     holds_the_marked_blocks(message(page, "Blocks of each kind."))
-    holds_the_marked_blocks(page.locator("[data-rl=note]"))
+    holds_the_marked_blocks(page.locator("[data-cd=note]"))
     page.locator('textarea.cmp-text[data-key="conv"]').fill(MARKED)
     page.locator('[data-act=cmp-tab][data-key="conv"][data-tab=preview]').click()
-    holds_the_marked_blocks(page.locator('[data-rl=composer][data-key="conv"] .cmp-preview'))
-    page.locator("[data-rl=edit-description]").click()
-    holds_the_marked_blocks(page.locator("[data-rl=editor] .de-preview"))
+    holds_the_marked_blocks(page.locator('[data-cd=composer][data-key="conv"] .cmp-preview'))
+    page.locator("[data-cd=edit-description]").click()
+    holds_the_marked_blocks(page.locator("[data-cd=editor] .de-preview"))
 
     review(page, server, marked, "files")
     holds_the_marked_blocks(shown_file(page, "guide.md", "rendered").locator(".ren-inner"))
-    holds_the_marked_blocks(shown_file(page, "guide.md", "split").locator("[data-rl=split-rendered]"))
+    holds_the_marked_blocks(shown_file(page, "guide.md", "split").locator("[data-cd=split-rendered]"))
 
     page.goto(server.url(f"/r/{marked.name}/1/blob/other.md"))
-    holds_the_marked_blocks(page.locator('[data-rl=blob][data-path="other.md"]'))
+    holds_the_marked_blocks(page.locator('[data-cd=blob][data-path="other.md"]'))
 
     review(page, server, marked, "tasks")
-    holds_the_marked_blocks(page.locator("[data-rl=epic]"))
-    page.locator(f'[data-rl=task-item][data-task="{ONE}"] > .tk-text a.tk-title').click()
-    holds_the_marked_blocks(page.locator(f'[data-rl=task-panel][data-path="{ONE}"]'))
+    holds_the_marked_blocks(page.locator("[data-cd=epic]"))
+    page.locator(f'[data-cd=task-item][data-task="{ONE}"] > .tk-text a.tk-title').click()
+    holds_the_marked_blocks(page.locator(f'[data-cd=task-panel][data-path="{ONE}"]'))
 
 
-def test_a_file_name_is_a_plain_name(repo, redline, server, note, page):
+def test_a_file_name_is_a_plain_name(repo, coduck, server, note, page):
     named = "\n".join(["Named blocks.\n", python("x = 1", info="python run invoice.py"), python("x = 2", info="python run ../invoice.py"), sql("SELECT 1;", info="sql run a.sql b.sql"), block("bash run", "echo 2"), sql("SELECT 3;", info="SQL run")])
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION + "\n" + block("mermaid run", "graph LR", "  A ==> B")))
-    conversation(repo, redline, note, named)
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION + "\n" + block("mermaid run", "graph LR", "  A ==> B")))
+    conversation(repo, coduck, note, named)
     review(page, server, repo)
 
     read = core(page, "return args[0].map((info) => R.runLine(info));", [info for info, _ in cases.FILE_NAMES])
@@ -182,9 +182,9 @@ def test_a_file_name_is_a_plain_name(repo, redline, server, note, page):
 
     comment = message(page, "Named blocks.")
     expect(runnable(comment)).to_have_count(2)
-    expect(runnable(comment).nth(0).locator("[data-rl=run-file]")).to_contain_text("invoice.py")
+    expect(runnable(comment).nth(0).locator("[data-cd=run-file]")).to_contain_text("invoice.py")
     expect(runnable(comment).nth(1)).to_have_attribute("data-kind", "sql")
-    notes = comment.locator("[data-rl=block-note]")
+    notes = comment.locator("[data-cd=block-note]")
     expect(notes).to_have_text(
         [
             "This block does not run: " + cases.plain_name("../invoice.py") + ".",
@@ -192,18 +192,18 @@ def test_a_file_name_is_a_plain_name(repo, redline, server, note, page):
             "This block does not run: " + cases.KIND + ".",
         ]
     )
-    expect(comment.locator("pre.rl-code")).to_have_text(["x = 2", "SELECT 1;", "echo 2"])
-    expect(comment.locator("pre.rl-code code.language-python")).to_have_text(["x = 2"])
+    expect(comment.locator("pre.cd-code")).to_have_text(["x = 2", "SELECT 1;", "echo 2"])
+    expect(comment.locator("pre.cd-code code.language-python")).to_have_text(["x = 2"])
     desc = page.locator(".desc-inner")
-    expect(desc.locator(".rl-mermaid pre.mermaid > svg")).to_be_visible()
-    expect(desc.locator("[data-rl=block-note]")).to_have_text(["This block does not run: " + cases.KIND + "."])
+    expect(desc.locator(".cd-mermaid pre.mermaid > svg")).to_be_visible()
+    expect(desc.locator("[data-cd=block-note]")).to_have_text(["This block does not run: " + cases.KIND + "."])
 
 
-def test_blocks_with_one_file_name_are_the_parts_of_one_script(repo, redline, server, note, page):
+def test_blocks_with_one_file_name_are_the_parts_of_one_script(repo, coduck, server, note, page):
     split = "\n".join(["Split by a suggestion.\n", python("a = 1", info="python run invoice.py"), block("suggestion", "b = 2"), python("print(a)", info="python run invoice.py")])
     alone = "\n".join(["Another comment.\n", python("print(a)", info="python run invoice.py")])
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    conversation(repo, redline, note, split, alone)
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    conversation(repo, coduck, note, split, alone)
     review(page, server, repo)
 
     read = core(page, "return args[0].map((text) => R.readRunBlocks(text).map((b) => [b.kind, b.name, b.part, b.parts, b.outputs.length]));", [text for _, text, _ in cases.SCRIPTS])
@@ -213,21 +213,21 @@ def test_blocks_with_one_file_name_are_the_parts_of_one_script(repo, redline, se
 
     parts = runnable(message(page, "Split by a suggestion."))
     expect(parts).to_have_count(2)
-    expect(parts.locator("[data-rl=run-file]")).to_have_text([re.compile(r"invoice\.py\s*part 1 of 2"), re.compile(r"invoice\.py\s*part 2 of 2")])
-    expect(message(page, "Split by a suggestion.").locator(".rl-suggestion")).to_have_count(1)
+    expect(parts.locator("[data-cd=run-file]")).to_have_text([re.compile(r"invoice\.py\s*part 1 of 2"), re.compile(r"invoice\.py\s*part 2 of 2")])
+    expect(message(page, "Split by a suggestion.").locator(".cd-suggestion")).to_have_count(1)
     other = runnable(message(page, "Another comment."))
-    expect(other.locator("[data-rl=run-file]")).to_have_text(["invoice.py"])
+    expect(other.locator("[data-cd=run-file]")).to_have_text(["invoice.py"])
 
 
 READ_BLOCKS = """(texts) => texts.map((md) => {
   const fence = window.markdownit().parse(md, {}).find((t) => t.type === "fence");
-  const o = window.Redline.readOutput(fence.info, fence.content);
+  const o = window.CoDuck.readOutput(fence.info, fence.content);
   return o.plain ? { version: o.version, plain: true } : { version: o.version, plain: false, fields: o.fields, form: o.form, text: o.text };
 })"""
 
 
-def test_output_blocks_are_read_by_the_table(repo, redline, server, note, page):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_output_blocks_are_read_by_the_table(repo, coduck, server, note, page):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     review(page, server, repo)
 
     read = page.evaluate(READ_BLOCKS, [text for _, text, _ in cases.READS])
@@ -237,8 +237,8 @@ def test_output_blocks_are_read_by_the_table(repo, redline, server, note, page):
     assert {name: got for (name, _, expected), got in zip(cases.READS, behind, strict=True) if got != ([] if expected["plain"] else [expected])} == {}
 
 
-def test_an_output_the_page_writes_reads_back_the_same(repo, redline, server, note, page):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_an_output_the_page_writes_reads_back_the_same(repo, coduck, server, note, page):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     review(page, server, repo)
 
     written = core(page, "return args[0].map(([header, text]) => R.writeOutput(header, text));", [[header, text] for _, header, text, _, _, _ in cases.WRITES])
@@ -250,8 +250,8 @@ def test_an_output_the_page_writes_reads_back_the_same(repo, redline, server, no
     assert {name: error for (name, _), error in zip(cases.WRITE_REFUSED, refused, strict=True) if not error} == {}
 
 
-def test_a_box_is_read_into_cells(repo, redline, server, note, page):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_a_box_is_read_into_cells(repo, coduck, server, note, page):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     review(page, server, repo)
 
     tables = core(page, "return args[0].map((text) => { const t = R.readBox(text); return t && { names: t.names, types: t.types, rows: t.rows, gap: t.gap, gapColumn: t.gapColumn, footer: t.footer }; });", [text for _, text, _ in cases.TABLES])
@@ -261,8 +261,8 @@ def test_a_box_is_read_into_cells(repo, redline, server, note, page):
     assert {name: got for (name, _, expected), got in zip(cases.PARTS, parts, strict=True) if got != expected} == {}
 
 
-def test_outputs_compare_by_cells_and_by_lines(repo, redline, server, note, page):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_outputs_compare_by_cells_and_by_lines(repo, coduck, server, note, page):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     review(page, server, repo)
     one, other = cases.ROUNDED_156, cases.ROUNDED_201
 
@@ -283,7 +283,7 @@ def test_outputs_compare_by_cells_and_by_lines(repo, redline, server, note, page
     ]
 
 
-def test_a_hand_written_output_is_read_leniently(repo, redline, server, note, page):
+def test_a_hand_written_output_is_read_leniently(repo, coduck, server, note, page):
     loose = "\n".join(
         [
             "# Written by hand\n",
@@ -298,7 +298,7 @@ def test_a_hand_written_output_is_read_leniently(repo, redline, server, note, pa
         ]
     )
     g.commit_files(repo.worktree, {"loose.md": loose}, "Add outputs written by hand")
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     review(page, server, repo, "files")
 
     shown = shown_file(page, "loose.md", "rendered").locator(".ren-inner")
@@ -306,38 +306,38 @@ def test_a_hand_written_output_is_read_leniently(repo, redline, server, note, pa
     expect(blocks).to_have_count(6)
     first, second, third, python_only, unsaid, fourth = (blocks.nth(n) for n in range(6))
 
-    expect(first.locator("[data-rl=output]")).to_have_attribute("data-form", "lenient")
-    expect(first.locator("[data-rl=output-lenient]")).to_have_text("header read leniently")
-    expect(first.locator("[data-rl=run-config]")).to_have_text(["1.5.6"])
-    expect(first.locator("[data-rl=output-table] tbody tr")).to_have_count(4)
+    expect(first.locator("[data-cd=output]")).to_have_attribute("data-form", "lenient")
+    expect(first.locator("[data-cd=output-lenient]")).to_have_text("header read leniently")
+    expect(first.locator("[data-cd=run-config]")).to_have_text(["1.5.6"])
+    expect(first.locator("[data-cd=output-table] tbody tr")).to_have_count(4)
 
-    expect(second.locator("[data-rl=output]")).to_have_attribute("data-form", "none")
-    expect(second.locator("[data-rl=output-unsaid]")).to_have_text("does not say what it ran on")
-    expect(second.locator("[data-rl=run-config]")).to_have_text(["not said"])
-    expect(second.locator("[data-rl=output-table] tbody tr")).to_have_count(4)
+    expect(second.locator("[data-cd=output]")).to_have_attribute("data-form", "none")
+    expect(second.locator("[data-cd=output-unsaid]")).to_have_text("does not say what it ran on")
+    expect(second.locator("[data-cd=run-config]")).to_have_text(["not said"])
+    expect(second.locator("[data-cd=output-table] tbody tr")).to_have_count(4)
 
-    expect(third.locator("[data-rl=output]")).to_have_attribute("data-form", "full")
-    expect(third.locator("[data-rl=output-lenient], [data-rl=output-unsaid]")).to_have_count(0)
-    expect(third.locator("[data-rl=run-config]")).to_have_text(["2.0.1"])
-    expect(third.locator("[data-rl=output] .rl-out-head")).to_contain_text("8d78114e90")
-    expect(third.locator("[data-rl=output] .rl-out-head")).to_contain_text("exit 1")
-    expect(third.locator("[data-rl=output-text]")).to_have_text("Parser Error: syntax error")
+    expect(third.locator("[data-cd=output]")).to_have_attribute("data-form", "full")
+    expect(third.locator("[data-cd=output-lenient], [data-cd=output-unsaid]")).to_have_count(0)
+    expect(third.locator("[data-cd=run-config]")).to_have_text(["2.0.1"])
+    expect(third.locator("[data-cd=output] .cd-out-head")).to_contain_text("8d78114e90")
+    expect(third.locator("[data-cd=output] .cd-out-head")).to_contain_text("exit 1")
+    expect(third.locator("[data-cd=output-text]")).to_have_text("Parser Error: syntax error")
 
-    expect(python_only.locator("[data-rl=run-config]")).to_have_text(["python 3.13.1"])
-    expect(python_only.locator("[data-rl=output-unsaid]")).to_have_count(0)
-    expect(python_only.locator("[data-rl=output] .rl-out-head")).not_to_contain_text("duckdb")
-    expect(unsaid.locator("[data-rl=run-config]")).to_have_text(["not said"])
-    expect(unsaid.locator("[data-rl=output-unsaid]")).to_have_count(1)
-    expect(unsaid.locator("[data-rl=output] .rl-out-head")).not_to_contain_text("duckdb")
+    expect(python_only.locator("[data-cd=run-config]")).to_have_text(["python 3.13.1"])
+    expect(python_only.locator("[data-cd=output-unsaid]")).to_have_count(0)
+    expect(python_only.locator("[data-cd=output] .cd-out-head")).not_to_contain_text("duckdb")
+    expect(unsaid.locator("[data-cd=run-config]")).to_have_text(["not said"])
+    expect(unsaid.locator("[data-cd=output-unsaid]")).to_have_count(1)
+    expect(unsaid.locator("[data-cd=output] .cd-out-head")).not_to_contain_text("duckdb")
 
-    expect(fourth.locator("[data-rl=output]")).to_have_count(0)
-    expect(shown.locator("[data-rl=block-note]")).to_have_text(
+    expect(fourth.locator("[data-cd=output]")).to_have_count(0)
+    expect(shown.locator("[data-cd=block-note]")).to_have_text(
         [
             "An output block of version v2, which this page does not read, so it is shown as it is.",
             "An output block that follows no runnable block, so it is shown as it is.",
         ]
     )
-    expect(shown.locator("pre.rl-code")).to_have_text([re.compile(r"duckdb: 2\.0\.1\s+x"), re.compile(r"duckdb: 2\.0\.1\s+alone")])
+    expect(shown.locator("pre.cd-code")).to_have_text([re.compile(r"duckdb: 2\.0\.1\s+x"), re.compile(r"duckdb: 2\.0\.1\s+alone")])
 
 
 FILLER = "\n\n".join(["A paragraph that keeps the parts of the script apart, so that no two of them fit in one view."] * 20)
@@ -355,50 +355,50 @@ GUIDE = "\n".join(
 )
 
 
-def test_a_block_shows_its_file_and_its_parts(repo, redline, server, note, page):
+def test_a_block_shows_its_file_and_its_parts(repo, coduck, server, note, page):
     g.commit_files(repo.worktree, {"guide.md": GUIDE}, "Add the guide")
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     review(page, server, repo, "files")
 
     shown = shown_file(page, "guide.md", "rendered").locator(".ren-inner")
     blocks = runnable(shown)
     expect(blocks).to_have_count(5)
     one, prices, two, unnamed, three = (blocks.nth(n) for n in range(5))
-    expect(blocks.locator("[data-rl=run-file]")).to_have_text([re.compile(r"invoice\.py\s*part 1 of 3"), "prices.sql", re.compile(r"invoice\.py\s*part 2 of 3"), re.compile(r"invoice\.py\s*part 3 of 3")])
-    expect(unnamed.locator("[data-rl=run-file]")).to_have_count(0)
-    expect(one.locator(".rl-run-head")).to_contain_text("Python")
-    expect(prices.locator(".rl-run-head")).to_contain_text("SQL")
-    expect(one.locator("[data-rl=run-config]")).to_have_text(["1.5.6", "2.0.1"])
-    expect(two.locator("[data-rl=run-config]")).to_have_count(0)
-    expect(three.locator("[data-rl=run-config]")).to_have_text(["1.5.6"])
+    expect(blocks.locator("[data-cd=run-file]")).to_have_text([re.compile(r"invoice\.py\s*part 1 of 3"), "prices.sql", re.compile(r"invoice\.py\s*part 2 of 3"), re.compile(r"invoice\.py\s*part 3 of 3")])
+    expect(unnamed.locator("[data-cd=run-file]")).to_have_count(0)
+    expect(one.locator(".cd-run-head")).to_contain_text("Python")
+    expect(prices.locator(".cd-run-head")).to_contain_text("SQL")
+    expect(one.locator("[data-cd=run-config]")).to_have_text(["1.5.6", "2.0.1"])
+    expect(two.locator("[data-cd=run-config]")).to_have_count(0)
+    expect(three.locator("[data-cd=run-config]")).to_have_text(["1.5.6"])
     for b in (one, prices, two, unnamed, three):
-        expect(b.locator("[data-rl=run-block]")).to_be_enabled()
+        expect(b.locator("[data-cd=run-block]")).to_be_enabled()
 
-    expect(one.locator("[data-rl=part-before]")).to_be_disabled()
-    expect(three.locator("[data-rl=part-after]")).to_be_disabled()
-    expect(prices.locator("[data-rl=part-before], [data-rl=part-after]")).to_have_count(0)
+    expect(one.locator("[data-cd=part-before]")).to_be_disabled()
+    expect(three.locator("[data-cd=part-after]")).to_be_disabled()
+    expect(prices.locator("[data-cd=part-before], [data-cd=part-after]")).to_have_count(0)
     expect(two).not_to_be_in_viewport()
 
-    one.locator("[data-rl=part-after]").click()
+    one.locator("[data-cd=part-after]").click()
     expect(two).to_be_in_viewport()
-    two.locator("[data-rl=part-after]").click()
+    two.locator("[data-cd=part-after]").click()
     expect(three).to_be_in_viewport()
-    three.locator("[data-rl=part-before]").click()
+    three.locator("[data-cd=part-before]").click()
     expect(two).to_be_in_viewport()
-    two.locator("[data-rl=part-before]").click()
+    two.locator("[data-cd=part-before]").click()
     expect(one).to_be_in_viewport()
 
-    split = shown_file(page, "guide.md", "split").locator("[data-rl=split-rendered]")
-    expect(runnable(split).locator("[data-rl=run-file]")).to_have_text([re.compile(r"part 1 of 3"), "prices.sql", re.compile(r"part 2 of 3"), re.compile(r"part 3 of 3")])
-    runnable(split).nth(0).locator("[data-rl=part-after]").click()
+    split = shown_file(page, "guide.md", "split").locator("[data-cd=split-rendered]")
+    expect(runnable(split).locator("[data-cd=run-file]")).to_have_text([re.compile(r"part 1 of 3"), "prices.sql", re.compile(r"part 2 of 3"), re.compile(r"part 3 of 3")])
+    runnable(split).nth(0).locator("[data-cd=part-after]").click()
     expect(runnable(split).nth(2)).to_be_in_viewport()
 
 
-def test_a_box_is_shown_as_a_table_and_copied_as_text(repo, redline, server, note, page):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_a_box_is_shown_as_a_table_and_copied_as_text(repo, coduck, server, note, page):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     conversation(
         repo,
-        redline,
+        coduck,
         note,
         "Doubles.\n\n" + sql("SELECT 2.675::DOUBLE AS price;", output(cases.ROUNDED_201, V201)),
         "Nulls.\n\n" + sql("SELECT NULL;", output(cases.NULLS, V201)),
@@ -410,62 +410,62 @@ def test_a_box_is_shown_as_a_table_and_copied_as_text(repo, redline, server, not
     )
     review(page, server, repo)
 
-    doubles = message(page, "Doubles.").locator("[data-rl=output]")
-    table = doubles.locator("[data-rl=output-table]")
+    doubles = message(page, "Doubles.").locator("[data-cd=output]")
+    table = doubles.locator("[data-cd=output-table]")
     expect(table.locator("thead th")).to_have_count(2)
-    expect(table.locator("thead th .rl-name")).to_have_text(["price", "cents"])
-    expect(table.locator("thead th .rl-type")).to_have_text(["double", "double"])
+    expect(table.locator("thead th .cd-name")).to_have_text(["price", "cents"])
+    expect(table.locator("thead th .cd-type")).to_have_text(["double", "double"])
     expect(table.locator("tbody tr")).to_have_count(4)
     expect(table.locator("tbody tr").nth(0).locator("td")).to_have_text(["2.675", "2.67"])
     assert table.locator("tbody td").nth(0).evaluate("(td) => getComputedStyle(td).textAlign") == "right"
-    expect(doubles.locator("[data-rl=output-text]")).to_have_count(0)
+    expect(doubles.locator("[data-cd=output-text]")).to_have_count(0)
 
-    doubles.locator("[data-rl=output-as][data-as=text]").click()
-    expect(doubles.locator("[data-rl=output-text]")).to_be_visible()
+    doubles.locator("[data-cd=output-as][data-as=text]").click()
+    expect(doubles.locator("[data-cd=output-text]")).to_be_visible()
     expect(table).to_have_count(0)
-    assert doubles.locator("[data-rl=output-text]").inner_text() == cases.ROUNDED_201.rstrip("\n")
-    doubles.locator("[data-rl=output-copy]").click()
+    assert doubles.locator("[data-cd=output-text]").inner_text() == cases.ROUNDED_201.rstrip("\n")
+    doubles.locator("[data-cd=output-copy]").click()
     until(lambda: page.evaluate("() => navigator.clipboard.readText()") == cases.ROUNDED_201)
 
     redraw(page, server, repo, "A message that draws the page again.")
-    expect(doubles.locator("[data-rl=output-text]")).to_be_visible()
-    doubles.locator("[data-rl=output-as][data-as=table]").click()
+    expect(doubles.locator("[data-cd=output-text]")).to_be_visible()
+    doubles.locator("[data-cd=output-as][data-as=table]").click()
     expect(table).to_be_visible()
-    expect(doubles.locator("[data-rl=output-text]")).to_have_count(0)
+    expect(doubles.locator("[data-cd=output-text]")).to_have_count(0)
 
-    nulls = message(page, "Nulls.").locator("[data-rl=output-table]")
+    nulls = message(page, "Nulls.").locator("[data-cd=output-table]")
     expect(nulls.locator("tbody td")).to_have_text(["NULL", "x", "NULL", "1.5"])
-    expect(nulls.locator("tbody td.rl-null")).to_have_count(2)
+    expect(nulls.locator("tbody td.cd-null")).to_have_count(2)
 
-    empty = message(page, "Nothing found.").locator("[data-rl=output-table]")
-    expect(empty.locator("thead th .rl-name")).to_have_text(["a", "b"])
+    empty = message(page, "Nothing found.").locator("[data-cd=output-table]")
+    expect(empty.locator("thead th .cd-name")).to_have_text(["a", "b"])
     expect(empty.locator("tbody tr")).to_have_count(0)
-    expect(empty.locator(".rl-drawn-foot")).to_have_text("0 rows")
+    expect(empty.locator(".cd-drawn-foot")).to_have_text("0 rows")
 
-    cut = message(page, "Cut short.").locator("[data-rl=output-table]")
-    expect(cut.locator("thead th.rl-gapcol")).to_have_count(1)
+    cut = message(page, "Cut short.").locator("[data-cd=output-table]")
+    expect(cut.locator("thead th.cd-gapcol")).to_have_count(1)
     expect(cut.locator("tbody tr").nth(0).locator("td")).to_have_text(["0", "name 0", "long value long value …", "…", "third third third t…", "0"])
-    expect(cut.locator(".rl-drawn-foot")).to_contain_text("6 columns (5 shown)")
+    expect(cut.locator(".cd-drawn-foot")).to_contain_text("6 columns (5 shown)")
 
-    printed = message(page, "Printed by Python.").locator("[data-rl=output]")
-    expect(printed.locator("[data-rl=output-as]")).to_have_count(0)
-    expect(printed.locator("[data-rl=output-table]")).to_have_count(0)
-    expect(printed.locator("[data-rl=output-text]")).to_have_text(cases.FETCHED_201.rstrip("\n"))
+    printed = message(page, "Printed by Python.").locator("[data-cd=output]")
+    expect(printed.locator("[data-cd=output-as]")).to_have_count(0)
+    expect(printed.locator("[data-cd=output-table]")).to_have_count(0)
+    expect(printed.locator("[data-cd=output-text]")).to_have_text(cases.FETCHED_201.rstrip("\n"))
 
-    bars = message(page, "Bars in a name.").locator("[data-rl=output]")
-    expect(bars.locator("[data-rl=output-table]")).to_have_count(0)
-    expect(bars.locator("[data-rl=output-text]")).to_be_visible()
+    bars = message(page, "Bars in a name.").locator("[data-cd=output]")
+    expect(bars.locator("[data-cd=output-table]")).to_have_count(0)
+    expect(bars.locator("[data-cd=output-text]")).to_be_visible()
 
-    begins = message(page, "Begins with an empty line.").locator("[data-rl=output-text]")
+    begins = message(page, "Begins with an empty line.").locator("[data-cd=output-text]")
     expect(begins).to_be_visible()
     assert begins.inner_text() == cases.PLAN_156.rstrip("\n")
 
 
-def test_outputs_compared_mark_the_cells_that_differ(repo, redline, server, note, page):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_outputs_compared_mark_the_cells_that_differ(repo, coduck, server, note, page):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     conversation(
         repo,
-        redline,
+        coduck,
         note,
         "Rounded on two versions.\n\n" + sql("SELECT round(2.675, 2);", output(cases.ROUNDED_156, V156), output(cases.ROUNDED_201, V201)),
         "The same on both.\n\n" + sql("SELECT 42 AS answer;", output(cases.ONE_VALUE, V156), output(cases.ONE_VALUE, V201)),
@@ -475,67 +475,67 @@ def test_outputs_compared_mark_the_cells_that_differ(repo, redline, server, note
     )
     review(page, server, repo)
 
-    colours = message(page, "Seven outputs.").locator("[data-rl=run-config]")
+    colours = message(page, "Seven outputs.").locator("[data-cd=run-config]")
     expect(colours).to_have_count(7)
-    expect(colours).to_have_class([re.compile(rf"\brl-g{n % 6}\b") for n in range(7)])
+    expect(colours).to_have_class([re.compile(rf"\bcd-g{n % 6}\b") for n in range(7)])
     assert len({colours.nth(n).get_attribute("class") for n in range(6)}) == 6
 
-    rounded = message(page, "Rounded on two versions.").locator("[data-rl=outputs]")
-    verdict = rounded.locator("[data-rl=output-verdict]")
+    rounded = message(page, "Rounded on two versions.").locator("[data-cd=outputs]")
+    verdict = rounded.locator("[data-cd=output-verdict]")
     expect(verdict).to_have_attribute("data-same", "false")
     expect(verdict).to_have_text(re.compile(r"2 different outputs:\s*1\.5\.6\s*against\s*2\.0\.1"))
     expect(rounded).to_have_attribute("data-view", "side")
-    old, new = rounded.locator("[data-rl=output]").nth(0), rounded.locator("[data-rl=output]").nth(1)
-    expect(old.locator("[data-rl=differs]")).to_have_count(0)
-    expect(new.locator("[data-rl=output-table] [data-rl=differs]")).to_have_text(["2.67", "0.01"])
-    expect(new.locator("[data-rl=output-text]")).to_have_count(0)
-    expect(rounded.locator("[data-rl=output-diff]")).to_have_count(0)
-    new.locator("[data-rl=output-as][data-as=text]").click()
-    expect(new.locator("[data-rl=output-text] [data-rl=differs]")).to_have_text(["│  2.675 │   2.67 │", "│  0.015 │   0.01 │"])
-    expect(new.locator("[data-rl=output-table]")).to_have_count(0)
-    new.locator("[data-rl=output-as][data-as=table]").click()
-    expect(new.locator("[data-rl=output-table]")).to_have_count(1)
+    old, new = rounded.locator("[data-cd=output]").nth(0), rounded.locator("[data-cd=output]").nth(1)
+    expect(old.locator("[data-cd=differs]")).to_have_count(0)
+    expect(new.locator("[data-cd=output-table] [data-cd=differs]")).to_have_text(["2.67", "0.01"])
+    expect(new.locator("[data-cd=output-text]")).to_have_count(0)
+    expect(rounded.locator("[data-cd=output-diff]")).to_have_count(0)
+    new.locator("[data-cd=output-as][data-as=text]").click()
+    expect(new.locator("[data-cd=output-text] [data-cd=differs]")).to_have_text(["│  2.675 │   2.67 │", "│  0.015 │   0.01 │"])
+    expect(new.locator("[data-cd=output-table]")).to_have_count(0)
+    new.locator("[data-cd=output-as][data-as=table]").click()
+    expect(new.locator("[data-cd=output-table]")).to_have_count(1)
     left, right = old.bounding_box(), new.bounding_box()
     assert left and right and right["x"] >= left["x"] + left["width"] - 1 and abs(right["y"] - left["y"]) < 2
 
-    rounded.locator("[data-rl=output-view][data-view=stack]").click()
+    rounded.locator("[data-cd=output-view][data-view=stack]").click()
     expect(rounded).to_have_attribute("data-view", "stack")
     left, right = old.bounding_box(), new.bounding_box()
     assert left and right and right["y"] >= left["y"] + left["height"] - 1 and abs(right["x"] - left["x"]) < 2
 
-    rounded.locator("[data-rl=output-view][data-view=diff]").click()
+    rounded.locator("[data-cd=output-view][data-view=diff]").click()
     expect(rounded).to_have_attribute("data-view", "diff")
-    diff = rounded.locator("[data-rl=output-diff]")
+    diff = rounded.locator("[data-cd=output-diff]")
     expect(diff).to_be_visible()
-    expect(rounded.locator("[data-rl=output]")).to_have_count(0)
+    expect(rounded.locator("[data-cd=output]")).to_have_count(0)
     expect(diff.locator("[data-op=del]")).to_have_text([re.compile(r"2\.675 │ 2\.68"), re.compile(r"0\.015 │ 0\.02")])
     expect(diff.locator("[data-op=add]")).to_have_text([re.compile(r"2\.675 │ 2\.67"), re.compile(r"0\.015 │ 0\.01")])
-    expect(diff.locator("[data-op=add] [data-rl=differs]")).to_have_text(["7", "1"])
+    expect(diff.locator("[data-op=add] [data-cd=differs]")).to_have_text(["7", "1"])
 
-    rounded.locator("[data-rl=output-view][data-view=stack]").click()
+    rounded.locator("[data-cd=output-view][data-view=stack]").click()
     redraw(page, server, repo, "A message that draws the page again.")
     expect(rounded).to_have_attribute("data-view", "stack")
 
-    same = message(page, "The same on both.").locator("[data-rl=outputs]")
-    expect(same.locator("[data-rl=output-verdict]")).to_have_attribute("data-same", "true")
-    expect(same.locator("[data-rl=output-verdict]")).to_have_text(re.compile(r"The same output on 1\.5\.6 and 2\.0\.1"))
-    expect(same.locator("[data-rl=differs]")).to_have_count(0)
+    same = message(page, "The same on both.").locator("[data-cd=outputs]")
+    expect(same.locator("[data-cd=output-verdict]")).to_have_attribute("data-same", "true")
+    expect(same.locator("[data-cd=output-verdict]")).to_have_text(re.compile(r"The same output on 1\.5\.6 and 2\.0\.1"))
+    expect(same.locator("[data-cd=differs]")).to_have_count(0)
 
-    printed = message(page, "Python on two versions.").locator("[data-rl=outputs]")
-    expect(printed.locator("[data-rl=output]").nth(1).locator("[data-rl=differs]")).to_have_text(["(2.675, 2.67)"])
-    expect(printed.locator("[data-rl=output]").nth(0).locator("[data-rl=differs]")).to_have_count(0)
+    printed = message(page, "Python on two versions.").locator("[data-cd=outputs]")
+    expect(printed.locator("[data-cd=output]").nth(1).locator("[data-cd=differs]")).to_have_text(["(2.675, 2.67)"])
+    expect(printed.locator("[data-cd=output]").nth(0).locator("[data-cd=differs]")).to_have_count(0)
 
-    failed = message(page, "One failed.").locator("[data-rl=outputs]")
-    expect(failed.locator("[data-rl=output-verdict]")).to_have_attribute("data-same", "false")
-    expect(failed.locator("[data-rl=output]").nth(1)).to_have_class(re.compile(r"\brl-failed\b"))
-    expect(failed.locator("[data-rl=output] [data-rl=differs]")).to_have_count(0)
+    failed = message(page, "One failed.").locator("[data-cd=outputs]")
+    expect(failed.locator("[data-cd=output-verdict]")).to_have_attribute("data-same", "false")
+    expect(failed.locator("[data-cd=output]").nth(1)).to_have_class(re.compile(r"\bcd-failed\b"))
+    expect(failed.locator("[data-cd=output] [data-cd=differs]")).to_have_count(0)
 
 
-def test_a_long_output_is_folded(repo, redline, server, note, page):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_a_long_output_is_folded(repo, coduck, server, note, page):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     conversation(
         repo,
-        redline,
+        coduck,
         note,
         "A thousand prices.\n\n" + sql("SELECT (i + 0.5) / 100 AS price, round(price, 2) AS cents FROM range(1000) t(i);", output(cases.PRICES_156, V156), output(cases.PRICES_201, V201)),
         "A short one.\n\n" + sql("SELECT 42 AS answer;", output(cases.ONE_VALUE, V201)),
@@ -546,46 +546,46 @@ def test_a_long_output_is_folded(repo, redline, server, note, page):
     show_all = f"Show all {len(cases.PRICES_156.splitlines())} lines"
 
     def cut(out) -> bool:
-        return out.locator(".rl-out-body").evaluate("(el) => el.scrollHeight > el.clientHeight + 1")
+        return out.locator(".cd-out-body").evaluate("(el) => el.scrollHeight > el.clientHeight + 1")
 
-    prices = message(page, "A thousand prices.").locator("[data-rl=output]")
+    prices = message(page, "A thousand prices.").locator("[data-cd=output]")
     old, new = prices.nth(0), prices.nth(1)
-    expect(old.locator("[data-rl=output-fold]")).to_have_text(show_all)
-    expect(new.locator("[data-rl=output-fold]")).to_have_text(show_all)
+    expect(old.locator("[data-cd=output-fold]")).to_have_text(show_all)
+    expect(new.locator("[data-cd=output-fold]")).to_have_text(show_all)
     assert cut(old) and cut(new)
-    assert 0 < new.locator("[data-rl=output-table] tbody tr").count() < len(cases.PRICES_156_ROWS)
-    expect(message(page, "A short one.").locator("[data-rl=output-fold]")).to_have_count(0)
+    assert 0 < new.locator("[data-cd=output-table] tbody tr").count() < len(cases.PRICES_156_ROWS)
+    expect(message(page, "A short one.").locator("[data-cd=output-fold]")).to_have_count(0)
 
-    old.locator("[data-rl=output-fold]").click()
-    expect(old.locator("[data-rl=output-fold]")).to_have_text("Show less")
+    old.locator("[data-cd=output-fold]").click()
+    expect(old.locator("[data-cd=output-fold]")).to_have_text("Show less")
     assert not cut(old) and cut(new)
-    expect(old.locator("[data-rl=output-table] tbody tr")).to_have_count(len(cases.PRICES_156_ROWS) + 1)
-    expect(old.locator("[data-rl=output-table] .rl-drawn-foot")).to_have_text("1000 rows(40 shown)")
+    expect(old.locator("[data-cd=output-table] tbody tr")).to_have_count(len(cases.PRICES_156_ROWS) + 1)
+    expect(old.locator("[data-cd=output-table] .cd-drawn-foot")).to_have_text("1000 rows(40 shown)")
 
     redraw(page, server, repo, "A message that draws the page again.")
-    expect(old.locator("[data-rl=output-fold]")).to_have_text("Show less")
+    expect(old.locator("[data-cd=output-fold]")).to_have_text("Show less")
     assert not cut(old) and cut(new)
 
-    old.locator("[data-rl=output-fold]").click()
-    expect(old.locator("[data-rl=output-fold]")).to_have_text(show_all)
+    old.locator("[data-cd=output-fold]").click()
+    expect(old.locator("[data-cd=output-fold]")).to_have_text(show_all)
     assert cut(old)
-    new.locator("[data-rl=output-fold]").click()
-    expect(new.locator("[data-rl=output-table] [data-rl=differs]")).to_have_text(cases.PRICES_201_CENTS)
+    new.locator("[data-cd=output-fold]").click()
+    expect(new.locator("[data-cd=output-table] [data-cd=differs]")).to_have_text(cases.PRICES_201_CENTS)
 
-    wide = message(page, "Wide and long.").locator("[data-rl=output]")
-    expect(wide.locator("[data-rl=output-fold]")).to_have_count(1)
+    wide = message(page, "Wide and long.").locator("[data-cd=output]")
+    expect(wide.locator("[data-cd=output-fold]")).to_have_count(1)
     assert cut(wide)
-    sideways = wide.locator(".rl-out-body")
+    sideways = wide.locator(".cd-out-body")
     sideways.hover()
     page.mouse.wheel(80, 0)
     until(lambda: sideways.evaluate("(el) => el.scrollLeft") > 0)
     assert sideways.evaluate("(el) => el.scrollWidth > el.clientWidth")
 
-    compared = message(page, "A thousand prices.").locator("[data-rl=outputs]")
-    compared.locator("[data-rl=output-view][data-view=diff]").click()
-    diff_fold = compared.locator("[data-rl=diff-fold]")
+    compared = message(page, "A thousand prices.").locator("[data-cd=outputs]")
+    compared.locator("[data-cd=output-view][data-view=diff]").click()
+    diff_fold = compared.locator("[data-cd=diff-fold]")
     expect(diff_fold).to_have_text(re.compile(r"^Show all \d+ lines$"))
-    lines = compared.locator(".rl-diff-body")
+    lines = compared.locator(".cd-diff-body")
     assert lines.evaluate("(el) => el.scrollHeight > el.clientHeight + 1")
     diff_fold.click()
     expect(diff_fold).to_have_text("Show less")
@@ -603,9 +603,9 @@ def lines_of(text: str, first: str, last: str, after: int = 0) -> tuple[int, int
     return start + 1, end + 1
 
 
-def test_a_block_and_each_output_have_lines_of_their_own(repo, redline, server, note, page):
+def test_a_block_and_each_output_have_lines_of_their_own(repo, coduck, server, note, page):
     g.commit_files(repo.worktree, {"parts.md": PARTS_DOC}, "Add a block with two outputs")
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     code = lines_of(PARTS_DOC, "```sql run", "```")
     first = lines_of(PARTS_DOC, "```output v1", "```")
     second = lines_of(PARTS_DOC, "```output v1", "```", first[1])
@@ -618,19 +618,19 @@ def test_a_block_and_each_output_have_lines_of_their_own(repo, redline, server, 
     block_ = runnable(card)
     plus = card.locator(".hovertool [data-act=block-comment]")
     covered = []
-    for part in (block_.locator(".rl-run-code"), block_.locator("[data-rl=output]").nth(0), block_.locator("[data-rl=output]").nth(1)):
+    for part in (block_.locator(".cd-run-code"), block_.locator("[data-cd=output]").nth(0), block_.locator("[data-cd=output]").nth(1)):
         part.hover()
         expect(plus).to_be_visible()
         covered.append((int(plus.get_attribute("data-from") or 0), int(plus.get_attribute("data-to") or 0)))
     assert covered == [code, first, second]
 
-    after = block_.evaluate("(b) => { const next = b.nextElementSibling; return next && next.matches('.flow-items') ? Array.from(next.querySelectorAll('[data-rl=thread]'), (t) => t.textContent.includes('On the code.') ? 'code' : 'output') : null; }")
+    after = block_.evaluate("(b) => { const next = b.nextElementSibling; return next && next.matches('.flow-items') ? Array.from(next.querySelectorAll('[data-cd=thread]'), (t) => t.textContent.includes('On the code.') ? 'code' : 'output') : null; }")
     assert sorted(after or []) == ["code", "output"]
-    expect(block_.locator("[data-rl=thread]")).to_have_count(0)
+    expect(block_.locator("[data-cd=thread]")).to_have_count(0)
 
-    block_.locator(".rl-run-code").hover()
+    block_.locator(".cd-run-code").hover()
     plus.click()
-    composer = card.locator("[data-rl=composer]")
+    composer = card.locator("[data-cd=composer]")
     expect(composer).to_contain_text(f"Lines {code[0]} to {code[1]}")
     composer.locator("[data-act=cmp-suggest]").click()
     suggestion = composer.locator("textarea").input_value()
@@ -649,28 +649,28 @@ MARKUP_DOC = "\n".join(
 )
 
 
-def test_markup_in_blocks_and_outputs_shows_as_text_and_runs_nothing(repo, redline, server, note, page):
+def test_markup_in_blocks_and_outputs_shows_as_text_and_runs_nothing(repo, coduck, server, note, page):
     g.commit_files(repo.worktree, {"markup.md": MARKUP_DOC}, "Add markup in blocks")
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION + "\n" + MARKUP_DOC))
-    conversation(repo, redline, note, MARKUP_DOC)
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION + "\n" + MARKUP_DOC))
+    conversation(repo, coduck, note, MARKUP_DOC)
 
     def runs_nothing(scope) -> None:
-        compared = scope.locator("[data-rl=outputs]")
+        compared = scope.locator("[data-cd=outputs]")
         for view in ("side", "diff"):
-            compared.locator(f"[data-rl=output-view][data-view={view}]").click()
+            compared.locator(f"[data-cd=output-view][data-view={view}]").click()
             expect(compared).to_have_attribute("data-view", view)
             if view == "side":
-                expect(compared.locator("[data-rl=output]")).to_have_count(2)
+                expect(compared.locator("[data-cd=output]")).to_have_count(2)
                 for words in MARKUP_TEXTS:
-                    expect(compared.locator("[data-rl=output] .rl-out-head").nth(0)).to_contain_text(words)
-                expect(compared.locator("[data-rl=output-table] th .rl-name").nth(0)).to_have_text("<script>window.pwned=2</script>")
-                expect(compared.locator("[data-rl=output-table] td").nth(0)).to_have_text('<img src=x onerror="window.pwned=1">')
-                compared.locator("[data-rl=output-as][data-as=text]").nth(1).click()
-                expect(compared.locator("[data-rl=output-text]")).to_contain_text("<i>double</i>")
+                    expect(compared.locator("[data-cd=output] .cd-out-head").nth(0)).to_contain_text(words)
+                expect(compared.locator("[data-cd=output-table] th .cd-name").nth(0)).to_have_text("<script>window.pwned=2</script>")
+                expect(compared.locator("[data-cd=output-table] td").nth(0)).to_have_text('<img src=x onerror="window.pwned=1">')
+                compared.locator("[data-cd=output-as][data-as=text]").nth(1).click()
+                expect(compared.locator("[data-cd=output-text]")).to_contain_text("<i>double</i>")
             else:
-                expect(compared.locator("[data-rl=output-diff]")).to_contain_text("<i>double</i>")
-        expect(scope.locator("[data-rl=run-config]").nth(0)).to_have_text('<img src=x onerror="window.pwned=1">')
-        expect(scope.locator("[data-rl=block-note]")).to_have_text(
+                expect(compared.locator("[data-cd=output-diff]")).to_contain_text("<i>double</i>")
+        expect(scope.locator("[data-cd=run-config]").nth(0)).to_have_text('<img src=x onerror="window.pwned=1">')
+        expect(scope.locator("[data-cd=block-note]")).to_have_text(
             [
                 "This block does not run: " + cases.plain_name("<img/src=x/onerror=window.pwned=7>") + ".",
                 "An output block of version <img/src=x/onerror=window.pwned=8>, which this page does not read, so it is shown as it is.",
@@ -688,9 +688,9 @@ def test_markup_in_blocks_and_outputs_shows_as_text_and_runs_nothing(repo, redli
     assert page.evaluate("() => window.pwned") is None
 
 
-def test_a_row_that_came_or_went_is_marked_whole(repo, redline, server, note, page):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    conversation(repo, redline, note, "A row more.\n\n" + sql("SELECT p FROM prices;", output(cases.ROUNDED_156, V156), output(cases.ROW_ADDED, V201)))
+def test_a_row_that_came_or_went_is_marked_whole(repo, coduck, server, note, page):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    conversation(repo, coduck, note, "A row more.\n\n" + sql("SELECT p FROM prices;", output(cases.ROUNDED_156, V156), output(cases.ROW_ADDED, V201)))
     review(page, server, repo)
 
     cells = core(page, "return args[0].map(([a, b]) => R.differentCells(R.readBox(a), R.readBox(b)).rows);", [[cases.ROUNDED_201, cases.ROW_ADDED], [cases.ROUNDED_156, cases.ROW_ADDED], [cases.ROW_ADDED, cases.ROUNDED_201]])
@@ -698,13 +698,13 @@ def test_a_row_that_came_or_went_is_marked_whole(repo, redline, server, note, pa
     assert cells[0] == [[False, False], [False, False], [True, True], [False, False], [False, False]]
     assert cells[1] == [[False, True], [False, False], [True, True], [False, False], [False, True]]
     assert cells[2] == [[False, False], [False, False], [False, False], [False, False]]
-    new = message(page, "A row more.").locator("[data-rl=output]").nth(1)
-    expect(new.locator("[data-rl=output-table] [data-rl=differs]")).to_have_text(["2.67", "0.5", "0.5", "0.01"])
+    new = message(page, "A row more.").locator("[data-cd=output]").nth(1)
+    expect(new.locator("[data-cd=output-table] [data-cd=differs]")).to_have_text(["2.67", "0.5", "0.5", "0.01"])
 
 
-def test_a_long_diff_marks_only_what_changed(repo, redline, server, note, page):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    conversation(repo, redline, note, "Fifteen hundred prices.\n\n" + sql("SELECT (i + 0.5) / 100 AS price, round(price, 2) AS cents FROM range(1500) t(i);", output(cases.PRICES_LONG_156, V156), output(cases.PRICES_LONG_201, V201)))
+def test_a_long_diff_marks_only_what_changed(repo, coduck, server, note, page):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    conversation(repo, coduck, note, "Fifteen hundred prices.\n\n" + sql("SELECT (i + 0.5) / 100 AS price, round(price, 2) AS cents FROM range(1500) t(i);", output(cases.PRICES_LONG_156, V156), output(cases.PRICES_LONG_201, V201)))
     review(page, server, repo)
     old, new = cases.PRICES_LONG_156.splitlines(), cases.PRICES_LONG_201.splitlines()
     changed = [n for n, (a, b) in enumerate(zip(old, new, strict=True)) if a != b]
@@ -722,14 +722,14 @@ def test_a_long_diff_marks_only_what_changed(repo, redline, server, note, page):
     assert sorted(set(cells)) == ["00", "01"] and cells.count("01") == 649
     assert len(apart[0]) > 64_000 and timed[0][1] == 0 and timed[0][0] < 5000
     assert timed[1][1] == 9300 - len(range(0, 9300, 7)) and timed[1][0] < 5000
-    shown = message(page, "Fifteen hundred prices.").locator("[data-rl=output]").nth(1)
-    shown.locator("[data-rl=output-fold]").click()
-    expect(shown.locator("[data-rl=output-table] tbody tr")).to_have_count(1500)
-    expect(shown.locator("[data-rl=output-table] [data-rl=differs]")).to_have_count(649)
+    shown = message(page, "Fifteen hundred prices.").locator("[data-cd=output]").nth(1)
+    shown.locator("[data-cd=output-fold]").click()
+    expect(shown.locator("[data-cd=output-table] tbody tr")).to_have_count(1500)
+    expect(shown.locator("[data-cd=output-table] [data-cd=differs]")).to_have_count(649)
 
 
-def test_a_diff_finds_a_short_difference_in_long_texts_whatever_their_lines(repo, redline, server, note, page):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_a_diff_finds_a_short_difference_in_long_texts_whatever_their_lines(repo, coduck, server, note, page):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     review(page, server, repo)
     same = ["same"] * 800
     one, other = cases.lines("first", *same, "last"), cases.lines("FIRST", *same, "LAST")
@@ -754,35 +754,35 @@ def test_a_diff_finds_a_short_difference_in_long_texts_whatever_their_lines(repo
     assert [ms for ms, _, _ in timed if ms >= 5000] == []
 
 
-def test_the_diff_view_and_the_split_keep_the_lines_of_each_output(repo, redline, server, note, page):
+def test_the_diff_view_and_the_split_keep_the_lines_of_each_output(repo, coduck, server, note, page):
     doc = "\n".join(["# Lines\n", FILLER + "\n", sql("SELECT round(2.675, 2);", output(cases.ROUNDED_156, V156), output(cases.ROUNDED_201, V201)), FILLER + "\n"])
     g.commit_files(repo.worktree, {"parts.md": doc}, "Add a block with two outputs between long paragraphs")
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     first = lines_of(doc, "```output v1", "```")
     second = lines_of(doc, "```output v1", "```", first[1])
     server.new_thread(repo.name, 1, path="parts.md", side="new", lines=(second[0] + 1, second[0] + 1), commit=g.head(repo.worktree), body="On the second output.")
     review(page, server, repo, "files")
 
     card = shown_file(page, "parts.md", "split")
-    rendered = card.locator("[data-rl=split-rendered]")
-    badge = card.locator("[data-rl=split-badge]")
-    later = runnable(rendered).locator("[data-rl=output]").nth(1)
+    rendered = card.locator("[data-cd=split-rendered]")
+    badge = card.locator("[data-cd=split-badge]")
+    later = runnable(rendered).locator("[data-cd=output]").nth(1)
     expect(badge).to_have_count(1)
     later.scroll_into_view_if_needed()
     until(lambda: abs(top(badge) - top(later)) <= 4)
 
-    compared = runnable(rendered).locator("[data-rl=outputs]")
-    compared.locator("[data-rl=output-view][data-view=diff]").click()
-    diff = compared.locator("[data-rl=output-diff]")
+    compared = runnable(rendered).locator("[data-cd=outputs]")
+    compared.locator("[data-cd=output-view][data-view=diff]").click()
+    diff = compared.locator("[data-cd=output-diff]")
     expect(diff).to_have_attribute("data-ls", str(first[0]))
     expect(diff).to_have_attribute("data-le", str(second[1]))
     until(lambda: abs(top(badge) - top(diff)) <= 4)
-    source = card.locator("[data-rl=split-source]")
+    source = card.locator("[data-cd=split-source]")
     source.evaluate("(pane, line) => { const row = pane.querySelector(`tr[data-new='${line}']`); pane.scrollTop += row.getBoundingClientRect().top - pane.getBoundingClientRect().top; }", first[0])
     until(lambda: abs(top(diff) - top(rendered)) <= 3)
 
-    card.locator("[data-rl=view][data-view=rendered]").click()
-    shown = runnable(card.locator(".ren-inner")).locator("[data-rl=output-diff]")
+    card.locator("[data-cd=view][data-view=rendered]").click()
+    shown = runnable(card.locator(".ren-inner")).locator("[data-cd=output-diff]")
     shown.hover()
     plus = card.locator(".hovertool [data-act=block-comment]")
     expect(plus).to_be_visible()
@@ -816,58 +816,58 @@ LONG_DOC = "\n".join(
 )
 
 
-def test_choosing_a_view_draws_only_the_block_again(repo, redline, server, note, page):
+def test_choosing_a_view_draws_only_the_block_again(repo, coduck, server, note, page):
     g.commit_files(repo.worktree, {"long.md": LONG_DOC}, "Add a long file")
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     review(page, server, repo, "files")
 
     card = shown_file(page, "long.md", "rendered")
     inner = card.locator(".ren-inner")
     mark(inner)
     blocks = runnable(inner)
-    blocks.nth(0).locator("[data-rl=output-view][data-view=diff]").click()
-    expect(blocks.nth(0).locator("[data-rl=output-diff]")).to_be_visible()
-    blocks.nth(1).locator("[data-rl=output-fold]").click()
-    expect(blocks.nth(1).locator("[data-rl=output-fold]")).to_have_text("Show less")
-    blocks.nth(1).locator("[data-rl=output-as][data-as=text]").click()
-    expect(blocks.nth(1).locator("[data-rl=output-text]")).to_be_visible()
+    blocks.nth(0).locator("[data-cd=output-view][data-view=diff]").click()
+    expect(blocks.nth(0).locator("[data-cd=output-diff]")).to_be_visible()
+    blocks.nth(1).locator("[data-cd=output-fold]").click()
+    expect(blocks.nth(1).locator("[data-cd=output-fold]")).to_have_text("Show less")
+    blocks.nth(1).locator("[data-cd=output-as][data-as=text]").click()
+    expect(blocks.nth(1).locator("[data-cd=output-text]")).to_be_visible()
     assert kept(inner)
 
-    card.locator("[data-rl=edit-file]").click()
-    preview = page.locator("[data-rl=editor] .de-preview")
+    card.locator("[data-cd=edit-file]").click()
+    preview = page.locator("[data-cd=editor] .de-preview")
     shown = runnable(preview).nth(0)
-    shown.locator("[data-rl=outputs]").scroll_into_view_if_needed()
+    shown.locator("[data-cd=outputs]").scroll_into_view_if_needed()
     mark(preview)
     before = preview.evaluate("(el) => el.scrollTop")
     assert before > 0
-    shown.locator("[data-rl=output-view][data-view=stack]").click()
-    expect(shown.locator("[data-rl=outputs]")).to_have_attribute("data-view", "stack")
-    shown.locator("[data-rl=output]").nth(1).locator("[data-rl=output-as][data-as=text]").click()
-    expect(shown.locator("[data-rl=output-text]")).to_have_count(1)
+    shown.locator("[data-cd=output-view][data-view=stack]").click()
+    expect(shown.locator("[data-cd=outputs]")).to_have_attribute("data-view", "stack")
+    shown.locator("[data-cd=output]").nth(1).locator("[data-cd=output-as][data-as=text]").click()
+    expect(shown.locator("[data-cd=output-text]")).to_have_count(1)
     assert kept(preview) and preview.evaluate("(el) => el.scrollTop") == before
     page.locator("[data-act=modal-close]").first.click()
 
     review(page, server, repo)
     page.locator('textarea.cmp-text[data-key="conv"]').fill(LONG_DOC)
     page.locator('[data-act=cmp-tab][data-key="conv"][data-tab=preview]').click()
-    composer = page.locator('[data-rl=composer][data-key="conv"]')
+    composer = page.locator('[data-cd=composer][data-key="conv"]')
     written = runnable(composer).nth(0)
-    written.locator("[data-rl=outputs]").scroll_into_view_if_needed()
+    written.locator("[data-cd=outputs]").scroll_into_view_if_needed()
     mark(composer)
     where = top(written)
-    written.locator("[data-rl=output-view][data-view=diff]").click()
-    expect(written.locator("[data-rl=output-diff]")).to_be_visible()
+    written.locator("[data-cd=output-view][data-view=diff]").click()
+    expect(written.locator("[data-cd=output-diff]")).to_be_visible()
     assert kept(composer) and abs(top(written) - where) <= 1
 
 
-def test_a_folded_diff_builds_only_what_it_shows(repo, redline, server, note, page):
+def test_a_folded_diff_builds_only_what_it_shows(repo, coduck, server, note, page):
     # A line more on one side pairs no line with another, so that each is escaped whole.
     hidden = [f"hidden {n}" for n in range(400)]
     one, other = cases.lines("shown a", *hidden), cases.lines("shown b", *(f"{line} zq" for line in hidden), "hidden more zq")
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    conversation(repo, redline, note, "Folded.\n\n" + sql("SELECT 1;", output(one, V156), output(other, V201)))
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    conversation(repo, coduck, note, "Folded.\n\n" + sql("SELECT 1;", output(one, V156), output(other, V201)))
     review(page, server, repo)
-    compared = message(page, "Folded.").locator("[data-rl=outputs]")
+    compared = message(page, "Folded.").locator("[data-cd=outputs]")
     expect(compared).to_have_attribute("data-view", "side")
     count = """() => {
       const replace = String.prototype.replace;
@@ -880,10 +880,10 @@ def test_a_folded_diff_builds_only_what_it_shows(repo, redline, server, note, pa
     }"""
     page.evaluate(count)
 
-    compared.locator("[data-rl=output-view][data-view=diff]").click()
-    fold = compared.locator("[data-rl=diff-fold]")
+    compared.locator("[data-cd=output-view][data-view=diff]").click()
+    fold = compared.locator("[data-cd=diff-fold]")
     expect(fold).to_have_text(re.compile(r"^Show all \d+ lines$"))
-    expect(compared.locator("[data-rl=output-diff] .rl-diff-line")).to_have_count(30)
+    expect(compared.locator("[data-cd=output-diff] .cd-diff-line")).to_have_count(30)
     assert page.evaluate("() => window.builtHidden") == 0
 
     fold.click()
@@ -891,8 +891,8 @@ def test_a_folded_diff_builds_only_what_it_shows(repo, redline, server, note, pa
     assert page.evaluate("() => window.builtHidden") > 0
 
 
-def test_what_a_run_prints_is_kept_as_text(repo, redline, server, note, page):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_what_a_run_prints_is_kept_as_text(repo, coduck, server, note, page):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     review(page, server, repo)
 
     kept = core(page, "return args[0].map((text) => R.printable(text));", [printed for _, printed, _ in cases.PRINTED])

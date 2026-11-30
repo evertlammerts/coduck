@@ -1,33 +1,33 @@
-# redline
+# CoDuck
 
-redline is a code review tool for one machine. The author of a branch, usually an agent, opens a review with the
-`redline` command; the reviewer reads it in a web page served on localhost, comments on lines, edits Markdown
-files and approves. Every review lives in the repo of its branch as a git ref of its own, `refs/redline/<number>`,
-and changes only by a new commit on that ref. redline never merges, never fetches and never moves a branch.
+CoDuck is a code review tool for one machine. The author of a branch, usually an agent, opens a review with the
+`coduck` command; the reviewer reads it in a web page served on localhost, comments on lines, edits Markdown
+files and approves. Every review lives in the repo of its branch as a git ref of its own, `refs/coduck/<number>`,
+and changes only by a new commit on that ref. CoDuck never merges, never fetches and never moves a branch.
 
 This file is the user documentation: a quickstart first, then every feature in detail. Every command also
-explains itself with `-h`, and `redline skill` prints the instructions for agents that ship with the installed
+explains itself with `-h`, and `coduck skill` prints the instructions for agents that ship with the installed
 version.
 
 ## Quickstart
 
-You need git, Python 3.12 or newer, and [uv](https://docs.astral.sh/uv/). redline is developed and run on Linux.
+You need git, Python 3.12 or newer, and [uv](https://docs.astral.sh/uv/). CoDuck is developed and run on Linux.
 
-1. **Install the command** from a release tag of a clone of redline's repository, the newest tag in place of
+1. **Install the command** from a release tag of a clone of CoDuck's repository, the newest tag in place of
    `v0.15.0`. An install from a tag, not from the working files, keeps a running server on code that does not change
    under it.
 
    ```sh
-   git clone <the URL of redline's repository> redline
-   uv tool install "git+file://$PWD/redline@v0.15.0"
-   redline -h
+   git clone <the URL of CoDuck's repository> coduck
+   uv tool install "git+file://$PWD/coduck@v0.15.0"
+   coduck -h
    ```
 
 2. **Start the server** and leave it running. It serves every registered repo, on 127.0.0.1 only; opening a
    review registers its repo.
 
    ```sh
-   redline serve
+   coduck serve
    ```
 
    It prints `listening on http://127.0.0.1:8090/`. To run it as a service that survives a logout, and to reach
@@ -38,7 +38,7 @@ You need git, Python 3.12 or newer, and [uv](https://docs.astral.sh/uv/). redlin
    characters, and run:
 
    ```sh
-   redline -n docs-session open description.md
+   coduck -n docs-session open description.md
    ```
 
    It prints `opened review 1 of feature in myrepo`. The review is against the default branch of the repo; name
@@ -55,16 +55,16 @@ You need git, Python 3.12 or newer, and [uv](https://docs.astral.sh/uv/). redlin
    than a note after that version.
 
    ```sh
-   redline -n docs-session show -u
-   redline -n docs-session reply 0f5f6ffc answer.md
-   redline -n docs-session wait -s <version>
+   coduck -n docs-session show -u
+   coduck -n docs-session reply 0f5f6ffc answer.md
+   coduck -n docs-session wait -s <version>
    ```
 
    When the reviewer edited a file in the page, take the edit into your worktree and commit it, here for a reviewer
    called Ada:
 
    ```sh
-   redline -n docs-session pull
+   coduck -n docs-session pull
    git commit -m "[Ada] Shorter troubleshooting paragraph"
    ```
 
@@ -72,10 +72,10 @@ You need git, Python 3.12 or newer, and [uv](https://docs.astral.sh/uv/). redlin
    author finishes what is still in flight, such as a push for a pull request, and then says so:
 
    ```sh
-   redline -n docs-session ready
+   coduck -n docs-session ready
    ```
 
-   Once the branch has landed, by a pull request or an ordinary `git merge` outside redline, or the work is
+   Once the branch has landed, by a pull request or an ordinary `git merge` outside CoDuck, or the work is
    dropped, the reviewer presses Done. The review leaves the open sections of the list and its branch is free for a
    new review.
 
@@ -83,10 +83,10 @@ You need git, Python 3.12 or newer, and [uv](https://docs.astral.sh/uv/). redlin
 
 - **Review.** A branch of a repo, offered for review against a base branch. A branch has at most one open review.
   Reviews are numbered from 1 in each repo, and a review is named `<repo>/<number>`, the repo being the folder name
-  of its main worktree. Two registered repos cannot share that name: `redline open` and `redline register` refuse
+  of its main worktree. Two registered repos cannot share that name: `coduck open` and `coduck register` refuse
   a repo whose name another registered repo has.
 - **Base.** The branch the review is against: a local branch or a remote tracking branch. The page shows the
-  changes from the merge base of the two to the head of the branch. redline never fetches, so a remote tracking
+  changes from the merge base of the two to the head of the branch. CoDuck never fetches, so a remote tracking
   base is as the last fetch left it.
 - **Thread.** A conversation on lines of a file, on lines of the description, or the general conversation of the
   review, whose id is `conversation`. Other threads have an id of eight hex digits.
@@ -96,9 +96,9 @@ You need git, Python 3.12 or newer, and [uv](https://docs.astral.sh/uv/). redlin
 - **Draft.** Something the reviewer did in Scratch mode that is not posted yet. Drafts are not in git and the
   author never sees them.
 - **Pending edit.** A change the reviewer made to a file of the branch, kept in the review until the author takes
-  it in with `redline pull`.
+  it in with `coduck pull`.
 - **Version.** The commit the review's ref points at. Every write to a review makes a new version, and
-  `redline wait` counts news from one.
+  `coduck wait` counts news from one.
 - **State.** An open review needs input, is approved, or is ready; see [The state of a
   review](#the-state-of-a-review). A finished review has no such state.
 - **New for you.** What happened in a review since the reviewer last wrote in it; see [What is new for
@@ -111,7 +111,7 @@ You need git, Python 3.12 or newer, and [uv](https://docs.astral.sh/uv/). redlin
   unless set otherwise, and the page writes as the reviewer's name. Every write also records its side: what the
   page writes is the reviewer's, what a command writes an author's, except a message that a command posts for the
   reviewer with `-w`, which is the reviewer's and also records the session that posted it. That side, not the
-  name, is how redline tells what is new for the reviewer and who gave the ready signal. See [Names](#names),
+  name, is how CoDuck tells what is new for the reviewer and who gave the ready signal. See [Names](#names),
   [Posting for the reviewer](#posting-for-the-reviewer) and [Settings](#settings).
 
 ## The page
@@ -205,15 +205,15 @@ adds, moves or takes back a change, and they stay open while the page is open, a
 that sat beside them goes. A comment you cancel folds its lines again unless you had opened them.
 
 The row above each change names its line numbers and what git finds the change is in, by git's own rules for the
-file's language: the method in Python or Java, the function in Rust, the nearest heading in Markdown. redline ships
+file's language: the method in Python or Java, the function in Rust, the nearest heading in Markdown. CoDuck ships
 an attributes file that assigns git's built-in rules by file extension and gives it to git for the diff the page
-shows, in place of your own attributes file; no other git command that redline runs reads it, so `redline pull`
+shows, in place of your own attributes file; no other git command that CoDuck runs reads it, so `coduck pull`
 keeps your attributes. `.m` files get no rules, being both MATLAB and Objective C. A repo's own attributes come
 first: its `.git/info/attributes` and the `.gitattributes` files in the index of its main worktree, so a repo that
 names other rules, or none, for a file gets those. The `.gitattributes` files of the branch under review count
 only as far as the main worktree has them, and a `.gitattributes` in the folder the server runs in never counts.
 Without rules git names the nearest line above the change that starts in the first column, such as the class
-around a method. The rules change only that text, never which lines a change holds: every diff redline makes uses
+around a method. The rules change only that text, never which lines a change holds: every diff CoDuck makes uses
 git's default algorithm whatever git's settings say, so for someone whose settings name another algorithm for one
 of git's rule sets, threads may sit elsewhere than under an earlier version. The row is the fold nearest above its
 change, and stays above the change while lines open under it; once the whole stretch of unchanged lines above the
@@ -328,9 +328,9 @@ action. A suggestion can be made on any text file.
 ### Editing files and the description
 
 The Edit button on the card of a Markdown file that the review changes opens the whole file in an editor with a
-preview. Saving makes a pending edit: the branch does not change until the author runs `redline pull` and commits
-the result. The file's card shows each pending edit, which waits for `redline pull`, with a Withdraw button that
-takes it back before the author takes it in, and each drafted edit, held until you post. Once `redline pull` has
+preview. Saving makes a pending edit: the branch does not change until the author runs `coduck pull` and commits
+the result. The file's card shows each pending edit, which waits for `coduck pull`, with a Withdraw button that
+takes it back before the author takes it in, and each drafted edit, held until you post. Once `coduck pull` has
 taken an edit into the worktree, the page takes no further change to that file until the result is committed, and
 says so when you try.
 
@@ -400,7 +400,7 @@ An open review is in one of three states, read from what the review holds:
 - **Approved**: the reviewer's latest verdict is Approve, the branch's head is still the head that Post all saw, and
   no other change came after it. A Post all that saw no head, because the branch was gone or the review was written
   before writes recorded heads, approves nothing.
-- **Ready**: approved, and the author gave the ready signal, `redline ready`, after that Post all: nothing more is
+- **Ready**: approved, and the author gave the ready signal, `coduck ready`, after that Post all: nothing more is
   in flight.
 - **Needs input**: every other open review.
 
@@ -409,7 +409,7 @@ records the head it saw, so a new commit, a reset, a rebase and a deleted branch
 times), a new description, a new base, a message (a new thread, a reply, a message in the conversation, by either
 side, or a Post all after the approving one), or a thread opened again. A change ends an approval and the ready signal with it, so a review that was approved goes
 back to needs input. What an approving Post all writes itself, its drafts and its summary, is part of the approval.
-None of these is a change: a note, the author taking in edits with `redline pull`, a resolve, a change of project,
+None of these is a change: a note, the author taking in edits with `coduck pull`, a resolve, a change of project,
 an edit or a suggestion applied by the reviewer and its withdrawal, a migration, an approval and the ready signal.
 A commit on the base is no change either. A finished review has no such state.
 
@@ -434,12 +434,12 @@ answers the author's messages before it, and leaves every other reason as it was
 - **Said ready**: the author's side gave the ready signal after your last write, and has written nothing since. Your
   next write takes it away, as it takes every reason, and so does the author's next write, such as the note that
   says where the work went: that is what ends it when your next step, such as opening a pull request, happens
-  outside redline. The review stays ready.
+  outside CoDuck. The review stays ready.
 - **Your drafts**: you have drafts on the review.
 
 A look that writes nothing leaves the mark; a reply, a resolve or a verdict takes it away. An open thread whose last
 word is the author's is no reason by itself: once you have written anywhere in the review, it is not new. This is
-read from the review alone, so `redline list` and other tools see the same; what this browser last showed is the
+read from the review alone, so `coduck list` and other tools see the same; what this browser last showed is the
 row's own "N new".
 
 ### Notes
@@ -469,18 +469,18 @@ edits do not stop it, and the dialog says how many will never be taken in. A don
 its threads and its conversation, notes, run specifications and a change of project; it cannot be opened again. Its branch is free for
 a new review, which gets a new number. It keeps showing the changes it covered after its branch is deleted.
 
-redline does not merge. How a branch lands is ordinary git work outside it.
+CoDuck does not merge. How a branch lands is ordinary git work outside it.
 
 ## The command
 
-Run `redline` in a worktree of the repo. A command that works on a review takes the open review of the branch
-that is checked out, or review N of the repo it runs in with `-r N`. `-r REPO/N`, the form `redline list` prints,
+Run `coduck` in a worktree of the repo. A command that works on a review takes the open review of the branch
+that is checked out, or review N of the repo it runs in with `-r N`. `-r REPO/N`, the form `coduck list` prints,
 names review N of the repo registered under the name REPO from any folder, and the command then reads the screen
-names from that repo; a REPO that is not registered, or whose folder is gone, is refused. `redline -C DIR COMMAND`
-runs any command as if redline was started in DIR: the repo, the worktree and every FILE that is not absolute are
-found from DIR, and a DIR that is no folder is refused. `redline -n NAME COMMAND` runs any command under NAME, see
+names from that repo; a REPO that is not registered, or whose folder is gone, is refused. `coduck -C DIR COMMAND`
+runs any command as if CoDuck was started in DIR: the repo, the worktree and every FILE that is not absolute are
+found from DIR, and a DIR that is no folder is refused. `coduck -n NAME COMMAND` runs any command under NAME, see
 [Names](#names). Where a command reads text from FILE, `-` reads standard input. There are no long options: help
-is `-h`, on `redline` and on every command. A refused command prints the reason on standard error and exits 1; a
+is `-h`, on `coduck` and on every command. A refused command prints the reason on standard error and exits 1; a
 usage error exits 2.
 
 ### Names
@@ -490,7 +490,7 @@ it adds and of the commit on the review's ref, and the review's author when it o
 `comment` write under the reviewer's name instead and record NAME as the name they were posted through (see
 [Posting for the reviewer](#posting-for-the-reviewer)). NAME is also the caller's name, for `wait` and `show -u`,
 which count what NAME wrote or posted as the caller's own and what any other name wrote as news. Without `-n` the
-name is the setting `redline.cliuser`. NAME follows the rule of every name (see
+name is the setting `coduck.cliuser`. NAME follows the rule of every name (see
 [Settings](#settings)) and must differ from the reviewer's name, ignoring case; both refusals exit 1 before
 anything is written. Every command that reads names checks NAME, also one that writes nothing, such as `show`;
 `skill`, `check`, `version`, `list` and `migrate` read no names and leave it unread.
@@ -499,8 +499,8 @@ Give each session its own name, the one under which the reviewer and other sessi
 command of a review:
 
 ```sh
-redline -n docs-session show -u
-redline -n docs-session wait -s <version>
+coduck -n docs-session show -u
+coduck -n docs-session wait -s <version>
 ```
 
 Whatever the name, a command writes on the author's side and the page on the reviewer's; the one exception is a
@@ -510,33 +510,33 @@ Two sessions under two names can work on one review, and each one's writes, note
 
 ### Opening and describing
 
-- `redline open [-b BASE] [-p PROJECT] FILE` opens a review of the current branch with FILE as its description,
+- `coduck open [-b BASE] [-p PROJECT] FILE` opens a review of the current branch with FILE as its description,
   and adds the repo to the server's list. The title is the first line of the description that is not empty,
   without its leading `#` marks; a description without one is refused. Keep the title to a few words that name the
   change, at most 60 characters: a longer one is not refused, but the page cuts it in its top bar. Without `-b` the
   base is the branch that origin's `HEAD` names, else `main`, else `master`. BASE is a local branch
   (`-b feature-x`) or a remote tracking branch (`-b origin/main`). A branch with an open review, a branch with no
   commits, the base itself and a detached `HEAD` are refused.
-- `redline describe [-r [REPO/]N] FILE` replaces the description, and with it the title. The reviewer can edit
+- `coduck describe [-r [REPO/]N] FILE` replaces the description, and with it the title. The reviewer can edit
   the description too, so read it with `show` first.
-- `redline base [-r [REPO/]N] BASE` changes the base. The change shows in the conversation.
-- `redline project [-r [REPO/]N] PROJECT` sets the project, and `redline project [-r [REPO/]N] -d` drops it.
+- `coduck base [-r [REPO/]N] BASE` changes the base. The change shows in the conversation.
+- `coduck project [-r [REPO/]N] PROJECT` sets the project, and `coduck project [-r [REPO/]N] -d` drops it.
 
 ### Reading and waiting
 
-- `redline show [-r [REPO/]N] [-u] [-j]` prints the title, the branches and the state, with `needs-input`,
+- `coduck show [-r [REPO/]N] [-u] [-j]` prints the title, the branches and the state, with `needs-input`,
   `approved` or `ready` after `open` (and `status` in its JSON), the description, the notes
   with their ids, oldest first, every thread and the pending edits, and last the line `version: <id>`. A note's
   first line is `note <id> by NAME at TIME`, with `, changed by NAME at TIME` once it was changed, and its Markdown
   follows, indented. A message that a session posted for the reviewer shows its author as
   `REVIEWER (through NAME)`, NAME being that session. With `-u` it prints only what waits on the caller, the name
-  `-n` gives or else `redline.cliuser`: the open threads whose last word is another name's, and the pending edits;
+  `-n` gives or else `coduck.cliuser`: the open threads whose last word is another name's, and the pending edits;
   a message the caller posted for the reviewer is the caller's own word. Each thread's first
   line says where its lines are now, as `now lines 23 to 24`, or that it is outdated, with its place when it has
   one, as `outdated, placed at line 18`. With `-j` it prints JSON, in which each thread has `position`, where its
   lines are while it is current, and `place`, where it sits, the two equal for a current thread, an event that a
   session posted for the reviewer has `through`, `notes` holds the notes and `specs` the run specifications.
-- `redline wait [-r [REPO/]N] [-s VERSION] [-t SECONDS]` returns as soon as a name other than the caller's has
+- `coduck wait [-r [REPO/]N] [-s VERSION] [-t SECONDS]` returns as soon as a name other than the caller's has
   written to the review after VERSION (a message, a verdict, a resolve or reopen, an edit or its withdrawal, a new
   description, a change of base or of project, the ready signal), or anyone has marked it done, the caller
   included, since two sessions can share a name. A message that a session posted for the reviewer was written by
@@ -548,29 +548,29 @@ Two sessions under two names can work on one review, and each one's writes, note
   When the repo is gone from the path it had when the wait started, as after its folder was moved, the wait says so
   with that path and exits 1: start it again where the repo is now. Any other failure of git ends it with git's own
   message.
-- `redline list` prints the open reviews of every registered repo, one line each with the review as `REPO/N`, its
+- `coduck list` prints the open reviews of every registered repo, one line each with the review as `REPO/N`, its
   state (`needs-input`, `approved` or `ready`), its branch and base, its project and its title, and a line for
   each repo that is missing or holds reviews this version cannot read.
 
-The author's loop is `redline -n NAME show -u`, act on each item, then `redline -n NAME wait -s` with the version
+The author's loop is `coduck -n NAME show -u`, act on each item, then `coduck -n NAME wait -s` with the version
 that `show` printed, under the same NAME throughout. Counting from that version means nothing that arrived in
 between is missed, from the reviewer or from another session under another name.
 
 ### Answering
 
-- `redline reply [-r [REPO/]N] [-w] THREAD FILE` adds a message to a thread; THREAD is a thread id or
+- `coduck reply [-r [REPO/]N] [-w] THREAD FILE` adds a message to a thread; THREAD is a thread id or
   `conversation`.
-- `redline comment [-r [REPO/]N] [-w] PATH:N[-M] [old] FILE` starts a thread on lines N to M of a file at the head
+- `coduck comment [-r [REPO/]N] [-w] PATH:N[-M] [old] FILE` starts a thread on lines N to M of a file at the head
   of the branch, or with the word `old` on the lines of the merge base.
-- `redline resolve [-r [REPO/]N] THREAD` and `redline reopen [-r [REPO/]N] THREAD`.
+- `coduck resolve [-r [REPO/]N] THREAD` and `coduck reopen [-r [REPO/]N] THREAD`.
 
 ### Posting for the reviewer
 
 With `-w`, `reply` and `comment` post the message for the reviewer, as when the reviewer worked out an answer with a
 session and asked it to post the outcome. The message is the reviewer's: its events and its commit are written
-under the reviewer's name, the setting `redline.webuser` or else `user.name` of the review's repo as the command
+under the reviewer's name, the setting `coduck.webuser` or else `user.name` of the review's repo as the command
 reads it when it runs, on the reviewer's side, and both also record the name the command runs under, the one `-n`
-gives or else `redline.cliuser`: each event as `through`, and the commit in a trailer `Through`. A new thread
+gives or else `coduck.cliuser`: each event as `through`, and the commit in a trailer `Through`. A new thread
 records it on its opening as well as on its message. A `Through` trailer counts only beside `Role: reviewer`.
 
 It is the reviewer's word: it is a message and so a change that ends an approval, the page shows it under the
@@ -585,12 +585,12 @@ under a name of its own, never under the name of a session that waits on the rev
 Only a message can be posted for the reviewer: `-w` exists on `reply` and `comment` and on no other command, so a
 session cannot approve, resolve, reopen, describe, change the base or the project, add a note, give the ready
 signal or mark a review done for the reviewer. `-w` is refused, and exits 1 before anything is written, in a repo
-where git sets neither `redline.webuser` nor `user.name`, as the server is; and a name from `-n` that is the
+where git sets neither `coduck.webuser` nor `user.name`, as the server is; and a name from `-n` that is the
 reviewer's is refused with `-w` as without it. The page never posts through a name, so a draft carries none.
 
 ### Taking in edits
 
-`redline pull [-r [REPO/]N]` applies the pending edits to the worktree and its index, in the order they were made,
+`coduck pull [-r [REPO/]N]` applies the pending edits to the worktree and its index, in the order they were made,
 marks them taken, and commits nothing. Commit what it applied at once; only the commit puts the change on the
 branch. The convention is a commit message that starts with the editor's name in square brackets.
 
@@ -618,7 +618,7 @@ An edit still pending when the review is marked done is never taken in.
 
 ### Saying it is ready
 
-`redline ready [-r [REPO/]N]` gives the ready signal on an approved review: nothing more is in flight. It writes a
+`coduck ready [-r [REPO/]N]` gives the ready signal on an approved review: nothing more is in flight. It writes a
 `ready` event in the conversation, in one commit named `ready`, and prints `review N is ready`. It is refused, and
 exits 1, unless the review is approved with no change since the approval; on a review that is ready already it
 writes nothing and exits 0. It is news for the reviewer and no change. Anything written or committed after it that
@@ -626,47 +626,47 @@ is a change, such as a commit or a message, takes the review back to needs input
 
 ### Notes
 
-- `redline note [-r [REPO/]N] FILE` adds a note, the Markdown of FILE, and prints `added note ID to review N`.
-- `redline note [-r [REPO/]N] -e ID FILE` changes note ID to the Markdown of FILE.
-- `redline note [-r [REPO/]N] -d ID` removes note ID.
+- `coduck note [-r [REPO/]N] FILE` adds a note, the Markdown of FILE, and prints `added note ID to review N`.
+- `coduck note [-r [REPO/]N] -e ID FILE` changes note ID to the Markdown of FILE.
+- `coduck note [-r [REPO/]N] -d ID` removes note ID.
 
 A note that holds only white space or more than 10,000 characters is refused, and so is an ID the review has no note
 under; each exits 1. Each write is one commit named `note`. See [Notes](#notes) for what a note is.
 
 ### Finishing
 
-`redline done [-r [REPO/]N]` ends the review. It does what the Done button does, and takes no note.
+`coduck done [-r [REPO/]N]` ends the review. It does what the Done button does, and takes no note.
 
 ### Checking epic and task files
 
-`redline check [PATH ...]` checks the headers of epic and task files in the worktree; see
-[redline check](#redline-check).
+`coduck check [PATH ...]` checks the headers of epic and task files in the worktree; see
+[coduck check](#coduck-check).
 
 ### Server, backup, skill and version
 
-- `redline serve [-p PORT]` runs the server on 127.0.0.1, port 8090 unless given; `-p 0` picks a free port. The
+- `coduck serve [-p PORT]` runs the server on 127.0.0.1, port 8090 unless given; `-p 0` picks a free port. The
   first line it prints is `listening on http://127.0.0.1:<port>/`. It runs a code block only when someone asks for
   it in the page ([Running code blocks](#running-code-blocks)), and when it stops, on Ctrl-C or SIGTERM, it stops
   the runs still going first.
-- `redline register` adds the current repo to the server's list without opening a review.
-- `redline bundle FILE` writes every review ref of the current repo to a git bundle.
-- `redline push REPOSITORY` pushes the reviews of the current repo to an archive repository.
-- `redline skill` prints the instructions for agents that ship with this version, for the folder an agent reads
-  its skills from: `redline skill > <folder>/redline/SKILL.md`.
-- `redline version` prints the version of redline that is installed, as `redline X.Y.Z`. Like `skill`, it reads
+- `coduck register` adds the current repo to the server's list without opening a review.
+- `coduck bundle FILE` writes every review ref of the current repo to a git bundle.
+- `coduck push REPOSITORY` pushes the reviews of the current repo to an archive repository.
+- `coduck skill` prints the instructions for agents that ship with this version, for the folder an agent reads
+  its skills from: `coduck skill > <folder>/coduck/SKILL.md`.
+- `coduck version` prints the version of CoDuck that is installed, as `coduck X.Y.Z`. Like `skill`, it reads
   no repo and no setting. Run from its source without an installed package, it is refused and says so.
-- `redline key` prints the key that every request about runs carries, for you to give the page the first time you
+- `coduck key` prints the key that every request about runs carries, for you to give the page the first time you
   run a block in a browser. The server makes it when it first starts; before that, and when the key file is a
   link, no plain file, or readable by other users, the command is refused and says why. It reads no repo and no
   setting. It is yours alone: an agent never runs it.
-- `redline migrate` brings every review of every registered repo to the format this version reads; see
+- `coduck migrate` brings every review of every registered repo to the format this version reads; see
   [How a review is stored](#how-a-review-is-stored).
 
 ## Runnable blocks and their outputs
 
 A fenced block of Python or SQL can be marked as runnable, and what it printed is kept right after it in an output
 block. Both are plain Markdown, which reads as code wherever Markdown is shown, and both can be written by hand: for
-code you ran in a shell, the output block is the record of what it printed and what it ran on. redline never marks
+code you ran in a shell, the output block is the record of what it printed and what it ran on. CoDuck never marks
 an output as current or stale; an author may change the code and its outputs freely.
 
 ### A runnable block
@@ -794,9 +794,9 @@ diff on the outputs together. In the Split view the badge of a thread stands bes
 ## Epic and task files
 
 An epic is a Markdown file whose name ends in `.epic.md`, and a task one whose name ends in `.task.md`, in any
-folder of any repo. They are plain Markdown that reads well without redline. The Tasks tab of a review shows them
+folder of any repo. They are plain Markdown that reads well without CoDuck. The Tasks tab of a review shows them
 with controls, and every change made there is an edit of the review like any other: a draft in Scratch mode, a
-pending edit once posted, taken in with `redline pull`.
+pending edit once posted, taken in with `coduck pull`.
 
 ### The files
 
@@ -807,7 +807,7 @@ Between them, a field is `key: value`, or `key:` followed by lines `  - item`, o
 state: in progress
 waits-for:
   - read-header.task.md
-pull-requests: [example/redline#12]
+pull-requests: [example/coduck#12]
 ```
 
 Every value is text. The header takes no comment, no empty line and no value inside a value, and a file with
@@ -848,7 +848,7 @@ The tab shows an epic as its own rendered text, where each task item carries:
 - a handle and arrows that move the item within its list;
 - the tasks it waits for, its pull requests and its ticked checkboxes;
 - a pencil that edits the summary;
-- a mark for what waits: a draft, an edit waiting for `redline pull`, or an edit taken in and not committed yet.
+- a mark for what waits: a draft, an edit waiting for `coduck pull`, or an edit taken in and not committed yet.
 
 Below the last task a field adds a task: a title and a path. The new file starts with `state: todo` and the title,
 and the epic gains an item for it. A click on a task opens a panel with its state, the tasks it waits for, its
@@ -859,9 +859,9 @@ With no epic on the branch the tab offers New epic; with several it lists them. 
 reviews of the epic's project, the count of tasks per state, and the task files that are no task of the epic. A
 finished review shows the tab without controls.
 
-### redline check
+### coduck check
 
-`redline check [PATH ...]` reads the epic and task files below the current folder that git tracks or would add,
+`coduck check [PATH ...]` reads the epic and task files below the current folder that git tracks or would add,
 or the files and folders named, and prints each problem as `path:line: problem`: a header it cannot read, a
 missing or unknown state, a path in `waits-for` that names no task file, tasks that wait for each other in a
 circle, a pull request in another form, a project that is no project name. It exits 0 with no problem, 1 with
@@ -874,14 +874,14 @@ A `sql run` or `python run` block runs only when someone presses Run on it in th
 page or with a command, runs nothing, and no command runs a block. The server does the running, with the
 permissions of the user it runs as.
 
-Every request about runs, to start, read or stop one, carries the key: the header `X-Redline-Key` with what
-`redline key` prints, 64 hex digits of 32 random bytes that the server makes at its first start in `key` in the
+Every request about runs, to start, read or stop one, carries the key: the header `X-Coduck-Key` with what
+`coduck key` prints, 64 hex digits of 32 random bytes that the server makes at its first start in `key` in the
 state folder, readable by the user alone. The page asks for it once in each browser, the first time someone runs a
 block there, and keeps it in the browser's storage. The guard of every other write, the `Host` header and
-`X-Redline: 1`, stops a page of another site; it stops no program on the machine, and running code is what any
+`X-Coduck: 1`, stops a page of another site; it stops no program on the machine, and running code is what any
 account on a shared machine, or an agent kept from the user's files but free to reach localhost, must not be able
 to make the server do for it. A request without the key, or with another, is refused with 403. A program that runs
-as the user can read the key as it can read anything of the user's; agents are told never to run `redline key` or
+as the user can read the key as it can read anything of the user's; agents are told never to run `coduck key` or
 start a run.
 
 ### Running a block in the page
@@ -974,13 +974,13 @@ whatever became of the text in the review since: changed by someone else, by you
 draft of the description, shown under it, holds that author's code where a block is as one of the description as
 it is now. The answer holds for that author in that review and is kept in the browser's storage, and it runs the
 code the question showed: when the block changed while the question was open, it is asked again for what is there
-now. The first run in a browser asks for the key that `redline key` prints and keeps it in the browser's storage,
+now. The first run in a browser asks for the key that `coduck key` prints and keeps it in the browser's storage,
 in small letters however it was typed; a key the server refuses asks again. Until a run asks for it, nothing of the
 page needs the key.
 
 ### What a block runs on
 
-The page offers what the server finds for the review. redline installs nothing and keeps no environment of its
+The page offers what the server finds for the review. CoDuck installs nothing and keeps no environment of its
 own:
 
 - SQL on each DuckDB command line program installed as `~/.duckdb/cli/VERSION/duckdb`.
@@ -1002,7 +1002,7 @@ A run specification is a name, a Python version and a list of requirements as pi
 `duckdb==2.0.1` and `pandas>=2`. Anyone in the review makes, changes and removes one in the page; no command writes
 one. Its name is how the page lists it where one runs, and it never appears in an output. It is a file of its own
 in the review, written like a note, but it moves nothing: it changes no state, is new for no one, wakes no waiting
-author and does not move the review's activity. `redline show -j` carries the review's specifications as `specs`.
+author and does not move the review's activity. `coduck show -j` carries the review's specifications as `specs`.
 
 - The name is one line of at most 64 characters, and not all white space.
 - The Python version is `MAJOR.MINOR` or `MAJOR.MINOR.PATCH`, such as `3.12` or `3.12.3`.
@@ -1017,7 +1017,7 @@ requirements (PEP 723). uv keeps it in its cache, and fetches what its cache lac
 A run is one script: a block alone, or the blocks of one Markdown text that are of one kind, SQL or Python, and carry
 the same file name, in the order they stand. First it prepares, without a limit, since a build needs the machine's
 resources: a release or a specification is fetched through uv, and the branch's `.venv` imports duckdb once. Before
-the script, redline asks a DuckDB program for its help, to learn whether it knows `-no-agent`; after it, where the
+the script, CoDuck asks a DuckDB program for its help, to learn whether it knows `-no-agent`; after it, where the
 run could not measure them, for its version, or the interpreter for its own. Each such question, like every step of
 preparing, is a process group of its own, and a question has 30 seconds. Cancel stops a question before the script.
 The question after it is asked also after a Cancel, so that a cancelled run says what it ran on as one a limit
@@ -1040,8 +1040,8 @@ and is killed when they are over; it changes neither the time nor the reason of 
 - With the user's permissions and the network as it is: a block can read and write every file the user can, run
   programs and reach the network. The limits guard a shared machine against accidents, not against a block
   written to do harm.
-- Within limits that hold for its whole process group: the time limit `redline.runseconds` (60 seconds), the
-  memory limit `redline.runmemory` (4G), 4 GB of what it writes into its folder, counted as the blocks allocated
+- Within limits that hold for its whole process group: the time limit `coduck.runseconds` (60 seconds), the
+  memory limit `coduck.runmemory` (4G), 4 GB of what it writes into its folder, counted as the blocks allocated
   to it, links not followed, and looked at twice a second, since DuckDB puts there what does not fit in its memory,
   at most 256 processes and threads, and 64 KiB of output kept per part; the rest of the output is counted and
   dropped, and the output says how many bytes. Where systemd runs a manager for the user, the script runs in a
@@ -1057,20 +1057,20 @@ and is killed when they are over; it changes neither the time nor the reason of 
   group has ended, not only the first. A program that closes its outputs is watched all the same until it ends.
 
 SQL runs in one process of the DuckDB program, with the whole script as its input at once, the parts in order, as
-if they were typed one after the other. After each part redline adds a line that ends a statement the part left
-open, and lines that have the program print a line of redline's own to tell the parts' outputs apart; only a whole
-line that is exactly that line counts, and the line break before it is redline's too. redline parses no SQL, and
+if they were typed one after the other. After each part CoDuck adds a line that ends a statement the part left
+open, and lines that have the program print a line of CoDuck's own to tell the parts' outputs apart; only a whole
+line that is exactly that line counts, and the line break before it is CoDuck's too. CoDuck parses no SQL, and
 reads how the parts went from those lines alone. A part ends inside a string or a comment, and so swallows the
-lines after it, until the string or comment ends: when a later line of redline's comes, what came until it is shown
+lines after it, until the string or comment ends: when a later line of CoDuck's comes, what came until it is shown
 under the first of the parts that swallowed theirs, and each part between says that its output could not be told
-apart. When the program ends and no later line of redline's came, the parts after the last one it reached say `not
+apart. When the program ends and no later line of CoDuck's came, the parts after the last one it reached say `not
 run, the program ended in part N`: so it is after `.quit`, `.exit N` or an error after `.bail on`, and also when a
 string or a comment that a part opened swallowed everything to the end of the input. The program goes on after an
 error, as it does with piped input, and its exit status is that of the whole input. Measuring first sets the
 program's output back to its standard output, so that a part that leaves `.output FILE` or `.once FILE` on never
-gets redline's own lines as its output.
+gets CoDuck's own lines as its output.
 
-Python runs in a driver that ships with redline, in the interpreter of the `.venv` or of the specification's
+Python runs in a driver that ships with CoDuck, in the interpreter of the `.venv` or of the specification's
 environment. The script is written into the run's folder under its file name, `block.py` for a block alone, and
 runs as the module `__main__` with `__file__` naming it, as `python FILE` would run it: a function defined in it
 can be pickled, `multiprocessing` can start processes from it, and tracebacks show its lines. The file is parsed
@@ -1095,16 +1095,16 @@ every run it has.
 
 ## Settings
 
-redline has four settings, all git configuration keys, read with git's own layering, so that each can be set for
+CoDuck has four settings, all git configuration keys, read with git's own layering, so that each can be set for
 one repo, for a user or for a machine. A setting made for a single worktree is not read, so that a repo's commands
-and its server read the same names. redline reads no environment variables of its own.
+and its server read the same names. CoDuck reads no environment variables of its own.
 
-- `redline.webuser`: the name the page writes as. It defaults to git's `user.name`, and the server refuses to
+- `coduck.webuser`: the name the page writes as. It defaults to git's `user.name`, and the server refuses to
   start when neither is set.
-- `redline.cliuser`: the name a command writes as when its `-n` gives none. It defaults to `agent`.
-- `redline.runseconds`: how long the running phase of a run may take, in whole seconds from 1 to 86400. It
+- `coduck.cliuser`: the name a command writes as when its `-n` gives none. It defaults to `agent`.
+- `coduck.runseconds`: how long the running phase of a run may take, in whole seconds from 1 to 86400. It
   defaults to 60.
-- `redline.runmemory`: how much memory a run may take: a number of bytes, or a number followed by `K`, `M`, `G` or
+- `coduck.runmemory`: how much memory a run may take: a number of bytes, or a number followed by `K`, `M`, `G` or
   `T` (powers of 1024). A `B` may end either form, and the letters may be small or capital, as in `4G`, `512m`,
   `2048KB` or `1073741824`. The number has one to twelve digits and is not 0. It defaults to `4G`, and holds where a
   scope holds the run.
@@ -1113,7 +1113,7 @@ The server reads the two limits from the configuration of the repo whose review 
 refuses a run while either holds something else than it takes.
 
 ```sh
-git config redline.webuser Ada
+git config coduck.webuser Ada
 ```
 
 A name is one line that git stores as given: not empty, no `<` or `>`, and no white space, control character or
@@ -1122,13 +1122,13 @@ every command but `skill`, `check`, `version`, `key`, `list` and `migrate`, whic
 when they are equal, since one thread could then show the same name on both sides. For the same reason a command
 refuses a name from `-n` that is the reviewer's.
 
-A review records the side of every write, so a change of `redline.webuser` changes nothing in the reviews that
+A review records the side of every write, so a change of `coduck.webuser` changes nothing in the reviews that
 exist: what the reviewer wrote under the old name stays the reviewer's, and what the page writes from then on
 carries the new name.
 
 ## How a review is stored
 
-A review is the ref `refs/redline/<number>` in the repo of its branch, a chain of commits. The tree of each commit
+A review is the ref `refs/coduck/<number>` in the repo of its branch, a chain of commits. The tree of each commit
 holds `review.json`, the record of the review, `PR.md`, the description, a log per thread under `threads/`, one
 event per line, the pending edits under `edits/`, and a file per note under `notes/`: its author and side, when it
 was added, its place in the order the notes were added, its Markdown and, once it was changed, who changed it, on
@@ -1137,47 +1137,47 @@ who made it, when and in which place of their order, and once it was changed, wh
 conversation's log also holds the ready signals. Each commit's message names the action on its first line,
 and as trailers below it the branch head and merge base the review compared then (`Head`, `Merge-Base`), the side
 that wrote it (`Role`, `reviewer` or `agent`), for a message a command posted for the reviewer the name it was
-posted through (`Through`), and the version of redline that wrote it (`Redline`). Each event records its author and
+posted through (`Through`), and the version of CoDuck that wrote it (`Coduck`). Each event records its author and
 its side as `author` and `role`, and a message and the opening of a thread that a command posted for the reviewer
 the name they were posted through as `through`.
 
 `review.json` holds `format`, the number of the form the review is stored in; a review without it is in format 1,
-everything written before redline 0.9.0, format 2 what 0.9.0 and 0.10.0 wrote, and format 3 what 0.11.0 and 0.12.0
+everything written before version 0.9.0, format 2 what 0.9.0 and 0.10.0 wrote, and format 3 what 0.11.0 and 0.12.0
 wrote, which added the ready signal and notes, and format 4 what 0.13.0 to 0.14.3 wrote, which added `through`.
-This version writes and reads format 5, which adds run specifications. The package ships a JSON Schema (draft 2020-12) for each format, under `redline/schema/<format>/` in the installed
-package and `src/redline/schema/` in its source: `review.schema.json` for `review.json`, `event.schema.json` for one
+This version writes and reads format 5, which adds run specifications. The package ships a JSON Schema (draft 2020-12) for each format, under `coduck/schema/<format>/` in the installed
+package and `src/coduck/schema/` in its source: `review.schema.json` for `review.json`, `event.schema.json` for one
 line of a thread's log, `edit.schema.json` for the record of an edit, from format 3 `note.schema.json` for a
 note, and from format 5 `spec.schema.json` for a run specification. Format 5's are strict: they name every field
 and allow no other, and allow `through` only beside the role `reviewer`. Format 1's say what earlier versions could
 write.
 
 A version reads one format. A review in an older one is refused wherever it is read, by every command and by the
-server, with `review N of REPO is in format F; run redline migrate`, and one in a newer format with `written by a
-newer redline`. The list shows such a repo as one line that says so, without its reviews, and `redline register`
+server, with `review N of REPO is in format F; run coduck migrate`, and one in a newer format with `written by a
+newer CoDuck`. The list shows such a repo as one line that says so, without its reviews, and `coduck register`
 says so too.
 
-`redline migrate` brings every review of every registered repo that is present to the current format, open and
+`coduck migrate` brings every review of every registered repo that is present to the current format, open and
 finished alike, with one commit per step of the format on each review that needs it, named `migrate` and written
-as `redline`, on neither side. It prints per repo how many reviews it migrated, names a repo it cannot migrate
+as `coduck`, on neither side. It prints per repo how many reviews it migrated, names a repo it cannot migrate
 with the reason and goes on with the others, and exits 1 when it refused one. A migration commit is no news for a
 waiting author and nothing new in the page. The step to format 2 records the reviewer's name in `reviewers`, as
-the setting `redline.webuser` (or git's `user.name`) gives it when the migration runs, so that every older write
+the setting `coduck.webuser` (or git's `user.name`) gives it when the migration runs, so that every older write
 whose author has that name counts as the reviewer's and every other as an author's; it is refused for a repo with
 no such name. It also records, for a finished review that lacks it, when it finished, as the time of the commit
 that finished it, and for a closed review without the span it covered, the span it has at the migration. The step
 to format 3 turns the note that a done review was marked done with into a note, added under the name and on the
 side of the commit that marked it done, at the time it finished, and takes the note out of `review.json`; it
 changes nothing else. The steps to format 4 and to format 5 change nothing but the format. On an upgrade, stop the server, install
-the new version, run `redline migrate`, and start the server again, so that no server of the older version writes
+the new version, run `coduck migrate`, and start the server again, so that no server of the older version writes
 into a review of the new format.
 
 ## Where things are kept
 
-- **In the repo**: each review is the ref `refs/redline/<number>`. Its commits hold the description, one log of
+- **In the repo**: each review is the ref `refs/coduck/<number>`. Its commits hold the description, one log of
   events per thread, the pending edits, the notes and the run specifications; each commit carries the name of
   whoever acted as its author, and records the branch head and merge base it covered. Refs outside `refs/heads` are not pushed or fetched unless
   asked for, so reviews stay out of ordinary pushes.
-- **On the server's disk**, under `~/.local/state/redline/`, or `$XDG_STATE_HOME/redline/` when that is set: the
+- **On the server's disk**, under `~/.local/state/coduck/`, or `$XDG_STATE_HOME/coduck/` when that is set: the
   list of registered repos (`repos`), the reviewer's drafts (`drafts/`), the key that running code needs (`key`),
   and the folders of runs (`runs/`), each server's in a folder of its own with its lock beside it, which hold a
   run's folder while it goes.
@@ -1187,19 +1187,19 @@ into a review of the new format.
 - **In the server's memory**: the runs of code blocks that go, and the last twenty that ended, until it stops; a
   restart forgets them.
 
-The server keeps no database, log or queue. The page and `redline wait` read the review refs, so a restart or an
+The server keeps no database, log or queue. The page and `coduck wait` read the review refs, so a restart or an
 upgrade loses nothing but the runs: those that were going and what it kept of those that ended.
 
 ## The server
 
-One server shows every registered repo. `redline open` registers its repo; `redline register` does so without
+One server shows every registered repo. `coduck open` registers its repo; `coduck register` does so without
 opening a review. The server listens on 127.0.0.1 only, refuses a request whose `Host` header does not name
-localhost or 127.0.0.1 with its own port, and refuses a write without the header `X-Redline: 1`, so that a page
+localhost or 127.0.0.1 with its own port, and refuses a write without the header `X-Coduck: 1`, so that a page
 of another site in the same browser cannot reach it. For that reason a port forward from another machine must use
 the same port number on both ends. Besides git, it starts programs only to run a code block that someone asked for
-in the page, with the key that `redline key` prints, and to say what a block can run on: it asks uv, with the
+in the page, with the key that `coduck key` prints, and to say what a block can run on: it asks uv, with the
 network off, which Pythons it has, and systemd once whether it can make a scope of the user's own; neither runs
-anything of a review. redline itself reaches the network only through uv, which fetches what a run needs while it
+anything of a review. CoDuck itself reaches the network only through uv, which fetches what a run needs while it
 prepares; what a block's script does on the network, as a SQL block's `INSTALL` of an extension, is the script's
 own. See [Running code blocks](#running-code-blocks).
 
@@ -1209,13 +1209,13 @@ setting the names.
 ## The HTTP API
 
 The page reads and writes through a JSON API under `/api/`, behind the guard above: every request names this
-server in its `Host` header, and every request but a GET carries `X-Redline: 1`. A refused request is answered with
-`{"error": REASON}` and 400 for a malformed request, 404 for what is not there, 409 for what redline refuses and
+server in its `Host` header, and every request but a GET carries `X-Coduck: 1`. A refused request is answered with
+`{"error": REASON}` and 400 for a malformed request, 404 for what is not there, 409 for what CoDuck refuses and
 413 for a body of more than 64 MiB. These are the routes of run specifications and runs. The four routes about
-runs, to start, list, read and stop them, also carry `X-Redline-Key`, the key that `redline key` prints, and are
+runs, to start, list, read and stop them, also carry `X-Coduck-Key`, the key that `coduck key` prints, and are
 refused with 403 without it or with another, in words that say how to get it, also while runs are off; with the
 key, while runs are off, they are refused with 409 and the reason. While the server has no key, as when it could
-not make or read its key file, runs are off: a request about runs whose `X-Redline-Key` is any 64 hex digits is
+not make or read its key file, runs are off: a request about runs whose `X-Coduck-Key` is any 64 hex digits is
 refused with 409 and that reason, and one without such a value with 403. The others need no key:
 
 - `POST /api/reviews/REPO/N/specs` with `{"name", "python", "requirements"}` makes a run specification and answers
@@ -1292,31 +1292,31 @@ names the part whose text holds it; both lines are in square brackets.
 
 ## Backup and archive
 
-- `redline bundle FILE` writes all review refs of the current repo to a git bundle. A fetch from the bundle into a
-  repo with no review refs brings every review back, and `redline register` then lists the repo again; reviews from
-  a bundle made before their format changed need `redline migrate` after that.
-- `redline push REPOSITORY` pushes every review of the current repo to an archive repository, named by URL or
-  path; the name of a remote is refused. A review goes to `refs/redline/<repo>/<opened>-<number>-<title>`: the
+- `coduck bundle FILE` writes all review refs of the current repo to a git bundle. A fetch from the bundle into a
+  repo with no review refs brings every review back, and `coduck register` then lists the repo again; reviews from
+  a bundle made before their format changed need `coduck migrate` after that.
+- `coduck push REPOSITORY` pushes every review of the current repo to an archive repository, named by URL or
+  path; the name of a remote is refused. A review goes to `refs/coduck/<repo>/<opened>-<number>-<title>`: the
   time it was opened, in UTC as `20261124T092712Z`, its number, and the words of its first title in lowercase
   joined by hyphens, at most 60 characters. The name never changes. The push only fast forwards and never deletes,
   and it sends the reviews alone, never the commits of the reviewed branches.
 
 Both copy review refs as they are, whatever their format, so that a backup goes on before a migration; a bundle or
-the archive can hold reviews in an older format, which `redline migrate` brings to the current one once they are
+the archive can hold reviews in an older format, which `coduck migrate` brings to the current one once they are
 back in a registered repo. A migrated review is a descendant of the one archived before, so its next push is a fast
 forward.
 
 Neither runs by itself: a scheduled script calls them. [deploy/install.md](deploy/install.md) describes the hourly
-backup used with redline's own reviews, the archive, and how to restore.
+backup used with CoDuck's own reviews, the archive, and how to restore.
 
-Never configure a fetch that writes into `refs/redline/` in a clone that opens reviews: with pruning on, such a
+Never configure a fetch that writes into `refs/coduck/` in a clone that opens reviews: with pruning on, such a
 fetch deletes every review the remote lacks.
 
-## What redline does not do
+## What CoDuck does not do
 
 - It does not merge, push or fetch branches, and it never writes to a branch or a worktree, except for
-  `redline pull`, which writes the worktree it runs in.
-- It has one reviewer and no accounts: whoever reaches the page writes as `redline.webuser`.
+  `coduck pull`, which writes the worktree it runs in.
+- It has one reviewer and no accounts: whoever reaches the page writes as `coduck.webuser`.
 - It reviews branches of repos on the machine the server runs on.
 - It runs a code block only when someone asks for it in the page, never for a command and never on reading; it
   installs nothing for a run and keeps no environment of its own.

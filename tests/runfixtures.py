@@ -116,10 +116,10 @@ for line in sys.stdin:
     elif line.startswith(".print "):
         print(line[len(".print "):], flush=True)
     elif "pragma_version()" in line:
-        print(f"redline-version,v{{VERSION}},standin", flush=True)
+        print(f"coduck-version,v{{VERSION}},standin", flush=True)
     elif "duckdb_extensions()" in line:
         for name, version in EXTENSIONS:
-            print(f"redline-extension,{{name}},{{version}}", flush=True)
+            print(f"coduck-extension,{{name}},{{version}}", flush=True)
     elif line.startswith("echo "):
         print(line[len("echo "):], flush=True)
     elif line.startswith("complain "):
@@ -316,7 +316,7 @@ def run_environment(tmp_path: Path, *, path: tuple[Path, ...] = (), settings: di
 
 def state() -> Path:
     """The state folder of the test's servers, which the isolated environment names."""
-    return Path(os.environ["XDG_STATE_HOME"]) / "redline"
+    return Path(os.environ["XDG_STATE_HOME"]) / "coduck"
 
 
 def runs_root() -> Path:
@@ -326,7 +326,7 @@ def runs_root() -> Path:
 
 def keyed() -> dict[str, str]:
     """The header that every request about runs carries: the key the first server made."""
-    return {"X-Redline-Key": (state() / "key").read_text().strip()}
+    return {"X-Coduck-Key": (state() / "key").read_text().strip()}
 
 
 def start_run(server, repo, kind: str, parts: list[str], on: dict, *, file: str | None = None, number: int = 1):

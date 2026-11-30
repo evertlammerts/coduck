@@ -1,7 +1,7 @@
 """Rules 65 and 66: in the Changes view a thread, a draft and a comment being written have their lines and three
 around them shown wherever they sit, the rest stays folded in parts that open on their own and stay the same lines,
 and a fold opens twenty lines at a time from either side or whole. Rule 68: folding a file leaves the reader at that
-file. Driven through the data-rl hooks."""
+file. Driven through the data-cd hooks."""
 
 import re
 
@@ -20,7 +20,7 @@ LAYOUT = """(card) => {
   for (const tr of card.querySelectorAll("table.diff > tbody > tr")) {
     if (tr.matches(".item")) continue;
     if (tr.matches(".ln")) {
-      const cell = tr.querySelector("[data-rl=line][data-side=new]");
+      const cell = tr.querySelector("[data-cd=line][data-side=new]");
       if (!cell) continue;
       const n = Number(cell.dataset.line);
       if (run && run[1] === n - 1) run[1] = n;
@@ -28,7 +28,7 @@ LAYOUT = """(card) => {
       continue;
     }
     run = null;
-    const all = tr.querySelector("[data-rl=fold] [data-rl=fold-all]");
+    const all = tr.querySelector("[data-cd=fold] [data-cd=fold-all]");
     if (all) out.push(all.textContent.trim());
     if (tr.querySelector(".hrange")) out.push("@@");
   }
@@ -36,23 +36,23 @@ LAYOUT = """(card) => {
 }"""
 
 # Each fold from top to bottom: the number of lines it hides, then each of its controls by hook and words.
-CONTROLS = """(card) => [...card.querySelectorAll("[data-rl=fold]")].map((fold) => [
+CONTROLS = """(card) => [...card.querySelectorAll("[data-cd=fold]")].map((fold) => [
   Number(fold.dataset.hidden),
-  ...[...fold.querySelectorAll("button")].map((b) => `${b.dataset.rl}: ${b.textContent.trim()}`),
+  ...[...fold.querySelectorAll("button")].map((b) => `${b.dataset.cd}: ${b.textContent.trim()}`),
 ])"""
 
 # The new side line of the diff row an item follows, past the other items after that row, or None.
 ROW_ABOVE = """(el) => {
   let row = el.closest("tr.item");
   while (row && row.matches("tr.item")) row = row.previousElementSibling;
-  const cell = row && row.querySelector("[data-rl=line][data-side=new]");
+  const cell = row && row.querySelector("[data-cd=line][data-side=new]");
   return cell ? Number(cell.dataset.line) : null;
 }"""
 
 
 @pytest.fixture
-def page(repo, redline, note):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def page(repo, coduck, note):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     with sync_playwright() as p:
         browser = p.chromium.launch()
         try:
@@ -97,16 +97,16 @@ def picture(repo, server) -> str:
 
 def open_files(page, server, repo):
     page.goto(server.url(f"/r/{repo.name}/1"))
-    page.locator("[data-rl=tab][data-tab=files]").click()
-    return page.locator('[data-rl=file][data-path="long.txt"]')
+    page.locator("[data-cd=tab][data-tab=files]").click()
+    return page.locator('[data-cd=file][data-path="long.txt"]')
 
 
 def show_all(card):
-    return card.locator("[data-rl=fold] [data-rl=fold-all]")
+    return card.locator("[data-cd=fold] [data-cd=fold-all]")
 
 
 def fold(card, hidden: int):
-    return card.locator(f'[data-rl=fold][data-hidden="{hidden}"]')
+    return card.locator(f'[data-cd=fold][data-hidden="{hidden}"]')
 
 
 def layout(card) -> list:
@@ -118,7 +118,7 @@ def controls(card) -> list:
 
 
 def number(card, line: int):
-    return card.locator(f'[data-rl=line][data-side=new][data-line="{line}"]')
+    return card.locator(f'[data-cd=line][data-side=new][data-line="{line}"]')
 
 
 def test_a_thread_in_folded_lines_opens_only_its_lines_and_three_around(repo, server, page):
@@ -126,7 +126,7 @@ def test_a_thread_in_folded_lines_opens_only_its_lines_and_three_around(repo, se
 
     long = open_files(page, server, repo)
 
-    thread = long.locator(f'[data-rl=thread][data-thread="{tid}"]')
+    thread = long.locator(f'[data-cd=thread][data-thread="{tid}"]')
     expect(thread).to_have_attribute("data-outdated", "true")
     expect(show_all(long)).to_have_text(["Show all 530 lines", "Show all 63 lines"])
     assert layout(long) == ["Show all 530 lines", [531, 550], "Show all 63 lines", "@@", [614, 620]]
@@ -143,23 +143,23 @@ def test_a_thread_in_folded_lines_opens_only_its_lines_and_three_around(repo, se
     assert layout(long) == ["Show all 530 lines", [531, 550], "Show all 63 lines", "@@", [614, 620]]
 
 
-def test_each_folded_part_opens_on_its_own(repo, redline, server, note, page):
+def test_each_folded_part_opens_on_its_own(repo, coduck, server, note, page):
     tid = picture(repo, server)
     long = open_files(page, server, repo)
     expect(show_all(long)).to_have_count(2)
 
-    fold(long, 530).locator("[data-rl=fold-all]").click()
+    fold(long, 530).locator("[data-cd=fold-all]").click()
 
     expect(show_all(long)).to_have_text(["Show all 63 lines"])
     assert layout(long) == [[1, 550], "Show all 63 lines", "@@", [614, 620]]
 
-    redline.ok(repo.worktree, "reply", tid, note("A reply that redraws the file."))
+    coduck.ok(repo.worktree, "reply", tid, note("A reply that redraws the file."))
 
-    expect(long.locator(f'[data-rl=thread][data-thread="{tid}"]')).to_contain_text("A reply that redraws the file.")
+    expect(long.locator(f'[data-cd=thread][data-thread="{tid}"]')).to_contain_text("A reply that redraws the file.")
     expect(show_all(long)).to_have_text(["Show all 63 lines"])
     assert layout(long) == [[1, 550], "Show all 63 lines", "@@", [614, 620]]
 
-    fold(long, 63).locator("[data-rl=fold-all]").click()
+    fold(long, 63).locator("[data-cd=fold-all]").click()
 
     expect(show_all(long)).to_have_count(0)
     assert layout(long) == [[1, 620]]
@@ -178,9 +178,9 @@ def test_opened_lines_stay_the_same_lines_when_a_change_comes(repo, server, page
     before, after, inserted_after = CHANGES_COME[case]
     long_file(repo, 300, *before)
     long = open_files(page, server, repo)
-    fold(long, 146).locator("[data-rl=fold-up]").click()
+    fold(long, 146).locator("[data-cd=fold-up]").click()
     expect(show_all(long)).to_have_text(["Show all 126 lines", "Show all 123 lines", "Show all 17 lines"])
-    fold(long, 123).locator("[data-rl=fold-down]").click()
+    fold(long, 123).locator("[data-cd=fold-down]").click()
     expect(show_all(long)).to_have_text(["Show all 126 lines", "Show all 103 lines", "Show all 17 lines"])
     assert layout(long) == ["Show all 126 lines", "@@", [127, 173], "Show all 103 lines", "@@", [277, 283], "Show all 17 lines"]
 
@@ -200,7 +200,7 @@ def test_opened_lines_stay_the_same_lines_when_a_change_comes(repo, server, page
 def test_opened_lines_stay_the_same_lines_when_a_change_goes(repo, server, page):
     long_file(repo, 300, 60, 150, 280)
     long = open_files(page, server, repo)
-    fold(long, 83).locator("[data-rl=fold-all]").click()
+    fold(long, 83).locator("[data-cd=fold-all]").click()
     expect(show_all(long)).to_have_text(["Show all 56 lines", "Show all 123 lines", "Show all 17 lines"])
     assert layout(long) == ["Show all 56 lines", "@@", [57, 153], "Show all 123 lines", "@@", [277, 283], "Show all 17 lines"]
 
@@ -221,7 +221,7 @@ def test_windows_that_meet_are_one_and_stop_at_the_files_ends(repo, server, page
     expect(show_all(long)).to_have_text(["Show all 11 lines", "Show all 5 lines", "Show all 40 lines"])
     assert layout(long) == [[1, 5], "Show all 11 lines", [17, 34], "Show all 5 lines", "@@", [40, 56], "Show all 40 lines", [97, 100]]
     for line, tid in tids.items():
-        assert long.locator(f'[data-rl=thread][data-thread="{tid}"]').evaluate(ROW_ABOVE) == line
+        assert long.locator(f'[data-cd=thread][data-thread="{tid}"]').evaluate(ROW_ABOVE) == line
 
 
 def test_a_thread_running_into_a_change_has_three_lines_around_it(repo, server, page):
@@ -238,16 +238,16 @@ def test_a_draft_and_a_comment_being_written_have_a_window(repo, server, page):
     head = long_file(repo, 100, 50, 90)
     server.act_ok(repo.name, 1, "scratch", "thread", anchor=server.anchor("long.txt", "new", (20, 20), head), body="A drafted thread.")
     long = open_files(page, server, repo)
-    draft = long.locator("[data-rl=draft]")
+    draft = long.locator("[data-cd=draft]")
 
     expect(draft).to_contain_text("A drafted thread.")
     expect(show_all(long)).to_have_text(["Show all 16 lines", "Show all 23 lines", "Show all 33 lines", "Show all 7 lines"])
     assert layout(long) == ["Show all 16 lines", [17, 23], "Show all 23 lines", "@@", [47, 53], "Show all 33 lines", "@@", [87, 93], "Show all 7 lines"]
     assert draft.evaluate(ROW_ABOVE) == 20
 
-    fold(long, 23).locator("[data-rl=fold-all]").click()
+    fold(long, 23).locator("[data-cd=fold-all]").click()
     number(long, 30).click()
-    composer = long.locator("[data-rl=composer]")
+    composer = long.locator("[data-cd=composer]")
     expect(composer).to_contain_text("Line 30")
     composer.locator("[data-act=cmp-cancel]").click()
 
@@ -281,19 +281,19 @@ def test_a_draft_and_a_comment_being_written_have_a_window(repo, server, page):
 def test_folded_parts_in_the_side_by_side_layout(repo, server, page):
     tid = picture(repo, server)
     long = open_files(page, server, repo)
-    long.locator("[data-rl=layout][data-layout=sbs]").click()
+    long.locator("[data-cd=layout][data-layout=sbs]").click()
 
     expect(long.locator("table.diff.sbs")).to_have_count(1)
     expect(show_all(long)).to_have_text(["Show all 530 lines", "Show all 63 lines"])
     assert layout(long) == ["Show all 530 lines", [531, 550], "Show all 63 lines", "@@", [614, 620]]
-    assert long.locator(f'[data-rl=thread][data-thread="{tid}"]').evaluate(ROW_ABOVE) == 547
+    assert long.locator(f'[data-cd=thread][data-thread="{tid}"]').evaluate(ROW_ABOVE) == 547
 
-    fold(long, 63).locator("[data-rl=fold-all]").click()
+    fold(long, 63).locator("[data-cd=fold-all]").click()
 
     expect(show_all(long)).to_have_text(["Show all 530 lines"])
     assert layout(long) == ["Show all 530 lines", "@@", [531, 620]]
 
-    fold(long, 530).locator("[data-rl=fold-up]").click()
+    fold(long, 530).locator("[data-cd=fold-up]").click()
 
     expect(show_all(long)).to_have_text(["Show all 510 lines"])
     assert layout(long) == ["Show all 510 lines", "@@", [511, 620]]
@@ -305,30 +305,30 @@ def test_a_fold_opens_twenty_lines_at_a_time_from_either_side(repo, server, page
     expect(show_all(long)).to_have_text(["Show all 6 lines", "Show all 73 lines", "Show all 7 lines"])
     assert layout(long) == ["Show all 6 lines", "@@", [7, 13], "Show all 73 lines", "@@", [87, 93], "Show all 7 lines"]
 
-    fold(long, 73).locator("[data-rl=fold-down]").click()
+    fold(long, 73).locator("[data-cd=fold-down]").click()
 
     expect(show_all(long)).to_have_text(["Show all 6 lines", "Show all 53 lines", "Show all 7 lines"])
     assert layout(long) == ["Show all 6 lines", "@@", [7, 33], "Show all 53 lines", "@@", [87, 93], "Show all 7 lines"]
     assert controls(long)[1] == [53, "fold-down: Show lines 34 to 53", "fold-all: Show all 53 lines", "fold-up: Show lines 67 to 86"]
 
-    fold(long, 53).locator("[data-rl=fold-up]").click()
+    fold(long, 53).locator("[data-cd=fold-up]").click()
 
     expect(show_all(long)).to_have_text(["Show all 6 lines", "Show all 33 lines", "Show all 7 lines"])
     assert layout(long) == ["Show all 6 lines", "@@", [7, 33], "Show all 33 lines", "@@", [67, 93], "Show all 7 lines"]
 
     tid = server.new_thread(repo.name, 1, path="long.txt", side="new", lines=(10, 10), commit=head, body="A thread that redraws the file.")
 
-    expect(long.locator(f'[data-rl=thread][data-thread="{tid}"]')).to_have_count(1)
+    expect(long.locator(f'[data-cd=thread][data-thread="{tid}"]')).to_have_count(1)
     expect(show_all(long)).to_have_text(["Show all 6 lines", "Show all 33 lines", "Show all 7 lines"])
     assert layout(long) == ["Show all 6 lines", "@@", [7, 33], "Show all 33 lines", "@@", [67, 93], "Show all 7 lines"]
 
-    fold(long, 33).locator("[data-rl=fold-up]").click()
+    fold(long, 33).locator("[data-cd=fold-up]").click()
 
     expect(show_all(long)).to_have_text(["Show all 6 lines", "Show all 13 lines", "Show all 7 lines"])
     assert layout(long) == ["Show all 6 lines", "@@", [7, 33], "Show all 13 lines", "@@", [47, 93], "Show all 7 lines"]
     assert controls(long)[1] == [13, "fold-all: Show all 13 lines"]
 
-    fold(long, 13).locator("[data-rl=fold-all]").click()
+    fold(long, 13).locator("[data-cd=fold-all]").click()
 
     expect(show_all(long)).to_have_text(["Show all 6 lines", "Show all 7 lines"])
     assert layout(long) == ["Show all 6 lines", "@@", [7, 93], "Show all 7 lines"]
@@ -337,7 +337,7 @@ def test_a_fold_opens_twenty_lines_at_a_time_from_either_side(repo, server, page
 def test_a_step_leaves_its_control_under_the_pointer(repo, server, page):
     long_file(repo, 100, 10, 90)
     long = open_files(page, server, repo)
-    down = fold(long, 73).locator("[data-rl=fold-down]")
+    down = fold(long, 73).locator("[data-cd=fold-down]")
     down.scroll_into_view_if_needed()
     box = down.bounding_box()
     assert box is not None
@@ -346,7 +346,7 @@ def test_a_step_leaves_its_control_under_the_pointer(repo, server, page):
     page.mouse.click(x, y)
 
     expect(show_all(long)).to_have_text(["Show all 6 lines", "Show all 53 lines", "Show all 7 lines"])
-    after = fold(long, 53).locator("[data-rl=fold-down]").bounding_box()
+    after = fold(long, 53).locator("[data-cd=fold-down]").bounding_box()
     assert after is not None and abs(after["y"] - box["y"]) <= 1
 
     page.mouse.click(x, y)
@@ -369,9 +369,9 @@ def test_folds_offer_only_the_steps_that_apply(repo, server, page):
         [47, "fold-down: Show lines 104 to 123", "fold-all: Show all 47 lines"],
     ]
 
-    fold(long, 26).locator("[data-rl=fold-up]").click()
+    fold(long, 26).locator("[data-cd=fold-up]").click()
     expect(show_all(long)).to_have_text(["Show all 6 lines", "Show all 48 lines", "Show all 8 lines", "Show all 47 lines"])
-    fold(long, 47).locator("[data-rl=fold-down]").click()
+    fold(long, 47).locator("[data-cd=fold-down]").click()
 
     expect(show_all(long)).to_have_text(["Show all 6 lines", "Show all 48 lines", "Show all 8 lines", "Show all 27 lines"])
     assert layout(long) == ["Show all 6 lines", [7, 33], "Show all 48 lines", [82, 88], "Show all 8 lines", "@@", [97, 123], "Show all 27 lines"]
@@ -396,11 +396,11 @@ def tops(page, *cards) -> list[float]:
 def test_folding_a_file_leaves_the_reader_at_that_file(repo, server, page):
     g.commit_files(repo.worktree, {"aaa.txt": numbered(300)}, "Add a long file in front of the others")
     page.goto(server.url(f"/r/{repo.name}/1"))
-    page.locator("[data-rl=tab][data-tab=files]").click()
-    first, second = (page.locator(f'[data-rl=file][data-path="{path}"]') for path in ("aaa.txt", "calc.py"))
-    expect(first.locator('[data-rl=line][data-side=new][data-line="300"]')).to_have_count(1)
+    page.locator("[data-cd=tab][data-tab=files]").click()
+    first, second = (page.locator(f'[data-cd=file][data-path="{path}"]') for path in ("aaa.txt", "calc.py"))
+    expect(first.locator('[data-cd=line][data-side=new][data-line="300"]')).to_have_count(1)
     page.locator("#col").evaluate("(col) => { col.scrollTop = 3000; }")
-    expect(first.locator('[data-rl=line][data-side=new][data-line="150"]')).to_be_in_viewport()
+    expect(first.locator('[data-cd=line][data-side=new][data-line="150"]')).to_be_in_viewport()
 
     first.locator("[data-act=toggle-file]").click()
 

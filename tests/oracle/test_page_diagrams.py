@@ -1,5 +1,5 @@
 """Rule 61: a drawn Mermaid diagram opens large in a dialog, where it zooms, moves and fits, driven through the
-page's data-rl test hooks."""
+page's data-cd test hooks."""
 
 import time
 
@@ -57,30 +57,30 @@ def page(new_page):
 
 
 @pytest.fixture
-def drawn(repo, redline, note):
+def drawn(repo, coduck, note):
     """A review with a diagram in its description, in a Markdown file it adds, in an epic and a task it adds, and in a
     file it does not change."""
     g.commit_on_main(repo, {"other.md": f"# Other\n\n{DIAGRAM}"}, "Add a file the review does not change")
     g.merge_into_branch(repo.worktree, "main")
     g.commit_files(repo.worktree, {PLAN: PLAN_TEXT, EPIC_PATH: EPIC, ONE: ONE_TEXT}, "Add the plan")
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION + "\n" + DIAGRAM))
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION + "\n" + DIAGRAM))
     return repo
 
 
 def control(scope):
-    return scope.locator("[data-rl=enlarge-diagram]")
+    return scope.locator("[data-cd=enlarge-diagram]")
 
 
 def drawing(scope):
-    return scope.locator(".rl-mermaid pre.mermaid > svg")
+    return scope.locator(".cd-mermaid pre.mermaid > svg")
 
 
 def dialog(page):
-    return page.locator("[data-rl=diagram-dialog]")
+    return page.locator("[data-cd=diagram-dialog]")
 
 
 def large(page):
-    return dialog(page).locator("[data-rl=diagram-stage] > svg")
+    return dialog(page).locator("[data-cd=diagram-stage] > svg")
 
 
 def box(locator) -> dict:
@@ -116,12 +116,12 @@ def review(page, server, repo, tab: str | None = None) -> None:
     page.goto(server.url(f"/r/{repo.name}/1"))
     expect(page.locator(".prhead")).to_be_visible()
     if tab:
-        page.locator(f"[data-rl=tab][data-tab={tab}]").click()
+        page.locator(f"[data-cd=tab][data-tab={tab}]").click()
 
 
 def show_plan(page, view: str):
-    card = page.locator(f'[data-rl=file][data-path="{PLAN}"]')
-    card.locator(f"[data-rl=view][data-view={view}]").click()
+    card = page.locator(f'[data-cd=file][data-path="{PLAN}"]')
+    card.locator(f"[data-cd=view][data-view={view}]").click()
     return card
 
 
@@ -151,18 +151,18 @@ def test_a_click_on_a_diagram_opens_it_large(drawn, server, page):
     review(page, server, drawn)
     opens_large(page.locator(".desc-inner"))
 
-    page.locator("[data-rl=tab][data-tab=files]").click()
+    page.locator("[data-cd=tab][data-tab=files]").click()
     opens_large(show_plan(page, "rendered").locator(".ren-inner"))
-    opens_large(show_plan(page, "split").locator("[data-rl=split-rendered]"))
+    opens_large(show_plan(page, "split").locator("[data-cd=split-rendered]"))
 
     page.goto(server.url(f"/r/{drawn.name}/1/blob/other.md"))
-    opens_large(page.locator('[data-rl=blob][data-path="other.md"]'))
-    expect(page.locator('[data-rl=blob][data-path="other.md"]')).to_be_visible()
+    opens_large(page.locator('[data-cd=blob][data-path="other.md"]'))
+    expect(page.locator('[data-cd=blob][data-path="other.md"]')).to_be_visible()
 
     review(page, server, drawn, "tasks")
-    opens_large(page.locator("[data-rl=epic]"))
-    page.locator(f'[data-rl=task-item][data-task="{ONE}"] > .tk-text a.tk-title').click()
-    opens_large(page.locator(f'[data-rl=task-panel][data-path="{ONE}"]'))
+    opens_large(page.locator("[data-cd=epic]"))
+    page.locator(f'[data-cd=task-item][data-task="{ONE}"] > .tk-text a.tk-title').click()
+    opens_large(page.locator(f'[data-cd=task-panel][data-path="{ONE}"]'))
 
 
 def pinch(page, x: float, y: float, start: float, end: float) -> None:
@@ -223,7 +223,7 @@ def test_the_large_diagram_zooms_moves_and_fits(drawn, server, page, new_page):
 
     expect(dialog(page)).to_be_visible()
 
-    page.locator("[data-rl=diagram-fit]").click()
+    page.locator("[data-cd=diagram-fit]").click()
 
     assert same(box(large(page)), fit)
 
@@ -235,7 +235,7 @@ def test_the_large_diagram_zooms_moves_and_fits(drawn, server, page, new_page):
 
     assert page.evaluate("() => String(getSelection())") == ""
 
-    page.locator("[data-rl=diagram-fit]").click()
+    page.locator("[data-cd=diagram-fit]").click()
     page.evaluate("() => document.addEventListener('pointerdown', (e) => { window.pressed = e.pointerId; }, true)")
     page.mouse.move(frame["x"] + frame["width"] / 2, frame["y"] + frame["height"] / 2)
     page.mouse.down()
@@ -247,7 +247,7 @@ def test_the_large_diagram_zooms_moves_and_fits(drawn, server, page, new_page):
     assert same(box(large(page)), held)
 
     page.mouse.up()
-    page.locator("[data-rl=diagram-fit]").click()
+    page.locator("[data-cd=diagram-fit]").click()
     page.mouse.move(x, y)
     page.keyboard.down("Control")
     page.mouse.wheel(0, -40)
@@ -274,7 +274,7 @@ def test_the_large_diagram_closes_and_leaves_the_page_as_it_was(drawn, server, p
     review(page, server, drawn)
     scope = page.locator(".desc-inner")
     expect(control(scope)).to_have_count(1)
-    shown = scope.locator(".rl-mermaid")
+    shown = scope.locator(".cd-mermaid")
     markup, where = shown.evaluate("(el) => el.outerHTML"), box(shown)
 
     drawing(scope).click()
@@ -302,7 +302,7 @@ def test_the_large_diagram_closes_and_leaves_the_page_as_it_was(drawn, server, p
     middle = (frame["x"] + frame["width"] / 2, frame["y"] + frame["height"] / 2)
     page.mouse.move(*middle)
     page.mouse.down()
-    page.locator("[data-rl=diagram-backdrop]").dispatch_event("click")
+    page.locator("[data-cd=diagram-backdrop]").dispatch_event("click")
     page.mouse.up()
     page.wait_for_timeout(300)
 
@@ -323,7 +323,7 @@ def test_the_large_diagram_closes_and_leaves_the_page_as_it_was(drawn, server, p
 
     drawing(scope).click()
     expect(dialog(page)).to_be_visible()
-    page.locator("[data-rl=diagram-close]").click()
+    page.locator("[data-cd=diagram-close]").click()
 
     expect(dialog(page)).to_have_count(0)
     expect(control(scope)).to_be_focused()
@@ -361,7 +361,7 @@ def test_the_enlarge_control_works_from_the_keyboard(drawn, server, page):
 
     expect(dialog(page)).to_have_count(0)
     expect(button).to_be_focused()
-    expect(page.locator("[data-rl=file]")).to_have_count(0)
+    expect(page.locator("[data-cd=file]")).to_have_count(0)
 
     page.mouse.click(2, HEIGHT - 2)
     expect(button).to_have_css("opacity", "0")
@@ -374,20 +374,20 @@ def test_the_enlarge_control_works_from_the_keyboard(drawn, server, page):
     expect(dialog(page)).to_be_visible()
 
 
-def test_a_diagram_that_could_not_be_drawn_opens_nothing(repo, redline, server, note, page, new_page):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION + "\n" + DIAGRAM + "\n" + BROKEN))
-    redline.ok(repo.worktree, "reply", "conversation", note("A diagram in a comment.\n\n" + DIAGRAM))
+def test_a_diagram_that_could_not_be_drawn_opens_nothing(repo, coduck, server, note, page, new_page):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION + "\n" + DIAGRAM + "\n" + BROKEN))
+    coduck.ok(repo.worktree, "reply", "conversation", note("A diagram in a comment.\n\n" + DIAGRAM))
     review(page, server, repo)
     scope = page.locator(".desc-inner")
-    good, broken = scope.locator(".rl-mermaid").nth(0), scope.locator(".rl-mermaid").nth(1)
+    good, broken = scope.locator(".cd-mermaid").nth(0), scope.locator(".cd-mermaid").nth(1)
     expect(control(good)).to_have_count(1)
     expect(broken.locator("pre.mermaid[data-processed]")).to_have_count(1)
-    comment = page.locator("[data-rl=message]", has_text="A diagram in a comment.")
+    comment = page.locator("[data-cd=message]", has_text="A diagram in a comment.")
 
     expect(control(broken)).to_have_count(0)
     expect(control(comment)).to_have_count(0)
     expect(comment.locator("pre.mermaid")).to_contain_text("graph LR")
-    for block in (broken, comment.locator(".rl-mermaid")):
+    for block in (broken, comment.locator(".cd-mermaid")):
         block.click()
         page.wait_for_timeout(300)
 
@@ -397,7 +397,7 @@ def test_a_diagram_that_could_not_be_drawn_opens_nothing(repo, redline, server, 
     blocked.route("**/static/vendor/mermaid.min.js", lambda route: route.abort())
     blocked.goto(server.url(f"/r/{repo.name}/1"))
     expect(blocked.locator(".prhead")).to_be_visible()
-    unloaded = blocked.locator(".desc-inner .rl-mermaid").first
+    unloaded = blocked.locator(".desc-inner .cd-mermaid").first
     expect(unloaded.locator("pre.mermaid")).to_contain_text("graph LR")
     blocked.wait_for_timeout(500)
 
@@ -412,7 +412,7 @@ def test_a_diagram_that_could_not_be_drawn_opens_nothing(repo, redline, server, 
 
 def test_a_click_on_a_diagram_in_a_rendered_file_starts_no_comment(drawn, server, page):
     review(page, server, drawn, "files")
-    page.locator("[data-rl=mode] [data-mode=direct]").click()
+    page.locator("[data-cd=mode] [data-mode=direct]").click()
     card = show_plan(page, "rendered")
     scope = card.locator(".ren-inner")
     expect(control(scope)).to_have_count(1)
@@ -420,16 +420,16 @@ def test_a_click_on_a_diagram_in_a_rendered_file_starts_no_comment(drawn, server
     drawing(scope).click()
 
     expect(dialog(page)).to_be_visible()
-    expect(card.locator("[data-rl=composer]")).to_have_count(0)
+    expect(card.locator("[data-cd=composer]")).to_have_count(0)
 
     page.keyboard.press("Escape")
     expect(dialog(page)).to_have_count(0)
     drawing(scope).hover()
     card.locator(".hovertool [data-act=block-comment]").click()
-    card.locator("[data-rl=composer] textarea").fill("On the diagram.")
-    card.locator("[data-rl=composer-submit]").click()
+    card.locator("[data-cd=composer] textarea").fill("On the diagram.")
+    card.locator("[data-cd=composer-submit]").click()
 
-    expect(card.locator("[data-rl=thread]")).to_contain_text("On the diagram.")
+    expect(card.locator("[data-cd=thread]")).to_contain_text("On the diagram.")
     found = g.read_review(drawn.root, 1)
     start = g.line_number(PLAN_TEXT, "```mermaid")
     anchor = {"path": PLAN, "side": "new", "startLine": start, "endLine": start + 4, "commit": g.head(drawn.worktree)}
@@ -460,7 +460,7 @@ def test_the_keyboard_stays_in_the_large_diagram(drawn, server, page):
     expect(control(scope)).to_be_focused()
 
 
-def test_the_focus_returns_to_the_diagram_after_a_redraw(drawn, redline, server, note, page):
+def test_the_focus_returns_to_the_diagram_after_a_redraw(drawn, coduck, server, note, page):
     review(page, server, drawn)
     scope = page.locator(".desc-inner")
     expect(control(scope)).to_have_count(1)
@@ -468,9 +468,9 @@ def test_the_focus_returns_to_the_diagram_after_a_redraw(drawn, redline, server,
     drawing(scope).click()
     expect(dialog(page)).to_be_visible()
 
-    redline.ok(drawn.worktree, "reply", "conversation", note("A reply that redraws the page."))
+    coduck.ok(drawn.worktree, "reply", "conversation", note("A reply that redraws the page."))
 
-    expect(page.locator("[data-rl=thread][data-thread=conversation]")).to_contain_text("A reply that redraws the page.")
+    expect(page.locator("[data-cd=thread][data-thread=conversation]")).to_contain_text("A reply that redraws the page.")
     expect(control(scope)).to_have_count(1)
     assert control(scope).evaluate("(el) => el !== window.firstControl")
 
@@ -480,13 +480,13 @@ def test_the_focus_returns_to_the_diagram_after_a_redraw(drawn, redline, server,
     expect(control(scope)).to_be_focused()
 
 
-def test_going_back_closes_the_large_diagram(drawn, redline, server, note, page):
-    tid = server.new_thread(drawn.name, 1, path=None, side="new", lines=(1, 1), commit=g.commit_of(drawn.root, "refs/redline/1"), body="A shorter title?")
-    redline.ok(drawn.worktree, "reply", "conversation", note(f"See {server.url(f'/r/{drawn.name}/1/thread/{tid}')}.\n"))
+def test_going_back_closes_the_large_diagram(drawn, coduck, server, note, page):
+    tid = server.new_thread(drawn.name, 1, path=None, side="new", lines=(1, 1), commit=g.commit_of(drawn.root, "refs/coduck/1"), body="A shorter title?")
+    coduck.ok(drawn.worktree, "reply", "conversation", note(f"See {server.url(f'/r/{drawn.name}/1/thread/{tid}')}.\n"))
     review(page, server, drawn)
     scope = page.locator(".desc-inner")
     expect(control(scope)).to_have_count(1)
-    page.locator("[data-rl=thread][data-thread=conversation] a[data-thread-link]").click()
+    page.locator("[data-cd=thread][data-thread=conversation] a[data-thread-link]").click()
     expect(page).to_have_url(server.url(f"/r/{drawn.name}/1/thread/{tid}"))
     expect(control(scope)).to_have_count(1)
     drawing(scope).click()
@@ -509,7 +509,7 @@ PICTURE = r"""<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3
 RENAMED = """(markup) => {
   const holder = document.createElement("div");
   holder.innerHTML = markup;
-  const copy = window.Redline.renamedCopy(holder.firstElementChild, "p-");
+  const copy = window.CoDuck.renamedCopy(holder.firstElementChild, "p-");
   const use = copy.querySelector("use");
   return {
     ids: [copy, ...copy.querySelectorAll("[id]")].map((el) => el.id),
@@ -563,9 +563,9 @@ def test_a_click_that_ends_a_selection_in_a_diagram_opens_nothing(drawn, server,
     expect(dialog(page)).to_be_visible()
 
 
-def test_the_wheel_outside_the_large_diagram_moves_nothing(repo, redline, server, note, page):
+def test_the_wheel_outside_the_large_diagram_moves_nothing(repo, coduck, server, note, page):
     long = "\n\n".join(f"Paragraph {n} of a long description." for n in range(80))
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION + "\n" + DIAGRAM + "\n" + long + "\n"))
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION + "\n" + DIAGRAM + "\n" + long + "\n"))
     review(page, server, repo)
     scope = page.locator(".desc-inner")
     expect(control(scope)).to_have_count(1)

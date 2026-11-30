@@ -15,8 +15,8 @@ GROUP = """(el) => {
 
 
 @pytest.fixture
-def page(repo, redline, note):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def page(repo, coduck, note):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     with sync_playwright() as p:
         browser = p.chromium.launch()
         try:
@@ -31,8 +31,8 @@ def page(repo, redline, note):
 
 def test_the_key_hint_pairs_each_arrow_with_its_key_down_first(repo, server, page):
     page.goto(server.url(f"/r/{repo.name}/1"))
-    page.locator("[data-rl=tab][data-tab=files]").click()
-    groups = page.locator("[data-rl=nav-group]")
+    page.locator("[data-cd=tab][data-tab=files]").click()
+    groups = page.locator("[data-cd=nav-group]")
     expect(groups).to_have_count(2)
 
     assert groups.nth(0).evaluate(GROUP) == ["Change", [[1, "Next change (n)", "KBD", "n"], [-1, "Previous change (p)", "KBD", "p"]]]
@@ -40,6 +40,6 @@ def test_the_key_hint_pairs_each_arrow_with_its_key_down_first(repo, server, pag
     boxes = [box["x"] for box in groups.nth(0).locator("[data-act=nav], kbd").evaluate_all("(els) => els.map((el) => el.getBoundingClientRect().toJSON())")]
     assert boxes == sorted(boxes) and len(boxes) == 4
 
-    page.locator("[data-rl=tab][data-tab=overview]").click()
-    expect(page.locator("[data-rl=nav-group]")).to_have_count(1)
-    assert page.locator("[data-rl=nav-group]").evaluate(GROUP)[0] == "Thread"
+    page.locator("[data-cd=tab][data-tab=overview]").click()
+    expect(page.locator("[data-cd=nav-group]")).to_have_count(1)
+    assert page.locator("[data-cd=nav-group]").evaluate(GROUP)[0] == "Thread"

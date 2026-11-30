@@ -1,4 +1,4 @@
-"""Fixtures for the redline tests: an isolated environment, the command runner and a running server."""
+"""Fixtures for the CoDuck tests: an isolated environment, the command runner and a running server."""
 
 from __future__ import annotations
 
@@ -31,8 +31,8 @@ STOPPING = 75
 USER_MANAGER = {name: os.environ[name] for name in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS") if name in os.environ}
 AGENT = "oracle-agent"
 REVIEWER = "Evert"
-CLIUSER = "redline.cliuser"
-WEBUSER = "redline.webuser"
+CLIUSER = "coduck.cliuser"
+WEBUSER = "coduck.webuser"
 NAMES = {CLIUSER: AGENT, WEBUSER: REVIEWER}
 
 
@@ -56,11 +56,11 @@ class Isolation:
 
     @property
     def repos_file(self) -> Path:
-        return self.state / "redline" / "repos"
+        return self.state / "coduck" / "repos"
 
     @property
     def drafts_dir(self) -> Path:
-        return self.state / "redline" / "drafts"
+        return self.state / "coduck" / "drafts"
 
 
 @pytest.fixture(autouse=True)
@@ -87,22 +87,22 @@ def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Isolation:
     return Isolation(home=home, state=state)
 
 
-VERSION = metadata.version("redline")
+VERSION = metadata.version("coduck")
 
 
 def side_trailers(role: str) -> list[str]:
     """The trailers that follow Head and Merge-Base on a review ref commit this package writes: the side that wrote
     it, and the version of the package."""
-    return [f"Role: {role}", f"Redline: {VERSION}"]
+    return [f"Role: {role}", f"Coduck: {VERSION}"]
 
 
-SCHEMAS = Path(__file__).resolve().parents[1] / "src" / "redline" / "schema"
+SCHEMAS = Path(__file__).resolve().parents[1] / "src" / "coduck" / "schema"
 KINDS = ("review", "event", "edit")
 # Each kind of stored record that a later format brought, with the format it came with.
 LATER_KINDS = {"note": 3, "spec": 5}
 # The folder each later kind of record is kept in, one file per record.
 FOLDERS = {"notes/": "note", "specs/": "spec"}
-# Tests that leave a review in a form no schema allows, to see redline refuse it or pass it over.
+# Tests that leave a review in a form no schema allows, to see CoDuck refuse it or pass it over.
 INVALID_ON_PURPOSE = {
     "test_a_review_in_a_newer_format_is_refused",
     "test_push_refuses_a_numbered_ref_that_is_no_review",
@@ -130,7 +130,7 @@ def kinds_of(form: int) -> tuple[str, ...]:
 def review_problems(git_dir: Path, ref_names: list[str] | None = None) -> list[str]:
     """What makes the review refs of the repo, or the ones named, invalid in their format's schemas, each read at its
     tip."""
-    tips = gitfixtures.refs(git_dir, "refs/redline/")
+    tips = gitfixtures.refs(git_dir, "refs/coduck/")
     return [problem for name in (tips if ref_names is None else ref_names) for problem in commit_problems(git_dir, name, tips[name])]
 
 
@@ -219,14 +219,14 @@ class Result:
     err: str
 
 
-class Redline:
-    """Runs `python -m redline` in a directory."""
+class CoDuck:
+    """Runs `python -m coduck` in a directory."""
 
     def __init__(self) -> None:
         self.spawned: list[subprocess.Popen[str]] = []
 
     def command(self, *args: object) -> list[str]:
-        return [sys.executable, "-m", "redline", *map(str, args)]
+        return [sys.executable, "-m", "coduck", *map(str, args)]
 
     def __call__(
         self,
@@ -252,7 +252,7 @@ class Redline:
     def ok(self, cwd: Path, *args: object, **kwargs) -> Result:
         """Runs an arrange step that must succeed."""
         result = self(cwd, *args, **kwargs)
-        assert result.status == 0, f"redline {' '.join(map(str, args))} exited with {result.status}: {result.err.strip()}"
+        assert result.status == 0, f"coduck {' '.join(map(str, args))} exited with {result.status}: {result.err.strip()}"
         return result
 
     def version(self, cwd: Path, *args: object) -> str:
@@ -280,7 +280,7 @@ class Redline:
         except subprocess.TimeoutExpired:
             proc.kill()
             out, err = proc.communicate()
-            raise AssertionError(f"redline did not finish within {timeout} seconds: {err.strip()}") from None
+            raise AssertionError(f"CoDuck did not finish within {timeout} seconds: {err.strip()}") from None
         return Result(proc.returncode, out, err)
 
     def stop_all(self) -> None:
@@ -291,8 +291,8 @@ class Redline:
 
 
 @pytest.fixture
-def redline() -> Iterator[Redline]:
-    runner = Redline()
+def coduck() -> Iterator[CoDuck]:
+    runner = CoDuck()
     yield runner
     runner.stop_all()
 
@@ -326,7 +326,7 @@ NO_HOST = object()
 
 
 class Server:
-    """A `redline serve -p 0` process and a small JSON client for it."""
+    """A `coduck serve -p 0` process and a small JSON client for it."""
 
     def __init__(self, folder: Path, env: dict[str, str | None] | None = None) -> None:
         self.folder = folder
@@ -344,7 +344,7 @@ class Server:
         err_path = self.folder / f"serve-{self.starts}.err"
         with out_path.open("wb") as out, err_path.open("wb") as err:
             self.proc = subprocess.Popen(
-                [sys.executable, "-m", "redline", "serve", "-p", "0"],
+                [sys.executable, "-m", "coduck", "serve", "-p", "0"],
                 cwd=self.folder,
                 env=environment(self.env),
                 stdin=subprocess.DEVNULL,
@@ -355,14 +355,14 @@ class Server:
         deadline = time.monotonic() + 20
         while "\n" not in out_path.read_text():
             if self.proc.poll() is not None:
-                raise RuntimeError(f"redline serve exited with {self.proc.returncode}: {err_path.read_text().strip()}")
+                raise RuntimeError(f"coduck serve exited with {self.proc.returncode}: {err_path.read_text().strip()}")
             if time.monotonic() > deadline:
-                raise RuntimeError("redline serve printed no first line within 20 seconds")
+                raise RuntimeError("coduck serve printed no first line within 20 seconds")
             time.sleep(0.05)
         self.first_line = out_path.read_text().split("\n", 1)[0]
         match = re.fullmatch(r"listening on http://127\.0\.0\.1:(\d+)/", self.first_line)
         if match is None:
-            raise RuntimeError(f"unexpected first line from redline serve: {self.first_line!r}")
+            raise RuntimeError(f"unexpected first line from coduck serve: {self.first_line!r}")
         self.port = int(match.group(1))
 
     def stop(self) -> None:
@@ -404,7 +404,7 @@ class Server:
             if host is not NO_HOST:
                 conn.putheader("Host", f"127.0.0.1:{self.port}" if host is None else str(host))
             if write_header:
-                conn.putheader("X-Redline", "1")
+                conn.putheader("X-Coduck", "1")
             for name, value in (headers or {}).items():
                 conn.putheader(name, value)
             if body is not None:
@@ -489,15 +489,15 @@ args = sys.argv[1:]
 if "update-ref" in args and not os.path.exists({marker!r}):
     open({marker!r}, "x").close()
     count = int(os.environ.get("GIT_CONFIG_COUNT", "0"))
-    rival_name = {{"GIT_CONFIG_COUNT": str(count + 1), f"GIT_CONFIG_KEY_{{count}}": "redline.cliuser", f"GIT_CONFIG_VALUE_{{count}}": "rival-agent"}}
+    rival_name = {{"GIT_CONFIG_COUNT": str(count + 1), f"GIT_CONFIG_KEY_{{count}}": "coduck.cliuser", f"GIT_CONFIG_VALUE_{{count}}": "rival-agent"}}
     env = dict(os.environ, PATH={path!r}, **rival_name)
-    subprocess.run([{python!r}, "-m", "redline", *{rival!r}], cwd={cwd!r}, env=env, stdin=subprocess.DEVNULL, check=True)
+    subprocess.run([{python!r}, "-m", "coduck", *{rival!r}], cwd={cwd!r}, env=env, stdin=subprocess.DEVNULL, check=True)
 os.execv({git!r}, [{git!r}, *args])
 """
 
 
 def rival_git(tmp_path: Path, cwd: Path, *rival: object) -> tuple[dict[str, str], Path]:
-    """A PATH whose git lets a rival redline command run with the real git just before the first ref update."""
+    """A PATH whose git lets a rival coduck command run with the real git just before the first ref update."""
     real = next(Path(folder) / "git" for folder in os.environ["PATH"].split(os.pathsep) if (Path(folder) / "git").is_file())
     marker = tmp_path / "rival-ran"
     folder = tmp_path / "rival-bin"
@@ -553,7 +553,7 @@ def left_behind(folder: Path, servers: list[int]) -> None:
                 pass
     systemctl = shutil.which("systemctl")
     if systemctl and servers and "XDG_RUNTIME_DIR" in USER_MANAGER:
-        units = [f"redline-run-{pid}-*" for pid in servers]
+        units = [f"coduck-run-{pid}-*" for pid in servers]
         for action in (["kill", "-s", "SIGKILL"], ["reset-failed"]):
             subprocess.run([systemctl, "-" * 2 + "user", *action, *units], env=os.environ | USER_MANAGER, capture_output=True, timeout=30, check=False)
 

@@ -1,5 +1,5 @@
 """Rule 58: the address of a thread and of a comment, which the server answers with the page, the page opens at what
-it names, the page copies, and rendered Markdown shows short, driven through the page's data-rl test hooks."""
+it names, the page copies, and rendered Markdown shows short, driven through the page's data-cd test hooks."""
 
 import re
 import time
@@ -46,28 +46,28 @@ def page(context):
 
 
 @pytest.fixture
-def threads(repo, redline, server, note) -> dict[str, str]:
+def threads(repo, coduck, server, note) -> dict[str, str]:
     """A review with a thread on a file of three messages, a resolved one, one on the description, one outdated
     without a place, one on a file the review no longer changes, and a conversation of four messages, the third of
     them the summary of a Post all."""
     g.commit_files(repo.worktree, {"stray.txt": "stray\n"}, "Add a stray file")
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     head = g.head(repo.worktree)
     found = {
         "file": server.new_thread(repo.name, 1, path="calc.py", side="new", lines=(13, 13), commit=head, body="Refuse an empty list?"),
         "resolved": server.new_thread(repo.name, 1, path="notes.txt", side="new", lines=(4, 4), commit=head, body="Why delta?"),
-        "description": server.new_thread(repo.name, 1, path=None, side="new", lines=(1, 1), commit=g.commit_of(repo.root, "refs/redline/1"), body="A shorter title?"),
+        "description": server.new_thread(repo.name, 1, path=None, side="new", lines=(1, 1), commit=g.commit_of(repo.root, "refs/coduck/1"), body="A shorter title?"),
         "unplaced": server.new_thread(repo.name, 1, path="doc.md", side="old", lines=(16, 16), commit=g.merge_base(repo.root, "main", "feature"), body="Why drop this?"),
         "stray": server.new_thread(repo.name, 1, path="stray.txt", side="new", lines=(1, 1), commit=head, body="Is this file needed?"),
         "conversation": "conversation",
     }
-    redline.ok(repo.worktree, "reply", found["file"], note("It raises now."))
+    coduck.ok(repo.worktree, "reply", found["file"], note("It raises now."))
     server.act_ok(repo.name, 1, "direct", "reply", thread=found["file"], body="Then say so in the docstring.")
     server.act_ok(repo.name, 1, "direct", "resolve", thread=found["resolved"])
     server.act_ok(repo.name, 1, "direct", "reply", thread="conversation", body="A first look.")
-    redline.ok(repo.worktree, "reply", "conversation", note("Thanks."))
+    coduck.ok(repo.worktree, "reply", "conversation", note("Thanks."))
     server.post_all(repo.name, 1, "comment", "The summary of a round.").expect_ok()
-    redline.ok(repo.worktree, "reply", "conversation", note("The fourth message."))
+    coduck.ok(repo.worktree, "reply", "conversation", note("The fourth message."))
     g.commit_files(repo.worktree, {"stray.txt": None}, "Drop the stray file")
     g.commit_on_main(repo, {"extra.txt": "extra\n"}, "Add an unrelated file")
     g.merge_into_branch(repo.worktree, "main")
@@ -84,15 +84,15 @@ def short_of(thread: str, number: int | None = None, review: str = "demo/1") -> 
 
 
 def thread_box(page, tid: str):
-    return page.locator(f'[data-rl=thread][data-thread="{tid}"]')
+    return page.locator(f'[data-cd=thread][data-thread="{tid}"]')
 
 
 def message(page, tid: str, number: int):
-    return thread_box(page, tid).locator(f'[data-rl=message][data-number="{number}"]')
+    return thread_box(page, tid).locator(f'[data-cd=message][data-number="{number}"]')
 
 
 def tab(page, name: str):
-    return page.locator(f"[data-rl=tab][data-tab={name}]")
+    return page.locator(f"[data-cd=tab][data-tab={name}]")
 
 
 def copied(page, address: str) -> None:
@@ -121,7 +121,7 @@ def test_thread_addresses_serve_the_page(threads, server):
         assert server.get(path).status == 404, path
 
 
-def test_a_thread_link_opens_the_review_at_the_thread(threads, repo, redline, server, note, page):
+def test_a_thread_link_opens_the_review_at_the_thread(threads, repo, coduck, server, note, page):
     shown_in = {"file": "files", "resolved": "files", "description": "overview", "conversation": "overview", "unplaced": "files", "stray": "files"}
     for name, where in shown_in.items():
         page.goto(server.url(path_of(threads[name])))
@@ -131,19 +131,19 @@ def test_a_thread_link_opens_the_review_at_the_thread(threads, repo, redline, se
         expect(box).to_have_class(ADDRESSED)
         expect(box).to_be_in_viewport()
         expect(page.locator(".addressed")).to_have_count(1)
-        expect(page.locator("[data-rl=address-missing]")).to_have_count(0)
+        expect(page.locator("[data-cd=address-missing]")).to_have_count(0)
         if name == "resolved":
             expect(box).not_to_have_class(re.compile(r"\bcollapsed\b"))
-            expect(box.locator("[data-rl=message]")).to_contain_text(["Why delta?"])
+            expect(box.locator("[data-cd=message]")).to_contain_text(["Why delta?"])
         if name == "unplaced":
-            expect(page.locator('[data-rl=file][data-path="doc.md"] [data-rl=changed-since]').locator(f'[data-rl=thread][data-thread="{threads[name]}"]')).to_have_count(1)
+            expect(page.locator('[data-cd=file][data-path="doc.md"] [data-cd=changed-since]').locator(f'[data-cd=thread][data-thread="{threads[name]}"]')).to_have_count(1)
         if name == "stray":
-            expect(page.locator(".card.stray").locator(f'[data-rl=thread][data-thread="{threads[name]}"]')).to_have_count(1)
+            expect(page.locator(".card.stray").locator(f'[data-cd=thread][data-thread="{threads[name]}"]')).to_have_count(1)
 
     page.goto(server.url(path_of(threads["file"])))
     expect(thread_box(page, threads["file"])).to_have_class(ADDRESSED)
 
-    redline.ok(repo.worktree, "reply", threads["file"], note("A reply that redraws the thread."))
+    coduck.ok(repo.worktree, "reply", threads["file"], note("A reply that redraws the thread."))
 
     expect(thread_box(page, threads["file"])).to_contain_text("A reply that redraws the thread.")
     expect(thread_box(page, threads["file"])).to_have_class(ADDRESSED)
@@ -171,10 +171,10 @@ def test_a_comment_link_marks_that_comment(threads, server, page):
         expect(marked).to_be_in_viewport()
         expect(page.locator(".addressed")).to_have_count(1)
 
-    expect(thread_box(page, "conversation").locator("[data-rl=message][data-number]")).to_have_count(4)
+    expect(thread_box(page, "conversation").locator("[data-cd=message][data-number]")).to_have_count(4)
 
 
-def test_a_link_to_a_thread_that_is_not_there_says_so(threads, redline, repo, server, note, page):
+def test_a_link_to_a_thread_that_is_not_there_says_so(threads, coduck, repo, server, note, page):
     for path, says in (
         (path_of("0000aaaa"), "This review holds no thread 0000aaaa."),
         (path_of(threads["file"], 9), f"Thread {threads['file']} of this review holds no comment 9."),
@@ -184,20 +184,20 @@ def test_a_link_to_a_thread_that_is_not_there_says_so(threads, redline, repo, se
         page.goto(server.url(path))
 
         expect(page.locator(".prhead h1")).to_contain_text(g.TITLE)
-        expect(page.locator("[data-rl=address-missing]")).to_have_text(says)
+        expect(page.locator("[data-cd=address-missing]")).to_have_text(says)
         expect(page.locator(".addressed")).to_have_count(0)
 
     page.locator(".prhead h1").click()
 
-    expect(page.locator("[data-rl=address-missing]")).to_have_count(0)
+    expect(page.locator("[data-cd=address-missing]")).to_have_count(0)
 
     seven = server.url(path_of(threads["file"], 1234567))
-    redline.ok(repo.worktree, "reply", "conversation", note(f"See {server.url(path_of('0000bbbb'))}, {server.url(path_of(threads['file'], 9))}, {server.url(path_of(threads['description']))}, {server.url(path_of(threads['description'], 1))} and {seven}."))
-    redline.ok(repo.worktree, "reply", threads["file"], note(f"Compare {server.url(path_of('0000cccc'))}."))
+    coduck.ok(repo.worktree, "reply", "conversation", note(f"See {server.url(path_of('0000bbbb'))}, {server.url(path_of(threads['file'], 9))}, {server.url(path_of(threads['description']))}, {server.url(path_of(threads['description'], 1))} and {seven}."))
+    coduck.ok(repo.worktree, "reply", threads["file"], note(f"Compare {server.url(path_of('0000cccc'))}."))
     page.goto(server.url("/r/demo/1"))
     page.evaluate("() => { window.stayed = true; }")
-    said = thread_box(page, "conversation").locator("[data-rl=message]").last
-    missing = page.locator("[data-rl=address-missing]")
+    said = thread_box(page, "conversation").locator("[data-cd=message]").last
+    missing = page.locator("[data-cd=address-missing]")
 
     said.get_by_role("link", name=short_of("0000bbbb")).click()
 
@@ -219,7 +219,7 @@ def test_a_link_to_a_thread_that_is_not_there_says_so(threads, redline, repo, se
 
     tab(page, "overview").click()
     expect(said.get_by_role("link", name=seven)).to_have_attribute("target", "_blank")
-    page.locator("[data-rl=edit-description]").click()
+    page.locator("[data-cd=edit-description]").click()
     editor = page.locator("textarea[data-key=desc]")
     editor.fill("# A title being written\n")
 
@@ -231,22 +231,22 @@ def test_a_link_to_a_thread_that_is_not_there_says_so(threads, redline, repo, se
     assert page.evaluate("() => window.stayed") is True
 
 
-def test_copy_link_copies_the_threads_address(threads, repo, redline, server, note, browser, page):
+def test_copy_link_copies_the_threads_address(threads, repo, coduck, server, note, browser, page):
     page.goto(server.url("/r/demo/1"))
     tab(page, "files").click()
 
-    thread_box(page, threads["file"]).locator("[data-rl=copy-thread-link]").click()
+    thread_box(page, threads["file"]).locator("[data-cd=copy-thread-link]").click()
 
     expect(page.locator("#toast")).to_have_text("Link copied")
     copied(page, server.url(path_of(threads["file"])))
 
-    thread_box(page, threads["resolved"]).locator("[data-rl=copy-thread-link]").click()
+    thread_box(page, threads["resolved"]).locator("[data-cd=copy-thread-link]").click()
 
     copied(page, server.url(path_of(threads["resolved"])))
     expect(thread_box(page, threads["resolved"])).to_have_class(re.compile(r"\bcollapsed\b"))
 
     tab(page, "overview").click()
-    page.locator("[data-rl=copy-thread-link][data-thread=conversation]").click()
+    page.locator("[data-cd=copy-thread-link][data-thread=conversation]").click()
 
     copied(page, server.url(path_of("conversation")))
     assert urlsplit(page.url).path == "/r/demo/1"
@@ -257,15 +257,15 @@ def test_copy_link_copies_the_threads_address(threads, repo, redline, server, no
     other.goto(server.url("/r/demo/1"))
     whole = [0, len(server.url(path_of("conversation")))]
 
-    other.locator("[data-rl=copy-thread-link][data-thread=conversation]").click()
+    other.locator("[data-cd=copy-thread-link][data-thread=conversation]").click()
 
-    field = other.locator("[role=dialog] [data-rl=link-field]")
+    field = other.locator("[role=dialog] [data-cd=link-field]")
     expect(field).to_have_value(server.url(path_of("conversation")))
     expect(field).to_be_focused()
     assert field.evaluate(SELECTED) == whole
     expect(other.locator("#toast")).not_to_have_text("Link copied")
 
-    redline.ok(repo.worktree, "reply", "conversation", note("A reply that redraws the review."))
+    coduck.ok(repo.worktree, "reply", "conversation", note("A reply that redraws the review."))
 
     expect(thread_box(other, "conversation")).to_contain_text("A reply that redraws the review.")
     expect(field).to_be_focused()
@@ -282,12 +282,12 @@ def test_a_comments_time_is_its_link(threads, server, page):
     page.goto(server.url("/r/demo/1"))
     tab(page, "files").click()
     file_thread = thread_box(page, threads["file"])
-    expect(file_thread.locator("[data-rl=message]")).to_have_count(4)
+    expect(file_thread.locator("[data-cd=message]")).to_have_count(4)
 
-    assert file_thread.locator("[data-rl=message-link]").evaluate_all(HREFS) == [path_of(threads["file"], n) for n in (1, 2, 3)]
-    assert file_thread.locator("[data-rl=message-link] time").count() == 3
+    assert file_thread.locator("[data-cd=message-link]").evaluate_all(HREFS) == [path_of(threads["file"], n) for n in (1, 2, 3)]
+    assert file_thread.locator("[data-cd=message-link] time").count() == 3
 
-    file_thread.locator("[data-rl=message-link]").nth(1).click()
+    file_thread.locator("[data-cd=message-link]").nth(1).click()
 
     expect(page.locator("#toast")).to_have_text("Link copied")
     copied(page, server.url(path_of(threads["file"], 2)))
@@ -296,15 +296,15 @@ def test_a_comments_time_is_its_link(threads, server, page):
     tab(page, "overview").click()
     conversation = thread_box(page, "conversation")
 
-    assert conversation.locator("[data-rl=message-link]").evaluate_all(HREFS) == [path_of("conversation", n) for n in (1, 2, 3, 4)]
-    expect(conversation.locator("[data-rl=message][data-number='3']")).to_contain_text("The summary of a round.")
+    assert conversation.locator("[data-cd=message-link]").evaluate_all(HREFS) == [path_of("conversation", n) for n in (1, 2, 3, 4)]
+    expect(conversation.locator("[data-cd=message][data-number='3']")).to_contain_text("The summary of a round.")
 
-    conversation.locator("[data-rl=message-link]").nth(2).click()
+    conversation.locator("[data-cd=message-link]").nth(2).click()
 
     copied(page, server.url(path_of("conversation", 3)))
 
 
-def test_a_thread_link_in_a_comment_shows_short_and_opens_in_place(threads, repo, redline, server, note, page):
+def test_a_thread_link_in_a_comment_shows_short_and_opens_in_place(threads, repo, coduck, server, note, page):
     to_comment = server.url(path_of(threads["file"], 2))
     to_thread = server.url(path_of(threads["description"]))
     elsewhere = server.url(path_of("conversation", review="other/3"))
@@ -313,11 +313,11 @@ def test_a_thread_link_in_a_comment_shows_short_and_opens_in_place(threads, repo
     encoded = server.url(path_of(threads["file"])) + "/%33"
     other_name = f"http://localhost:{server.port}{path_of(threads['resolved'])}"
     body = f"See {to_comment}, [the title question]({to_thread}), {elsewhere}, {foreign}, <{angled}>, {encoded}, {other_name} and [the path form]({path_of(threads['stray'])})."
-    redline.ok(repo.worktree, "reply", "conversation", note(body))
-    redline.ok(repo.worktree, "note", note(f"Waits on {to_comment}"))
+    coduck.ok(repo.worktree, "reply", "conversation", note(body))
+    coduck.ok(repo.worktree, "note", note(f"Waits on {to_comment}"))
     page.goto(server.url("/r/demo/1"))
-    said = thread_box(page, "conversation").locator("[data-rl=message]").last
-    noted = page.locator("[data-rl=note]")
+    said = thread_box(page, "conversation").locator("[data-cd=message]").last
+    noted = page.locator("[data-cd=note]")
 
     short = said.get_by_role("link", name=short_of(threads["file"], 2))
     expect(short).to_have_attribute("href", to_comment)
@@ -344,8 +344,8 @@ def test_a_thread_link_in_a_comment_shows_short_and_opens_in_place(threads, repo
         assert page.evaluate("() => window.stayed") is True
 
 
-def test_following_a_thread_link_in_place_is_a_step_in_the_history(threads, repo, redline, server, note, page):
-    redline.ok(repo.worktree, "reply", "conversation", note(f"See {server.url(path_of(threads['file'], 2))}."))
+def test_following_a_thread_link_in_place_is_a_step_in_the_history(threads, repo, coduck, server, note, page):
+    coduck.ok(repo.worktree, "reply", "conversation", note(f"See {server.url(path_of(threads['file'], 2))}."))
     page.goto(server.url("/r/demo/1"))
     link = thread_box(page, "conversation").get_by_role("link", name=short_of(threads["file"], 2))
     link.scroll_into_view_if_needed()
@@ -378,9 +378,9 @@ def test_following_a_thread_link_in_place_is_a_step_in_the_history(threads, repo
     expect(message(page, threads["file"], 2)).to_be_in_viewport()
 
 
-def test_a_heading_link_on_a_page_opened_at_a_thread_goes_to_the_heading(threads, repo, redline, server, note, page):
+def test_a_heading_link_on_a_page_opened_at_a_thread_goes_to_the_heading(threads, repo, coduck, server, note, page):
     filler = "".join(f"\nParagraph {n} of the text that comes before the heading.\n" for n in range(40))
-    redline.ok(repo.worktree, "describe", note(f"{g.DESCRIPTION}\nSee [the usage](#usage).\n{filler}\n## Usage\n\nUse it.\n"))
+    coduck.ok(repo.worktree, "describe", note(f"{g.DESCRIPTION}\nSee [the usage](#usage).\n{filler}\n## Usage\n\nUse it.\n"))
     page.goto(server.url(path_of(threads["file"])))
     expect(thread_box(page, threads["file"])).to_have_class(ADDRESSED)
     tab(page, "overview").click()
@@ -395,11 +395,11 @@ def test_a_heading_link_on_a_page_opened_at_a_thread_goes_to_the_heading(threads
 
 def test_a_thread_link_in_a_preview_opens_in_a_new_tab(threads, server, page):
     page.goto(server.url("/r/demo/1"))
-    page.locator("[data-rl=note-add]").click()
-    field = page.locator("[data-rl=note-text]")
+    page.locator("[data-cd=note-add]").click()
+    field = page.locator("[data-cd=note-text]")
     text = f"See {server.url(path_of(threads['file']))}"
     field.fill(text)
-    link = page.locator("[data-rl=note-preview]").get_by_role("link", name=short_of(threads["file"]))
+    link = page.locator("[data-cd=note-preview]").get_by_role("link", name=short_of(threads["file"]))
     expect(link).to_have_attribute("target", "_blank")
 
     with page.context.expect_page() as opened:
@@ -411,10 +411,10 @@ def test_a_thread_link_in_a_preview_opens_in_a_new_tab(threads, server, page):
     expect(page.locator(".addressed")).to_have_count(0)
 
 
-def test_a_review_loaded_from_the_history_shows_the_view_its_entry_holds(threads, repo, redline, server, note, page):
-    redline.ok(repo.worktree, "reply", threads["file"], note(f"See {server.url(path_of(threads['description']))}."))
+def test_a_review_loaded_from_the_history_shows_the_view_its_entry_holds(threads, repo, coduck, server, note, page):
+    coduck.ok(repo.worktree, "reply", threads["file"], note(f"See {server.url(path_of(threads['description']))}."))
     second = g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add second")
-    redline.ok(second, "open", note("# Add second\n"))
+    coduck.ok(second, "open", note("# Add second\n"))
     heading = page.locator(".prhead h1")
     page.goto(server.url("/r/demo/1"))
     tab(page, "files").click()
@@ -424,8 +424,8 @@ def test_a_review_loaded_from_the_history_shows_the_view_its_entry_holds(threads
     expect(tab(page, "files")).to_have_class(ON)
     before = scrolled(page)
 
-    page.locator("[data-rl=menu]").click()
-    page.locator('[data-rl=menu-row][data-review="demo/2"]').click()
+    page.locator("[data-cd=menu]").click()
+    page.locator('[data-cd=menu-row][data-review="demo/2"]').click()
     expect(heading).to_contain_text("Add second")
     page.go_back()
 
@@ -434,8 +434,8 @@ def test_a_review_loaded_from_the_history_shows_the_view_its_entry_holds(threads
     assert scrolled(page) == pytest.approx(before, abs=1)
 
     tab(page, "tasks").click()
-    page.locator("[data-rl=menu]").click()
-    page.locator('[data-rl=menu-row][data-review="demo/2"]').click()
+    page.locator("[data-cd=menu]").click()
+    page.locator('[data-cd=menu-row][data-review="demo/2"]').click()
     expect(heading).to_contain_text("Add second")
     page.go_back()
 
@@ -447,7 +447,7 @@ def test_a_thread_link_in_the_dialog_of_a_file_the_review_does_not_change_opens_
     g.commit_on_main(repo, {"other.md": f"# Other\n\nSee {server.url(path_of(threads['file']))}.\n"}, "Add a file the review does not change")
     g.merge_into_branch(repo.worktree, "main")
     page.goto(server.url("/r/demo/1/blob/other.md"))
-    dialog = page.locator('[data-rl=blob][data-path="other.md"]')
+    dialog = page.locator('[data-cd=blob][data-path="other.md"]')
     link = dialog.get_by_role("link", name=short_of(threads["file"]))
     expect(link).to_have_attribute("target", "_blank")
     expect(link).to_have_attribute("rel", "noopener noreferrer")

@@ -62,7 +62,7 @@ COMMENT = "## Step\n\n```suggestion\nreplacement\n```\n\n## Step\n\n[Second](#st
 
 
 @pytest.fixture
-def linked(repo, redline, note):
+def linked(repo, coduck, note):
     """A review whose description links to a changed guide, a file whose mode alone changes, an unchanged setup file
     (beside one of the same name at the root) and runner, and some places that are no files of the head."""
     docs = {"docs/guide.md": GUIDE, "docs/setup.md": SETUP, "setup.md": "# Root setup\n", "docs/mode.md": MODE, "tools/run.py": RUNNER, "old.md": "Old.\n"}
@@ -71,7 +71,7 @@ def linked(repo, redline, note):
     (repo.worktree / "docs" / "mode.md").chmod(0o755)
     g.git(repo.worktree, "add", "docs/mode.md")
     g.commit_files(repo.worktree, {"docs/guide.md": GUIDE_ON_BRANCH, "old.md": None}, "Reword the guide, drop the old notes, make the mode file executable")
-    redline.ok(repo.worktree, "open", note(DESCRIPTION))
+    coduck.ok(repo.worktree, "open", note(DESCRIPTION))
     return repo
 
 
@@ -102,7 +102,7 @@ LINKS = """(root) => [...root.querySelectorAll("a")].map((a) => ({
   target: a.getAttribute("target"),
 }))"""
 
-NOTES = """(root) => [...root.querySelectorAll(".rl-nolink")].map((el) => [el.textContent, el.dataset.note])"""
+NOTES = """(root) => [...root.querySelectorAll(".cd-nolink")].map((el) => [el.textContent, el.dataset.note])"""
 
 TOP = """(el) => el.getBoundingClientRect().top - el.closest(".col, .modal-body").getBoundingClientRect().top"""
 
@@ -121,21 +121,21 @@ def elsewhere(text: str, href: str) -> dict:
     return {"text": text, "href": href, "path": None, "anchor": None, "target": "_blank"}
 
 
-def test_relative_links_resolve_against_the_documents_folder(linked, redline, note, server, watched):
-    redline.ok(linked.worktree, "reply", "conversation", note("Start at [step 1](docs/guide.md#step-1), as owner/repo#9 asks.\n"))
+def test_relative_links_resolve_against_the_documents_folder(linked, coduck, note, server, watched):
+    coduck.ok(linked.worktree, "reply", "conversation", note("Start at [step 1](docs/guide.md#step-1), as owner/repo#9 asks.\n"))
     page = watched.page
     page.goto(server.url("/r/demo/1"))
-    description = page.locator(".desc-inner .rl-md")
+    description = page.locator(".desc-inner .cd-md")
     expect(description).to_contain_text("Link the docs")
 
     links = description.evaluate(LINKS)
     notes = description.evaluate(NOTES)
     codes = description.locator("code").all_text_contents()
     message = page.locator(".tl-body", has_text="Start at").evaluate(LINKS)
-    page.locator("[data-rl=tab][data-tab=files]").click()
-    guide = page.locator('[data-rl=file][data-path="docs/guide.md"]')
-    guide.locator("[data-rl=view][data-view=rendered]").click()
-    in_guide = guide.locator(".rl-md").evaluate(LINKS)
+    page.locator("[data-cd=tab][data-tab=files]").click()
+    guide = page.locator('[data-cd=file][data-path="docs/guide.md"]')
+    guide.locator("[data-cd=view][data-view=rendered]").click()
+    in_guide = guide.locator(".cd-md").evaluate(LINKS)
 
     assert links == [
         in_page("docs/guide.md", "step-20") | {"text": "Step 20"},
@@ -158,9 +158,9 @@ def test_relative_links_resolve_against_the_documents_folder(linked, redline, no
 
 def test_headings_get_the_ids_github_gives_them(linked, server, watched):
     watched.page.goto(server.url("/r/demo/1"))
-    watched.page.wait_for_function("() => window.Redline")
+    watched.page.wait_for_function("() => window.CoDuck")
 
-    ids = watched.page.evaluate("(text) => [...window.Redline.renderMarkdown(text).querySelectorAll('h1, h2')].map((h) => h.id)", HEADINGS)
+    ids = watched.page.evaluate("(text) => [...window.CoDuck.renderMarkdown(text).querySelectorAll('h1, h2')].map((h) => h.id)", HEADINGS)
 
     expected = ["guide", "install", "install-1", "install-1-1", "run-it-once", "q" + DOUBLE + "a", "ast_node-and-émile", "2-über-die-brücke", "part-ⅳ", "install-2"]
     assert ids == [f"user-content-{slug}" for slug in expected]
@@ -168,13 +168,13 @@ def test_headings_get_the_ids_github_gives_them(linked, server, watched):
 
 def test_a_comment_counts_its_headings_across_its_suggestions(linked, server, watched):
     watched.page.goto(server.url("/r/demo/1"))
-    watched.page.wait_for_function("() => window.Redline")
+    watched.page.wait_for_function("() => window.CoDuck")
 
     found = watched.page.evaluate(
         """(text) => {
       const root = document.createElement("div");
-      root.innerHTML = window.Redline.renderBody(text, ["original"], {});
-      return [[...root.querySelectorAll("h2")].map((h) => h.id), root.querySelectorAll(".rl-suggestion").length];
+      root.innerHTML = window.CoDuck.renderBody(text, ["original"], {});
+      return [[...root.querySelectorAll("h2")].map((h) => h.id), root.querySelectorAll(".cd-suggestion").length];
     }""",
         COMMENT,
     )
@@ -182,23 +182,23 @@ def test_a_comment_counts_its_headings_across_its_suggestions(linked, server, wa
     assert found == [["user-content-step", "user-content-step-1"], 1]
 
 
-def test_comments_resolve_links_against_the_folder_of_the_file_they_are_on(linked, redline, note, server, watched):
+def test_comments_resolve_links_against_the_folder_of_the_file_they_are_on(linked, coduck, note, server, watched):
     head = g.head(linked.worktree)
     server.new_thread("demo", 1, path="docs/guide.md", side="new", lines=(CHANGED_LINE, CHANGED_LINE), commit=head, body="Posted: [the setup](setup.md).")
     server.act_ok("demo", 1, "scratch", "thread", anchor=server.anchor("docs/guide.md", "new", (5, 5), head), body="Drafted: [the setup](setup.md).")
-    redline.ok(linked.worktree, "reply", "conversation", note("In the conversation: [the setup](setup.md).\n"))
+    coduck.ok(linked.worktree, "reply", "conversation", note("In the conversation: [the setup](setup.md).\n"))
     page = watched.page
     page.goto(server.url("/r/demo/1"))
     conversation = page.locator(".tl-body", has_text="In the conversation")
     expect(conversation).to_be_visible()
     in_conversation = conversation.evaluate(LINKS)
-    page.locator("[data-rl=tab][data-tab=files]").click()
-    guide = page.locator('[data-rl=file][data-path="docs/guide.md"]')
+    page.locator("[data-cd=tab][data-tab=files]").click()
+    guide = page.locator('[data-cd=file][data-path="docs/guide.md"]')
 
     posted = guide.locator(".msg-body", has_text="Posted").evaluate(LINKS)
     drafted = guide.locator(".msg-body", has_text="Drafted").evaluate(LINKS)
     guide.locator("[data-act=open-reply]").click()
-    guide.locator("[data-rl=composer] textarea").fill("Previewed: [the setup](setup.md).")
+    guide.locator("[data-cd=composer] textarea").fill("Previewed: [the setup](setup.md).")
     guide.locator("[data-act=cmp-tab][data-tab=preview]").click()
     previewed = guide.locator(".cmp-preview").evaluate(LINKS)
 
@@ -214,7 +214,7 @@ def test_a_link_in_the_description_opens_a_changed_file_at_its_heading(linked, s
 
     page.locator(".desc-inner a", has_text="Step 20").click()
 
-    heading = page.locator('[data-rl=file][data-path="docs/guide.md"] .ren-inner > .rl-md > [id="user-content-step-20"]')
+    heading = page.locator('[data-cd=file][data-path="docs/guide.md"] .ren-inner > .cd-md > [id="user-content-step-20"]')
     expect(heading).to_be_in_viewport()
     assert heading.evaluate("(h) => h.nextElementSibling.textContent").startswith("Step 20 says")
     assert 0 <= heading.evaluate(TOP) <= 150
@@ -227,16 +227,16 @@ def test_a_link_in_the_description_opens_any_other_file_read_only_at_its_heading
 
     page.locator(".desc-inner a", has_text="Running once").click()
 
-    blob = page.locator('[data-rl=blob][data-path="docs/setup.md"]')
+    blob = page.locator('[data-cd=blob][data-path="docs/setup.md"]')
     heading = blob.locator('[id="user-content-run-it-once"]')
     expect(heading).to_be_in_viewport()
     assert 0 <= heading.evaluate(TOP) <= 60
-    assert blob.locator(".rl-md").evaluate(NOTES) == [["one too far", "outside the repo"]]
+    assert blob.locator(".cd-md").evaluate(NOTES) == [["one too far", "outside the repo"]]
     blob.locator("a", has_text="back to the top").click()
     expect(blob.locator('[id="user-content-setup"]')).to_be_in_viewport()
     blob.locator("a", has_text="step 3 of the guide").click()
     expect(blob).to_have_count(0)
-    step = page.locator('[data-rl=file][data-path="docs/guide.md"] [id="user-content-step-3"]')
+    step = page.locator('[data-cd=file][data-path="docs/guide.md"] [id="user-content-step-3"]')
     expect(step).to_be_in_viewport()
     assert 0 <= step.evaluate(TOP) <= 150
     assert watched.errors == []
@@ -248,14 +248,14 @@ def test_a_link_with_a_heading_renders_a_file_whose_mode_alone_changed(linked, s
 
     page.locator(".desc-inner a", has_text="Later").click()
 
-    card = page.locator('[data-rl=file][data-path="docs/mode.md"]')
+    card = page.locator('[data-cd=file][data-path="docs/mode.md"]')
     heading = card.locator('[id="user-content-later"]')
     expect(heading).to_be_in_viewport()
     assert 0 <= heading.evaluate(TOP) <= 150
-    card.locator("[data-rl=view][data-view=diff]").click()
+    card.locator("[data-cd=view][data-view=diff]").click()
     expect(card).to_contain_text("No lines changed.")
-    card.locator("[data-rl=view][data-view=split]").click()
-    expect(card.locator("[data-rl=split-rendered]")).to_contain_text("The later part.")
+    card.locator("[data-cd=view][data-view=split]").click()
+    expect(card.locator("[data-cd=split-rendered]")).to_contain_text("The later part.")
     assert watched.errors == []
 
 
@@ -264,22 +264,22 @@ def test_the_address_of_a_changed_or_deleted_file_opens_it_in_files(linked, serv
 
     page.goto(server.url("/r/demo/1/blob/docs/guide.md#step-20"))
 
-    heading = page.locator('[data-rl=file][data-path="docs/guide.md"] [id="user-content-step-20"]')
+    heading = page.locator('[data-cd=file][data-path="docs/guide.md"] [id="user-content-step-20"]')
     expect(heading).to_be_in_viewport()
     assert 0 <= heading.evaluate(TOP) <= 150
-    expect(page.locator("[data-rl=blob]")).to_have_count(0)
+    expect(page.locator("[data-cd=blob]")).to_have_count(0)
     page.goto(server.url("/r/demo/1"))
-    page.locator("[data-rl=tab][data-tab=files]").click()
-    guide = page.locator('[data-rl=file][data-path="docs/guide.md"]')
-    guide.locator("[data-rl=view][data-view=rendered]").click()
+    page.locator("[data-cd=tab][data-tab=files]").click()
+    guide = page.locator('[data-cd=file][data-path="docs/guide.md"]')
+    guide.locator("[data-cd=view][data-view=rendered]").click()
     page.goto(server.url(guide.locator("a", has_text="the top").get_attribute("href")))
-    top = page.locator('[data-rl=file][data-path="docs/guide.md"] [id="user-content-guide"]')
+    top = page.locator('[data-cd=file][data-path="docs/guide.md"] [id="user-content-guide"]')
     expect(top).to_be_in_viewport()
     assert 0 <= top.evaluate(TOP) <= 150
     page.goto(server.url("/r/demo/1/blob/old.md"))
-    expect(page.locator('[data-rl=file][data-path="old.md"]')).to_be_in_viewport()
-    expect(page.locator('[data-rl=file][data-path="old.md"]')).to_contain_text("Old.")
-    expect(page.locator("[data-rl=blob]")).to_have_count(0)
+    expect(page.locator('[data-cd=file][data-path="old.md"]')).to_be_in_viewport()
+    expect(page.locator('[data-cd=file][data-path="old.md"]')).to_contain_text("Old.")
+    expect(page.locator("[data-cd=blob]")).to_have_count(0)
     assert watched.errors == []
 
 
@@ -289,7 +289,7 @@ def test_a_link_to_no_file_at_the_head_opens_the_read_only_view_which_says_so(li
 
     page.locator(".desc-inner a", has_text="missing").click()
 
-    expect(page.locator('[data-rl=blob][data-path="docs/missing.md"]')).to_contain_text("no such file at the head")
+    expect(page.locator('[data-cd=blob][data-path="docs/missing.md"]')).to_contain_text("no such file at the head")
     assert watched.errors == []
 
 
@@ -297,15 +297,15 @@ def test_the_read_only_view_highlights_code_and_has_a_route_of_its_own(linked, s
     page = watched.page
     page.goto(server.url("/r/demo/1"))
     page.locator(".desc-inner a", has_text="The runner").click()
-    expect(page.locator('[data-rl=blob][data-path="tools/run.py"] .hljs-keyword')).to_have_text(["def", "return"])
+    expect(page.locator('[data-cd=blob][data-path="tools/run.py"] .hljs-keyword')).to_have_text(["def", "return"])
 
     page.goto(server.url("/r/demo/1/blob/docs/setup.md#run-it-once"))
 
-    heading = page.locator('[data-rl=blob][data-path="docs/setup.md"] [id="user-content-run-it-once"]')
+    heading = page.locator('[data-cd=blob][data-path="docs/setup.md"] [id="user-content-run-it-once"]')
     expect(heading).to_be_in_viewport()
     assert 0 <= heading.evaluate(TOP) <= 60
     page.goto(server.url("/r/demo/1/blob/tools/run.py#%E0"))
-    expect(page.locator('[data-rl=blob][data-path="tools/run.py"]')).to_contain_text("def run")
+    expect(page.locator('[data-cd=blob][data-path="tools/run.py"]')).to_contain_text("def run")
     assert server.get("/r/demo/1/blob/").status == 404
     assert watched.errors == []
 

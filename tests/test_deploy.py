@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DEPLOY = ROOT / "deploy"
 DOUBLE = "-" * 2
 LONG_OPTION = re.compile(r"(?<!\S)" + DOUBLE + r"[a-z][a-z-]*")
-ARCHIVE = "git@github.com:evertlammerts/redline-reviews.git"
+ARCHIVE = "git@github.com:evertlammerts/coduck-reviews.git"
 
 # The helpers of agent-data-backup that the lines use, with the upload replaced by a copy into a local folder.
 HARNESS = """set -euo pipefail
@@ -41,17 +41,17 @@ def executable(path: Path, text: str) -> None:
 
 
 def backup(isolated, tmp_path: Path, stubs: Path | None = None, before: str = "", archive: Path | None = None) -> tuple[subprocess.Popen[str], Path, Path, Path]:
-    """Starts the backup lines with the isolated home's redline, which first runs before, with the commands in stubs
+    """Starts the backup lines with the isolated home's CoDuck, which first runs before, with the commands in stubs
     ahead of the others, and with the archive's URL replaced by a local bare repo, archive or a new one; returns the
     run, its log, its bucket and the archive."""
-    executable(isolated.home / ".local" / "bin" / "redline", f'#!/bin/sh\n{before}\nexec {sys.executable} -m redline "$@"\n')
+    executable(isolated.home / ".local" / "bin" / "coduck", f'#!/bin/sh\n{before}\nexec {sys.executable} -m coduck "$@"\n')
     script = tmp_path / "harness.sh"
     script.write_text(HARNESS)
     archive = archive or g.init_bare(tmp_path / "archive.git")
     lines = (DEPLOY / "backup.sh").read_text()
-    assert lines.count(f"\nredline_archive={ARCHIVE}\n") == 1, "the run must not reach the archive on GitHub"
+    assert lines.count(f"\ncoduck_archive={ARCHIVE}\n") == 1, "the run must not reach the archive on GitHub"
     local_lines = tmp_path / "backup-lines.sh"
-    local_lines.write_text(lines.replace(f"\nredline_archive={ARCHIVE}\n", f"\nredline_archive={archive}\n"))
+    local_lines.write_text(lines.replace(f"\ncoduck_archive={ARCHIVE}\n", f"\ncoduck_archive={archive}\n"))
     log, bucket = tmp_path / "backup.log", tmp_path / "bucket"
     # An ssh transport fails at once, so a URL the replacement missed never leaves the machine.
     env = {**os.environ, "GIT_SSH_COMMAND": "false", "PATH": f"{stubs}:{os.environ['PATH']}" if stubs else os.environ["PATH"]}
@@ -59,8 +59,8 @@ def backup(isolated, tmp_path: Path, stubs: Path | None = None, before: str = ""
     return proc, log, bucket, archive
 
 
-def test_backup_lines_bundle_and_push_every_registered_repo_and_skip_a_missing_one(repo, redline, note, isolated, tmp_path):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_backup_lines_bundle_and_push_every_registered_repo_and_skip_a_missing_one(repo, coduck, note, isolated, tmp_path):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     with isolated.repos_file.open("a") as listed:
         listed.write(f"{tmp_path / 'gone' / '.git'}\n")
 
@@ -68,21 +68,21 @@ def test_backup_lines_bundle_and_push_every_registered_repo_and_skip_a_missing_o
 
     assert proc.wait(timeout=60) == 0
     lines = log.read_text().splitlines()
-    assert f"skip redline/gone.bundle: {tmp_path / 'gone' / '.git'} is missing" in lines
-    assert "put redline/demo.bundle" in lines
+    assert f"skip coduck/gone.bundle: {tmp_path / 'gone' / '.git'} is missing" in lines
+    assert "put coduck/demo.bundle" in lines
     assert f"sent 1 review of demo to {archive}, 0 already there" in lines
     assert lines[-1] == "failed=0"
     restored = g.init_repo(tmp_path / "restored")
-    g.fetch_bundle(restored, bucket / "redline" / "demo.bundle")
-    assert g.refs(restored, "refs/redline/") == g.refs(repo.root, "refs/redline/")
+    g.fetch_bundle(restored, bucket / "coduck" / "demo.bundle")
+    assert g.refs(restored, "refs/coduck/") == g.refs(repo.root, "refs/coduck/")
     (pushed,) = g.refs(archive).items()
-    assert pushed[0].startswith("refs/redline/demo/") and pushed[1] == g.commit_of(repo.root, "refs/redline/1")
+    assert pushed[0].startswith("refs/coduck/demo/") and pushed[1] == g.commit_of(repo.root, "refs/coduck/1")
 
 
-def test_backup_lines_log_a_failed_push_and_go_on(repo, redline, note, isolated, tmp_path):
+def test_backup_lines_log_a_failed_push_and_go_on(repo, coduck, note, isolated, tmp_path):
     other = g.make_repo(tmp_path / "others", "other")
     for path in (repo.worktree, other.worktree):
-        redline.ok(path, "open", note(g.DESCRIPTION))
+        coduck.ok(path, "open", note(g.DESCRIPTION))
     missing = tmp_path / "nowhere.git"
 
     proc, log, bucket, _ = backup(isolated, tmp_path, archive=missing)
@@ -90,18 +90,18 @@ def test_backup_lines_log_a_failed_push_and_go_on(repo, redline, note, isolated,
     assert proc.wait(timeout=60) == 0
     lines = log.read_text().splitlines()
     assert [line for line in lines if line.startswith(("put ", "FAILED ", "failed="))] == [
-        "put redline/demo.bundle",
-        f"FAILED redline push of demo to {missing}",
-        "put redline/other.bundle",
-        f"FAILED redline push of other to {missing}",
+        "put coduck/demo.bundle",
+        f"FAILED coduck push of demo to {missing}",
+        "put coduck/other.bundle",
+        f"FAILED coduck push of other to {missing}",
         "failed=1",
     ]
-    assert {path.name for path in (bucket / "redline").iterdir()} == {"demo.bundle", "other.bundle"}
+    assert {path.name for path in (bucket / "coduck").iterdir()} == {"demo.bundle", "other.bundle"}
     assert not missing.exists()
 
 
-def test_backup_lines_give_each_push_a_time_limit_and_log_one_that_runs_out(repo, redline, note, isolated, tmp_path):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_backup_lines_give_each_push_a_time_limit_and_log_one_that_runs_out(repo, coduck, note, isolated, tmp_path):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     calls = tmp_path / "timeout-calls"
     # A stand in for a push that ran out of time: timeout's own exit status, with nothing run.
     executable(tmp_path / "stubs" / "timeout", f'#!/bin/sh\nprintf "%s\\n" "$*" >> {calls}\nexit 124\n')
@@ -109,15 +109,15 @@ def test_backup_lines_give_each_push_a_time_limit_and_log_one_that_runs_out(repo
     proc, log, _, archive = backup(isolated, tmp_path, tmp_path / "stubs")
 
     assert proc.wait(timeout=60) == 0
-    redline_command = isolated.home / ".local" / "bin" / "redline"
-    assert calls.read_text() == f"-k 30 300 {redline_command} push {archive}\n"
+    coduck_command = isolated.home / ".local" / "bin" / "coduck"
+    assert calls.read_text() == f"-k 30 300 {coduck_command} push {archive}\n"
     lines = log.read_text().splitlines()
-    assert [line for line in lines if line.startswith(("put ", "FAILED ", "failed="))] == ["put redline/demo.bundle", f"FAILED redline push of demo to {archive}", "failed=1"]
+    assert [line for line in lines if line.startswith(("put ", "FAILED ", "failed="))] == ["put coduck/demo.bundle", f"FAILED coduck push of demo to {archive}", "failed=1"]
     assert g.refs(archive) == {}
 
 
-def test_backup_lines_read_the_repo_list_under_its_shared_lock_and_let_it_go_before_bundling(repo, redline, note, isolated, tmp_path):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_backup_lines_read_the_repo_list_under_its_shared_lock_and_let_it_go_before_bundling(repo, coduck, note, isolated, tmp_path):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     real = shutil.which("flock")
     calls, held = tmp_path / "flock-calls", tmp_path / "held-while-bundling"
     executable(tmp_path / "stubs" / "flock", f'#!/bin/sh\nprintf "%s\\n" "$*" >> {calls}\nexec {real} "$@"\n')
@@ -128,7 +128,7 @@ def test_backup_lines_read_the_repo_list_under_its_shared_lock_and_let_it_go_bef
     assert proc.wait(timeout=60) == 0
     assert calls.read_text() == f"-s {repos} cat {repos}\n"
     assert not held.exists()
-    assert (bucket / "redline" / "demo.bundle").is_file()
+    assert (bucket / "coduck" / "demo.bundle").is_file()
 
 
 def fenced(lines: list[str]) -> dict[int, int]:
@@ -172,7 +172,7 @@ def violations(path: Path) -> list[str]:
 
 def test_deploy_files_keep_double_hyphens_to_the_stated_exceptions():
     files = sorted(path for path in DEPLOY.rglob("*") if path.is_file())
-    assert {path.name for path in files} >= {"redline.service", "install.md", "backup.sh"}
+    assert {path.name for path in files} >= {"coduck.service", "install.md", "backup.sh"}
 
     assert [hit for path in files for hit in violations(path)] == []
 
@@ -195,20 +195,20 @@ def test_the_installed_command_prints_the_skill(tmp_path):
     (wheel,) = (tmp_path / "dist").glob("*.whl")
     isolated_run = [uv, "run", "-q", f"{DOUBLE}offline", f"{DOUBLE}no-project", f"{DOUBLE}isolated", f"{DOUBLE}python", sys.executable, f"{DOUBLE}with", str(wheel)]
 
-    located = subprocess.run([*isolated_run, "python", "-c", "import redline; print(redline.__file__)"], cwd=tmp_path, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30, check=False)
-    printed = subprocess.run([*isolated_run, "redline", "skill"], cwd=tmp_path, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=30, check=False)
-    versioned = subprocess.run([*isolated_run, "redline", "version"], cwd=tmp_path, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30, check=False)
+    located = subprocess.run([*isolated_run, "python", "-c", "import coduck; print(coduck.__file__)"], cwd=tmp_path, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30, check=False)
+    printed = subprocess.run([*isolated_run, "coduck", "skill"], cwd=tmp_path, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=30, check=False)
+    versioned = subprocess.run([*isolated_run, "coduck", "version"], cwd=tmp_path, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30, check=False)
 
     assert located.returncode == 0, located.stderr
     assert not Path(located.stdout.strip()).resolve().is_relative_to(ROOT)
     assert printed.returncode == 0, printed.stderr.decode()
-    assert printed.stdout == (ROOT / "src" / "redline" / "SKILL.md").read_bytes()
+    assert printed.stdout == (ROOT / "src" / "coduck" / "SKILL.md").read_bytes()
     assert versioned.returncode == 0, versioned.stderr
-    assert versioned.stdout == f"redline {unreleased}\n"
-    shipped, source_schemas = Path(located.stdout.strip()).parent / "schema", ROOT / "src" / "redline" / "schema"
+    assert versioned.stdout == f"coduck {unreleased}\n"
+    shipped, source_schemas = Path(located.stdout.strip()).parent / "schema", ROOT / "src" / "coduck" / "schema"
     schemas = sorted(p.relative_to(source_schemas) for p in source_schemas.rglob("*.schema.json"))
     assert schemas, "the source holds the schemas of every format"
     assert sorted(p.relative_to(shipped) for p in shipped.rglob("*.schema.json")) == schemas
     assert [(shipped / p).read_bytes() for p in schemas] == [(source_schemas / p).read_bytes() for p in schemas]
     # The driver of Python runs is started as a file of the installed package, never imported.
-    assert (shipped.parent / "driver.py").read_bytes() == (ROOT / "src" / "redline" / "driver.py").read_bytes()
+    assert (shipped.parent / "driver.py").read_bytes() == (ROOT / "src" / "coduck" / "driver.py").read_bytes()

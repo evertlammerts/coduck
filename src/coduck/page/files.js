@@ -1,0 +1,693 @@
+import { CoDuck as R } from "./core.js";
+import { CoDuckTasks as T } from "./tasks.js";
+import { esc, MINUS, BADGE_ROOM, HOVER_BAND, STATUS, S, I, plural, baseName, dirName, short, fileIndex, isMd, newKey, lineWords, finished, threadById, draftById } from "./state.js";
+import { missingSpanHtml, scroller, panePoints, keepPanes } from "./review.js";
+import { itemsFor, marked, itemHtml, looseHtml, threadHtml, draftThreadHtml } from "./threads.js";
+import { editCount, editOf, editsHtml } from "./edits.js";
+import { reveal, takingOn } from "./app.js";
+
+export { renderMermaid, openDiagram, closeDiagram, fitDiagram, tabInDiagram, mountMarkdown, sizeSplit, viewOf, release, fillCard, renderTree, blobModalHtml, renderFiles, showFromBadge, setFile };
+
+// Rule 65: a thread, a draft and a comment being written have as many lines around them shown as git's diff gives
+// a change. Rule 66: a fold opens this many lines at a time.
+const CONTEXT = 3;
+const STEP = 20;
+
+// Rule 65: the unchanged lines between changes fold, but for the lines the reader opened and those near what sits
+// on the file, wherever it sits. Each part left folded is one row, and the last one before a change carries that
+// change's heading, so that the heading stays above the change while lines open under it.
+function rowsFor(file, extent, items) {
+  const full = R.fileRows(file, "full");
+  if (extent === "full") return full;
+  const gaps = [];
+  let cur = [];
+  let next = 0;
+  for (const r of full) {
+    if (r.hunk == null) cur.push(r);
+    else if (r.hunk >= next) {
+      gaps[r.hunk] = cur;
+      cur = [];
+      next = r.hunk + 1;
+    }
+  }
+  const last = file.hunks.length;
+  gaps[last] = cur;
+  const opened = S.expanded.get(file.path) || [];
+  const at = items.filter((it) => it.at).map((it) => it.at);
+  const line = (a, r) => (a.side === "old" ? r.oldNo : r.newNo);
+  const shown = (r) => opened.some(([a, b]) => r.oldNo >= a && r.oldNo <= b) || at.some((a) => line(a, r) >= a.startLine - CONTEXT && line(a, r) <= a.endLine + CONTEXT);
+  const stretch = (g) => {
+    const gap = gaps[g] || [];
+    const on = gap.map(shown);
+    const out = [];
+    for (let i = 0; i < gap.length; ) {
+      let j = i + 1;
+      while (j < gap.length && on[j] === on[i]) j += 1;
+      if (on[i]) out.push(...gap.slice(i, j));
+      else out.push({ type: "hunk", hunk: null, oldFrom: gap[i].oldNo, oldTo: gap[j - 1].oldNo, newFrom: gap[i].newNo, newTo: gap[j - 1].newNo, first: g === 0 && i === 0, last: g === last && j === gap.length, hidden: j - i, oldNo: null, newNo: null, text: "" });
+      i = j;
+    }
+    return out;
+  };
+  const out = [];
+  for (const r of R.fileRows(file, "hunks")) {
+    if (r.type !== "hunk") {
+      out.push(r);
+      continue;
+    }
+    const before = stretch(r.hunk);
+    const fold = before.findLast((x) => x.type === "hunk");
+    if (fold) fold.hunk = r.hunk;
+    out.push(...before);
+    if (!before.length) out.push(r);
+  }
+  out.push(...stretch(last));
+  return out;
+}
+
+function hunkHtml(file, r, cols) {
+  const h = r.hunk == null ? null : file.hunks[r.hunk];
+  const heading = h ? `<span class="hrange">@@ -${h.oldStart},${h.oldLines} +${h.newStart},${h.newLines} @@</span><span class="hctx">${esc(h.header || "")}</span>` : "";
+  return `<tr class="hunk"><td class="code" colspan="${cols}">${r.hidden ? foldHtml(file, r) : ""}${heading}</td></tr>`;
+}
+
+// Rule 66: a fold opens a step next to the rows under it, a step next to those over it, or whole; one at the top
+// of the file has nothing over it, one at its end nothing under it, and one no longer than a step opens only whole.
+function foldHtml(file, r) {
+  const open = (hook, from, to, icon, label) => `<button type="button" class="link hmore" data-act="expand" data-cd="${hook}" data-path="${esc(file.path)}" data-from="${from}" data-to="${to}">${icon}${label}</button>`;
+  const steps = r.hidden > STEP;
+  const down = steps && !r.first ? open("fold-down", r.oldFrom, r.oldFrom + STEP - 1, I.foldDown, `Show lines ${r.newFrom} to ${r.newFrom + STEP - 1}`) : "";
+  const up = steps && !r.last ? open("fold-up", r.oldTo - STEP + 1, r.oldTo, I.foldUp, `Show lines ${r.newTo - STEP + 1} to ${r.newTo}`) : "";
+  const all = open("fold-all", r.oldFrom, r.oldTo, I.unfold, `Show all ${plural(r.hidden, "line")}`);
+  return `<span class="fold" data-cd="fold" data-hidden="${r.hidden}" data-from="${r.oldFrom}" data-to="${r.oldTo}">${down}${all}${up}</span>`;
+}
+
+// A thread on the old side sits on removed lines, so only their numbers start one; and only on an open review.
+function numCell(side, row, cls, named) {
+  const n = side === "old" ? row.oldNo : row.newNo;
+  if (n == null) return `<td class="num${cls}"></td>`;
+  const act = finished() ? "" : ' data-act="line"';
+  const hook = side === "new" || row.type === "del" ? ` data-cd="line"${act} data-side="${side}" data-line="${n}"` : "";
+  const plus = hook && act ? `<button type="button" class="ln-plus" data-cd="line-plus" tabindex="-1" title="Comment on this line; drag over other lines, or shift click one, to take the lines between too">+</button>` : "";
+  return `<td class="num${cls}"${hook}${named ? ` data-${side}="${n}"` : ""}>${n}${plus}</td>`;
+}
+function marker(row) {
+  return row.type === "add" ? "+" : row.type === "del" ? "-" : "";
+}
+function selected(sel, side, n) {
+  return !!sel && sel.side === side && n != null && n >= sel.startLine && n <= sel.endLine;
+}
+
+// A row names its lines, and a side by side cell its own, so that a drag marks them without drawing the file anew;
+// the split's source shows one number, the old one on a removed line.
+function uniRow(file, r, start, sel, compact) {
+  const on = selected(sel, "old", r.oldNo) || selected(sel, "new", r.newNo);
+  const nums = compact ? numCell(r.type === "del" ? "old" : "new", r, "") : numCell("old", r, "") + numCell("new", r, "");
+  const line = `${r.oldNo != null ? ` data-old="${r.oldNo}"` : ""}${r.type !== "del" && r.newNo != null ? ` data-new="${r.newNo}"` : ""}`;
+  return `<tr class="ln ${r.type}${on ? " sel" : ""}"${line}${start ? " data-nav-change" : ""}>${nums}<td class="code"><span class="mk">${marker(r)}</span>${R.rowHtml(file, r) || " "}</td></tr>`;
+}
+
+function sbsRow(file, p, start, sel) {
+  const cell = (row, side) => {
+    if (!row) return '<td class="num empty"></td><td class="code empty"></td>';
+    const on = selected(sel, side, side === "old" ? row.oldNo : row.newNo) ? " sel" : "";
+    return `${numCell(side, row, ` ${row.type}${on}`, true)}<td class="code ${row.type}${on}"><span class="mk">${marker(row)}</span>${R.rowHtml(file, row, side) || " "}</td>`;
+  };
+  return `<tr class="ln pair"${start ? " data-nav-change" : ""}>${cell(p.left, "old")}${cell(p.right, "new")}</tr>`;
+}
+
+function diffHtml(file, rows, layout, items) {
+  const sbs = layout === "sbs";
+  const compact = layout === "compact";
+  const cols = sbs ? 4 : compact ? 2 : 3;
+  const sel = takingOn(file.path) || marked(S.comp.get(newKey(file.path)));
+  const out = [];
+  const placed = new Set();
+  const emit = (cands) => {
+    for (const it of items) {
+      if (!it.at || placed.has(it) || !cands.some((r) => r && R.rowMatchesAnchor(r, it.at))) continue;
+      placed.add(it);
+      out.push(`<tr class="item"><td colspan="${cols}">${itemHtml(it)}</td></tr>`);
+    }
+  };
+  let prev = null;
+  for (const r of sbs ? R.sideBySide(rows) : rows) {
+    if (r.type === "hunk") {
+      out.push(hunkHtml(file, sbs ? r.left : r, cols));
+      prev = null;
+      continue;
+    }
+    const start = r.change != null && r.change !== prev;
+    out.push(sbs ? sbsRow(file, r, start, sel) : uniRow(file, r, start, sel, compact));
+    prev = r.change;
+    emit(sbs ? [r.left, r.right] : [r]);
+  }
+  const colg = sbs ? '<col class="c-num"><col><col class="c-num"><col>' : compact ? '<col class="c-num"><col>' : '<col class="c-num"><col class="c-num"><col>';
+  const outdated = items.filter((it) => !it.at);
+  const unseen = items.filter((it) => it.at && !placed.has(it));
+  return `${looseHtml(outdated, "On lines that have changed since", "changed-since")}${looseHtml(unseen, "On lines this view does not show", "not-shown")}<table class="diff ${layout}"><colgroup>${colg}</colgroup><tbody>${out.join("")}</tbody></table>`;
+}
+
+// Mermaid is most of the page's script weight, so it is fetched only for a page that shows a diagram.
+let mermaidScript = null;
+function renderMermaid(root) {
+  if (!root.querySelector("pre.mermaid")) return Promise.resolve();
+  if (!mermaidScript) {
+    mermaidScript = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = "/static/vendor/mermaid.min.js";
+      script.onload = resolve;
+      script.onerror = () => reject(new Error("mermaid did not load"));
+      document.head.appendChild(script);
+    });
+  }
+  return mermaidScript.then(() => R.renderMermaid(root, false)).then(() => offerLarge(root)).catch(() => {});
+}
+
+const ENLARGE = `<button type="button" class="dg-open" data-act="enlarge-diagram" data-cd="enlarge-diagram" aria-label="Enlarge the diagram" title="Enlarge the diagram">${I.enlarge}</button>`;
+
+// Rule 61: a drawn diagram opens large from its control or from a click on it.
+function offerLarge(root) {
+  for (const block of root.querySelectorAll(".cd-mermaid")) {
+    if (!R.drawnDiagram(block) || block.querySelector("[data-cd=enlarge-diagram]")) continue;
+    block.dataset.act = "enlarge-diagram";
+    block.insertAdjacentHTML("beforeend", ENLARGE);
+  }
+}
+
+// The dialog stands apart from the overlay of the other dialogs, which it may open over and which a poll redraws.
+// A poll may also draw the page anew under it, so the diagram's control is known by its place among the page's.
+let diagramsOpened = 0;
+const enlargeControls = () => Array.from(document.querySelectorAll("[data-cd=enlarge-diagram]"));
+function openDiagram(block) {
+  if (S.diagram) return;
+  const drawn = R.drawnDiagram(block);
+  diagramsOpened += 1;
+  const svg = R.renamedCopy(drawn, `cd-large-${diagramsOpened}-`);
+  svg.removeAttribute("style");
+  const layer = document.createElement("div");
+  layer.className = "dg-back";
+  layer.dataset.act = "diagram-bg";
+  layer.dataset.cd = "diagram-backdrop";
+  layer.innerHTML = `<div class="dg" role="dialog" aria-modal="true" aria-label="The diagram, large" data-cd="diagram-dialog" tabindex="-1"><div class="dg-stage" data-cd="diagram-stage"></div><div class="dg-tools"><button type="button" class="btn sm" data-act="diagram-fit" data-cd="diagram-fit" title="Show the whole diagram">Fit</button><button type="button" class="icon-btn" data-act="diagram-close" data-cd="diagram-close" aria-label="Close" title="Close">${I.x}</button></div></div>`;
+  const frame = layer.querySelector(".dg");
+  const stage = layer.querySelector(".dg-stage");
+  stage.append(svg);
+  document.body.append(layer);
+  const view = drawn.viewBox.baseVal;
+  const place = enlargeControls().indexOf(block.querySelector("[data-cd=enlarge-diagram]"));
+  const d = { layer, frame, stage, svg, place, w: view.width, h: view.height, fit: 1, s: 1, x: 0, y: 0, pointers: new Map(), pressedOutside: false, releasedOutside: false };
+  S.diagram = d;
+  // Browsers differ in where they send the click that ends a drag, so a click outside is judged by its press and release.
+  layer.addEventListener("pointerdown", (e) => {
+    d.pressedOutside = !frame.contains(e.target);
+  });
+  layer.addEventListener("pointerup", (e) => {
+    // A touch delivers its release to the element it pressed, wherever the finger lifts, so the place decides.
+    const at = frame.getBoundingClientRect();
+    d.releasedOutside = e.clientX < at.left || e.clientX > at.right || e.clientY < at.top || e.clientY > at.bottom;
+  });
+  layer.addEventListener("wheel", (e) => wheelDiagram(d, e), { passive: false });
+  frame.addEventListener("pointerdown", (e) => pressDiagram(d, e));
+  frame.addEventListener("pointermove", (e) => moveDiagram(d, e));
+  frame.addEventListener("lostpointercapture", (e) => d.pointers.delete(e.pointerId));
+  fitDiagram(d);
+  frame.focus();
+}
+
+function closeDiagram() {
+  const d = S.diagram;
+  S.diagram = null;
+  d.layer.remove();
+  const again = enlargeControls()[d.place];
+  if (again) again.focus({ preventScroll: true });
+}
+
+function fitDiagram(d) {
+  const [w, h] = [d.stage.clientWidth, d.stage.clientHeight];
+  d.fit = Math.min(w / d.w, h / d.h);
+  d.s = d.fit;
+  d.x = (w - d.w * d.s) / 2;
+  d.y = (h - d.h * d.s) / 2;
+  placeDiagram(d);
+}
+
+function placeDiagram(d) {
+  d.svg.style.width = `${d.w * d.s}px`;
+  d.svg.style.height = `${d.h * d.s}px`;
+  d.svg.style.transform = `translate(${d.x}px, ${d.y}px)`;
+}
+
+// From the whole diagram up to eight times that.
+function zoomDiagram(d, x, y, factor) {
+  const s = Math.min(8 * d.fit, Math.max(d.fit, d.s * factor));
+  d.x = x - ((x - d.x) * s) / d.s;
+  d.y = y - ((y - d.y) * s) / d.s;
+  d.s = s;
+  placeDiagram(d);
+}
+
+function wheelDiagram(d, e) {
+  e.preventDefault();
+  if (!d.frame.contains(e.target)) return;
+  const at = d.stage.getBoundingClientRect();
+  // Firefox counts a mouse wheel in lines, and a touchpad's pinch comes as a wheel with ctrlKey in small steps.
+  const step = e.deltaY * (e.deltaMode === 1 ? 16 : 1) * (e.ctrlKey ? 0.01 : 0.002);
+  zoomDiagram(d, e.clientX - at.left, e.clientY - at.top, Math.exp(-step));
+}
+
+function spreadOf(pointers) {
+  const all = Array.from(pointers.values());
+  const x = all.reduce((sum, p) => sum + p[0], 0) / all.length;
+  const y = all.reduce((sum, p) => sum + p[1], 0) / all.length;
+  return { x, y, apart: all.length > 1 ? Math.hypot(all[0][0] - all[1][0], all[0][1] - all[1][1]) : 0 };
+}
+
+function pressDiagram(d, e) {
+  if (e.button || e.target.closest(".dg-tools")) return;
+  d.frame.setPointerCapture(e.pointerId);
+  d.pointers.set(e.pointerId, [e.clientX, e.clientY]);
+}
+
+function moveDiagram(d, e) {
+  if (!d.pointers.has(e.pointerId)) return;
+  const before = spreadOf(d.pointers);
+  d.pointers.set(e.pointerId, [e.clientX, e.clientY]);
+  const after = spreadOf(d.pointers);
+  d.x += after.x - before.x;
+  d.y += after.y - before.y;
+  const at = d.stage.getBoundingClientRect();
+  zoomDiagram(d, after.x - at.left, after.y - at.top, before.apart && after.apart ? after.apart / before.apart : 1);
+}
+
+// Tab and Shift+Tab go round the dialog's controls, from the frame that holds the focus first.
+function tabInDiagram(d, back) {
+  const controls = Array.from(d.layer.querySelectorAll("button"));
+  const at = controls.indexOf(document.activeElement);
+  const n = controls.length;
+  controls[at < 0 ? (back ? n - 1 : 0) : (at + (back ? n - 1 : 1)) % n].focus();
+}
+
+// Bars sit in one column left of the text and badges in one right of it, so they are placed by measuring the
+// blocks after layout.
+function layoutGutter(inner, root, badges) {
+  const g = inner.querySelector(".gutter");
+  if (!g || !root.isConnected) return;
+  const base = inner.getBoundingClientRect();
+  const left = root.offsetLeft - 22;
+  const bars = Array.from(root.querySelectorAll(".cd-block-added, .cd-block-changed")).map((el) => {
+    const r = el.getBoundingClientRect();
+    const added = el.classList.contains("cd-block-added");
+    return `<div class="gbar ${added ? "added" : "changed"}" style="left:${left}px;top:${Math.round(r.top - base.top)}px;height:${Math.max(Math.round(r.height), 6)}px" title="${added ? "Added" : "Changed"} on this branch"></div>`;
+  });
+  // Blocks that start too close together for two badges, as a table and its header row, share one.
+  const marks = [];
+  const tops = Array.from(badges || [], ([block, list]) => ({ top: Math.round(block.getBoundingClientRect().top - base.top), list })).sort((a, b) => a.top - b.top);
+  for (const mark of tops) {
+    const last = marks[marks.length - 1];
+    if (last && mark.top - last.top < BADGE_ROOM) last.list = last.list.concat(mark.list);
+    else marks.push(mark);
+  }
+  const right = root.offsetLeft + root.offsetWidth + 10;
+  g.innerHTML = bars.join("") + marks.map((mark) => badgeHtml(mark.list, right, mark.top)).join("");
+}
+
+const itemSelector = (it) => (it.kind === "thread" ? `[data-cd=thread][data-thread="${it.t.id}"]` : `[data-cd=draft][data-draft="${it.d.id}"]`);
+
+// A badge stands for the threads and drafted threads on a block of the split's rendered side.
+function badgeHtml(list, left, top) {
+  const live = list.some((it) => it.kind === "draft" || it.t.state === "open");
+  const drafted = list.some((it) => it.kind === "draft");
+  const what = plural(list.length, "thread");
+  return `<button type="button" class="gbadge${live ? " live" : ""}${drafted ? " has-draft" : ""}" style="left:${left}px;top:${top}px" data-act="badge" data-cd="split-badge" data-items="${esc(list.map(itemSelector).join(", "))}" title="${what} here; show ${list.length === 1 ? "it" : "the first"} in the source">${I.comment}<span>${list.length}</span></button>`;
+}
+
+// Rendered text has only new side lines, so an item on removed lines sits by the next line kept.
+function renderedLine(at, rows) {
+  if (at.side !== "old") return at.endLine;
+  const i = rows ? rows.findIndex((r) => R.rowMatchesAnchor(r, at)) : -1;
+  for (let j = Math.max(i, 0); rows && j < rows.length; j += 1) if (rows[j].newNo != null && rows[j].type !== "del") return rows[j].newNo;
+  return Infinity;
+}
+
+// Items sit right after their block, in markup the block's parent takes: inside a list item, so that no item is
+// added to the count of an ordered list, and a row after a row.
+function placeAfter(block, html) {
+  const items = `<div class="flow-items">${html}</div>`;
+  if (block.tagName === "LI") {
+    const nested = Array.from(block.children).find((c) => c.matches("ul, ol"));
+    if (nested) nested.insertAdjacentHTML("beforebegin", items);
+    else block.insertAdjacentHTML("beforeend", items);
+  }
+  else if (block.tagName === "TR") block.insertAdjacentHTML("afterend", `<tr class="flow-tr"><td colspan="${block.children.length}">${items}</td></tr>`);
+  else if (block.tagName === "THEAD" || block.tagName === "TBODY") block.closest("table").insertAdjacentHTML("afterend", items);
+  else block.insertAdjacentHTML("afterend", items);
+}
+
+const spans = (el, y, least) => {
+  const r = el.getBoundingClientRect();
+  return r.top <= y && y < Math.max(r.bottom, r.top + (least || 0));
+};
+
+// The block a comment starts on is the one at the pointer's height, so that the whole band from the button in the
+// margin to the text keeps the button; of nested blocks there, as an item in its list, the innermost, which comes
+// last in the document. Below a block shorter than the button, as a rule, the band goes on for the button's height
+// where no other block is. Threads placed among the blocks hold no button.
+function blockAtHeight(root, y, x) {
+  if (Array.from(root.querySelectorAll(".flow-items")).some((el) => spans(el, y))) return null;
+  let found = null;
+  let near = null;
+  for (const block of root.querySelectorAll("[data-ls]")) {
+    if (spans(block, y)) found = block;
+    else if (spans(block, y, HOVER_BAND)) near = block;
+  }
+  // Outputs side by side share their height: the one under the pointer is meant, or, in the margin, the first.
+  const beside = found && found.matches(".cd-cmp-cols > [data-ls]") ? Array.from(found.parentElement.children).filter((el) => spans(el, y)) : [];
+  if (beside.length > 1) found = beside.find((el) => el.getBoundingClientRect().left <= x && x < el.getBoundingClientRect().right) || (x < beside[0].getBoundingClientRect().left ? beside[0] : found);
+  return found || near;
+}
+
+// Rendered text with its threads after their blocks; in a split, where the threads sit in the source beside it,
+// with a badge by each block that has threads, and the changes left to the source rows to step through.
+function mountMarkdown(inner, text, place, rows, split) {
+  if (inner._ro) inner._ro.disconnect();
+  inner.innerHTML = '<div class="gutter"></div>';
+  const root = R.renderMarkdown(text, place, { textKey: place == null ? ["desc"] : ["file", place] });
+  root.dataset.place = place == null ? "" : place;
+  inner.appendChild(root);
+  if (rows) {
+    R.markBlocks(root, rows);
+    if (!split) for (const el of root.querySelectorAll(".cd-block-added, .cd-block-changed")) el.setAttribute("data-nav-change", "");
+  }
+  const items = itemsFor(place).filter((it) => !split || it.kind !== "composer");
+  // A badge stands by the part of a runnable block its lines are on, its code or an output, while threads placed in
+  // the text follow the whole block. Badges are grouped as the blocks stand when they are laid out, since a block's
+  // outputs can be drawn again in another view.
+  const grouped = () => {
+    const found = new Map();
+    const away = [];
+    for (const it of items) {
+      const at = it.at && R.blockForLine(root, renderedLine(it.at, rows));
+      const block = at && (split ? at : at.closest("[data-cd=runnable]") || at);
+      if (!block) {
+        away.push(it);
+        continue;
+      }
+      if (!found.has(block)) found.set(block, []);
+      found.get(block).push(it);
+    }
+    return { groups: found, loose: away };
+  };
+  const { groups, loose } = grouped();
+  if (!split) {
+    for (const [block, list] of groups) placeAfter(block, list.map(itemHtml).join(""));
+    if (loose.length) root.insertAdjacentHTML("afterbegin", `<div class="flow-items">${looseHtml(loose, "On lines that have changed since", "changed-since")}</div>`);
+  }
+  const tool = document.createElement("div");
+  tool.className = "hovertool";
+  inner.appendChild(tool);
+  inner.addEventListener("mousemove", (e) => {
+    if (tool.contains(e.target) || finished()) return;
+    // In the margin, the plus shown stays while the pointer stays at its block's height, so that it can be reached.
+    if (tool._block && tool._block.isConnected && e.clientX < root.getBoundingClientRect().left && spans(tool._block, e.clientY) && tool.classList.contains("show")) return;
+    const b = blockAtHeight(root, e.clientY, e.clientX);
+    tool._block = b;
+    if (!b) {
+      tool.classList.remove("show");
+      return;
+    }
+    const [ls, le] = R.lineRange(b);
+    const view = (inner.closest(".split-pane") || scroller() || document.documentElement).getBoundingClientRect();
+    tool.style.top = `${Math.round(Math.max(b.getBoundingClientRect().top, view.top) - inner.getBoundingClientRect().top)}px`;
+    // An output beside another has its plus on its own left edge, where the pointer reaches it from inside the output.
+    const left = b.getBoundingClientRect().left - root.getBoundingClientRect().left;
+    tool.style.left = `${left > 1 && b.matches(".cd-cmp-cols > [data-ls]") ? root.offsetLeft + left - 14 : root.offsetLeft - 52}px`;
+    tool.innerHTML = `<button type="button" class="ht-btn primary" data-act="block-comment" data-place="${place == null ? "" : esc(place)}" data-desc="${place == null}" data-from="${ls}" data-to="${le}" title="Comment on ${lineWords(ls, le)}">${I.plus}</button>`;
+    tool.classList.add("show");
+  });
+  inner.addEventListener("mouseleave", () => tool.classList.remove("show"));
+  const layout = () => layoutGutter(inner, root, split ? grouped().groups : null);
+  inner._layout = layout;
+  layout();
+  renderMermaid(root).then(layout);
+  inner._ro = new ResizeObserver(layout);
+  inner._ro.observe(root);
+  return root;
+}
+
+const LEGEND = '<span class="legend"><i class="lgd-added"></i>Added</span><span class="legend"><i class="lgd-changed"></i>Changed</span>';
+
+function mountRendered(card, f) {
+  const body = card.querySelector(".card-body");
+  body.innerHTML += `<div class="flow-cap"><span>Rendered at <code>${esc(short(S.rv.head))}</code></span><span class="grow"></span>${LEGEND}</div><div class="ren-inner flow-inner"></div>`;
+  mountMarkdown(body.querySelector(".ren-inner"), f.newText, f.path, R.fileRows(f, "full"));
+}
+
+// The split fills the files column below the card's head, so that both panes scroll inside the view.
+function sizeSplit(card) {
+  const split = card.querySelector(".split");
+  const col = document.getElementById("col");
+  if (split && col) split.style.height = `${Math.max(360, col.clientHeight - card.querySelector(".card-head").offsetHeight - 2)}px`;
+}
+
+// The whole file's source with its threads and pending edits on the left and the file rendered at head on the
+// right, each scrolling on its own and kept aligned by source line.
+function mountSplit(card, f, items) {
+  const body = card.querySelector(".card-body");
+  const rows = R.fileRows(f, "full");
+  const span = `${esc(short(S.rv.mergeBase))} to ${esc(short(S.rv.head))}`;
+  const source = `<div class="split-col"><div class="split-cap"><b>Source</b><span>the whole file, threads inline</span><span class="grow"></span><code>${span}</code></div><div class="split-pane" data-cd="split-source">${editsHtml(f.path)}${diffHtml(f, rows, "compact", items)}<div class="pane-end"></div></div></div>`;
+  const rendered = `<div class="split-col"><div class="split-cap"><b>Rendered</b><span>at <code>${esc(short(S.rv.head))}</code></span><span class="grow"></span>${LEGEND}</div><div class="split-pane" data-cd="split-rendered"><div class="ren-inner"></div><div class="pane-end"></div></div></div>`;
+  body.innerHTML = `<div class="split">${source}${rendered}</div>`;
+  sizeSplit(card);
+  const left = body.querySelector("[data-cd=split-source]");
+  const right = body.querySelector("[data-cd=split-rendered]");
+  const root = mountMarkdown(right.querySelector(".ren-inner"), f.newText, f.path, rows, true);
+  left._sync = R.syncScroll(left, right, root);
+  // Text wraps anew when the split changes size, so the rendered side aligns again with the source rows; rendered
+  // text that grows or shrinks by itself, as when an image or a diagram arrives, keeps the text in view in place.
+  const split = body.querySelector(".split");
+  left._ro = new ResizeObserver((entries) => (entries.some((e) => e.target === split) ? left._sync.fromDiff() : left._sync.keepRendered()));
+  left._ro.observe(split);
+  left._ro.observe(root);
+}
+
+function statBar(f) {
+  const total = f.additions + f.deletions;
+  const add = total ? Math.round((f.additions / total) * 5) : 0;
+  let s = "";
+  for (let i = 0; i < 5; i += 1) s += `<i class="${i < add ? "a" : f.deletions && i >= add ? "d" : "n"}"></i>`;
+  return `<span class="sbar" aria-hidden="true">${s}</span>`;
+}
+
+function seg(name, path, opts, cur, hook) {
+  const buttons = opts.map(([v, label]) => {
+    const hooked = hook ? ` data-cd="${hook}" data-${hook}="${v}"` : "";
+    return `<button type="button" class="${v === cur ? "on" : ""}" data-act="set-${name}" data-path="${path}" data-val="${v}"${hooked}>${label}</button>`;
+  });
+  return `<div class="seg" role="group">${buttons.join("")}</div>`;
+}
+
+function cardHeadHtml(f) {
+  const closed = S.fileClosed.has(f.path);
+  const p = esc(f.path);
+  const ctr = [];
+  if (!closed && !f.binary) {
+    const v = viewOf(f);
+    if (isMd(f)) ctr.push(seg("view", p, [["diff", "Diff"], ["rendered", "Rendered"], ["split", "Split"]], v, "view"));
+    if (v === "diff" && f.hunks.length) {
+      ctr.push(seg("layout", p, [["unified", "Unified"], ["sbs", "Side by side"]], layoutOf(f), "layout"));
+      ctr.push(seg("extent", p, [["hunks", "Changes"], ["full", "Full file"]], extentOf(f), "extent"));
+    }
+  }
+  if (!closed && !finished() && isMd(f)) {
+    const editing = S.comp.get(`file:${f.path}`);
+    ctr.push(`<button type="button" class="btn sm" data-act="edit-file" data-cd="edit-file" data-path="${p}" title="Edit the file; the change waits as a pending edit until the agent takes it in">${I.pencil}${editing && editing.text !== editing.base ? "Continue editing" : "Edit"}</button>`);
+  }
+  if (!closed && (T.isTask(f.path) || T.isEpic(f.path)) && f.newText != null) ctr.push(`<button type="button" class="btn sm" data-act="task-open" data-cd="show-in-tasks" data-path="${p}" title="Show it on the Tasks tab">Tasks</button>`);
+  const open = S.rv.threads.filter((t) => t.anchor && t.anchor.path === f.path && t.state === "open").length;
+  const edits = editCount(f.path);
+  const chip = (open ? `<span class="chip chip-th" title="${plural(open, "open thread")}">${I.comment}${open}</span>` : "") + (edits ? `<span class="chip chip-edit" title="${plural(edits, "edit")} waiting for the agent">${I.pencil}${plural(edits, "edit")}</span>` : "");
+  const del = f.deletions ? `<span class="d">${MINUS}${f.deletions}</span>` : "";
+  return `<header class="card-head"><button type="button" class="icon-btn" data-act="toggle-file" data-path="${p}" title="${closed ? "Expand" : "Collapse"} this file">${closed ? I.right : I.down}</button><span class="st st-${esc(f.status)}" title="${STATUS[f.status] || esc(f.status)}">${esc(f.status)}</span><span class="path" title="${p}"><span class="pdir">${esc(dirName(f.path))}</span><span class="pbase">${esc(baseName(f.path))}</span></span><span class="dstat"><span class="a">+${f.additions}</span>${del}${statBar(f)}</span>${chip}<span class="grow"></span>${ctr.join("")}</header>`;
+}
+
+function viewOf(f) {
+  return (isMd(f) && S.view.get(f.path)) || "diff";
+}
+function layoutOf(f) {
+  return S.layout.get(f.path) || "unified";
+}
+function extentOf(f) {
+  return S.extent.get(f.path) || "hunks";
+}
+
+function release(el) {
+  if (!el) return;
+  el.querySelectorAll(".ren-inner").forEach((x) => x._ro && x._ro.disconnect());
+  el.querySelectorAll("[data-cd=split-source]").forEach((x) => {
+    x._sync.destroy();
+    x._ro.disconnect();
+  });
+}
+
+function fillCard(i) {
+  const f = S.files[i];
+  const card = document.getElementById(`card-${i}`);
+  if (!f || !card) return;
+  const panes = panePoints(card);
+  release(card);
+  const closed = S.fileClosed.has(f.path);
+  card.classList.toggle("closed", closed);
+  card.innerHTML = `${cardHeadHtml(f)}<div class="card-body"></div>`;
+  if (closed) return;
+  const body = card.querySelector(".card-body");
+  const items = itemsFor(f.path);
+  const note = f.error ? `<div class="card-note fail">This file did not load: ${esc(f.error)}</div>` : f.binary ? '<div class="card-note">Binary file, not shown.</div>' : f.hunks.length || viewOf(f) !== "diff" ? "" : '<div class="card-note">No lines changed.</div>';
+  if (note) body.innerHTML = editsHtml(f.path) + note + looseHtml(items, "Threads on this file", "file-threads");
+  else if (viewOf(f) === "split") mountSplit(card, f, items);
+  else if (viewOf(f) === "rendered") {
+    body.innerHTML = editsHtml(f.path);
+    mountRendered(card, f);
+  } else body.innerHTML = editsHtml(f.path) + diffHtml(f, rowsFor(f, extentOf(f), items), layoutOf(f), items);
+  keepPanes(card, panes);
+}
+
+function treeFileHtml(f, depth) {
+  const del = f.deletions ? `<span class="d">${MINUS}${f.deletions}</span>` : "";
+  const edits = editCount(f.path);
+  const mark = edits ? `<span class="tedit" data-cd="tree-edit" title="${plural(edits, "edit")} waiting for the agent">${I.pencil}</span>` : "";
+  return `<button type="button" class="tfile${S.active === f.path ? " on" : ""}" data-act="goto-file" data-path="${esc(f.path)}" title="${esc(f.path)}" style="padding-left:${14 + depth * 14}px"><span class="st st-${esc(f.status)}">${esc(f.status)}</span><span class="tname">${esc(baseName(f.path))}</span>${mark}<span class="tmeta"><span class="a">+${f.additions}</span>${del}</span></button>`;
+}
+
+function treeHtml() {
+  const root = { dirs: new Map(), files: [] };
+  for (const f of S.files) {
+    let n = root;
+    for (const part of f.path.split("/").slice(0, -1)) {
+      if (!n.dirs.has(part)) n.dirs.set(part, { name: part, dirs: new Map(), files: [] });
+      n = n.dirs.get(part);
+    }
+    n.files.push(f);
+  }
+  const out = [];
+  const walk = (n, depth, prefix) => {
+    for (const d of n.dirs.values()) {
+      let node = d;
+      let name = d.name;
+      let full = `${prefix}${d.name}/`;
+      while (node.files.length === 0 && node.dirs.size === 1) {
+        const only = node.dirs.values().next().value;
+        name += `/${only.name}`;
+        full += `${only.name}/`;
+        node = only;
+      }
+      const closed = S.dirClosed.has(full);
+      out.push(`<button type="button" class="tdir" data-act="toggle-dir" data-dir="${esc(full)}" style="padding-left:${8 + depth * 14}px">${closed ? I.right : I.down}${I.folder}<span class="tname">${esc(name)}</span></button>`);
+      if (!closed) walk(node, depth + 1, full);
+    }
+    for (const f of n.files) out.push(treeFileHtml(f, depth));
+  };
+  walk(root, 0, "");
+  const add = S.files.reduce((a, f) => a + f.additions, 0);
+  const del = S.files.reduce((a, f) => a + f.deletions, 0);
+  return `<div class="tree-head"><span class="tree-title">${plural(S.files.length, "file")}</span><span class="tree-tot"><span class="a">+${add}</span><span class="d">${MINUS}${del}</span></span><span class="grow"></span><button type="button" class="icon-btn" data-act="toggle-tree" title="Hide the file tree">${I.sidebar}</button></div><div class="tree-list">${out.join("")}</div>`;
+}
+
+function renderTree() {
+  const t = document.getElementById("tree");
+  if (!t) return;
+  t.innerHTML = treeHtml();
+  t.classList.toggle("hidden", !S.treeOpen);
+}
+
+function blobHtml(b) {
+  if (b.error) return `<p class="notice fail">${esc(b.error)}</p>`;
+  if (!b.data) return '<p class="muted">Loading the file.</p>';
+  if (b.data.text == null) return '<p class="muted">Binary file, not shown.</p>';
+  if (b.data.language === "markdown") return `<div class="cd-md">${R.renderMarkdownPlain(b.data.text, b.path, { newTab: true, textKey: ["blob", b.path] })}</div>`;
+  return `<div class="cd-md"><pre class="cd-code"><code class="hljs">${R.highlightLines(b.data.text, b.data.language).join("\n")}</code></pre></div>`;
+}
+
+function blobModalHtml() {
+  const b = S.blob;
+  const at = b.data ? `<span class="muted">read only, at <code>${esc(short(b.data.head))}</code></span>` : "";
+  return `<div class="modal-back" data-act="modal-bg"><div class="modal wide" role="dialog" aria-modal="true" aria-label="${esc(b.path)}" data-cd="blob" data-path="${esc(b.path)}"><header class="modal-head"><h2><code>${esc(b.path)}</code></h2>${at}<button type="button" class="icon-btn" data-act="modal-close" title="Close">${I.x}</button></header><div class="modal-body">${blobHtml(b)}</div></div></div>`;
+}
+
+// Threads, drafts, edits and open composers on files the review no longer changes, so that none is out of sight.
+function strayHtml() {
+  const shown = new Set(S.files.map((f) => f.path));
+  const paths = new Map();
+  const add = (path, html) => {
+    if (path == null || shown.has(path)) return;
+    if (!paths.has(path)) paths.set(path, [editsHtml(path)]);
+    if (html) paths.get(path).push(html);
+  };
+  for (const t of S.rv.threads) if (t.anchor) add(t.anchor.path, threadHtml(t));
+  for (const d of S.rv.drafts) {
+    if (d.kind === "thread") add(d.anchor.path, draftThreadHtml(d));
+    if (d.kind === "edit") add(d.path, "");
+  }
+  for (const e of S.rv.edits) if (e.state === "pending") add(e.path, "");
+  for (const c of S.comp.values()) if (c.kind === "comment" && c.place != null) add(c.place, itemHtml({ kind: "composer", c }));
+  for (const c of S.comp.values()) if (c.kind === "file") add(c.path, `<div class="thread editcard draft" data-cd="kept-editor" data-key="${esc(c.key)}"><div class="th-head static"><span class="lbl lbl-draft">Not saved</span><span class="th-note">An edit of the whole file at <code>${esc(short(c.commit))}</code>, open in an editor</span><span class="grow"></span><button type="button" class="btn xs" data-act="edit-file" data-path="${esc(c.path)}">Continue editing</button><button type="button" class="btn xs danger" data-act="editor-cancel" data-key="${esc(c.key)}">Cancel</button></div></div>`);
+  for (const d of S.rv.drafts) if (d.kind === "withdraw") add(editOf(d.edit).path, "");
+  if (!paths.size) return "";
+  const parts = Array.from(paths, ([path, html]) => `<div class="unplaced-cap">${esc(path)}</div>${html.join("")}`);
+  return `<section class="card stray"><header class="card-head"><span class="path">Threads and edits on files the review no longer changes</span></header><div class="card-body"><div class="unplaced">${parts.join("")}</div></div></section>`;
+}
+
+function renderFiles() {
+  const body = document.getElementById("body");
+  if (!S.files.length) {
+    body.innerHTML = `<div class="ov"><div class="ov-grid">${missingSpanHtml() || '<p class="notice">The branch changes no files.</p>'}</div><div class="cards">${strayHtml()}</div></div>`;
+    return;
+  }
+  body.innerHTML = `<div class="files"><aside class="tree${S.treeOpen ? "" : " hidden"}" id="tree"></aside><div class="col" id="col"><div class="cards">${S.files.map((f, i) => `<section class="card" id="card-${i}" data-cd="file" data-path="${esc(f.path)}"></section>`).join("")}${strayHtml()}<div class="cards-end">End of the changes</div></div></div></div>`;
+  renderTree();
+  S.files.forEach((f, i) => fillCard(i));
+  document.getElementById("col").addEventListener("scroll", onColScroll, { passive: true });
+}
+
+function onColScroll() {
+  if (S.colRaf) return;
+  S.colRaf = requestAnimationFrame(() => {
+    S.colRaf = 0;
+    const col = document.getElementById("col");
+    if (!col) return;
+    const line = col.getBoundingClientRect().top + 90;
+    let act = null;
+    for (const c of col.querySelectorAll(".card[data-cd=file]")) {
+      if (c.getBoundingClientRect().top <= line) act = c.dataset.path;
+      else break;
+    }
+    act = act || (S.files[0] && S.files[0].path);
+    if (act === S.active) return;
+    S.active = act;
+    document.querySelectorAll(".tfile").forEach((b) => b.classList.toggle("on", b.dataset.path === act));
+  });
+}
+
+// A badge shows, of the threads it stands for, the one that comes first in the split's source, opened, below the
+// first of the lines it is on.
+function showFromBadge(el) {
+  const card = el.closest("[data-cd=file]");
+  const source = () => card.querySelector("[data-cd=split-source]");
+  let item = source() && source().querySelector(el.dataset.items);
+  if (!item) return;
+  const t = item.dataset.thread ? threadById(item.dataset.thread) : null;
+  if (t && item.classList.contains("collapsed")) {
+    S.threadOpen.set(t.id, true);
+    fillCard(fileIndex(card.dataset.path));
+    item = source().querySelector(`[data-cd=thread][data-thread="${t.id}"]`);
+  }
+  const on = t || draftById(item.dataset.draft);
+  const at = on && on.anchor.side === "new" && on.place;
+  reveal(item, at && source().querySelector(`[data-new="${at.startLine}"]`));
+}
+
+function setFile(key, el) {
+  S[key].set(el.dataset.path, el.dataset.val);
+  fillCard(fileIndex(el.dataset.path));
+}

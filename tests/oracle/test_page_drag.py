@@ -1,4 +1,4 @@
-"""Rule 63: a drag over line numbers takes the lines for a comment, driven by real mouse moves and the data-rl hooks."""
+"""Rule 63: a drag over line numbers takes the lines for a comment, driven by real mouse moves and the data-cd hooks."""
 
 import re
 from urllib.parse import urlsplit
@@ -11,14 +11,14 @@ import gitfixtures as g
 expect.set_options(timeout=10_000)
 
 # The new side lines of the rows a range marks, in the unified layout by row and side by side by cell.
-MARKED = """(card) => [...new Set([...card.querySelectorAll("tr.ln.sel [data-rl=line][data-side=new], td.num.sel[data-rl=line][data-side=new]")].map((el) => Number(el.dataset.line)))]"""
+MARKED = """(card) => [...new Set([...card.querySelectorAll("tr.ln.sel [data-cd=line][data-side=new], td.num.sel[data-cd=line][data-side=new]")].map((el) => Number(el.dataset.line)))]"""
 SELECTED = "() => String(window.getSelection())"
 LONG = "".join(f"Line {n} of a long list.\n" for n in range(1, 201))
 
 
 @pytest.fixture
-def page(repo, redline, note):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def page(repo, coduck, note):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     with sync_playwright() as p:
         browser = p.chromium.launch()
         try:
@@ -33,15 +33,15 @@ def page(repo, redline, note):
 
 def open_files(page, server, repo) -> None:
     page.goto(server.url(f"/r/{repo.name}/1"))
-    page.locator("[data-rl=tab][data-tab=files]").click()
+    page.locator("[data-cd=tab][data-tab=files]").click()
 
 
 def card(page, path: str):
-    return page.locator(f'[data-rl=file][data-path="{path}"]')
+    return page.locator(f'[data-cd=file][data-path="{path}"]')
 
 
 def number(scope, side: str, line: int):
-    return scope.locator(f'[data-rl=line][data-side={side}][data-line="{line}"]')
+    return scope.locator(f'[data-cd=line][data-side={side}][data-line="{line}"]')
 
 
 def middle(locator) -> tuple[float, float]:
@@ -105,8 +105,8 @@ def wait_for(page, check, timeout: float = 10) -> None:
 
 
 LAYOUTS = {"unified": (19, 22), "side by side": (19, 22), "full file": (3, 6), "split": (19, 22)}
-KEEP = "(el) => { el.rlKept = true; }"
-KEPT = "(el) => el.rlKept === true"
+KEEP = "(el) => { el.cdKept = true; }"
+KEPT = "(el) => el.cdKept === true"
 
 
 @pytest.mark.parametrize("direction", ["down", "up"])
@@ -117,12 +117,12 @@ def test_a_drag_over_line_numbers_takes_the_lines(repo, server, page, layout, di
     open_files(page, server, repo)
     doc = card(page, "doc.md")
     if layout == "side by side":
-        doc.locator("[data-rl=layout][data-layout=sbs]").click()
+        doc.locator("[data-cd=layout][data-layout=sbs]").click()
     if layout == "full file":
-        doc.locator("[data-rl=extent][data-extent=full]").click()
+        doc.locator("[data-cd=extent][data-extent=full]").click()
     if layout == "split":
-        doc.locator("[data-rl=view][data-view=split]").click()
-    scope = doc.locator("[data-rl=split-source]") if layout == "split" else doc
+        doc.locator("[data-cd=view][data-view=split]").click()
+    scope = doc.locator("[data-cd=split-source]") if layout == "split" else doc
     lines = list(range(first, last + 1)) if direction == "down" else list(range(last, first - 1, -1))
     expect(number(scope, "new", lines[0])).to_be_visible()
     start = row(page, scope, lines[0])
@@ -133,21 +133,21 @@ def test_a_drag_over_line_numbers_takes_the_lines(repo, server, page, layout, di
         move(page, number(scope, "new", lines[passed - 1]))
         expect_marked(page, scope, sorted(lines[:passed]))
         assert start.evaluate(KEPT), f"the row of line {lines[0]} was drawn anew after {passed} lines"
-    expect(doc.locator("[data-rl=composer]")).to_have_count(0)
+    expect(doc.locator("[data-cd=composer]")).to_have_count(0)
     assert page.evaluate(SELECTED) == ""
     page.mouse.up()
 
-    composer = scope.locator("[data-rl=composer]")
+    composer = scope.locator("[data-cd=composer]")
     expect(composer).to_contain_text(f"Lines {first} to {last} at {head[:7]}")
     expect(composer.locator("textarea")).to_be_focused()
     assert marked(scope) == list(range(first, last + 1))
     if layout == "split":
         composer.locator("[data-act=cmp-cancel]").click()
         expect(composer).to_have_count(0)
-        press(page, doc.locator("[data-rl=split-rendered] p", has_text="When the command fails"))
+        press(page, doc.locator("[data-cd=split-rendered] p", has_text="When the command fails"))
         move(page, number(scope, "new", 19))
         page.mouse.up()
-        expect(doc.locator("[data-rl=composer]")).to_have_count(0)
+        expect(doc.locator("[data-cd=composer]")).to_have_count(0)
         assert marked(scope) == []
 
 
@@ -156,7 +156,7 @@ def test_a_click_and_a_shift_click_take_lines_as_before(repo, server, page):
     doc = card(page, "doc.md")
 
     number(doc, "new", 19).click()
-    composer = doc.locator("[data-rl=composer]")
+    composer = doc.locator("[data-cd=composer]")
     expect(composer).to_contain_text("Line 19 at")
     composer.locator("textarea").fill("Kept through the clicks.")
     number(doc, "new", 22).click(modifiers=["Shift"])
@@ -166,7 +166,7 @@ def test_a_click_and_a_shift_click_take_lines_as_before(repo, server, page):
     expect(composer).to_contain_text("Line 17 at")
     on = row(page, doc, 21)
     on.locator("td.code").hover()
-    on.locator("[data-rl=line-plus]").click()
+    on.locator("[data-cd=line-plus]").click()
 
     expect(composer).to_contain_text("Line 21 at")
     expect(composer).to_have_count(1)
@@ -179,12 +179,12 @@ def test_a_drag_stays_on_its_side_and_starts_only_on_a_number(repo, server, page
     g.commit_files(repo.worktree, {"doc.md": g.DOC_ON_BRANCH.replace("- one item\n- another item\n", "")}, "Drop the list")
     open_files(page, server, repo)
     doc = card(page, "doc.md")
-    doc.locator("[data-rl=layout][data-layout=sbs]").click()
+    doc.locator("[data-cd=layout][data-layout=sbs]").click()
     at = {line: g.line_number(g.DOC_ON_BRANCH.replace("- one item\n- another item\n", ""), text) for line, text in (("last", "The last paragraph ends the guide."), ("heading", "## Troubleshooting"))}
     expect(number(doc, "new", at["last"])).to_be_visible()
 
     removed = number(doc, "old", g.line_number(g.DOC, "Run the command in a worktree."))
-    paired = int(doc.locator("tr.ln", has=number(page, "old", g.line_number(g.DOC, "Run the command in a worktree."))).locator("[data-rl=line][data-side=new]").get_attribute("data-line") or 0)
+    paired = int(doc.locator("tr.ln", has=number(page, "old", g.line_number(g.DOC, "Run the command in a worktree."))).locator("[data-cd=line][data-side=new]").get_attribute("data-line") or 0)
     assert paired < at["last"]
 
     press(page, number(doc, "new", at["last"]))
@@ -201,26 +201,26 @@ def test_a_drag_stays_on_its_side_and_starts_only_on_a_number(repo, server, page
     expect_marked(page, doc, list(range(at["last"], at["heading"] + 1)))
     page.mouse.up()
 
-    composer = doc.locator("[data-rl=composer]")
+    composer = doc.locator("[data-cd=composer]")
     expect(composer).to_contain_text(f"Lines {at['last']} to {at['heading']} at")
     composer.locator("[data-act=cmp-cancel]").click()
     expect(composer).to_have_count(0)
-    doc.locator("[data-rl=layout][data-layout=unified]").click()
+    doc.locator("[data-cd=layout][data-layout=unified]").click()
     press(page, row(page, doc, at["heading"] + 2).locator("td.code"), dx=30)
     move(page, row(page, doc, at["heading"] + 3).locator("td.code"))
     page.mouse.up()
 
     assert "command fails" in page.evaluate(SELECTED)
-    expect(doc.locator("[data-rl=composer]")).to_have_count(0)
+    expect(doc.locator("[data-cd=composer]")).to_have_count(0)
     assert marked(doc) == []
     press(page, row(page, doc, 13).locator("td.num").first)
     move(page, number(doc, "old", 11))
     page.mouse.up()
-    expect(doc.locator("[data-rl=composer]")).to_have_count(0)
+    expect(doc.locator("[data-cd=composer]")).to_have_count(0)
     press(page, number(doc, "old", 11))
     move(page, number(doc, "old", 12))
     page.mouse.up()
-    expect(doc.locator("[data-rl=composer]")).to_contain_text(f"Old lines 11 to 12 at {merge_base[:7]}")
+    expect(doc.locator("[data-cd=composer]")).to_contain_text(f"Old lines 11 to 12 at {merge_base[:7]}")
 
 
 @pytest.mark.parametrize("where", ["diff", "split"])
@@ -231,10 +231,10 @@ def test_a_drag_near_the_edge_scrolls_and_escape_gives_it_up(repo, server, page,
     long = card(page, path)
     page.locator("#col").evaluate("(col, el) => { col.scrollTop += el.getBoundingClientRect().top - col.getBoundingClientRect().top - 20; }", long.element_handle())
     if where == "split":
-        long.locator("[data-rl=view][data-view=split]").click()
+        long.locator("[data-cd=view][data-view=split]").click()
         page.locator("#col").evaluate("(col, el) => { col.scrollTop += el.getBoundingClientRect().top - col.getBoundingClientRect().top; }", long.element_handle())
     # The rows scroll in the files column, or in the split view's source pane.
-    col = long.locator("[data-rl=split-source]") if where == "split" else page.locator("#col")
+    col = long.locator("[data-cd=split-source]") if where == "split" else page.locator("#col")
     if where == "diff":
         col.evaluate("(col, top) => { col.scrollTop += top - col.getBoundingClientRect().top - 120; }", number(long, "new", 1).bounding_box()["y"])
     expect(number(long, "new", 1)).to_be_visible()
@@ -255,7 +255,7 @@ def test_a_drag_near_the_edge_scrolls_and_escape_gives_it_up(repo, server, page,
     taken = marked(long)
     page.mouse.up()
 
-    composer = long.locator("[data-rl=composer]")
+    composer = long.locator("[data-cd=composer]")
     expect(composer).to_contain_text(f"Lines 2 to {taken[-1]} at")
     assert (taken[0], taken[-1] > max(shown) + 10) == (2, True)
     composer.locator("textarea").fill("On the long list.")
@@ -278,13 +278,13 @@ def test_a_drag_moves_an_open_comment_and_keeps_its_text(repo, server, page):
     open_files(page, server, repo)
     doc = card(page, "doc.md")
     number(doc, "new", 13).click()
-    doc.locator("[data-rl=composer] textarea").fill("Moved, not lost.")
+    doc.locator("[data-cd=composer] textarea").fill("Moved, not lost.")
 
     press(page, number(doc, "new", 19))
     move(page, number(doc, "new", 22))
     page.mouse.up()
 
-    composer = doc.locator("[data-rl=composer]")
+    composer = doc.locator("[data-cd=composer]")
     expect(composer).to_contain_text("Lines 19 to 22 at")
     expect(composer).to_have_count(1)
     expect(composer.locator("textarea")).to_have_value("Moved, not lost.")
@@ -301,7 +301,7 @@ def test_a_finished_review_starts_no_drag(repo, server, page):
     move(page, number(doc, "new", 22))
     page.mouse.up()
 
-    expect(doc.locator("[data-rl=composer]")).to_have_count(0)
+    expect(doc.locator("[data-cd=composer]")).to_have_count(0)
     assert marked(doc) == []
 
 
@@ -343,10 +343,10 @@ def test_a_poll_during_a_drag_waits_for_its_release(repo, server, page):
     expect_marked(page, doc, [19, 20, 21, 22])
     page.mouse.up()
 
-    composer = doc.locator("[data-rl=composer]")
+    composer = doc.locator("[data-cd=composer]")
     expect(doc).to_contain_text("A new first line.")
     expect(composer).to_contain_text(f"Lines 20 to 23 at {g.head(repo.worktree)[:7]}")
-    assert composer.evaluate("(el) => Number(el.closest('tr.item').previousElementSibling.querySelector('[data-rl=line][data-side=new]').dataset.line)") == 23
+    assert composer.evaluate("(el) => Number(el.closest('tr.item').previousElementSibling.querySelector('[data-cd=line][data-side=new]').dataset.line)") == 23
     assert marked(doc) == [20, 21, 22, 23]
 
 
@@ -357,13 +357,13 @@ def test_a_drag_near_the_top_scrolls_up_in_every_layout(repo, server, page, layo
     open_files(page, server, repo)
     long = card(page, path)
     if layout == "side by side":
-        long.locator("[data-rl=layout][data-layout=sbs]").click()
+        long.locator("[data-cd=layout][data-layout=sbs]").click()
     if layout == "full file":
-        long.locator("[data-rl=extent][data-extent=full]").click()
+        long.locator("[data-cd=extent][data-extent=full]").click()
     if layout == "split":
-        long.locator("[data-rl=view][data-view=split]").click()
+        long.locator("[data-cd=view][data-view=split]").click()
         page.locator("#col").evaluate("(col, el) => { col.scrollTop += el.getBoundingClientRect().top - col.getBoundingClientRect().top; }", long.element_handle())
-    col = long.locator("[data-rl=split-source]") if layout == "split" else page.locator("#col")
+    col = long.locator("[data-cd=split-source]") if layout == "split" else page.locator("#col")
     view = col.bounding_box()
     assert view is not None
     col.evaluate("(col, at) => { col.scrollTop += at - col.getBoundingClientRect().top - col.clientHeight / 2; }", number(long, "new", 120).bounding_box()["y"])
@@ -377,7 +377,7 @@ def test_a_drag_near_the_top_scrolls_up_in_every_layout(repo, server, page, layo
     wait_for(page, lambda: col.evaluate("(col) => col.scrollTop") < top - 400 and min(marked(long), default=999) < shown - 15)
     page.mouse.up()
 
-    composer = long.locator("[data-rl=composer]")
+    composer = long.locator("[data-cd=composer]")
     expect(composer).to_contain_text(" to 120 at")
     found = re.search(r"Lines (\d+) to 120 at", composer.inner_text())
     assert found is not None and int(found.group(1)) < shown - 15
@@ -385,7 +385,7 @@ def test_a_drag_near_the_top_scrolls_up_in_every_layout(repo, server, page, layo
 
 def test_a_second_press_during_a_drag_ends_it_and_leaves_nothing_waiting(repo, server, page):
     open_files(page, server, repo)
-    page.locator("[data-rl=mode] [data-mode=direct]").click()
+    page.locator("[data-cd=mode] [data-mode=direct]").click()
     doc = card(page, "doc.md")
     seen = watch_reads(page, repo)
     press(page, number(doc, "new", 19))
@@ -400,11 +400,11 @@ def test_a_second_press_during_a_drag_ends_it_and_leaves_nothing_waiting(repo, s
     page.mouse.up()
 
     expect(doc).to_contain_text("A new first line.")
-    expect(doc.locator("[data-rl=composer]")).to_have_count(0)
+    expect(doc.locator("[data-cd=composer]")).to_have_count(0)
     number(doc, "new", 23).click()
-    doc.locator("[data-rl=composer] textarea").fill("Posted after the second press.")
-    doc.locator("[data-rl=composer-submit]").click()
-    expect(doc.locator("[data-rl=thread]")).to_contain_text("Posted after the second press.")
+    doc.locator("[data-cd=composer] textarea").fill("Posted after the second press.")
+    doc.locator("[data-cd=composer-submit]").click()
+    expect(doc.locator("[data-cd=thread]")).to_contain_text("Posted after the second press.")
 
 
 def test_a_click_released_while_a_read_waits_on_it_opens_its_comment(repo, server, page):
@@ -419,7 +419,7 @@ def test_a_click_released_while_a_read_waits_on_it_opens_its_comment(repo, serve
 
     page.mouse.up()
 
-    composer = doc.locator("[data-rl=composer]")
+    composer = doc.locator("[data-cd=composer]")
     expect(doc).to_contain_text("A new first line.")
     expect(composer).to_contain_text(f"Line 20 at {g.head(repo.worktree)[:7]}")
     expect(composer.locator("textarea")).to_be_focused()
@@ -438,6 +438,6 @@ def test_a_drag_given_up_by_a_blur_opens_nothing(repo, server, page):
     page.mouse.up()
 
     page.wait_for_timeout(300)
-    expect(doc.locator("[data-rl=composer]")).to_have_count(0)
+    expect(doc.locator("[data-cd=composer]")).to_have_count(0)
     number(doc, "new", 22).click()
-    expect(doc.locator("[data-rl=composer]")).to_contain_text("Line 22 at")
+    expect(doc.locator("[data-cd=composer]")).to_contain_text("Line 22 at")

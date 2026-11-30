@@ -5,11 +5,11 @@ import re
 import secrets
 from typing import cast
 
-from redline import runs
+from coduck import runs
 
 
 def test_two_servers_that_make_the_key_at_once_read_one_whole_key(isolated, monkeypatch):
-    folder = isolated.state / "redline"
+    folder = isolated.state / "coduck"
     folder.mkdir(parents=True)
     path = folder / "key"
     other: list[str] = []
@@ -54,17 +54,17 @@ class Collected:
 
 def test_a_boundary_line_split_over_reads_after_a_long_line_is_no_boundary():
     run = Collected()
-    stream = runs.SqlStream(cast(runs.Run, run), "redline-0123")
+    stream = runs.SqlStream(cast(runs.Run, run), "coduck-0123")
 
     stream.feed(b"x" * 1000)
-    stream.feed(b"redline-01")
+    stream.feed(b"coduck-01")
     stream.feed(b"23 1\n")
 
     assert run.marks == {}
-    assert run.texts[0] == b"x" * 1000 + b"redline-0123 1\n"
+    assert run.texts[0] == b"x" * 1000 + b"coduck-0123 1\n"
 
-    stream.feed(b"redline-01")
+    stream.feed(b"coduck-01")
     stream.feed(b"23 1\nafter\n")
 
     assert run.marks[0]["done"] is True
-    assert run.texts == [b"x" * 1000 + b"redline-0123 1", b"after\n"]
+    assert run.texts == [b"x" * 1000 + b"coduck-0123 1", b"after\n"]

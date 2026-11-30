@@ -1,5 +1,5 @@
 """Rule 60: the reviews of one project stand together as a group in each section of the list page that holds two or
-more of them, and in the reviews menu's panel, driven through the page's data-rl test hooks."""
+more of them, and in the reviews menu's panel, driven through the page's data-cd test hooks."""
 
 import re
 import time
@@ -16,15 +16,15 @@ from conftest import AGENT
 HOUR = 3600
 DAY = 24 * HOUR
 DOCS = "duck-docs"
-LIST = "redline-list"
+LIST = "review-list"
 LONE = "lone-effort"
 
 expect.set_options(timeout=10_000)
 
-ROWS = "[data-rl=row]"
-GROUPS = "[data-rl=project-group]"
-MENU_ROWS = "[data-rl=menu-row]"
-MENU_GROUPS = "[data-rl=menu-project-group]"
+ROWS = "[data-cd=row]"
+GROUPS = "[data-cd=project-group]"
+MENU_ROWS = "[data-cd=menu-row]"
+MENU_GROUPS = "[data-cd=menu-project-group]"
 # The groups and the loose rows of a scope in their order: a group as its project and the reviews of its rows, a
 # loose row as its review.
 LAYOUT = """(found, [groups, rows]) => found
@@ -52,7 +52,7 @@ def page(browser):
 
 
 def section(page, name: str):
-    return page.locator(f"[data-rl=section][data-section={name}]")
+    return page.locator(f"[data-cd=section][data-section={name}]")
 
 
 def group(page, name: str, project: str):
@@ -60,19 +60,19 @@ def group(page, name: str, project: str):
 
 
 def row(page, review: str):
-    return page.locator(f'[data-rl=row][data-review="{review}"]')
+    return page.locator(f'[data-cd=row][data-review="{review}"]')
 
 
 def panel(page):
-    return page.locator("[data-rl=menu-panel]")
+    return page.locator("[data-cd=menu-panel]")
 
 
 def menu_section(page, name: str):
-    return panel(page).locator(f"[data-rl=menu-group][data-group={name}]")
+    return panel(page).locator(f"[data-cd=menu-group][data-group={name}]")
 
 
 def menu_row(page, review: str):
-    return panel(page).locator(f'[data-rl=menu-row][data-review="{review}"]')
+    return panel(page).locator(f'[data-cd=menu-row][data-review="{review}"]')
 
 
 def layout(scope, menu: bool = False) -> list:
@@ -105,13 +105,13 @@ def box(locator) -> dict:
     return found
 
 
-def opened(repo, redline, note, name: str, project: str | None = None, title: str | None = None, when: int | None = None) -> Path:
+def opened(repo, coduck, note, name: str, project: str | None = None, title: str | None = None, when: int | None = None) -> Path:
     """Opens a review of a new branch from main named name, in the project given, and returns its worktree; with
     when, in seconds since the epoch, the branch's commit is dated then."""
     path = g.branch_worktree(repo, name, {f"{name}.txt": f"{name}\n"}, f"Add {name}")
     if when is not None:
         g.restamp(path, when)
-    redline.ok(path, "open", *(("-p", project) if project else ()), note(f"# {title or f'Add {name}'}\n"))
+    coduck.ok(path, "open", *(("-p", project) if project else ()), note(f"# {title or f'Add {name}'}\n"))
     return path
 
 
@@ -126,22 +126,22 @@ def finished_at(repo, number: int, when: int) -> None:
     g.rewrite_review(repo.root, number, record | {"finished": datetime.fromtimestamp(when, UTC).isoformat(timespec="seconds")})
 
 
-def test_a_projects_reviews_form_a_group_in_their_section(repo, redline, server, note, page, tmp_path):
+def test_a_projects_reviews_form_a_group_in_their_section(repo, coduck, server, note, page, tmp_path):
     other = g.make_repo(tmp_path / "elsewhere", name="other")
-    redline.ok(repo.worktree, "open", "-p", DOCS, note(g.DESCRIPTION))
-    opened(repo, redline, note, "approved", DOCS)
-    opened(repo, redline, note, "listed", LIST)
-    redline.ok(other.worktree, "open", "-p", LIST, note("# Change the other repo\n"))
-    opened(repo, redline, note, "loose")
-    ready = {n: opened(repo, redline, note, name, project) for n, name, project in ((5, "ready", DOCS), (6, "also-ready", DOCS), (7, "ready-alone", None))}
+    coduck.ok(repo.worktree, "open", "-p", DOCS, note(g.DESCRIPTION))
+    opened(repo, coduck, note, "approved", DOCS)
+    opened(repo, coduck, note, "listed", LIST)
+    coduck.ok(other.worktree, "open", "-p", LIST, note("# Change the other repo\n"))
+    opened(repo, coduck, note, "loose")
+    ready = {n: opened(repo, coduck, note, name, project) for n, name, project in ((5, "ready", DOCS), (6, "also-ready", DOCS), (7, "ready-alone", None))}
     for name, project in (("finished", DOCS), ("also-finished", DOCS), ("finished-listed", LIST), ("finished-alone", None)):
-        opened(repo, redline, note, name, project)
+        opened(repo, coduck, note, name, project)
     for number in (2, 3):
         server.post_all(repo.name, number, "approve").expect_ok()
     server.post_all(other.name, 1, "approve").expect_ok()
     for number, path in ready.items():
         server.post_all(repo.name, number, "approve").expect_ok()
-        redline.ok(path, "ready")
+        coduck.ok(path, "ready")
     for number in (8, 9, 10, 11):
         server.done(repo.name, number).expect_ok()
 
@@ -153,62 +153,62 @@ def test_a_projects_reviews_form_a_group_in_their_section(repo, redline, server,
     for name, count in (("open", "5 reviews"), ("ready", "3 reviews"), ("done", "4 reviews")):
         expect(section(page, name).locator(".lsec-h")).to_contain_text(count)
     for name, project, new in (("open", DOCS, "1 new for you"), ("open", LIST, None), ("ready", DOCS, "2 new for you"), ("done", DOCS, None)):
-        heading = group(page, name, project).locator("[data-rl=group-heading]")
-        chip = heading.locator("[data-rl=project-link]")
+        heading = group(page, name, project).locator("[data-cd=group-heading]")
+        chip = heading.locator("[data-cd=project-link]")
         expect(chip).to_have_text(project)
         expect(chip).to_have_attribute("href", f"/?project={project}")
-        expect(heading.locator("[data-rl=group-count]")).to_have_text("2 reviews")
+        expect(heading.locator("[data-cd=group-count]")).to_have_text("2 reviews")
         if new:
-            expect(heading.locator("[data-rl=group-new]")).to_be_visible()
-            expect(heading.locator("[data-rl=group-new]")).to_have_text(new)
+            expect(heading.locator("[data-cd=group-new]")).to_be_visible()
+            expect(heading.locator("[data-cd=group-new]")).to_have_text(new)
         else:
-            expect(heading.locator("[data-rl=group-new]")).to_be_hidden()
-        expect(group(page, name, project).locator("[data-rl=project-link]")).to_have_count(1)
+            expect(heading.locator("[data-cd=group-new]")).to_be_hidden()
+        expect(group(page, name, project).locator("[data-cd=project-link]")).to_have_count(1)
         first = group(page, name, project).locator(ROWS).first
         assert heading.evaluate("(heading, first) => Boolean(heading.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING)", first.element_handle())
     grouped = row(page, "demo/1")
     for text in (g.TITLE, "#1", "demo", "feature", "main"):
         expect(grouped).to_contain_text(text)
-    expect(grouped.locator("[data-rl=author]")).to_have_text(AGENT)
-    expect(grouped.locator("[data-rl=status]")).to_have_attribute("data-status", "needs-input")
-    expect(grouped.locator("[data-rl=new-mark]")).to_have_attribute("data-reason", "unreviewed")
-    expect(row(page, "demo/2").locator("[data-rl=status]")).to_have_attribute("data-status", "approved")
+    expect(grouped.locator("[data-cd=author]")).to_have_text(AGENT)
+    expect(grouped.locator("[data-cd=status]")).to_have_attribute("data-status", "needs-input")
+    expect(grouped.locator("[data-cd=new-mark]")).to_have_attribute("data-reason", "unreviewed")
+    expect(row(page, "demo/2").locator("[data-cd=status]")).to_have_attribute("data-status", "approved")
     expect(row(page, "demo/8")).to_contain_text("Done")
     for review in ("demo/1", "demo/2", "demo/3", "other/1", "demo/5", "demo/6", "demo/8", "demo/9"):
-        expect(row(page, review).locator("[data-rl=project-link]")).to_have_count(0)
-    expect(row(page, "demo/10").locator("[data-rl=project-link]")).to_have_attribute("href", f"/?project={LIST}")
+        expect(row(page, review).locator("[data-cd=project-link]")).to_have_count(0)
+    expect(row(page, "demo/10").locator("[data-cd=project-link]")).to_have_attribute("href", f"/?project={LIST}")
     for inside, loose in (("demo/1", "demo/4"), ("demo/5", "demo/7"), ("demo/8", "demo/11")):
         assert box(row(page, inside))["x"] > box(row(page, loose))["x"]
 
-    heading = group(page, "open", DOCS).locator("[data-rl=group-heading]")
+    heading = group(page, "open", DOCS).locator("[data-cd=group-heading]")
     heading.click(position={"x": box(heading)["width"] - 4, "y": box(heading)["height"] / 2})
     page.wait_for_timeout(300)
 
     assert page.url == server.url("/")
 
-    heading.locator("[data-rl=project-link]").click()
+    heading.locator("[data-cd=project-link]").click()
 
     expect(page).to_have_url(server.url(f"/?project={DOCS}"))
     expect_layout(section(page, "open"), ["demo/1", "demo/2"], in_order=False)
     expect(page.locator(GROUPS)).to_have_count(0)
-    expect(row(page, "demo/2").locator("[data-rl=project-link]")).to_have_count(1)
+    expect(row(page, "demo/2").locator("[data-cd=project-link]")).to_have_count(1)
 
-    row(page, "demo/2").locator("[data-rl=author]").click()
+    row(page, "demo/2").locator("[data-cd=author]").click()
 
     expect(page).to_have_url(server.url(f"/r/{repo.name}/2"))
 
 
-def test_a_group_stands_where_its_newest_review_would(repo, redline, server, note, page):
+def test_a_group_stands_where_its_newest_review_would(repo, coduck, server, note, page):
     now = int(time.time())
     # Open, the latest activity first: demo/3 an hour ago, demo/1 two hours ago, demo/5 three, and so on.
     hours = {1: (None, 2), 2: (DOCS, 4), 3: (DOCS, 1), 4: (LIST, 5), 5: (LIST, 3), 6: (None, 6), 7: (DOCS, 7)}
     for number, (project, ago) in hours.items():
-        opened(repo, redline, note, f"open-{number}", project, when=now - ago * HOUR)
+        opened(repo, coduck, note, f"open-{number}", project, when=now - ago * HOUR)
         last_write_at(repo, number, now - ago * HOUR)
     # Done, the newest finished first: demo/9 a day ago, demo/8 two days ago, demo/11 two and a half, demo/10 three.
     finished = {8: (DOCS, 2 * DAY), 9: (None, DAY), 10: (DOCS, 3 * DAY), 11: (None, 2 * DAY + 12 * HOUR)}
     for number, (project, ago) in finished.items():
-        opened(repo, redline, note, f"done-{number}", project)
+        opened(repo, coduck, note, f"done-{number}", project)
         server.done(repo.name, number).expect_ok()
         finished_at(repo, number, now - ago)
 
@@ -218,15 +218,15 @@ def test_a_group_stands_where_its_newest_review_would(repo, redline, server, not
     expect_layout(section(page, "done"), ["demo/9", (DOCS, ["demo/8", "demo/10"]), "demo/11"])
 
 
-def test_one_review_of_a_project_is_no_group(repo, redline, server, note, page):
-    opened(repo, redline, note, "alone", LONE)
-    spread = [opened(repo, redline, note, f"spread-{n}", LIST) for n in (2, 3, 4)]
+def test_one_review_of_a_project_is_no_group(repo, coduck, server, note, page):
+    opened(repo, coduck, note, "alone", LONE)
+    spread = [opened(repo, coduck, note, f"spread-{n}", LIST) for n in (2, 3, 4)]
     for n in (5, 6, 7):
-        opened(repo, redline, note, f"docs-{n}", DOCS)
+        opened(repo, coduck, note, f"docs-{n}", DOCS)
     for n in (8, 9):
-        opened(repo, redline, note, f"plain-{n}")
+        opened(repo, coduck, note, f"plain-{n}")
     server.post_all(repo.name, 3, "approve").expect_ok()
-    redline.ok(spread[1], "ready")
+    coduck.ok(spread[1], "ready")
     for number in (4, 7):
         server.done(repo.name, number).expect_ok()
 
@@ -237,35 +237,35 @@ def test_one_review_of_a_project_is_no_group(repo, redline, server, note, page):
     expect_layout(section(page, "done"), ["demo/4", "demo/7"], in_order=False)
     expect(page.locator(GROUPS)).to_have_count(1)
     for review, project in (("demo/1", LONE), ("demo/2", LIST), ("demo/3", LIST), ("demo/4", LIST), ("demo/7", DOCS)):
-        expect(row(page, review).locator("[data-rl=project-link]")).to_have_attribute("href", f"/?project={project}")
+        expect(row(page, review).locator("[data-cd=project-link]")).to_have_attribute("href", f"/?project={project}")
     for review in ("demo/8", "demo/9"):
-        expect(row(page, review).locator("[data-rl=project-link]")).to_have_count(0)
+        expect(row(page, review).locator("[data-cd=project-link]")).to_have_count(0)
     assert box(row(page, "demo/1"))["x"] == box(row(page, "demo/8"))["x"]
 
 
-def test_filters_keep_groups_of_two_or_more(repo, redline, server, note, page, tmp_path):
+def test_filters_keep_groups_of_two_or_more(repo, coduck, server, note, page, tmp_path):
     now = int(time.time())
     other = g.make_repo(tmp_path / "elsewhere", name="other")
-    opened(repo, redline, note, "install-guide", DOCS, "Write the install guide")
-    opened(repo, redline, note, "upgrade-guide", DOCS, "Write the upgrade guide")
-    redline.ok(other.worktree, "open", "-p", DOCS, note("# Draw the API diagram\n"))
-    opened(repo, redline, note, "plain")
+    opened(repo, coduck, note, "install-guide", DOCS, "Write the install guide")
+    opened(repo, coduck, note, "upgrade-guide", DOCS, "Write the upgrade guide")
+    coduck.ok(other.worktree, "open", "-p", DOCS, note("# Draw the API diagram\n"))
+    opened(repo, coduck, note, "plain")
     for number, name, days in ((4, "recent", 2), (5, "older", 20)):
-        opened(repo, redline, note, name, DOCS)
+        opened(repo, coduck, note, name, DOCS)
         server.done(repo.name, number).expect_ok()
         finished_at(repo, number, now - days * DAY)
-    text = page.locator("[data-rl=filter-text]")
-    repos = page.locator("[data-rl=filter-repo]")
-    count = group(page, "open", DOCS).locator("[data-rl=group-count]")
+    text = page.locator("[data-cd=filter-text]")
+    repos = page.locator("[data-cd=filter-repo]")
+    count = group(page, "open", DOCS).locator("[data-cd=group-count]")
 
     page.goto(server.url("/"))
 
     expect_layout(section(page, "open"), [(DOCS, ["demo/1", "demo/2", "other/1"]), "demo/3"], in_order=False)
     expect(count).to_have_text("3 reviews")
     expect_layout(section(page, "done"), ["demo/4"])
-    expect(row(page, "demo/4").locator("[data-rl=project-link]")).to_have_count(1)
+    expect(row(page, "demo/4").locator("[data-cd=project-link]")).to_have_count(1)
 
-    page.locator("[data-rl=done-window] [data-window='30']").click()
+    page.locator("[data-cd=done-window] [data-window='30']").click()
 
     expect_layout(section(page, "done"), [(DOCS, ["demo/4", "demo/5"])])
 
@@ -273,20 +273,20 @@ def test_filters_keep_groups_of_two_or_more(repo, redline, server, note, page, t
 
     expect_layout(section(page, "open"), [(DOCS, ["demo/1", "demo/2"])], in_order=False)
     expect(count).to_have_text("2 reviews")
-    expect(group(page, "open", DOCS).locator("[data-rl=group-new]")).to_have_text("2 new for you")
+    expect(group(page, "open", DOCS).locator("[data-cd=group-new]")).to_have_text("2 new for you")
     expect_layout(section(page, "done"), [])
 
     text.fill("install")
 
     expect_layout(section(page, "open"), ["demo/1"])
     expect(page.locator(GROUPS)).to_have_count(0)
-    expect(row(page, "demo/1").locator("[data-rl=project-link]")).to_have_count(1)
+    expect(row(page, "demo/1").locator("[data-cd=project-link]")).to_have_count(1)
 
     text.fill("")
     repos.select_option("other")
 
     expect_layout(section(page, "open"), ["other/1"])
-    expect(row(page, "other/1").locator("[data-rl=project-link]")).to_have_count(1)
+    expect(row(page, "other/1").locator("[data-cd=project-link]")).to_have_count(1)
 
     repos.select_option("demo")
 
@@ -298,50 +298,50 @@ def test_filters_keep_groups_of_two_or_more(repo, redline, server, note, page, t
     expect_layout(section(page, "open"), ["demo/1", "demo/2", "other/1"], in_order=False)
     expect(page.locator(GROUPS)).to_have_count(0)
     for review in ("demo/1", "demo/2", "other/1"):
-        expect(row(page, review).locator("[data-rl=project-link]")).to_have_count(1)
+        expect(row(page, review).locator("[data-cd=project-link]")).to_have_count(1)
     expect_layout(section(page, "done"), ["demo/4"])
 
-    page.locator("[data-rl=done-window] [data-window='30']").click()
+    page.locator("[data-cd=done-window] [data-window='30']").click()
 
     expect_layout(section(page, "done"), ["demo/4", "demo/5"])
     expect(page.locator(GROUPS)).to_have_count(0)
 
 
-def test_a_changed_project_shows_after_the_list_is_shown_again(repo, redline, server, note, page):
+def test_a_changed_project_shows_after_the_list_is_shown_again(repo, coduck, server, note, page):
     now = int(time.time())
     # The reviewer's reply to demo/1 below keeps it the latest active, so that the order of the rows stays.
     for number, name, project in ((1, "first", DOCS), (2, "second", DOCS), (3, "third", None)):
-        opened(repo, redline, note, name, project, when=now - number * HOUR)
+        opened(repo, coduck, note, name, project, when=now - number * HOUR)
         last_write_at(repo, number, now - number * HOUR)
-    bar = page.locator("[data-rl=list-changed]")
-    heading = group(page, "open", DOCS).locator("[data-rl=group-heading]")
-    show = page.locator("[data-rl=list-show]")
+    bar = page.locator("[data-cd=list-changed]")
+    heading = group(page, "open", DOCS).locator("[data-cd=group-heading]")
+    show = page.locator("[data-cd=list-show]")
 
     page.goto(server.url("/"))
 
     expect_layout(section(page, "open"), [(DOCS, ["demo/1", "demo/2"]), "demo/3"], in_order=False)
-    expect(heading.locator("[data-rl=group-new]")).to_have_text("2 new for you")
+    expect(heading.locator("[data-cd=group-new]")).to_have_text("2 new for you")
 
     server.act_ok(repo.name, 1, "direct", "reply", thread="conversation", body="Looks good so far.")
 
-    expect(row(page, "demo/1").locator("[data-rl=new-mark]")).to_be_hidden()
-    expect(heading.locator("[data-rl=group-new]")).to_have_text("1 new for you")
+    expect(row(page, "demo/1").locator("[data-cd=new-mark]")).to_be_hidden()
+    expect(heading.locator("[data-cd=group-new]")).to_have_text("1 new for you")
     expect(bar).to_be_hidden()
 
-    redline.ok(repo.worktree, "project", "-r", "3", DOCS)
+    coduck.ok(repo.worktree, "project", "-r", "3", DOCS)
 
     expect(bar).to_be_visible()
     expect_layout(section(page, "open"), [(DOCS, ["demo/1", "demo/2"]), "demo/3"], in_order=False)
-    expect(heading.locator("[data-rl=group-count]")).to_have_text("2 reviews")
+    expect(heading.locator("[data-cd=group-count]")).to_have_text("2 reviews")
 
     show.click()
 
     expect_layout(section(page, "open"), [(DOCS, ["demo/1", "demo/2", "demo/3"])], in_order=False)
-    expect(heading.locator("[data-rl=group-count]")).to_have_text("3 reviews")
-    expect(heading.locator("[data-rl=group-new]")).to_have_text("2 new for you")
+    expect(heading.locator("[data-cd=group-count]")).to_have_text("3 reviews")
+    expect(heading.locator("[data-cd=group-new]")).to_have_text("2 new for you")
     expect(bar).to_be_hidden()
 
-    redline.ok(repo.worktree, "project", "-r", "2", "-d")
+    coduck.ok(repo.worktree, "project", "-r", "2", "-d")
 
     expect(bar).to_be_visible()
     expect_layout(section(page, "open"), [(DOCS, ["demo/1", "demo/2", "demo/3"])], in_order=False)
@@ -349,9 +349,9 @@ def test_a_changed_project_shows_after_the_list_is_shown_again(repo, redline, se
     show.click()
 
     expect_layout(section(page, "open"), [(DOCS, ["demo/1", "demo/3"]), "demo/2"], in_order=False)
-    expect(row(page, "demo/2").locator("[data-rl=project-link]")).to_have_count(0)
+    expect(row(page, "demo/2").locator("[data-cd=project-link]")).to_have_count(0)
 
-    redline.ok(repo.worktree, "project", "-r", "1", "-d")
+    coduck.ok(repo.worktree, "project", "-r", "1", "-d")
 
     expect(bar).to_be_visible()
     expect_layout(section(page, "open"), [(DOCS, ["demo/1", "demo/3"]), "demo/2"], in_order=False)
@@ -360,18 +360,18 @@ def test_a_changed_project_shows_after_the_list_is_shown_again(repo, redline, se
 
     expect_layout(section(page, "open"), ["demo/1", "demo/2", "demo/3"], in_order=False)
     expect(page.locator(GROUPS)).to_have_count(0)
-    expect(row(page, "demo/3").locator("[data-rl=project-link]")).to_have_attribute("href", f"/?project={DOCS}")
+    expect(row(page, "demo/3").locator("[data-cd=project-link]")).to_have_attribute("href", f"/?project={DOCS}")
 
 
-def test_the_bar_compares_the_list_as_drawn(repo, redline, server, note, page):
+def test_the_bar_compares_the_list_as_drawn(repo, coduck, server, note, page):
     now = int(time.time())
     # Open, the latest activity first: demo/1 an hour ago, the loose demo/2 two hours ago, demo/3 three.
     paths = {}
     for number, name, project in ((1, "first", DOCS), (2, "loose", None), (3, "second", DOCS)):
-        paths[number] = opened(repo, redline, note, name, project, when=now - number * HOUR)
+        paths[number] = opened(repo, coduck, note, name, project, when=now - number * HOUR)
         last_write_at(repo, number, now - number * HOUR)
-    bar = page.locator("[data-rl=list-changed]")
-    unread = row(page, "demo/3").locator("[data-rl=unread]")
+    bar = page.locator("[data-cd=list-changed]")
+    unread = row(page, "demo/3").locator("[data-cd=unread]")
 
     page.goto(server.url("/"))
 
@@ -391,47 +391,47 @@ def test_the_bar_compares_the_list_as_drawn(repo, redline, server, note, page):
     expect(bar).to_be_visible()
     expect_layout(section(page, "open"), [(DOCS, ["demo/1", "demo/3"]), "demo/2"])
 
-    page.locator("[data-rl=list-show]").click()
+    page.locator("[data-cd=list-show]").click()
 
     expect_layout(section(page, "open"), ["demo/2", (DOCS, ["demo/1", "demo/3"])])
     expect(bar).to_be_hidden()
 
 
-def test_the_menu_groups_a_projects_reviews(repo, redline, server, note, page, tmp_path):
+def test_the_menu_groups_a_projects_reviews(repo, coduck, server, note, page, tmp_path):
     other = g.make_repo(tmp_path / "elsewhere", name="other")
     for name, project in (("first", DOCS), ("second", DOCS), ("plain", None), ("alone", LONE)):
-        opened(repo, redline, note, name, project)
-    ready = {5: opened(repo, redline, note, "listed", LIST), 6: opened(repo, redline, note, "docs-ready", DOCS)}
-    redline.ok(other.worktree, "open", "-p", LIST, note("# Change the other repo\n"))
-    opened(repo, redline, note, "finished", DOCS)
+        opened(repo, coduck, note, name, project)
+    ready = {5: opened(repo, coduck, note, "listed", LIST), 6: opened(repo, coduck, note, "docs-ready", DOCS)}
+    coduck.ok(other.worktree, "open", "-p", LIST, note("# Change the other repo\n"))
+    opened(repo, coduck, note, "finished", DOCS)
     for number, path in ready.items():
         server.post_all(repo.name, number, "approve").expect_ok()
-        redline.ok(path, "ready")
+        coduck.ok(path, "ready")
     server.post_all(other.name, 1, "approve").expect_ok()
-    redline.ok(other.worktree, "ready")
+    coduck.ok(other.worktree, "ready")
     server.done(repo.name, 7).expect_ok()
     opening = [(DOCS, ["demo/1", "demo/2"]), "demo/3", "demo/4"]
     readied = [(LIST, ["demo/5", "other/1"]), "demo/6"]
 
     page.goto(server.url("/"))
     expect_layout(section(page, "ready"), readied, in_order=False)
-    page.locator("[data-rl=menu]").click()
+    page.locator("[data-cd=menu]").click()
 
     expect_layout(menu_section(page, "open"), opening, menu=True, in_order=False)
     expect_layout(menu_section(page, "ready"), readied, menu=True, in_order=False)
     for name, count in (("open", "4"), ("ready", "3")):
-        expect(menu_section(page, name).locator("[data-rl=menu-count]")).to_have_text(count)
+        expect(menu_section(page, name).locator("[data-cd=menu-count]")).to_have_text(count)
         assert layout(menu_section(page, name), menu=True) == layout(section(page, name))
-    heading = panel(page).locator(f'{MENU_GROUPS}[data-project="{LIST}"] [data-rl=menu-project-heading]')
+    heading = panel(page).locator(f'{MENU_GROUPS}[data-project="{LIST}"] [data-cd=menu-project-heading]')
     expect(heading).to_have_text(LIST)
     assert heading.evaluate("(el) => !el.closest('a, button, [data-act]')")
     expect(panel(page).locator(MENU_GROUPS)).to_have_count(2)
     assert box(menu_row(page, "demo/1"))["x"] > box(menu_row(page, "demo/3"))["x"]
 
-    redline.ok(repo.worktree, "project", "-r", "4", DOCS)
+    coduck.ok(repo.worktree, "project", "-r", "4", DOCS)
 
     expect_layout(menu_section(page, "open"), [(DOCS, ["demo/1", "demo/2", "demo/4"]), "demo/3"], menu=True, in_order=False)
-    expect(page.locator("[data-rl=list-changed]")).to_be_visible()
+    expect(page.locator("[data-cd=list-changed]")).to_be_visible()
     expect_layout(section(page, "open"), opening, in_order=False)
 
     menu_row(page, "demo/2").click()
@@ -440,7 +440,7 @@ def test_the_menu_groups_a_projects_reviews(repo, redline, server, note, page, t
     assert urlsplit(page.url).path == f"/r/{repo.name}/2"
     expect(panel(page)).to_have_count(0)
 
-    page.locator("[data-rl=menu]").click()
+    page.locator("[data-cd=menu]").click()
 
     expect_layout(menu_section(page, "open"), [(DOCS, ["demo/1", "demo/2", "demo/4"]), "demo/3"], menu=True, in_order=False)
     expect_layout(menu_section(page, "ready"), readied, menu=True, in_order=False)

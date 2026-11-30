@@ -126,12 +126,12 @@ LANGUAGES = {
 }
 
 
-def review_of(repo, redline, note, paths) -> None:
+def review_of(repo, coduck, note, paths) -> None:
     """Review 1 of a branch that changes each of the files, which main holds as they were."""
     g.commit_on_main(repo, {path: LANGUAGES[path][0] for path in paths}, "Add files in several languages")
     g.merge_into_branch(repo.worktree, "main")
     g.commit_files(repo.worktree, {path: LANGUAGES[path][1] for path in paths}, "Change a line of each")
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
 
 
 def shown(server, repo, path: str) -> list[dict]:
@@ -165,8 +165,8 @@ def headings(hunks: list[dict]) -> list[str]:
     return [h["header"] for h in hunks]
 
 
-def test_a_python_change_is_headed_by_its_method(repo, redline, server, note):
-    review_of(repo, redline, note, ["relation.py"])
+def test_a_python_change_is_headed_by_its_method(repo, coduck, server, note):
+    review_of(repo, coduck, note, ["relation.py"])
 
     hunks = shown(server, repo, "relation.py")
 
@@ -174,8 +174,8 @@ def test_a_python_change_is_headed_by_its_method(repo, redline, server, note):
     assert headings(plain(repo, "relation.py")) == ["class DuckDBPyRelation:"]
 
 
-def test_the_heading_rules_change_no_hunk(repo, redline, note, start_server):
-    review_of(repo, redline, note, list(LANGUAGES))
+def test_the_heading_rules_change_no_hunk(repo, coduck, note, start_server):
+    review_of(repo, coduck, note, list(LANGUAGES))
     # A user's own setting of an algorithm for git's python rules would change which lines the diff holds.
     server = start_server(git_config(NAMES | {"diff.python.algorithm": "patience"}))
 
@@ -186,12 +186,12 @@ def test_the_heading_rules_change_no_hunk(repo, redline, note, start_server):
 
 
 @pytest.mark.parametrize(("attributes", "heading"), [("*.py diff=tex\n", ""), ("*.py !diff\n", "class DuckDBPyRelation:"), ("*.py -diff\n", "class DuckDBPyRelation:")])
-def test_a_repos_own_attributes_win(repo, redline, server, note, attributes, heading):
+def test_a_repos_own_attributes_win(repo, coduck, server, note, attributes, heading):
     g.commit_on_main(repo, {".gitattributes": attributes}, "Say how python files are diffed")
     # Git reads a repo's .gitattributes from what its main worktree has checked out.
     g.git(repo.root, "checkout", "-q", "main")
     g.detach(repo.root)
-    review_of(repo, redline, note, ["relation.py"])
+    review_of(repo, coduck, note, ["relation.py"])
 
     hunks = shown(server, repo, "relation.py")
 
@@ -199,8 +199,8 @@ def test_a_repos_own_attributes_win(repo, redline, server, note, attributes, hea
     assert lines_of(hunks) == lines_of(plain(repo, "relation.py"))
 
 
-def test_only_the_shown_diff_uses_the_shipped_attributes(repo, redline, server, note, isolated):
-    review_of(repo, redline, note, ["relation.py"])
+def test_only_the_shown_diff_uses_the_shipped_attributes(repo, coduck, server, note, isolated):
+    review_of(repo, coduck, note, ["relation.py"])
     head = g.head(repo.worktree)
     server.act_ok(repo.name, 1, "direct", "edit", path="notes.txt", commit=head, text=g.NOTES_ON_BRANCH + "epsilon\n")
     attributes = isolated.home / ".config" / "git" / "attributes"
@@ -208,14 +208,14 @@ def test_only_the_shown_diff_uses_the_shipped_attributes(repo, redline, server, 
     attributes.write_text("*.txt text eol=crlf\n")
 
     assert headings(shown(server, repo, "relation.py")) == ["def pl(self):"]
-    pulled = redline(repo.worktree, "pull")
+    pulled = coduck(repo.worktree, "pull")
 
     assert pulled.status == 0, pulled.err
     assert (repo.worktree / "notes.txt").read_bytes() == (g.NOTES_ON_BRANCH + "epsilon\n").replace("\n", "\r\n").encode()
 
 
-def test_the_folder_the_server_runs_in_plays_no_part(repo, redline, note, start_server, tmp_path):
-    review_of(repo, redline, note, ["relation.py"])
+def test_the_folder_the_server_runs_in_plays_no_part(repo, coduck, note, start_server, tmp_path):
+    review_of(repo, coduck, note, ["relation.py"])
     folder = tmp_path / "server-1"
     folder.mkdir()
     (folder / ".gitattributes").write_text("*.py diff=tex\n")
@@ -235,14 +235,14 @@ ALGORITHMS = {
 
 
 @pytest.mark.parametrize("setting", ALGORITHMS)
-def test_no_algorithm_setting_moves_a_thread_or_a_count(repo, redline, note, start_server, setting):
+def test_no_algorithm_setting_moves_a_thread_or_a_count(repo, coduck, note, start_server, setting):
     settings, attributes = ALGORITHMS[setting]
     g.commit_on_main(repo, {"moved.py": stepped(MOVED[0])} | ({".gitattributes": attributes} if attributes else {}), "Add a method")
     if attributes:
         g.git(repo.root, "checkout", "-q", "main")
         g.detach(repo.root)
     g.merge_into_branch(repo.worktree, "main")
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     plain_server, set_server = start_server(), start_server(git_config(NAMES | settings))
     tid = plain_server.new_thread(repo.name, 1, path="moved.py", side="new", lines=(5, 5), commit=g.head(repo.worktree), body="On the third step.")
     g.commit_files(repo.worktree, {"moved.py": stepped(MOVED[1])}, "Rework the method")

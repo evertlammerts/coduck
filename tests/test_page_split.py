@@ -28,7 +28,7 @@ GUIDE_ON_BRANCH = guide(True)
 ALIGNED = """([source, rendered]) => {
   const top = source.getBoundingClientRect().top;
   const row = [...source.querySelectorAll("[data-new]")].find((r) => r.getBoundingClientRect().bottom > top + 1);
-  const block = row && window.Redline.blockForLine(rendered.querySelector(".rl-md"), Number(row.dataset.new));
+  const block = row && window.CoDuck.blockForLine(rendered.querySelector(".cd-md"), Number(row.dataset.new));
   if (!block) return false;
   const rowTop = row.getBoundingClientRect().top - top;
   const blockTop = block.getBoundingClientRect().top - rendered.getBoundingClientRect().top;
@@ -40,7 +40,7 @@ ALIGNED = """([source, rendered]) => {
 ALIGNED_FROM_RENDERED = """([source, rendered]) => {
   const top = rendered.getBoundingClientRect().top;
   const ownBottom = (b) => (b.querySelector("[data-ls]") || b).getBoundingClientRect()[b.querySelector("[data-ls]") ? "top" : "bottom"];
-  const block = [...rendered.querySelectorAll(".rl-md [data-ls]")].find((b) => ownBottom(b) > top + 1);
+  const block = [...rendered.querySelectorAll(".cd-md [data-ls]")].find((b) => ownBottom(b) > top + 1);
   const row = block && [...source.querySelectorAll("[data-new]")].find((r) => Number(r.dataset.new) >= Number(block.dataset.ls));
   if (!row) return false;
   return Math.abs(row.getBoundingClientRect().top - source.getBoundingClientRect().top - (block.getBoundingClientRect().top - top)) <= 2;
@@ -77,11 +77,11 @@ INSIDE = """([el, pane]) => {
 
 
 @pytest.fixture
-def page(repo, redline, note):
+def page(repo, coduck, note):
     g.commit_on_main(repo, {"guide.md": GUIDE}, "Add a long guide")
     g.merge_into_branch(repo.worktree, "main")
     g.commit_files(repo.worktree, {"guide.md": GUIDE_ON_BRANCH}, "Say paragraph 20 better")
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     with sync_playwright() as p:
         browser = p.chromium.launch()
         try:
@@ -96,13 +96,13 @@ def page(repo, redline, note):
 
 def open_split(page, server, repo, mode: str = "scratch", path: str = "guide.md"):
     page.goto(server.url(f"/r/{repo.name}/1"))
-    page.locator(f"[data-rl=mode] [data-mode={mode}]").click()
-    page.locator("[data-rl=tab][data-tab=files]").click()
-    section = page.locator(f'[data-rl=file][data-path="{path}"]')
-    section.locator("[data-rl=view][data-view=split]").click()
-    source = section.locator("[data-rl=split-source]")
-    rendered = section.locator("[data-rl=split-rendered]")
-    expect(rendered.locator(".rl-md")).to_have_count(1)
+    page.locator(f"[data-cd=mode] [data-mode={mode}]").click()
+    page.locator("[data-cd=tab][data-tab=files]").click()
+    section = page.locator(f'[data-cd=file][data-path="{path}"]')
+    section.locator("[data-cd=view][data-view=split]").click()
+    source = section.locator("[data-cd=split-source]")
+    rendered = section.locator("[data-cd=split-rendered]")
+    expect(rendered.locator(".cd-md")).to_have_count(1)
     return section, source, rendered
 
 
@@ -127,13 +127,13 @@ def test_the_split_shows_the_whole_source_with_threads_and_edits_beside_the_mark
     section, source, rendered = open_split(page, server, repo)
 
     expect(source.locator("tr[data-new]")).to_have_count(len(GUIDE_ON_BRANCH.splitlines()))
-    expect(source.locator(f'[data-rl=thread][data-thread="{tid}"]')).to_contain_text("Better indeed?")
-    expect(source.locator("[data-rl=pending-edit]")).to_have_count(1)
-    expect(rendered.locator("[data-rl=thread]")).to_have_count(0)
-    changed = rendered.locator(".rl-block-changed, .rl-block-added")
+    expect(source.locator(f'[data-cd=thread][data-thread="{tid}"]')).to_contain_text("Better indeed?")
+    expect(source.locator("[data-cd=pending-edit]")).to_have_count(1)
+    expect(rendered.locator("[data-cd=thread]")).to_have_count(0)
+    changed = rendered.locator(".cd-block-changed, .cd-block-added")
     expect(changed).to_have_count(1)
     expect(changed).to_contain_text("now says it better")
-    badge = rendered.locator("[data-rl=split-badge]")
+    badge = rendered.locator("[data-cd=split-badge]")
     expect(badge).to_have_count(1)
     assert abs(badge.bounding_box()["y"] - changed.bounding_box()["y"]) <= 2
     split_bottom = section.locator(".split").evaluate("(el) => el.getBoundingClientRect().bottom")
@@ -147,7 +147,7 @@ def test_a_badge_opens_its_thread_in_the_source_beside_its_block(repo, server, p
     tid = server.new_thread(repo.name, 1, path="guide.md", side="new", lines=(line, line + 1), commit=head, body="Settled already.")
     server.act_ok(repo.name, 1, "direct", "resolve", thread=tid)
     _, source, rendered = open_split(page, server, repo)
-    thread = source.locator(f'[data-rl=thread][data-thread="{tid}"]')
+    thread = source.locator(f'[data-cd=thread][data-thread="{tid}"]')
     expect(thread).to_contain_class("collapsed")
     # syncScroll ignores scroll events on a pane for a moment after it scrolled that pane itself, as it does on mounting.
     page.wait_for_timeout(500)
@@ -155,7 +155,7 @@ def test_a_badge_opens_its_thread_in_the_source_beside_its_block(repo, server, p
     wait_aligned(page, source, rendered, ALIGNED_FROM_RENDERED)
     page.wait_for_timeout(300)
 
-    rendered.locator("[data-rl=split-badge]").click()
+    rendered.locator("[data-cd=split-badge]").click()
 
     expect(thread).not_to_contain_class("collapsed")
     expect(thread).to_contain_text("Settled already.")
@@ -171,13 +171,13 @@ def test_a_badge_opens_an_outdated_thread_beside_the_first_row_of_its_place(repo
     g.commit_files(repo.worktree, {"guide.md": GUIDE_ON_BRANCH.replace("Paragraph 25 says what section 25 is about,", "Paragraph 25 now says it better,")}, "Say paragraph 25 better")
     assert server.thread(repo.name, 1, tid)["place"] == {"startLine": line, "endLine": line + 1}
     _, source, rendered = open_split(page, server, repo)
-    thread = source.locator(f'[data-rl=thread][data-thread="{tid}"]')
+    thread = source.locator(f'[data-cd=thread][data-thread="{tid}"]')
     page.wait_for_timeout(500)
     rendered.locator("p", has_text="Paragraph 25 now says").evaluate("(block) => { const pane = block.closest('.split-pane'); pane.scrollTop += block.getBoundingClientRect().top - pane.getBoundingClientRect().top - 100; }")
     wait_aligned(page, source, rendered, ALIGNED_FROM_RENDERED)
     page.wait_for_timeout(300)
 
-    rendered.locator(f'[data-rl=split-badge][data-items*="{tid}"]').click()
+    rendered.locator(f'[data-cd=split-badge][data-items*="{tid}"]').click()
 
     expect(thread).to_contain_text("Say it better.")
     assert page.evaluate(INSIDE, [thread.element_handle(), source.element_handle()])
@@ -192,16 +192,16 @@ def test_the_plus_on_a_rendered_block_comments_on_its_source_lines(repo, server,
     rendered.locator("p", has_text="Paragraph 3 says").hover()
     rendered.locator(".hovertool [data-act=block-comment]").click()
 
-    composer = source.locator("[data-rl=composer]")
+    composer = source.locator("[data-cd=composer]")
     expect(composer).to_contain_text(f"Lines {line} to {line + 1}")
     composer.locator("textarea").fill("Two lines for one thought.")
-    composer.locator("[data-rl=composer-submit]").click()
+    composer.locator("[data-cd=composer-submit]").click()
     wait_for(page, lambda: "threads/" in "".join(g.read_review(repo.root, 1).files))
     review = g.read_review(repo.root, 1)
     tid = review.thread_with("Two lines for one thought.")
     anchor = review.threads[tid][0]["anchor"]
     assert (anchor["path"], anchor["side"], anchor["startLine"], anchor["endLine"], anchor["commit"]) == ("guide.md", "new", line, line + 1, head)
-    expect(source.locator(f'[data-rl=thread][data-thread="{tid}"]')).to_have_count(1)
+    expect(source.locator(f'[data-cd=thread][data-thread="{tid}"]')).to_have_count(1)
 
 
 def test_a_refresh_keeps_the_source_text_at_the_top_of_the_split_and_the_rendering_beside_it(repo, server, page):
@@ -223,7 +223,7 @@ def test_thread_keys_step_into_the_threads_of_a_split(repo, server, page):
     _, source, rendered = open_split(page, server, repo)
 
     def inside(tid: str) -> bool:
-        return page.evaluate(INSIDE, [source.locator(f'[data-rl=thread][data-thread="{tid}"]').element_handle(), source.element_handle()])
+        return page.evaluate(INSIDE, [source.locator(f'[data-cd=thread][data-thread="{tid}"]').element_handle(), source.element_handle()])
 
     page.keyboard.press("j")
     expect(page.locator("#navpos")).to_have_text("Thread 1 of 2")
@@ -309,12 +309,12 @@ def test_threads_on_a_table_header_and_its_separator_share_one_badge(repo, serve
     server.new_thread(repo.name, 1, path="table.md", side="new", lines=(2, 2), commit=head, body="On the separator.")
     _, source, rendered = open_split(page, server, repo, path="table.md")
 
-    badge = rendered.locator("[data-rl=split-badge]")
+    badge = rendered.locator("[data-cd=split-badge]")
     expect(badge).to_have_count(1)
     expect(badge).to_have_text("2")
     badge.click()
 
-    thread = source.locator(f'[data-rl=thread][data-thread="{on_header}"]')
+    thread = source.locator(f'[data-cd=thread][data-thread="{on_header}"]')
     expect(thread).to_have_class(re.compile(r"\bflash\b"))
 
 
@@ -334,9 +334,9 @@ def test_a_badge_shows_the_thread_that_comes_first_in_the_source(repo, server, p
     wait_aligned(page, source, rendered, ALIGNED_FROM_RENDERED)
     page.wait_for_timeout(300)
 
-    rendered.locator(f'[data-rl=split-badge][data-items*="{first}"]').click()
+    rendered.locator(f'[data-cd=split-badge][data-items*="{first}"]').click()
 
-    expect(source.locator(f'[data-rl=thread][data-thread="{first}"]')).to_have_class(re.compile(r"\bflash\b"))
+    expect(source.locator(f'[data-cd=thread][data-thread="{first}"]')).to_have_class(re.compile(r"\bflash\b"))
     assert abs(source.evaluate(ROW_TOP, f"Paragraph {n} says what section {n} is about,") - 40) <= 2
 
 

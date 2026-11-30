@@ -1,4 +1,4 @@
-"""The cases that the command (`redline/tasks.py`) and the page (`page/core.js`, `page/tasks.js`) read epic and task
+"""The cases that the command (`coduck/tasks.py`) and the page (`page/core.js`, `page/tasks.js`) read epic and task
 files by, so that the two cannot drift apart: rules 24 and 25. The cases of rule 26, the task items of an epic, are
 the page's alone, since only the page reads an epic as Markdown. Lines count from 1."""
 
@@ -98,7 +98,7 @@ PROBLEMS = [
         "t/one.task.md",
         [[5, '"#136" is no pull request in the form owner/repo#N'], [6, '"https://github.com/duckdb/duckdb/pull/1" is no pull request in the form owner/repo#N']],
     ),
-    ("a field redline does not know", {"t/one.task.md": task("state: paused", "paused-since: 2026-11-11")}, "t/one.task.md", []),
+    ("a field CoDuck does not know", {"t/one.task.md": task("state: paused", "paused-since: 2026-11-11")}, "t/one.task.md", []),
     ("an epic without a header", {"e.epic.md": EPIC, "tasks/one.task.md": GOOD, "tasks/two.task.md": GOOD}, "e.epic.md", []),
     ("an epic with a project", {"p/e.epic.md": header("project: async-results")}, "p/e.epic.md", []),
     (

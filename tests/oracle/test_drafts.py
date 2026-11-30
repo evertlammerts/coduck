@@ -15,8 +15,8 @@ def registered(repos_file: Path) -> list[Path]:
     return [Path(line).resolve() for line in repos_file.read_text().splitlines() if line.strip()]
 
 
-def test_drafts_are_not_in_git(repo, redline, server, note, isolated):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_drafts_are_not_in_git(repo, coduck, server, note, isolated):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     head = g.head(repo.worktree)
     to_reply = server.new_thread(repo.name, 1, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status.")
     to_reopen = server.new_thread(repo.name, 1, path="calc.py", side="new", lines=(2, 2), commit=head, body="Why not use sum?")
@@ -45,39 +45,39 @@ def test_drafts_are_not_in_git(repo, redline, server, note, isolated):
     assert review["description"] == g.DESCRIPTION
     assert [r["drafts"] for r in server.reviews()["reviews"]] == [len(actions)]
     assert any(path.is_file() for path in isolated.drafts_dir.iterdir())
-    shown = redline(repo.worktree, "show")
+    shown = coduck(repo.worktree, "show")
     assert shown.status == 0, shown.err
     for drafted in ("max(len(values), 1)", "Draft reply.", "Draft conversation message.", "A drafted paragraph.", "epsilon"):
         assert drafted not in shown.out
 
 
-def test_scratch_resolve_and_edit_wait_for_post_all(repo, redline, server, note):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_scratch_resolve_and_edit_wait_for_post_all(repo, coduck, server, note):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     head = g.head(repo.worktree)
     tid = server.new_thread(repo.name, 1, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status.")
-    ref_before = g.rev_parse(repo.root, "refs/redline/1")
+    ref_before = g.rev_parse(repo.root, "refs/coduck/1")
     edited = g.DOC_ON_BRANCH.replace("a status other than zero.", "status 1.")
 
     resolve = server.act(repo.name, 1, "scratch", "resolve", thread=tid)
     edit = server.act(repo.name, 1, "scratch", "edit", path="doc.md", commit=head, text=edited)
 
     assert resolve.ok and edit.ok
-    assert g.rev_parse(repo.root, "refs/redline/1") == ref_before
+    assert g.rev_parse(repo.root, "refs/coduck/1") == ref_before
     assert server.thread(repo.name, 1, tid)["state"] == "open"
     assert server.review(repo.name, 1)["edits"] == []
 
     posted = server.post_all(repo.name, 1, "comment")
 
     assert posted.ok, posted.body
-    assert g.commit_info(repo.root, "refs/redline/1").parents == [ref_before]
+    assert g.commit_info(repo.root, "refs/coduck/1").parents == [ref_before]
     assert server.thread(repo.name, 1, tid)["state"] == "resolved"
     edits = server.review(repo.name, 1)["edits"]
     assert [(e["path"], e["state"], e["author"]) for e in edits] == [("doc.md", "pending", REVIEWER)]
     assert g.apply_patch(repo.root, head, edits[0]["patch"], "doc.md") == edited
 
 
-def test_post_all_writes_drafts_summary_and_verdict_in_one_commit(repo, redline, server, note):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_post_all_writes_drafts_summary_and_verdict_in_one_commit(repo, coduck, server, note):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     head = g.head(repo.worktree)
     to_reply = server.new_thread(repo.name, 1, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status.")
     to_resolve = server.new_thread(repo.name, 1, path="calc.py", side="new", lines=(2, 2), commit=head, body="Why not use sum?")
@@ -94,7 +94,7 @@ def test_post_all_writes_drafts_summary_and_verdict_in_one_commit(repo, redline,
     posted = server.post_all(repo.name, 1, "approve", summary="Approved once the two threads are in.")
 
     assert posted.ok, posted.body
-    assert g.commit_info(repo.root, "refs/redline/1").parents == [before.commit]
+    assert g.commit_info(repo.root, "refs/coduck/1").parents == [before.commit]
     after = g.read_review(repo.root, 1)
     new_threads = set(after.threads) - set(before.threads) - {"conversation"}
     assert len(new_threads) == 1
@@ -117,8 +117,8 @@ def test_post_all_writes_drafts_summary_and_verdict_in_one_commit(repo, redline,
     assert server.drafts(repo.name, 1) == []
 
 
-def test_post_all_empties_the_drafts(repo, redline, server, note, isolated):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_post_all_empties_the_drafts(repo, coduck, server, note, isolated):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     head = g.head(repo.worktree)
     server.act_ok(repo.name, 1, "scratch", "reply", thread="conversation", body="First drafted words.")
     server.act_ok(repo.name, 1, "scratch", "thread", anchor=Server.anchor("doc.md", "new", TROUBLESHOOTING, head), body="Second drafted words.")
@@ -136,35 +136,35 @@ def test_post_all_empties_the_drafts(repo, redline, server, note, isolated):
     review.thread_with("Second drafted words.")
 
 
-def test_wait_wakes_once_for_post_all(repo, redline, server, note):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_wait_wakes_once_for_post_all(repo, coduck, server, note):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     head = g.head(repo.worktree)
     server.act_ok(repo.name, 1, "scratch", "reply", thread="conversation", body="First drafted words.")
     server.act_ok(repo.name, 1, "scratch", "thread", anchor=Server.anchor("doc.md", "new", TROUBLESHOOTING, head), body="Second drafted words.")
-    before = redline.version(repo.worktree)
-    waiting = redline.spawn(repo.worktree, "wait", "-s", before, "-t", "30")
+    before = coduck.version(repo.worktree)
+    waiting = coduck.spawn(repo.worktree, "wait", "-s", before, "-t", "30")
 
     posted = server.post_all(repo.name, 1, "comment", summary="Third, the summary.")
-    woke = redline.finish(waiting, timeout=20)
+    woke = coduck.finish(waiting, timeout=20)
 
     assert posted.ok, posted.body
     assert woke.status == 0, woke.err
     for text in ("First drafted words.", "Second drafted words.", "Third, the summary."):
         assert text in woke.out
-    assert g.commit_info(repo.root, "refs/redline/1").parents == [before]
+    assert g.commit_info(repo.root, "refs/coduck/1").parents == [before]
 
 
-def test_direct_mode_writes_each_action_at_once(repo, redline, server, note):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_direct_mode_writes_each_action_at_once(repo, coduck, server, note):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     head = g.head(repo.worktree)
     edited = g.NOTES_ON_BRANCH + "epsilon\n"
     described = g.DESCRIPTION + "\nThe description as Evert wrote it.\n"
 
     def one_commit(kind: str, **fields) -> g.ReviewTree:
-        before = g.rev_parse(repo.root, "refs/redline/1")
+        before = g.rev_parse(repo.root, "refs/coduck/1")
         resp = server.act(repo.name, 1, "direct", kind, **fields)
         assert resp.ok, (kind, resp.body)
-        assert g.commit_info(repo.root, "refs/redline/1").parents == [before], kind
+        assert g.commit_info(repo.root, "refs/coduck/1").parents == [before], kind
         return g.read_review(repo.root, 1)
 
     after_thread = one_commit("thread", anchor=Server.anchor("doc.md", "new", TROUBLESHOOTING, head), body="A direct thread.")
@@ -185,8 +185,8 @@ def test_direct_mode_writes_each_action_at_once(repo, redline, server, note):
     assert server.drafts(repo.name, 1) == []
 
 
-def test_drafts_survive_a_server_restart(repo, redline, server, note):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_drafts_survive_a_server_restart(repo, coduck, server, note):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     head = g.head(repo.worktree)
     server.act_ok(repo.name, 1, "scratch", "thread", anchor=Server.anchor("doc.md", "new", TROUBLESHOOTING, head), body="Kept across a restart.")
     server.act_ok(repo.name, 1, "scratch", "reply", thread="conversation", body="Also kept.")
@@ -204,8 +204,8 @@ def test_drafts_survive_a_server_restart(repo, redline, server, note):
     assert review.description == g.DESCRIPTION + "\nKept as well.\n"
 
 
-def test_draft_file_is_never_half_written(repo, redline, server, note, isolated):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_draft_file_is_never_half_written(repo, coduck, server, note, isolated):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
 
     def body(n: int) -> str:
         return f"BEGIN-{n} " + "x" * 400_000 + f" END-{n}"
@@ -246,19 +246,19 @@ def test_draft_file_is_never_half_written(repo, redline, server, note, isolated)
     assert [d["body"] for d in server.drafts(repo.name, 1)] == [body(30)]
 
 
-def test_drafts_can_be_changed_and_dropped(repo, redline, server, note):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_drafts_can_be_changed_and_dropped(repo, coduck, server, note):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     head = g.head(repo.worktree)
     anchor = Server.anchor("doc.md", "new", TROUBLESHOOTING, head)
     kept = server.act_ok(repo.name, 1, "scratch", "thread", anchor=anchor, body="The first wording.").json["id"]
     dropped = server.act_ok(repo.name, 1, "scratch", "reply", thread="conversation", body="Never posted.").json["id"]
-    ref_before = g.rev_parse(repo.root, "refs/redline/1")
+    ref_before = g.rev_parse(repo.root, "refs/coduck/1")
 
     changed = server.put(f"/api/reviews/{repo.name}/1/drafts/{kept}", {"kind": "thread", "anchor": anchor, "body": "The second wording."})
     removed = server.delete(f"/api/reviews/{repo.name}/1/drafts/{dropped}")
 
     assert changed.ok and removed.ok
-    assert g.rev_parse(repo.root, "refs/redline/1") == ref_before
+    assert g.rev_parse(repo.root, "refs/coduck/1") == ref_before
     assert [(d["id"], d["body"]) for d in server.drafts(repo.name, 1)] == [(kept, "The second wording.")]
 
     posted = server.post_all(repo.name, 1, "comment")
@@ -271,21 +271,21 @@ def test_drafts_can_be_changed_and_dropped(repo, redline, server, note):
     assert "Never posted." not in texts
 
 
-def test_webuser_defaults_to_user_name_and_follows_git_config(repo, redline, start_server, note, tmp_path):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    without_a_name = redline(tmp_path, "serve", "-p", "0", env=git_config({CLIUSER: AGENT}), timeout=20)
+def test_webuser_defaults_to_user_name_and_follows_git_config(repo, coduck, start_server, note, tmp_path):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    without_a_name = coduck(tmp_path, "serve", "-p", "0", env=git_config({CLIUSER: AGENT}), timeout=20)
     user = tmp_path / "user.gitconfig"
     user.write_text("[user]\n\tname = Global Name\n")
     by_user_name = start_server({"GIT_CONFIG_GLOBAL": str(user)} | git_config({CLIUSER: AGENT}))
     by_setting = start_server(git_config(NAMES))
 
     from_user_name = by_user_name.act(repo.name, 1, "direct", "reply", thread="conversation", body="As the repo's user.name.")
-    from_user_name_commit = g.commit_info(repo.root, "refs/redline/1")
+    from_user_name_commit = g.commit_info(repo.root, "refs/coduck/1")
     g.git(repo.root, "config", WEBUSER, "Ada Reviewer")
     from_repo_setting = by_user_name.act(repo.name, 1, "direct", "reply", thread="conversation", body="As the repo's setting.")
-    from_repo_setting_commit = g.commit_info(repo.root, "refs/redline/1")
+    from_repo_setting_commit = g.commit_info(repo.root, "refs/coduck/1")
     from_environment = by_setting.act(repo.name, 1, "direct", "reply", thread="conversation", body="As the setting of the environment.")
-    from_environment_commit = g.commit_info(repo.root, "refs/redline/1")
+    from_environment_commit = g.commit_info(repo.root, "refs/coduck/1")
 
     assert without_a_name.status == 1
     assert WEBUSER in without_a_name.err
@@ -304,15 +304,15 @@ def test_webuser_defaults_to_user_name_and_follows_git_config(repo, redline, sta
     ]
 
 
-def test_cliuser_follows_git_config(repo, redline, note, tmp_path):
+def test_cliuser_follows_git_config(repo, coduck, note, tmp_path):
     user = tmp_path / "user.gitconfig"
-    user.write_text("[redline]\n\tcliuser = global-agent\n")
+    user.write_text("[coduck]\n\tcliuser = global-agent\n")
     from_files = {"GIT_CONFIG_GLOBAL": str(user)} | git_config({WEBUSER: REVIEWER})
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION), env=from_files)
-    redline.ok(repo.worktree, "reply", "conversation", note("As the user's setting."), env=from_files)
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION), env=from_files)
+    coduck.ok(repo.worktree, "reply", "conversation", note("As the user's setting."), env=from_files)
     g.git(repo.root, "config", CLIUSER, "repo-agent")
-    redline.ok(repo.worktree, "reply", "conversation", note("As the repo's setting."), env=from_files)
-    redline.ok(repo.worktree, "reply", "conversation", note("As the setting of the environment."), env={"GIT_CONFIG_GLOBAL": str(user)} | git_config(NAMES))
+    coduck.ok(repo.worktree, "reply", "conversation", note("As the repo's setting."), env=from_files)
+    coduck.ok(repo.worktree, "reply", "conversation", note("As the setting of the environment."), env={"GIT_CONFIG_GLOBAL": str(user)} | git_config(NAMES))
 
     review = g.read_review(repo.root, 1)
     assert review.review["author"] == "global-agent"
@@ -321,22 +321,22 @@ def test_cliuser_follows_git_config(repo, redline, note, tmp_path):
         ("repo-agent", "As the repo's setting."),
         (AGENT, "As the setting of the environment."),
     ]
-    authors = [g.commit_info(repo.root, sha).author_name for sha in g.history(repo.root, "refs/redline/1")]
+    authors = [g.commit_info(repo.root, sha).author_name for sha in g.history(repo.root, "refs/coduck/1")]
     assert authors == [AGENT, "repo-agent", "global-agent", "global-agent"]
 
 
-def test_state_dir_follows_xdg_state_home(repo, redline, start_server, note, isolated, tmp_path):
+def test_state_dir_follows_xdg_state_home(repo, coduck, start_server, note, isolated, tmp_path):
     other_home = tmp_path / "other-home"
     other_home.mkdir()
     other = g.make_repo(tmp_path / "elsewhere", name="other")
 
-    with_xdg = redline(repo.worktree, "open", note(g.DESCRIPTION))
-    without_xdg = redline(other.worktree, "open", note(g.DESCRIPTION), env={"XDG_STATE_HOME": None, "HOME": str(other_home)})
+    with_xdg = coduck(repo.worktree, "open", note(g.DESCRIPTION))
+    without_xdg = coduck(other.worktree, "open", note(g.DESCRIPTION), env={"XDG_STATE_HOME": None, "HOME": str(other_home)})
 
     assert with_xdg.status == 0, with_xdg.err
     assert without_xdg.status == 0, without_xdg.err
     assert registered(isolated.repos_file) == [repo.git_dir.resolve()]
-    assert registered(other_home / ".local" / "state" / "redline" / "repos") == [other.git_dir.resolve()]
+    assert registered(other_home / ".local" / "state" / "coduck" / "repos") == [other.git_dir.resolve()]
     assert not (isolated.home / ".local").exists()
 
     server = start_server()

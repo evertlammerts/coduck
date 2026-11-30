@@ -29,9 +29,9 @@ def test_server_binds_localhost_only(server):
     assert server.get("/api/reviews").status == 200
 
 
-def test_foreign_host_header_refused(repo, redline, server, note):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    ref_before = g.rev_parse(repo.root, "refs/redline/1")
+def test_foreign_host_header_refused(repo, coduck, server, note):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    ref_before = g.rev_parse(repo.root, "refs/coduck/1")
     port = server.port
     foreign = [
         "evil.example",
@@ -57,14 +57,14 @@ def test_foreign_host_header_refused(repo, redline, server, note):
 
     assert {key: status for key, status in answers.items() if status != 403} == {}
     assert {host: status for host, status in writes.items() if status != 403} == {}
-    assert g.rev_parse(repo.root, "refs/redline/1") == ref_before
+    assert g.rev_parse(repo.root, "refs/coduck/1") == ref_before
     for host in (f"localhost:{port}", f"127.0.0.1:{port}"):
         for page in pages:
             assert server.get(page, host=host).status == 200, (host, page)
 
 
-def test_write_without_header_refused(repo, redline, server, note, isolated):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_write_without_header_refused(repo, coduck, server, note, isolated):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     draft = server.act_ok(repo.name, 1, "scratch", "reply", thread="conversation", body="A draft.").json["id"]
     nid = server.post(f"/api/reviews/{repo.name}/1/notes", {"text": "A note."}).expect_ok().json["note"]
     refs_before = g.refs(repo.root)

@@ -37,7 +37,7 @@ def version_key(text: str) -> tuple[int, ...]:
     return tuple(int(n) for n in text.split("."))
 
 
-def test_installed_programs_and_the_branch_build_are_found(repo, redline, start_server, note, isolated, tmp_path):
+def test_installed_programs_and_the_branch_build_are_found(repo, coduck, start_server, note, isolated, tmp_path):
     cli = isolated.home / ".duckdb" / "cli"
     installed = {v: standin_duckdb(cli / v / "duckdb", v) for v in ("2.0.1", "1.5.6", "1.10.0")}
     (cli / "latest").symlink_to(cli / "2.0.1")
@@ -52,9 +52,9 @@ def test_installed_programs_and_the_branch_build_are_found(repo, redline, start_
     (build / "reldebug" / "duckdb").write_text("not a program\n")
     standin_duckdb(build / "release" / "tools" / "duckdb")
     venv = make_venv(repo.worktree / ".venv", duckdb="1.5.6")
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     loose = g.branch_worktree(repo, "loose", {"loose.txt": "loose\n"}, "Add loose")
-    redline.ok(loose, "open", note("# Add loose\n"))
+    coduck.ok(loose, "open", note("# Add loose\n"))
     g.remove_worktree(repo, loose)
     uv = standin_uv(tmp_path / "uv-bin", pythons=("3.13.1", "3.12.8", "3.13.1"))
     server = start_server(run_environment(tmp_path, path=(uv,)))
@@ -87,11 +87,11 @@ def test_installed_programs_and_the_branch_build_are_found(repo, redline, start_
     assert elsewhere["sql"]["installed"] == found["sql"]["installed"]
 
 
-def test_without_uv_only_what_is_there_is_offered(repo, redline, start_server, note, isolated, tmp_path):
+def test_without_uv_only_what_is_there_is_offered(repo, coduck, start_server, note, isolated, tmp_path):
     standin_duckdb(isolated.home / ".duckdb" / "cli" / "1.5.6" / "duckdb", "1.5.6")
     standin_duckdb(repo.worktree / "build" / "release" / "duckdb")
     make_venv(repo.worktree / ".venv")
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     path = bin_with(tmp_path / "bin", "git")
     assert shutil.which("uv", path=str(path)) is None
     server = start_server(run_environment(tmp_path, PATH=str(path)))
@@ -119,7 +119,7 @@ def test_without_uv_only_what_is_there_is_offered(repo, redline, start_server, n
     assert [texts(run) for run in there] == [["installed\n"], ["built\n"], ["in the venv\n"]]
 
 
-def test_listing_what_is_available_fetches_nothing(repo, redline, start_server, note, isolated, tmp_path):
+def test_listing_what_is_available_fetches_nothing(repo, coduck, start_server, note, isolated, tmp_path):
     programs = [standin_duckdb(isolated.home / ".duckdb" / "cli" / v / "duckdb", v) for v in ("1.5.6", "2.0.1")]
     programs.append(standin_duckdb(repo.worktree / "build" / "release" / "duckdb"))
     venv = make_venv(repo.worktree / ".venv", duckdb="1.5.6")
@@ -128,7 +128,7 @@ def test_listing_what_is_available_fetches_nothing(repo, redline, start_server, 
     python.unlink()
     python.write_text(f"#!/bin/sh\necho started >> {log}\nexec {real} \"$@\"\n")
     python.chmod(0o755)
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     uv = standin_uv(tmp_path / "uv-bin")
     server = start_server(run_environment(tmp_path, path=(uv,)))
     temporary = sorted(os.listdir(tmp_path / "tmp"))

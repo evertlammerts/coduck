@@ -1,4 +1,4 @@
-"""Rule 62: a comment being written follows its lines as a posted thread does, driven through the data-rl hooks."""
+"""Rule 62: a comment being written follows its lines as a posted thread does, driven through the data-cd hooks."""
 
 from urllib.parse import parse_qs, urlsplit
 
@@ -22,7 +22,7 @@ CARET = (4, 9)
 ROW_ABOVE = """(el) => {
   let row = el.closest("tr.item");
   while (row && row.matches("tr.item")) row = row.previousElementSibling;
-  const cell = row && row.querySelector("[data-rl=line][data-side=new]");
+  const cell = row && row.querySelector("[data-cd=line][data-side=new]");
   return cell ? Number(cell.dataset.line) : null;
 }"""
 
@@ -36,20 +36,20 @@ BLOCK_ABOVE = """(el) => {
 # Records, at every change of the page, each place the composer of the key is drawn where it does not follow a row
 # or a block that holds the text: so a composer that left its lines for a moment, even to come back, is seen.
 WATCH = """([key, text]) => {
-  window.rlLeft = [];
+  window.cdLeft = [];
   const check = () => {
     const boxes = document.querySelectorAll(`.composer[data-key="${key}"]`);
-    if (!boxes.length) window.rlLeft.push("not drawn");
+    if (!boxes.length) window.cdLeft.push("not drawn");
     for (const box of boxes) {
-      if (box.closest("[data-rl=changed-since]")) {
-        window.rlLeft.push("under the heading");
+      if (box.closest("[data-cd=changed-since]")) {
+        window.cdLeft.push("under the heading");
         continue;
       }
       let at = box.closest("tr.item, .flow-items");
       if (at && at.matches("tr.item")) while (at && at.matches("tr.item")) at = at.previousElementSibling;
       else at = at && at.previousElementSibling;
       const shown = at ? at.textContent : "";
-      if (!shown.includes(text)) window.rlLeft.push(`beside ${JSON.stringify(shown.trim().slice(0, 60))}`);
+      if (!shown.includes(text)) window.cdLeft.push(`beside ${JSON.stringify(shown.trim().slice(0, 60))}`);
     }
   };
   new MutationObserver(check).observe(document.body, { childList: true, subtree: true, characterData: true });
@@ -59,8 +59,8 @@ SELECTION = "(ta) => [ta.selectionStart, ta.selectionEnd]"
 
 
 @pytest.fixture
-def page(repo, redline, note):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def page(repo, coduck, note):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     with sync_playwright() as p:
         browser = p.chromium.launch()
         try:
@@ -82,11 +82,11 @@ def rewritten(text: str, *changes: tuple[str, str]) -> str:
 
 def open_files(page, server, repo) -> None:
     page.goto(server.url(f"/r/{repo.name}/1"))
-    page.locator("[data-rl=tab][data-tab=files]").click()
+    page.locator("[data-cd=tab][data-tab=files]").click()
 
 
 def card(page, path: str):
-    return page.locator(f'[data-rl=file][data-path="{path}"]')
+    return page.locator(f'[data-cd=file][data-path="{path}"]')
 
 
 def type_with_caret(textarea) -> None:
@@ -117,11 +117,11 @@ def places_asked(page) -> list[dict]:
 def test_a_comment_being_written_follows_its_lines(repo, server, page):
     first = g.head(repo.worktree)
     open_files(page, server, repo)
-    page.locator("[data-rl=mode] [data-mode=direct]").click()
+    page.locator("[data-cd=mode] [data-mode=direct]").click()
     doc = card(page, "doc.md")
-    doc.locator(f'[data-rl=line][data-side=new][data-line="{TROUBLESHOOTING[0]}"]').click()
-    doc.locator(f'[data-rl=line][data-side=new][data-line="{TROUBLESHOOTING[1]}"]').click(modifiers=["Shift"])
-    composer = doc.locator("[data-rl=composer]")
+    doc.locator(f'[data-cd=line][data-side=new][data-line="{TROUBLESHOOTING[0]}"]').click()
+    doc.locator(f'[data-cd=line][data-side=new][data-line="{TROUBLESHOOTING[1]}"]').click(modifiers=["Shift"])
+    composer = doc.locator("[data-cd=composer]")
     expect(composer).to_contain_text(f"Lines 21 to 22 at {first[:7]}")
     type_with_caret(composer.locator("textarea"))
     page.evaluate(WATCH, ['new:doc.md', LAST])
@@ -137,11 +137,11 @@ def test_a_comment_being_written_follows_its_lines(repo, server, page):
 
     expect(doc).to_contain_text("A new first line.")
     expect(composer).to_contain_text(f"Lines 22 to 23 at {second[:7]}")
-    assert (page.evaluate("() => window.rlLeft"), composer.evaluate(ROW_ABOVE)) == ([], 23)
+    assert (page.evaluate("() => window.cdLeft"), composer.evaluate(ROW_ABOVE)) == ([], 23)
     expect_kept(composer.locator("textarea"))
-    composer.locator("[data-rl=composer-submit]").click()
+    composer.locator("[data-cd=composer-submit]").click()
 
-    thread = doc.locator("[data-rl=thread]")
+    thread = doc.locator("[data-cd=thread]")
     expect(thread).to_contain_text(TYPED)
     expect(thread).to_have_attribute("data-line", "23")
     expect(thread).not_to_have_attribute("data-outdated", "true")
@@ -158,21 +158,21 @@ def test_a_comment_being_written_on_changed_lines_sits_where_a_thread_would(repo
     tid = server.new_thread(repo.name, 1, path="doc.md", side="new", lines=(16, 16), commit=first, body="Which worktree?")
     open_files(page, server, repo)
     doc, notes = card(page, "doc.md"), card(page, "notes.txt")
-    doc.locator('[data-rl=line][data-side=new][data-line="16"]').click()
-    doc.locator("[data-rl=composer] textarea").fill("On the use.")
-    notes.locator('[data-rl=line][data-side=new][data-line="4"]').click()
-    notes.locator("[data-rl=composer] textarea").fill("On delta.")
+    doc.locator('[data-cd=line][data-side=new][data-line="16"]').click()
+    doc.locator("[data-cd=composer] textarea").fill("On the use.")
+    notes.locator('[data-cd=line][data-side=new][data-line="4"]').click()
+    notes.locator("[data-cd=composer] textarea").fill("On delta.")
 
     g.commit_files(repo.worktree, {"doc.md": rewritten(g.DOC_ON_BRANCH, ABOVE, SPLIT), "notes.txt": None}, "Split a sentence and drop the notes")
 
     expect(doc).to_contain_text("Version two of the guide.")
-    thread = doc.locator(f'[data-rl=thread][data-thread="{tid}"]')
-    expect(thread.locator("[data-rl=thread-lines]")).to_have_text("Lines 18 to 19")
-    on_use = doc.locator("[data-rl=composer]")
+    thread = doc.locator(f'[data-cd=thread][data-thread="{tid}"]')
+    expect(thread.locator("[data-cd=thread-lines]")).to_have_text("Lines 18 to 19")
+    on_use = doc.locator("[data-cd=composer]")
     expect(on_use.locator("textarea")).to_have_value("On the use.")
-    expect(doc.locator("[data-rl=changed-since]")).to_have_count(0)
+    expect(doc.locator("[data-cd=changed-since]")).to_have_count(0)
     assert (on_use.evaluate(ROW_ABOVE), thread.evaluate(ROW_ABOVE)) == (19, 19)
-    on_delta = notes.locator("[data-rl=changed-since] [data-rl=composer]")
+    on_delta = notes.locator("[data-cd=changed-since] [data-cd=composer]")
     expect(on_delta.locator("textarea")).to_have_value("On delta.")
 
 
@@ -180,8 +180,8 @@ VIEWS = ["full file", "rendered", "split", "description"]
 
 
 @pytest.mark.parametrize("view", VIEWS)
-def test_a_comment_being_written_follows_in_every_view(repo, redline, server, note, page, view):
-    first, version = g.head(repo.worktree), g.commit_of(repo.root, "refs/redline/1")
+def test_a_comment_being_written_follows_in_every_view(repo, coduck, server, note, page, view):
+    first, version = g.head(repo.worktree), g.commit_of(repo.root, "refs/coduck/1")
     page.goto(server.url(f"/r/{repo.name}/1"))
     if view == "description":
         scope = page.locator(".desc-inner")
@@ -190,29 +190,29 @@ def test_a_comment_being_written_follows_in_every_view(repo, redline, server, no
         scope.locator(".hovertool [data-act=block-comment]").click()
         quoted = f"Line {line} at {version[:7]}"
     else:
-        page.locator("[data-rl=tab][data-tab=files]").click()
+        page.locator("[data-cd=tab][data-tab=files]").click()
         doc = card(page, "doc.md")
         line = g.line_number(g.DOC_ON_BRANCH, INSTALL)
         if view == "full file":
-            doc.locator("[data-rl=extent][data-extent=full]").click()
+            doc.locator("[data-cd=extent][data-extent=full]").click()
         else:
-            doc.locator(f"[data-rl=view][data-view={view}]").click()
-        scope = doc.locator("[data-rl=split-source]") if view == "split" else doc
+            doc.locator(f"[data-cd=view][data-view={view}]").click()
+        scope = doc.locator("[data-cd=split-source]") if view == "split" else doc
         if view == "rendered":
             scope.locator(".ren-inner p", has_text=INSTALL).hover()
             scope.locator(".hovertool [data-act=block-comment]").click()
         else:
-            scope.locator(f'[data-rl=line][data-side=new][data-line="{line}"]').click()
-            scope.locator(f'[data-rl=line][data-side=new][data-line="{line + 1}"]').click(modifiers=["Shift"])
+            scope.locator(f'[data-cd=line][data-side=new][data-line="{line}"]').click()
+            scope.locator(f'[data-cd=line][data-side=new][data-line="{line + 1}"]').click(modifiers=["Shift"])
         quoted = f"Lines {line} to {line + 1} at {first[:7]}"
-    composer = scope.locator("[data-rl=composer]")
+    composer = scope.locator("[data-cd=composer]")
     expect(composer).to_contain_text(quoted)
     type_with_caret(composer.locator("textarea"))
 
     if view == "description":
-        redline.ok(repo.worktree, "describe", note(rewritten(g.DESCRIPTION, (f"# {g.TITLE}\n", f"# {g.TITLE}\n\nA first paragraph.\n"))))
+        coduck.ok(repo.worktree, "describe", note(rewritten(g.DESCRIPTION, (f"# {g.TITLE}\n", f"# {g.TITLE}\n\nA first paragraph.\n"))))
         expect(scope).to_contain_text("A first paragraph.")
-        quoted = f"Line {line + 2} at {g.commit_of(repo.root, 'refs/redline/1')[:7]}"
+        quoted = f"Line {line + 2} at {g.commit_of(repo.root, 'refs/coduck/1')[:7]}"
     else:
         g.commit_files(repo.worktree, {"doc.md": "A new first line.\n" + g.DOC_ON_BRANCH}, "Add a first line")
         expect(card(page, "doc.md")).to_contain_text("A new first line.")
@@ -237,20 +237,20 @@ def test_a_draft_on_changed_lines_sits_at_its_place(repo, server, page, view):
     open_files(page, server, repo)
     doc = card(page, "doc.md")
     if view == "rendered":
-        doc.locator("[data-rl=view][data-view=rendered]").click()
+        doc.locator("[data-cd=view][data-view=rendered]").click()
 
-    draft = doc.locator(f'[data-rl=draft][data-draft="{did}"]')
+    draft = doc.locator(f'[data-cd=draft][data-draft="{did}"]')
     expect(draft).to_contain_text("Which worktree?")
     expect(draft.locator(".th-loc")).to_have_text("Lines 18 to 19")
     expect(draft).to_contain_text(f"New thread on line 16 at {first[:7]}, which have changed since")
-    expect(doc.locator("[data-rl=changed-since]")).to_have_count(0)
+    expect(doc.locator("[data-cd=changed-since]")).to_have_count(0)
     if view == "rendered":
         assert draft.evaluate(BLOCK_ABOVE) == [18, 20]
     else:
         assert draft.evaluate(ROW_ABOVE) == 19
 
 
-def test_a_comment_being_written_asks_once_per_composer_and_head(repo, redline, server, note, page):
+def test_a_comment_being_written_asks_once_per_composer_and_head(repo, coduck, server, note, page):
     head = g.head(repo.worktree)
     tid = server.new_thread(repo.name, 1, path="notes.txt", side="new", lines=(1, 1), commit=head, body="Why alpha?")
     asked = places_asked(page)
@@ -258,48 +258,48 @@ def test_a_comment_being_written_asks_once_per_composer_and_head(repo, redline, 
     desc = page.locator(".desc-inner")
     desc.locator("p", has_text=FOURTH).hover()
     desc.locator(".hovertool [data-act=block-comment]").click()
-    desc.locator("[data-rl=composer] textarea").fill("On the notes.")
-    page.locator("[data-rl=tab][data-tab=files]").click()
+    desc.locator("[data-cd=composer] textarea").fill("On the notes.")
+    page.locator("[data-cd=tab][data-tab=files]").click()
     doc = card(page, "doc.md")
-    doc.locator(f'[data-rl=line][data-side=new][data-line="{TROUBLESHOOTING[1]}"]').click()
-    doc.locator("[data-rl=composer] textarea").fill("On the status.")
-    thread = page.locator(f'[data-rl=thread][data-thread="{tid}"]')
+    doc.locator(f'[data-cd=line][data-side=new][data-line="{TROUBLESHOOTING[1]}"]').click()
+    doc.locator("[data-cd=composer] textarea").fill("On the status.")
+    thread = page.locator(f'[data-cd=thread][data-thread="{tid}"]')
 
-    redline.ok(repo.worktree, "reply", tid, note("Alpha comes first."))
+    coduck.ok(repo.worktree, "reply", tid, note("Alpha comes first."))
     expect(thread).to_contain_text("Alpha comes first.")
     after_reply = len(asked)
     g.commit_files(repo.worktree, {"doc.md": "A new first line.\n" + g.DOC_ON_BRANCH}, "Add a first line")
     expect(doc).to_contain_text("A new first line.")
-    expect(doc.locator("[data-rl=composer] textarea")).to_have_value("On the status.")
+    expect(doc.locator("[data-cd=composer] textarea")).to_have_value("On the status.")
     after_commit = [("path" in query, query["startLine"]) for query in asked]
-    redline.ok(repo.worktree, "reply", tid, note("And beta second."))
+    coduck.ok(repo.worktree, "reply", tid, note("And beta second."))
     expect(thread).to_contain_text("And beta second.")
     after_second_reply = len(asked)
-    redline.ok(repo.worktree, "describe", note(rewritten(g.DESCRIPTION, (f"# {g.TITLE}\n", f"# {g.TITLE}\n\nA first paragraph.\n"))))
-    page.locator("[data-rl=tab][data-tab=overview]").click()
+    coduck.ok(repo.worktree, "describe", note(rewritten(g.DESCRIPTION, (f"# {g.TITLE}\n", f"# {g.TITLE}\n\nA first paragraph.\n"))))
+    page.locator("[data-cd=tab][data-tab=overview]").click()
     expect(desc).to_contain_text("A first paragraph.")
-    expect(desc.locator("[data-rl=composer] textarea")).to_have_value("On the notes.")
+    expect(desc.locator("[data-cd=composer] textarea")).to_have_value("On the notes.")
 
     assert (after_reply, after_commit, after_second_reply) == (0, [(True, ["22"])], 1)
     assert [("path" in query, query["startLine"]) for query in asked] == [(True, ["22"]), (False, [str(g.line_number(g.DESCRIPTION, FOURTH))])]
-    assert desc.locator("[data-rl=composer]").evaluate(BLOCK_ABOVE) == [g.line_number(g.DESCRIPTION, FOURTH) + 2] * 2
+    assert desc.locator("[data-cd=composer]").evaluate(BLOCK_ABOVE) == [g.line_number(g.DESCRIPTION, FOURTH) + 2] * 2
 
 
-MARKED = """(card) => [...card.querySelectorAll("tr.ln.sel [data-rl=line][data-side=new]")].map((el) => Number(el.dataset.line))"""
+MARKED = """(card) => [...card.querySelectorAll("tr.ln.sel [data-cd=line][data-side=new]")].map((el) => Number(el.dataset.line))"""
 
 
 def test_a_shift_click_widens_a_comment_being_written_from_where_it_sits(repo, server, page):
     open_files(page, server, repo)
     doc = card(page, "doc.md")
-    doc.locator('[data-rl=line][data-side=new][data-line="21"]').click()
-    composer = doc.locator("[data-rl=composer]")
+    doc.locator('[data-cd=line][data-side=new][data-line="21"]').click()
+    composer = doc.locator("[data-cd=composer]")
     composer.locator("textarea").fill(TYPED)
     g.commit_files(repo.worktree, {"doc.md": "A new first line.\n" + g.DOC_ON_BRANCH}, "Add a first line")
     moved = g.head(repo.worktree)
     expect(doc).to_contain_text("A new first line.")
     assert (composer.evaluate(ROW_ABOVE), doc.evaluate(MARKED)) == (22, [22])
 
-    doc.locator('[data-rl=line][data-side=new][data-line="23"]').click(modifiers=["Shift"])
+    doc.locator('[data-cd=line][data-side=new][data-line="23"]').click(modifiers=["Shift"])
 
     expect(composer).to_contain_text(f"Lines 22 to 23 at {moved[:7]}")
     expect(composer.locator("textarea")).to_have_value(TYPED)
@@ -307,28 +307,28 @@ def test_a_shift_click_widens_a_comment_being_written_from_where_it_sits(repo, s
     g.commit_files(repo.worktree, {"doc.md": ("A new first line.\n" + g.DOC_ON_BRANCH).replace(LAST, "and exits, with a status other than zero.")}, "Reword a line")
     changed = g.head(repo.worktree)
     expect(doc).to_contain_text("and exits, with a status")
-    expect(doc.locator("[data-rl=changed-since]")).to_have_count(0)
+    expect(doc.locator("[data-cd=changed-since]")).to_have_count(0)
     assert (composer.evaluate(ROW_ABOVE), doc.evaluate(MARKED)) == (23, [])
-    doc.locator('[data-rl=line][data-side=new][data-line="20"]').click(modifiers=["Shift"])
+    doc.locator('[data-cd=line][data-side=new][data-line="20"]').click(modifiers=["Shift"])
     expect(composer).to_contain_text(f"Line 20 at {changed[:7]}")
     expect(composer.locator("textarea")).to_have_value(TYPED)
 
 
 @pytest.mark.parametrize("change", ["two commits", "a describe and a reply"])
-def test_a_comment_being_written_stays_through_two_quick_changes(repo, redline, server, note, page, change):
+def test_a_comment_being_written_stays_through_two_quick_changes(repo, coduck, server, note, page, change):
     page.goto(server.url(f"/r/{repo.name}/1"))
     if change == "two commits":
-        page.locator("[data-rl=tab][data-tab=files]").click()
+        page.locator("[data-cd=tab][data-tab=files]").click()
         scope = card(page, "doc.md")
-        scope.locator(f'[data-rl=line][data-side=new][data-line="{TROUBLESHOOTING[0]}"]').click()
-        scope.locator(f'[data-rl=line][data-side=new][data-line="{TROUBLESHOOTING[1]}"]').click(modifiers=["Shift"])
+        scope.locator(f'[data-cd=line][data-side=new][data-line="{TROUBLESHOOTING[0]}"]').click()
+        scope.locator(f'[data-cd=line][data-side=new][data-line="{TROUBLESHOOTING[1]}"]').click(modifiers=["Shift"])
         key, last = "new:doc.md", LAST
     else:
         scope = page.locator(".desc-inner")
         scope.locator("p", has_text=FOURTH).hover()
         scope.locator(".hovertool [data-act=block-comment]").click()
         key, last = "new:", FOURTH
-    composer = scope.locator("[data-rl=composer]")
+    composer = scope.locator("[data-cd=composer]")
     type_with_caret(composer.locator("textarea"))
     page.evaluate(WATCH, [key, last])
     held = []
@@ -340,9 +340,9 @@ def test_a_comment_being_written_stays_through_two_quick_changes(repo, redline, 
         wait_for(page, lambda: held)
         g.commit_files(repo.worktree, {"doc.md": "A second new line.\nA new first line.\n" + g.DOC_ON_BRANCH}, "Add a second line")
     else:
-        redline.ok(repo.worktree, "describe", note(rewritten(g.DESCRIPTION, (f"# {g.TITLE}\n", f"# {g.TITLE}\n\nA first paragraph.\n"))))
+        coduck.ok(repo.worktree, "describe", note(rewritten(g.DESCRIPTION, (f"# {g.TITLE}\n", f"# {g.TITLE}\n\nA first paragraph.\n"))))
         wait_for(page, lambda: held)
-        redline.ok(repo.worktree, "reply", "conversation", note("Described it better."))
+        coduck.ok(repo.worktree, "reply", "conversation", note("Described it better."))
     held[0].continue_()
 
     if change == "two commits":
@@ -354,7 +354,7 @@ def test_a_comment_being_written_stays_through_two_quick_changes(repo, redline, 
         line = g.line_number(g.DESCRIPTION, FOURTH) + 2
         expect(composer).to_contain_text(f"Line {line} at")
         assert composer.evaluate(BLOCK_ABOVE) == [line, line]
-    assert page.evaluate("() => window.rlLeft") == []
+    assert page.evaluate("() => window.cdLeft") == []
     expect_kept(composer.locator("textarea"))
 
 
@@ -363,8 +363,8 @@ def test_a_late_answer_for_an_older_read_changes_nothing(repo, server, page):
     server.act_ok(repo.name, 1, "scratch", "thread", anchor=server.anchor("notes.txt", "new", (2, 2), head), body="Saved on beta.")
     open_files(page, server, repo)
     notes = card(page, "notes.txt")
-    notes.locator("[data-rl=draft] [data-act=draft-edit]").click()
-    notes.locator("[data-rl=draft] textarea").fill("Changed on beta.")
+    notes.locator("[data-cd=draft] [data-act=draft-edit]").click()
+    notes.locator("[data-cd=draft] textarea").fill("Changed on beta.")
     versions: list = []
     released: list = []
     page.route(f"**/api/reviews/{repo.name}/1/version", lambda route: route.continue_() if released else versions.append(route))
@@ -388,10 +388,10 @@ def test_a_late_answer_for_an_older_read_changes_nothing(repo, server, page):
     route, answer = late[0]
     route.fulfill(response=answer)
     page.wait_for_timeout(300)
-    page.locator("[data-rl=mode] [data-mode=direct]").click()
+    page.locator("[data-cd=mode] [data-mode=direct]").click()
 
     expect(page.locator("#toast")).to_contain_text("Direct mode")
-    expect(notes.locator('[data-rl=changed-since] .composer[data-key^="kept:"]')).to_have_count(0)
+    expect(notes.locator('[data-cd=changed-since] .composer[data-key^="kept:"]')).to_have_count(0)
     assert kept.evaluate(ROW_ABOVE) == 4
     expect(kept.locator("textarea")).to_have_value("Changed on beta.")
 
@@ -399,11 +399,11 @@ def test_a_late_answer_for_an_older_read_changes_nothing(repo, server, page):
 def test_a_comment_written_across_a_rebase_is_posted_on_the_head(repo, server, page):
     first = g.head(repo.worktree)
     open_files(page, server, repo)
-    page.locator("[data-rl=mode] [data-mode=direct]").click()
+    page.locator("[data-cd=mode] [data-mode=direct]").click()
     doc = card(page, "doc.md")
-    doc.locator(f'[data-rl=line][data-side=new][data-line="{TROUBLESHOOTING[0]}"]').click()
-    doc.locator(f'[data-rl=line][data-side=new][data-line="{TROUBLESHOOTING[1]}"]').click(modifiers=["Shift"])
-    composer = doc.locator("[data-rl=composer]")
+    doc.locator(f'[data-cd=line][data-side=new][data-line="{TROUBLESHOOTING[0]}"]').click()
+    doc.locator(f'[data-cd=line][data-side=new][data-line="{TROUBLESHOOTING[1]}"]').click(modifiers=["Shift"])
+    composer = doc.locator("[data-cd=composer]")
     composer.locator("textarea").fill("Written across a rebase.")
 
     g.commit_on_main(repo, {"extra.txt": "extra\n"}, "Add a file on main")
@@ -411,8 +411,8 @@ def test_a_comment_written_across_a_rebase_is_posted_on_the_head(repo, server, p
     assert not g.is_ancestor(repo.root, first, rebased)
 
     expect(composer).to_contain_text(f"Lines 21 to 22 at {rebased[:7]}")
-    composer.locator("[data-rl=composer-submit]").click()
-    thread = doc.locator("[data-rl=thread]")
+    composer.locator("[data-cd=composer-submit]").click()
+    thread = doc.locator("[data-cd=thread]")
     expect(thread).to_contain_text("Written across a rebase.")
     expect(thread).not_to_have_attribute("data-outdated", "true")
     review = g.read_review(repo.root, 1)
@@ -422,10 +422,10 @@ def test_a_comment_written_across_a_rebase_is_posted_on_the_head(repo, server, p
 
 def test_a_failed_place_request_holds_no_read_back(repo, server, page):
     open_files(page, server, repo)
-    page.locator("[data-rl=mode] [data-mode=direct]").click()
+    page.locator("[data-cd=mode] [data-mode=direct]").click()
     doc, notes = card(page, "doc.md"), card(page, "notes.txt")
-    doc.locator('[data-rl=line][data-side=new][data-line="21"]').click()
-    composer = doc.locator("[data-rl=composer]")
+    doc.locator('[data-cd=line][data-side=new][data-line="21"]').click()
+    composer = doc.locator("[data-cd=composer]")
     composer.locator("textarea").fill(TYPED)
     failing = [True]
     page.route(
@@ -435,14 +435,14 @@ def test_a_failed_place_request_holds_no_read_back(repo, server, page):
 
     g.commit_files(repo.worktree, {"doc.md": "A new first line.\n" + g.DOC_ON_BRANCH}, "Add a first line")
     expect(doc).to_contain_text("A new first line.")
-    expect(doc.locator("[data-rl=changed-since] [data-rl=composer] textarea")).to_have_value(TYPED)
-    notes.locator('[data-rl=line][data-side=new][data-line="4"]').click()
-    notes.locator("[data-rl=composer] textarea").fill("Why delta?")
-    notes.locator("[data-rl=composer-submit]").click()
-    expect(notes.locator("[data-rl=thread]")).to_contain_text("Why delta?")
+    expect(doc.locator("[data-cd=changed-since] [data-cd=composer] textarea")).to_have_value(TYPED)
+    notes.locator('[data-cd=line][data-side=new][data-line="4"]').click()
+    notes.locator("[data-cd=composer] textarea").fill("Why delta?")
+    notes.locator("[data-cd=composer-submit]").click()
+    expect(notes.locator("[data-cd=thread]")).to_contain_text("Why delta?")
 
     failing.clear()
-    expect(doc.locator("[data-rl=changed-since]")).to_have_count(0)
+    expect(doc.locator("[data-cd=changed-since]")).to_have_count(0)
     assert composer.evaluate(ROW_ABOVE) == 22
     expect(composer).to_contain_text(f"Line 22 at {g.head(repo.worktree)[:7]}")
     expect(composer.locator("textarea")).to_have_value(TYPED)
@@ -454,22 +454,22 @@ def test_a_shift_click_widens_only_a_comment_that_has_a_position(repo, server, p
     g.commit_files(repo.worktree, {"five.txt": "one\nthree\nfive\n"}, "Drop two and four")
     base = g.merge_base(repo.root, "main", "feature")
     open_files(page, server, repo)
-    page.locator("[data-rl=mode] [data-mode=direct]").click()
+    page.locator("[data-cd=mode] [data-mode=direct]").click()
     five = card(page, "five.txt")
-    five.locator('[data-rl=line][data-side=old][data-line="2"]').click()
-    composer = five.locator("[data-rl=composer]")
+    five.locator('[data-cd=line][data-side=old][data-line="2"]').click()
+    composer = five.locator("[data-cd=composer]")
     expect(composer).to_contain_text(f"Old line 2 at {base[:7]}")
     composer.locator("textarea").fill("On the old lines.")
 
     g.commit_files(repo.worktree, {"five.txt": "one\ntwo\nthree\nfive\n"}, "Bring two back")
-    expect(five.locator('[data-rl=line][data-side=old][data-line="2"]')).to_have_count(0)
-    expect(five.locator("[data-rl=changed-since] [data-rl=composer]")).to_have_count(1)
+    expect(five.locator('[data-cd=line][data-side=old][data-line="2"]')).to_have_count(0)
+    expect(five.locator("[data-cd=changed-since] [data-cd=composer]")).to_have_count(1)
     assert g.merge_base(repo.root, "main", "feature") == base
-    five.locator('[data-rl=line][data-side=old][data-line="4"]').click(modifiers=["Shift"])
+    five.locator('[data-cd=line][data-side=old][data-line="4"]').click(modifiers=["Shift"])
 
     expect(composer).to_contain_text(f"Old line 4 at {base[:7]}")
     expect(composer.locator("textarea")).to_have_value("On the old lines.")
-    composer.locator("[data-rl=composer-submit]").click()
-    expect(five.locator("[data-rl=thread]")).to_contain_text("On the old lines.")
+    composer.locator("[data-cd=composer-submit]").click()
+    expect(five.locator("[data-cd=thread]")).to_contain_text("On the old lines.")
     review = g.read_review(repo.root, 1)
     assert review.threads[review.thread_with("On the old lines.")][0]["anchor"] == {"path": "five.txt", "side": "old", "startLine": 4, "endLine": 4, "commit": base}

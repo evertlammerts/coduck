@@ -1,4 +1,4 @@
-"""Temporary git repos for the redline oracle tests, and readers of their refs and trees.
+"""Temporary git repos for the CoDuck oracle tests, and readers of their refs and trees.
 
 The one test file where git's long options may appear, and only in the argument lists passed to git.
 """
@@ -134,7 +134,7 @@ class Repo:
         return self.root / ".git"
 
 
-# The identity the repo's configuration gives, which redline makes no commit with; the fixtures' commits carry the
+# The identity the repo's configuration gives, which CoDuck makes no commit with; the fixtures' commits carry the
 # environment's identity instead.
 OWNER_NAME = "Repo Owner"
 OWNER_EMAIL = "owner@example.invalid"
@@ -261,7 +261,7 @@ def commit_on_main(repo: Repo, files: Mapping[str, str | None], message: str, br
 
 
 def land(repo: Repo, branch: str, base: str = "main") -> str:
-    """Merges branch into base through a temporary worktree, as work lands outside redline, and returns the base's
+    """Merges branch into base through a temporary worktree, as work lands outside CoDuck, and returns the base's
     new head."""
     path = Path(tempfile.mkdtemp(prefix=f"{base}-", dir=repo.root.parent))
     git(repo.root, "worktree", "add", "--quiet", str(path), base)
@@ -534,7 +534,7 @@ def trailers(cwd: Path, rev: str) -> list[str]:
 
 
 def fetch_bundle(cwd: Path, bundle: Path) -> None:
-    git(cwd, "fetch", "--quiet", str(bundle), "refs/redline/*:refs/redline/*")
+    git(cwd, "fetch", "--quiet", str(bundle), "refs/coduck/*:refs/coduck/*")
 
 
 def bundle_heads(cwd: Path, bundle: Path) -> list[str]:
@@ -569,9 +569,9 @@ class ReviewTree:
 
 def rewrite_review(cwd: Path, number: int, record: dict | str, when: int | None = None, message: str = "rewrite\n") -> str:
     """Adds a commit to review number's ref that replaces its review.json with record, or with the text given, as
-    another version of redline, other hands or a clock long ago would have written it, at the time when (seconds
+    another version of CoDuck, other hands or a clock long ago would have written it, at the time when (seconds
     since the epoch) when given, with the message given."""
-    ref = f"refs/redline/{number}"
+    ref = f"refs/coduck/{number}"
     old = commit_of(cwd, ref)
     text = record if isinstance(record, str) else json.dumps(record, indent=2, ensure_ascii=False) + "\n"
     blob = git(cwd, "hash-object", "-w", "--stdin", input=text).strip()
@@ -585,7 +585,7 @@ def rewrite_review(cwd: Path, number: int, record: dict | str, when: int | None 
 def rewrite_files(cwd: Path, number: int, files: Mapping[str, str | None], message: str = "rewrite\n") -> str:
     """Adds a commit to review number's ref that gives the files of its tree the texts given, a text of None taking
     the file away, as other hands would have written it."""
-    ref = f"refs/redline/{number}"
+    ref = f"refs/coduck/{number}"
     old = commit_of(cwd, ref)
     tree = tree_files(cwd, old)
     for path, text in files.items():
@@ -611,7 +611,7 @@ def rebase_keeping_times(worktree: Path, onto: str = "main") -> str:
 
 
 def finished_before(cwd: Path, number: int, state: str, **fields: object) -> str:
-    """Marks review number merged or closed as a redline that still merged and closed reviews wrote it, with the
+    """Marks review number merged or closed as a CoDuck that still merged and closed reviews wrote it, with the
     fields given: a merged one with mergeCommit, mergedBase and mergedHead, a closed one with closedBase and closedHead
     or, closed before those were recorded, with neither."""
     finished = datetime.now(UTC).isoformat(timespec="seconds")
@@ -636,8 +636,8 @@ def nested_tree(cwd: Path, files: Mapping[str, str]) -> str:
     return git(cwd, "mktree", input="".join(f"{entry}\n" for entry in entries)).strip()
 
 
-# The trailers that redline added to review ref commits with the format of reviews; 0.6.0 to 0.8.0 wrote the others.
-LATER_TRAILERS = ("Role: ", "Redline: ")
+# The trailers that CoDuck added to review ref commits with the format of reviews; 0.6.0 to 0.8.0 wrote the others.
+LATER_TRAILERS = ("Role: ", "Coduck: ")
 # The trailer of a message posted for the reviewer, which came with format 4 beside the event's through.
 THROUGH = "Through: "
 
@@ -650,7 +650,7 @@ def rewrite_history(cwd: Path, number: int, record: Callable[[dict], dict], even
     """Rewrites every commit of review number's ref, each with its author, committer and times as they were: its
     review.json as record makes it, every event as event makes it, and its message with the lines that line keeps.
     Returns the new tip."""
-    ref = f"refs/redline/{number}"
+    ref = f"refs/coduck/{number}"
     old = commit_of(cwd, ref)
     tip = None
     for sha in reversed(history(cwd, ref)):
@@ -671,10 +671,10 @@ def rewrite_history(cwd: Path, number: int, record: Callable[[dict], dict], even
 
 
 def as_format_1(cwd: Path, number: int, heads: bool = True) -> str:
-    """Rewrites review number's ref into the form redline wrote before reviews recorded their format and the side of
+    """Rewrites review number's ref into the form CoDuck wrote before reviews recorded their format and the side of
     each write, as 0.6.0 to 0.8.0 wrote it: every commit's review.json without format and reviewers, every event
-    without role and through, and every message without the Role, Through and Redline trailers. With heads false the
-    messages also lose the Head and Merge-Base trailers, as redline wrote them before writes recorded what they
+    without role and through, and every message without the Role, Through and Coduck trailers. With heads false the
+    messages also lose the Head and Merge-Base trailers, as CoDuck wrote them before writes recorded what they
     covered. Returns the new tip."""
     dropped = (*LATER_TRAILERS, THROUGH) if heads else (*LATER_TRAILERS, THROUGH, "Head: ", "Merge-Base: ")
     return rewrite_history(
@@ -721,7 +721,7 @@ def blobs(cwd: Path, ids: list[str]) -> list[str]:
 
 def read_review(cwd: Path, number: int, rev: str | None = None) -> ReviewTree:
     """The tree of review number's ref, or of rev, one of its commits; raises when there is no such commit."""
-    commit = commit_of(cwd, rev or f"refs/redline/{number}")
+    commit = commit_of(cwd, rev or f"refs/coduck/{number}")
     files = {path: git(cwd, "cat-file", "blob", blob) for path, blob in tree_files(cwd, commit).items()}
     threads = {
         path.removeprefix("threads/").removesuffix(".jsonl"): [json.loads(line) for line in text.split("\n") if line.strip()]
@@ -751,10 +751,10 @@ args = sys.argv[1:]
 if "update-ref" in args and not os.path.exists({marker!r}):
     open({marker!r}, "x").close()
     count = int(os.environ.get("GIT_CONFIG_COUNT", "0"))
-    rival_name = {{"GIT_CONFIG_COUNT": str(count + 1), f"GIT_CONFIG_KEY_{{count}}": "redline.cliuser", f"GIT_CONFIG_VALUE_{{count}}": {author!r}}}
+    rival_name = {{"GIT_CONFIG_COUNT": str(count + 1), f"GIT_CONFIG_KEY_{{count}}": "coduck.cliuser", f"GIT_CONFIG_VALUE_{{count}}": {author!r}}}
     env = dict(os.environ, PATH={path!r}, **rival_name)
     subprocess.run(
-        [{python!r}, "-m", "redline", "reply", "conversation", {body!r}],
+        [{python!r}, "-m", "coduck", "reply", "conversation", {body!r}],
         cwd={worktree!r},
         env=env,
         stdin=subprocess.DEVNULL,
@@ -765,7 +765,7 @@ os.execv({git!r}, [{git!r}, *args])
 
 
 def install_clashing_git(bin_dir: Path, *, worktree: Path, body_file: Path, author: str, marker: Path) -> None:
-    """Puts a git in bin_dir that, the first time it is asked to update a ref, lets a rival redline reply land first.
+    """Puts a git in bin_dir that, the first time it is asked to update a ref, lets a rival coduck reply land first.
 
     The rival runs with the real git, so the ref moves between the caller's read of the ref and its conditional update.
     """

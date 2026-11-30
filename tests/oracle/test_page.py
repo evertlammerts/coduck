@@ -1,4 +1,4 @@
-"""Rule 10: the page shows what git holds, driven through the page's data-rl test hooks."""
+"""Rule 10: the page shows what git holds, driven through the page's data-cd test hooks."""
 
 import time
 
@@ -49,18 +49,18 @@ def page():
 
 def open_files(page, server, repo, number: int = 1) -> None:
     page.goto(server.url(f"/r/{repo.name}/{number}"))
-    page.locator("[data-rl=tab][data-tab=files]").click()
+    page.locator("[data-cd=tab][data-tab=files]").click()
 
 
 def file_section(page, path: str):
-    return page.locator(f'[data-rl=file][data-path="{path}"]')
+    return page.locator(f'[data-cd=file][data-path="{path}"]')
 
 
 def write_comment(section, line: int, body: str) -> None:
-    section.locator(f'[data-rl=line][data-side=new][data-line="{line}"]').click()
-    composer = section.locator("[data-rl=composer]").last
+    section.locator(f'[data-cd=line][data-side=new][data-line="{line}"]').click()
+    composer = section.locator("[data-cd=composer]").last
     composer.locator("textarea").fill(body)
-    composer.locator("[data-rl=composer-submit]").click()
+    composer.locator("[data-cd=composer-submit]").click()
 
 
 def until(check, timeout: float = 10):
@@ -91,12 +91,12 @@ def long_guide(sections: int = 40) -> str:
     return "".join(parts)
 
 
-def test_page_threads_at_anchors(repo, redline, server, note, page):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_page_threads_at_anchors(repo, coduck, server, note, page):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     head = g.head(repo.worktree)
     on_doc = server.new_thread(repo.name, 1, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status.")
     on_add = server.new_thread(repo.name, 1, path="calc.py", side="new", lines=(2, 2), commit=head, body="Why not use sum?")
-    redline.ok(repo.worktree, "comment", "calc.py:13", note("Should mean refuse an empty list?"))
+    coduck.ok(repo.worktree, "comment", "calc.py:13", note("Should mean refuse an empty list?"))
     on_mean = g.read_review(repo.root, 1).thread_with("Should mean refuse an empty list?")
     g.commit_files(
         repo.worktree,
@@ -113,28 +113,28 @@ def test_page_threads_at_anchors(repo, redline, server, note, page):
         expect(file_section(page, path)).to_have_count(1)
     doc = file_section(page, "doc.md")
     calc = file_section(page, "calc.py")
-    expect(doc.locator('[data-rl=line][data-side=new][data-line="24"]')).to_have_count(1)
-    expect(doc.locator('[data-rl=line][data-side=old][data-line="16"]')).to_have_count(1)
-    moved = doc.locator(f'[data-rl=thread][data-thread="{on_doc}"]')
+    expect(doc.locator('[data-cd=line][data-side=new][data-line="24"]')).to_have_count(1)
+    expect(doc.locator('[data-cd=line][data-side=old][data-line="16"]')).to_have_count(1)
+    moved = doc.locator(f'[data-cd=thread][data-thread="{on_doc}"]')
     expect(moved).to_have_attribute("data-line", "24")
     expect(moved).not_to_have_attribute("data-outdated", "true")
     expect(moved).to_contain_text("Say which status.")
-    current = calc.locator(f'[data-rl=thread][data-thread="{on_mean}"]')
+    current = calc.locator(f'[data-cd=thread][data-thread="{on_mean}"]')
     expect(current).to_have_attribute("data-line", "13")
     expect(current).to_contain_text("Should mean refuse an empty list?")
-    outdated = calc.locator(f'[data-rl=thread][data-thread="{on_add}"]')
+    outdated = calc.locator(f'[data-cd=thread][data-thread="{on_add}"]')
     expect(outdated).to_have_attribute("data-outdated", "true")
     expect(outdated).to_contain_text("Why not use sum?")
     expect(outdated).to_contain_text("return a + b")
 
 
-def test_page_direct_and_scratch_modes(repo, redline, server, note, page):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_page_direct_and_scratch_modes(repo, coduck, server, note, page):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     head = g.head(repo.worktree)
     open_files(page, server, repo)
     doc = file_section(page, "doc.md")
 
-    page.locator("[data-rl=mode] [data-mode=direct]").click()
+    page.locator("[data-cd=mode] [data-mode=direct]").click()
     write_comment(doc, 21, "Posted at once from the page.")
 
     until(lambda: in_git(repo, "Posted at once from the page."))
@@ -144,33 +144,33 @@ def test_page_direct_and_scratch_modes(repo, redline, server, note, page):
     assert (anchor["path"], anchor["side"], anchor["startLine"], anchor["endLine"], anchor["commit"]) == ("doc.md", "new", 21, 21, head)
     after_direct = review.commit
 
-    page.locator("[data-rl=mode] [data-mode=scratch]").click()
+    page.locator("[data-cd=mode] [data-mode=scratch]").click()
     write_comment(doc, 22, "Held back until Post all.")
 
     until(lambda: any(d.get("body") == "Held back until Post all." for d in server.drafts(repo.name, 1)))
-    assert g.rev_parse(repo.root, "refs/redline/1") == after_direct
+    assert g.rev_parse(repo.root, "refs/coduck/1") == after_direct
     assert not in_git(repo, "Held back until Post all.")
 
-    page.locator("[data-rl=post-all]").click()
-    page.locator("[data-rl=verdict][data-verdict=comment]").click()
-    page.locator("[data-rl=post-confirm]").click()
+    page.locator("[data-cd=post-all]").click()
+    page.locator("[data-cd=verdict][data-verdict=comment]").click()
+    page.locator("[data-cd=post-confirm]").click()
 
     until(lambda: in_git(repo, "Held back until Post all."))
-    assert g.commit_info(repo.root, "refs/redline/1").parents == [after_direct]
+    assert g.commit_info(repo.root, "refs/coduck/1").parents == [after_direct]
     verdicts = [e["verdict"] for e in g.read_review(repo.root, 1).threads["conversation"] if e["type"] == "verdict"]
     assert verdicts == ["comment"]
-    expect(doc.locator("[data-rl=thread]").filter(has_text="Held back until Post all.")).to_have_count(1)
+    expect(doc.locator("[data-cd=thread]").filter(has_text="Held back until Post all.")).to_have_count(1)
 
 
-def test_page_split_alignment(repo, redline, server, note, page):
+def test_page_split_alignment(repo, coduck, server, note, page):
     guide = long_guide()
     g.commit_files(repo.worktree, {"guide.md": guide}, "Add a long guide")
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     open_files(page, server, repo)
     section = file_section(page, "guide.md")
-    section.locator("[data-rl=view][data-view=split]").click()
-    source = section.locator("[data-rl=split-source]")
-    rendered = section.locator("[data-rl=split-rendered]")
+    section.locator("[data-cd=view][data-view=split]").click()
+    source = section.locator("[data-cd=split-source]")
+    rendered = section.locator("[data-cd=split-rendered]")
     expect(source).to_be_visible()
     expect(rendered).to_be_visible()
     forward = g.line_number(guide, "Paragraph 20 begins")
@@ -187,20 +187,20 @@ def test_page_split_alignment(repo, redline, server, note, page):
     page.wait_for_function(ALIGNED, arg=[source.element_handle(), rendered.element_handle(), backward], timeout=10_000)
 
 
-def test_page_shows_the_description_files_and_diffs(repo, redline, server, note, page):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_page_shows_the_description_files_and_diffs(repo, coduck, server, note, page):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
 
     page.goto(server.url(f"/r/{repo.name}/1"))
 
     expect(page.locator("body")).to_contain_text("The notes gain a fourth item.")
-    page.locator("[data-rl=tab][data-tab=files]").click()
+    page.locator("[data-cd=tab][data-tab=files]").click()
     for path in ("calc.py", "doc.md", "notes.txt"):
         expect(file_section(page, path)).to_have_count(1)
     doc = file_section(page, "doc.md")
     for side, line in (("old", 16), ("new", 16), ("new", 21), ("new", 22)):
-        expect(doc.locator(f'[data-rl=line][data-side={side}][data-line="{line}"]')).to_have_count(1)
+        expect(doc.locator(f'[data-cd=line][data-side={side}][data-line="{line}"]')).to_have_count(1)
     expect(doc).to_contain_text("When the command fails, it says why on its error output")
     expect(file_section(page, "calc.py")).to_contain_text("def mean(values):")
     expect(file_section(page, "notes.txt")).to_contain_text("delta")
-    doc.locator("[data-rl=view][data-view=rendered]").click()
+    doc.locator("[data-cd=view][data-view=rendered]").click()
     expect(doc.locator("h2", has_text="Troubleshooting")).to_have_count(1)

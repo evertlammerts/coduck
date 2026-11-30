@@ -1,33 +1,33 @@
-# Working on redline
+# Working on CoDuck
 
-redline is a local code review tool: the author of a branch, usually an agent, opens a review with the `redline`
+CoDuck is a local code review tool: the author of a branch, usually an agent, opens a review with the `coduck`
 command, and the reviewer reads and answers it in a web page served on localhost. Each review lives in the repo of
-its branch as the git ref `refs/redline/<number>`. `README.md` is the user documentation; read it first for what
-redline does and the words it uses.
+its branch as the git ref `refs/coduck/<number>`. `README.md` is the user documentation; read it first for what
+CoDuck does and the words it uses.
 
 ## Keep the documentation current
 
-A change to how redline behaves is not done until all of these say what redline now does:
+A change to how CoDuck behaves is not done until all of these say what CoDuck now does:
 
 - **`README.md`**, the user documentation: the quickstart and the description of every feature.
-- **The help output**, `redline -h` and `redline COMMAND -h`: the summaries, descriptions and argument help in
-  `parser()` of `src/redline/cli.py`.
-- **`src/redline/SKILL.md`**, the instructions for agents that use redline, printed by `redline skill`.
+- **The help output**, `coduck -h` and `coduck COMMAND -h`: the summaries, descriptions and argument help in
+  `parser()` of `src/coduck/cli.py`.
+- **`src/coduck/SKILL.md`**, the instructions for agents that use CoDuck, printed by `coduck skill`.
 - **`deploy/install.md`**, when the change touches installing, upgrading, the settings, the backup or the archive.
 
 Check them for every change of a command, an option, an exit code, a default, a page control or label, a file
-format or a setting, and after the change run `uv run redline -h` and the `-h` of each command you touched and
+format or a setting, and after the change run `uv run coduck -h` and the `-h` of each command you touched and
 read the output against `README.md`. A new command also goes into `COMMANDS` in `tests/oracle/test_source.py`.
 
 ## What must stay true
 
 - A review lives only in git, under its own numbered ref, and changes only by a new commit on that ref. In git,
-  the server writes nothing but review refs: it never merges, pushes, fetches or moves a branch. `redline pull`
+  the server writes nothing but review refs: it never merges, pushes, fetches or moves a branch. `coduck pull`
   writes the worktree it runs in and its index, and marks the edits taken in the review; it commits nothing.
 - Git is the only record and the only signal. The server keeps no database, log, queue or change feed; the page
-  and `redline wait` read the review refs. The only state the server keeps outside git is the reviewer's drafts,
+  and `coduck wait` read the review refs. The only state the server keeps outside git is the reviewer's drafts,
   the list of registered repos, the key that guards runs, and the folders of runs while they go, under
-  `~/.local/state/redline/` (`XDG_STATE_HOME` moves it). A run lives in the server's memory: nothing of it is
+  `~/.local/state/coduck/` (`XDG_STATE_HOME` moves it). A run lives in the server's memory: nothing of it is
   written to git, its folder is removed when it ends, and what the server remembers of finished runs (the last
   twenty, for the page to read) is gone when the server stops. The browser keeps the key, the authors whose code
   the reader agreed to run, and the reader's private results, none of which the server stores.
@@ -35,20 +35,20 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   value, tried again on a clash.
 - The server listens on 127.0.0.1 only. It runs code from a review in one case alone: a run that a person asked
   for in the page, where it starts DuckDB or a Python interpreter on what the page sent. Only for such a run does
-  redline itself reach the network, through `uv`, which may fetch a release or the packages of a run specification
+  CoDuck itself reach the network, through `uv`, which may fetch a release or the packages of a run specification
   while the run prepares; what the script then does on the network is the script's own business. To say what a
   block can run on, the server asks `uv` which Pythons are installed, offline, and systemd whether it can make a
   scope: neither runs anything of a review. Reading a review runs none of its code and fetches nothing, and
-  neither does any command. Only `redline push` pushes, and only review refs.
+  neither does any command. Only `coduck push` pushes, and only review refs.
 - A run has the permissions of the user the server runs as and is no sandbox against that user's own files. What
   must hold is narrower: only a program of the kinds rule 72 names can be started (an installed or built DuckDB,
   a released version by its number, the branch's `.venv`, a run specification), every request about runs carries
-  the key (`key` in the state folder, readable by the user alone, printed by `redline key`), a run stays within
+  the key (`key` in the state folder, readable by the user alone, printed by `coduck key`), a run stays within
   its limits, and a run can always be stopped, with every process of it.
 - The server side uses the Python standard library alone. The page is plain JavaScript with no build step; the
-  files in `src/redline/page/vendor/` are copied unchanged from their projects.
-- redline's settings are the git configuration keys `redline.webuser`, `redline.cliuser`, `redline.runseconds`
-  and `redline.runmemory`. It has no environment variables of its own.
+  files in `src/coduck/page/vendor/` are copied unchanged from their projects.
+- CoDuck's settings are the git configuration keys `coduck.webuser`, `coduck.cliuser`, `coduck.runseconds`
+  and `coduck.runmemory`. It has no environment variables of its own.
 - Every write records its side: the `role` of each event and the `Role` trailer of each review ref commit,
   `reviewer` for the server and for a message that a command posts for the reviewer with `-w`, and `agent` for
   every other write of a command; a migration writes for neither side and records none. A message posted for the
@@ -58,35 +58,35 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   is of a write from before sides were recorded: it is the reviewer's when its author is among the `reviewers` that
   the review's migration pinned.
 - A review's stored form has a format, the `format` of `review.json`. Any change to what a valid stored review is
-  makes a new format, with a step in `src/redline/migrations.py` and the schemas of the new format under
-  `src/redline/schema/<format>/`. Readers know the current format only and hold no fallback for an older one;
-  `redline migrate` brings older reviews to it.
+  makes a new format, with a step in `src/coduck/migrations.py` and the schemas of the new format under
+  `src/coduck/schema/<format>/`. Readers know the current format only and hold no fallback for an older one;
+  `coduck migrate` brings older reviews to it.
 
 ## Layout
 
-- `src/redline/git.py`: the only module that runs git.
-- `src/redline/review.py`: review refs, events, numbering, anchors and how they move, edits, notes, drafts, the
+- `src/coduck/git.py`: the only module that runs git.
+- `src/coduck/review.py`: review refs, events, numbering, anchors and how they move, edits, notes, drafts, the
   listing, the state of a review and what is new for the reviewer, bundle and push.
-- `src/redline/migrations.py`: one step per format, and what `redline migrate` runs.
-- `src/redline/schema/<format>/`: the JSON Schemas of `review.json`, of one event of a thread's log, of an
-  edit's record and, from format 3, of a note, for each format. redline itself validates nothing with them; the
+- `src/coduck/migrations.py`: one step per format, and what `coduck migrate` runs.
+- `src/coduck/schema/<format>/`: the JSON Schemas of `review.json`, of one event of a thread's log, of an
+  edit's record and, from format 3, of a note, for each format. CoDuck itself validates nothing with them; the
   tests do.
-- `src/redline/tasks.py`: the header of epic and task files, and `redline check`.
-- `src/redline/cli.py`: the command, also run as `python -m redline`.
-- `src/redline/server.py`: the HTTP server and its routes.
-- `src/redline/runs.py`: what a block can run on, the key, the limits, the folders of runs, and the runs
+- `src/coduck/tasks.py`: the header of epic and task files, and `coduck check`.
+- `src/coduck/cli.py`: the command, also run as `python -m coduck`.
+- `src/coduck/server.py`: the HTTP server and its routes.
+- `src/coduck/runs.py`: what a block can run on, the key, the limits, the folders of runs, and the runs
   themselves: SQL through DuckDB's command line program, Python through the driver.
-- `src/redline/driver.py`: the program that runs a Python script's parts inside the interpreter of the run. It
-  uses the standard library alone, is started as a file and is never imported by redline.
-- `src/redline/page/`: the page, plain JavaScript modules that the browser loads as they are, with no build step.
+- `src/coduck/driver.py`: the program that runs a Python script's parts inside the interpreter of the run. It
+  uses the standard library alone, is started as a file and is never imported by CoDuck.
+- `src/coduck/page/`: the page, plain JavaScript modules that the browser loads as they are, with no build step.
   `index.html` links the stylesheets and loads `app.js`, which imports the rest; each file names at its top what
   it takes from the others and what it offers them. `index.html` also names every module in a `modulepreload`
   link, so that the browser fetches them in one round: a new file gets a line there.
   - `core.js` holds logic without page state (diff rows, highlighting, Markdown and its links, headers and
-    checkboxes, aligned scrolling, copies of drawn diagrams) and offers it as one object, `Redline`, also
-    `window.Redline`. `blocks.js` holds runnable blocks and the `output v1` block, DuckDB's drawn table read into
-    cells and the comparison of outputs, reached through `Redline`. `tasks.js` holds what an epic and a task are
-    and the text each change on the Tasks tab writes, as `RedlineTasks`, also `window.RedlineTasks`.
+    checkboxes, aligned scrolling, copies of drawn diagrams) and offers it as one object, `CoDuck`, also
+    `window.CoDuck`. `blocks.js` holds runnable blocks and the `output v1` block, DuckDB's drawn table read into
+    cells and the comparison of outputs, reached through `CoDuck`. `tasks.js` holds what an epic and a task are
+    and the text each change on the Tasks tab writes, as `CoDuckTasks`, also `window.CoDuckTasks`.
   - The page itself: `state.js` (the state, icons, small helpers, requests, the toast), `list.js` (the review list
     and the reviews menu), `review.js` (reading and writing a review, the top bar and header, the Overview and
     notes, the dialogs, the redraw that keeps the reader's place), `files.js` (Files changed: cards, tree, diff,
@@ -100,14 +100,14 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
     happens after everything has loaded. A value that is built while a file loads (a top level `const` that reads
     another file's name) may read only files that loaded before it: today such values read `blocks.js`,
     `core.js` and `state.js` and nothing else. `core.js` and `blocks.js` import each other: `core.js` puts
-    `blocks.js`'s functions into `Redline` while it loads, which works because `app.js` is the one way in. Load
+    `blocks.js`'s functions into `CoDuck` while it loads, which works because `app.js` is the one way in. Load
     nothing of the page from another starting point, and add no such value that reads a file later in the order.
   - The stylesheets, joined in the order `index.html` links them, are one cascade: `style.css`, `files.css`,
     `threads.css`, `dialogs.css`, `list.css`, `tasks.css`, `runs.css`. A new stylesheet must be linked, and where
     it stands in that order decides which rule wins.
-- `src/redline/SKILL.md`: the skill for agents, shipped in the package.
+- `src/coduck/SKILL.md`: the skill for agents, shipped in the package.
 - `deploy/`: the user service, the install and upgrade steps, and the lines of the hourly backup.
-- `tests/oracle/`: the tests that state the behavior redline must have, one file per group of rules. `tests/`:
+- `tests/oracle/`: the tests that state the behavior CoDuck must have, one file per group of rules. `tests/`:
   tests of the implementation. `tests/gitfixtures.py` builds the temporary repos. `tests/taskcases.py` is the
   table of header and task cases.
 
@@ -119,7 +119,7 @@ stop and bring it to him with a recommendation.
 
 Docstrings cite rules by number, such as "Rule 5". The rules are in `plan.md`, which Evert keeps untracked in his
 checkout; when it is there, read the rule and the tests it names before you change the code under it. `plan.md`
-also holds the history of the design, and parts of it no longer hold: redline no longer merges, for one. Where it
+also holds the history of the design, and parts of it no longer hold: CoDuck no longer merges, for one. Where it
 differs from the code and the tests in `tests/oracle/`, the code and the tests hold, and the difference goes to
 Evert.
 
@@ -145,10 +145,10 @@ builds anything, and after every test nothing of a run may be left: no process, 
 After every test, every review ref the test left in a repo must be valid in the schemas of its format. A test that
 writes an invalid review on purpose opts out by name, in `INVALID_ON_PURPOSE` in `tests/conftest.py`.
 
-The tests run in a home and a state folder of their own. When you try redline by hand, do the same: set
+The tests run in a home and a state folder of their own. When you try CoDuck by hand, do the same: set
 `XDG_STATE_HOME` to a scratch folder, work in a scratch repo, and run the checkout's own command there by its full
-path, `<checkout>/.venv/bin/redline`, which `uv sync` makes; start the server with its `serve -p 0`. A bare
-`redline` is the installed release, not this checkout, and so is the live server on port 8090. Without the scratch
+path, `<checkout>/.venv/bin/coduck`, which `uv sync` makes; start the server with its `serve -p 0`. A bare
+`coduck` is the installed release, not this checkout, and so is the live server on port 8090. Without the scratch
 state folder, a command registers its repo with the live server's list.
 
 ## Rules on text and form
@@ -156,7 +156,7 @@ state folder, a command registers its repo with the live server's list.
 Tests enforce these, except where a line says otherwise.
 
 - **No double hyphen** anywhere in `src/` and `tests/`, in code, comments, CSS, JavaScript or text. The exceptions:
-  string literals that are no docstrings in `src/redline/git.py` and `tests/gitfixtures.py`, which hold the
+  string literals that are no docstrings in `src/coduck/git.py` and `tests/gitfixtures.py`, which hold the
   arguments passed to git; the two lines of three hyphens around the front matter of `SKILL.md`; and the vendored
   libraries. In `deploy/`, another tool's long option may stand in a command line inside a fenced block, or in a
   line of a shell file that is no comment, when the paragraph just above the block, or the comment just above the
@@ -164,7 +164,7 @@ Tests enforce these, except where a line says otherwise.
 - **`README.md` and this file** are read by no test: hold them to the same rule by hand. Write Markdown lists where
   a table would need a row of hyphens, and describe a header's lines of three hyphens in words.
 - **The command has no long options.** Options are single letters or plain words, and help is `-h` only.
-- **The page's test hooks** are `data-rl` attributes. Keep them when you change the page, and give a new control
+- **The page's test hooks** are `data-cd` attributes. Keep them when you change the page, and give a new control
   one.
 - **Headers and tasks are read twice**, by `tasks.py` for the command and by `core.js` and `tasks.js` for the
   page, and both are tested on the table in `tests/taskcases.py`. Change the two readers together, with a case in
@@ -175,8 +175,8 @@ Tests enforce these, except where a line says otherwise.
 - Every git call goes through `git.py`, which runs git with hooks and replacement objects off and a pinned diff
   format, so that a repo's own configuration cannot change what a review reads or writes. Do not call git from
   another module.
-- A command writes under the name its `-n` gives, or else under `redline.cliuser`, and the server as
-  `redline.webuser`; with `-w`, `reply` and `comment` write as `redline.webuser` through the command's name. News
+- A command writes under the name its `-n` gives, or else under `coduck.cliuser`, and the server as
+  `coduck.webuser`; with `-w`, `reply` and `comment` write as `coduck.webuser` through the command's name. News
   for a waiting caller is every commit on the review ref by another name, a commit's name being its `Through`
   trailer when it has one beside `Role: reviewer` and its author otherwise, plus a Done by anyone, and never a
   migration or a note. The state of a review and what is new for the reviewer come from the side each write recorded
@@ -202,20 +202,20 @@ Tests enforce these, except where a line says otherwise.
 - The form of a runnable block and of an output block is read by the page alone (`blocks.js`), on the table of cases
   in `tests/outputcases.py`; the server never reads Markdown for it. It returns the fields of an output's header
   and the text, and the page writes the block. Change the form with a case in the table.
-- An output stands alone and proves nothing: redline never marks one as stale or as verified, and anyone may write
+- An output stands alone and proves nothing: CoDuck never marks one as stale or as verified, and anyone may write
   one by hand. Do not add a check that ties an output to its code.
 - A run is stopped by its process group and its scope, asked first and killed after a grace period. Never wait on
   a process, a pipe or `systemctl` without a bound, and never let the end of a run skip its bookkeeping: a run
   that reads as going for good holds one of the two places.
-- Never configure a fetch that writes into `refs/redline/` in a clone that opens reviews: with pruning on it
+- Never configure a fetch that writes into `refs/coduck/` in a clone that opens reviews: with pruning on it
   deletes every review the remote lacks.
 
 ## Releasing
 
 The live server runs a release installed from a tag, never this checkout. A release sets `version` in
-`pyproject.toml`, tags that commit with a message (`git tag -m "redline 0.15.0" v0.15.0`; tags are signed, and a tag
-without a message fails), stops the service, installs from the tag, runs `redline migrate`, starts the service, and
-refreshes the copy of the skill that agents read with `redline skill`. The service is stopped first so that no
+`pyproject.toml`, tags that commit with a message (`git tag -m "coduck 0.15.0" v0.15.0`; tags are signed, and a tag
+without a message fails), stops the service, installs from the tag, runs `coduck migrate`, starts the service, and
+refreshes the copy of the skill that agents read with `coduck skill`. The service is stopped first so that no
 server of the older version writes into a review of the new format. The steps are in `deploy/install.md`; update the
 version numbers in its examples and in the quickstart of `README.md`. Committing, tagging, pushing and installing
 each need Evert's word.

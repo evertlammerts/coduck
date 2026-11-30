@@ -1,7 +1,7 @@
 """Rules 70, 74, 75, 76 and 79: a script of one or more parts is run on what was asked for, watched and stopped; it
 runs in a folder of its own under the state folder that is gone afterwards, with a small environment and within
 limits; SQL goes through DuckDB's command line program as one input with a line between parts, Python through a
-driver that ships with redline; the configuration is measured in the run; and every request about runs carries the
+driver that ships with CoDuck; the configuration is measured in the run; and every request about runs carries the
 key."""
 
 import fcntl
@@ -56,12 +56,12 @@ GIB = 1024**3
 
 
 @pytest.fixture
-def running(repo, redline, start_server, note, isolated, tmp_path):
+def running(repo, coduck, start_server, note, isolated, tmp_path):
     """Opens the review of the branch, puts a stand-in DuckDB 1.5.6 in the home folder and a virtual environment in
     the branch's worktree, and starts servers that can run code with the environment overrides given."""
     standin_duckdb(isolated.home / ".duckdb" / "cli" / "1.5.6" / "duckdb")
     make_venv(repo.worktree / ".venv")
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
 
     def start(**overrides):
         return start_server(run_environment(tmp_path, **overrides))
@@ -243,10 +243,10 @@ def test_a_third_run_is_refused(repo, running, tmp_path):
     assert texts(finished(server, going[1])) == ["2\n"]
 
 
-def test_the_runs_that_go_for_a_review_are_listed(repo, redline, running, note, tmp_path):
+def test_the_runs_that_go_for_a_review_are_listed(repo, coduck, running, note, tmp_path):
     other = g.branch_worktree(repo, "other", {"other.txt": "other\n"}, "Add other")
-    redline.ok(other, "open", note("# Add other\n"))
-    server = running(settings={"redline.runseconds": "30", "redline.runmemory": "2G"})
+    coduck.ok(other, "open", note("# Add other\n"))
+    server = running(settings={"coduck.runseconds": "30", "coduck.runmemory": "2G"})
     flag = tmp_path / "go"
     listing = f"/api/reviews/{repo.name}/1/runs"
     sql = started(server, repo, "sql", [f"wait for {flag}"], INSTALLED, file="waits.sql")
@@ -255,7 +255,7 @@ def test_the_runs_that_go_for_a_review_are_listed(repo, redline, running, note, 
 
     listed = server.get(listing, headers=keyed())
     beside = server.get(f"/api/reviews/{repo.name}/2/runs", headers=keyed())
-    refused = [server.get(listing), server.get(listing, headers={"X-Redline-Key": "0" * 64}), server.get(f"/api/reviews/{repo.name}/9/runs", headers=keyed())]
+    refused = [server.get(listing), server.get(listing, headers={"X-Coduck-Key": "0" * 64}), server.get(f"/api/reviews/{repo.name}/9/runs", headers=keyed())]
     flag.touch()
     finished(server, sql)
     finished(server, elsewhere)
@@ -370,7 +370,7 @@ def test_a_script_runs_in_a_folder_that_is_gone_afterwards(repo, running):
 
 
 def test_the_time_limit_stops_a_script(repo, running, tmp_path):
-    server = running(settings={"redline.runseconds": "2"})
+    server = running(settings={"coduck.runseconds": "2"})
     pid = tmp_path / "child.pid"
     begun = time.monotonic()
 
@@ -387,11 +387,11 @@ def test_the_time_limit_stops_a_script(repo, running, tmp_path):
         assert run["limits"]["seconds"] == 2
     assert gone(pid_in(pid))
 
-    wrong = [running(settings={"redline.runseconds": "soon"}), running(settings={"redline.runmemory": "lots"})]
+    wrong = [running(settings={"coduck.runseconds": "soon"}), running(settings={"coduck.runmemory": "lots"})]
     refused = [start_run(s, repo, "sql", ["echo x"], INSTALLED) for s in wrong]
 
     assert [r.status for r in refused] == [409, 409]
-    assert "redline.runseconds" in refused[0].json["error"] and "redline.runmemory" in refused[1].json["error"]
+    assert "coduck.runseconds" in refused[0].json["error"] and "coduck.runmemory" in refused[1].json["error"]
 
 
 def test_the_memory_setting_takes_bytes_and_units_in_either_case(repo, running):
@@ -400,7 +400,7 @@ def test_the_memory_setting_takes_bytes_and_units_in_either_case(repo, running):
     refused = ["0", "0G", "4GiB", "1 G", "G", "1234567890123"]
 
     def limits(value: str):
-        g.git(repo.worktree, "config", "redline.runmemory", value)
+        g.git(repo.worktree, "config", "coduck.runmemory", value)
         return server.get(f"/api/reviews/{repo.name}/1/runs", headers=keyed()).json["limits"]
 
     assert [limits(value)["memory"] for value in taken] == taken
@@ -455,8 +455,8 @@ def test_a_real_duckdb_prints_for_people_whatever_the_server_sees(repo, running,
     assert "agent" not in first + second
 
 
-def test_leftover_folders_are_swept_at_start(repo, redline, start_server, note, tmp_path):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_leftover_folders_are_swept_at_start(repo, coduck, start_server, note, tmp_path):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     root = runs_root()
     root.mkdir(parents=True, mode=0o700)
     dead, live, unlocked = root / "server-1-dead", root / "server-2-live", root / "server-3-unlocked"
@@ -515,7 +515,7 @@ def test_a_run_needs_the_key(repo, running, isolated):
     server = running()
     url = f"/api/reviews/{repo.name}/1/runs"
     body = {"kind": "sql", "file": None, "parts": ["echo keyed"], "on": INSTALLED}
-    wrongs = [None, {"X-Redline-Key": "0" * 64}, {"X-Redline-Key": keyed()["X-Redline-Key"][:-1]}, {"X-Redline-Key": ""}]
+    wrongs = [None, {"X-Coduck-Key": "0" * 64}, {"X-Coduck-Key": keyed()["X-Coduck-Key"][:-1]}, {"X-Coduck-Key": ""}]
 
     starting = [server.post(url, body, headers=wrong) for wrong in wrongs]
     run = started(server, repo, "sql", ["echo keyed"], INSTALLED)
@@ -526,25 +526,25 @@ def test_a_run_needs_the_key(repo, running, isolated):
 
     for answer in starting + reading + stopping:
         assert answer.status == 403, answer.body
-        assert "X-Redline-Key" in answer.json["error"] and "redline key" in answer.json["error"]
+        assert "X-Coduck-Key" in answer.json["error"] and "coduck key" in answer.json["error"]
     assert (texts(found), found["outcome"]) == (["keyed\n"], "finished")
     assert [s["argv"] for s in starts(program(isolated)) if s["argv"] != ["-help"]] == [["-no-agent"]]
     assert listed.status == 200
 
 
-def test_the_key_is_the_users_alone(repo, redline, start_server, note, tmp_path):
+def test_the_key_is_the_users_alone(repo, coduck, start_server, note, tmp_path):
     standin_duckdb(Path(os.environ["HOME"]) / ".duckdb" / "cli" / "1.5.6" / "duckdb")
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    before = redline(tmp_path, "key")
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    before = coduck(tmp_path, "key")
     server = start_server(run_environment(tmp_path))
     path = state() / "key"
     made = path.lstat()
     key = path.read_text()
-    printed = redline(tmp_path, "key")
+    printed = coduck(tmp_path, "key")
     server.restart()
 
     assert (before.status, before.out) == (1, "")
-    assert "redline serve" in before.err
+    assert "coduck serve" in before.err
     assert stat.S_ISREG(made.st_mode) and stat.S_IMODE(made.st_mode) == 0o600 and made.st_uid == os.getuid()
     assert re.fullmatch(r"[0-9a-f]{64}\n", key)
     assert (printed.status, printed.out) == (0, key)
@@ -552,14 +552,14 @@ def test_the_key_is_the_users_alone(repo, redline, start_server, note, tmp_path)
 
     path.chmod(0o640)
     server.restart()
-    readable = (runtimes(server, repo)["off"], start_run(server, repo, "sql", ["echo x"], INSTALLED), redline(tmp_path, "key"))
+    readable = (runtimes(server, repo)["off"], start_run(server, repo, "sql", ["echo x"], INSTALLED), coduck(tmp_path, "key"))
     elsewhere = tmp_path / "elsewhere-key"
     elsewhere.write_text(key)
     elsewhere.chmod(0o600)
     path.unlink()
     path.symlink_to(elsewhere)
     server.restart()
-    linked = (runtimes(server, repo)["off"], start_run(server, repo, "sql", ["echo x"], INSTALLED), redline(tmp_path, "key"))
+    linked = (runtimes(server, repo)["off"], start_run(server, repo, "sql", ["echo x"], INSTALLED), coduck(tmp_path, "key"))
 
     for off, refused, command in (readable, linked):
         assert off is not None and str(path) in off
@@ -575,10 +575,10 @@ def test_a_server_without_its_key_refuses_every_request_about_runs_as_off(repo, 
     (state() / "key").chmod(0o640)
     server.restart()
     listing = f"/api/reviews/{repo.name}/1/runs"
-    some_key = {"X-Redline-Key": "0" * 64}
+    some_key = {"X-Coduck-Key": "0" * 64}
 
     asked = [server.get(listing, headers=some_key), server.get("/api/runs/0123456789abcdef", headers=some_key), server.delete("/api/runs/0123456789abcdef", headers=some_key)]
-    unkeyed = [server.get(listing), server.get(listing, headers={"X-Redline-Key": "not a key"})]
+    unkeyed = [server.get(listing), server.get(listing, headers={"X-Coduck-Key": "not a key"})]
 
     assert [r.status for r in asked] == [409, 409, 409]
     assert all(r.json["error"].startswith("runs are off: ") for r in asked)
@@ -619,7 +619,7 @@ def test_sql_parts_are_told_apart_and_a_swallowed_line_is_said(repo, running, is
 
 
 @pytest.mark.parametrize("version", REAL_VERSIONS)
-def test_only_a_whole_line_redline_printed_tells_parts_apart(repo, running, isolated, version):
+def test_only_a_whole_line_coduck_printed_tells_parts_apart(repo, running, isolated, version):
     on = installed_real(isolated, version)
     server = running()
 
@@ -668,7 +668,7 @@ def test_measuring_never_shows_as_a_parts_output(repo, running, isolated, tmp_pa
     once = ran(server, repo, "sql", [f"{SMALL_SQL}\n.once elsewhere.txt\nselect 1 as a;", "select 2 as b;"], on)
 
     for run in (redirected, once):
-        assert not any("redline" in text for text in texts(run)), texts(run)
+        assert not any("coduck" in text for text in texts(run)), texts(run)
         assert all(h["duckdb"] == f"{version} ({REAL_VERSIONS[version]})" for h in headers(run))
     assert "-version" not in calls.read_text().split(), "the run measured in its own process, not by asking the program afterwards"
     assert box_holds(texts(redirected)[0], "a", "1")
@@ -737,7 +737,7 @@ def test_a_failure_while_measuring_is_the_runs_error(repo, running):
 
 
 def test_a_run_stopped_after_its_last_part_says_why(repo, running):
-    server = running(settings={"redline.runseconds": "2"})
+    server = running(settings={"coduck.runseconds": "2"})
 
     found = ran(server, repo, "python", ["import threading, time\nthreading.Thread(target=time.sleep, args=(300,)).start()\nprint('done')"], VENV)
 
@@ -939,7 +939,7 @@ def test_questions_before_a_run_are_stopped_by_cancel(repo, running, isolated, t
 
 
 def test_a_script_that_closes_its_outputs_is_still_stopped(repo, running):
-    server = running(settings={"redline.runseconds": "2"})
+    server = running(settings={"coduck.runseconds": "2"})
 
     timed = [
         ran(server, repo, "sql", ["echo start\nclose outputs", "echo later"], INSTALLED, timeout=40),
@@ -993,7 +993,7 @@ def test_the_disk_limit_stops_a_script(repo, running):
 
 def test_a_scope_holds_the_memory_limit_and_every_process(repo, running, isolated, tmp_path):
     scopes = user_scopes()
-    server = running(settings={"redline.runmemory": "200M"}, **scopes)
+    server = running(settings={"coduck.runmemory": "200M"}, **scopes)
     pid = tmp_path / "escaped.pid"
 
     big = ran(server, repo, "python", ["print('before')\nheld = bytearray(1024 * 1024 * 1024)\nprint('after')", "print('later')"], VENV)
@@ -1030,13 +1030,13 @@ def test_a_process_that_ignores_the_end_does_not_keep_a_run(repo, running, tmp_p
     assert list(own.iterdir()) == []
 
 
-def test_a_key_that_is_a_pipe_hangs_nothing(repo, redline, start_server, note, tmp_path):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_a_key_that_is_a_pipe_hangs_nothing(repo, coduck, start_server, note, tmp_path):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     state().mkdir(parents=True, exist_ok=True)
     os.mkfifo(state() / "key", 0o600)
 
     server = start_server(run_environment(tmp_path))
-    printed = redline(tmp_path, "key", timeout=10)
+    printed = coduck(tmp_path, "key", timeout=10)
     off = runtimes(server, repo)["off"]
 
     assert off is not None and f"{state() / 'key'} is no file" in off
@@ -1055,12 +1055,12 @@ def test_the_key_is_checked_first(repo, running, tmp_path):
     def asked(headers: dict | None) -> list:
         return [server.post(url, body, headers=headers), server.get(run, headers=headers), server.delete(run, headers=headers)]
 
-    without, wrong, right = asked(None), asked({"X-Redline-Key": "0" * 64}), asked(keyed())
+    without, wrong, right = asked(None), asked({"X-Coduck-Key": "0" * 64}), asked(keyed())
     off = runtimes(server, repo)["off"]
 
     assert off is not None
     assert [a.status for a in without + wrong] == [403] * 6
-    assert all("redline key" in a.json["error"] for a in without + wrong)
+    assert all("coduck key" in a.json["error"] for a in without + wrong)
     assert [(a.status, a.json["error"]) for a in right] == [(409, off)] * 3
 
 

@@ -7,42 +7,45 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DOUBLE = "-" * 2
-GIT_ARGUMENT_FILES = {ROOT / "src" / "redline" / "git.py", ROOT / "tests" / "gitfixtures.py"}
-VENDORED = ROOT / "src" / "redline" / "page" / "vendor"
-SKILL = ROOT / "src" / "redline" / "SKILL.md"
+GIT_ARGUMENT_FILES = {ROOT / "src" / "coduck" / "git.py", ROOT / "tests" / "gitfixtures.py"}
+VENDORED = ROOT / "src" / "coduck" / "page" / "vendor"
+SKILL = ROOT / "src" / "coduck" / "SKILL.md"
 FENCE = "-" * 3
 LAYOUT = [
-    "src/redline/git.py",
-    "src/redline/review.py",
-    "src/redline/cli.py",
-    "src/redline/server.py",
-    "src/redline/page/index.html",
-    "src/redline/page/app.js",
-    "src/redline/page/style.css",
-    "src/redline/page/core.js",
-    "src/redline/SKILL.md",
-    "src/redline/tasks.py",
-    "src/redline/page/tasks.js",
-    "src/redline/page/blocks.js",
-    "src/redline/page/state.js",
-    "src/redline/page/list.js",
-    "src/redline/page/review.js",
-    "src/redline/page/files.js",
-    "src/redline/page/threads.js",
-    "src/redline/page/edits.js",
-    "src/redline/page/tasktab.js",
-    "src/redline/page/runs.js",
-    "src/redline/page/picker.js",
-    "src/redline/page/actions.js",
-    "src/redline/page/files.css",
-    "src/redline/page/threads.css",
-    "src/redline/page/dialogs.css",
-    "src/redline/page/list.css",
-    "src/redline/page/tasks.css",
-    "src/redline/page/runs.css",
+    "src/coduck/git.py",
+    "src/coduck/review.py",
+    "src/coduck/cli.py",
+    "src/coduck/server.py",
+    "src/coduck/page/index.html",
+    "src/coduck/page/app.js",
+    "src/coduck/page/style.css",
+    "src/coduck/page/core.js",
+    "src/coduck/SKILL.md",
+    "src/coduck/tasks.py",
+    "src/coduck/page/tasks.js",
+    "src/coduck/page/blocks.js",
+    "src/coduck/page/state.js",
+    "src/coduck/page/list.js",
+    "src/coduck/page/review.js",
+    "src/coduck/page/files.js",
+    "src/coduck/page/threads.js",
+    "src/coduck/page/edits.js",
+    "src/coduck/page/tasktab.js",
+    "src/coduck/page/runs.js",
+    "src/coduck/page/picker.js",
+    "src/coduck/page/actions.js",
+    "src/coduck/page/files.css",
+    "src/coduck/page/threads.css",
+    "src/coduck/page/dialogs.css",
+    "src/coduck/page/list.css",
+    "src/coduck/page/tasks.css",
+    "src/coduck/page/runs.css",
 ]
 COMMANDS = ["open", "base", "describe", "project", "show", "reply", "resolve", "reopen", "comment", "pull", "wait", "ready", "note", "done", "list", "serve", "bundle", "push", "register", "skill", "check", "version", "migrate", "key"]
 SKIPPED_DIRS = {"__pycache__", ".pytest_cache"}
+OLD_NAME = "red" + "line"
+OLD_NAMES = (OLD_NAME, OLD_NAME.capitalize(), OLD_NAME.upper())
+FORMATS_UNDER_THE_OLD_NAME = [ROOT / "src" / "coduck" / "schema" / str(number) for number in range(1, 6)]
 STRING_TOKENS = {tokenize.STRING, tokenize.FSTRING_MIDDLE}
 
 
@@ -115,10 +118,10 @@ def test_no_double_hyphens_outside_git_arguments():
     assert found == []
 
 
-def test_command_has_no_long_options(redline, tmp_path):
-    top = redline(tmp_path, "-h")
-    per_command = {name: redline(tmp_path, name, "-h") for name in COMMANDS}
-    long_help = redline(tmp_path, DOUBLE + "help")
+def test_command_has_no_long_options(coduck, tmp_path):
+    top = coduck(tmp_path, "-h")
+    per_command = {name: coduck(tmp_path, name, "-h") for name in COMMANDS}
+    long_help = coduck(tmp_path, DOUBLE + "help")
 
     assert top.status == 0, top.err
     assert [name for name in COMMANDS if name not in top.out] == []
@@ -126,3 +129,22 @@ def test_command_has_no_long_options(redline, tmp_path):
     assert {name: r.status for name, r in per_command.items() if r.status != 0} == {}
     assert [name for name, r in per_command.items() if DOUBLE in r.out + r.err] == []
     assert long_help.status == 2
+
+
+def test_old_name_stays_only_where_it_is_history():
+    """CoDuck was named otherwise until format 5. That name stays in the schemas of the formats written under it,
+    which describe what those versions wrote, and nowhere else: not in a path, and not in a line of the source, the
+    tests, the documentation or the deployment files."""
+    beside = [ROOT / "README.md", ROOT / "AGENTS.md", ROOT / "pyproject.toml", *sorted(path for path in (ROOT / "deploy").rglob("*") if path.is_file())]
+    files = [path for path in [*checked_files(), *beside] if not any(path.is_relative_to(kept) for kept in FORMATS_UNDER_THE_OLD_NAME)]
+
+    def lines(path: Path) -> list[str]:
+        try:
+            return path.read_text().splitlines()
+        except UnicodeDecodeError:
+            return []
+
+    named = [str(path.relative_to(ROOT)) for path in files if any(name in str(path.relative_to(ROOT)) for name in OLD_NAMES)]
+    found = [f"{path.relative_to(ROOT)}:{n}" for path in files for n, line in enumerate(lines(path), start=1) if any(name in line for name in OLD_NAMES)]
+
+    assert (named, found) == ([], [])

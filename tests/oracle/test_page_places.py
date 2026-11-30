@@ -1,4 +1,4 @@
-"""Rule 49: the page shows an outdated thread inline where the diff put its lines, driven through the data-rl hooks."""
+"""Rule 49: the page shows an outdated thread inline where the diff put its lines, driven through the data-cd hooks."""
 
 import pytest
 from playwright.sync_api import expect, sync_playwright
@@ -15,7 +15,7 @@ SUGGESTED = "Run the command in a fresh worktree. Read what it prints."
 # The new side line of the diff row an item follows, or None when it follows none.
 ROW_ABOVE = """(el) => {
   const item = el.closest("tr.item");
-  const cell = item && item.previousElementSibling.querySelector("[data-rl=line][data-side=new]");
+  const cell = item && item.previousElementSibling.querySelector("[data-cd=line][data-side=new]");
   return cell ? Number(cell.dataset.line) : null;
 }"""
 
@@ -28,8 +28,8 @@ BLOCK_ABOVE = """(el) => {
 
 
 @pytest.fixture
-def page(repo, redline, note):
-    redline.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def page(repo, coduck, note):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     with sync_playwright() as p:
         browser = p.chromium.launch()
         try:
@@ -63,15 +63,15 @@ def three_threads(repo, server) -> dict[str, str]:
 def show(page, server, repo, view: str):
     """The card of doc.md in the view, and the element that holds its diff rows or its rendered text."""
     page.goto(server.url(f"/r/{repo.name}/1"))
-    page.locator("[data-rl=tab][data-tab=files]").click()
-    section = page.locator('[data-rl=file][data-path="doc.md"]')
+    page.locator("[data-cd=tab][data-tab=files]").click()
+    section = page.locator('[data-cd=file][data-path="doc.md"]')
     if view == "side by side":
-        section.locator("[data-rl=layout][data-layout=sbs]").click()
+        section.locator("[data-cd=layout][data-layout=sbs]").click()
     if view == "full file":
-        section.locator("[data-rl=extent][data-extent=full]").click()
+        section.locator("[data-cd=extent][data-extent=full]").click()
     if view in ("rendered", "split"):
-        section.locator(f"[data-rl=view][data-view={view}]").click()
-    return section, section.locator("[data-rl=split-source]") if view == "split" else section
+        section.locator(f"[data-cd=view][data-view={view}]").click()
+    return section, section.locator("[data-cd=split-source]") if view == "split" else section
 
 
 @pytest.mark.parametrize("view", ["unified", "side by side", "full file", "rendered", "split"])
@@ -80,42 +80,42 @@ def test_page_shows_an_outdated_thread_at_its_place(repo, server, page, view):
 
     section, threads_in = show(page, server, repo, view)
 
-    thread = {name: threads_in.locator(f'[data-rl=thread][data-thread="{tid}"]') for name, tid in threads.items()}
+    thread = {name: threads_in.locator(f'[data-cd=thread][data-thread="{tid}"]') for name, tid in threads.items()}
     expect(thread["placed"]).to_have_attribute("data-outdated", "true")
     expect(thread["placed"]).to_contain_text("Outdated")
-    expect(thread["placed"].locator("[data-rl=thread-lines]")).to_have_text("Lines 18 to 19")
-    expect(thread["unplaced"].locator("[data-rl=thread-lines]")).to_have_text("Old line 16")
+    expect(thread["placed"].locator("[data-cd=thread-lines]")).to_have_text("Lines 18 to 19")
+    expect(thread["unplaced"].locator("[data-cd=thread-lines]")).to_have_text("Old line 16")
     expect(thread["placed"]).to_contain_text("Which worktree?")
-    expect(thread["placed"].locator("[data-rl=written-on]")).to_contain_text(WRITTEN_ON)
+    expect(thread["placed"].locator("[data-cd=written-on]")).to_contain_text(WRITTEN_ON)
     expect(thread["placed"]).to_contain_text(SUGGESTED)
-    expect(thread["placed"].locator("[data-rl=apply]")).to_have_count(0)
+    expect(thread["placed"].locator("[data-cd=apply]")).to_have_count(0)
     expect(thread["current"]).not_to_have_attribute("data-outdated", "true")
-    on_top = threads_in.locator("[data-rl=changed-since]")
-    expect(on_top.locator("[data-rl=thread]")).to_have_count(1)
-    expect(on_top.locator(f'[data-rl=thread][data-thread="{threads["unplaced"]}"]')).to_have_count(1)
-    expect(thread["unplaced"].locator("[data-rl=written-on]")).to_contain_text(REMOVED)
+    on_top = threads_in.locator("[data-cd=changed-since]")
+    expect(on_top.locator("[data-cd=thread]")).to_have_count(1)
+    expect(on_top.locator(f'[data-cd=thread][data-thread="{threads["unplaced"]}"]')).to_have_count(1)
+    expect(thread["unplaced"].locator("[data-cd=written-on]")).to_contain_text(REMOVED)
     if view == "rendered":
         assert (thread["placed"].evaluate(BLOCK_ABOVE), thread["current"].evaluate(BLOCK_ABOVE)) == ([18, 20], [24, 25])
     else:
         assert (thread["placed"].evaluate(ROW_ABOVE), thread["current"].evaluate(ROW_ABOVE)) == (19, 25)
     if view == "split":
-        expect(section.locator(f'[data-rl=split-badge][data-items*="{threads["placed"]}"]')).to_have_count(1)
+        expect(section.locator(f'[data-cd=split-badge][data-items*="{threads["placed"]}"]')).to_have_count(1)
 
 
-def test_page_shows_an_outdated_description_thread_at_its_place(repo, redline, server, note, page):
-    written_on = g.commit_of(repo.root, "refs/redline/1")
+def test_page_shows_an_outdated_description_thread_at_its_place(repo, coduck, server, note, page):
+    written_on = g.commit_of(repo.root, "refs/coduck/1")
     line = g.line_number(g.DESCRIPTION, "The notes gain a fourth item.")
     tid = server.new_thread(repo.name, 1, path=None, side="new", lines=(line, line), commit=written_on, body="Say which item.")
     changed = g.DESCRIPTION.replace(f"# {g.TITLE}\n", f"# {g.TITLE}\n\nA first paragraph.\n").replace("a fourth item.", "a fifth item.")
-    redline.ok(repo.worktree, "describe", note(changed))
+    coduck.ok(repo.worktree, "describe", note(changed))
 
     page.goto(server.url(f"/r/{repo.name}/1"))
 
-    thread = page.locator(f'[data-rl=thread][data-thread="{tid}"]')
+    thread = page.locator(f'[data-cd=thread][data-thread="{tid}"]')
     expect(thread).to_have_attribute("data-outdated", "true")
-    expect(thread.locator("[data-rl=written-on]")).to_contain_text("The notes gain a fourth item.")
-    expect(thread.locator("[data-rl=thread-lines]")).to_have_text(f"Line {line + 2}")
-    expect(page.locator("[data-rl=changed-since]")).to_have_count(0)
+    expect(thread.locator("[data-cd=written-on]")).to_contain_text("The notes gain a fourth item.")
+    expect(thread.locator("[data-cd=thread-lines]")).to_have_text(f"Line {line + 2}")
+    expect(page.locator("[data-cd=changed-since]")).to_have_count(0)
     assert thread.evaluate(BLOCK_ABOVE) == [line + 2, line + 2]
 
 
@@ -133,13 +133,13 @@ def test_page_opens_the_fold_that_holds_a_place_as_it_opens_one_that_holds_a_cur
     assert server.thread(repo.name, 1, placed)["place"] == {"startLine": 10, "endLine": 10}
 
     page.goto(server.url(f"/r/{repo.name}/1"))
-    page.locator("[data-rl=tab][data-tab=files]").click()
+    page.locator("[data-cd=tab][data-tab=files]").click()
 
-    section = page.locator('[data-rl=file][data-path="long.txt"]')
-    thread = {name: section.locator(f'[data-rl=thread][data-thread="{tid}"]') for name, tid in (("placed", placed), ("current", current))}
+    section = page.locator('[data-cd=file][data-path="long.txt"]')
+    thread = {name: section.locator(f'[data-cd=thread][data-thread="{tid}"]') for name, tid in (("placed", placed), ("current", current))}
     expect(thread["placed"]).to_have_attribute("data-outdated", "true")
-    expect(section.locator("[data-rl=changed-since]")).to_have_count(0)
-    expect(section.locator("[data-rl=not-shown]")).to_have_count(0)
+    expect(section.locator("[data-cd=changed-since]")).to_have_count(0)
+    expect(section.locator("[data-cd=not-shown]")).to_have_count(0)
     assert (thread["placed"].evaluate(ROW_ABOVE), thread["current"].evaluate(ROW_ABOVE)) == (10, 40)
 
 
@@ -152,10 +152,10 @@ def test_page_lists_a_placed_thread_in_the_card_of_a_file_without_changed_lines(
     assert [server.thread(repo.name, 1, tid)["place"] for tid in (on_mean, on_delta)] == [{"startLine": 9, "endLine": 9}, {"startLine": 3, "endLine": 3}]
 
     page.goto(server.url(f"/r/{repo.name}/1"))
-    page.locator("[data-rl=tab][data-tab=files]").click()
+    page.locator("[data-cd=tab][data-tab=files]").click()
 
-    calc = page.locator('[data-rl=file][data-path="calc.py"]')
+    calc = page.locator('[data-cd=file][data-path="calc.py"]')
     expect(calc).to_contain_text("No lines changed.")
-    expect(calc.locator(f'[data-rl=file-threads] [data-rl=thread][data-thread="{on_mean}"]')).to_have_count(1)
-    expect(page.locator('[data-rl=file][data-path="notes.txt"]')).to_have_count(0)
-    expect(page.locator(f'.card.stray [data-rl=thread][data-thread="{on_delta}"]')).to_have_count(1)
+    expect(calc.locator(f'[data-cd=file-threads] [data-cd=thread][data-thread="{on_mean}"]')).to_have_count(1)
+    expect(page.locator('[data-cd=file][data-path="notes.txt"]')).to_have_count(0)
+    expect(page.locator(f'.card.stray [data-cd=thread][data-thread="{on_delta}"]')).to_have_count(1)

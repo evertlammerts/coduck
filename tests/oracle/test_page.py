@@ -204,3 +204,19 @@ def test_page_shows_the_description_files_and_diffs(repo, coduck, server, note, 
     expect(file_section(page, "notes.txt")).to_contain_text("delta")
     doc.locator("[data-cd=view][data-view=rendered]").click()
     expect(doc.locator("h2", has_text="Troubleshooting")).to_have_count(1)
+
+
+def test_the_page_carries_the_mark_beside_its_name_and_as_its_icon(repo, coduck, server, note, page):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+
+    page.goto(server.url(f"/r/{repo.name}/1"))
+
+    brand = page.locator("a.brand")
+    expect(brand).to_have_text("CoDuck")
+    colours = brand.locator("[data-cd=mark]").evaluate("(mark) => [...mark.children].map((shape) => (shape.getAttribute('fill') === 'none' ? shape.getAttribute('stroke') : shape.getAttribute('fill')))")
+    assert colours == ["#1f2328", "#1f2328", "#e8590c"]
+    icon = page.locator("link[rel=icon]")
+    assert (icon.get_attribute("href"), icon.get_attribute("type")) == ("/static/favicon.svg", "image/svg+xml")
+    served = server.get("/static/favicon.svg")
+    assert (served.status, served.headers["Content-Type"]) == (200, "image/svg+xml")
+    assert served.body.startswith(b"<svg ") and b'fill="#e8590c"' in served.body

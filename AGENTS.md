@@ -87,7 +87,9 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
 - `src/coduck/page/`: the page, plain JavaScript modules that the browser loads as they are, with no build step.
   `index.html` links the stylesheets and loads `app.js`, which imports the rest; each file names at its top what
   it takes from the others and what it offers them. `index.html` also names every module in a `modulepreload`
-  link, so that the browser fetches them in one round: a new file gets a line there.
+  link, so that the browser fetches them in one round: a new file gets a line there. The mark, a C around a
+  ring with an orange bill, is drawn twice: in `state.js` for the header, in the page's text colour with no box,
+  and in `favicon.svg` for the browser's tab, white on a dark tile.
   - `core.js` holds logic without page state (diff rows, highlighting, Markdown and its links, headers and
     checkboxes, aligned scrolling, copies of drawn diagrams) and offers it as one object, `CoDuck`, also
     `window.CoDuck`. `blocks.js` holds runnable blocks and the `output v1` block, DuckDB's drawn table read into

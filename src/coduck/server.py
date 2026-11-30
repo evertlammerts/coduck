@@ -19,7 +19,7 @@ HOSTS = ("localhost", "127.0.0.1")
 MAX_BODY = 64 * 1024 * 1024
 IDLE_SECONDS = 30
 COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
-TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
+TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml"}
 
 
 class Failure(Exception):

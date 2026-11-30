@@ -136,7 +136,7 @@ const I = {
   play: svg('<path d="M5 3.5v9l7-4.5z" fill="currentColor"/>', 14),
   eye: svg('<path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/>', 14),
 };
-const LOGO = '<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><rect width="22" height="22" rx="6" fill="#1f2328"/><path d="M6 7.5h10M6 14.5h7" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/><path d="M6 11h10" stroke="#ff6b6b" stroke-width="1.7" stroke-linecap="round"/></svg>';
+const LOGO = '<svg width="22" height="22" viewBox="0 0 32 32" aria-hidden="true" data-cd="mark"><path d="M26.24 9.21A14 14 0 1 0 26.24 22.79L22.75 20.85A10 10 0 1 1 22.75 11.15Z" fill="#1f2328"/><circle cx="14" cy="16" r="6" fill="none" stroke="#1f2328" stroke-width="3"/><path d="M24 13.2H28A2.8 2.8 0 0 1 28 18.8H24Z" fill="#e8590c"/></svg>';
 
 const plural = (n, word, many) => `${n} ${n === 1 ? word : many || word + "s"}`;
 const baseName = (p) => p.split("/").pop();

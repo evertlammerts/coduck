@@ -773,3 +773,29 @@ def test_a_refresh_keeps_the_text_being_read_in_a_drafted_description(repo, serv
     expect(preview).to_contain_text("An inserted paragraph.")
     assert abs(before - 150) <= 2
     assert abs(page.evaluate(offset, "Paragraph 30 stands alone.") - before) <= 2
+
+
+def test_a_thread_on_a_file_the_review_does_not_change_shows_its_lines(repo, server, page):
+    g.commit_on_main(repo, {"same.txt": "one\ntwo\nthree\nfour\n"}, "Add a file both sides keep")
+    g.merge_into_branch(repo.worktree, "main")
+    server.new_thread(repo.name, 1, path="same.txt", side="new", lines=(2, 3), commit=g.head(repo.worktree), body="On a file outside the changes.")
+    inside = server.new_thread(repo.name, 1, path="doc.md", side="new", lines=(21, 21), commit=g.head(repo.worktree), body="On a changed file.")
+    open_files(page, server, repo)
+
+    stray = page.locator(".card.stray")
+    expect(stray.locator(".card-head")).to_have_text("Threads and edits on files the review does not change")
+    rows = stray.locator("[data-cd=thread] [data-cd=on-lines] .od-line")
+    expect(rows).to_have_count(2)
+    assert rows.evaluate_all("(rows) => rows.map((r) => [...r.children].map((c) => c.textContent))") == [["2", "two"], ["3", "three"]]
+    expect(page.locator(f'[data-cd=thread][data-thread="{inside}"]')).to_be_visible()
+    expect(page.locator(f'[data-cd=thread][data-thread="{inside}"] [data-cd=on-lines]')).to_have_count(0)
+
+
+def test_an_outdated_thread_on_a_file_the_review_no_longer_changes_shows_its_lines_once(repo, server, page):
+    server.new_thread(repo.name, 1, path="notes.txt", side="new", lines=(4, 4), commit=g.head(repo.worktree), body="Why delta?")
+    g.commit_files(repo.worktree, dict(g.MAIN_FILES), "Take every change back")
+    open_files(page, server, repo)
+
+    thread = page.locator(".card.stray [data-cd=thread]")
+    expect(thread.locator("[data-cd=written-on]")).to_have_count(1)
+    expect(thread.locator("[data-cd=on-lines]")).to_have_count(0)

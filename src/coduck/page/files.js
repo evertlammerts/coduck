@@ -6,7 +6,7 @@ import { itemsFor, marked, itemHtml, looseHtml, threadHtml, draftThreadHtml } fr
 import { editCount, editOf, editsHtml } from "./edits.js";
 import { reveal, takingOn } from "./app.js";
 
-export { renderMermaid, openDiagram, closeDiagram, fitDiagram, tabInDiagram, mountMarkdown, sizeSplit, viewOf, release, fillCard, renderTree, blobModalHtml, renderFiles, showFromBadge, setFile };
+export { renderMermaid, openDiagram, closeDiagram, fitDiagram, tabInDiagram, mountMarkdown, viewOf, release, fillCard, renderTree, blobModalHtml, renderFiles, showFromBadge, setFile };
 
 // Rule 65: a thread, a draft and a comment being written have as many lines around them shown as git's diff gives
 // a change. Rule 66: a fold opens this many lines at a time.
@@ -466,10 +466,16 @@ function mountSplit(card, f, items) {
   left._sync = R.syncScroll(left, right, root);
   // Text wraps anew when the split changes size, so the rendered side aligns again with the source rows; rendered
   // text that grows or shrinks by itself, as when an image or a diagram arrives, keeps the text in view in place.
+  // The split's height is computed from the column and the card's head, so it follows either when it changes size.
   const split = body.querySelector(".split");
-  left._ro = new ResizeObserver((entries) => (entries.some((e) => e.target === split) ? left._sync.fromDiff() : left._sync.keepRendered()));
-  left._ro.observe(split);
-  left._ro.observe(root);
+  const sized = [document.getElementById("col"), card.querySelector(".card-head")];
+  left._ro = new ResizeObserver((entries) => {
+    const of = (el) => entries.some((e) => e.target === el);
+    if (sized.some(of)) sizeSplit(card);
+    if (of(split)) left._sync.fromDiff();
+    else if (of(root)) left._sync.keepRendered();
+  });
+  for (const el of [split, root, ...sized]) left._ro.observe(el);
 }
 
 function statBar(f) {
@@ -615,7 +621,7 @@ function blobModalHtml() {
   return `<div class="modal-back" data-act="modal-bg"><div class="modal wide" role="dialog" aria-modal="true" aria-label="${esc(b.path)}" data-cd="blob" data-path="${esc(b.path)}"><header class="modal-head"><h2><code>${esc(b.path)}</code></h2>${at}<button type="button" class="icon-btn" data-act="modal-close" title="Close">${I.x}</button></header><div class="modal-body">${blobHtml(b)}</div></div></div>`;
 }
 
-// Threads, drafts, edits and open composers on files the review no longer changes, so that none is out of sight.
+// Threads, drafts, edits and open composers on files the review does not change, so that none is out of sight.
 function strayHtml() {
   const shown = new Set(S.files.map((f) => f.path));
   const paths = new Map();
@@ -624,7 +630,7 @@ function strayHtml() {
     if (!paths.has(path)) paths.set(path, [editsHtml(path)]);
     if (html) paths.get(path).push(html);
   };
-  for (const t of S.rv.threads) if (t.anchor) add(t.anchor.path, threadHtml(t));
+  for (const t of S.rv.threads) if (t.anchor) add(t.anchor.path, threadHtml(t, true));
   for (const d of S.rv.drafts) {
     if (d.kind === "thread") add(d.anchor.path, draftThreadHtml(d));
     if (d.kind === "edit") add(d.path, "");
@@ -635,7 +641,7 @@ function strayHtml() {
   for (const d of S.rv.drafts) if (d.kind === "withdraw") add(editOf(d.edit).path, "");
   if (!paths.size) return "";
   const parts = Array.from(paths, ([path, html]) => `<div class="unplaced-cap">${esc(path)}</div>${html.join("")}`);
-  return `<section class="card stray"><header class="card-head"><span class="path">Threads and edits on files the review no longer changes</span></header><div class="card-body"><div class="unplaced">${parts.join("")}</div></div></section>`;
+  return `<section class="card stray"><header class="card-head"><span class="path">Threads and edits on files the review does not change</span></header><div class="card-body"><div class="unplaced">${parts.join("")}</div></div></section>`;
 }
 
 function renderFiles() {

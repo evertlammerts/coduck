@@ -3,7 +3,7 @@ import { CoDuckTasks as T } from "./tasks.js";
 import { NAV_OFFSET, HEAD_ROOM, PANE_OFFSET, POLL_MS, CONVERSATION, S, F, threadUrl, apiUrl, blobUrl, fileIndex, fileOf, isMd, cssEsc, docOf, newKey, getJson, markSeen, toast, threadById, draftById, composersOf } from "./state.js";
 import { loadListing, pollListing, writeFilters, patchTitle, patchList, syncFilters, renderLists, renderList, setFilters } from "./list.js";
 import { setProject, syncNoteEditor, saveNote, renderOverview, canChangeBase, renderModal, changeBase, focusMenuButton, renderChrome, fitTopbar, renderBody, renderReview, scroller, rerender, renderFailure, shownOf, reload, queued } from "./review.js";
-import { closeDiagram, tabInDiagram, sizeSplit, viewOf, fillCard, renderFiles } from "./files.js";
+import { closeDiagram, tabInDiagram, viewOf, fillCard, renderFiles } from "./files.js";
 import { sitting, marked, messageNumbers, submitComposer, openNewComment, syncSubmit } from "./threads.js";
 import { syncEditor } from "./edits.js";
 import { tasksNow, taskOf, renderTaskMenu, changeTaskFile, dropTask, openTaskDialog, syncTaskDialog, confirmNewTask, confirmNewEpic, showTaskFile } from "./tasktab.js";
@@ -683,10 +683,7 @@ document.addEventListener("drop", (e) => {
   dropTask(task, item.dataset.task);
 });
 
-window.addEventListener("resize", () => {
-  fitTopbar();
-  document.querySelectorAll("[data-cd=file]").forEach(sizeSplit);
-});
+window.addEventListener("resize", fitTopbar);
 
 // The poll is the one place the pair is written: only a tab that stayed visible while it learned that it shows what
 // is current may write, so that an older tab never writes an older pair over a newer one.

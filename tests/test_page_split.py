@@ -435,3 +435,26 @@ def test_rendered_text_that_grows_below_a_reader_inside_a_list_item_above_its_ne
     page.wait_for_function("(pane) => [...pane.querySelectorAll('img')].every((img) => img.complete && img.naturalHeight > 0)", arg=rendered.element_handle())
     page.wait_for_timeout(500)
     assert abs(rendered.evaluate("(pane) => pane.scrollTop") - before) <= 2
+
+
+FILLS_COLUMN = """(card) => {
+  const split = card.querySelector(".split");
+  const want = Math.max(360, document.getElementById("col").clientHeight - card.querySelector(".card-head").offsetHeight - 2);
+  return Math.abs(split.getBoundingClientRect().height - want) <= 1;
+}"""
+
+
+def test_the_split_fills_the_column_when_the_column_or_the_cards_head_changes_size_without_the_window(repo, server, page):
+    section, _, _ = open_split(page, server, repo)
+    card = section.element_handle()
+    page.wait_for_function(FILLS_COLUMN, arg=card)
+    before = section.locator(".split").evaluate("(el) => el.getBoundingClientRect().height")
+
+    page.evaluate("document.querySelector('.files').style.height = '600px'")
+    page.wait_for_function(FILLS_COLUMN, arg=card)
+    shorter = section.locator(".split").evaluate("(el) => el.getBoundingClientRect().height")
+    section.locator(".card-head").evaluate("(el) => { el.style.paddingBottom = '40px'; }")
+    page.wait_for_function(FILLS_COLUMN, arg=card)
+
+    assert shorter < before
+    assert section.locator(".split").evaluate("(el) => el.getBoundingClientRect().height") < shorter

@@ -791,6 +791,19 @@ def test_a_thread_on_a_file_the_review_does_not_change_shows_its_lines(repo, ser
     expect(page.locator(f'[data-cd=thread][data-thread="{inside}"] [data-cd=on-lines]')).to_have_count(0)
 
 
+def test_a_thread_on_a_file_the_review_does_not_change_numbers_its_lines_where_they_are_now(repo, server, page):
+    g.commit_on_main(repo, {"same.txt": "one\ntwo\nthree\nfour\n"}, "Add a file both sides keep")
+    g.merge_into_branch(repo.worktree, "main")
+    server.new_thread(repo.name, 1, path="same.txt", side="new", lines=(2, 3), commit=g.head(repo.worktree), body="On a file outside the changes.")
+    g.commit_on_main(repo, {"same.txt": "zero\none\ntwo\nthree\nfour\n"}, "Put a line above them on both sides")
+    g.merge_into_branch(repo.worktree, "main")
+    open_files(page, server, repo)
+
+    thread = page.locator(".card.stray [data-cd=thread]")
+    expect(thread.locator("[data-cd=thread-lines]")).to_have_text("Lines 3 to 4")
+    assert thread.locator("[data-cd=on-lines] .od-line").evaluate_all("(rows) => rows.map((r) => [...r.children].map((c) => c.textContent))") == [["3", "two"], ["4", "three"]]
+
+
 def test_an_outdated_thread_on_a_file_the_review_no_longer_changes_shows_its_lines_once(repo, server, page):
     server.new_thread(repo.name, 1, path="notes.txt", side="new", lines=(4, 4), commit=g.head(repo.worktree), body="Why delta?")
     g.commit_files(repo.worktree, dict(g.MAIN_FILES), "Take every change back")

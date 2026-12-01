@@ -447,14 +447,17 @@ FILLS_COLUMN = """(card) => {
 def test_the_split_fills_the_column_when_the_column_or_the_cards_head_changes_size_without_the_window(repo, server, page):
     section, _, _ = open_split(page, server, repo)
     card = section.element_handle()
-    page.wait_for_function(FILLS_COLUMN, arg=card)
+    page.wait_for_function(FILLS_COLUMN, arg=card, timeout=10_000)
     before = section.locator(".split").evaluate("(el) => el.getBoundingClientRect().height")
 
     page.evaluate("document.querySelector('.files').style.height = '600px'")
-    page.wait_for_function(FILLS_COLUMN, arg=card)
+    page.wait_for_function(FILLS_COLUMN, arg=card, timeout=10_000)
     shorter = section.locator(".split").evaluate("(el) => el.getBoundingClientRect().height")
-    section.locator(".card-head").evaluate("(el) => { el.style.paddingBottom = '40px'; }")
-    page.wait_for_function(FILLS_COLUMN, arg=card)
+    heights = [shorter]
+    for padding in ("40px", "60px"):
+        section.locator(".card-head").evaluate("(el, padding) => { el.style.paddingBottom = padding; }", padding)
+        page.wait_for_function(FILLS_COLUMN, arg=card, timeout=10_000)
+        heights.append(section.locator(".split").evaluate("(el) => el.getBoundingClientRect().height"))
 
     assert shorter < before
-    assert section.locator(".split").evaluate("(el) => el.getBoundingClientRect().height") < shorter
+    assert heights[2] < heights[1] < heights[0]

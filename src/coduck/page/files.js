@@ -466,16 +466,18 @@ function mountSplit(card, f, items) {
   left._sync = R.syncScroll(left, right, root);
   // Text wraps anew when the split changes size, so the rendered side aligns again with the source rows; rendered
   // text that grows or shrinks by itself, as when an image or a diagram arrives, keeps the text in view in place.
-  // The split's height is computed from the column and the card's head, so it follows either when it changes size.
+  // The column changes height without the window, as when the bar above it wraps onto a second line.
   const split = body.querySelector(".split");
-  const sized = [document.getElementById("col"), card.querySelector(".card-head")];
+  const col = document.getElementById("col");
+  const head = card.querySelector(".card-head");
   left._ro = new ResizeObserver((entries) => {
     const of = (el) => entries.some((e) => e.target === el);
-    if (sized.some(of)) sizeSplit(card);
+    if (of(col) || of(head)) sizeSplit(card);
     if (of(split)) left._sync.fromDiff();
     else if (of(root)) left._sync.keepRendered();
   });
-  for (const el of [split, root, ...sized]) left._ro.observe(el);
+  for (const el of [split, root, col]) left._ro.observe(el);
+  left._ro.observe(head, { box: "border-box" });
 }
 
 function statBar(f) {

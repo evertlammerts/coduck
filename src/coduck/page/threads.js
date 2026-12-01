@@ -165,10 +165,11 @@ function stateEventHtml(e) {
   return `<div class="th-event">${e.type === "reopen" ? I.comment : I.check}<span><b>${esc(e.author)}</b> ${what}</span><time title="${esc(fmtDate(e.at))}">${R.relTime(e.at)}</time></div>`;
 }
 
+const lineRows = (lines, first) => lines.map((text, i) => `<div class="od-line"><span class="od-n">${first + i}</span><span class="od-t">${esc(text) || " "}</span></div>`).join("");
+
 function outdatedHtml(t) {
   const a = t.anchor;
-  const lines = firstEvent(t).lines || [];
-  const rows = lines.map((text, i) => `<div class="od-line"><span class="od-n">${a.startLine + i}</span><span class="od-t">${esc(text) || " "}</span></div>`).join("");
+  const rows = lineRows(firstEvent(t).lines || [], a.startLine);
   const what = a.side === "old" ? "The merge base has moved, or the branch no longer removes them." : "They have changed since.";
   return `<div class="od-src" data-cd="written-on"><div class="od-cap">Written on ${a.side === "old" ? "old " : ""}${lineWords(a.startLine, a.endLine)} at <code>${esc(short(a.commit))}</code>. ${what}</div>${rows}</div>`;
 }
@@ -186,8 +187,7 @@ function applyState(t, index, body) {
 
 // A thread on a file outside the changes has no code above it, so it shows the lines it is on.
 function onLinesHtml(t) {
-  const first = (t.place || t.anchor).startLine;
-  const rows = (firstEvent(t).lines || []).map((text, i) => `<div class="od-line"><span class="od-n">${first + i}</span><span class="od-t">${esc(text) || " "}</span></div>`).join("");
+  const rows = lineRows(firstEvent(t).lines || [], (t.place || t.anchor).startLine);
   return rows && `<div class="od-src current" data-cd="on-lines">${rows}</div>`;
 }
 
@@ -302,7 +302,7 @@ function suggestLines(c) {
 
 function quoteHtml(c) {
   const a = c.anchor;
-  const rows = c.lines.map((text, i) => `<div class="od-line"><span class="od-n">${a.startLine + i}</span><span class="od-t">${esc(text) || " "}</span></div>`).join("");
+  const rows = lineRows(c.lines, a.startLine);
   return `<div class="cmp-ctx">${c.place == null ? "Description, " : ""}${locLabel(a.side, a.startLine, a.endLine)} at <code>${esc(short(a.commit))}</code></div><div class="od-src cmp-quote">${rows}</div>`;
 }
 

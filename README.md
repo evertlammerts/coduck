@@ -286,9 +286,10 @@ thread, in every view of a file and in the description: its header names the lin
 Outdated label, and below the header are the lines it was written on. A thread on removed lines has no place, and
 neither has one whose commit is no longer in the repo, or whose file was removed, renamed or emptied, or is no
 plain file, such as a link, at the thread's commit or at the head: such a thread is listed at the top of its file,
-under "On lines that have changed since". The threads of a file the review no longer changes are listed, placed or
-not, under "Threads and edits on files the review no longer changes", and those of a file whose card says "No lines
-changed." in that card. A place is not a position: a suggestion on an outdated thread cannot be applied, wherever
+under "On lines that have changed since". The threads of a file the review does not change, whether it never did or
+no longer does, are listed, placed or not, under "Threads and edits on files the review does not change"; a thread
+there that is not outdated shows the lines it is on, since no diff above it has them. Those of a file whose card
+says "No lines changed." are listed in that card. A place is not a position: a suggestion on an outdated thread cannot be applied, wherever
 the thread sits.
 
 A comment you are still writing sits where its thread would sit. When the branch, its base or the description

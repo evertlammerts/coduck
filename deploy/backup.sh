@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Backs up the reviews of every repo registered with CoDuck, for a timer to run. Each repo gets one git bundle of its
-# review refs, FOLDER/<repo>.bundle, from which a fetch restores its reviews; when ARCHIVE names an archive
-# repository by its URL or path, coduck push then sends the repo's reviews there, with git's own credentials. A repo
-# missing from its registered path is skipped, and its last bundle stays in FOLDER. A failure is said on standard
-# error and the next repo goes on; the script exits 1 at the end when anything failed. With no repo registered yet
-# there is nothing to back up, which is no failure.
+# Backs up the reviews of every repo registered with CoDuck, and CoDuck's state repository, for a timer to run. Each
+# repo gets one git bundle of its review refs, FOLDER/<repo>.bundle, from which a fetch restores its reviews; when
+# ARCHIVE names an archive repository by its URL or path, coduck push then sends the repo's reviews there, with git's
+# own credentials. A repo missing from its registered path is skipped, and its last bundle stays in FOLDER. The state
+# repository, where it exists, gets FOLDER/state/state.bundle, of its branch main. A failure is said on standard error and
+# the next repo goes on; the script exits 1 at the end when anything failed. With no repo registered yet and no state
+# repository there is nothing to back up, which is no failure.
 #
 # Usage: backup.sh FOLDER [ARCHIVE]
 set -u -o pipefail
@@ -15,6 +16,7 @@ if (($# < 1 || $# > 2)); then
 fi
 coduck=$HOME/.local/bin/coduck
 repos=${XDG_STATE_HOME:-$HOME/.local/state}/coduck/repos
+state=${XDG_STATE_HOME:-$HOME/.local/state}/coduck/state.git
 folder=$1
 archive=${2:-}
 # Each coduck command runs in a repo's git directory, so a relative path is made absolute first.
@@ -30,17 +32,28 @@ if [[ ! -x $coduck ]]; then
     echo "FAILED: there is no coduck command at $coduck" >&2
     exit 1
 fi
+failed=0
+if [[ -e $state ]]; then
+    # The bundle has a folder of its own, where no bundle of a registered repo, FOLDER/<repo>.bundle, can go. GIT_DIR
+    # keeps git from taking a repo around the state folder for the state repository; git replaces the bundle only once
+    # it is whole.
+    if mkdir -p "$folder/state" && GIT_DIR=$state git bundle create -q "$folder/state/state.bundle" refs/heads/main < /dev/null; then
+        echo "wrote main of the state repository to $folder/state/state.bundle"
+    else
+        echo "FAILED bundle of the state repository $state" >&2
+        failed=1
+    fi
+fi
 # CoDuck rewrites the list under an exclusive lock, so it is read whole under a shared one, and the lock is let go
 # before any bundle is made.
 if [[ ! -f $repos ]]; then
-    echo "nothing to back up: no repo is registered in $repos"
-    exit 0
+    [[ -e $state ]] || echo "nothing to back up: no repo is registered in $repos, and there is no state repository at $state"
+    exit "$failed"
 fi
 if ! registered=$(flock -s "$repos" cat "$repos"); then
     echo "FAILED: cannot read the list of registered repos, $repos" >&2
     exit 1
 fi
-failed=0
 while IFS= read -r git_dir; do
     [[ -n $git_dir ]] || continue
     # A repo is named after its main worktree, the folder above its .git, as CoDuck names it.

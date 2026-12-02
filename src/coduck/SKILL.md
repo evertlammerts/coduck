@@ -1,6 +1,6 @@
 ---
 name: coduck
-description: Work with local code reviews in CoDuck, which keeps each review of a branch in a git ref of its repo and shows it to the reviewer in a web page served on localhost. Use when you are asked for a review of a branch in CoDuck, or your instructions say an effort's work is reviewed there; covers the name you write under, opening the review and writing its description, the loop of reading what waits on you, answering and waiting, posting a message for the reviewer when they tell you to, taking in the reviewer's edits with coduck pull and committing them, changing the base and the project, writing and checking epic and task files, the states of a review, when a message carries the mark needs input, what an approval means and the ready signal you give after it, notes, how a review ends with Done, and what you never do.
+description: Work with local code reviews in CoDuck, which keeps each review of a branch in a git ref of its repo and shows it to the reviewer in a web page served on localhost. Use when you are asked for a review of a branch in CoDuck, or your instructions say an effort's work is reviewed there; covers the name you write under, opening the review and writing its description, the loop of reading what waits on you, answering and waiting, posting a message for the reviewer when they tell you to, taking in the reviewer's edits with coduck pull and committing them, changing the base and the project, writing and checking epic and task files, the states of a review, when a message carries the mark needs input, what an approval means and the ready signal you give after it, notes, how a review ends with Done, and what you never do. Also covers issues: reporting what you find to the inbox, reading the inbox and an issue, saying the state of your issue, and scoping a project with issues.
 ---
 
 # Work with a CoDuck review
@@ -297,6 +297,64 @@ CoDuck merged or closed. Its branch is free for a new review. Run `coduck -n NAM
 asks. Done takes no note: where the work landed goes into a note, in which the page shows a pull request written as
 `owner/repo#N`, and an `http://` or `https://` address, as a link.
 
+## Issues
+
+Besides reviews, CoDuck keeps products, projects and issues, each a Markdown file in its state repository, which
+the commands `coduck products`, `coduck projects` and `coduck issues` read and change from any folder. A product is
+a piece of software, such as CoDuck; a project is a unit of work on one, with a board of issues; an issue is
+something to do or decide about a product. Pass `-n NAME` on every command that changes something, as on a review.
+
+**Names.** Every product, project and issue has a name, an id and the words of its first title, as
+`447-a-diff-of-1e5-lines-or-more-hangs-the-page`. On the command line, name a thing by its id, `447`: that is short and
+never changes. Its words, or the full name, work too. When an id or words fit several things, the command refuses and
+lists them; name the thing in full then.
+
+**Report what you find that is not your task**, such as a defect you came across, as an issue of the product it is
+about. Write the report to a Markdown file whose first heading of level one, `# The title`, is its title, with
+what you saw below it, how to reproduce it and what you expected:
+
+```sh
+coduck -n NAME issues new -p PRODUCT -l LABEL report.md
+```
+
+It prints `created issue 447-a-diff-of-1e5-lines-or-more-hangs-the-page, inbox`: the issue lands in the inbox, where
+the user triages it. Do not give it another state with `-s`, unless the user decided its state. `-l` gives a label, once per
+label; `coduck products show PRODUCT` lists the labels the product offers. `coduck products list` lists the
+products; ask the user which product to report to when none fits. Report one thing per issue, and do not report
+again what an issue already says: look first with `coduck issues list -p PRODUCT -a`.
+
+**Read** the inbox with `coduck issues inbox`, the open issues of a product with `coduck issues list -p PRODUCT`,
+narrowed with `-s STATE` and `-l LABEL`, closed ones too with `-a`, and an issue with `coduck issues show 447`, which
+prints its fields, its children, what blocks it and its text. `-j` prints any of these as JSON. The word `blocked`
+after a state says that an issue it is blocked by is open.
+
+**Say the state of the issue you work on**: `coduck -n NAME issues set 447 state "in progress"` when you start, and
+`coduck -n NAME issues set 447 state complete` when the work has landed. Add a pull request to it with
+`coduck -n NAME issues add 447 pull-requests owner/repo#N`. Change the text below the title with
+`coduck -n NAME issues text 447 FILE`, and the title with `issues set 447 title The new title`.
+
+**Scope a project with issues** when the user asks you to divide work: make the project, then its issues, which are
+proposed until the user accepts them by giving them `todo`. An issue made with `-i PROJECT` goes at the end of the
+project's board, one made with `-c ISSUE` at the end of that issue's children, and its product is that of the
+project or issue unless `-p` gives one:
+
+```sh
+coduck -n NAME projects new -p PRODUCT -t "Threads follow their lines"
+coduck -n NAME issues new -i 18 -t "Keep the anchor of each thread"
+coduck -n NAME issues new -c 448 -t "A test that rebases the branch mid review"
+coduck -n NAME issues new -i 18 -t "Document how a thread moves"
+coduck -n NAME issues add 450 blocked-by 448
+coduck projects show 18
+```
+
+`projects add 18 issues 447 -b 448` puts an issue that exists on the board before another, `projects move` and
+`issues move` change the order, and `issues add 448 children 451` makes one a part of another. Every change prints
+what the thing holds after it.
+
+`coduck problems` lists what does not fit in the state repository, such as a name that leads nowhere; it changes
+nothing. A command that refuses a file that cannot be read names the problem: tell the user, and do not mend the
+file yourself.
+
 ## What you never do
 
 - CoDuck does not merge: merging a branch into its base or another branch is ordinary git work under your own
@@ -307,11 +365,16 @@ asks. Done takes no note: where the work landed goes into a note, in which the p
 - Run `coduck key`, or start, read or stop a run of a code block. The key it prints lets whoever holds it run code
   as the user, and it is the reviewer's, for the page alone. A run happens only when the reviewer presses Run in the
   page.
+- Edit, rename, move or delete a file of the state repository by hand, in a clone or anywhere else, or push to it:
+  change products, projects and issues with the commands alone.
+- Give a reported issue a state other than `inbox`, close or cancel an issue that is not yours, or move an issue to
+  another product, unless the user asks.
 
 ## Other commands
 
 `coduck list` shows the open reviews of every registered repo, each with its state, a registered repo being one on
-the server's list, to which `coduck open` adds its repo. `coduck version` prints the version of CoDuck
+the server's list, to which `coduck open` adds its repo. `coduck problems` lists what does not fit in the state
+repository of products, projects and issues, and exits 1 when something does not. `coduck version` prints the version of CoDuck
 that is installed, as `coduck X.Y.Z`, for a report about CoDuck. `coduck bundle FILE` writes a repo's review refs
 to a git bundle, and `coduck register` lists a repo whose review refs came back from one; a backup and a restore
 use them, and you do not need to. Reviews that come back from a bundle made before their format changed need

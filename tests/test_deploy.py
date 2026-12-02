@@ -165,11 +165,70 @@ def test_backup_script_goes_on_after_a_command_that_reads_standard_input(repo, c
     assert len(g.refs(archive)) == 2
 
 
-def test_backup_script_with_no_repo_registered_has_nothing_to_do(isolated, tmp_path):
+def test_backup_script_with_no_repo_registered_and_no_state_repository_has_nothing_to_do(isolated, tmp_path):
     ran = backup(isolated, tmp_path / "bundles")
 
-    assert (ran.returncode, ran.stdout, ran.stderr) == (0, f"nothing to back up: no repo is registered in {isolated.repos_file}\n", "")
+    state = isolated.state / "coduck" / "state.git"
+    assert (ran.returncode, ran.stdout, ran.stderr) == (0, f"nothing to back up: no repo is registered in {isolated.repos_file}, and there is no state repository at {state}\n", "")
     assert not isolated.repos_file.exists()
+    assert not state.exists()
+
+
+def test_backup_script_bundles_main_of_the_state_repository_with_or_without_a_registered_repo(repo, coduck, note, isolated, tmp_path):
+    coduck.ok(tmp_path, "products", "new", "-t", "CoDuck")
+    alone = backup(isolated, tmp_path / "alone")
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    coduck.ok(tmp_path, "issues", "new", "-p", "1", "-t", "Reported")
+    bundles = tmp_path / "bundles"
+
+    both = backup(isolated, bundles)
+    restored = g.init_bare(tmp_path / "restored.git")
+    g.git(restored, "fetch", "-q", str(bundles / "state" / "state.bundle"), "refs/heads/main:refs/heads/main")
+
+    state = isolated.state / "coduck" / "state.git"
+    assert (alone.returncode, alone.stdout, alone.stderr) == (0, f"wrote main of the state repository to {tmp_path / 'alone' / 'state' / 'state.bundle'}\n", "")
+    assert (both.returncode, both.stderr) == (0, "")
+    assert both.stdout.splitlines() == [f"wrote main of the state repository to {bundles / 'state' / 'state.bundle'}", f"wrote 1 review ref of demo to {bundles / 'demo.bundle'}"]
+    assert g.bundle_heads(restored, bundles / "state" / "state.bundle") == ["refs/heads/main"]
+    assert g.commit_of(restored, "refs/heads/main") == g.commit_of(state, "refs/heads/main")
+
+
+def test_backup_script_keeps_the_state_repository_apart_from_a_repo_named_state(coduck, note, isolated, tmp_path):
+    named_state = g.make_repo(tmp_path / "others", "state")
+    coduck.ok(named_state.worktree, "open", note(g.DESCRIPTION))
+    coduck.ok(tmp_path, "products", "new", "-t", "CoDuck")
+    bundles = tmp_path / "bundles"
+
+    ran = backup(isolated, bundles)
+    reviews = g.init_repo(tmp_path / "restored-reviews")
+    g.fetch_bundle(reviews, bundles / "state.bundle")
+    main = g.init_bare(tmp_path / "restored-state.git")
+    g.git(main, "fetch", "-q", str(bundles / "state" / "state.bundle"), "refs/heads/main:refs/heads/main")
+
+    assert (ran.returncode, ran.stderr) == (0, "")
+    assert ran.stdout.splitlines() == [f"wrote main of the state repository to {bundles / 'state' / 'state.bundle'}", f"wrote 1 review ref of state to {bundles / 'state.bundle'}"]
+    assert g.refs(reviews, "refs/coduck/") == g.refs(named_state.root, "refs/coduck/")
+    assert g.commit_of(main, "refs/heads/main") == g.commit_of(isolated.state / "coduck" / "state.git", "refs/heads/main")
+
+
+def test_backup_script_says_a_state_repository_it_cannot_bundle_and_goes_on(repo, coduck, note, isolated, tmp_path):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    # The state folder in a repo of its own, as in a home kept in git: that repo's main is no state repository.
+    folder = isolated.state / "coduck"
+    g.git(folder, "init", "-q", "-b", "main")
+    g.git(folder, "update-ref", "refs/heads/main", g.lone_commit(folder, "Keep the home in git"))
+    state = folder / "state.git"
+    state.mkdir()
+    (state / "notes.txt").write_text("Mine.\n")
+    bundles = tmp_path / "bundles"
+
+    ran = backup(isolated, bundles)
+
+    assert ran.returncode == 1
+    assert failures(ran) == [f"FAILED bundle of the state repository {state}"]
+    assert sorted(path.name for path in bundles.iterdir()) == ["demo.bundle", "state"]
+    assert list((bundles / "state").iterdir()) == []
+    assert f"wrote 1 review ref of demo to {bundles / 'demo.bundle'}" in ran.stdout.splitlines()
 
 
 def test_backup_script_without_the_coduck_command_fails_at_once(repo, coduck, note, isolated, tmp_path):

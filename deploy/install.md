@@ -3,7 +3,7 @@
 CoDuck runs on a Linux machine as one user service of systemd: the review server, which the reviewer reaches in a
 browser, beside the `coduck` command that the authors and agents run in their repos. These are the steps for the
 first install, for an upgrade, for the upgrade from the version named redline, and for the backup and restore of
-reviews. `README.md` describes what CoDuck does.
+reviews and of the state repository of products, projects and issues. `README.md` describes what CoDuck does.
 
 ## What it needs
 
@@ -140,8 +140,20 @@ the reviews.
 
 5. Write the skill of the new version where agents read it, as under "The skill for agents".
 
-The reviews live in the refs of each repo, and the drafts and the list of registered repos in
+The reviews live in the refs of each repo, and the drafts, the list of registered repos and the state repository in
 `~/.local/state/coduck/`, so an upgrade or a restart loses none of them.
+
+The upgrade to 0.17 needs no step of its own. 0.17 keeps products, projects and issues in the state repository,
+`~/.local/state/coduck/state.git`, a bare git repository readable by its user alone, which the first change makes,
+as the first `coduck products new`; until then nothing is made. To browse it, clone it, and pull in the clone for
+what came later:
+
+```sh
+git clone ~/.local/state/coduck/state.git ~/coduck-state
+```
+
+CoDuck writes there only by commits on `main`, and the state repository refuses a push that does not fast forward
+or that deletes `main`. Back it up with the backup script, below: it has no remote.
 
 ## Upgrading from redline
 
@@ -226,6 +238,15 @@ Every write records its side, the server's the reviewer's, a message that a comm
 `-w` the reviewer's too, and every other write of a command an agent's, so a change of `coduck.webuser` changes
 nothing in the reviews that exist; what the page, and a command with `-w`, writes from then on carries the new name.
 
+The same two names write to the state repository: the server as `coduck.webuser`, or else `user.name`, on the
+reviewer's side, and a command of products, projects and issues under its `-n NAME`, or else `coduck.cliuser`, on
+an agent's. For the state repository both are read from the machine's, the user's and the state repository's own
+configuration, never from the repo a command runs in; to give it names of its own, set them there:
+
+```sh
+git -C ~/.local/state/coduck/state.git config coduck.webuser Ada
+```
+
 The commits on a review ref are not signed: their author and committer are the screen name of whoever acted, with
 an empty email.
 
@@ -289,16 +310,19 @@ coduck skill > SKILLS/coduck/SKILL.md
 
 ## Backing up reviews
 
-`deploy/backup.sh` in CoDuck's repository backs up the reviews of every registered repo, and is made for a timer
-to run. The package does not hold it: take it from the repository, which the package's page on PyPI links to, at
-the tag of the version you installed, put it in a place of your own, such as `~/.local/bin/coduck-backup`, and
-make it executable. It runs `~/.local/bin/coduck`, and needs bash, `flock` and `timeout`. It takes the folder of
-the bundles and, when you have one, the URL or path of an archive (below):
+`deploy/backup.sh` in CoDuck's repository backs up the reviews of every registered repo, and the state repository,
+and is made for a timer to run. The package does not hold it: take it from the repository, which the package's page
+on PyPI links to, at the tag of the version you installed, put it in a place of your own, such as
+`~/.local/bin/coduck-backup`, and make it executable. It runs `~/.local/bin/coduck` and git, and needs bash, `flock`
+and `timeout`. It takes the folder of the bundles and, when you have one, the URL or path of an archive (below):
 
 ```sh
 coduck-backup FOLDER [ARCHIVE]
 ```
 
+- When the state repository exists, it first writes `FOLDER/state/state.bundle`, a git bundle of its branch
+  `main`, and says so; a state repository it cannot bundle is a failure. The bundle has a folder of its own, so
+  that no bundle of a registered repo takes its place.
 - For each registered repo it writes `FOLDER/<repo>.bundle` with `coduck bundle`, a git bundle of the repo's
   review refs. git replaces the file only once the new bundle is whole, so a bundle that fails leaves the one
   before it.
@@ -307,8 +331,9 @@ coduck-backup FOLDER [ARCHIVE]
 - It skips a repo whose folder is gone, as after a move, and says so; that repo's last bundle stays in the folder
   and its reviews in the archive.
 - It says each failure on standard error and goes on with the next repo, and exits 1 at the end when a bundle or a
-  push failed. It exits 1 at once when there is no command at `~/.local/bin/coduck`. While no repo is registered,
-  as before the first review, it says that there is nothing to back up and exits 0. `coduck bundle` and
+  push failed. It exits 1 at once when there is no command at `~/.local/bin/coduck`. While no repo is registered
+  and there is no state repository, as before the first review and the first issue, it says that there is nothing
+  to back up and exits 0. `coduck bundle` and
   `coduck push` refuse a repo that has no reviews, so a repo registered by hand before its first review counts as
   a failure.
 - A relative path for the folder, or for an archive that is a folder, is read from the folder it starts in.
@@ -393,3 +418,23 @@ archive onto its number, without a `+`, so that the fetch only fast forwards and
 ```sh
 git fetch <the archive's URL> "refs/coduck/<repo>/<opened>-<number>-<title>:refs/coduck/<number>"
 ```
+
+## Restoring the state repository from the backup
+
+Stop the server, and move away what is at `~/.local/state/coduck/state.git`, if anything. Then make a bare
+repository there, readable by its user alone with `main` as its branch, fetch `main` from the bundle, which the
+backup script writes as `FOLDER/state/state.bundle`, its path in place of `BUNDLE`, and give it the three settings
+CoDuck gives a state repository it makes. `git init` names a bare
+repository and its permissions with long options, which have no short form:
+
+```sh
+git init -q --bare -b main --shared=0600 ~/.local/state/coduck/state.git
+cd ~/.local/state/coduck/state.git
+git fetch -q BUNDLE main:main
+git config receive.denyNonFastForwards true
+git config receive.denyDeletes true
+git config core.logAllRefUpdates true
+```
+
+Start the server again; `coduck issues list -a` and `coduck problems` show what came back. What was written after
+the bundle was made is lost.

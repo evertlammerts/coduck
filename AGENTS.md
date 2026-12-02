@@ -22,8 +22,23 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
 ## What must stay true
 
 - A review lives only in git, under its own numbered ref, and changes only by a new commit on that ref. In git,
-  the server writes nothing but review refs: it never merges, pushes, fetches or moves a branch. `coduck pull`
-  writes the worktree it runs in and its index, and marks the edits taken in the review; it commits nothing.
+  the server writes nothing but review refs and commits on `main` of the state repository: it never merges,
+  pushes, fetches or moves a branch of a repo it reviews. `coduck pull` writes the worktree it runs in and its
+  index, and marks the edits taken in the review; it commits nothing.
+- Products, projects and issues live only in the state repository, the bare git repository `state.git` in the state
+  folder, as Markdown files on its branch `main`. CoDuck reads them from the commit `main` points at, never from a
+  worktree, and changes them only by a new commit on `main`, on the condition of the branch's old value, made again
+  on a clash, so that no write is lost when the server and commands write at once. Reads write nothing; the first
+  change makes the repository.
+- CoDuck never deletes, renames or moves a file of the state repository. A commit it makes changes only the files
+  its action names, and in a file only the field, the title or the text it names: every other byte, a field it does
+  not know among them, stays as it was.
+- The state repository has a format, the number in its file `format`, 1 today. A CoDuck that finds another number,
+  or none, reads and writes nothing there. A change to what a valid state repository is makes a new format, with a
+  step in `src/coduck/migrations.py`.
+- A file of the state repository that CoDuck cannot read is a problem of that file alone: CoDuck lists it, shows it
+  as it is, offers no change of its header and goes on with the rest. What CoDuck writes is valid; it repairs
+  nothing it did not set out to change and removes no name that leads nowhere.
 - Git is the only record and the only signal. The server keeps no database, log, queue or change feed; the page
   and `coduck wait` read the review refs. The only state the server keeps outside git is the reviewer's drafts,
   the list of registered repos, the key that guards runs, and the folders of runs while they go, under
@@ -50,9 +65,10 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   beside it, which `pyproject.toml` names so that the package carries them.
 - CoDuck's settings are the git configuration keys `coduck.webuser`, `coduck.cliuser`, `coduck.runseconds`
   and `coduck.runmemory`. It has no environment variables of its own.
-- Every write records its side: the `role` of each event and the `Role` trailer of each review ref commit,
-  `reviewer` for the server and for a message that a command posts for the reviewer with `-w`, and `agent` for
-  every other write of a command; a migration writes for neither side and records none. A message posted for the
+- Every write records its side: the `role` of each event, the `Role` trailer of each review ref commit and the
+  `Role` trailer of each commit on `main` of the state repository, `reviewer` for the server and for a message that
+  a command posts for the reviewer with `-w`, and `agent` for every other write of a command; a migration, and the
+  commit that makes the state repository, write for neither side and record none. A message posted for the
   reviewer also records the name the command runs under, `through` on its events and the trailer `Through` on its
   commit, and `wait` and `show -u` count it as that name's own.
   Whatever tells the two sides apart reads that side and compares no name with a setting. The one reading by name
@@ -80,7 +96,13 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
 - `src/coduck/schema/<format>/`: the JSON Schemas of `review.json`, of one event of a thread's log, of an
   edit's record and, from format 3, of a note, for each format. CoDuck itself validates nothing with them; the
   tests do.
-- `src/coduck/tasks.py`: the header of epic and task files, and `coduck check`.
+- `src/coduck/tasks.py`: the header of a Markdown file, read and written, the fields of epic and task files, and
+  `coduck check`.
+- `src/coduck/state.py`: the state repository: where it is, making it, its format, reading the commit on `main`,
+  writing one commit by compare and swap, and the history of each file.
+- `src/coduck/issues.py`: products, projects and issues: names, ids and words, titles and texts, the fields of each
+  kind, references, the board, what blocks an issue, the problems, the views the command and the server show, and
+  every change.
 - `src/coduck/cli.py`: the command, also run as `python -m coduck`.
 - `src/coduck/server.py`: the HTTP server and its routes.
 - `src/coduck/runs.py`: what a block can run on, the key, the limits, the folders of runs, and the runs
@@ -120,7 +142,8 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
 - `deploy/`: the user service, the install and upgrade steps, and the backup script.
 - `tests/oracle/`: the tests that state the behavior CoDuck must have, one file per group of rules. `tests/`:
   tests of the implementation. `tests/gitfixtures.py` builds the temporary repos. `tests/taskcases.py` is the
-  table of header and task cases.
+  table of header and task cases. `tests/statecases.py` is the table of names, words, titles, header writes,
+  lookups, boards and the broken set; `tests/statefixtures.py` builds state repositories.
 
 ## The specification
 
@@ -224,6 +247,13 @@ Tests enforce these, except where a line says otherwise.
   that reads as going for good holds one of the two places.
 - Never configure a fetch that writes into `refs/coduck/` in a clone that opens reviews: with pruning on it
   deletes every review the remote lacks.
+- Build a state tree with `git.tree_with`, never `write_tree`, which writes every file with one mode and would turn
+  a link or a submodule that a hand commit added into a plain file.
+- The first word of the subject of every commit CoDuck writes on `main` of the state repository names its action,
+  one of `state.ACTIONS`; a commit made by hand may say anything.
+- The page writes no header of a state file: the server does, through `tasks.with_field`.
+- The commands of the state repository read the screen names in the state repository, never in the repo they run
+  in, and those that write nothing leave `-n` unread.
 
 ## Releasing
 

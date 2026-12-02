@@ -3,7 +3,9 @@
 CoDuck is a code review tool for one machine. The author of a branch, usually an agent, opens a review with the
 `coduck` command; the reviewer reads it in a web page served on localhost, comments on lines, edits Markdown
 files and approves. Every review lives in the repo of its branch as a git ref of its own, `refs/coduck/<number>`,
-and changes only by a new commit on that ref. CoDuck never merges, never fetches and never moves a branch.
+and changes only by a new commit on that ref. CoDuck never merges, never fetches and never moves a branch of a repo
+it reviews. It also keeps products, projects and issues, as Markdown files in a git repository of its own; see
+[Products, projects and issues](#products-projects-and-issues).
 
 This file is the user documentation: a quickstart first, then every feature in detail. Every command also
 explains itself with `-h`, and `coduck skill` prints the instructions for agents that ship with the installed
@@ -86,6 +88,18 @@ Windows, which lacks the file locks and process groups it uses.
    dropped, the reviewer presses Done. The review leaves the open sections of the list and its branch is free for a
    new review.
 
+7. **Report and triage issues**, from any folder. Once a product exists, an agent reports a defect it found, which
+   lands in the inbox; triage reads the inbox and gives an issue its state:
+
+   ```sh
+   coduck products new -t CoDuck
+   coduck -n docs-session issues new -p coduck -l defect report.md
+   coduck issues inbox
+   coduck issues set 1 state todo
+   ```
+
+   See [Products, projects and issues](#products-projects-and-issues).
+
 ## Concepts
 
 - **Review.** A branch of a repo, offered for review against a base branch. A branch has at most one open review.
@@ -120,6 +134,9 @@ Windows, which lacks the file locks and process groups it uses.
   reviewer with `-w`, which is the reviewer's and also records the session that posted it. That side, not the
   name, is how CoDuck tells what is new for the reviewer and who gave the ready signal. See [Names](#names),
   [Posting for the reviewer](#posting-for-the-reviewer) and [Settings](#settings).
+- **Products, projects and issues.** A product is a piece of software, a project a unit of work on one with a
+  board of issues, and an issue something to do or decide about a product. Each is a Markdown file in the state
+  repository, a git repository of CoDuck's own; see [Products, projects and issues](#products-projects-and-issues).
 
 ## The page
 
@@ -530,7 +547,9 @@ runs any command as if CoDuck was started in DIR: the repo, the worktree and eve
 found from DIR, and a DIR that is no folder is refused. `coduck -n NAME COMMAND` runs any command under NAME, see
 [Names](#names). Where a command reads text from FILE, `-` reads standard input. There are no long options: help
 is `-h`, on `coduck` and on every command. A refused command prints the reason on standard error and exits 1; a
-usage error exits 2.
+usage error exits 2. The commands of products, projects and issues, `products`, `projects`, `issues` and
+`problems`, need no repo and take no `-r`; see [The commands of the state
+repository](#the-commands-of-the-state-repository).
 
 ### Names
 
@@ -543,6 +562,12 @@ name is the setting `coduck.cliuser`. NAME follows the rule of every name (see
 [Settings](#settings)) and must differ from the reviewer's name, ignoring case; both refusals exit 1 before
 anything is written. Every command that reads names checks NAME, also one that writes nothing, such as `show`;
 `skill`, `check`, `version`, `list` and `migrate` leave it unread.
+
+The commands of products, projects and issues read both names, `coduck.cliuser` and the reviewer's, from git's
+configuration in the state repository: the machine's, the user's and the state repository's own, never the repo
+they run in; before the state repository exists, from the machine's and the user's alone. A change writes under
+NAME and compares it with the reviewer's name there. A command that writes nothing, a `list`, `inbox` or `show`, and
+`problems`, leaves `-n` unread.
 
 Give each session its own name, the one under which the reviewer and other sessions find it, and use it on every
 command of a review:
@@ -698,6 +723,12 @@ under; each exits 1. Each write is one commit named `note`. See [Notes](#notes) 
 
 `coduck check [PATH ...]` checks the headers of epic and task files in the worktree; see
 [coduck check](#coduck-check).
+
+### Products, projects, issues and problems
+
+`coduck products`, `coduck projects` and `coduck issues`, each with a verb, keep the products, projects and issues
+of the state repository, and `coduck problems` lists what does not fit there; see [The commands of the state
+repository](#the-commands-of-the-state-repository).
 
 ### Server, backup, skill and version
 
@@ -924,6 +955,341 @@ missing or unknown state, a path in `waits-for` that names no task file, tasks t
 circle, a pull request in another form, a project that is no project name. It exits 0 with no problem, 1 with
 problems and 2 for a path it cannot check. It needs no review and writes nothing. It reads headers, not an epic's
 list: a task item whose file does not exist shows on the Tasks tab only.
+
+## Products, projects and issues
+
+Besides reviews, CoDuck keeps products, projects and issues: the software there is, the units of work on it, and the
+things to do or decide about it. Each is a Markdown file with a header of fields, in a git repository of CoDuck's
+own, the state repository, which any program can read and write by the format below. The commands
+`coduck products`, `coduck projects` and `coduck issues` keep them, `coduck problems` lists what does not fit, and
+the server answers for them in [the HTTP API](#the-http-api). The page does not show them yet.
+
+- A **product** is a piece of software that projects and issues are about, such as CoDuck. It has a title and a
+  text, and it may have an origin, the URL of the repository that holds its code, and labels it offers.
+- A **project** is a unit of work, about one product, with a brief and a state, open or closed. It names its issues
+  in the order of its board.
+- An **issue** is something to do or decide about a product: a defect, a feature, a question. It has a state,
+  labels, children (the issues that are a part of it), the issues it is blocked by, and pull requests.
+
+### The state repository
+
+- It is the bare git repository `state.git` in the state folder: `~/.local/state/coduck/state.git`, or
+  `$XDG_STATE_HOME/coduck/state.git` when that is set. Its branch `main` holds every product, project and issue, one
+  file each.
+- The first change that writes something makes it, readable by its user alone, with a first commit,
+  `make the state repository`, written as `coduck` on neither side, that holds its `README.md` and the file
+  `format`. Before that every read finds nothing and makes nothing.
+- CoDuck reads it only from the commit `main` points at, never from a worktree. Every change is one new commit on
+  `main`, made on the condition of the branch's old value and made again from the new `main` when another writer
+  moved it first, so that no change is lost when the server and several commands write at once.
+- To browse it, clone it, and pull in the clone for what came later:
+
+  ```sh
+  git clone ~/.local/state/coduck/state.git ~/coduck-state
+  ```
+
+  To change a file by hand, change it in the clone, commit and push. The state repository refuses a push that does
+  not fast forward and one that deletes `main`: pull and push again. Change a field and leave the others as they
+  are, and never rename, move or delete a file.
+- A commit that CoDuck makes changes only the files its action names, and in each file only the field, the title
+  or the text it names: every other byte stays, a field it does not know among them. CoDuck never deletes, renames
+  or moves a file there. Its message is one line that names the action, whose first word is one of `make`,
+  `create`, `set`, `add`, `remove` and `move`, as `create issue 1-wait-never-returns in project 2-p` or
+  `set state of issue 1-wait-never-returns to todo`, then the trailers `Role`, `agent` for a command and `reviewer`
+  for the server, and `Coduck`, the version. Its author and committer are the name of whoever acted, with an empty
+  email: for a command the name `-n` gives or else `coduck.cliuser`, for the server `coduck.webuser` or else
+  `user.name`, each read in the state repository (see [Names](#names)).
+- It has no remote. The backup script bundles its `main` (see [Backup and archive](#backup-and-archive)).
+- A state repository that CoDuck cannot read as a whole is refused by every command and by the server, which say
+  why: something at its path that is no git repository, a repository with a worktree, one without `main`, one
+  without the file `format` or whose `format` holds no number, and one in another format than 1, as a newer CoDuck
+  writes it. Move what is in the way, and the next change makes a new state repository.
+
+### The format, version 1
+
+The top of `main` holds `README.md`, which says what the repository is, `format`, one line with the number of the
+format, `1`, and the folders `products/`, `projects/` and `issues/`, one per kind, which hold files alone. Anything
+else at the top, as `.github/` or notes of your own, is left alone.
+
+**Names.** A file is named by an id and `.md`, or by an id, a hyphen, words and `.md`: `12.md` or
+`12-notes-on-a-finished-review.md`. The name without `.md` is what a reference holds and what the command shows.
+It never changes, and a file never moves.
+
+- An id is a number without leading zeros, as `12`, with lowercase letters before it for something brought in from
+  elsewhere, as `r5`. `R5` and `007` are no ids. A new file gets one more than the highest id of digits alone
+  among the names of its kind, or 1: the ids of products, of projects and of issues each count by themselves. An id
+  need not be unique, since the name is what identifies a file: `7.md` and `7-other-words.md` are two issues.
+- The words are made from the title a thing has when it is made, and never change after: the title in lowercase,
+  `ß` as `ss`, accented letters made plain, apostrophes left out, every run of characters other than `a` to `z` and
+  digits made one hyphen, no hyphen at either end, and cut after the last whole word that keeps them within 60
+  characters. A letter that has no plain form, as `ø`, is no letter of a word and ends it: `smørrebrød` gives
+  `sm-rrebr-d`. A title that leaves no words, or whose first word
+  is longer than 60 characters, gives a name of the id alone. `A diff of 1e5 lines (or more) hangs the page` gives
+  `a-diff-of-1e5-lines-or-more-hangs-the-page`, and `CoDuck's page` gives `coducks-page`.
+
+**The header** is that of a task file (see [The files](#the-files)). A file opens with a line of exactly three
+hyphens, the fields, and a second line of three hyphens, and a file that opens with anything else has no header:
+
+- a field is `key: value`, or `key:` followed by one line per item of two spaces, a hyphen, a space and the item,
+  or `key: [item, item]`;
+- a key is a letter followed by letters, digits and hyphens;
+- every value and every item is text, on one line;
+- lines end in a line feed alone;
+- no comment, no empty line and no value inside a value.
+
+The order of the fields carries no meaning. A field the format does not name is kept and shown as written, and a
+field that appears twice is a problem of the file. A list with no items and a field that is not there mean the
+same, and CoDuck leaves out a field whose list has become empty. Blanks around a value and around an item of a
+bracket list are dropped, and so are blanks at the end of an item line. A value or an item that has the same quote
+character at both ends, single or double, loses that pair; any other quote stays, and nothing inside quotes is
+read specially. In the bracket form the text between the brackets is split at every comma, also a comma between
+quotes, so an item that holds a comma needs the form with one item per line. CoDuck writes a list one item per line,
+so that a change to a list shows as one line in a diff, and quotes a value only where reading it back would lose
+something: blanks at its ends, the same quote at both ends, or a `[` that opens a value of a field that takes one.
+
+**The header is not YAML.** A header CoDuck writes reads as YAML too, which is why a git host shows it as a table,
+but a program must read and write it by the rules above, not with a YAML library as it comes:
+
+- every value is text: `13` is no number, and `2.10` is not 2.1;
+- a `#` in a value is text: in `title: fix for #12` the value is `fix for #12`;
+- a value can start with any character but `[`;
+- quotes have no escapes, and a comma between quotes still splits a bracket list;
+- a key with nothing after it is an empty list;
+- an item line is exactly two spaces, a hyphen and a space: a YAML library that writes items at the start of the
+  line, or wraps a long value onto a second line, writes a header CoDuck cannot read;
+- a comment, an empty line and a nested value are problems of the file.
+
+**The title and the text.** The title is the first line of the body, below the header, that is a heading of level
+one: up to three spaces, a `#`, and then a blank or nothing, outside a fenced block of three or more backticks or
+tildes. It is taken without the blanks around it and without a closing run of `#` that stands after a blank or
+alone, so `# Fix # #` is the title `Fix #`, and `# C#` is `C#`. A heading underlined with `=` is not read. Without
+such a heading, or with an empty one, the title is the name of the file. Everything after the title line is the
+text; a file without a title line is text throughout.
+
+**An issue** needs a header with `product` and `state`, and may hold these fields:
+
+- `product`: the product it is about, one value;
+- `state`: one of the seven states, one value;
+- `labels`: free text, for filtering;
+- `children`: the issues that are a part of it, in the order a board shows them;
+- `blocked-by`: the issues that block it;
+- `pull-requests`: pull requests as `owner/repo#N`;
+- `reviews`: the reviews of it, by name.
+
+The seven states are the same for every product. Five are open: `inbox`, reported and not triaged yet; `proposed`,
+written as a part of planned work and not accepted yet; `todo`, accepted, with work not started; `in progress`; and
+`paused`, started and stopped for now. Two are closed: `complete`, done, and `cancelled`, not done and not to be
+done.
+
+The inbox is the issues in the state `inbox`, and nothing else decides it. Something that is reported, as a defect
+an agent finds, is made in the inbox, and triage gives it `todo` or `cancelled`. An issue written while work is
+scoped, in a project or as a part of another issue, is made `proposed`, and is accepted by giving it `todo`. An
+issue is blocked while an issue its `blocked-by` names is open; a name that leads nowhere, and an issue that cannot
+be read, block nothing. What an issue is a part of is not in its file: CoDuck reads it from the projects and the
+issues that name it.
+
+**A project** needs a header with `product` and `state`, and may hold these fields:
+
+- `product`: the product it is about, one value;
+- `state`: `open` or `closed`, set by hand and never read from its issues;
+- `labels`;
+- `issues`: the issues of its board, in the board's order;
+- `reviews`.
+
+Its text is the brief. Its board shows its issues in their order, each with its children below it in theirs.
+
+**A product** needs no header at all: an empty file is a product whose title is the name of its file. It may hold
+`origin`, the URL of the repository that holds its code, one value, and `labels`, the labels it offers for its
+issues and projects, which may carry others too. A product whose last field goes loses its header, unless the text
+below it opens with a line of three hyphens: then the header stays, empty, so that the text is not read as one. An
+empty header is a header with no field.
+
+**References.** `product` names a product, `children`, `blocked-by` and `issues` name issues, and `reviews` names
+reviews, each by the name of its file without `.md`, exactly: `19` names `issues/19.md` and never
+`issues/19-wait-never-returns.md`. Nothing names a project. In the text below the header, a file names another with
+an ordinary Markdown link to its real path, and no relation is read from it. A review is never found by its name in
+this version, and shows as not here.
+
+**When and by whom.** When a thing was made, and by whom, is the author date and the author of the newest commit
+that added its file, merges left out; when it was last changed, and by whom, is the newest commit that touched it.
+
+**Between files.** Nothing makes one file agree with another: anyone can write a file, and git merges what two
+copies did. CoDuck checks when it reads, shows what does not fit with the thing it belongs to, and repairs nothing:
+it removes no name that leads nowhere and rewrites no file it did not set out to change. A loop of `children` or of
+`blocked-by`, and an issue that is its own child, are shown as written: a board shows each issue once and marks
+where a loop closes, and issues that block each other in a loop are all blocked. A closed project may name open
+issues, and a complete issue may have open children: no state is read from another file.
+
+### What does not fit
+
+`coduck problems` lists every file that breaks the format and every name that leads nowhere, as
+`path:line: problem`, sorted by path, then by line, those with no line first. The server's `/api/problems` and the
+thing a problem belongs to show the same. A file CoDuck cannot read stops nothing else.
+
+A thing whose file breaks one of these uses no field. The command shows it with its problems and its file as it is,
+and refuses every change of it, and a new issue in it, with its first problem. A project that cannot be read shows
+no board, and its issues are still issues; a product that cannot be read shows by the name of its file and keeps
+the issues and projects that name it.
+
+- a header CoDuck cannot read: `an empty line inside the header`, `a comment, which the header does not take`,
+  `an indented line that is no list item`, `not a field in the form key: value`, `the field state appears twice`,
+  `a list that opens with [ and never closes`, a header that is never closed, and Windows line endings;
+- a file of an issue or a project without a header;
+- no product or no state: `the header has no product`, `the header has no state`;
+- a list where one value goes: `state takes one value`;
+- an unknown state: `"active" is no state; a project's state is open or closed`;
+- a file that is no text, not UTF-8 or with a NUL byte, and a link or a submodule where a file goes, which have no
+  line.
+
+A thing with one of these problems is still used, and the problem shows on it:
+
+- a product that names nothing: `product names 999-x, which is no product`; the thing shows under no product;
+- a name in `children`, `blocked-by` or `issues` that leads nowhere: `blocked-by names 99-x, which is no issue`,
+  followed by `: a reference holds the whole name, as 2-another-valid-issue` when a single issue has the id or the
+  words it holds; it shows as not found and blocks nothing;
+- a name twice in one list: `children names 13-x twice; it counts once, at its first place`;
+- a pull request in another form: `"#136" is no pull request in the form owner/repo#N`.
+
+These are problems of the repository, which have no line, and CoDuck leaves them alone:
+
+- a file whose name follows no rule, as `notes.md`, `007.md` or `99.comments.md`;
+- a folder inside one of the three folders, in which CoDuck reads nothing, an empty one too; a new file never takes
+  the name of such a folder;
+- `products`, `projects` or `issues` that is no folder: that kind reads as empty, and every change that would write
+  one is refused.
+
+No problem at all, only what shows on the thing: a review that is not here, a label its product does not offer, a
+loop, two files with one id, a product without a header, and a closed holder with open parts.
+
+### The commands of the state repository
+
+They run in any folder, need no repo and take no `-r`. FILE is Markdown, or `-` for standard input. Their names are
+read in the state repository (see [Names](#names)).
+
+**Naming.** A thing is named in full (`19-wait-never-returns`), by its id (`19`) or by its words
+(`wait-never-returns`): the exact name first, then the id, then the words, and the first of the three that fits
+anything decides, so `7` names `7.md` beside `7-other-words.md`. When an id or words fit several things, the command
+refuses and names them: `issue 21 is the id of 21-a and 21-b; name the issue in full`. Labels and pull requests are
+taken as written. An item that `remove` or `move` takes from a list, and the item that `-b` places before, are first
+matched as the list holds them, so that a name that leads nowhere can be taken out. The server takes names in full
+alone.
+
+**Products.**
+
+- `coduck products list [-j]` lists every product: its name, its origin or `no origin`, and its title.
+- `coduck products show [-j] PRODUCT` shows a product: its origin, the labels it offers, the labels in use, as
+  `defect (2 issues, 1 project), crash (1 issue, not offered)`, how many of its issues and projects are open and
+  closed, its other fields, who made it and who changed it last, its problems and its text, and last the line
+  `version: <id>`, the commit of `main` it read.
+- `coduck products new [-o ORIGIN] [-l LABEL] (-t TITLE [FILE] | FILE)` makes a product and prints
+  `created product 1-coduck`. `-o` gives its origin, and `-l` a label it offers, once per label. The title is that
+  of `-t`, or else the first heading of level one of FILE, wherever it stands; FILE holds the text.
+- `coduck products set [-d] PRODUCT FIELD [VALUE ...]` changes the `title` or the `origin` to the words of VALUE
+  joined by single spaces, or with `-d` drops the origin, and prints `origin of product 1-coduck: VALUE`, or
+  `none`.
+- `coduck products add PRODUCT labels LABEL ...` and `coduck products remove PRODUCT labels LABEL ...` offer labels
+  and stop offering them, and print the whole list.
+- `coduck products text PRODUCT FILE` replaces the text below the title.
+
+**Projects.**
+
+- `coduck projects list [-j] [-p PRODUCT] [-a]` lists the open projects, and with `-a` the closed ones too, each
+  state newest first, with those that cannot be read last: the name, the state, the product, how many issues of
+  the board are open and closed, and the title. `-p` keeps those of PRODUCT, once per product.
+- `coduck projects show [-j] PROJECT` shows a project: its product, its state, its labels, its board, its reviews,
+  its other fields, who made it and who changed it last, its problems and its brief, and last `version: <id>`. The
+  board shows each issue with its state and its title, its children below it two spaces deeper, `(loop)` where a
+  loop closes, `(shown above)` for an issue shown before, `not found` for a name that leads nowhere and
+  `cannot be read` for an issue that cannot.
+- `coduck projects new -p PRODUCT [-l LABEL] (-t TITLE [FILE] | FILE)` makes a project, open, and prints
+  `created project 18-threads, open`.
+- `coduck projects set PROJECT FIELD VALUE ...` changes the `title`, the `state`, `open` or `closed`, or the
+  `product`. Closing a project changes none of its issues.
+- `coduck projects add [-b ISSUE] PROJECT FIELD ITEM ...` names issues on the board, before ISSUE with `-b` and at
+  the end without, or labels; `coduck projects remove PROJECT FIELD ITEM ...` takes them out, and
+  `coduck projects move [-b ISSUE] PROJECT issues ISSUE` moves an issue before another or to the end. Each prints the
+  whole list.
+- `coduck projects text PROJECT FILE` replaces the brief.
+
+**Issues.**
+
+- `coduck issues list [-j] [-p PRODUCT] [-s STATE] [-l LABEL] [-a]` lists the open issues, one line each: the name,
+  the state, followed by `, blocked` while an issue that blocks it is open, the product, `no product` where it names
+  none, and the title; by the order of the seven states, each newest first, then by name, and those that cannot be
+  read last, as `unreadable`. `-p` once per product, `-s` once per state and `-l` once per label narrow the list, and
+  an issue needs every label. `-a` lists closed issues too, and `-s` lists the states it names, closed or open.
+- `coduck issues inbox [-j] [-p PRODUCT]` lists the inbox, across products.
+- `coduck issues show [-j] ISSUE` shows an issue: its product, its state, its labels, what it is a part of, its
+  children as a board, what blocks it, what it blocks, its pull requests and reviews, its other fields, who made it
+  and who changed it last, its problems and its text, and last `version: <id>`.
+- `coduck issues new [-p PRODUCT] [-s STATE] [-l LABEL] [-i PROJECT] [-c ISSUE] (-t TITLE [FILE] | FILE)` reports or
+  writes an issue and prints `created issue 447-a-diff-of-1e5-lines-or-more-hangs-the-page, inbox`. A reported issue
+  goes to the inbox. One made with `-i`, an issue of PROJECT at the end of its board, once per project, or with `-c`, a part
+  of ISSUE at the end of its children, once per issue, is proposed, and the one commit that makes it changes those
+  files too. `-s` gives another state, any of the seven. Without `-p` the product is that of the first project or
+  parent whose product exists.
+- `coduck issues set ISSUE FIELD VALUE ...` changes the `title`, the `state` or the `product`.
+- `coduck issues add [-b CHILD] ISSUE FIELD ITEM ...` adds `labels`, `children`, `blocked-by` or `pull-requests`,
+  with `-b` among `children` alone; `coduck issues remove ISSUE FIELD ITEM ...` takes them out, and
+  `coduck issues move [-b CHILD] ISSUE children CHILD` moves a child. Each prints the whole list.
+- `coduck issues text ISSUE FILE` replaces the text below the title.
+
+**Every change** prints what the thing holds after it, as `state of issue 448-keep-the-anchor: todo`,
+`children of issue 448-keep-the-anchor: 449-a-test, 450-docs` or `issue 19-x has a new text`. A change to what the
+thing holds already prints the same line and writes no commit. FILE is read as it is, its line ends kept. It must be
+UTF-8 text without a NUL byte, and must not open with a header, also after empty lines: the fields go in the
+options. A list that holds an item a header cannot hold as CoDuck writes it, as one that ends in a carriage return,
+changes only by taking that item out, and a commit's subject shows a name with a control character as Python writes
+it. The FILE of `text` must not open with a heading of level one,
+since the title changes with `set`, and neither may the FILE of `new` beside `-t`. Where the file has no title line,
+the FILE of `text` holds no heading of level one at all, an empty one too, since it would become the title line. A
+title and a
+label are one line that holds more than space, an origin one line without white space, a state one of those of its
+kind, and a pull request `owner/repo#N`; a name a field takes must be the name of a thing of its kind. A refusal says
+why on standard error and exits 1. A usage error exits 2: an unknown verb or field, no title and no FILE, `-b` with a
+list that keeps no order, and `-d` on another field than the origin or beside a VALUE.
+
+**`coduck problems [-j]`** prints every problem, one per line, and exits 1 when there is one; with none it prints
+`no problems in 2 products, 18 projects and 451 issues` and exits 0. It writes nothing. With `-j` it prints
+`{"version", "problems"}`, each problem `{"path", "line", "words", "group", "kind", "name"}`, and exits as without.
+`group` says what kind of problem it is, so that a reader can group problems without reading their words; it is one
+of these:
+
+- `unreadable`: the file is no text, or no plain file but a link or a submodule;
+- `header`: the header cannot be read, or a file of an issue or a project has none;
+- `field`: a field is missing (`the header has no state`), holds a list where one value goes, or holds a pull
+  request in another form;
+- `state`: the state is none of those of its kind;
+- `product`: the product names no product;
+- `reference`: a name in `children`, `blocked-by`, `issues` or `reviews` counts for nothing: it leads nowhere, or
+  it stands in its list a second time;
+- `stray`: a file or a folder inside one of the three folders that is no product, project or issue;
+- `repository`: `products`, `projects` or `issues` is no folder.
+
+`-j` on `list`, `inbox`, `show` and `problems` prints the JSON the server answers (see [The HTTP
+API](#the-http-api)); the JSON of a list holds the rows its filters keep. A board that nests deeper than the
+command prints as JSON, some hundreds of levels, is refused with the route to try instead. The server refuses in
+turn a board that nests deeper than it writes as JSON, some thousands of levels.
+
+An agent reports a defect, and triage takes it into a project before issue 12:
+
+```sh
+coduck -n diff-session issues new -p coduck -l defect report.md
+coduck issues inbox
+coduck issues set 447 state todo
+coduck projects add 2 issues 447 -b 12
+```
+
+A project is scoped with issues, one of which is a part of another and one blocked by another:
+
+```sh
+coduck projects new -p coducks-page -t "Threads follow their lines"
+coduck issues new -i 18 -t "Keep the anchor of each thread"
+coduck issues new -c 448 -t "A test that rebases the branch mid review"
+coduck issues new -i 18 -t "Document how a thread moves"
+coduck issues add 450 blocked-by 448
+coduck projects show 18
+```
 
 ## Running code blocks
 
@@ -1200,9 +1566,11 @@ git config coduck.webuser Ada
 
 A name is one line that git stores as given: not empty, no `<` or `>`, and no white space, control character or
 one of `,:;"'\` at either end; a name that `-n` gives too. The two names must differ, ignoring case: the server and
-every command but `skill`, `check`, `version`, `key`, `list` and `migrate`, which read no names (`migrate` reads
-them for a review in format 1 alone), refuse to run when they are equal, since one thread could then show the same name on both sides. For the same reason a command
-refuses a name from `-n` that is the reviewer's.
+every command but `skill`, `check`, `version`, `key`, `list`, `migrate`, `problems` and the verbs `list`, `inbox`
+and `show` of products, projects and issues, which read no names (`migrate` reads them for a review in format 1
+alone), refuse to run when they are equal, since one thread could then show the same name on both sides. For the
+same reason a command refuses a name from `-n` that is the reviewer's. The commands and the server read the names
+for the state repository in its own configuration (see [Names](#names)).
 
 A review records the side of every write, so a change of `coduck.webuser` changes nothing in the reviews that
 exist: what the reviewer wrote under the old name stays the reviewer's, and what the page writes from then on
@@ -1282,6 +1650,8 @@ no server of the older version writes into a review of the new format.
   events per thread, the pending edits, the notes and the run specifications; each commit carries the name of
   whoever acted as its author, and records the branch head and merge base it covered. Refs outside `refs/heads` are not pushed or fetched unless
   asked for, so reviews stay out of ordinary pushes.
+- **In the state repository**, `state.git` in the state folder: products, projects and issues, one Markdown file
+  each on `main`; see [Products, projects and issues](#products-projects-and-issues).
 - **On the server's disk**, under `~/.local/state/coduck/`, or `$XDG_STATE_HOME/coduck/` when that is set: the
   list of registered repos (`repos`), the reviewer's drafts (`drafts/`), the key that running code needs (`key`),
   and the folders of runs (`runs/`), each server's in a folder of its own with its lock beside it, which hold a
@@ -1292,13 +1662,14 @@ no server of the older version writes into a review of the new format.
 - **In the server's memory**: the runs of code blocks that go, and the last twenty that ended, until it stops; a
   restart forgets them.
 
-The server keeps no database, log or queue. The page and `coduck wait` read the review refs, so a restart or an
-upgrade loses nothing but the runs: those that were going and what it kept of those that ended.
+The server keeps no database, log or queue. The page and `coduck wait` read the review refs, and the server reads
+the products, projects and issues from `main` of the state repository, so a restart or an upgrade loses nothing but
+the runs: those that were going and what it kept of those that ended.
 
 ## The server
 
-One server shows every registered repo. `coduck open` registers its repo; `coduck register` does so without
-opening a review. The server listens on 127.0.0.1 only, refuses a request whose `Host` header does not name
+One server shows every registered repo, and the products, projects and issues of the state repository.
+`coduck open` registers its repo; `coduck register` does so without opening a review. The server listens on 127.0.0.1 only, refuses a request whose `Host` header does not name
 localhost or 127.0.0.1 with its own port, and refuses a write without the header `X-Coduck: 1`, so that a page
 of another site in the same browser cannot reach it. For that reason a port forward from another machine must use
 the same port number on both ends. Besides git, it starts programs only to run a code block that someone asked for
@@ -1395,6 +1766,67 @@ the last part when it ended after them all. Once the run is done, the `text` of 
 with a line that says how many bytes, and the `text` of a part whose output could not be told apart is a line that
 names the part whose text holds it; both lines are in square brackets.
 
+The routes of products, projects and issues read and write the state repository with the checks of the command, in
+its words, without what the command adds about its own options and verbs: where the command refuses with
+`FILE opens with a header; give the fields with the options, and the title and text in FILE`, the server answers
+`the text opens with a header`. A name in a path or in a body is a name in full; a short form, as an id alone, names
+nothing. Every
+answer holds `version`, the commit `main` points at after the request, null before the first change, and every
+write is made as `coduck.webuser`, or else `user.name`, as git's configuration in the state repository gives it, on
+the reviewer's side. A body with a key the route does not take or a value of another type, and a value the command
+refuses, as a title, a label, a state, an origin, a pull request, a text, or an issue with no product, answer 400;
+a name that leads nowhere 404; and a change of a thing that cannot be read, an item that is not in its list, a
+list that holds an item a header cannot hold, a board that nests deeper than the server writes JSON, a state
+repository CoDuck cannot read as a whole, also for `/api/state/version`, and a state repository whose configuration
+names no web user, 409.
+
+- `GET /api/state/version` answers `{"version"}`, cheap enough to ask again and again.
+- `GET /api/state` answers `{"version", "path", "format", "problems"}`: the path of the state repository, its format,
+  1, and how many problems it holds.
+- `GET /api/problems` answers `{"version", "problems"}`, each problem `{"path", "line", "words", "group", "kind",
+  "name"}` in the order of `coduck problems`: `line` is null where there is none, `group` is the kind of problem, as
+  under [The commands of the state repository](#the-commands-of-the-state-repository), and `kind` and `name` are
+  those of the thing it belongs to, null for a problem of the repository. The views list a thing's problems in the
+  same form.
+- `GET /api/products`, `/api/projects` and `/api/issues` answer `{"version", "products"}`, `projects` or `issues`:
+  the rows of every thing of the kind, open, closed and unreadable, in the order of the command's list.
+- `GET /api/products/NAME`, `/api/projects/NAME` and `/api/issues/NAME` answer `{"version", "product"}`, `project`
+  or `issue`: the view of one thing.
+- `POST /api/products` with `{"title", "text", "origin", "labels"}`, `POST /api/projects` with
+  `{"product", "title", "text", "labels"}`, and `POST /api/issues` with
+  `{"title", "text", "product", "state", "labels", "projects", "parents"}` make a thing and answer `{"version",
+  "name"}`, for an issue with its `state`. The title, and a project's product, are needed; the others may be left
+  out. An issue takes the states and the product as `coduck issues new` does.
+- `PUT /api/KIND/NAME/FIELD` with `{"value"}` sets the `title` or the `text`, the `origin` of a product, null taking
+  it away, and the `state` or the `product` of a project or an issue, and answers `{"version", "value"}`.
+- `POST /api/KIND/NAME/FIELD` changes a list, the `labels` of any kind, the `issues` of a project and the
+  `children`, `blocked-by` and `pull-requests` of an issue, with `{"add": [ITEM, ...]}`, `{"remove": [ITEM, ...]}`
+  or `{"move": ITEM}`; `"before": ITEM` places what `add` or `move` gives before an item of `issues` or `children`,
+  and `move` is for those two alone. It answers `{"version", "items"}`, the whole list.
+
+A change to what a thing holds already writes nothing and answers the version that is there. The rows and views:
+
+- **An issue's row** holds `name`, `path`, `title`, `product` (`{"name", "title"}`, or null where it names none),
+  `state`, `open`, `blocked`, `labels`, `childCount`, `partOf` (`{"projects", "issues"}`, the names of the holders
+  that name it), `created` and `changed` (each `{"at", "by"}`), `unreadable` and `problems`, a count. Of an issue
+  that cannot be read, `state` and `product` are null and its lists empty.
+- **Its view** adds `fields` (each `{"key", "line"}` with `value` or `items`, every field as written), `text`, `raw`
+  (the file), `board` (the rows of its children), `blockedBy` (each `{"name", "title", "state", "open", "missing",
+  "unreadable"}`), `blocks` (names), `pullRequests`, `reviews` (each `{"name", "here"}`, `here` false), `partOf`
+  with `{"name", "title", "state"}` for each holder, `problems` (the list) and `offered`, the labels its product
+  offers.
+- **A project's row** holds `name`, `path`, `title`, `product`, `state`, `labels`, `counts` (how many distinct
+  issues of its board are in each of the seven states, `unreadable` and `missing`), `issueCount`, `created`,
+  `changed`, `active` (the newest change of the project or of an issue on its board), `unreadable` and `problems`.
+  **Its view** adds `fields`, `text` (the brief), `raw`, `board` (null for one that cannot be read), `reviews`,
+  `problems` and `offered`.
+- **A row of a board** holds `name`, `title`, `state`, `open`, `blocked`, `labels`, `product`, `missing`,
+  `unreadable`, `loop`, `repeat` and `children`, its own rows; one that is missing, unreadable, a loop or a repeat
+  has none.
+- **A product's row** holds `name`, `path`, `title`, `origin`, `labels`, `issues` and `projects` (each
+  `{"open", "closed"}`), `created`, `changed`, `unreadable` and `problems`. **Its view** adds `fields`, `text`,
+  `raw`, `labelsInUse` (each `{"label", "issues", "projects", "offered"}`) and `problems`.
+
 ## Backup and archive
 
 - `coduck bundle FILE` writes all review refs of the current repo to a git bundle. A fetch from the bundle into a
@@ -1415,7 +1847,8 @@ forward.
 
 Neither runs by itself: a scheduled script calls them. [deploy/install.md](deploy/install.md) describes
 `deploy/backup.sh`, a script that does both for every registered repo and that a timer can run, the archive, and
-how to restore.
+how to restore. The script also writes a git bundle of `main` of the state repository, `state/state.bundle` in the
+folder of the bundles, when there is one, since the state repository has no remote of its own.
 
 Never configure a fetch that writes into `refs/coduck/` in a clone that opens reviews: with pruning on, such a
 fetch deletes every review the remote lacks.
@@ -1423,7 +1856,7 @@ fetch deletes every review the remote lacks.
 ## What CoDuck does not do
 
 - It does not merge, push or fetch branches, and it never writes to a branch or a worktree, except for
-  `coduck pull`, which writes the worktree it runs in.
+  `coduck pull`, which writes the worktree it runs in, and for `main` of its own state repository.
 - It has one reviewer and no accounts: whoever reaches the page writes as `coduck.webuser`.
 - It reviews branches of repos on the machine the server runs on.
 - It runs a code block only when someone asks for it in the page, never for a command and never on reading; it

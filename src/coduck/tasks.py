@@ -1,4 +1,4 @@
-"""Epic and task files: the header at the top of a Markdown file, its fields, and what is wrong with them.
+"""The header of a Markdown file, read and written, the fields of epic and task files, and what is wrong with them.
 
 The page reads the same files with its own code (`page/core.js` and `page/tasks.js`); `tests/taskcases.py` holds the
 cases both are tested on. Which list items of an epic are its tasks is for the page alone to say: it reads the epic
@@ -11,7 +11,7 @@ import errno
 import os
 import re
 import stat
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -124,6 +124,53 @@ def parse_header(text: str) -> Header:
             fields.append(Field(key, at + 1, value=unquoted(rest)))
             at += 1
     return Header(True, False, False, end, tuple(fields), tuple(problems))
+
+
+def quoted(text: str, one_value: bool) -> str:
+    """A value or an item as the header holds it, rule 92: in quotes where parse_header would otherwise read it as
+    something else, when an end is blank, when it starts and ends with one quote character, or when the value of a
+    one value field opens a bracket. The quote is the one that does not stand at either end."""
+    if text and text[0] not in BLANK and text[-1] not in BLANK and not (len(text) >= 2 and text[0] in "\"'" and text[-1] == text[0]) and not (one_value and text.startswith("[")):
+        return text
+    mark = "'" if text.startswith('"') or text.endswith('"') else '"'
+    return f"{mark}{text}{mark}"
+
+
+def writable(text: str) -> bool:
+    """Whether a value or an item fits the one line that the header writer gives it."""
+    return "\n" not in text and "\r" not in text
+
+
+def field_lines(key: str, value: str | Sequence[str] | None) -> list[str]:
+    """The lines of a field as CoDuck writes it, rule 92: key: value for a value, the key and one line per item for a
+    list, and none for None or a list with no items."""
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9-]*", key) or not all(writable(text) for text in ([value] if isinstance(value, str) else value or [])):
+        raise ValueError(f"a field is a key of letters, digits and hyphens with values of one line each: {key!r}, {value!r}")
+    if isinstance(value, str):
+        return [f"{key}: {quoted(value, True)}"]
+    return [f"{key}:", *(f"  - {quoted(item, False)}" for item in value)] if value else []
+
+
+def with_field(text: str, key: str, value: str | Sequence[str] | None) -> str:
+    """The text with one field of its header written, rule 92, and every other byte as it was. A field that is there
+    has its line, and the lines of its items, replaced where they stand; a new one goes before the closing line; a
+    file without a header gains one, and a header left with no field goes, unless a line of three hyphens would then
+    stand first and open a header the text never had: then the empty header stays. Raises ValueError for a header
+    that parse_header cannot read, which CoDuck never rewrites."""
+    header = parse_header(text)
+    if header.unclosed or header.crlf or header.problems:
+        raise ValueError("a field is written only into a header that can be read, or into a file without one")
+    lines = field_lines(key, value)
+    if not header.present:
+        return "".join(f"{line}\n" for line in [FENCE, *lines, FENCE]) + text if lines else text
+    rows = text.split("\n")
+    old = header.get(key)
+    start = header.end if old is None else old.line - 1
+    end = start if old is None else start + 1 + (len(old.items or ()) if old.block else 0)
+    rows[start:end] = lines
+    if old is not None and not lines and len(header.fields) == 1 and rows[2:3] != [FENCE] and rows[2:3] != [FENCE + "\r"]:
+        del rows[0:2]
+    return "\n".join(rows)
 
 
 def repo_path(doc: str, target: str) -> str | None:

@@ -1,0 +1,283 @@
+"""The state repository, rules 90, 92, 93 and 97: one bare git repository, state.git in the state folder, whose
+branch main holds every product, project and issue as a Markdown file. Where it is, making it at the first write,
+the repositories and formats it refuses, reading the commit main points at, writing one commit on main by compare
+and swap, the names writes go under, and the history of each file. The subjects of the commits CoDuck writes name
+their action; a commit made by hand may say anything. What the files say is no business of this module."""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import tempfile
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from coduck import git, review
+
+FORMAT = 1
+FOLDER = "state.git"
+MAIN = "refs/heads/main"
+KINDS = ("products", "projects", "issues")
+# The commit that makes the repository writes for neither side, under a name of its own, as a migration does.
+MAKER = review.Writer("coduck", None)
+# The first word of the subject of every commit CoDuck writes on main names its action, as on review refs, so that a
+# reader of the history can tell the actions apart by it; a commit made by hand may say anything.
+ACTIONS = ("make", "create", "set", "add", "remove", "move")
+MADE = "make the state repository"
+# No push may move main back or delete it, so that none drops a write, and a reflog keeps what main held.
+SETTINGS = {"receive.denyNonFastForwards": "true", "receive.denyDeletes": "true", "core.logAllRefUpdates": "true"}
+NUMBER = re.compile(r"[1-9][0-9]*\n?")
+README = (
+    "# CoDuck's state repository\n\nThis repository holds the products, projects and issues that CoDuck keeps, one Markdown file each in "
+    "`products/`, `projects/` and `issues/`. The file `format` holds the version of their format, which CoDuck's README describes in its "
+    'section "The state repository". CoDuck changes these files by commits on `main`, and so can you: change a field and leave the '
+    "others as they are, and never rename, move or delete a file.\n"
+)
+
+
+class Unreadable(review.Refused):
+    """A state repository that CoDuck neither reads nor writes as a whole, rule 90: no git repository at its path,
+    one with a worktree, one without main, or one in another format than this version's."""
+
+
+@dataclass(frozen=True)
+class Entry:
+    """An entry of main's tree: its mode, the type of its object (blob, tree or commit) and the object's id."""
+
+    mode: str
+    kind: str
+    sha: str
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    """What main holds at one commit: every entry of its tree at every depth but its folders, by path, the bytes of
+    every plain file at the top and directly in the three folders, and the path of every folder at every depth, an
+    empty one too. Before the first write there is no commit and nothing is held."""
+
+    commit: str | None
+    entries: dict[str, Entry]
+    files: dict[str, bytes]
+    folders: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True)
+class Made:
+    """What a change makes of a snapshot: the subject of its commit, one line whose first word is one of ACTIONS,
+    the new bytes of each file it writes, and what the write answers beside the version."""
+
+    subject: str
+    files: dict[str, bytes]
+    result: dict = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Stamp:
+    """When and by whom a file was created or changed: the author time of the commit in ISO form, and its author."""
+
+    at: str
+    by: str
+
+
+def path() -> Path:
+    return review.state_dir() / FOLDER
+
+
+def repository() -> Path | None:
+    """The state repository, or None when nothing is at its path; refused, rule 90, when what is there is no git
+    repository or one with a worktree."""
+    where = path()
+    if not os.path.lexists(where):
+        return None
+    bare = git.is_bare(where)
+    if bare:
+        return where
+    if bare is False or git.is_repository(where / ".git"):
+        raise Unreadable(f"{where} is a git repository with a worktree; the state repository is bare, so that no checkout lags behind what CoDuck writes")
+    raise Unreadable(f"{where} is no git repository, so CoDuck keeps no state there: move it away, and the next change makes the state repository")
+
+
+def version() -> str | None:
+    """Rule 93: the commit main points at, or None before the first write; refused as a read is, for a repository
+    without main or in another format. It reads the file format alone, so a page can ask for it again and again."""
+    where = repository()
+    if where is None:
+        return None
+    commit = main_of(where)
+    found = git.listed(where, [commit, "format"]).get("format")
+    readable(where, None if found is None else Entry(*found))
+    return commit
+
+
+def main_of(where: Path) -> str:
+    """Rule 90: the commit main points at, refused for a repository without main."""
+    commit = git.ref_commit(where, MAIN)
+    if commit is None:
+        raise Unreadable(f"the state repository {where} has no branch main")
+    return commit
+
+
+def contents(where: Path, blobs: Mapping[str, str]) -> dict[str, bytes]:
+    """The bytes of each blob, by the name it is given, in one batch."""
+    found = {name: data for name, data in zip(blobs, git.read_blobs(where, list(blobs.values())), strict=True) if data is not None}
+    if len(found) < len(blobs):
+        raise git.GitError(f"the state repository {where} lacks the content of {', '.join(name for name in blobs if name not in found)}")
+    return found
+
+
+def readable(where: Path, entry: Entry | None) -> None:
+    """Rule 90: refuses a repository whose file format, at the top of main, does not hold this version's format."""
+    if entry is None or entry.mode not in git.PLAIN_MODES:
+        raise Unreadable(f"the state repository {where} holds no file format, so CoDuck cannot tell its format and reads and writes nothing there")
+    held = contents(where, {"format": entry.sha})["format"].decode(errors="replace")
+    if not NUMBER.fullmatch(held):
+        raise Unreadable(f"the file format of the state repository {where} holds {held!r}, which is no format: a format is a whole number from 1 up")
+    number = int(held)
+    if number > FORMAT:
+        raise Unreadable(f"the state repository {where} is in format {number}, written by a newer CoDuck; this version reads and writes format {FORMAT} alone")
+    if number < FORMAT:
+        raise Unreadable(f"the state repository {where} is in format {number}; run coduck migrate")
+
+
+def read() -> Snapshot:
+    """Rule 93: what main holds, read from the commit it points at and never from a worktree. A repository that does
+    not exist reads as an empty one and is not made; one CoDuck cannot read as a whole is refused before any file of
+    it is read."""
+    where = repository()
+    if where is None:
+        return Snapshot(None, {}, {})
+    commit = main_of(where)
+    listing = git.tree_with_folders(where, commit)
+    entries = {name: Entry(*item) for name, item in listing.items() if item[1] != "tree"}
+    readable(where, entries.get("format"))
+    held = {name: entry.sha for name, entry in entries.items() if entry.mode in git.PLAIN_MODES and at_top_or_in_a_kind(name)}
+    return Snapshot(commit, entries, contents(where, held), frozenset(name for name, item in listing.items() if item[1] == "tree"))
+
+
+def at_top_or_in_a_kind(name: str) -> bool:
+    folder, _, rest = name.partition("/")
+    return not rest or (folder in KINDS and "/" not in rest)
+
+
+def message(subject: str, by: review.Writer) -> str:
+    """Rule 92: the subject, then as git trailers the side that wrote, the name a message for the reviewer was
+    posted through, and the version of CoDuck; a write for neither side records no side."""
+    named = (("Role", by.role), ("Through", by.through), ("Coduck", review.package_version()))
+    trailers = "".join(f"{name}: {value}\n" for name, value in named if value)
+    return f"{subject}\n" + (f"\n{trailers}" if trailers else "")
+
+
+def make() -> Path:
+    """Rule 90: the state repository, made when nothing is at its path yet. It is built whole in a folder of its own
+    beside that path, a bare repository readable by its user alone with the settings and a first commit of the
+    README and the format on main, and renamed into place, so that no process ever sees one half made; when another
+    process renames its own into place first, that one is used."""
+    where = repository()
+    if where is not None:
+        return where
+    where = path()
+    where.parent.mkdir(parents=True, exist_ok=True)
+    building = Path(tempfile.mkdtemp(dir=where.parent, prefix=".state-"))
+    try:
+        git.init_bare(building)
+        for key, value in SETTINGS.items():
+            git.set_config(building, key, value)
+        blobs = {"README.md": git.hash_blob(building, README.encode()), "format": git.hash_blob(building, f"{FORMAT}\n".encode())}
+        first = git.commit_tree(building, git.tree_with(building, None, blobs), [], message(MADE, MAKER), MAKER.name)
+        git.update_ref(building, MAIN, first, None)
+        os.rename(building, where)
+        return where
+    except OSError:
+        if not os.path.lexists(where):
+            raise
+    finally:
+        shutil.rmtree(building, ignore_errors=True)
+    return make()
+
+
+def names() -> review.Names:
+    """Rule 92: the screen names of git's configuration in the state repository, from its system, global and own
+    layers. Before the repository exists git reads them outside every repo, since it reads the configuration of no
+    repo through a git directory that does not exist, so a command run in a clone of something else takes none of
+    that clone's names."""
+    repository()
+    return review.screen_names(git_dir=path())
+
+
+def writer(given: str | None) -> review.Writer:
+    """Rule 92: a command, writing under the name -n gives or else coduck.cliuser, on the agent's side; a name equal
+    to the web user's is refused before anything is made."""
+    return review.Writer(review.caller_name(names(), given), review.AGENT)
+
+
+def reviewer() -> review.Writer:
+    """Rule 92: the server, writing under coduck.webuser or else user.name, on the reviewer's side; refused, making
+    nothing, when neither is set."""
+    repository()
+    return review.reviewer(path())
+
+
+def subject_of(made: Made) -> str:
+    """Rule 92: the subject of what a change made, which must be one line whose first word names its action."""
+    if made.subject.partition(" ")[0] not in ACTIONS or review.CONTROL.search(made.subject):
+        raise ValueError(f"a subject on main is one line whose first word is one of {', '.join(ACTIONS)}: {made.subject!r}")
+    return made.subject
+
+
+def written_tree(where: Path, commit: str, files: Mapping[str, bytes]) -> str:
+    """The tree of the commit with the files written in it, every other entry kept; refused where a file cannot go."""
+    blobs = {name: git.hash_blob(where, data) for name, data in files.items()}
+    try:
+        return git.tree_with(where, commit, blobs)
+    except ValueError as error:
+        raise review.Refused(str(error)) from error
+
+
+def write(by: review.Writer, change: Callable[[Snapshot], Made | None]) -> dict:
+    """Rules 92 and 97: one commit on main of what change makes of the snapshot of main, by the writer, whose parent
+    is the commit it was made from, set by compare and swap and made again from the new main whenever another
+    writer moved main first, so that no write is lost and every entry the change does not name stays as it was.
+    A change of nothing, None or files that hold what main holds already, writes nothing, and the first write of
+    something makes the repository and is made again on its first commit. Answers the version main holds after the
+    write, with the change's result."""
+    failure = None
+    for _ in range(review.ATTEMPTS):
+        current = read()
+        made = change(current)
+        if made is None:
+            return {"version": current.commit}
+        if all(current.files.get(name) == data for name, data in made.files.items()):
+            return {"version": current.commit} | made.result
+        said = subject_of(made)
+        if current.commit is None:
+            make()
+            continue
+        where = path()
+        commit = git.commit_tree(where, written_tree(where, current.commit, made.files), [current.commit], message(said, by), by.name)
+        try:
+            git.update_ref(where, MAIN, commit, current.commit)
+            return {"version": commit} | made.result
+        except git.GitError as error:
+            failure = error
+        review.pause()
+    raise review.Refused(f"could not add a commit to main of the state repository {path()}: {failure}")
+
+
+def history(snapshot: Snapshot) -> dict[str, tuple[Stamp, Stamp]]:
+    """Rule 93: when and by whom each file of the three folders that the snapshot holds was created, by the newest
+    commit that added it, and last changed, by the newest commit that touched it, from one log of main's whole
+    history with merges left out. A file that no such commit added, as one that a merge brought in by itself, has
+    no entry."""
+    if snapshot.commit is None:
+        return {}
+    created: dict[str, Stamp] = {}
+    changed: dict[str, Stamp] = {}
+    for _, author, when, changes in git.file_log(path(), snapshot.commit, list(KINDS)):
+        stamp = Stamp(review.iso(when), author)
+        for status, name in changes:
+            changed.setdefault(name, stamp)
+            if status == "A":
+                created.setdefault(name, stamp)
+    return {name: (created[name], changed[name]) for name in created if name in snapshot.entries}

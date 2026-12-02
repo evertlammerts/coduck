@@ -1,4 +1,5 @@
-"""The review server: a JSON API over the review refs of every registered repo, and the review page."""
+"""The review server: a JSON API over the review refs of every registered repo and over the products, projects and
+issues of the state repository, and the review page."""
 
 from __future__ import annotations
 
@@ -11,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from coduck import review, runs
+from coduck import issues, review, runs, state
 
 LOG = logging.getLogger("coduck")
 PAGE = Path(__file__).resolve().parent / "page"
@@ -229,6 +230,22 @@ class Handler(BaseHTTPRequestHandler):
             case "DELETE", ["api", "repos", repo]:
                 review.unregister(repo)
                 return reply({})
+            case "GET", ["api", "state", "version"]:
+                return reply({"version": state.version()})
+            case "GET", ["api", "state"]:
+                return reply(state_view())
+            case "GET", ["api", "problems"]:
+                return reply(issues.problems_view())
+            case "GET", ["api", folder] if folder in issues.KIND_OF:
+                return reply(issues.listing(issues.KIND_OF[folder]))
+            case "GET", ["api", folder, name] if folder in issues.KIND_OF:
+                return view_reply(issues.KIND_OF[folder], name)
+            case "POST", ["api", folder] if folder in issues.KIND_OF:
+                return reply(created(issues.KIND_OF[folder], json_object(data)))
+            case "PUT", ["api", folder, name, field] if folder in issues.KIND_OF and field in (*issues.SET[issues.KIND_OF[folder]], "text"):
+                return reply(changed_value(issues.KIND_OF[folder], name, field, json_object(data)))
+            case "POST", ["api", folder, name, field] if folder in issues.KIND_OF and field in issues.LISTS[issues.KIND_OF[folder]]:
+                return reply(changed_list(issues.KIND_OF[folder], name, field, json_object(data)))
         raise Failure(404, f"nothing at {method} {url.path}")
 
 
@@ -294,6 +311,91 @@ def note_of(data: bytes) -> str:
     if set(fields) != {"text"}:
         raise Failure(400, "a note takes its text, Markdown")
     return review.note_text(fields["text"])
+
+
+# What a new product, project or issue takes through the API: the fields it needs, the texts it may have besides,
+# and its lists of texts.
+NEW = {
+    "product": (("title",), ("text", "origin"), ("labels",)),
+    "project": (("product", "title"), ("text",), ("labels",)),
+    "issue": (("title",), ("text", "product", "state"), ("labels", "projects", "parents")),
+}
+
+
+def texts(value: object) -> bool:
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
+def view_reply(kind: str, name: str) -> tuple[str, bytes]:
+    """Rule 96: the view of one thing, refused in words where its board nests deeper than JSON is written."""
+    found = issues.one(kind, name)
+    try:
+        return reply(found)
+    except RecursionError:
+        raise review.Refused(f"the board of {kind} {name} nests deeper than the server writes JSON") from None
+
+
+def state_view() -> dict:
+    """Rule 96: the state repository as a whole: the commit main points at, where it is, its format and how many
+    problems it holds."""
+    cat = issues.catalog(state.read(), stamps=False)
+    return {"version": cat.version, "path": str(state.path()), "format": state.FORMAT, "problems": len(cat.problems)}
+
+
+def created(kind: str, fields: dict) -> dict:
+    """Rule 96: a new product, project or issue from the fields of its shape, written as the reviewer, with every
+    check of the command; a name in it is taken in full."""
+    needed, scalars, lists = NEW[kind]
+    if not set(needed) <= set(fields) <= {*needed, *scalars, *lists}:
+        raise review.Malformed(f"a new {kind} takes {issues.joined(needed)}, and may take {issues.joined([*scalars, *lists])}")
+    for key in (*needed, *scalars):
+        if key in fields and not isinstance(fields[key], str):
+            raise review.Malformed(f"the {key} of a new {kind} is text")
+    for key in lists:
+        if key in fields and not texts(fields[key]):
+            raise review.Malformed(f"the {key} of a new {kind} are a list of texts")
+    by, text, labels = state.reviewer(), fields.get("text", ""), fields.get("labels", ())
+    if kind == "product":
+        return issues.create_product(by, fields["title"], text, fields.get("origin"), labels)
+    if kind == "project":
+        return issues.create_project(by, fields["product"], fields["title"], text, labels)
+    return issues.create_issue(by, fields["title"], text, fields.get("product"), fields.get("state"), labels, fields.get("projects", ()), fields.get("parents", ()))
+
+
+def changed_value(kind: str, name: str, field: str, fields: dict) -> dict:
+    """Rule 96: one value of a thing set, its title, state, product, origin or text, as the reviewer; only the origin
+    is taken away, with null."""
+    value = fields.get("value")
+    if set(fields) != {"value"} or not (isinstance(value, str) or (value is None and field == "origin")):
+        raise review.Malformed(f"a change of the {field} of {issues.ARTICLE[kind]} takes its value, text" + (", or null to take it away" if field == "origin" else ""))
+    by = state.reviewer()
+    if field == "text":
+        return issues.set_text(by, kind, name, value or "")
+    return issues.set_value(by, kind, name, field, value)
+
+
+def changed_list(kind: str, name: str, field: str, fields: dict) -> dict:
+    """Rule 96: items added to a list of a thing, taken out or moved, as the reviewer; before places an item of an
+    ordered list, and every name is taken in full."""
+    ordered = field in issues.ORDERED
+    how = "add, a list of items, or move, an item, either with before, an item it holds; or remove, a list of items" if ordered else "add or remove, a list of items"
+    refused = review.Malformed(f"a change of the {field} of {issues.ARTICLE[kind]} takes {how}")
+    actions = [key for key in ("add", "remove", "move") if key in fields]
+    if len(actions) != 1:
+        raise refused
+    action = actions[0]
+    given, before = fields[action], fields.get("before")
+    placed = action != "remove" and ordered
+    if set(fields) - {action, *(["before"] if placed else [])} or (action == "move" and not ordered):
+        raise refused
+    if not (isinstance(given, str) if action == "move" else texts(given)) or ("before" in fields and not isinstance(before, str)):
+        raise refused
+    by = state.reviewer()
+    if action == "add":
+        return issues.add_items(by, kind, name, field, given, before)
+    if action == "remove":
+        return issues.remove_items(by, kind, name, field, given)
+    return issues.move_item(by, kind, name, field, given, before)
 
 
 def json_object(data: bytes) -> dict:

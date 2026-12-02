@@ -33,6 +33,7 @@ HEADERS = [
     ("quotes are removed, and every value is text", header('state: "paused"', "since: 2026-11-11", "done: no", "version: 9.3", "items: ['a', \"c\"]"), read([scalar("state", 2, "paused"), scalar("since", 3, "2026-11-11"), scalar("done", 4, "no"), scalar("version", 5, "9.3"), listed("items", 6, "a", "c")])),
     ("a value keeps a colon and loses the space around it", header("title: one: two  "), read([scalar("title", 2, "one: two")])),
     ("a header with no field", f"{F}\n{F}\ntext", read([])),
+    ("a header with no field, then three hyphens in the text", f"{F}\n{F}\n{F}\nstate: todo\n{F}\n", read([])),
     ("no header", "# Title\n\nstate: todo\n", ABSENT),
     ("an empty file", "", ABSENT),
     ("a byte order mark first", "\ufeff" + header("state: todo"), ABSENT),

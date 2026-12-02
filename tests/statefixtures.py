@@ -1,0 +1,372 @@
+"""State repositories for the tests of products, projects and issues: made and changed by plumbing as another program
+would, cloned and pushed to, and read back; and the files of products, projects and issues as CoDuck writes them."""
+
+from __future__ import annotations
+
+import hashlib
+import importlib
+import subprocess
+import tempfile
+from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
+from pathlib import Path
+from types import ModuleType
+from typing import Protocol
+
+import gitfixtures as g
+from statecases import EmptyFolder, F, Link, Submodule
+
+MAIN = "refs/heads/main"
+FOLDER = "state.git"
+KINDS = ("products", "projects", "issues")
+HAND = "Hand Writer"
+# Times of commits made by hand, in seconds since the epoch: a day apart, in 2026.
+T0 = 1_780_000_000
+T1 = T0 + 86_400
+T2 = T1 + 86_400
+# How many issues of a store of the size of a real one hold each state, all seven among them.
+LARGE_STATES = {"inbox": 52, "proposed": 19, "todo": 177, "in progress": 150, "paused": 6, "complete": 34, "cancelled": 8}
+BATCH = "-" * 2 + "batch"
+
+type File = str | bytes | Link | Submodule | EmptyFolder
+
+PRODUCTS = {"products/1-coduck.md": "# CoDuck\n", "products/2-coducks-page.md": "# CoDuck's page\n"}
+
+
+class Isolated(Protocol):
+    @property
+    def state(self) -> Path: ...
+
+
+def state_path(isolated: Isolated) -> Path:
+    """Where CoDuck keeps the state repository, in the test's own state folder."""
+    return isolated.state / "coduck" / FOLDER
+
+
+def coduck_module(name: str) -> ModuleType:
+    """A module of CoDuck, imported when the test that needs it runs."""
+    return importlib.import_module(f"coduck.{name}")
+
+
+def iso(when: int) -> str:
+    """The time as CoDuck shows it, given in seconds since the epoch."""
+    return datetime.fromtimestamp(when, UTC).isoformat(timespec="seconds")
+
+
+def stamp(when: int, by: str = HAND) -> dict:
+    """When a file was made or changed, and by whom, as the server answers it."""
+    return {"at": iso(when), "by": by}
+
+
+def as_bytes(file: str | bytes) -> bytes:
+    return file.encode(errors="surrogateescape") if isinstance(file, str) else file
+
+
+def blob_id(data: bytes) -> str:
+    """The id git gives a blob of these bytes."""
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+
+def git_bytes(cwd: Path, *args: str, input: bytes | None = None) -> bytes:
+    proc = subprocess.run(["git", *args], cwd=cwd, input=input, stdin=None if input is not None else subprocess.DEVNULL, capture_output=True, check=False)
+    if proc.returncode != 0:
+        raise g.GitError(f"git {' '.join(args)} in {cwd} exited with {proc.returncode}: {proc.stderr.decode(errors='replace').strip()}")
+    return proc.stdout
+
+
+def write_blobs(git_dir: Path, blobs: Sequence[bytes]) -> list[str]:
+    """Writes the blobs into the repository, in one git call, and answers their ids."""
+    if not blobs:
+        return []
+    with tempfile.TemporaryDirectory() as folder:
+        paths = []
+        for n, blob in enumerate(blobs):
+            path = Path(folder) / str(n)
+            path.write_bytes(blob)
+            paths.append(str(path))
+        return g.git(git_dir, "hash-object", "-w", *paths).split()
+
+
+def entries_at(git_dir: Path, rev: str = MAIN) -> dict[str, tuple[str, str, str]]:
+    """Every entry of the commit's tree but its folders, by path: its mode, its type and its id; none where there is no
+    repository."""
+    found = {}
+    if not git_dir.is_dir():
+        return found
+    for entry in git_bytes(git_dir, "ls-tree", "-r", "-z", rev).decode(errors="surrogateescape").split("\0"):
+        if entry:
+            meta, _, path = entry.partition("\t")
+            mode, kind, sha = meta.split()
+            found[path] = (mode, kind, sha)
+    return found
+
+
+def tree_of(git_dir: Path, entries: Mapping[str, tuple[str, str, str]]) -> str:
+    """A tree of the entries, with a tree for each folder their paths need, every entry with its own mode."""
+    lines = []
+    folders: dict[str, dict[str, tuple[str, str, str]]] = {}
+    for path, (mode, kind, sha) in entries.items():
+        top, _, rest = path.partition("/")
+        if rest:
+            folders.setdefault(top, {})[rest] = (mode, kind, sha)
+        else:
+            lines.append(f"{mode} {kind} {sha}\t{top}")
+    lines += [f"040000 tree {tree_of(git_dir, inside)}\t{name}" for name, inside in folders.items()]
+    return git_bytes(git_dir, "mktree", input="".join(f"{line}\n" for line in lines).encode(errors="surrogateescape")).decode().strip()
+
+
+def with_files(git_dir: Path, entries: Mapping[str, tuple[str, str, str]], files: Mapping[str, File | None]) -> dict[str, tuple[str, str, str]]:
+    """The entries with the files given in their place: a text or bytes as a plain file, a link, a submodule, an empty
+    folder, or None for no file at that path."""
+    found = dict(entries)
+    plain = [(path, as_bytes(file)) for path, file in files.items() if isinstance(file, (str, bytes))]
+    links = [(path, file.target.encode()) for path, file in files.items() if isinstance(file, Link)]
+    for (path, _), sha in zip(plain, write_blobs(git_dir, [blob for _, blob in plain]), strict=True):
+        found[path] = ("100644", "blob", sha)
+    for (path, _), sha in zip(links, write_blobs(git_dir, [blob for _, blob in links]), strict=True):
+        found[path] = ("120000", "blob", sha)
+    empty = g.git(git_dir, "mktree", input="").strip() if any(isinstance(file, EmptyFolder) for file in files.values()) else None
+    for path, file in files.items():
+        if isinstance(file, Submodule):
+            found[path] = ("160000", "commit", file.commit)
+        elif isinstance(file, EmptyFolder) and empty is not None:
+            found[path] = ("040000", "tree", empty)
+        elif file is None:
+            found.pop(path, None)
+    return found
+
+
+def make_commit(git_dir: Path, tree: str, parents: list[str], message: str, author: str, when: int | None) -> str:
+    identity = {"GIT_AUTHOR_NAME": author, "GIT_AUTHOR_EMAIL": "", "GIT_COMMITTER_NAME": author, "GIT_COMMITTER_EMAIL": ""}
+    args = ["commit-tree", tree, *(arg for parent in parents for arg in ("-p", parent))]
+    return g.git(git_dir, *args, input=message, env=identity | ({} if when is None else g.dated(when))).strip()
+
+
+def seed(isolated: Isolated, files: Mapping[str, File], format: str | None = "1\n", author: str = HAND, when: int | None = T0, message: str = "Bring in the files\n") -> str:
+    """Makes the state repository as another program would: bare, with HEAD on main, and main one commit, made by
+    plumbing, that holds the files and the file format given, none for None. Answers the commit."""
+    path = state_path(isolated)
+    g.init_bare(path)
+    g.point_head(path, "main")
+    every = dict(files) | ({} if format is None else {"format": format})
+    commit = make_commit(path, tree_of(path, with_files(path, {}, every)), [], message, author, when)
+    g.git(path, "update-ref", MAIN, commit, "")
+    return commit
+
+
+def hand_commit(path: Path, files: Mapping[str, File | None], message: str = "Change the files by hand\n", author: str = HAND, when: int | None = T1) -> str:
+    """Adds a commit to main of the repository at path as another program would: the files given take the place of
+    theirs, None taking a file away, and every other entry stays. Answers the commit."""
+    old = g.commit_of(path, MAIN)
+    commit = make_commit(path, tree_of(path, with_files(path, entries_at(path, old), files)), [old], message, author, when)
+    g.git(path, "update-ref", MAIN, commit, old)
+    return commit
+
+
+def clone(path: Path, dest: Path) -> Path:
+    """A clone of the state repository with a worktree on main, as a person browses and edits it."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    g.git(dest.parent, "clone", "-q", str(path), str(dest))
+    return dest
+
+
+def push(clone: Path, force: bool = False, refspec: str = "main") -> subprocess.CompletedProcess[str]:
+    """Pushes the clone's main, or the refspec given, to the state repository it was cloned from, forced with force;
+    answers how git ended, refused or not."""
+    return g.git_run(clone, "push", "-q", *(["-f"] if force else []), "origin", refspec)
+
+
+def main(path: Path) -> str | None:
+    """The commit main of the repository at path points at, None when there is no such repository or branch."""
+    return g.rev_parse(path, MAIN) if path.is_dir() else None
+
+
+def settings(path: Path, keys: Sequence[str]) -> dict[str, str]:
+    """The values the repository's own configuration gives the keys, by key, leaving out a key it does not set."""
+    found = {}
+    for key in keys:
+        proc = g.git_run(path, "config", key) if path.is_dir() else None
+        if proc is not None and proc.returncode == 0:
+            found[key] = proc.stdout.strip()
+    return found
+
+
+def head_ref(path: Path) -> str | None:
+    """The ref HEAD of the repository names, None where there is no repository."""
+    proc = g.git_run(path, "symbolic-ref", "HEAD") if path.is_dir() else None
+    return proc.stdout.strip() if proc is not None and proc.returncode == 0 else None
+
+
+def head(path: Path) -> str:
+    """The commit main of the repository at path points at, which must exist."""
+    return g.commit_of(path, MAIN)
+
+
+def files_at(path: Path, rev: str = MAIN) -> dict[str, str]:
+    """The text of every file of the commit, by path, a link as its target; a submodule has none, and neither has a
+    repository that is not there."""
+    entries = {name: sha for name, (_, kind, sha) in entries_at(path, rev).items() if kind == "blob"}
+    if not entries:
+        return {}
+    out = git_bytes(path, "cat-file", BATCH, input="".join(f"{sha}\n" for sha in entries.values()).encode())
+    found = {}
+    at = 0
+    for name in entries:
+        end = out.index(b"\n", at)
+        size = int(out[at:end].split()[2])
+        found[name] = out[end + 1 : end + 1 + size].decode(errors="surrogateescape")
+        at = end + 1 + size + 1
+    return found
+
+
+def file_at(path: Path, name: str, rev: str = MAIN) -> str:
+    """The text of one file of the commit, which must have one at that path."""
+    return files_at(path, rev)[name]
+
+
+def log(path: Path, rev: str = MAIN) -> list[g.Commit]:
+    """Every commit that main, or the revision given, reaches, newest first; none where there is no repository."""
+    return [g.commit_info(path, sha) for sha in g.git(path, "rev-list", rev).split()] if main(path) else []
+
+
+def subjects(path: Path, rev: str = MAIN) -> list[str]:
+    """The first line of the message of every commit main reaches, newest first."""
+    return [commit.message.split("\n", 1)[0] for commit in log(path, rev)]
+
+
+def changes(path: Path, commit: str) -> dict[str, str]:
+    """What the commit did to each path against its first parent: A for added, M for changed, D for gone."""
+    after = entries_at(path, commit)
+    parents = g.commit_info(path, commit).parents
+    before = entries_at(path, parents[0]) if parents else {}
+    found = {name: "A" for name in after.keys() - before.keys()} | {name: "D" for name in before.keys() - after.keys()}
+    return found | {name: "M" for name in after.keys() & before.keys() if after[name] != before[name]}
+
+
+def outcome(result) -> tuple[int, str, str]:
+    """A command's exit status, its standard output and its standard error."""
+    return result.status, result.out, result.err
+
+
+def aligned(rows: Sequence[tuple[str, ...]]) -> str:
+    """Rows as the command lists them, as `coduck list` does: every column but the last padded to its widest cell,
+    two spaces between, a line each."""
+    widths = [max(len(row[i]) for row in rows) for i in range(len(rows[0]) - 1)] if rows else []
+    return "".join("  ".join([*(cell.ljust(width) for cell, width in zip(row, widths, strict=False)), row[-1]]) + "\n" for row in rows)
+
+
+def block(out: str, title: str) -> list[str]:
+    """The lines of what show printed below the line that names a block, while they are indented."""
+    lines = out.split("\n")
+    start = lines.index(title) + 1
+    end = next((n for n in range(start, len(lines)) if not lines[n].startswith("  ")), len(lines))
+    return lines[start:end]
+
+
+def fields_text(fields: Sequence[tuple[str, str | Sequence[str] | None]]) -> str:
+    """The lines of a header's fields as CoDuck writes them: a value on the key's line, a list one item per line, and
+    nothing for None or an empty list."""
+    lines = []
+    for key, value in fields:
+        if isinstance(value, str):
+            lines.append(f"{key}: {value}")
+        elif value:
+            lines += [f"{key}:", *(f"  - {item}" for item in value)]
+    return "".join(f"{line}\n" for line in lines)
+
+
+def thing(fields: Sequence[tuple[str, str | Sequence[str] | None]], title: str | None, text: str | None) -> str:
+    """A file as CoDuck writes a new one: the header when it has a field, the title as a heading, and the text after an
+    empty line."""
+    lines = fields_text(fields)
+    head = f"{F}\n{lines}{F}\n" if lines else ""
+    heading = "" if title is None else f"# {title}\n"
+    return head + heading + ("" if not text else (f"\n{text}\n" if title is not None else f"{text}\n"))
+
+
+def keyed(fields: Mapping[str, str | Sequence[str] | None]) -> list[tuple[str, str | Sequence[str] | None]]:
+    return [(key.replace("_", "-"), value) for key, value in fields.items()]
+
+
+def issue(title: str | None = "An issue", *, product: str | None = "1-coduck", state: str | None = "inbox", text: str | None = None, **fields: str | Sequence[str] | None) -> str:
+    """An issue's file: its product and state, then the fields given in their order, a key's underscores read as
+    hyphens (blocked_by for blocked-by), then its title and text."""
+    return thing([("product", product), ("state", state), *keyed(fields)], title, text)
+
+
+def project(title: str | None = "A project", *, product: str | None = "1-coduck", state: str | None = "open", text: str | None = None, **fields: str | Sequence[str] | None) -> str:
+    """A project's file: its product and state, then the fields given, then its title and brief."""
+    return thing([("product", product), ("state", state), *keyed(fields)], title, text)
+
+
+def product(title: str | None = "A product", *, text: str | None = None, **fields: str | Sequence[str] | None) -> str:
+    """A product's file: a header only when a field is given, then its title and text."""
+    return thing(keyed(fields), title, text)
+
+
+def snapshot(files: Mapping[str, File], format: str | None = "1\n", commit: str | None = "c" * 40):
+    """The state repository's main as `state.read` gives it, built without git: every entry of the tree but its
+    folders, by its whole path (ls-tree, recursive), the bytes of each plain file at the top or directly in one of
+    the three folders, and every folder at every depth, an empty one among them."""
+    state = coduck_module("state")
+    every = dict(files) | ({} if format is None else {"format": format})
+    entries = {}
+    plain = {}
+    folders: set[str] = set()
+    for path, file in every.items():
+        if isinstance(file, EmptyFolder):
+            folders.add(path)
+        elif isinstance(file, Link):
+            entries[path] = state.Entry("120000", "blob", blob_id(file.target.encode()))
+        elif isinstance(file, Submodule):
+            entries[path] = state.Entry("160000", "commit", file.commit)
+        else:
+            data = as_bytes(file)
+            entries[path] = state.Entry("100644", "blob", blob_id(data))
+            parts = path.split("/")
+            if len(parts) == 1 or (len(parts) == 2 and parts[0] in KINDS):
+                plain[path] = data
+    folders |= {"/".join(path.split("/")[:n]) for path in [*entries, *folders] for n in range(1, path.count("/") + 1)}
+    return state.Snapshot(commit, entries, plain, frozenset(folders))
+
+
+def catalog(files: Mapping[str, File], format: str | None = "1\n"):
+    """What `issues.catalog` reads from a main that holds the files, without the history of any file."""
+    return coduck_module("issues").catalog(snapshot(files, format), stamps=False)
+
+
+def problem_line(problem) -> str:
+    """A problem as `coduck problems` prints it."""
+    return f"{problem.path}: {problem.words}" if problem.line is None else f"{problem.path}:{problem.line}: {problem.words}"
+
+
+def large_store() -> dict[str, str]:
+    """A store of the size of a real one, the same each time: 2 products, 17 projects and 446 issues in the counts of
+    LARGE_STATES, with labels, children, blockers and pull requests, and nothing that does not fit."""
+    states = [state for state, count in LARGE_STATES.items() for _ in range(count)]
+    names = {n: f"{n}-generated-issue-{n}" for n in range(1, len(states) + 1)}
+    files = {
+        "products/1-coduck.md": product("CoDuck", origin="https://example.test/coduck", labels=["bug", "idea", "page"], text="Code reviews kept in git."),
+        "products/2-coducks-page.md": product("CoDuck's page"),
+    }
+    for n, state in enumerate(states, start=1):
+        files[f"issues/{names[n]}.md"] = issue(
+            f"Generated issue {n}",
+            product="1-coduck" if n % 3 else "2-coducks-page",
+            state=state,
+            text=f"The text of generated issue {n}.",
+            labels=[["bug"], ["idea"], ["page", "bug"], []][n % 4],
+            children=[names[n + 1], names[n + 2]] if n % 10 == 1 and n + 2 in names else None,
+            blocked_by=[names[n - 1]] if n % 7 == 0 else None,
+            pull_requests=[f"example/coduck#{n}"] if n % 11 == 0 else None,
+        )
+    for k in range(1, 18):
+        board = [names[n] for n in names if n % 17 == k - 1][:20]
+        files[f"projects/{k}-generated-project-{k}.md"] = project(f"Generated project {k}", product="1-coduck" if k % 2 else "2-coducks-page", state="open" if k <= 12 else "closed", issues=board, text=f"The brief of generated project {k}.")
+    return files
+
+
+def open_to_others(path: Path) -> list[str]:
+    """Every file and folder at or below path that its group or anyone else may read, write or enter."""
+    found = [path, *path.rglob("*")]
+    return [str(item) for item in found if item.lstat().st_mode & 0o077]

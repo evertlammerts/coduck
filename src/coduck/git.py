@@ -112,6 +112,23 @@ def is_repository(git_dir: Path) -> bool:
     return run(["rev-parse", "--git-dir"], git_dir=git_dir, check=False).returncode == 0
 
 
+def is_bare(git_dir: Path) -> bool | None:
+    """Whether the git directory is a bare repo's, or None when git reads no repo there."""
+    proc = run(["rev-parse", "--is-bare-repository"], git_dir=git_dir, check=False)
+    return text(proc).strip() == "true" if proc.returncode == 0 else None
+
+
+def init_bare(path: Path) -> None:
+    """Makes a bare repo in the folder, which is empty or absent, readable by its user alone, whose first branch is
+    main; it takes nothing from the user's templates, so no hook of theirs arrives in it."""
+    run(["init", "--quiet", "--bare", "--template=", "--shared=0600", "--initial-branch=main", "--", str(path)])
+
+
+def set_config(git_dir: Path, key: str, value: str) -> None:
+    """Sets the key to the value in the repo's own configuration, in place of every value it had there."""
+    run(["config", "--local", "--replace-all", key, value], git_dir=git_dir)
+
+
 def configured(keys: list[str], *, cwd: Path | None = None, git_dir: Path | None = None) -> list[tuple[str, str]]:
     """Every value git's configuration gives the keys, with its key, in the order git reads them, where git runs, in
     cwd or in the named git directory, from every layer but the one of a single worktree."""
@@ -313,8 +330,72 @@ def write_tree(git_dir: Path, files: Mapping[str, str], mode: str = "100644") ->
     return text(run(["mktree", "-z"], git_dir=git_dir, input=listing)).strip()
 
 
+def listed(git_dir: Path, args: list[str]) -> dict[str, tuple[str, str, str]]:
+    """What ls-tree lists, NUL separated, by path, as each entry's mode, type and object id."""
+    found = {}
+    for entry in text(run(["ls-tree", "-z", "--full-tree", *args], git_dir=git_dir)).split("\0"):
+        if entry:
+            meta, _, path = entry.partition("\t")
+            mode, kind, sha = meta.split()
+            found[path] = (mode, kind, sha)
+    return found
+
+
+def tree_items(git_dir: Path, commit: str) -> dict[str, tuple[str, str, str]]:
+    """Every entry of the commit's tree at every depth but its folders, by path, as its mode, type and object id: a
+    file, a link or a submodule."""
+    return listed(git_dir, ["-r", commit])
+
+
+def tree_with_folders(git_dir: Path, commit: str) -> dict[str, tuple[str, str, str]]:
+    """Every entry of the commit's tree at every depth, its folders among them, an empty one too, by path, as its
+    mode, type and object id."""
+    return listed(git_dir, ["-r", "-t", commit])
+
+
+def tree_listing(git_dir: Path, tree: str) -> dict[str, tuple[str, str, str]]:
+    """The entries of one level of a tree or of a commit's tree, by name, as their mode, type and object id."""
+    return listed(git_dir, [tree])
+
+
+def make_tree(git_dir: Path, entries: Mapping[str, tuple[str, str, str]]) -> str:
+    listing = "".join(f"{mode} {kind} {sha}\t{name}\0" for name, (mode, kind, sha) in entries.items()).encode(errors="surrogateescape")
+    return text(run(["mktree", "-z"], git_dir=git_dir, input=listing)).strip()
+
+
+NOT_PLAIN = {"120000": "a link", "160000": "a submodule", "040000": "a folder"}
+
+
+def tree_with(git_dir: Path, commit: str | None, files: Mapping[str, str]) -> str:
+    """The commit's tree, or an empty one without a commit, in which each path holds the blob given for it, a path
+    at the top or in a folder at the top. Every other entry stays as it is, a link, a submodule or a folder with
+    all it holds, and so does the mode of a plain file that is replaced; a new file is a plain one, not executable.
+    Raises ValueError, writing nothing, for a path deeper down, one whose folder is no folder and one that holds
+    anything but a plain file."""
+    top = tree_listing(git_dir, commit) if commit else {}
+    by_folder: dict[str, dict[str, str]] = {}
+    for path, blob in files.items():
+        folder, _, name = path.rpartition("/")
+        if "/" in folder:
+            raise ValueError(f"{path} is not written: a file is written at the top or in a folder at the top alone")
+        if folder and folder in top and top[folder][1] != "tree":
+            raise ValueError(f"{path} is not written: {folder} is no folder")
+        by_folder.setdefault(folder, {})[name] = blob
+    inside = {folder: tree_listing(git_dir, top[folder][2]) if folder in top else {} for folder in by_folder if folder}
+    for folder, blobs in by_folder.items():
+        held = inside[folder] if folder else top
+        for name, blob in blobs.items():
+            mode = held[name][0] if name in held else "100644"
+            if mode not in PLAIN_MODES:
+                raise ValueError(f"{folder + '/' if folder else ''}{name} is not written: it is {NOT_PLAIN.get(mode, f'an entry of mode {mode}')}, not a plain file")
+            held[name] = (mode, "blob", blob)
+    for folder, held in inside.items():
+        top[folder] = ("040000", "tree", make_tree(git_dir, held))
+    return make_tree(git_dir, top)
+
+
 def commit_tree(git_dir: Path, tree: str, parents: list[str], message: str, name: str) -> str:
-    """A review ref commit whose author and committer are the screen name, with an empty email."""
+    """A commit whose author and committer are the screen name, with an empty email."""
     args = ["commit-tree", tree]
     for parent in parents:
         args += ["-p", parent]
@@ -393,6 +474,32 @@ def chains(git_dir: Path, tips: list[str]) -> dict[str, tuple[str | None, str, i
     for entry in out.split("\0\0\n")[:-1]:
         sha, parent, author, at, message = entry.split("\0", 4)
         found[sha] = (parent or None, author, int(at), message)
+    return found
+
+
+STATUS = re.compile("[A-Z]")
+
+
+def file_log(git_dir: Path, commit: str, folders: list[str]) -> list[tuple[str, str, int, list[tuple[str, str]]]]:
+    """Each commit of the commit's whole history that changes a path in the folders, merges left out, newest first
+    and never a parent before its children: its id, its author's name, its author time in seconds since the epoch,
+    and each path it changes there as (status letter, path) against its parent, with no rename detection; a first
+    commit adds every path it holds."""
+    # A user's own settings could hide what a first commit adds, or put the check of a signed commit into the output.
+    pinned = ["-c", "log.showRoot=true", "-c", "log.showSignature=false"]
+    args = [*pinned, "log", "-z", "--no-merges", "--full-history", "--date-order", "--no-renames", "--name-status", "--format=%H%x00%an%x00%at", commit, "--", *folders]
+    fields = text(run(args, git_dir=git_dir)).split("\0")
+    found = []
+    at = 0
+    # With -z each commit's line ends in a NUL and its first status starts on a new line; a path follows each status.
+    while at + 2 < len(fields):
+        sha, author, when = fields[at].removeprefix("\n"), fields[at + 1], int(fields[at + 2])
+        at += 3
+        changes = []
+        while at + 1 < len(fields) and STATUS.fullmatch(fields[at].removeprefix("\n")):
+            changes.append((fields[at].removeprefix("\n"), fields[at + 1]))
+            at += 2
+        found.append((sha, author, when, changes))
     return found
 
 

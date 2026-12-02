@@ -22,6 +22,8 @@ LAYOUT = [
     "src/coduck/page/core.js",
     "src/coduck/SKILL.md",
     "src/coduck/tasks.py",
+    "src/coduck/state.py",
+    "src/coduck/issues.py",
     "src/coduck/page/tasks.js",
     "src/coduck/page/blocks.js",
     "src/coduck/page/state.js",
@@ -41,7 +43,13 @@ LAYOUT = [
     "src/coduck/page/tasks.css",
     "src/coduck/page/runs.css",
 ]
-COMMANDS = ["open", "base", "describe", "project", "show", "reply", "resolve", "reopen", "comment", "pull", "wait", "ready", "note", "done", "list", "serve", "bundle", "push", "register", "skill", "check", "version", "migrate", "key"]
+COMMANDS = ["open", "base", "describe", "project", "show", "reply", "resolve", "reopen", "comment", "pull", "wait", "ready", "note", "done", "list", "serve", "bundle", "push", "register", "skill", "check", "version", "migrate", "key", "products", "projects", "issues", "problems"]
+# The verbs of the commands that keep products, projects and issues in the state repository.
+VERBS = {
+    "products": ["list", "show", "new", "set", "add", "remove", "text"],
+    "projects": ["list", "show", "new", "set", "add", "remove", "move", "text"],
+    "issues": ["list", "inbox", "show", "new", "set", "add", "remove", "move", "text"],
+}
 SKIPPED_DIRS = {"__pycache__", ".pytest_cache"}
 OLD_NAME = "red" + "line"
 OLD_NAMES = (OLD_NAME, OLD_NAME.capitalize(), OLD_NAME.upper())
@@ -133,6 +141,16 @@ def test_command_has_no_long_options(coduck, tmp_path):
     assert {name: r.status for name, r in per_command.items() if r.status != 0} == {}
     assert [name for name, r in per_command.items() if DOUBLE in r.out + r.err] == []
     assert long_help.status == 2
+
+
+def test_every_verb_has_help_without_long_options(coduck, tmp_path):
+    per_verb = {(name, verb): coduck(tmp_path, name, verb, "-h") for name, verbs in VERBS.items() for verb in verbs}
+    per_command = {name: coduck(tmp_path, name, "-h") for name in VERBS}
+
+    assert {key: r.status for key, r in per_verb.items() if r.status != 0} == {}
+    assert [key for key, r in per_verb.items() if DOUBLE in r.out + r.err] == []
+    assert [(name, verb) for name, verbs in VERBS.items() for verb in verbs if verb not in per_command[name].out] == []
+    assert [name for name in VERBS if per_command[name].status != 0 or DOUBLE in per_command[name].out + per_command[name].err] == []
 
 
 def test_old_name_stays_only_where_it_is_history():

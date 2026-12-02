@@ -12,10 +12,23 @@ from dataclasses import dataclass
 from importlib import metadata
 from pathlib import Path
 
-from coduck import git, migrations, review, runs, server, tasks
+from coduck import git, issues, migrations, review, runs, server, state, tasks
 
 SKILL = Path(__file__).resolve().parent / "SKILL.md"
 POLL_SECONDS = 2
+STATE_COMMANDS = ("products", "projects", "issues", "problems")
+KEPT = "Products, projects and issues are Markdown files in CoDuck's state repository, state.git in its state folder, which the first change makes."
+AS_JSON = "print JSON, as the server answers it"
+ORDERED_ONLY = "-b places an item among children or issues, whose order a board shows"
+NEW_USAGE = "(-t TITLE [FILE] | FILE)"
+# How the command line gives right what a change refused, by the case of the refusal, after the model's words.
+ENDINGS = {
+    "no title": "; give the title with -t",
+    "header": "; give the fields with the options, and the title and text in {source}",
+    "two titles": "; give the title with -t or in {source}, not both",
+    "title in text": "; change the title with set",
+    "no product": "; name the product with -p, or make the issue a part of one that has one",
+}
 
 
 class Parser(argparse.ArgumentParser):
@@ -62,7 +75,7 @@ def project(value: str) -> str:
 
 
 def parser() -> argparse.ArgumentParser:
-    top = Parser(prog="coduck", description="Code reviews kept in git refs.")
+    top = Parser(prog="coduck", description="Code reviews kept in git refs, and products, projects and issues kept in a git repository of CoDuck's own.")
     top.add_argument("-C", dest="directory", metavar="DIR", help="run as if CoDuck was started in DIR")
     top.add_argument("-n", dest="caller", metavar="NAME", help="write under NAME, or with -w on reply and comment as the reviewer through NAME, and count what NAME wrote or posted as the caller's own for wait and show -u (default: the git setting coduck.cliuser)")
     commands = top.add_subparsers(dest="command", required=True, metavar="COMMAND", parser_class=Parser)
@@ -149,7 +162,142 @@ def parser() -> argparse.ArgumentParser:
     command("skill", "print the skill for agents", "Print the skill that tells agents how to work with this version of CoDuck, for the folder an agent reads its skills from.", numbered=False)
     command("version", "print the version", "Print the version of CoDuck that is installed.", numbered=False)
     command("key", "print the key that running code needs", "Print the key that the page asks for the first time someone runs a code block in a browser, and sends with every request about runs. The server makes it in the state folder when it first starts, readable by the user alone. It is the reviewer's: an agent never runs this command.", numbered=False)
+    state_parsers(command)
     return top
+
+
+def verb(verbs: argparse._SubParsersAction, name: str, summary: str, description: str, usage: str | None = None) -> argparse.ArgumentParser:
+    sub = verbs.add_parser(name, help=summary, description=description)
+    if usage is not None:
+        sub.usage = usage
+    sub.set_defaults(verb_usage=sub)
+    return sub
+
+
+def new_file_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.add_argument("-t", dest="title", metavar="TITLE", help="the title, when FILE holds no heading of level one or there is no FILE")
+    sub.add_argument("file", nargs="?", metavar="FILE", help="the Markdown, or - for standard input: its first heading of level one is the title and the rest the text, or with -t it is the text alone")
+
+
+def state_parsers(command) -> None:
+    """Rule 95: the commands of products, projects and issues, each with its verbs, and problems."""
+    noun = {"product": "PRODUCT", "project": "PROJECT", "issue": "ISSUE"}
+    kinds = {
+        "product": ("make, read and change the products of the state repository", f"{KEPT} A product is a piece of software that projects and issues are about. Name a product in full (1-coduck), by its id (1) or by the words of its name (coduck) when no other product has them."),
+        "project": ("make, read and change projects", f"{KEPT} A project is a unit of work with a brief; it names its issues in the order of its board. Name one in full, by its id or by its words."),
+        "issue": ("report, read and change issues", f"{KEPT} An issue is something to do or decide about a product. Name one in full (19-wait-never-returns), by its id (19) or by its words when no other issue has them."),
+    }
+    for kind, (summary, description) in kinds.items():
+        folder, thing = issues.FOLDERS[kind], noun[kind]
+        verbs = command(folder, summary, description, numbered=False).add_subparsers(dest="verb", required=True, metavar="VERB", parser_class=Parser)
+        prog = f"coduck {folder}"
+
+        listing = verb(verbs, "list", f"list the {'products' if kind == 'product' else f'open {folder}'}", list_description(kind))
+        listing.add_argument("-j", dest="json", action="store_true", help=AS_JSON)
+        if kind != "product":
+            listing.add_argument("-p", dest="products", action="append", metavar="PRODUCT", help="only those of PRODUCT, once per product")
+        if kind == "issue":
+            listing.add_argument("-s", dest="states", action="append", metavar="STATE", help="only those in STATE, once per state; a closed state needs no -a")
+            listing.add_argument("-l", dest="labels", action="append", metavar="LABEL", help="only those with LABEL, once per label: an issue needs them all")
+        if kind != "product":
+            listing.add_argument("-a", dest="all", action="store_true", help=f"closed {folder} too")
+        if kind == "issue":
+            inbox = verb(verbs, "inbox", "list the inbox, across products", "List the issues in the state inbox, those reported that nobody has triaged yet, of every product, in the columns of list.")
+            inbox.add_argument("-j", dest="json", action="store_true", help=AS_JSON)
+            inbox.add_argument("-p", dest="products", action="append", metavar="PRODUCT", help="only those of PRODUCT, once per product")
+
+        shows = {"product": "a product, its labels and its text", "project": "a project, its brief and its board", "issue": "an issue"}
+        showing = verb(verbs, "show", f"show {shows[kind]}", show_description(kind))
+        showing.add_argument("-j", dest="json", action="store_true", help=AS_JSON)
+        showing.add_argument("name", metavar=thing, help=f"the {kind}, in full, by its id or by its words")
+
+        if kind == "product":
+            making = verb(verbs, "new", "make a product", "Make a product, with a header only when it has an origin or labels, and print its name.", f"{prog} new [-h] [-o ORIGIN] [-l LABEL] {NEW_USAGE}")
+            making.add_argument("-o", dest="origin", metavar="ORIGIN", help="the URL of the repository that holds its code")
+            making.add_argument("-l", dest="labels", action="append", metavar="LABEL", help="a label it offers, once per label")
+        elif kind == "project":
+            making = verb(verbs, "new", "make a project, open", "Make a project in the state open, about a product, and print its name.", f"{prog} new [-h] -p PRODUCT [-l LABEL] {NEW_USAGE}")
+            making.add_argument("-p", dest="product", required=True, metavar="PRODUCT", help="the product it is about")
+            making.add_argument("-l", dest="labels", action="append", metavar="LABEL", help="a label of the project, once per label")
+        else:
+            making = verb(
+                verbs,
+                "new",
+                "report or write an issue",
+                "Report or write an issue and print its name and state. A reported issue, such as a defect you found, goes to the inbox. One made with -i or -c while work is scoped is proposed. -s gives another state. Without -p the product is that of the project or parent.",
+                f"{prog} new [-h] [-p PRODUCT] [-s STATE] [-l LABEL] [-i PROJECT] [-c ISSUE] {NEW_USAGE}",
+            )
+            making.add_argument("-p", dest="product", metavar="PRODUCT", help="the product it is about")
+            making.add_argument("-s", dest="state", metavar="STATE", help="its state: inbox, proposed, todo, in progress, paused, complete or cancelled")
+            making.add_argument("-l", dest="labels", action="append", metavar="LABEL", help="a label of the issue, once per label")
+            making.add_argument("-i", dest="projects", action="append", metavar="PROJECT", help="make it an issue of PROJECT, at the end of its board, once per project")
+            making.add_argument("-c", dest="parents", action="append", metavar="ISSUE", help="make it a part of ISSUE, at the end of its children, once per issue")
+        new_file_arguments(making)
+
+        fields = issues.SET[kind]
+        if kind == "product":
+            setting = verb(verbs, "set", "change the title or the origin", "Change the title or the origin of a product, or drop the origin with -d, and print the value.", f"{prog} set [-h] [-d] {thing} FIELD [VALUE ...]")
+            setting.add_argument("-d", dest="drop", action="store_true", help="drop the origin")
+        else:
+            states = "open, closed" if kind == "project" else "inbox, proposed, todo, in progress, paused, complete, cancelled"
+            setting = verb(verbs, "set", "change the title, state or product", f"Change the title, the state ({states}) or the product of {issues.ARTICLE[kind]}, and print the value.")
+        setting.add_argument("name", metavar=thing, help=f"the {kind}")
+        setting.add_argument("field", choices=fields, metavar="FIELD", help=f"{', '.join(fields[:-1])} or {fields[-1]}")
+        setting.add_argument("value", nargs="*" if kind == "product" else "+", metavar="VALUE", help="the value, its words joined by single spaces")
+
+        lists = issues.LISTS[kind]
+        ordered = [field for field in lists if field in issues.ORDERED]
+        named = ", ".join(lists[:-1]) + f" or {lists[-1]}" if len(lists) > 1 else lists[0]
+        adds = {"product": ("offer labels", "stop offering labels"), "project": ("name issues or labels", "take issues or labels out"), "issue": ("add labels, children, blocked-by or pull-requests", "take labels, children, blocked-by or pull-requests out")}[kind]
+        placed = f", or with -b before an item it holds among {ordered[0]}" if ordered else ""
+        adding = verb(verbs, "add", adds[0], f"Add items to a list of {issues.ARTICLE[kind]}, at its end{placed}, and print the whole list. An item the list holds already stays where it is.{names_help(kind, False)}")
+        if ordered:
+            adding.add_argument("-b", dest="before", metavar="ITEM", help=f"place the items before ITEM (default: at the end), with {ordered[0]} only")
+        adding.add_argument("name", metavar=thing, help=f"the {kind}")
+        adding.add_argument("field", choices=lists, metavar="FIELD", help=named)
+        adding.add_argument("items", nargs="+", metavar="ITEM", help="an item to add")
+        removing = verb(verbs, "remove", adds[1], f"Take items out of a list of {issues.ARTICLE[kind]}, and print the whole list.{names_help(kind, True)}")
+        removing.add_argument("name", metavar=thing, help=f"the {kind}")
+        removing.add_argument("field", choices=lists, metavar="FIELD", help=named)
+        removing.add_argument("items", nargs="+", metavar="ITEM", help="an item to take out")
+        if ordered:
+            what = "an issue on the board" if kind == "project" else "a child"
+            moves = "an issue on the board of a project before another of its issues" if kind == "project" else "a child of an issue before another of its children"
+            moving = verb(verbs, "move", f"move {what}", f"Move {moves}, or to the end, and print the whole list. Both are named as the list holds them, or else in full, by their id or by their words.", f"{prog} move [-h] [-b ITEM] {thing} {ordered[0]} ITEM")
+            moving.add_argument("-b", dest="before", metavar="ITEM", help="place it before ITEM (default: at the end)")
+            moving.add_argument("name", metavar=thing, help=f"the {kind}")
+            moving.add_argument("field", choices=ordered, metavar=ordered[0], help=f"the word {ordered[0]}")
+            moving.add_argument("item", metavar="ITEM", help="the item to move")
+
+        below = "brief" if kind == "project" else "text"
+        texting = verb(verbs, "text", f"replace the {below} below the title", f"Replace everything below the title of {issues.ARTICLE[kind]} with the Markdown of FILE, which opens with no heading of level one: the title changes with set.")
+        texting.add_argument("name", metavar=thing, help=f"the {kind}")
+        texting.add_argument("file", metavar="FILE", help=f"the new {below}, or - for standard input")
+
+    problems = command("problems", "list what does not fit in the state repository", "Print every file of the state repository that breaks the format, and every name that leads nowhere, one per line as path:line: problem, without the line where there is none: exit 0 when nothing is wrong, 1 when something is. It writes nothing.", numbered=False)
+    problems.add_argument("-j", dest="json", action="store_true", help=AS_JSON)
+
+
+def list_description(kind: str) -> str:
+    if kind == "product":
+        return "List every product: its name, its origin or no origin, and its title."
+    if kind == "project":
+        return "List the open projects, and with -a the closed ones too: the name, the state, the product, how many issues of the board are open and closed, and the title, newest first. A project that cannot be read is listed last."
+    return "List the open issues, and with -a or -s closed ones too: the name, the state, followed by blocked while an issue that blocks it is open, the product and the title, by state, then newest first. An issue that cannot be read is listed last."
+
+
+def show_description(kind: str) -> str:
+    known = {"product": "its origin, the labels it offers and those in use, how many of its issues and projects are open", "project": "its product, its state, its labels, its board, its reviews", "issue": "its product, its state, its labels, what it is a part of, its children, what blocks it and what it blocks, its pull requests and reviews"}[kind]
+    return f"Show {issues.ARTICLE[kind]}: {known}, its other fields, who created and changed it, its problems and its text; the last line is the version of the state repository. One that cannot be read shows its problems and its file as it is."
+
+
+def names_help(kind: str, removing: bool) -> str:
+    """What the help of add and remove says of how their items are named."""
+    if kind == "product":
+        return " A label is taken as written."
+    literal = "labels are taken as written" if kind == "project" else "labels and pull requests, as owner/repo#N, are taken as written"
+    named = "named as the list holds it, so that a name that leads nowhere can be taken out, or else" if removing else "named"
+    return f" An issue is {named} in full, by its id or by its words; {literal}."
 
 
 def read_text(file: str) -> str:
@@ -157,6 +305,15 @@ def read_text(file: str) -> str:
         return sys.stdin.read() if file == "-" else Path(file).read_text(encoding="utf-8")
     except UnicodeDecodeError as error:
         raise review.Refused(f"{'standard input' if file == '-' else file} is not UTF-8 text: {error}") from None
+
+
+def read_as_it_is(file: str) -> str:
+    """Rule 92: the text of FILE, or of standard input for -, with every line end as it stands, since a file of the
+    state repository keeps the bytes a text was given in."""
+    try:
+        return (sys.stdin.buffer.read() if file == "-" else Path(file).read_bytes()).decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise review.Refused(f"{source_of(file)} is not UTF-8 text: {error}") from None
 
 
 def target(git_dir: Path, named: Named | None) -> int:
@@ -174,6 +331,8 @@ def run(args: argparse.Namespace) -> int:
             os.chdir(args.directory)
         except OSError:
             raise review.Refused(f"cannot run in {args.directory}, which is no directory CoDuck can enter") from None
+    if args.command in STATE_COMMANDS:
+        return state_command(args)
     if args.command == "comment" and (len(args.rest) > 2 or (len(args.rest) == 2 and args.rest[0] != "old")):
         args.usage.error("give the message FILE, after the word old for lines of the merge base")
     if args.command == "project" and args.drop == (args.name is not None):
@@ -512,6 +671,290 @@ def migrate() -> int:
             continue
         print(f"migrated {count} {'review' if count == 1 else 'reviews'} of {repo}")
     return 1 if refused else 0
+
+
+def state_command(args: argparse.Namespace) -> int:
+    """Rule 95: a command of products, projects or issues, or problems. The names it writes under are read in the
+    state repository, never in the repo it runs in, and a command that writes nothing leaves -n unread. A text or a
+    title the model refuses is said in the model's words, and then how to give it right on the command line."""
+    if args.command == "problems":
+        return problems(args.json)
+    kind = issues.KIND_OF[args.command]
+    if args.verb in ("list", "inbox"):
+        return state_list(kind, args)
+    if args.verb == "show":
+        return state_show(kind, args)
+    try:
+        return state_change(kind, args)
+    except issues.Unfit as unfit:
+        raise review.Malformed(f"{unfit}{ENDINGS[unfit.case].format(source=unfit.source)}") from None
+
+
+def counted(number: int, word: str) -> str:
+    return f"{number} {word}" if number == 1 else f"{number} {word}s"
+
+
+def print_json(data: object) -> None:
+    print(json.dumps(data, indent=2, ensure_ascii=False))
+
+
+def problems(json_wanted: bool) -> int:
+    """Rule 93: every problem of the state repository, or how much it holds when there is none; exits 1 when there is
+    one."""
+    cat = issues.catalog(state.read(), stamps=False)
+    if json_wanted:
+        print_json(issues.problems_view(cat))
+    elif cat.problems:
+        print("\n".join(problem.shown() for problem in cat.problems))
+    else:
+        things = [counted(len(cat.things[kind]), kind) for kind in ("product", "project", "issue")]
+        print(f"no problems in {things[0]}, {things[1]} and {things[2]}")
+    return 1 if cat.problems else 0
+
+
+def columns(rows: list[tuple[str, ...]]) -> None:
+    """Prints rows as list_reviews does: every column but the last padded to its widest cell, two spaces between."""
+    widths = [max(len(row[i]) for row in rows) for i in range(len(rows[0]) - 1)] if rows else []
+    for row in rows:
+        print("  ".join([*(cell.ljust(width) for cell, width in zip(row, widths, strict=False)), row[-1]]))
+
+
+def state_words(row: dict) -> str:
+    if row.get("unreadable"):
+        return "cannot be read"
+    return row["state"] + (", blocked" if row.get("blocked") else "")
+
+
+def product_name(row: dict) -> str:
+    return row["product"]["name"] if row["product"] else "no product"
+
+
+def kept(kind: str, row: dict, args: argparse.Namespace, products: set[str], states: list[str]) -> bool:
+    """Rule 95: whether a row is listed: of a product -p names, in a state -s names or else open or unreadable unless
+    -a lists them all, and with every label -l names."""
+    if products and (row["product"] is None or row["product"]["name"] not in products):
+        return False
+    if states:
+        if row["state"] not in states:
+            return False
+    elif not getattr(args, "all", False) and not row["unreadable"] and row["state"] not in (issues.OPEN if kind == "issue" else ("open",)):
+        return False
+    return all(label in row["labels"] for label in getattr(args, "labels", None) or ())
+
+
+def state_list(kind: str, args: argparse.Namespace) -> int:
+    """Rule 95: the rows of a kind that the filters keep, in the listing's order, as columns or as the server's JSON."""
+    cat = issues.catalog(state.read())
+    products = {issues.lookup(cat, "product", given) for given in getattr(args, "products", None) or ()}
+    states = ["inbox"] if args.verb == "inbox" else [issues.state_value("issue", given) for given in getattr(args, "states", None) or ()]
+    found = issues.listing(kind, cat)
+    plural = issues.FOLDERS[kind]
+    rows = found[plural] if kind == "product" else [row for row in found[plural] if kept(kind, row, args, products, states)]
+    if args.json:
+        print_json({"version": found["version"], plural: rows})
+    elif kind == "issue":
+        columns([(row["name"], "unreadable" if row["unreadable"] else state_words(row), product_name(row), row["title"]) for row in rows])
+    elif kind == "project":
+        columns([(row["name"], "unreadable" if row["unreadable"] else row["state"], product_name(row), opened_and_closed(row["counts"]), row["title"]) for row in rows])
+    else:
+        columns([(row["name"], row["origin"] or "no origin", row["title"]) for row in rows])
+    return 0
+
+
+def opened_and_closed(counts: dict[str, int]) -> str:
+    opened = sum(counts[state] for state in issues.OPEN)
+    return f"{opened} open, {counts['complete'] + counts['cancelled']} closed"
+
+
+def problem_text(problem: dict) -> str:
+    return f"{problem['path']}: {problem['words']}" if problem["line"] is None else f"{problem['path']}:{problem['line']}: {problem['words']}"
+
+
+def board_lines(rows: list[dict]) -> list[str]:
+    """Rule 94: a board as show prints it, one row a line, each level of children two spaces deeper."""
+    out = []
+    work = [(row, 1) for row in reversed(rows)]
+    while work:
+        row, depth = work.pop()
+        pad = "  " * depth
+        if row["missing"]:
+            out.append(f"{pad}{row['name']}  not found")
+            continue
+        mark = " (loop)" if row["loop"] else " (shown above)" if row["repeat"] else ""
+        out.append(f"{pad}{row['name']}  {state_words(row)}  {row['title']}{mark}")
+        work += [(child, depth + 1) for child in reversed(row["children"])]
+    return out
+
+
+def field_text(field: dict) -> str:
+    return field["value"] if "value" in field else ", ".join(field["items"])
+
+
+def product_line(view: dict) -> str:
+    if view["product"] is not None:
+        return f"product: {view['product']['name']} ({view['product']['title']})"
+    named = next((field_text(field) for field in view["fields"] if field["key"] == "product"), None)
+    return f"product: none, {named} names no product" if named else "product: none"
+
+
+def label_use(use: dict) -> str:
+    said = [counted(use[key], word) for key, word in (("issues", "issue"), ("projects", "project")) if use[key]]
+    return f"{use['label']} ({', '.join([*said, *([] if use['offered'] else ['not offered'])])})"
+
+
+def issue_lines(view: dict) -> list[str]:
+    lines = [product_line(view), f"state: {state_words(view)}"]
+    if view["labels"]:
+        lines.append(f"labels: {', '.join(view['labels'])}")
+    holders = [f"project {p['name']} ({p['title']})" for p in view["partOf"]["projects"]] + [f"issue {p['name']} ({p['title']})" for p in view["partOf"]["issues"]]
+    if holders:
+        lines.append(f"part of: {', '.join(holders)}")
+    if view["board"]:
+        lines += ["children:", *board_lines(view["board"])]
+    if view["blockedBy"]:
+        lines.append("blocked by:")
+        for blocker in view["blockedBy"]:
+            lines.append(f"  {blocker['name']}  not found" if blocker["missing"] else f"  {blocker['name']}  {state_words(blocker)}  {blocker['title']}")
+    if view["blocks"]:
+        lines.append(f"blocks: {', '.join(view['blocks'])}")
+    if view["pullRequests"]:
+        lines.append(f"pull requests: {', '.join(view['pullRequests'])}")
+    return lines
+
+
+def project_lines(view: dict) -> list[str]:
+    lines = [product_line(view), f"state: {view['state']}"]
+    if view["labels"]:
+        lines.append(f"labels: {', '.join(view['labels'])}")
+    if view["board"]:
+        lines += ["board:", *board_lines(view["board"])]
+    return lines
+
+
+def product_lines(view: dict) -> list[str]:
+    lines = []
+    if view["origin"]:
+        lines.append(f"origin: {view['origin']}")
+    if view["labels"]:
+        lines.append(f"labels offered: {', '.join(view['labels'])}")
+    if view["labelsInUse"]:
+        lines.append(f"labels in use: {', '.join(label_use(use) for use in view['labelsInUse'])}")
+    return [*lines, *(f"{kind}: {view[kind]['open']} open, {view[kind]['closed']} closed" for kind in ("issues", "projects"))]
+
+
+def thing_lines(kind: str, view: dict) -> list[str]:
+    """Rule 95: what show prints of a thing above its version: the title line, then for one that cannot be read its
+    problems and its file as it is, and for any other the lines of its kind, its reviews, the fields that kind gives
+    no meaning, who created and changed it, its problems, and its text. A line without a value is left out."""
+    head = f"{kind} {view['name']}: {view['title']}"
+    problems = [f"  {problem_text(problem)}" for problem in view["problems"]]
+    if view["unreadable"]:
+        return [head, "cannot be read:", *problems, *(["", *indented(view["raw"], "  ")] if view["raw"] else [])]
+    lines = [head, *{"issue": issue_lines, "project": project_lines, "product": product_lines}[kind](view)]
+    if view.get("reviews"):
+        lines.append("reviews: " + ", ".join(found["name"] + " (not here)" for found in view["reviews"]))
+    other = [field for field in view["fields"] if field["key"] not in issues.KNOWN[kind]]
+    if other:
+        lines += ["other fields:", *(f"  {field['key']}: {field_text(field)}".rstrip(" ") for field in other)]
+    for key in ("created", "changed"):
+        if view[key] is not None:
+            lines.append(f"{key} by {view[key]['by']} at {view[key]['at']}")
+    if problems:
+        lines += ["problems:", *problems]
+    if view["text"]:
+        lines += ["", *indented(view["text"], "  ")]
+    return lines
+
+
+def state_show(kind: str, args: argparse.Namespace) -> int:
+    """Rule 95: one thing, named in full, by its id or by its words, as lines or as the server's JSON."""
+    cat = issues.catalog(state.read())
+    found = issues.one(kind, issues.lookup(cat, kind, args.name), cat)
+    if args.json:
+        try:
+            shown = json.dumps(found, indent=2, ensure_ascii=False)
+        except RecursionError:
+            name = found[kind]["name"]
+            raise review.Refused(f"the board of {kind} {name} nests deeper than the command prints as JSON; the server may answer it at /api/{issues.FOLDERS[kind]}/{name}") from None
+        print(shown)
+        return 0
+    print("\n".join([*thing_lines(kind, found[kind]), "", f"version: {found['version']}"]))
+    return 0
+
+
+def state_change(kind: str, args: argparse.Namespace) -> int:
+    """Rule 95: a change of a thing: its usage errors first, then the writer's name, then every short form resolved
+    against main as it is before the change, which checks each name again as it writes."""
+    usage = args.verb_usage
+    if args.verb == "new" and args.title is None and args.file is None:
+        usage.error("give the title with -t, or a FILE whose first heading of level one is the title")
+    if getattr(args, "before", None) is not None and args.field not in issues.ORDERED:
+        usage.error(ORDERED_ONLY)
+    if args.verb == "set" and getattr(args, "drop", False) and args.field != "origin":
+        usage.error("-d drops the origin, and no other field")
+    if args.verb == "set" and getattr(args, "drop", False) == bool(args.value):
+        usage.error("give the VALUE, or drop the origin with -d and no VALUE")
+    by = state.writer(args.caller)
+    if args.verb == "new":
+        return state_new(kind, by, args)
+    cat = issues.catalog(state.read(), stamps=False)
+    name = issues.lookup(cat, kind, args.name)
+    if args.verb == "text":
+        issues.set_text(by, kind, name, read_as_it_is(args.file), source_of(args.file))
+        print(f"{kind} {name} has a new text")
+        return 0
+    if args.verb == "set":
+        value = None if getattr(args, "drop", False) else " ".join(args.value)
+        if args.field == "product" and value is not None:
+            value = issues.lookup(cat, "product", value)
+        made = issues.set_value(by, kind, name, args.field, value)
+        print(f"{args.field} of {kind} {name}: {'none' if made['value'] is None else made['value']}")
+        return 0
+    target = issues.REFERENCES[kind].get(args.field)
+    held = cat.things[kind][name].items(args.field)
+
+    def item(given: str, as_written: bool = True) -> str:
+        """Rule 95: an item as the list holds it, or a short form of the name of what the field names."""
+        if target is None or (as_written and given in held):
+            return given
+        return issues.lookup(cat, target, given)
+
+    before = None if getattr(args, "before", None) is None else item(args.before)
+    if args.verb == "add":
+        made = issues.add_items(by, kind, name, args.field, [item(given, False) for given in args.items], before)
+    elif args.verb == "remove":
+        made = issues.remove_items(by, kind, name, args.field, [item(given) for given in args.items])
+    else:
+        made = issues.move_item(by, kind, name, args.field, item(args.item), before)
+    print(f"{args.field} of {kind} {name}: {', '.join(made['items']) or 'none'}")
+    return 0
+
+
+def source_of(file: str) -> str:
+    return "standard input" if file == "-" else file
+
+
+def state_new(kind: str, by: review.Writer, args: argparse.Namespace) -> int:
+    """Rules 91 and 95: a new product, project or issue, its title from -t or from FILE's first heading, its product,
+    projects and parents named by their short forms."""
+    text = "" if args.file is None else read_as_it_is(args.file)
+    source = issues.DEFAULT_SOURCE if args.file is None else source_of(args.file)
+    labels = args.labels or ()
+    if kind == "product":
+        made = issues.create_product(by, args.title, text, args.origin, labels, source)
+        print(f"created product {made['name']}")
+        return 0
+    cat = issues.catalog(state.read(), stamps=False)
+    if kind == "project":
+        made = issues.create_project(by, issues.lookup(cat, "product", args.product), args.title, text, labels, source)
+        print(f"created project {made['name']}, open")
+        return 0
+    product = None if args.product is None else issues.lookup(cat, "product", args.product)
+    projects = issues.unique(issues.lookup(cat, "project", given) for given in args.projects or ())
+    parents = issues.unique(issues.lookup(cat, "issue", given) for given in args.parents or ())
+    made = issues.create_issue(by, args.title, text, product, args.state, labels, projects, parents, source)
+    print(f"created issue {made['name']}, {made['state']}" + "".join(f", in project {p}" for p in projects) + "".join(f", a part of issue {p}" for p in parents))
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:

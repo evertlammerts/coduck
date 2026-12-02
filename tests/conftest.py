@@ -23,6 +23,7 @@ from jsonschema import Draft202012Validator
 from jsonschema.protocols import Validator
 
 import gitfixtures
+import statefixtures
 
 # How long a test waits for a server to end before it kills it: past the longest a server takes to stop its runs.
 STOPPING = 75
@@ -564,6 +565,15 @@ def left_behind(folder: Path, servers: list[int]) -> None:
 @pytest.fixture
 def server(start_server) -> Server:
     return start_server()
+
+
+@pytest.fixture
+def large_store(isolated: Isolation) -> dict[str, str]:
+    """A store of the size of a real one, generated the same each time, as the one commit on main of the test's own
+    state repository."""
+    files = statefixtures.large_store()
+    statefixtures.seed(isolated, files)
+    return files
 
 
 @pytest.fixture

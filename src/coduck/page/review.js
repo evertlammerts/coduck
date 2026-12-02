@@ -748,6 +748,14 @@ function renderFailure(err) {
 // the review moved between the two reads.
 const shownOf = (v, drafts) => JSON.stringify([v.id, v.version, v.head, v.mergeBase, drafts]);
 
+// Paths in the order git and the server give them, by code point: comparing strings orders them by UTF-16 unit,
+// which puts a character past U+FFFF before some below it.
+function byPath(a, b) {
+  const [x, y] = [Array.from(a.path), Array.from(b.path)];
+  for (let i = 0; i < x.length && i < y.length; i += 1) if (x[i] !== y[i]) return x[i].codePointAt(0) - y[i].codePointAt(0);
+  return x.length - y.length;
+}
+
 // The opening, the pair seen before the visit and the review shown change together, and only from a review read
 // with the pair kept under its own opening, so that a review replaced at the address inherits nothing.
 async function reload() {
@@ -770,7 +778,7 @@ async function reload() {
   // a file read at the same span is the same file.
   const moved = !shown || rv.head !== shown.head || rv.mergeBase !== shown.mergeBase;
   const kept = new Map(moved ? [] : S.files.filter((f) => !f.error).map((f) => [f.path, f]));
-  const wanted = [...rv.files, ...rv.unchangedFiles].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  const wanted = [...rv.files, ...rv.unchangedFiles].sort(byPath);
   const files = await Promise.all(wanted.map((f) => kept.get(f.path) || load(f)));
   let tasks = S.tasks;
   if (!shown || !tasks || tasks.error || rv.head !== shown.head) {

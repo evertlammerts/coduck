@@ -641,6 +641,18 @@ button.th-head {
   user-select: none;
 }
 
+.od-src.current {
+  border-color: #e3e7ec;
+}
+
+.od-src.current .od-line {
+  background: #fff;
+}
+
+.od-src.current .od-n {
+  color: #8c959f;
+}
+
 .od-t {
   flex: 1;
   min-width: 0;

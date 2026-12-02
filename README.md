@@ -292,17 +292,21 @@ under "On lines that have changed since". A place is not a position: a suggestio
 applied, wherever the thread sits.
 
 A file at the head of the branch that the review does not change, whether it never did or no longer does, has a card
-of its own while it holds a thread, open or resolved, a drafted thread, or a pending or drafted edit. Its card stands
-among the others by path, and in the tree too, where it shows a plain file icon in place of the letter of its
-status; its head says "Not changed" in place of the counts, and it is not counted among the changed files, in the
-header, on the tab, in the Overview's list and in the title of the tree. The card shows the file in one column of
-line numbers: its threads sit on their lines, with three lines around each as around a change, the rest is folded,
-and the folds open as in a diff. A comment starts there on a line as anywhere else, and a Markdown file has its
-Rendered and Split views and its Edit button. A card without changed lines, as of a file whose mode alone changed,
-says "No lines changed." above the same rows, with its threads on their lines. A binary file lists its threads under
-"Threads on this file". The threads and edits of a file that is not at the head of the branch, such as one the
-branch removed or renamed, are listed at the end, under "Threads and edits on files that are not at the head of the
-branch", and so are a comment you are writing and a file editor you left open on a file that has no card.
+of its own while it holds a thread, open or resolved, a drafted thread, a pending or drafted edit, or a drafted
+withdraw of an edit. Its card stands among the others by path, and in the tree too, where it shows a plain file icon
+in place of the letter of its status; its head says "Not changed" in place of the counts, and it is not counted
+among the changed files, in the header, on the tab, in the Overview's list and in the title of the tree. The card
+shows the file in one column of line numbers: its threads sit on their lines, with three lines around each as around
+a change, the rest is folded, and the folds open as in a diff. A comment starts there on a line as anywhere else, and
+a Markdown file has its Rendered and Split views and its Edit button. A card without changed lines, as of a file
+whose mode alone changed, says "No lines changed." above the same rows, with its threads on their lines. A binary
+file lists its threads under "Threads on this file". The threads and edits of a file that is not at the head of the
+branch, such as one the branch removed or renamed, are listed at the end, under "Threads and edits on files that are
+not at the head of the branch", and so are a comment you are writing and a file editor you left open on a file that
+has no card. While the review has no changes to show, because its branch or its base is gone or the two share no
+history, no file has a card: every thread and edit on a file is listed at the end, under "Threads and edits, while
+there are no changes to show", and a thread there that is not outdated shows the lines it is on, numbered where they
+are now.
 
 A comment you are still writing sits where its thread would sit. When the branch, its base or the description
 changes while it is open, the page asks the server, once for each comment and each new head or description, where a

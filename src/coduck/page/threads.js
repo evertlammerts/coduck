@@ -185,6 +185,13 @@ function applyState(t, index, body) {
   return fits && changes && !draftsOn(t.id, ["apply"]).some((d) => d.message === index) ? "open" : null;
 }
 
+// A thread that is still current and has no card, as while the review has no changes to show, has no code above it,
+// so it shows the lines it is on.
+function onLinesHtml(t) {
+  const rows = lineRows(firstEvent(t).lines || [], (t.place || t.anchor).startLine);
+  return rows && `<div class="od-src current" data-cd="on-lines">${rows}</div>`;
+}
+
 function freshIn(t) {
   const cut = t.events.length - (t.newEvents || 0);
   return new Set(t.events.map((e, i) => (i >= cut && e.role === "agent" ? i : -1)).filter((i) => i >= 0));
@@ -192,7 +199,7 @@ function freshIn(t) {
 const newDot = '<span class="tdot" data-cd="thread-new" title="New since you last looked"></span>';
 const newSince = () => (S.seenBefore ? "New since you last looked" : "New: you have not opened this review here before");
 
-function threadHtml(t) {
+function threadHtml(t, bare = false) {
   const resolved = t.state === "resolved";
   const fresh = freshIn(t);
   const open = S.threadOpen.has(t.id) ? S.threadOpen.get(t.id) : !resolved;
@@ -239,7 +246,7 @@ function threadHtml(t) {
     .join("");
   const reply = rc ? composerHtml(rc) : `<button type="button" class="reply-fake" data-act="open-reply" data-id="${t.id}">Write a reply</button>`;
   const toggle = finished() || draftsOn(t.id, ["resolve", "reopen"]).length ? "" : `<button type="button" class="btn" data-act="${resolved ? "reopen" : "resolve"}" data-id="${t.id}">${resolved ? "Reopen" : "Resolve"}</button>`;
-  return `<div class="${cls}" ${attrs}>${head}${copyLinkHtml(t.id)}${t.outdated ? outdatedHtml(t) : ""}<div class="th-msgs">${events}${drafted}${drafts}${kept}</div><div class="th-foot${rc ? " has-cmp" : ""}">${reply}${toggle}</div></div>`;
+  return `<div class="${cls}" ${attrs}>${head}${copyLinkHtml(t.id)}${t.outdated ? outdatedHtml(t) : bare ? onLinesHtml(t) : ""}<div class="th-msgs">${events}${drafted}${drafts}${kept}</div><div class="th-foot${rc ? " has-cmp" : ""}">${reply}${toggle}</div></div>`;
 }
 
 // The anchor and lines a draft's suggestions replace: a drafted thread's own while it is current, and a drafted

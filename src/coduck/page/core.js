@@ -71,13 +71,14 @@ function numberChanges(rows) {
   return change + 1;
 }
 
-// mode "hunks": hunk header rows plus the hunks; mode "full": every line of the file.
+// mode "hunks": hunk header rows plus the hunks; mode "full": every line of the file. A change can have more rows
+// than a call takes arguments, so rows are appended one at a time.
 function fileRows(file, mode) {
   const rows = [];
   if (mode === "hunks") {
     file.hunks.forEach((h, i) => {
       rows.push({ type: "hunk", header: h.header, oldStart: h.oldStart, newStart: h.newStart, hunk: i, oldNo: null, newNo: null, text: "" });
-      rows.push(...hunkRows(h, i));
+      for (const r of hunkRows(h, i)) rows.push(r);
     });
     numberChanges(rows);
     return rows;
@@ -667,9 +668,11 @@ function renderMarkdownPlain(text, doc, more) {
   return mdPlain.render(text || "", fileEnv(text, doc, more));
 }
 
-// The fence is longer than any run of backticks in the lines, so lines that hold a fence of their own stay inside.
+// The fence is longer than any run of backticks in the lines, so lines that hold a fence of their own stay inside;
+// the lines can be more than a call takes arguments, so they are not spread into one.
 function suggestionBlock(lines) {
-  const longest = Math.max(2, ...lines.map((l) => Math.max(0, ...(l.match(/`+/g) || []).map((run) => run.length))));
+  let longest = 2;
+  for (const l of lines) for (const run of l.match(/`+/g) || []) longest = Math.max(longest, run.length);
   const fence = "`".repeat(longest + 1);
   return `${fence}suggestion\n${lines.join("\n")}\n${fence}\n`;
 }

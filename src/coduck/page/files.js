@@ -19,7 +19,8 @@ const UNCHANGED = `<span class="st st-none" data-cd="unchanged" title="Not chang
 
 // Rule 65: the unchanged lines between changes fold, but for the lines the reader opened and those near what sits
 // on the file, wherever it sits. Each part left folded is one row, and the last one before a change carries that
-// change's heading, so that the heading stays above the change while lines open under it.
+// change's heading, so that the heading stays above the change while lines open under it. A file can have more
+// rows than a call takes arguments, so rows are appended one at a time.
 function rowsFor(file, extent, items) {
   const full = R.fileRows(file, "full");
   if (extent === "full") return full;
@@ -47,7 +48,7 @@ function rowsFor(file, extent, items) {
     for (let i = 0; i < gap.length; ) {
       let j = i + 1;
       while (j < gap.length && on[j] === on[i]) j += 1;
-      if (on[i]) out.push(...gap.slice(i, j));
+      if (on[i]) for (let k = i; k < j; k += 1) out.push(gap[k]);
       else out.push({ type: "hunk", hunk: null, oldFrom: gap[i].oldNo, oldTo: gap[j - 1].oldNo, newFrom: gap[i].newNo, newTo: gap[j - 1].newNo, first: g === 0 && i === 0, last: g === last && j === gap.length, hidden: j - i, oldNo: null, newNo: null, text: "" });
       i = j;
     }
@@ -62,10 +63,10 @@ function rowsFor(file, extent, items) {
     const before = stretch(r.hunk);
     const fold = before.findLast((x) => x.type === "hunk");
     if (fold) fold.hunk = r.hunk;
-    out.push(...before);
+    for (const x of before) out.push(x);
     if (!before.length) out.push(r);
   }
-  out.push(...stretch(last));
+  for (const x of stretch(last)) out.push(x);
   return out;
 }
 
@@ -641,7 +642,8 @@ function blobModalHtml() {
 }
 
 // Threads, drafts, edits and open composers on files that have no card, so that none is out of sight: rule 88 gives a
-// card to every file of the head that holds any but a composer or an editor.
+// card to every file of the head that holds any but a composer or an editor, while the review has both ends of its
+// span. Without them no file has a card, and a thread there can still be current.
 function strayHtml() {
   const shown = new Set(S.files.map((f) => f.path));
   const paths = new Map();
@@ -650,7 +652,7 @@ function strayHtml() {
     if (!paths.has(path)) paths.set(path, [editsHtml(path)]);
     if (html) paths.get(path).push(html);
   };
-  for (const t of S.rv.threads) if (t.anchor) add(t.anchor.path, threadHtml(t));
+  for (const t of S.rv.threads) if (t.anchor) add(t.anchor.path, threadHtml(t, true));
   for (const d of S.rv.drafts) {
     if (d.kind === "thread") add(d.anchor.path, draftThreadHtml(d));
     if (d.kind === "edit") add(d.path, "");
@@ -661,7 +663,8 @@ function strayHtml() {
   for (const d of S.rv.drafts) if (d.kind === "withdraw") add(editOf(d.edit).path, "");
   if (!paths.size) return "";
   const parts = Array.from(paths, ([path, html]) => `<div class="unplaced-cap">${esc(path)}</div>${html.join("")}`);
-  return `<section class="card stray"><header class="card-head"><span class="path">Threads and edits on files that are not at the head of the branch</span></header><div class="card-body"><div class="unplaced">${parts.join("")}</div></div></section>`;
+  const heading = S.rv.head && S.rv.mergeBase ? "Threads and edits on files that are not at the head of the branch" : "Threads and edits, while there are no changes to show";
+  return `<section class="card stray"><header class="card-head"><span class="path">${heading}</span></header><div class="card-body"><div class="unplaced">${parts.join("")}</div></div></section>`;
 }
 
 const NO_CHANGES = '<p class="notice" data-cd="no-changes">The branch changes no files.</p>';

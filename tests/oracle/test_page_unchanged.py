@@ -385,3 +385,163 @@ def test_a_thread_link_and_a_file_link_open_the_card_of_an_unchanged_file(repo, 
 
     expect(card(page, "dates.txt").locator(".card-head")).to_be_in_viewport()
     expect(page.locator("[data-cd=blob]")).to_have_count(0)
+
+
+def test_without_a_span_a_current_thread_at_the_end_shows_the_lines_it_is_on(repo, server, page):
+    tid = server.new_thread(repo.name, 1, path="notes.txt", side="new", lines=(3, 3), commit=g.head(repo.worktree), body="On gamma.")
+    g.commit_files(repo.worktree, {"notes.txt": "zero\n" + g.NOTES_ON_BRANCH}, "Put a note above the others")
+    g.create_branch(repo.root, "to-delete", "main")
+    server.post(f"/api/reviews/{repo.name}/1/base", {"base": "to-delete"}).expect_ok()
+    g.delete_branch(repo.root, "to-delete")
+
+    open_files(page, server, repo)
+
+    stray = page.locator(".card.stray")
+    expect(page.locator("[data-cd=no-span]")).to_be_visible()
+    expect(stray.locator(".card-head")).to_have_text("Threads and edits, while there are no changes to show")
+    expect(thread(stray, tid).locator("[data-cd=thread-lines]")).to_have_text("Line 4")
+    assert thread(stray, tid).locator("[data-cd=on-lines] .od-line").evaluate_all("(rows) => rows.map((r) => [...r.children].map((c) => c.textContent))") == [["4", "gamma"]]
+
+
+# A little more rows than a call takes arguments in the Chromium these tests drive, which is about 124,000.
+PAST_THE_LIMIT = 130_000
+
+
+@pytest.mark.timeout(120)
+def test_opening_the_whole_fold_of_a_file_past_the_argument_limit_shows_its_last_line(repo, server, page):
+    head = kept(repo, {"huge.txt": "".join(f"{n}\n" for n in range(1, PAST_THE_LIMIT + 1))})
+    server.new_thread(repo.name, 1, path="huge.txt", side="new", lines=(10, 10), commit=head, body="On line 10.")
+    open_files(page, server, repo)
+    huge = card(page, "huge.txt")
+    expect(number(huge, 13)).to_be_visible()
+
+    fold(huge, PAST_THE_LIMIT - 13).locator("[data-cd=fold-all]").click()
+
+    expect(number(huge, PAST_THE_LIMIT)).to_have_count(1)
+
+
+# A letter at U+FF21, which sorts before one at U+1F600 by code point, as git sorts paths, but after it by UTF-16 unit.
+WIDE, FACE = "\uff21.txt", "\U0001f600.txt"
+
+
+def test_cards_go_in_the_order_git_gives_paths(repo, server, page):
+    g.commit_files(repo.worktree, {WIDE: "wide\n"}, "Add a file with a wide letter for a name")
+    head = kept(repo, {FACE: "face\n"})
+    server.new_thread(repo.name, 1, path=FACE, side="new", lines=(1, 1), commit=head, body="On the face.")
+
+    open_files(page, server, repo)
+
+    expect(card(page, FACE)).to_have_count(1)
+    assert page.locator("[data-cd=file]").evaluate_all(PATHS) == ["calc.py", "doc.md", "notes.txt", WIDE, FACE]
+    assert page.locator(".tfile").evaluate_all(PATHS) == ["calc.py", "doc.md", "notes.txt", WIDE, FACE]
+
+
+# The file that holds the change the position of the change keys names, as "Change 2 of 4".
+AT_CHANGE = """(k) => [...document.querySelectorAll("#col [data-nav-change]")].filter((el) => el.getClientRects().length > 0)[k - 1].closest("[data-cd=file]").dataset.path"""
+
+
+def test_change_keys_step_over_an_unchanged_card_between_two_changed_files(repo, server, page):
+    head = kept(repo, {"dates.txt": numbered(10)})
+    server.new_thread(repo.name, 1, path="dates.txt", side="new", lines=(5, 5), commit=head, body="On line 5.")
+    open_files(page, server, repo)
+    expect(card(page, "dates.txt").locator("[data-cd=thread]")).to_be_visible()
+    page.locator("#col").click(position={"x": 5, "y": 5})
+
+    steps = []
+    for key in ("n", "n", "n", "n", "p", "p", "p"):
+        page.keyboard.press(key)
+        shown = page.locator("#navpos").inner_text()
+        steps.append((shown, page.evaluate(AT_CHANGE, int(shown.split()[1]))))
+
+    assert steps == [
+        ("Change 1 of 4", "calc.py"),
+        ("Change 2 of 4", "doc.md"),
+        ("Change 3 of 4", "doc.md"),
+        ("Change 4 of 4", "notes.txt"),
+        ("Change 3 of 4", "doc.md"),
+        ("Change 2 of 4", "doc.md"),
+        ("Change 1 of 4", "calc.py"),
+    ]
+
+
+def test_the_balloon_counts_each_open_or_drafted_thread_once(repo, coduck, server, note, page):
+    head = kept(repo, {"dates.txt": numbered(20)})
+    talked = server.new_thread(repo.name, 1, path="dates.txt", side="new", lines=(2, 2), commit=head, body="On line 2.")
+    for words in ("A first answer.", "A second answer."):
+        coduck.ok(repo.worktree, "reply", talked, note(words))
+    outdated = server.new_thread(repo.name, 1, path="dates.txt", side="new", lines=(10, 10), commit=head, body="On line 10.")
+    head = kept(repo, {"dates.txt": numbered(20).replace("Line 10.", "Line ten.")})
+    assert server.thread(repo.name, 1, outdated)["outdated"]
+    draft = server.act_ok(repo.name, 1, "scratch", "thread", anchor=server.anchor("dates.txt", "new", (15, 15), head), body="A drafted thread.").json["id"]
+    open_files(page, server, repo)
+    balloon = page.locator('.tfile[data-path="dates.txt"] [data-cd=tree-threads]')
+    expect(balloon).to_have_text("3")
+
+    server.act_ok(repo.name, 1, "direct", "resolve", thread=talked)
+
+    expect(balloon).to_have_text("2")
+
+    server.delete(f"/api/reviews/{repo.name}/1/drafts/{draft}").expect_ok()
+
+    expect(balloon).to_have_text("1")
+
+
+def test_an_unchanged_file_that_did_not_load_shows_its_error_and_is_read_again(repo, server, page):
+    head = kept(repo, {"same.txt": numbered(10)})
+    tid = server.new_thread(repo.name, 1, path="same.txt", side="new", lines=(5, 5), commit=head, body="On line 5.")
+    failed: list[str] = []
+
+    def fail_once(route) -> None:
+        if failed:
+            route.continue_()
+        else:
+            failed.append(route.request.url)
+            route.fulfill(status=500, content_type="application/json", body='{"error": "the file could not be read"}')
+
+    page.route(lambda url: "/file?path=same.txt" in url, fail_once)
+    open_files(page, server, repo)
+    same = card(page, "same.txt")
+
+    expect(same).to_contain_text("This file did not load: the file could not be read")
+    expect(unchanged_head(same)).to_have_count(1)
+    expect(thread(same.locator("[data-cd=file-threads]"), tid)).to_have_count(1)
+
+    expect(number(same, 5)).to_be_visible()
+    assert thread(same, tid).evaluate(ROW_ABOVE) == 5
+
+
+def test_a_comment_being_written_on_a_card_that_goes_moves_to_the_section_at_the_end(repo, server, page):
+    head = kept(repo, {"same.txt": numbered(10)})
+    draft = server.act_ok(repo.name, 1, "scratch", "thread", anchor=server.anchor("same.txt", "new", (5, 5), head), body="A drafted thread.").json["id"]
+    open_files(page, server, repo)
+    same = card(page, "same.txt")
+    number(same, 3).click()
+    same.locator("[data-cd=composer] textarea").fill("Kept while the card goes.")
+
+    server.delete(f"/api/reviews/{repo.name}/1/drafts/{draft}").expect_ok()
+
+    expect(same).to_have_count(0)
+    expect(page.locator(".card.stray [data-cd=composer] textarea")).to_have_value("Kept while the card goes.")
+
+
+def test_a_link_or_a_drafted_withdraw_alone_gives_a_card(repo, coduck, server, page, tmp_path):
+    main = g.checkout_worktree(repo, tmp_path / "main", "main")
+    (main / "link.txt").symlink_to("notes.txt")
+    (main / "taken.txt").write_text(numbered(5))
+    g.git(main, "add", "link.txt", "taken.txt")
+    g.git(main, "commit", "-q", "-m", "Add a link and a file")
+    g.remove_worktree(repo, main)
+    head = g.merge_into_branch(repo.worktree, "main")
+    tid = server.new_thread(repo.name, 1, path="link.txt", side="new", lines=(1, 1), commit=head, body="Why a link?")
+    server.act_ok(repo.name, 1, "direct", "edit", path="taken.txt", commit=head, text=numbered(6))
+    (edit,) = [e["id"] for e in server.review(repo.name)["edits"]]
+    withdraw = server.act_ok(repo.name, 1, "scratch", "withdraw", edit=edit).json["id"]
+    coduck.ok(repo.worktree, "pull")
+
+    open_files(page, server, repo)
+
+    link, taken = card(page, "link.txt"), card(page, "taken.txt")
+    expect(thread(link, tid)).to_be_visible()
+    expect(link.locator("tr.ln td.code")).to_have_text(["notes.txt"])
+    expect(taken.locator(f'[data-cd=withdraw-draft][data-draft="{withdraw}"]')).to_contain_text("taken")
+    assert layout(taken) == ["Show all 5 lines"]

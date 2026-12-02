@@ -445,6 +445,23 @@ def test_a_removal_marks_the_block_of_the_next_line_kept(repo, server, removal_r
     assert watched.errors == []
 
 
+# A little more lines than a call takes arguments in the Chromium these tests drive, which is about 124,000.
+PAST_THE_LIMIT = 130_000
+HUGE = """(count) => {
+  const lines = Array.from({ length: count }, (_, i) => `line ${i + 1}`);
+  const hunk = { oldStart: 0, oldLines: 0, newStart: 1, newLines: count, header: "", lines: lines.map((text, i) => ({ type: "+", text, newNo: i + 1 })) };
+  const file = { path: "huge.txt", language: "plaintext", oldText: null, newText: lines.join("\\n") + "\\n", hunks: [hunk] };
+  const R = window.CoDuck;
+  return [R.fileRows(file, "hunks").length, R.fileRows(file, "full").length, R.suggestionBlock(lines).split("\\n").length];
+}"""
+
+
+def test_the_rows_of_a_change_and_a_suggestion_of_more_lines_than_a_call_takes_are_built(core):
+    built = core.evaluate(HUGE, PAST_THE_LIMIT)
+
+    assert built == [PAST_THE_LIMIT + 1, PAST_THE_LIMIT, PAST_THE_LIMIT + 3]
+
+
 def test_a_file_that_fails_to_load_shows_its_error_and_the_rest_of_the_review(repo, coduck, server, note, watched):
     coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     watched.page.route("**/file?path=calc.py*", lambda route: route.fulfill(status=500, content_type="application/json", body='{"error": "file unavailable"}'))

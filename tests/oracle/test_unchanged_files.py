@@ -2,6 +2,8 @@
 it does not change and that hold a thread, a drafted thread or a pending edit, and the file of each answers with its
 text at the head on both sides and no hunks."""
 
+import json
+
 import gitfixtures as g
 
 SAME = "one\ntwo\nthree\nfour\n"
@@ -46,6 +48,28 @@ def test_the_review_view_names_the_unchanged_files_that_hold_threads_drafts_or_e
 
     assert view["unchangedFiles"] == [unchanged(path) for path in ("drafted-edit.txt", "drafted.txt", "edited.txt", "thread.txt", "withdrawing.txt")]
     assert view["files"] == before
+
+
+# Drafts the drafts file may hold that no check of the server lets in today: a thread without an anchor or with none
+# at all, a withdraw of an edit the review never had, and an edit whose path is no text.
+UNREADABLE_DRAFTS = [
+    {"id": "d1", "kind": "thread", "body": "No anchor."},
+    {"id": "d2", "kind": "thread", "anchor": None, "body": "An empty anchor."},
+    {"id": "d3", "kind": "withdraw", "edit": "deadbeef"},
+    {"id": "d4", "kind": "edit", "path": 5, "commit": "0" * 40, "text": "five\n"},
+]
+
+
+def test_a_draft_that_names_no_file_fails_no_read_and_gives_no_card(repo, coduck, server, note, isolated):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    kept(repo, {"same.txt": SAME})
+    isolated.drafts_dir.mkdir(parents=True, exist_ok=True)
+    (isolated.drafts_dir / f"{g.history(repo.root, 'refs/coduck/1')[-1]}.json").write_text(json.dumps(UNREADABLE_DRAFTS))
+
+    view = server.get(f"/api/reviews/{repo.name}/1")
+
+    assert view.status == 200, view.body
+    assert ([d["id"] for d in view.json["drafts"]], view.json["unchangedFiles"]) == (["d1", "d2", "d3", "d4"], [])
 
 
 def test_a_link_at_the_head_is_listed_and_served_as_a_changed_link_is(repo, coduck, server, note, tmp_path):
@@ -93,12 +117,14 @@ def test_unchanged_files_need_both_ends_of_the_span(repo, coduck, server, note):
     g.delete_branch(repo.root, "to-delete")
 
     no_base = server.review(repo.name, 1)
+    no_base_file = server.get(f"/api/reviews/{repo.name}/1/file?path=same.txt")
     g.detach(repo.worktree)
     g.delete_branch(repo.root, "feature")
     no_branch = server.review(repo.name, 1)
     done = server.review(repo.name, 2)
 
     assert (no_base["head"] is not None, no_base["mergeBase"], no_base["unchangedFiles"]) == (True, None, [])
+    assert (no_base_file.status, no_base_file.json["error"]) == (404, "review 1 has no changes to show: its branch is gone, or its base is gone or shares no history with it")
     assert (no_branch["head"], no_branch["unchangedFiles"]) == (None, [])
     assert done["unchangedFiles"] == [unchanged("same.txt")]
     assert server.get(f"/api/reviews/{repo.name}/2/file?path=same.txt").json == unchanged("same.txt") | {"oldText": SAME, "newText": SAME, "hunks": []}
@@ -128,12 +154,12 @@ def test_file_view_serves_an_unchanged_file_at_the_head_it_is_given(repo, coduck
     at_read = server.get(f"{file}same.txt&mergeBase={read['mergeBase']}&head={read['head']}")
     now = server.get(f"{file}same.txt")
     image = server.get(f"{file}image.bin")
-    folder, missing = server.get(f"{file}src"), server.get(f"{file}nothing.txt")
+    folder, missing, malformed = server.get(f"{file}src"), server.get(f"{file}nothing.txt"), server.get(f"{file}src//a.txt")
 
     assert at_read.json == unchanged("same.txt") | {"oldText": SAME, "newText": SAME, "hunks": []}
     assert now.json == unchanged("same.txt") | {"oldText": "zero\n" + SAME, "newText": "zero\n" + SAME, "hunks": []}
     assert image.json == unchanged("image.bin", binary=True) | {"oldText": None, "newText": None, "hunks": []}
-    assert (folder.status, missing.status) == (404, 404)
+    assert (folder.status, missing.status, malformed.status) == (404, 404, 400)
 
 
 def test_a_thread_on_a_file_the_review_does_not_change_follows_its_lines_through_a_merge(repo, coduck, server, note):

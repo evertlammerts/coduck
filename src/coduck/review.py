@@ -2399,15 +2399,18 @@ def held_paths(threads: list[dict], drafts: list[dict], edits: list[dict]) -> se
     paths = {t["anchor"]["path"] for t in threads if t["anchor"] is not None and "path" in t["anchor"]}
     paths |= {e["path"] for e in edits if e["state"] == "pending"}
     of_edit = {e["id"]: e["path"] for e in edits}
-    for draft in drafts:
-        kind = draft.get("kind")
-        if kind == "thread" and "path" in draft["anchor"]:
-            paths.add(draft["anchor"]["path"])
-        elif kind == "edit":
-            paths.add(draft["path"])
-        elif kind == "withdraw":
-            paths.add(of_edit[draft["edit"]])
-    return paths
+    return paths | {path for draft in drafts if isinstance(path := drafted_path(draft, of_edit), str)}
+
+
+def drafted_path(draft: dict, of_edit: Mapping[str, str]) -> object:
+    """The file a draft is on, or a value that is no text when the draft names no file: the drafts file can hold a
+    draft that no check of the server lets in today."""
+    kind, anchor, edit = draft.get("kind"), draft.get("anchor"), draft.get("edit")
+    if kind == "thread" and isinstance(anchor, dict):
+        return anchor.get("path")
+    if kind == "edit":
+        return draft.get("path")
+    return of_edit.get(edit) if kind == "withdraw" and isinstance(edit, str) else None
 
 
 def unchanged_files(git_dir: Path, between: Span, changed: list[dict], paths: set[str]) -> list[dict]:
@@ -2639,7 +2642,7 @@ def file_view(name: str, number: int, path: str, at: Span | None = None) -> dict
     current = load(git_dir, number)
     between = at or span(git_dir, current.review)
     if between.start is None or between.head is None:
-        raise NotFound(f"review {number} does not change {path}")
+        raise NotFound(f"review {number} has no changes to show: its branch is gone, or its base is gone or shares no history with it")
     entry = next((f for f in changed_files(git_dir, between, path) if f["path"] == path), None)
     if entry is None:
         (data,) = git.read_blobs(git_dir, [f"{between.head}:{path}"])

@@ -44,7 +44,7 @@ function prheadHtml() {
   const open = openThreads().length;
   const drafts = rv.drafts.length;
   const missing = S.missing ? `<p class="notice addr-missing" data-cd="address-missing">${esc(S.missing)}</p>` : "";
-  return `<section class="prhead"><h1>${esc(rv.review.title)} <span class="num">#${S.number}</span></h1><div class="prmeta">${finished() ? stateHtml(rv.review.state) : statusHtml(rv.status)}${projectHtml()}<span class="dot"></span><span class="by"><span class="av av-agent xs">${I.bot}</span><b>${esc(rv.review.author)}</b><span class="tag tag-agent">Agent</span><span>opened this review</span><time title="${esc(fmtDate(rv.review.opened))}">${R.relTime(rv.review.opened)}</time></span><span class="dot"></span><span class="commits"><button type="button" class="link" data-act="toggle-commits" aria-expanded="${S.menu === "commits"}">${I.commit}${plural(rv.commits.length, "commit")}</button>${menu}</span>${newc}<span class="dot"></span><span>${plural(S.files.length, "file")} changed</span><span class="dot"></span><span class="mc"><b>${open}</b> open ${open === 1 ? "thread" : "threads"}</span><span class="mc${drafts ? " has" : ""}"><b>${drafts}</b> ${drafts === 1 ? "draft" : "drafts"}</span></div>${missing}${othersHtml()}</section>`;
+  return `<section class="prhead"><h1>${esc(rv.review.title)} <span class="num">#${S.number}</span></h1><div class="prmeta">${finished() ? stateHtml(rv.review.state) : statusHtml(rv.status)}${projectHtml()}<span class="dot"></span><span class="by"><span class="av av-agent xs">${I.bot}</span><b>${esc(rv.review.author)}</b><span class="tag tag-agent">Agent</span><span>opened this review</span><time title="${esc(fmtDate(rv.review.opened))}">${R.relTime(rv.review.opened)}</time></span><span class="dot"></span><span class="commits"><button type="button" class="link" data-act="toggle-commits" aria-expanded="${S.menu === "commits"}">${I.commit}${plural(rv.commits.length, "commit")}</button>${menu}</span>${newc}<span class="dot"></span><span>${plural(rv.files.length, "file")} changed</span><span class="dot"></span><span class="mc"><b>${open}</b> open ${open === 1 ? "thread" : "threads"}</span><span class="mc${drafts ? " has" : ""}"><b>${drafts}</b> ${drafts === 1 ? "draft" : "drafts"}</span></div>${missing}${othersHtml()}</section>`;
 }
 
 function projectHtml() {
@@ -112,7 +112,7 @@ function tabsHtml() {
     `<div class="navgrp" data-cd="nav-group" data-kind="${kind}"><span class="nav-l">${label}</span>${step(kind, label, 1, keys[1])}${step(kind, label, -1, keys[0])}</div>`;
   const nav = S.tab === "tasks" ? "" : `<div class="nav">${tree}${files ? group("change", "Change", ["p", "n"]) : ""}${group("thread", "Thread", ["k", "j"])}<span id="navpos" class="navpos"></span></div>`;
   const tab = (id, label) => `<button type="button" class="tab${S.tab === id ? " on" : ""}" data-act="tab" data-cd="tab" data-tab="${id}">${label}</button>`;
-  return `<nav class="tabs"><div class="tabs-l">${tab("overview", "Overview")}${tab("files", `Files changed<span class="cnt">${S.files.length}</span>`)}${tab("tasks", "Tasks")}</div>${nav}</nav>`;
+  return `<nav class="tabs"><div class="tabs-l">${tab("overview", "Overview")}${tab("files", `Files changed<span class="cnt">${S.rv.files.length}</span>`)}${tab("tasks", "Tasks")}</div>${nav}</nav>`;
 }
 
 function descHtml() {
@@ -228,7 +228,7 @@ function sideHtml() {
     (c) => `<li class="s-commit${c.new ? " fresh" : ""}" data-cd="commit" data-sha="${esc(c.sha)}"${c.new ? ' data-new="true"' : ""}><code>${esc(short(c.sha))}</code><span>${esc(c.subject)}</span><time title="${esc(fmtDate(c.at))}">${R.relTime(c.at)}</time></li>`,
     (text) => `<li class="new-div" data-cd="new-divider">${esc(text)}</li>`,
   );
-  const files = S.files
+  const files = rv.files
     .map((f) => `<li><button type="button" class="s-file" data-act="goto-file" data-path="${esc(f.path)}" title="${esc(f.path)}"><span class="st st-${esc(f.status)}">${esc(f.status)}</span><span class="s-fn">${esc(baseName(f.path))}</span><span class="a">+${f.additions}</span>${f.deletions ? `<span class="d">${MINUS}${f.deletions}</span>` : ""}</button></li>`)
     .join("");
   const open = openThreads();
@@ -766,9 +766,12 @@ async function reload() {
   const shown = replaced ? null : S.rv;
   const at = `mergeBase=${rv.mergeBase}&head=${rv.head}`;
   const load = (f) => getJson(`${base}/file?path=${encodeURIComponent(f.path)}&${at}`).catch((err) => Object.assign({}, f, { error: err.message, hunks: [] }));
-  let files = S.files;
-  if (!shown || rv.head !== shown.head || rv.mergeBase !== shown.mergeBase) files = await Promise.all(rv.files.map(load));
-  else if (files.some((f) => f.error)) files = await Promise.all(files.map((f) => (f.error ? load(f) : f)));
+  // Rule 88: a write can give a file a card without moving the head, so the list is read again at every reload, and
+  // a file read at the same span is the same file.
+  const moved = !shown || rv.head !== shown.head || rv.mergeBase !== shown.mergeBase;
+  const kept = new Map(moved ? [] : S.files.filter((f) => !f.error).map((f) => [f.path, f]));
+  const wanted = [...rv.files, ...rv.unchangedFiles].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  const files = await Promise.all(wanted.map((f) => kept.get(f.path) || load(f)));
   let tasks = S.tasks;
   if (!shown || !tasks || tasks.error || rv.head !== shown.head) {
     tasks = await getJson(`${base}/tasks`).then(

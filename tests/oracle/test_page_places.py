@@ -156,6 +156,6 @@ def test_page_lists_a_placed_thread_in_the_card_of_a_file_without_changed_lines(
 
     calc = page.locator('[data-cd=file][data-path="calc.py"]')
     expect(calc).to_contain_text("No lines changed.")
-    expect(calc.locator(f'[data-cd=file-threads] [data-cd=thread][data-thread="{on_mean}"]')).to_have_count(1)
-    expect(page.locator('[data-cd=file][data-path="notes.txt"]')).to_have_count(0)
-    expect(page.locator(f'.card.stray [data-cd=thread][data-thread="{on_delta}"]')).to_have_count(1)
+    thread = {name: page.locator(f'[data-cd=file][data-path="{path}"] [data-cd=thread][data-thread="{tid}"]') for name, path, tid in (("mean", "calc.py", on_mean), ("delta", "notes.txt", on_delta))}
+    expect(thread["delta"]).to_be_visible()
+    assert (thread["mean"].evaluate(ROW_ABOVE), thread["delta"].evaluate(ROW_ABOVE)) == (9, 3)

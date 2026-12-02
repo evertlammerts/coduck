@@ -13,6 +13,10 @@ export { renderMermaid, openDiagram, closeDiagram, fitDiagram, tabInDiagram, mou
 const CONTEXT = 3;
 const STEP = 20;
 
+// Rule 88: a file of the head that the review does not change has a card too, with no status.
+const changed = (f) => f.status != null;
+const UNCHANGED = `<span class="st st-none" data-cd="unchanged" title="Not changed on the branch">${I.file}</span>`;
+
 // Rule 65: the unchanged lines between changes fold, but for the lines the reader opened and those near what sits
 // on the file, wherever it sits. Each part left folded is one row, and the last one before a change carries that
 // change's heading, so that the heading stays above the change while lines open under it.
@@ -435,11 +439,11 @@ function mountMarkdown(inner, text, place, rows, split) {
   return root;
 }
 
-const LEGEND = '<span class="legend"><i class="lgd-added"></i>Added</span><span class="legend"><i class="lgd-changed"></i>Changed</span>';
+const legendOf = (f) => (f.hunks.length ? '<span class="legend"><i class="lgd-added"></i>Added</span><span class="legend"><i class="lgd-changed"></i>Changed</span>' : "");
 
 function mountRendered(card, f) {
   const body = card.querySelector(".card-body");
-  body.innerHTML += `<div class="flow-cap"><span>Rendered at <code>${esc(short(S.rv.head))}</code></span><span class="grow"></span>${LEGEND}</div><div class="ren-inner flow-inner"></div>`;
+  body.innerHTML += `<div class="flow-cap"><span>Rendered at <code>${esc(short(S.rv.head))}</code></span><span class="grow"></span>${legendOf(f)}</div><div class="ren-inner flow-inner"></div>`;
   mountMarkdown(body.querySelector(".ren-inner"), f.newText, f.path, R.fileRows(f, "full"));
 }
 
@@ -457,7 +461,7 @@ function mountSplit(card, f, items) {
   const rows = R.fileRows(f, "full");
   const span = `${esc(short(S.rv.mergeBase))} to ${esc(short(S.rv.head))}`;
   const source = `<div class="split-col"><div class="split-cap"><b>Source</b><span>the whole file, threads inline</span><span class="grow"></span><code>${span}</code></div><div class="split-pane" data-cd="split-source">${editsHtml(f.path)}${diffHtml(f, rows, "compact", items)}<div class="pane-end"></div></div></div>`;
-  const rendered = `<div class="split-col"><div class="split-cap"><b>Rendered</b><span>at <code>${esc(short(S.rv.head))}</code></span><span class="grow"></span>${LEGEND}</div><div class="split-pane" data-cd="split-rendered"><div class="ren-inner"></div><div class="pane-end"></div></div></div>`;
+  const rendered = `<div class="split-col"><div class="split-cap"><b>Rendered</b><span>at <code>${esc(short(S.rv.head))}</code></span><span class="grow"></span>${legendOf(f)}</div><div class="split-pane" data-cd="split-rendered"><div class="ren-inner"></div><div class="pane-end"></div></div></div>`;
   body.innerHTML = `<div class="split">${source}${rendered}</div>`;
   sizeSplit(card);
   const left = body.querySelector("[data-cd=split-source]");
@@ -517,7 +521,9 @@ function cardHeadHtml(f) {
   const edits = editCount(f.path);
   const chip = (open ? `<span class="chip chip-th" title="${plural(open, "open thread")}">${I.comment}${open}</span>` : "") + (edits ? `<span class="chip chip-edit" title="${plural(edits, "edit")} waiting for the agent">${I.pencil}${plural(edits, "edit")}</span>` : "");
   const del = f.deletions ? `<span class="d">${MINUS}${f.deletions}</span>` : "";
-  return `<header class="card-head"><button type="button" class="icon-btn" data-act="toggle-file" data-path="${p}" title="${closed ? "Expand" : "Collapse"} this file">${closed ? I.right : I.down}</button><span class="st st-${esc(f.status)}" title="${STATUS[f.status] || esc(f.status)}">${esc(f.status)}</span><span class="path" title="${p}"><span class="pdir">${esc(dirName(f.path))}</span><span class="pbase">${esc(baseName(f.path))}</span></span><span class="dstat"><span class="a">+${f.additions}</span>${del}${statBar(f)}</span>${chip}<span class="grow"></span>${ctr.join("")}</header>`;
+  const status = changed(f) ? `<span class="st st-${esc(f.status)}" title="${STATUS[f.status] || esc(f.status)}">${esc(f.status)}</span>` : UNCHANGED;
+  const stat = changed(f) ? `<span class="dstat"><span class="a">+${f.additions}</span>${del}${statBar(f)}</span>` : '<span class="dstat muted">Not changed</span>';
+  return `<header class="card-head"><button type="button" class="icon-btn" data-act="toggle-file" data-path="${p}" title="${closed ? "Expand" : "Collapse"} this file">${closed ? I.right : I.down}</button>${status}<span class="path" title="${p}"><span class="pdir">${esc(dirName(f.path))}</span><span class="pbase">${esc(baseName(f.path))}</span></span>${stat}${chip}<span class="grow"></span>${ctr.join("")}</header>`;
 }
 
 function viewOf(f) {
@@ -551,21 +557,32 @@ function fillCard(i) {
   if (closed) return;
   const body = card.querySelector(".card-body");
   const items = itemsFor(f.path);
-  const note = f.error ? `<div class="card-note fail">This file did not load: ${esc(f.error)}</div>` : f.binary ? '<div class="card-note">Binary file, not shown.</div>' : f.hunks.length || viewOf(f) !== "diff" ? "" : '<div class="card-note">No lines changed.</div>';
-  if (note) body.innerHTML = editsHtml(f.path) + note + looseHtml(items, "Threads on this file", "file-threads");
+  // Rule 88: a file without changed lines shows the lines around what sits on it, in one column, since its two
+  // sides read the same; the head offers no other layout or extent for it.
+  const flat = !f.hunks.length;
+  if (f.error || f.binary) body.innerHTML = editsHtml(f.path) + (f.error ? `<div class="card-note fail">This file did not load: ${esc(f.error)}</div>` : '<div class="card-note">Binary file, not shown.</div>') + looseHtml(items, "Threads on this file", "file-threads");
   else if (viewOf(f) === "split") mountSplit(card, f, items);
   else if (viewOf(f) === "rendered") {
     body.innerHTML = editsHtml(f.path);
     mountRendered(card, f);
-  } else body.innerHTML = editsHtml(f.path) + diffHtml(f, rowsFor(f, extentOf(f), items), layoutOf(f), items);
+  } else body.innerHTML = editsHtml(f.path) + (flat && changed(f) ? '<div class="card-note">No lines changed.</div>' : "") + diffHtml(f, rowsFor(f, flat ? "hunks" : extentOf(f), items), flat ? "compact" : layoutOf(f), items);
   keepPanes(card, panes);
+}
+
+// Rule 89: the balloon counts the threads a reader still has to look at, open ones and drafted ones.
+function threadCount(path) {
+  return S.rv.threads.filter((t) => t.anchor && t.anchor.path === path && t.state === "open").length + S.rv.drafts.filter((d) => d.kind === "thread" && d.anchor.path === path).length;
 }
 
 function treeFileHtml(f, depth) {
   const del = f.deletions ? `<span class="d">${MINUS}${f.deletions}</span>` : "";
   const edits = editCount(f.path);
   const mark = edits ? `<span class="tedit" data-cd="tree-edit" title="${plural(edits, "edit")} waiting for the agent">${I.pencil}</span>` : "";
-  return `<button type="button" class="tfile${S.active === f.path ? " on" : ""}" data-act="goto-file" data-path="${esc(f.path)}" title="${esc(f.path)}" style="padding-left:${14 + depth * 14}px"><span class="st st-${esc(f.status)}">${esc(f.status)}</span><span class="tname">${esc(baseName(f.path))}</span>${mark}<span class="tmeta"><span class="a">+${f.additions}</span>${del}</span></button>`;
+  const threads = threadCount(f.path);
+  const balloon = threads ? `<span class="tthreads" data-cd="tree-threads" title="${plural(threads, "thread")}, open or drafted">${threads}</span>` : "";
+  const status = changed(f) ? `<span class="st st-${esc(f.status)}">${esc(f.status)}</span>` : UNCHANGED;
+  const meta = changed(f) ? `<span class="tmeta"><span class="a">+${f.additions}</span>${del}</span>` : "";
+  return `<button type="button" class="tfile${S.active === f.path ? " on" : ""}" data-act="goto-file" data-path="${esc(f.path)}" title="${esc(f.path)}" style="padding-left:${14 + depth * 14}px">${status}<span class="tname">${esc(baseName(f.path))}</span>${balloon}${mark}${meta}</button>`;
 }
 
 function treeHtml() {
@@ -597,9 +614,9 @@ function treeHtml() {
     for (const f of n.files) out.push(treeFileHtml(f, depth));
   };
   walk(root, 0, "");
-  const add = S.files.reduce((a, f) => a + f.additions, 0);
-  const del = S.files.reduce((a, f) => a + f.deletions, 0);
-  return `<div class="tree-head"><span class="tree-title">${plural(S.files.length, "file")}</span><span class="tree-tot"><span class="a">+${add}</span><span class="d">${MINUS}${del}</span></span><span class="grow"></span><button type="button" class="icon-btn" data-act="toggle-tree" title="Hide the file tree">${I.sidebar}</button></div><div class="tree-list">${out.join("")}</div>`;
+  const add = S.rv.files.reduce((a, f) => a + f.additions, 0);
+  const del = S.rv.files.reduce((a, f) => a + f.deletions, 0);
+  return `<div class="tree-head"><span class="tree-title">${plural(S.rv.files.length, "file")}</span><span class="tree-tot"><span class="a">+${add}</span><span class="d">${MINUS}${del}</span></span><span class="grow"></span><button type="button" class="icon-btn" data-act="toggle-tree" title="Hide the file tree">${I.sidebar}</button></div><div class="tree-list">${out.join("")}</div>`;
 }
 
 function renderTree() {
@@ -623,7 +640,8 @@ function blobModalHtml() {
   return `<div class="modal-back" data-act="modal-bg"><div class="modal wide" role="dialog" aria-modal="true" aria-label="${esc(b.path)}" data-cd="blob" data-path="${esc(b.path)}"><header class="modal-head"><h2><code>${esc(b.path)}</code></h2>${at}<button type="button" class="icon-btn" data-act="modal-close" title="Close">${I.x}</button></header><div class="modal-body">${blobHtml(b)}</div></div></div>`;
 }
 
-// Threads, drafts, edits and open composers on files the review does not change, so that none is out of sight.
+// Threads, drafts, edits and open composers on files that have no card, so that none is out of sight: rule 88 gives a
+// card to every file of the head that holds any but a composer or an editor.
 function strayHtml() {
   const shown = new Set(S.files.map((f) => f.path));
   const paths = new Map();
@@ -632,7 +650,7 @@ function strayHtml() {
     if (!paths.has(path)) paths.set(path, [editsHtml(path)]);
     if (html) paths.get(path).push(html);
   };
-  for (const t of S.rv.threads) if (t.anchor) add(t.anchor.path, threadHtml(t, true));
+  for (const t of S.rv.threads) if (t.anchor) add(t.anchor.path, threadHtml(t));
   for (const d of S.rv.drafts) {
     if (d.kind === "thread") add(d.anchor.path, draftThreadHtml(d));
     if (d.kind === "edit") add(d.path, "");
@@ -643,16 +661,19 @@ function strayHtml() {
   for (const d of S.rv.drafts) if (d.kind === "withdraw") add(editOf(d.edit).path, "");
   if (!paths.size) return "";
   const parts = Array.from(paths, ([path, html]) => `<div class="unplaced-cap">${esc(path)}</div>${html.join("")}`);
-  return `<section class="card stray"><header class="card-head"><span class="path">Threads and edits on files the review does not change</span></header><div class="card-body"><div class="unplaced">${parts.join("")}</div></div></section>`;
+  return `<section class="card stray"><header class="card-head"><span class="path">Threads and edits on files that are not at the head of the branch</span></header><div class="card-body"><div class="unplaced">${parts.join("")}</div></div></section>`;
 }
+
+const NO_CHANGES = '<p class="notice" data-cd="no-changes">The branch changes no files.</p>';
 
 function renderFiles() {
   const body = document.getElementById("body");
   if (!S.files.length) {
-    body.innerHTML = `<div class="ov"><div class="ov-grid">${missingSpanHtml() || '<p class="notice">The branch changes no files.</p>'}</div><div class="cards">${strayHtml()}</div></div>`;
+    body.innerHTML = `<div class="ov"><div class="ov-grid">${missingSpanHtml() || NO_CHANGES}</div><div class="cards">${strayHtml()}</div></div>`;
     return;
   }
-  body.innerHTML = `<div class="files"><aside class="tree${S.treeOpen ? "" : " hidden"}" id="tree"></aside><div class="col" id="col"><div class="cards">${S.files.map((f, i) => `<section class="card" id="card-${i}" data-cd="file" data-path="${esc(f.path)}"></section>`).join("")}${strayHtml()}<div class="cards-end">End of the changes</div></div></div></div>`;
+  const none = S.rv.files.length ? "" : NO_CHANGES;
+  body.innerHTML = `<div class="files"><aside class="tree${S.treeOpen ? "" : " hidden"}" id="tree"></aside><div class="col" id="col"><div class="cards">${none}${S.files.map((f, i) => `<section class="card" id="card-${i}" data-cd="file" data-path="${esc(f.path)}"></section>`).join("")}${strayHtml()}<div class="cards-end">End of the changes</div></div></div></div>`;
   renderTree();
   S.files.forEach((f, i) => fillCard(i));
   document.getElementById("col").addEventListener("scroll", onColScroll, { passive: true });

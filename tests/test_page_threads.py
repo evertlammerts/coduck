@@ -127,9 +127,8 @@ def test_a_drafted_thread_on_a_file_the_review_stopped_changing_stays_in_sight(r
     server.act_ok(repo.name, 1, "scratch", "thread", anchor={"path": "notes.txt", "side": "new", "startLine": 4, "endLine": 4, "commit": head}, body="Why delta?")
     g.commit_files(repo.worktree, {"notes.txt": g.NOTES}, "Take the notes back")
     open_files(page, server, repo)
-    expect(page.locator('[data-cd=file][data-path="notes.txt"]')).to_have_count(0)
 
-    draft = page.locator(".card.stray [data-cd=draft]")
+    draft = page.locator('[data-cd=file][data-path="notes.txt"] [data-cd=draft]')
     expect(draft).to_contain_text("Why delta?")
     draft.locator("[data-act=draft-delete]").click()
 
@@ -192,11 +191,11 @@ def test_a_drafted_edit_of_a_file_the_review_does_not_change_can_be_dropped(repo
     server.act_ok(repo.name, 1, "scratch", "edit", path="same.txt", commit=g.head(repo.worktree), text="changed\n")
     open_files(page, server, repo)
 
-    stray = page.locator(".card.stray")
-    expect(stray).to_contain_text("same.txt")
-    stray.locator("[data-act=draft-delete]").click()
+    same = page.locator('[data-cd=file][data-path="same.txt"]')
+    expect(same.locator("[data-cd=edit-draft]")).to_have_count(1)
+    same.locator("[data-act=draft-delete]").click()
 
-    expect(page.locator(".card.stray")).to_have_count(0)
+    expect(same).to_have_count(0)
     assert server.drafts(repo.name, 1) == []
 
 
@@ -373,7 +372,8 @@ def test_thread_keys_step_through_description_threads_and_a_review_without_chang
         on_overview.append(page.locator("#navpos").inner_text())
     g.commit_files(repo.worktree, dict(g.MAIN_FILES), "Take every change back")
     page.locator("[data-cd=tab][data-tab=files]").click()
-    expect(page.locator(".card.stray [data-cd=thread]")).to_have_count(1)
+    expect(page.locator("[data-cd=no-changes]")).to_be_visible()
+    expect(page.locator('[data-cd=file][data-path="notes.txt"] [data-cd=thread]')).to_have_count(1)
     page.keyboard.press("j")
 
     assert on_overview == ["Thread 1 of 2", "Thread 2 of 2"]
@@ -615,7 +615,7 @@ def test_an_editor_of_a_drafted_thread_keeps_its_lines_when_a_change_of_base_tak
     doc(page).locator("[data-cd=draft] textarea").fill("Changed on the guide.")
 
     server.post(f"/api/reviews/{repo.name}/2/base", {"base": "feature"}).expect_ok()
-    expect(doc(page)).to_have_count(0)
+    expect(doc(page).locator(".card-head [data-cd=unchanged]")).to_have_count(1)
     assert [d["position"] is None for d in server.drafts(repo.name, 2)] == [side == "old"]
     for draft in server.drafts(repo.name, 2):
         server.delete(f"/api/reviews/{repo.name}/2/drafts/{draft['id']}").expect_ok()
@@ -774,41 +774,3 @@ def test_a_refresh_keeps_the_text_being_read_in_a_drafted_description(repo, serv
     assert abs(before - 150) <= 2
     assert abs(page.evaluate(offset, "Paragraph 30 stands alone.") - before) <= 2
 
-
-def test_a_thread_on_a_file_the_review_does_not_change_shows_its_lines(repo, server, page):
-    g.commit_on_main(repo, {"same.txt": "one\ntwo\nthree\nfour\n"}, "Add a file both sides keep")
-    g.merge_into_branch(repo.worktree, "main")
-    server.new_thread(repo.name, 1, path="same.txt", side="new", lines=(2, 3), commit=g.head(repo.worktree), body="On a file outside the changes.")
-    inside = server.new_thread(repo.name, 1, path="doc.md", side="new", lines=(21, 21), commit=g.head(repo.worktree), body="On a changed file.")
-    open_files(page, server, repo)
-
-    stray = page.locator(".card.stray")
-    expect(stray.locator(".card-head")).to_have_text("Threads and edits on files the review does not change")
-    rows = stray.locator("[data-cd=thread] [data-cd=on-lines] .od-line")
-    expect(rows).to_have_count(2)
-    assert rows.evaluate_all("(rows) => rows.map((r) => [...r.children].map((c) => c.textContent))") == [["2", "two"], ["3", "three"]]
-    expect(page.locator(f'[data-cd=thread][data-thread="{inside}"]')).to_be_visible()
-    expect(page.locator(f'[data-cd=thread][data-thread="{inside}"] [data-cd=on-lines]')).to_have_count(0)
-
-
-def test_a_thread_on_a_file_the_review_does_not_change_numbers_its_lines_where_they_are_now(repo, server, page):
-    g.commit_on_main(repo, {"same.txt": "one\ntwo\nthree\nfour\n"}, "Add a file both sides keep")
-    g.merge_into_branch(repo.worktree, "main")
-    server.new_thread(repo.name, 1, path="same.txt", side="new", lines=(2, 3), commit=g.head(repo.worktree), body="On a file outside the changes.")
-    g.commit_on_main(repo, {"same.txt": "zero\none\ntwo\nthree\nfour\n"}, "Put a line above them on both sides")
-    g.merge_into_branch(repo.worktree, "main")
-    open_files(page, server, repo)
-
-    thread = page.locator(".card.stray [data-cd=thread]")
-    expect(thread.locator("[data-cd=thread-lines]")).to_have_text("Lines 3 to 4")
-    assert thread.locator("[data-cd=on-lines] .od-line").evaluate_all("(rows) => rows.map((r) => [...r.children].map((c) => c.textContent))") == [["3", "two"], ["4", "three"]]
-
-
-def test_an_outdated_thread_on_a_file_the_review_no_longer_changes_shows_its_lines_once(repo, server, page):
-    server.new_thread(repo.name, 1, path="notes.txt", side="new", lines=(4, 4), commit=g.head(repo.worktree), body="Why delta?")
-    g.commit_files(repo.worktree, dict(g.MAIN_FILES), "Take every change back")
-    open_files(page, server, repo)
-
-    thread = page.locator(".card.stray [data-cd=thread]")
-    expect(thread.locator("[data-cd=written-on]")).to_have_count(1)
-    expect(thread.locator("[data-cd=on-lines]")).to_have_count(0)

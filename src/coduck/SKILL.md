@@ -108,7 +108,9 @@ of someone else.
   narrower than the thread was. The reviewer sees the thread there too. An outdated thread stays open until it is
   resolved: answer it as any other, saying what became of its lines.
 - `coduck -n NAME comment PATH:N-M FILE`, or `PATH:N` for one line, starts a thread on those lines of the branch
-  head, for a question to the reviewer; the word `old` before FILE puts it on the lines of the merge base.
+  head, for a question to the reviewer; the word `old` before FILE puts it on the lines of the merge base. Any file
+  of the head takes one, also a file the review does not change: the reviewer sees the thread on its lines, in a
+  card of that file.
 - A question for the reviewer about this branch goes into its review: on the lines it concerns with
   `coduck -n NAME comment`, or in the conversation when it concerns no line. The reviewer reads it with the code
   beside it, and the answer wakes your `wait`. Say what is to decide, the options with what each costs, and your

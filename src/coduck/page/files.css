@@ -95,6 +95,20 @@
   flex: none;
 }
 
+.tthreads {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 8px 8px 8px 2px;
+  background: #eaf3ff;
+  color: #0a4a99;
+  font-size: 10.5px;
+  font-weight: 700;
+  flex: none;
+}
+
 .col {
   flex: 1;
   min-width: 0;

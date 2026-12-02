@@ -133,7 +133,8 @@ const prepared = new WeakMap();
 function prepareFile(file) {
   let p = prepared.get(file);
   if (!p) {
-    p = { oldHtml: highlightLines(file.oldText, file.language), newHtml: highlightLines(file.newText, file.language) };
+    const newHtml = highlightLines(file.newText, file.language);
+    p = { oldHtml: file.oldText === file.newText ? newHtml : highlightLines(file.oldText, file.language), newHtml };
     prepared.set(file, p);
   }
   return p;

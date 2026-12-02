@@ -190,8 +190,10 @@ changed files, open threads and drafts, and the review has three tabs:
 - **Overview**: the description, the general conversation and Done, with a side column that shows the notes, the
   mode, the number of drafts that wait with Post all, the open threads, the commits of the branch, oldest first,
   and the changed files.
-- **Files changed**: a file tree and one card per changed file. A card shows the diff as Unified or Side by side,
-  with the changes only or the full file. A binary file is named and not shown.
+- **Files changed**: a file tree and one card per changed file, and one per file that holds a comment although the
+  review does not change it (see [Threads](#threads)), in one list by path. A card shows the diff as Unified or Side
+  by side, with the changes only or the full file. A binary file is named and not shown. In the tree, a balloon
+  beside a file holds the number of its open and drafted threads.
 - **Tasks**: the epic and task files of the branch, see [Epic and task files](#epic-and-task-files).
 
 The page checks the review every three seconds and shows new replies and commits without a reload, keeping the
@@ -286,11 +288,21 @@ thread, in every view of a file and in the description: its header names the lin
 Outdated label, and below the header are the lines it was written on. A thread on removed lines has no place, and
 neither has one whose commit is no longer in the repo, or whose file was removed, renamed or emptied, or is no
 plain file, such as a link, at the thread's commit or at the head: such a thread is listed at the top of its file,
-under "On lines that have changed since". The threads of a file the review does not change, whether it never did or
-no longer does, are listed, placed or not, under "Threads and edits on files the review does not change"; a thread
-there that is not outdated shows the lines it is on, since no diff above it has them. Those of a file whose card
-says "No lines changed." are listed in that card. A place is not a position: a suggestion on an outdated thread cannot be applied, wherever
-the thread sits.
+under "On lines that have changed since". A place is not a position: a suggestion on an outdated thread cannot be
+applied, wherever the thread sits.
+
+A file at the head of the branch that the review does not change, whether it never did or no longer does, has a card
+of its own while it holds a thread, open or resolved, a drafted thread, or a pending or drafted edit. Its card stands
+among the others by path, and in the tree too, where it shows a plain file icon in place of the letter of its
+status; its head says "Not changed" in place of the counts, and it is not counted among the changed files, in the
+header, on the tab, in the Overview's list and in the title of the tree. The card shows the file in one column of
+line numbers: its threads sit on their lines, with three lines around each as around a change, the rest is folded,
+and the folds open as in a diff. A comment starts there on a line as anywhere else, and a Markdown file has its
+Rendered and Split views and its Edit button. A card without changed lines, as of a file whose mode alone changed,
+says "No lines changed." above the same rows, with its threads on their lines. A binary file lists its threads under
+"Threads on this file". The threads and edits of a file that is not at the head of the branch, such as one the
+branch removed or renamed, are listed at the end, under "Threads and edits on files that are not at the head of the
+branch", and so are a comment you are writing and a file editor you left open on a file that has no card.
 
 A comment you are still writing sits where its thread would sit. When the branch, its base or the description
 changes while it is open, the page asks the server, once for each comment and each new head or description, where a
@@ -321,7 +333,7 @@ names, `localhost` or `127.0.0.1`, or written as a path from `/r/`, is a link to
 `myrepo/1 thread 0f5f6ffc, comment 2`. A click on one of the review shown moves there without loading the page
 again, as a step in the browser's history: the address bar shows it, and Back returns to where you were, the tab and
 the place in it, also when Back comes from another page. One of another review opens in a new tab, and so does any
-of them in a preview or in the dialog of a file the review does not change, so that what it holds stays.
+of them in a preview or in the dialog of a file opened read only, so that what it holds stays.
 
 A message that a session posted for you, with `-w` (see [Posting for the reviewer](#posting-for-the-reviewer)), is
 yours: it shows under your name and without the Agent label, with "through NAME" in small type beside the name,
@@ -341,12 +353,11 @@ action. A suggestion can be made on any text file. It never runs, also when a bl
 
 ### Editing files and the description
 
-The Edit button on the card of a Markdown file that the review changes opens the whole file in an editor with a
-preview. Saving makes a pending edit: the branch does not change until the author runs `coduck pull` and commits
-the result. The file's card shows each pending edit, which waits for `coduck pull`, with a Withdraw button that
-takes it back before the author takes it in, and each drafted edit, held until you post. Once `coduck pull` has
-taken an edit into the worktree, the page takes no further change to that file until the result is committed, and
-says so when you try.
+The Edit button on the card of a Markdown file opens the whole file in an editor with a preview. Saving makes a
+pending edit: the branch does not change until the author runs `coduck pull` and commits the result. The file's card
+shows each pending edit, which waits for `coduck pull`, with a Withdraw button that takes it back before the author
+takes it in, and each drafted edit, held until you post. Once `coduck pull` has taken an edit into the worktree, the
+page takes no further change to that file until the result is committed, and says so when you try.
 
 An edit made on top of an earlier pending edit of the same file replaces it. Outside the Tasks tab the page edits
 Markdown files only; for other files, make a suggestion.
@@ -372,9 +383,9 @@ block does, on its source lines. Blocks of Python and SQL marked to run, and the
 comment on their lines sits after the block and its outputs.
 
 Links in rendered Markdown stay inside the review where they can. A relative link is resolved against the folder
-of its document, and against the root of the repo in the description and the conversation. A link to a file the
-review changes opens that file on the Files changed tab; a link to any other file of the repo opens it read only
-at the head of the branch. Headings get the anchors GitHub gives them. A reference in the form `owner/repo#12`
+of its document, and against the root of the repo in the description and the conversation. A link to a file that has
+a card opens that card on the Files changed tab; a link to any other file of the repo opens it read only at the head
+of the branch. Headings get the anchors GitHub gives them. A reference in the form `owner/repo#12`
 links to GitHub, and a link that leaves the repo by a relative path is shown as plain text.
 
 ### What is new since you last looked

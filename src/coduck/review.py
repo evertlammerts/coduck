@@ -2393,6 +2393,37 @@ def changed_files(git_dir: Path, between: Span, path: str | None = None) -> list
     return files
 
 
+def held_paths(threads: list[dict], drafts: list[dict], edits: list[dict]) -> set[str]:
+    """The files that hold something of the review on them, rule 88: a thread, resolved or outdated alike, a drafted
+    thread, a pending edit, a drafted edit and a drafted withdraw of an edit."""
+    paths = {t["anchor"]["path"] for t in threads if t["anchor"] is not None and "path" in t["anchor"]}
+    paths |= {e["path"] for e in edits if e["state"] == "pending"}
+    of_edit = {e["id"]: e["path"] for e in edits}
+    for draft in drafts:
+        kind = draft.get("kind")
+        if kind == "thread" and "path" in draft["anchor"]:
+            paths.add(draft["anchor"]["path"])
+        elif kind == "edit":
+            paths.add(draft["path"])
+        elif kind == "withdraw":
+            paths.add(of_edit[draft["edit"]])
+    return paths
+
+
+def unchanged_files(git_dir: Path, between: Span, changed: list[dict], paths: set[str]) -> list[dict]:
+    """The files among paths that the head holds and that do not differ between the merge base and the head, by
+    path, rule 88; none when either end of the span is missing, as for the changed files."""
+    if between.start is None or between.head is None:
+        return []
+    asked = sorted(paths - {f["path"] for f in changed})
+    found = git.read_blobs(git_dir, [f"{between.head}:{path}" for path in asked])
+    return [unchanged_entry(path, data) for path, data in zip(asked, found, strict=True) if data is not None]
+
+
+def unchanged_entry(path: str, data: bytes) -> dict:
+    return {"path": path, "status": None, "additions": 0, "deletions": 0, "binary": is_binary(data), "language": language_of(path)}
+
+
 def threads_view(positions: Positions, current: Snapshot) -> list[dict]:
     """The threads of a review, each with where its lines are at the head and where it sits there, and each event
     with the side that wrote it."""
@@ -2449,6 +2480,7 @@ def review_view(name: str, number: int, seen_version: str | None = None, seen_he
         thread["newEvents"] = len(thread["events"]) - len(parse_events(data))
     edited = {e["path"] for e in current.edits() if e["state"] in ("pending", "taken")} | {str(d["path"]) for d in drafts if d.get("kind") == "edit"}
     at_head = git.files_at(git_dir, between.head, sorted(edited))
+    changed = changed_files(git_dir, between)
     return {
         "id": chain[0].sha,
         "review": current.review,
@@ -2460,7 +2492,8 @@ def review_view(name: str, number: int, seen_version: str | None = None, seen_he
         "reviewer": webuser(git_dir),
         "draftsDigest": drafts_digest(drafts),
         "commits": [{"sha": sha, "subject": subject, "author": author, "at": at, "new": sha in unseen} for sha, subject, author, at in commits],
-        "files": changed_files(git_dir, between),
+        "files": changed,
+        "unchangedFiles": unchanged_files(git_dir, between, changed, held_paths(threads, drafts, current.edits())),
         "notes": notes_of(git_dir, number, current.files),
         "specs": specs_of(git_dir, number, current.files),
         "threads": threads,
@@ -2599,13 +2632,21 @@ def parse_hunks(patch: str) -> list[dict]:
 
 
 def file_view(name: str, number: int, path: str, at: Span | None = None) -> dict:
-    """One changed file of the review, between the merge base and head of at, or of the review now."""
+    """One file of the review between the merge base and head of at, or of the review now: a file it changes, or a
+    file of the head it does not change, which reads the same on both sides and has no hunks, rule 88."""
+    path = path_of(path)
     git_dir = find_repo(name)
     current = load(git_dir, number)
     between = at or span(git_dir, current.review)
-    entry = next((f for f in changed_files(git_dir, between, path) if f["path"] == path), None)
-    if entry is None or between.start is None or between.head is None:
+    if between.start is None or between.head is None:
         raise NotFound(f"review {number} does not change {path}")
+    entry = next((f for f in changed_files(git_dir, between, path) if f["path"] == path), None)
+    if entry is None:
+        (data,) = git.read_blobs(git_dir, [f"{between.head}:{path}"])
+        if data is None:
+            raise NotFound(f"no such file at the head: {path}")
+        text = None if is_binary(data) else data.decode(errors="replace")
+        return unchanged_entry(path, data) | {"oldText": text, "newText": text, "hunks": []}
     if entry["binary"]:
         return entry | {"oldText": None, "newText": None, "hunks": []}
     old, new = git.read_blobs(git_dir, [f"{between.start}:{path}", f"{between.head}:{path}"])

@@ -368,7 +368,7 @@ def test_file_view_reads_the_span_the_page_was_given(repo, coduck, server, note)
 
     assert pinned.status == 200, pinned.body
     assert pinned.json["newText"] == g.NOTES_ON_BRANCH
-    assert now.status == 404
+    assert (now.json["status"], now.json["newText"], now.json["hunks"]) == (None, g.NOTES, [])
     assert (half.status, malformed.status) == (400, 400)
 
 

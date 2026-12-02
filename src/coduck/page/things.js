@@ -1,0 +1,317 @@
+// The state repository as the page reads and writes it: the requests to its routes, what they answered for the
+// commit main points at, the watch that follows a change made anywhere, and the addresses of things.
+// Takes POLL_MS from state.js. Offers rows, view, feed, pins, search, lookup, problems, loops, write, set, text,
+// add, remove, move, create, pin, watch, newest, href, pathOf, idOf, words, nextId, nameFor, issuesOutside, above,
+// below, FOLDER.
+import { POLL_MS } from "./state.js";
+
+export { rows, view, feed, pins, search, lookup, problems, loops, write, set, text, add, remove, move, create, pin, watch, newest, href, pathOf, idOf, words, nextId, nameFor, issuesOutside, above, below, FOLDER };
+
+const FOLDER = { issue: "issues", project: "projects", product: "products" };
+const LEADING_ID = /^([a-z]*(?:0|[1-9][0-9]*))(?=-|$)/;
+
+// The id a name starts with, as 447 of 447-cast-1e15-as-decimal; a name that follows no rule is its own id.
+function idOf(name) {
+  const found = LEADING_ID.exec(name || "");
+  return found ? found[1] : name;
+}
+
+const pathOf = (kind, name) => `${FOLDER[kind]}/${name}.md`;
+
+// Only the newest read draws: newest(read) gives a function that calls read with its arguments and answers what
+// read answers, or null when a later call began before this one ended, whose answer is then the one that counts. A
+// read that fails throws, unless a later call began meanwhile. Its drop() makes every call under way answer null,
+// for a reader who no longer wants the answer. read never answers null.
+function newest(read) {
+  let began = 0;
+  const ask = async (...args) => {
+    const mine = (began += 1);
+    try {
+      const got = await read(...args);
+      return mine === began ? got : null;
+    } catch (err) {
+      if (mine === began) throw err;
+      return null;
+    }
+  };
+  ask.drop = () => {
+    began += 1;
+  };
+  return ask;
+}
+
+// The words of a name, made from a title as the server makes them (issues.words): folded in case, accents and
+// apostrophes dropped, every other run of what is no letter a to z or digit a hyphen, and whole words up to 60
+// characters. JavaScript has no case folding; lower case differs from it, for these words, in the sharp s alone.
+const APOSTROPHES = /['\u2018\u2019\u02bc]/g;
+function words(title) {
+  const folded = String(title || "").replace(/[\u00df\u1e9e]/g, "ss").toLowerCase().normalize("NFKD");
+  const joined = folded.replace(/\p{Mn}/gu, "").replace(APOSTROPHES, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  const kept = [];
+  for (const word of joined ? joined.split("-") : []) {
+    if ([...kept, word].join("-").length > 60) break;
+    kept.push(word);
+  }
+  return kept.join("-");
+}
+
+// One more than the highest id of digits alone among the names that follow the rule of a name, or 1.
+const NAME = /^([a-z]*(?:0|[1-9][0-9]*))(?:-[a-z0-9]+)*$/;
+function nextId(names) {
+  let high = 0;
+  for (const name of names) {
+    const found = NAME.exec(name);
+    if (found && /^[0-9]+$/.test(found[1])) high = Math.max(high, Number(found[1]));
+  }
+  return String(high + 1);
+}
+
+// The name a thing made now with this title gets, from the rows (or names) of its kind the page holds: the id alone
+// for a title without words, as the server does.
+function nameFor(title, list) {
+  const found = words(title);
+  const id = nextId(list.map((r) => (typeof r === "string" ? r : r.name)));
+  return found ? `${id}-${found}` : id;
+}
+
+// The issues outside every project: not in the inbox, and on no project's board, directly or through the issues
+// they are a part of, from the issue rows.
+function issuesOutside(list) {
+  const byName = new Map(list.map((r) => [r.name, r]));
+  const onBoard = (r) => {
+    const seen = new Set([r.name]);
+    const todo = [r];
+    while (todo.length) {
+      const at = todo.pop();
+      const part = at.partOf || { projects: [], issues: [] };
+      if (part.projects.length) return true;
+      for (const name of part.issues) {
+        const up = byName.get(name);
+        if (up && !seen.has(name)) {
+          seen.add(name);
+          todo.push(up);
+        }
+      }
+    }
+    return false;
+  };
+  return list.filter((r) => r.state !== "inbox" && !onBoard(r));
+}
+
+// The names of the issues an issue is a part of, at any depth, and of those that are a part of it, from the issue
+// rows: what a pick must leave out so that no write makes a loop of children.
+function walk(from, next) {
+  const found = new Set();
+  const todo = [from];
+  while (todo.length) {
+    for (const n of next(todo.pop()) || []) {
+      if (n !== from && !found.has(n)) {
+        found.add(n);
+        todo.push(n);
+      }
+    }
+  }
+  return [...found];
+}
+function above(name, list) {
+  const parents = new Map(list.map((r) => [r.name, r.partOf ? r.partOf.issues : []]));
+  return walk(name, (n) => parents.get(n));
+}
+function below(name, list) {
+  const kids = new Map();
+  for (const r of list) for (const p of r.partOf ? r.partOf.issues : []) kids.set(p, [...(kids.get(p) || []), r.name]);
+  return walk(name, (n) => kids.get(n));
+}
+
+// A list of a kind with name null, one thing with its name; the lists of the other pages by their own words. A
+// parameter given a list repeats, and one that is empty, null or false is left out.
+function href(kind, name, params) {
+  const pages = { reviews: "/", inbox: "/inbox", problems: "/problems", issues: "/issues", projects: "/projects", products: "/products" };
+  let path = pages[kind];
+  if (FOLDER[kind]) path = name == null ? `/${FOLDER[kind]}` : `/${FOLDER[kind]}/${encodeURIComponent(name)}`;
+  const q = new URLSearchParams();
+  for (const [key, value] of Object.entries(params || {})) {
+    for (const one of Array.isArray(value) ? value : [value]) if (one != null && one !== "" && one !== false) q.append(key, one === true ? "1" : String(one));
+  }
+  const query = q.toString();
+  return query ? `${path}?${query}` : path;
+}
+
+// An answer that is no success throws an error with the status, the server's words and its whole body. A request
+// that has no answer within the limit fails as one the server did not answer, so that nothing waits on it for ever;
+// the limit is a timer of the page's own, as AbortSignal.timeout keeps a clock of its own.
+const LIMIT_MS = 20000;
+async function request(method, path, body) {
+  const stop = new AbortController();
+  const limit = setTimeout(() => stop.abort(), LIMIT_MS);
+  const options = { method, headers: {}, signal: stop.signal };
+  if (method !== "GET") options.headers["X-Coduck"] = "1";
+  if (body !== undefined) {
+    options.headers["Content-Type"] = "application/json";
+    options.body = JSON.stringify(body);
+  }
+  // The page cannot know whether a change that got no answer was written.
+  const late = () => new Error(`the server did not answer within ${LIMIT_MS / 1000} seconds; if this was a change, it may have been written`);
+  try {
+    let resp;
+    try {
+      resp = await fetch(path, options);
+    } catch (err) {
+      throw stop.signal.aborted ? late() : err;
+    }
+    const answer = await resp.json().catch(() => null);
+    if (stop.signal.aborted) throw late();
+    if (!resp.ok) throw Object.assign(new Error((answer && answer.error) || `${resp.status} ${resp.statusText}`), { status: resp.status, body: answer });
+    return answer;
+  } finally {
+    clearTimeout(limit);
+  }
+}
+
+// What a read answered stays until main or the pins move, which empties it all: an answer read before a change
+// is never kept past it, since the change drops the entry the read was stored under.
+const cache = new Map();
+// A read that failed leaves the page short of what it shows, so the next poll that is answered, of those sent after
+// it, tells every watcher, and the page reads again, whatever the failure was but a 404, which says the thing is
+// gone, and those a route gives as an answer of its own.
+let polls = 0;
+let missedAt = null;
+const miss = () => {
+  if (missedAt === null) missedAt = polls;
+};
+// A read answered on another version of main than the one the watch told last, null included, is a read missed,
+// read again after the next poll. The versions answered before the watch first answered wait for that answer.
+const answered = new Set();
+function heard(version) {
+  if (!last) answered.add(version);
+  else if (version !== last.version) miss();
+}
+function read(path, answers = [404]) {
+  if (!cache.has(path)) {
+    const answer = request("GET", path);
+    cache.set(path, answer);
+    answer.then(
+      (a) => {
+        if (a && "version" in a) heard(a.version);
+      },
+      (err) => {
+        if (!answers.includes(err.status)) miss();
+        if (cache.get(path) === answer) cache.delete(path);
+      },
+    );
+  }
+  return cache.get(path);
+}
+
+const rows = (kind) => read(`/api/${FOLDER[kind]}`).then((a) => a[FOLDER[kind]]);
+const view = (kind, name) => read(`/api/${FOLDER[kind]}/${encodeURIComponent(name)}`).then((a) => a[kind]);
+const feed = () => read("/api/feed");
+// A refusal of the pins file is the pins' answer, and the watch tells when the file changes.
+const pins = () => read("/api/pins", [404, 409]).then((a) => a.pins);
+const search = (q) => read(`/api/search?q=${encodeURIComponent(q)}`);
+const problems = () => read("/api/problems").then((a) => a.problems);
+const loops = () => read("/api/loops").then((a) => ({ loops: a.loops, more: a.more }));
+
+// The full name a short form names, or an error with status 404 (none fits) or 409 (several, in body.names). One
+// the server did not answer counts as a read it missed, so the next answered poll tells every watcher.
+const lookup = (kind, given) =>
+  request("GET", `/api/names/${FOLDER[kind]}/${encodeURIComponent(given)}`).then(
+    (a) => a.name,
+    (err) => {
+      if (!err.status || err.status >= 500) miss();
+      throw err;
+    },
+  );
+
+// One write: when it is done, what was read before is gone and every watcher has heard of it, marked as the page's
+// own. No poll runs while it goes, and one that was under way when it began is dropped, so that no watcher hears of
+// the page's own write as another's, nor twice. A refusal that answers the value stored, as a save over another
+// value, says that main moved since the page read it, and every watcher hears of it.
+let writing = 0;
+let writes = 0;
+async function write(method, path, body) {
+  writing += 1;
+  writes += 1;
+  try {
+    let answer;
+    try {
+      answer = await request(method, path, body);
+    } catch (err) {
+      if (err.status === 409 && err.body && "value" in err.body) changed({ version: true, comments: false, pins: false, own: false });
+      throw err;
+    }
+    const before = last;
+    try {
+      last = await request("GET", "/api/state/watch");
+    } catch {
+      if (last && answer && "version" in answer) last = { ...last, version: answer.version };
+    }
+    const moved = (key) => !before || !last || last[key] !== before[key];
+    changed({ version: moved("version"), comments: !!before && moved("comments"), pins: before ? moved("pins") : path.startsWith("/api/pins"), own: true });
+    return answer;
+  } finally {
+    writing -= 1;
+  }
+}
+
+const thing = (kind, name) => `/api/${FOLDER[kind]}/${encodeURIComponent(name)}`;
+// over, for a title, a text or a state, is the value as the page read it; the server refuses the change when it holds
+// another.
+const set = (kind, name, field, value, over) => write("PUT", `${thing(kind, name)}/${field}`, over == null ? { value } : { value, over });
+const text = (kind, name, value, over) => set(kind, name, "text", value, over);
+const add = (kind, name, field, items, before) => write("POST", `${thing(kind, name)}/${field}`, before == null ? { add: items } : { add: items, before });
+const remove = (kind, name, field, items) => write("POST", `${thing(kind, name)}/${field}`, { remove: items });
+const move = (kind, name, field, item, before) => write("POST", `${thing(kind, name)}/${field}`, before == null ? { move: item } : { move: item, before });
+const create = (kind, fields) => write("POST", `/api/${FOLDER[kind]}`, fields);
+const pin = (name, on) => write(on ? "PUT" : "DELETE", `/api/pins/${encodeURIComponent(name)}`, on ? {} : undefined).then((a) => a.pins);
+
+// The watch asks what main, the comments and the pins are now, at the pace of the review's poll and only while
+// the page is seen; a watcher hears {version, comments, pins, own}, each true when that moved.
+const watchers = new Set();
+let last = null;
+let timer = 0;
+let asking = false;
+function watch(fn) {
+  watchers.add(fn);
+  if (!timer) {
+    timer = setInterval(poll, POLL_MS);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) poll();
+    });
+    poll();
+  }
+  return () => watchers.delete(fn);
+}
+
+async function poll() {
+  if (asking || writing || document.hidden) return;
+  asking = true;
+  const since = writes;
+  const mine = (polls += 1);
+  try {
+    const now = await request("GET", "/api/state/watch");
+    if (writing || since !== writes) return;
+    const before = last;
+    last = now;
+    const behind = !before && [...answered].some((v) => v !== now.version);
+    answered.clear();
+    if (missedAt !== null && mine > missedAt) {
+      missedAt = null;
+      changed({ version: true, comments: true, pins: true, own: false });
+    } else if (behind) {
+      changed({ version: true, comments: false, pins: false, own: false });
+    } else if (before && (now.version !== before.version || now.comments !== before.comments || now.pins !== before.pins)) {
+      changed({ version: now.version !== before.version, comments: now.comments !== before.comments, pins: now.pins !== before.pins, own: false });
+    }
+  } catch {
+    // The next poll asks again; a server that is away for a moment loses the page nothing.
+  } finally {
+    asking = false;
+  }
+}
+
+// Each watcher runs in a turn of its own, so that one that fails keeps none of the others from hearing.
+function changed(change) {
+  cache.clear();
+  for (const fn of watchers) setTimeout(() => fn(change));
+}

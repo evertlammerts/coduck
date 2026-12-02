@@ -480,26 +480,26 @@ def chains(git_dir: Path, tips: list[str]) -> dict[str, tuple[str | None, str, i
 STATUS = re.compile("[A-Z]")
 
 
-def file_log(git_dir: Path, commit: str, folders: list[str]) -> list[tuple[str, str, int, list[tuple[str, str]]]]:
+def file_log(git_dir: Path, commit: str, folders: list[str]) -> list[tuple[str, str, int, str, list[tuple[str, str]]]]:
     """Each commit of the commit's whole history that changes a path in the folders, merges left out, newest first
     and never a parent before its children: its id, its author's name, its author time in seconds since the epoch,
-    and each path it changes there as (status letter, path) against its parent, with no rename detection; a first
-    commit adds every path it holds."""
+    its whole message as it was written, and each path it changes there as (status letter, path) against its parent,
+    with no rename detection; a first commit adds every path it holds."""
     # A user's own settings could hide what a first commit adds, or put the check of a signed commit into the output.
     pinned = ["-c", "log.showRoot=true", "-c", "log.showSignature=false"]
-    args = [*pinned, "log", "-z", "--no-merges", "--full-history", "--date-order", "--no-renames", "--name-status", "--format=%H%x00%an%x00%at", commit, "--", *folders]
+    args = [*pinned, "log", "-z", "--no-merges", "--full-history", "--date-order", "--no-renames", "--name-status", "--format=%H%x00%an%x00%at%x00%B", commit, "--", *folders]
     fields = text(run(args, git_dir=git_dir)).split("\0")
     found = []
     at = 0
     # With -z each commit's line ends in a NUL and its first status starts on a new line; a path follows each status.
-    while at + 2 < len(fields):
-        sha, author, when = fields[at].removeprefix("\n"), fields[at + 1], int(fields[at + 2])
-        at += 3
+    while at + 3 < len(fields):
+        sha, author, when, message = fields[at].removeprefix("\n"), fields[at + 1], int(fields[at + 2]), fields[at + 3]
+        at += 4
         changes = []
         while at + 1 < len(fields) and STATUS.fullmatch(fields[at].removeprefix("\n")):
             changes.append((fields[at].removeprefix("\n"), fields[at + 1]))
             at += 2
-        found.append((sha, author, when, changes))
+        found.append((sha, author, when, message, changes))
     return found
 
 

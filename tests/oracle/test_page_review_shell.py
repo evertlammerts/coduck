@@ -1,0 +1,288 @@
+"""A review and the list of reviews under the app bar: the review keeps its own bar, head and tabs below it, its keys
+work and the shortcuts list them, drafted threads stand under Open threads, an agent shows as its icon alone, and
+the list of reviews takes j, k, Enter and /."""
+
+import re
+from urllib.parse import urlsplit
+
+import pytest
+from playwright.sync_api import expect
+
+import gitfixtures as g
+import pagefixtures as pf
+from pagefixtures import cd
+
+REVIEW_BAR = ["top-repo", "top-title", "base", "branch", "change-base", "mode", "post-all"]
+LINE = 21
+
+
+def opened(repo, coduck, note, count: int = 1) -> list[str]:
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    names = [f"{repo.name}/1"]
+    for n in range(2, count + 1):
+        branch = g.branch_worktree(repo, f"more-{n}", {f"more-{n}.txt": f"{n}\n"}, f"Add more {n}")
+        coduck.ok(branch, "open", note(f"# Add more {n}\n"))
+        names.append(f"{repo.name}/{n}")
+    return names
+
+
+def thread_on_doc(server, repo, mode: str, body: str) -> None:
+    anchor = server.anchor("doc.md", "new", (LINE, LINE), g.head(repo.worktree))
+    server.act_ok(repo.name, 1, mode, "thread", anchor=anchor, body=body)
+
+
+def test_the_review_keeps_its_bar_head_and_tabs_below_the_app_bar(repo, coduck, note, server, tab):
+    opened(repo, coduck, note)
+    app_bar = pf.app_bar(tab)
+    review_bar = tab.locator("#app .topbar")
+
+    tab.goto(server.url(f"/r/{repo.name}/1"))
+
+    expect(review_bar.locator(cd("top-title"))).to_have_text(g.TITLE)
+    for hook in REVIEW_BAR:
+        expect(review_bar.locator(cd(hook))).to_have_count(1)
+    for hook in ("menu", "new-badge", "brand", "app-tab", "search", "inbox", "settings"):
+        expect(review_bar.locator(cd(hook))).to_have_count(0)
+        expect(app_bar.locator(cd(hook)).first).to_be_attached()
+    expect(app_bar.locator(cd("app-tab", tab="reviews"))).to_have_attribute("aria-current", "page")
+    expect(tab.locator(cd("tab", tab="overview"))).to_be_visible()
+    expect(tab.locator(cd("tab", tab="files"))).to_be_visible()
+    above = app_bar.bounding_box()
+    below = review_bar.bounding_box()
+    assert above is not None and below is not None
+    assert above["y"] + above["height"] <= below["y"] + 0.5
+    assert tab.evaluate("() => document.querySelectorAll('.topbar').length") == 1
+
+
+def test_review_keys_work_and_the_shortcuts_list_them(repo, coduck, note, server, tab):
+    opened(repo, coduck, note)
+    thread_on_doc(server, repo, "direct", "Say which status.")
+    shortcuts = pf.dialog(tab, "shortcuts")
+    tab.goto(server.url(f"/r/{repo.name}/1"))
+    tab.locator(cd("tab", tab="files")).click()
+    expect(tab.locator('[data-cd=file][data-path="doc.md"] [data-cd=thread]')).to_have_count(1)
+
+    tab.locator("#col").click(position={"x": 5, "y": 5})
+    tab.keyboard.press("j")
+
+    expect(tab.locator("#navpos")).to_have_text("Thread 1 of 1")
+
+    tab.keyboard.press("?")
+
+    expect(shortcuts).to_be_visible()
+    first = shortcuts.locator(cd("shortcut-section")).first
+    expect(first).to_have_attribute("data-page", "review")
+    expect(first).to_contain_text("On this page: A review")
+    assert first.locator(cd("shortcut")).evaluate_all("(found) => found.map((el) => el.dataset.keys)") == ["n p", "j k"]
+    expect(first.locator(cd("shortcut", keys="n p"))).to_contain_text("the next or the previous change")
+    expect(first.locator(cd("shortcut", keys="j k"))).to_contain_text("the next or the previous thread")
+
+    tab.keyboard.press("Escape")
+
+    expect(shortcuts).to_have_count(0)
+    tab.keyboard.press("k")
+    expect(tab.locator("#navpos")).to_have_text("No more threads above")
+
+
+def test_drafted_threads_under_open_threads(repo, coduck, note, server, tab):
+    opened(repo, coduck, note)
+    thread_on_doc(server, repo, "direct", "Posted at once.")
+    thread_on_doc(server, repo, "scratch", "Kept as a draft.")
+    side = tab.locator(cd("side-thread"))
+
+    tab.goto(server.url(f"/r/{repo.name}/1"))
+
+    expect(side).to_have_count(2)
+    posted = tab.locator(cd("side-thread"), has_text="Posted at once.")
+    drafted = tab.locator(cd("side-thread"), has_text="Kept as a draft.")
+    expect(posted).not_to_have_attribute("data-draft", "1")
+    expect(drafted).to_have_attribute("data-draft", "1")
+    expect(drafted).to_contain_text("draft")
+    expect(drafted).to_contain_text("doc.md")
+
+    drafted.click()
+
+    expect(tab.locator(cd("tab", tab="files"))).to_have_class(re.compile(r"\bon\b"))
+    expect(tab.locator('[data-cd=file][data-path="doc.md"] [data-cd=draft]')).to_be_in_viewport()
+
+
+def test_no_agent_pill_the_icon_says_agent(repo, coduck, note, server, tab):
+    opened(repo, coduck, note)
+    coduck.ok(repo.worktree, "reply", "conversation", note("Ready for another look."))
+    server.act_ok(repo.name, 1, "direct", "reply", thread="conversation", body="Looking now.")
+    conversation = tab.locator('[data-cd=thread][data-thread="conversation"]')
+    by_agent = conversation.locator("[data-cd=message]", has_text="Ready for another look.")
+    by_reviewer = conversation.locator("[data-cd=message]", has_text="Looking now.")
+
+    tab.goto(server.url(f"/r/{repo.name}/1"))
+
+    expect(by_agent.locator('[title="Agent"]')).to_have_count(1)
+    expect(by_agent).not_to_contain_text("Agent")
+    expect(by_reviewer.locator('[title="Agent"]')).to_have_count(0)
+    expect(tab.locator(".tag-agent")).to_have_count(0)
+
+
+def test_the_reviews_list_keys(repo, coduck, note, server, tab):
+    names = opened(repo, coduck, note, 3)
+    rows = tab.locator(cd("row"))
+    tab.goto(server.url("/"))
+    expect(rows).to_have_count(3)
+    order = rows.evaluate_all("(found) => found.map((el) => el.dataset.review)")
+    assert sorted(order) == sorted(names)
+
+    expect(tab.locator(cd("key-hints"))).to_have_text("j k move · Enter opens the review · / filter")
+    expect(tab.locator(f'{cd("row")}[aria-current="true"]')).to_have_count(0)
+
+    tab.keyboard.press("j")
+    expect(rows.nth(0)).to_have_attribute("aria-current", "true")
+    tab.keyboard.press("j")
+    expect(rows.nth(1)).to_have_attribute("aria-current", "true")
+    expect(rows.nth(0)).not_to_have_attribute("aria-current", "true")
+    tab.keyboard.press("j")
+    tab.keyboard.press("j")
+    expect(rows.nth(2)).to_have_attribute("aria-current", "true")
+    tab.keyboard.press("k")
+    expect(rows.nth(1)).to_have_attribute("aria-current", "true")
+
+    tab.keyboard.press("Enter")
+
+    tab.wait_for_url(server.url(f"/r/{order[1]}"))
+    assert urlsplit(tab.url).path == f"/r/{order[1]}"
+
+    tab.goto(server.url("/"))
+    expect(rows).to_have_count(3)
+    tab.keyboard.press("/")
+
+    expect(tab.locator(cd("filter-text"))).to_be_focused()
+
+    tab.keyboard.type("j")
+
+    expect(tab.locator(cd("filter-text"))).to_have_value("j")
+    expect(tab.locator(f'{cd("row")}[aria-current="true"]')).to_have_count(0)
+
+
+DIAGRAM = "```mermaid\ngraph LR\n  A[Read the change] ==> B[Write a comment]\n```\n"
+ON = re.compile(r"\bon\b")
+
+
+def shortcuts_open(page) -> None:
+    page.keyboard.press("?")
+
+
+def settings_open(page) -> None:
+    pf.app_bar(page).locator(cd("settings")).click()
+
+
+def feed_open(page) -> None:
+    pf.app_bar(page).locator(cd("menu")).click()
+
+
+OVERLAYS = {"shortcuts": (shortcuts_open, cd("ck-dialog", dialog="shortcuts")), "settings": (settings_open, cd("settings-menu")), "feed": (feed_open, cd("menu-panel"))}
+
+
+@pytest.mark.parametrize("overlay", sorted(OVERLAYS))
+def test_review_keys_do_nothing_under_a_dialog_or_menu_of_the_app_bar(overlay, repo, coduck, note, server, tab):
+    opened(repo, coduck, note)
+    opens, shown = OVERLAYS[overlay]
+    overview = tab.locator(cd("tab", tab="overview"))
+    files = tab.locator(cd("tab", tab="files"))
+    tab.goto(server.url(f"/r/{repo.name}/1"))
+    expect(overview).to_have_class(ON)
+
+    opens(tab)
+    expect(tab.locator(shown)).to_be_visible()
+    for key in ("n", "j", "p", "k"):
+        tab.keyboard.press(key)
+    tab.wait_for_timeout(300)
+
+    expect(overview).to_have_class(ON)
+    expect(files).not_to_have_class(ON)
+    expect(tab.locator("#navpos")).to_have_text("")
+
+    tab.keyboard.press("Escape")
+    expect(tab.locator(shown)).to_have_count(0)
+    tab.keyboard.press("n")
+
+    expect(files).to_have_class(ON)
+    expect(tab.locator("#navpos")).to_have_text(re.compile(r"^Change 1 of \d+$"))
+
+
+def test_question_mark_does_nothing_under_an_open_diagram(repo, coduck, note, server, tab):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION + "\n" + DIAGRAM))
+    diagram = tab.locator(cd("diagram-dialog"))
+    tab.goto(server.url(f"/r/{repo.name}/1"))
+    tab.locator(".desc-inner .cd-mermaid pre.mermaid > svg").click()
+    expect(diagram).to_be_visible()
+
+    tab.keyboard.press("?")
+    tab.wait_for_timeout(300)
+
+    expect(pf.dialog(tab, "shortcuts")).to_have_count(0)
+    expect(diagram).to_be_visible()
+
+    tab.keyboard.press("Escape")
+
+    expect(diagram).to_have_count(0)
+    expect(pf.dialog(tab, "shortcuts")).to_have_count(0)
+
+
+def test_a_drafted_thread_whose_lines_are_gone_says_outdated(repo, coduck, note, server, tab):
+    opened(repo, coduck, note)
+    thread_on_doc(server, repo, "direct", "Posted on the old lines.")
+    thread_on_doc(server, repo, "scratch", "Drafted on the old lines.")
+    g.commit_files(repo.worktree, {"doc.md": g.DOC_ON_BRANCH.replace("When the command fails", "When it fails")}, "Reword the troubleshooting")
+    posted = tab.locator(cd("side-thread"), has_text="Posted on the old lines.")
+    drafted = tab.locator(cd("side-thread"), has_text="Drafted on the old lines.")
+
+    tab.goto(server.url(f"/r/{repo.name}/1"))
+
+    expect(posted).to_contain_text("outdated")
+    expect(drafted).to_have_attribute("data-draft", "1")
+    expect(drafted).to_contain_text("outdated")
+    expect(drafted).not_to_contain_text(f"line {LINE}")
+
+
+# ==== the second round of fixes
+
+
+def test_a_held_n_moves_through_the_changes(repo, coduck, note, server, tab):
+    opened(repo, coduck, note)
+    tab.goto(server.url(f"/r/{repo.name}/1"))
+    expect(tab.locator(cd("tab", tab="overview"))).to_have_class(ON)
+
+    for _ in range(4):
+        tab.keyboard.down("n")
+    tab.keyboard.up("n")
+
+    expect(tab.locator("#navpos")).to_have_text(re.compile(r"^Change 4 of \d+$"))
+
+
+def test_a_held_tab_stays_inside_an_open_diagram(repo, coduck, note, server, tab):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION + "\n" + DIAGRAM))
+    diagram = tab.locator(cd("diagram-dialog"))
+    tab.goto(server.url(f"/r/{repo.name}/1"))
+    tab.locator(".desc-inner .cd-mermaid pre.mermaid > svg").click()
+    expect(diagram).to_be_visible()
+
+    inside = []
+    for _ in range(12):
+        tab.keyboard.down("Tab")
+        inside.append(tab.evaluate("() => !!document.activeElement.closest('[data-cd=diagram-dialog], [data-cd=diagram-backdrop]')"))
+    tab.keyboard.up("Tab")
+
+    assert inside == [True] * 12
+    expect(diagram).to_be_visible()
+
+
+def test_a_held_j_moves_on_through_the_reviews(repo, coduck, note, server, tab):
+    opened(repo, coduck, note, 3)
+    rows = tab.locator(cd("row"))
+    tab.goto(server.url("/"))
+    expect(rows).to_have_count(3)
+
+    for _ in range(3):
+        tab.keyboard.down("j")
+    tab.keyboard.up("j")
+
+    expect(rows.nth(2)).to_have_attribute("aria-current", "true")
+    expect(tab.locator(f'{cd("row")}[aria-current="true"]')).to_have_count(1)

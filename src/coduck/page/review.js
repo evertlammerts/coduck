@@ -1,6 +1,6 @@
 import { CoDuck as R } from "./core.js";
-import { esc, MINUS, CONVERSATION, STATE, S, I, LOGO, plural, baseName, short, shortRef, baseRef, apiUrl, fileIndex, cssEsc, fmtDate, lineWords, excerpt, getJson, send, readSeen, seenQuery, toast, isReviewer, mine, avatar, agentTag, throughTag, FINISHED_TAKES, finished, threadById, draftsOn, openThreads, messagesOf, composersOf, andList } from "./state.js";
-import { badgeSlot, choiceOf, loadListing, stateHtml, statusHtml, reviewsMenuHtml, projectsInUse, projectLinkHtml } from "./list.js";
+import { esc, MINUS, CONVERSATION, STATE, S, I, plural, baseName, short, shortRef, baseRef, apiUrl, fileIndex, cssEsc, fmtDate, lineWords, excerpt, getJson, send, readSeen, seenQuery, toast, isReviewer, mine, avatar, agentTag, throughTag, FINISHED_TAKES, finished, threadById, draftsOn, openThreads, messagesOf, composersOf, andList } from "./state.js";
+import { choiceOf, loadListing, stateHtml, statusHtml, projectsInUse, projectLinkHtml } from "./list.js";
 import { renderMermaid, mountMarkdown, release, fillCard, blobModalHtml, renderFiles } from "./files.js";
 import { knows, placeComposers, followLines, forgetOtherReads, placeTheRest, draftTools, whenHtml, numberAttrs, addressed, messageNumbers, copyLinkHtml, freshIn, newDot, newSince, composerHtml, composer, endedHtml, postModalHtml, forgetMark, reconcile } from "./threads.js";
 import { patchHtml, editorHtml, editorFootHtml, fileModalHtml } from "./edits.js";
@@ -10,15 +10,12 @@ import { pickerHtml, specHtml, trustHtml, keyHtml } from "./picker.js";
 import { ACT } from "./actions.js";
 import { flash, switchTab, taking } from "./app.js";
 
-export { projectChoicesHtml, setProject, syncNoteEditor, openNoteEditor, saveNote, removeNote, missingSpanHtml, renderOverview, renderNotes, canChangeBase, renderModal, changeBase, focusBaseInput, markDone, focusDone, focusMenuButton, renderChrome, fitTopbar, renderBody, renderReview, scroller, panePoints, keepPanes, rerender, focusComposer, refreshPlace, renderFailure, shownOf, reload, queued, HELD, write, act, syncFinish, hidePush, showPushed };
+export { projectChoicesHtml, setProject, syncNoteEditor, openNoteEditor, saveNote, removeNote, missingSpanHtml, renderOverview, renderNotes, canChangeBase, renderModal, changeBase, focusBaseInput, markDone, focusDone, renderChrome, fitTopbar, renderBody, renderReview, scroller, panePoints, keepPanes, rerender, focusComposer, refreshPlace, renderFailure, shownOf, reload, queued, HELD, write, act, syncFinish, hidePush, showPushed };
 
+// The review's own bar, a second row under the app bar; a page without a review has none.
 function topbarHtml() {
-  const open = S.menu === "reviews";
-  if (open) S.menuChoices = reviewsMenuHtml();
-  const panel = open ? `<aside class="menu reviews-menu" data-cd="menu-panel">${S.menuChoices}</aside>` : "";
-  const start = `<button type="button" class="icon-btn menu-btn" data-act="toggle-reviews" data-cd="menu" aria-label="Reviews" title="Reviews" aria-expanded="${open}">${I.lines}</button>${panel}<a class="brand" href="/">${LOGO}<span>CoDuck</span></a>${badgeSlot()}`;
   const rv = S.rv;
-  if (!rv) return `<header class="topbar">${start}</header>`;
+  if (!rv) return "";
   const title = `<span class="top-repo" data-cd="top-repo" title="${esc(S.repo)}">${esc(S.repo)}</span><span class="top-t" data-cd="top-title" title="${esc(rv.review.title)}">${esc(rv.review.title)}</span>`;
   const change = finished() ? "" : `<button type="button" class="btn xs" data-act="open-base" data-cd="change-base" title="Review the branch against another base">Change base</button>`;
   const refs = `<div class="refs" title="The base and the branch under review">${I.branch}${baseRef(rv.review.base)}${I.left}<code class="ref" data-cd="branch" title="${esc(rv.review.branch)}">${esc(rv.review.branch)}</code>${change}</div>`;
@@ -27,7 +24,7 @@ function topbarHtml() {
   const n = rv.drafts.length;
   const post = `<button type="button" class="btn primary post" data-act="open-post" data-cd="post-all" title="Post your drafts together, with a summary and a verdict">Post all<span class="post-n${n ? "" : " zero"}">${n}</span></button>`;
   const done = `<span class="mode-note" data-cd="finished">${STATE[rv.review.state]}: messages post at once</span>`;
-  return `<header class="topbar">${start}${title}${refs}<span class="grow"></span>${finished() ? done : mode + post}</header>`;
+  return `<header class="topbar">${title}${refs}<span class="grow"></span>${finished() ? done : mode + post}</header>`;
 }
 
 function prheadHtml() {
@@ -44,7 +41,7 @@ function prheadHtml() {
   const open = openThreads().length;
   const drafts = rv.drafts.length;
   const missing = S.missing ? `<p class="notice addr-missing" data-cd="address-missing">${esc(S.missing)}</p>` : "";
-  return `<section class="prhead"><h1>${esc(rv.review.title)} <span class="num">#${S.number}</span></h1><div class="prmeta">${finished() ? stateHtml(rv.review.state) : statusHtml(rv.status)}${projectHtml()}<span class="dot"></span><span class="by"><span class="av av-agent xs">${I.bot}</span><b>${esc(rv.review.author)}</b><span class="tag tag-agent">Agent</span><span>opened this review</span><time title="${esc(fmtDate(rv.review.opened))}">${R.relTime(rv.review.opened)}</time></span><span class="dot"></span><span class="commits"><button type="button" class="link" data-act="toggle-commits" aria-expanded="${S.menu === "commits"}">${I.commit}${plural(rv.commits.length, "commit")}</button>${menu}</span>${newc}<span class="dot"></span><span>${plural(rv.files.length, "file")} changed</span><span class="dot"></span><span class="mc"><b>${open}</b> open ${open === 1 ? "thread" : "threads"}</span><span class="mc${drafts ? " has" : ""}"><b>${drafts}</b> ${drafts === 1 ? "draft" : "drafts"}</span></div>${missing}${othersHtml()}</section>`;
+  return `<section class="prhead"><h1>${esc(rv.review.title)} <span class="num">#${S.number}</span></h1><div class="prmeta">${finished() ? stateHtml(rv.review.state) : statusHtml(rv.status)}${projectHtml()}<span class="dot"></span><span class="by"><span class="av av-agent xs" title="Agent">${I.bot}</span><b>${esc(rv.review.author)}</b><span>opened this review</span><time title="${esc(fmtDate(rv.review.opened))}">${R.relTime(rv.review.opened)}</time></span><span class="dot"></span><span class="commits"><button type="button" class="link" data-act="toggle-commits" aria-expanded="${S.menu === "commits"}">${I.commit}${plural(rv.commits.length, "commit")}</button>${menu}</span>${newc}<span class="dot"></span><span>${plural(rv.files.length, "file")} changed</span><span class="dot"></span><span class="mc"><b>${open}</b> open ${open === 1 ? "thread" : "threads"}</span><span class="mc${drafts ? " has" : ""}"><b>${drafts}</b> ${drafts === 1 ? "draft" : "drafts"}</span></div>${missing}${othersHtml()}</section>`;
 }
 
 function projectHtml() {
@@ -126,7 +123,7 @@ function descHtml() {
     })
     .join("");
   const edit = c || finished() ? "" : `<span class="grow"></span><button type="button" class="btn sm" data-act="edit-description" data-cd="edit-description" title="Edit the description">${I.pencil}Edit</button>`;
-  const head = `<header class="desc-head"><span class="av av-agent sm">${I.bot}</span><span class="who">${esc(rv.review.author)}</span><span class="tag tag-agent">Agent</span><span class="muted">wrote the description</span>${edit}</header>`;
+  const head = `<header class="desc-head"><span class="av av-agent sm" title="Agent">${I.bot}</span><span class="who">${esc(rv.review.author)}</span><span class="muted">wrote the description</span>${edit}</header>`;
   if (c) return `<section class="desc-card editing">${head}${editorHtml(c)}${editorFootHtml(c)}</section>`;
   return `<section class="desc-card">${head}${note}<div class="ren-inner desc-inner"></div></section>`;
 }
@@ -237,14 +234,24 @@ function sideHtml() {
       const where = t.anchor.path == null ? "Description" : baseName(t.anchor.path);
       const at = t.position || t.anchor;
       const last = messagesOf(t).pop();
-      return `<li><button type="button" class="s-thread" data-act="goto-thread" data-id="${t.id}"><span class="s-loc">${freshIn(t).size ? '<span class="tdot" title="New since you last looked"></span>' : ""}${esc(where)}<span class="muted">${t.outdated ? "outdated" : `${t.anchor.side === "old" ? "old " : ""}${lineWords(at.startLine, at.endLine)}`}</span></span><span class="s-ex">${esc(excerpt(last ? last.body : "", 84))}</span></button></li>`;
+      return `<li><button type="button" class="s-thread" data-act="goto-thread" data-id="${t.id}" data-cd="side-thread"><span class="s-loc">${freshIn(t).size ? '<span class="tdot" title="New since you last looked"></span>' : ""}${esc(where)}<span class="muted">${t.outdated ? "outdated" : `${t.anchor.side === "old" ? "old " : ""}${lineWords(at.startLine, at.endLine)}`}</span></span><span class="s-ex">${esc(excerpt(last ? last.body : "", 84))}</span></button></li>`;
+    })
+    .join("");
+  const drafted = rv.drafts.filter((d) => d.kind === "thread");
+  const draftRows = drafted
+    .map((d) => {
+      const at = Object.assign({}, d.anchor, d.position);
+      const where = at.path == null ? "Description" : baseName(at.path);
+      // A drafted thread whose lines are gone has no position, as an outdated thread has none.
+      const gone = "position" in d && d.position == null;
+      return `<li><button type="button" class="s-thread" data-act="goto-draft" data-id="${esc(d.id)}" data-cd="side-thread" data-draft="1"><span class="s-loc">${esc(where)}<span class="lbl lbl-draft">Draft</span><span class="muted">${gone ? "outdated" : `${at.side === "old" ? "old " : ""}${lineWords(at.startLine, at.endLine)}`}</span></span><span class="s-ex">${esc(excerpt(d.body, 84))}</span></button></li>`;
     })
     .join("");
   const resolved = rv.threads.filter((t) => t.id !== CONVERSATION).length - open.length;
   const yours = finished()
     ? `<p class="side-p">The review is ${esc(rv.review.state)}: it takes only ${FINISHED_TAKES}, and they post at once.</p>`
     : `<p class="side-p">${modeText}</p><div class="side-row"><span class="mc${n ? " has" : ""}"><b>${n}</b> ${n === 1 ? "draft" : "drafts"} waiting</span><button type="button" class="btn sm" data-act="open-post">Post all</button></div>`;
-  return `${notesHtml()}<section class="side-sec"><h3 class="side-h">Your review</h3>${yours}</section><section class="side-sec"><h3 class="side-h">Open threads <span class="muted">${open.length} open, ${resolved} resolved</span></h3><ul class="side-list">${threads || '<li class="muted">None open.</li>'}</ul></section><section class="side-sec"><h3 class="side-h">Commits</h3><ul class="side-list" data-cd="commit-list">${commits || '<li class="muted">None.</li>'}</ul></section><section class="side-sec"><h3 class="side-h">Files changed</h3><ul class="side-list">${files || '<li class="muted">None.</li>'}</ul></section>`;
+  return `${notesHtml()}<section class="side-sec"><h3 class="side-h">Your review</h3>${yours}</section><section class="side-sec"><h3 class="side-h">Open threads <span class="muted">${open.length} open${drafted.length ? `, ${drafted.length} ${drafted.length === 1 ? "draft" : "drafts"}` : ""}, ${resolved} resolved</span></h3><ul class="side-list">${threads + draftRows || '<li class="muted">None open.</li>'}</ul></section><section class="side-sec"><h3 class="side-h">Commits</h3><ul class="side-list" data-cd="commit-list">${commits || '<li class="muted">None.</li>'}</ul></section><section class="side-sec"><h3 class="side-h">Files changed</h3><ul class="side-list">${files || '<li class="muted">None.</li>'}</ul></section>`;
 }
 
 function notesHtml() {
@@ -557,11 +564,6 @@ function keepMenu() {
   };
 }
 
-function focusMenuButton() {
-  const button = document.querySelector("#chrome [data-cd=menu]");
-  if (button) button.focus();
-}
-
 function renderChrome() {
   const el = document.getElementById("chrome");
   if (!el) return;
@@ -570,9 +572,9 @@ function renderChrome() {
 }
 
 // Rule 57: as room runs out, the top bar gives way in this order: the title down to 12 characters, the word
-// Comments, the names down to 8 characters each, the badge's words, and then the rest of the title. No floor is
-// wider than its part's whole text, which is measured with nothing given way.
-const GIVE_WAY = ["no-label", "cut-names", "badge-count", "no-title"];
+// Comments, the names down to 8 characters each, and then the rest of the title. No floor is wider than its part's
+// whole text, which is measured with nothing given way.
+const GIVE_WAY = ["no-label", "cut-names", "no-title"];
 function fitTopbar() {
   const bar = document.querySelector("#chrome .topbar");
   if (!bar) return;

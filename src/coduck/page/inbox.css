@@ -1,0 +1,610 @@
+/* The inbox: facets, the list and the issue it shows, side by side, filling the window below the head, each scrolling
+   by itself. */
+
+.ck-main[data-view="inbox"] {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 0;
+}
+
+.ck-wrap.inbox-wrap {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
+  max-width: 1680px;
+}
+
+.inbox-head {
+  flex: none;
+  margin-bottom: 0;
+}
+
+.inbox-head kbd,
+.inbox-acts kbd,
+.inbox-done kbd {
+  margin-left: 4px;
+  font-size: 10.5px;
+  line-height: 14px;
+}
+
+.inbox-head .btn.primary kbd,
+.inbox-acts .btn.primary kbd {
+  border-color: rgba(255, 255, 255, 0.55);
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+}
+
+.inbox-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #1a7f37;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.inbox-done .link {
+  font-weight: 500;
+}
+
+.inbox-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 14px;
+  margin: 12px 0 10px;
+}
+
+.inbox-q {
+  flex: 0 0 300px;
+}
+
+.inbox-active {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.inbox-af {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 4px 1px 8px;
+  border: 1px solid #9ec5f5;
+  border-radius: 999px;
+  background: #eaf3ff;
+  color: #0a4a99;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.inbox-af:hover {
+  border-color: #0969da;
+}
+
+.inbox-af .ic {
+  width: 12px;
+  height: 12px;
+}
+
+.inbox-x {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  color: #5a7aa3;
+}
+
+.inbox-af:hover .inbox-x {
+  background: #cfe3fb;
+  color: #a40e26;
+}
+
+.inbox-x .ic {
+  width: 10px;
+  height: 10px;
+}
+
+.inbox-clear {
+  margin-left: 4px;
+  font-size: 12.5px;
+}
+
+/* The three panes take what the window leaves below the head, and no less than a short window shows. */
+
+.inbox-layout {
+  display: grid;
+  flex: 1 1 0;
+  grid-template-columns: 212px minmax(0, 1fr) minmax(0, 1.12fr);
+  gap: 14px;
+  min-height: 460px;
+  margin-bottom: 12px;
+}
+
+.inbox-facets {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 2px 4px 40px 0;
+}
+
+.inbox-facet + .inbox-facet {
+  margin-top: 16px;
+}
+
+.inbox-fh {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 3px;
+  padding: 0 6px;
+  color: #46525f;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.inbox-fh .link {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.inbox-fnote {
+  margin: 0 0 4px;
+  padding: 0 6px;
+  color: #8a94a3;
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.inbox-fv {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: #1f2328;
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.inbox-fv:hover {
+  background: #eef1f4;
+}
+
+.inbox-fv .ic {
+  flex: none;
+  color: #8a94a3;
+}
+
+.inbox-fv.on {
+  background: #eaf3ff;
+  color: #0a4a99;
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px #b6d4f8;
+}
+
+.inbox-fv.on .ic {
+  color: #0969da;
+}
+
+.inbox-fv.off {
+  color: #a40e26;
+  cursor: default;
+}
+
+.inbox-fv.off:hover {
+  background: none;
+}
+
+.inbox-fv.off .ic {
+  color: #cf222e;
+}
+
+.inbox-fl {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inbox-fl .ck-person {
+  gap: 7px;
+  color: inherit;
+}
+
+.inbox-fl .ck-person b {
+  color: inherit;
+  font-weight: inherit;
+}
+
+.inbox-fl .av.xs {
+  width: 18px;
+  height: 18px;
+  font-size: 10.5px;
+}
+
+.inbox-fn {
+  flex: none;
+  color: #8a94a3;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.inbox-fv.on .inbox-fn {
+  color: #0a4a99;
+}
+
+.inbox-fmore {
+  margin: 4px 6px 0;
+  font-size: 12.5px;
+}
+
+.inbox-list,
+.inbox-detail {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid #dfe3e8;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.inbox-lhead {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-height: 42px;
+  padding: 7px 12px;
+  border-bottom: 1px solid #e6e9ed;
+  background: #f6f8fa;
+  font-size: 13px;
+}
+
+.inbox-lcount .muted-sm {
+  font-size: 12.5px;
+}
+
+.inbox-rows {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.inbox-group {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px 0 4px;
+  border-bottom: 1px solid #e6e9ed;
+  background: #fbfcfd;
+  color: #1f2328;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+}
+
+.inbox-group:hover {
+  background: #f3f6f9;
+}
+
+.inbox-group .ic {
+  color: #8a94a3;
+}
+
+.inbox-group.bad,
+.inbox-group.bad .ic {
+  color: #a40e26;
+}
+
+.inbox-gfold {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.inbox-gn {
+  padding: 0 7px;
+  border-radius: 999px;
+  background: #eef1f4;
+  color: #46525f;
+  font-size: 11.5px;
+  line-height: 17px;
+}
+
+.inbox-row {
+  padding: 7px 12px;
+  border-bottom: 1px solid #eef0f3;
+  cursor: pointer;
+}
+
+.inbox-row:hover {
+  background: #f8fafc;
+}
+
+.inbox-row[aria-current="true"] {
+  background: #eaf3ff;
+  box-shadow: inset 3px 0 0 #0969da;
+}
+
+.inbox-l1 {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.inbox-t + .ck-num {
+  margin-left: -4px;
+}
+
+.inbox-t {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: #1f2328;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inbox-when {
+  flex: none;
+  margin-left: auto;
+  color: #8a94a3;
+  font-size: 12px;
+}
+
+.inbox-m {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+  overflow: hidden;
+  color: #6a737d;
+  font-size: 12px;
+  white-space: nowrap;
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+}
+
+.inbox-m .ck-labels {
+  flex-wrap: nowrap;
+}
+
+.inbox-m .pchip {
+  font-size: 11.5px;
+  line-height: 17px;
+}
+
+.inbox-by .ck-person {
+  gap: 5px;
+  color: #46525f;
+}
+
+.inbox-by .ck-person b {
+  color: inherit;
+  font-weight: 400;
+}
+
+.inbox-by .av.xs {
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+  font-size: 9.5px;
+}
+
+.inbox-by .av.xs .ic {
+  width: 11px;
+  height: 11px;
+}
+
+.inbox-none {
+  padding: 16px;
+}
+
+.inbox-none .btn {
+  margin-top: 10px;
+}
+
+/* The issue that is shown. */
+
+.inbox-acts {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 42px;
+  padding: 6px 12px;
+  border-bottom: 1px solid #e6e9ed;
+  background: #f6f8fa;
+}
+
+/* Accept and Cancel on one line, what adds it to something on the next. */
+.inbox-break {
+  flex-basis: 100%;
+  height: 0;
+}
+
+.inbox-dbody {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 14px 18px 72px;
+}
+
+.inbox-dnone {
+  padding: 16px;
+}
+
+.inbox-dt {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.inbox-dt.long:not(.open) {
+  display: -webkit-box;
+  overflow: hidden;
+  cursor: pointer;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+.inbox-dt.long.open {
+  cursor: pointer;
+}
+
+.inbox-facts {
+  margin: 4px 0 14px;
+}
+
+.inbox-facts .ck-fact-v .ck-person {
+  font-size: 12.5px;
+}
+
+a.inbox-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 12.5px;
+}
+
+.inbox-open kbd {
+  margin-left: 4px;
+  font-size: 10.5px;
+  line-height: 14px;
+}
+
+.inbox-blocked {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.inbox-blocked .ic {
+  flex: none;
+  margin-top: 3px;
+  color: #cf222e;
+}
+
+.inbox-text {
+  margin-top: 4px;
+}
+
+.inbox-text .inbox-path {
+  color: #46525f;
+  font-size: 12.5px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.inbox-text .ck-card-body {
+  font-size: 14.5px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+/* Dialogs. */
+
+.inbox-dlg-t {
+  margin: 0 0 14px;
+  color: #1f2328;
+  font-weight: 600;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.inbox-whys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: -6px 0 10px;
+}
+
+.ck-field.inbox-tight {
+  margin-bottom: 0;
+}
+
+.inbox-gap {
+  margin-top: 14px;
+}
+
+.inbox-ta {
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.inbox-dlg-labels:not(:empty) {
+  margin-bottom: 8px;
+}
+
+/* An empty inbox. */
+
+.inbox-empty {
+  flex: none;
+}
+
+.inbox-empty-card {
+  margin: 24px 0 0;
+  padding: 40px 32px;
+  border: 1px dashed #d0d7de;
+  border-radius: 12px;
+  background: #fbfcfd;
+  text-align: center;
+}
+
+.inbox-empty-card > .ic {
+  display: block;
+  width: 28px;
+  height: 28px;
+  margin: 0 auto;
+  color: #8a94a3;
+}
+
+.inbox-empty-card h2 {
+  margin: 10px 0 6px;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.inbox-empty-card p {
+  margin: 0 0 6px;
+  color: #46525f;
+}

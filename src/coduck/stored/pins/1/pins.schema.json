@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "pins.json in format 1",
+  "description": "The projects the reviewer pinned, kept in the state folder on this machine and outside git: their names, each once, in the order they were pinned. A name that is no project stays until it is unpinned.",
+  "type": "object",
+  "properties": {
+    "format": { "const": 1 },
+    "projects": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "uniqueItems": true
+    }
+  },
+  "required": ["format", "projects"],
+  "additionalProperties": false
+}

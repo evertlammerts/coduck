@@ -1,0 +1,87 @@
+// The addresses of the page. Every address is a load of its own, and route reads which view it shows; a name in it
+// given by its id or its words alone is resolved to the full name, which then replaces it in the address.
+// Takes CoDuck from core.js, esc from state.js, lookup, rows, href and watch from things.js and readFailed from
+// ui.js. Offers route, resolve and nothingHtml.
+import { CoDuck as R } from "./core.js";
+import { esc } from "./state.js";
+import { lookup, rows, href, watch } from "./things.js";
+import { readFailed } from "./ui.js";
+
+export { route, resolve, nothingHtml };
+
+// view: the module that draws the page (reviews and review are the review list and a review, as before); nav: the
+// tab or icon of the app bar that is on; page: whose keys the shortcuts dialog shows first; kind: what a name in
+// the path names; params: what the path says.
+function route() {
+  const path = location.pathname;
+  if (path === "/") return { view: "reviews", nav: "reviews", page: "reviews", params: {} };
+  const thread = R.threadAddress(location.href);
+  const review = path.match(/^\/r\/([^/]+)\/(\d+)(?:\/blob\/(.+))?$/);
+  if (thread || review) return { view: "review", nav: "reviews", page: "review", params: { thread, review } };
+  const [, top, name, ...more] = path.split("/").map(R.decoded);
+  const lists = { projects: ["projects", "projects"], issues: ["issues", "issues"], inbox: ["inbox", "inbox"], products: ["products", "settings"], problems: ["problems", "settings"] };
+  const one = { projects: ["project", "projects", "project"], issues: ["issue", "issues", "issue"], products: ["products", "settings", "product"] };
+  if (lists[top] && name === undefined) return { view: lists[top][0], nav: lists[top][1], page: lists[top][0], params: {} };
+  if (one[top] && name && !more.length) return { view: one[top][0], nav: one[top][1], page: one[top][2], kind: one[top][2], params: { name } };
+  return { view: "nothing", nav: "", page: "", params: {} };
+}
+
+const WORDS = { issue: ["issue", "issues", "All issues"], project: ["project", "projects", "All projects"], product: ["product", "products", "All products"] };
+
+// The full name the text names, after the address is made to say it; or null once root says that nothing, or
+// more than one thing, has that name. Only a 404, and a 409 that names the things that fit, answer about the name;
+// a lookup that failed otherwise, as for a state repository CoDuck cannot read, says so in root, and asks again on
+// Try again or once the watch hears from the server.
+const several = (err) => err.status === 409 && !!err.body && Array.isArray(err.body.names);
+async function resolve(kind, text, root) {
+  for (;;) {
+    let name;
+    try {
+      name = await lookup(kind, text);
+    } catch (err) {
+      if (err.status !== 404 && !several(err)) {
+        root.innerHTML = readFailed(err, { kind, name: text, retry: true });
+        await retried(root);
+        continue;
+      }
+      root.innerHTML = await unresolvedHtml(kind, text, err);
+      return null;
+    }
+    if (name !== text) history.replaceState(history.state, "", `${href(kind, name)}${location.search}${location.hash}`);
+    return name;
+  }
+}
+
+const retried = (root) =>
+  new Promise((done) => {
+    const button = root.querySelector("[data-cd=read-retry]");
+    let stop = () => {};
+    const go = () => {
+      stop();
+      if (button) button.removeEventListener("click", go);
+      done();
+    };
+    stop = watch(go);
+    if (button) button.addEventListener("click", go);
+  });
+
+async function unresolvedHtml(kind, text, err) {
+  const [word, , all] = WORDS[kind];
+  const back = `<p><a href="${esc(href(kind, null))}">${esc(all)}</a></p>`;
+  let things = [];
+  try {
+    things = await rows(kind);
+  } catch {
+    // The names alone still say which to choose.
+  }
+  const titles = new Map(things.map((r) => [r.name, r.title]));
+  const choice = (n) => `<a href="${esc(href(kind, n))}" data-cd="name-choice" data-name="${esc(n)}"><code>${esc(n)}</code>${titles.has(n) ? ` <span class="muted">${esc(titles.get(n))}</span>` : ""}</a>`;
+  const names = several(err) ? err.body.names : null;
+  if (!names) {
+    const meant = err.status === 404 && err.body && typeof err.body.hint === "string" ? err.body.hint : null;
+    return `<div class="ck-wrap"><div class="ck-nothing" data-cd="not-found" data-name="${esc(text)}"><h1>No such ${esc(word)}</h1><p>${esc(err.message)}</p>${meant ? `<p>It may mean ${esc(meant)}: ${choice(meant)}</p>` : ""}${back}</div></div>`;
+  }
+  return `<div class="ck-wrap"><div class="ck-nothing" data-cd="name-notice" data-name="${esc(text)}"><h1>More than one ${esc(word)} fits ${esc(text)}</h1><p>${esc(err.message)}</p><ul class="ck-choices">${names.map((n) => `<li>${choice(n)}</li>`).join("")}</ul>${back}</div></div>`;
+}
+
+const nothingHtml = () => `<div class="ck-wrap"><div class="ck-nothing" data-cd="nothing"><h1>Nothing is here</h1><p>CoDuck has no page at <code>${esc(location.pathname)}</code>.</p><p><a href="/">The reviews</a></p></div></div>`;

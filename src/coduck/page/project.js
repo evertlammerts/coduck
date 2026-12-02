@@ -1,0 +1,239 @@
+// The view of one project, at /projects/NAME: its head, with its state, title, product, labels, name, history, pin
+// and the bar of its issues by state; then the tabs Board, Brief and Reviews. A project CoDuck cannot read shows
+// what is wrong with its file and no board.
+// Takes esc and plural from state.js, the requests from things.js, the pieces from ui.js, the bar, the blocked
+// count, the pin and the pins from projects.js, and the board from board.js. Offers mount, refresh, keys, key.
+import { esc, plural } from "./state.js";
+import { view, rows, set, text, href, idOf, newest } from "./things.js";
+import { wrote, failed, IC, ISSUE_STATES, OPEN_STATES, pill, chip, head, facts, help, empty, problemBox, renderText, editText, keepPlace, readFailed, failedRead, readWorked, on } from "./ui.js";
+import { progressHtml, blockedHtml, pinButton, wirePins, pinsTold } from "./projects.js";
+import { readBoard, boardQuery, setBoard, wireBoard, boardHtml, boardKey, onlyBlocked } from "./board.js";
+
+export { mount, refresh, keys, key };
+
+const keys = { title: "A project's board", rows: [["j k", "move"], ["Enter", "open the issue"], ["s", "state"], ["a", "accept a proposed issue"], ["Left Right", "fold or unfold its children"], ["n", "add an issue"], ["v", "switch the layout"], ["1 2 3", "Board, Brief, Reviews"]] };
+const TABS = ["board", "brief", "reviews"];
+const PRODUCT_NOTE = "The one product the project is about; its issues and reviews can be of any product.";
+const NO_BOARD = "CoDuck shows none of the parts of a project whose file it cannot read, and offers no control that would rewrite it. The issues it names are still issues: they are found in the inbox, on their products and through the search.";
+const NOT_HERE = "is not in this copy: it may be in another copy whose refs have not arrived. It stays in the file as written.";
+
+let root = null;
+let name = "";
+let v = null;
+let pinned = false;
+let through = new Map();
+let tab = "board";
+// The brief as the reader is writing it, or null while it is not being edited, and the options its editor is
+// opened with on each draw, which keep the text it opened over.
+let draft = null;
+let brief = {};
+let reopening = false;
+let fetchAll = null;
+
+const said = (what) => wrote("project", name, what);
+
+async function load() {
+  const [found, issues, told, products] = await Promise.all([view("project", name), rows("issue"), pinsTold(), rows("product")]);
+  return { found, issues, names: told.names, products };
+}
+
+// The reviews the issues of the board name, each with those issues, as the project's view gives them.
+function take(data) {
+  v = data.found;
+  pinned = data.names.includes(name);
+  const byName = new Map(data.issues.map((r) => [r.name, r]));
+  through = new Map((v.reviewsThrough || []).map((r) => [r.name, r.issues.map((n) => byName.get(n) || { name: n, missing: true })]));
+  setBoard({ project: v, issues: data.issues, products: data.products });
+}
+
+async function mount(el, params) {
+  root = el;
+  name = params.name;
+  fetchAll = newest(load);
+  const p = new URLSearchParams(location.search);
+  tab = TABS.includes(p.get("tab")) ? p.get("tab") : "board";
+  readBoard(p);
+  wirePins();
+  wireBoard(root, redraw);
+  const click = (fn) => (b, e) => e.type === "click" && fn(b, e);
+  on(
+    "project-tab",
+    click((b) => setTab(b.dataset.tab)),
+  );
+  on(
+    "project-close",
+    click(() => set("project", name, "state", "closed").then(() => said("state open becomes closed"), failed)),
+  );
+  on(
+    "project-reopen",
+    click(() => set("project", name, "state", "open").then(() => said("state closed becomes open"), failed)),
+  );
+  on(
+    "blocked-link",
+    click((b, e) => {
+      e.preventDefault();
+      tab = "board";
+      onlyBlocked();
+      redraw();
+    }),
+  );
+  on(
+    "to-reviews",
+    click((b, e) => {
+      e.preventDefault();
+      setTab("reviews");
+    }),
+  );
+  on(
+    "brief-edit",
+    click(() => {
+      draft = v.text || "";
+      brief = {};
+      redraw();
+    }),
+  );
+  await reload(false);
+}
+
+async function refresh() {
+  if (root) await reload(true);
+}
+
+async function reload(again) {
+  let data;
+  try {
+    data = await fetchAll();
+  } catch (err) {
+    // A read that fails for a moment keeps what is shown; a project that is gone says so.
+    if (v && err.status !== 404) failedRead(root, err, true);
+    else gone(err);
+    return;
+  }
+  if (!data) return;
+  readWorked();
+  take(data);
+  if (again) redraw();
+  else draw();
+}
+
+function gone(err) {
+  v = null;
+  root.innerHTML = readFailed(err, { kind: "project", name });
+}
+
+const redraw = () => v && keepPlace(root, draw);
+
+function syncUrl() {
+  const q = new URLSearchParams();
+  if (tab !== "board") q.set("tab", tab);
+  boardQuery(q);
+  const query = q.toString();
+  history.replaceState(history.state, "", `${location.pathname}${query ? `?${query}` : ""}${location.hash}`);
+}
+
+function setTab(to) {
+  if (!TABS.includes(to) || to === tab) return;
+  tab = to;
+  redraw();
+}
+
+const total = () => ISSUE_STATES.reduce((a, s) => a + ((v.counts || {})[s] || 0), 0);
+const named = () => [...new Set(v.reviews.map((r) => r.name))];
+const reviewCount = () => named().length + through.size;
+
+function draw() {
+  document.title = `${idOf(v.name)}: ${v.title}: CoDuck`;
+  if (v.unreadable) {
+    root.innerHTML = `<div class="ck-wrap project-page">${problemBox(v)}${head("project", v, {
+      state: pill.project(null, { name: v.name }),
+      line: [facts.product("project", v), facts.labels("project", v)],
+      quiet: [facts.name("project", v), facts.history(v)],
+    })}<div class="project-body"><p class="project-hint" data-cd="no-board">${NO_BOARD}</p></div></div>`;
+    return;
+  }
+  const typed = root.querySelector("[data-cd=brief] [data-cd=text-input]");
+  if (draft !== null && typed) draft = typed.value;
+  // An editor open when the page is drawn again is opened again by keepPlace, with its caret, its scroll and the focus.
+  reopening = !!typed;
+  const body = tab === "board" ? boardHtml() : tab === "brief" ? briefHtml() : reviewsHtml();
+  root.innerHTML = `<div class="ck-wrap project-page${v.state === "closed" ? " project-isclosed" : ""}">${headHtml()}${tabsHtml()}<div class="project-body project-${tab}">${body}</div></div>`;
+  if (tab === "brief") placeBrief();
+  syncUrl();
+}
+
+function headHtml() {
+  const closed = v.state === "closed";
+  const stateButton = closed
+    ? '<button type="button" class="btn sm" data-cd="project-reopen" data-do="project-reopen" title="Set the state open">Open again</button>'
+    : '<button type="button" class="btn sm" data-cd="project-close" data-do="project-close" title="Set the state closed. Its issues keep their states.">Close the project</button>';
+  const open = OPEN_STATES.reduce((a, s) => a + ((v.counts || {})[s] || 0), 0);
+  const kept = open ? `${plural(open, "issue")} on its board ${open === 1 ? "is" : "are"} still open, as written in ${open === 1 ? "its file" : "their files"}.` : "closing it changed none of its issues.";
+  const notice = closed ? `<div class="project-closed" data-cd="closed-notice">${IC.project}<span><b>This project is closed.</b> It can still be read and changed, and opened again. Its state is its own: ${kept}</span><button type="button" class="btn sm" data-cd="project-reopen" data-do="project-reopen">Open again</button></div>` : "";
+  const n = reviewCount();
+  const reviews = n ? `<a class="ck-mark project-link" data-cd="reviews-named" data-do="to-reviews" data-n="${n}" href="${esc(href("project", name, { tab: "reviews" }))}" title="${plural(named().length, "review")} named by the project, ${through.size} by its issues; no review is in this copy">${IC.review}${plural(n, "review")} named, none in this copy</a>` : "";
+  return `${problemBox(v)}${notice}${head("project", v, {
+    state: pill.project(v.state, { menu: v.name }),
+    side: `${pinButton(v.name, v.title, pinned, { label: true })}${stateButton}`,
+    line: [facts.product("project", v, PRODUCT_NOTE), facts.labels("project", v)],
+    quiet: [facts.name("project", v), facts.history(v)],
+  })}<div class="project-prog">${progressHtml(v.counts, { wide: true, lead: (k) => `${plural(k, "issue")} on the board:` })}${blockedHtml(v, { do: "blocked-link", cls: "project-link" })}${reviews}</div>`;
+}
+
+function tabsHtml() {
+  const tabs = [
+    ["board", IC.tree, "Board", total(), "The issues of the project, in its order"],
+    ["brief", IC.file, "Brief", null, "The brief: what the project is for"],
+    ["reviews", IC.review, "Reviews", reviewCount(), "The reviews the project names, and those its issues name"],
+  ];
+  const one = ([k, icon, label, n, title], i) =>
+    `<button type="button" role="tab" class="tab${tab === k ? " on" : ""}" data-cd="project-tab" data-do="project-tab" data-tab="${k}"${n != null ? ` data-n="${n}"` : ""} aria-selected="${tab === k}" title="${esc(title)} (${i + 1})">${icon}${label}${n != null ? `<span class="cnt">${n}</span>` : ""}</button>`;
+  return `<div class="project-tabs" role="tablist">${tabs.map(one).join("")}</div>`;
+}
+
+function briefHtml() {
+  const edit = draft === null ? `<button type="button" class="btn xs" data-cd="text-edit" data-do="brief-edit" title="Edit the brief as Markdown">${IC.pencil}Edit</button>` : "";
+  return `<section class="ck-card project-brief" data-cd="brief"><div class="ck-card-head">${IC.file}<code class="project-path">${esc(v.path)}</code>${help("The brief: the text below the title of the project's file, as Markdown. Its links to other files of the state repository open their pages.", "About the brief")}<span class="grow"></span>${edit}</div><div class="ck-card-body"><div class="project-md" data-cd="text-body"></div></div></section>`;
+}
+
+// The brief is drawn as an element, and while it is edited the editor stands in its place.
+function placeBrief() {
+  const body = root.querySelector("[data-cd=text-body]");
+  if (!body) return;
+  if ((v.text || "").trim()) body.append(renderText(v.text, v.path));
+  else body.innerHTML = '<p class="muted">The project has no brief yet. Edit writes one below its title.</p>';
+  if (draft === null || reopening) return;
+  editText(body, Object.assign(brief, {
+    text: draft,
+    path: v.path,
+    save: (to, over) => text("project", name, to, over),
+    saved: () => {
+      draft = null;
+      said("the text below the title changes");
+    },
+    onCancel: () => {
+      draft = null;
+      redraw();
+    },
+  }));
+}
+
+function reviewsHtml() {
+  const own = named();
+  const ownRows = own.map((n) => `<div class="ck-row board-stand bad project-stand">${chip.review(n)}<span>${NOT_HERE}</span></div>`).join("");
+  const byRows = [...through].map(([n, by]) => `<div class="ck-row board-stand bad project-stand">${chip.review(n)}<span class="project-by">named by</span>${by.map((r) => chip.issue(r, { max: 44 })).join("")}</div>`).join("");
+  const section = (which, title, n, note, rowsHtml, none) =>
+    `<section class="project-sec" data-cd="reviews-section" data-section="${which}" data-n="${n}"><h2 class="project-sec-h">${title}<span class="muted">${n}</span>${help(note, `About ${title.toLowerCase()}`)}</h2>${rowsHtml || empty(none)}</section>`;
+  return (
+    section("named", "Named by the project", own.length, `The <code>reviews</code> field of <code>${esc(v.path)}</code> names these, in this order. A name ${esc(NOT_HERE)}`, ownRows, "The project names no review itself.") +
+    section("through", "Through its issues", through.size, "Reviews that the issues on its board name, children included, each written in the file of the issue that names it.", byRows, "No issue on the board names a review.")
+  );
+}
+
+function key(e) {
+  if (!v || v.unreadable) return false;
+  if (["1", "2", "3"].includes(e.key)) {
+    setTab(TABS[Number(e.key) - 1]);
+    return true;
+  }
+  return tab === "board" ? boardKey(e) : false;
+}

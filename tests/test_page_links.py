@@ -334,3 +334,42 @@ def test_blob_of_no_file_at_the_head_is_not_found(linked, server, path):
 @pytest.mark.parametrize("path", ["../elsewhere.md", "/etc/passwd", "docs/../old.md"])
 def test_blob_of_a_path_outside_the_repo_is_refused(linked, server, path):
     assert server.get(f"/api/reviews/demo/1/blob?path={path}").status == 400
+
+
+STATE_TEXT = """See [the feed](../projects/1-the-feed.md), [its brief](../projects/1-the-feed.md#the-brief), [the folding](12-fold-the-feed-sections.md),
+[the server](../products/2-coduck.md), [the top](#links) and [the web](https://example.test/page).
+
+Not in the state repository: [a plan](../notes/plan.md), [too far](../../x.md), [a folder](../issues/) and [the format](../format).
+"""
+RENDERED = """(text) => {
+  const root = window.CoDuck.renderMarkdown(text, "issues/39-links-in-the-text.md", { things: true });
+  return {
+    links: [...root.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href"), a.getAttribute("target")]),
+    notes: [...root.querySelectorAll(".cd-nolink")].map((el) => [el.textContent, el.dataset.note]),
+  };
+}"""
+
+
+def test_a_link_to_a_file_of_the_state_repository_opens_its_page(server, example_state, tab):
+    tab.goto(server.url("/issues"))
+    tab.wait_for_function("() => Boolean(window.CoDuck && document.querySelector('#appbar [data-cd=app-tab]'))")
+
+    found = tab.evaluate(RENDERED, STATE_TEXT)
+
+    assert found["links"] == [
+        ["the feed", "/projects/1-the-feed", None],
+        ["its brief", "/projects/1-the-feed#user-content-the-brief", None],
+        ["the folding", "/issues/12-fold-the-feed-sections", None],
+        ["the server", "/products/2-coduck", None],
+        ["the top", "#user-content-links", None],
+        ["the web", "https://example.test/page", "_blank"],
+    ]
+
+
+def test_a_link_outside_the_three_folders_is_no_link(server, example_state, tab):
+    tab.goto(server.url("/issues"))
+    tab.wait_for_function("() => Boolean(window.CoDuck && document.querySelector('#appbar [data-cd=app-tab]'))")
+
+    found = tab.evaluate(RENDERED, STATE_TEXT)
+
+    assert found["notes"] == [[text, "not in the state repository"] for text in ("a plan", "too far", "a folder", "the format")]

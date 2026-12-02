@@ -57,7 +57,8 @@ def test_problems_j(coduck, server, isolated, tmp_path):
     assert [as_line(problem) for problem in answer.json["problems"]] == cases.BROKEN_PROBLEMS
     assert [(problem["kind"], problem["name"]) for problem in answer.json["problems"]] == cases.BROKEN_OWNERS
     assert [problem["group"] for problem in answer.json["problems"]] == cases.BROKEN_GROUPS
-    assert {tuple(sorted(problem)) for problem in answer.json["problems"]} == {("group", "kind", "line", "name", "path", "words")}
+    assert [{key: problem[key] for key in ("field", "ref") if key in problem} for problem in answer.json["problems"]] == cases.BROKEN_ABOUT
+    assert {tuple(sorted(set(problem) - {"field", "ref"})) for problem in answer.json["problems"]} == {("group", "kind", "line", "name", "path", "words")}
 
 
 def test_each_problem_shows_on_its_thing(coduck, server, isolated, tmp_path):
@@ -71,15 +72,26 @@ def test_each_problem_shows_on_its_thing(coduck, server, isolated, tmp_path):
     shown = coduck(tmp_path, "issues", "show", "i4")
 
     assert (i4["problems"], i4["product"], i4["unreadable"]) == (
-        [{"path": "issues/i4-product-not-found.md", "line": 2, "words": "product names 999-nonexistent-product, which is no product", "group": "product", "kind": "issue", "name": "i4-product-not-found"}],
-        None,
+        [
+            {
+                "path": "issues/i4-product-not-found.md",
+                "line": 2,
+                "words": "product names 999-nonexistent-product, which is no product",
+                "group": "product",
+                "kind": "issue",
+                "name": "i4-product-not-found",
+                "field": "product",
+                "ref": "999-nonexistent-product",
+            }
+        ],
+        {"name": "999-nonexistent-product", "title": None},
         False,
     )
     assert [problem["words"] for problem in i7["problems"]] == [f"blocked-by names 2, which is no issue{cases.HINT}"]
     assert i7["blockedBy"] == [{"name": "2", "title": None, "state": None, "open": False, "missing": True, "unreadable": False}]
     assert (i7["blocked"], [problem["line"] for problem in i7["problems"]]) == (False, [5])
     assert (i1["problems"], i1["unreadable"], i1["state"], i1["raw"]) == (
-        [{"path": "issues/i1-no-state.md", "line": 1, "words": "the header has no state", "group": "field", "kind": "issue", "name": "i1-no-state"}],
+        [{"path": "issues/i1-no-state.md", "line": 1, "words": "the header has no state", "group": "field", "kind": "issue", "name": "i1-no-state", "field": "state"}],
         True,
         None,
         cases.BROKEN["issues/i1-no-state.md"],

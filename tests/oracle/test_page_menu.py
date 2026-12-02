@@ -38,7 +38,7 @@ ROOM = """(el) => {
 }"""
 WHOLE = "(el) => el.scrollWidth <= el.clientWidth && getComputedStyle(el).display !== 'none'"
 WIDTHS = (1600, 1280, 1000, 900)
-TOP_BAR = ["menu", "new-badge", "top-repo", "top-title", "base", "branch", "change-base", "mode", "post-all"]
+TOP_BAR = ["top-repo", "top-title", "base", "branch", "change-base", "mode", "post-all"]
 NAMES = {"short": ("demo", "feature", "main"), "long": ("duckdb-python", "cut-long-titles-in-the-top-bar", "upstream/v2.0-cyanoptera")}
 FORTY = "a-repository-whose-name-takes-forty-char"
 LONG_TITLE = "Cut a long review title in the top bar so that it never runs into the branch name after it"
@@ -260,9 +260,9 @@ def test_the_menu_closes(repo, coduck, server, note, page):
     for address, outside in ((f"/r/{repo.name}/1", ".prhead"), ("/", "[data-cd=section][data-section=open] .lsec-h")):
         page.goto(server.url(address))
         expect(page.locator(outside)).to_be_visible()
-        expect(button).to_have_attribute("aria-label", "Reviews")
-        expect(button).to_have_attribute("title", "Reviews")
-        assert follows(page, button, page.locator(".topbar .brand"))
+        expect(button).to_have_attribute("aria-label", "New for you")
+        expect(button).to_have_attribute("title", "New for you: your pinned projects, the reviews that need you, and the newest of the inbox")
+        assert follows(page, button, page.locator("#appbar [data-cd=brand]"))
         expect(panel(page)).to_have_count(0)
 
         button.click()
@@ -470,7 +470,7 @@ def test_a_long_title_is_cut_in_the_top_bar_and_overlaps_nothing(names, coduck, 
     bar = page.locator(".topbar")
     title = bar.locator("[data-cd=top-title]")
     page.goto(server.url(f"/r/{repo_name}/1"))
-    expect(bar.locator("[data-cd=new-badge]")).to_be_visible()
+    expect(page.locator("[data-cd=menu] [data-cd=new-badge]")).to_be_visible()
     title_floor = title.evaluate(CH, 12)
 
     titles = {}
@@ -495,12 +495,11 @@ def test_a_long_title_is_cut_in_the_top_bar_and_overlaps_nothing(names, coduck, 
         for hook, (room, natural, floor) in names_at.items():
             assert room >= min(natural, floor) - 0.5, f"{hook} is cut below 8 characters at a window {width} wide"
         titles[width] = title.evaluate("(el) => el.getBoundingClientRect().width")
-        widths = {hook: box(bar.locator(f"[data-cd={hook}]"))["width"] for hook in ("mode", "new-badge")}
+        widths = {hook: box(bar.locator(f"[data-cd={hook}]"))["width"] for hook in ("mode",)}
         if width == WIDTHS[0]:
             wide = widths
         words_gone = not bar.locator(".mode-l").is_visible()
         names_cut = any(room < natural - 0.5 for room, natural, _ in names_at.values())
-        badge_alone = not bar.locator("[data-cd=new-badge] .nb-words").is_visible()
         # The room the bar has to spare beyond what the title and the names give at their least.
         spare = box(bar.locator(".grow"))["width"] + max(0, titles[width] - title_floor)
         cut_spare = spare + sum(room - min(natural, floor) for room, natural, floor in names_at.values())
@@ -508,11 +507,9 @@ def test_a_long_title_is_cut_in_the_top_bar_and_overlaps_nothing(names, coduck, 
             assert spare < wide["mode"] - widths["mode"] + 0.5, f"Comments went before the title was down to 12 characters at {width}"
         if names_cut:
             assert words_gone, f"a name was cut before Comments went at {width}"
-        if badge_alone:
-            assert words_gone, f"the badge lost its words before Comments went at {width}"
-            assert cut_spare < wide["new-badge"] - widths["new-badge"] + 0.5, f"the badge lost its words before the names were down to 8 characters at {width}"
         if titles[width] < title_floor - 0.5:
-            assert badge_alone, f"the title went below 12 characters before the badge lost its words at {width}"
+            assert words_gone, f"the title went below 12 characters before Comments went at {width}"
+            assert cut_spare < 0.5, f"the title went below 12 characters before the names were down to 8 characters at {width}"
 
     assert titles[1600] >= titles[1280] >= titles[1000] >= titles[900]
     if names == "short":

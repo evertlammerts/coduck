@@ -140,8 +140,8 @@ the reviews.
 
 5. Write the skill of the new version where agents read it, as under "The skill for agents".
 
-The reviews live in the refs of each repo, and the drafts, the list of registered repos and the state repository in
-`~/.local/state/coduck/`, so an upgrade or a restart loses none of them.
+The reviews live in the refs of each repo, and the drafts, the pins, the list of registered repos and the state
+repository in `~/.local/state/coduck/`, so an upgrade or a restart loses none of them.
 
 The upgrade to 0.17 needs no step of its own. 0.17 keeps products, projects and issues in the state repository,
 `~/.local/state/coduck/state.git`, a bare git repository readable by its user alone, which the first change makes,
@@ -154,6 +154,13 @@ git clone ~/.local/state/coduck/state.git ~/coduck-state
 
 CoDuck writes there only by commits on `main`, and the state repository refuses a push that does not fast forward
 or that deletes `main`. Back it up with the backup script, below: it has no remote.
+
+The upgrade to 0.18 needs no step of its own either. 0.18 shows products, projects and issues in the page, and keeps
+the projects the reviewer pins there in `~/.local/state/coduck/pins.json`, a file outside git and readable by its
+user alone, which the first pin makes. The backup script does not take it, nor the drafts: they are the reviewer's
+own, and a lost pins file loses no more than the pins. A pins file CoDuck cannot read, as after a slip in a hand
+edit, stops only the pins: the page says why where the pinned projects would be, until the file is mended or moved
+away.
 
 ## Upgrading from redline
 
@@ -337,6 +344,8 @@ coduck-backup FOLDER [ARCHIVE]
   `coduck push` refuse a repo that has no reviews, so a repo registered by hand before its first review counts as
   a failure.
 - A relative path for the folder, or for an archive that is a folder, is read from the folder it starts in.
+- It takes nothing else of `~/.local/state/coduck/`: not the drafts, the pins file `pins.json`, the key or the list
+  of registered repos, which it reads only to find the repos.
 
 To run it every hour, give it a service and a timer of your user's manager, with your folder and archive in place
 of the example ones in the `ExecStart` line. The service, as `~/.config/systemd/user/coduck-backup.service`:

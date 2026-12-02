@@ -160,8 +160,11 @@ const cssEsc = (s) => (window.CSS && CSS.escape ? CSS.escape(s) : s);
 // A thread on the description has no path, so null names the description wherever a file path would go.
 const docOf = (anchor) => (anchor && "path" in anchor ? anchor.path : null);
 const newKey = (place) => `new:${place == null ? "" : place}`;
+// One formatter, made once: formatting with options is the dearest part of drawing a row of a list.
+const DATE_TIME = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 function fmtDate(iso) {
-  return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  const at = new Date(iso);
+  return Number.isNaN(at.getTime()) ? String(at) : DATE_TIME.format(at);
 }
 function lineWords(a, b) {
   return a === b ? `line ${a}` : `lines ${a} to ${b}`;
@@ -261,7 +264,8 @@ function avatar(m, size) {
   const cls = size ? ` ${size}` : "";
   return isReviewer(m) ? `<span class="av av-human${cls}" title="Reviewer">${esc(m.author.charAt(0))}</span>` : `<span class="av av-agent${cls}" title="Agent">${I.bot}</span>`;
 }
-const agentTag = (m) => (isReviewer(m) ? "" : '<span class="tag tag-agent">Agent</span>');
+// The robot of an agent's avatar says Agent in its title; no words beside the name repeat it.
+const agentTag = () => "";
 const throughTag = (m) => (m.through ? `<span class="through" data-cd="through">through ${esc(m.through)}</span>` : "");
 
 // What a finished review still takes, each at once and never as a draft.

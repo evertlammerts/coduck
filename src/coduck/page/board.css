@@ -1,0 +1,340 @@
+/* The board of a project: its tools, its list card with the bar, the rows In order nested at their depth with what
+   stands in the place of an issue, and the columns and cards By state. */
+
+.board-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.board-tools .seg button {
+  padding: 4px 12px;
+}
+
+.board-list {
+  margin: 12px 0 0;
+}
+
+.board-list + .board-strays,
+.board-list + .board-cols,
+.board-list + .ck-empty {
+  margin-top: 14px;
+}
+
+.board-filtered {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 0;
+  color: #59636e;
+  font-size: 13px;
+}
+
+.board-empty {
+  padding: 10px 0;
+}
+
+.board-empty .btn {
+  margin-top: 8px;
+}
+
+/* In order: a row per issue, nested at its depth, the rows of the card divided by rules. */
+
+.board-order {
+  padding: 0;
+}
+
+.board-node {
+  position: relative;
+}
+
+.board-order > .board-node:first-child > .ck-row {
+  border-top: 0;
+}
+
+.board-order > .board-node:last-child > .ck-row {
+  border-radius: 0 0 10px 10px;
+}
+
+.board-node[data-cd="board-row"] {
+  cursor: pointer;
+}
+
+.board-node[aria-current="true"] > .ck-row {
+  box-shadow: inset 3px 0 0 #0969da;
+}
+
+.board-node.dim > .ck-row {
+  opacity: 0.55;
+}
+
+.board-node.dim > .ck-row:hover {
+  opacity: 0.85;
+}
+
+.board-fold {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: #59636e;
+  cursor: pointer;
+}
+
+.board-fold:hover {
+  background: #eef1f4;
+  color: #1f2328;
+}
+
+.board-fold-gap {
+  display: inline-block;
+  width: 20px;
+}
+
+.board-irow .ck-row-side {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 300px;
+}
+
+.board-accept .ic {
+  color: #1f883d;
+}
+
+.board-inbox {
+  color: #8a4b08;
+  font-weight: 600;
+}
+
+a.board-inbox {
+  color: #8a4b08;
+}
+
+.board-inbox .ic {
+  color: #bc4c00;
+}
+
+.board-folded {
+  color: #59636e;
+  font-style: italic;
+}
+
+/* What stands on a board in the place of an issue: a name that leads nowhere, where a loop closes, an issue shown
+   above, or a file CoDuck cannot read. */
+.ck-row.board-stand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-style: dashed;
+  background: #fbfcfd;
+  color: #59636e;
+  font-size: 12.5px;
+}
+
+.ck-lcard .ck-row.board-stand {
+  border-style: dashed none none;
+}
+
+.ck-row.board-stand.bad {
+  border-color: #f0b6b2;
+  background: #fffafa;
+  color: #a40e26;
+}
+
+.ck-row.board-stand.loop {
+  border-color: #d6c4f3;
+  background: #faf7ff;
+  color: #5a32a3;
+}
+
+.ck-row.board-stand .ic {
+  flex: none;
+}
+
+.ck-row.board-stand .ck-ref {
+  flex: none;
+}
+
+/* By state: a column per open state chosen and one for the closed ones. */
+
+.board-strays {
+  margin: 0 0 12px;
+}
+
+.board-strays .board-node + .board-node {
+  margin-top: 6px;
+}
+
+.board-cols {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+  align-items: start;
+  margin-top: 10px;
+}
+
+.board-col {
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid #e6e9ed;
+  border-radius: 10px;
+  background: #f6f8fa;
+}
+
+.board-col-h {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 2px 0;
+}
+
+.board-col-t {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.board-col-m {
+  margin: 4px 2px 8px;
+  color: #6a737d;
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.board-zone + .board-zone {
+  margin-top: 10px;
+}
+
+.board-zone-h {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 2px 6px;
+}
+
+.board-drop {
+  min-height: 90px;
+  padding: 2px;
+  border-radius: 8px;
+}
+
+.board-drop-e {
+  margin: 8px 6px;
+  color: #a0a8b2;
+  font-size: 12px;
+  font-style: italic;
+}
+
+.board-card {
+  position: relative;
+  padding: 8px 9px 9px;
+  border: 1px solid #dfe3e8;
+  border-radius: 8px;
+  background: #fff;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.board-card + .board-card {
+  margin-top: 6px;
+}
+
+.board-card:hover {
+  border-color: #b6d4f8;
+}
+
+.board-card[aria-current="true"] {
+  border-color: #0969da;
+  box-shadow: 0 0 0 2px rgba(9, 105, 218, 0.18);
+}
+
+.board-card.proposed {
+  border-style: dashed;
+  border-color: #c9b3ef;
+}
+
+.board-card.closed .board-card-t {
+  color: #59636e;
+  font-weight: 500;
+}
+
+.board-card-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+
+.board-card-top .tk-state {
+  font-size: 11px;
+}
+
+.board-card-tl {
+  margin-top: 6px;
+}
+
+a.board-card-t {
+  display: -webkit-box;
+  overflow: hidden;
+  color: #1f2328;
+  font-weight: 600;
+  line-height: 1.4;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+a.board-card-t:hover {
+  color: #0969da;
+  text-decoration: none;
+}
+
+.board-card-m {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 8px;
+  margin-top: 6px;
+  color: #6a737d;
+  font-size: 12px;
+}
+
+.board-card-l {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-top: 6px;
+}
+
+.board-card-f {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 7px;
+}
+
+.board-card-f .board-accept {
+  margin-left: auto;
+}
+
+.board-fi {
+  flex: none;
+  margin-left: 8px;
+}
+
+.board-fhint {
+  margin-top: -8px;
+  margin-bottom: 14px;
+}
+
+.board-text {
+  height: auto;
+  padding: 8px 10px;
+  line-height: 1.5;
+  resize: vertical;
+}

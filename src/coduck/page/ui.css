@@ -1,0 +1,1049 @@
+/* The pieces every page of products, projects and issues draws the same way: the column a view is drawn in, heads
+   and facts, the name and the id, the question mark, states, chips, people, an issue row, the problem box, menus and
+   pickers, dialogs and their fields, the toast, the editors of a title and a text, and what a page says when nothing
+   is there. */
+
+/* CoDuck draws an icon as a block, which breaks the line in running text; a flex row or a layout cell keeps it. */
+:where(.ck-main, #ck-layer) :where(p, li, td, th, label, a, b, h1, h2, h3, h4) .ic {
+  display: inline-block;
+  vertical-align: -2px;
+}
+
+.ck-main {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding-bottom: 48px;
+}
+
+.ck-wrap {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 0 28px;
+}
+
+:where(.ck-main) a {
+  color: #0969da;
+  text-decoration: none;
+}
+
+:where(.ck-main) a:hover {
+  text-decoration: underline;
+}
+
+/* What is wrong or what stands out stands first on the page of a thing, above its head. */
+.ck-wrap > .ck-problem-box:first-child {
+  margin: 18px 0 0;
+}
+
+/* The head of a page, and the head of a product, a project or an issue: its state, its title and id, then a row
+   per fact. */
+.ck-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin: 14px 0 4px;
+}
+
+.ck-head h1 {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+.ck-head.ck-thead {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.ck-thead > [hidden] {
+  display: none;
+}
+
+.ck-thead > .tk-state,
+.ck-thead > .ck-pstate {
+  margin-top: 3px;
+}
+
+.ck-thead > .btn,
+.ck-thead > a {
+  flex: none;
+}
+
+/* The pencil follows the title, at the right edge only of a title that fills its line, as the spec pictures have it. */
+.ck-thead h1 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ck-thead > .icon-btn {
+  flex: none;
+}
+
+h1 > .ck-num,
+h2 > .ck-num {
+  font-size: inherit;
+}
+
+.ck-sub {
+  margin: 2px 0 0;
+  color: #59636e;
+  font-size: 13.5px;
+}
+
+.ck-facts {
+  margin: 4px 0 0;
+}
+
+.ck-fact {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-top: 7px;
+  color: #6a737d;
+  font-size: 12.5px;
+}
+
+.ck-fact-k {
+  flex: none;
+  width: 62px;
+}
+
+.ck-fact-v {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+}
+
+.ck-hmeta {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0 0;
+}
+
+.ck-hline,
+.ck-hquiet {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 4px;
+  min-width: 0;
+}
+
+.ck-hquiet {
+  color: #6a737d;
+  font-size: 12px;
+}
+
+.ck-hquiet .ck-person b {
+  font-weight: 500;
+}
+
+.ck-hpart {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ck-hpart .ck-chips {
+  margin: 0;
+}
+
+.ck-hsep {
+  flex: none;
+  width: 3px;
+  height: 3px;
+  margin: 0 8px;
+  border-radius: 50%;
+  background: #afb8c1;
+}
+
+.ck-title-edit {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ck-title-edit .ck-input {
+  flex: 1;
+  min-width: 240px;
+  height: 36px;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.ck-title-edit .ck-hint {
+  flex-basis: 100%;
+}
+
+/* The name of a thing as a quiet control that copies it, and its id after its title. */
+.ck-namecopy {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 1px 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: #59636e;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ck-namecopy:hover,
+.ck-namecopy:focus-visible {
+  border-color: #d0d7de;
+  background: #f6f8fa;
+  color: #1f2328;
+}
+
+.ck-namecopy .ic {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  opacity: 0.7;
+}
+
+.ck-namebox {
+  color: inherit;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.ck-num {
+  flex: none;
+  color: #6a737d;
+  font-size: 12.5px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.ck-tl {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ck-tl > :first-child {
+  min-width: 0;
+}
+
+/* A question mark and the panel that shows its text. */
+.ck-help {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin: 0 2px;
+  padding: 0;
+  border: 1px solid #d0d7de;
+  border-radius: 50%;
+  background: #fff;
+  color: #6a737d;
+  font: 600 10.5px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  vertical-align: middle;
+  cursor: help;
+}
+
+.ck-help:hover,
+.ck-help:focus-visible,
+.ck-help.on {
+  border-color: #0969da;
+  color: #0969da;
+}
+
+.ck-help-tip {
+  position: fixed;
+  z-index: 90;
+  max-width: 340px;
+  padding: 8px 11px;
+  border: 1px solid #d0d7de;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(140, 149, 159, 0.25);
+  color: #1f2328;
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.5;
+  text-align: left;
+  white-space: normal;
+}
+
+.ck-help-tip code {
+  padding: 0 0.3em;
+  border-radius: 4px;
+  background: #eff2f5;
+  font-size: 11.5px;
+}
+
+/* The head of a section of a side column. */
+.ck-side-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ck-side-t {
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.ck-side-adds {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* A card with a head of its own. */
+.ck-card {
+  border: 1px solid #dfe3e8;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.ck-card + .ck-card {
+  margin-top: 18px;
+}
+
+.ck-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  border-bottom: 1px solid #e6e9ed;
+  border-radius: 12px 12px 0 0;
+  background: #f6f8fa;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.ck-card-head .muted,
+.ck-card-head .muted-sm {
+  font-weight: 400;
+}
+
+.ck-card-body {
+  padding: 14px 18px;
+}
+
+/* States. tasks.css has todo, in progress, paused, complete, cancelled and a state it cannot read. */
+.tk-state.s-inbox {
+  border-color: #ecc99a;
+  background: #fff8f0;
+  color: #8a4b08;
+}
+
+.tk-state.s-proposed {
+  border: 1px dashed #b89be6;
+  background: #f8f4fe;
+  color: #5a32a3;
+}
+
+.ck-dot {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #cf222e;
+}
+
+.ck-dot.s-inbox {
+  background: #d4a72c;
+  box-shadow: 0 0 0 2px #fff1d6;
+}
+
+.ck-dot.s-proposed {
+  background: #fff;
+  box-shadow: inset 0 0 0 1.5px #8250df;
+}
+
+.ck-dot.s-todo {
+  background: #8a94a3;
+}
+
+.ck-dot.s-prog {
+  background: #0969da;
+}
+
+.ck-dot.s-paused {
+  background: #bf8700;
+}
+
+.ck-dot.s-done {
+  background: #1f883d;
+}
+
+.ck-dot.s-cancel {
+  background: #c9d1d9;
+}
+
+.ck-pstate {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 19px;
+  white-space: nowrap;
+}
+
+.ck-pstate.open {
+  background: #1f883d;
+  color: #fff;
+}
+
+.ck-pstate.closed {
+  background: #8250df;
+  color: #fff;
+}
+
+.ck-pstate.bad {
+  background: #fff5f4;
+  color: #a40e26;
+  box-shadow: inset 0 0 0 1px #f0b6b2;
+}
+
+button.ck-pstate {
+  padding-right: 6px;
+  cursor: pointer;
+}
+
+button.ck-pstate:hover {
+  filter: brightness(0.94);
+}
+
+/* Chips. */
+.ck-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.ck-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border: 1px solid #d8dee4;
+  border-radius: 999px;
+  background: #f6f8fa;
+  color: #46525f;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.ck-label a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.ck-label a:hover {
+  color: #0969da;
+}
+
+.ck-label.stray {
+  border-style: dashed;
+  border-color: #d4a72c;
+  background: #fffbea;
+  color: #7d5300;
+}
+
+.ck-label.rm {
+  padding-right: 3px;
+}
+
+.ck-label button {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: #8a94a3;
+  cursor: pointer;
+}
+
+.ck-label button:hover {
+  background: #eaeef2;
+  color: #cf222e;
+}
+
+.ck-label button .ic {
+  width: 10px;
+  height: 10px;
+}
+
+.ck-label-n {
+  color: #8a94a3;
+  font-weight: 500;
+}
+
+.ck-labels {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ck-more {
+  color: #8a94a3;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.ck-product {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 0 7px 0 5px;
+  border-radius: 5px;
+  background: #f0f3f6;
+  color: #46525f;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 19px;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+:where(.ck-main) a.ck-product,
+:where(.ck-main) a.pchip {
+  color: #46525f;
+}
+
+a.ck-product:hover,
+span.ck-product:hover {
+  background: #e3e8ee;
+  color: #1f2328;
+  text-decoration: none;
+}
+
+.ck-product .ic {
+  width: 12px;
+  height: 12px;
+  color: #8a94a3;
+}
+
+.nochip.ck-bad,
+.ck-ref.bad {
+  border-color: #f0b6b2;
+  background: #fff5f4;
+  color: #a40e26;
+}
+
+.ck-ref {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 1px 9px 1px 7px;
+  border: 1px solid #d8dee4;
+  border-radius: 999px;
+  background: #fff;
+  color: #1f2328;
+  font-size: 12.5px;
+  line-height: 19px;
+  text-decoration: none;
+}
+
+:where(.ck-main) a.ck-ref {
+  color: #1f2328;
+}
+
+a.ck-ref:hover {
+  border-color: #9ec5f5;
+  background: #f8fbff;
+  text-decoration: none;
+}
+
+.ck-ref code {
+  color: #6a737d;
+  font-size: 11.5px;
+}
+
+.ck-ref.bad code {
+  color: inherit;
+}
+
+.ck-ref span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ck-ref.closed span {
+  color: #6a737d;
+}
+
+.ck-ref .ic {
+  color: #8a94a3;
+}
+
+.ck-ref.bad .ic {
+  color: #cf222e;
+}
+
+.ck-person {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #59636e;
+}
+
+.ck-person b {
+  color: #1f2328;
+  font-weight: 600;
+}
+
+.ck-person time {
+  color: #8a94a3;
+}
+
+/* An issue row: the same in every list and on every board. */
+.ck-row {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  align-items: start;
+  padding: 9px 12px;
+  border: 1px solid #dfe3e8;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.ck-row + .ck-row {
+  margin-top: 6px;
+}
+
+.ck-row:hover {
+  border-color: #b6d4f8;
+  background: #fbfdff;
+}
+
+.ck-row[aria-current="true"] {
+  box-shadow: inset 3px 0 0 #0969da;
+}
+
+.ck-row-state {
+  padding-top: 1px;
+}
+
+.ck-row-state .tk-state {
+  min-width: 96px;
+}
+
+/* A row with a leading cell, as the caret that folds its children on a board. */
+.ck-row.ck-lead {
+  grid-template-columns: auto 104px minmax(0, 1fr) auto;
+}
+
+.ck-row.ck-lead > .ck-row-side {
+  grid-column: 4;
+}
+
+.ck-row-lead {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 22px;
+}
+
+.ck-row-body {
+  min-width: 0;
+}
+
+:where(.ck-main) a.ck-row-t,
+.ck-row-t {
+  display: -webkit-box;
+  overflow: hidden;
+  color: #1f2328;
+  font-weight: 600;
+  line-height: 1.4;
+  text-decoration: none;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+:where(.ck-main) a.ck-row-t:hover {
+  color: #0969da;
+  text-decoration: underline;
+}
+
+.ck-row.closed .ck-row-t {
+  color: #59636e;
+  font-weight: 500;
+}
+
+.ck-row.proposed {
+  border-style: dashed;
+  border-color: #d6c4f3;
+}
+
+.ck-row.problem {
+  border-color: #f0b6b2;
+  background: #fffafa;
+}
+
+.ck-row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-top: 4px;
+  color: #6a737d;
+  font-size: 12.5px;
+}
+
+.ck-row-side {
+  display: flex;
+  grid-row: 1;
+  grid-column: 3;
+  align-items: center;
+  gap: 6px;
+}
+
+.ck-id {
+  color: #8a94a3;
+  font-size: 11.5px;
+}
+
+.ck-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.ck-mark .ic {
+  color: #8a94a3;
+}
+
+.ck-mark.blocked {
+  color: #a40e26;
+  font-weight: 600;
+}
+
+.ck-mark.blocked .ic,
+.ck-mark.bad .ic {
+  color: #cf222e;
+}
+
+.ck-mark.bad {
+  color: #a40e26;
+}
+
+.ck-mark.loopm,
+.ck-mark.loopm .ic {
+  color: #5a32a3;
+}
+
+.ck-when time {
+  color: inherit;
+}
+
+/* What is wrong with a file. */
+.ck-problem-box p {
+  margin: 0 0 4px;
+}
+
+.ck-problem-box ul {
+  margin: 0 0 8px;
+  padding-left: 20px;
+}
+
+.ck-problem-box pre {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.ck-labels-edit {
+  align-items: center;
+}
+
+/* Menus and pickers, on top of CoDuck's menu, above a dialog so that a picker works inside one. */
+.tk-menu.ck-menu {
+  z-index: 85;
+}
+
+.ck-menu.wide {
+  width: 380px;
+}
+
+.ck-menu .tk-mi {
+  align-items: center;
+}
+
+.ck-menu .tk-mi .t {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ck-pick-issue .tk-mi {
+  align-items: flex-start;
+}
+
+.ck-pick-issue .tk-mi .ck-dot {
+  margin-top: 6px;
+}
+
+.ck-pick-issue .tk-mi .t {
+  display: -webkit-box;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.ck-mi-note {
+  margin-left: auto;
+  padding-left: 10px;
+  text-align: right;
+}
+
+.tk-menu .tk-cap.grp {
+  padding-top: 8px;
+  color: #8a94a3;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+/* Dialogs of the state pages and their fields. */
+.modal.ck-wide {
+  width: min(1100px, 94vw);
+}
+
+.ck-field {
+  display: block;
+  margin: 0 0 14px;
+}
+
+.ck-field > span {
+  display: block;
+  margin: 0 0 5px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ck-field > span .muted {
+  font-weight: 400;
+}
+
+.ck-input {
+  display: block;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid #d0d7de;
+  border-radius: 7px;
+  background: #fff;
+  color: #1f2328;
+  font: inherit;
+  font-size: 13.5px;
+}
+
+textarea.ck-input {
+  height: auto;
+  padding: 8px 10px;
+}
+
+.ck-input:focus {
+  outline: none;
+  border-color: #0969da;
+  box-shadow: 0 0 0 3px rgba(9, 105, 218, 0.12);
+}
+
+.ck-hint {
+  margin: 5px 0 0;
+  color: #6a737d;
+  font-size: 12.5px;
+}
+
+.ck-hint code {
+  padding: 0.05em 0.35em;
+  border-radius: 5px;
+  background: #eff2f5;
+  color: #1f2328;
+}
+
+.ck-hint.warn {
+  color: #8a4b08;
+}
+
+/* The toast of a write; a refusal is red. */
+.toast.ck-toast {
+  z-index: 95;
+}
+
+.toast.ck-toast.act {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 7px 7px 16px;
+}
+
+.toast.ck-toast.act.show {
+  pointer-events: auto;
+}
+
+.toast.ck-toast.ck-fail {
+  background: #a40e26;
+}
+
+.toast.ck-toast code {
+  color: #c9d1d9;
+}
+
+/* A text edited as Markdown beside its preview. */
+.ck-texted {
+  border: 1px solid #d0d7de;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.ck-texted-panes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: auto minmax(320px, auto);
+}
+
+.ck-texted-cap {
+  padding: 6px 14px;
+  border-bottom: 1px solid #e6e9ed;
+  background: #f6f8fa;
+  color: #59636e;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ck-texted-cap:first-child {
+  border-right: 1px solid #e6e9ed;
+  border-radius: 10px 0 0 0;
+}
+
+.ck-texted-cap + .ck-texted-cap {
+  border-radius: 0 10px 0 0;
+}
+
+.ck-texted-src {
+  display: block;
+  width: 100%;
+  min-height: 320px;
+  padding: 12px 14px;
+  border: 0;
+  border-right: 1px solid #e6e9ed;
+  border-radius: 0;
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 13px;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.ck-texted-src:focus {
+  outline: none;
+}
+
+.ck-texted-preview {
+  min-width: 0;
+  padding: 12px 18px;
+  overflow: auto;
+}
+
+.ck-texted-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid #e6e9ed;
+  background: #f6f8fa;
+  border-radius: 0 0 10px 10px;
+}
+
+/* What a page says when nothing is there, and what a view not built yet draws. */
+.ck-empty {
+  margin: 0;
+}
+
+.ck-nothing,
+.ck-stub {
+  margin: 40px 0;
+  padding: 28px 32px;
+  border: 1px dashed #d0d7de;
+  border-radius: 12px;
+  background: #fbfcfd;
+}
+
+.ck-nothing h1,
+.ck-stub h1 {
+  margin: 0 0 8px;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.ck-stub-line {
+  margin: 0 0 12px;
+  color: #46525f;
+  font-size: 15px;
+}
+
+.ck-nothing code,
+.ck-stub code {
+  padding: 0.05em 0.35em;
+  border-radius: 5px;
+  background: #eff2f5;
+}
+
+.ck-choices {
+  margin: 8px 0 12px;
+  padding-left: 20px;
+}
+
+.ck-choices li + li {
+  margin-top: 4px;
+}
+
+/* An editor that stands in a card's body takes the card's frame. */
+:where([data-cd="text"], [data-cd="brief"]) .ck-texted {
+  border: 0;
+  border-radius: 0;
+}
+
+:where([data-cd="text"], [data-cd="brief"]) .ck-texted-cap {
+  border-radius: 0;
+}

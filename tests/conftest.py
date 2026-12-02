@@ -25,6 +25,9 @@ from jsonschema.protocols import Validator
 import gitfixtures
 import statefixtures
 
+# The browser, the page and the seeded states of the tests of the pages for products, projects and issues.
+pytest_plugins = ["pagefixtures"]
+
 # How long a test waits for a server to end before it kills it: past the longest a server takes to stop its runs.
 STOPPING = 75
 # What systemd-run needs to reach the user's own service manager, read before the tests remove it from their

@@ -726,7 +726,7 @@ def state_words(row: dict) -> str:
 
 
 def product_name(row: dict) -> str:
-    return row["product"]["name"] if row["product"] else "no product"
+    return row["product"]["name"] if row["product"] and row["product"]["title"] is not None else "no product"
 
 
 def kept(kind: str, row: dict, args: argparse.Namespace, products: set[str], states: list[str]) -> bool:
@@ -791,7 +791,7 @@ def field_text(field: dict) -> str:
 
 
 def product_line(view: dict) -> str:
-    if view["product"] is not None:
+    if view["product"] is not None and view["product"]["title"] is not None:
         return f"product: {view['product']['name']} ({view['product']['title']})"
     named = next((field_text(field) for field in view["fields"] if field["key"] == "product"), None)
     return f"product: none, {named} names no product" if named else "product: none"

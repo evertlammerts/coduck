@@ -13,10 +13,32 @@
   <link rel="stylesheet" href="/static/list.css">
   <link rel="stylesheet" href="/static/tasks.css">
   <link rel="stylesheet" href="/static/runs.css">
+  <link rel="stylesheet" href="/static/shell.css">
+  <link rel="stylesheet" href="/static/ui.css">
+  <link rel="stylesheet" href="/static/lists.css">
+  <link rel="stylesheet" href="/static/board.css">
+  <link rel="stylesheet" href="/static/issue.css">
+  <link rel="stylesheet" href="/static/inbox.css">
+  <link rel="stylesheet" href="/static/projects.css">
+  <link rel="stylesheet" href="/static/products.css">
+  <link rel="stylesheet" href="/static/problems.css">
   <link rel="modulepreload" href="/static/blocks.js">
   <link rel="modulepreload" href="/static/core.js">
   <link rel="modulepreload" href="/static/tasks.js">
   <link rel="modulepreload" href="/static/state.js">
+  <link rel="modulepreload" href="/static/things.js">
+  <link rel="modulepreload" href="/static/ui.js">
+  <link rel="modulepreload" href="/static/listbar.js">
+  <link rel="modulepreload" href="/static/shell.js">
+  <link rel="modulepreload" href="/static/router.js">
+  <link rel="modulepreload" href="/static/board.js">
+  <link rel="modulepreload" href="/static/issues.js">
+  <link rel="modulepreload" href="/static/issue.js">
+  <link rel="modulepreload" href="/static/inbox.js">
+  <link rel="modulepreload" href="/static/projects.js">
+  <link rel="modulepreload" href="/static/project.js">
+  <link rel="modulepreload" href="/static/products.js">
+  <link rel="modulepreload" href="/static/problems.js">
   <link rel="modulepreload" href="/static/tasktab.js">
   <link rel="modulepreload" href="/static/picker.js">
   <link rel="modulepreload" href="/static/runs.js">
@@ -29,7 +51,10 @@
   <link rel="modulepreload" href="/static/app.js">
 </head>
 <body>
+  <header id="appbar" class="appbar" data-cd="appbar"></header>
   <div id="app"></div>
+  <div id="ck-layer"></div>
+  <div id="ck-toast" class="toast ck-toast" data-cd="ck-toast" role="status" aria-live="polite"></div>
   <script src="/static/vendor/markdown-it.min.js"></script>
   <script src="/static/vendor/highlight.min.js"></script>
   <script type="module" src="/static/app.js"></script>

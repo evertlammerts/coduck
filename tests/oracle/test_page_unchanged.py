@@ -490,13 +490,19 @@ def test_an_unchanged_file_that_did_not_load_shows_its_error_and_is_read_again(r
     head = kept(repo, {"same.txt": numbered(10)})
     tid = server.new_thread(repo.name, 1, path="same.txt", side="new", lines=(5, 5), commit=head, body="On line 5.")
     failed: list[str] = []
+    # The page reads the file again at its first poll, so the reads after the failed one wait until the error was
+    # seen, or it would be on the screen for a few milliseconds only.
+    held: list = []
+    seen: list[bool] = []
 
     def fail_once(route) -> None:
-        if failed:
-            route.continue_()
-        else:
+        if not failed:
             failed.append(route.request.url)
             route.fulfill(status=500, content_type="application/json", body='{"error": "the file could not be read"}')
+        elif not seen:
+            held.append(route)
+        else:
+            route.continue_()
 
     page.route(lambda url: "/file?path=same.txt" in url, fail_once)
     open_files(page, server, repo)
@@ -505,6 +511,9 @@ def test_an_unchanged_file_that_did_not_load_shows_its_error_and_is_read_again(r
     expect(same).to_contain_text("This file did not load: the file could not be read")
     expect(unchanged_head(same)).to_have_count(1)
     expect(thread(same.locator("[data-cd=file-threads]"), tid)).to_have_count(1)
+    seen.append(True)
+    for route in held:
+        route.continue_()
 
     expect(number(same, 5)).to_be_visible()
     assert thread(same, tid).evaluate(ROW_ABOVE) == 5

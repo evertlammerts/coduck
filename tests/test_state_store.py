@@ -768,11 +768,11 @@ def test_history_of_created_and_changed_across_merges(isolated, monkeypatch):
         "products/1-p.md": (stamp(1, "Ann"), stamp(7, "Eli")),
     }
     assert log == [
-        (three, "Cy", t + 5, [("M", "issues/2-b.md"), ("A", "issues/3-c.md")]),
-        (two, "Bob", t + 2, [("D", "issues/3-c.md")]),
-        (side, "Sid", t - 100, [("M", "issues/1-a.md"), ("A", "issues/2-b.md")]),
-        (one, "Ann", t + 1, [("A", "issues/1-a.md"), ("A", "issues/3-c.md")]),
-        (root, "Ros", t, [("A", "issues/9-root.md")]),
+        (three, "Cy", t + 5, "a change by Cy\n", [("M", "issues/2-b.md"), ("A", "issues/3-c.md")]),
+        (two, "Bob", t + 2, "a change by Bob\n", [("D", "issues/3-c.md")]),
+        (side, "Sid", t - 100, "a change by Sid\n", [("M", "issues/1-a.md"), ("A", "issues/2-b.md")]),
+        (one, "Ann", t + 1, "a change by Ann\n", [("A", "issues/1-a.md"), ("A", "issues/3-c.md")]),
+        (root, "Ros", t, "a change by Ros\n", [("A", "issues/9-root.md")]),
     ]
 
 

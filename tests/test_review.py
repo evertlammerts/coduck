@@ -288,7 +288,10 @@ def test_every_stylesheet_of_the_page_is_linked():
     own = [name for name in linked if not name.startswith("vendor/")]
 
     assert sorted(own) == sorted(path.name for path in page.glob("*.css"))
-    assert own == ["style.css", "files.css", "threads.css", "dialogs.css", "list.css", "tasks.css", "runs.css"]
+    assert own == [
+        *("style.css", "files.css", "threads.css", "dialogs.css", "list.css", "tasks.css", "runs.css"),
+        *("shell.css", "ui.css", "lists.css", "board.css", "issue.css", "inbox.css", "projects.css", "products.css", "problems.css"),
+    ]
 
 
 def test_every_module_of_the_page_is_fetched_in_the_first_round():

@@ -1,0 +1,348 @@
+/* The views Issues and of one issue. Classes start with issues- and issue-. */
+
+/* Issues: the head with the way to the inbox and New issue, and the card of rows. */
+
+.ck-main a.btn.issues-inbox {
+  color: #1f2328;
+  text-decoration: none;
+}
+
+.issues-inbox .cnt {
+  background: #fff1e0;
+  color: #8a4b08;
+}
+
+.issues-card {
+  margin-bottom: 32px;
+}
+
+.issues-ta {
+  height: auto;
+  padding: 8px 10px;
+}
+
+.issues-name,
+.issues-note {
+  margin-top: -8px;
+  margin-bottom: 14px;
+}
+
+.issues-labels:not(:empty) {
+  margin: 0 0 6px;
+}
+
+/* One issue: the head, then the text beside what it names and what names it. */
+
+.ck-main a.issue-triage {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 4px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.issue-blocked {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 16px 0 0;
+}
+
+.issue-blocked > .ic {
+  flex: none;
+  margin-top: 3px;
+  color: #cf222e;
+}
+
+.issue-blocked.soft {
+  border-color: #d6c4f3;
+  background: #faf7ff;
+  color: #5a32a3;
+}
+
+.issue-blocked.soft > .ic {
+  color: #8250df;
+}
+
+.issue-blocked-by {
+  margin-top: 8px;
+}
+
+.issue-loop {
+  margin: 8px 0 0;
+}
+
+.issue-blocked.soft .issue-loop {
+  margin: 0;
+}
+
+.issue-loop code {
+  padding: 0 5px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.7);
+  font-size: 12px;
+}
+
+.issue-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  gap: 28px;
+  align-items: start;
+  margin: 22px 0 40px;
+}
+
+.issue-main {
+  min-width: 0;
+}
+
+@media (max-width: 1100px) {
+  .issue-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The text, as CoDuck shows and edits the description of a review. */
+
+.issue-text .desc-head code {
+  color: #46525f;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.issue-md {
+  padding: 14px 18px;
+  font-size: 14.5px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.issue-md > :first-child {
+  margin-top: 0;
+}
+
+.issue-md > :last-child {
+  margin-bottom: 0;
+}
+
+.issue-fields {
+  margin: 14px 0 0;
+  border: 1px solid #dfe3e8;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.issue-fields summary {
+  padding: 8px 14px;
+  color: #46525f;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.issue-fields summary .muted-sm {
+  margin-left: 6px;
+  font-weight: 400;
+}
+
+.issue-fields-body {
+  padding: 0 12px 12px;
+}
+
+.issue-ftable .ck-chips {
+  gap: 4px;
+}
+
+.issue-fv {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  overflow-wrap: anywhere;
+}
+
+/* The side column: one section per relation. */
+
+.issue-side {
+  min-width: 0;
+}
+
+.issue-sec {
+  margin: 0 0 18px;
+  padding: 0 0 18px;
+  border-bottom: 1px solid #eef0f3;
+  font-size: 13px;
+}
+
+.issue-sec:last-child {
+  border-bottom: 0;
+}
+
+.issue-sec .ck-side-h {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 8px;
+  margin: 0 0 8px;
+  color: #46525f;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.issue-sec .ck-side-h .muted {
+  font-weight: 400;
+}
+
+.issue-none {
+  margin: 0;
+  color: #8a94a3;
+  font-size: 12.5px;
+}
+
+.issue-rows {
+  border-top: 1px solid #eef0f3;
+}
+
+.issue-r {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0 8px;
+  align-items: start;
+  padding: 7px 0;
+  border-bottom: 1px solid #eef0f3;
+}
+
+.issue-r-lead {
+  display: inline-flex;
+  padding-top: 1px;
+}
+
+.issue-r-lead > .ic {
+  margin-top: 3px;
+  color: #8a94a3;
+}
+
+.issue-r-b {
+  min-width: 0;
+}
+
+.issue-r-b > .ck-ref.bad {
+  align-items: flex-start;
+  max-width: 100%;
+  border-radius: 8px;
+}
+
+.issue-r-b > .ck-ref.bad code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.issue-r-b > .ck-ref.bad .ic {
+  flex: none;
+  margin-top: 3px;
+}
+
+.ck-main a.issue-r-t {
+  display: -webkit-box;
+  overflow: hidden;
+  color: #1f2328;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.ck-main a.issue-r-t:hover {
+  color: #0969da;
+}
+
+.ck-main a.issue-r-t.mono {
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", "DejaVu Sans Mono", monospace;
+  font-size: 12.5px;
+}
+
+.issue-r-m {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  margin-top: 2px;
+  color: #6a737d;
+  font-size: 12px;
+}
+
+.issue-r-m .ic {
+  color: #8a94a3;
+}
+
+.issue-blocks {
+  color: #6a737d;
+}
+
+.issue-blocks.yes {
+  color: #a40e26;
+  font-weight: 600;
+}
+
+.issue-r-tools {
+  display: inline-flex;
+  gap: 1px;
+}
+
+.issue-tb {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: #8a94a3;
+  cursor: pointer;
+}
+
+.issue-tb:hover:not(:disabled) {
+  background: #eef1f4;
+  color: #1f2328;
+}
+
+.issue-tb:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.issue-tb .ic {
+  width: 12px;
+  height: 12px;
+}
+
+/* The menu that takes a name out of a list shows only on the row the pointer is on, so that it is not opened by
+   accident; a screen whose pointer cannot hover shows it always. */
+@media (hover: hover) {
+  .issue-r .issue-rm {
+    opacity: 0;
+  }
+
+  .issue-r:hover .issue-rm,
+  .issue-r .issue-rm:focus-visible {
+    opacity: 1;
+  }
+}
+
+.issue-rm-menu .issue-rm-cap {
+  max-width: 300px;
+  white-space: normal;
+  line-height: 1.45;
+}
+
+.issue-rm-menu .tk-mi .ic {
+  color: #cf222e;
+}
+
+/* Dialogs. */
+
+.issue-gap {
+  margin-top: 14px;
+}

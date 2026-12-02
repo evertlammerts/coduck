@@ -98,7 +98,8 @@ Windows, which lacks the file locks and process groups it uses.
    coduck issues set 1 state todo
    ```
 
-   See [Products, projects and issues](#products-projects-and-issues).
+   The page shows the inbox too, at `http://localhost:8090/inbox`, where Accept and Cancel triage the issue shown;
+   see [The inbox](#the-inbox) and [Products, projects and issues](#products-projects-and-issues).
 
 ## Concepts
 
@@ -140,6 +141,67 @@ Windows, which lacks the file locks and process groups it uses.
 
 ## The page
 
+The server shows one page with many addresses: the review list at `http://localhost:8090/`, each review, and the
+pages of products, projects and issues (see [Addresses](#addresses)). Every address loads the page anew, so Back,
+a reload and a link in another tab work as they do anywhere.
+
+### The top bar
+
+Every page has the same bar at its top. From left to right:
+
+- **The feed button**, three lines, opens [the feed](#the-feed). A red number on it counts the reviews that are
+  [new for you](#what-is-new-for-you), and its tooltip says how many reviews have something new for you; while none
+  has, it shows no number.
+- **The mark**, the CoDuck logo with its name, goes to the review list.
+- **The tabs** Reviews, Projects and Issues go to the review list, to [Projects](#projects) and to
+  [Issues](#issues). The tab of the page shown is marked: Reviews on the list and on a review, Projects on
+  Projects and on a project, Issues on Issues and on an issue.
+- **The search** finds issues, projects, reviews and products by the words of their titles and names; see below.
+- **The inbox icon** goes to [the inbox](#the-inbox), and is marked there. Its number counts the issues in the
+  inbox, and shows no number while the inbox is empty.
+- **The cog** opens the settings menu: Products, with how many there are, which goes to
+  [Products](#products); Problems, with how many there are, or "none", which goes to [Problems](#problems); and
+  Keyboard shortcuts, which opens the dialog of [Help and keys](#help-and-keys). Its number is 1 while the state
+  repository holds problems, and its tooltip says how many; while it holds none, it shows no number. The cog is
+  marked on Products and on Problems.
+
+A click on a number is a click on its icon. The numbers follow every change without a reload, also one a command
+made: while a page is in view it asks the server every three seconds whether the state repository or the pins
+changed.
+
+Typing in the search opens a list under the field with what has every word typed, in any case, in its title or its
+name: at most six issues, then four projects, four reviews and three products. Issues and projects come open first,
+then the newest made first. Each line names its kind, the state of an issue or a project, the title and the id, or
+for a review its name, as `myrepo/1`, and a review is also found by its branch. A product, a project or an issue
+that CoDuck cannot read is not found. The arrow keys move in the list, Enter opens the line marked, a click opens a
+line, and Escape closes the list; when nothing has the words, it says "Nothing matches."
+
+### The feed
+
+The feed button opens a panel over the left edge of the page, in three parts:
+
+- **Pinned projects**: a tile for each project you pinned, in the order you pinned them, with its title and its
+  product, which opens the project; see [Projects](#projects). A pin of a name that is no project, or of a project
+  CoDuck cannot read, is left out here and shows on Projects alone. With no pin, the part says "No project is
+  pinned. Pin one in Projects or on its page." When the pins file cannot be read, the part says why in place of the
+  tiles, and the rest of the feed shows as ever.
+- **Open and Ready**: the review list's Open and Ready sections in short, in the list's order. Each section says how
+  many reviews it holds, or that it holds none. Two or more reviews of one project in a section stand together under
+  the project's name in small type, as they do in the list. A row is one line: the mark of what is new for you, an
+  "Approved" chip on an approved review, the title, and the review's name, such as `myrepo/1`, which a long repo
+  name cuts with an ellipsis. A click on a row opens that review; the row of the review the page shows is marked and
+  does nothing. All reviews, under the sections, goes to the list.
+- **Newest in the inbox**: how many issues the inbox holds, and the five newest of them, the newest made first,
+  each with its product and when it was made; a click opens the issue. "Open the inbox, N issues" goes to the
+  inbox. With an empty inbox, it says "Nothing waits for triage."
+
+The panel closes on Esc, on a click outside it, on a second click on the button, when the settings menu opens, and
+when the page goes to a row's review; a row opened in another tab, with the middle button or with Ctrl or Cmd,
+leaves it open. It shows the list the page already follows, and changes with it while it is open, its marks aging
+with the minute; until the page has read the list for the first time, it says "Loading the reviews". When the page
+could not read the pins and the inbox at all, the panel says so in their place, with the server's words and Try
+again.
+
 ### The review list
 
 `http://localhost:8090/` lists the reviews of every registered repo in three sections, by their
@@ -175,43 +237,38 @@ that match the filters, and is a group while two or more of them do.
 The list follows changes without a reload. The "N new" count, the times, the marks of what is new and a group's
 count of them update in place; when the rows themselves would change, as when a review changes its state, its place
 in the order or its project, a bar "The list changed. Show" appears at the bottom instead of moving rows under your
-pointer. A badge in the top bar of every page, "New for you", counts the reviews that are new for you, and so does
-the list's title.
+pointer. The number on the feed button in the [top bar](#the-top-bar) of every page counts the reviews that are new
+for you, and so does the list's title.
+
+Under the filters a line names the list's keys: `j` and `k` move a mark down and up the rows shown, `Enter` opens
+the review marked, and `/` goes to the text filter.
 
 A repo that is no longer at its registered path shows as missing above the sections, with a Remove button.
 
-### The reviews menu
-
-The button of three lines at the left of the top bar of every page, Reviews, opens a panel over the left edge of the
-page with the list's Open and Ready sections in short, in the list's order. Each section says how many reviews it
-holds, or that it holds none. Two or more reviews of one project in a section stand together under the project's name
-in small type, as they do in the list. A row is one line: the mark of what is new for you, an "Approved" chip on an
-approved review, the title, and the review's name, such as `myrepo/1`, which a long repo name cuts with an ellipsis.
-A click on a row opens that review; the row of the review the page shows is marked and does nothing. All reviews,
-under the sections, goes to the list. The panel closes on Esc, on a click outside it, on a second click on the button
-and when the page goes to a row's review; a row opened in another tab, with the middle button or with Ctrl or Cmd,
-leaves it open. It shows the list the page already follows, and changes with it while it is open, its marks aging
-with the minute; until the page has read the list for the first time, it says "Loading the reviews".
-
 ### A review
 
-The top bar holds the repo and the title of the review, the base and the branch, the comment mode and Post all. The
-title takes the width of 32 characters at most, cut with an ellipsis; its tooltip holds it whole. In a narrow window
-the bar gives way in this order: the title down to 12 characters, the word Comments, the repo and the branch names
-down to 8 characters each, cut with an ellipsis and whole in their tooltips, the words of the "New for you" badge,
-which keeps its count, and then the rest of the title. The mode switch and Post all stay whole, inside any window
-900 wide or wider. Below the top bar the header shows the title, the state as a chip ("Needs input", "Approved" or
-"Ready" for an open review, and how it finished for one that is not), the project, and the counts of commits,
+Under the top bar a review has a bar of its own, the review bar, which holds the repo and the title of the review,
+the base and the branch, the comment mode and Post all. The title takes the width of 32 characters at most, cut with
+an ellipsis; its tooltip holds it whole. In a narrow window the review bar gives way in this order: the title down to
+12 characters, the word Comments, the repo and the branch names down to 8 characters each, cut with an ellipsis and
+whole in their tooltips, and then the rest of the title. The mode switch and Post all stay whole, inside any window
+900 wide or wider. Below the review bar the header shows the title, the state as a chip ("Needs input", "Approved"
+or "Ready" for an open review, and how it finished for one that is not), the project, and the counts of commits,
 changed files, open threads and drafts, and the review has three tabs:
 
 - **Overview**: the description, the general conversation and Done, with a side column that shows the notes, the
-  mode, the number of drafts that wait with Post all, the open threads, the commits of the branch, oldest first,
+  mode, the number of drafts that wait with Post all, the open threads and under them the threads you drafted, each
+  marked Draft and, as an open thread is, "outdated" once its lines changed, the commits of the branch, oldest first,
   and the changed files.
 - **Files changed**: a file tree and one card per changed file, and one per file that holds a comment although the
   review does not change it (see [Threads](#threads)), in one list by path. A card shows the diff as Unified or Side
   by side, with the changes only or the full file. A binary file is named and not shown. In the tree, a balloon
   beside a file holds the number of its open and drafted threads.
 - **Tasks**: the epic and task files of the branch, see [Epic and task files](#epic-and-task-files).
+
+A message from the author's side shows a robot as its icon, whose tooltip says Agent, and one from the reviewer's
+side the initial of the reviewer's name in a circle. The description and the line that names who opened the review
+carry the robot too, and no word beside a name repeats which side it is.
 
 The page checks the review every three seconds and shows new replies and commits without a reload, keeping the
 text you are reading in place.
@@ -250,7 +307,7 @@ at the top of the column, the page then shows that head at the top, with the nex
 
 ### Comment modes and Post all
 
-The mode switch in the top bar reads Comments: Scratch or Direct. The browser remembers the choice.
+The mode switch in the review bar reads Comments: Scratch or Direct. The browser remembers the choice.
 
 - **Scratch** holds comments and edits back. New threads, replies, resolves and reopens, applied suggestions, file
   edits and their withdrawals, and description edits are drafts, marked as such, that you can change or delete. Post all
@@ -357,8 +414,8 @@ the place in it, also when Back comes from another page. One of another review o
 of them in a preview or in the dialog of a file opened read only, so that what it holds stays.
 
 A message that a session posted for you, with `-w` (see [Posting for the reviewer](#posting-for-the-reviewer)), is
-yours: it shows under your name and without the Agent label, with "through NAME" in small type beside the name,
-NAME being the session that posted it, and it is not marked as new. Your drafts never carry such a name.
+yours: it shows under your name and with your initial, not the robot, with "through NAME" in small type beside the
+name, NAME being the session that posted it, and it is not marked as new. Your drafts never carry such a name.
 
 Resolve closes a thread and Reopen opens it again. The general conversation cannot be resolved.
 
@@ -419,25 +476,17 @@ commit list. When the branch moves while you have the review open, a notice name
 author, says how many commits were pushed and takes you to them. A browser that has not shown a review before marks
 every commit and everything the author's side wrote in it as new, notes left out.
 
-### Keys
-
-- `n` and `p`: the next and the previous change, on the Files changed tab.
-- `j` and `k`: the next and the previous thread that is not resolved, drafted threads included, on the Overview
-  and Files changed tabs.
-- `Esc`: close a dialog, a menu or the task panel.
-- Ctrl or Cmd with `Enter`: submit the comment being typed.
-- `Shift` with `Enter` in the text of a comment being written: run the runnable block the caret is in; elsewhere in
-  the text it makes a line break, as it always did. See [Running a block in the page](#running-a-block-in-the-page).
-
 ### Base and project
 
-Change base, beside the branches in the top bar, reviews the branch against another base, for example `main` once
+Change base, beside the branches in the review bar, reviews the branch against another base, for example `main` once
 the branch that this one was stacked on has landed. A review whose base no longer exists, or shares no history
 with the branch, shows its description and conversation and no changes until its base is changed.
 
 A review can carry a project: the name of an effort that can span repos, written as lowercase letters and digits
 in words joined by single hyphens, at most 64 characters. The button beside the project in the header, Change or
-Set project, picks a project in use, takes a new name, or drops the project.
+Set project, picks a project in use, takes a new name, or drops the project. This project is a name written on the
+review alone, by which the review list groups reviews; it is none of the projects of the state repository that
+[Projects](#projects) shows, and the two have nothing to do with each other in this version.
 
 ### The state of a review
 
@@ -537,6 +586,334 @@ a new review, which gets a new number. It keeps showing the changes it covered a
 
 CoDuck does not merge. How a branch lands is ordinary git work outside it.
 
+### Lists
+
+Issues, Projects and the board of a project list their things in one way, and the inbox in part:
+
+- **The search field** above the list keeps the rows whose title or name holds every word typed, in any case.
+- **The bar** at the top of the list shows its states at the left with their counts, as Open and Closed, and a
+  click on one shows its rows. At the right are its menus, as Product, Labels and Sort, and on a board the switch
+  Only blocked with its count.
+- **A menu** opens a small panel with a heading, as "Filter by label", a field that narrows its choices by the words
+  typed, and each choice with how many rows hold it; the arrow keys move in it and Enter picks. A menu that takes
+  several choices, as Labels, stays open after a pick and keeps the rows that carry every choice; its button then
+  says the one choice or how many, as "Labels 2", and a label chosen stays in the menu when no row carries it. A menu
+  that takes one choice, as Product, closes after a pick, and a click on its chosen choice takes it away. Clear, at
+  the foot of a panel while a choice is made, goes back to the default. Sort chooses Latest activity or Created,
+  newest first, and has no field and no Clear. The Product menu, and the Product facet of the inbox, end with Under
+  no product, for the rows whose `product` is empty or names no product, while such a row is there.
+- **The counts** are taken through the other filters: the count of Open is of the rows that the search and the
+  menus keep, and the count beside a label of the rows that the search, the state and the other menus keep and that
+  carry the label.
+- **The filters live in the address**, so that a reload, Back or a link keeps them, as
+  `/issues?state=closed&label=docs`, or `product=none` for Under no product; a filter at its default is left out,
+  and a value the list does not know, as `state=done`, gives way to the default, in the address too.
+- **Groups** of rows, as the states on Issues, fold at their heads, until the page is loaded again.
+- **The state of a row** is a button that opens the state menu, the states with what each means; a pick writes the
+  new state at once.
+
+A list follows every change of the state repository, by the page or by a command, without a reload: it draws itself
+again in place, and keeps the row at the top of the window, the field or the control that had the focus, the caret
+and what you typed. The review list keeps its bar "The list changed. Show" instead. Every page of products,
+projects and issues follows changes so, and reads again whenever what it read is older than the commit `main`
+points at, so that it never stays behind. When its reads fail, as while the server is stopped, the page says so
+once in a message at the foot of the window, keeps showing what it read, and reads again on the next poll; a page
+that has shown nothing yet says what it could not read, with the server's words. A request with no answer within 20
+seconds counts as failed: a change that ran out of time may have been written all the same, which the page shows
+once it reads again.
+
+Every change the page makes is one commit on `main` of the state repository, made at once, one change at a time, on
+the reviewer's side, and it changes only the field, the title or the text it names, as a command does (see [The
+state repository](#the-state-repository)). A message at the foot of the window then names the file and the change,
+as `issues/448-keep-the-anchor.md: state todo becomes in progress`; a change refused shows the reason there, in the
+command's words. A button or a link acts once for each press: while its change is still being written, another
+click on it, or Enter, does nothing.
+
+### Issues
+
+Issues, the tab of the top bar at `/issues`, lists the issues that are not in the inbox and that no project
+includes, directly or through an issue they are a part of: those are on the boards of [their
+projects](#a-project), and what nobody has triaged yet waits in [the inbox](#the-inbox). The head counts them, as
+"12 open issues in no project, 15 in all", and holds The inbox, with its count, and New issue.
+
+The rows stand in groups by state: in progress, todo, paused and proposed under Open, and complete and cancelled
+under Closed. The bar has Open and Closed, Product, Labels, and Sort: Latest activity, by the last change of each
+file, or Created. A row shows the state menu, the title and the id, the product, the labels, with a label that its
+product does not offer drawn dashed, "Blocked by N" while open issues block it, its children with how many are open,
+the issue it is a part of, and when its file last changed. An issue CoDuck cannot read is in no list here;
+[Problems](#problems) names it.
+
+New issue opens a dialog: the product, the title with the name it will get, the state, todo unless you choose
+another, the text, and the labels, those the product offers suggested as you type and any text taken, Enter in their
+field adding one. An issue made in the inbox goes there; any other shows in the list at once, marked.
+
+### An issue
+
+`/issues/NAME` shows one issue. From the top:
+
+- When something in its file does not fit, a notice names each problem with its line, as "Line 8: children names
+  99-x, which is no issue", and says that CoDuck shows the file as written and repairs nothing.
+- While an issue it is blocked by is open, a notice says so with those issues; when it is in a loop of `blocked-by`,
+  the notice also names the loop, as "20 is blocked by 21, which is blocked by 20".
+- The head: the state, a button that opens the state menu; the title with its id and a pencil that edits it in place,
+  Enter saving and Escape giving up; the product with Change, which gives the issue another product while its file
+  stays where it is and keeps its labels; the labels, each with a cross that takes it away, and Add label, which
+  offers the labels of the product first and takes any text; the name, which a click copies; who made the issue and
+  who changed it last, and when; and for an issue in the inbox, "Triage it in the inbox", which opens the inbox at
+  the issue.
+- The text below the title, rendered as Markdown. Edit, or Write a text when there is none, opens the Markdown beside
+  its preview, under the captions Markdown and Preview: Save, or Ctrl or Cmd with Enter, commits it, and Cancel gives
+  it up. A link in the text to a file of `issues/`, `projects/` or `products/` opens its page, a link to any other
+  path is plain text marked "not in the state repository", and a web address stays a link.
+- "The header of the file, as written", folded: every field, a field the format does not name too.
+
+An editor of a title or a text saves over what it opened with. When another writer changed it while the editor was
+open, Save writes nothing and the editor stays open with what you wrote: a line says that the file has another text,
+or another title, since you opened it, the text editor with Show the stored text and the title with the stored title,
+and Save again replaces the stored one with yours, Cancel keeping it. A second Save while the first is under way
+waits for it, and does nothing when it would save the same. A save that is refused after its editor closed, as when
+you left the brief for another tab, says so in a message with the file's path. These editors work so for an issue,
+a project's brief and title, and a product.
+
+A column at the side holds one section per relation, each with its count and a question mark that says where it
+comes from:
+
+- **Part of**: the projects that name the issue in their `issues` and the issues that name it in their `children`,
+  read from those files. Add to a project, which offers the open projects, and Add to an issue, which offers the open
+  issues, change that other file, never this one.
+- **Children**: the issues of its `children`, in their order, each with its state menu and arrows that move it up
+  and down. Add issue adds an existing issue at the end; New issue makes a new one, proposed, as its child.
+- **Reviews**: the names in its `reviews` field, each shown as "not here", since no review has such a name in this
+  version; the name stays in the file as written, and the page has no control to add or remove one.
+- **Blocked by**: the issues of its `blocked-by`, each saying whether it still blocks, as "blocks it" or "no longer
+  blocks: complete", and Add issue.
+- **Blocks**: the issues that name this one in their `blocked-by`, read from those files; Add issue writes this issue
+  into the `blocked-by` of another.
+- **Pull requests**: the names of its `pull-requests` field, each a link to the pull request on GitHub, and one in
+  another form than `owner/repo#N` marked as such. CoDuck reads nothing of a pull request itself.
+
+A row of Part of, Children, Blocked by or Blocks has a button "More", three dots that show while the pointer is over
+the row or the row has the focus, and always on a screen without a pointer that hovers. It opens a menu that says
+which file a removal changes, and Remove, which takes the name out at once. A name that leads nowhere shows as "not
+found" and is taken out the same way.
+
+An issue CoDuck cannot read shows its problems and its file as written, its state as "cannot be read", and no control
+that would rewrite its file: no state menu, pencil, Change, labels or text, and in place of the sections of what it
+names a line that says CoDuck uses none of its fields. Part of and Blocks keep their Add buttons, since they change
+other files.
+
+The page follows a change made anywhere, and keeps your place, an open editor and what you typed in it.
+
+### The inbox
+
+The inbox, the icon of the top bar at `/inbox`, holds every issue in the state `inbox`, of every product, to triage
+them one after the other. The head counts them and holds Report an issue, which opens a dialog with the product, the
+title, the text and the labels, and makes the issue in the inbox. The page has three columns:
+
+- **The facets**, at the left, narrow the list: Product, with "Under no product" for the issues whose `product`
+  names no product; Label, where an issue needs every label chosen; Reported by, who made the issue, as the history
+  of the state repository says; and Projects, In a project or In no project, since an issue can be on a board and
+  still be in the inbox. Each count is of the issues that the other facets keep. Above the list, a field filters by
+  the words of the title or the name, and beside it each filter chosen shows with a cross, and Clear all.
+- **The list**: the issues the filters keep, by product or in one list, the newest or the oldest made first. A click
+  on one shows it.
+- **The preview** of the issue shown: Accept and Cancel; Add label, Add to a project and Add to an issue; its title,
+  its name, Open the issue, its product, its labels with their crosses, what it is a part of, who reported it and
+  when, its problems and its text.
+
+Accept gives the issue `todo`, and Cancel opens a dialog that gives it `cancelled`, not done and not to be done.
+Either way the issue leaves the inbox, and the next issue of the list is shown, or the one before it when there is
+no next. The dialog of Cancel offers a field and a few words for why, which are yours alone: CoDuck keeps no reason,
+in the file or anywhere else. A message names what was written and offers Undo, and the head counts the issues
+triaged since you opened the inbox, with Undo the last, which puts the last of them back in the inbox, one after the
+other, each with a commit of its own. An undo acts only while the issue still has the state the triage gave it: when
+someone changed its state since, it writes nothing and says which state the issue has now and who changed it. A
+label, a project or a parent given from the preview leaves the issue in the inbox. Each write waits for the one
+before it, so that `a` pressed twice accepts two issues in turn, while `a` held down accepts one.
+
+The address keeps the facets, the words, the grouping, the order and the issue shown, as
+`/inbox?label=defect&sort=oldest`.
+
+### Projects
+
+Projects, the tab of the top bar at `/projects`, lists the projects of the state repository in one list, the latest
+activity first: the activity of a project is the newest change of its file or of an issue on its board. The bar has
+Open and Closed, Product, Labels, and Sort: Latest activity or Created. A row shows the title and the id, its pin,
+the product and the labels, a bar of the issues on its board by state with how many are open and how many complete
+or cancelled, "N blocked", a link to its board showing only the blocked issues, or "none blocked", and when it was
+last active and by whom. The projects CoDuck cannot read stand apart, under the open ones, as "Files CoDuck cannot
+read", each with its first problem.
+
+**Pins.** The pin on a row pins the project, and a second click takes the pin away. Pinned projects stand as tiles at
+the top of Projects, in the order you pinned them, and in [the feed](#the-feed), and they stay in the list too. The
+pins are yours and kept by the server, in the file `pins.json` of the state folder (see [Where things are
+kept](#where-things-are-kept)), so that every browser shows the same ones; nothing of them is written to git. A pin
+of a name that is no project, as of a project whose file was taken away by hand, shows as a tile "not found" with a
+pin to take it away, and a pinned project CoDuck cannot read as "cannot be read". When the pins file itself cannot be
+read, as after a slip in a hand edit, Projects and a project's page still show every project; Projects says why in
+place of the tiles, and a pin says the same when pressed, until the file is mended or moved away.
+
+**New project** opens a dialog with the product, the title with the name it will get, and the brief, and makes the
+project open, with no issues yet.
+
+These are the projects of the state repository. The project a review carries is another thing; see [Base and
+project](#base-and-project).
+
+### A project
+
+`/projects/NAME` shows one project. Its head holds the state, Open or Closed, as a button that opens the state menu,
+the title with its id and the pencil, the product, the labels with Add label, the name and the history, as an
+issue's head does, then Pin or Pinned, and Close the project or Open again. The page has no Change for the product
+of a project: `coduck projects set PROJECT product` gives it another. Closing a project changes none of its
+issues: a closed project says so above its head, with how many of its issues are still open, and can be read,
+changed and opened again. Under the head a bar shows the issues of its board by state, "N blocked", which shows only
+the blocked ones on the board, and, when the project or its issues name reviews, "N reviews named, none in this
+copy", which opens the Reviews tab.
+
+Three tabs follow, Board, Brief and Reviews, which the keys `1`, `2` and `3` choose too and the address keeps, as
+`?tab=brief`.
+
+**The board** shows the issues the project names in its `issues` field, in one of two layouts, In order and By
+state, which the address keeps as `layout=state`:
+
+- **In order**: the issues in the project's order, each with its children under it, as deep as they go. The arrow
+  before a parent folds its children and unfolds them; Fold all folds every parent. A row has the state menu, the
+  title and the id, the labels, the product when it is not the project's, "Blocked by N", "also in the inbox" for
+  an issue in the state `inbox`, and Accept on a proposed issue. A row can also stand in the place of an issue and
+  say why: a name that leads nowhere, an issue shown above, since a board shows each issue once, the place where a
+  loop closes, or an issue CoDuck cannot read.
+- **By state**: a column for each open state chosen, which says what the state means, and one column Closed with a
+  part for each closed state chosen. Each issue the project names itself is a card in the column of its state, with
+  its children as a count and, as on a row of a list, "N problems" when its file has any; names that lead nowhere
+  stand in a strip above the columns.
+
+The bar of the board has Open and All with their counts, Only blocked, Labels and State. Open, All and the State
+menu are one filter: Open shows the five open states, All the seven, and the State menu any of them, which the
+address keeps as `state=all`, as one `state=` for each state chosen, or as `state=none`, where the board shows
+nothing and says to choose. Only blocked keeps the open issues that an open issue blocks, and Labels those that carry
+every label chosen. Every count is of distinct issues, children included, through the other filters. In order, a
+row that does not match still shows, dimmed, while a row under it does. While the board is filtered a line says so,
+with Clear the filters, which goes back to Open.
+
+Accept gives a proposed issue `todo`. Add issue finds any issue, of any product, by the words of its title or name,
+and adds it at the end of the board; or it takes the title of a new issue, which a dialog then makes, proposed, of
+the project's product unless you choose another, and adds to the board in the same commit. Such an issue shows on the
+board marked as proposed, and never in the inbox.
+
+**The brief** is the text below the title of the project's file, rendered, with Edit, which opens the Markdown beside
+its preview, as on an issue.
+
+**Reviews** lists the reviews the project names in its `reviews` field, under "Named by the project", and those that
+the issues on its board name, children included, under "Through its issues", each with the issues that name it.
+Every name shows as "not here": reviews have no such names in this version, so no name in a file leads to a review
+of this copy, and the name stays in the file as written. The page has no control to add or remove one.
+
+A project CoDuck cannot read shows its problems, its file as written and its head, and no board and no control that
+would rewrite its file.
+
+### Products
+
+Products, from the settings menu of the top bar at `/products`, holds a card for each product: its title and id,
+its origin as a link, or "No repository yet", how many labels it offers, and three counts, each a link to a list
+narrowed to the product: its issues in the inbox, its open projects, and its open issues in no project. A product
+CoDuck cannot read is listed by the name of its file, with its problem. Add a product opens a dialog with the title,
+the name it will get, and the origin, and warns, without refusing, when another product has the same origin.
+
+`/products/NAME` shows one product:
+
+- its title with the id and the pencil, its name and its history;
+- its origin, a link when it starts with `http://` or `https://`, with Change, or Set the origin while it has none,
+  and Remove the origin; saving an empty origin removes it too;
+- the tiles Inbox, Projects and Issues, each a link to the list narrowed to the product, and how many of its issues
+  are open, of all of them;
+- its text, with Edit;
+- the labels it offers, each with how many of its issues and projects carry it and a cross that stops offering it,
+  and Offer label; then "In use, not offered", the labels its issues and projects carry that it does not offer, each
+  with "offer", so that a label written with a slip stands out.
+
+A product CoDuck cannot read shows its problems and its file as written, and no control.
+
+### Problems
+
+Problems, from the settings menu of the top bar at `/problems`, lists what CoDuck could not use as written in the
+state repository, the problems that `coduck problems` prints (see [What does not fit](#what-does-not-fit)). The head
+counts them, as "4 problems in 4 files or folders", or says that nothing is wrong, and the button
+"Show them as `coduck problems` prints them" shows the lines the command prints. Under a row of chips, each of which goes to its group,
+the problems stand in groups, in this order: Files that are no text, A header CoDuck cannot read, A field CoDuck
+cannot use, A state CoDuck does not know, A product that is not found, A name that leads nowhere, Files that are no
+product, project or issue, and A folder that is no folder. Each group says what its problems are, and each problem
+names its file and its line, its words, a link to the thing it belongs to, the name that leads nowhere where there
+is one, and what CoDuck does meanwhile.
+
+The loops of `children` and of `blocked-by` follow, under Loops, each as the chain of its names that ends with the
+first again. A loop is no problem of a file, and the count leaves it out; the page lists the first 100 loops and
+says when there are more. An address such as `/problems#reference`, with the name of a group, opens at that group,
+and `/problems#loops` at the loops.
+
+### Addresses
+
+These are the addresses of the page:
+
+- `/`, the review list, with its filters in the query, and `/?project=NAME`, the reviews of one review project;
+- `/r/REPO/N`, a review; `/r/REPO/N/thread/ID` and `/r/REPO/N/thread/ID/K`, a thread and a comment in it (see
+  [Threads](#threads)); `/r/REPO/N/blob/PATH`, a file of the review, at its card or read only;
+- `/issues`, `/inbox`, `/projects`, `/products` and `/problems`;
+- `/issues/NAME`, `/projects/NAME` and `/products/NAME`, one thing.
+
+Any other address answers `{"error": "nothing at GET PATH"}` with the status 404.
+
+NAME is the full name of the thing, as `/issues/447-a-diff-of-1e5-lines-or-more-hangs-the-page`, or a short form the
+command takes (see [The commands of the state repository](#the-commands-of-the-state-repository)): its id alone,
+`/issues/447`, or its words alone, `/issues/a-diff-of-1e5-lines-or-more-hangs-the-page`. When one thing fits, the
+page shows it and puts its full name in the address, keeping the rest of the address. When an id or words fit
+several, it says so in the command's words, as "issue 21 is the id of 21-a and 21-b; name the issue in full", with a
+link to each and its title. When nothing fits, it says "No such issue" with the command's words, as "there is no
+issue 9", and, when one name has the id or the words given, "It may mean NAME" with a link to it. When the name
+could not be looked up at all, as while the server does not answer, the page says that the read failed, with the
+reason and Try again, and looks it up again by itself once the server answers.
+
+### Help and keys
+
+A question mark beside a heading, a count or a control says what it means: its words show while the pointer is over
+it or the keyboard's focus is on it, and a click keeps them until a second click, a click elsewhere or Escape.
+
+`?`, typed anywhere but in a field while no dialog or large diagram is open, and Keyboard shortcuts in the
+settings menu open the dialog "Keyboard shortcuts": the keys of the page shown first, then those of every page,
+then those of the other pages. In a field, `?` is typed as it is.
+
+A key of a page acts while no field has the keyboard's focus and no menu, panel or dialog is open. On the pages of
+products, projects and issues, a key held down repeats only to move, `j`, `k` and the arrows, and every other key
+acts once for each press; `Enter` on a focused button, link or field is that control's own, so that the row of the
+mark opens only while no control has the focus. On a review and on the review list the keys act as they always did.
+
+- **Every page**: `?`, the keyboard shortcuts; `Escape` closes what is on top, one at a time: the words of a question
+  mark, a menu, the search's list, a dialog, the settings menu, the feed. A menu closed so gives the focus back to
+  the control that opened it.
+- **The review list**: `j` and `k`, the next and the previous row; `Enter`, open the review marked; `/`, the text
+  filter.
+- **A review**:
+  - `n` and `p`: the next and the previous change, on the Files changed tab.
+  - `j` and `k`: the next and the previous thread that is not resolved, drafted threads included, on the Overview
+    and Files changed tabs.
+  - `Esc`: close a dialog, a menu or the task panel.
+  - Ctrl or Cmd with `Enter`: submit the comment being typed.
+  - `Shift` with `Enter` in the text of a comment being written: run the runnable block the caret is in; elsewhere
+    in the text it makes a line break, as it always did. See [Running a block in the
+    page](#running-a-block-in-the-page).
+- **Issues**: `j` and `k`, the next and the previous row; `Enter`, open the issue marked; `/`, the search field;
+  `n`, New issue.
+- **The inbox**: `j` and `k`, or the arrows down and up, the next and the previous issue; `a`, accept; `c`, cancel;
+  `l`, add a label; `L`, with Shift, take one of its labels away; `p`, add it to a project; `m`, add it to an issue,
+  as a child; `o`, open the issue; `u`, undo the last triage; `/`, the filter field, which Enter or Escape leaves;
+  `n`, report an issue.
+- **Projects**: `j` and `k`, the next and the previous row; `Enter`, open the project marked; `p`, pin it or take
+  its pin away; `/`, the search field; `n`, New project.
+- **A project**: `1`, `2` and `3`, the tabs Board, Brief and Reviews; on the board `j` and `k`, the next and the
+  previous row or card; `Enter`, open the issue marked; `s`, its state menu; `a`, accept it when it is proposed; Left
+  and Right, fold and unfold its children, Left on a child going to its parent; `n`, Add issue; `v`, the other
+  layout.
+- An issue, Products, a product and Problems have no keys of their own.
+
 ## The command
 
 Run `coduck` in a worktree of the repo. A command that works on a review takes the open review of the branch
@@ -579,7 +956,8 @@ coduck -n docs-session wait -s <version>
 
 Whatever the name, a command writes on the author's side and the page on the reviewer's; the one exception is a
 message that a command posts for the reviewer with `-w`, which is on the reviewer's side. The review records the
-side of every write: what is new for the reviewer, the ready signal and the Agent label on messages read that side.
+side of every write: what is new for the reviewer, the ready signal and the icon of a message, the robot or the
+reviewer's initial, read that side.
 Two sessions under two names can work on one review, and each one's writes, notes left out, are news for the other.
 
 ### Opening and describing
@@ -587,8 +965,8 @@ Two sessions under two names can work on one review, and each one's writes, note
 - `coduck open [-b BASE] [-p PROJECT] FILE` opens a review of the current branch with FILE as its description,
   and adds the repo to the server's list. The title is the first line of the description that is not empty,
   without its leading `#` marks; a description without one is refused. Keep the title to a few words that name the
-  change, at most 60 characters: a longer one is not refused, but the page cuts it in its top bar. Without `-b` the
-  base is the branch that origin's `HEAD` names, else `main`, else `master`. BASE is a local branch
+  change, at most 60 characters: a longer one is not refused, but the page cuts it in the review bar. Without `-b`
+  the base is the branch that origin's `HEAD` names, else `main`, else `master`. BASE is a local branch
   (`-b feature-x`) or a remote tracking branch (`-b origin/main`). A branch with an open review, a branch with no
   commits, the base itself and a detached `HEAD` are refused.
 - `coduck describe [-r [REPO/]N] FILE` replaces the description, and with it the title. The reviewer can edit
@@ -962,7 +1340,9 @@ Besides reviews, CoDuck keeps products, projects and issues: the software there 
 things to do or decide about it. Each is a Markdown file with a header of fields, in a git repository of CoDuck's
 own, the state repository, which any program can read and write by the format below. The commands
 `coduck products`, `coduck projects` and `coduck issues` keep them, `coduck problems` lists what does not fit, and
-the server answers for them in [the HTTP API](#the-http-api). The page does not show them yet.
+the server answers for them in [the HTTP API](#the-http-api). The page shows them and changes them, one change at a
+time: see [Issues](#issues), [the inbox](#the-inbox), [Projects](#projects), [Products](#products) and
+[Problems](#problems).
 
 - A **product** is a piece of software that projects and issues are about, such as CoDuck. It has a title and a
   text, and it may have an origin, the URL of the repository that holds its code, and labels it offers.
@@ -1251,9 +1631,10 @@ list that keeps no order, and `-d` on another field than the origin or beside a 
 
 **`coduck problems [-j]`** prints every problem, one per line, and exits 1 when there is one; with none it prints
 `no problems in 2 products, 18 projects and 451 issues` and exits 0. It writes nothing. With `-j` it prints
-`{"version", "problems"}`, each problem `{"path", "line", "words", "group", "kind", "name"}`, and exits as without.
-`group` says what kind of problem it is, so that a reader can group problems without reading their words; it is one
-of these:
+`{"version", "problems"}`, each problem `{"path", "line", "words", "group", "kind", "name"}`, with `field`, the field
+the problem is about, and `ref`, a name as the file writes it that leads nowhere or stands twice, where they apply,
+and exits as without. `group` says what kind of problem it is, so that a reader can group problems without reading
+their words; it is one of these:
 
 - `unreadable`: the file is no text, or no plain file but a link or a submodule;
 - `header`: the header cannot be read, or a file of an issue or a project has none;
@@ -1653,9 +2034,17 @@ no server of the older version writes into a review of the new format.
 - **In the state repository**, `state.git` in the state folder: products, projects and issues, one Markdown file
   each on `main`; see [Products, projects and issues](#products-projects-and-issues).
 - **On the server's disk**, under `~/.local/state/coduck/`, or `$XDG_STATE_HOME/coduck/` when that is set: the
-  list of registered repos (`repos`), the reviewer's drafts (`drafts/`), the key that running code needs (`key`),
-  and the folders of runs (`runs/`), each server's in a folder of its own with its lock beside it, which hold a
-  run's folder while it goes.
+  list of registered repos (`repos`), the reviewer's drafts (`drafts/`), the reviewer's pinned projects
+  (`pins.json`), the key that running code needs (`key`), and the folders of runs (`runs/`), each server's in a
+  folder of its own with its lock beside it, which hold a run's folder while it goes.
+- **The pins** are the reviewer's alone and outside git: `pins.json` holds `{"format": 1, "projects": [...]}`, the
+  names of the pinned projects in the order they were pinned, readable by its user alone. The server replaces the
+  file at once, under a lock on `pins.lock` beside it, so that a reader finds the old pins or the new ones and two
+  pins at once both land. A name that is no project stays in the file until it is unpinned. A pins file this version
+  cannot read, as one in another format, one with a slip from a hand edit, a folder in its place or a file its user
+  may not read, is left as it is and stops nothing but the pins: the page shows every project and says why, with the
+  file's path, where the pinned projects would be, and pinning refuses until the file is mended or moved away. The
+  backup script does not take it.
 - **In the browser**: the comment mode, what the browser last showed of each review, the key, once the page asked
   for it, and for each review the authors whose code you said may run. The outputs of a run that are yours alone
   live in the page's memory and are gone when you reload it.
@@ -1786,8 +2175,9 @@ names no web user, 409.
 - `GET /api/problems` answers `{"version", "problems"}`, each problem `{"path", "line", "words", "group", "kind",
   "name"}` in the order of `coduck problems`: `line` is null where there is none, `group` is the kind of problem, as
   under [The commands of the state repository](#the-commands-of-the-state-repository), and `kind` and `name` are
-  those of the thing it belongs to, null for a problem of the repository. The views list a thing's problems in the
-  same form.
+  those of the thing it belongs to, null for a problem of the repository. A problem about one field also holds
+  `field`, the field, and one about a name that leads nowhere or stands twice `ref`, the name as written. The views
+  list a thing's problems in the same form.
 - `GET /api/products`, `/api/projects` and `/api/issues` answer `{"version", "products"}`, `projects` or `issues`:
   the rows of every thing of the kind, open, closed and unreadable, in the order of the command's list.
 - `GET /api/products/NAME`, `/api/projects/NAME` and `/api/issues/NAME` answer `{"version", "product"}`, `project`
@@ -1798,34 +2188,82 @@ names no web user, 409.
   "name"}`, for an issue with its `state`. The title, and a project's product, are needed; the others may be left
   out. An issue takes the states and the product as `coduck issues new` does.
 - `PUT /api/KIND/NAME/FIELD` with `{"value"}` sets the `title` or the `text`, the `origin` of a product, null taking
-  it away, and the `state` or the `product` of a project or an issue, and answers `{"version", "value"}`.
+  it away, and the `state` or the `product` of a project or an issue, and answers `{"version", "value"}`. A change of
+  the `title`, the `text` or the `state` may also carry `"over"`, the value it was made over, as the view of the
+  thing gave it; the server compares it with what the thing holds in the same write, and when the thing holds
+  another value by then it writes nothing and answers 409, as "issue NAME has another text since it was opened",
+  with `value`, the value it holds. A change to the value the thing holds already writes nothing, whatever `over`
+  says, and a change without `over`, as the commands make, is made over whatever is there. An `over` that is no
+  text, or one on another field, answers 400.
 - `POST /api/KIND/NAME/FIELD` changes a list, the `labels` of any kind, the `issues` of a project and the
   `children`, `blocked-by` and `pull-requests` of an issue, with `{"add": [ITEM, ...]}`, `{"remove": [ITEM, ...]}`
   or `{"move": ITEM}`; `"before": ITEM` places what `add` or `move` gives before an item of `issues` or `children`,
   and `move` is for those two alone. It answers `{"version", "items"}`, the whole list.
 
+The page reads these besides, and keeps the pins with the last three:
+
+- `GET /api/state/watch` answers `{"version", "comments", "pins"}`: the commit `main` points at, sixteen hex digits
+  that change with the refs under `refs/coduck/comments/` of the state repository, which this version writes none
+  of, and sixteen that change with the bytes of the pins file, each null while there is none; for a pins file that
+  cannot be read at all, as a folder in its place, they are `0000000000000000`. Every page asks it every three
+  seconds while it is in view, to know when to read again.
+- `GET /api/feed` answers `{"version", "inbox", "problems", "newest", "pins", "pinsProblem"}`: how many issues the
+  inbox holds, how many problems there are, the rows of the five newest issues of the inbox, the newest made first
+  and then by name, for each pinned name `{"name", "project"}`, with the project's row, or null for a name that is no
+  project, and `pinsProblem`, null, or the words of the refusal below when the pins file cannot be read, with
+  `pins` empty then.
+- `GET /api/search?q=WORDS` answers `{"version", "issues", "projects", "products"}`, the rows of the things whose
+  name and title, joined by a space, hold every word of WORDS, ignoring case: at most six issues and four projects,
+  the open ones first, then the newest made first, then by name, and at most three products, by name. A thing that
+  cannot be read is left out. The query is one `q` and nothing else, of at most 200 characters, more than space and
+  without NUL; any other query answers 400.
+- `GET /api/names/KIND/TEXT`, KIND being `products`, `projects` or `issues`, answers `{"name"}`, the full name that
+  TEXT names as the command reads a name (see [The commands of the state
+  repository](#the-commands-of-the-state-repository)), the one route that takes a short form. Where nothing fits it
+  answers 404 with the command's words, and with `hint`, the one name the text may mean, where there is one; where
+  an id or words fit several, 409 with `names`, the names that fit.
+- `GET /api/loops` answers `{"version", "loops", "more"}`: each loop of `children` and then of `blocked-by` among the
+  issues CoDuck can read, once, as `{"field", "names"}`, the names along the field starting at the least of them;
+  at most 100 loops, and `more` true when there are others.
+- `GET /api/pins` answers `{"pins"}`, the names pinned, in the order they were pinned.
+- `PUT /api/pins/NAME` with `{}` pins the project NAME at the end, unless it is pinned already, and answers
+  `{"pins"}`; a name that is no project answers 404, and a body other than `{}` 400.
+- `DELETE /api/pins/NAME` takes NAME out of the pins and answers `{"pins"}`; a name that is not pinned answers 404.
+
+A pins file this version cannot read, whatever keeps it from being read, answers 409 on the three routes of pins,
+in the words "the pins file PATH holds what this version cannot read; move it away"; the feed and the watch answer
+all the same, as above. A pin writes nothing in git and changes no version.
+
 A change to what a thing holds already writes nothing and answers the version that is there. The rows and views:
 
-- **An issue's row** holds `name`, `path`, `title`, `product` (`{"name", "title"}`, or null where it names none),
-  `state`, `open`, `blocked`, `labels`, `childCount`, `partOf` (`{"projects", "issues"}`, the names of the holders
-  that name it), `created` and `changed` (each `{"at", "by"}`), `unreadable` and `problems`, a count. Of an issue
-  that cannot be read, `state` and `product` are null and its lists empty.
+- **An issue's row** holds `name`, `path`, `title`, `product` (`{"name", "title"}`, `title` null where the name
+  leads nowhere, or null where the issue names none), `state`, `open`, `blocked`, `blockers` (how many open issues
+  its `blocked-by` names), `labels`, `childCount`, `openChildren` (how many of its children are open), `partOf`
+  (`{"projects", "issues"}`, the names of the holders that name it), `created` and `changed` (each `{"at", "by",
+  "role"}`, `role` the side the commit recorded, `agent` or `reviewer`, or null for a commit that records none, as
+  one made by hand), `unreadable` and `problems`, a count. Of an issue that cannot be read, `state` and `product` are
+  null, its lists empty and its counts 0.
 - **Its view** adds `fields` (each `{"key", "line"}` with `value` or `items`, every field as written), `text`, `raw`
   (the file), `board` (the rows of its children), `blockedBy` (each `{"name", "title", "state", "open", "missing",
   "unreadable"}`), `blocks` (names), `pullRequests`, `reviews` (each `{"name", "here"}`, `here` false), `partOf`
   with `{"name", "title", "state"}` for each holder, `problems` (the list) and `offered`, the labels its product
   offers.
 - **A project's row** holds `name`, `path`, `title`, `product`, `state`, `labels`, `counts` (how many distinct
-  issues of its board are in each of the seven states, `unreadable` and `missing`), `issueCount`, `created`,
-  `changed`, `active` (the newest change of the project or of an issue on its board), `unreadable` and `problems`.
-  **Its view** adds `fields`, `text` (the brief), `raw`, `board` (null for one that cannot be read), `reviews`,
-  `problems` and `offered`.
+  issues of its board are in each of the seven states, `unreadable` and `missing`), `issueCount`, `blocked` (how
+  many distinct open issues of its board are blocked), `created`, `changed`, `active` (the newest change of the
+  project or of an issue on its board), `unreadable` and `problems`. **Its view** adds `fields`, `text` (the brief),
+  `raw`, `board` (null for one that cannot be read), `reviews`, `reviewsThrough` (each `{"name", "issues"}`: a
+  review that issues of its board name, children included, with those issues, in the order of the board, leaving
+  out the reviews the project names itself), `problems` and `offered`.
 - **A row of a board** holds `name`, `title`, `state`, `open`, `blocked`, `labels`, `product`, `missing`,
   `unreadable`, `loop`, `repeat` and `children`, its own rows; one that is missing, unreadable, a loop or a repeat
   has none.
 - **A product's row** holds `name`, `path`, `title`, `origin`, `labels`, `issues` and `projects` (each
   `{"open", "closed"}`), `created`, `changed`, `unreadable` and `problems`. **Its view** adds `fields`, `text`,
   `raw`, `labelsInUse` (each `{"label", "issues", "projects", "offered"}`) and `problems`.
+
+Every `product` of a row or a view has the form of an issue's, and every `created`, `changed` and `active` is
+`{"at", "by", "role"}`, as on an issue's row.
 
 ## Backup and archive
 
@@ -1848,7 +2286,8 @@ forward.
 Neither runs by itself: a scheduled script calls them. [deploy/install.md](deploy/install.md) describes
 `deploy/backup.sh`, a script that does both for every registered repo and that a timer can run, the archive, and
 how to restore. The script also writes a git bundle of `main` of the state repository, `state/state.bundle` in the
-folder of the bundles, when there is one, since the state repository has no remote of its own.
+folder of the bundles, when there is one, since the state repository has no remote of its own. It takes nothing of
+the state folder besides: neither the reviewer's drafts nor the pins file.
 
 Never configure a fetch that writes into `refs/coduck/` in a clone that opens reviews: with pruning on, such a
 fetch deletes every review the remote lacks.

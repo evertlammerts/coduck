@@ -47,10 +47,16 @@ button {
   display: block;
 }
 
+body {
+  display: flex;
+  flex-direction: column;
+}
+
 #app {
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  flex: 1;
+  min-height: 0;
 }
 
 #chrome {
@@ -315,13 +321,8 @@ kbd {
   font-weight: 600;
 }
 
-.topbar.no-label .mode-l,
-.topbar.badge-count .nb-words {
+.topbar.no-label .mode-l {
   display: none;
-}
-
-.topbar.badge-count .new-badge {
-  padding-left: 4px;
 }
 
 .topbar.cut-names .refs {

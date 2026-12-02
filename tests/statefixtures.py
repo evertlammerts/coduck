@@ -53,9 +53,10 @@ def iso(when: int) -> str:
     return datetime.fromtimestamp(when, UTC).isoformat(timespec="seconds")
 
 
-def stamp(when: int, by: str = HAND) -> dict:
-    """When a file was made or changed, and by whom, as the server answers it."""
-    return {"at": iso(when), "by": by}
+def stamp(when: int, by: str = HAND, role: str | None = None) -> dict:
+    """When a file was made or changed, by whom and on which side, none for a commit by hand, as the server answers
+    it."""
+    return {"at": iso(when), "by": by, "role": role}
 
 
 def as_bytes(file: str | bytes) -> bytes:

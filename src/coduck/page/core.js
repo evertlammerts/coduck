@@ -154,9 +154,13 @@ function codeFenceHtml(content, lang) {
   return escapeHtml(content);
 }
 
+// href gives a review's file its address; things gives a file of the state repository the address of its page, or
+// null for a path that is no product, project or issue, and serves the texts rendered with env.things.
 let fileHref = () => "";
-function linkFiles(href) {
+let thingHref = () => null;
+function linkFiles(href, things) {
   fileHref = href;
+  if (things) thingHref = things;
 }
 
 const SCHEME = /^(?:[a-z][a-z\d+.-]*:|\/\/)/i;
@@ -386,12 +390,22 @@ function links(state) {
       const [target, anchor] = href.split(/#(.*)/s);
       const link = target.split("?")[0];
       if (!link) {
-        t.attrSet("href", doc && !state.env.comment ? fileHref(doc, anchor, state.env.review) : `#${anchor || ""}`);
+        if (state.env.things) t.attrSet("href", anchor ? `#user-content-${anchor}` : "#");
+        else t.attrSet("href", doc && !state.env.comment ? fileHref(doc, anchor, state.env.review) : `#${anchor || ""}`);
         t.attrSet("data-anchor", decoded(anchor || ""));
         continue;
       }
       if (anchor != null) t.attrSet("data-anchor", decoded(anchor));
       const path = repoPath(doc, decoded(link));
+      if (state.env.things) {
+        const page = path == null ? null : thingHref(path, anchor);
+        if (page) t.attrSet("href", page);
+        else {
+          t.tag = "span";
+          t.attrs = [["class", "cd-nolink"], ["data-note", "not in the state repository"]];
+        }
+        continue;
+      }
       if (path == null) {
         t.tag = "span";
         t.attrs = [["class", "cd-nolink"], ["data-note", "outside the repo"]];

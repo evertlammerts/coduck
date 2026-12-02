@@ -1,0 +1,579 @@
+/* The views Projects and of one project: the pinned tiles, the rows of the list, the bar of a project's issues by
+   state, and the head, tabs, brief and reviews of one project. */
+
+/* The pinned projects: square tiles at the top, as a browser shows its pinned sites. */
+
+.projects-pinned {
+  margin: 18px 0 4px;
+}
+
+.projects-sec-h {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.projects-sec-h .muted {
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.projects-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.projects-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 136px;
+  min-height: 112px;
+  padding: 12px 12px 10px;
+  border: 1px solid #dfe3e8;
+  border-radius: 14px;
+  background: #fbfcfd;
+  cursor: pointer;
+}
+
+.projects-tile:hover {
+  border-color: #b6d4f8;
+  background: #f8fbff;
+}
+
+.projects-tile.closed {
+  background: #fbfafe;
+}
+
+.projects-tile.missing {
+  border-style: dashed;
+  border-color: #f0b6b2;
+  background: #fffafa;
+  cursor: default;
+}
+
+.projects-tile-ic {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: #f3eefe;
+  color: #8250df;
+}
+
+.projects-tile.missing .projects-tile-ic {
+  background: #ffebe9;
+  color: #cf222e;
+}
+
+.projects-tile-ic .ic {
+  width: 17px;
+  height: 17px;
+}
+
+.projects-tile-t,
+a.projects-tile-t {
+  display: -webkit-box;
+  overflow: hidden;
+  color: #1f2328;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+a.projects-tile-t:hover {
+  color: #0969da;
+  text-decoration: none;
+}
+
+.projects-tile-t code {
+  font-size: 11.5px;
+  font-weight: 400;
+}
+
+.projects-tile-m {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+  color: #8a94a3;
+  font-size: 11.5px;
+}
+
+.projects-tile-m.ck-bad,
+.projects-tile-m .ck-bad {
+  color: #a40e26;
+  font-weight: 600;
+}
+
+.projects-tile-b {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: #a40e26;
+  font-weight: 600;
+}
+
+.projects-tile .projects-pin {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
+
+.projects-nopin {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: #8a94a3;
+  font-size: 13px;
+}
+
+/* A pin on a project: pinned projects stand at the top of Projects and in the feed. */
+
+.projects-pin {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: none;
+  color: #8a94a3;
+  cursor: pointer;
+}
+
+.projects-pin:hover {
+  background: #eef1f4;
+  color: #1f2328;
+}
+
+.projects-pin.on {
+  color: #8250df;
+}
+
+.projects-pin.btn {
+  display: inline-flex;
+  width: auto;
+  height: auto;
+  gap: 6px;
+  border-color: #d0d7de;
+  background: #f6f8fa;
+  color: #1f2328;
+}
+
+.projects-pin.btn.on {
+  border-color: #d6c4f3;
+  background: #f8f4fe;
+  color: #5a32a3;
+}
+
+.projects-top .projects-pin {
+  align-self: center;
+  margin-left: -2px;
+  opacity: 0.55;
+}
+
+.projects-row:hover .projects-pin,
+.projects-row[aria-current="true"] .projects-pin,
+.projects-top .projects-pin.on {
+  opacity: 1;
+}
+
+/* One project in the list, a row of the card divided from the next by a rule. */
+
+.projects-list {
+  margin-bottom: 32px;
+}
+
+.projects-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px 110px 150px;
+  gap: 4px 18px;
+  align-items: center;
+  padding: 10px 14px;
+  border-top: 1px solid #eef0f3;
+  background: #fff;
+  cursor: pointer;
+}
+
+.ck-lbar + .projects-row {
+  border-top: 0;
+}
+
+.projects-row:hover {
+  background: #f8fafc;
+}
+
+.projects-row[aria-current="true"] {
+  box-shadow: inset 3px 0 0 #0969da;
+}
+
+.projects-list > .projects-row:last-child {
+  border-radius: 0 0 10px 10px;
+}
+
+.projects-row.closed {
+  background: #fbfafe;
+}
+
+.projects-row.closed .projects-t {
+  color: #59636e;
+}
+
+.projects-row.problem {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  background: #fffafa;
+}
+
+.projects-main {
+  min-width: 0;
+}
+
+.projects-top {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+a.projects-t {
+  overflow: hidden;
+  color: #1f2328;
+  font-size: 14.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+a.projects-t:hover {
+  color: #0969da;
+  text-decoration: underline;
+}
+
+.projects-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 5px;
+  font-size: 12.5px;
+}
+
+.projects-marks {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  font-size: 12.5px;
+}
+
+.projects-none {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #8a94a3;
+  white-space: nowrap;
+}
+
+.projects-none .ic {
+  color: #c4cbd3;
+}
+
+.projects-when {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  color: #6a737d;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.projects-by {
+  overflow: hidden;
+  color: #8a94a3;
+  font-size: 12px;
+  text-overflow: ellipsis;
+}
+
+.projects-by .ck-person b {
+  font-weight: 500;
+}
+
+.projects-span {
+  color: #a40e26;
+  font-size: 12.5px;
+}
+
+.projects-bad-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  color: #a40e26;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.projects-bad-h .muted {
+  font-weight: 400;
+}
+
+.projects-bad .projects-row:last-child {
+  border-radius: 0 0 10px 10px;
+}
+
+.projects-brief {
+  height: auto;
+  padding: 8px 10px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.projects-fhint {
+  margin-top: -8px;
+  margin-bottom: 14px;
+}
+
+/* The bar of a project's issues by state, with counts. */
+
+.projects-prog {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.projects-prog.wide {
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+}
+
+.projects-bar {
+  display: flex;
+  gap: 2px;
+  width: 100%;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #eef1f4;
+}
+
+.projects-prog.wide .projects-bar {
+  flex: none;
+  width: 300px;
+  height: 10px;
+}
+
+.projects-bar.empty {
+  background: repeating-linear-gradient(135deg, #eef1f4 0 6px, #f6f8fa 6px 12px);
+}
+
+.projects-seg {
+  flex-basis: 0;
+  min-width: 4px;
+}
+
+.projects-seg.s-done {
+  background: #1f883d;
+}
+
+.projects-seg.s-prog {
+  background: #0969da;
+}
+
+.projects-seg.s-paused {
+  background: #d4a72c;
+}
+
+.projects-seg.s-todo {
+  background: #8a94a3;
+}
+
+.projects-seg.s-proposed {
+  background: #c8b3f0;
+  background-image: repeating-linear-gradient(135deg, #c8b3f0 0 4px, #ddd0f7 4px 8px);
+}
+
+.projects-seg.s-inbox {
+  background: #f0b45a;
+}
+
+.projects-seg.s-cancel {
+  background: #d8dee4;
+}
+
+.projects-counts {
+  color: #46525f;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.projects-row .projects-counts {
+  line-height: 1.5;
+  white-space: normal;
+}
+
+.projects-c,
+.projects-lead {
+  white-space: nowrap;
+}
+
+.projects-counts b {
+  color: #1f2328;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.projects-lead {
+  margin-right: 5px;
+  color: #6a737d;
+}
+
+.projects-sub {
+  color: #6a737d;
+}
+
+.projects-dot {
+  margin: 0 2px;
+  color: #b5bdc6;
+}
+
+/* One project: its head, the notice of a closed one, its tabs. */
+
+.project-prog {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  margin: 12px 0 0;
+  font-size: 13px;
+}
+
+.project-prog .projects-counts {
+  font-size: 13px;
+}
+
+a.project-link:not(.blocked) {
+  color: #0969da;
+}
+
+.project-closed {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0 0;
+  padding: 10px 14px;
+  border: 1px solid #d6c4f3;
+  border-radius: 10px;
+  background: #faf7ff;
+  color: #4b2a88;
+  font-size: 13.5px;
+}
+
+.project-closed > span {
+  flex: 1;
+}
+
+.project-closed .ic {
+  color: #8250df;
+}
+
+.project-isclosed .ck-thead h1 {
+  color: #59636e;
+}
+
+.project-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 18px 0 0;
+  border-bottom: 1px solid #e3e7ec;
+}
+
+.project-tabs .tab .ic {
+  color: #8a94a3;
+}
+
+.project-tabs .tab .cnt {
+  margin-left: 2px;
+}
+
+.project-body {
+  padding: 16px 0 48px;
+}
+
+.project-hint {
+  margin: 8px 0 12px;
+  color: #6a737d;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+/* The brief. */
+
+.project-brief .ck-card-head .ic {
+  color: #8a94a3;
+}
+
+.project-path {
+  color: #46525f;
+  font-size: 12.5px;
+  font-weight: 400;
+}
+
+.project-md > .cd-md > :first-child {
+  margin-top: 0;
+}
+
+.project-md > .cd-md > :last-child {
+  margin-bottom: 0;
+}
+
+/* The reviews, each a name that is not in this copy. */
+
+.project-sec + .project-sec {
+  margin-top: 28px;
+}
+
+.project-sec-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.project-sec-h .muted {
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.project-stand {
+  flex-wrap: wrap;
+}
+
+.project-stand + .project-stand {
+  margin-top: 6px;
+}
+
+.project-stand .ck-ref {
+  flex: none;
+}
+
+.project-by {
+  color: #6a737d;
+}

@@ -1,0 +1,823 @@
+"""The server side of the page for products, projects and issues where the oracle tests do not reach it: the lock of
+the pins file with two writers at once, a pins file edited by hand and one this version cannot read, the schema of
+the pins file and that the package ships it, the memo of the catalog, the order and the caps of the search, the
+loops, the blocked issues a project row counts, the newest of the inbox, what the watch digests, a save of a title or
+a text over the value it was opened with, and the list routes, which read no query."""
+
+from __future__ import annotations
+
+import fcntl
+import hashlib
+import json
+import os
+import shutil
+import stat
+import subprocess
+import threading
+import time
+import zipfile
+from pathlib import Path
+
+import pytest
+from jsonschema import Draft202012Validator
+
+import gitfixtures as g
+import statecases as cases
+import statefixtures as sf
+from coduck import git as coduck_git
+from coduck import issues, pins, review
+
+F = cases.F
+ROOT = Path(__file__).resolve().parents[1]
+SCHEMA = ROOT / "src" / "coduck" / "stored" / "pins" / "1" / "pins.schema.json"
+DOUBLE = "-" * 2
+PRODUCTS = sf.PRODUCTS
+# Long enough for a writer that waits on the lock to show it waits, short enough to keep the test quick.
+PAUSE = 0.3
+LIMIT = 20
+
+
+def pins_file(isolated) -> Path:
+    return isolated.state / "coduck" / "pins.json"
+
+
+def unreadable(isolated) -> str:
+    return f"the pins file {pins_file(isolated)} holds what this version cannot read; move it away"
+
+
+def digest16(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()[:16]
+
+
+def started(*calls) -> list[threading.Thread]:
+    threads = [threading.Thread(target=call, daemon=True) for call in calls]
+    for thread in threads:
+        thread.start()
+    return threads
+
+
+def ended(threads: list[threading.Thread]) -> bool:
+    """Whether every thread ended within the time limit."""
+    deadline = time.monotonic() + LIMIT
+    for thread in threads:
+        thread.join(max(0, deadline - time.monotonic()))
+    return not any(thread.is_alive() for thread in threads)
+
+
+# Pins files a hand may leave that this version cannot read, by what is wrong with them.
+UNREADABLE_PINS = {
+    "no JSON": b'{"format": 1, "projects": ["1-p"]',
+    "a comma too many": b'{"format": 1, "projects": ["1-p",]}',
+    "no UTF-8": b'{"format": 1, "projects": ["\xff"]}',
+    "another format": b'{"format": 2, "projects": ["1-p"]}',
+    "a format of true": b'{"format": true, "projects": ["1-p"]}',
+    "a format as text": b'{"format": "1", "projects": ["1-p"]}',
+    "a format of 1.5": b'{"format": 1.5, "projects": ["1-p"]}',
+    "no format": b'{"projects": ["1-p"]}',
+    "no projects": b'{"format": 1}',
+    "projects as text": b'{"format": 1, "projects": "1-p"}',
+    "a name that is no text": b'{"format": 1, "projects": [1]}',
+    "an empty name": b'{"format": 1, "projects": [""]}',
+    "a name twice": b'{"format": 1, "projects": ["1-p", "1-p"]}',
+    "a field it does not know": b'{"format": 1, "projects": ["1-p"], "owner": "Eva"}',
+    "a list": b'[{"format": 1, "projects": ["1-p"]}]',
+}
+NO_JSON = {"no JSON", "a comma too many", "no UTF-8"}
+
+
+def test_a_second_writer_of_the_pins_waits_for_the_lock(isolated):
+    folder = isolated.state / "coduck"
+    folder.mkdir(parents=True)
+    held = os.open(folder / "pins.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    fcntl.flock(held, fcntl.LOCK_EX)
+    answers = []
+
+    try:
+        writer = started(lambda: answers.append(pins.pin("1-p")))
+        time.sleep(PAUSE)
+        waited = writer[0].is_alive() and not pins_file(isolated).exists()
+    finally:
+        os.close(held)
+
+    assert waited
+    assert ended(writer)
+    assert answers == [["1-p"]]
+    assert pins.read() == ["1-p"]
+
+
+def test_two_writers_at_once_lose_no_pin(isolated, monkeypatch):
+    pins.pin("1-p")
+    reading = pins.read
+
+    def slow() -> list[str]:
+        found = reading()
+        time.sleep(PAUSE)
+        return found
+
+    monkeypatch.setattr(pins, "read", slow)
+    writers = started(lambda: pins.pin("2-q"), lambda: pins.pin("3-r"), lambda: pins.unpin("1-p"))
+    finished = ended(writers)
+    monkeypatch.setattr(pins, "read", reading)
+
+    assert finished
+    assert sorted(pins.read()) == ["2-q", "3-r"]
+
+
+def test_a_pins_file_edited_by_hand_is_read_as_written_and_rewritten_only_by_a_change(server, isolated):
+    sf.seed(isolated, PRODUCTS | {"projects/1-p.md": sf.project("P"), "projects/2-q.md": sf.project("Q"), "projects/3-r.md": sf.project("R")})
+    path = pins_file(isolated)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    by_hand = b'{\n    "projects": [ "2-q", "9-gone", "1-p" ],\n    "format": 1\n}\n'
+    path.write_bytes(by_hand)
+
+    read = server.get("/api/pins").expect_ok().json
+    feed = server.get("/api/feed").expect_ok().json
+    again = server.put("/api/pins/1-p", {}).expect_ok().json
+    untouched = path.read_bytes()
+    added = server.put("/api/pins/3-r", {}).expect_ok().json
+    dropped = server.delete("/api/pins/9-gone").expect_ok().json
+    written = json.loads(path.read_bytes())
+
+    assert read == {"pins": ["2-q", "9-gone", "1-p"]}
+    assert [(pin["name"], None if pin["project"] is None else pin["project"]["title"]) for pin in feed["pins"]] == [("2-q", "Q"), ("9-gone", None), ("1-p", "P")]
+    assert (again, untouched) == ({"pins": ["2-q", "9-gone", "1-p"]}, by_hand)
+    assert added == {"pins": ["2-q", "9-gone", "1-p", "3-r"]}
+    assert dropped == {"pins": ["2-q", "1-p", "3-r"]}
+    assert written == {"format": 1, "projects": ["2-q", "1-p", "3-r"]}
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+def test_a_pins_file_this_version_cannot_read_is_refused_by_the_pins_alone_and_left_as_it_is(server, isolated):
+    sf.seed(isolated, PRODUCTS | {"projects/1-p.md": sf.project("P"), "issues/1-a.md": sf.issue("A")})
+    path = pins_file(isolated)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    refused = (409, {"error": unreadable(isolated)})
+    fine = server.get("/api/feed").expect_ok().json
+    told = (200, fine | {"pinsProblem": unreadable(isolated)})
+
+    def asked() -> tuple:
+        pinned = [(answer.status, answer.json) for answer in (server.get("/api/pins"), server.put("/api/pins/1-p", {}), server.delete("/api/pins/1-p"))]
+        feed, watch = server.get("/api/feed"), server.get("/api/state/watch")
+        return pinned, (feed.status, feed.json), (watch.status, (watch.json or {}).get("pins"))
+
+    found = {}
+    for case, data in UNREADABLE_PINS.items():
+        path.write_bytes(data)
+        found[case] = (asked(), path.read_bytes() == data)
+    path.chmod(0)
+    try:
+        locked = asked()
+    finally:
+        path.chmod(0o600)
+    path.unlink()
+    path.mkdir()
+    folder = asked()
+
+    assert (fine["inbox"], [row["name"] for row in fine["newest"]], fine["pins"], fine["pinsProblem"]) == (1, ["1-a"], [], None)
+    assert {case: (pinned, feed, kept) for case, ((pinned, feed, _), kept) in found.items()} == dict.fromkeys(UNREADABLE_PINS, ([refused] * 3, told, True))
+    assert [watch for (_, _, watch), _ in found.values()] == [(200, digest16(data)) for data in UNREADABLE_PINS.values()]
+    assert locked == folder == ([refused] * 3, told, (200, "0" * 16))
+
+
+def test_the_pins_schema_is_valid_shipped_and_holds_what_coduck_writes_and_reads(isolated, tmp_path):
+    schema = json.loads(SCHEMA.read_text())
+    Draft202012Validator.check_schema(schema)
+    validator = Draft202012Validator(schema)
+    pins.pin("1-p")
+    pins.pin("2-q")
+    pins.unpin("1-p")
+    pins.pin("1-p")
+    written = json.loads(pins_file(isolated).read_bytes())
+    invalid = {case for case, data in UNREADABLE_PINS.items() if case not in NO_JSON and list(validator.iter_errors(json.loads(data)))}
+    uv = shutil.which("uv")
+    assert uv, "the check builds the package with uv"
+    source = tmp_path / "source"
+    shutil.copytree(ROOT / "src", source / "src", ignore=shutil.ignore_patterns("__pycache__"))
+    for named_by_the_metadata in ("LICENSE", "README.md", "pyproject.toml"):
+        shutil.copy(ROOT / named_by_the_metadata, source / named_by_the_metadata)
+    env = {name: value for name, value in os.environ.items() if name != "PYTHONPATH"}
+
+    built = subprocess.run([uv, "build", "-q", f"{DOUBLE}wheel", f"{DOUBLE}offline", "-o", str(tmp_path / "dist"), str(source)], env=env, capture_output=True, text=True, timeout=30, check=False)
+
+    assert schema["$schema"] == "https://json-schema.org/draft/2020-12/schema"
+    assert written == {"format": 1, "projects": ["2-q", "1-p"]}
+    assert list(validator.iter_errors(written)) == []
+    assert invalid == set(UNREADABLE_PINS) - NO_JSON
+    assert (pins.names_in(b'{"format": 1.0, "projects": []}'), list(validator.iter_errors({"format": 1.0, "projects": []}))) == ([], [])
+    assert built.returncode == 0, built.stderr
+    (wheel,) = (tmp_path / "dist").glob("*.whl")
+    with zipfile.ZipFile(wheel) as package:
+        assert package.read("coduck/stored/pins/1/pins.schema.json") == SCHEMA.read_bytes()
+
+
+def test_the_catalog_is_read_once_per_version_and_anew_after_a_commit(isolated, monkeypatch):
+    sf.seed(isolated, PRODUCTS | {"issues/1-a.md": sf.issue("A")})
+    path = sf.state_path(isolated)
+    seeded = sf.main(path)
+    reads = []
+    reading = issues.catalog
+
+    def counted(snapshot, stamps=True):
+        reads.append((snapshot.commit, stamps))
+        return reading(snapshot, stamps)
+
+    monkeypatch.setattr(issues, "catalog", counted)
+
+    first, second, third = issues.current(), issues.current(), issues.current()
+    moved = sf.hand_commit(path, {"issues/2-b.md": sf.issue("B")})
+    after, last = issues.current(), issues.current()
+
+    assert reads == [(seeded, True), (moved, True)]
+    assert first is second is third
+    assert after is last
+    assert (first.version, sorted(first.things["issue"])) == (seeded, ["1-a"])
+    assert (after.version, sorted(after.things["issue"])) == (moved, ["1-a", "2-b"])
+    assert after.stamps["issues/2-b.md"][0].at == sf.iso(sf.T1)
+
+
+def test_readers_at_once_read_the_catalog_once(isolated, monkeypatch):
+    sf.seed(isolated, PRODUCTS | {"issues/1-a.md": sf.issue("A")})
+    reads = []
+    reading = issues.catalog
+
+    def slow(snapshot, stamps=True):
+        reads.append(snapshot.commit)
+        time.sleep(PAUSE)
+        return reading(snapshot, stamps)
+
+    monkeypatch.setattr(issues, "catalog", slow)
+    got = []
+    readers = started(*[lambda: got.append(issues.current())] * 4)
+
+    assert ended(readers)
+    assert reads == [sf.main(sf.state_path(isolated))]
+    assert len(got) == 4 and all(cat is got[0] for cat in got)
+
+
+def searched(found: dict) -> dict:
+    return {kind: [row["name"] for row in found[kind]] for kind in ("issues", "projects", "products")}
+
+
+def test_search_puts_open_first_then_the_newest_and_caps_each_kind(isolated):
+    sf.seed(
+        isolated,
+        {
+            "products/1-coduck.md": sf.product("CoDuck"),
+            "products/2-coducks-page.md": sf.product("CoDuck's page"),
+            "products/3-duck-pond.md": sf.product("Duck pond"),
+            "products/4-ducklings.md": sf.product("Ducklings"),
+            "products/5-geese.md": sf.product("Geese"),
+            "products/6-bad-duck.md": f"{F}\norigin: [a, b]\n{F}\n# Bad duck\n",
+            "projects/1-duck-board.md": sf.project("Duck board"),
+            "projects/5-duck-yard.md": sf.project("Duck yard"),
+            "projects/6-duck-bad.md": sf.project("Duck bad", state=None),
+            "issues/1-duck-a.md": sf.issue("Duck a", state="todo"),
+            "issues/2-duck-b.md": sf.issue("Duck b", state="complete"),
+            "issues/3-duck-c.md": sf.issue("Duck c"),
+            "issues/i1-duck-bad.md": sf.issue("Duck bad", state=None),
+        },
+    )
+    path = sf.state_path(isolated)
+    sf.hand_commit(
+        path,
+        {
+            "projects/3-duck-run.md": sf.project("Duck run"),
+            "issues/4-duck-d.md": sf.issue("Duck d", state="cancelled"),
+            "issues/5-duck-e.md": sf.issue("Duck e", state="in progress"),
+            "issues/6-duck-f.md": sf.issue("Duck f", state="paused"),
+        },
+        when=sf.T1,
+    )
+    sf.hand_commit(
+        path,
+        {
+            "projects/2-duck-pen.md": sf.project("Duck pen", state="closed"),
+            "projects/4-duck-pond.md": sf.project("Duck pond"),
+            "issues/7-duck-g.md": sf.issue("Duck g", state="proposed"),
+            "issues/8-duck-h.md": sf.issue("Duck h", state="complete"),
+        },
+        when=sf.T2,
+    )
+    cat = issues.current()
+
+    found = {query: issues.search(cat, query) for query in ("duck", "DUCK POND", "geese")}
+    every = searched(found["duck"])
+    rows = found["duck"]
+
+    assert every == {
+        "issues": ["7-duck-g", "5-duck-e", "6-duck-f", "1-duck-a", "3-duck-c", "8-duck-h"],
+        "projects": ["4-duck-pond", "3-duck-run", "1-duck-board", "5-duck-yard"],
+        "products": ["1-coduck", "2-coducks-page", "3-duck-pond"],
+    }
+    assert rows["version"] == sf.main(path)
+    assert rows["issues"][0] == issues.issue_row(cat, "7-duck-g")
+    assert rows["projects"][0] == issues.project_row(cat, "4-duck-pond")
+    assert rows["products"][0] == issues.product_row(cat, "1-coduck")
+    assert searched(found["DUCK POND"]) == {"issues": [], "projects": ["4-duck-pond"], "products": ["3-duck-pond"]}
+    assert searched(found["geese"]) == {"issues": [], "projects": [], "products": ["5-geese"]}
+
+
+def test_search_matches_every_casefolded_word_in_the_name_or_the_title():
+    cat = sf.catalog(
+        PRODUCTS
+        | {
+            "issues/10-enten.md": sf.issue("Die Straße der Enten"),
+            "issues/11-hund.md": sf.issue("Der Hund"),
+            "issues/i1-enten.md": sf.issue("Enten ohne Zustand", state=None),
+        }
+    )
+
+    found = {query: searched(issues.search(cat, query))["issues"] for query in ("STRASSE enten", "10-enten", "enten hund", "hund 11", "  der  ", "ß")}
+
+    assert found == {"STRASSE enten": ["10-enten"], "10-enten": ["10-enten"], "enten hund": [], "hund 11": ["11-hund"], "  der  ": ["10-enten", "11-hund"], "ß": ["10-enten"]}
+
+
+def test_a_search_takes_one_q_of_words_within_its_limit(server, isolated):
+    sf.seed(isolated, PRODUCTS | {"issues/1-duck.md": sf.issue("Duck")})
+    words = "a search takes one q of words, at most 200 characters and no NUL"
+    queries = ["", "?q=", "?q=%20%20", "?q=duck&q=duck", "?q=duck&kind=issues", "?q=duck%00", "?q=" + "d" * 201, "?Q=duck"]
+
+    refused = {query: server.get(f"/api/search{query}") for query in queries}
+    longest = server.get("/api/search?q=" + "duck+" * 40)
+
+    assert {query: (answer.status, answer.json) for query, answer in refused.items()} == dict.fromkeys(queries, (400, {"error": words}))
+    assert (longest.status, searched(longest.json)["issues"]) == (200, ["1-duck"])
+
+
+def test_loops_are_each_listed_once_from_their_least_name():
+    cat = sf.catalog(
+        PRODUCTS
+        | {
+            "issues/2-b.md": sf.issue("B", children=["10-a"]),
+            "issues/10-a.md": sf.issue("A", children=["2-b"]),
+            "issues/3-c.md": sf.issue("C", children=["3-c"]),
+            "issues/4-d.md": sf.issue("D", children=["5-e", "6-f"]),
+            "issues/5-e.md": sf.issue("E", children=["4-d"]),
+            "issues/6-f.md": sf.issue("F", children=["4-d"]),
+            "issues/7-g.md": sf.issue("G", children=["i1-bad", "99-gone"]),
+            "issues/i1-bad.md": sf.issue("Bad", state=None, children=["7-g"]),
+            "issues/11-k.md": sf.issue("K", blocked_by=["12-l"]),
+            "issues/12-l.md": sf.issue("L", blocked_by=["13-m"]),
+            "issues/13-m.md": sf.issue("M", state="complete", blocked_by=["11-k"]),
+            "issues/20-t.md": sf.issue("T", blocked_by=["22-v"]),
+            "issues/21-u.md": sf.issue("U", blocked_by=["20-t"]),
+            "issues/22-v.md": sf.issue("V", blocked_by=["21-u"]),
+            "issues/30-a.md": sf.issue("A", children=["31-b", "32-c"]),
+            "issues/31-b.md": sf.issue("B", children=["30-a", "32-c"]),
+            "issues/32-c.md": sf.issue("C", children=["30-a", "31-b"]),
+        }
+    )
+
+    found = issues.loops(cat)
+
+    assert found["more"] is False
+    assert found["loops"] == [
+        {"field": "children", "names": ["2-b", "10-a"]},
+        {"field": "children", "names": ["3-c"]},
+        {"field": "children", "names": ["4-d", "5-e"]},
+        {"field": "children", "names": ["4-d", "6-f"]},
+        {"field": "children", "names": ["30-a", "31-b"]},
+        {"field": "children", "names": ["30-a", "31-b", "32-c"]},
+        {"field": "children", "names": ["30-a", "32-c"]},
+        {"field": "children", "names": ["30-a", "32-c", "31-b"]},
+        {"field": "children", "names": ["31-b", "32-c"]},
+        {"field": "blocked-by", "names": ["11-k", "12-l", "13-m"]},
+        {"field": "blocked-by", "names": ["20-t", "22-v", "21-u"]},
+    ]
+
+
+@pytest.mark.timeout(30)
+def test_a_loop_or_a_chain_as_long_as_a_large_store_is_found_quickly():
+    size = 3000
+    cycle = {f"issues/{n}-c.md": sf.issue(f"C {n}", children=[f"{n % size + 1}-c"]) for n in range(1, size + 1)}
+    chain = {f"issues/{n}-k.md": sf.issue(f"K {n}", children=[f"{n + 1}-k"] if n < size else None) for n in range(1, size + 1)}
+    cat = sf.catalog(PRODUCTS | cycle | chain)
+
+    start = time.monotonic()
+    found = issues.loops(cat)
+    took = time.monotonic() - start
+
+    assert found == {"loops": [{"field": "children", "names": [f"{n}-c" for n in range(1, size + 1)]}], "more": False}
+    assert took < 5
+
+
+def test_loops_stop_at_the_cap_and_say_whether_there_are_more():
+    itself = {f"issues/{n}-i.md": sf.issue(f"I {n}", children=[f"{n}-i"]) for n in range(1, 101)}
+    blocked = {"issues/200-b.md": sf.issue("B", blocked_by=["200-b"])}
+
+    exactly = issues.loops(sf.catalog(PRODUCTS | itself))
+    one_more = issues.loops(sf.catalog(PRODUCTS | itself | blocked))
+
+    assert exactly == {"loops": [{"field": "children", "names": [f"{n}-i"]} for n in range(1, 101)], "more": False}
+    assert one_more == exactly | {"more": True}
+
+
+@pytest.mark.timeout(30)
+def test_a_dense_store_answers_its_first_loops_within_a_second(server, isolated):
+    names = [f"{n}-n" for n in range(1, 16)]
+    sf.seed(isolated, PRODUCTS | {f"issues/{name}.md": sf.issue(name, children=[other for other in names if other != name]) for name in names})
+
+    start = time.monotonic()
+    answer = server.get("/api/loops")
+    took = time.monotonic() - start
+    found = answer.json
+
+    assert (answer.status, set(found), found["version"], found["more"]) == (200, {"version", "loops", "more"}, sf.main(sf.state_path(isolated)), True)
+    assert len(found["loops"]) == 100
+    assert len({tuple(loop["names"]) for loop in found["loops"]}) == 100
+    assert {(loop["field"], loop["names"][0]) for loop in found["loops"]} == {("children", "1-n")}
+    assert found["loops"][0] == {"field": "children", "names": ["1-n", "2-n"]}
+    assert took < 1
+
+
+def test_a_project_row_counts_the_distinct_open_blocked_issues_of_its_board():
+    cat = sf.catalog(
+        PRODUCTS
+        | {
+            "projects/1-p.md": sf.project("P", issues=["1-a", "2-b", "4-d", "7-g", "8-h", "9-i"]),
+            "projects/2-q.md": sf.project("Q", state=None, issues=["1-a"]),
+            "projects/3-r.md": sf.project("R"),
+            "issues/1-a.md": sf.issue("A", state="todo", blocked_by=["5-e"], children=["3-c"]),
+            "issues/2-b.md": sf.issue("B", state="complete", blocked_by=["5-e"]),
+            "issues/3-c.md": sf.issue("C", blocked_by=["5-e"]),
+            "issues/4-d.md": sf.issue("D", state="todo", blocked_by=["6-f"]),
+            "issues/5-e.md": sf.issue("E", state="todo"),
+            "issues/6-f.md": sf.issue("F", state="complete"),
+            "issues/7-g.md": sf.issue("G", state="todo", children=["3-c"]),
+            "issues/8-h.md": sf.issue("H", state="todo", blocked_by=["99-gone"]),
+            "issues/9-i.md": sf.issue("I", state="todo", blocked_by=["i1-bad"]),
+            "issues/i1-bad.md": sf.issue("Bad", state=None),
+        }
+    )
+
+    found = {name: issues.project_row(cat, name)["blocked"] for name in ("1-p", "2-q", "3-r")}
+
+    assert found == {"1-p": 2, "2-q": 0, "3-r": 0}
+
+
+def test_the_feed_holds_the_five_newest_of_the_inbox_by_name_where_they_were_created_at_once(isolated):
+    sf.seed(isolated, PRODUCTS | {f"issues/{n}-old.md": sf.issue(f"Old {n}") for n in (1, 2, 10)} | {"issues/3-todo.md": sf.issue("Todo", state="todo"), "issues/i1-bad.md": sf.issue("Bad", state=None)})
+    sf.hand_commit(sf.state_path(isolated), {"issues/4-new.md": sf.issue("New"), "issues/5-new.md": sf.issue("New"), "issues/9-new.md": sf.issue("New")}, when=sf.T1)
+    sf.hand_commit(sf.state_path(isolated), {"issues/6-newest.md": sf.issue("Newest")}, when=sf.T2)
+    cat = issues.current()
+
+    found = issues.feed(cat, [])
+
+    assert (found["version"], found["inbox"], found["problems"], found["pins"]) == (cat.version, 7, 1, [])
+    assert [row["name"] for row in found["newest"]] == ["6-newest", "4-new", "5-new", "9-new", "1-old"]
+    assert found["newest"][0] == issues.issue_row(cat, "6-newest")
+
+
+def test_the_watch_digests_the_comments_refs_and_the_pins_bytes(isolated):
+    before = issues.watch()
+    sf.seed(isolated, PRODUCTS)
+    path = sf.state_path(isolated)
+    seeded = sf.head(path)
+    plain = issues.watch()
+    g.git(path, "update-ref", "refs/coduck/comments/issues/1-a", seeded)
+    commented = issues.watch()
+    g.git(path, "update-ref", "refs/coduck/other", seeded)
+    g.git(path, "update-ref", "refs/heads/mainline", seeded)
+    elsewhere = issues.watch()
+    moved = sf.hand_commit(path, {"issues/1-a.md": sf.issue("A")})
+    g.git(path, "update-ref", "refs/coduck/comments/issues/1-a", moved)
+    answered = issues.watch()
+    pins.pin("1-p")
+    pinned = issues.watch()
+    pins.unpin("1-p")
+    pins.pin("1-p")
+    again = issues.watch()
+    # The check after every test reads each ref under refs/coduck/ as a review.
+    for ref in ("refs/coduck/comments/issues/1-a", "refs/coduck/other"):
+        g.git(path, "update-ref", "-d", ref)
+
+    assert before == {"version": None, "comments": None, "pins": None}
+    assert plain == {"version": seeded, "comments": None, "pins": None}
+    assert (commented["version"], len(commented["comments"]), int(commented["comments"], 16) >= 0, commented["pins"]) == (seeded, 16, True, None)
+    assert elsewhere == commented
+    assert answered["version"] == moved
+    assert answered["comments"] not in (None, commented["comments"])
+    assert pinned["pins"] is not None and len(pinned["pins"]) == 16
+    assert again == pinned
+
+
+def test_a_stamp_says_which_side_wrote_its_commit_and_the_history_is_one_log(isolated, monkeypatch):
+    agent, reviewer = review.Writer("stamp-agent", review.AGENT), review.Writer("Eva", review.REVIEWER)
+
+    def at(when: int) -> None:
+        for name, value in g.dated(when).items():
+            monkeypatch.setenv(name, value)
+
+    at(sf.T0)
+    issues.create_product(agent, "CoDuck", "")
+    at(sf.T0 + 1)
+    issues.create_project(agent, "1-coduck", "P", "")
+    at(sf.T0 + 2)
+    issues.create_issue(agent, "A", "", product="1-coduck", projects=["1-p"])
+    at(sf.T0 + 3)
+    issues.set_value(reviewer, "issue", "1-a", "state", "todo")
+    sf.hand_commit(sf.state_path(isolated), {"issues/2-b.md": sf.issue("B")}, when=sf.T0 + 4)
+    running = coduck_git.run
+    logs = []
+
+    def counted(args, **kwargs):
+        logs.extend(["log"] if "log" in args else [])
+        return running(args, **kwargs)
+
+    monkeypatch.setattr(coduck_git, "run", counted)
+    cat = issues.current()
+    monkeypatch.setattr(coduck_git, "run", running)
+    rows = {kind: {row["name"]: row for row in issues.listing(kind, cat)[issues.FOLDERS[kind]]} for kind in ("issue", "project", "product")}
+
+    def stamped(row: dict, *keys: str) -> list[dict]:
+        return [row[key] for key in keys]
+
+    assert logs == ["log"]
+    assert stamped(rows["product"]["1-coduck"], "created", "changed") == [sf.stamp(sf.T0, "stamp-agent", "agent")] * 2
+    assert stamped(rows["project"]["1-p"], "created", "changed", "active") == [sf.stamp(sf.T0 + 1, "stamp-agent", "agent"), sf.stamp(sf.T0 + 2, "stamp-agent", "agent"), sf.stamp(sf.T0 + 3, "Eva", "reviewer")]
+    assert stamped(rows["issue"]["1-a"], "created", "changed") == [sf.stamp(sf.T0 + 2, "stamp-agent", "agent"), sf.stamp(sf.T0 + 3, "Eva", "reviewer")]
+    assert stamped(rows["issue"]["2-b"], "created", "changed") == [sf.stamp(sf.T0 + 4)] * 2
+
+
+def test_an_issue_row_counts_its_open_blockers_and_its_open_children():
+    cat = sf.catalog(
+        PRODUCTS
+        | {
+            "issues/1-a.md": sf.issue("A", blocked_by=["2-b", "3-c", "99-gone", "i1-bad", "4-d", "2-b"], children=["5-e", "6-f", "99-gone", "i1-bad", "7-g", "5-e"]),
+            "issues/2-b.md": sf.issue("B", state="todo"),
+            "issues/3-c.md": sf.issue("C", state="complete"),
+            "issues/4-d.md": sf.issue("D", state="paused"),
+            "issues/5-e.md": sf.issue("E", state="in progress"),
+            "issues/6-f.md": sf.issue("F", state="cancelled"),
+            "issues/7-g.md": sf.issue("G", state="proposed"),
+            "issues/8-h.md": sf.issue("H", blocked_by=["3-c"], children=["6-f"]),
+            "issues/i1-bad.md": sf.issue("Bad", state=None, blocked_by=["2-b"], children=["5-e"]),
+        }
+    )
+
+    found = {name: {key: issues.issue_row(cat, name)[key] for key in ("blocked", "blockers", "childCount", "openChildren")} for name in ("1-a", "8-h", "2-b", "i1-bad")}
+
+    assert found == {
+        "1-a": {"blocked": True, "blockers": 2, "childCount": 5, "openChildren": 2},
+        "8-h": {"blocked": False, "blockers": 0, "childCount": 1, "openChildren": 0},
+        "2-b": {"blocked": False, "blockers": 0, "childCount": 0, "openChildren": 0},
+        "i1-bad": {"blocked": False, "blockers": 0, "childCount": 0, "openChildren": 0},
+    }
+
+
+def test_a_name_of_nothing_carries_the_one_name_it_may_mean(server, isolated):
+    sf.seed(
+        isolated,
+        PRODUCTS
+        | {
+            "issues/14-keep-the-pins.md": sf.issue("Keep the pins"),
+            "issues/15-a.md": sf.issue("A"),
+            "issues/15-b.md": sf.issue("B"),
+            "issues/i1-no-state.md": sf.issue("No state", state=None),
+            "projects/1-the-feed.md": sf.project("The feed"),
+        },
+    )
+    asked = ["issues/14-keep", "issues/14-x-y", "issues/i1-wrong", "issues/15-c", "issues/keep", "issues/nothing", "issues/99", "projects/1-feed", "products/2-page"]
+
+    answers = {path: server.get(f"/api/names/{path}") for path in asked}
+
+    assert {path: (answer.status, answer.json) for path, answer in answers.items()} == {
+        "issues/14-keep": (404, {"error": "there is no issue 14-keep", "hint": "14-keep-the-pins"}),
+        "issues/14-x-y": (404, {"error": "there is no issue 14-x-y", "hint": "14-keep-the-pins"}),
+        "issues/i1-wrong": (404, {"error": "there is no issue i1-wrong", "hint": "i1-no-state"}),
+        "issues/15-c": (404, {"error": "there is no issue 15-c"}),
+        "issues/keep": (404, {"error": "there is no issue keep"}),
+        "issues/nothing": (404, {"error": "there is no issue nothing"}),
+        "issues/99": (404, {"error": "there is no issue 99"}),
+        "projects/1-feed": (404, {"error": "there is no project 1-feed", "hint": "1-the-feed"}),
+        "products/2-page": (404, {"error": "there is no product 2-page", "hint": "2-coducks-page"}),
+    }
+
+
+def test_a_product_that_is_no_product_is_still_named_and_the_command_says_so_as_before(coduck, isolated, tmp_path):
+    sf.seed(
+        isolated,
+        PRODUCTS
+        | {
+            "issues/1-orphan.md": sf.issue("Orphan", product="9-gone"),
+            "issues/2-a.md": sf.issue("A", children=["1-orphan"]),
+            "issues/3-none.md": sf.issue("None", product=None),
+            "issues/i1-bad.md": sf.issue("Bad", product="9-gone", state=None),
+            "projects/1-p.md": sf.project("P", product="9-gone", issues=["1-orphan"]),
+        },
+    )
+    cat = issues.current()
+    gone = {"name": "9-gone", "title": None}
+
+    found = {
+        "issue row": issues.issue_row(cat, "1-orphan")["product"],
+        "issue view": issues.issue_view(cat, "1-orphan")["product"],
+        "board row": issues.issue_view(cat, "2-a")["board"][0]["product"],
+        "project row": issues.project_row(cat, "1-p")["product"],
+        "project view": issues.project_view(cat, "1-p")["product"],
+        "no product field": issues.issue_row(cat, "3-none")["product"],
+        "cannot be read": issues.issue_row(cat, "i1-bad")["product"],
+        "a product": issues.issue_row(cat, "2-a")["product"],
+    }
+    shown = [coduck(tmp_path, kind, "show", "1") for kind in ("issues", "projects")]
+    listed = coduck(tmp_path, "issues", "list", "-a")
+
+    assert found == {
+        "issue row": gone,
+        "issue view": gone,
+        "board row": gone,
+        "project row": gone,
+        "project view": gone,
+        "no product field": None,
+        "cannot be read": None,
+        "a product": {"name": "1-coduck", "title": "CoDuck"},
+    }
+    assert [result.out.split("\n")[1] for result in shown] == ["product: none, 9-gone names no product"] * 2
+    assert [line.split()[:3] for line in listed.out.splitlines() if line.startswith("1-orphan")] == [["1-orphan", "inbox", "no"]]
+
+
+def test_a_project_view_names_the_reviews_its_issues_name_in_the_order_of_its_board():
+    cat = sf.catalog(
+        PRODUCTS
+        | {
+            "projects/1-p.md": sf.project("P", issues=["1-a", "3-c", "99-gone", "i1-bad", "2-b"], reviews=["7-r"]),
+            "projects/2-q.md": sf.project("Q", state=None, issues=["1-a"]),
+            "projects/3-r.md": sf.project("R", issues=["3-c"]),
+            "issues/1-a.md": sf.issue("A", reviews=["4-r", "5-r"], children=["2-b"]),
+            "issues/2-b.md": sf.issue("B", reviews=["5-r", "6-r"]),
+            "issues/3-c.md": sf.issue("C", reviews=["7-r", "4-r"]),
+            "issues/i1-bad.md": sf.issue("Bad", state=None, reviews=["8-r"]),
+        }
+    )
+
+    found = {name: issues.project_view(cat, name)["reviewsThrough"] for name in ("1-p", "2-q", "3-r")}
+
+    assert found == {
+        "1-p": [{"name": "4-r", "issues": ["1-a", "3-c"]}, {"name": "5-r", "issues": ["1-a", "2-b"]}, {"name": "6-r", "issues": ["2-b"]}],
+        "2-q": [],
+        "3-r": [{"name": "7-r", "issues": ["3-c"]}, {"name": "4-r", "issues": ["3-c"]}],
+    }
+
+
+# What each problem of a case of the table is about: the field, and the name as written that leads nowhere or
+# stands twice.
+ABOUT = {
+    "a field twice": {"field": "product"},
+    "a list that never closes": {"field": "labels"},
+    "a comment in the header": {},
+    "an indented line": {},
+    "a header that never closes": {},
+    "an issue without a header": {},
+    "no product": {"field": "product"},
+    "a list for the state": {"field": "state"},
+    "a list for the origin": {"field": "origin"},
+    "a state of no issue": {"field": "state"},
+    "a product of a project that names nothing": {"field": "product", "ref": "99-p"},
+    "children that name nothing": {"field": "children", "ref": "99-gone"},
+    "issues of a project that name nothing": {"field": "issues", "ref": "99-gone"},
+    "a name twice in one list": {"field": "children", "ref": "6-y"},
+    "a review twice": {"field": "reviews", "ref": "4-r"},
+    "a pull request in another form": {"field": "pull-requests"},
+    "a file with a NUL byte": {},
+    "a folder": {},
+    "issues is no folder": {},
+}
+
+
+def test_a_problem_says_in_fields_which_field_and_which_name_it_is_about():
+    files = {name: found for name, found, _, _ in cases.PROBLEMS}
+
+    found = {}
+    for name in ABOUT:
+        (problem,) = sf.catalog({"products/1-a.md": ""} | files[name]).problems
+        shown = problem.as_dict()
+        found[name] = {key: shown[key] for key in ("field", "ref") if key in shown}
+
+    assert found == ABOUT
+
+
+def test_a_save_of_a_text_or_a_title_over_a_value_the_thing_no_longer_holds_is_refused_with_the_value_it_holds(server, isolated):
+    sf.seed(
+        isolated,
+        {
+            "products/1-coduck.md": sf.product("CoDuck", text="The engine."),
+            "issues/1-a.md": sf.issue("A", text="Old text."),
+            "projects/1-p.md": sf.project("P", text="Old brief."),
+        },
+    )
+    path = sf.state_path(isolated)
+    things = {"issues": ("1-a", sf.issue("Another A", text="Another text.")), "projects": ("1-p", sf.project("Another P", text="Another brief.")), "products": ("1-coduck", sf.product("Another CoDuck", text="Another engine."))}
+    opened = {folder: server.get(f"/api/{folder}/{name}").expect_ok().json[issues.KIND_OF[folder]] for folder, (name, _) in things.items()}
+    sf.hand_commit(path, {f"{folder}/{name}.md": file for folder, (name, file) in things.items()})
+    moved = sf.main(path)
+    stored = {folder: server.get(f"/api/{folder}/{name}").expect_ok().json[issues.KIND_OF[folder]] for folder, (name, _) in things.items()}
+
+    def put(folder: str, field: str, body: dict) -> tuple[int, dict]:
+        answer = server.put(f"/api/{folder}/{things[folder][0]}/{field}", body)
+        return answer.status, answer.json
+
+    refused = {(folder, field): put(folder, field, {"value": "Mine", "over": opened[folder][field]}) for folder in things for field in ("text", "title")}
+    after_refusals = sf.main(path)
+    over_the_new = {(folder, field): put(folder, field, {"value": "Mine", "over": stored[folder][field]})[0] for folder in things for field in ("text", "title")}
+    without = put("issues", "text", {"value": "Without over."})
+    without_commit = sf.main(path)
+    the_same = put("issues", "text", {"value": "Without over.", "over": "a text it never held"})
+    malformed = [put("issues", "text", {"value": "Mine", "over": None}), put("issues", "title", {"value": "Mine", "over": 3}), put("issues", "product", {"value": "1-coduck", "over": "1-coduck"})]
+
+    assert refused == {
+        (folder, field): (409, {"error": f"{issues.KIND_OF[folder]} {things[folder][0]} has another {field} since it was opened", "value": stored[folder][field]}) for folder in things for field in ("text", "title")
+    }
+    assert [stored[folder]["text"] for folder in things] == ["Another text.", "Another brief.", "Another engine."]
+    assert after_refusals == moved
+    assert over_the_new == dict.fromkeys(over_the_new, 200)
+    assert {folder: (view["title"], view["text"]) for folder, view in ((folder, server.get(f"/api/{folder}/{name}").json[issues.KIND_OF[folder]]) for folder, (name, _) in things.items()) if folder != "issues"} == {"projects": ("Mine", "Mine"), "products": ("Mine", "Mine")}
+    assert without == (200, {"version": without_commit, "value": "Without over."})
+    assert the_same == (200, {"version": without_commit, "value": "Without over."})
+    assert sf.main(path) == without_commit
+    assert [status for status, _ in malformed] == [400] * 3
+
+
+def test_a_save_over_a_value_compares_again_when_another_writer_moved_main_first(isolated, monkeypatch):
+    sf.seed(isolated, PRODUCTS | {"issues/1-a.md": sf.issue("A", text="Old text.")})
+    path = sf.state_path(isolated)
+    update_ref = coduck_git.update_ref
+    rivals = []
+
+    def a_rival_first(*args, **kwargs):
+        if not rivals:
+            rivals.append(sf.hand_commit(path, {"issues/1-a.md": sf.issue("A, renamed", text="The rival's text.")}))
+        return update_ref(*args, **kwargs)
+
+    monkeypatch.setattr(coduck_git, "update_ref", a_rival_first)
+    writer = review.Writer("Eva", review.REVIEWER)
+
+    with pytest.raises(issues.Stale) as text:
+        issues.set_text(writer, "issue", "1-a", "Mine.", over="Old text.")
+    with pytest.raises(issues.Stale) as title:
+        issues.set_value(writer, "issue", "1-a", "title", "Mine", over="A")
+
+    assert (str(text.value), text.value.value) == ("issue 1-a has another text since it was opened", "The rival's text.")
+    assert (str(title.value), title.value.value) == ("issue 1-a has another title since it was opened", "A, renamed")
+    assert sf.main(path) == rivals[0]
+
+
+def test_a_change_of_state_over_a_state_the_thing_no_longer_holds_is_refused_with_the_state_it_holds(server, isolated):
+    sf.seed(isolated, PRODUCTS | {"issues/1-a.md": sf.issue("A"), "projects/1-p.md": sf.project("P", state="closed"), "products/3-p.md": sf.product("P", origin="https://example.test/p")})
+    path = sf.state_path(isolated)
+    moved = sf.hand_commit(path, {"issues/1-a.md": sf.issue("A", state="todo")})
+
+    def put(route: str, body: dict) -> tuple[int, dict]:
+        answer = server.put(route, body)
+        return answer.status, answer.json
+
+    stale_issue = put("/api/issues/1-a/state", {"value": "cancelled", "over": "inbox"})
+    stale_project = put("/api/projects/1-p/state", {"value": "open", "over": "open"})
+    refused_main = sf.main(path)
+    over_the_stored = [put("/api/issues/1-a/state", {"value": "cancelled", "over": "todo"}), put("/api/projects/1-p/state", {"value": "open", "over": "closed"})]
+    without = put("/api/issues/1-a/state", {"value": "inbox"})
+    written = sf.main(path)
+    the_same = put("/api/issues/1-a/state", {"value": "inbox", "over": "complete"})
+    malformed = [
+        put("/api/issues/1-a/state", {"value": "todo", "over": None}),
+        put("/api/issues/1-a/product", {"value": "1-coduck", "over": "1-coduck"}),
+        put("/api/products/3-p/origin", {"value": "https://example.test/q", "over": "https://example.test/p"}),
+    ]
+
+    assert stale_issue == (409, {"error": "issue 1-a has another state since it was read", "value": "todo"})
+    assert stale_project == (409, {"error": "project 1-p has another state since it was read", "value": "closed"})
+    assert refused_main == moved
+    assert [status for status, _ in over_the_stored] == [200, 200]
+    assert without == (200, {"version": written, "value": "inbox"})
+    assert the_same == (200, {"version": written, "value": "inbox"})
+    assert sf.main(path) == written
+    assert [status for status, _ in malformed] == [400] * 3
+
+
+def test_a_change_of_state_over_a_state_compares_again_when_another_writer_moved_main_first(isolated, monkeypatch):
+    sf.seed(isolated, PRODUCTS | {"issues/1-a.md": sf.issue("A")})
+    path = sf.state_path(isolated)
+    update_ref = coduck_git.update_ref
+    rivals = []
+
+    def a_rival_first(*args, **kwargs):
+        if not rivals:
+            rivals.append(sf.hand_commit(path, {"issues/1-a.md": sf.issue("A", state="paused")}))
+        return update_ref(*args, **kwargs)
+
+    monkeypatch.setattr(coduck_git, "update_ref", a_rival_first)
+
+    with pytest.raises(issues.Stale) as stale:
+        issues.set_value(review.Writer("Eva", review.REVIEWER), "issue", "1-a", "state", "todo", over="inbox")
+
+    assert (str(stale.value), stale.value.value) == ("issue 1-a has another state since it was read", "paused")
+    assert sf.main(path) == rivals[0]
+
+
+def test_the_list_routes_read_no_query_so_a_state_in_the_address_is_the_pages_alone(server, isolated):
+    sf.seed(isolated, PRODUCTS | {"issues/1-a.md": sf.issue("A"), "issues/2-b.md": sf.issue("B", state="complete"), "projects/1-p.md": sf.project("P"), "projects/2-q.md": sf.project("Q", state="closed")})
+
+    plain = {folder: server.get(f"/api/{folder}").expect_ok().json for folder in sf.KINDS}
+    asked = {folder: server.get(f"/api/{folder}?state=all&state=no-such-state&label=x").expect_ok().json for folder in sf.KINDS}
+
+    assert asked == plain
+    assert [row["name"] for row in plain["issues"]["issues"]] == ["1-a", "2-b"]

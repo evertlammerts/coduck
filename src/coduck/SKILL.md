@@ -318,7 +318,8 @@ coduck -n NAME issues new -p PRODUCT -l LABEL report.md
 ```
 
 It prints `created issue 447-a-diff-of-1e5-lines-or-more-hangs-the-page, inbox`: the issue lands in the inbox, where
-the user triages it. Do not give it another state with `-s`, unless the user decided its state. `-l` gives a label, once per
+the user triages it; the page shows it to them at once, in the inbox and under its own address, `/issues/447`. Do
+not give it another state with `-s`, unless the user decided its state. `-l` gives a label, once per
 label; `coduck products show PRODUCT` lists the labels the product offers. `coduck products list` lists the
 products; ask the user which product to report to when none fits. Report one thing per issue, and do not report
 again what an issue already says: look first with `coduck issues list -p PRODUCT -a`.

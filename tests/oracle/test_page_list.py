@@ -20,6 +20,8 @@ TROUBLESHOOTING = (21, 22)
 HOUR = 3600
 DAY = 24 * HOUR
 SESSION = "names-worker"
+# An agent is its robot icon, whose title says Agent; no word stands beside its name.
+AGENT_ICON = '[title="Agent"]'
 OTHER = "tasks-worker"
 
 expect.set_options(timeout=10_000)
@@ -127,7 +129,7 @@ def test_list_follows_changes_without_a_reload(repo, coduck, server, note, page,
     g.restamp(repo.worktree, int(time.time()) - HOUR)
     coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     server.act_ok(repo.name, 1, "direct", "reply", thread="conversation", body="Over to you.")
-    badge = page.locator("[data-cd=new-badge]")
+    badge = page.locator("[data-cd=menu] [data-cd=new-badge]")
     bar = page.locator("[data-cd=list-changed]")
     unread = row(page, "demo/1").locator("[data-cd=unread]")
     mark = row(page, "demo/1").locator("[data-cd=new-mark]")
@@ -475,7 +477,7 @@ def test_badge_counts_what_is_new(repo, coduck, server, start_server, note, page
     server.done(repo.name, 3).expect_ok()
     g.restamp(other.worktree, now - HOUR)
     coduck.ok(other.worktree, "open", note("# Change the other repo\n"))
-    badge = page.locator("[data-cd=new-badge]")
+    badge = page.locator("[data-cd=menu] [data-cd=new-badge]")
 
     page.goto(server.url("/"))
 
@@ -789,9 +791,9 @@ def test_page_marks_what_any_agent_wrote_as_new(repo, coduck, server, note, page
     by_reviewer = conversation.locator("[data-cd=message]", has_text="Looking now.")
 
     expect(by_session.locator("[data-cd=message-new]")).to_have_count(1)
-    expect(by_session).to_contain_text("Agent")
+    expect(by_session.locator(AGENT_ICON)).to_have_count(1)
     expect(by_reviewer.locator("[data-cd=message-new]")).to_have_count(0)
-    expect(by_reviewer).not_to_contain_text("Agent")
+    expect(by_reviewer.locator(AGENT_ICON)).to_have_count(0)
     expect(conversation.locator("[data-cd=thread-new]")).to_have_count(1)
 
     page.locator("[data-cd=tab][data-tab=files]").click()
@@ -799,7 +801,7 @@ def test_page_marks_what_any_agent_wrote_as_new(repo, coduck, server, note, page
 
     expect(thread.locator("[data-cd=thread-new]")).to_have_count(1)
     expect(by_other.locator("[data-cd=message-new]")).to_have_count(1)
-    expect(by_other).to_contain_text("Agent")
+    expect(by_other.locator(AGENT_ICON)).to_have_count(1)
     expect(thread.locator("[data-cd=message]", has_text="Say which status.").locator("[data-cd=message-new]")).to_have_count(0)
 
 
@@ -846,10 +848,10 @@ def test_page_labels_by_the_recorded_side(repo, coduck, server, start_server, no
 
     page.goto(bea.url(f"/r/{repo.name}/1"))
 
-    expect(by_agent).to_contain_text("Agent")
+    expect(by_agent.locator(AGENT_ICON)).to_have_count(1)
     expect(by_agent.locator("[data-cd=message-new]")).to_have_count(1)
     expect(by_reviewer).to_contain_text(REVIEWER)
-    expect(by_reviewer).not_to_contain_text("Agent")
+    expect(by_reviewer.locator(AGENT_ICON)).to_have_count(0)
     expect(by_reviewer.locator("[data-cd=message-new]")).to_have_count(0)
 
 
@@ -873,18 +875,18 @@ def test_page_shows_who_posted_for_the_reviewer(repo, coduck, server, note, page
 
     expect(posted.locator("[data-cd=through]")).to_have_text(f"through {OTHER}")
     expect(posted).to_contain_text(REVIEWER)
-    expect(posted).not_to_contain_text("Agent")
+    expect(posted.locator(AGENT_ICON)).to_have_count(0)
     expect(posted.locator("[data-cd=message-new]")).to_have_count(0)
     expect(by_session.locator("[data-cd=through]")).to_have_count(0)
     expect(by_session.locator("[data-cd=message-new]")).to_have_count(1)
-    expect(by_session).to_contain_text("Agent")
+    expect(by_session.locator(AGENT_ICON)).to_have_count(1)
 
     page.locator("[data-cd=tab][data-tab=files]").click()
     in_thread = thread.locator("[data-cd=message]", has_text="Status 1, as we agreed.")
 
     expect(in_thread.locator("[data-cd=through]")).to_have_text(f"through {OTHER}")
     expect(in_thread).to_contain_text(REVIEWER)
-    expect(in_thread).not_to_contain_text("Agent")
+    expect(in_thread.locator(AGENT_ICON)).to_have_count(0)
     expect(in_thread.locator("[data-cd=message-new]")).to_have_count(0)
     for body in ("Say which status.", "Which status do you want?"):
         expect(thread.locator("[data-cd=message]", has_text=body).locator("[data-cd=through]")).to_have_count(0)
@@ -959,9 +961,9 @@ def test_page_records_what_it_showed_only_once_shown(repo, coduck, server, note,
     failing.goto(review)
 
     expect(failing.locator(commits)).to_have_count(1)
-    expect(failing.locator("[data-cd=new-badge]")).to_have_count(0)
+    expect(failing.locator("[data-cd=menu] [data-cd=new-badge]")).to_have_count(0)
     expect(failing.locator(".notice.fail")).to_have_count(0)
-    expect(failing.locator("[data-cd=new-badge]")).to_have_attribute("data-count", "1")
+    expect(failing.locator("[data-cd=menu] [data-cd=new-badge]")).to_have_attribute("data-count", "1")
     assert errors == []
 
     file_reads: list = []

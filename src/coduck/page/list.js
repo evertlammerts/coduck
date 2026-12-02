@@ -1,34 +1,32 @@
 import { CoDuck as R } from "./core.js";
 import { esc, STATE, STATUSES, S, F, I, plural, baseRef, reviewUrl, apiUrl, cssEsc, fmtDate, getJson, readSeen, seenQuery, andList } from "./state.js";
-import { projectChoicesHtml, renderChrome, fitTopbar } from "./review.js";
+import { projectChoicesHtml, renderChrome } from "./review.js";
+import { updateFeed } from "./shell.js";
+import { keysLine, step } from "./listbar.js";
 
-export { badgeSlot, choiceOf, loadListing, pollListing, stateHtml, statusHtml, reviewsMenuHtml, projectsInUse, projectLinkHtml, writeFilters, patchTitle, patchList, syncFilters, renderLists, renderList, setFilters, removeRepo };
+export { choiceOf, loadListing, pollListing, stateHtml, statusHtml, reviewsMenuHtml, projectsInUse, projectLinkHtml, writeFilters, patchTitle, patchList, syncFilters, renderLists, renderList, setFilters, removeRepo, REVIEWS_KEYS, listKey };
 
 const newCount = () => (S.listing ? S.listing.reviews.filter((r) => r.new.length).length : 0);
 const badgeTitle = (n) => `${plural(n, "review")} ${n === 1 ? "has" : "have"} something new for you`;
-function newBadgeHtml(link) {
+function newBadgeHtml() {
   const n = newCount();
-  const attrs = `class="new-badge${n ? "" : " zero"}" data-cd="new-badge" data-count="${n}" title="${badgeTitle(n)}"`;
-  const inner = `<span class="nb-words">New for you</span><b>${n}</b>`;
-  return link ? `<a ${attrs} href="/">${inner}</a>` : `<span ${attrs}>${inner}</span>`;
+  return `<b class="ck-ib-n ck-new-n${n ? "" : " zero"}" data-cd="new-badge" data-count="${n}" title="${badgeTitle(n)}">${n}</b>`;
 }
-// Every top bar holds the badge's place from the start, so that a listing arriving late fills it on any page.
-const badgeSlot = () => `<span class="badge-slot">${S.listing ? newBadgeHtml(!!S.repo) : ""}</span>`;
+// The feed button holds the badge's place from the start, so that a listing arriving late fills it on any page.
 function updateBadge() {
   if (!S.listing) return;
   const n = newCount();
-  for (const slot of document.querySelectorAll(".badge-slot")) {
+  for (const slot of document.querySelectorAll("#appbar .badge-slot")) {
     const badge = slot.querySelector("[data-cd=new-badge]");
     if (!badge) {
-      slot.innerHTML = newBadgeHtml(!!S.repo);
+      slot.innerHTML = newBadgeHtml();
       continue;
     }
     badge.dataset.count = String(n);
     badge.title = badgeTitle(n);
     badge.classList.toggle("zero", !n);
-    badge.querySelector("b").textContent = String(n);
+    badge.textContent = String(n);
   }
-  fitTopbar();
 }
 
 // What names a choice of a menu across a redraw, so that the keyboard's focus stays on it.
@@ -39,9 +37,10 @@ function choiceOf(el) {
 }
 
 function updateMenus() {
-  const menu = S.menu === "reviews" ? document.querySelector("#chrome [data-cd=menu-panel]") : S.menu === "project" ? document.querySelector("#chrome .pm-choices") : null;
+  updateFeed();
+  const menu = S.menu === "project" ? document.querySelector("#chrome .pm-choices") : null;
   if (!menu) return;
-  const html = S.menu === "reviews" ? reviewsMenuHtml() : projectChoicesHtml(S.rv.review.project || "");
+  const html = projectChoicesHtml(S.rv.review.project || "");
   if (html === S.menuChoices) return;
   const same = menu.contains(document.activeElement) ? choiceOf(document.activeElement) : null;
   menu.innerHTML = html;
@@ -78,8 +77,8 @@ async function readListing(own) {
   news.clear();
   newsRead += 1;
   updateMenus();
-  if (S.repo) updateBadge();
-  else {
+  updateBadge();
+  if (!S.repo) {
     syncFilters();
     if (own || !S.drawn) renderLists();
     else if (document.hidden) patchTitle();
@@ -376,6 +375,7 @@ function rowsKey() {
 
 function patchTitle() {
   updateBadge();
+  if (!document.getElementById("lists")) return;
   const n = newCount();
   document.title = `${n ? `(${n}) ` : ""}Reviews: CoDuck`;
 }
@@ -499,12 +499,37 @@ function drawLists(el) {
     sectionHtml("open", "Open", "needs input or approved, latest activity first", found.open, narrowed || NONE.open) +
     sectionHtml("ready", "Ready", "nothing more in flight, latest activity first", found.ready, narrowed || NONE.ready) +
     sectionHtml("done", "Done", anyAge ? "any age, latest first" : `last ${label}, latest first`, found.done, narrowed || (anyAge ? "Nothing is done yet." : `Nothing was done in the last ${label}.`), windowHtml());
+  const at = cursor && el.querySelector(`[data-cd=row][data-review="${cssEsc(cursor)}"]`);
+  if (at) at.setAttribute("aria-current", "true");
+}
+
+// The keys of the list: j and k move a cursor over the rows shown, Enter opens the row under it, and / goes to the
+// filter.
+const REVIEWS_KEYS = { title: "Reviews", rows: [["j k", "move"], ["Enter", "open the review"], ["/", "filter"]] };
+let cursor = null;
+function listKey(e) {
+  if (e.key === "/") {
+    const field = document.querySelector("[data-cd=filter-text]");
+    if (field) field.focus();
+    return !!field;
+  }
+  const rows = Array.from(document.querySelectorAll("#lists [data-cd=row]")).filter((r) => r.getClientRects().length);
+  if (e.key === "j" || e.key === "k") {
+    const at = step(rows, e.key === "j" ? 1 : -1);
+    cursor = at ? at.dataset.review : null;
+    return !!at;
+  }
+  if (e.key !== "Enter" || (document.activeElement && document.activeElement.closest("a, button"))) return false;
+  const at = rows.find((r) => r.getAttribute("aria-current") === "true");
+  if (at) location.href = at.dataset.href;
+  return !!at;
 }
 
 function renderList() {
   readFilters();
   const bar = '<div class="notice list-changed" data-cd="list-changed" hidden><span>The list changed.</span><span class="grow"></span><button type="button" class="btn sm" data-act="list-show" data-cd="list-show">Show</button></div>';
-  document.getElementById("app").innerHTML = `<div id="chrome"></div><main id="body" class="body"><div class="ov"><div class="list">${filtersHtml()}${bar}<div id="lists" tabindex="-1"></div></div></div></main>`;
+  const keys = keysLine([["j k", "move"], ["Enter", "opens the review"], ["/", "filter"]]);
+  document.getElementById("app").innerHTML = `<div id="chrome"></div><main id="body" class="body"><div class="ov"><div class="list">${filtersHtml()}${keys}${bar}<div id="lists" tabindex="-1"></div></div></div></main>`;
   renderChrome();
   syncFilters();
   renderLists();

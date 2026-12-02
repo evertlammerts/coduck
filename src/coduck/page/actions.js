@@ -1,7 +1,7 @@
 import { CoDuckTasks as T } from "./tasks.js";
 import { S, threadUrl, fileIndex, docOf, newKey, send, toast, modeNow, threadById, draftById, firstEvent, toggle } from "./state.js";
 import { renderLists, setFilters, removeRepo } from "./list.js";
-import { setProject, openNoteEditor, saveNote, removeNote, renderNotes, renderModal, changeBase, focusBaseInput, markDone, focusDone, focusMenuButton, renderChrome, rerender, focusComposer, refreshPlace, write, act, syncFinish, hidePush, showPushed } from "./review.js";
+import { setProject, openNoteEditor, saveNote, removeNote, renderNotes, renderModal, changeBase, focusBaseInput, markDone, focusDone, renderChrome, rerender, focusComposer, refreshPlace, write, act, syncFinish, hidePush, showPushed } from "./review.js";
 import { openDiagram, closeDiagram, fitDiagram, fillCard, renderTree, showFromBadge, setFile } from "./files.js";
 import { marked, draftContext, composer, seen, submitComposer, openNewComment, insertSuggestion, copyCode, replaceComposer, placeOfComposer, postAll } from "./threads.js";
 import { saveEditor, openFileEditor, openDescriptionEditor } from "./edits.js";
@@ -9,6 +9,7 @@ import { tasksNow, taskOf, openTaskMenu, shownText, changeTaskFile, stepTask, op
 import { copyOutput, chooseRun, RUN, RUN_DIALOGS, STOPPED_BY_SAVE, branchOwns, refreshScript, refreshBatch, runBlock, confirmRun, answeredYes, cancelRun, closeText, abandonRuns, postReply, keepAsEdit, cancelOther, insertBlock, showPart } from "./runs.js";
 import { loadRuntimes, chosenFor, closeRunDialog, openPicker, pickedScript, addTyped, openSpec, saveSpec, saveKey, giveUpKey } from "./picker.js";
 import { navigate, switchTab, gotoFile, gotoThread, copyLink, gotoDraft } from "./app.js";
+import { closeFeed } from "./shell.js";
 
 export { ACT };
 
@@ -172,17 +173,11 @@ const ACT = {
   "diagram-bg": () => {
     if (S.diagram.pressedOutside && S.diagram.releasedOutside) closeDiagram();
   },
-  "toggle-reviews": () => {
-    S.menu = S.menu === "reviews" ? null : "reviews";
-    renderChrome();
-    focusMenuButton();
-  },
   // The panel closes as the page itself goes, so that a page brought back by the browser shows it closed; a row
   // opened in another tab leaves it open.
   "follow-menu": (el, e) => {
     if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-    S.menu = null;
-    renderChrome();
+    closeFeed();
   },
   "toggle-commits": () => {
     S.menu = S.menu === "commits" ? null : "commits";
@@ -199,6 +194,7 @@ const ACT = {
   },
   "goto-file": (el) => gotoFile(el.dataset.path),
   "goto-thread": (el) => gotoThread(el.dataset.id),
+  "goto-draft": (el) => gotoDraft(el.dataset.id),
   "note-add": () => openNoteEditor(null),
   "note-edit": (el) => {
     const n = S.rv.notes.find((x) => x.id === el.dataset.id);

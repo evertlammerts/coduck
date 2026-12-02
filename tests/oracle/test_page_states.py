@@ -144,7 +144,7 @@ def test_row_shows_the_state_and_what_is_new(repo, coduck, server, note, page):
     coduck.ok(worktrees[3], "reply", "conversation", note("The test is in."))
     g.commit_files(worktrees[3], {"test.txt": "test\n"}, "Add a test")
     marks = {n: row(page, f"demo/{n}").locator("[data-cd=new-mark]") for n in (1, 2, 3, 4)}
-    badge = page.locator("[data-cd=new-badge]")
+    badge = page.locator("[data-cd=menu] [data-cd=new-badge]")
 
     page.goto(server.url("/"))
 

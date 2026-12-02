@@ -1,8 +1,8 @@
 import { CoDuck as R } from "./core.js";
 import { CoDuckTasks as T } from "./tasks.js";
 import { NAV_OFFSET, HEAD_ROOM, PANE_OFFSET, POLL_MS, CONVERSATION, S, F, threadUrl, apiUrl, blobUrl, fileIndex, fileOf, isMd, cssEsc, docOf, newKey, getJson, markSeen, toast, threadById, draftById, composersOf } from "./state.js";
-import { loadListing, pollListing, writeFilters, patchTitle, patchList, syncFilters, renderLists, renderList, setFilters } from "./list.js";
-import { setProject, syncNoteEditor, saveNote, renderOverview, canChangeBase, renderModal, changeBase, focusMenuButton, renderChrome, fitTopbar, renderBody, renderReview, scroller, rerender, renderFailure, shownOf, reload, queued } from "./review.js";
+import { loadListing, pollListing, writeFilters, patchTitle, patchList, syncFilters, renderLists, renderList, setFilters, REVIEWS_KEYS, listKey } from "./list.js";
+import { setProject, syncNoteEditor, saveNote, renderOverview, canChangeBase, renderModal, changeBase, renderChrome, fitTopbar, renderBody, renderReview, scroller, rerender, renderFailure, shownOf, reload, queued } from "./review.js";
 import { closeDiagram, tabInDiagram, viewOf, fillCard, renderFiles } from "./files.js";
 import { sitting, marked, messageNumbers, submitComposer, openNewComment, syncSubmit } from "./threads.js";
 import { syncEditor } from "./edits.js";
@@ -10,6 +10,17 @@ import { tasksNow, taskOf, renderTaskMenu, changeTaskFile, dropTask, openTaskDia
 import { RUN, RUN_DIALOGS, runBlock, listRuns, refreshAllGo, fieldTextKey, followCaret } from "./runs.js";
 import { loadRuntimes, choose, addTyped, saveSpec, saveKey } from "./picker.js";
 import { ACT } from "./actions.js";
+import { route, resolve, nothingHtml } from "./router.js";
+import { mountShell, registerKeys, overPage } from "./shell.js";
+import { listen } from "./ui.js";
+import { watch, href } from "./things.js";
+import * as Issues from "./issues.js";
+import * as Issue from "./issue.js";
+import * as Inbox from "./inbox.js";
+import * as Projects from "./projects.js";
+import * as Project from "./project.js";
+import * as Products from "./products.js";
+import * as Problems from "./problems.js";
 
 export { flash, reveal, navigate, switchTab, gotoFile, gotoThread, copyLink, gotoDraft, taking, takingOn };
 
@@ -380,7 +391,7 @@ window.addEventListener(
 document.addEventListener("click", (e) => {
   const el = e.target.closest("[data-act]");
   const act = el ? el.dataset.act : null;
-  if (S.menu && !["toggle-reviews", "toggle-commits", "toggle-project"].includes(act) && !e.target.closest(".menu")) {
+  if (S.menu && !["toggle-commits", "toggle-project"].includes(act) && !e.target.closest(".menu")) {
     S.menu = null;
     renderChrome();
   }
@@ -431,7 +442,13 @@ window.addEventListener("storage", (e) => {
   else patchList();
 });
 
-R.linkFiles((path, anchor, review) => blobUrl(path, review) + (anchor ? `#${anchor}` : ""));
+R.linkFiles(
+  (path, anchor, review) => blobUrl(path, review) + (anchor ? `#${anchor}` : ""),
+  (path, anchor) => {
+    const m = path.match(/^(issues|projects|products)\/([^/]+)\.md$/);
+    return m ? href({ issues: "issue", projects: "project", products: "product" }[m[1]], m[2]) + (anchor ? `#user-content-${anchor}` : "") : null;
+  },
+);
 R.keepRunChoices((key, what) => (S.runChoices.get(key) || {})[what] || null);
 
 // The capture runs before the click or key that may mark something new.
@@ -557,10 +574,8 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     if (S.modal) ACT["modal-close"]();
     else if (S.menu) {
-      const reviews = S.menu === "reviews";
       S.menu = null;
       renderChrome();
-      if (reviews) focusMenuButton();
     } else if (S.tmenu) {
       S.tmenu = null;
       renderTaskMenu();
@@ -602,7 +617,7 @@ document.addEventListener("keydown", (e) => {
     }
     return;
   }
-  if (e.ctrlKey || e.metaKey || e.altKey || S.modal) return;
+  if (e.ctrlKey || e.metaKey || e.altKey || S.modal || overPage()) return;
   const keys = { n: ["change", 1], p: ["change", -1], j: ["thread", 1], k: ["thread", -1] };
   const m = keys[e.key];
   if (!m) return;
@@ -747,20 +762,60 @@ function firstRender() {
   loadRuntimes().then(refreshAllGo);
 }
 
+// In the order the shortcuts dialog lists the keys of the other pages.
+const VIEWS = { projects: Projects, project: Project, issues: Issues, issue: Issue, inbox: Inbox, products: Products, problems: Problems };
+const REVIEW_KEYS = { title: "A review", rows: [["n p", "the next or the previous change"], ["j k", "the next or the previous thread"]] };
+const TITLES = { issues: "Issues", issue: "Issue", inbox: "Inbox", projects: "Projects", project: "Project", products: "Products", product: "Product", problems: "Problems" };
+
+// The address picks the one view this load shows, under the app bar of every page.
 async function start() {
-  const to = R.threadAddress(location.href);
-  const m = location.pathname.match(/^\/r\/([^/]+)\/(\d+)(?:\/blob\/(.+))?$/);
-  if (!m && !to) {
-    renderList();
-    setInterval(pollListing, POLL_MS);
-    try {
-      await loadListing();
-    } catch (err) {
-      S.listNotice = err.message;
-      renderLists();
-    }
+  const at = route();
+  registerKeys("reviews", REVIEWS_KEYS, listKey);
+  if (at.view === "review") registerKeys("review", REVIEW_KEYS);
+  for (const [id, view] of Object.entries(VIEWS)) if (view.keys && id !== at.view) registerKeys(id, view.keys);
+  mountShell(at.nav, at.page);
+  if (at.view === "reviews") startList();
+  else if (at.view === "review") startReview(at.params.thread, at.params.review);
+  else startView(at);
+}
+
+async function startView(at) {
+  const app = document.getElementById("app");
+  app.innerHTML = `<main class="ck-main" id="ck-main" data-view="${at.view}"></main>`;
+  const root = app.firstElementChild;
+  listen(root);
+  setInterval(() => {
+    if (!document.hidden) pollListing();
+  }, POLL_MS);
+  loadListing().catch(() => {});
+  document.title = `${TITLES[at.page] || "Nothing here"}: CoDuck`;
+  if (at.view === "nothing") {
+    root.innerHTML = nothingHtml();
     return;
   }
+  const view = VIEWS[at.view];
+  const params = { ...at.params };
+  if (at.kind) {
+    params.name = await resolve(at.kind, params.name, root);
+    if (!params.name) return;
+  }
+  registerKeys(at.page, view.keys, view.key);
+  view.mount(root, params);
+  watch((change) => view.refresh(change));
+}
+
+async function startList() {
+  renderList();
+  setInterval(pollListing, POLL_MS);
+  try {
+    await loadListing();
+  } catch (err) {
+    S.listNotice = err.message;
+    renderLists();
+  }
+}
+
+async function startReview(to, m) {
   S.repo = to ? to.repo : decodeURIComponent(m[1]);
   S.number = to ? to.number : Number(m[2]);
   S.address = m && m[3] ? [R.decoded(m[3]), R.decoded(location.hash.slice(1))] : null;

@@ -81,6 +81,7 @@ def test_the_lists_and_their_rows(server, isolated):
             "state": "open",
             "labels": ["planning"],
             "counts": STATES | {"todo": 1, "complete": 1, "missing": 1},
+            "blocked": 0,
             "issueCount": 3,
             "created": sf.stamp(sf.T0),
             "changed": sf.stamp(sf.T0),
@@ -98,8 +99,10 @@ def test_the_lists_and_their_rows(server, isolated):
         "state": "todo",
         "open": True,
         "blocked": False,
+        "blockers": 0,
         "labels": ["defect"],
         "childCount": 0,
+        "openChildren": 0,
         "partOf": {"projects": ["1-p"], "issues": ["3-c"]},
         "created": sf.stamp(sf.T0),
         "changed": sf.stamp(sf.T0),
@@ -116,8 +119,10 @@ def test_the_lists_and_their_rows(server, isolated):
         "state": None,
         "open": False,
         "blocked": False,
+        "blockers": 0,
         "labels": [],
         "childCount": 0,
+        "openChildren": 0,
         "partOf": NO_PARTS,
         "created": sf.stamp(sf.T0),
         "changed": sf.stamp(sf.T0),
@@ -157,7 +162,7 @@ def test_one_product_project_and_issue(server, isolated):
     shown = project["project"]
     assert (shown["fields"][-1], shown["raw"], shown["reviews"], shown["offered"]) == ({"key": "issues", "line": 6, "items": ["1-a", "2-b", "999-x"]}, files["projects/1-p.md"], [], ["defect"])
     assert [(row["name"], row["missing"], row["children"]) for row in shown["board"]] == [("1-a", False, []), ("2-b", False, []), ("999-x", True, [])]
-    assert shown["problems"] == [{"path": "projects/1-p.md", "line": 9, "words": "issues names 999-x, which is no issue", "group": "reference", "kind": "project", "name": "1-p"}]
+    assert shown["problems"] == [{"path": "projects/1-p.md", "line": 9, "words": "issues names 999-x, which is no issue", "group": "reference", "kind": "project", "name": "1-p", "field": "issues", "ref": "999-x"}]
     held = product["product"]
     assert (held["fields"], held["raw"], held["problems"]) == (
         [{"key": "origin", "line": 2, "value": "https://example.test/coduck"}, {"key": "labels", "line": 3, "items": ["defect"]}],

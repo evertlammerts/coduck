@@ -75,10 +75,12 @@ class Made:
 
 @dataclass(frozen=True)
 class Stamp:
-    """When and by whom a file was created or changed: the author time of the commit in ISO form, and its author."""
+    """When and by whom a file was created or changed: the author time of the commit in ISO form, its author, and the
+    side its Role trailer names, None for a commit that names none, as one made by hand."""
 
     at: str
     by: str
+    role: str | None = None
 
 
 def path() -> Path:
@@ -266,16 +268,16 @@ def write(by: review.Writer, change: Callable[[Snapshot], Made | None]) -> dict:
 
 
 def history(snapshot: Snapshot) -> dict[str, tuple[Stamp, Stamp]]:
-    """Rule 93: when and by whom each file of the three folders that the snapshot holds was created, by the newest
-    commit that added it, and last changed, by the newest commit that touched it, from one log of main's whole
-    history with merges left out. A file that no such commit added, as one that a merge brought in by itself, has
-    no entry."""
+    """Rule 93: when, by whom and on which side each file of the three folders that the snapshot holds was created, by
+    the newest commit that added it, and last changed, by the newest commit that touched it, from one log of main's
+    whole history with merges left out. A file that no such commit added, as one that a merge brought in by itself,
+    has no entry."""
     if snapshot.commit is None:
         return {}
     created: dict[str, Stamp] = {}
     changed: dict[str, Stamp] = {}
-    for _, author, when, changes in git.file_log(path(), snapshot.commit, list(KINDS)):
-        stamp = Stamp(review.iso(when), author)
+    for _, author, when, said, changes in git.file_log(path(), snapshot.commit, list(KINDS)):
+        stamp = Stamp(review.iso(when), author, review.trailers(said).get("Role"))
         for status, name in changes:
             changed.setdefault(name, stamp)
             if status == "A":

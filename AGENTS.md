@@ -40,12 +40,31 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   as it is, offers no change of its header and goes on with the rest. What CoDuck writes is valid; it repairs
   nothing it did not set out to change and removes no name that leads nowhere.
 - Git is the only record and the only signal. The server keeps no database, log, queue or change feed; the page
-  and `coduck wait` read the review refs. The only state the server keeps outside git is the reviewer's drafts,
-  the list of registered repos, the key that guards runs, and the folders of runs while they go, under
-  `~/.local/state/coduck/` (`XDG_STATE_HOME` moves it). A run lives in the server's memory: nothing of it is
-  written to git, its folder is removed when it ends, and what the server remembers of finished runs (the last
-  twenty, for the page to read) is gone when the server stops. The browser keeps the key, the authors whose code
-  the reader agreed to run, and the reader's private results, none of which the server stores.
+  and `coduck wait` read the review refs, and the page reads `main` of the state repository and the bytes of the
+  pins file to know when a page of products, projects and issues must read again. The only state the server keeps
+  outside git is the reviewer's drafts, the reviewer's pins, the list of registered repos, the key that guards runs,
+  and the folders of runs while they go, under `~/.local/state/coduck/` (`XDG_STATE_HOME` moves it). A run lives in
+  the server's memory: nothing of it is written to git, its folder is removed when it ends, and what the server
+  remembers of finished runs (the last twenty, for the page to read) is gone when the server stops. The browser
+  keeps the key, the authors whose code the reader agreed to run, and the reader's private results, none of which
+  the server stores.
+- The pins are the reviewer's and live outside git: `pins.json` in the state folder holds
+  `{"format": 1, "projects": [...]}`, the names in the order they were pinned, readable by the user alone.
+  `src/coduck/pins.py` changes it only under an `fcntl` lock on `pins.lock` beside it, and replaces it at once, by a
+  temporary file, `fsync` and a rename, so that a reader finds the old pins or the new ones and two writes at once
+  lose no pin. It reads exactly what the schema of the file allows and refuses anything else as a whole, whatever
+  keeps it from being read (a slip in a hand edit, a folder in its place, no permission), repairing nothing; a name
+  that is no project stays until it is unpinned. A pin commits nothing and moves no version. The pins stop nothing
+  else: the routes of pins refuse such a file, but the feed answers its refusal as `pinsProblem` with no pins, the
+  watch gives it a fixed digest, and Projects and a project's page draw without the pins.
+- A change of a title, a text or a state may name the value it was made over (`over`), and is refused when the
+  thing holds another by then. The compare runs inside the change that `state.write` makes, so that the compare and
+  the commit are one step under its compare and swap, and a retry after another writer compares again. A change
+  without `over`, as every command makes, is made over whatever is there.
+- The server holds the catalog of the state repository, with the stamps of its history, for the last commit of
+  `main` it read (`issues.current()`, under a lock). It is a cache of a pure function of that commit, not state: it
+  is keyed by the state folder and the commit, nothing writes into it, and the first read after a commit on `main`,
+  by anyone, builds it anew. Hang nothing on it that the commit does not decide.
 - A thread's log only grows, and no write is lost: every write is a ref update on the condition of the ref's old
   value, tried again on a clash.
 - The server listens on 127.0.0.1 only. It runs code from a review in one case alone: a run that a person asked
@@ -95,14 +114,20 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
 - `src/coduck/migrations.py`: one step per format, and what `coduck migrate` runs.
 - `src/coduck/schema/<format>/`: the JSON Schemas of `review.json`, of one event of a thread's log, of an
   edit's record and, from format 3, of a note, for each format. CoDuck itself validates nothing with them; the
-  tests do.
+  tests do. This folder holds the formats of a review and nothing else.
+- `src/coduck/stored/<what>/<format>/`: the JSON Schemas of what CoDuck stores besides reviews, as
+  `stored/pins/1/pins.schema.json` for the pins file. The package ships them as it ships the review formats, and
+  again only the tests validate with them.
 - `src/coduck/tasks.py`: the header of a Markdown file, read and written, the fields of epic and task files, and
   `coduck check`.
 - `src/coduck/state.py`: the state repository: where it is, making it, its format, reading the commit on `main`,
   writing one commit by compare and swap, and the history of each file.
 - `src/coduck/issues.py`: products, projects and issues: names, ids and words, titles and texts, the fields of each
   kind, references, the board, what blocks an issue, the problems, the views the command and the server show, and
-  every change.
+  every change; also what only the page asks for: the search, the feed, the watch, the loops, and the memo of the
+  catalog (`current()`).
+- `src/coduck/pins.py`: the reviewer's pins, the file `pins.json` in the state folder, read, written under its
+  lock, pinned and unpinned.
 - `src/coduck/cli.py`: the command, also run as `python -m coduck`.
 - `src/coduck/server.py`: the HTTP server and its routes.
 - `src/coduck/runs.py`: what a block can run on, the key, the limits, the folders of runs, and the runs
@@ -113,37 +138,80 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   `index.html` links the stylesheets and loads `app.js`, which imports the rest; each file names at its top what
   it takes from the others and what it offers them. `index.html` also names every module in a `modulepreload`
   link, so that the browser fetches them in one round: a new file gets a line there. The mark, a C around a
-  ring with an orange bill, is drawn twice: in `state.js` for the header, in the page's text colour with no box,
+  ring with an orange bill, is drawn twice: in `state.js` for the top bar, in the page's text colour with no box,
   and in `favicon.svg` for the browser's tab, white on a dark tile.
+  - Every address is a load of the page of its own: `app.js` asks `router.js` which view the address shows, draws
+    the top bar and starts that one view, and nothing goes from one view to another without a load. The top bar is
+    `header#appbar.appbar` in `index.html`, outside `#app`, and `shell.js` draws it on every page. The review list
+    and a review draw `#app` as they always did, and a review keeps its own bar, `.topbar` in `#chrome`, as a
+    second row under the top bar; every other view draws into `main#ck-main` inside `#app`.
   - `core.js` holds logic without page state (diff rows, highlighting, Markdown and its links, headers and
     checkboxes, aligned scrolling, copies of drawn diagrams) and offers it as one object, `CoDuck`, also
     `window.CoDuck`. `blocks.js` holds runnable blocks and the `output v1` block, DuckDB's drawn table read into
     cells and the comparison of outputs, reached through `CoDuck`. `tasks.js` holds what an epic and a task are
     and the text each change on the Tasks tab writes, as `CoDuckTasks`, also `window.CoDuckTasks`.
-  - The page itself: `state.js` (the state, icons, small helpers, requests, the toast), `list.js` (the review list
-    and the reviews menu), `review.js` (reading and writing a review, the top bar and header, the Overview and
-    notes, the dialogs, the redraw that keeps the reader's place), `files.js` (Files changed: cards, tree, diff,
-    folds, rendered and split views, diagrams), `threads.js` (threads, composers, drafts, Post all), `edits.js`
-    (edits and the editor of a whole text), `tasktab.js` (the Tasks tab), `runs.js` and `picker.js` (running
-    blocks: the runs; what a block runs on and its dialogs), `actions.js` (what each control does), `app.js` (the
-    events, moving through the review, the poll, the start).
+  - The page itself: `state.js` (the state, icons, small helpers, requests, the toast), `list.js` (the review list,
+    the reviews of the feed, the count of what is new on the feed button, and the keys of the list), `review.js`
+    (reading and writing a review, the review bar and header, the Overview and notes, the dialogs, the redraw that
+    keeps the reader's place), `files.js` (Files changed: cards, tree, diff, folds, rendered and split views,
+    diagrams), `threads.js` (threads, composers, drafts, Post all), `edits.js` (edits and the editor of a whole
+    text), `tasktab.js` (the Tasks tab), `runs.js` and `picker.js` (running blocks: the runs; what a block runs on
+    and its dialogs), `actions.js` (what each control does), `app.js` (the events, moving through the review, the
+    poll, the start, and which view an address starts).
+  - The top bar and the pages of products, projects and issues: `things.js` (the requests to the routes of the
+    state repository, their answers kept until `main` or the pins move, the writes, the watch that polls
+    `/api/state/watch`, and the addresses of things), `router.js` (the table of addresses, and a name given by its
+    id or its words turned into the full name, or the notice that none or several fit), `shell.js` (the top bar,
+    the feed, the settings menu, the search, the keyboard shortcuts dialog with `?`, the keys of the page shown, and
+    Escape, which closes the shell's own popovers first), `ui.js` (every piece the views share, as pills, chips,
+    heads, rows, the problem box and the labels editor, and every shared behaviour: menus, finders and pickers,
+    dialogs, toasts, the editors of a title and of a text, `keepPlace`, which keeps the reader's place through a
+    redraw, and the `data-do` dispatcher), `listbar.js` (the list pattern: the search field, the bar with its
+    states, toggles, filter menus and sort, groups that fold, the filters read from and written to the address,
+    the counts, the cursor of `j` and `k`), `board.js` (a project's board in its two layouts, its filters, Accept
+    and Add issue), and one module per view: `issues.js`, `issue.js`, `inbox.js`, `projects.js` (with the pins),
+    `project.js`, `products.js` (the list and one product) and `problems.js`.
+  - A view offers `mount(root, params)`, `refresh(change)` and `keys`, the literal table of its keys for the
+    shortcuts dialog, and may offer `key(event)`, which gets the keys no field, menu or dialog took. `app.js`
+    mounts the one view of the address and calls its `refresh` after every change the watch hears of, by anyone,
+    and after a read that answered another version of `main` than the watch last told, or got no answer; the view
+    draws again in place with `keepPlace`, which keeps the focused control and the open editors, and never
+    reloads. A read that fails once the view has drawn leaves it as it is, with one toast for a run of failures
+    (`failedRead` in `ui.js`). Every request of `things.js` fails after 20 seconds without an answer.
+  - Controls of the review page carry `data-act`, which `app.js` dispatches to `ACT` in `actions.js` from its
+    listeners on the document. Controls of the other pages carry `data-do`, which `ui.js` dispatches through
+    `on(name, fn)` from the listener that `listen(root)` puts on the view's root, and the top bar's are handled by
+    `shell.js` on the bar itself. The two stand side by side, and neither handles the other's controls. A `data-do`
+    control whose handler gives a promise ignores another click or Enter until it ends, and a control is known
+    across a redraw by `controlOf`: its tag and its `data-` attributes but the count it shows.
+  - Keys: the shell stops no key event and changes nothing of the keys of a review or of the review list, which act
+    as they always did. On the other pages a key held down reaches the view once, but for `j`, `k` and the arrows,
+    and Enter on a focused control is that control's.
   - A name a file imports is read only there, so a variable lives in the file whose code changes it.
   - The files load in one order, which follows from the imports starting at `app.js`: `blocks.js`, `core.js`,
     `tasks.js`, `state.js`, then the rest, `app.js` last. Functions may call across files freely, since a call
     happens after everything has loaded. A value that is built while a file loads (a top level `const` that reads
-    another file's name) may read only files that loaded before it: today such values read `blocks.js`,
-    `core.js` and `state.js` and nothing else. `core.js` and `blocks.js` import each other: `core.js` puts
+    another file's name) may read only files that loaded before it: today such values in the files of the review
+    page read `blocks.js`, `core.js` and `state.js` and nothing else, `app.js`, which loads last, holds the table
+    of the views, and the modules of the top bar and of the other pages may hold none (see "Things that are easy to
+    get wrong"). `core.js` and `blocks.js` import each other: `core.js` puts
     `blocks.js`'s functions into `CoDuck` while it loads, which works because `app.js` is the one way in. Load
     nothing of the page from another starting point, and add no such value that reads a file later in the order.
   - The stylesheets, joined in the order `index.html` links them, are one cascade: `style.css`, `files.css`,
-    `threads.css`, `dialogs.css`, `list.css`, `tasks.css`, `runs.css`. A new stylesheet must be linked, and where
-    it stands in that order decides which rule wins.
+    `threads.css`, `dialogs.css`, `list.css`, `tasks.css`, `runs.css`, then those of the top bar and the other
+    pages, which come last: `shell.css`, `ui.css`, `lists.css`, `board.css`, `issue.css`, `inbox.css`,
+    `projects.css`, `products.css`, `problems.css`. `style.css` makes `body` the column that holds the top bar
+    above `#app`. A new stylesheet must be linked, and where it stands in that order decides which rule wins.
 - `src/coduck/SKILL.md`: the skill for agents, shipped in the package.
 - `deploy/`: the user service, the install and upgrade steps, and the backup script.
 - `tests/oracle/`: the tests that state the behavior CoDuck must have, one file per group of rules. `tests/`:
   tests of the implementation. `tests/gitfixtures.py` builds the temporary repos. `tests/taskcases.py` is the
   table of header and task cases. `tests/statecases.py` is the table of names, words, titles, header writes,
-  lookups, boards and the broken set; `tests/statefixtures.py` builds state repositories.
+  lookups, boards and the broken set; `tests/statefixtures.py` builds state repositories. `tests/pagefixtures.py`
+  holds what the tests of the pages of products, projects and issues share: a Chromium of each test's own and a tab
+  that fails the test on any error the page raises, the example state, the state of 500 issues, and the helpers
+  that find the `data-cd` hooks. `tests/listcases.py` is the table of the list bar on Issues, and
+  `tests/boardcases.py` the table of a project's board in its two layouts.
 
 ## The specification
 
@@ -254,6 +322,22 @@ Tests enforce these, except where a line says otherwise.
 - The page writes no header of a state file: the server does, through `tasks.with_field`.
 - The commands of the state repository read the screen names in the state repository, never in the repo they run
   in, and those that write nothing leave `-n` unread.
+- No top level value of a view, or of any module of the top bar and the other pages, reads another module: their
+  tables are literals, and `IC`, the lists of states and the like are read inside functions. `app.js` imports
+  every view, so every view module loads on every page, in an order the imports decide.
+- A view registers its `data-do` handlers with `on()` in its `mount`, never while the module loads. `on` keeps one
+  table for the whole page, so a handler registered at load would take a name over on every page, and the last
+  module to load would win; registered in `mount`, a view replaces a shared default of `ui.js`, as `title-edit`,
+  on its own page alone.
+- The top bar is `.appbar`, `#appbar`, never `.topbar`: `.topbar` is the review bar, which `fitTopbar` narrows and
+  tests find by that class.
+- New rows never carry `data-cd=row`: on a plain click anywhere in such a row, the document handler of `app.js`
+  goes to its `data-href`, as a row of the review list does. A row of the other pages has a hook of its own, as
+  `issue-row` or `board-row`, and its controls use `data-do`, so that `ACT` and the document handlers of the
+  review page stay as they are.
+- A page test waits for what a request brings before it reads the page: a view draws once its reads have come
+  back, and the counts of the top bar once the feed has. Read a row, a count or a notice through `expect`, which
+  waits, never at once after `goto` or a click.
 
 ## Releasing
 

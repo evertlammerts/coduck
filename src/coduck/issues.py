@@ -1,18 +1,23 @@
 """Products, projects and issues, rules 91 to 95: one Markdown file each on main of the state repository. Names, ids
 and words, titles and texts, the fields of each kind and the references between them, the board, what blocks an
-issue and what it is a part of, the problems of what does not fit, the views the command and the server show, and
-every change, each a function of the snapshot of main that `state.write` turns into one commit and makes again
-from the new main when another writer moved it first. Every change takes names in full; the command finds them
-with lookup first."""
+issue and what it is a part of, the problems of what does not fit, the loops, the views the command and the server
+show, the search and the feed of the page and what its poll watches, and every change, each a function of the
+snapshot of main that `state.write` turns into one commit and makes again from the new main when another writer
+moved it first. Every change takes names in full; the command finds them with lookup first. The server reads the
+catalog of main's commit once and keeps it until main moves."""
 
 from __future__ import annotations
 
+import hashlib
+import heapq
 import re
+import threading
 import unicodedata
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 
-from coduck import git, review, tasks
+from coduck import git, pins, review, tasks
 from coduck import state as store
 
 ISSUE_STATES = ("inbox", "proposed", "todo", "in progress", "paused", "complete", "cancelled")
@@ -279,7 +284,9 @@ PROBLEM_GROUPS = ("unreadable", "header", "field", "state", "product", "referenc
 @dataclass(frozen=True)
 class Problem:
     """Rule 93: something that does not fit, at a path, on a line counted from 1 or on none, in words, of one of the
-    PROBLEM_GROUPS; it belongs to the thing of a kind and a name, or to none when it is a problem of the repository."""
+    PROBLEM_GROUPS; it belongs to the thing of a kind and a name, or to none when it is a problem of the repository.
+    Where it is about a field, it names the field, and where it is about a name that leads nowhere or stands twice,
+    that name as written."""
 
     path: str
     line: int | None
@@ -287,12 +294,15 @@ class Problem:
     group: str
     kind: str | None = None
     name: str | None = None
+    field: str | None = None
+    ref: str | None = None
 
     def shown(self) -> str:
         return f"{self.path}: {self.words}" if self.line is None else f"{self.path}:{self.line}: {self.words}"
 
     def as_dict(self) -> dict:
-        return {"path": self.path, "line": self.line, "words": self.words, "group": self.group, "kind": self.kind, "name": self.name}
+        about = {key: value for key, value in (("field", self.field), ("ref", self.ref)) if value is not None}
+        return {"path": self.path, "line": self.line, "words": self.words, "group": self.group, "kind": self.kind, "name": self.name} | about
 
 
 def entries(found: tasks.Field | None) -> list[tuple[int, str]]:
@@ -365,34 +375,36 @@ class Catalog:
     blocking: dict[str, list[str]] = field(default_factory=dict)
 
 
-def file_problems(kind: str, header: tasks.Header) -> list[tuple[int | None, str, str]]:
-    """Rule 93: what makes a file of text unusable, each with its group: a header that cannot be read, for an issue
-    and a project none at all, a required field missing, a list where one value goes, and a state of no kind."""
-    found: list[tuple[int | None, str, str]] = []
+def file_problems(kind: str, header: tasks.Header) -> list[tuple[int | None, str, str, str | None]]:
+    """Rule 93: what makes a file of text unusable, each with its group and the field it is about, None for none: a
+    header that cannot be read, about the field of its line where that line is one, for an issue and a project no
+    header at all, a required field missing, a list where one value goes, and a state of no kind."""
+    found: list[tuple[int | None, str, str, str | None]] = []
     if kind != "product" or header.unclosed or header.crlf or header.problems:
-        found += [(line, words, "header") for line, words in tasks.header_problems(header, f"{ARTICLE[kind]}'s file")]
+        keys = {held_field.line: held_field.key for held_field in header.fields}
+        found += [(line, words, "header", keys.get(line)) for line, words in tasks.header_problems(header, f"{ARTICLE[kind]}'s file")]
         if found:
             return found
     for key in ONE_VALUE[kind]:
         held_field = header.get(key)
         value = held(held_field)
         if held_field is not None and several(held_field):
-            found.append((held_field.line, f"{key} takes one value", "field"))
+            found.append((held_field.line, f"{key} takes one value", "field", key))
         elif value is None:
             if kind != "product":
-                found.append((1, f"the header has no {key}", "field"))
+                found.append((1, f"the header has no {key}", "field", key))
         elif key == "state" and value[1] not in STATES[kind]:
-            found.append((value[0], f'"{value[1]}" is no state; {ARTICLE[kind]}\'s state is {WHICH[kind]}', "state"))
+            found.append((value[0], f'"{value[1]}" is no state; {ARTICLE[kind]}\'s state is {WHICH[kind]}', "state", key))
     return found
 
 
 def read_thing(kind: str, name: str, path: str, entry: store.Entry, data: bytes) -> Thing:
-    said: list[tuple[int | None, str, str]] = []
+    said: list[tuple[int | None, str, str, str | None]] = []
     raw = None
     if entry.mode not in git.PLAIN_MODES:
-        said.append((None, f"the file is no plain file but {git.NOT_PLAIN.get(entry.mode, f'an entry of mode {entry.mode}')}", "unreadable"))
+        said.append((None, f"the file is no plain file but {git.NOT_PLAIN.get(entry.mode, f'an entry of mode {entry.mode}')}", "unreadable", None))
     elif (why := tasks.why_no_text(data)) is not None:
-        said.append((None, f"the file is no text: {why}", "unreadable"))
+        said.append((None, f"the file is no text: {why}", "unreadable", None))
     else:
         raw = data.decode()
     header = tasks.Header() if raw is None else tasks.parse_header(raw)
@@ -402,26 +414,33 @@ def read_thing(kind: str, name: str, path: str, entry: store.Entry, data: bytes)
     found = None if raw is None else title_line(raw, header)
     title = found[1] if found is not None and found[1] and (usable or kind != "product") else name
     text = None if raw is None else split_lines(raw, header.body if found is None else found[0] + 1)[1].strip("\n")
-    return Thing(kind, name, path, raw, header, usable, title, [Problem(path, line, words, group, kind, name) for line, words, group in said], text)
+    return Thing(kind, name, path, raw, header, usable, title, [Problem(path, line, words, group, kind, name, key) for line, words, group, key in said], text)
+
+
+def hinted(names: Iterable[str], text: str) -> str | None:
+    """Rule 93: the name a text that names nothing may have meant, when one of the names alone has the id it starts
+    with, or, when it starts with none, has it as its words; None when no one name does."""
+    leading = LEADING_ID.match(text)
+    fits = [name for name in names if (id_of(name) == leading[1] if leading else bool(text) and words_of(name) == text)]
+    return fits[0] if len(fits) == 1 else None
 
 
 def hint(issues: Iterable[str], text: str) -> str:
-    """Rule 93: the name a reference that leads nowhere may have meant, when one issue alone has the id it starts
-    with, or, when it starts with none, has it as its words."""
-    leading = LEADING_ID.match(text)
-    fits = [name for name in issues if (id_of(name) == leading[1] if leading else bool(text) and words_of(name) == text)]
-    return f": a reference holds the whole name, as {fits[0]}" if len(fits) == 1 else ""
+    """Rule 93: the words that end a reference that leads nowhere with the name it may have meant, empty when none."""
+    found = hinted(issues, text)
+    return "" if found is None else f": a reference holds the whole name, as {found}"
 
 
-def reference_problems(things: dict[str, dict[str, Thing]], thing: Thing) -> list[tuple[int, str, str]]:
+def reference_problems(things: dict[str, dict[str, Thing]], thing: Thing) -> list[tuple[int, str, str, str, str | None]]:
     """Rule 93: the references of a usable thing that name nothing or name one thing twice, and its pull requests
-    in another form, each with its group. None of them makes the thing unusable."""
-    found = []
+    in another form, each with its group, its field and the name as written, None for a pull request. None of them
+    makes the thing unusable."""
+    found: list[tuple[int, str, str, str, str | None]] = []
     for key, target in REFERENCES[thing.kind].items():
         if key == "product":
             value = held(thing.field(key))
             if value is not None and value[1] not in things["product"]:
-                found.append((value[0], f"product names {value[1]}, which is no product", "product"))
+                found.append((value[0], f"product names {value[1]}, which is no product", "product", key, value[1]))
             continue
         seen: set[str] = set()
         twice: set[str] = set()
@@ -429,12 +448,12 @@ def reference_problems(things: dict[str, dict[str, Thing]], thing: Thing) -> lis
             if item in seen:
                 if item not in twice:
                     twice.add(item)
-                    found.append((line, f"{key} names {item} twice; it counts once, at its first place", "reference"))
+                    found.append((line, f"{key} names {item} twice; it counts once, at its first place", "reference", key, item))
             elif target == "issue" and item not in things["issue"]:
-                found.append((line, f"{key} names {item}, which is no issue{hint(things['issue'], item)}", "reference"))
+                found.append((line, f"{key} names {item}, which is no issue{hint(things['issue'], item)}", "reference", key, item))
             seen.add(item)
     if thing.kind == "issue":
-        found += [(line, f'"{item}" is no pull request in the form owner/repo#N', "field") for line, item in entries(thing.field("pull-requests")) if not tasks.PULL_REQUEST.fullmatch(item)]
+        found += [(line, f'"{item}" is no pull request in the form owner/repo#N', "field", "pull-requests", None) for line, item in entries(thing.field("pull-requests")) if not tasks.PULL_REQUEST.fullmatch(item)]
     return found
 
 
@@ -478,7 +497,7 @@ def catalog(snapshot: store.Snapshot, stamps: bool = True) -> Catalog:
         for thing in things[kind].values():
             if thing.usable:
                 extra = reference_problems(things, thing)
-                thing.problems = sorted(thing.problems + [Problem(thing.path, line, words, group, kind, thing.name) for line, words, group in extra], key=lambda p: p.line or 0)
+                thing.problems = sorted(thing.problems + [Problem(thing.path, line, words, group, kind, thing.name, key, ref) for line, words, group, key, ref in extra], key=lambda p: p.line or 0)
             problems += thing.problems
     problems.sort(key=lambda p: (p.path, -1 if p.line is None else p.line))
     found = Catalog(snapshot.commit, things, problems, store.history(snapshot) if stamps else {}, taken, unwritable)
@@ -494,6 +513,14 @@ def catalog(snapshot: store.Snapshot, stamps: bool = True) -> Catalog:
     return found
 
 
+class Ambiguous(review.Refused):
+    """Rule 95: a short form that fits several things at one step, in words and with their names."""
+
+    def __init__(self, words: str, names: list[str]) -> None:
+        super().__init__(words)
+        self.names = names
+
+
 def lookup(cat: Catalog, kind: str, given: str) -> str:
     """Rule 95: the name a short form on the command line names: the name itself, else the one thing whose id it is,
     else the one thing whose words it is. Several at one step are refused, and so is nothing at all."""
@@ -504,12 +531,12 @@ def lookup(cat: Catalog, kind: str, given: str) -> str:
     if len(by_id) == 1:
         return by_id[0]
     if by_id:
-        raise review.Refused(f"{kind} {given} is the id of {joined(by_id)}; name the {kind} in full")
+        raise Ambiguous(f"{kind} {given} is the id of {joined(by_id)}; name the {kind} in full", by_id)
     by_words = sorted((name for name in names if given and words_of(name) == given), key=order)
     if len(by_words) == 1:
         return by_words[0]
     if by_words:
-        raise review.Refused(f"{given} is the words of {joined(by_words)}; name the {kind} in full")
+        raise Ambiguous(f"{given} is the words of {joined(by_words)}; name the {kind} in full", by_words)
     raise review.NotFound(f"there is no {kind} {given}")
 
 
@@ -534,14 +561,29 @@ def part_of(cat: Catalog, name: str) -> dict:
     return {"projects": list(cat.projects_of.get(name, [])), "issues": list(cat.parents_of.get(name, []))}
 
 
+def opened(cat: Catalog, names: Iterable[str]) -> int:
+    """How many of the names are of issues that are open; a name that leads nowhere and an issue that cannot be read
+    are not."""
+    issues = cat.things["issue"]
+    return sum(name in issues and issues[name].value("state") in OPEN for name in names)
+
+
+def shown(found: store.Stamp) -> dict:
+    return {"at": found.at, "by": found.by, "role": found.role}
+
+
 def stamp(cat: Catalog, path: str, which: int) -> dict | None:
     found = cat.stamps.get(path)
-    return None if found is None else {"at": found[which].at, "by": found[which].by}
+    return None if found is None else shown(found[which])
 
 
 def product_ref(cat: Catalog, name: str | None) -> dict | None:
-    product = None if name is None else cat.things["product"].get(name)
-    return None if product is None else {"name": product.name, "title": product.title}
+    """The product a thing names, with its title, which is None where the name leads nowhere; None where the thing
+    names none or cannot be read."""
+    if name is None:
+        return None
+    product = cat.things["product"].get(name)
+    return {"name": name, "title": None if product is None else product.title}
 
 
 def offered(cat: Catalog, name: str | None) -> list[str]:
@@ -624,8 +666,10 @@ def issue_row(cat: Catalog, name: str) -> dict:
         "state": state,
         "open": state in OPEN,
         "blocked": blocked(cat, name),
+        "blockers": opened(cat, thing.items("blocked-by")),
         "labels": thing.items("labels"),
         "childCount": len(thing.items("children")),
+        "openChildren": opened(cat, thing.items("children")),
         "partOf": part_of(cat, name),
         "created": stamp(cat, thing.path, 0),
         "changed": stamp(cat, thing.path, 1),
@@ -677,10 +721,11 @@ def project_parts(cat: Catalog, name: str) -> tuple[Thing, dict, list[dict] | No
         "state": thing.value("state"),
         "labels": thing.items("labels"),
         "counts": counts,
+        "blocked": sum(cat.things["issue"][n].value("state") in OPEN and blocked(cat, n) for n in met),
         "issueCount": len(thing.items("issues")),
         "created": stamp(cat, thing.path, 0),
         "changed": stamp(cat, thing.path, 1),
-        "active": None if newest is None else {"at": newest.at, "by": newest.by},
+        "active": None if newest is None else shown(newest),
         "unreadable": not thing.usable,
         "problems": len(thing.problems),
     }
@@ -691,6 +736,25 @@ def project_row(cat: Catalog, name: str) -> dict:
     return project_parts(cat, name)[1]
 
 
+def reviews_through(cat: Catalog, thing: Thing, rows: list[dict] | None) -> list[dict]:
+    """The reviews the issues on a project's board name, children among them, each with those issues, both in the
+    order of the board and each once; without the reviews the project names itself."""
+    own = set(thing.items("reviews"))
+    found: dict[str, list[str]] = {}
+    met: set[str] = set()
+    work = list(reversed(rows or []))
+    while work:
+        row = work.pop()
+        work += reversed(row["children"])
+        if row["missing"] or row["name"] in met:
+            continue
+        met.add(row["name"])
+        for review_name in cat.things["issue"][row["name"]].items("reviews"):
+            if review_name not in own:
+                found.setdefault(review_name, []).append(row["name"])
+    return [{"name": name, "issues": named} for name, named in found.items()]
+
+
 def project_view(cat: Catalog, name: str) -> dict:
     thing, row, rows = project_parts(cat, name)
     return row | {
@@ -699,6 +763,7 @@ def project_view(cat: Catalog, name: str) -> dict:
         "raw": thing.raw,
         "board": rows,
         "reviews": [{"name": item, "here": False} for item in thing.items("reviews")],
+        "reviewsThrough": reviews_through(cat, thing, rows),
         "problems": [problem.as_dict() for problem in thing.problems],
         "offered": offered(cat, thing.value("product")),
     }
@@ -780,6 +845,209 @@ def problems_view(cat: Catalog | None = None) -> dict:
     if cat is None:
         cat = catalog(store.read(), stamps=False)
     return {"version": cat.version, "problems": [problem.as_dict() for problem in cat.problems]}
+
+
+@dataclass
+class Memo:
+    """The catalog with stamps of the commit of main read last, kept by where the state repository is and that
+    commit: a cache of what a commit holds, which no write makes stale, since a write makes another commit."""
+
+    lock: threading.Lock = field(default_factory=threading.Lock)
+    key: tuple[Path, str | None] | None = None
+    held: Catalog | None = None
+
+
+MEMO = Memo()
+
+
+def current() -> Catalog:
+    """The catalog of what main holds now, with stamps, read once for each commit main points at, under a lock so
+    that readers at once read it once; refused as a read is."""
+    with MEMO.lock:
+        key = (store.path(), store.version())
+        if MEMO.held is None or MEMO.key != key:
+            MEMO.held = catalog(store.read())
+            MEMO.key = (key[0], MEMO.held.version)
+        return MEMO.held
+
+
+# At most this many things of each kind a search answers, this many issues of the inbox the feed holds, and this
+# many loops the loops answer.
+SEARCHED = {"issue": 6, "project": 4, "product": 3}
+NEWEST = 5
+LOOPS = 100
+LOOPED = ("children", "blocked-by")
+COMMENTS = "refs/coduck/comments/"
+
+
+def created_at(cat: Catalog, thing: Thing) -> str:
+    found = cat.stamps.get(thing.path)
+    return "" if found is None else found[0].at
+
+
+def by_name(things: dict[str, Thing]) -> list[Thing]:
+    return [things[name] for name in sorted(things, key=order)]
+
+
+def search(cat: Catalog, query: str) -> dict:
+    """The usable products, projects and issues whose name and title, casefolded and joined by a space, hold every
+    casefolded word of the query, as the rows of their listings: issues and projects open first, then newest created
+    first, then by name, and products by name; at most SEARCHED of each kind."""
+    words = query.casefold().split()
+    found: dict = {"version": cat.version}
+    for kind in KINDS:
+        things = [thing for thing in by_name(cat.things[kind]) if thing.usable and all(word in f"{thing.name} {thing.title}".casefold() for word in words)]
+        if kind in STATES:
+            things.sort(key=lambda thing: created_at(cat, thing), reverse=True)
+            things.sort(key=lambda thing: thing.value("state") not in (OPEN if thing.kind == "issue" else ("open",)))
+        found[FOLDERS[kind]] = [ROWS[kind](cat, thing.name) for thing in things[: SEARCHED[kind]]]
+    return found
+
+
+def feed(cat: Catalog, pinned: Sequence[str], pins_problem: str | None = None) -> dict:
+    """What the feed shows besides the reviews: how many issues the inbox holds and how many problems there are, the
+    NEWEST issues of the inbox, newest created first and then by name, each pinned name with the row of its project,
+    or None where it names no project, and why the pins could not be read, None when they could."""
+    inbox = [thing for thing in by_name(cat.things["issue"]) if thing.value("state") == "inbox"]
+    newest = sorted(inbox, key=lambda thing: created_at(cat, thing), reverse=True)[:NEWEST]
+    return {
+        "version": cat.version,
+        "inbox": len(inbox),
+        "problems": len(cat.problems),
+        "newest": [issue_row(cat, thing.name) for thing in newest],
+        "pins": [{"name": name, "project": project_row(cat, name) if name in cat.things["project"] else None} for name in pinned],
+        "pinsProblem": pins_problem,
+    }
+
+
+def watch() -> dict:
+    """What a page polls: the commit main points at, and sixteen hex digits that change with the comments refs and
+    with the bytes of the pins file, each None while there is none, from one listing of refs."""
+    where = store.repository()
+    heads = {} if where is None else git.refs(where, store.MAIN, COMMENTS)
+    comments = "".join(sorted(f"{name} {sha}\n" for name, sha in heads.items() if name.startswith(COMMENTS)))
+    return {"version": heads.get(store.MAIN), "comments": hashlib.sha256(comments.encode(errors="surrogateescape")).hexdigest()[:16] if comments else None, "pins": pins.digest()}
+
+
+def loops(cat: Catalog) -> dict:
+    """The first LOOPS loops of children and then of blocked-by among the usable issues, each once: the names from its
+    least name by order, along the field, to the one that names the first again, the loops by their least names; and
+    whether there are more. A store made dense by hand holds more loops than any reader could take in, so the walk
+    stops at the cap. An issue that cannot be read closes no loop, since none of its fields is used."""
+    usable = {name: thing for name, thing in cat.things["issue"].items() if thing.usable}
+    rank = {name: at for at, name in enumerate(sorted(usable, key=order))}
+    found: list[dict] = []
+    for key in LOOPED:
+        graph = {name: [item for item in thing.items(key) if item in usable] for name, thing in usable.items()}
+        found += [{"field": key, "names": names} for names in cycles(graph, rank, LOOPS + 1 - len(found))]
+        if len(found) > LOOPS:
+            break
+    return {"loops": found[:LOOPS], "more": len(found) > LOOPS}
+
+
+def cycles(graph: dict[str, list[str]], rank: dict[str, int], limit: int) -> list[list[str]]:
+    """The first limit elementary cycles of the graph, each once, from its node of least rank, those of a lesser first
+    node first, by Johnson's algorithm: in each strongly connected part, the cycles through its least node, then the
+    same in the parts of what is left without it, so that neither a long chain nor a long cycle is walked again from
+    each of its nodes."""
+    found: list[list[str]] = []
+    work = [(rank[least], least, part) for part in parts(set(graph), graph) for least in [min(part, key=rank.__getitem__)]]
+    heapq.heapify(work)
+    while work and len(found) < limit:
+        _, start, part = heapq.heappop(work)
+        found += circuits(start, part, graph, limit - len(found))
+        for rest in parts(part - {start}, graph):
+            least = min(rest, key=rank.__getitem__)
+            heapq.heappush(work, (rank[least], least, rest))
+    return found
+
+
+def circuits(start: str, part: set[str], graph: dict[str, list[str]], limit: int) -> list[list[str]]:
+    """The first limit elementary cycles through start within the part, walked without recursion. A node that closed
+    no cycle stays blocked until a cycle through a node it leads to closes, so that no path is walked twice for
+    nothing."""
+    found = []
+    blocked = {start}
+    waiting: dict[str, set[str]] = {}
+    path = [start]
+    ahead = [iter(graph[start])]
+    closed = [False]
+    while ahead:
+        for node in ahead[-1]:
+            if node == start:
+                found.append(list(path))
+                if len(found) == limit:
+                    return found
+                closed[-1] = True
+            elif node in part and node not in blocked:
+                blocked.add(node)
+                path.append(node)
+                ahead.append(iter(graph[node]))
+                closed.append(False)
+                break
+        else:
+            node = path.pop()
+            ahead.pop()
+            if closed.pop():
+                release(node, blocked, waiting)
+                if closed:
+                    closed[-1] = True
+            else:
+                for after in graph[node]:
+                    if after in part:
+                        waiting.setdefault(after, set()).add(node)
+    return found
+
+
+def release(node: str, blocked: set[str], waiting: dict[str, set[str]]) -> None:
+    work = [node]
+    while work:
+        here = work.pop()
+        if here in blocked:
+            blocked.discard(here)
+            work += waiting.pop(here, ())
+
+
+def parts(nodes: set[str], graph: dict[str, list[str]]) -> list[set[str]]:
+    """The strongly connected parts of the graph within the nodes that hold a cycle, more than one node or one that
+    names itself, by Tarjan's algorithm without recursion."""
+    index: dict[str, int] = {}
+    low: dict[str, int] = {}
+    stack: list[str] = []
+    on: set[str] = set()
+    found = []
+    for root in nodes:
+        if root in index:
+            continue
+        index[root] = low[root] = len(index)
+        stack.append(root)
+        on.add(root)
+        work = [(root, iter(graph[root]))]
+        while work:
+            node, ahead = work[-1]
+            for after in ahead:
+                if after not in nodes:
+                    continue
+                if after not in index:
+                    index[after] = low[after] = len(index)
+                    stack.append(after)
+                    on.add(after)
+                    work.append((after, iter(graph[after])))
+                    break
+                if after in on:
+                    low[node] = min(low[node], index[after])
+            else:
+                work.pop()
+                if work:
+                    low[work[-1][0]] = min(low[work[-1][0]], low[node])
+                if low[node] == index[node]:
+                    part = {node}
+                    while (top := stack.pop()) != node:
+                        part.add(top)
+                    on.difference_update(part)
+                    if len(part) > 1 or node in graph[node]:
+                        found.append(part)
+    return found
 
 
 def changeable(cat: Catalog, kind: str, name: str) -> Thing:
@@ -904,13 +1172,36 @@ def create_issue(
     return store.write(by, change)
 
 
-def set_value(by: review.Writer, kind: str, name: str, field: str, value: str | None) -> dict:
+class Stale(review.Refused):
+    """A change of a title, a text or a state made over a value the thing no longer holds, in words, with the value
+    it holds."""
+
+    def __init__(self, words: str, value: str) -> None:
+        super().__init__(words)
+        self.value = value
+
+
+# A title and a text are changed in an editor opened over them; a state is changed over the state a page read.
+SINCE = {"title": "it was opened", "text": "it was opened", "state": "it was read"}
+
+
+def still(thing: Thing, field: str, held_now: str, over: str | None) -> None:
+    """Refuses a change made over another title, text or state than the one the thing holds, as the views show it;
+    a change that names none is made over whatever it holds."""
+    if over is not None and over != held_now:
+        raise Stale(f"{thing.kind} {thing.name} has another {field} since {SINCE[field]}", held_now)
+
+
+def set_value(by: review.Writer, kind: str, name: str, field: str, value: str | None, over: str | None = None) -> dict:
     """Rule 92: one value of a thing set: its title, state, product or origin, None taking the origin away. A value
-    the thing holds already writes nothing. Answers the value."""
+    the thing holds already writes nothing. A title or a state may be set over the value it was read with, and is
+    refused when the thing holds another by then, compared in the same write. Answers the value."""
     if field not in SET[kind]:
         raise review.Malformed(f"the values of {ARTICLE[kind]} are {joined([f'its {key}' for key in SET[kind]])}, and {field} is none of them")
     if value is None and field != "origin":
         raise review.Malformed(f"the {field} of {ARTICLE[kind]} takes a value; only the origin of a product can be taken away")
+    if over is not None and field not in SINCE:
+        raise review.Malformed(f"only a title, a text or a state is set over the value it was read with, not the {field}")
     checks: dict[str, Callable[[object], str]] = {"title": title_value, "state": lambda v: state_value(kind, v), "product": name_value, "origin": origin_value}
     new = None if value is None else checks[field](value)
     if field == "title":
@@ -923,18 +1214,21 @@ def set_value(by: review.Writer, kind: str, name: str, field: str, value: str | 
         thing = changeable(cat, kind, name)
         if field == "product" and new is not None:
             found_thing(cat, "product", new)
-        if (thing.title if field == "title" else thing.value(field)) == new:
+        held_now = thing.title if field == "title" else thing.value(field)
+        if held_now == new:
             return store.Made(subject, {}, {"value": new})
+        still(thing, field, held_now or "", over)
         raw = with_title(thing.raw or "", new) if field == "title" and new is not None else tasks.with_field(thing.raw or "", field, new)
         return store.Made(subject, written(thing, raw), {"value": new})
 
     return store.write(by, change)
 
 
-def set_text(by: review.Writer, kind: str, name: str, text: str, source: str = DEFAULT_SOURCE) -> dict:
+def set_text(by: review.Writer, kind: str, name: str, text: str, source: str = DEFAULT_SOURCE, over: str | None = None) -> dict:
     """Rule 92: everything below a thing's title replaced by the text, which may not open with a heading of level
     one, and in a file without a title line holds none at all, an empty one too, since it would become the title
-    line. The same text writes nothing. Answers the text as it reads back."""
+    line. The same text writes nothing. A text may be set over the text it was read with, and is refused when the
+    thing holds another by then, compared in the same write. Answers the text as it reads back."""
     text = text_value(text, source)
     if opens_with_heading(text):
         raise Unfit(f"{source} opens with a heading of level one, and the text goes below the title", "title in text", source)
@@ -945,6 +1239,7 @@ def set_text(by: review.Writer, kind: str, name: str, text: str, source: str = D
         thing = changeable(cat, kind, name)
         if thing.text == new:
             return store.Made(f"set text of {kind} {name}", {}, {"value": new})
+        still(thing, "text", thing.text or "", over)
         raw = with_text(thing.raw or "", text)
         if title_line(thing.raw or "", thing.header) is None and title_line(raw, tasks.parse_header(raw)) is not None:
             raise Unfit(f"{source} holds a heading of level one, and {kind} {name} has no title, so it would become its title", "title in text", source)

@@ -338,6 +338,24 @@ BROKEN_OWNERS = [
 ]
 # The group of each problem of the broken set, in its order.
 BROKEN_GROUPS = ["stray", "stray", "stray", "field", "state", "field", "product", "header", "header", "reference", "reference", "reference", "stray", "field", "state"]
+# What each problem of the broken set is about, in its order: its field, and the name as written that leads nowhere.
+BROKEN_ABOUT = [
+    {},
+    {},
+    {},
+    {"field": "state"},
+    {"field": "state"},
+    {"field": "product"},
+    {"field": "product", "ref": "999-nonexistent-product"},
+    {"field": "state"},
+    {},
+    {"field": "blocked-by", "ref": "2"},
+    {"field": "blocked-by", "ref": "2-wrong-words"},
+    {"field": "blocked-by", "ref": "999-does-not-exist"},
+    {},
+    {"field": "state"},
+    {"field": "state"},
+]
 # Every group a problem can be of, each the group of a row of PROBLEMS below.
 GROUPS = ["unreadable", "header", "field", "state", "product", "reference", "stray", "repository"]
 # The things of the broken set that use no field, and the things that do although a problem shows on them.

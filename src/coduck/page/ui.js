@@ -1,0 +1,1185 @@
+// The pieces that every page of products, projects and issues draws the same way, and the behaviours they share:
+// pills, chips, people, times, ids and names, the question mark help, the head of a thing, side heads, the problem
+// box, the labels editor, an issue row, an empty state, the select of a product; menus, finders and pickers, the
+// state menu, dialogs, the toast, the editors of a title and of a text, keeping the reader's place across a redraw,
+// and the dispatcher of data-do controls. A piece returns HTML; a behaviour draws into #ck-layer.
+// Takes esc, plural, fmtDate and cssEsc from state.js, CoDuck from core.js, and rows, set, add, remove, href,
+// pathOf, idOf, nameFor, above, below and newest from things.js. Offers what its export line names.
+import { CoDuck as R } from "./core.js";
+import { esc, plural, fmtDate, cssEsc } from "./state.js";
+import { rows, set, add, remove, href, pathOf, idOf, nameFor, above, below, newest } from "./things.js";
+
+export { wrote, unwritten, failed, failedLine, failedRead, readWorked, problemsMark, look, productField, closesOwn, controlOf, keepFocus, IC, ISSUE_STATES, OPEN_STATES, PROJECT_STATES, MEANS, isOpen, words, matchesWords, ago, time, productWords, nameHint, formError, readFailed, labelsFieldHtml, labelsField, num, nameBox, help, pill, dot, chip, person, issueRow, empty, stub, head, fact, facts, sideHead, problemBox, labelsEditor, renderText, menu, closeMenu, menuOpen, finder, pick, stateMenu, dialog, closeDialog, dialogOpen, toast, editTitle, editText, keepPlace, copy, on, listen, escape };
+
+function svg(body, size) {
+  const s = size || 14;
+  return `<svg class="ic" width="${s}" height="${s}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+}
+const IC = {
+  down: svg('<path d="M4 6l4 4 4-4"/>', 12),
+  right: svg('<path d="M6 4l4 4-4 4"/>', 12),
+  check: svg('<path d="M3 8.5l3 3 7-7"/>', 13),
+  x: svg('<path d="M4 4l8 8M12 4l-8 8"/>', 14),
+  plus: svg('<path d="M8 3.5v9M3.5 8h9"/>'),
+  search: svg('<circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/>', 15),
+  project: svg('<path d="M8 2l6 3-6 3-6-3z"/><path d="M2 8l6 3 6-3"/><path d="M2 11l6 3 6-3"/>', 13),
+  bot: svg('<rect x="3" y="5.5" width="10" height="7.5" rx="2"/><path d="M8 3.2v2.3"/><circle cx="8" cy="2.6" r="0.9" fill="currentColor" stroke="none"/><circle cx="6.2" cy="9.2" r="1" fill="currentColor" stroke="none"/><circle cx="9.8" cy="9.2" r="1" fill="currentColor" stroke="none"/>', 13),
+  comment: svg('<path d="M2.5 3h11v7.5H8.5L5 13.5v-3H2.5z"/>', 13),
+  pencil: svg('<path d="M10.5 2.5l3 3L6 13H3v-3z"/><path d="M9 4l3 3"/>', 13),
+  copy: svg('<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5V3.5a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"/>', 13),
+  link: svg('<path d="M6.5 9.5l3-3"/><path d="M7.5 4.5l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M8.5 11.5l-1 1A2.5 2.5 0 0 1 4 9l1-1"/>', 13),
+  inbox: svg('<path d="M2 9l2-6h8l2 6v4H2z"/><path d="M2 9h3.5l1 1.5h3l1-1.5H14"/>', 14),
+  review: svg('<circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="12.5" r="1.5"/><path d="M4.5 5v6M11.5 11V6.5a2 2 0 0 0-2-2H7.5M9 3l-1.5 1.5L9 6"/>', 14),
+  product: svg('<path d="M8 1.8l5.5 3.1v6.2L8 14.2l-5.5-3.1V4.9z"/><path d="M2.5 4.9L8 8l5.5-3.1M8 8v6.2"/>', 14),
+  alert: svg('<path d="M8 1.8l6.2 11H1.8z"/><path d="M8 6.2v3M8 11.2v.1"/>', 13),
+  block: svg('<circle cx="8" cy="8" r="5.5"/><path d="M4.2 11.8l7.6-7.6"/>', 13),
+  tree: svg('<path d="M3 2.5v11M3 5h4M3 10.5h4"/><rect x="7.5" y="3" width="6" height="4" rx="1"/><rect x="7.5" y="8.5" width="6" height="4" rx="1"/>', 13),
+  loop: svg('<path d="M12.5 6.5A4.5 4.5 0 1 0 12 11"/><path d="M12.8 3v3.6H9.2"/>', 13),
+  file: svg('<path d="M4 1.5h5l3 3v10H4z"/><path d="M9 1.5v3h3"/>', 13),
+  branch: svg('<circle cx="5" cy="3.5" r="1.5"/><circle cx="5" cy="12.5" r="1.5"/><circle cx="11" cy="5" r="1.5"/><path d="M5 5v6M11 6.5c0 3-6 2.5-6 4.5"/>', 13),
+  ext: svg('<path d="M9 2.5h4.5V7M13.5 2.5L7 9M11.5 9.5v4h-9v-9h4"/>', 12),
+  up: svg('<path d="M4 10l4-4 4 4"/>', 12),
+  more: svg('<circle cx="3.5" cy="8" r="1.1" fill="currentColor" stroke="none"/><circle cx="8" cy="8" r="1.1" fill="currentColor" stroke="none"/><circle cx="12.5" cy="8" r="1.1" fill="currentColor" stroke="none"/>', 12),
+  tag: svg('<path d="M2.5 2.5h5.5l6 6-5.5 5.5-6-6z"/><circle cx="5.5" cy="5.5" r="1" fill="currentColor" stroke="none"/>', 13),
+  lines: svg('<path d="M2.5 4h11M2.5 8h11M2.5 12h11"/>', 18),
+  clock: svg('<circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/>', 13),
+  issue: svg('<circle cx="8" cy="8" r="5.75"/><circle cx="8" cy="8" r="1.4" fill="currentColor" stroke="none"/>', 14),
+  pin: svg('<path d="M5.5 2.5h5M6.5 2.5v4L4 9.5h8L9.5 6.5v-4M8 9.5v4.5"/>', 13),
+  keyboard: svg('<rect x="1.5" y="4" width="13" height="8.5" rx="1.5"/><path d="M4 7h.5M6.75 7h.5M9.5 7h.5M12 7h.01M4.5 10h7"/>', 14),
+  cog: svg('<path d="M12.84 6.38L14.55 6.61L14.55 9.39L12.84 9.62L12.56 10.28L13.62 11.65L11.65 13.62L10.28 12.56L9.62 12.84L9.39 14.55L6.61 14.55L6.38 12.84L5.72 12.56L4.35 13.62L2.38 11.65L3.44 10.28L3.16 9.62L1.45 9.39L1.45 6.61L3.16 6.38L3.44 5.72L2.38 4.35L4.35 2.38L5.72 3.44L6.38 3.16L6.61 1.45L9.39 1.45L9.62 3.16L10.28 3.44L11.65 2.38L13.62 4.35L12.56 5.72Z"/><circle cx="8" cy="8" r="2.1"/>', 15),
+};
+
+const ISSUE_STATES = ["inbox", "proposed", "todo", "in progress", "paused", "complete", "cancelled"];
+const OPEN_STATES = ["inbox", "proposed", "todo", "in progress", "paused"];
+const PROJECT_STATES = ["open", "closed"];
+const MEANS = {
+  inbox: "Reported, and nobody has triaged it yet",
+  proposed: "Proposed as a part of planned work, and not accepted yet",
+  todo: "Accepted, and work has not started",
+  "in progress": "Someone works on it",
+  paused: "Work started and has stopped for now",
+  complete: "Done",
+  cancelled: "Not done, and not to be done",
+  open: "Open: set by a user, not read from its issues",
+  closed: "Closed: set by a user; it can be opened again",
+};
+const LOOK = { inbox: "s-inbox", proposed: "s-proposed", todo: "s-todo", "in progress": "s-prog", paused: "s-paused", complete: "s-done", cancelled: "s-cancel" };
+// The class of a state's look, as pills, dots and bars draw it; one CoDuck cannot read looks bad.
+const look = (state) => LOOK[state] || "s-bad";
+const isOpen = (state) => OPEN_STATES.includes(state);
+
+const words = (q) => String(q || "").toLowerCase().split(/\s+/).filter(Boolean);
+const matchesWords = (hay, q) => words(q).every((w) => String(hay || "").toLowerCase().includes(w));
+
+// One formatter for each form, made once: formatting a date with options is the dearest part of drawing a row.
+const LONG_AGO = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
+function ago(iso) {
+  if (!iso) return "";
+  const m = Math.floor(Math.max(0, Date.now() - Date.parse(iso)) / 60000);
+  if (m < 1) return "just now";
+  if (m < 60) return `${m} ${m === 1 ? "minute" : "minutes"} ago`;
+  const hours = Math.floor(m / 60);
+  if (hours < 24) return `${hours} ${hours === 1 ? "hour" : "hours"} ago`;
+  const d = Math.floor(hours / 24);
+  if (d < 31) return d === 1 ? "yesterday" : `${d} days ago`;
+  const at = new Date(iso);
+  return Number.isNaN(at.getTime()) ? String(at) : LONG_AGO.format(at);
+}
+// The words of a product in a compact row: its title, or no product for none and for a name of none.
+const productWords = (p) => (p && p.title != null ? p.title : "no product");
+const time = (iso) => (iso ? `<time data-cd="time" datetime="${esc(iso)}" title="${esc(fmtDate(iso))}">${esc(ago(iso))}</time>` : "");
+
+const num = (name) => `<span class="ck-num" data-cd="num" title="Its name: ${esc(name)}">${esc(idOf(name))}</span>`;
+const nameBox = (name) => `<button type="button" class="ck-namecopy" data-do="copy" data-cd="name-copy" data-name="${esc(name)}" data-text="${esc(name)}" title="Copy the name"><code class="ck-namebox">${esc(name)}</code>${IC.copy}</button>`;
+
+// The text is trusted markup built by the page, kept in an attribute because a button cannot hold another button.
+const help = (html, label) => `<button type="button" class="ck-help" data-cd="help" data-help="${esc(html)}" aria-label="${esc(label || "What this means")}" aria-expanded="false">?</button>`;
+
+const dot = (state) => `<i class="ck-dot ${look(state)}" title="${esc(state || "cannot be read")}"></i>`;
+
+// o.menu makes the pill the button that opens the state menu of the thing named; o.name only marks whose it is.
+const pill = {
+  issue(state, o) {
+    const opts = o || {};
+    const label = state || "cannot be read";
+    const title = MEANS[state] || "CoDuck cannot read the state of this issue";
+    const name = opts.menu || opts.name;
+    const attrs = `data-cd="issue-state" data-state="${esc(state || "")}"${name ? ` data-name="${esc(name)}"` : ""}`;
+    if (opts.menu) return `<button type="button" class="tk-state ${look(state)}" data-do="issue-state" ${attrs} title="${esc(title)}. Click to change it.">${esc(label)}${IC.down}</button>`;
+    return `<span class="tk-state ${look(state)}" ${attrs} title="${esc(title)}">${esc(label)}</span>`;
+  },
+  // The look of a state with no issue of its own behind it, as the head of a group or a column: it carries no hook.
+  plain(state) {
+    return `<span class="tk-state ${look(state)}" title="${esc(MEANS[state] || "")}">${esc(state)}</span>`;
+  },
+  project(state, o) {
+    const opts = o || {};
+    const look = PROJECT_STATES.includes(state) ? state : "bad";
+    const label = { open: "Open", closed: "Closed" }[state] || "cannot be read";
+    const title = MEANS[state] || "CoDuck cannot read the state of this project";
+    const name = opts.menu || opts.name;
+    const attrs = `data-cd="project-state" data-state="${esc(state || "")}"${name ? ` data-name="${esc(name)}"` : ""}`;
+    if (opts.menu) return `<button type="button" class="ck-pstate ${look}" data-do="project-state" ${attrs} title="${esc(title)}. Click to change it.">${esc(label)}${IC.down}</button>`;
+    return `<span class="ck-pstate ${look}" ${attrs} title="${esc(title)}">${esc(label)}</span>`;
+  },
+};
+
+const trim = (s, n) => (s.length > n ? s.slice(0, n - 1).replace(/\s+\S*$/, "") + "..." : s);
+
+const chip = {
+  // o.offered: the labels of the product, where a label it does not offer is stray; o.remove: {kind, name} puts a
+  // cross on it that takes it off that thing; o.count, o.href.
+  label(label, o) {
+    const opts = o || {};
+    const stray = Array.isArray(opts.offered) && !opts.offered.includes(label);
+    const title = stray ? "Its product does not offer this label; it is kept and shown as written" : "A label: free text, used for filtering";
+    const x = opts.remove ? `<button type="button" data-do="label-remove" data-cd="label-remove" data-kind="${esc(opts.remove.kind)}" data-name="${esc(opts.remove.name)}" data-label="${esc(label)}" title="Remove the label ${esc(label)}">${IC.x}</button>` : "";
+    const n = opts.count != null ? `<span class="ck-label-n">${opts.count}</span>` : "";
+    const body = opts.href ? `<a href="${esc(opts.href)}">${esc(label)}${n}</a>` : `${esc(label)}${n}`;
+    const counted = opts.count != null ? ` data-n="${opts.count}"` : "";
+    return `<span class="ck-label${stray ? " stray" : ""}${x ? " rm" : ""}" data-cd="label" data-label="${esc(label)}"${stray ? ' data-stray="1"' : ""}${counted} title="${esc(title)}">${body}${x}</span>`;
+  },
+  labels(list, o) {
+    const opts = o || {};
+    const max = opts.max == null ? Infinity : opts.max;
+    const more = list.length > max ? `<span class="ck-more" title="${esc(list.slice(max).join(", "))}">+${list.length - max}</span>` : "";
+    return list.slice(0, max).map((l) => chip.label(l, opts)).join("") + more;
+  },
+  // p is a product as rows give it, {name, title}, or null where the thing names none; a title of null is a name
+  // that leads to no product, which a row shows as no product and only the page of the thing itself, with o.full,
+  // by its name. Inside another link, o.link false makes it a span the dispatcher opens.
+  product(p, o) {
+    const opts = o || {};
+    if (!p || (p.title == null && !opts.full)) return `<span class="nochip" title="${p ? `product names ${esc(p.name)}, which is the name of no product` : "It names no product CoDuck can read"}">no product</span>`;
+    if (p.title == null) return `<span class="nochip ck-bad" title="product names ${esc(p.name)}, which is the name of no product">${esc(p.name)}: no such product</span>`;
+    const to = href("product", p.name);
+    if (opts.link === false) return `<span class="ck-product" role="link" tabindex="0" data-do="product-open" data-cd="product-pill" data-name="${esc(p.name)}" data-href="${esc(to)}" title="Open the product ${esc(p.title)}">${IC.product}${esc(p.title)}</span>`;
+    return `<a class="ck-product" href="${esc(to)}" data-cd="product-pill" data-name="${esc(p.name)}" title="Open the product ${esc(p.title)}">${IC.product}${esc(p.title)}</a>`;
+  },
+  // p is {name, title}; a title of null is a name that leads to no project.
+  project(p) {
+    if (p.title == null) return `<span class="nochip ck-bad" data-cd="project-ref" data-name="${esc(p.name)}">${esc(p.name)}: no such project</span>`;
+    return `<a class="pchip" href="${esc(href("project", p.name))}" data-cd="project-ref" data-name="${esc(p.name)}" title="${esc(p.title)}">${IC.project}${esc(trim(p.title, 40))}</a>`;
+  },
+  // r is a reference as the views give it, {name, title, state, missing, unreadable}.
+  issue(r, o) {
+    const opts = o || {};
+    const attrs = (why) => `data-cd="issue-ref" data-name="${esc(r.name)}" data-why="${why}"`;
+    if (r.missing) return `<span class="ck-ref bad" ${attrs("not found")} title="This name leads to no issue. It stays in the file as written.">${IC.alert}<code>${esc(r.name)}</code> not found</span>`;
+    if (r.unreadable) return `<a class="ck-ref bad" ${attrs("cannot be read")} href="${esc(href("issue", r.name))}" title="CoDuck cannot read this issue">${IC.alert}<code>${esc(idOf(r.name))}</code> cannot be read</a>`;
+    const open = isOpen(r.state);
+    return `<a class="ck-ref${open ? "" : " closed"}" ${attrs(open ? "open" : "closed")} href="${esc(href("issue", r.name))}" title="${esc(r.title)} (${esc(r.state)})">${dot(r.state)}<code>${esc(idOf(r.name))}</code><span>${esc(trim(r.title || "", opts.max || 60))}</span></a>`;
+  },
+  // Before reviews have names, no review a file names is in this copy.
+  review(name) {
+    return `<span class="ck-ref bad" data-cd="review-ref" data-name="${esc(name)}" title="No review of this name is in this copy; it may be in another copy whose refs have not arrived. It stays in the file as written.">${IC.review}<code>${esc(name)}</code> not here</span>`;
+  },
+};
+
+// o.role is the side a write recorded, "agent" or "reviewer"; o.at a time, o.verb the word before it.
+function person(name, o) {
+  const opts = o || {};
+  const av = opts.role === "agent" ? `<span class="av xs av-agent" title="Agent">${IC.bot}</span>` : `<span class="av xs av-human" title="${opts.role === "reviewer" ? "Reviewer" : esc(name || "")}">${esc(String(name || "?").charAt(0))}</span>`;
+  const when = opts.at ? ` ${opts.verb ? `${esc(opts.verb)} ` : ""}${time(opts.at)}` : "";
+  return `<span class="ck-person" data-cd="person" data-name="${esc(name || "")}">${av}<b>${esc(name || "")}</b>${when}</span>`;
+}
+
+// An issue as a row of a list or a board, from an issue row of the server. o: state ("menu" for the button, false
+// for none), product (false leaves the chip out), labels (how many, false for none), offered (the labels of its
+// product, for the stray ones), partOf (false leaves it out), titles (a Map of project names to titles, for the
+// project chips), blockers (how many open issues block it) and openChildren (how many of its children are open),
+// where the row itself holds neither, time (false), lead and side (HTML), meta (HTML at the end of the line),
+// depth, current (the cursor stands on it), cls.
+function issueRow(r, o) {
+  const opts = o || {};
+  const lead = opts.lead != null ? `<div class="ck-row-lead">${opts.lead}</div>` : "";
+  const side = opts.side ? `<div class="ck-row-side">${opts.side}</div>` : "";
+  const depth = opts.depth ? ` style="margin-left:${opts.depth * 24}px"` : "";
+  const attrs = `data-cd="issue-row" data-name="${esc(r.name)}" data-state="${esc(r.state || "")}" data-keep="issue:${esc(r.name)}"${opts.current ? ' aria-current="true"' : ""}${depth}`;
+  const title = `<a class="ck-row-t" href="${esc(href("issue", r.name))}" data-cd="row-title" title="${esc(r.title)}">${esc(r.title)}</a>`;
+  if (r.unreadable) {
+    const cls = ["ck-row", "ck-irow", "problem", lead ? "ck-lead" : "", opts.cls || ""].filter(Boolean).join(" ");
+    return `<div class="${cls}" ${attrs}>${lead}<div class="ck-row-state">${pill.issue(null, { name: r.name })}</div><div class="ck-row-body"><div class="ck-row-top ck-tl">${title}${num(r.name)}</div><div class="ck-row-meta"><code class="ck-id">${esc(r.path)}</code><span class="ck-mark bad">${IC.alert}CoDuck cannot read this file</span></div></div>${side}</div>`;
+  }
+  const meta = [];
+  if (opts.product !== false) meta.push(chip.product(r.product));
+  const blockers = opts.blockers != null ? opts.blockers : r.blockers;
+  const openChildren = opts.openChildren != null ? opts.openChildren : r.openChildren;
+  if (r.blocked) meta.push(`<span class="ck-mark blocked" data-cd="blocked-mark" title="An issue it names in blocked-by is open">${IC.block}${blockers != null ? `Blocked by ${blockers}` : "Blocked"}</span>`);
+  if (r.childCount) meta.push(`<span class="ck-mark" data-cd="children-mark" title="Issues that are a part of this one">${IC.tree}${plural(r.childCount, "child", "children")}${openChildren ? `, ${openChildren} open` : ""}</span>`);
+  if (opts.partOf !== false && r.partOf) {
+    const titles = opts.titles || new Map();
+    const shown = r.partOf.projects.slice(0, 2);
+    for (const name of shown) meta.push(chip.project({ name, title: titles.has(name) ? titles.get(name) : name }));
+    if (r.partOf.projects.length > 2) meta.push(`<span class="ck-more">+${r.partOf.projects.length - 2}</span>`);
+    if (r.partOf.issues.length) meta.push(`<span class="ck-mark" title="A part of ${esc(r.partOf.issues.join(", "))}">part of ${r.partOf.issues.map((n) => `<a href="${esc(href("issue", n))}">${esc(idOf(n))}</a>`).join(", ")}</span>`);
+  }
+  if (opts.labels !== false && r.labels.length) meta.push(`<span class="ck-labels">${chip.labels(r.labels, { max: opts.labels == null ? 4 : opts.labels, offered: opts.offered })}</span>`);
+  meta.push(problemsMark(r));
+  if (opts.time !== false && r.changed) meta.push(`<span class="ck-when" data-cd="when">updated ${time(r.changed.at)}</span>`);
+  if (opts.meta) meta.push(opts.meta);
+  const state = opts.state === false ? "" : `<div class="ck-row-state">${pill.issue(r.state, opts.state === "menu" ? { menu: r.name } : { name: r.name })}</div>`;
+  const cls = ["ck-row", "ck-irow", isOpen(r.state) ? "" : "closed", r.state === "proposed" ? "proposed" : "", lead ? "ck-lead" : "", opts.cls || ""].filter(Boolean).join(" ");
+  return `<div class="${cls}" ${attrs}>${lead}${state}<div class="ck-row-body"><div class="ck-row-top ck-tl">${title}${num(r.name)}</div><div class="ck-row-meta">${meta.join("")}</div></div>${side}</div>`;
+}
+
+// The mark of what does not fit in a thing's file, on its row and on its card; none for a file that fits.
+function problemsMark(r) {
+  const n = Array.isArray(r.problems) ? r.problems.length : r.problems || 0;
+  return n ? `<span class="ck-mark bad" data-cd="problems-mark" data-n="${n}" title="What does not fit in its file">${IC.alert}${plural(n, "problem")}</span>` : "";
+}
+
+const empty = (text, hint) => `<p class="lsec-empty ck-empty" data-cd="empty">${esc(text)}${hint ? ` <span class="muted-sm">${esc(hint)}</span>` : ""}</p>`;
+
+// What a view that is not built yet draws: one line of what goes there, and what the address names.
+function stub(root, title, line, params) {
+  const p = params || {};
+  const asked = [...new URLSearchParams(location.search).entries()];
+  root.innerHTML = `<div class="ck-wrap"><div class="ck-stub" data-cd="stub"><h1>${esc(title)}</h1><p class="ck-stub-line">${esc(line)}</p>${p.name ? `<p>The address names <code>${esc(p.name)}</code>.</p>` : ""}<p class="muted-sm">${asked.length ? `The address asks for ${asked.map(([k, v]) => `<code>${esc(k)}=${esc(v)}</code>`).join(", ")}.` : "The address asks for nothing in particular."}</p></div></div>`;
+}
+
+// The head of a product, a project or an issue, one element that holds both rows: its state before its title and
+// id, then one line of what a reader looks for first, what the page adds, and one muted line of what is rarely
+// needed. r is the thing's view or row; o: state (HTML of a pill), side (HTML at the right of the title), line,
+// more, quiet (lists of pieces, as facts give them, or HTML).
+function head(kind, r, o) {
+  const opts = o || {};
+  const pen = r.unreadable ? "" : `<button type="button" class="icon-btn" data-do="title-edit" data-cd="title-edit" title="Change the title; the name stays">${IC.pencil}</button>`;
+  const side = opts.side ? `<span class="grow"></span>${opts.side}` : "";
+  const join = (list) => (list || []).filter(Boolean).join('<span class="ck-hsep" aria-hidden="true"></span>');
+  const line = join(opts.line);
+  const quiet = join(opts.quiet);
+  return `<div class="ck-thing" data-cd="head" data-kind="${esc(kind)}" data-name="${esc(r.name)}" data-path="${esc(r.path || pathOf(kind, r.name))}"><div class="ck-head ck-thead">${opts.state || ""}<h1 class="ck-title"><span class="ck-title-t" data-cd="title">${esc(r.title)}</span> ${num(r.name)}</h1>${pen}${side}</div><div class="ck-facts ck-hmeta">${line ? `<div class="ck-hline">${line}</div>` : ""}${opts.more || ""}${quiet ? `<div class="ck-hquiet">${quiet}</div>` : ""}</div></div>`;
+}
+const fact = (label, html, title) => `<div class="ck-fact"><span class="ck-fact-k"${title ? ` title="${esc(title)}"` : ""}>${esc(label)}</span><div class="ck-fact-v">${html}</div></div>`;
+const facts = {
+  // more: what else the name's question mark says.
+  name(kind, r, more) {
+    return `<span class="ck-hpart ck-hname" data-cd="fact-name">${nameBox(r.name)}${help(`The name never changes, so nothing that refers to the ${esc(kind)} has to; the title can.${more ? ` ${more}` : ""}`, "About the name")}</span>`;
+  },
+  // A product's Change is for an issue and a project; note is what the question mark says about the product.
+  product(kind, r, note) {
+    const can = !r.unreadable && (kind === "issue" || kind === "project");
+    const btn = can ? `<button type="button" class="btn xs" data-do="product-change" data-cd="product-change" data-kind="${esc(kind)}" data-name="${esc(r.name)}" data-from="${esc(r.product ? r.product.name : "")}" title="Give the ${esc(kind)} another product">${IC.pencil}Change</button>` : "";
+    return `<span class="ck-hpart ck-hprod" data-cd="fact-product">${chip.product(r.product, { full: true })}${btn}${note ? help(note, "About the product") : ""}</span>`;
+  },
+  labels(kind, r) {
+    return `<span class="ck-hpart ck-hlabels" data-cd="fact-labels">${r.unreadable ? '<span class="muted-sm">CoDuck cannot read its labels.</span>' : labelsEditor(kind, r)}</span>`;
+  },
+  history(r) {
+    const one = (word, stamp) => (stamp ? `<span>${word}</span>${person(stamp.by, { at: stamp.at, role: stamp.role })}` : "");
+    return `<span class="ck-hpart ck-hhist" data-cd="fact-history">${one("created by", r.created)}${one("last changed by", r.changed)}${help("From the history of the state repository; the file says neither.", "About the history")}</span>`;
+  },
+};
+
+// The head of a section of a side column: its title and count, the question mark for what it means, its add
+// controls at the right.
+const sideHead = (title, count, note, adds, icon) =>
+  `<h3 class="side-h ck-side-h"><span class="ck-side-t">${icon || ""}${esc(title)}${count != null && count !== "" ? ` <span class="muted">${count}</span>` : ""}${note ? help(note, `About ${title}`) : ""}</span>${adds ? `<span class="ck-side-adds">${adds}</span>` : ""}</h3>`;
+
+// What is wrong with a file, from its view: for a file CoDuck cannot read, its problems and its raw text; otherwise
+// the problems of what it holds. Empty when nothing is wrong.
+function problemBox(r) {
+  const list = r.problems || [];
+  if (!list.length && !r.unreadable) return "";
+  const items = list.map((p) => `<li>${p.line ? `Line ${p.line}: ` : ""}${esc(p.words)}</li>`).join("");
+  if (r.unreadable) return `<div class="cd-header-bad ck-problem-box" data-cd="problem-box"><p><b>CoDuck cannot read ${esc(r.path)}.</b> It uses none of its fields and offers no control that would rewrite its header.</p><ul>${items}</ul><pre class="cd-code ck-raw" data-cd="raw">${esc(r.raw || "")}</pre></div>`;
+  return `<div class="notice ck-problem-box" data-cd="problem-box"><p><b>Something in ${esc(r.path)} does not fit.</b> CoDuck shows it as written and repairs nothing.</p><ul>${items}</ul></div>`;
+}
+
+// The labels of a thing from its view, each with its cross, and Add label; r.offered are those its product offers.
+function labelsEditor(kind, r) {
+  const can = !r.unreadable;
+  const chips = r.labels.map((l) => chip.label(l, { offered: kind === "product" ? undefined : r.offered, remove: can ? { kind, name: r.name } : null })).join("");
+  const offered = kind === "product" ? [] : r.offered || [];
+  const addBtn = can ? `<button type="button" class="btn xs" data-do="label-add" data-cd="label-add" data-kind="${esc(kind)}" data-name="${esc(r.name)}" data-offered="${esc(JSON.stringify(offered))}">${IC.plus}Add label</button>` : "";
+  return `<div class="ck-chips ck-labels-edit">${chips || '<span class="muted-sm">No labels.</span>'}${addBtn}</div>`;
+}
+
+// The text of a file of the state repository as Markdown, whose links to other files of it open their pages.
+const renderText = (text, path) => R.renderMarkdown(text || "", path, { things: true });
+
+// What a control is, so that the one drawn again after a redraw is the same control: its tag and every data
+// attribute it carries but those that say what it shows and not which it is, a count and a state. The pending
+// activation, the focus kept through a redraw and the control of an open popover all know a control so.
+const SHOWN = new Set(["n", "state"]);
+function controlOf(el) {
+  if (!el || !el.dataset) return "";
+  const keys = Object.keys(el.dataset).filter((k) => !SHOWN.has(k)).sort();
+  return [el.tagName, ...keys.map((k) => `${k}=${el.dataset[k]}`)].join("\u0001");
+}
+// Where a control stands, to find it again after root is drawn anew: what it is, the row marked data-keep around it,
+// and among the controls of that row that are the same by controlOf, its place in their order.
+const sameIn = (scope, key) => Array.from(scope.querySelectorAll("[data-cd], [data-do]")).filter((x) => controlOf(x) === key);
+function placeOf(root, el) {
+  const holder = el.parentElement && el.parentElement.closest("[data-keep]");
+  const row = holder && root.contains(holder) ? holder : null;
+  const key = controlOf(el);
+  return { keep: row ? row.dataset.keep : null, key, index: sameIn(row || root, key).indexOf(el) };
+}
+function foundAt(root, at) {
+  const scope = at.keep == null ? root : Array.from(root.querySelectorAll("[data-keep]")).find((x) => x.dataset.keep === at.keep);
+  return (scope && sameIn(scope, at.key)[at.index]) || null;
+}
+// Whether the element, or one around it that carries data attributes, is the control known as key.
+function within(el, key) {
+  for (let x = el; key && x && x.nodeType === 1; x = x.parentElement) if (Object.keys(x.dataset).length && controlOf(x) === key) return true;
+  return false;
+}
+
+// The element the last press of the pointer was on, recorded at the press, since a click focuses no button in some
+// browsers; a key ends it.
+let pressedOn = null;
+
+// A popover under its anchor, in the layer above the page and its dialogs. o.id names it in data-menu; o.cls.
+let menuAt = null;
+let menuOwner = "";
+// Where Escape gives the focus back: to the control whose press opened the popover, else to where the focus was.
+// A control drawn anew meanwhile is found again by its place.
+let menuFrom = null;
+let menuFromAt = null;
+function menu(anchor, html, o) {
+  const opts = o || {};
+  const had = document.activeElement;
+  const inside = had && had.closest && had.closest("#ck-menu");
+  const from = pressedOn && anchor.contains(pressedOn) ? anchor : inside ? menuFrom : had;
+  const fromAt = inside ? menuFromAt : from && from.dataset && (from.dataset.cd || from.dataset.do) ? placeOf(document.body, from) : null;
+  closeMenu();
+  menuFrom = from;
+  menuFromAt = fromAt;
+  menuAt = anchor;
+  menuOwner = controlOf(anchor);
+  const m = document.createElement("div");
+  m.className = `tk-menu ck-menu ${opts.cls || ""}`;
+  m.id = "ck-menu";
+  m.dataset.cd = "ck-menu";
+  m.dataset.menu = opts.id || "";
+  m.setAttribute("role", "menu");
+  m.innerHTML = html;
+  layer().appendChild(m);
+  const r = anchor.getBoundingClientRect();
+  m.style.left = `${Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8))}px`;
+  m.style.top = `${r.bottom + 4 + m.offsetHeight > innerHeight ? Math.max(8, r.top - m.offsetHeight - 4) : r.bottom + 4}px`;
+  const input = m.querySelector("input");
+  if (input) input.focus();
+  return m;
+}
+function closeMenu() {
+  const m = document.getElementById("ck-menu");
+  if (m) m.remove();
+  menuAt = null;
+  menuFrom = null;
+  menuFromAt = null;
+  menuOwner = "";
+}
+const menuOpen = () => !!document.getElementById("ck-menu");
+
+// A second press of the control that opened the popover id closes it: closesOwn closes it and says so, and the
+// control's action then opens nothing.
+function closesOwn(anchor, id) {
+  const m = document.getElementById("ck-menu");
+  if (!m || m.dataset.menu !== id || menuOwner !== controlOf(anchor)) return false;
+  closeMenu();
+  return true;
+}
+
+const layer = () => document.getElementById("ck-layer") || document.body;
+
+// A list to choose from with a field that narrows it by words. o: id, caption, placeholder, items [{value, html,
+// words}], create(q) giving the HTML of a last row that makes something new of what was typed, or null, max,
+// onPick(value, made).
+function finder(anchor, o) {
+  const m = menu(anchor, `${o.caption ? `<div class="tk-cap">${o.caption}</div>` : ""}<input class="tk-find" data-cd="ck-find" placeholder="${esc(o.placeholder || "Filter")}" autocomplete="off" spellcheck="false"><div class="tk-mlist"></div>`, { id: o.id, cls: `wide ck-finder ${o.cls || ""}` });
+  const input = m.querySelector("input");
+  const list = m.querySelector(".tk-mlist");
+  const draw = () => {
+    const q = input.value.trim();
+    const lq = q.toLowerCase();
+    const rank = (it) => (String(it.value).toLowerCase() === lq ? 0 : String(it.value).toLowerCase().startsWith(lq) || String(it.words || "").toLowerCase().startsWith(lq) ? 1 : 2);
+    const shown = o.items
+      .map((it, i) => ({ it, i }))
+      .filter((x) => matchesWords(x.it.words || x.it.value, q))
+      .sort((a, b) => (q ? rank(a.it) - rank(b.it) : 0) || a.i - b.i)
+      .slice(0, o.max || 60);
+    const extra = o.create && q ? o.create(q) : null;
+    list.innerHTML =
+      shown.map((x, k) => `<button type="button" class="tk-mi${k === 0 ? " on" : ""}" data-cd="ck-choice" data-value="${esc(x.it.value)}" data-i="${x.i}">${x.it.html}</button>`).join("") +
+      (extra ? `<button type="button" class="tk-mi${shown.length ? "" : " on"}" data-cd="ck-new">${IC.plus}${extra}</button>` : "") +
+      (!shown.length && !extra ? '<div class="tk-cap" data-cd="ck-none">Nothing matches.</div>' : "");
+  };
+  const choose = (b) => {
+    if (!b) return;
+    const typed = input.value.trim();
+    closeMenu();
+    if (b.dataset.cd === "ck-new") o.onPick(typed, true);
+    else o.onPick(o.items[Number(b.dataset.i)].value, false);
+  };
+  input.addEventListener("input", draw);
+  input.addEventListener("keydown", (e) => {
+    const all = [...list.querySelectorAll(".tk-mi")];
+    const at = all.findIndex((b) => b.classList.contains("on"));
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const next = all[Math.max(0, Math.min(all.length - 1, at + (e.key === "ArrowDown" ? 1 : -1)))];
+      for (const b of all) b.classList.toggle("on", b === next);
+      if (next) next.scrollIntoView({ block: "nearest" });
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      choose(all[at]);
+    }
+  });
+  list.addEventListener("click", (e) => choose(e.target.closest(".tk-mi")));
+  draw();
+  return m;
+}
+
+// The pickers read the rows they offer, and one whose rows come after an Escape or a click elsewhere does not
+// open, nor one whose read failed, which says so in a toast; o: exclude (names or labels to leave out), caption, placeholder, onPick(value, made). pick.issue takes
+// o.open (open ones only) and, so that no pick writes a loop of children, o.parentOf (a parent for that issue: it
+// and what is under it are left out) or o.childOf (a child of that issue: it and what it is under are left out);
+// pick.product o.current; pick.label o.offered, the labels the thing's product offers, which come first. Each gives
+// the popover, or null when it did not open.
+let picking = null;
+async function rowsFor(...kinds) {
+  if (!picking) picking = newest((list) => Promise.all(list.map((kind) => rows(kind))));
+  try {
+    return await picking(kinds);
+  } catch (err) {
+    failed(err);
+    return null;
+  }
+}
+const dropPicks = () => picking && picking.drop();
+const pick = {
+  async issue(anchor, o) {
+    const skip = new Set(o.exclude || []);
+    const found = await rowsFor("issue");
+    if (!found) return null;
+    if (o.parentOf) for (const n of [o.parentOf, ...below(o.parentOf, found[0])]) skip.add(n);
+    if (o.childOf) for (const n of [o.childOf, ...above(o.childOf, found[0])]) skip.add(n);
+    const list = found[0].filter((r) => !r.unreadable && !skip.has(r.name) && (!o.open || isOpen(r.state)));
+    const items = list.map((r) => ({ value: r.name, words: `${r.name} ${r.title}`, html: `${dot(r.state)}<span class="t">${esc(r.title)}</span>${num(r.name)}` }));
+    return finder(anchor, { id: "issue", caption: o.caption, placeholder: o.placeholder || "Find an issue by its title or name", items, onPick: o.onPick, cls: "ck-pick-issue" });
+  },
+  async project(anchor, o) {
+    const skip = new Set(o.exclude || []);
+    const found = await rowsFor("project");
+    if (!found) return null;
+    const list = found[0].filter((r) => !r.unreadable && !skip.has(r.name));
+    const items = list.map((r) => ({ value: r.name, words: `${r.name} ${r.title}`, html: `${IC.project}<span class="t">${esc(r.title)}</span>${num(r.name)}<span class="muted-sm">${esc(productWords(r.product))}</span>` }));
+    return finder(anchor, { id: "project", caption: o.caption, placeholder: o.placeholder || "Find a project", items, onPick: o.onPick });
+  },
+  async product(anchor, o) {
+    const found = await rowsFor("product");
+    if (!found) return null;
+    const list = found[0].filter((r) => !r.unreadable);
+    const items = list.map((r) => ({ value: r.name, words: `${r.name} ${r.title}`, html: `${r.name === o.current ? IC.check : '<span class="pm-gap"></span>'}<span class="t">${esc(r.title)}</span><code class="muted-sm">${esc(r.name)}</code>` }));
+    return finder(anchor, { id: "product", caption: o.caption, placeholder: o.placeholder || "Find a product", items, onPick: o.onPick });
+  },
+  async label(anchor, o) {
+    const skip = new Set(o.exclude || []);
+    const found = await rowsFor("issue", "project");
+    if (!found) return null;
+    const [issues, projects] = found;
+    const offered = (o.offered || []).filter((x) => !skip.has(x));
+    const used = [...new Set([...issues, ...projects].flatMap((r) => r.labels || []))].sort().filter((x) => !skip.has(x) && !offered.includes(x));
+    const item = (x, note) => ({ value: x, words: x, html: `${IC.tag}<span class="t">${esc(x)}</span><span class="muted-sm">${note}</span>` });
+    const items = [...offered.map((x) => item(x, "offered")), ...used.map((x) => item(x, "in use, not offered"))];
+    const create = (q) => (items.some((it) => it.value === q) || skip.has(q) ? null : `A new label <b>${esc(q)}</b>`);
+    return finder(anchor, { id: "label", caption: o.caption, placeholder: o.placeholder || "Find or type a label", items, create, onPick: o.onPick });
+  },
+};
+
+// The states of an issue or a project to choose from, the current one checked; choosing one calls onPick(state).
+function stateMenu(anchor, kind, current, onPick) {
+  const row = (s) => `<button type="button" class="tk-mi${current === s ? " on" : ""}" data-cd="ck-choice" data-value="${esc(s)}" aria-checked="${current === s}" title="${esc(MEANS[s])}">${kind === "project" ? pill.project(s) : `${dot(s)}${esc(s)}`}<span class="muted-sm ck-mi-note">${esc(MEANS[s])}</span></button>`;
+  const html =
+    kind === "project"
+      ? `<div class="tk-cap">The state of the project is its own: nothing reads it from its issues.</div>${PROJECT_STATES.map(row).join("")}`
+      : `<div class="tk-cap">The state, in the issue's header. Choosing one commits at once.</div><div class="tk-cap grp">Open</div>${OPEN_STATES.map(row).join("")}<div class="tk-cap grp">Closed</div>${["complete", "cancelled"].map(row).join("")}`;
+  const m = menu(anchor, html, { id: `${kind}-state`, cls: "wide" });
+  m.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-value]");
+    if (!b) return;
+    closeMenu();
+    if (b.dataset.value !== current) onPick(b.dataset.value);
+  });
+  return m;
+}
+
+// A dialog in CoDuck's look. o: id (data-dialog), title, body (HTML), ok (its words, or false for none), cancel,
+// hint, wide, onOpen(box), onOk(box), which may be async and gives false to keep the dialog open. The focus goes
+// back where it was when the dialog closes.
+let dialogFrom = null;
+function dialog(o) {
+  closeDialog();
+  dialogFrom = document.activeElement;
+  const back = document.createElement("div");
+  back.className = "modal-back";
+  back.id = "ck-dialog";
+  back.dataset.cd = "ck-dialog";
+  back.dataset.dialog = o.id || "";
+  const foot = o.ok === false ? "" : `<footer class="modal-foot">${o.hint ? `<span class="cmp-hint">${o.hint}</span>` : ""}<button type="button" class="btn" data-dlg="cancel" data-cd="dialog-cancel">${esc(o.cancel || "Cancel")}</button><button type="button" class="btn primary" data-dlg="ok" data-cd="dialog-ok">${esc(o.ok || "OK")}</button></footer>`;
+  back.innerHTML = `<div class="modal${o.wide ? " ck-wide" : ""}" role="dialog" aria-modal="true" aria-label="${esc(o.title)}"><header class="modal-head"><h2>${esc(o.title)}</h2><button type="button" class="icon-btn" data-dlg="cancel" data-cd="${foot ? "dialog-close" : "dialog-cancel"}" title="Close">${IC.x}</button></header><div class="modal-body">${o.body || ""}</div>${foot}</div>`;
+  layer().appendChild(back);
+  const box = back.querySelector(".modal");
+  let busy = false;
+  const ok = async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      if ((!o.onOk || (await o.onOk(box)) !== false) && back.isConnected) closeDialog();
+    } finally {
+      busy = false;
+    }
+  };
+  back.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-dlg]");
+    if (e.target === back || (b && b.dataset.dlg === "cancel")) closeDialog();
+    else if (b && b.dataset.dlg === "ok") ok();
+  });
+  back.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && e.target.tagName === "INPUT") {
+      e.preventDefault();
+      ok();
+    }
+  });
+  // A dialog without a field takes the focus on its close button, so that a key reaches it.
+  const first = box.querySelector("input, textarea, select") || box.querySelector("[data-dlg=cancel]");
+  if (first) first.focus();
+  if (o.onOpen) o.onOpen(box);
+  return box;
+}
+function closeDialog() {
+  const d = document.getElementById("ck-dialog");
+  if (!d) return;
+  d.remove();
+  if (dialogFrom && dialogFrom.isConnected) dialogFrom.focus();
+  dialogFrom = null;
+}
+const dialogOpen = () => !!document.getElementById("ck-dialog");
+
+// What a write committed, or why it was refused. o.fail marks a refusal; o.undo, a function, puts an Undo button
+// on it.
+let toastTimer = 0;
+function toast(html, o) {
+  const opts = o || {};
+  const t = document.getElementById("ck-toast");
+  if (!t) return;
+  t.innerHTML = `<span class="ck-toast-t">${html}</span>${opts.undo ? '<button type="button" class="tbtn" data-cd="toast-undo">Undo</button>' : ""}`;
+  t.classList.toggle("ck-fail", !!opts.fail);
+  t.classList.toggle("act", !!opts.undo);
+  if (opts.undo) {
+    t.querySelector("[data-cd=toast-undo]").addEventListener(
+      "click",
+      () => {
+        t.classList.remove("show");
+        opts.undo();
+      },
+      { once: true },
+    );
+  }
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("show"), opts.undo ? 8000 : 4200);
+}
+
+// The editors that are open, each with what it stands in for, so that keepPlace opens one again after a redraw
+// with what was typed, and the reader can write on while the page follows a change.
+const editors = new Set();
+
+// The saves of one editor run one after another, each made over the value the save before it left, so that the
+// value that stays is the one saved last. o.save(value, over) writes and throws what refused it, o.saved(value) says
+// what was written. The server refuses a save made over a value it no longer holds and answers the one it holds:
+// the editor stays open with what was written in it, the next save is made over that value, and the saves asked for
+// before the refusal was known are dropped; a refusal that comes after the editor closed says so in a toast. A save
+// asked for again with the value of the save under way or waiting is that save. When the last save answers and the
+// field holds another value, typed meanwhile, the editor stays open with it, over the value saved. o.live is the
+// editor shown now, which keepPlace may have opened again, with value() what its field holds; o.what names the
+// value, "text" or "title".
+function saveInTurn(o, value) {
+  if (o.waiting > 0 && value === o.asked) return o.turn;
+  const made = o.refusals || 0;
+  o.asked = value;
+  o.waiting = (o.waiting || 0) + 1;
+  const run = async () => {
+    try {
+      if (made !== (o.refusals || 0)) return;
+      if (value === o.from) {
+        if (o.waiting === 1 && o.live) o.live.unchanged();
+        return;
+      }
+      const answer = await o.save(value, o.from);
+      o.from = answer && typeof answer.value === "string" ? answer.value : value;
+      o.stored = null;
+      if (o.waiting === 1 && o.live && o.live.value() === value) o.live.close();
+      if (o.saved) o.saved(value);
+    } catch (err) {
+      o.refusals = made + 1;
+      const stored = err.status === 409 && err.body && typeof err.body.value === "string" ? err.body.value : null;
+      if (stored == null) {
+        failed(err);
+        return;
+      }
+      o.from = stored;
+      o.stored = stored;
+      if (o.live) o.live.refused();
+      else toast(`<code>${esc(o.path)}</code> has another ${esc(o.what)} since you opened the editor, so your save is not written.`, { fail: true });
+    } finally {
+      o.waiting -= 1;
+    }
+  };
+  o.turn = (o.turn || Promise.resolve()).then(run);
+  return o.turn;
+}
+
+// The title of a head changed in place: Enter or Save saves, in turn (saveInTurn, with o.save and o.saved); Escape
+// or Cancel puts the title back. o: title, the one it opens over, and path.
+function editTitle(headEl, o, focus = true) {
+  const shown = headEl.querySelector(".ck-thead .ck-title");
+  const pen = headEl.querySelector("[data-cd=title-edit]");
+  if (o.from == null) o.from = o.title;
+  o.what = "title";
+  const form = document.createElement("div");
+  form.className = "ck-title-edit";
+  form.innerHTML = `<input class="ck-input" data-cd="title-input" aria-label="The title" value="${esc(o.title)}"><button type="button" class="btn primary sm" data-cd="title-save">Save</button><button type="button" class="btn sm" data-cd="title-cancel">Cancel</button><p class="ck-hint">The first heading of ${esc(o.path)}. The name stays as it is.</p><p class="ck-hint warn" data-cd="title-conflict" hidden></p>`;
+  shown.hidden = true;
+  if (pen) pen.hidden = true;
+  (pen || shown).after(form);
+  const input = form.querySelector("input");
+  const conflict = form.querySelector("[data-cd=title-conflict]");
+  const gone = () => {
+    if (o.live === live) o.live = null;
+  };
+  const open = { box: form, field: input, again: (to, focus) => editTitle(to, o, focus), gone, find: (root) => root.querySelector(`[data-cd=head][data-kind="${cssEsc(headEl.dataset.kind)}"][data-name="${cssEsc(headEl.dataset.name)}"]`) };
+  editors.add(open);
+  const done = () => {
+    editors.delete(open);
+    if (o.live === live) o.live = null;
+    form.remove();
+    shown.hidden = false;
+    if (pen) pen.hidden = false;
+  };
+  const refused = () => {
+    conflict.hidden = o.stored == null;
+    if (o.stored != null) conflict.innerHTML = `<code>${esc(o.path)}</code> has another title since you opened it: ${esc(o.stored)}. Save again to replace it with yours, or Cancel to keep it.`;
+  };
+  const live = { close: done, unchanged: done, refused, value: () => input.value.trim() };
+  o.live = live;
+  refused();
+  const save = () => {
+    const title = input.value.trim();
+    if (!title) return done();
+    return saveInTurn(o, title);
+  };
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      save();
+    } else if (e.key === "Escape") {
+      e.stopPropagation();
+      done();
+    }
+  });
+  form.querySelector("[data-cd=title-save]").addEventListener("click", save);
+  form.querySelector("[data-cd=title-cancel]").addEventListener("click", done);
+  if (focus) {
+    input.focus();
+    input.select();
+  }
+  return form;
+}
+
+// The text of a file edited as Markdown beside its preview, in place of what el shows, the Edit of its card
+// (text-edit) hidden meanwhile. o: text, path (whose links the preview follows), save and saved as saveInTurn takes
+// them, onCancel(). Ctrl or Cmd with Enter saves. Opening it again from the same o, as keepPlace does after a
+// redraw, keeps the text it opened over, its saves and a refusal with the stored text. A redraw finds el again by
+// its data-keep, or else its data-cd.
+function editText(el, o, focus = true) {
+  const box = document.createElement("div");
+  box.className = "ck-texted";
+  box.dataset.cd = "text-editor";
+  box.innerHTML = `<div class="ck-texted-conflict" data-cd="text-conflict" hidden></div><div class="ck-texted-panes"><div class="ck-texted-cap">Markdown</div><div class="ck-texted-cap">Preview</div><textarea class="ck-texted-src" data-cd="text-input" spellcheck="false" aria-label="The text, as Markdown"></textarea><div class="ck-texted-preview prose" data-cd="text-preview"></div></div><div class="ck-texted-foot"><span class="cmp-hint">Markdown. Saving commits ${esc(o.path)}.</span><span class="grow"></span><button type="button" class="btn sm" data-cd="text-cancel">Cancel</button><button type="button" class="btn sm primary" data-cd="text-save">Save</button></div>`;
+  const ta = box.querySelector("textarea");
+  const preview = box.querySelector("[data-cd=text-preview]");
+  const conflict = box.querySelector("[data-cd=text-conflict]");
+  if (o.from == null) o.from = o.text || "";
+  o.what = "text";
+  ta.value = o.text || "";
+  const show = () => preview.replaceChildren(renderText(ta.value, o.path));
+  const which = el.dataset.keep ? `[data-keep="${cssEsc(el.dataset.keep)}"]` : `[data-cd="${cssEsc(el.dataset.cd)}"]`;
+  const gone = () => {
+    if (o.live === live) o.live = null;
+  };
+  const open = { box, field: ta, again: (to, focus) => editText(to, Object.assign(o, { text: ta.value }), focus), gone, find: (root) => root.querySelector(which) };
+  editors.add(open);
+  const edit = (holder) => {
+    const card = holder.closest("[data-cd=text], [data-cd=brief]");
+    return card ? card.querySelector("[data-cd=text-edit]") : null;
+  };
+  const close = () => {
+    editors.delete(open);
+    if (o.live === live) o.live = null;
+    if (!box.isConnected) return;
+    const button = edit(box);
+    if (button) button.hidden = false;
+    box.replaceWith(el);
+    el.hidden = false;
+  };
+  const cancel = () => {
+    close();
+    if (o.onCancel) o.onCancel();
+  };
+  const refused = () => {
+    conflict.hidden = o.stored == null;
+    if (o.stored == null) return;
+    conflict.innerHTML = `<p class="ck-hint warn"><code>${esc(o.path)}</code> has another text since you opened the editor. Save again to replace it with yours, or Cancel to keep it.</p><button type="button" class="btn xs" data-cd="text-stored-show" aria-expanded="${!!o.storedShown}">Show the stored text</button><pre class="ck-texted-stored" data-cd="text-stored"${o.storedShown ? "" : " hidden"}>${esc(o.stored)}</pre>`;
+    conflict.querySelector("[data-cd=text-stored-show]").addEventListener("click", () => {
+      o.storedShown = !o.storedShown;
+      refused();
+    });
+  };
+  const unchanged = () => {
+    toast("The text did not change, so there is nothing to commit.");
+    cancel();
+  };
+  const live = { close, unchanged, refused, value: () => ta.value };
+  o.live = live;
+  refused();
+  const save = () => saveInTurn(o, ta.value);
+  const button = edit(el);
+  if (button) button.hidden = true;
+  ta.addEventListener("input", show);
+  ta.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+      e.preventDefault();
+      save();
+    }
+  });
+  box.querySelector("[data-cd=text-save]").addEventListener("click", save);
+  box.querySelector("[data-cd=text-cancel]").addEventListener("click", cancel);
+  el.replaceWith(box);
+  show();
+  if (focus) ta.focus();
+  return box;
+}
+
+// Redraws root with draw() so that what the reader looked at stays where it was: the element marked data-keep at
+// the top of what scrolls, the field written in with its caret, what was typed in fields marked data-keep, the
+// control that had the focus (keepFocus), and each editor that was open, opened again where its place is drawn
+// again, with what it held, and with the focus only if it had it.
+function keepPlace(root, draw) {
+  const scroller = root.closest(".ck-main") || root;
+  const top = scroller.getBoundingClientRect().top;
+  let point = null;
+  for (const el of root.querySelectorAll("[data-keep]")) {
+    const at = el.getBoundingClientRect().top - top;
+    if (at <= 1 && el.getClientRects().length && (!point || at > point.at)) point = { key: el.dataset.keep, at };
+  }
+  const pixels = scroller.scrollTop;
+  const active = document.activeElement;
+  const field = active && root.contains(active) && active.dataset && active.dataset.keep && active.matches("input, textarea") ? { key: active.dataset.keep, start: active.selectionStart, end: active.selectionEnd } : null;
+  const typed = new Map(Array.from(root.querySelectorAll("input[data-keep], textarea[data-keep]"), (f) => [f.dataset.keep, f.value]));
+  const open = [...editors].filter((e) => root.contains(e.box)).map((e) => ({ e, value: e.field.value, start: e.field.selectionStart, end: e.field.selectionEnd, focused: active === e.field, scroll: e.field.scrollTop }));
+  const back = focusKept(root);
+  draw();
+  const keyed = (key) => Array.from(root.querySelectorAll("[data-keep]")).find((x) => x.dataset.keep === key);
+  for (const [key, value] of typed) {
+    const again = keyed(key);
+    if (again && "value" in again && again.value !== value) again.value = value;
+  }
+  for (const was of open) {
+    if (root.contains(was.e.box)) continue;
+    editors.delete(was.e);
+    const place = was.e.find(root);
+    // An editor whose place the redraw took away is closed, and a refusal of its save says so in a toast.
+    if (!place || place.closest("[data-cd=text-editor], .ck-title-edit")) {
+      was.e.gone();
+      continue;
+    }
+    const box = was.e.again(place, was.focused);
+    const now = [...editors].find((x) => x.box === box);
+    now.field.value = was.value;
+    now.field.dispatchEvent(new Event("input"));
+    now.field.scrollTop = was.scroll;
+    if (was.focused) {
+      now.field.focus({ preventScroll: true });
+      now.field.setSelectionRange(was.start, was.end);
+    }
+  }
+  scroller.scrollTop = pixels;
+  const again = point && keyed(point.key);
+  if (again) scroller.scrollTop += again.getBoundingClientRect().top - scroller.getBoundingClientRect().top - point.at;
+  const f = field && keyed(field.key);
+  if (f) {
+    f.focus({ preventScroll: true });
+    if (field.start != null && f.setSelectionRange) f.setSelectionRange(field.start, field.end);
+  }
+  back();
+}
+
+// Draws root with draw() and gives the focus back to the control in root that had it, found again by its place.
+function keepFocus(root, draw) {
+  const back = focusKept(root);
+  draw();
+  back();
+}
+// The control in root that has the focus, as what gives it the focus back once root is drawn anew. A field marked
+// data-keep and the field of an editor are keepPlace's, with their caret.
+function focusKept(root) {
+  const active = document.activeElement;
+  if (!active || active === root || !root.contains(active) || !(active.dataset.cd || active.dataset.do)) return () => {};
+  if (active.matches("input, textarea, select") && (active.dataset.keep || active.closest("[data-cd=text-editor], .ck-title-edit"))) return () => {};
+  const at = placeOf(root, active);
+  return () => {
+    if (active.isConnected) return;
+    const again = foundAt(root, at);
+    if (again) again.focus({ preventScroll: true });
+  };
+}
+
+// The hint under the title field of a dialog that makes a thing: the name it will get, from the rows of its kind,
+// as the reader types. o.tail follows the name; o.empty stands while the title is empty.
+function nameHint(box, list, o) {
+  const opts = o || {};
+  const title = box.querySelector("[data-field=title]");
+  const hint = box.querySelector("[data-cd=name-hint]");
+  const show = () => {
+    const t = title.value.trim();
+    hint.innerHTML = t ? `Its name will be <code>${esc(nameFor(t, list))}</code>.${opts.tail ? ` ${esc(opts.tail)}` : ""}` : esc(opts.empty || "Its name is made from the title, and never changes after.");
+  };
+  title.addEventListener("input", show);
+  show();
+}
+
+// The labels of a thing a dialog makes: chips of those chosen, each with its cross, a field where Enter adds one,
+// and the labels the chosen product offers to pick from. labelsFieldHtml() draws it; labelsField(box, productOf)
+// wires it, productOf() giving the product row the form names (with its labels) or null, and gives a function that
+// answers the labels chosen, what is typed in the field among them.
+const labelsFieldHtml = () => `<div class="ck-field"><span>Labels <span class="muted">optional</span></span><div class="ck-chips ck-dlg-labels" data-f="chosen"></div><input class="ck-input" data-cd="field" data-field="labels" list="ck-offered" placeholder="Type a label and press Enter" autocomplete="off"><datalist id="ck-offered"></datalist><p class="ck-hint" data-f="offered"></p></div>`;
+function labelsField(box, productOf) {
+  const chosen = [];
+  const field = box.querySelector("[data-field=labels]");
+  const draw = () => {
+    const p = productOf();
+    const offered = p ? p.labels || [] : [];
+    box.querySelector("[data-f=chosen]").innerHTML = chosen.map((l) => `<span class="ck-label rm${p && !offered.includes(l) ? " stray" : ""}" data-cd="label" data-label="${esc(l)}">${esc(l)}<button type="button" data-cd="label-remove" data-label="${esc(l)}" data-rm="${esc(l)}" title="Leave this label out">${IC.x}</button></span>`).join("");
+    const left = offered.filter((l) => !chosen.includes(l));
+    const some = left.slice(0, 6).map((l) => `<button type="button" class="link" data-cd="label-offer" data-label="${esc(l)}" data-add="${esc(l)}">${esc(l)}</button>`).join(", ");
+    box.querySelector("[data-f=offered]").innerHTML = !p ? "Choose a product to see the labels it offers. Any text is a label." : offered.length ? `${esc(p.title)} offers ${esc(plural(offered.length, "label"))}; type to find one. ${some}` : `${esc(p.title)} offers no labels; any text is a label.`;
+    box.querySelector("#ck-offered").innerHTML = left.map((l) => `<option value="${esc(l)}"></option>`).join("");
+  };
+  const take = (l) => {
+    const v = String(l || "").trim();
+    if (v && !chosen.includes(v)) chosen.push(v);
+    field.value = "";
+    draw();
+  };
+  // Enter in the field adds the label; anywhere else in the dialog it is the dialog's own.
+  field.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    e.stopPropagation();
+    take(field.value);
+  });
+  box.addEventListener("click", (e) => {
+    const rm = e.target.closest("[data-rm]");
+    const ad = e.target.closest("[data-add]");
+    if (rm) {
+      chosen.splice(chosen.indexOf(rm.dataset.rm), 1);
+      draw();
+    } else if (ad) take(ad.dataset.add);
+  });
+  const product = box.querySelector("[data-field=product]");
+  if (product) product.addEventListener("change", draw);
+  draw();
+  return () => {
+    const typed = field.value.trim();
+    return typed && !chosen.includes(typed) ? [...chosen, typed] : [...chosen];
+  };
+}
+
+// What a dialog's form refuses, in its error line; gives false, which an onOk passes on to keep the dialog open.
+function formError(box, words) {
+  const line = box.querySelector("[data-cd=ck-error]");
+  line.hidden = false;
+  line.textContent = words;
+  return false;
+}
+
+// What a view draws when its first read fails: for one thing that is not there, that nothing has its name, else the
+// server's words; the page draws itself once the state repository answers again. o: kind and name for one thing,
+// title for a list page, retry for a Try again (read-retry) whose clicks the caller takes.
+function readFailed(err, o) {
+  const opts = o || {};
+  if (opts.kind && err.status === 404) {
+    return `<div class="ck-wrap"><div class="ck-nothing" data-cd="not-found" data-name="${esc(opts.name || "")}"><h1>No such ${esc(opts.kind)}</h1><p>${esc(err.message)}</p><p><a href="${esc(href(opts.kind, null))}">All ${esc(opts.kind)}s</a></p></div></div>`;
+  }
+  const head = opts.title ? `<div class="ck-head"><h1 data-cd="page-title">${esc(opts.title)}</h1></div>` : "";
+  return `<div class="ck-wrap">${head}${failedLine("the state repository", err, opts.retry)}</div>`;
+}
+// A read of a view that failed: while the view has drawn nothing, its failure in place of the view (readFailed, with
+// o); once it has, the view stays as it was and one toast says so when its reads start to fail, none while they
+// keep failing. The watch reads again on the next poll; readWorked, after a read that came back, ends the run.
+let readsFailing = false;
+function failedRead(where, err, drawn, o) {
+  if (!drawn) {
+    where.innerHTML = readFailed(err, o);
+    return;
+  }
+  if (readsFailing) return;
+  readsFailing = true;
+  toast(`CoDuck could not read the state repository: ${esc(err.message)}. The page shows what it read before, and reads again on the next poll.`, { fail: true });
+}
+const readWorked = () => {
+  readsFailing = false;
+};
+// The line of a read that failed: what could not be read and the server's words, with a Try again when retry is set.
+const failedLine = (what, err, retry) => `<p class="notice fail" data-cd="read-failed">CoDuck could not read ${esc(what)}: ${esc(err.message)}. The page draws itself once it answers again.${retry ? ' <button type="button" class="btn sm" data-cd="read-retry">Try again</button>' : ""}</p>`;
+
+async function copy(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const t = document.createElement("textarea");
+    t.value = text;
+    document.body.appendChild(t);
+    t.select();
+    document.execCommand("copy");
+    t.remove();
+  }
+  toast(`Copied <b>${esc(text)}</b>`);
+}
+
+// The data-do dispatcher: on(name, fn) gives the control of that name its action, fn(el, event); a later on() of
+// the same name replaces it. listen(root) passes the clicks, inputs and changes inside root to the closest control.
+// An action that writes gives the promise of its write: until it ends, another click on the same control, or Enter
+// on it, does nothing, so that a double click writes once.
+const handlers = new Map();
+const on = (name, fn) => handlers.set(name, fn);
+const acting = new Set();
+function listen(root) {
+  if (root.dataset.listening) return;
+  root.dataset.listening = "1";
+  const pass = (e) => {
+    const el = e.target.closest && e.target.closest("[data-do]");
+    if (!el || !root.contains(el)) return;
+    const fn = handlers.get(el.dataset.do);
+    if (!fn) return;
+    const activation = e.type === "click" || e.type === "keydown";
+    const key = activation ? controlOf(el) : "";
+    if (activation && acting.has(key)) return;
+    const got = fn(el, e);
+    if (!activation || !got || typeof got.then !== "function") return;
+    acting.add(key);
+    // A rejection stays unhandled, so that the page's errors show it as before.
+    got.finally(() => acting.delete(key));
+  };
+  root.addEventListener("click", pass);
+  root.addEventListener("input", pass);
+  root.addEventListener("change", pass);
+  root.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && e.target.matches && e.target.matches("[role=link][data-do]")) {
+      e.preventDefault();
+      pass(e);
+    }
+  });
+}
+
+// Escape closes the topmost of the help, a popover and a dialog, and says whether it closed one.
+function escape() {
+  dropPicks();
+  if (helpAt) {
+    const was = helpAt;
+    hideHelp();
+    if (was.isConnected) was.focus();
+    return true;
+  }
+  if (menuOpen()) {
+    const back = menuFrom && !menuFrom.isConnected && menuFromAt ? foundAt(document.body, menuFromAt) : menuFrom;
+    closeMenu();
+    if (back && back.isConnected && back !== document.body) back.focus();
+    return true;
+  }
+  if (dialogOpen()) {
+    closeDialog();
+    return true;
+  }
+  return false;
+}
+
+// The question mark's text shows on hover and on focus while it is there, and stays from a click to the next
+// click elsewhere or Escape.
+let helpAt = null;
+let helpPinned = false;
+let helpTimer = 0;
+function showHelp(btn, pinned) {
+  clearTimeout(helpTimer);
+  if (helpAt && helpAt !== btn) hideHelp();
+  let tip = document.getElementById("ck-help");
+  if (!tip) {
+    tip = document.createElement("div");
+    tip.id = "ck-help";
+    tip.className = "ck-help-tip";
+    tip.dataset.cd = "ck-help";
+    tip.setAttribute("role", "tooltip");
+    layer().appendChild(tip);
+  }
+  tip.innerHTML = btn.dataset.help;
+  helpAt = btn;
+  helpPinned = !!pinned;
+  btn.setAttribute("aria-expanded", "true");
+  btn.setAttribute("aria-describedby", "ck-help");
+  btn.classList.add("on");
+  const r = btn.getBoundingClientRect();
+  const left = Math.max(8, Math.min(r.left - 10, document.documentElement.clientWidth - tip.offsetWidth - 8));
+  const below = r.bottom + 6 + tip.offsetHeight < innerHeight || r.top - 6 - tip.offsetHeight < 0;
+  tip.style.left = `${Math.round(left)}px`;
+  tip.style.top = `${Math.round(below ? r.bottom + 6 : r.top - 6 - tip.offsetHeight)}px`;
+}
+function hideHelp() {
+  clearTimeout(helpTimer);
+  const tip = document.getElementById("ck-help");
+  if (tip) tip.remove();
+  if (helpAt) {
+    helpAt.setAttribute("aria-expanded", "false");
+    helpAt.removeAttribute("aria-describedby");
+    helpAt.classList.remove("on");
+  }
+  helpAt = null;
+  helpPinned = false;
+}
+document.addEventListener("mouseover", (e) => {
+  const b = e.target.closest && e.target.closest("[data-cd=help]");
+  if (b) {
+    if (helpAt === b) clearTimeout(helpTimer);
+    else if (!helpPinned) showHelp(b, false);
+    return;
+  }
+  if (e.target.closest && e.target.closest("#ck-help")) return clearTimeout(helpTimer);
+  if (helpAt && !helpPinned) helpTimer = setTimeout(hideHelp, 150);
+});
+document.addEventListener(
+  "click",
+  (e) => {
+    const b = e.target.closest && e.target.closest("[data-cd=help]");
+    if (b) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (helpAt === b && helpPinned) hideHelp();
+      else showHelp(b, true);
+      return;
+    }
+    if (helpAt && !(e.target.closest && e.target.closest("#ck-help"))) hideHelp();
+  },
+  true,
+);
+document.addEventListener("focusin", (e) => {
+  const b = e.target.closest && e.target.closest("[data-cd=help]");
+  if (b && helpAt !== b) showHelp(b, false);
+});
+document.addEventListener("focusout", (e) => {
+  const b = e.target.closest && e.target.closest("[data-cd=help]");
+  if (b && helpAt === b && !helpPinned) hideHelp();
+});
+
+// A press outside an open popover and its control closes it; a press on that control, as drawn now, is its own.
+document.addEventListener(
+  "mousedown",
+  (e) => {
+    pressedOn = e.target;
+    dropPicks();
+    const m = document.getElementById("ck-menu");
+    if (m && !m.contains(e.target) && !(menuAt && menuAt.contains(e.target)) && !within(e.target, menuOwner)) closeMenu();
+  },
+  true,
+);
+document.addEventListener(
+  "keydown",
+  () => {
+    pressedOn = null;
+  },
+  true,
+);
+
+// The controls the pieces above draw, and what they do unless a view gives them another action.
+// What another product means for a thing, in the picker that changes it and in the toast after.
+const MOVES = {
+  issue: { caption: "Another product moves the issue: its file stays where it is, and it keeps its labels.", toast: "the issue keeps its labels and no file moves" },
+  project: { caption: "Another product: the project is about that product from then on, and its file stays where it is. Its issues and reviews keep their own products.", toast: "its issues and reviews keep their own products and no file moves" },
+};
+
+// The toast of a write: what it committed, as the file and what changed in it, or why the server refused it.
+// o goes to the toast, as its undo; failed gives false, which an onSave or an onOk passes on to keep its editor.
+// unwritten says why the page wrote nothing to the file it names.
+const wrote = (kind, name, what, o) => toast(`<code>${esc(pathOf(kind, name))}</code>: ${what}`, o);
+const unwritten = (kind, name, why, o) => toast(`<code>${esc(pathOf(kind, name))}</code> ${why}`, o);
+const failed = (err) => {
+  toast(esc(err.message), { fail: true });
+  return false;
+};
+
+// The product of a thing a dialog makes, as a select of the products that can be read. o: chosen (a name), none
+// (the words of a first choice of no product, which the form then refuses), cls (of the field).
+function productField(products, o) {
+  const opts = o || {};
+  const choices = products.filter((p) => !p.unreadable).map((p) => `<option value="${esc(p.name)}"${p.name === opts.chosen ? " selected" : ""}>${esc(p.title)}</option>`);
+  const none = opts.none ? `<option value="">${esc(opts.none)}</option>` : "";
+  return `<label class="ck-field${opts.cls ? ` ${opts.cls}` : ""}"><span>Product</span><select class="ck-input" data-cd="field" data-field="product">${none}${choices.join("")}</select></label>`;
+}
+on("copy", (el, e) => e.type === "click" && copy(el.dataset.text));
+on("product-open", (el, e) => {
+  if (e.type === "click" || e.type === "keydown") location.href = el.dataset.href;
+});
+on("label-remove", (el, e) => {
+  if (e.type !== "click") return;
+  const { kind, name, label } = el.dataset;
+  return remove(kind, name, "labels", [label]).then(() => wrote(kind, name, `labels loses ${esc(label)}`), failed);
+});
+on("label-add", async (el, e) => {
+  if (e.type !== "click") return;
+  if (closesOwn(el, "label")) return;
+  const { kind, name } = el.dataset;
+  const has = Array.from(el.closest(".ck-labels-edit").querySelectorAll("[data-cd=label]"), (c) => c.dataset.label);
+  pick.label(el, {
+    exclude: has,
+    offered: JSON.parse(el.dataset.offered || "[]"),
+    caption: "Labels its product offers come first",
+    onPick: (label) => add(kind, name, "labels", [label]).then(() => wrote(kind, name, `labels gains ${esc(label)}`), failed),
+  });
+});
+on("issue-state", (el, e) => {
+  if (e.type !== "click") return;
+  if (closesOwn(el, "issue-state")) return;
+  const { name, state } = el.dataset;
+  stateMenu(el, "issue", state, (to) => set("issue", name, "state", to).then(() => wrote("issue", name, `state ${esc(state)} becomes ${esc(to)}`), failed));
+});
+on("project-state", (el, e) => {
+  if (e.type !== "click") return;
+  if (closesOwn(el, "project-state")) return;
+  const { name, state } = el.dataset;
+  stateMenu(el, "project", state, (to) => set("project", name, "state", to).then(() => wrote("project", name, `state ${esc(state)} becomes ${esc(to)}`), failed));
+});
+on("title-edit", (el, e) => {
+  if (e.type !== "click") return;
+  const h = el.closest("[data-cd=head]");
+  const { kind, name, path } = h.dataset;
+  const title = h.querySelector("[data-cd=title]").textContent;
+  editTitle(h, {
+    title,
+    path,
+    save: (to, over) => set(kind, name, "title", to, over),
+    saved: (to) => wrote(kind, name, `the first heading becomes "${esc(to)}"; the name ${esc(name)} stays`),
+  });
+});
+on("product-change", async (el, e) => {
+  if (e.type !== "click") return;
+  if (closesOwn(el, "product")) return;
+  const { kind, name, from } = el.dataset;
+  const means = MOVES[kind];
+  pick.product(el, {
+    current: from,
+    caption: means.caption,
+    onPick: (to) => to !== from && set(kind, name, "product", to).then(() => wrote(kind, name, `product ${esc(from || "none")} becomes ${esc(to)}; ${means.toast}`), failed),
+  });
+});

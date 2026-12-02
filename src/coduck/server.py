@@ -1,5 +1,5 @@
-"""The review server: a JSON API over the review refs of every registered repo and over the products, projects and
-issues of the state repository, and the review page."""
+"""The review server: a JSON API over the review refs of every registered repo, over the products, projects and
+issues of the state repository and over the reviewer's pins, and the page."""
 
 from __future__ import annotations
 
@@ -12,21 +12,27 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from coduck import issues, review, runs, state
+from coduck import issues, pins, review, runs, state
 
 LOG = logging.getLogger("coduck")
 PAGE = Path(__file__).resolve().parent / "page"
 HOSTS = ("localhost", "127.0.0.1")
 MAX_BODY = 64 * 1024 * 1024
+SEARCH_LENGTH = 200
+STATE_PAGES = ("projects", "issues", "products", "inbox", "problems")
+ONE_THING_PAGES = ("projects", "issues", "products")
 IDLE_SECONDS = 30
 COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml"}
 
 
 class Failure(Exception):
-    def __init__(self, status: int, reason: str) -> None:
+    """A refusal with its status, its words and what its answer holds besides them."""
+
+    def __init__(self, status: int, reason: str, fields: dict | None = None) -> None:
         super().__init__(reason)
         self.status = status
+        self.fields = fields or {}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -116,6 +122,10 @@ class Handler(BaseHTTPRequestHandler):
             case "GET", ["r", _, number, "blob", *path] if number.isascii() and number.isdigit() and path and all(path):
                 return static(["index.html"])
             case "GET", ["r", _, number, "thread", thread, *message] if thread and len(message) <= 1 and all(n.isascii() and n.isdigit() for n in [number, *message]) and all(len(k) <= 6 for k in message):
+                return static(["index.html"])
+            case "GET", [page] if page in STATE_PAGES:
+                return static(["index.html"])
+            case "GET", [page, name] if page in ONE_THING_PAGES and name:
                 return static(["index.html"])
             case "GET", ["static", *rest]:
                 return static(rest)
@@ -232,12 +242,33 @@ class Handler(BaseHTTPRequestHandler):
                 return reply({})
             case "GET", ["api", "state", "version"]:
                 return reply({"version": state.version()})
+            case "GET", ["api", "state", "watch"]:
+                return reply(issues.watch())
             case "GET", ["api", "state"]:
                 return reply(state_view())
             case "GET", ["api", "problems"]:
-                return reply(issues.problems_view())
+                return reply(issues.problems_view(issues.current()))
+            case "GET", ["api", "feed"]:
+                return reply(issues.feed(issues.current(), *pins.told()))
+            case "GET", ["api", "search"]:
+                query = search_query(url.query)
+                return reply(issues.search(issues.current(), query))
+            case "GET", ["api", "names", folder, text] if folder in issues.KIND_OF:
+                return reply(named(issues.KIND_OF[folder], text))
+            case "GET", ["api", "loops"]:
+                cat = issues.current()
+                return reply({"version": cat.version} | issues.loops(cat))
+            case "GET", ["api", "pins"]:
+                return reply({"pins": pins.read()})
+            case "PUT", ["api", "pins", name]:
+                if json_object(data):
+                    raise Failure(400, "a pin takes nothing but the name of its project, in its address")
+                issues.found_thing(issues.current(), "project", name)
+                return reply({"pins": pins.pin(name)})
+            case "DELETE", ["api", "pins", name]:
+                return reply({"pins": pins.unpin(name)})
             case "GET", ["api", folder] if folder in issues.KIND_OF:
-                return reply(issues.listing(issues.KIND_OF[folder]))
+                return reply(issues.listing(issues.KIND_OF[folder], issues.current()))
             case "GET", ["api", folder, name] if folder in issues.KIND_OF:
                 return view_reply(issues.KIND_OF[folder], name)
             case "POST", ["api", folder] if folder in issues.KIND_OF:
@@ -328,7 +359,7 @@ def texts(value: object) -> bool:
 
 def view_reply(kind: str, name: str) -> tuple[str, bytes]:
     """Rule 96: the view of one thing, refused in words where its board nests deeper than JSON is written."""
-    found = issues.one(kind, name)
+    found = issues.one(kind, name, issues.current())
     try:
         return reply(found)
     except RecursionError:
@@ -338,8 +369,17 @@ def view_reply(kind: str, name: str) -> tuple[str, bytes]:
 def state_view() -> dict:
     """Rule 96: the state repository as a whole: the commit main points at, where it is, its format and how many
     problems it holds."""
-    cat = issues.catalog(state.read(), stamps=False)
+    cat = issues.current()
     return {"version": cat.version, "path": str(state.path()), "format": state.FORMAT, "problems": len(cat.problems)}
+
+
+def search_query(query: str) -> str:
+    """The words a search asks for, given once as q: more than space, at most SEARCH_LENGTH characters and no NUL."""
+    found = parse_qs(query, keep_blank_values=True)
+    given = found.get("q", [])
+    if set(found) != {"q"} or len(given) != 1 or not given[0].split() or len(given[0]) > SEARCH_LENGTH or "\0" in given[0]:
+        raise Failure(400, f"a search takes one q of words, at most {SEARCH_LENGTH} characters and no NUL")
+    return given[0]
 
 
 def created(kind: str, fields: dict) -> dict:
@@ -364,14 +404,19 @@ def created(kind: str, fields: dict) -> dict:
 
 def changed_value(kind: str, name: str, field: str, fields: dict) -> dict:
     """Rule 96: one value of a thing set, its title, state, product, origin or text, as the reviewer; only the origin
-    is taken away, with null."""
+    is taken away, with null. A title, a text and a state may name the value they were made over, as the view gave it,
+    and are refused when the thing holds another by then."""
+    overs = "over" in fields and field in issues.SINCE
+    over = fields.pop("over") if overs else None
     value = fields.get("value")
     if set(fields) != {"value"} or not (isinstance(value, str) or (value is None and field == "origin")):
         raise review.Malformed(f"a change of the {field} of {issues.ARTICLE[kind]} takes its value, text" + (", or null to take it away" if field == "origin" else ""))
+    if overs and not isinstance(over, str):
+        raise review.Malformed(f"over is the {field} the change was made over, as text")
     by = state.reviewer()
     if field == "text":
-        return issues.set_text(by, kind, name, value or "")
-    return issues.set_value(by, kind, name, field, value)
+        return issues.set_text(by, kind, name, value or "", over=over)
+    return issues.set_value(by, kind, name, field, value, over)
 
 
 def changed_list(kind: str, name: str, field: str, fields: dict) -> dict:
@@ -409,7 +454,27 @@ def json_object(data: bytes) -> dict:
 
 
 def error(failure: Exception) -> bytes:
-    return json.dumps({"error": str(failure)}).encode()
+    """A refusal in its words, with what a Failure holds besides, the names a short form fits when it fits several,
+    and the value a thing holds when a save was made over another."""
+    found: dict[str, object] = {"error": str(failure)}
+    if isinstance(failure, Failure):
+        found |= failure.fields
+    if isinstance(failure, issues.Ambiguous):
+        found["names"] = failure.names
+    if isinstance(failure, issues.Stale):
+        found["value"] = failure.value
+    return json.dumps(found).encode()
+
+
+def named(kind: str, given: str) -> dict:
+    """Rule 95: the name a short form names, as the command finds it; where it names nothing, the refusal holds the
+    one name it may have meant by the rule of a reference's hint, when there is one."""
+    cat = issues.current()
+    try:
+        return {"name": issues.lookup(cat, kind, given)}
+    except review.NotFound as missing:
+        hint = issues.hinted(cat.things[kind], given)
+        raise Failure(404, str(missing), {} if hint is None else {"hint": hint}) from None
 
 
 def reply(data: object) -> tuple[str, bytes]:

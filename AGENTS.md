@@ -460,7 +460,7 @@ Tests enforce these, except where a line says otherwise.
 ## Releasing
 
 The live server runs a release installed from a tag, never this checkout. A release sets `version` in
-`pyproject.toml`, tags that commit with a message (`git tag -m "coduck 0.22.0" v0.22.0`; where git signs tags, a tag
+`pyproject.toml`, tags that commit with a message (`git tag -m "coduck 0.23.0" v0.23.0`; where git signs tags, a tag
 without a message fails), stops the service, installs from the tag, runs `coduck migrate`, starts the service, and
 refreshes the copy of the skill that agents read with `coduck skill`. The service is stopped first so that no
 server of the older version writes into a review of the new format. The steps are in `deploy/install.md`; update the

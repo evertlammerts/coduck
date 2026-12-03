@@ -25,12 +25,12 @@ Windows, which lacks the file locks and process groups it uses.
    coduck -h
    ```
 
-   Or from a release tag of a clone of CoDuck's repository, the newest tag in place of `v1.0.0`. An install from a
+   Or from a release tag of a clone of CoDuck's repository, the newest tag in place of `v1.1.0`. An install from a
    tag, not from the working files, keeps a running server on code that does not change under it.
 
    ```sh
    git clone <the URL of CoDuck's repository> coduck
-   uv tool install "git+file://$PWD/coduck@v1.0.0"
+   uv tool install "git+file://$PWD/coduck@v1.1.0"
    ```
 
 2. **Start the server** and leave it running. It serves the reviews, products, projects and issues of the state

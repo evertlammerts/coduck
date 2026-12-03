@@ -26,11 +26,11 @@ reviews and of the state repository of products, projects and issues. `README.md
    ```
 
    From a clone, install from a tag, never from the working files, so that the server never runs code that is
-   still changing. uv builds the command from the tagged commit, here with the newest tag in place of `v0.17.0`:
+   still changing. uv builds the command from the tagged commit, here with the newest tag in place of `v0.18.0`:
 
    ```sh
    git clone <the URL of CoDuck's repository> coduck
-   uv tool install -p 3.12 "git+file://$PWD/coduck@v0.17.0"
+   uv tool install -p 3.12 "git+file://$PWD/coduck@v0.18.0"
    ```
 
    `coduck version` then prints the version installed.

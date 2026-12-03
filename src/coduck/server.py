@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from coduck import comments, common, issues, pins, remote, review, runs, state
+from coduck import comments, common, issues, links, pins, remote, review, runs, state
 
 LOG = logging.getLogger("coduck")
 PAGE = Path(__file__).resolve().parent / "page"
@@ -126,6 +126,8 @@ class Handler(BaseHTTPRequestHandler):
                 return static(["index.html"])
             case "GET", ["reviews", name, "thread", thread, *message] if name and thread and len(message) <= 1 and all(k.isascii() and k.isdigit() and len(k) <= 6 for k in message):
                 return static(["index.html"])
+            case "GET", ["linked"]:
+                return static(["index.html"])
             case "GET", [page] if page in STATE_PAGES:
                 return static(["index.html"])
             case "GET", [page, name] if page in ONE_THING_PAGES and name:
@@ -174,6 +176,11 @@ class Handler(BaseHTTPRequestHandler):
                     return reply(review.blob_view(review.place_of(name), path))
                 at, path = span_of(query), review.path_of(paths[0])
                 return reply(review.file_view(review.place_of(name), path, at))
+            case "GET", ["api", "linked"]:
+                return reply(links.linked_view(linked_query(url.query)))
+            case "GET", ["api", "reviews", name, "tree"]:
+                folder, head = tree_query(url.query)
+                return reply(review.tree_view(review.place_of(name), folder, head))
             case "POST", ["api", "reviews", name, "actions"]:
                 fields = json_object(data)
                 mode = fields.pop("mode", None)
@@ -279,6 +286,20 @@ class Handler(BaseHTTPRequestHandler):
                 return reply({"version": cat.version} | issues.loops(cat))
             case "GET", ["api", "pins"]:
                 return reply({"pins": pins.read()})
+            case "GET", ["api", "pins", "views"]:
+                return reply({"views": pins.views()})
+            case "POST", ["api", "pins", "views"]:
+                fields = json_object(data)
+                if set(fields) != {"name", "page", "query"}:
+                    raise Failure(400, "a pin of a view takes its name, its page and its query")
+                return reply({"views": pins.pin_view(fields["name"], fields["page"], fields["query"])})
+            case "PUT", ["api", "pins", "views", name]:
+                fields = json_object(data)
+                if set(fields) != {"name"}:
+                    raise Failure(400, "a rename of a view takes its new name")
+                return reply({"views": pins.rename_view(name, fields["name"])})
+            case "DELETE", ["api", "pins", "views", name]:
+                return reply({"views": pins.unpin_view(name)})
             case "PUT", ["api", "pins", name]:
                 if json_object(data):
                     raise Failure(400, "a pin takes nothing but the name of its project, in its address")
@@ -325,6 +346,31 @@ def labels_of(fields: dict) -> tuple[list[str], list[str]]:
     if not fields or set(fields) - {"add", "remove"} or not all(texts(value) for value in fields.values()):
         raise Failure(400, "a change of the labels of a review takes add, remove or both, each a list of labels")
     return fields.get("add", []), fields.get("remove", [])
+
+
+def linked_query(query: str) -> str:
+    """Rule 155: the one address a read of a linked file names, url, given once."""
+    found = parse_qs(query, keep_blank_values=True)
+    if any(not value or "\0" in value for values in found.values() for value in values):
+        raise Failure(400, "a query value is empty or holds a NUL")
+    if set(found) != {"url"} or len(found["url"]) != 1:
+        raise Failure(400, "name one address with ?url=")
+    return found["url"][0]
+
+
+def tree_query(query: str) -> tuple[str | None, str | None]:
+    """Rule 131: the folder and the head a read of the tree names, path and head, each at most once and each None
+    where it is left out; the head by its full id."""
+    found = parse_qs(query, keep_blank_values=True)
+    if any(not value or "\0" in value for values in found.values() for value in values):
+        raise Failure(400, "a query value is empty or holds a NUL")
+    if not set(found) <= {"path", "head"} or any(len(values) != 1 for values in found.values()):
+        raise Failure(400, "the tree takes path and head, each at most once")
+    head = found.get("head", [None])[0]
+    if head is not None and not COMMIT.fullmatch(head):
+        raise Failure(400, "head names a commit by its full id")
+    folder = found.get("path", [None])[0]
+    return (None if folder is None else review.path_of(folder)), head
 
 
 def span_of(query: dict[str, list[str]]) -> review.Span | None:

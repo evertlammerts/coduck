@@ -17,6 +17,7 @@ from coduck import (
     common,
     git,
     issues,
+    links,
     migrations,
     remote,
     review,
@@ -107,7 +108,7 @@ def parser() -> argparse.ArgumentParser:
         "show the description, notes, threads and pending edits",
         "Show the review: its title; its name, product and author; its branch, base and state, needs-input, approved or ready while it is open; its clone, its labels, its projects and the head and merge base it compares. The last line is its version. The notes come before the threads, the oldest first, each with its id. Each thread says where its lines are now, or that it is outdated, with the lines it sits on now when the diff that outdated it put its lines somewhere; a thread on a file as a whole says so.",
     )
-    showing.add_argument("-u", dest="unanswered", action="store_true", help="only what waits on the caller: the open threads whose last word is another name's, a message the caller posted for the reviewer being the caller's own word, and the pending edits")
+    showing.add_argument("-u", dest="unanswered", action="store_true", help="only what waits on the caller: the open threads whose last word is another name's, a message the caller posted for the reviewer being the caller's own word, the resolved threads another name answered in after the caller's last write to the review, and the pending edits")
     showing.add_argument("-j", dest="json", action="store_true", help="print JSON, in which review is the record, each thread carries position, its lines while it is current, and place, the lines it sits on, notes holds the notes and specs the run specifications")
 
     for_reviewer = "Only a message can be posted for the reviewer, and only where git names the reviewer for the state repository, by coduck.webuser or else user.name."
@@ -161,6 +162,16 @@ def parser() -> argparse.ArgumentParser:
     listing.add_argument("-j", dest="json", action="store_true", help=AS_JSON)
     listing.add_argument("-a", dest="all", action="store_true", help="the finished reviews too")
     listing.add_argument("-p", dest="product", metavar="PRODUCT", help="only those of PRODUCT, in full, by its id or by its words")
+    linking = command(
+        "link",
+        "print the address on github.com of a file",
+        "Print the address on github.com of the file at PATH, read from the folder this command runs in, on the current branch as the remote holds it, with HEADING after a # as given. Write it in a text of an issue, a project or a review to link a file of a repository: the page shows the file from a clone a review names, and anyone else reads it on github.com. Never link a file of another repository by a relative path or a path of this machine. It fetches nothing: a branch the remote lacks as this clone knows it is refused, so push it first, or name another ref with -a.",
+        named=False,
+    )
+    linking.usage = "coduck link [-h] [-a REF] [-o REMOTE] PATH[#HEADING]"
+    linking.add_argument("-a", dest="at", metavar="REF", help="a branch, a tag, HEAD or a full commit id of the remote instead of the current branch")
+    linking.add_argument("-o", dest="remote", metavar="REMOTE", help="the remote on github.com (default: the upstream remote of the branch the address names, else origin)")
+    linking.add_argument("where", metavar="PATH[#HEADING]", help="the file, from the folder this command runs in, and the heading the address opens at")
     migrating = command(
         "migrate",
         "bring the reviews of the clones into the state repository",
@@ -325,7 +336,7 @@ def comment_parsers(verbs: argparse._SubParsersAction, kind: str, thing: str, pr
         "show the comments",
         f"Show the threads on {issues.ARTICLE[kind]}, in the order of their ids, each with its messages: on the whole {kind}, or on the lines of its file it was written on, and then whether it is open or resolved and, for a thread on lines, where they are on main now, or that it is outdated, with the lines it sits on now when the diff that outdated it put them somewhere. The last line is the version of the comments, none before the first.",
     )
-    showing.add_argument("-u", dest="unanswered", action="store_true", help="only what waits on the caller: the open threads whose last word is another name's, a message the caller posted for the reviewer being the caller's own word")
+    showing.add_argument("-u", dest="unanswered", action="store_true", help="only what waits on the caller: the open threads whose last word is another name's, a message the caller posted for the reviewer being the caller's own word, and the resolved threads another name answered in after the caller's last write to the comments")
     showing.add_argument("-j", dest="json", action="store_true", help="print JSON, as the server answers it, in which each thread carries position, its lines while it is current, and place, the lines it sits on")
     showing.add_argument("name", metavar=thing, help=named)
     lines_help = "Lines count the whole file, its header included, as coduck problems counts them."
@@ -462,6 +473,9 @@ def run(args: argparse.Namespace) -> int:
         return list_reviews(args)
     if args.command == "migrate":
         return migrate(args.map)
+    if args.command == "link":
+        print(links.address(Path.cwd(), args.where, args.at, args.remote))
+        return 0
     names = common.screen_names()
     name = common.caller_name(names, args.caller)
     writer = writer_of(names, name, getattr(args, "for_reviewer", False))
@@ -479,7 +493,9 @@ def run(args: argparse.Namespace) -> int:
     if args.command == "show":
         cat = issues.catalog(state.read(), stamps=False)
         place = target(args.review, cat)
-        show(review.state_view(place, review.load(place), cat), name if args.unanswered else None, args.json)
+        view = review.state_view(place, review.load(place), cat)
+        caller = name if args.unanswered else None
+        show(view, caller, args.json, set() if caller is None else review.answered(place.store, view["version"], view["threads"], caller))
         return 0
     place = target(args.review)
     if args.command == "wait":
@@ -668,6 +684,8 @@ def thread_lines(thread: dict, head: Callable[[dict], str] = heading) -> list[st
             said += f", now {lines_words(position['startLine'], position['endLine'])}"
         elif anchor is not None:
             said += ", outdated" + ("" if place is None else f", placed at {lines_words(place['startLine'], place['endLine'])}")
+        if thread.get("answered"):
+            said += ", shown for the answer after your last write"
     return [said, *[line for item in thread["events"] for line in event_lines(item)]]
 
 
@@ -713,8 +731,16 @@ def head_lines(view: dict) -> list[str]:
     ]
 
 
-def show(view: dict, caller: str | None, as_json: bool) -> None:
-    threads = view["threads"] if caller is None else [t for t in view["threads"] if waits_on(t, caller)]
+def waiting_threads(threads: list[dict], caller: str, answered: set[str]) -> list[dict]:
+    """Rules 152 to 154: what waits on the caller among the threads, in their order: those waits_on passes, and the
+    resolved ones that review.answered gives, each marked answered."""
+    return [thread | {"answered": True} if thread["id"] in answered else thread for thread in threads if waits_on(thread, caller) or thread["id"] in answered]
+
+
+def show(view: dict, caller: str | None, as_json: bool, answered: set[str]) -> None:
+    """The review as show prints it, or with a caller, as -u gives one, what waits on that caller alone: the threads
+    of waiting_threads, among them those answered, and the pending edits."""
+    threads = view["threads"] if caller is None else waiting_threads(view["threads"], caller, answered)
     edits = [e for e in view["edits"] if e["state"] == "pending"]
     if as_json:
         found = {"review": view["review"], "threads": threads, "edits": edits, "version": view["version"]}
@@ -886,7 +912,8 @@ def comment_read(kind: str, args: argparse.Namespace) -> int:
     if caller is not None and args.verb == "wait":
         return comment_wait(kind, name, caller, args.since, deadline)
     view = comments.view(kind, name, cat)
-    shown = view if caller is None else view | {"threads": [thread for thread in view["threads"] if waits_on(thread, caller)]}
+    answered = set() if caller is None or view["version"] is None else review.answered(state.path(), view["version"], view["threads"], caller)
+    shown = view if caller is None else view | {"threads": waiting_threads(view["threads"], caller, answered)}
     if args.json:
         print_json(shown)
         return 0

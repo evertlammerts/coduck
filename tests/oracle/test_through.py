@@ -297,6 +297,7 @@ def test_only_messages_can_be_posted_for_the_reviewer(repo, coduck, server, isol
         "wait": (repo.worktree, ("-t", "0")),
         "list": (repo.worktree, ()),
         "register": (repo.worktree, ()),
+        "link": (repo.worktree, ("doc.md",)),
         "migrate": (repo.worktree, ()),
         "serve": (repo.worktree, ("-p", "0")),
         "skill": (repo.worktree, ()),

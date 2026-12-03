@@ -203,7 +203,7 @@ def test_the_pins_schema_is_valid_shipped_and_holds_what_coduck_writes_and_reads
     assert written == {"format": 1, "projects": ["2-q", "1-p"]}
     assert list(validator.iter_errors(written)) == []
     assert invalid == set(UNREADABLE_PINS) - NO_JSON
-    assert (pins.names_in(b'{"format": 1.0, "projects": []}'), list(validator.iter_errors({"format": 1.0, "projects": []}))) == ([], [])
+    assert (pins.pins_in(b'{"format": 1.0, "projects": []}'), list(validator.iter_errors({"format": 1.0, "projects": []}))) == (([], []), [])
     assert built.returncode == 0, built.stderr
     (wheel,) = (tmp_path / "dist").glob("*.whl")
     with zipfile.ZipFile(wheel) as package:
@@ -822,3 +822,99 @@ def test_the_list_routes_read_no_query_so_a_state_in_the_address_is_the_pages_al
 
     assert asked == plain
     assert [row["name"] for row in plain["issues"]["issues"]] == ["1-a", "2-b"]
+
+
+VIEWS_SCHEMA = ROOT / "src" / "coduck" / "stored" / "pins" / "2" / "pins.schema.json"
+
+
+def test_views_are_pinned_renamed_and_unpinned_beside_the_projects_in_formats_1_and_2(server, isolated):
+    sf.seed(isolated, PRODUCTS | {"projects/1-p.md": sf.project("P")})
+    first, second = Draft202012Validator(json.loads(SCHEMA.read_text())), Draft202012Validator(json.loads(VIEWS_SCHEMA.read_text()))
+    server.put("/api/pins/1-p", {}).expect_ok()
+    in_format_1 = pins_file(isolated).read_bytes()
+
+    pinned = server.post("/api/pins/views", {"name": "  Closed page issues  ", "page": "issues", "query": "state=closed&label=page"}).expect_ok().json
+    written = pins_file(isolated).read_bytes()
+    in_format_2 = json.loads(written)
+    same_name = server.put("/api/pins/views/Closed%20page%20issues", {"name": "Closed page issues"}).expect_ok().json
+    untouched = pins_file(isolated).read_bytes()
+    renamed = server.put("/api/pins/views/Closed%20page%20issues", {"name": "Page / closed"}).expect_ok().json
+    projects = server.get("/api/pins").expect_ok().json
+    unpinned = server.delete("/api/pins/views/Page%20%2F%20closed").expect_ok().json
+
+    assert pinned == {"views": [{"name": "Closed page issues", "page": "issues", "query": "state=closed&label=page"}]}
+    assert in_format_2 == {"format": 2, "projects": ["1-p"], "views": [{"name": "Closed page issues", "page": "issues", "query": "state=closed&label=page"}]}
+    assert list(second.iter_errors(in_format_2)) == []
+    assert (same_name, untouched) == (pinned, written)
+    assert renamed == {"views": [{"name": "Page / closed", "page": "issues", "query": "state=closed&label=page"}]}
+    assert projects == {"pins": ["1-p"]}
+    assert unpinned == {"views": []}
+    assert pins_file(isolated).read_bytes() == in_format_1
+    assert list(first.iter_errors(json.loads(in_format_1))) == []
+
+
+def test_the_routes_of_views_refuse_what_they_do_not_take(server, isolated):
+    name_rule = "a view's name is one line of 1 to 80 characters, neither . nor .."
+    query_rule = "a view's query is what follows the ? of the address of its page, one line of at most 2000 characters without #"
+    server.post("/api/pins/views", {"name": "Open", "page": "issues", "query": "state=open"}).expect_ok()
+    before = pins_file(isolated).read_bytes()
+
+    answers = [
+        server.post("/api/pins/views", {"page": "issues", "name": " ", "query": "q=a"}),
+        server.post("/api/pins/views", {"page": "issues", "name": "x" * 81, "query": "q=a"}),
+        server.post("/api/pins/views", {"page": "issues", "name": "two\nlines", "query": "q=a"}),
+        server.post("/api/pins/views", {"page": "issues", "name": 1, "query": "q=a"}),
+        server.post("/api/pins/views", {"page": "issues", "name": "Hashed", "query": "q=a#top"}),
+        server.post("/api/pins/views", {"page": "issues", "name": "Long", "query": "q=" + "a" * 1999}),
+        server.post("/api/pins/views", {"page": "issues", "name": "Plain", "query": None}),
+        server.post("/api/pins/views", {"page": "issues", "name": "Plain"}),
+        server.put("/api/pins/views/Open", {"name": "Shut", "query": "q=a"}),
+        server.put("/api/pins/views/Open", {"name": ""}),
+        server.post("/api/pins/views", {"page": "issues", "name": "Open", "query": "q=a"}),
+        server.post("/api/pins/views", {"page": "issues", "name": "Again", "query": "state=open"}),
+        server.put("/api/pins/views/Shut", {"name": "Closed"}),
+        server.delete("/api/pins/views/Shut"),
+        server.post("/api/pins/views", {"page": "issues", "name": " .. ", "query": "q=dots"}),
+        server.put("/api/pins/views/Open", {"name": "."}),
+        server.post("/api/pins/views", {"page": "inbox", "name": "Inbox", "query": "q=a"}),
+        server.post("/api/pins/views", {"page": None, "name": "Inbox", "query": "q=a"}),
+    ]
+
+    assert [(a.status, a.json["error"]) for a in answers] == [
+        (400, name_rule),
+        (400, name_rule),
+        (400, name_rule),
+        (400, name_rule),
+        (400, query_rule),
+        (400, query_rule),
+        (400, query_rule),
+        (400, "a pin of a view takes its name, its page and its query"),
+        (400, "a rename of a view takes its new name"),
+        (400, name_rule),
+        (409, "a view named Open is pinned already"),
+        (409, "this view is pinned already, as Open"),
+        (404, "no view named Shut is pinned"),
+        (404, "no view named Shut is pinned"),
+        (400, name_rule),
+        (400, name_rule),
+        (400, "a view's page is issues or reviews"),
+        (400, "a view's page is issues or reviews"),
+    ]
+    assert pins_file(isolated).read_bytes() == before
+    on_the_other_page = server.post("/api/pins/views", {"page": "reviews", "name": "Open reviews", "query": "state=open"}).expect_ok().json["views"]
+    every = server.post("/api/pins/views", {"page": "issues", "name": "Every issue", "query": ""}).expect_ok().json["views"]
+    assert on_the_other_page == [{"name": "Open", "page": "issues", "query": "state=open"}, {"name": "Open reviews", "page": "reviews", "query": "state=open"}]
+    assert every[-1] == {"name": "Every issue", "page": "issues", "query": ""}
+    assert server.post("/api/pins/views", {"page": "reviews", "name": "Open", "query": "q=other"}).json == {"error": "a view named Open is pinned already"}
+
+
+def test_a_view_named_with_dots_by_hand_is_read_and_shown(server, isolated):
+    path = pins_file(isolated)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    written = json.dumps({"format": 2, "projects": [], "views": [{"name": "..", "page": "issues", "query": "state=closed"}]}).encode()
+    path.write_bytes(written)
+
+    shown = server.get("/api/pins/views")
+
+    assert (shown.status, shown.json) == (200, {"views": [{"name": "..", "page": "issues", "query": "state=closed"}]})
+    assert path.read_bytes() == written

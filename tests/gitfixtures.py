@@ -552,6 +552,75 @@ def bundle_heads(cwd: Path, bundle: Path) -> list[str]:
     return [line.split(" ", 1)[1] for line in out.splitlines() if line]
 
 
+@dataclass(frozen=True)
+class Entry:
+    """An entry of a tree as git keeps it: its mode, six digits, and what it holds, the bytes or text of a file, the
+    target of a link (mode 120000) or the commit a submodule names (mode 160000), which need not exist."""
+
+    mode: str
+    data: str | bytes
+
+
+FILE, EXECUTABLE, LINK, SUBMODULE, FOLDER = "100644", "100755", "120000", "160000", "040000"
+
+
+def commit_entries(worktree: Path, entries: Mapping[str, Entry | None], message: str) -> str:
+    """Commits the entries on the worktree's branch by plumbing, each path with its own mode, None taking one away, and
+    every other entry of the head as it was; then checks the commit out, so that the worktree holds what it holds.
+    Answers the commit. Thousands of entries of one text cost one blob."""
+    blobs: dict[bytes, str] = {}
+    lines = []
+    for path, entry in entries.items():
+        if entry is None:
+            lines.append(f"0 {'0' * 40}\t{path}")
+            continue
+        if entry.mode == SUBMODULE:
+            lines.append(f"{SUBMODULE} {entry.data}\t{path}")
+            continue
+        data = entry.data.encode() if isinstance(entry.data, str) else entry.data
+        if data not in blobs:
+            blobs[data] = subprocess.run(["git", "hash-object", "-w", "--stdin"], cwd=worktree, input=data, capture_output=True, check=True).stdout.decode().strip()
+        lines.append(f"{entry.mode} {blobs[data]}\t{path}")
+    with tempfile.TemporaryDirectory() as folder:
+        index = {"GIT_INDEX_FILE": str(Path(folder) / "index")}
+        git(worktree, "read-tree", "HEAD", env=index)
+        git(worktree, "update-index", "--index-info", input="".join(f"{line}\n" for line in lines), env=index)
+        tree = git(worktree, "write-tree", env=index).strip()
+    commit = git(worktree, "commit-tree", tree, "-p", head(worktree), "-m", message).strip()
+    git(worktree, "reset", "--quiet", "--hard", commit)
+    return commit
+
+
+GITHUB = "https://github.com/"
+# Where git sends a fetch or a push to any address of github.com instead: a path where no repository is, so that a
+# test that went wrong fails on this machine and never reaches the network. CoDuck reads a remote's URL as the
+# configuration writes it, before any rewrite.
+NOWHERE = "file:///nonexistent/coduck-tests/"
+
+
+def unreachable(cwd: Path) -> None:
+    """Makes every address of github.com, by https or by ssh, one that fails at once in the repo."""
+    git(cwd, "config", f"url.{NOWHERE}.insteadOf", GITHUB)
+    add_setting(cwd, f"url.{NOWHERE}.insteadOf", "git@github.com:")
+    add_setting(cwd, f"url.{NOWHERE}.insteadOf", "ssh://git@github.com/")
+
+
+def github_clone(parent: Path, name: str, owner: str, repo: str, remote: str = "origin") -> Repo:
+    """A repo whose one remote, named remote, is the address of owner/repo on github.com, which nothing ever reaches."""
+    made = make_repo(parent, name, origin=None)
+    git(made.root, "config", f"remote.{remote}.url", f"{GITHUB}{owner}/{repo}.git")
+    unreachable(made.root)
+    return made
+
+
+def tag(cwd: Path, name: str, commit: str, message: str | None = None) -> None:
+    """A tag of the commit, annotated with the message when one is given, as a release is tagged."""
+    if message is None:
+        git(cwd, "update-ref", f"refs/tags/{name}", commit, "")
+    else:
+        git(cwd, "tag", "-a", "-m", message, name, commit)
+
+
 def is_bare(cwd: Path) -> bool:
     return git(cwd, "rev-parse", "--is-bare-repository").strip() == "true"
 

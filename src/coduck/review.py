@@ -2006,6 +2006,26 @@ def last_own(chain: list[tuple[str, str, str]], caller: str) -> str | None:
     return own[-1] if own else None
 
 
+def answered(git_dir: Path, version: str, threads: Sequence[Mapping], caller: str) -> set[str]:
+    """Rules 152 and 154: the resolved threads among those given, of the review ref or comments ref in git_dir at the
+    commit version, whose last message is another name's than caller's, as show -u reads a name, and came after the
+    caller's last write there: past the length of the thread's log at that commit, which one batch reads, every event
+    counting where the thread is newer than that commit. None for a caller who never wrote there, to whom nothing can
+    have been answered. Commits are compared by the order of the ref's history, never by their times."""
+    resolved = [thread for thread in threads if thread["state"] == "resolved"]
+    last = None if not resolved else last_own(git.authored(git_dir, version), caller)
+    if last is None:
+        return set()
+    logs = git.read_blobs(git_dir, [f"{last}:{thread_file(thread['id'])}" for thread in resolved])
+    found = set()
+    for thread, before in zip(resolved, logs, strict=True):
+        events = thread["events"]
+        said = [at for at, item in enumerate(events) if item["type"] == "message"]
+        if said and said[-1] >= len(parse_events(before)) and events[said[-1]].get("through", events[said[-1]]["author"]) != caller:
+            found.add(thread["id"])
+    return found
+
+
 def check_version(place: Place, version: str) -> None:
     if not in_chain(place.store, version, head_of(place)):
         raise common.Refused(f"{version} is no version of {place.shown}; show prints the current one")
@@ -2754,3 +2774,28 @@ def blob_view(place: Place, path: str) -> dict:
     if data is None:
         raise common.NotFound(f"no such file at the head: {path}")
     return {"path": path, "head": head, "language": language_of(path), "text": None if is_binary(data) else data.decode(errors="replace")}
+
+
+# The kind of an entry of a tree by its mode; every other mode git writes is a file's.
+TREE_KINDS = {"040000": "folder", "120000": "link", "160000": "submodule"}
+
+
+def tree_view(place: Place, folder: str | None, head: str | None) -> dict:
+    """Rules 129 to 131: one level of the tree of the head named, or of the review's head now, which for a finished
+    review is the one it recorded, at the folder named, or at the top: its folders first, then its files, links and
+    submodules, each group by the code points of the names. The head named is read as it is, without asking whether
+    the review had it, and the clone alone is read, from one tree object; nothing is written. Refused while the clone
+    is missing, rule 120, with no head named while the branch is gone, and where the head holds no folder there."""
+    path = None if folder is None else path_of(folder)
+    current = load(place)
+    clone = code_of(place, current.review)
+    if head is None:
+        head = span(clone, current.review).head
+        if head is None:
+            raise common.NotFound(f"{place.shown} has no branch head to show the files of: its branch is gone")
+    (found,) = git.tree_modes(clone, [f"{head}:{path or ''}"])
+    if found is None:
+        raise common.NotFound(f"no such folder at the head: {path or ''}")
+    kinds = {name: TREE_KINDS.get(mode, "file") for name, (mode, _) in found.items()}
+    names = sorted(name for name, kind in kinds.items() if kind == "folder") + sorted(name for name, kind in kinds.items() if kind != "folder")
+    return {"head": head, "path": path or "", "entries": [{"name": name, "path": name if path is None else f"{path}/{name}", "kind": kinds[name]} for name in names]}

@@ -219,16 +219,22 @@ line, and Escape closes the list; when nothing has the words, it says "Nothing m
 
 ### The feed
 
-The feed button opens a panel over the left edge of the page, in three parts:
+The feed button opens a panel over the left edge of the page, in these parts:
 
 - **Pinned projects**: a tile for each project you pinned, in the order you pinned them, with its title and its
   product, which opens the project; see [Projects](#projects). A pin of a name that is no project, or of a project
   CoDuck cannot read, is left out here and shows on Projects alone. With no pin, the part says "No project is
   pinned. Pin one in Projects or on its page." When the pins file cannot be read, the part says why in place of the
   tiles, and the rest of the feed shows as ever.
+- **Pinned views**: while a view of [Issues](#issues) or of [the review list](#the-review-list) is pinned, the views
+  of both together, in the order you pinned them, each by its name after the icon of its page's tab, which opens
+  that page at the view's address, with a pencil that renames it and a cross that unpins it. None shows while the
+  pins file cannot be read.
 - **Open and Ready**: the review list's Open and Ready sections in short, in the list's order. Each section says how
   many reviews it holds, or that it holds none. Two or more reviews whose first project is one stand together in a
-  section under that project's name in small type, as they do in the list. A row is one line: the mark of what is
+  section under that project's name in small type, as they do in the list, and two or more that belong to no project
+  and are of one product stand together under that product's title in the same way; a review whose product is gone,
+  which the list's Product menu counts under no product, stays a row. A row is one line: the mark of what is
   new for you, an "Approved" pill on an approved review, the title, and the review's id, such as `12`, whose tooltip
   holds the whole name. A
   click on a row opens that review; the row of the review the page shows is marked and does nothing. All reviews,
@@ -261,7 +267,10 @@ reviews the filters keep, and the menus Product, Project and Labels, as on every
 keeps the reviews that a project names, directly or through one of its issues, and offers "Named by no issue or
 project" for the rest; Labels keeps the reviews that carry every label chosen. The filters live in the address, as
 `/?product=1-coduck&label=page`, with `q` for the words, `project`, `none` for the reviews nothing names, and `done`
-for the period of Done, so a reload or a link keeps them.
+for the period of Done, so a reload or a link keeps them. **Pin this view**, at the right end of the bar, pins the
+list as its address holds it, under a name, as on [Issues](#issues), and it shows in the feed under Pinned views;
+while the list shows the address of a view of the review list that you pinned, the control reads Pinned, and a click
+unpins it. One name serves one view of either page, and the same address on Issues and here is two views.
 
 A row shows the state's pill, "Needs input", "Approved" or "Ready", or how the review finished, then the title and
 the id; under them the product, the author (the name the review was opened under), the review's projects, the first
@@ -457,6 +466,24 @@ has no card. While the review has no changes to show, because its branch or its 
 history, no file has a card: every thread and edit on a file is listed at the end, under "Threads and edits, while
 there are no changes to show", and a thread there that is not outdated shows the lines it is on, numbered where they
 are now.
+
+**All files** at the head of the file tree shows every file of the head of the branch, not only those with a card.
+It is there while the review has its merge base and its branch head and its clone is on this machine; on a done
+review it shows the head the review recorded when it finished. It is off after every load of the page, but on a
+review that changes no file, which shows the whole tree at once beside "The branch changes no files." With All files
+on, every folder is a row of its own, a folder that holds a file with a card starts open and the others closed, and
+a folder's files are read when you first open it, showing "Loading" meanwhile, or "The folder did not load" and why,
+which the next opening of the folder tries again, and so does turning All files off and on again, for the top of the
+tree too. A file without a card shows the plain file icon; a file the branch deletes stays in its folder with its D,
+and a renamed file shows its old path deleted and its new one added. A click or Enter on a file without a card gives
+it a card of a file without changes with every line shown, where a line starts a comment and Comment on the file
+starts one on the file as a whole, and a Markdown file has Edit; the card stays while the page is open, also with
+All files off, and after a load only if it holds something of the review. While the review lacks either end of its
+span or its clone is missing, such a file has no card and is not read, and the words that say why there are no
+changes to show stand in its place; its card comes back with the span or the clone. A link opens as a card of its
+target, a binary file as a card that takes a comment on the file as a whole, and a submodule is listed and opens
+nothing. When the branch moves, the open folders are read again, and a file opened from the tree that the new head
+lacks loses its card. The counts of the tab, the facts and the tree's title stay those of the changed files.
 
 A comment you are still writing sits where its thread would sit. When the branch, its base or the description
 changes while it is open, the page asks the server, once for each comment and each new head or description, where a
@@ -784,6 +811,16 @@ New issue opens a dialog: the product, the title with the name it will get, the 
 another, the text, and the labels, those the product offers suggested as you type and any text taken, Enter in their
 field adding one. An issue made in the inbox goes there; any other shows in the list at once, marked.
 
+**Pin this view**, at the right end of the bar while no row is checked, pins the list as its address holds it: the
+search words, the state, the product, the labels and the sort. It asks for a name, one line of up to 80 characters
+other than `.` and `..`; a name that another pinned view has already, of Issues or of the review list, or an address that another view of
+Issues has, is refused in words that name it, and the dialog keeps what you typed. A pinned view shows in the feed
+under Pinned views (see [The feed](#the-feed)). While the list shows the address of a pinned view, the control reads
+Pinned, and a click unpins that view. Opening a view does what opening its address does: a product that is gone is
+left out, a label no issue holds stays chosen, and the view itself stays as it was pinned. The pinned views are kept
+with the pins of projects in `pins.json` in the state folder; pinning, renaming and unpinning commit nothing, and
+every open page follows them. While the pins file cannot be read, Pin this view is disabled, its tooltip saying why.
+
 ### An issue
 
 `/issues/NAME` shows one issue. From the top:
@@ -1104,7 +1141,9 @@ These are the addresses of the page:
 - `/issues/NAME`, `/projects/NAME` and `/products/NAME`, one thing;
 - `/issues/NAME/thread/ID`, `/issues/NAME/thread/ID/K`, `/projects/NAME/thread/ID` and
   `/projects/NAME/thread/ID/K`, a thread of comments and a message in it (see [Comments on issues and
-  projects](#comments-on-issues-and-projects)).
+  projects](#comments-on-issues-and-projects));
+- `/linked?url=ADDRESS`, CoDuck's view of a file of a repository on github.com that a text links (see [Links to
+  files of other repositories](#links-to-files-of-other-repositories)).
 
 Any other address answers `{"error": "nothing at GET PATH"}` with the status 404, the addresses of reviews before
 1.0.0, `/r/REPO/N` and the addresses under it, among them.
@@ -1119,6 +1158,44 @@ link to each and its title. When nothing fits, it says "No such issue" with the 
 issue 9", and, when one name has the id or the words given, "It may mean NAME" with a link to it. When the name
 could not be looked up at all, as while the server does not answer, the page says that the read failed, with the
 reason and Try again, and looks it up again by itself once the server answers.
+
+### Links to files of other repositories
+
+In every Markdown text the page shows, of an issue, a project, a product, a comment, a review, a message, a note or
+a Markdown file, a link whose address is a file on github.com, `https://github.com/OWNER/REPO/blob/REF/PATH`, with any
+query and `#` part, keeps that address. A plain click on it opens CoDuck's view of the file in a new tab, at
+`/linked?url=ADDRESS`; a click with a modifier key, a middle click and Copy link give the address on github.com
+itself. Every other address, as the `tree` and `raw` addresses of github.com and one with a user, a password or a
+port, stays an ordinary link.
+
+CoDuck reads such a file from a clone on this machine that a review names, open or finished, one of whose remotes,
+as its configuration holds them now, is that repository on github.com, compared as a product's origin is. The ref
+is the longest run of the address's first segments that the clone holds: the tracking branch of that remote, then a
+tag, then a local branch; `HEAD` is that remote's HEAD as the clone knows it, and a full commit id is that commit;
+the rest is the path. When the ref is a branch with an open review in that clone, the view goes on to that review's
+file, at `/reviews/NAME/blob/PATH`. Otherwise it shows the file of the first such clone by path that holds it, read
+only, naming the repository, the ref, the commit, the clone and its remote, with Open on github.com: a Markdown
+file rendered, opening at the heading the address names, other text highlighted, a binary file as "Binary file, not
+shown.", and a link by its target. A relative link inside a Markdown file shown there becomes the address on
+github.com of its target at the same ref. When no clone a review names knows the repository, the view goes on to
+github.com; when one knows it but holds no such ref, or no file at the path, the view says why, naming the clones.
+A heading the file lacks and a line anchor as `#L10-L20` open the view at the top. Reading a linked file fetches
+nothing and writes nothing, reads no clone that no review names, and names a remote by its name, never its URL.
+
+The view says "Reading the file" while the server reads it, and reads it once, when it opens; a reload reads it
+again. Its head names the path, and under it a line such as "github.com/OWNER/REPO, main, commit 9f1c2e4, from the
+clone PATH, remote origin, read only", beside Open on github.com. When it cannot show the file it says why, in the
+server's words where the server refused and in its own for an address that is none of a file on github.com, with
+Open on github.com for an address of github.com and no link for anything else. When it goes
+on, to a review's file or to github.com, it takes its own place in the browser's history, so Back returns to the
+page that held the link. In the view, a plain click on a link to a file of github.com opens CoDuck's view of that
+file in the same tab, an anchor alone goes to that heading of the file, a relative link that leaves the repository
+is no link and is marked "outside the repo", and a runnable block cannot be run. The view has no keys of its own.
+The previews of the editors, of a text, a message, a note, the description and a file, show such links as the text
+will once it is saved, and a plain click there opens the view in a new tab and leaves what is typed as it was.
+
+`coduck link` prints the address of a file to write in a text (see [Linking a file of a
+repository](#linking-a-file-of-a-repository)).
 
 ### Help and keys
 
@@ -1321,8 +1398,12 @@ do (see [The commands of the state repository](#the-commands-of-the-state-reposi
   `NAME gave the ready signal at TIME` and the mark needs input as `NAME marked the review as needing input at
   TIME`. With `-u` it prints only what waits on the caller, the name
   `-n` gives or else `coduck.cliuser`: the open threads whose last word is another name's, and the pending edits;
-  a message the caller posted for the reviewer is the caller's own word. Each thread's first
-  line says where its lines are now, as `now lines 23 to 24`, or that it is outdated, with its place when it has
+  a message the caller posted for the reviewer is the caller's own word. It also lists a resolved thread whose last
+  message is another name's and came after the caller's last write to the review, any commit under the caller's
+  name, so that an answer that came while no `wait` ran is not missed; its first line ends with `, shown for the
+  answer after your last write`, it carries `"answered": true` with `-j`, and once the caller writes anything to the
+  review it is no longer listed. A caller who never wrote to the review is shown no resolved thread. Each thread's
+  first line says where its lines are now, as `now lines 23 to 24`, or that it is outdated, with its place when it has
   one, as `outdated, placed at line 18`. A thread on a file as a whole is headed `thread ID on PATH as a whole,
   open`, with `, deleted by the branch` when it is on a file the branch deletes and `, outdated` when it is, and its
   opening says `on PATH as a whole at COMMIT:` with no lines under it. The conversation shows a change of the product
@@ -1453,6 +1534,31 @@ under; each exits 1. Each write is one commit named `note`. See [Notes](#notes) 
 
 `coduck done [-r REVIEW]` ends the review and prints `review NAME is done`. It does what the Done button does, and
 takes no note.
+
+### Linking a file of a repository
+
+`coduck link [-a REF] [-o REMOTE] PATH[#HEADING]`, run in a worktree of a clone, prints the address on github.com of
+the file at PATH, read from the folder it runs in, on the current branch, with HEADING after the first `#` as given,
+unchecked:
+
+```
+$ cd ~/src/coduck-demo/docs
+$ coduck link usage.md#options
+https://github.com/ada-example/coduck-demo/blob/split-the-parser/docs/usage.md#options
+```
+
+`-a REF` names a branch, a tag, `HEAD` or a full commit id instead, and `-o REMOTE` the remote; by default it is the
+upstream remote of the branch the address names, else `origin`. It takes the owner and the repository from the
+remote's URL as written, never its user or password, and percent-encodes each segment where an address needs it.
+It reads the clone alone and fetches nothing: the commit the address names is the remote's tracking branch, its
+HEAD, the tag or the commit as this clone knows them. It refuses, with exit 1 and words that say what to do, a remote
+that is not there or not on github.com, a detached HEAD without `-a`, a branch the remote lacks as this clone knows
+it ("push it, or name another ref with -a"), a ref the clone lacks, a path outside the worktree, and a path that is
+no file at that commit, as "docs/usage.md is no file at the tag v1.2.0 (4be7a10): nothing is there". It does not ask
+whether a commit is on a branch of the remote: an address of a commit that was never pushed reads as missing on
+github.com. Write such an address to link a file of a repository in a text of an issue, a project or a review, never
+a relative path or a path of this machine, which no one else can follow; the page shows it as [Links to files of
+other repositories](#links-to-files-of-other-repositories) says.
 
 ### Products, projects, issues and problems
 
@@ -2051,8 +2157,10 @@ kept](#how-comments-are-kept) for what they write.
   `thread 5be07d21 on the issue, open`, `thread 0c9a4e17 on lines 7 to 8, open, now lines 9 to 10`, or for a thread
   whose lines changed `..., outdated` and `..., outdated, placed at line 9`; its events follow as `show` prints a
   review's. `-u` keeps the open threads whose last word is another name's, a message the caller posted for the
-  reviewer being the caller's own word. `-j` prints the JSON the server answers, with `-u` holding those threads
-  alone.
+  reviewer being the caller's own word, and the resolved threads another name answered in after the caller's last
+  write to the comments ref, marked as `show -u` marks them; a caller who never wrote there is shown none. `-j`
+  prints the JSON the server answers, with `-u` holding those threads alone, the answered ones with `"answered":
+  true`.
 - `coduck issues comment [-w] [-l N[-M]] ISSUE FILE` starts a thread and prints `thread 5be07d21 on issue NAME`: on
   the whole issue, or with `-l` on line N or lines N to M of its file as `main` holds it then, the line ending in
   `, line N` or `, lines N to M`. Lines that the file does not have are refused, as `issues/NAME.md has 8 lines;
@@ -2604,14 +2712,18 @@ step, and how to undo it before the server of 1.0.0 starts.
 - **On its remote**, when it has one: a copy of `main`, of the reviews and of the comments refs as the last push
   that went through sent them.
 - **On the server's disk**, under `~/.local/state/coduck/`, or `$XDG_STATE_HOME/coduck/` when that is set: the
-  reviewer's drafts (`drafts/`), the reviewer's pinned projects (`pins.json`), the key that running code needs
-  (`key`), the folders of runs (`runs/`), each server's in a folder of its own with its lock beside it, which hold a
-  run's folder while it goes, `reviews.lock`, which `coduck open` holds while it takes an id, and `repos`, the list
-  of registered repos of the versions before 1.0.0, which nothing writes now and only `coduck migrate` reads.
+  reviewer's drafts (`drafts/`), the reviewer's pinned projects and views (`pins.json`), the key that running code
+  needs (`key`), the folders of runs (`runs/`), each server's in a folder of its own with its lock beside it, which
+  hold a run's folder while it goes, `reviews.lock`, which `coduck open` holds while it takes an id, and `repos`, the
+  list of registered repos of the versions before 1.0.0, which nothing writes now and only `coduck migrate` reads.
 - **The pins** are the reviewer's alone and outside git: `pins.json` holds `{"format": 1, "projects": [...]}`, the
-  names of the pinned projects in the order they were pinned, readable by its user alone. The server replaces the
-  file at once, under a lock on `pins.lock` beside it, so that a reader finds the old pins or the new ones and two
-  pins at once both land. A name that is no project stays in the file until it is unpinned. A pins file this version
+  names of the pinned projects in the order they were pinned, readable by its user alone. While a view is pinned it
+  is in format 2, `{"format": 2, "projects": [...], "views": [{"name", "page", "query"}, ...]}`, the views in the
+  order they were pinned, no two of one name and no two of one page of one query, and when the last view is
+  unpinned it is written in format 1 again, so a file no view touched stays one that CoDuck 1.0.0 reads. CoDuck 1.1.0
+  reads both formats; the schemas are `src/coduck/stored/pins/1/` and `src/coduck/stored/pins/2/`. The server
+  replaces the file at once, under a lock on `pins.lock` beside it, so that a reader finds the old pins or the new
+  ones and two pins at once both land. A name that is no project stays in the file until it is unpinned. A pins file this version
   cannot read, as one in another format, one with a slip from a hand edit, a folder in its place or a file its user
   may not read, is left as it is and stops nothing but the pins: the page shows every project and says why, with the
   file's path, where the pinned projects would be, and pinning refuses until the file is mended or moved away. The
@@ -2679,6 +2791,28 @@ the reviewer's side:
 - `GET /api/reviews/NAME/file?path=PATH`, with `&mergeBase=` and `&head=` for the state the page read, answers a
   file's diff, `GET /api/reviews/NAME/blob?path=PATH` a file of the head read only, and `GET
   /api/reviews/NAME/place` where a thread on the anchor of its query would sit.
+- `GET /api/reviews/NAME/tree?path=FOLDER&head=SHA` answers one level of the tree of the head SHA, read in the
+  clone, at the folder FOLDER, as `src/coduck`: `{"head", "path", "entries"}`, each entry `{"name", "path",
+  "kind"}`, `kind` being `folder`, `file`, `link` or `submodule`, the folders first and then the rest, each by the
+  code points of their names. Without `path` it answers the top, with `"path": ""`; without `head`, the review's head
+  now, for a finished review the head it recorded. It reads the head named as it is and writes nothing. It refuses
+  with 400 a query that names anything but `path` and `head`, each once, a head that is no full id or a path that is
+  no path of a file; with 404 a review that is not there, a head left out while the branch is gone ("review NAME has
+  no branch head to show the files of: its branch is gone"), and a path where the head holds no folder ("no such
+  folder at the head: PATH"); and with 409 a clone that is missing, in the words of `coduck register`.
+- `GET /api/linked?url=ADDRESS`, ADDRESS the whole address of a file on github.com, encoded, answers what the view
+  of a linked file shows (see [Links to files of other repositories](#links-to-files-of-other-repositories)): for a
+  branch under open review in a clone that knows the repository, `{"review", "path"}`; for a file, `{"ref", "read",
+  "commit", "clone", "remote", "path", "kind", "language", "text"}`, `read` the full ref read, null for a commit,
+  `kind` `file` or `link`, a link's text its target and a binary file's null; and for a repository that no clone a
+  review names knows, `{"known": false}`. It refuses with 400 a query other than one `url` and an address of another
+  shape, without repeating it; and with 404, a sentence for each clone that knows the repository, a ref none holds
+  ("the clone PATH holds no branch, tag or commit of remote origin that REF/PATH starts with; it may not have fetched
+  it"), a HEAD the clone does not know, and a path that is no file at the ref ("docs/gone.md is no file at main
+  (9f1c2e4) in the clone PATH: nothing is there", or "it is a folder" or "it is a submodule"); for a branch with an
+  open review it answers the review without looking for the file, which the review's own view then reads. It fetches
+  nothing,
+  writes nothing, reads only clones that reviews name, and no answer holds a remote's URL.
 - `POST /api/reviews/NAME/actions` with `{"mode", "kind", ...}` acts at once in the mode `direct`, with
   `"needsInput": true` on a message to mark it, or makes a draft in the mode `scratch`; `PUT` and `DELETE
   /api/reviews/NAME/drafts/ID` change a draft and drop it; `POST /api/reviews/NAME/post` with `{"verdict",
@@ -2931,10 +3065,22 @@ The page reads these besides, and keeps the pins with the last three:
 - `PUT /api/pins/NAME` with `{}` pins the project NAME at the end, unless it is pinned already, and answers
   `{"pins"}`; a name that is no project answers 404, and a body other than `{}` 400.
 - `DELETE /api/pins/NAME` takes NAME out of the pins and answers `{"pins"}`; a name that is not pinned answers 404.
+- `GET /api/pins/views` answers `{"views"}`, the views pinned of Issues and of the Reviews list, each `{"name",
+  "page", "query"}`, in the order they were pinned: `page` is `issues` or `reviews`, and the query what follows the
+  `?` of the view's address on that page.
+- `POST /api/pins/views` with `{"name", "page", "query"}` pins a view at the end, `PUT /api/pins/views/NAME` with
+  `{"name"}` renames the view NAME in its place, and `DELETE /api/pins/views/NAME` unpins it; each answers
+  `{"views"}`. NAME is one part of the address, its slashes encoded. A name is one line of 1 to 80 characters,
+  neither `.` nor `..`, which a browser drops from an address, kept without the white space at its ends, a page
+  `issues` or `reviews`, and a query one line of at most 2000 characters without `#`, kept as it is; others answer
+  400, and so does a body with another field. A name that another view has, of either page, answers 409, "a view
+  named NAME is pinned already", and so does a query that another view of the same page has, "this view is pinned
+  already, as NAME"; a view that is not pinned answers 404. A pin of a project keeps the views, and a pin of a view
+  keeps the projects.
 
-A pins file this version cannot read, whatever keeps it from being read, answers 409 on the three routes of pins,
-in the words "the pins file PATH holds what this version cannot read; move it away"; the feed and the watch answer
-all the same, as above. A pin writes nothing in git and changes no version.
+A pins file this version cannot read, whatever keeps it from being read, answers 409 on every route of pins and of
+views, in the words "the pins file PATH holds what this version cannot read; move it away"; the feed and the watch
+answer all the same, as above. A pin writes nothing in git and changes no version.
 
 A change to what a thing holds already writes nothing and answers the version that is there. The rows and views:
 

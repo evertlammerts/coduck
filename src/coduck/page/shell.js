@@ -1,16 +1,17 @@
-// The app bar above every page, outside #app: the three lines that open the feed, with the count of what is new
-// on them; the mark, which goes to the reviews; the tabs; the search with its popup; the inbox with its count; the
-// settings with the number of what needs attention and its menu. The feed itself: pinned projects, the reviews
-// that need the reader, the newest of the inbox. The notice under the bar when the state repository has no remote
-// or the last push to it failed, and the remote's dialog. The keyboard shortcuts dialog, the key ?, the keys of the
-// page that is shown, and Escape, which closes the topmost menu, panel or dialog before the page sees the key.
+// The app bar above every page, outside #app: the three lines that open the feed, with the count of what is new on
+// them; the mark, which goes to the reviews; the tabs; the search with its popup; the inbox with its count; the
+// settings with the number of what needs attention and its menu. The feed itself: pinned projects, pinned views of
+// Issues and of the Reviews list with their rename and unpin, the reviews that need the reader, the newest of the
+// inbox. The notice under the bar when the state repository has no remote or the last push to it failed, and the
+// remote's dialog. The keyboard shortcuts dialog, the key ?, the keys of the page that is shown, and Escape, which
+// closes the topmost menu, panel or dialog before the page sees the key.
 // Takes S, esc, plural and LOGO from state.js, the reviews menu from list.js, the pieces from ui.js and the
 // requests from things.js. Offers mountShell, feedOpen, closeFeed, updateFeed, searchAgain, registerKeys, openShortcuts,
 // overPage.
 import { S, esc, plural, LOGO } from "./state.js";
 import { reviewsMenuHtml, choiceOf } from "./list.js";
 import { IC, pill, num, ago, time, productWords, dialog, closeDialog, dialogOpen, menuOpen, escape, matchesWords, failedLine, formError, toast, failed, on, listen } from "./ui.js";
-import { feed, search, rows, href, watch, watchRemote, newest, remote, setRemote, dropRemote, pushAgain, about } from "./things.js";
+import { feed, views, viewHref, renameView, unpinView, drawn, search, rows, href, watch, watchRemote, newest, remote, setRemote, dropRemote, pushAgain, about } from "./things.js";
 
 export { mountShell, feedOpen, closeFeed, updateFeed, searchAgain, registerKeys, openShortcuts, overPage };
 
@@ -19,6 +20,8 @@ let page = "";
 let feedIs = false;
 let settingsIs = false;
 let told = null;
+// Rule 144: the pinned views, as the feed read them last.
+let viewsTold = [];
 let feedFailed = null;
 let askFeed = null;
 let reviewsShown = null;
@@ -55,7 +58,7 @@ function mountShell(onTab, thisPage) {
   on("notice-close", closeNotice);
   on("remote-remove", takeAway);
   on("remote-retry", tryAgain);
-  askFeed = newest(feed);
+  askFeed = newest(() => Promise.all([feed(), views().catch(() => null)]));
   askRemote = newest(remote);
   wireSearch(el.querySelector("[data-cd=search]"));
   el.addEventListener("click", clicked);
@@ -81,7 +84,8 @@ async function readFeed() {
   try {
     const got = await askFeed();
     if (!got) return;
-    told = got;
+    [told] = got;
+    if (got[1]) viewsTold = got[1];
     feedFailed = null;
   } catch (err) {
     feedFailed = err;
@@ -228,9 +232,11 @@ async function tryAgain(el) {
 // One click handler for the bar: the icons carry their numbers inside them, so a click on a number is a click on
 // its icon.
 function clicked(e) {
-  const b = e.target.closest("[data-cd=menu], [data-cd=settings], [data-cd=settings-item]");
+  const b = e.target.closest("[data-cd=menu], [data-cd=settings], [data-cd=settings-item], [data-cd=view-rename], [data-cd=view-unpin]");
   if (!b) return;
   const hook = b.dataset.cd;
+  if (hook === "view-rename") return renameDialog(b.dataset.name);
+  if (hook === "view-unpin") return unpin(b.dataset.name);
   if (hook === "menu") return feedIs ? closeFeed() : openFeed();
   if (hook === "settings") return settingsIs ? closeSettings() : openSettings();
   if (b.dataset.item === "keys") {
@@ -266,6 +272,67 @@ function closeFeed() {
 
 const feedHead = (icon, title, n, hint) => `<h2 class="ck-feed-h">${icon}<span>${esc(title)}</span><span class="cnt">${n}</span>${hint ? `<span class="ck-feed-hint">${esc(hint)}</span>` : ""}</h2>`;
 
+// Rules 144 and 151d: the pinned views of Issues and of the Reviews list together, in the order pinned, after the
+// pinned projects, while one is pinned and the pins file can be read; each opens its page at its address, with the
+// icon of that page's tab, and is renamed and unpinned from its row.
+const pageOfView = (page) => ({ issues: ["Issues", IC.issue], reviews: ["Reviews", IC.review] })[page] || ["", ""];
+function drawViews(pins) {
+  const shown = told && !told.pinsProblem ? viewsTold : [];
+  let part = pins.parentElement.querySelector("[data-cd=feed-views]");
+  if (!shown.length) {
+    if (part) part.remove();
+    return;
+  }
+  if (!part) {
+    pins.insertAdjacentHTML("afterend", '<section class="ck-feed-sec ck-feed-views" data-cd="feed-views"></section>');
+    part = pins.nextElementSibling;
+  }
+  part.dataset.n = String(shown.length);
+  const row = (v) => {
+    const [words, icon] = pageOfView(v.page);
+    const to = viewHref(v);
+    return `<div class="ck-feed-view" data-cd="feed-view" data-name="${esc(v.name)}" data-page="${esc(v.page)}"><a class="rv-row ck-feed-vlink" href="${esc(to)}" title="${esc(`${words} at ${to}`)}">${icon}<span class="rv-t">${esc(v.name)}</span></a><button type="button" class="icon-btn" data-cd="view-rename" data-name="${esc(v.name)}" title="Rename the view">${IC.pencil}</button><button type="button" class="icon-btn" data-cd="view-unpin" data-name="${esc(v.name)}" title="Unpin the view">${IC.x}</button></div>`;
+  };
+  part.innerHTML = `${feedHead(IC.pin, "Pinned views", shown.length)}${shown.map(row).join("")}`;
+}
+
+// A view's unpin runs once at a time for each view, until the page shows it.
+const viewing = new Set();
+function unpin(name) {
+  if (viewing.has(name)) return;
+  viewing.add(name);
+  unpinView(name)
+    .then(drawn)
+    .then(() => toast(`Unpinned the view ${esc(name)}.`), failed)
+    .finally(() => viewing.delete(name));
+}
+
+function renameDialog(name) {
+  closeFeed();
+  dialog({
+    id: "view-rename",
+    title: "Rename the view",
+    ok: "Rename the view",
+    body: `<label class="ck-field"><span>Name</span><input class="ck-input" data-cd="field" data-field="name" value="${esc(name)}" placeholder="A name for this view" autocomplete="off"></label><p class="ck-hint warn" data-cd="ck-error" hidden></p>`,
+    onOpen(box) {
+      const field = box.querySelector("[data-field=name]");
+      field.focus();
+      field.select();
+    },
+    async onOk(box) {
+      const to = box.querySelector("[data-field=name]").value.trim();
+      try {
+        await renameView(name, to);
+      } catch (err) {
+        return formError(box, err.message);
+      }
+      await drawn();
+      toast(`Renamed the view ${esc(name)} to ${esc(to)}.`);
+      return true;
+    },
+  });
+}
+
 function drawFeedParts() {
   const el = bar();
   const pins = el.querySelector("[data-cd=feed-pins]");
@@ -293,6 +360,7 @@ function drawFeedParts() {
   pins.dataset.n = String(pinned.length);
   const tiles = pinned.length ? `<div class="ck-feed-tiles">${pinned.map(tile).join("")}</div>` : '<p class="rv-note" data-cd="empty">No project is pinned. Pin one in Projects or on its page.</p>';
   pins.innerHTML = `${feedHead(IC.pin, "Pinned projects", told.pinsProblem ? "" : pinned.length)}${told.pinsProblem ? `<p class="rv-note ck-bad" data-cd="pins-problem">${esc(told.pinsProblem)}</p>` : tiles}`;
+  drawViews(pins);
   const row = (r) => `<a class="rv-row ck-feed-in" href="${esc(href("issue", r.name))}" data-cd="feed-issue" data-name="${esc(r.name)}"><span class="rv-t" title="${esc(r.title)}">${esc(r.title)}</span><span class="rv-where">${esc(productWords(r.product))}, ${esc(ago(r.created ? r.created.at : null))}</span></a>`;
   inbox.dataset.n = String(told.inbox);
   inbox.innerHTML = `${feedHead(IC.inbox, "Newest in the inbox", told.inbox)}${told.newest.length ? told.newest.map(row).join("") : '<p class="rv-note" data-cd="empty">Nothing waits for triage.</p>'}<a class="rv-all ck-feed-more" href="/inbox" data-cd="feed-inbox-all">Open the inbox, ${esc(plural(told.inbox, "issue"))}</a>`;

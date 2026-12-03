@@ -2,14 +2,14 @@
 // commit main points at and the review refs it holds, the watch that follows a change made anywhere, its remote, and
 // the addresses of things. A review is a kind beside the others: rows("review") are the entries of the listing, and
 // set, add and remove change its product and labels.
-// Takes CoDuck from core.js and POLL_MS from state.js. Offers rows, view, viewAt, feed, pins, search, lookup,
-// problems, loops, comments, summary, about, readAgain, listed, write, set, text, add, remove, move, create, pin, comment,
-// change, changes, remote, setRemote, dropRemote, pushAgain, watch, watchRemote, drawn, newest, href, pathOf, idOf,
-// words, nextId, nameFor, issuesOutside, above, below, FOLDER.
+// Takes CoDuck from core.js and POLL_MS from state.js. Offers rows, view, viewAt, feed, pins, views, viewHref,
+// pinView, renameView, unpinView, search, lookup, problems, loops, comments, summary, about, readAgain, listed, write,
+// set, text, add, remove, move, create, pin, comment, change, changes, remote, setRemote, dropRemote, pushAgain,
+// watch, watchRemote, drawn, newest, href, pathOf, idOf, words, nextId, nameFor, issuesOutside, above, below, FOLDER.
 import { CoDuck as R } from "./core.js";
 import { POLL_MS } from "./state.js";
 
-export { rows, view, viewAt, feed, pins, search, lookup, problems, loops, comments, summary, about, readAgain, listed, write, set, text, add, remove, move, create, pin, comment, change, changes, remote, setRemote, dropRemote, pushAgain, watch, watchRemote, drawn, newest, href, pathOf, idOf, words, nextId, nameFor, issuesOutside, above, below, FOLDER };
+export { rows, view, viewAt, feed, pins, views, viewHref, pinView, renameView, unpinView, search, lookup, problems, loops, comments, summary, about, readAgain, listed, write, set, text, add, remove, move, create, pin, comment, change, changes, remote, setRemote, dropRemote, pushAgain, watch, watchRemote, drawn, newest, href, pathOf, idOf, words, nextId, nameFor, issuesOutside, above, below, FOLDER };
 
 const FOLDER = { issue: "issues", project: "projects", product: "products", review: "reviews" };
 
@@ -202,9 +202,14 @@ function read(path, answers = [404], main = "version") {
     cache.set(path, answer);
     answer.then(
       (a) => heard(a, main),
+      // A refusal that is the route's own answer is kept as an answer is, so that the news of a listing, which keeps
+      // what was read, does not ask again for a thing that is gone.
       (err) => {
-        if (!answers.includes(err.status)) miss();
-        else if (err.body && "digest" in err.body) heard({ digest: err.body.digest }, main);
+        if (answers.includes(err.status)) {
+          if (err.body && "digest" in err.body) heard({ digest: err.body.digest }, main);
+          return;
+        }
+        miss();
         if (cache.get(path) === answer) cache.delete(path);
       },
     );
@@ -226,6 +231,11 @@ const viewAt = (kind, name) => read(`/api/${FOLDER[kind]}/${encodeURIComponent(n
 const feed = () => read("/api/feed");
 // A refusal of the pins file is the pins' answer, and the watch tells when the file changes.
 const pins = () => read("/api/pins", [404, 409]).then((a) => a.pins);
+// Rules 143 to 151d: the views of Issues and of the Reviews list the reviewer pinned, read and refused as the pins
+// are, in the order pinned.
+const views = () => read("/api/pins/views", [404, 409]).then((a) => a.views);
+// The address a view opens: its page, issues or reviews, at its query.
+const viewHref = (v) => `${href(v.page)}${v.query ? `?${v.query}` : ""}`;
 const search = (q) => read(`/api/search?q=${encodeURIComponent(q)}`);
 const problems = () => read("/api/problems").then((a) => a.problems);
 const loops = () => read("/api/loops").then((a) => ({ loops: a.loops, more: a.more }));
@@ -289,6 +299,10 @@ const remove = (kind, name, field, items) => write("POST", `${thing(kind, name)}
 const move = (kind, name, field, item, before) => write("POST", `${thing(kind, name)}/${field}`, before == null ? { move: item } : { move: item, before });
 const create = (kind, fields) => write("POST", `/api/${FOLDER[kind]}`, fields);
 const pin = (name, on) => write(on ? "PUT" : "DELETE", `/api/pins/${encodeURIComponent(name)}`, on ? {} : undefined).then((a) => a.pins);
+const pinnedView = (name) => `/api/pins/views/${encodeURIComponent(name)}`;
+const pinView = (name, page, query) => write("POST", "/api/pins/views", { name, page, query }).then((a) => a.views);
+const renameView = (name, to) => write("PUT", pinnedView(name), { name: to }).then((a) => a.views);
+const unpinView = (name) => write("DELETE", pinnedView(name)).then((a) => a.views);
 // One action on the comments of a thing: a thread, a reply, resolve or reopen, as the route takes it.
 const comment = (kind, name, action) => write("POST", `${thing(kind, name)}/comments`, action);
 

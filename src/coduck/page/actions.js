@@ -1,7 +1,7 @@
 import { S, threadUrl, fileIndex, docOf, newKey, send, toast, modeNow, threadById, draftById, firstEvent, toggle } from "./state.js";
 import { setWindow } from "./list.js";
 import { openNoteEditor, saveNote, removeNote, renderNotes, renderModal, changeBase, focusBaseInput, markDone, focusDone, renderChrome, rerender, focusComposer, refreshPlace, write, act, syncFinish, hidePush, showPushed } from "./review.js";
-import { openDiagram, closeDiagram, fitDiagram, fillCard, renderTree, showFromBadge, setFile } from "./files.js";
+import { openDiagram, closeDiagram, fitDiagram, fillCard, renderTree, foldDir, setWholeTree, openFromTree, showFromBadge, setFile } from "./files.js";
 import { marked, draftContext, composer, seen, submitComposer, openNewComment, openWholeComment, insertSuggestion, copyCode, replaceComposer, placeOfComposer, postAll } from "./threads.js";
 import { saveEditor, openFileEditor, openDescriptionEditor } from "./edits.js";
 import { copyOutput, chooseRun, RUN, RUN_DIALOGS, refreshScript, refreshBatch, runBlock, confirmRun, answeredYes, cancelRun, closeText, postReply, keepAsEdit, cancelOther, insertBlock, showPart } from "./runs.js";
@@ -119,10 +119,9 @@ const ACT = {
     renderChrome();
     renderTree();
   },
-  "toggle-dir": (el) => {
-    toggle(S.dirClosed, el.dataset.dir);
-    renderTree();
-  },
+  "toggle-dir": (el) => foldDir(el.dataset.dir),
+  "tree-all": () => setWholeTree(),
+  "open-file": (el) => openFromTree(el.dataset.path),
   "goto-file": (el) => gotoFile(el.dataset.path),
   "goto-thread": (el) => gotoThread(el.dataset.id),
   "goto-draft": (el) => gotoDraft(el.dataset.id),

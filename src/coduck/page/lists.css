@@ -324,3 +324,17 @@
   border-color: #0969da;
   box-shadow: 0 0 0 1px #0969da;
 }
+
+/* Rule 143: Pin this view at the right end of the bar of Issues, Pinned at the address of a pinned view. */
+.ck-viewpin {
+  gap: 5px;
+}
+
+.ck-viewpin.on {
+  color: #8250df;
+}
+
+.ck-viewpin:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}

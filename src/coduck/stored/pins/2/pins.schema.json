@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "pins.json in format 2",
+  "description": "The projects and the views the reviewer pinned, kept in the state folder on this machine and outside git, each in the order it was pinned. CoDuck writes this format while at least one view is pinned, and format 1 while none is. A view is a name, one line of 1 to 80 characters, its page, issues or reviews, and a query, what follows the ? of the page's address, one line of at most 2000 characters without #, which CoDuck keeps without reading it. No two views have one name, and no two views of one page have one query.",
+  "type": "object",
+  "properties": {
+    "format": {
+      "const": 2
+    },
+    "projects": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    },
+    "views": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "not": {
+              "pattern": "[\\u0000-\\u001f\\u007f]"
+            }
+          },
+          "page": {
+            "enum": [
+              "issues",
+              "reviews"
+            ]
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 2000,
+            "not": {
+              "pattern": "[#\\u0000-\\u001f\\u007f]"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "page",
+          "query"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "format",
+    "projects",
+    "views"
+  ],
+  "additionalProperties": false
+}

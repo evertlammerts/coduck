@@ -318,3 +318,19 @@ def test_every_setting_is_read_in_the_state_repository_and_none_in_a_clone(repo,
         ("Store Eva", "store-agent", "Posted for the reviewer."),
     ]
     assert server.review(name)["reviewer"] == "Store Eva"
+
+
+def test_show_u_marks_an_answered_thread_on_a_file_as_a_whole_and_only_the_answered_in_json(repo, coduck, server, note):
+    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    whole = coduck.ok(repo.worktree, "comment", "notes.txt", note("Is this file still needed?")).out.strip().rsplit(" ", 1)[-1]
+    waiting = coduck.ok(repo.worktree, "comment", "calc.py:13", note("Refuse an empty list?")).out.strip().rsplit(" ", 1)[-1]
+    server.act_ok(name, "direct", "reply", thread=whole, body="It goes in the next round.")
+    server.act_ok(name, "direct", "resolve", thread=whole)
+    server.act_ok(name, "direct", "reply", thread=waiting, body="Yes, with a message.")
+
+    shown = coduck.ok(repo.worktree, "show", "-u").out.split("\n")
+    as_json = {t["id"]: t.get("answered") for t in json.loads(coduck.ok(repo.worktree, "show", "-u", "-j").out)["threads"]}
+
+    assert f"thread {whole} on notes.txt as a whole, resolved, shown for the answer after your last write" in shown
+    assert f"thread {waiting} on calc.py, line 13, open, now line 13" in shown
+    assert as_json == {whole: True, waiting: None}

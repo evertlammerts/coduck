@@ -515,3 +515,21 @@
   font-size: 13px;
   overflow-wrap: anywhere;
 }
+
+/* Rule 144: a pinned view in the feed, its name opening Issues at its address, with Rename and Unpin beside it. */
+.ck-feed-view {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.ck-feed-view .ck-feed-vlink {
+  flex: 1;
+  min-width: 0;
+}
+
+.ck-feed-view .icon-btn {
+  flex: none;
+  width: 26px;
+  height: 26px;
+}

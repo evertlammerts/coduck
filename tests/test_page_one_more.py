@@ -1,7 +1,10 @@
 """The page of 1.0.0 where its first tests missed: a thread on a file as a whole is drawn in one place, the read only
 view of the file while that is open, so that a field opened in it takes the keys there; the words of an editor of a
-drafted thread on a whole file that was posted elsewhere stay in a composer; and the Reviews rows of an issue and the
-picker of Add review follow how far a review is when only its branch moved."""
+drafted thread on a whole file that was posted elsewhere stay in a composer; the Reviews rows of an issue and the
+picker of Add review follow how far a review is when only its branch moved; and the news of a listing asks no more
+for an issue that is gone."""
+
+from urllib.parse import urlsplit
 
 from playwright.sync_api import expect
 
@@ -161,3 +164,22 @@ def test_the_first_listing_tells_an_issue_that_drew_its_reviews_before_it(repo, 
     held.release()
 
     expect(pill).to_have_attribute("data-state", "needs-input")
+
+
+def test_the_news_of_a_listing_asks_no_more_for_an_issue_that_is_gone(server, example_state, tab):
+    gone = "19-move-the-cog"
+    tab.goto(server.url(f"/issues/{gone}"))
+    expect(tab.locator(cd("head", kind="issue", name=gone))).to_be_visible()
+    asked: list[str] = []
+    tab.on("request", lambda request: asked.append(request.url) if request.method == "GET" and urlsplit(request.url).path == f"/api/issues/{gone}" else None)
+    listing = rp.held(tab, "GET", "/api/version")
+    rp.pumped(tab, lambda: listing.seen >= 1, what="a read of the listing's version held")
+
+    example_state.commit({f"issues/{gone}.md": None})
+    expect(tab.locator(cd("not-found"))).to_be_visible()
+    first = len(asked)
+    listing.release()
+    rp.pumped(tab, lambda: listing.seen >= 2, what="the poll of the listing after the one let go")
+    tab.evaluate("() => new Promise((done) => setTimeout(done, 300))")
+
+    assert len(asked) == first

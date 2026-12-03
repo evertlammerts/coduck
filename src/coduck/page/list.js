@@ -1,6 +1,6 @@
-// The Reviews list at /, rule 125: the search field and the list bar with Product, Project and Labels, then Open,
-// Ready and Done, where the reviews whose first project is one stand together under it; and the reviews of the feed,
-// the count of what is new on the feed button, and the keys of the list.
+// The Reviews list at /, rule 125: the search field and the list bar with Product, Project and Labels and Pin this
+// view, then Open, Ready and Done, where the reviews whose first project is one stand together under it; and the
+// reviews of the feed, the count of what is new on the feed button, and the keys of the list.
 // Takes CoDuck from core.js, the state, the icons and the requests of the review page from state.js, the feed and the
 // search from shell.js, the list pattern from listbar.js, the rows of the state repository, the listing it shares and
 // its watch from things.js, and the pieces from ui.js. Offers choiceOf, loadListing, pollListing, reviewsMenuHtml, patchTitle, patchList, renderList,
@@ -8,9 +8,9 @@
 import { CoDuck as R } from "./core.js";
 import { esc, S, I, plural, baseRef, reviewUrl, apiUrl, cssEsc, fmtDate, getJson, readSeen, seenQuery } from "./state.js";
 import { updateFeed, searchAgain } from "./shell.js";
-import { keysLine, step, listSearch, listBar, readParams, writeParams, passes, counts, productKey, productChoices } from "./listbar.js";
+import { keysLine, step, listSearch, listBar, readParams, queryOf, writeParams, pinnedViews, viewPin, viewPinClicked, passes, counts, NO_PRODUCT, productKey, productChoices } from "./listbar.js";
 import { rows, listed, watch, idOf } from "./things.js";
-import { IC, pill, chip, num, help, keepPlace, matchesWords, listen } from "./ui.js";
+import { IC, pill, chip, num, help, keepPlace, matchesWords, on, listen } from "./ui.js";
 
 export { choiceOf, loadListing, pollListing, reviewsMenuHtml, patchTitle, patchList, renderList, setWindow, REVIEWS_KEYS, listKey };
 
@@ -104,14 +104,16 @@ function reviewsMenuHtml() {
   const found = sections(readable());
   const group = (sec, title) => {
     const list = found[sec];
-    const body = list.length ? itemsHtml(groupsOf(list), menuProjectHtml, menuRowHtml) : `<p class="rv-note" data-cd="menu-empty">${NONE[sec]}</p>`;
+    const body = list.length ? itemsHtml(groupsOf(list, true), menuGroupHtml, menuRowHtml) : `<p class="rv-note" data-cd="menu-empty">${NONE[sec]}</p>`;
     return `<section class="rv-group" data-cd="menu-group" data-group="${sec}"><h2 class="rv-gh" data-cd="menu-heading">${title}<span class="cnt" data-cd="menu-count">${list.length}</span></h2>${body}</section>`;
   };
   return group("open", "Open") + group("ready", "Ready") + all;
 }
 
-function menuProjectHtml(item) {
-  return `<div class="rv-project" data-cd="menu-project-group" data-project="${esc(item.project)}"><h3 class="rv-ph" data-cd="menu-project-heading">${esc(item.project)}</h3>${item.rows.map(menuRowHtml).join("")}</div>`;
+// Rule 151e: a group of the feed is of a project, or of a product for the reviews in no project.
+function menuGroupHtml(item) {
+  const [what, value, heading] = item.project ? ["project", item.project, item.project] : ["product", item.product.name, item.product.title];
+  return `<div class="rv-project" data-cd="menu-project-group" data-${what}="${esc(value)}"><h3 class="rv-ph" data-cd="menu-project-heading">${esc(heading)}</h3>${item.rows.map(menuRowHtml).join("")}</div>`;
 }
 
 function menuRowHtml(r) {
@@ -157,6 +159,8 @@ const PLACEHOLDER = "Filter by title, id, author, branch, product or project";
 let f = null;
 // The titles and labels of what the rows name, as main holds them.
 let things = { products: [], projects: new Map(), issues: new Map() };
+// The pinned views, as pinnedViews answers them; a read that failed keeps those read before.
+let pinned = { views: [], problem: null };
 
 const readable = () => (S.listing ? S.listing.reviews.filter((r) => !r.refused) : []);
 const titleOf = (project) => (things.projects.has(project) ? things.projects.get(project).title : project);
@@ -181,17 +185,21 @@ function sections(list) {
 
 // Rule 60: two or more reviews of a section's rows whose first project, by the order of names, is one stand together
 // where the first of them stands, in the rows' order; a project with one review there, and a review without one,
-// stays a row. An item of two or more rows is a group.
-function groupsOf(list) {
+// stays a row. An item of two or more rows is a group. byProduct, for the feed, rule 151e: the reviews in no project
+// stand together by their product in the same way, by the product the Product filter counts them under, so that one
+// whose product is gone stays a row.
+function groupsOf(list, byProduct) {
   const items = [];
-  const ofProject = new Map();
+  const of = new Map();
   for (const r of list) {
     const project = r.projects[0] || null;
-    const item = project && ofProject.get(project);
+    const product = !project && byProduct && productKey(r) !== NO_PRODUCT ? r.product : null;
+    const key = project ? `project ${project}` : product ? `product ${product.name}` : null;
+    const item = key && of.get(key);
     if (item) item.rows.push(r);
     else {
-      const made = { project, rows: [r] };
-      if (project) ofProject.set(project, made);
+      const made = { project, product, rows: [r] };
+      if (key) of.set(key, made);
       items.push(made);
     }
   }
@@ -422,6 +430,7 @@ function barHtml(all) {
       { id: "project", label: "Project", title: "The reviews a project names, directly or through its issues", placeholder: "Filter projects", choices: [{ value: NO_ONE, label: "Named by no issue or project", n: byProject.get(NO_ONE) || 0 }, ...projects.map((p) => ({ value: p.name, label: p.title, words: p.name, n: byProject.get(p.name) || 0 }))], chosen: f.project ? [f.project] : [] },
       { id: "labels", label: "Labels", multi: true, placeholder: "Filter labels", choices: [...byLabel.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([l, n]) => ({ value: l, label: l, n })), chosen: f.label },
     ],
+    tail: viewPin("reviews", queryOf(f, DEFAULTS), pinned),
     onMenu: (id, values) => change(id === "product" ? { product: values[0] || "" } : id === "project" ? { project: values[0] || "" } : { label: values }),
     onSearch: (q) => change({ q }),
   });
@@ -476,14 +485,16 @@ function setWindow(w) {
   change({ done: WINDOWS.some((x) => x[0] === w) ? w : "14" });
 }
 
-// The products, projects and issues the rows name, read again whenever main moves.
+// The products, projects and issues the rows name, and the pinned views, read again whenever main or the pins move.
 async function readThings() {
+  const held = pinnedViews();
   try {
     const [products, projects, issues] = await Promise.all([rows("product"), rows("project"), rows("issue")]);
     things = { products, projects: new Map(projects.map((p) => [p.name, p])), issues: new Map(issues.map((i) => [i.name, i])) };
   } catch {
     // The rows keep the titles read before, or show the names.
   }
+  pinned = (await held) || pinned;
   renderLists();
 }
 
@@ -517,6 +528,7 @@ function renderList() {
   const app = document.getElementById("app");
   app.innerHTML = `<main id="body" class="body"><div class="ov"><div class="list rl-page"><div class="ck-head rl-head"><h1 data-cd="page-title">Reviews</h1>${help(about, "About reviews")}<span class="muted" data-cd="page-count"></span></div>${listSearch("reviews", f.q, PLACEHOLDER)}<div class="ck-lcard rl-bar" data-f="reviews-bar"></div>${keys}<div id="lists" tabindex="-1"></div></div></div></main>`;
   listen(app);
+  on("view-pin", (b, e) => (e.type === "click" ? viewPinClicked(b, "reviews", queryOf(f, DEFAULTS)) : undefined));
   renderLists();
   loadListing().catch((err) => {
     S.listNotice = err.message;

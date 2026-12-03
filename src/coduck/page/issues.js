@@ -1,13 +1,13 @@
 // The view Issues, at /issues: the issues that are not in the inbox and that no project includes, directly or through
 // a parent, grouped by state with the closed ones behind Closed; the list bar, a state menu on each row, the way to
-// the inbox and New issue; rows checked, and the actions on them.
-// Takes esc and plural from state.js, the requests and names from things.js, the pieces from ui.js, the list
-// pattern and the actions on the rows checked from listbar.js and the marks of open threads from comments.js.
+// the inbox and New issue; rows checked, and the actions on them; Pin this view, which pins the address as it is.
+// Takes esc and plural from state.js, the requests and names from things.js, the pieces from ui.js, the list pattern,
+// the actions on the rows checked and the pinned views from listbar.js and the marks of open threads from comments.js.
 // Offers mount, refresh, keys and key.
 import { esc, plural } from "./state.js";
 import { rows, create, href, issuesOutside, newest } from "./things.js";
 import { IC, ISSUE_STATES, MEANS, isOpen, issueRow, empty, help, keepPlace, failedRead, readWorked, nameHint, formError, labelsFieldHtml, labelsField, productField, matchesWords, on, dialog, wrote, failed, pill } from "./ui.js";
-import { listSearch, listBar, groupHtml, foldsOf, readParams, writeParams, passes, counts, step, NO_PRODUCT, productKey, productChoices, rowCheck, toggleCheck, stateAction, labelAction, projectAction } from "./listbar.js";
+import { listSearch, listBar, groupHtml, foldsOf, readParams, queryOf, writeParams, pinnedViews, viewPin, viewPinClicked, passes, counts, step, NO_PRODUCT, productKey, productChoices, rowCheck, toggleCheck, stateAction, labelAction, projectAction } from "./listbar.js";
 import { threadMarks, readMarks } from "./comments.js";
 
 export { mount, refresh, keys, key };
@@ -43,13 +43,16 @@ let reads = 0;
 let headOf = -1;
 let rowsOf = "";
 let fetchRows = null;
+// The pinned views, as pinnedViews answers them; a read that failed keeps those read before.
+let pinned = { views: [], problem: null };
 
 // The rows are read first, so that a redraw is one step and keepPlace can keep the reader's place; only the newest
 // read draws. Answers whether this read is the one to draw.
 async function load() {
   const got = await fetchRows();
   if (!got) return false;
-  const [issues, things, plans, said] = got;
+  const [issues, things, plans, said, told] = got;
+  if (told) pinned = told;
   // A refresh of the counts of comments that failed keeps the marks drawn, and says so as a failed read does.
   if (said.marks) talks = said.marks.issues;
   if (!said.failure) readWorked();
@@ -66,11 +69,12 @@ async function load() {
 
 async function mount(el) {
   root = el;
-  fetchRows = newest(() => Promise.all([rows("issue"), rows("product"), rows("project"), readMarks()]));
+  fetchRows = newest(() => Promise.all([rows("issue"), rows("product"), rows("project"), readMarks(), pinnedViews()]));
   f = readParams(DEFAULTS);
   f.state = f.state === "closed" ? "closed" : "open";
   f.sort = f.sort === "created" ? "created" : "activity";
   on("new-issue", (b, e) => e.type === "click" && newIssue());
+  on("view-pin", (b, e) => (e.type === "click" ? viewPinClicked(b, "issues", queryOf(f, DEFAULTS)) : undefined));
   try {
     if (!(await load())) return;
   } catch (err) {
@@ -173,6 +177,7 @@ function barHtml(order) {
       { id: "labels", label: "Labels", multi: true, placeholder: "Filter labels", choices: [...byLabel.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([l, n]) => ({ value: l, label: l, n })), chosen: f.label },
     ],
     sort: { id: "sort", label: "Sort", choices: SORTS, chosen: [f.sort], def: "activity" },
+    tail: viewPin("issues", queryOf(f, DEFAULTS), pinned),
     select: { rows: order, all: order, actions, onSelect: () => keepPlace(root, draw) },
     onState: (v) => change({ state: v }),
     onMenu: (id, values) => change(id === "product" ? { product: values[0] || "" } : id === "labels" ? { label: values } : { sort: values[0] || "activity" }),

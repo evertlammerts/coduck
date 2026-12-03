@@ -1,5 +1,5 @@
 import { CoDuck as R } from "./core.js";
-import { NAV_OFFSET, HEAD_ROOM, PANE_OFFSET, POLL_MS, CONVERSATION, S, threadUrl, apiUrl, blobUrl, fileIndex, fileOf, isMd, cssEsc, docOf, newKey, getJson, markSeen, toast, threadById, draftById, composersOf } from "./state.js";
+import { NAV_OFFSET, HEAD_ROOM, PANE_OFFSET, POLL_MS, CONVERSATION, S, threadUrl, apiUrl, blobUrl, linkedUrl, fileIndex, fileOf, isMd, cssEsc, docOf, newKey, getJson, markSeen, toast, threadById, draftById, composersOf } from "./state.js";
 import { loadListing, pollListing, patchTitle, patchList, renderList, REVIEWS_KEYS, listKey } from "./list.js";
 import { TABS, wireReview, syncNoteEditor, saveNote, renderOverview, canChangeBase, renderModal, changeBase, renderChrome, fitTopbar, renderBody, renderReview, scroller, rerender, renderFailure, shownOf, reload, queued } from "./review.js";
 import { closeDiagram, tabInDiagram, viewOf, fillCard, renderFiles } from "./files.js";
@@ -19,6 +19,7 @@ import * as Projects from "./projects.js";
 import * as Project from "./project.js";
 import * as Products from "./products.js";
 import * as Problems from "./problems.js";
+import * as Linked from "./linked.js";
 
 export { flash, reveal, navigate, switchTab, gotoFile, gotoThread, copyLink, gotoDraft, taking, takingOn };
 
@@ -459,6 +460,18 @@ window.addEventListener("pagehide", () => {
   if (S.shown && history.state && history.state.tab) history.replaceState(viewNow(), "");
 });
 
+// Rule 156: a plain click on a link to a file on github.com opens CoDuck's view of it in a new tab, opened within the
+// click so that no popup blocker stops it; rule 162: inside that view, in the same tab. A click with a modifier, the
+// middle button and Copy link keep the address on github.com.
+document.addEventListener("click", (e) => {
+  const a = e.target.closest && e.target.closest("a[data-cd=gh-link]");
+  if (!a || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  const to = linkedUrl(a.getAttribute("href"));
+  if (a.closest("[data-cd=linked]")) location.assign(to);
+  else window.open(to, "_blank", "noopener");
+});
+
 document.addEventListener("click", (e) => {
   const a = e.target.closest("a[data-path], a[data-anchor]");
   // On the list a link of a row's note opens its own review, so the browser follows it.
@@ -650,9 +663,9 @@ function firstRender() {
 }
 
 // In the order the shortcuts dialog lists the keys of the other pages.
-const VIEWS = { projects: Projects, project: Project, issues: Issues, issue: Issue, inbox: Inbox, products: Products, problems: Problems };
+const VIEWS = { projects: Projects, project: Project, issues: Issues, issue: Issue, inbox: Inbox, products: Products, problems: Problems, linked: Linked };
 const REVIEW_KEYS = { title: "A review", rows: [["n p", "the next or the previous change"], ["j k", "the next or the previous thread"]] };
-const TITLES = { issues: "Issues", issue: "Issue", inbox: "Inbox", projects: "Projects", project: "Project", products: "Products", product: "Product", problems: "Problems" };
+const TITLES = { issues: "Issues", issue: "Issue", inbox: "Inbox", projects: "Projects", project: "Project", products: "Products", product: "Product", problems: "Problems", linked: "A linked file" };
 
 // The address picks the one view this load shows, under the app bar of every page.
 async function start() {

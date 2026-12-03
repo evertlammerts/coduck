@@ -1215,3 +1215,39 @@ textarea.ck-input {
   width: 11px;
   height: 11px;
 }
+
+/* The view of a linked file, at /linked. */
+.linked-head h1 code {
+  font-size: 0.85em;
+}
+
+.linked-host {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.linked-at {
+  margin: 0 0 14px;
+  color: #57606a;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.linked-file {
+  padding: 18px 24px;
+}
+
+.linked-not {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-top: 14px;
+}
+
+.linked-not p {
+  flex: 1 1 360px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}

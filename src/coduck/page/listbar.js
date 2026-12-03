@@ -3,16 +3,18 @@
 // and counts or the sort; groups of rows that fold; the filters kept in the address; the counts of each choice
 // taken through the other filters; the line of key hints and the cursor of j and k. Rows can be checked: a box on
 // each row and one for every row the filters show, and while a row is checked the bar says how many and offers the
-// actions on them in the place of its filters, each pick one commit with its Undo.
+// actions on them in the place of its filters, each pick one commit with its Undo. The control at the end of a bar
+// pins the view of its page, rules 143 to 151d.
 // Takes esc and plural from state.js, the pieces, the dispatcher, the commit of many changes and its turn from
-// ui.js, and change and below from things.js. Offers listSearch, listBar, groupHtml, foldsOf, keysLine, readParams,
-// writeParams, passes, counts, step, NO_PRODUCT, productKey, productChoices, rowCheck, selectAll, checked,
-// toggleCheck, clearChecks, openAction, stateAction, labelAction, projectAction, parentAction.
+// ui.js, and change, below and the pinned views from things.js. Offers listSearch, listBar, groupHtml, foldsOf,
+// keysLine, readParams, queryOf, writeParams, pinnedViews, viewPin, viewPinClicked, passes, counts, step, NO_PRODUCT,
+// productKey, productChoices, rowCheck, selectAll, checked, toggleCheck, clearChecks, openAction, stateAction,
+// labelAction, projectAction, parentAction.
 import { esc, plural } from "./state.js";
-import { IC, MOST, ISSUE_STATES, MEANS, look, dot, num, isOpen, productWords, menu, closeMenu, closesOwn, matchesWords, on, toast, commit, pending, inTurn } from "./ui.js";
-import { change, below } from "./things.js";
+import { IC, MOST, ISSUE_STATES, MEANS, look, dot, num, isOpen, productWords, menu, closeMenu, closesOwn, matchesWords, on, toast, dialog, formError, failed, commit, pending, inTurn } from "./ui.js";
+import { change, below, views, viewHref, pinView, unpinView, drawn } from "./things.js";
 
-export { listSearch, listBar, groupHtml, foldsOf, keysLine, readParams, writeParams, passes, counts, step, NO_PRODUCT, productKey, productChoices, rowCheck, selectAll, checked, toggleCheck, clearChecks, openAction, stateAction, labelAction, projectAction, parentAction };
+export { listSearch, listBar, groupHtml, foldsOf, keysLine, readParams, queryOf, writeParams, pinnedViews, viewPin, viewPinClicked, passes, counts, step, NO_PRODUCT, productKey, productChoices, rowCheck, selectAll, checked, toggleCheck, clearChecks, openAction, stateAction, labelAction, projectAction, parentAction };
 
 // The product a row is under, as the Product facet and menus count it: its name, or NO_PRODUCT, the value "none" of
 // the address, for a row whose product field is empty or names no product. No name of a thing can be "none".
@@ -146,6 +148,7 @@ function menuButton(barId, m, sort) {
 // toggles [{id, label, n, on, icon, title}]; menus [menu]; sort (a menu with def, the sort Clear has no part in);
 // select, for a list whose rows can be checked: {rows, all, onSelect} as selects holds them, and actions(names), the
 // actions on the names checked, in the order they stand;
+// tail, HTML at the right end while no row is checked;
 // onState(value), onToggle(id, on), onMenu(id, values), onSearch(text), onFold(group).
 // A menu: id, label, title, head, placeholder, multi (stays open, several may be chosen), choices [{value, label,
 // n, html, words}], chosen [values], def (the values Clear goes back to), text and on (the button's own words, as
@@ -164,7 +167,7 @@ function listBar(spec) {
     ? spec.states.map((x) => `<button type="button" class="ck-lstate${x.value === spec.state ? " on" : ""}" data-cd="bar-state" data-do="bar-state" data-bar="${esc(spec.id)}" data-value="${esc(x.value)}" data-n="${x.n}" aria-pressed="${x.value === spec.state}">${x.icon || ""}${esc(x.label)}<span class="ck-lstate-n">${x.n}</span></button>`).join("")
     : `<span class="ck-lcount" data-cd="bar-count">${spec.count || ""}</span>`;
   const toggles = (spec.toggles || []).map((t) => `<button type="button" class="ck-ltoggle${t.on ? " on" : ""}" data-cd="bar-toggle" data-do="bar-toggle" data-bar="${esc(spec.id)}" data-toggle="${esc(t.id)}" data-n="${t.n}" aria-pressed="${!!t.on}" title="${esc(t.title || t.label)}">${t.icon || ""}${esc(t.label)}<span class="ck-ltoggle-n">${t.n}</span></button>`);
-  let right = [...toggles, ...(spec.menus || []).map((m) => menuButton(spec.id, m, false)), spec.sort ? menuButton(spec.id, spec.sort, true) : ""].join("");
+  let right = [...toggles, ...(spec.menus || []).map((m) => menuButton(spec.id, m, false)), spec.sort ? menuButton(spec.id, spec.sort, true) : "", spec.tail || ""].join("");
   // M is every row that shows a box, a dimmed one too, so that N, which counts only those, never passes it.
   if (n) {
     left = `<span class="ck-lsel" data-cd="bar-selected" data-n="${n}" data-total="${sel.rows.length}"><b>${n}</b> of ${sel.rows.length} selected</span>`;
@@ -345,8 +348,8 @@ function readParams(defaults) {
   return f;
 }
 
-// Writes into the address each filter that differs from its default, and nothing else of the query.
-function writeParams(f, defaults) {
+// The query of the address of these filters: each that differs from its default, and nothing else.
+function queryOf(f, defaults) {
   const q = new URLSearchParams();
   for (const [key, def] of Object.entries(defaults)) {
     const v = f[key];
@@ -356,8 +359,65 @@ function writeParams(f, defaults) {
       if (!!v !== def) q.set(key, v ? "1" : "0");
     } else if (v != null && v !== def) q.set(key, v);
   }
-  const query = q.toString();
+  return q.toString();
+}
+
+// Writes into the address each filter that differs from its default, and nothing else of the query.
+function writeParams(f, defaults) {
+  const query = queryOf(f, defaults);
   history.replaceState(history.state, "", `${location.pathname}${query ? `?${query}` : ""}${location.hash}`);
+}
+
+// Rules 143 to 151d: the views pinned, as {views, problem}, where problem is the refusal of a pins file this version
+// cannot read; null for a read that failed otherwise, after which a page keeps the views it read before.
+const pinnedViews = () => views().then(
+  (v) => ({ views: v, problem: null }),
+  (err) => (err.status === 409 ? { views: [], problem: err } : null),
+);
+
+// The end of the bar of Issues and of the Reviews list. At the address of a view of its own page the control reads
+// Pinned, and a click unpins it; with a pins file CoDuck cannot read it is disabled, its title the refusal.
+function viewPin(page, query, held) {
+  const button = (on, attrs, title, words) => `<button type="button" class="ck-lmenu ck-viewpin${on ? " on" : ""}" data-do="view-pin" data-cd="view-pin" aria-pressed="${on}"${attrs} title="${esc(title)}">${IC.pin}${words}</button>`;
+  if (held.problem) return button(false, " disabled", held.problem.message, "Pin this view");
+  const hit = held.views.find((v) => v.page === page && v.query === query);
+  if (hit) return button(true, ` data-name="${esc(hit.name)}"`, `Pinned as ${hit.name}; a click unpins it`, "Pinned");
+  return button(false, "", "Pin the view as the address holds it, to open it from the feed", "Pin this view");
+}
+
+// A view is pinned under a name, as the address holds it now; a refusal keeps the dialog with what was typed. Gives
+// the promise of an unpin, which ends once the page shows it, so that a second click meanwhile unpins nothing.
+function viewPinClicked(b, page, query) {
+  if (b.getAttribute("aria-pressed") === "true") {
+    const name = b.dataset.name;
+    return unpinView(name)
+      .then(drawn)
+      .then(() => toast(`Unpinned the view ${esc(name)}.`), failed);
+  }
+  dialog({
+    id: "view-pin",
+    title: "Pin this view",
+    ok: "Pin the view",
+    hint: "It shows in the feed, under Pinned views",
+    body:
+      `<label class="ck-field"><span>Name</span><input class="ck-input" data-cd="field" data-field="name" placeholder="A name for this view" autocomplete="off"></label>` +
+      `<p class="ck-hint">The view is this address as it is now: <code>${esc(viewHref({ page, query }))}</code>.</p>` +
+      `<p class="ck-hint warn" data-cd="ck-error" hidden></p>`,
+    onOpen(box) {
+      box.querySelector("[data-field=name]").focus();
+    },
+    async onOk(box) {
+      const name = box.querySelector("[data-field=name]").value.trim();
+      try {
+        await pinView(name, page, query);
+      } catch (err) {
+        return formError(box, err.message);
+      }
+      await drawn();
+      toast(`Pinned the view ${esc(name)}: it shows in the feed.`);
+      return true;
+    },
+  });
 }
 
 // Whether a row passes every filter but the one skipped; tests holds one test per filter, (row, f) => boolean.

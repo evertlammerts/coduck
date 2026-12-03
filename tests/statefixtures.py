@@ -448,6 +448,55 @@ def open_to_others(path: Path) -> list[str]:
     return [str(item) for item in found if item.lstat().st_mode & 0o077]
 
 
+def pins_file(isolated: Isolated) -> Path:
+    """The reviewer's pins, beside the state repository and outside git."""
+    return isolated.state / "coduck" / "pins.json"
+
+
+def pins_of(projects: Sequence[str], views: Sequence[tuple[str, str, str]] | None = None) -> dict:
+    """A pins file as it reads: format 1 with the projects alone, or format 2 with the views, each (name, page,
+    query)."""
+    if views is None:
+        return {"format": 1, "projects": list(projects)}
+    return {"format": 2, "projects": list(projects), "views": [{"name": name, "page": page, "query": query} for name, page, query in views]}
+
+
+def broken_views(*views: object, projects: Sequence[str] = ()) -> str:
+    return json.dumps({"format": 2, "projects": list(projects), "views": list(views)})
+
+
+def view(name: object = "A", query: object = "", page: object = "issues") -> dict:
+    return {"name": name, "page": page, "query": query}
+
+
+# name, the text of a pins file this version cannot read, whether the schema of format 2 refuses it too, None for a
+# text that is no JSON: the reader refuses all, and two views of one name or of one page and query are what no plain
+# schema can tell.
+BROKEN_PINS = [
+    ("views in format 1", json.dumps({"format": 1, "projects": [], "views": []}), True),
+    ("format 2 without views", json.dumps({"format": 2, "projects": []}), True),
+    ("format 2 without projects", json.dumps({"format": 2, "views": [view()]}), True),
+    ("format 3", json.dumps({"format": 3, "projects": [], "views": []}), True),
+    ("a format of true", json.dumps({"format": True, "projects": [], "views": []}), True),
+    ("views that are no list", json.dumps({"format": 2, "projects": [], "views": view()}), True),
+    ("a view that is no object", broken_views("A"), True),
+    ("a view without its query", broken_views({"name": "A", "page": "issues"}), True),
+    ("a view without its page", broken_views({"name": "A", "query": ""}), True),
+    ("a view of another page", broken_views(view(page="inbox")), True),
+    ("a view with a field more", broken_views(view() | {"pinned": "2026-12-03"}), True),
+    ("an empty name", broken_views(view(name="")), True),
+    ("a name of 81 characters", broken_views(view(name="a" * 81)), True),
+    ("a name of two lines", broken_views(view(name="Closed\npage")), True),
+    ("a name that is no text", broken_views(view(name=7)), True),
+    ("a query of 2001 characters", broken_views(view(query="a" * 2001)), True),
+    ("a query with #", broken_views(view(query="label=page#top")), True),
+    ("a query of two lines", broken_views(view(query="label=page\nstate=closed")), True),
+    ("a project named twice", broken_views(view(), projects=("1-the-feed", "1-the-feed")), True),
+    ("two views of one name on two pages", broken_views(view(query="label=page"), view(query="label=page", page="reviews")), False),
+    ("two views of one page and one query", broken_views(view(name="A", query="label=page"), view(name="B", query="label=page")), False),
+    ("no JSON", '{"format": 2, "projects": [], "views": [', None),
+]
+
 COMMENTS = "refs/coduck/comments/"
 
 

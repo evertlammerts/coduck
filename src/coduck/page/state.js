@@ -1,6 +1,6 @@
 import { CoDuck as R } from "./core.js";
 
-export { esc, MINUS, NAV_OFFSET, HEAD_ROOM, PANE_OFFSET, BADGE_ROOM, HOVER_BAND, POLL_MS, CONVERSATION, STATUS, STATE, STATUSES, S, I, LOGO, plural, baseName, dirName, short, shortRef, baseRef, reviewUrl, threadUrl, apiUrl, blobUrl, fileIndex, fileOf, isMd, cssEsc, docOf, isWhole, newKey, wholeKey, fmtDate, lineWords, locLabel, excerpt, getJson, send, readSeen, markSeen, seenQuery, toast, toastToo, isReviewer, mine, avatar, agentTag, throughTag, FINISHED_TAKES, finished, modeNow, threadById, draftById, draftsOn, openThreads, firstEvent, messagesOf, textOf, composersOf, andList, toggle };
+export { esc, MINUS, NAV_OFFSET, HEAD_ROOM, PANE_OFFSET, BADGE_ROOM, HOVER_BAND, POLL_MS, CONVERSATION, STATUS, STATE, STATUSES, S, I, LOGO, plural, baseName, dirName, short, shortRef, baseRef, reviewUrl, threadUrl, apiUrl, blobUrl, linkedUrl, fileIndex, fileOf, isMd, cssEsc, docOf, isWhole, newKey, wholeKey, fmtDate, lineWords, locLabel, excerpt, getJson, send, readSeen, markSeen, seenQuery, toast, toastToo, isReviewer, mine, avatar, agentTag, throughTag, FINISHED_TAKES, finished, modeNow, threadById, draftById, draftsOn, openThreads, firstEvent, messagesOf, textOf, composersOf, andList, toggle };
 
 const esc = R.escapeHtml;
 const MINUS = "−";
@@ -42,6 +42,12 @@ const S = {
   expanded: new Map(),
   fileClosed: new Set(),
   dirClosed: new Set(),
+  // Rules 128 to 141: All files, the head's listings by folder, the folders opened under All files, and the paths
+  // opened from the tree; the page's memory alone, so a load forgets them.
+  wholeTree: false,
+  headTree: new Map(),
+  dirOpened: new Set(),
+  treeOpened: new Set(),
   active: null,
   navLast: null,
   colRaf: 0,
@@ -139,6 +145,8 @@ const reviewUrl = (name) => `/reviews/${encodeURIComponent(name)}`;
 const threadUrl = (id, k) => `${reviewUrl(S.name)}/thread/${encodeURIComponent(id)}${k == null ? "" : `/${k}`}`;
 const apiUrl = (name) => `/api/reviews/${encodeURIComponent(name)}`;
 const blobUrl = (path, review) => `${reviewUrl(review ? review.name : S.name)}/blob/${path.split("/").map(encodeURIComponent).join("/")}`;
+// CoDuck's view of a file of github.com, rule 156, the GitHub address whole in its query.
+const linkedUrl = (address) => `/linked?url=${encodeURIComponent(address)}`;
 const fileIndex = (path) => S.files.findIndex((f) => f.path === path);
 const fileOf = (path) => S.files.find((f) => f.path === path);
 const isMd = (f) => f.language === "markdown" && f.newText != null;

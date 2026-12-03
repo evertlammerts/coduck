@@ -64,6 +64,12 @@ reviewer who has a minute: what the branch changes and why, and what to look at 
 with no outer fence. The reviewer may edit the description in the page, so read it with `coduck -n NAME show` before
 you replace it with `coduck -n NAME describe FILE`.
 
+To link a file of a repository in a description, a message, a note or the text of an issue or a project, write the
+address that `coduck link PATH#HEADING` prints when you run it in a worktree of that repository's clone, an address
+on github.com that the page shows from the clone and anyone else can follow; `-a REF` names a branch, a tag, `HEAD`
+or a commit other than your current branch, which must be pushed. Never link a file of another repository by a
+relative path or a path on this machine: no one else can follow it.
+
 ## Naming a review
 
 Without `-r`, a command works on the open review of the branch checked out where it runs, in that clone. `-r REVIEW`
@@ -82,7 +88,10 @@ followed by its old number: `coduck/4` became `coduck4-` and the words of its ti
 1. `coduck -n NAME show -u` prints only what waits on you: every thread that is open, the conversation among them,
    whose last word is another name's (a message, a reopen, an applied suggestion or a verdict; a change of base, of
    product or of labels and a mark needs input are no one's word), and the pending edits. A resolved thread is not
-   open. Its last line is `version: <id>`; keep that id. Without `-u`, `show` prints the review's title, name,
+   open. It is listed all the same when another name answered in it after your last write to the review, its
+   heading ending `shown for the answer after your last write`, so that an answer that came while no `wait` ran is
+   not missed; once you write anything to the review it is no longer listed. Its last line is `version: <id>`; keep
+   that id. Without `-u`, `show` prints the review's title, name,
    product, branches, state, clone, labels and projects, its description, every thread and the pending edits; `-j`
    prints JSON with the version as a field.
 2. Act on each item: answer every thread that waits on you, change what was asked, and take pending edits in with
@@ -315,7 +324,8 @@ lists them; name the thing in full then.
 
 **Report what you find that is not your task**, such as a defect you came across, as an issue of the product it is
 about. Write the report to a Markdown file whose first heading of level one, `# The title`, is its title, with
-what you saw below it, how to reproduce it and what you expected:
+what you saw below it, how to reproduce it and what you expected, linking a file of a repository by the address
+`coduck link` prints, as for a description:
 
 ```sh
 coduck -n NAME issues new -p PRODUCT -l LABEL report.md
@@ -354,8 +364,9 @@ are kept beside its file in the state repository, never in it. `projects` in pla
 on the comments on a project. Pass `-n NAME` on each of these commands, the reading ones too.
 
 1. `coduck -n NAME issues comments -u 447` prints what waits on you: the open threads whose last word is another
-   name's. Its last line is `version: <id>`, or `version: none` before the first comment; keep it. Without `-u` it
-   prints every thread.
+   name's, and the resolved ones another name answered in after your last write to these comments, marked `shown for
+   the answer after your last write`. Its last line is `version: <id>`, or `version: none` before the first comment;
+   keep it. Without `-u` it prints every thread.
 2. Answer each thread that waits on you with `coduck -n NAME issues reply 447 THREAD FILE`, also when the answer is
    only what you changed. Start a thread with `coduck -n NAME issues comment 447 FILE` only for what no thread is
    about, such as a question to the reviewer on the issue; `-l N` or `-l N-M` puts it on those lines of the issue's

@@ -321,12 +321,21 @@ def ref_commit(git_dir: Path, ref: str) -> str | None:
     return None
 
 
+def batch_input(names: list[str]) -> bytes:
+    """The names of a batch read of cat-file in its -Z mode, each ended by a NUL, the one separator of that mode, so
+    that a line end stays inside its name. A name that holds a NUL is refused, never sent, since git would read it as
+    two names and answer for both."""
+    if any("\0" in name for name in names):
+        raise GitError("a name of an object holds a NUL, which separates the names of a batch read")
+    return b"".join(name.encode(errors="surrogateescape") + b"\0" for name in names)
+
+
 def read_objects(git_dir: Path, names: list[str]) -> list[tuple[str, bytes] | None]:
     """The type and content of each named object, as an object id or as <commit>:<path>; None for a name that names
     no object."""
     if not names:
         return []
-    out = run(["cat-file", "--batch", "-Z"], git_dir=git_dir, input=b"".join(name.encode(errors="surrogateescape") + b"\0" for name in names)).stdout
+    out = run(["cat-file", "--batch", "-Z"], git_dir=git_dir, input=batch_input(names)).stdout
     found: list[tuple[str, bytes] | None] = []
     at = 0
     for _ in names:
@@ -339,6 +348,19 @@ def read_objects(git_dir: Path, names: list[str]) -> list[tuple[str, bytes] | No
             at += size + 1
         else:
             found.append(None)
+    return found
+
+
+def object_ids(git_dir: Path, names: list[str]) -> list[tuple[str, str] | None]:
+    """The id and the type of each named object, as git names one, a ref, an id or <rev>^{commit} among them, read in
+    one batch without the content; None for a name that names no object."""
+    if not names:
+        return []
+    out = run(["cat-file", "--batch-check=%(objectname) %(objecttype)", "-Z"], git_dir=git_dir, input=batch_input(names)).stdout
+    found: list[tuple[str, str] | None] = []
+    for line in out.decode(errors="surrogateescape").split("\0")[: len(names)]:
+        sha, _, kind = line.partition(" ")
+        found.append((sha, kind) if kind in OBJECT_TYPES else None)
     return found
 
 

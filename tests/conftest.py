@@ -704,6 +704,15 @@ class Server:
         """Adds labels to the review, or takes them out, rule 119."""
         return self.post(f"/api/reviews/{name}/labels", {"add": add} if remove is None else {"remove": remove})
 
+    def tree(self, name: str, query: str = "") -> Response:
+        """One level of the tree of the review's head, rule 129, the query given as it stands after the ?, so that a
+        malformed one can be sent as it is."""
+        return self.get(f"/api/reviews/{name}/tree" + (f"?{query}" if query else ""))
+
+    def views(self) -> Response:
+        """The views of Issues the reviewer pinned, rule 144."""
+        return self.get("/api/pins/views")
+
 
 RIVAL_GIT = """#!{python}
 import os

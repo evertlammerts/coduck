@@ -5,11 +5,13 @@ page sends."""
 
 from __future__ import annotations
 
+import html
+import json
 import time
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote, urldefrag, urlsplit
 
 import pytest
 from playwright.sync_api import (
@@ -639,3 +641,90 @@ def drag(page: Page, source: Locator, target: Locator, at: float = 0.5) -> None:
     page.mouse.down()
     page.mouse.move(end["x"] + end["width"] / 2, end["y"] + end["height"] * at, steps=12)
     page.mouse.up()
+
+
+# ==== pinned views of Issues, from 1.1.0
+
+
+def pins_path(isolated) -> Path:
+    """The reviewer's pins file in the test's own state folder."""
+    return isolated.state / "coduck" / "pins.json"
+
+
+def pins_held(isolated) -> dict | None:
+    """What the pins file holds, None while there is none."""
+    path = pins_path(isolated)
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+def pin_view(server, page: str, name: str, query: str) -> None:
+    """Pins a view of a page, issues or reviews, through the route, as another tab would."""
+    server.post("/api/pins/views", {"name": name, "page": page, "query": query}).expect_ok()
+
+
+def views_of(server) -> list[dict]:
+    """The pinned views as the server answers them, in the order pinned."""
+    answer = server.get("/api/pins/views").expect_ok()
+    return answer.json["views"]
+
+
+def view_pin(page: Page, which: str = "issues") -> Locator:
+    """Pin this view, or Pinned, at the right end of the bar of Issues, or of the Reviews list for reviews."""
+    return bar(page, which).locator(cd("view-pin"))
+
+
+def open_feed(page: Page) -> Locator:
+    """Opens the feed of the app bar and answers its panel once it has drawn what its read brought."""
+    app_bar(page).locator(cd("menu")).click()
+    panel = page.locator(cd("menu-panel"))
+    expect(panel.locator(cd("feed-inbox"))).to_be_visible()
+    expect(panel).not_to_contain_text("Loading")
+    return panel
+
+
+def feed_view(panel: Locator, name: str) -> Locator:
+    return panel.locator(cd("feed-views")).locator(cd("feed-view", name=name))
+
+
+# ==== github.com, stubbed, from 1.1.0
+
+# The page a stubbed address of github.com answers with; data-stub holds the address asked.
+STUB = '<!doctype html><title>github.com, as the tests stub it</title><p data-stub="{}">A stub of github.com</p>'
+
+
+@dataclass
+class Hosted:
+    """The requests of a tab's context that left the test's server: those to an address of github.com the test
+    stubbed, answered with STUB in their order, and every other one, refused, which fails the test."""
+
+    stubbed: set[str] = field(default_factory=set)
+    asked: list[str] = field(default_factory=list)
+    strays: list[str] = field(default_factory=list)
+
+    def stub(self, *addresses: str) -> None:
+        """Lets a request of each address, its # part left out as a request leaves it, be answered by the stub."""
+        self.stubbed.update(urldefrag(address).url for address in addresses)
+
+
+@pytest.fixture
+def github(tab: Page) -> Iterator[Hosted]:
+    """Routes every request of the tab's context, its new tabs among them, so that no test reaches the network: a
+    request to the test's server goes on, one to an address of github.com the test stubbed gets the stub page, and
+    any other is refused and fails the test."""
+    hosted = Hosted()
+
+    def handle(route: Route) -> None:
+        url = route.request.url
+        host = (urlsplit(url).hostname or "").lower()
+        if host == "127.0.0.1":
+            route.fallback()
+        elif host == "github.com" and url in hosted.stubbed:
+            hosted.asked.append(url)
+            route.fulfill(status=200, content_type="text/html", body=STUB.format(html.escape(url)))
+        else:
+            hosted.strays.append(url)
+            route.abort()
+
+    tab.context.route("**/*", handle)
+    yield hosted
+    assert hosted.strays == [], f"requests that left the test's server and no stub answered: {hosted.strays}"

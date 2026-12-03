@@ -164,6 +164,28 @@ function linkFiles(href, things) {
 }
 
 const SCHEME = /^(?:[a-z][a-z\d+.-]*:|\/\/)/i;
+// Rule 155, as links.github_file reads it in the server, so that the two change together. The address is read as
+// Python's urlsplit reads it, which drops white space and control characters before it and every tab and line end
+// in it: https and the host github.com in any case, with no user, password or port; OWNER/REPO/blob/REF/PATH split
+// at its slashes before each segment is decoded, as unquote decodes, so that %2F stays inside its segment; and no
+// segment that is empty, a dot or two dots, or holds a control character once decoded. raw holds the segments as the
+// address writes them.
+const ADDRESS = /^([a-z][a-z\d+.-]*):\/\/([^/?#]*)([^?#]*)/i;
+const CONTROL = /[\x00-\x1f\x7f]/;
+function githubFile(href) {
+  const m = ADDRESS.exec((href || "").replace(/^[\x00-\x20]+/, "").replace(/[\t\r\n]/g, ""));
+  if (!m || m[1].toLowerCase() !== "https" || m[2].toLowerCase() !== "github.com") return null;
+  const raw = m[3].split("/").slice(1);
+  if (raw.length < 5 || raw[2] !== "blob" || !raw.every(Boolean)) return null;
+  const parts = raw.map(unquote);
+  if (parts.some((x) => x === "" || x === "." || x === ".." || CONTROL.test(x))) return null;
+  return { owner: parts[0], repo: parts[1], segments: parts.slice(3), raw };
+}
+
+// Each run of escapes is read as UTF-8, a byte that is no part of a character as U+FFFD, as unquote does.
+// The byte order mark stays in what is decoded, as the server keeps it.
+const UTF8 = new TextDecoder("utf-8", { ignoreBOM: true });
+const unquote = (s) => s.replace(/(?:%[0-9a-f]{2})+/gi, (run) => UTF8.decode(Uint8Array.from(run.match(/%../g), (x) => parseInt(x.slice(1), 16))));
 const REFERENCE = /(?<![\w/.#-])([a-z\d][a-z\d-]*\/[\w.-]+)#(\d+)(?![\w-])/gi;
 const LOCAL = ["localhost", "127.0.0.1"];
 
@@ -379,10 +401,15 @@ function links(state) {
       if (to || SCHEME.test(href)) {
         t.attrSet("target", "_blank");
         t.attrSet("rel", "noopener noreferrer");
+        if (!to && githubFile(href)) t.attrSet("data-cd", "gh-link");
         continue;
       }
       const [target, anchor] = href.split(/#(.*)/s);
       const link = target.split("?")[0];
+      if (state.env.hosted) {
+        hostedLink(t, doc, link, anchor, state.env.hosted);
+        continue;
+      }
       if (!link) {
         if (state.env.things) t.attrSet("href", anchor ? `#user-content-${anchor}` : "#");
         else t.attrSet("href", doc && !state.env.comment ? fileHref(doc, anchor, state.env.review) : `#${anchor || ""}`);
@@ -409,6 +436,26 @@ function links(state) {
       }
     }
   }
+}
+
+// Rule 162, in the view of a file of github.com whose folder is hosted, as https://github.com/OWNER/REPO/blob/REF: a
+// relative link is the address of its target at that ref, an anchor alone a heading of the file, and a link that
+// leaves the repo no link.
+function hostedLink(t, doc, link, anchor, hosted) {
+  if (!link) {
+    t.attrSet("href", anchor ? `#user-content-${anchor}` : "#");
+    return;
+  }
+  const path = repoPath(doc, decoded(link));
+  if (path == null) {
+    t.tag = "span";
+    t.attrs = [["class", "cd-nolink"], ["data-note", "outside the repo"]];
+    return;
+  }
+  t.attrSet("href", `${hosted}/${path.split("/").map(encodeURIComponent).join("/")}${anchor == null ? "" : `#${anchor}`}`);
+  t.attrSet("data-cd", "gh-link");
+  t.attrSet("target", "_blank");
+  t.attrSet("rel", "noopener noreferrer");
 }
 
 // GitHub's heading ids: the text in lowercase with only letters (Ⅳ too), digits, underscores, hyphens and spaces kept, each
@@ -852,6 +899,7 @@ const CoDuck = {
   decoded,
   idOf,
   threadAddress,
+  githubFile,
   showReview,
   parseHeader,
   linkFiles,

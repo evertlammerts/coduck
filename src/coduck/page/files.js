@@ -1,11 +1,11 @@
 import { CoDuck as R } from "./core.js";
-import { esc, MINUS, BADGE_ROOM, HOVER_BAND, STATUS, S, I, plural, baseName, dirName, short, fileIndex, isMd, isWhole, newKey, lineWords, finished, threadById, draftById, composersOf } from "./state.js";
-import { missingSpanHtml, topHtml, scroller, panePoints, keepPanes } from "./review.js";
+import { esc, MINUS, BADGE_ROOM, HOVER_BAND, STATUS, S, I, plural, baseName, dirName, short, apiUrl, fileIndex, isMd, isWhole, cssEsc, newKey, lineWords, getJson, finished, threadById, draftById, composersOf, toggle } from "./state.js";
+import { missingSpanHtml, topHtml, scroller, panePoints, keepPanes, cloneMissing, queued, reload, rerender } from "./review.js";
 import { itemsFor, wholeHtml, marked, itemHtml, looseHtml, threadHtml, draftThreadHtml } from "./threads.js";
 import { editCount, editOf, editsHtml } from "./edits.js";
-import { reveal, takingOn } from "./app.js";
+import { reveal, takingOn, gotoFile } from "./app.js";
 
-export { renderMermaid, openDiagram, closeDiagram, fitDiagram, tabInDiagram, mountMarkdown, viewOf, release, fillCard, placeWhole, renderTree, blobModalHtml, renderFiles, showFromBadge, setFile };
+export { blobHtml, renderMermaid, openDiagram, closeDiagram, fitDiagram, tabInDiagram, mountMarkdown, viewOf, release, fillCard, placeWhole, treeOffered, renderTree, refreshTree, foldDir, setWholeTree, openFromTree, blobModalHtml, renderFiles, showFromBadge, setFile };
 
 // Rule 65: a thread, a draft and a comment being written have as many lines around them shown as git's diff gives
 // a change. Rule 66: a fold opens this many lines at a time.
@@ -577,23 +577,57 @@ function fillCard(i) {
   keepPanes(card, panes);
 }
 
-// Rule 89: the balloon counts the threads a reader still has to look at, open ones and drafted ones.
-function threadCount(path) {
-  return S.rv.threads.filter((t) => t.anchor && t.anchor.path === path && t.state === "open").length + S.rv.drafts.filter((d) => d.kind === "thread" && d.anchor.path === path).length;
+// Rule 89: the balloon counts the threads a reader still has to look at, open ones and drafted ones; counted once per
+// draw by path, since a folder of the whole tree can hold thousands of rows.
+function threadCounts() {
+  const n = new Map();
+  const add = (path) => n.set(path, (n.get(path) || 0) + 1);
+  for (const t of S.rv.threads) if (t.anchor && t.anchor.path != null && t.state === "open") add(t.anchor.path);
+  for (const d of S.rv.drafts) if (d.kind === "thread" && d.anchor.path != null) add(d.anchor.path);
+  return n;
 }
 
-function treeFileHtml(f, depth) {
+const indent = (depth, base) => ` style="padding-left:${base + depth * 14}px"`;
+
+function treeFileHtml(f, depth, counts) {
   const del = f.deletions ? `<span class="d">${MINUS}${f.deletions}</span>` : "";
   const edits = editCount(f.path);
   const mark = edits ? `<span class="tedit" data-cd="tree-edit" title="${plural(edits, "edit")} waiting for the agent">${I.pencil}</span>` : "";
-  const threads = threadCount(f.path);
+  const threads = counts.get(f.path) || 0;
   const balloon = threads ? `<span class="tthreads" data-cd="tree-threads" title="${plural(threads, "thread")}, open or drafted">${threads}</span>` : "";
   const status = changed(f) ? `<span class="st st-${esc(f.status)}">${esc(f.status)}</span>` : UNCHANGED;
   const meta = changed(f) ? `<span class="tmeta"><span class="a">+${f.additions}</span>${del}</span>` : "";
-  return `<button type="button" class="tfile${S.active === f.path ? " on" : ""}" data-act="goto-file" data-path="${esc(f.path)}" title="${esc(f.path)}" style="padding-left:${14 + depth * 14}px">${status}<span class="tname">${esc(baseName(f.path))}</span>${balloon}${mark}${meta}</button>`;
+  return `<button type="button" class="tfile${S.active === f.path ? " on" : ""}" data-cd="tree-file" data-act="goto-file" data-path="${esc(f.path)}" data-kind="file" data-card="true" title="${esc(f.path)}"${indent(depth, 14)}>${status}<span class="tname">${esc(baseName(f.path))}</span>${balloon}${mark}${meta}</button>`;
 }
 
-function treeHtml() {
+// Rule 129: an entry of the head with no card shows the plain icon alone, as a card of a file without changes does; a
+// click gives a file or a link a card, and a submodule, another repository's, opens nothing.
+function treeEntryHtml(e, depth) {
+  const body = `${UNCHANGED}<span class="tname">${esc(e.name)}</span>`;
+  if (e.kind === "submodule") return `<span class="tfile sub" data-cd="tree-file" data-path="${esc(e.path)}" data-kind="submodule" title="${esc(e.path)}: a submodule, whose files are another repository's"${indent(depth, 14)}>${body}</span>`;
+  return `<button type="button" class="tfile plain" data-cd="tree-file" data-act="open-file" data-path="${esc(e.path)}" data-kind="${esc(e.kind)}" title="${esc(e.path)}: open it with every line"${indent(depth, 14)}>${body}</button>`;
+}
+
+const dirHtml = (full, name, depth, open) => `<button type="button" class="tdir" data-cd="tree-dir" data-act="toggle-dir" data-dir="${esc(full)}" aria-expanded="${open}"${indent(depth, 8)}>${open ? I.down : I.right}${I.folder}<span class="tname">${esc(name)}</span></button>`;
+
+// Rule 128: All files is offered while the review has both ends of its span and its clone is here.
+const treeOffered = () => !!(S.rv && S.rv.mergeBase && S.rv.head && !cloneMissing());
+const wholeShown = () => S.wholeTree && treeOffered();
+
+// Rule 131: under All files a folder that holds a file with a card starts open and every other one closed; without
+// All files a folder is open until it is closed. dir is a folder's path with a closing slash.
+const holdsCard = (dir) => S.files.some((f) => f.path.startsWith(dir));
+const dirOpen = (dir) => (!wholeShown() ? !S.dirClosed.has(dir) : holdsCard(dir) ? !S.dirClosed.has(dir) : S.dirOpened.has(dir));
+
+// Names in the order git and the server give them, by code point.
+function byPoints(a, b) {
+  const [x, y] = [Array.from(a), Array.from(b)];
+  for (let i = 0; i < x.length && i < y.length; i += 1) if (x[i] !== y[i]) return x[i].codePointAt(0) - y[i].codePointAt(0);
+  return x.length - y.length;
+}
+
+// The files with a card, each folder holding one folder alone joined with it, as the tree has always shown them.
+function changedWalk(out, counts) {
   const root = { dirs: new Map(), files: [] };
   for (const f of S.files) {
     let n = root;
@@ -603,7 +637,6 @@ function treeHtml() {
     }
     n.files.push(f);
   }
-  const out = [];
   const walk = (n, depth, prefix) => {
     for (const d of n.dirs.values()) {
       let node = d;
@@ -615,30 +648,150 @@ function treeHtml() {
         full += `${only.name}/`;
         node = only;
       }
-      const closed = S.dirClosed.has(full);
-      out.push(`<button type="button" class="tdir" data-act="toggle-dir" data-dir="${esc(full)}" style="padding-left:${8 + depth * 14}px">${closed ? I.right : I.down}${I.folder}<span class="tname">${esc(name)}</span></button>`);
-      if (!closed) walk(node, depth + 1, full);
+      const open = dirOpen(full);
+      out.push(dirHtml(full, name, depth, open));
+      if (open) walk(node, depth + 1, full);
     }
-    for (const f of n.files) out.push(treeFileHtml(f, depth));
+    for (const f of n.files) out.push(treeFileHtml(f, depth, counts));
   };
   walk(root, 0, "");
+}
+
+// Rules 129 to 132: every entry of the head's listing of a folder, every folder a row of its own, with the files of the
+// cards beside them, a file the branch deletes among them. A folder is read when its listing at the head shown is
+// missing and the listing of the folder holding it, at that head, names it: a folder only cards name, as one the branch
+// empties, is no folder of the head and is never asked for. dir is a folder's path with no closing slash, "" the top.
+function wholeWalk(dir, depth, inHead, out, counts, wanted) {
+  const prefix = dir ? `${dir}/` : "";
+  const listing = S.headTree.get(dir);
+  const fresh = !!listing && listing.head === S.rv.head;
+  const folders = new Map();
+  const files = new Map();
+  const known = fresh && !listing.loading;
+  if (listing && listing.entries) for (const e of listing.entries) (e.kind === "folder" ? folders : files).set(e.name, { e, inHead: known });
+  for (const f of S.files) {
+    if (!f.path.startsWith(prefix)) continue;
+    const rest = f.path.slice(prefix.length);
+    const at = rest.indexOf("/");
+    if (at < 0) files.set(rest, { f });
+    else if (!folders.has(rest.slice(0, at))) folders.set(rest.slice(0, at), { inHead: false });
+  }
+  if (inHead && (!fresh || listing.loading)) {
+    if (!listing || !listing.entries) out.push(`<div class="tnote" data-cd="tree-loading"${indent(depth, 14)}>Loading</div>`);
+    wanted.push(dir);
+  } else if (fresh && listing.error) out.push(`<div class="tnote fail" data-cd="tree-failed"${indent(depth, 14)}>The folder did not load: ${esc(listing.error)}</div>`);
+  for (const name of [...folders.keys()].sort(byPoints)) {
+    const full = `${prefix}${name}/`;
+    const open = dirOpen(full);
+    out.push(dirHtml(full, name, depth, open));
+    if (open) wholeWalk(`${prefix}${name}`, depth + 1, folders.get(name).inHead, out, counts, wanted);
+  }
+  for (const name of [...files.keys()].sort(byPoints)) {
+    const x = files.get(name);
+    out.push(x.f ? treeFileHtml(x.f, depth, counts) : treeEntryHtml(x.e, depth));
+  }
+}
+
+function treeHtml(wanted) {
+  const out = [];
+  const counts = threadCounts();
+  if (wholeShown()) wholeWalk("", 0, true, out, counts, wanted);
+  else changedWalk(out, counts);
   const add = S.rv.files.reduce((a, f) => a + f.additions, 0);
   const del = S.rv.files.reduce((a, f) => a + f.deletions, 0);
-  return `<div class="tree-head"><span class="tree-title">${plural(S.rv.files.length, "file")}</span><span class="tree-tot"><span class="a">+${add}</span><span class="d">${MINUS}${del}</span></span><span class="grow"></span><button type="button" class="icon-btn" data-act="toggle-tree" title="Hide the file tree">${I.sidebar}</button></div><div class="tree-list">${out.join("")}</div>`;
+  const all = treeOffered() ? `<button type="button" class="btn xs tree-all" data-cd="tree-all" data-act="tree-all" aria-pressed="${S.wholeTree}" title="${S.wholeTree ? "Show only the files with a card" : "Show every file of the head of the branch"}">All files</button>` : "";
+  return `<div class="tree-head"><span class="tree-title">${plural(S.rv.files.length, "file")}</span><span class="tree-tot"><span class="a">+${add}</span><span class="d">${MINUS}${del}</span></span>${all}<span class="grow"></span><button type="button" class="icon-btn" data-act="toggle-tree" title="Hide the file tree">${I.sidebar}</button></div><div class="tree-list">${out.join("")}</div>`;
 }
 
-function renderTree() {
+// Rule 141: what the tree shows is drawn anew with its scroll and the focus on the row that had it.
+function treeKept(t) {
+  const el = document.activeElement;
+  const focus = el && t.contains(el) && el.dataset ? (el.dataset.dir != null ? `[data-dir="${cssEsc(el.dataset.dir)}"]` : el.dataset.path != null ? `[data-cd=tree-file][data-path="${cssEsc(el.dataset.path)}"]` : el.dataset.act ? `[data-act="${cssEsc(el.dataset.act)}"]` : null) : null;
+  return { top: t.scrollTop, focus };
+}
+
+function renderTree(kept) {
   const t = document.getElementById("tree");
   if (!t) return;
-  t.innerHTML = treeHtml();
+  const was = kept || treeKept(t);
+  const wanted = [];
+  t.innerHTML = treeHtml(wanted);
   t.classList.toggle("hidden", !S.treeOpen);
+  t.scrollTop = was.top;
+  const again = was.focus && t.querySelector(was.focus);
+  if (again) again.focus({ preventScroll: true });
+  for (const dir of wanted) loadFolder(dir);
 }
 
-function blobHtml(b) {
+// Rule 131: one level of the head is read at a time, once for each head shown; an answer for another head than the
+// one shown by then is dropped. A read that failed stays failed until the folder is opened again.
+const asking = new Map();
+function loadFolder(dir) {
+  const head = S.rv.head;
+  if (asking.get(dir) === head) return;
+  asking.set(dir, head);
+  const had = S.headTree.get(dir);
+  if (!had || had.head !== head) S.headTree.set(dir, Object.assign({}, had && had.head !== head ? { entries: had.entries } : {}, { head, loading: true }));
+  getJson(`${apiUrl(S.name)}/tree?${dir ? `path=${encodeURIComponent(dir)}&` : ""}head=${head}`)
+    .then(
+      (a) => ({ head, entries: a.entries }),
+      (err) => ({ head, error: err.message }),
+    )
+    .then((got) => {
+      if (asking.get(dir) === head) asking.delete(dir);
+      if (!S.rv || S.rv.head !== head) return;
+      S.headTree.set(dir, got);
+      renderTree();
+    });
+}
+
+// Rule 140: after the head moved, the open folders are read again at the new one, each shown anew as its answer comes.
+function refreshTree() {
+  if (wholeShown()) renderTree();
+}
+
+function foldDir(dir) {
+  if (wholeShown()) {
+    const open = dirOpen(dir);
+    if (holdsCard(dir)) toggle(S.dirClosed, dir);
+    else if (open) S.dirOpened.delete(dir);
+    else S.dirOpened.add(dir);
+    const listing = S.headTree.get(dir.slice(0, -1));
+    if (!open && listing && listing.error) S.headTree.delete(dir.slice(0, -1));
+  } else toggle(S.dirClosed, dir);
+  renderTree();
+}
+
+// A listing that failed is read again when All files is turned on again, as a folder's is when the folder is opened
+// again; the top has no row to open.
+function setWholeTree() {
+  S.wholeTree = !S.wholeTree;
+  if (S.wholeTree) for (const [dir, listing] of S.headTree) if (listing.error) S.headTree.delete(dir);
+  renderTree();
+}
+
+// Rule 133: a file of the head without a card gets one, of a file without changes with every line shown, and the
+// column goes to it; it stays while the page does (rule 134).
+function openFromTree(path) {
+  S.treeOpened.add(path);
+  S.expanded.set(path, [...(S.expanded.get(path) || []), [1, Infinity]]);
+  queued(async () => {
+    try {
+      await reload();
+    } catch {
+      S.stale = true;
+    }
+    rerender();
+    gotoFile(path);
+  });
+}
+
+// more is what the rendering of a Markdown file reads besides its text, as the key its runnable blocks are known by.
+function blobHtml(b, more = { newTab: true, textKey: ["blob", b.path] }) {
   if (b.error) return `<p class="notice fail">${esc(b.error)}</p>`;
   if (!b.data) return '<p class="muted">Loading the file.</p>';
   if (b.data.text == null) return '<p class="muted">Binary file, not shown.</p>';
-  if (b.data.language === "markdown") return `<div class="cd-md">${R.renderMarkdownPlain(b.data.text, b.path, { newTab: true, textKey: ["blob", b.path] })}</div>`;
+  if (b.data.language === "markdown") return `<div class="cd-md">${R.renderMarkdownPlain(b.data.text, b.path, more)}</div>`;
   return `<div class="cd-md"><pre class="cd-code"><code class="hljs">${R.highlightLines(b.data.text, b.data.language).join("\n")}</code></pre></div>`;
 }
 
@@ -699,15 +852,18 @@ function placeWhole(path) {
 
 const NO_CHANGES = '<p class="notice" data-cd="no-changes">The branch changes no files.</p>';
 
+// Rule 137: with no card the tree still stands while it is offered, beside the words that say why there is none.
 function renderFiles() {
   const body = document.getElementById("body");
-  if (!S.files.length) {
+  if (!S.files.length && !treeOffered()) {
     body.innerHTML = `<div class="ov">${topHtml()}<div class="ov-grid">${missingSpanHtml() || NO_CHANGES}</div><div class="cards">${strayHtml()}</div></div>`;
     return;
   }
   const none = S.rv.files.length ? "" : NO_CHANGES;
+  const old = document.getElementById("tree");
+  const kept = old ? treeKept(old) : null;
   body.innerHTML = `<div class="files"><aside class="tree${S.treeOpen ? "" : " hidden"}" id="tree"></aside><div class="col" id="col">${topHtml()}<div class="cards">${none}${S.files.map((f, i) => `<section class="card" id="card-${i}" data-cd="file" data-path="${esc(f.path)}"></section>`).join("")}${strayHtml()}<div class="cards-end">End of the changes</div></div></div></div>`;
-  renderTree();
+  renderTree(kept);
   S.files.forEach((f, i) => fillCard(i));
   document.getElementById("col").addEventListener("scroll", onColScroll, { passive: true });
 }

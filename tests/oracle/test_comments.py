@@ -213,11 +213,12 @@ def test_comments_prints_threads_and_u_those_waiting(coduck, server, isolated, n
         resolved: f"thread {resolved} on the issue, resolved",
     }
 
-    def printed(*tids: str) -> str:
-        return "\n".join([f"issue {ISSUE}: {TITLE}", *(line for tid in sorted(tids) for line in [heads[tid], *event_lines(threads[tid])]), f"version: {tip}"]) + "\n"
+    def printed(*tids: str, answered: tuple[str, ...] = ()) -> str:
+        return "\n".join([f"issue {ISSUE}: {TITLE}", *(line for tid in sorted(tids) for line in [heads[tid] + (", shown for the answer after your last write" if tid in answered else ""), *event_lines(threads[tid])]), f"version: {tip}"]) + "\n"
 
     assert sf.outcome(shown) == (0, printed(whole, on_lines, answered, resolved), "")
-    assert sf.outcome(waiting) == (0, printed(whole, on_lines), "")
+    # Rule 154: the reviewer wrote in the resolved thread after the caller's last write, the reply to answered.
+    assert sf.outcome(waiting) == (0, printed(whole, on_lines, resolved, answered=(resolved,)), "")
     assert sf.outcome(for_another) == (0, printed(whole, on_lines, answered), "")
     assert sf.outcome(none_yet) == (0, f"issue {OTHER}: {OTHER_TITLE}\nversion: none\n", "")
     assert event_lines(threads[on_lines])[:3] == [f"  on issues/{ISSUE}.md, lines 7 to 8 at {main}:", "  | A wait that starts before the first comment", "  | never wakes when the reviewer writes one."]

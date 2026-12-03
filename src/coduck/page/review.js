@@ -1,7 +1,7 @@
 import { CoDuck as R } from "./core.js";
 import { esc, MINUS, CONVERSATION, STATE, S, I, plural, baseName, short, shortRef, baseRef, apiUrl, fileIndex, cssEsc, fmtDate, lineWords, excerpt, getJson, send, readSeen, seenQuery, toast, isReviewer, mine, avatar, agentTag, throughTag, FINISHED_TAKES, finished, isWhole, threadById, draftsOn, openThreads, messagesOf, composersOf } from "./state.js";
 import { choiceOf } from "./list.js";
-import { renderMermaid, mountMarkdown, release, fillCard, placeWhole, blobModalHtml, renderFiles } from "./files.js";
+import { renderMermaid, mountMarkdown, release, fillCard, placeWhole, refreshTree, blobModalHtml, renderFiles } from "./files.js";
 import { knows, placeComposers, followLines, forgetOtherReads, placeTheRest, draftTools, whenHtml, numberAttrs, addressed, messageNumbers, copyLinkHtml, freshIn, newDot, newSince, composerHtml, composer, endedHtml, postModalHtml, forgetMark, reconcile } from "./threads.js";
 import { patchHtml, editorHtml, editorFootHtml, fileModalHtml } from "./edits.js";
 import { RUN, STOPPED_BY_SAVE, readerOwns, noteOwner, sweepRuns, abandonRuns, othersHtml } from "./runs.js";
@@ -11,7 +11,7 @@ import { flash, switchTab, taking } from "./app.js";
 import { rows, set, add, remove, watch, idOf } from "./things.js";
 import { IC, pill, chip, num, help, time, sideHead, facts, labelsEditor, on, pick, closesOwn, wrote, failed, toast as tell } from "./ui.js";
 
-export { TABS, wireReview, topHtml, syncNoteEditor, openNoteEditor, saveNote, removeNote, missingSpanHtml, renderOverview, renderNotes, canChangeBase, renderModal, changeBase, focusBaseInput, markDone, focusDone, renderChrome, fitTopbar, renderBody, renderReview, scroller, panePoints, keepPanes, rerender, focusComposer, refreshPlace, renderFailure, shownOf, reload, queued, HELD, write, act, syncFinish, hidePush, showPushed };
+export { TABS, wireReview, topHtml, cloneMissing, syncNoteEditor, openNoteEditor, saveNote, removeNote, missingSpanHtml, renderOverview, renderNotes, canChangeBase, renderModal, changeBase, focusBaseInput, markDone, focusDone, renderChrome, fitTopbar, renderBody, renderReview, scroller, panePoints, keepPanes, rerender, focusComposer, refreshPlace, renderFailure, shownOf, reload, queued, HELD, write, act, syncFinish, hidePush, showPushed };
 
 // Rule 124: the first line of a review, which stays under the app bar while the body scrolls: its state, title and
 // id, and the comment mode with Post all; a page without a review has none. It is the review's bar, .topbar.
@@ -882,13 +882,26 @@ async function reload() {
   const replaced = !!S.rv && opening !== S.opening;
   const shown = replaced ? null : S.rv;
   const at = `mergeBase=${rv.mergeBase}&head=${rv.head}`;
-  const load = (f) => getJson(`${base}/file?path=${encodeURIComponent(f.path)}&${at}`).catch((err) => Object.assign({}, f, { error: err.message, hunks: [] }));
+  // Rule 140: a file opened from the tree that the head shown lacks answers 404 and loses its card.
+  const load = (f) =>
+    getJson(`${base}/file?path=${encodeURIComponent(f.path)}&${at}`).catch((err) => {
+      if (f.fromTree && err.status === 404) {
+        S.treeOpened.delete(f.path);
+        return null;
+      }
+      return Object.assign({}, f, { error: err.message, hunks: [] });
+    });
   // Rule 88: a write can give a file a card without moving the head, so the list is read again at every reload, and
-  // a file read at the same span is the same file.
+  // a file read at the same span is the same file. Rule 134: so are the files opened from the tree.
   const moved = !shown || rv.head !== shown.head || rv.mergeBase !== shown.mergeBase;
   const kept = new Map(moved ? [] : S.files.filter((f) => !f.error).map((f) => [f.path, f]));
-  const wanted = [...rv.files, ...rv.unchangedFiles].sort(byPath);
-  const files = await Promise.all(wanted.map((f) => kept.get(f.path) || load(f)));
+  const held = [...rv.files, ...rv.unchangedFiles];
+  // Rule 138: without both ends of the span, or without the clone, no file can be read, so the files opened from the
+  // tree give no card until the span is back.
+  const spanned = !!rv.mergeBase && !!rv.head && !(rv.clone && rv.clone.missing);
+  const opened = (spanned ? [...S.treeOpened] : []).filter((path) => !held.some((f) => f.path === path)).map((path) => ({ path, fromTree: true }));
+  const wanted = [...held, ...opened].sort(byPath);
+  const files = (await Promise.all(wanted.map((f) => kept.get(f.path) || load(f)))).filter(Boolean);
   const asked = await placeComposers(rv);
   // A read waits for a drag over line numbers to end, so that the drag takes the lines the reader sees.
   while (taking) {
@@ -911,6 +924,9 @@ async function reload() {
   reconcile();
   placeTheRest(asked);
   if (!shown) S.visitShas = new Set(rv.commits.map((c) => c.sha));
+  // Rule 137: a review that changes no file shows the whole tree at once; after the first read only the reader turns it.
+  if (!shown) S.wholeTree = !rv.files.length && !!rv.mergeBase && !!rv.head && !cloneMissing();
+  if (shown && moved) refreshTree();
   if (replaced) hidePush();
   const listed = (v) => v.commits.map((c) => c.sha).join(" ");
   if (shown && (rv.head !== shown.head || listed(rv) !== listed(shown))) showPush(rv.head === shown.head);

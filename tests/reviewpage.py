@@ -4,15 +4,17 @@ the Reviews list, the requests the page sends, and what the page has drawn over 
 
 from __future__ import annotations
 
+import re
 import shutil
 import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 from playwright.sync_api import FloatRect, Locator, Page, expect
 
 import gitfixtures as g
+import linkcases as lc
 import pagefixtures as pf
 import statefixtures as sf
 from pagefixtures import cd
@@ -354,3 +356,212 @@ def watch_drawn(page: Page, selector: str, key: str) -> None:
 def drawn(page: Page) -> list[list[str]]:
     """Every list watch_drawn noted, oldest first."""
     return page.evaluate("() => window.coduckDrawn")
+
+
+# ==== the whole tree of the branch, from 1.1.0
+
+GUIDE = "# Guide\n\nThe first paragraph.\n\nThe second paragraph.\n"
+# Folders of main beside the demo repo's three files: a folder the branch empties (legacy), one where it adds, changes
+# and deletes beside a file it keeps (src/coduck), one it leaves alone below that (src/coduck/page), and folders it
+# never touches (docs, tests).
+TREE_MAIN = {
+    "README.md": "# Demo\n\nA small repository of the tests.\n",
+    "docs/guide.md": GUIDE,
+    "legacy/one.py": "one = 1\n",
+    "src/coduck/cli.py": numbered(30),
+    "src/coduck/old.py": "old = True\n",
+    "src/coduck/review.py": numbered(8),
+    "src/coduck/page/app.js": "const app = 1;\n",
+    "tests/test_cli.py": numbered(3),
+    "tests/test_review.py": numbered(4),
+}
+TREE_BRANCH = {"src/coduck/review.py": numbered(9), "src/coduck/tree.py": "tree = True\n", "src/coduck/old.py": None, "legacy/one.py": None}
+TREE_CHANGED = ["legacy/one.py", "src/coduck/old.py", "src/coduck/review.py", "src/coduck/tree.py"]
+# The rows of the tree of that review while All files is off, as 1.0.0 draws them: the files with a card, a folder
+# that holds one folder alone joined with it.
+TREE_OFF = ["legacy/", "legacy/one.py", "src/coduck/", "src/coduck/old.py", "src/coduck/review.py", "src/coduck/tree.py"]
+# And with All files on, after its first draw: every folder a row of its own, folders first and each group by code
+# point, a folder that holds a file with a card open and every other one closed.
+TREE_ON = [
+    "docs/",
+    "legacy/",
+    "legacy/one.py",
+    "src/",
+    "src/coduck/",
+    "src/coduck/page/",
+    "src/coduck/cli.py",
+    "src/coduck/old.py",
+    "src/coduck/review.py",
+    "src/coduck/tree.py",
+    "tests/",
+    "README.md",
+    "calc.py",
+    "doc.md",
+    "notes.txt",
+]
+
+
+def tree_review(repo: g.Repo, coduck, note) -> tuple[str, Path]:
+    """Lays out TREE_MAIN on main and opens a review of a branch from it that makes the changes of TREE_BRANCH;
+    answers its name and the branch's worktree."""
+    g.commit_on_main(repo, TREE_MAIN, "Lay out the folders")
+    return branch_review(repo, coduck, note, "whole-tree", "Show the whole tree of the branch", files=TREE_BRANCH)
+
+
+def with_entries(repo: g.Repo, entries: Mapping[str, tuple[str, str]], message: str) -> str:
+    """Adds entries at the top of main by plumbing, as another program would, each by its name as its mode and
+    object: 120000 and the blob of its target for a link, 160000 and a commit for a submodule; answers main's commit."""
+    old = g.commit_of(repo.root, "main")
+    kinds = {"120000": "blob", "160000": "commit"}
+    lines = [*g.git(repo.root, "ls-tree", old).splitlines(), *(f"{mode} {kinds[mode]} {sha}\t{name}" for name, (mode, sha) in entries.items())]
+    tree = g.git(repo.root, "mktree", input="".join(f"{line}\n" for line in lines)).strip()
+    commit = g.git(repo.root, "commit-tree", tree, "-p", old, "-m", message).strip()
+    g.git(repo.root, "update-ref", "refs/heads/main", commit, old)
+    return commit
+
+
+def files_tab(page: Page, server, name: str, direct_mode: bool = False) -> None:
+    """Opens the review on Files changed, in Direct mode when asked, once its tree is drawn."""
+    page.goto(address(server, name))
+    if direct_mode:
+        direct(page)
+    tab_button(page, "files").click()
+    expect(tab_button(page, "files")).to_have_class(re.compile(ON))
+    expect(page.locator("#tree .tree-head")).to_be_visible()
+
+
+def tree(page: Page) -> Locator:
+    return page.locator("#tree")
+
+
+def all_files(page: Page) -> Locator:
+    return tree(page).locator(f".tree-head {cd('tree-all')}")
+
+
+def tree_dir(page: Page, path: str) -> Locator:
+    """The row of a folder, by its path with a closing slash."""
+    return tree(page).locator(cd("tree-dir", dir=path))
+
+
+def tree_file(page: Page, path: str) -> Locator:
+    return tree(page).locator(cd("tree-file", path=path))
+
+
+def all_files_on(page: Page) -> None:
+    """Turns All files on and waits until the top of the head is drawn."""
+    expect(all_files(page)).to_have_attribute("aria-pressed", "false")
+    all_files(page).click()
+    expect(all_files(page)).to_have_attribute("aria-pressed", "true")
+
+
+ROWS = """(tree) => [...tree.querySelectorAll("[data-cd=tree-dir], [data-cd=tree-file]")]
+  .map((el) => (el.dataset.cd === "tree-dir" ? el.dataset.dir : el.dataset.path))"""
+
+
+def tree_rows(page: Page) -> list[str]:
+    """Every row of the tree in its order: a folder as its path with a closing slash, a file as its path."""
+    return tree(page).evaluate(ROWS)
+
+
+def expect_rows(page: Page, expected: Sequence[str], timeout: float = 10) -> None:
+    """Waits until the tree shows exactly these rows, in this order."""
+    last: list[str] = []
+    deadline = time.monotonic() + timeout
+    while (last := tree_rows(page)) != list(expected):
+        if time.monotonic() > deadline:
+            raise AssertionError(f"the rows of the tree are {last}, not {list(expected)}")
+        time.sleep(0.05)
+
+
+def tree_reads(page: Page, name: str) -> list[tuple[str, str | None]]:
+    """Every read of the tree route of the review the page sends from now on, as the folder it names, "" for the top,
+    and the head it names, None for none."""
+    route = f"/api/reviews/{name}/tree"
+    found: list[tuple[str, str | None]] = []
+
+    def seen(request) -> None:
+        parts = urlsplit(request.url)
+        if request.method == "GET" and parts.path == route:
+            query = parse_qs(parts.query)
+            found.append((query.get("path", [""])[0], query.get("head", [None])[0]))
+
+    page.on("request", seen)
+    return found
+
+
+def is_tree_read(name: str, folder: str | None = None):
+    """A matcher of pf.hold and pf.fail for a read of the review's tree, of one folder when it is named."""
+    route = f"/api/reviews/{name}/tree"
+
+    def matches(method: str, url: str) -> bool:
+        parts = urlsplit(url)
+        return method == "GET" and parts.path == route and (folder is None or parse_qs(parts.query).get("path", [""])[0] == folder)
+
+    return matches
+
+
+SCROLLED = """(tree) => {
+  const box = [tree, ...tree.querySelectorAll(".tree-list")].find((el) => el.scrollHeight > el.clientHeight + 1);
+  return box ? box.scrollTop : null;
+}"""
+
+
+def tree_scroll(page: Page) -> float | None:
+    """How far the tree is scrolled, None while nothing of it scrolls."""
+    return tree(page).evaluate(SCROLLED)
+
+
+def focused_row(page: Page) -> str | None:
+    """The row of the tree that has the focus, as tree_rows names it, None when no row has it."""
+    return page.evaluate("() => { const el = document.activeElement; return el && el.closest('#tree') ? (el.dataset.dir || el.dataset.path || null) : null; }")
+
+
+def new_lines(scope: Locator) -> Locator:
+    """The numbers of the lines of a card on the side of the head."""
+    return scope.locator("[data-cd=line][data-side=new]")
+
+
+# ==== links to files of other repositories, from 1.1.0
+
+# The remote of the demo repo that names the repository of linkcases on github.com, with a tracking branch and a HEAD,
+# as a fetch would have left them; nothing is ever fetched.
+HOSTED_REMOTE = "upstream"
+LINKED_USAGE = (
+    "# Usage\n\nRun it once.\n\n"
+    + "".join(f"Paragraph {n} of the usage, long enough that the view must scroll to its options.\n\n" for n in range(1, 61))
+    + "## Options\n\nSee [the guide](guide.md#setup), [the notes](../notes.txt), [the options](#options) and [outside](../../elsewhere.md).\n"
+)
+LINKED_GUIDE = "# Guide\n\n## Setup\n\nInstall it once.\n"
+LINKED_BINARY = b"\x00\x01\x02 no text\n"
+
+
+def hosted_repo(repo: g.Repo) -> str:
+    """Writes docs, a binary file, a link and a submodule on main of the demo repo, and gives it the remote
+    HOSTED_REMOTE, which names the repository of linkcases, with main as its tracking branch and its HEAD; answers
+    main's commit."""
+    g.commit_on_main(repo, {"docs/usage.md": LINKED_USAGE, "docs/guide.md": LINKED_GUIDE, "docs/logo.bin": LINKED_BINARY}, "Write the docs")
+    main = with_entries(repo, {"latest.txt": ("120000", g.hash_text(repo.root, "notes.txt")), "vendored": ("160000", g.commit_of(repo.root, "main"))}, "Add a link and a submodule")
+    g.add_setting(repo.root, f"remote.{HOSTED_REMOTE}.url", f"{lc.BASE}.git")
+    g.fetched(repo.root, f"{HOSTED_REMOTE}/main", main)
+    g.set_remote_head(repo.root, HOSTED_REMOTE, "main")
+    return main
+
+
+def linked_address(address: str) -> str:
+    """The address of CoDuck's view of a linked file, the GitHub address encoded whole."""
+    return f"/linked?url={quote(address, safe='')}"
+
+
+def linked_url(url: str) -> str | None:
+    """The GitHub address an address of the view names, None for an address of another page."""
+    parts = urlsplit(url)
+    return parse_qs(parts.query).get("url", [None])[0] if parts.path == "/linked" else None
+
+
+def linked(page: Page) -> Locator:
+    return page.locator(cd("linked"))
+
+
+def gh_links(scope: Locator, address: str) -> Locator:
+    """The links of rendered Markdown in scope that CoDuck marks as a file on github.com, to the address."""
+    return scope.locator(f'a[data-cd="gh-link"][href="{address}"]')

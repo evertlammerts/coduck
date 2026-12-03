@@ -814,3 +814,33 @@ tr.flash td {
   border: 1px solid #eceff3;
   border-radius: 10px;
 }
+
+/* Rules 128 to 141: All files at the head of the tree, the rows of entries without a card, and a folder on its way. */
+.tree-all[aria-pressed="true"] {
+  border-color: #54aeff;
+  background: #ddf4ff;
+  color: #0969da;
+}
+
+.tfile.plain .tname {
+  color: #46525f;
+}
+
+.tfile.sub {
+  cursor: default;
+}
+
+.tfile.sub .tname {
+  color: #8a94a3;
+}
+
+.tnote {
+  padding-top: 4px;
+  padding-bottom: 4px;
+  color: #6a737d;
+  font-size: 12.5px;
+}
+
+.tnote.fail {
+  color: #cf222e;
+}

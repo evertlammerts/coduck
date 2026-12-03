@@ -1,4 +1,4 @@
-"""A review and the list of reviews under the app bar: the review keeps its own bar, head and tabs below it, its keys
+"""A review and the list of reviews under the app bar: the review keeps its own bar, the first line of its head, below it, its keys
 work and the shortcuts list them, drafted threads stand under Open threads, an agent shows as its icon alone, and
 the list of reviews takes j, k, Enter and /; an entry of the history that names a tab the review does not have shows
 the Overview. Rule 110: a review has no Tasks tab, and its epic and task files are Markdown files as any other."""
@@ -11,9 +11,9 @@ from playwright.sync_api import expect
 
 import gitfixtures as g
 import pagefixtures as pf
+import reviewpage as rp
 from pagefixtures import cd
 
-REVIEW_BAR = ["top-repo", "top-title", "base", "branch", "change-base", "mode", "post-all"]
 LINE = 21
 F = "-" * 3
 EPIC = "plan/coduck.epic.md"
@@ -35,24 +35,22 @@ SHOWN = """() => ({
 
 
 def opened(repo, coduck, note, count: int = 1) -> list[str]:
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    names = [f"{repo.name}/1"]
+    names = [rp.opened(coduck, repo.worktree, note)]
     for n in range(2, count + 1):
         branch = g.branch_worktree(repo, f"more-{n}", {f"more-{n}.txt": f"{n}\n"}, f"Add more {n}")
-        coduck.ok(branch, "open", note(f"# Add more {n}\n"))
-        names.append(f"{repo.name}/{n}")
+        names.append(rp.opened(coduck, branch, note, f"# Add more {n}\n"))
     return names
 
 
-def thread_on_doc(server, repo, mode: str, body: str) -> None:
+def thread_on_doc(server, repo, name: str, mode: str, body: str) -> None:
     anchor = server.anchor("doc.md", "new", (LINE, LINE), g.head(repo.worktree))
-    server.act_ok(repo.name, 1, mode, "thread", anchor=anchor, body=body)
+    server.act_ok(name, mode, "thread", anchor=anchor, body=body)
 
 
-def planned(repo, coduck, note) -> None:
+def planned(repo, coduck, note) -> str:
     """A review whose branch adds an epic, a task, a task whose header cannot be read, and the twin of each."""
     g.commit_files(repo.worktree, PLAN | {TWINS[path]: text for path, text in PLAN.items()}, "Add the plan")
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    return rp.opened(coduck, repo.worktree, note)
 
 
 def rendered(page, path: str):
@@ -73,22 +71,20 @@ def coming_back_to(page, view: str) -> dict:
     return page.evaluate(SHOWN)
 
 
-def test_the_review_keeps_its_bar_head_and_tabs_below_the_app_bar(repo, coduck, note, server, tab):
-    opened(repo, coduck, note)
+def test_the_review_keeps_its_head_below_the_app_bar(repo, coduck, note, server, tab):
+    [name] = opened(repo, coduck, note)
     app_bar = pf.app_bar(tab)
     review_bar = tab.locator("#app .topbar")
 
-    tab.goto(server.url(f"/r/{repo.name}/1"))
+    tab.goto(rp.address(server, name))
 
-    expect(review_bar.locator(cd("top-title"))).to_have_text(g.TITLE)
-    for hook in REVIEW_BAR:
-        expect(review_bar.locator(cd(hook))).to_have_count(1)
+    expect(review_bar).to_have_attribute("data-cd", "review-head")
+    for hook in ("base", "branch"):
+        expect(tab.locator(cd("review-facts")).locator(cd("review-branch")).locator(cd(hook))).to_have_count(1)
     for hook in ("menu", "new-badge", "brand", "app-tab", "search", "inbox", "settings"):
         expect(review_bar.locator(cd(hook))).to_have_count(0)
         expect(app_bar.locator(cd(hook)).first).to_be_attached()
     expect(app_bar.locator(cd("app-tab", tab="reviews"))).to_have_attribute("aria-current", "page")
-    expect(tab.locator(cd("tab", tab="overview"))).to_be_visible()
-    expect(tab.locator(cd("tab", tab="files"))).to_be_visible()
     above = app_bar.bounding_box()
     below = review_bar.bounding_box()
     assert above is not None and below is not None
@@ -97,8 +93,8 @@ def test_the_review_keeps_its_bar_head_and_tabs_below_the_app_bar(repo, coduck, 
 
 
 def test_a_review_has_no_tasks_tab(repo, coduck, note, server, tab):
-    planned(repo, coduck, note)
-    tab.goto(server.url(f"/r/{repo.name}/1"))
+    name = planned(repo, coduck, note)
+    tab.goto(rp.address(server, name))
 
     pf.expect_attrs(tab.locator(cd("tab")), "data-tab", ["overview", "files"])
 
@@ -120,8 +116,8 @@ def test_a_review_has_no_tasks_tab(repo, coduck, note, server, tab):
 
 
 def test_a_history_entry_of_a_tab_the_review_has_not_shows_the_overview(repo, coduck, note, server, tab):
-    opened(repo, coduck, note)
-    tab.goto(server.url(f"/r/{repo.name}/1"))
+    [name] = opened(repo, coduck, note)
+    tab.goto(rp.address(server, name))
     expect(tab.locator(cd("tab", tab="overview"))).to_have_class(re.compile(r"\bon\b"))
     as_it_opens = tab.evaluate(SHOWN)
 
@@ -131,10 +127,10 @@ def test_a_history_entry_of_a_tab_the_review_has_not_shows_the_overview(repo, co
 
 
 def test_the_page_asks_for_nothing_of_the_tasks(repo, coduck, note, server, tab):
-    planned(repo, coduck, note)
+    name = planned(repo, coduck, note)
     asked: list[str] = []
     tab.on("request", lambda request: asked.append(urlsplit(request.url).path))
-    tab.goto(server.url(f"/r/{repo.name}/1"))
+    tab.goto(rp.address(server, name))
     tab.locator(cd("tab", tab="files")).click()
     expect(tab.locator(cd("file", path=EPIC)).locator(cd("edit-file"))).to_be_visible()
 
@@ -143,9 +139,9 @@ def test_the_page_asks_for_nothing_of_the_tasks(repo, coduck, note, server, tab)
 
 
 def test_an_epic_and_a_task_file_are_edited_and_pulled_as_any_markdown_file(repo, coduck, note, server, tab):
-    planned(repo, coduck, note)
+    name = planned(repo, coduck, note)
     changed = {EPIC: PLAN[EPIC] + "\nA line the reviewer adds.\n", TASK: PLAN[TASK].replace("state: in progress", "state: complete")}
-    tab.goto(server.url(f"/r/{repo.name}/1"))
+    tab.goto(rp.address(server, name))
     tab.locator("[data-cd=mode] [data-mode=direct]").click()
     tab.locator(cd("tab", tab="files")).click()
 
@@ -156,7 +152,7 @@ def test_an_epic_and_a_task_file_are_edited_and_pulled_as_any_markdown_file(repo
         tab.locator(cd("editor-save")).click()
         expect(card.locator(cd("pending-edit"))).to_have_count(1)
 
-    assert {e["path"]: (e["state"], e["after"]) for e in server.review(repo.name)["edits"]} == {path: ("pending", text) for path, text in changed.items()}
+    assert {e["path"]: (e["state"], e["after"]) for e in server.review(name)["edits"]} == {path: ("pending", text) for path, text in changed.items()}
 
     pulled = coduck(repo.worktree, "pull")
 
@@ -166,10 +162,10 @@ def test_an_epic_and_a_task_file_are_edited_and_pulled_as_any_markdown_file(repo
 
 
 def test_review_keys_work_and_the_shortcuts_list_them(repo, coduck, note, server, tab):
-    opened(repo, coduck, note)
-    thread_on_doc(server, repo, "direct", "Say which status.")
+    [name] = opened(repo, coduck, note)
+    thread_on_doc(server, repo, name, "direct", "Say which status.")
     shortcuts = pf.dialog(tab, "shortcuts")
-    tab.goto(server.url(f"/r/{repo.name}/1"))
+    tab.goto(rp.address(server, name))
     tab.locator(cd("tab", tab="files")).click()
     expect(tab.locator('[data-cd=file][data-path="doc.md"] [data-cd=thread]')).to_have_count(1)
 
@@ -196,12 +192,12 @@ def test_review_keys_work_and_the_shortcuts_list_them(repo, coduck, note, server
 
 
 def test_drafted_threads_under_open_threads(repo, coduck, note, server, tab):
-    opened(repo, coduck, note)
-    thread_on_doc(server, repo, "direct", "Posted at once.")
-    thread_on_doc(server, repo, "scratch", "Kept as a draft.")
+    [name] = opened(repo, coduck, note)
+    thread_on_doc(server, repo, name, "direct", "Posted at once.")
+    thread_on_doc(server, repo, name, "scratch", "Kept as a draft.")
     side = tab.locator(cd("side-thread"))
 
-    tab.goto(server.url(f"/r/{repo.name}/1"))
+    tab.goto(rp.address(server, name))
 
     expect(side).to_have_count(2)
     posted = tab.locator(cd("side-thread"), has_text="Posted at once.")
@@ -218,14 +214,14 @@ def test_drafted_threads_under_open_threads(repo, coduck, note, server, tab):
 
 
 def test_no_agent_pill_the_icon_says_agent(repo, coduck, note, server, tab):
-    opened(repo, coduck, note)
+    [name] = opened(repo, coduck, note)
     coduck.ok(repo.worktree, "reply", "conversation", note("Ready for another look."))
-    server.act_ok(repo.name, 1, "direct", "reply", thread="conversation", body="Looking now.")
+    server.act_ok(name, "direct", "reply", thread="conversation", body="Looking now.")
     conversation = tab.locator('[data-cd=thread][data-thread="conversation"]')
     by_agent = conversation.locator("[data-cd=message]", has_text="Ready for another look.")
     by_reviewer = conversation.locator("[data-cd=message]", has_text="Looking now.")
 
-    tab.goto(server.url(f"/r/{repo.name}/1"))
+    tab.goto(rp.address(server, name))
 
     expect(by_agent.locator('[title="Agent"]')).to_have_count(1)
     expect(by_agent).not_to_contain_text("Agent")
@@ -257,18 +253,18 @@ def test_the_reviews_list_keys(repo, coduck, note, server, tab):
 
     tab.keyboard.press("Enter")
 
-    tab.wait_for_url(server.url(f"/r/{order[1]}"))
-    assert urlsplit(tab.url).path == f"/r/{order[1]}"
+    tab.wait_for_url(rp.address(server, order[1]))
+    assert urlsplit(tab.url).path == f"/reviews/{order[1]}"
 
     tab.goto(server.url("/"))
     expect(rows).to_have_count(3)
     tab.keyboard.press("/")
 
-    expect(tab.locator(cd("filter-text"))).to_be_focused()
+    expect(tab.locator(cd("list-search"))).to_be_focused()
 
     tab.keyboard.type("j")
 
-    expect(tab.locator(cd("filter-text"))).to_have_value("j")
+    expect(tab.locator(cd("list-search"))).to_have_value("j")
     expect(tab.locator(f'{cd("row")}[aria-current="true"]')).to_have_count(0)
 
 
@@ -293,11 +289,11 @@ OVERLAYS = {"shortcuts": (shortcuts_open, cd("ck-dialog", dialog="shortcuts")), 
 
 @pytest.mark.parametrize("overlay", sorted(OVERLAYS))
 def test_review_keys_do_nothing_under_a_dialog_or_menu_of_the_app_bar(overlay, repo, coduck, note, server, tab):
-    opened(repo, coduck, note)
+    [name] = opened(repo, coduck, note)
     opens, shown = OVERLAYS[overlay]
     overview = tab.locator(cd("tab", tab="overview"))
     files = tab.locator(cd("tab", tab="files"))
-    tab.goto(server.url(f"/r/{repo.name}/1"))
+    tab.goto(rp.address(server, name))
     expect(overview).to_have_class(ON)
 
     opens(tab)
@@ -319,9 +315,9 @@ def test_review_keys_do_nothing_under_a_dialog_or_menu_of_the_app_bar(overlay, r
 
 
 def test_question_mark_does_nothing_under_an_open_diagram(repo, coduck, note, server, tab):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION + "\n" + DIAGRAM))
+    name = rp.opened(coduck, repo.worktree, note, g.DESCRIPTION + "\n" + DIAGRAM)
     diagram = tab.locator(cd("diagram-dialog"))
-    tab.goto(server.url(f"/r/{repo.name}/1"))
+    tab.goto(rp.address(server, name))
     tab.locator(".desc-inner .cd-mermaid pre.mermaid > svg").click()
     expect(diagram).to_be_visible()
 
@@ -338,14 +334,14 @@ def test_question_mark_does_nothing_under_an_open_diagram(repo, coduck, note, se
 
 
 def test_a_drafted_thread_whose_lines_are_gone_says_outdated(repo, coduck, note, server, tab):
-    opened(repo, coduck, note)
-    thread_on_doc(server, repo, "direct", "Posted on the old lines.")
-    thread_on_doc(server, repo, "scratch", "Drafted on the old lines.")
+    [name] = opened(repo, coduck, note)
+    thread_on_doc(server, repo, name, "direct", "Posted on the old lines.")
+    thread_on_doc(server, repo, name, "scratch", "Drafted on the old lines.")
     g.commit_files(repo.worktree, {"doc.md": g.DOC_ON_BRANCH.replace("When the command fails", "When it fails")}, "Reword the troubleshooting")
     posted = tab.locator(cd("side-thread"), has_text="Posted on the old lines.")
     drafted = tab.locator(cd("side-thread"), has_text="Drafted on the old lines.")
 
-    tab.goto(server.url(f"/r/{repo.name}/1"))
+    tab.goto(rp.address(server, name))
 
     expect(posted).to_contain_text("outdated")
     expect(drafted).to_have_attribute("data-draft", "1")
@@ -357,8 +353,8 @@ def test_a_drafted_thread_whose_lines_are_gone_says_outdated(repo, coduck, note,
 
 
 def test_a_held_n_moves_through_the_changes(repo, coduck, note, server, tab):
-    opened(repo, coduck, note)
-    tab.goto(server.url(f"/r/{repo.name}/1"))
+    [name] = opened(repo, coduck, note)
+    tab.goto(rp.address(server, name))
     expect(tab.locator(cd("tab", tab="overview"))).to_have_class(ON)
 
     for _ in range(4):
@@ -369,9 +365,9 @@ def test_a_held_n_moves_through_the_changes(repo, coduck, note, server, tab):
 
 
 def test_a_held_tab_stays_inside_an_open_diagram(repo, coduck, note, server, tab):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION + "\n" + DIAGRAM))
+    name = rp.opened(coduck, repo.worktree, note, g.DESCRIPTION + "\n" + DIAGRAM)
     diagram = tab.locator(cd("diagram-dialog"))
-    tab.goto(server.url(f"/r/{repo.name}/1"))
+    tab.goto(rp.address(server, name))
     tab.locator(".desc-inner .cd-mermaid pre.mermaid > svg").click()
     expect(diagram).to_be_visible()
 

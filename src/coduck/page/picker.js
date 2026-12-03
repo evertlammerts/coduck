@@ -7,7 +7,7 @@ export { loadRuntimes, chosenFor, nothingFor, onLabel, runLabel, outputWords, op
 
 function loadRuntimes() {
   if (RUN.asking) return RUN.asking;
-  RUN.asking = getJson(`${apiUrl(S.repo, S.number)}/runtimes`)
+  RUN.asking = getJson(`${apiUrl(S.name)}/runtimes`)
     .then(
       (got) => {
         RUN.runtimes = got;

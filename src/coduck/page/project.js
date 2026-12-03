@@ -5,8 +5,8 @@
 // count, the pin and the pins from projects.js, the board from board.js and the comments on the brief from
 // comments.js. Offers mount, refresh, keys, key.
 import { esc, plural } from "./state.js";
-import { viewAt, rows, set, text, href, idOf, newest } from "./things.js";
-import { wrote, failed, IC, ISSUE_STATES, OPEN_STATES, pill, chip, head, facts, help, empty, problemBox, renderText, editText, keepPlace, readFailed, failedRead, readWorked, on } from "./ui.js";
+import { viewAt, rows, set, text, add, remove, href, idOf, newest } from "./things.js";
+import { wrote, failed, IC, ISSUE_STATES, OPEN_STATES, pill, chip, num, head, facts, help, empty, problemBox, renderText, editText, keepPlace, readFailed, failedRead, readWorked, on, pick, closesOwn } from "./ui.js";
 import { progressHtml, blockedHtml, pinButton, wirePins, pinsTold } from "./projects.js";
 import { readBoard, boardQuery, setBoard, wireBoard, boardHtml, boardKey, onlyBlocked } from "./board.js";
 import { commentsFor, wireComments, readMarks } from "./comments.js";
@@ -24,6 +24,8 @@ let name = "";
 let v = null;
 let pinned = false;
 let through = new Map();
+// The listing's entries of the reviews by name: how far an open review is, which the project's view does not say.
+let listed = new Map();
 let tab = "board";
 // The brief as the reader is writing it, or null while it is not being edited, and the options its editor is
 // opened with on each draw, which keep the text it opened over.
@@ -37,8 +39,8 @@ let counts = {};
 const said = (what) => wrote("project", name, what);
 
 async function load() {
-  const [found, issues, told, products, projects, said, marks] = await Promise.all([viewAt("project", name), rows("issue"), pinsTold(), rows("product"), rows("project"), talk.read(), readMarks()]);
-  return { found: found.view, version: found.version, issues, names: told.names, products, projects, said, marks };
+  const [found, issues, told, products, projects, said, marks, entries] = await Promise.all([viewAt("project", name), rows("issue"), pinsTold(), rows("product"), rows("project"), talk.read(), readMarks(), rows("review").catch(() => [])]);
+  return { found: found.view, version: found.version, issues, names: told.names, products, projects, said, marks, entries };
 }
 
 // The reviews the issues of the board name, each with those issues, as the project's view gives them. A refresh of
@@ -47,7 +49,8 @@ function take(data) {
   v = data.found;
   pinned = data.names.includes(name);
   const byName = new Map(data.issues.map((r) => [r.name, r]));
-  through = new Map((v.reviewsThrough || []).map((r) => [r.name, r.issues.map((n) => byName.get(n) || { name: n, missing: true })]));
+  through = new Map((v.reviewsThrough || []).map((r) => [r.name, { review: r, issues: r.issues.map((n) => byName.get(n) || { name: n, missing: true }) }]));
+  listed = new Map(data.entries.map((r) => [r.name, r]));
   const failure = talk.take(data.said, data.version);
   if (data.marks.marks) counts = data.marks.marks;
   setBoard({ project: v, issues: data.issues, products: data.products, projects: data.projects, marks: counts.issues || {} });
@@ -96,6 +99,22 @@ async function mount(el, params) {
       e.preventDefault();
       setTab("reviews");
     }),
+  );
+  on(
+    "add-review",
+    click((b) => {
+      if (closesOwn(b, "review")) return;
+      return pick.review(b, {
+        exclude: v.reviews.map((r) => r.name),
+        again: true,
+        caption: "Reviews of any product. It goes at the end of the project's reviews; the review itself does not change.",
+        onPick: (r) => add("project", name, "reviews", [r]).then(() => said(`reviews gains ${esc(r)}`), failed),
+      });
+    }),
+  );
+  on(
+    "review-remove",
+    click((b) => remove("project", name, "reviews", [b.dataset.name]).then(() => said(`reviews loses ${esc(b.dataset.name)}`), failed)),
   );
   on(
     "brief-edit",
@@ -188,7 +207,10 @@ function headHtml() {
   const kept = open ? `${plural(open, "issue")} on its board ${open === 1 ? "is" : "are"} still open, as written in ${open === 1 ? "its file" : "their files"}.` : "closing it changed none of its issues.";
   const notice = closed ? `<div class="project-closed" data-cd="closed-notice">${IC.project}<span><b>This project is closed.</b> It can still be read and changed, and opened again. Its state is its own: ${kept}</span><button type="button" class="btn sm" data-cd="project-reopen" data-do="project-reopen">Open again</button></div>` : "";
   const n = reviewCount();
-  const reviews = n ? `<a class="ck-mark project-link" data-cd="reviews-named" data-do="to-reviews" data-n="${n}" href="${esc(href("project", name, { tab: "reviews" }))}" title="${plural(named().length, "review")} named by the project, ${through.size} by its issues; no review is in this copy">${IC.review}${plural(n, "review")} named, none in this copy</a>` : "";
+  const here = [...named(), ...through.keys()].filter((r) => listed.has(r));
+  const live = here.filter((r) => listed.get(r).state === "open").length;
+  const words = here.length ? `${plural(live, "open review")} of ${n}` : `${plural(n, "review")} named, none in this copy`;
+  const reviews = n ? `<a class="ck-mark project-link" data-cd="reviews-named" data-do="to-reviews" data-n="${n}" href="${esc(href("project", name, { tab: "reviews" }))}" title="${plural(named().length, "review")} named by the project, ${through.size} by its issues">${IC.review}${words}</a>` : "";
   return `${problemBox(v)}${notice}${head("project", v, {
     state: pill.project(v.state, { menu: v.name }),
     side: `${pinButton(v.name, v.title, pinned, { label: true })}${stateButton}`,
@@ -239,15 +261,27 @@ function placeBrief() {
   }));
 }
 
+// A review the project's tab lists: here, its state, title, id and product, and what the row says it is named by; a
+// name that is no review in this copy, not here. tools stand at the right edge.
+function reviewRow(r, by, tools) {
+  const right = tools ? `<div class="ck-row-side">${tools}</div>` : "";
+  if (!r.here) return `<div class="ck-row project-rrow bad" data-cd="review-row" data-name="${esc(r.name)}" data-keep="review:${esc(r.name)}"><div class="ck-row-body"><div class="ck-row-meta">${chip.review(r.name)}<span>${NOT_HERE}</span>${by}</div></div>${right}</div>`;
+  const state = pill.review(r.state, listed.has(r.name) ? listed.get(r.name).status : null);
+  const title = `<a class="ck-row-t" href="${esc(href("review", r.name))}" title="${esc(r.title)}">${esc(r.title)}</a>${num(r.name)}`;
+  return `<div class="ck-row project-rrow${r.state === "open" ? "" : " closed"}" data-cd="review-row" data-name="${esc(r.name)}" data-keep="review:${esc(r.name)}"><div class="ck-row-state">${state}</div><div class="ck-row-body"><div class="ck-row-top ck-tl">${title}</div><div class="ck-row-meta">${chip.product(r.product)}${by}</div></div>${right}</div>`;
+}
+
 function reviewsHtml() {
-  const own = named();
-  const ownRows = own.map((n) => `<div class="ck-row board-stand bad project-stand">${chip.review(n)}<span>${NOT_HERE}</span></div>`).join("");
-  const byRows = [...through].map(([n, by]) => `<div class="ck-row board-stand bad project-stand">${chip.review(n)}<span class="project-by">named by</span>${by.map((r) => chip.issue(r, { max: 44 })).join("")}</div>`).join("");
-  const section = (which, title, n, note, rowsHtml, none) =>
-    `<section class="project-sec" data-cd="reviews-section" data-section="${which}" data-n="${n}"><h2 class="project-sec-h">${title}<span class="muted">${n}</span>${help(note, `About ${title.toLowerCase()}`)}</h2>${rowsHtml || empty(none)}</section>`;
+  const own = [...new Map(v.reviews.map((r) => [r.name, r])).values()];
+  const cross = (n) => `<button type="button" class="icon-btn project-rm" data-do="review-remove" data-cd="review-remove" data-name="${esc(n)}" title="Take it out of the reviews of ${esc(v.path)}; the review itself does not change">${IC.x}</button>`;
+  const ownRows = own.map((r) => reviewRow(r, "", cross(r.name))).join("");
+  const byRows = [...through].map(([, x]) => reviewRow(x.review, `<span class="project-by">named by</span>${x.issues.map((i) => chip.issue(i, { max: 44 })).join("")}`, "")).join("");
+  const add = `<span class="grow"></span><button type="button" class="btn sm" data-do="add-review" data-cd="add-review" title="Name a review of any product in the project's reviews, at the end">${IC.plus}Add review</button>`;
+  const section = (which, title, n, note, rowsHtml, none, tools) =>
+    `<section class="project-sec" data-cd="reviews-section" data-section="${which}" data-n="${n}"><h2 class="project-sec-h">${title}<span class="muted">${n}</span>${help(note, `About ${title.toLowerCase()}`)}${tools || ""}</h2>${rowsHtml || empty(none)}</section>`;
   return (
-    section("named", "Named by the project", own.length, `The <code>reviews</code> field of <code>${esc(v.path)}</code> names these, in this order. A name ${esc(NOT_HERE)}`, ownRows, "The project names no review itself.") +
-    section("through", "Through its issues", through.size, "Reviews that the issues on its board name, children included, each written in the file of the issue that names it.", byRows, "No issue on the board names a review.")
+    section("named", "Named by the project", own.length, `The <code>reviews</code> field of <code>${esc(v.path)}</code> names these, in this order. A review can be of any product, and shows its own; a name that is no review in this copy ${esc(NOT_HERE)}`, ownRows, "The project names no review itself.", add) +
+    section("through", "Through its issues", through.size, "Reviews that the issues on its board name, children included, each written in the file of the issue that names it, where it is taken out.", byRows, "No issue on the board names a review.")
   );
 }
 

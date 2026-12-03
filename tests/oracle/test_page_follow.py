@@ -6,6 +6,7 @@ import pytest
 from playwright.sync_api import expect, sync_playwright
 
 import gitfixtures as g
+import statefixtures as sf
 
 expect.set_options(timeout=10_000)
 
@@ -59,8 +60,13 @@ SELECTION = "(ta) => [ta.selectionStart, ta.selectionEnd]"
 
 
 @pytest.fixture
-def page(repo, coduck, note):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def name(repo, coduck, note) -> str:
+    """The name of the review of the demo repo's branch, opened before the page."""
+    return coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+
+
+@pytest.fixture
+def page(name):
     with sync_playwright() as p:
         browser = p.chromium.launch()
         try:
@@ -80,8 +86,8 @@ def rewritten(text: str, *changes: tuple[str, str]) -> str:
     return text
 
 
-def open_files(page, server, repo) -> None:
-    page.goto(server.url(f"/r/{repo.name}/1"))
+def open_files(page, server, name: str) -> None:
+    page.goto(server.url(f"/reviews/{name}"))
     page.locator("[data-cd=tab][data-tab=files]").click()
 
 
@@ -114,9 +120,9 @@ def places_asked(page) -> list[dict]:
     return asked
 
 
-def test_a_comment_being_written_follows_its_lines(repo, server, page):
+def test_a_comment_being_written_follows_its_lines(repo, server, name, page, isolated):
     first = g.head(repo.worktree)
-    open_files(page, server, repo)
+    open_files(page, server, name)
     page.locator("[data-cd=mode] [data-mode=direct]").click()
     doc = card(page, "doc.md")
     doc.locator(f'[data-cd=line][data-side=new][data-line="{TROUBLESHOOTING[0]}"]').click()
@@ -146,17 +152,17 @@ def test_a_comment_being_written_follows_its_lines(repo, server, page):
     expect(thread).to_have_attribute("data-line", "23")
     expect(thread).not_to_have_attribute("data-outdated", "true")
     assert thread.evaluate(ROW_ABOVE) == 23
-    review = g.read_review(repo.root, 1)
+    review = g.read_review(sf.state_path(isolated), name)
     tid = review.thread_with(TYPED)
     assert review.threads[tid][0]["anchor"] == {"path": "doc.md", "side": "new", "startLine": 22, "endLine": 23, "commit": second}
-    posted = server.thread(repo.name, 1, tid)
+    posted = server.thread(name, tid)
     assert (posted["outdated"], posted["position"]) == (False, {"startLine": 22, "endLine": 23})
 
 
-def test_a_comment_being_written_on_changed_lines_sits_where_a_thread_would(repo, server, page):
+def test_a_comment_being_written_on_changed_lines_sits_where_a_thread_would(repo, server, name, page):
     first = g.head(repo.worktree)
-    tid = server.new_thread(repo.name, 1, path="doc.md", side="new", lines=(16, 16), commit=first, body="Which worktree?")
-    open_files(page, server, repo)
+    tid = server.new_thread(name, path="doc.md", side="new", lines=(16, 16), commit=first, body="Which worktree?")
+    open_files(page, server, name)
     doc, notes = card(page, "doc.md"), card(page, "notes.txt")
     doc.locator('[data-cd=line][data-side=new][data-line="16"]').click()
     doc.locator("[data-cd=composer] textarea").fill("On the use.")
@@ -180,9 +186,9 @@ VIEWS = ["full file", "rendered", "split", "description"]
 
 
 @pytest.mark.parametrize("view", VIEWS)
-def test_a_comment_being_written_follows_in_every_view(repo, coduck, server, note, page, view):
-    first, version = g.head(repo.worktree), g.commit_of(repo.root, "refs/coduck/1")
-    page.goto(server.url(f"/r/{repo.name}/1"))
+def test_a_comment_being_written_follows_in_every_view(repo, coduck, server, note, name, page, isolated, view):
+    first, version = g.head(repo.worktree), g.commit_of(sf.state_path(isolated), g.review_ref(name))
+    page.goto(server.url(f"/reviews/{name}"))
     if view == "description":
         scope = page.locator(".desc-inner")
         line = g.line_number(g.DESCRIPTION, FOURTH)
@@ -212,7 +218,7 @@ def test_a_comment_being_written_follows_in_every_view(repo, coduck, server, not
     if view == "description":
         coduck.ok(repo.worktree, "describe", note(rewritten(g.DESCRIPTION, (f"# {g.TITLE}\n", f"# {g.TITLE}\n\nA first paragraph.\n"))))
         expect(scope).to_contain_text("A first paragraph.")
-        quoted = f"Line {line + 2} at {g.commit_of(repo.root, 'refs/coduck/1')[:7]}"
+        quoted = f"Line {line + 2} at {g.commit_of(sf.state_path(isolated), g.review_ref(name))[:7]}"
     else:
         g.commit_files(repo.worktree, {"doc.md": "A new first line.\n" + g.DOC_ON_BRANCH}, "Add a first line")
         expect(card(page, "doc.md")).to_contain_text("A new first line.")
@@ -229,12 +235,12 @@ def test_a_comment_being_written_follows_in_every_view(repo, coduck, server, not
 
 
 @pytest.mark.parametrize("view", ["diff", "rendered"])
-def test_a_draft_on_changed_lines_sits_at_its_place(repo, server, page, view):
+def test_a_draft_on_changed_lines_sits_at_its_place(repo, server, name, page, view):
     first = g.head(repo.worktree)
-    did = server.act_ok(repo.name, 1, "scratch", "thread", anchor=server.anchor("doc.md", "new", (16, 16), first), body="Which worktree?").json["id"]
+    did = server.act_ok(name, "scratch", "thread", anchor=server.anchor("doc.md", "new", (16, 16), first), body="Which worktree?").json["id"]
     g.commit_files(repo.worktree, {"doc.md": rewritten(g.DOC_ON_BRANCH, ABOVE, SPLIT)}, "Split a sentence")
-    assert [(d["position"], d["place"]) for d in server.drafts(repo.name, 1)] == [(None, {"startLine": 18, "endLine": 19})]
-    open_files(page, server, repo)
+    assert [(d["position"], d["place"]) for d in server.drafts(name)] == [(None, {"startLine": 18, "endLine": 19})]
+    open_files(page, server, name)
     doc = card(page, "doc.md")
     if view == "rendered":
         doc.locator("[data-cd=view][data-view=rendered]").click()
@@ -250,11 +256,11 @@ def test_a_draft_on_changed_lines_sits_at_its_place(repo, server, page, view):
         assert draft.evaluate(ROW_ABOVE) == 19
 
 
-def test_a_comment_being_written_asks_once_per_composer_and_head(repo, coduck, server, note, page):
+def test_a_comment_being_written_asks_once_per_composer_and_head(repo, coduck, server, note, name, page):
     head = g.head(repo.worktree)
-    tid = server.new_thread(repo.name, 1, path="notes.txt", side="new", lines=(1, 1), commit=head, body="Why alpha?")
+    tid = server.new_thread(name, path="notes.txt", side="new", lines=(1, 1), commit=head, body="Why alpha?")
     asked = places_asked(page)
-    page.goto(server.url(f"/r/{repo.name}/1"))
+    page.goto(server.url(f"/reviews/{name}"))
     desc = page.locator(".desc-inner")
     desc.locator("p", has_text=FOURTH).hover()
     desc.locator(".hovertool [data-act=block-comment]").click()
@@ -288,8 +294,8 @@ def test_a_comment_being_written_asks_once_per_composer_and_head(repo, coduck, s
 MARKED = """(card) => [...card.querySelectorAll("tr.ln.sel [data-cd=line][data-side=new]")].map((el) => Number(el.dataset.line))"""
 
 
-def test_a_shift_click_widens_a_comment_being_written_from_where_it_sits(repo, server, page):
-    open_files(page, server, repo)
+def test_a_shift_click_widens_a_comment_being_written_from_where_it_sits(repo, server, name, page):
+    open_files(page, server, name)
     doc = card(page, "doc.md")
     doc.locator('[data-cd=line][data-side=new][data-line="21"]').click()
     composer = doc.locator("[data-cd=composer]")
@@ -315,8 +321,8 @@ def test_a_shift_click_widens_a_comment_being_written_from_where_it_sits(repo, s
 
 
 @pytest.mark.parametrize("change", ["two commits", "a describe and a reply"])
-def test_a_comment_being_written_stays_through_two_quick_changes(repo, coduck, server, note, page, change):
-    page.goto(server.url(f"/r/{repo.name}/1"))
+def test_a_comment_being_written_stays_through_two_quick_changes(repo, coduck, server, note, name, page, change):
+    page.goto(server.url(f"/reviews/{name}"))
     if change == "two commits":
         page.locator("[data-cd=tab][data-tab=files]").click()
         scope = card(page, "doc.md")
@@ -358,24 +364,24 @@ def test_a_comment_being_written_stays_through_two_quick_changes(repo, coduck, s
     expect_kept(composer.locator("textarea"))
 
 
-def test_a_late_answer_for_an_older_read_changes_nothing(repo, server, page):
+def test_a_late_answer_for_an_older_read_changes_nothing(repo, server, name, page):
     head = g.head(repo.worktree)
-    server.act_ok(repo.name, 1, "scratch", "thread", anchor=server.anchor("notes.txt", "new", (2, 2), head), body="Saved on beta.")
-    open_files(page, server, repo)
+    server.act_ok(name, "scratch", "thread", anchor=server.anchor("notes.txt", "new", (2, 2), head), body="Saved on beta.")
+    open_files(page, server, name)
     notes = card(page, "notes.txt")
     notes.locator("[data-cd=draft] [data-act=draft-edit]").click()
     notes.locator("[data-cd=draft] textarea").fill("Changed on beta.")
     versions: list = []
     released: list = []
-    page.route(f"**/api/reviews/{repo.name}/1/version", lambda route: route.continue_() if released else versions.append(route))
+    page.route(f"**/api/reviews/{name}/version", lambda route: route.continue_() if released else versions.append(route))
     wait_for(page, lambda: versions)
     late: list = []
     # The first answer is read from the server at once and handed to the page only after a later read is shown.
     page.route(lambda url: urlsplit(url).path.endswith("/place"), lambda route: route.continue_() if late else late.append((route, route.fetch())))
 
     g.commit_files(repo.worktree, {"notes.txt": "zero\n" + g.NOTES_ON_BRANCH}, "Put a line above the notes")
-    for draft in server.drafts(repo.name, 1):
-        server.delete(f"/api/reviews/{repo.name}/1/drafts/{draft['id']}").expect_ok()
+    for draft in server.drafts(name):
+        server.delete(f"/api/reviews/{name}/drafts/{draft['id']}").expect_ok()
     released.append(True)
     for route in versions:
         route.continue_()
@@ -396,9 +402,9 @@ def test_a_late_answer_for_an_older_read_changes_nothing(repo, server, page):
     expect(kept.locator("textarea")).to_have_value("Changed on beta.")
 
 
-def test_a_comment_written_across_a_rebase_is_posted_on_the_head(repo, server, page):
+def test_a_comment_written_across_a_rebase_is_posted_on_the_head(repo, server, name, page, isolated):
     first = g.head(repo.worktree)
-    open_files(page, server, repo)
+    open_files(page, server, name)
     page.locator("[data-cd=mode] [data-mode=direct]").click()
     doc = card(page, "doc.md")
     doc.locator(f'[data-cd=line][data-side=new][data-line="{TROUBLESHOOTING[0]}"]').click()
@@ -415,13 +421,13 @@ def test_a_comment_written_across_a_rebase_is_posted_on_the_head(repo, server, p
     thread = doc.locator("[data-cd=thread]")
     expect(thread).to_contain_text("Written across a rebase.")
     expect(thread).not_to_have_attribute("data-outdated", "true")
-    review = g.read_review(repo.root, 1)
+    review = g.read_review(sf.state_path(isolated), name)
     anchor = review.threads[review.thread_with("Written across a rebase.")][0]["anchor"]
     assert anchor == {"path": "doc.md", "side": "new", "startLine": 21, "endLine": 22, "commit": rebased}
 
 
-def test_a_failed_place_request_holds_no_read_back(repo, server, page):
-    open_files(page, server, repo)
+def test_a_failed_place_request_holds_no_read_back(repo, server, name, page):
+    open_files(page, server, name)
     page.locator("[data-cd=mode] [data-mode=direct]").click()
     doc, notes = card(page, "doc.md"), card(page, "notes.txt")
     doc.locator('[data-cd=line][data-side=new][data-line="21"]').click()
@@ -448,12 +454,12 @@ def test_a_failed_place_request_holds_no_read_back(repo, server, page):
     expect(composer.locator("textarea")).to_have_value(TYPED)
 
 
-def test_a_shift_click_widens_only_a_comment_that_has_a_position(repo, server, page):
+def test_a_shift_click_widens_only_a_comment_that_has_a_position(repo, server, name, page, isolated):
     g.commit_on_main(repo, {"five.txt": "one\ntwo\nthree\nfour\nfive\n"}, "Add five lines")
     g.merge_into_branch(repo.worktree, "main")
     g.commit_files(repo.worktree, {"five.txt": "one\nthree\nfive\n"}, "Drop two and four")
     base = g.merge_base(repo.root, "main", "feature")
-    open_files(page, server, repo)
+    open_files(page, server, name)
     page.locator("[data-cd=mode] [data-mode=direct]").click()
     five = card(page, "five.txt")
     five.locator('[data-cd=line][data-side=old][data-line="2"]').click()
@@ -471,5 +477,5 @@ def test_a_shift_click_widens_only_a_comment_that_has_a_position(repo, server, p
     expect(composer.locator("textarea")).to_have_value("On the old lines.")
     composer.locator("[data-cd=composer-submit]").click()
     expect(five.locator("[data-cd=thread]")).to_contain_text("On the old lines.")
-    review = g.read_review(repo.root, 1)
+    review = g.read_review(sf.state_path(isolated), name)
     assert review.threads[review.thread_with("On the old lines.")][0]["anchor"] == {"path": "five.txt", "side": "old", "startLine": 4, "endLine": 4, "commit": base}

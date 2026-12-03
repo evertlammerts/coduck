@@ -1,9 +1,9 @@
 # Working on CoDuck
 
 CoDuck is a local code review tool: the author of a branch, usually an agent, opens a review with the `coduck`
-command, and the reviewer reads and answers it in a web page served on localhost. Each review lives in the repo of
-its branch as the git ref `refs/coduck/<number>`. `README.md` is the user documentation; read it first for what
-CoDuck does and the words it uses.
+command, and the reviewer reads and answers it in a web page served on localhost. Each review lives in CoDuck's own
+git repository, the state repository, as the ref `refs/coduck/reviews/NAME`, and the clone of its branch holds
+nothing of it. `README.md` is the user documentation; read it first for what CoDuck does and the words it uses.
 
 ## Keep the documentation current
 
@@ -21,22 +21,35 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
 
 ## What must stay true
 
-- A review lives only in git, under its own numbered ref, and changes only by a new commit on that ref. In git,
-  the server writes nothing but review refs, commits on `main` of the state repository, commits on its comments
-  refs and, in the state repository's own configuration, the one key `remote.origin.url`: it never merges,
-  pushes, fetches or moves a branch of a repo it reviews. `coduck pull` writes the worktree it runs in and its
-  index, and marks the edits taken in the review; it commits nothing.
-- Every function of `review.py` that took a git directory and a review's number works on the review's place,
-  `review.Place`: the store, the git directory that holds the review's ref, and the clone, the git directory that
-  holds its branch. A read or write of the review ref, its commits, trees and blobs goes to the store; a read of the
-  branch, the base, a merge base, a head or the code goes to the clone. The name the server writes a review under,
-  and the reviewer's name the page shows, are read in the store; the limits of a run in the clone. An edit is made
-  in the store, and the server writes no object into a clone; the one write of a review into a clone's objects is
-  `coduck pull`'s, which writes the base blob of each edit it applies before git's three way merge. Until reviews
-  move, these still work on one git directory, the repo of the branch: opening a review and finding the open review
-  of a branch, the numbers and records of a repo, the listing and its version, `register`, `bundle`, `push` and the
-  steps of a migration. Today store and clone are both that repo (`review.place_of`), and `tests/test_seam.py` keeps
-  them apart, so that a call sent to the wrong one fails: rule 111.
+- A review lives only in the state repository, as the ref `refs/coduck/reviews/NAME`, and changes only by one new
+  commit on that ref, set by compare and swap through `review.swapped`, which reads the ref again and makes its
+  commit again on a clash. Nothing of a review is in a clone: no ref, no object, no file; the review names the
+  commits of its branch as text alone, in its trailers and anchors. In git, the server writes nothing but review
+  refs, commits on `main` of the state repository, commits on its comments refs and, in the state repository's own
+  configuration, the one key `remote.origin.url`: it never merges, pushes, fetches or moves a branch of a repo it
+  reviews. `coduck pull` writes the worktree it runs in and its index, and marks the edits taken in the review; it
+  commits nothing.
+- Every function of `review.py` works on the review's place, `review.Place`: the store, always the state
+  repository, the ref, and the clone, the git directory that holds the branch, which the review's record names by
+  its path. A read or write of the review ref, its commits, trees and blobs goes to the store; a read of the branch,
+  the base, a merge base, a head or the code goes to the clone. An edit is made in the store, and the server writes
+  no object into a clone; the one write of a review into a clone's objects is `coduck pull`'s, which writes the base
+  blob of each edit it applies before git's three way merge. `tests/test_seam.py` keeps store and clone apart, so
+  that a call sent to the wrong one fails: rule 111.
+- The clone is a path in the record, `clone`, and may be missing: where git reads no repository there,
+  `Place.clone` is None and the review reads as one whose branch is gone, an open one with no span and a finished
+  one with the span it recorded, unchecked. What needs code refuses with the words of `review.code_of`, which say to
+  run `coduck register`; what needs none works. `register` records the clone it runs in and refuses nothing about
+  it: which clone a user points a review at is the user's (rule 120).
+- An open takes its id under the `fcntl` lock `reviews.lock` in the state folder: the next id among the names of
+  digits alone, and the ref created in a transaction on the condition that it does not exist, so two opens at once
+  take two ids. The holders that `-i` and `-c` name gain the review in the same transaction, by one commit on `main`
+  made with `state.applied` and `state.committed`. A name never changes; ids with letters, of migrated reviews, never
+  count toward the next one (rules 114 and 115).
+- A review is named in full, by its id or by its words, through `issues.lookup` on the review refs whose names
+  follow the rule, read or not; `REPO/N` names nothing, in words that say how a review is named. Without `-r`, a
+  command takes the open review of the current branch in the clone it runs in, so two clones of one repository each
+  have their own (rule 116).
 - Products, projects and issues live only in the state repository, the bare git repository `state.git` in the state
   folder, as Markdown files on its branch `main`. CoDuck reads them from the commit `main` points at, never from a
   worktree, and changes them only by a new commit on `main`, on the condition of the branch's old value, made again
@@ -64,10 +77,12 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   whole, by every read, every write and `wait` at each poll, and left out of the summary; nothing repairs it.
 - Git is the only record and the only signal. The server keeps no database, log, queue or change feed; the page
   and `coduck wait` read the review refs, the `wait` of issues and projects reads the comments refs, and the page
-  reads `main` of the state repository, its comments refs, the bytes of the pins file and the server's digest of the
-  remote to know when a page of products, projects and issues must read again. The only state the server keeps
-  outside git is the reviewer's drafts, the reviewer's pins, the list of registered repos, the key that guards runs,
-  and the folders of runs while they go, under `~/.local/state/coduck/` (`XDG_STATE_HOME` moves it). A run lives in
+  reads `main` of the state repository, its review refs, its comments refs, the bytes of the pins file and the
+  server's digest of the remote to know when a page must read again. The only state the server keeps outside git is
+  the reviewer's drafts, keyed by a review's opening commit, the reviewer's pins, the key that guards runs, and the
+  folders of runs while they go, under `~/.local/state/coduck/` (`XDG_STATE_HOME` moves it), beside `reviews.lock`,
+  which holds nothing, and `repos`, the list of registered repos of the versions before 1.0.0, which nothing writes
+  and only the migration reads. A run lives in
   the server's memory: nothing of it is written to git, its folder is removed when it ends, and what the server
   remembers of finished runs (the last twenty, for the page to read) is gone when the server stops. So is the
   outcome of the last push to the remote, which a new server learns again with its first push. The browser
@@ -89,10 +104,11 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   change is compared with what the changes before it made. A change without `over`, as every command makes, is made
   over whatever is there.
 - The server holds the catalog of the state repository, with the stamps of its history, for the last commit of
-  `main` it read (`issues.current()`, under a lock). It is a cache of a pure function of that commit, not state: it
-  is keyed by the state folder and the commit, and the first read after a commit on `main`, by anyone, builds it
-  anew. What is derived from it when first asked for, as its problems and who names whom, is part of it, and nothing
-  else writes into it. Hang nothing on it that the commit does not decide.
+  `main` it read (`issues.current()`, under a lock), with the reviews it knows: their names, summaries and the refs it
+  cannot read. It is a cache of a pure function of that commit and of the review refs, not state: it is keyed by the
+  state folder, the commit and the digest of the review refs, and the first read after a commit on `main` or a write
+  to a review, by anyone, builds it anew. What is derived from it when first asked for, as its problems and who names
+  whom, is part of it, and nothing else writes into it. Hang nothing on it that those do not decide.
 - A thread's log only grows, and no write is lost: every write is a ref update on the condition of the ref's old
   value, tried again on a clash.
 - The server listens on 127.0.0.1 only. It runs code from a review in one case alone: a run that a person asked
@@ -102,24 +118,24 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   block can run on, the server asks `uv` which Pythons are installed, offline, and systemd whether it can make a
   scope: neither runs anything of a review. Reading a review runs none of its code and fetches nothing, and
   neither does any command. Besides a run, CoDuck reaches the network only through git: when the server pushes the
-  state repository to its remote, and when `coduck remote URL` or the server tests a new remote. `coduck push`
-  pushes review refs to an archive, the server pushes the state repository, and setting a remote pushes it once as
-  its test; nothing else pushes.
+  state repository to its remote, and when `coduck remote URL` or the server tests a new remote. The server pushes
+  the state repository, and setting a remote pushes it once as its test; nothing else pushes.
 - The state repository's remote is an ordinary git remote: the key `remote.origin.url` of its own configuration,
   which `coduck remote` and the routes of the remote write and take away, changing no other key. CoDuck reads no
   other setting of the remote and owns no credentials: what git's configuration and environment hold, credentials,
   push addresses and rewrites of addresses among them, is the user's, used as it is, and git's words are shown as
   git gave them. A URL is checked for two things alone: one line without white space or control characters, and not
-  the origin of a product, by host and path without regard to case (`remote.one_repository`). Setting a remote first
+  the origin of a product, by host and path without regard to case (`issues.one_repository`). Setting a remote first
   pushes what there is to the URL within `TEST` seconds, or runs `git ls-remote` while the state repository holds
   nothing to push, and writes the key only when that went through; otherwise it is refused with git's words and
   nothing changes.
 - Besides that test, only the server pushes, from the pusher in `src/coduck/remote.py`: `git push origin` with
-  `main` and each comments ref named as `SHA:REF`, never forcing, deleting or sending tags, once when it starts and
-  within `SOON` seconds of a change by anyone, all that changed in one push, one push at a time; a test of a new
-  setting runs beside it, and two settings at once run two tests, which harm nothing since none forces. Nothing ever
-  fetches from the remote. A failed push is said, with git's words, and no push is tried again for its own sake: the
-  next change, Try again, a new setting or a start pushes, and takes along what an earlier push did not bring. The
+  `main`, each comments ref and each review ref named as `SHA:REF`, never forcing, deleting or sending tags, once
+  when it starts and within `SOON` seconds of a change by anyone, all that changed in one push, one push at a time;
+  a test of a new setting runs beside it, and two settings at once run two tests, which harm nothing since none
+  forces. Nothing ever fetches from the remote. A failed push is said, with git's words, and no push is tried again
+  for its own sake: the next change, Try again, a new setting or a start pushes, and takes along what an earlier
+  push did not bring. The
   pusher reads the configuration and decides to push under its lock, so that no push starts for a remote taken away
   meanwhile. A push is stopped with its process group after `TIMEOUT`, when the server ends and when the server sets
   the remote anew, and a test of a new setting after `TEST` and when the server ends; nothing of their groups is
@@ -136,8 +152,18 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   files in `src/coduck/page/vendor/` are copied unchanged from their projects, each library with its licence
   beside it, which `pyproject.toml` names so that the package carries them.
 - CoDuck's settings are the git configuration keys `coduck.webuser`, `coduck.cliuser`, `coduck.runseconds`
-  and `coduck.runmemory`. It has no environment variables of its own. The remote of the state repository is git's
-  own key `remote.origin.url`, in the state repository's own configuration alone.
+  and `coduck.runmemory`, with git's `user.name` for the reviewer's name where `coduck.webuser` is not set. They are
+  read in one place, `common.settings`: the git configuration of the state repository, with git's own layers (its
+  own configuration, the user's, the machine's, and git's environment over all of them), never the configuration of
+  a clone or of the folder a command runs in, by the server, the commands and the runs alike. It has no environment
+  variables of its own. The remote of the state repository is git's own key `remote.origin.url`, in the state
+  repository's own configuration alone.
+- Addresses are compared in one place: `issues.origin_key` reads an address of a host as its host and path, without
+  regard to case and without the scheme, a user, a password, a port, the slashes at either end and a closing `.git`,
+  and a local path as the repository it resolves to, and `issues.one_repository` compares two. Finding a review's
+  product from its clone's remotes (`issues.products_for`) and refusing a remote that is a product's origin both
+  call it, so the two can never disagree. An origin or a URL that CoDuck copies into a review's record is stored
+  without its credentials (`issues.without_secrets`), since the record is pushed.
 - Every write records its side: the `role` of each event, the `Role` trailer of each review ref commit and the
   `Role` trailer of each commit on `main` of the state repository, `reviewer` for the server and for a message that
   a command posts for the reviewer with `-w`, and `agent` for every other write of a command; a migration, and the
@@ -147,62 +173,84 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   Whatever tells the two sides apart reads that side and compares no name with a setting. The one reading by name
   is of a write from before sides were recorded: it is the reviewer's when its author is among the `reviewers` that
   the review's migration pinned.
-- A review's stored form has a format, the `format` of `review.json`. Any change to what a valid stored review is
-  makes a new format, with a step in `src/coduck/migrations.py` and the schemas of the new format under
-  `src/coduck/schema/<format>/`. Readers know the current format only and hold no fallback for an older one;
-  `coduck migrate` brings older reviews to it.
+- A review's stored form has a format, the `format` of `review.json`, 8 today. Any change to what a valid stored
+  review is makes a new format, with a step in `src/coduck/migrations.py` and the schemas of the new format under
+  `src/coduck/schema/<format>/`. Readers know the current format only and hold no fallback for an older one: a review
+  ref of the state repository in another format is no review this version reads, and is refused with its reason,
+  listed with its refusal and named by `coduck problems`, while every other review reads as ever.
+- Formats 1 to 7 were kept in the clone of each review's branch, as `refs/coduck/N`. `coduck migrate` brings them
+  into the state repository in this order, and in no other: it brings each clone's reviews to format 7 in place;
+  plans, by reading alone, every refusal before anything is written; builds the objects; writes the state
+  repository in one `git.transaction`, every review ref and the chain on `main` of its projects and issues, made
+  again when `main` or a review ref moved meanwhile; checks what it wrote, and touches no clone when anything does
+  not hold; and last deletes the clones' refs, one transaction per clone, each delete on the condition that the ref
+  still holds the commit it copied. Run again, it does what is left. It never pushes, and never fetches from a
+  remote: its one fetch takes objects from a clone's path, stores no ref and turns pruning off (rule 123). Only the
+  epic files that a review's branch adds, against its merge base, become issues.
 - Through format 5 CoDuck was named redline: a review was the ref `refs/redline/<number>`, its commits named the
   version in the trailer `Redline`, and the state folder was `~/.local/state/redline/`. A review still under that
-  ref is in an older format and is refused like one; only a migration reads it, and moves it, and a backup
-  copies it as it is. The old name stands
-  in `review.py` (the former ref and state folder), in the help of `migrate` in `cli.py`, in
-  `tests/gitfixtures.py`, in the schemas of formats 1 to 5, and where `README.md`, the skill and
-  `deploy/install.md` tell how to move. A test names those files and
+  ref is in an older format; only a migration reads it, and moves it. The old name stands in `migrations.py` (the
+  former ref and state folder), in the help of `migrate` in `cli.py`, in `tests/gitfixtures.py`, in the schemas of
+  formats 1 to 5, and where `README.md` and `deploy/install.md` tell how to move. A test names those files and
   counts the lines in the code.
 
 ## Layout
 
 - `src/coduck/git.py`: the only module that runs git.
-- `src/coduck/common.py`: what every module shares: the refusals, the screen names and the writer with its side,
-  the state folder, times, the version of the package, the tries of a compare and swap and the trailers of a
-  commit's message. It imports `git` alone, and the other modules take these names from it, never from `review.py`,
-  so that `review.py` can import `state` without a circle: a module imports only those before it in the order
+- `src/coduck/common.py`: what every module shares: the refusals, the state folder and the path of the state
+  repository in it, the settings, read there alone (`settings`), the screen names and the writer with its side,
+  times, the version of the package, the tries of a compare and swap and the trailers of a commit's message. It
+  imports `git` alone, and the other modules take these names from it, never from `review.py`, so that `review.py`
+  can import `state` without a circle: a module imports only those before it in the order
   `git`, `common`, `tasks`, `state`, `pins`, `issues`, `review`, `comments`, `remote`, `migrations`, `runs`,
   `server`, `cli`.
-- `src/coduck/review.py`: the place of a review, review refs, events, numbering, anchors and how they move, edits,
-  notes, drafts, the listing, the state of a review and what is new for the reviewer, bundle and push.
-- `src/coduck/migrations.py`: one step per format, and what `coduck migrate` runs.
+- `src/coduck/review.py`: a review in the state repository: its place, its ref, finding it by a name, an id or
+  words (`found`), as the open review of a branch in a clone (`here`) or as one whose clone moved (`moved`);
+  opening one under the lock, with its product found from the clone's remotes (`product_found`); its product, its
+  labels and its clone (`change_product`, `change_labels`, `register`); events, anchors in their three forms and
+  how they move, threads in the order they were opened (`opened_threads`), edits, notes, drafts, the listing and its
+  version, the state of a review and what is new for the reviewer, and the views the command and the server show.
+- `src/coduck/migrations.py`: the steps of formats 1 to 7, which run in a clone, the step to format 8 (`to_8`), and
+  `coduck migrate`: the clones of the list of registered repos of before 1.0.0, the map file, the plan, the reader of
+  epic and task files, the build and the one transaction in the state repository, its checks, and taking the
+  reviews out of the clones; and the names of before, the ref and state folder of formats 1 to 5 and that list.
 - `src/coduck/schema/<format>/`: the JSON Schemas of `review.json`, of one event of a thread's log, of an
-  edit's record and, from format 3, of a note, for each format. CoDuck itself validates nothing with them; the
-  tests do. This folder holds the formats of a review and nothing else.
+  edit's record and, from format 3, of a note, for each format, 8 the current one. CoDuck itself validates nothing
+  with them; the tests do. This folder holds the formats of a review and nothing else.
 - `src/coduck/stored/<what>/<format>/`: the JSON Schemas of what CoDuck stores besides reviews, as
   `stored/pins/1/pins.schema.json` for the pins file, and `stored/comments/1/`, with `comments.schema.json` and
   `event.schema.json`, for the `comments.json` of a comments ref and one event of a thread's log there. The package
   ships them as it ships the review formats, and again only the tests validate with them.
 - `src/coduck/tasks.py`: the header of a Markdown file, read and written, what is wrong with one, and why a file's
   bytes are no text, which the files of the state repository are read and written with.
-- `src/coduck/state.py`: the state repository: where it is, making it, its format, reading the commit on `main`,
-  writing one commit by compare and swap, and the history of each file. `write_many` makes many changes into one
-  commit, each in its order on what the ones before it made, by the same compare and swap, and `write` is a batch of
-  one. A batch changes files that `main` holds and no other: creating a thing is a write of its own.
+- `src/coduck/state.py`: the state repository: where it is, making it, its format, reading the commit on `main`
+  with the tips and records of the review refs (`Snapshot.reviews`, `Snapshot.records`), writing one commit by
+  compare and swap, and the history of each file. `write_many` makes many changes into one commit, each in its order
+  on what the ones before it made, by the same compare and swap, and `write` is a batch of one; `applied` and
+  `committed` build such a commit without setting `main`, for a transaction that sets it with other refs, as an
+  open does. A batch changes files that `main` holds and no other: creating a thing is a write of its own.
 - `src/coduck/issues.py`: products, projects and issues: names, ids and words, titles and texts, the fields of each
-  kind, references, the board, what blocks an issue, the problems, the views the command and the server show, and
-  every change, each made by a maker (`set_value_change`, `add_items_change` and the like) that the command, the
-  single routes and `POST /api/changes` all run, with the catalog a change reads, which a batch keeps up to date
-  between its changes by reading again only the files written (`change_catalog`); also what only the page asks
+  kind, references, `reviews` among them, the board, what blocks an issue, the problems, the views the command and
+  the server show, and every change, each made by a maker (`set_value_change`, `add_items_change` and the like) that
+  the command, the single routes and `POST /api/changes` all run, with the catalog a change reads, which a batch
+  keeps up to date between its changes by reading again only the files written (`change_catalog`). The catalog
+  knows the reviews too: their records read, the refs that are no review this version reads, who names each review
+  and the projects it belongs to, and `lookup` names a review as it names a thing. It holds the one comparison of
+  addresses (`origin_key`, `one_repository`, `products_for`), `REVIEW_FORMAT`, and the reading of a review's record
+  that the catalog and `review.py` share, since `issues.py` comes before `review.py`; also what only the page asks
   for: the search, the feed, the watch, the loops, and the memo of the catalog (`current()`).
 - `src/coduck/comments.py`: the comments on issues and projects: their refs in the state repository, reading one and
   the refusal of one this version cannot read, the view the command and the server show, the actions and the one
   commit each writes, the summary that the page's rows count from, and what the `wait` of issues and projects reads.
 - `src/coduck/remote.py`: the remote of the state repository: its URL, checked, tested, set and taken away, and the
-  pusher, the server's thread that pushes `main` and the comments refs there, with Try again, the view the page reads
-  and the digest of the watch.
+  pusher, the server's thread that pushes `main`, the comments refs and the review refs there, with Try again, the
+  view the page reads and the digest of the watch.
 - `src/coduck/pins.py`: the reviewer's pins, the file `pins.json` in the state folder, read, written under its
   lock, pinned and unpinned.
 - `src/coduck/cli.py`: the command, also run as `python -m coduck`.
 - `src/coduck/server.py`: the HTTP server and its routes.
-- `src/coduck/runs.py`: what a block can run on, the key, the limits, the folders of runs, and the runs
-  themselves: SQL through DuckDB's command line program, Python through the driver.
+- `src/coduck/runs.py`: what a block can run on, the key, the limits, read from the settings, the folders of runs,
+  and the runs themselves: SQL through DuckDB's command line program, Python through the driver.
 - `src/coduck/driver.py`: the program that runs a Python script's parts inside the interpreter of the run. It
   uses the standard library alone, is started as a file and is never imported by CoDuck.
 - `src/coduck/page/`: the page, plain JavaScript modules that the browser loads as they are, with no build step.
@@ -213,34 +261,41 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   and in `favicon.svg` for the browser's tab, white on a dark tile.
   - Every address is a load of the page of its own: `app.js` asks `router.js` which view the address shows, draws
     the top bar and starts that one view, and nothing goes from one view to another without a load. The top bar is
-    `header#appbar.appbar` in `index.html`, outside `#app`, and `shell.js` draws it on every page. The review list
-    and a review draw `#app` as they always did, and a review keeps its own bar, `.topbar` in `#chrome`, as a
-    second row under the top bar; every other view draws into `main#ck-main` inside `#app`.
+    `header#appbar.appbar` in `index.html`, outside `#app`, and `shell.js` draws it on every page. The Reviews list
+    and a review draw `#app`. A review keeps its own first line, `.topbar` in `#chrome`, under the top bar, and
+    `#chrome` holds that line alone: the facts and the tabs scroll with the body, in `#rv-top` at the top of `#ov`
+    on Overview and of `#col` on Files changed. Every other view draws into `main#ck-main` inside `#app`.
   - `core.js` holds logic without page state (diff rows, highlighting, Markdown and its links, headers and
     checkboxes, aligned scrolling, copies of drawn diagrams, the reviewer's waiting changes laid over the files of
     the head) and offers it as one object, `CoDuck`, also `window.CoDuck`. `blocks.js` holds runnable blocks and the
     `output v1` block, DuckDB's drawn table read into cells and the comparison of outputs, reached through `CoDuck`.
-  - The page itself: `state.js` (the state, icons, small helpers, requests, the toast), `list.js` (the review list,
-    the reviews of the feed, the count of what is new on the feed button, and the keys of the list), `review.js`
-    (reading and writing a review, the review bar and header, the Overview and notes, the dialogs, the redraw that
-    keeps the reader's place), `files.js` (Files changed: cards, tree, diff, folds, rendered and split views,
-    diagrams), `threads.js` (threads, composers, drafts, Post all, and the pieces that `comments.js` draws with too:
+  - The page itself: `state.js` (the state, icons, small helpers, requests, the toast, and the addresses of a
+    review by its name, `reviewUrl`, `apiUrl`, `threadUrl` and `blobUrl`), `list.js` (the Reviews list, on the list
+    pattern of `listbar.js` with Product, Project and Labels and the groups by a review's first project, the reviews
+    of the feed, the count of what is new on the feed button, and the keys of the list), `review.js` (reading and
+    writing a review, its first line, its facts with the product, the labels and the name, the line of a missing
+    clone, Part of, the Overview and notes, the dialogs, the redraw that keeps the reader's place), `files.js` (Files
+    changed: cards, tree, diff, folds, rendered and split views, diagrams, and Comment on the file), `threads.js`
+    (threads, those on a file as a whole among them, composers, drafts, Post all, and the pieces that `comments.js`
+    draws with too:
     the shell of a message and its time, the line of a resolve or a reopen, the lines an outdated thread was written
     on and the numbers of a thread's messages), `edits.js` (edits, what waits on a file
     and the editor of a whole text), `runs.js` and `picker.js` (running blocks: the runs; what a block runs on and its
     dialogs), `actions.js` (what each control does), `app.js` (the events, moving through the review, the
     poll, the start, and which view an address starts).
   - The top bar and the pages of products, projects and issues: `things.js` (the requests to the routes of the
-    state repository, their answers kept until `main`, the comments or the pins move, the writes, `changes`, many
-    changes as one commit, the watch that polls `/api/state/watch`, the reads and writes of the remote, which follow
-    the watch's `remote` alone and make no view read again, `drawn`, which resolves once every view has
-    drawn what the page read after the last write, and the addresses of things), `router.js` (the table of
-    addresses, and a name given by its id or its words turned into the full name, or the notice that none or several
-    fit), `shell.js` (the top bar,
+    state repository, their answers kept until `main`, the reviews, the comments or the pins move, the writes,
+    `changes`, many changes as one commit, the watch that polls `/api/state/watch`, the reads and writes of the
+    remote, which follow the watch's `remote` alone and make no view read again, `drawn`, which resolves once every
+    view has drawn what the page read after the last write, and the addresses of things; a review is a kind there,
+    whose rows are the listing and whose product and labels are written as a thing's fields are), `router.js` (the
+    table of addresses, `/reviews/NAME` and its threads and files among them, and a name given by its id or its
+    words turned into the full name, or the notice that none or several fit), `shell.js` (the top bar,
     the feed, the settings menu with the row of the remote, the notice under the bar and the remote's dialog, the
     search, the keyboard shortcuts dialog with `?`, the keys of the page shown, and
     Escape, which closes the shell's own popovers first), `ui.js` (every piece the views share, as pills, chips,
-    heads, rows, the problem box and the labels editor, and every shared behaviour: menus, finders and pickers,
+    heads, rows, the problem box and the labels editor, the pill of a review's state, and every shared behaviour:
+    menus, finders and pickers, the picker of reviews among them,
     dialogs, toasts, the editors of a title and of a text, `keepPlace`, which keeps the reader's place through a
     redraw, the `data-do` dispatcher, `commit`, the one writer of many changes as one commit with its message and
     its Undo, and `inTurn`, the one turn such writes share, which ends when the page has drawn the write),
@@ -252,8 +307,9 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
     comments on an issue or a project wherever a view shows that thing, on the page of an issue, on the tab Brief of a
     project and in the preview of the inbox: the section of the comments, the threads and composers under the blocks
     of the text, the fold of a long text, the thread an address names, the words not sent, and the marks of open and
-    waiting threads on rows and cards), and one module per view: `issues.js`, `issue.js`, `inbox.js`, `projects.js`
-    (with the pins), `project.js`, `products.js` (the list and one product) and `problems.js`.
+    waiting threads on rows and cards), and one module per view: `issues.js`, `issue.js` (with its Reviews),
+    `inbox.js`, `projects.js` (with the pins), `project.js` (with its tab Reviews), `products.js` (the list and one
+    product) and `problems.js`.
   - A view offers `mount(root, params)`, `refresh(change)` and `keys`, the literal table of its keys for the
     shortcuts dialog, and may offer `key(event)`, which gets the keys no field, menu or dialog took. `app.js`
     mounts the one view of the address and calls its `refresh` after every change the watch hears of, by anyone,
@@ -262,9 +318,12 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
     reloads. A read that fails once the view has drawn leaves it as it is, with one toast for a run of failures
     (`failedRead` in `ui.js`). Every request of `things.js` fails after 20 seconds without an answer.
   - Controls of the review page carry `data-act`, which `app.js` dispatches to `ACT` in `actions.js` from its
-    listeners on the document. Controls of the other pages carry `data-do`, which `ui.js` dispatches through
-    `on(name, fn)` from the listener that `listen(root)` puts on the view's root, and the top bar's are handled by
-    `shell.js` on the bar itself. The two stand side by side, and neither handles the other's controls. A `data-do`
+    listeners on the document, but for those of its facts and Part of (the product's Change, the labels, the copy of
+    the name, the help marks, Add to an issue, Add to a project and the crosses), which carry `data-do` and write
+    through `things.js`, from the listener that `listen(#app)` puts there. Controls of the other pages carry
+    `data-do`, which `ui.js` dispatches through `on(name, fn)` from the listener that `listen(root)` puts on the
+    view's root, and the top bar's are handled by `shell.js` on the bar itself. The two stand side by side, and
+    neither handles the other's controls. A `data-do`
     control whose handler gives a promise ignores another click or Enter until it ends, and a control is known
     across a redraw by `controlOf`: its tag and its `data-` attributes but the count it shows.
   - Keys: the shell stops no key event and changes nothing of the keys of a review or of the review list, which act
@@ -291,8 +350,11 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
 - `tests/oracle/`: the tests that state the behavior CoDuck must have, one file per group of rules. `tests/`:
   tests of the implementation. `tests/gitfixtures.py` builds the temporary repos. `tests/statecases.py` is the table
   of names, words, titles, headers as read, header writes, lookups, boards and the broken set;
-  `tests/statefixtures.py` builds state repositories. `tests/migrationcases.py` holds the forms of epic and task
-  files, data that no test reads yet, kept for the migration that will make issues of them. `tests/pagefixtures.py`
+  `tests/statefixtures.py` builds state repositories. `tests/reviewcases.py` is the table of the names of reviews:
+  the names titles give, the letters of migrated ids, lookups, the next id and records of format 7 with the records
+  of format 8 that `to_8` makes of them. `tests/migrationcases.py` holds the forms of epic and task files, links,
+  map files and the remotes that fit a product's origin, which the tests of the migration read, and
+  `tests/filecases.py` the cases of a thread on a file as a whole following its path. `tests/pagefixtures.py`
   holds what the tests of the pages of products, projects and issues share: a Chromium of each test's own and a tab
   that fails the test on any error the page raises, the example state, the state of 500 issues, and the helpers
   that find the `data-cd` hooks. `tests/listcases.py` is the table of the list bar on Issues, and
@@ -329,15 +391,20 @@ thing run when the machine has it and are skipped with a reason otherwise: DuckD
 `~/.duckdb/cli/` in the real home, and for a run specification what `uv` holds in its cache. No test fetches or
 builds anything, and after every test nothing of a run may be left: no process, no scope, no folder.
 
-After every test, every review ref the test left in a repo must be valid in the schemas of its format, and every
-comments ref in the schemas of comments, under `src/coduck/stored/comments/`. A test that writes an invalid review
-or comments ref on purpose opts out by name, in `INVALID_ON_PURPOSE` in `tests/conftest.py`.
+After every test, every review ref the test left in a repo must be valid in the schemas of its format, those of the
+state repository and those an older version left in a clone alike, every comments ref in the schemas of comments,
+under `src/coduck/stored/comments/`, and nothing may be kept where it does not belong: no review of format 8 in a
+clone, and no ref under `refs/coduck/` of the state repository that is no review and no comments ref. A test that
+writes an invalid review or comments ref on purpose opts out by name, in `INVALID_ON_PURPOSE` in
+`tests/conftest.py`.
 
 The tests run in a home and a state folder of their own. When you try CoDuck by hand, do the same: set
 `XDG_STATE_HOME` to a scratch folder, work in a scratch repo, and run the checkout's own command there by its full
 path, `<checkout>/.venv/bin/coduck`, which `uv sync` makes; start the server with its `serve -p 0`. A bare
 `coduck` is the installed release, not this checkout, and so is a server that runs as the service. Without the
-scratch state folder, a command registers its repo with that server's list.
+scratch state folder, a command writes into the real state repository: an open makes a review there, which the
+server pushes to its remote. Run `coduck migrate` by hand from a folder inside no git repository, or it brings the
+reviews of the repo it runs in along.
 
 ## Rules on text and form
 
@@ -349,8 +416,9 @@ Tests enforce these, except where a line says otherwise.
   libraries. In `deploy/`, another tool's long option may stand in a command line inside a fenced block, or in a
   line of a shell file that is no comment, when the paragraph just above the block, or the comment just above the
   line, holds the words "long option" and says why. Build such a string in a test as `"-" * 3`.
-- **`README.md` and this file** are read by no test: hold them to the same rule by hand. Write Markdown lists where
-  a table would need a row of hyphens, and describe a header's lines of three hyphens in words.
+- **`README.md` and this file** are checked for double hyphens by no test: hold them to the same rule by hand.
+  Write Markdown lists where a table would need a row of hyphens, and describe a header's lines of three hyphens in
+  words.
 - **The command has no long options.** Options are single letters or plain words, and help is `-h` only.
 - **The page's test hooks** are `data-cd` attributes. Keep them when you change the page, and give a new control
   one.
@@ -372,7 +440,10 @@ Tests enforce these, except where a line says otherwise.
   recorded and from the word that names each commit's action in its message, so the names of the actions are part
   of the behavior: `NO_WRITE`, `NO_NEWS` and `NO_ACTIVITY` in `review.py` list those words, and a new action
   goes into them on purpose. A run specification (`spec`) is in the last three: it changes no state, is news for no
-  one and does not move the review's last activity. A message the reviewer posted through a session answers the author's messages and is no look at the
+  one and does not move the review's last activity. The facts of a review, `FACTS`, a change of its product, of its
+  labels and of its clone (`register`), are in the first two, and `register` in the third too: they change no
+  state, are news for no one, end no approval and no mark of the ready signal, and are no look of the reviewer's. A
+  message the reviewer posted through a session answers the author's messages and is no look at the
   review: what else is new for the reviewer counts from their last write of their own.
 - A review has no turn. Its state (needs input, approved, ready) says how far it is, and three things end an
   approval: another head of the branch than the one the approval recorded, a description or base other than the
@@ -384,14 +455,21 @@ Tests enforce these, except where a line says otherwise.
 - A thread follows its lines by git's plain line diff from the commit it was written on to the head. There is no
   matching by likeness, no diff that ignores white space and no rename detection, on purpose. An outdated thread
   sits where that same diff put its lines, its `place`, while its `position` stays empty: what needs exact lines,
-  a suggestion for one, reads `position` only.
+  a suggestion for one, reads `position` only. A thread on a file as a whole follows its path and no lines: its
+  `position` is `{}` while it is current and null when it is outdated, its `place` is always null, and no
+  suggestion applies to it (rule 122).
+- Threads are given in the order they were opened, by the commit that added each one's log (`review.opened_threads`,
+  one `git log` of the review ref), those that one commit adds, as a Post all does, in the order of their ids, which
+  are random. `show` and the page read that order and keep it; never sort threads by their ids or their times.
 - Reviews written by older versions are migrated, not read differently. What an older version wrote and the
   current format still allows stays as it is: the states `merged` and `closed`, events without a `role`, edits
-  without a `change` field, drafts without a time. A migration adds a commit; it rewrites nothing in a thread's log
-  or in the ref's history. The step to format 3 turned the note of a done review into a note. The step to format
-  6 moved the refs: the commit of each review, then one transaction for all the reviews of a repo that creates
-  each ref under the new name and deletes the old one. A commit written before it keeps its `Redline` trailer, which
-  nothing reads: no version trailer is read back.
+  without a `change` field, drafts without a time, the event `project`. A migration adds a commit; it rewrites
+  nothing in a thread's log or in the ref's history, and the move into the state repository copies the chain whole,
+  so its opening commit, by which the drafts and the page's marks of what was seen are kept, stays. The step to
+  format 3 turned the note of a done review into a note. The step to format 6 moved the refs: the commit of each
+  review, then one transaction for all the reviews of a repo that creates each ref under the new name and deletes
+  the old one. A commit written before it keeps its `Redline` trailer, which nothing reads: no version trailer is
+  read back.
 - The form of a runnable block and of an output block is read by the page alone (`blocks.js`), on the table of cases
   in `tests/outputcases.py`; the server never reads Markdown for it. It returns the fields of an output's header
   and the text, and the page writes the block. Change the form with a case in the table.
@@ -400,8 +478,9 @@ Tests enforce these, except where a line says otherwise.
 - A run is stopped by its process group and its scope, asked first and killed after a grace period. Never wait on
   a process, a pipe or `systemctl` without a bound, and never let the end of a run skip its bookkeeping: a run
   that reads as going for good holds one of the two places.
-- Never configure a fetch that writes into `refs/coduck/` in a clone that opens reviews: with pruning on it
-  deletes every review the remote lacks.
+- Never configure a fetch that writes into `refs/coduck/` of the state repository: with pruning on it deletes every
+  review and comments ref the remote lacks. CoDuck itself never fetches into it; the migration's one fetch, from a
+  clone's path, stores no ref and turns pruning off by its option, since a user's `fetch.prune` would apply.
 - Build a state tree with `git.tree_with`, never `write_tree`, which writes every file with one mode and would turn
   a link or a submodule that a hand commit added into a plain file.
 - The first word of the subject of every commit CoDuck writes on `main` of the state repository names its action,
@@ -409,8 +488,9 @@ Tests enforce these, except where a line says otherwise.
   joined subjects of its changes start with that word too. The first word of a commit on a comments ref is
   `comment`, `reply`, `resolve` or `reopen`, and no such commit is ever made on `main`.
 - The page writes no header of a state file: the server does, through `tasks.with_field`.
-- The commands of the state repository read the screen names in the state repository, never in the repo they run
-  in, and those that write nothing leave `-n` unread.
+- Every command reads the screen names, and the server and the runs every setting, through `common.settings`,
+  never in the clone or the folder they run in; the commands of the state repository that write nothing leave `-n`
+  unread.
 - No top level value of a view, or of any module of the top bar and the other pages, reads another module: their
   tables are literals, and `IC`, the lists of states and the like are read inside functions. `app.js` imports
   every view, so every view module loads on every page, in an order the imports decide.
@@ -456,14 +536,27 @@ Tests enforce these, except where a line says otherwise.
 - A page test waits for what a request brings before it reads the page: a view draws once its reads have come
   back, and the counts of the top bar once the feed has. Read a row, a count or a notice through `expect`, which
   waits, never at once after `goto` or a click.
+- The page names a review in full everywhere: `S.name` on the review page, `data-name` on every hook that stands for
+  a review, `name` in the listing, and the addresses built from it by `reviewUrl`, `apiUrl`, `threadUrl` and
+  `blobUrl` alone. An id or words alone in an address are looked up with `GET /api/names/reviews/TEXT` and replaced
+  by the full name, as for an issue; a bare address of a thread shows short by the review's id (`CoDuck.idOf`). What
+  the page keeps of a review in the browser is keyed by its opening commit, `opening`, never by its name.
+- The Reviews list draws itself again in place on every change, as every list of the list pattern does, keeping the
+  reader's place, an open menu, the focus and what is typed; no bar waits for a click before the rows move.
+- The page of a review reads it again when the watch hears of a change of `main` or of the review refs, or of a
+  write of its own, and drops a read that answers after a newer one was drawn; the pages of issues and projects read
+  again on a change of the review refs too, since they show the titles and states of reviews.
+- A message of a thread on a file as a whole shows a suggestion block as code (`renderBody` with `asCode`), with no
+  Apply, and the server refuses to apply one: the thread has no lines to replace.
 
 ## Releasing
 
 The live server runs a release installed from a tag, never this checkout. A release sets `version` in
-`pyproject.toml`, tags that commit with a message (`git tag -m "coduck 0.23.0" v0.23.0`; where git signs tags, a tag
-without a message fails), stops the service, installs from the tag, runs `coduck migrate`, starts the service, and
-refreshes the copy of the skill that agents read with `coduck skill`. The service is stopped first so that no
-server of the older version writes into a review of the new format. The steps are in `deploy/install.md`; update the
+`pyproject.toml`, tags that commit with a message (`git tag -m "coduck 1.0.0" v1.0.0`; where git signs tags, a tag
+without a message fails), stops the service, installs from the tag, takes the steps that `deploy/install.md` gives
+for that version, as `coduck migrate` for 1.0.0, starts the service, and refreshes the copy of the skill that agents
+read with `coduck skill`. The service is stopped first so that no server of the older version writes into a review
+of the new format. The steps are in `deploy/install.md`; update the
 version numbers in its examples and in the quickstart of `README.md`. Committing, tagging, pushing and installing
 each need the maintainer's word.
 

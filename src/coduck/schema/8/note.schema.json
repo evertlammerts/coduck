@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "A note of a review in format 8",
+  "description": "A fact about the review that nobody is asked to answer, kept in notes/<id>.json: Markdown that either side added, and that either side may have changed since.",
+  "type": "object",
+  "properties": {
+    "author": { "$ref": "#/$defs/name" },
+    "role": { "$ref": "#/$defs/role" },
+    "at": { "$ref": "#/$defs/time" },
+    "text": { "type": "string", "minLength": 1, "maxLength": 10000, "pattern": "\\S" },
+    "seq": { "description": "The order the review's notes were added in, from 1.", "type": "integer", "minimum": 1 },
+    "changedBy": { "$ref": "#/$defs/name" },
+    "changedRole": { "$ref": "#/$defs/role" },
+    "changedAt": { "$ref": "#/$defs/time" }
+  },
+  "required": ["author", "role", "at", "text", "seq"],
+  "dependentRequired": {
+    "changedBy": ["changedRole", "changedAt"],
+    "changedRole": ["changedBy", "changedAt"],
+    "changedAt": ["changedBy", "changedRole"]
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "role": { "enum": ["reviewer", "agent"] },
+    "name": {
+      "description": "A screen name: one line that git stores as a commit's author exactly as given.",
+      "type": "string",
+      "pattern": "^[^\\u0000-\\u0020,:;\"'\\\\<>](?:[^\\n\\r<>]*[^\\u0000-\\u0020,:;\"'\\\\<>])?$",
+      "not": { "pattern": "[\\n\\r]" }
+    },
+    "time": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:[+-][0-9]{2}:[0-9]{2}|Z)$"
+    }
+  }
+}

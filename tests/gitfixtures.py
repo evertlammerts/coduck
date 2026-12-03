@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -138,14 +138,21 @@ class Repo:
 # environment's identity instead.
 OWNER_NAME = "Repo Owner"
 OWNER_EMAIL = "owner@example.invalid"
+# The URL of the remote origin of every repo the tests make, unless a test gives another or none: the origin of the
+# product the tests' state repository holds, so that a review opened in such a repo finds its product. Nothing ever
+# fetches from it.
+ORIGIN = "https://example.test/coduck"
 
 
-def make_repo(parent: Path, name: str = "demo") -> Repo:
+def make_repo(parent: Path, name: str = "demo", origin: str | None = ORIGIN) -> Repo:
+    """A repo on main with the agent's worktree on BRANCH, whose remote origin has the URL given, none for None."""
     parent.mkdir(parents=True, exist_ok=True)
     root = parent / name
     git(parent, "init", "--quiet", "--initial-branch=main", str(root))
     git(root, "config", "user.name", OWNER_NAME)
     git(root, "config", "user.email", OWNER_EMAIL)
+    if origin is not None:
+        git(root, "config", "remote.origin.url", origin)
     write_files(root, MAIN_FILES)
     git(root, "add", *MAIN_FILES)
     git(root, "commit", "--quiet", "--message=Start the guide, the calculator and the notes")
@@ -166,7 +173,7 @@ def add_worktree(root: Path, path: Path, branch: str, start: str = "main") -> Pa
     return path
 
 
-def branch_worktree(repo: Repo, branch: str, files: Mapping[str, str | None], message: str, start: str = "main") -> Path:
+def branch_worktree(repo: Repo, branch: str, files: Mapping[str, str | bytes | None], message: str, start: str = "main") -> Path:
     path = add_worktree(repo.root, repo.root.parent / f"{repo.name}-{branch}", branch, start)
     commit_files(path, files, message)
     return path
@@ -191,14 +198,17 @@ def repair_worktrees(root: Path) -> None:
     git(root, "worktree", "repair")
 
 
-def write_files(folder: Path, files: Mapping[str, str | None]) -> None:
+def write_files(folder: Path, files: Mapping[str, str | bytes | None]) -> None:
     for path, text in files.items():
         target = folder / path
         if text is None:
             target.unlink()
         else:
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(text)
+            if isinstance(text, bytes):
+                target.write_bytes(text)
+            else:
+                target.write_text(text)
 
 
 def dated(when: int) -> dict[str, str]:
@@ -207,7 +217,7 @@ def dated(when: int) -> dict[str, str]:
     return {"GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp}
 
 
-def commit_files(worktree: Path, files: Mapping[str, str | None], message: str, when: int | None = None) -> str:
+def commit_files(worktree: Path, files: Mapping[str, str | bytes | None], message: str, when: int | None = None) -> str:
     """Commits the files, at the time when (seconds since the epoch) when given."""
     for path, text in files.items():
         if text is None:
@@ -250,7 +260,7 @@ def rename_file(worktree: Path, old: str, new: str, message: str) -> str:
     return head(worktree)
 
 
-def commit_on_main(repo: Repo, files: Mapping[str, str | None], message: str, branch: str = "main", when: int | None = None) -> str:
+def commit_on_main(repo: Repo, files: Mapping[str, str | bytes | None], message: str, branch: str = "main", when: int | None = None) -> str:
     """Commits on a branch through a temporary worktree, so the branch stays checked out nowhere."""
     path = Path(tempfile.mkdtemp(prefix=f"{branch}-", dir=repo.root.parent))
     git(repo.root, "worktree", "add", "--quiet", str(path), branch)
@@ -542,6 +552,10 @@ def bundle_heads(cwd: Path, bundle: Path) -> list[str]:
     return [line.split(" ", 1)[1] for line in out.splitlines() if line]
 
 
+def is_bare(cwd: Path) -> bool:
+    return git(cwd, "rev-parse", "--is-bare-repository").strip() == "true"
+
+
 def has_object(cwd: Path, sha: str) -> bool:
     return git_run(cwd, "cat-file", "-e", sha).returncode == 0
 
@@ -549,19 +563,6 @@ def has_object(cwd: Path, sha: str) -> bool:
 def objects(cwd: Path) -> set[str]:
     """The id of every object the repo holds, loose or packed, whether anything reaches it or not."""
     return set(git(cwd, "cat-file", "--batch-all-objects", "--batch-check=%(objectname)").split())
-
-
-def keep_apart(clone: Path, store: Path, ref: str) -> Path:
-    """Moves the ref of the repo at clone, with the objects it reaches, into a new bare repo at store that holds that
-    ref alone, and prunes those objects from clone, so that nothing of the ref can be read there any more."""
-    init_bare(store)
-    tip = commit_of(clone, ref)
-    git(store, "fetch", "--quiet", "--no-tags", str(clone), f"{ref}:{ref}")
-    git(clone, "update-ref", "-d", ref, tip)
-    prune_unreachable(clone)
-    if has_object(clone, tip):
-        raise GitError(f"{clone} still holds {tip} after its ref went")
-    return store
 
 
 @dataclass
@@ -585,11 +586,27 @@ class ReviewTree:
         return found[0]
 
 
-def rewrite_review(cwd: Path, number: int, record: dict | str, when: int | None = None, message: str = "rewrite\n") -> str:
-    """Adds a commit to review number's ref that replaces its review.json with record, or with the text given, as
-    another version of CoDuck, other hands or a clock long ago would have written it, at the time when (seconds
-    since the epoch) when given, with the message given."""
-    ref = f"refs/coduck/{number}"
+# Where a review is kept from format 8 on: in the state repository, under its name.
+STORED = "refs/coduck/reviews/"
+
+
+def review_ref(review: int | str) -> str:
+    """The ref of a review: a number names review N of a clone, as versions before 1.0.0 kept it, and a name a review
+    of the state repository."""
+    return f"refs/coduck/{review}" if isinstance(review, int) else f"{STORED}{review}"
+
+
+def stored(store: Path) -> dict[str, str]:
+    """Every review of the state repository at store, by name, with the commit its ref points at; none where there is
+    no repository."""
+    return {ref.removeprefix(STORED): sha for ref, sha in refs(store, STORED).items()} if store.is_dir() else {}
+
+
+def rewrite_review(cwd: Path, number: int | str, record: dict | str, when: int | None = None, message: str = "rewrite\n") -> str:
+    """Adds a commit to the ref of the review, a number of a clone or a name of the state repository, that replaces
+    its review.json with record, or with the text given, as another version of CoDuck, other hands or a clock long ago
+    would have written it, at the time when (seconds since the epoch) when given, with the message given."""
+    ref = review_ref(number)
     old = commit_of(cwd, ref)
     text = record if isinstance(record, str) else json.dumps(record, indent=2, ensure_ascii=False) + "\n"
     blob = git(cwd, "hash-object", "-w", "--stdin", input=text).strip()
@@ -600,10 +617,10 @@ def rewrite_review(cwd: Path, number: int, record: dict | str, when: int | None 
     return commit
 
 
-def rewrite_files(cwd: Path, number: int, files: Mapping[str, str | None], message: str = "rewrite\n") -> str:
-    """Adds a commit to review number's ref that gives the files of its tree the texts given, a text of None taking
-    the file away, as other hands would have written it."""
-    ref = f"refs/coduck/{number}"
+def rewrite_files(cwd: Path, number: int | str, files: Mapping[str, str | None], message: str = "rewrite\n") -> str:
+    """Adds a commit to the ref of the review, a number or a name, that gives the files of its tree the texts given, a
+    text of None taking the file away, as other hands would have written it."""
+    ref = review_ref(number)
     old = commit_of(cwd, ref)
     tree = tree_files(cwd, old)
     for path, text in files.items():
@@ -628,7 +645,7 @@ def rebase_keeping_times(worktree: Path, onto: str = "main") -> str:
     return head(worktree)
 
 
-def finished_before(cwd: Path, number: int, state: str, **fields: object) -> str:
+def finished_before(cwd: Path, number: int | str, state: str, **fields: object) -> str:
     """Marks review number merged or closed as a CoDuck that still merged and closed reviews wrote it, with the
     fields given: a merged one with mergeCommit, mergedBase and mergedHead, a closed one with closedBase and closedHead
     or, closed before those were recorded, with neither."""
@@ -756,6 +773,97 @@ def as_kept_before(cwd: Path, number: int, form: int = 5) -> str:
     return tip
 
 
+# The last version of CoDuck that kept reviews in their clones, in format 7, whose commits review_7 writes as it did.
+SEVEN = "0.22.0"
+# What format 8 added to a review's record, which a review kept in its clone never held.
+OF_THE_STORE = ("product", "labels", "clone", "found", "formerly")
+
+
+def record_text(record: dict) -> str:
+    """A review.json as CoDuck writes one."""
+    return json.dumps(record, indent=2, ensure_ascii=False) + "\n"
+
+
+def jsonl(*events: dict) -> str:
+    """A thread's log as CoDuck writes one, an event a line."""
+    return "".join(json.dumps(event, ensure_ascii=False) + "\n" for event in events)
+
+
+@dataclass(frozen=True)
+class Write:
+    """One commit on a review as CoDuck 0.22.0 made it: the word of its action, the name it wrote under, the texts it
+    gives files of the review's tree, None taking one away, its side, and the name it was posted through."""
+
+    action: str
+    by: str
+    files: Mapping[str, str | None]
+    role: str | None = "agent"
+    through: str | None = None
+
+
+def span_trailers(clone: Path, record: dict) -> list[str]:
+    """The Head and Merge-Base trailers of a commit on a review whose record is record, read in the clone as CoDuck
+    0.22.0 read them: a finished review's recorded span, an open one's branch head and its merge base with the base,
+    each left out where there is none."""
+    finished = {"done": ("doneBase", "doneHead"), "merged": ("mergedBase", "mergedHead"), "closed": ("closedBase", "closedHead")}.get(record["state"])
+    if finished is not None:
+        start, tip = record.get(finished[0]), record.get(finished[1])
+    else:
+        tip, base = rev_parse(clone, f"refs/heads/{record['branch']}"), rev_parse(clone, record["base"])
+        start = None if tip is None or base is None else (git_run(clone, "merge-base", base, tip).stdout.strip() or None)
+    return [f"{name}: {value}" for name, value in (("Head", tip), ("Merge-Base", start)) if value]
+
+
+def review_7(clone: Path, number: int, record: dict, description: str, writes: Sequence[Write] = (), when: int | None = None) -> list[str]:
+    """Review number of the clone as CoDuck 0.22.0 kept it, refs/coduck/N in format 7: an opening commit by the
+    record's author that holds the record and the description, then a commit for each write, each message naming the
+    action and its writer, then the span, the side, the name it was posted through and the version, as that version
+    wrote them; each commit a second after the one before it from when, in seconds since the epoch, when given.
+    Answers the commits, the opening first."""
+    texts: dict[str, str] = {}
+    commits: list[str] = []
+    for n, step in enumerate([Write(f"open review {number}", record["author"], {"review.json": record_text(record), "PR.md": description}), *writes]):
+        for path, text in step.files.items():
+            if text is None:
+                texts.pop(path, None)
+            else:
+                texts[path] = text
+        lines = [*span_trailers(clone, json.loads(texts["review.json"])), *([f"Role: {step.role}"] if step.role else []), *([f"Through: {step.through}"] if step.through else []), f"Coduck: {SEVEN}"]
+        identity = {"GIT_AUTHOR_NAME": step.by, "GIT_AUTHOR_EMAIL": "", "GIT_COMMITTER_NAME": step.by, "GIT_COMMITTER_EMAIL": ""} | ({} if when is None else dated(when + n))
+        tree = nested_tree(clone, {path: hash_text(clone, text) for path, text in texts.items()})
+        message = f"{step.action} by {step.by}\n\n" + "".join(f"{line}\n" for line in lines)
+        commits.append(git(clone, "commit-tree", tree, *(["-p", commits[-1]] if commits else []), input=message, env=identity).strip())
+    git(clone, "update-ref", review_ref(number), commits[-1], "")
+    return commits
+
+
+def as_format_7(store: Path, name: str, clone: Path, number: int, project: str | None = None) -> str:
+    """Moves the review named name out of the state repository at store into the clone as review number, in the form
+    CoDuck 0.22.0 kept it: every commit's review.json in format 7, with the clone's repo name and the project given,
+    and without what format 8 added, and the opening's message naming the number. The store keeps no ref of it.
+    Answers the new tip."""
+    ref = review_ref(name)
+    tip = commit_of(store, ref)
+    git(clone, "fetch", "--quiet", "--no-tags", str(store), f"{ref}:{review_ref(number)}")
+    git(store, "update-ref", "-d", ref, tip)
+    repo = Path(git(clone, "rev-parse", "--path-format=absolute", "--git-common-dir").strip())
+    repo_name = repo.parent.name if repo.name == ".git" else repo.name
+
+    def record(found: dict) -> dict:
+        made: dict = {}
+        for key, value in found.items():
+            if key not in OF_THE_STORE:
+                made[key] = 7 if key == "format" else value
+            if key == "reviewers":
+                made["repo"] = repo_name
+            if key == "state" and project is not None:
+                made["project"] = project
+        return made
+
+    opening = f"open review {name} by "
+    return rewrite_history(clone, number, record, lambda event: event, lambda line: True, lambda line: f"open review {number} by {line.removeprefix(opening)}" if line.startswith(opening) else line)
+
+
 def blobs(cwd: Path, ids: list[str]) -> list[str]:
     """The text of each blob, read in one git call."""
     out = subprocess.run(["git", "cat-file", "--batch"], cwd=cwd, input="".join(f"{blob}\n" for blob in ids).encode(), capture_output=True, check=True).stdout
@@ -769,9 +877,10 @@ def blobs(cwd: Path, ids: list[str]) -> list[str]:
     return found
 
 
-def read_review(cwd: Path, number: int, rev: str | None = None) -> ReviewTree:
-    """The tree of review number's ref, or of rev, one of its commits; raises when there is no such commit."""
-    commit = commit_of(cwd, rev or f"refs/coduck/{number}")
+def read_review(cwd: Path, number: int | str, rev: str | None = None) -> ReviewTree:
+    """The tree of the ref of the review, a number of a clone or a name of the state repository, or of rev, one of
+    its commits; raises when there is no such commit."""
+    commit = commit_of(cwd, rev or review_ref(number))
     files = {path: git(cwd, "cat-file", "blob", blob) for path, blob in tree_files(cwd, commit).items()}
     threads = {
         path.removeprefix("threads/").removesuffix(".jsonl"): [json.loads(line) for line in text.split("\n") if line.strip()]

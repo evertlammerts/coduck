@@ -3,11 +3,11 @@
 // box, the labels editor, an issue row, an empty state, the select of a product; menus, finders and pickers, the
 // state menu, dialogs, the toast, the editors of a title and of a text, keeping the reader's place across a redraw,
 // and the dispatcher of data-do controls. A piece returns HTML; a behaviour draws into #ck-layer.
-// Takes esc, plural, fmtDate and cssEsc from state.js, CoDuck from core.js, and rows, set, add, remove, change,
+// Takes esc, plural, fmtDate, cssEsc, STATE and STATUSES from state.js, CoDuck from core.js, and rows, set, add, remove, change,
 // changes, drawn, readAgain, href, pathOf, idOf, nameFor, above, below and newest from things.js. Offers what its
 // export line names.
 import { CoDuck as R } from "./core.js";
-import { esc, plural, fmtDate, cssEsc } from "./state.js";
+import { esc, plural, fmtDate, cssEsc, STATE, STATUSES } from "./state.js";
 import { rows, set, add, remove, change, changes, drawn, readAgain, href, pathOf, idOf, nameFor, above, below, newest } from "./things.js";
 
 export { commit, MOST, pending, inTurn, wrote, unwritten, failed, failedLine, failedRead, readWorked, edited, problemsMark, look, productField, closesOwn, controlOf, keepFocus, IC, ISSUE_STATES, OPEN_STATES, PROJECT_STATES, MEANS, isOpen, words, matchesWords, ago, time, productWords, nameHint, formError, readFailed, labelsFieldHtml, labelsField, num, nameBox, help, pill, dot, chip, person, issueRow, empty, stub, head, fact, facts, sideHead, problemBox, labelsEditor, renderText, menu, closeMenu, menuOpen, finder, pick, stateMenu, dialog, closeDialog, dialogOpen, toast, editTitle, editText, keepPlace, copy, on, listen, escape };
@@ -125,6 +125,15 @@ const pill = {
     if (opts.menu) return `<button type="button" class="ck-pstate ${look}" data-do="project-state" ${attrs} title="${esc(title)}. Click to change it.">${esc(label)}${IC.down}</button>`;
     return `<span class="ck-pstate ${look}" ${attrs} title="${esc(title)}">${esc(label)}</span>`;
   },
+  // A review's state: for an open review how far it is (status, as the listing gives it), else how it ended. The
+  // state of an open review holds the status, as the review list has always drawn it.
+  review(state, status) {
+    const open = state === "open";
+    const is = open ? (STATUSES[status] ? status : "needs-input") : state;
+    const [label, title] = open ? STATUSES[is] : [STATE[state] || state || "cannot be read", `The review is ${state || "not readable"}`];
+    const inner = open ? `<span class="state ${esc(is)}" data-cd="status" data-status="${esc(is)}" title="${esc(title)}">${is === "needs-input" ? "" : IC.check}${esc(label)}</span>` : `<span class="state ${esc(is || "")}" title="${esc(title)}">${esc(label)}</span>`;
+    return `<span class="ck-rstate" data-cd="review-state" data-state="${esc(is || "")}">${inner}</span>`;
+  },
 };
 
 const trim = (s, n) => (s.length > n ? s.slice(0, n - 1).replace(/\s+\S*$/, "") + "..." : s);
@@ -173,7 +182,7 @@ const chip = {
     const open = isOpen(r.state);
     return `<a class="ck-ref${open ? "" : " closed"}" ${attrs(open ? "open" : "closed")} href="${esc(href("issue", r.name))}" title="${esc(r.title)} (${esc(r.state)})">${dot(r.state)}<code>${esc(idOf(r.name))}</code><span>${esc(trim(r.title || "", opts.max || 60))}</span></a>`;
   },
-  // Before reviews have names, no review a file names is in this copy.
+  // A name a file gives that is no review of this copy of the state repository.
   review(name) {
     return `<span class="ck-ref bad" data-cd="review-ref" data-name="${esc(name)}" title="No review of this name is in this copy; it may be in another copy whose refs have not arrived. It stays in the file as written.">${IC.review}<code>${esc(name)}</code> not here</span>`;
   },
@@ -260,9 +269,9 @@ const facts = {
   name(kind, r, more) {
     return `<span class="ck-hpart ck-hname" data-cd="fact-name">${nameBox(r.name)}${help(`The name never changes, so nothing that refers to the ${esc(kind)} has to; the title can.${more ? ` ${more}` : ""}`, "About the name")}</span>`;
   },
-  // A product's Change is for an issue and a project; note is what the question mark says about the product.
+  // A product's Change is for an issue, a project and a review; note is what the question mark says about the product.
   product(kind, r, note) {
-    const can = !r.unreadable && (kind === "issue" || kind === "project");
+    const can = !r.unreadable && (kind === "issue" || kind === "project" || kind === "review");
     const btn = can ? `<button type="button" class="btn xs" data-do="product-change" data-cd="product-change" data-kind="${esc(kind)}" data-name="${esc(r.name)}" data-from="${esc(r.product ? r.product.name : "")}" title="Give the ${esc(kind)} another product">${IC.pencil}Change</button>` : "";
     return `<span class="ck-hpart ck-hprod" data-cd="fact-product">${chip.product(r.product, { full: true })}${btn}${note ? help(note, "About the product") : ""}</span>`;
   },
@@ -389,12 +398,17 @@ function closesOwn(anchor, id) {
 const layer = () => document.getElementById("ck-layer") || document.body;
 
 // A list to choose from with a field that narrows it by words. o: id, caption, placeholder, items [{value, html,
-// words}], create(q) giving the HTML of a last row that makes something new of what was typed, or null, max,
-// onPick(value, made).
+// words, checked}], create(q) giving the HTML of a last row that makes something new of what was typed, or null,
+// max, typed (what the field holds when it opens), onPick(value, made), and again: when onPick gives a promise
+// that answers false, as failed does, the finder opens again at its control with the words that were typed.
 function finder(anchor, o) {
   const m = menu(anchor, `${o.caption ? `<div class="tk-cap">${o.caption}</div>` : ""}<input class="tk-find" data-cd="ck-find" placeholder="${esc(o.placeholder || "Filter")}" autocomplete="off" spellcheck="false"><div class="tk-mlist"></div>`, { id: o.id, cls: `wide ck-finder ${o.cls || ""}` });
   const input = m.querySelector("input");
   const list = m.querySelector(".tk-mlist");
+  if (o.typed) {
+    input.value = o.typed;
+    input.setSelectionRange(o.typed.length, o.typed.length);
+  }
   const draw = () => {
     const q = input.value.trim();
     const lq = q.toLowerCase();
@@ -406,16 +420,21 @@ function finder(anchor, o) {
       .slice(0, o.max || 60);
     const extra = o.create && q ? o.create(q) : null;
     list.innerHTML =
-      shown.map((x, k) => `<button type="button" class="tk-mi${k === 0 ? " on" : ""}" data-cd="ck-choice" data-value="${esc(x.it.value)}" data-i="${x.i}">${x.it.html}</button>`).join("") +
+      shown.map((x, k) => `<button type="button" class="tk-mi${k === 0 ? " on" : ""}" data-cd="ck-choice" data-value="${esc(x.it.value)}" data-i="${x.i}"${x.it.checked == null ? "" : ` aria-checked="${!!x.it.checked}"`}>${x.it.html}</button>`).join("") +
       (extra ? `<button type="button" class="tk-mi${shown.length ? "" : " on"}" data-cd="ck-new">${IC.plus}${extra}</button>` : "") +
       (!shown.length && !extra ? '<div class="tk-cap" data-cd="ck-none">Nothing matches.</div>' : "");
   };
   const choose = (b) => {
     if (!b) return;
     const typed = input.value.trim();
+    const at = placeOf(document.body, anchor);
     closeMenu();
-    if (b.dataset.cd === "ck-new") o.onPick(typed, true);
-    else o.onPick(o.items[Number(b.dataset.i)].value, false);
+    const got = b.dataset.cd === "ck-new" ? o.onPick(typed, true) : o.onPick(o.items[Number(b.dataset.i)].value, false);
+    if (!o.again || !got || typeof got.then !== "function") return;
+    got.then((ok) => {
+      const again = ok === false && (anchor.isConnected ? anchor : foundAt(document.body, at));
+      if (again && !menuOpen()) finder(again, { ...o, typed });
+    });
   };
   input.addEventListener("input", draw);
   input.addEventListener("keydown", (e) => {
@@ -440,8 +459,10 @@ function finder(anchor, o) {
 // open, nor one whose read failed, which says so in a toast; o: exclude (names or labels to leave out), caption, placeholder, onPick(value, made). pick.issue takes
 // o.open (open ones only) and, so that no pick writes a loop of children, o.parentOf (a parent for that issue: it
 // and what is under it are left out) or o.childOf (a child of that issue: it and what it is under are left out);
-// pick.product o.current; pick.label o.offered, the labels the thing's product offers, which come first. Each gives
-// the popover, or null when it did not open.
+// pick.product o.current; pick.label o.offered, the labels the thing's product offers, which come first, and o.used,
+// false to offer only those and what is typed; pick.review the reviews of the listing, refused ones left out. o.typed
+// is what the field holds when it opens, and o.again opens the picker again with them when the write fails, as
+// finder says. Each gives the popover, or null when it did not open.
 let picking = null;
 async function rowsFor(...kinds) {
   if (!picking) picking = newest((list) => Promise.all(list.map((kind) => rows(kind))));
@@ -462,7 +483,7 @@ const pick = {
     if (o.childOf) for (const n of [o.childOf, ...above(o.childOf, found[0])]) skip.add(n);
     const list = found[0].filter((r) => !r.unreadable && !skip.has(r.name) && (!o.open || isOpen(r.state)));
     const items = list.map((r) => ({ value: r.name, words: `${r.name} ${r.title}`, html: `${dot(r.state)}<span class="t">${esc(r.title)}</span>${num(r.name)}` }));
-    return finder(anchor, { id: "issue", caption: o.caption, placeholder: o.placeholder || "Find an issue by its title or name", items, onPick: o.onPick, cls: "ck-pick-issue" });
+    return finder(anchor, { id: "issue", caption: o.caption, placeholder: o.placeholder || "Find an issue by its title or name", items, typed: o.typed, again: o.again, onPick: o.onPick, cls: "ck-pick-issue" });
   },
   async project(anchor, o) {
     const skip = new Set(o.exclude || []);
@@ -470,18 +491,18 @@ const pick = {
     if (!found) return null;
     const list = found[0].filter((r) => !r.unreadable && !skip.has(r.name));
     const items = list.map((r) => ({ value: r.name, words: `${r.name} ${r.title}`, html: `${IC.project}<span class="t">${esc(r.title)}</span>${num(r.name)}<span class="muted-sm">${esc(productWords(r.product))}</span>` }));
-    return finder(anchor, { id: "project", caption: o.caption, placeholder: o.placeholder || "Find a project", items, onPick: o.onPick });
+    return finder(anchor, { id: "project", caption: o.caption, placeholder: o.placeholder || "Find a project", items, typed: o.typed, again: o.again, onPick: o.onPick });
   },
   async product(anchor, o) {
     const found = await rowsFor("product");
     if (!found) return null;
     const list = found[0].filter((r) => !r.unreadable);
-    const items = list.map((r) => ({ value: r.name, words: `${r.name} ${r.title}`, html: `${r.name === o.current ? IC.check : '<span class="pm-gap"></span>'}<span class="t">${esc(r.title)}</span><code class="muted-sm">${esc(r.name)}</code>` }));
-    return finder(anchor, { id: "product", caption: o.caption, placeholder: o.placeholder || "Find a product", items, onPick: o.onPick });
+    const items = list.map((r) => ({ value: r.name, words: `${r.name} ${r.title}`, checked: r.name === o.current, html: `${r.name === o.current ? IC.check : '<span class="pm-gap"></span>'}<span class="t">${esc(r.title)}</span><code class="muted-sm">${esc(r.name)}</code>` }));
+    return finder(anchor, { id: "product", caption: o.caption, placeholder: o.placeholder || "Find a product", items, again: o.again, onPick: o.onPick });
   },
   async label(anchor, o) {
     const skip = new Set(o.exclude || []);
-    const found = await rowsFor("issue", "project");
+    const found = o.used === false ? [[], []] : await rowsFor("issue", "project");
     if (!found) return null;
     const [issues, projects] = found;
     const offered = (o.offered || []).filter((x) => !skip.has(x));
@@ -489,7 +510,15 @@ const pick = {
     const item = (x, note) => ({ value: x, words: x, html: `${IC.tag}<span class="t">${esc(x)}</span><span class="muted-sm">${note}</span>` });
     const items = [...offered.map((x) => item(x, "offered")), ...used.map((x) => item(x, "in use, not offered"))];
     const create = (q) => (items.some((it) => it.value === q) || skip.has(q) ? null : `A new label <b>${esc(q)}</b>`);
-    return finder(anchor, { id: "label", caption: o.caption, placeholder: o.placeholder || "Find or type a label", items, create, onPick: o.onPick });
+    return finder(anchor, { id: "label", caption: o.caption, placeholder: o.placeholder || "Find or type a label", items, create, typed: o.typed, again: o.again, onPick: o.onPick });
+  },
+  async review(anchor, o) {
+    const skip = new Set(o.exclude || []);
+    const found = await rowsFor("review");
+    if (!found) return null;
+    const list = found[0].filter((r) => !r.refused && !skip.has(r.name));
+    const items = list.map((r) => ({ value: r.name, words: `${r.name} ${r.title} ${r.branch}`, html: `${pill.review(r.state, r.status)}<span class="t">${esc(r.title)}</span>${num(r.name)}<span class="muted-sm">${esc(productWords(r.product))}</span>` }));
+    return finder(anchor, { id: "review", caption: o.caption, placeholder: o.placeholder || "Find a review", items, typed: o.typed, again: o.again, onPick: o.onPick, cls: "ck-pick-review" });
   },
 };
 

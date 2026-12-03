@@ -16,10 +16,17 @@ export { route, resolve, nothingHtml };
 function route() {
   const path = location.pathname;
   if (path === "/") return { view: "reviews", nav: "reviews", page: "reviews", params: {} };
-  const thread = R.threadAddress(location.href);
-  const review = path.match(/^\/r\/([^/]+)\/(\d+)(?:\/blob\/(.+))?$/);
-  if (thread || review) return { view: "review", nav: "reviews", page: "review", params: { thread, review } };
-  const [, top, name, ...more] = path.split("/").map(R.decoded);
+  const raw = path.split("/");
+  const [, top, name, ...more] = raw.map(R.decoded);
+  // A review, one of its threads with one comment in it, or a file of its head, as the server serves them.
+  if (top === "reviews" && name) {
+    const [word, id, number, ...rest] = more;
+    const tail = more.length ? `/${raw.slice(3).join("/")}` : "";
+    const at = { view: "review", nav: "reviews", page: "review", kind: "review", tail };
+    if (!more.length) return { ...at, params: { name, thread: null, blob: null } };
+    if (word === "thread" && id && (number === undefined || /^\d{1,6}$/.test(number)) && !rest.length) return { ...at, params: { name, thread: { thread: id, message: number === undefined ? null : Number(number) }, blob: null } };
+    if (word === "blob" && id) return { ...at, params: { name, thread: null, blob: more.slice(1).join("/") } };
+  }
   const lists = { projects: ["projects", "projects"], issues: ["issues", "issues"], inbox: ["inbox", "inbox"], products: ["products", "settings"], problems: ["problems", "settings"] };
   const one = { projects: ["project", "projects", "project"], issues: ["issue", "issues", "issue"], products: ["products", "settings", "product"] };
   if (lists[top] && name === undefined) return { view: lists[top][0], nav: lists[top][1], page: lists[top][0], params: {} };
@@ -34,7 +41,8 @@ function route() {
   return { view: "nothing", nav: "", page: "", params: {} };
 }
 
-const WORDS = { issue: ["issue", "issues", "All issues"], project: ["project", "projects", "All projects"], product: ["product", "products", "All products"] };
+// What a name names, the address of its list and the words of the link there.
+const WORDS = { issue: ["issue", "/issues", "All issues"], project: ["project", "/projects", "All projects"], product: ["product", "/products", "All products"], review: ["review", "/", "All reviews"] };
 
 // The full name the text names, after the address is made to say it, with the tail that followed the name; or null
 // once root says that nothing, or more than one thing, has that name. Only a 404, and a 409 that names the things
@@ -74,8 +82,8 @@ const retried = (root) =>
   });
 
 async function unresolvedHtml(kind, text, err) {
-  const [word, , all] = WORDS[kind];
-  const back = `<p><a href="${esc(href(kind, null))}">${esc(all)}</a></p>`;
+  const [word, list, all] = WORDS[kind];
+  const back = `<p><a href="${esc(list)}">${esc(all)}</a></p>`;
   let things = [];
   try {
     things = await rows(kind);

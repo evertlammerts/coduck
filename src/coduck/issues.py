@@ -4,19 +4,24 @@ issue and what it is a part of, the problems of what does not fit, the loops, th
 show, the search and the feed of the page and what its poll watches, and every change, each a function of the
 snapshot of main that `state.write` turns into one commit, or `state.write_many` into one commit with others, and
 makes again from the new main when another writer moved it first. Every change takes names in full; the command
-finds them with lookup first. The server reads the catalog of main's commit once and keeps it until main moves."""
+finds them with lookup first. The server reads the catalog of main's commit once and keeps it until main or a review
+ref moves. The catalog also knows the reviews of the state repository, rules 115 and 121: their names, what their
+records say of them, which of them this version cannot read, and which projects and issues name each one; and the
+product a clone's remotes give a review, rule 118."""
 
 from __future__ import annotations
 
 import hashlib
 import heapq
+import json
 import re
 import threading
 import unicodedata
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 from coduck import common, git, pins, tasks
 from coduck import state as store
@@ -39,8 +44,8 @@ REFERENCES = {
 }
 SET = {"product": ("title", "origin"), "project": ("title", "state", "product"), "issue": ("title", "state", "product")}
 SETS = {kind: (*fields, "text") for kind, fields in SET.items()}
-LISTS = {"product": ("labels",), "project": ("issues", "labels"), "issue": ("labels", "children", "blocked-by", "pull-requests")}
-ORDERED = ("issues", "children")
+LISTS = {"product": ("labels",), "project": ("issues", "labels", "reviews"), "issue": ("labels", "children", "blocked-by", "pull-requests", "reviews")}
+ORDERED = ("issues", "children", "reviews")
 # The fields each kind gives a meaning; show lists any other as it is written.
 KNOWN = {
     "product": ("origin", "labels"),
@@ -52,7 +57,14 @@ STATES = {"project": PROJECT_STATES, "issue": ISSUE_STATES}
 WHICH = {"project": "open or closed", "issue": "one of " + ", ".join(ISSUE_STATES)}
 ARTICLE = {"product": "a product", "project": "a project", "issue": "an issue"}
 NO_RULE = "the name follows no rule: a file here is named by an id, as 12 or r5, alone or with a hyphen and words of a to z and digits joined by single hyphens, and .md"
+NO_REVIEW_RULE = "follows no rule of a name: a review is named by an id, as 12 or r5, alone or with a hyphen and words of a to z and digits joined by single hyphens"
 DEFAULT_SOURCE = "the text"
+# The one format of a review's record that this version reads, rule 117.
+REVIEW_FORMAT = 8
+# How a text that names no review is answered, so that an address of a version before 1.0.0, as REPO/N, says how a
+# review is named now, rule 116.
+NAMED_HOW = {"review": ": a review is named in full, by its id or by its words, as coduck list prints them"}
+NO_OBJECT = "holds a review.json that is no JSON object"
 
 
 def words(title: str) -> str:
@@ -219,23 +231,6 @@ def origin_value(value: object) -> str:
     return value
 
 
-WEB_ORIGIN = re.compile(r"[a-z][a-z0-9+.-]*://(?:[^@/]*@)?([^/]*)(.*)", re.IGNORECASE)
-SCP_ORIGIN = re.compile(r"(?:[^@/]+@)?([^:/]+):(?!/)(.*)")
-
-
-def origin_key(origin: str) -> str | None:
-    """Two origins name one repository when their keys are equal: their hosts, in any case, and their paths agree,
-    whatever the scheme, a user name, a port, a slash at the start of the path or a closing .git; an origin with no
-    host, as a path, by what it says less a closing slash and .git. originKey in the page's products.js compares
-    origins the same way, so the two must change together."""
-    text = origin.strip()
-    found = WEB_ORIGIN.fullmatch(text) or SCP_ORIGIN.fullmatch(text)
-    if found is None or not found[1]:
-        return text.rstrip("/").removesuffix(".git") or None
-    host = re.sub(r":[0-9]+\Z", "", found[1]).lower()
-    return f"{host}/{found[2].strip('/').removesuffix('.git')}"
-
-
 def state_value(kind: str, value: object) -> str:
     if value not in STATES[kind]:
         raise common.Malformed(f'"{value}" is no state of {ARTICLE[kind]}; a state is {WHICH[kind]}')
@@ -296,8 +291,9 @@ def title_from(text: str, source: str) -> str:
 # Rule 93: what kind of thing each problem is, so that a reader can group problems without reading their words: a
 # file that is no text or no plain file, a header that cannot be read or is not there, a field that is missing or
 # holds what it cannot take, a state of no kind, a product that names nothing, a name in a list of references that
-# counts for nothing, a file or folder in a kind's folder that is no thing, and a kind's folder that is no folder.
-PROBLEM_GROUPS = ("unreadable", "header", "field", "state", "product", "reference", "stray", "repository")
+# counts for nothing, a file or folder in a kind's folder that is no thing, a kind's folder that is no folder, and a
+# review ref that is no review this version reads.
+PROBLEM_GROUPS = ("unreadable", "header", "field", "state", "product", "reference", "stray", "repository", "review")
 
 
 @dataclass(frozen=True)
@@ -305,7 +301,7 @@ class Problem:
     """Rule 93: something that does not fit, at a path, on a line counted from 1 or on none, in words, of one of the
     PROBLEM_GROUPS; it belongs to the thing of a kind and a name, or to none when it is a problem of the repository.
     Where it is about a field, it names the field, and where it is about a name that leads nowhere or stands twice,
-    that name as written."""
+    that name as written. The path of a review ref's problem is the ref, and its kind review."""
 
     path: str
     line: int | None
@@ -382,8 +378,11 @@ class Catalog:
     """Rule 93: what main holds, read: the commit, the things by kind and name, when and by whom each file was
     created and changed, the names each kind's folder holds, which a new name passes over, the refusal of a write
     into a kind whose folder is no folder, and the problems of what is no thing: a file or a folder in a kind's
-    folder, and a kind's folder that is no folder. Every problem and who names whom are derived from those when they
-    are first asked for, so that the catalog a change reads, which asks for neither, derives neither."""
+    folder, and a kind's folder that is no folder. Read with it, rules 115 and 121: the tip of every review ref by
+    the rest of its name, the reviews this version reads by name, each as review_summary gives it, and the problems
+    of the review refs it does not read; the names of every review ref whose name follows the rule are taken under
+    review. Every problem and who names whom are derived from those when they are first asked for, so that the
+    catalog a change reads, which asks for neither, derives neither."""
 
     version: str | None
     things: dict[str, dict[str, Thing]]
@@ -391,13 +390,39 @@ class Catalog:
     taken: dict[str, set[str]] = field(default_factory=dict)
     unwritable: dict[str, str] = field(default_factory=dict)
     strays: list[Problem] = field(default_factory=list)
+    tips: dict[str, str] = field(default_factory=dict)
+    reviews: dict[str, dict] = field(default_factory=dict)
+    refused: list[Problem] = field(default_factory=list)
 
     # Two readers of the server's catalog may each derive a part at once; both derive the same, so either one stays.
     @cached_property
     def problems(self) -> list[Problem]:
         """Every problem, in the order the command shows them: by path, then by line, those of no line first."""
-        found = self.strays + [problem for kind in KINDS for thing in self.things[kind].values() for problem in thing.problems]
+        found = self.strays + self.refused + [problem for kind in KINDS for thing in self.things[kind].values() for problem in thing.problems]
         return sorted(found, key=lambda p: (p.path, -1 if p.line is None else p.line))
+
+    @cached_property
+    def reviewed_by(self) -> dict[str, dict[str, list[str]]]:
+        """Rule 121: for each review that a usable project or issue names, those that name it, by kind, in the order
+        of names."""
+        found: dict[str, dict[str, list[str]]] = {}
+        for kind in ("project", "issue"):
+            for review, holders in named_by(self.things[kind], "reviews").items():
+                found.setdefault(review, {"project": [], "issue": []})[kind] = holders
+        return found
+
+    @cached_property
+    def reviewed_through(self) -> dict[str, list[dict]]:
+        """Rule 121: for each review, the usable projects that do not name it themselves and whose board holds an issue
+        that names it, a child of a child among them, each with those issues in the order of its board, the projects
+        in the order of names."""
+        found: dict[str, list[dict]] = {}
+        for name in sorted(self.things["project"], key=order):
+            thing = self.things["project"][name]
+            if thing.usable:
+                for entry in reviews_through(self, thing, board(self, thing.items("issues"))):
+                    found.setdefault(entry["name"], []).append({"project": name, "issues": entry["issues"]})
+        return found
 
     @cached_property
     def projects_of(self) -> dict[str, list[str]]:
@@ -503,13 +528,85 @@ def reference_problems(things: dict[str, dict[str, Thing]], thing: Thing) -> lis
     return found
 
 
+def record_object(data: bytes | None) -> dict | None:
+    """Rule 117: the bytes of a review's record read as a JSON object, None when there are none or they hold no JSON
+    object."""
+    try:
+        found = None if data is None else json.loads(data)
+    except (ValueError, RecursionError):
+        return None
+    return found if isinstance(found, dict) else None
+
+
+def stated_format(record: dict) -> int | None:
+    """The format a review's record states, format 1 when it states none, as everything written before reviews
+    recorded their format; None when what it states is no format, a whole number from 1 up."""
+    found = record.get("format", 1)
+    return found if type(found) is int and found >= 1 else None
+
+
+def format_problem(record: dict) -> str | None:
+    """Rule 117: why a review's record is in no format this version reads, in words that follow the review's name;
+    None when it is in REVIEW_FORMAT, the one format readers know. An older format gives no advice to migrate, since
+    migrate brings in the reviews of clones and none of the state repository."""
+    found = stated_format(record)
+    if found is None:
+        return f"states the format {record.get('format')!r}, which is no format: a format is a whole number from 1 up"
+    if found < REVIEW_FORMAT:
+        return f"is in format {found}, which this version of CoDuck does not read"
+    if found > REVIEW_FORMAT:
+        return f"is in format {found}, written by a newer CoDuck"
+    return None
+
+
+def review_record(name: str, data: bytes | None) -> dict | str:
+    """Rules 115 and 117: the record of the review ref of the name, the rest of the ref after its prefix, from the
+    bytes at its tip or None where the tip holds none: a JSON object in the format this version reads, or else why the
+    ref is no review this version reads, in words that follow the words "review NAME": its name follows no rule, its
+    tip holds no review.json or one that is no JSON object, or the record is in another format."""
+    if NAME.fullmatch(name) is None:
+        return NO_REVIEW_RULE
+    if data is None:
+        return "holds no review.json"
+    record = record_object(data)
+    if record is None:
+        return NO_OBJECT
+    return format_problem(record) or record
+
+
+def review_summary(record: dict) -> dict:
+    """Rule 121: what a review's record says of it where an issue or a project shows it: its title, state and product,
+    its labels, when it was opened, and when it finished, None while it is open."""
+    return {key: record.get(key) for key in ("title", "state", "product", "opened", "finished")} | {"labels": record.get("labels", [])}
+
+
+def catalog_reviews(snapshot: store.Snapshot, taken: set[str]) -> tuple[dict[str, dict], list[Problem]]:
+    """Rules 115 and 117: the reviews of the snapshot this version reads, by name, as review_summary gives them, and a
+    problem of the group review for every other review ref: one whose name follows no rule, one whose tip holds no
+    review.json, or one in another format. Every name that follows the rule goes into taken, read or not, so that a
+    review this version cannot read is still named and refused with its reason."""
+    reviews: dict[str, dict] = {}
+    refused: list[Problem] = []
+    for name in sorted(snapshot.reviews, key=order):
+        named = NAME.fullmatch(name) is not None
+        if named:
+            taken.add(name)
+        found = review_record(name, snapshot.records.get(name))
+        if isinstance(found, str):
+            refused.append(Problem(store.REVIEWS + name, None, f"review {name} {found}", "review", "review", name if named else None))
+        else:
+            reviews[name] = review_summary(found)
+    return reviews, refused
+
+
 def catalog(snapshot: store.Snapshot, stamps: bool = True) -> Catalog:
     """Rule 93: every product, project and issue of the snapshot, read file by file, so that a file that cannot be
-    read stops nothing else, with every problem it can have. Only the three folders are read; anything else at the top
-    is left alone. With stamps, the history of main says when and by whom each file was created and changed."""
+    read stops nothing else, with every problem it can have, and the reviews of the snapshot as catalog_reviews reads
+    them. Only the three folders are read; anything else at the top is left alone. With stamps, the history of main
+    says when and by whom each file was created and changed."""
     things: dict[str, dict[str, Thing]] = {kind: {} for kind in KINDS}
     strays: list[Problem] = []
-    taken: dict[str, set[str]] = {kind: set() for kind in KINDS}
+    taken: dict[str, set[str]] = {kind: set() for kind in (*KINDS, "review")}
     unwritable: dict[str, str] = {}
     # A folder one level down, known by what it holds or, empty, by the snapshot's folders.
     inside = {folder for folder in snapshot.folders if folder.count("/") == 1}
@@ -544,7 +641,8 @@ def catalog(snapshot: store.Snapshot, stamps: bool = True) -> Catalog:
     for kind in KINDS:
         for thing in things[kind].values():
             with_references(things, thing)
-    return Catalog(snapshot.commit, things, store.history(snapshot) if stamps else {}, taken, unwritable, strays)
+    reviews, refused = catalog_reviews(snapshot, taken["review"])
+    return Catalog(snapshot.commit, things, store.history(snapshot) if stamps else {}, taken, unwritable, strays, dict(snapshot.reviews), reviews, refused)
 
 
 def thing_of(path: str) -> tuple[str, str] | None:
@@ -596,7 +694,7 @@ def reread(cat: Catalog, snapshot: store.Snapshot) -> Catalog:
             again.append(things[kind][name])
     for thing in again:
         with_references(things, thing)
-    return Catalog(snapshot.commit, things, {}, cat.taken, cat.unwritable, cat.strays)
+    return Catalog(snapshot.commit, things, {}, cat.taken, cat.unwritable, cat.strays, cat.tips, cat.reviews, cat.refused)
 
 
 class Ambiguous(common.Refused):
@@ -607,10 +705,17 @@ class Ambiguous(common.Refused):
         self.names = names
 
 
+def names_of(cat: Catalog, kind: str) -> Iterable[str]:
+    """The names of a kind that a short form is looked up among: the things of a product, project or issue, and the
+    review refs whose names follow the rule, rule 116, those this version cannot read among them."""
+    return cat.taken["review"] if kind == "review" else cat.things[kind]
+
+
 def lookup(cat: Catalog, kind: str, given: str) -> str:
-    """Rule 95: the name a short form on the command line names: the name itself, else the one thing whose id it is,
-    else the one thing whose words it is. Several at one step are refused, and so is nothing at all."""
-    names = cat.things[kind]
+    """Rules 95 and 116: the name a short form on the command line names: the name itself, else the one thing whose id
+    it is, else the one thing whose words it is, among names_of the kind. Several at one step are refused, and so is
+    nothing at all."""
+    names = names_of(cat, kind)
     if given in names:
         return given
     by_id = sorted((name for name in names if id_of(name) == given), key=order)
@@ -623,7 +728,7 @@ def lookup(cat: Catalog, kind: str, given: str) -> str:
         return by_words[0]
     if by_words:
         raise Ambiguous(f"{given} is the words of {joined(by_words)}; name the {kind} in full", by_words)
-    raise common.NotFound(f"there is no {kind} {given}")
+    raise common.NotFound(f"there is no {kind} {given}{NAMED_HOW.get(kind, '')}")
 
 
 def found_thing(cat: Catalog, kind: str, name: str) -> Thing:
@@ -631,6 +736,43 @@ def found_thing(cat: Catalog, kind: str, name: str) -> Thing:
     if thing is None:
         raise common.NotFound(f"there is no {kind} {name}")
     return thing
+
+
+def found_reference(cat: Catalog, kind: str, name: str) -> None:
+    """Rule 121: refuses a name, written into a field that names things of the kind, that names none here: an issue
+    of main, or a review of the state repository that this version reads."""
+    if kind == "review":
+        if name not in cat.reviews:
+            raise common.NotFound(f"there is no review {name}")
+    else:
+        found_thing(cat, kind, name)
+
+
+def review_row(cat: Catalog, name: str) -> dict:
+    """Rule 121: a reference to a review as an issue or a project shows it: here, with its title, state and product,
+    when it is a review this version reads, and otherwise not here."""
+    found = cat.reviews.get(name)
+    if found is None:
+        return {"name": name, "here": False}
+    return {"name": name, "here": True, "title": found["title"], "state": found["state"], "product": product_ref(cat, found["product"])}
+
+
+def review_part_of(cat: Catalog, review: str) -> dict:
+    """Rule 121: the projects and the issues that name a review in their reviews, in the order of names."""
+    found = cat.reviewed_by.get(review, {})
+    return {"projects": list(found.get("project", [])), "issues": list(found.get("issue", []))}
+
+
+def projects_of(cat: Catalog, review: str) -> dict:
+    """Rule 121: the projects of a review: those that name it, and through, each project that does not name it and
+    holds an issue that names it on its board, with those issues; each once, the projects in the order of names."""
+    return {"projects": review_part_of(cat, review)["projects"], "through": [dict(entry) for entry in cat.reviewed_through.get(review, [])]}
+
+
+def all_projects_of(cat: Catalog, review: str) -> list[str]:
+    """Rule 121: every project of a review, those that name it and those through its issues, in the order of names."""
+    held = projects_of(cat, review)
+    return sorted({*held["projects"], *(entry["project"] for entry in held["through"])}, key=order)
 
 
 def blocked(cat: Catalog, name: str) -> bool:
@@ -670,6 +812,80 @@ def product_ref(cat: Catalog, name: str | None) -> dict | None:
         return None
     product = cat.things["product"].get(name)
     return {"name": name, "title": None if product is None else product.title}
+
+
+SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://")
+SCHEMED = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://(?:[^/?#]*@)?([^/?#]*)(.*)", re.DOTALL)
+SCP_LIKE = re.compile(r"(?:[^@/:]*@)?([^@/:]+):(.*)", re.DOTALL)
+SCHEMED_URL = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*://)(?:[^/?#]*@)?([^?#]*)")
+PORT = re.compile(r":[0-9]*\Z")
+
+
+def without_secrets(url: str) -> str:
+    """A URL with a scheme without its user and password part, its query and its fragment, where a token can sit,
+    which a review would keep for good; the short form user@host:path whole."""
+    found = SCHEMED_URL.match(url)
+    return found[1] + found[2] if found else url
+
+
+def local_path(url: str) -> Path | None:
+    """The path of this machine that git reads the URL as, or None for an address of another host: a path, absolute
+    or from the folder CoDuck runs in, or a file address; a URL with no scheme is a host's when it has a colon before
+    any slash, git's short form for ssh."""
+    if url.lower().startswith("file://"):
+        parts = urlsplit(url)
+        return Path(unquote(parts.path)) if parts.netloc in ("", "localhost") and parts.path else None
+    if SCHEME.match(url):
+        return None
+    colon = url.find(":")
+    return Path(url) if colon < 0 or "/" in url[:colon] else None
+
+
+def repository_of(path: Path) -> Path:
+    """A local path as the one repository it names, resolved, without a closing /.git or .git, so that two spellings
+    of one repository compare equal."""
+    found = path.resolve()
+    if found.name == ".git":
+        found = found.parent
+    return found.with_name(found.name.removesuffix(".git")) if found.name.endswith(".git") else found
+
+
+def origin_key(url: str) -> tuple[str, str] | None:
+    """Rules 112 and 118, format.md section 9: what an origin or a remote is compared by, so that two name one
+    repository when their keys are equal, as a review's product is found from its clone's remotes and as a remote of
+    the state repository that is a product's origin is refused. An address of a host, a URL with a scheme as
+    https://host/path or git's short form for ssh, [user@]host:path, is its host and its path without regard to case,
+    as the hosts take them, without the scheme, a user name and password, a port, the slashes at either end of the
+    path and a closing .git, so that an https origin and an ssh remote of one repository are the same. A path of this
+    machine, or a file address, is the repository it names, resolved, with no host. None for an address without a
+    host or a path. A host is compared by the name written, so one that is a name of the ssh configuration fits only
+    an origin that names it too: nothing reads that configuration. originKey in the page's products.js compares the
+    addresses of hosts the same way, so the two change together."""
+    path = local_path(url)
+    if path is not None:
+        return "", str(repository_of(path))
+    found = SCHEMED.fullmatch(url) or SCP_LIKE.fullmatch(url)
+    if found is None:
+        return None
+    host, where = PORT.sub("", found[1]).casefold(), found[2].strip("/").removesuffix(".git").casefold()
+    return (host, where) if host and where else None
+
+
+def one_repository(url: str, origin: str) -> bool:
+    """Rules 112 and 118: whether a URL and an origin name one repository, by their keys, origin_key."""
+    key = origin_key(url)
+    return key is not None and key == origin_key(origin)
+
+
+def products_for(cat: Catalog, remotes: Sequence[tuple[str, str]]) -> list[tuple[str, str, str]]:
+    """Rule 118: each usable product whose origin names the repository of a remote of a clone, given as its name and
+    URL, by one_repository, with that remote and its URL without credentials, as a review's record keeps it, for every
+    remote it fits: the products in the order of names, each with the remotes in the order given."""
+    found = []
+    for product in by_name(cat.things["product"]):
+        origin = product.value("origin")
+        found += [(product.name, remote, without_secrets(url)) for remote, url in remotes if origin is not None and one_repository(url, origin)]
+    return found
 
 
 def offered(cat: Catalog, name: str | None) -> list[str]:
@@ -788,7 +1004,7 @@ def issue_view(cat: Catalog, name: str) -> dict:
         "blockedBy": blockers,
         "blocks": list(cat.blocking.get(name, [])),
         "pullRequests": thing.items("pull-requests"),
-        "reviews": [{"name": item, "here": False} for item in thing.items("reviews")],
+        "reviews": [review_row(cat, item) for item in thing.items("reviews")],
         "offered": offered(cat, thing.value("product")),
     }
 
@@ -848,8 +1064,8 @@ def project_view(cat: Catalog, name: str) -> dict:
         "text": thing.text,
         "raw": thing.raw,
         "board": rows,
-        "reviews": [{"name": item, "here": False} for item in thing.items("reviews")],
-        "reviewsThrough": reviews_through(cat, thing, rows),
+        "reviews": [review_row(cat, item) for item in thing.items("reviews")],
+        "reviewsThrough": [review_row(cat, entry["name"]) | entry for entry in reviews_through(cat, thing, rows)],
         "problems": [problem.as_dict() for problem in thing.problems],
         "offered": offered(cat, thing.value("product")),
     }
@@ -935,11 +1151,12 @@ def problems_view(cat: Catalog | None = None) -> dict:
 
 @dataclass
 class Memo:
-    """The catalog with stamps of the commit of main read last, kept by where the state repository is and that
-    commit: a cache of what a commit holds, which no write makes stale, since a write makes another commit."""
+    """The catalog with stamps of the commit of main and of the review refs read last, kept by where the state
+    repository is, that commit and the digest of those refs: a cache of what commits hold, which no write makes stale,
+    since a write makes another commit."""
 
     lock: threading.Lock = field(default_factory=threading.Lock)
-    key: tuple[Path, str | None] | None = None
+    key: tuple[Path, str | None, str | None] | None = None
     held: Catalog | None = None
 
 
@@ -947,13 +1164,15 @@ MEMO = Memo()
 
 
 def current() -> Catalog:
-    """The catalog of what main holds now, with stamps, read once for each commit main points at, under a lock so
-    that readers at once read it once; refused as a read is."""
+    """The catalog of what main and the review refs hold now, with stamps, read once for each commit main points at
+    and each state of the review refs, under a lock so that readers at once read it once; refused as a read is."""
     with MEMO.lock:
-        key = (store.path(), store.version())
+        version = store.version()
+        where = store.repository()
+        key = (store.path(), version, None if where is None else reviews_digest(store.reviews_of(where)))
         if MEMO.held is None or MEMO.key != key:
             MEMO.held = catalog(store.read())
-            MEMO.key = (key[0], MEMO.held.version)
+            MEMO.key = (key[0], MEMO.held.version, reviews_digest(MEMO.held.tips))
         return MEMO.held
 
 
@@ -1007,18 +1226,30 @@ def feed(cat: Catalog, pinned: Sequence[str], pins_problem: str | None = None) -
 
 
 def watch() -> dict:
-    """What a page polls: the commit main points at, and sixteen hex digits that change with the comments refs and
-    with the bytes of the pins file, each None while there is none, from one listing of refs."""
+    """What a page polls: the commit main points at, and sixteen hex digits that change with the comments refs, with
+    the review refs and with the bytes of the pins file, each None while there is none, from one listing of refs."""
     where = store.repository()
-    heads = {} if where is None else git.refs(where, store.MAIN, COMMENTS)
-    return {"version": heads.get(store.MAIN), "comments": comments_digest(heads), "pins": pins.digest()}
+    heads = {} if where is None else git.refs(where, store.MAIN, COMMENTS, store.REVIEWS)
+    reviews = {name.removeprefix(store.REVIEWS): sha for name, sha in heads.items() if name.startswith(store.REVIEWS)}
+    return {"version": heads.get(store.MAIN), "comments": comments_digest(heads), "reviews": reviews_digest(reviews), "pins": pins.digest()}
+
+
+def digest_of(heads: Mapping[str, str]) -> str | None:
+    """Sixteen hex digits that change with the refs given with their commits, None for none."""
+    listed = "".join(sorted(f"{name} {sha}\n" for name, sha in heads.items()))
+    return hashlib.sha256(listed.encode(errors="surrogateescape")).hexdigest()[:16] if listed else None
 
 
 def comments_digest(heads: dict[str, str]) -> str | None:
-    """Sixteen hex digits that change with the comments refs among the refs given with their commits, None while
-    there is none, as the watch and the summary of comments both answer them."""
-    comments = "".join(sorted(f"{name} {sha}\n" for name, sha in heads.items() if name.startswith(COMMENTS)))
-    return hashlib.sha256(comments.encode(errors="surrogateescape")).hexdigest()[:16] if comments else None
+    """The digest of the comments refs among the refs given with their commits, None while there is none, as the
+    watch and the summary of comments both answer it."""
+    return digest_of({name: sha for name, sha in heads.items() if name.startswith(COMMENTS)})
+
+
+def reviews_digest(tips: Mapping[str, str]) -> str | None:
+    """The digest of the review refs, given by the rest of their names with their tips, None while there is none, as
+    the watch answers it and the memo of the catalog is keyed by it."""
+    return digest_of({store.REVIEWS + name: sha for name, sha in tips.items()})
 
 
 def loops(cat: Catalog) -> dict:
@@ -1358,7 +1589,7 @@ def list_field(kind: str, field: str, ordered: bool) -> None:
     if field not in LISTS[kind]:
         raise common.Malformed(f"the lists of {ARTICLE[kind]} are its {joined(LISTS[kind])}, not {field}")
     if ordered and field not in ORDERED:
-        raise common.Malformed(f"{field} keeps no order: an item is placed only among children or issues, whose order a board shows")
+        raise common.Malformed(f"{field} keeps no order: an item is placed only among children, issues or reviews, whose order a board shows")
 
 
 def not_among(item: str, field: str, kind: str, name: str) -> common.Refused:
@@ -1381,9 +1612,10 @@ def listed(thing: Thing, field: str, current: list[str], after: list[str], over:
 
 
 def add_items_change(kind: str, name: str, field: str, items: Iterable[str], before: str | None = None, over: Sequence[str] | None = None) -> store.Change:
-    """Rule 92: the change that adds items to a list of a thing, at its end or before an item it holds, made over the
-    list over names when it names one. Items it holds already stay where they are, and the subject names only those
-    added. A reference must name an issue that exists. Its result is the list before and the whole list after."""
+    """Rules 92 and 121: the change that adds items to a list of a thing, at its end or before an item it holds, made
+    over the list over names when it names one. Items it holds already stay where they are, and the subject names
+    only those added. A reference must name an issue that exists, or a review here. Its result is the list before and
+    the whole list after."""
     list_field(kind, field, before is not None)
     checks: dict[str, Callable[[object], str]] = {"labels": label_value, "pull-requests": pull_request_value}
     given = unique(map(checks.get(field, name_value), items))
@@ -1394,7 +1626,7 @@ def add_items_change(kind: str, name: str, field: str, items: Iterable[str], bef
         thing = changeable(cat, kind, name)
         if field not in checks:
             for item in given:
-                found_thing(cat, "issue", item)
+                found_reference(cat, REFERENCES[kind][field], item)
         current = thing.items(field)
         if before is not None and before not in current:
             raise not_among(before, field, kind, name)

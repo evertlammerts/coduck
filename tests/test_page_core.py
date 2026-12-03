@@ -26,7 +26,7 @@ CODE = '"""A docstring\nover three\nlines."""\n\nVALUE = 1\n'
 CODE_ON_BRANCH = CODE.replace("VALUE = 1", "VALUE = 2")
 
 PREPARE = """async (path) => {
-  const response = await fetch(location.pathname.replace("/r/", "/api/reviews/") + "/file?path=" + encodeURIComponent(path));
+  const response = await fetch(location.pathname.replace("/reviews/", "/api/reviews/") + "/file?path=" + encodeURIComponent(path));
   window.testFile = await response.json();
 }"""
 
@@ -37,14 +37,14 @@ def core(repo, coduck, server, note):
     g.commit_on_main(repo, {"guide.md": GUIDE, "code.py": CODE}, "Add the guide and the code")
     g.merge_into_branch(repo.worktree, "main")
     g.commit_files(repo.worktree, {"guide.md": GUIDE_ON_BRANCH, "code.py": CODE_ON_BRANCH}, "Reword the guide and change the code")
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     with sync_playwright() as p:
         browser = p.chromium.launch()
         try:
             page = browser.new_page(viewport={"width": 1400, "height": 900})
             errors: list[str] = []
             page.on("pageerror", lambda error: errors.append(str(error)))
-            page.goto(server.url(f"/r/{repo.name}/1"))
+            page.goto(server.url(f"/reviews/{name}"))
             page.wait_for_function("() => window.CoDuck && document.querySelector('[data-cd=tab]')")
             yield page
             assert errors == []
@@ -313,12 +313,12 @@ def test_mermaid_is_not_fetched_for_a_page_without_a_diagram(core):
 
 def test_mermaid_is_fetched_once_and_draws_the_diagrams(repo, coduck, server, note):
     diagram = "```mermaid\ngraph LR\n  A ==> B\n```\n"
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION + "\n" + diagram))
+    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION + "\n" + diagram)))
     with sync_playwright() as p:
         browser = p.chromium.launch()
         try:
             page = browser.new_page()
-            page.goto(server.url(f"/r/{repo.name}/1"))
+            page.goto(server.url(f"/reviews/{name}"))
             page.wait_for_selector(".desc-inner pre.mermaid svg")
             page.locator("[data-cd=tab][data-tab=files]").click()
             page.locator("[data-cd=tab][data-tab=overview]").click()
@@ -350,8 +350,8 @@ def watched():
             browser.close()
 
 
-def open_files(page, server, repo, number: int = 1) -> None:
-    page.goto(server.url(f"/r/{repo.name}/{number}"))
+def open_files(page, server, name: str) -> None:
+    page.goto(server.url(f"/reviews/{name}"))
     page.locator("[data-cd=tab][data-tab=files]").click()
 
 
@@ -363,9 +363,9 @@ def test_files_named_like_object_properties_open_and_expand(repo, coduck, server
     g.merge_into_branch(repo.worktree, "main")
     changed = CONSTRUCTOR.replace("line 1\n", "first\n").replace("line 30\n", "last\n")
     g.commit_files(repo.worktree, {"__proto__": "kept in the open\n", "constructor": changed}, "Add and change oddly named files")
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
 
-    open_files(watched.page, server, repo)
+    open_files(watched.page, server, name)
     proto = watched.page.locator('[data-cd=file][data-path="__proto__"]')
     constructor = watched.page.locator('[data-cd=file][data-path="constructor"]')
     expect(proto).to_contain_text("kept in the open")
@@ -382,16 +382,18 @@ def test_files_named_like_object_properties_open_and_expand(repo, coduck, server
 
 @pytest.fixture
 def rendered_reviews(repo, coduck, note):
-    """Reviews 1 to 3, each changing one Markdown file: a nested list's parent item, a removal after the last block, a new file."""
+    """The names of reviews 1 to 3, each changing one Markdown file: a nested list's parent item, a removal after the last block, a new file."""
     g.commit_on_main(repo, {"nested.md": "- old parent\n  - child\n", "trailing.md": "Keep.\n\nRemove.\n"}, "Add two documents")
     branches = [
         ("nested", {"nested.md": "- new parent\n  - child\n"}),
         ("trailing", {"trailing.md": "Keep.\n"}),
         ("added", {"added.md": "# Guide\n"}),
     ]
+    names = []
     for branch, files in branches:
         worktree = g.branch_worktree(repo, branch, files, f"Change the {branch} document")
-        coduck.ok(worktree, "open", note(f"# Change the {branch} document\n"))
+        names.append(coduck.opened(coduck(worktree, "open", note(f"# Change the {branch} document\n"))))
+    return names
 
 
 @pytest.mark.parametrize(
@@ -402,8 +404,8 @@ def rendered_reviews(repo, coduck, note):
         (3, "added.md", "h1", "cd-block-added"),
     ],
 )
-def test_rendered_view_marks_and_navigates_every_change(repo, server, rendered_reviews, watched, number, path, block, mark):
-    open_files(watched.page, server, repo, number)
+def test_rendered_view_marks_and_navigates_every_change(server, rendered_reviews, watched, number, path, block, mark):
+    open_files(watched.page, server, rendered_reviews[number - 1])
     section = watched.page.locator(f'[data-cd=file][data-path="{path}"]')
     section.locator("[data-cd=view][data-view=rendered]").click()
 
@@ -424,17 +426,20 @@ REMOVALS = {
 
 @pytest.fixture
 def removal_reviews(repo, coduck, note):
-    """One review per document of REMOVALS, each removing lines before others that render no block of their own."""
+    """The names of one review per document of REMOVALS, in their order, each removing lines before others that render
+    no block of their own."""
     g.commit_on_main(repo, {path: old for path, (old, _, _, _) in REMOVALS.items()}, "Add the documents")
+    names = []
     for n, (path, (_, new, _, _)) in enumerate(REMOVALS.items(), start=1):
         worktree = g.branch_worktree(repo, f"remove-{n}", {path: new}, f"Change {path}")
-        coduck.ok(worktree, "open", note(f"# Change {path}\n"))
+        names.append(coduck.opened(coduck(worktree, "open", note(f"# Change {path}\n"))))
+    return names
 
 
 @pytest.mark.parametrize("number", [1, 2, 3])
-def test_a_removal_marks_the_block_of_the_next_line_kept(repo, server, removal_reviews, watched, number):
+def test_a_removal_marks_the_block_of_the_next_line_kept(server, removal_reviews, watched, number):
     path, (_, _, block, text) = list(REMOVALS.items())[number - 1]
-    open_files(watched.page, server, repo, number)
+    open_files(watched.page, server, removal_reviews[number - 1])
     section = watched.page.locator(f'[data-cd=file][data-path="{path}"]')
     section.locator("[data-cd=view][data-view=rendered]").click()
 
@@ -464,10 +469,10 @@ def test_the_rows_of_a_change_and_a_suggestion_of_more_lines_than_a_call_takes_a
 
 
 def test_a_file_that_fails_to_load_shows_its_error_and_the_rest_of_the_review(repo, coduck, server, note, watched):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     watched.page.route("**/file?path=calc.py*", lambda route: route.fulfill(status=500, content_type="application/json", body='{"error": "file unavailable"}'))
 
-    watched.page.goto(server.url(f"/r/{repo.name}/1"))
+    watched.page.goto(server.url(f"/reviews/{name}"))
     expect(watched.page.locator("body")).to_contain_text("The notes gain a fourth item.")
     watched.page.locator("[data-cd=tab][data-tab=files]").click()
 

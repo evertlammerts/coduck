@@ -9,11 +9,11 @@ import pytest
 import gitfixtures as g
 from conftest import NAMES, git_config
 
-RELATION = """class DuckDBPyRelation:
+PAGE = """class ReviewPage:
     def __init__(self, rows):
         self.rows = rows
 
-    def pl(self):
+    def render(self):
         frame = self.rows
         first = 1
         second = 2
@@ -116,7 +116,7 @@ def stepped(steps: str) -> str:
 # Each file in a language git has rules for: its text on main, its text on the branch, and the heading that git's
 # rules for the language give the change.
 LANGUAGES = {
-    "relation.py": (RELATION, rewritten(RELATION, "third = 3", "third = 33"), "def pl(self):"),
+    "page.py": (PAGE, rewritten(PAGE, "third = 3", "third = 33"), "def render(self):"),
     "steps.py": (stepped(STEPS[0]), stepped(STEPS[1]), "def method(self):"),
     "calc.cpp": (CALC_CPP, rewritten(CALC_CPP, "result *= factor;", "result *= factor + 0;"), "int scale(int value, int factor) {"),
     "Calc.java": (CALC_JAVA, rewritten(CALC_JAVA, "result *= factor;", "result *= factor + 0;"), "public int scale(int value) {"),
@@ -126,17 +126,17 @@ LANGUAGES = {
 }
 
 
-def review_of(repo, coduck, note, paths) -> None:
-    """Review 1 of a branch that changes each of the files, which main holds as they were."""
+def review_of(repo, coduck, note, paths) -> str:
+    """The name of a review of a branch that changes each of the files, which main holds as they were."""
     g.commit_on_main(repo, {path: LANGUAGES[path][0] for path in paths}, "Add files in several languages")
     g.merge_into_branch(repo.worktree, "main")
     g.commit_files(repo.worktree, {path: LANGUAGES[path][1] for path in paths}, "Change a line of each")
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    return coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
 
 
-def shown(server, repo, path: str) -> list[dict]:
+def shown(server, name: str, path: str) -> list[dict]:
     """The hunks of the file as the page reads them."""
-    return server.get(f"/api/reviews/{repo.name}/1/file?path={path}").expect_ok().json["hunks"]
+    return server.get(f"/api/reviews/{name}/file?path={path}").expect_ok().json["hunks"]
 
 
 def plain(repo, path: str) -> list[dict]:
@@ -166,48 +166,48 @@ def headings(hunks: list[dict]) -> list[str]:
 
 
 def test_a_python_change_is_headed_by_its_method(repo, coduck, server, note):
-    review_of(repo, coduck, note, ["relation.py"])
+    name = review_of(repo, coduck, note, ["page.py"])
 
-    hunks = shown(server, repo, "relation.py")
+    hunks = shown(server, name, "page.py")
 
-    assert headings(hunks) == ["def pl(self):"]
-    assert headings(plain(repo, "relation.py")) == ["class DuckDBPyRelation:"]
+    assert headings(hunks) == ["def render(self):"]
+    assert headings(plain(repo, "page.py")) == ["class ReviewPage:"]
 
 
 def test_the_heading_rules_change_no_hunk(repo, coduck, note, start_server):
-    review_of(repo, coduck, note, list(LANGUAGES))
+    name = review_of(repo, coduck, note, list(LANGUAGES))
     # A user's own setting of an algorithm for git's python rules would change which lines the diff holds.
     server = start_server(git_config(NAMES | {"diff.python.algorithm": "patience"}))
 
     for path, (_, _, heading) in LANGUAGES.items():
-        hunks = shown(server, repo, path)
+        hunks = shown(server, name, path)
         assert lines_of(hunks) == lines_of(plain(repo, path)), path
         assert headings(hunks) == [heading] * len(hunks), path
 
 
-@pytest.mark.parametrize(("attributes", "heading"), [("*.py diff=tex\n", ""), ("*.py !diff\n", "class DuckDBPyRelation:"), ("*.py -diff\n", "class DuckDBPyRelation:")])
+@pytest.mark.parametrize(("attributes", "heading"), [("*.py diff=tex\n", ""), ("*.py !diff\n", "class ReviewPage:"), ("*.py -diff\n", "class ReviewPage:")])
 def test_a_repos_own_attributes_win(repo, coduck, server, note, attributes, heading):
     g.commit_on_main(repo, {".gitattributes": attributes}, "Say how python files are diffed")
     # Git reads a repo's .gitattributes from what its main worktree has checked out.
     g.git(repo.root, "checkout", "-q", "main")
     g.detach(repo.root)
-    review_of(repo, coduck, note, ["relation.py"])
+    name = review_of(repo, coduck, note, ["page.py"])
 
-    hunks = shown(server, repo, "relation.py")
+    hunks = shown(server, name, "page.py")
 
     assert headings(hunks) == [heading]
-    assert lines_of(hunks) == lines_of(plain(repo, "relation.py"))
+    assert lines_of(hunks) == lines_of(plain(repo, "page.py"))
 
 
 def test_only_the_shown_diff_uses_the_shipped_attributes(repo, coduck, server, note, isolated):
-    review_of(repo, coduck, note, ["relation.py"])
+    name = review_of(repo, coduck, note, ["page.py"])
     head = g.head(repo.worktree)
-    server.act_ok(repo.name, 1, "direct", "edit", path="notes.txt", commit=head, text=g.NOTES_ON_BRANCH + "epsilon\n")
+    server.act_ok(name, "direct", "edit", path="notes.txt", commit=head, text=g.NOTES_ON_BRANCH + "epsilon\n")
     attributes = isolated.home / ".config" / "git" / "attributes"
     attributes.parent.mkdir(parents=True, exist_ok=True)
     attributes.write_text("*.txt text eol=crlf\n")
 
-    assert headings(shown(server, repo, "relation.py")) == ["def pl(self):"]
+    assert headings(shown(server, name, "page.py")) == ["def render(self):"]
     pulled = coduck(repo.worktree, "pull")
 
     assert pulled.status == 0, pulled.err
@@ -215,7 +215,7 @@ def test_only_the_shown_diff_uses_the_shipped_attributes(repo, coduck, server, n
 
 
 def test_the_folder_the_server_runs_in_plays_no_part(repo, coduck, note, start_server, tmp_path):
-    review_of(repo, coduck, note, ["relation.py"])
+    name = review_of(repo, coduck, note, ["page.py"])
     folder = tmp_path / "server-1"
     folder.mkdir()
     (folder / ".gitattributes").write_text("*.py diff=tex\n")
@@ -223,8 +223,8 @@ def test_the_folder_the_server_runs_in_plays_no_part(repo, coduck, note, start_s
     server = start_server()
 
     assert server.folder == folder
-    hunks = shown(server, repo, "relation.py")
-    assert headings(hunks) == ["def pl(self):"]
+    hunks = shown(server, name, "page.py")
+    assert headings(hunks) == ["def render(self):"]
 
 
 # A setting that names another diff algorithm, and the attributes the repo needs for it to reach a diff.
@@ -242,17 +242,17 @@ def test_no_algorithm_setting_moves_a_thread_or_a_count(repo, coduck, note, star
         g.git(repo.root, "checkout", "-q", "main")
         g.detach(repo.root)
     g.merge_into_branch(repo.worktree, "main")
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     plain_server, set_server = start_server(), start_server(git_config(NAMES | settings))
-    tid = plain_server.new_thread(repo.name, 1, path="moved.py", side="new", lines=(5, 5), commit=g.head(repo.worktree), body="On the third step.")
+    tid = plain_server.new_thread(name, path="moved.py", side="new", lines=(5, 5), commit=g.head(repo.worktree), body="On the third step.")
     g.commit_files(repo.worktree, {"moved.py": stepped(MOVED[1])}, "Rework the method")
 
     def where(server) -> dict:
-        thread = server.thread(repo.name, 1, tid)
+        thread = server.thread(name, tid)
         return {key: thread[key] for key in ("outdated", "position", "place")}
 
     def counts(server) -> list:
-        return [(f["additions"], f["deletions"]) for f in server.review(repo.name, 1)["files"] if f["path"] == "moved.py"]
+        return [(f["additions"], f["deletions"]) for f in server.review(name)["files"] if f["path"] == "moved.py"]
 
     assert where(plain_server) == {"outdated": False, "position": {"startLine": 5, "endLine": 5}, "place": {"startLine": 5, "endLine": 5}}
     assert where(set_server) == where(plain_server)

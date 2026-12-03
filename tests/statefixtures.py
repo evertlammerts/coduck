@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import importlib
 import json
+import shutil
 import subprocess
 import tempfile
 from collections.abc import Mapping, Sequence
@@ -162,16 +163,24 @@ def seed(
 ) -> str:
     """Makes the state repository as another program would: bare, with HEAD on main, and main one commit, made by
     plumbing, that holds the files and the file format given, none for None; with remote, its remote is a bare
-    repository in the test's folder, so that no page shows the notice of a state repository without one. Answers the
-    commit."""
+    repository in the test's folder, made anew, so that no page shows the notice of a state repository without one
+    and no push of a server that pushed an earlier main there is refused. Answers the commit. It takes the place of one that holds nothing but what the product fixture made, so that a test that seeds
+    its own state gives the products of its reviews itself."""
     path = state_path(isolated)
+    if made_for_reviews(path):
+        shutil.rmtree(path)
     g.init_bare(path)
     g.point_head(path, "main")
     every = dict(files) | ({} if format is None else {"format": format})
     commit = make_commit(path, tree_of(path, with_files(path, {}, every)), [], message, author, when)
     g.git(path, "update-ref", MAIN, commit, "")
     if remote:
-        g.git(path, "config", "remote.origin.url", str(g.init_bare(seeded_remote(isolated))))
+        fresh = seeded_remote(isolated)
+        # A server may have pushed the main this seed replaces, and the remote would refuse the new one as no fast
+        # forward, as no real state repository, whose main only grows, ever meets.
+        if fresh.exists():
+            shutil.rmtree(fresh)
+        g.git(path, "config", "remote.origin.url", str(g.init_bare(fresh)))
     return commit
 
 
@@ -323,6 +332,31 @@ def project(title: str | None = "A project", *, product: str | None = "1-coduck"
 def product(title: str | None = "A product", *, text: str | None = None, **fields: str | Sequence[str] | None) -> str:
     """A product's file: a header only when a field is given, then its title and text."""
     return thing(keyed(fields), title, text)
+
+
+# The product whose origin is the remote origin of every repo the tests make, which a review opened in one of them
+# finds; the product fixture makes it in the state repository of every test that has a repo, by a commit of this
+# message.
+REVIEWED_PRODUCT = "1-coduck"
+REVIEWED = {f"products/{REVIEWED_PRODUCT}.md": product("CoDuck", origin=g.ORIGIN)}
+MADE_FOR_REVIEWS = "Make the product of the repos of the tests\n"
+
+
+def made_for_reviews(path: Path) -> bool:
+    """Whether the state repository at path holds nothing but what the product fixture made: main alone, one commit
+    of its message."""
+    if not path.is_dir():
+        return False
+    found = g.refs(path)
+    if list(found) != [MAIN]:
+        return False
+    commit = g.commit_info(path, found[MAIN])
+    return (commit.parents, commit.message) == ([], MADE_FOR_REVIEWS)
+
+
+def reviews(path: Path) -> dict[str, str]:
+    """Every review the state repository at path keeps, by name, with the commit its ref points at."""
+    return g.stored(path)
 
 
 def set_change(kind: str, name: str, field: str, value: str | None, over: str | None = None) -> dict:

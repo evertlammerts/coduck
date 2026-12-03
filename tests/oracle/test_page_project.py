@@ -617,7 +617,7 @@ def test_the_brief_shown_and_edited(server, example_state, tab):
     expect(brief.locator(cd("text-body"))).to_have_text("The project has no brief yet. Edit writes one below its title.")
 
 
-def test_the_reviews_tab_lists_names_as_not_here(server, example_state, tab):
+def test_the_reviews_tab_lists_names_as_not_here_and_can_be_removed(server, example_state, tab):
     named = tab.locator(cd("reviews-section", section="named"))
     through = tab.locator(cd("reviews-section", section="through"))
     tab.goto(server.url("/projects/3-the-search?tab=reviews"))
@@ -625,15 +625,16 @@ def test_the_reviews_tab_lists_names_as_not_here(server, example_state, tab):
     expect(tab.locator(cd("project-tab", tab="reviews"))).to_have_attribute("data-n", "2")
     expect(named).to_contain_text("Named by the project")
     expect(named).to_have_attribute("data-n", "2")
+    expect(tab.locator(cd("reviews-named"))).to_have_text("2 reviews named, none in this copy")
     pf.expect_names(named.locator(cd("review-ref")), ["5-a-review-in-another-copy", "6-the-search-route"])
     for name in ("5-a-review-in-another-copy", "6-the-search-route"):
-        expect(named.locator(cd("review-ref", name=name))).to_contain_text("not here")
+        row = named.locator(cd("review-row", name=name))
+        expect(row.locator(cd("review-ref"))).to_contain_text("not here")
+        expect(row.locator(cd("review-remove"))).to_have_count(1)
+    expect(named.locator(cd("add-review"))).to_have_count(1)
     expect(through).to_contain_text("Through its issues")
     expect(through).to_have_attribute("data-n", "0")
     expect(through.locator(cd("empty"))).to_have_text("No issue on the board names a review.")
-    expect(tab.locator("#app")).not_to_contain_text("Add review")
-    expect(tab.locator(cd("add-review"))).to_have_count(0)
-    expect(tab.locator(cd("review-remove"))).to_have_count(0)
 
     tab.goto(server.url("/projects/1-the-feed?tab=reviews"))
 

@@ -793,3 +793,24 @@ tr.flash td {
   animation: flashrow 1.3s ease-out;
 }
 
+
+/* Rule 122: the threads on a file as a whole, at the top of its card and of the read only view of the file. */
+.whole-items {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid #eceff3;
+  background: #f8f9fb;
+}
+
+.whole-items > .new-wrap,
+.thread + .new-wrap.whole-new {
+  margin-top: 0;
+}
+
+.modal-body > .whole-items {
+  margin: -4px 0 14px;
+  border: 1px solid #eceff3;
+  border-radius: 10px;
+}

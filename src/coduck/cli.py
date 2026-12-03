@@ -9,7 +9,6 @@ import os
 import sys
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
 from importlib import metadata
 from pathlib import Path
 
@@ -31,7 +30,7 @@ POLL_SECONDS = 2
 STATE_COMMANDS = ("products", "projects", "issues", "problems")
 KEPT = "Products, projects and issues are Markdown files in CoDuck's state repository, state.git in its state folder, which the first change makes."
 AS_JSON = "print JSON, as the server answers it"
-ORDERED_ONLY = "-b places an item among children or issues, whose order a board shows"
+ORDERED_ONLY = "-b places an item among children, issues or reviews, whose order a board shows"
 NEW_USAGE = "(-t TITLE [FILE] | FILE)"
 # How the command line gives right what a change refused, by the case of the refusal, after the model's words.
 ENDINGS = {
@@ -41,6 +40,7 @@ ENDINGS = {
     "title in text": "; change the title with set",
     "no product": "; name the product with -p, or make the issue a part of one that has one",
 }
+REVIEW_HELP = "the review, in full, by its id or by its words, as list prints it, instead of the open review of the current branch in this clone"
 
 
 class Parser(argparse.ArgumentParser):
@@ -49,22 +49,6 @@ class Parser(argparse.ArgumentParser):
     def __init__(self, **kwargs) -> None:
         super().__init__(add_help=False, allow_abbrev=False, **kwargs)
         self.add_argument("-h", action="help", help="show this help and exit")
-
-
-@dataclass(frozen=True)
-class Named:
-    """The review that -r names: review number of the repo the command runs in, or, with a repo name, of the repo
-    registered under that name."""
-
-    repo: str | None
-    number: int
-
-
-def named_review(value: str) -> Named:
-    repo, slash, number = value.rpartition("/")
-    if (slash and not repo) or "/" in repo or not number.isascii() or not number.isdigit() or int(number) < 1:
-        raise argparse.ArgumentTypeError(f"not a review N or REPO/N: {value}")
-    return Named(repo or None, int(number))
 
 
 def port(value: str) -> int:
@@ -79,47 +63,54 @@ def seconds(value: str) -> int:
     return int(value)
 
 
-def project(value: str) -> str:
-    try:
-        return review.project_name(value)
-    except common.Malformed as error:
-        raise argparse.ArgumentTypeError(str(error)) from None
-
-
 def parser() -> argparse.ArgumentParser:
-    top = Parser(prog="coduck", description="Code reviews kept in git refs, and products, projects and issues kept in a git repository of CoDuck's own.")
+    top = Parser(prog="coduck", description="Code reviews of branches, and products, projects and issues, all kept in a git repository of CoDuck's own, the state repository.")
     top.add_argument("-C", dest="directory", metavar="DIR", help="run as if CoDuck was started in DIR")
     top.add_argument("-n", dest="caller", metavar="NAME", help="write under NAME, or with -w on reply and comment as the reviewer through NAME, and count what NAME wrote or posted as the caller's own for wait, show -u and comments -u (default: the git setting coduck.cliuser)")
     commands = top.add_subparsers(dest="command", required=True, metavar="COMMAND", parser_class=Parser)
 
-    def command(name: str, summary: str, description: str, *, numbered: bool = True) -> argparse.ArgumentParser:
+    def command(name: str, summary: str, description: str, *, named: bool = True) -> argparse.ArgumentParser:
         sub = commands.add_parser(name, help=summary, description=description)
-        if numbered:
-            sub.add_argument("-r", dest="review", type=named_review, metavar="[REPO/]N", help="review N of the repo the command runs in, or of the registered repo REPO, instead of the current branch's open review")
+        if named:
+            sub.add_argument("-r", dest="review", metavar="REVIEW", help=REVIEW_HELP)
         return sub
 
-    opening = command("open", "open a review of the current branch", "Open a review of the current branch.", numbered=False)
+    opening = command(
+        "open",
+        "open a review of the current branch",
+        "Open a review of the current branch, in the state repository, for a product: the one whose origin is a remote of this clone, or the one -p names. It prints the review's name, the id it takes and the words of its title, which never changes.",
+        named=False,
+    )
     opening.add_argument("-b", dest="base", metavar="BASE", help="the local or remote tracking branch to review against, by its short or full name (default origin's HEAD, else main, else master)")
-    opening.add_argument("-p", dest="project", type=project, metavar="PROJECT", help="the project of the review: the name of an effort that can span repos, lowercase letters and digits in words joined by single hyphens")
+    opening.add_argument("-p", dest="product", metavar="PRODUCT", help="the product the review is for, in full, by its id or by its words; needed where no product's origin, or more than one, is a remote of this clone")
+    opening.add_argument("-l", dest="labels", action="append", metavar="LABEL", help="a label of the review, once per label")
+    opening.add_argument("-i", dest="projects", action="append", metavar="PROJECT", help="name the review in PROJECT's reviews, at their end, once per project")
+    opening.add_argument("-c", dest="parents", action="append", metavar="ISSUE", help="name the review in ISSUE's reviews, at their end, once per issue")
     opening.add_argument("file", metavar="FILE", help="the description, or - for standard input")
 
-    projecting = command("project", "set or drop the project", "Set the project of the review, the name of an effort that can span repos, or drop it with -d.")
-    projecting.usage = "coduck project [-h] [-r [REPO/]N] (PROJECT | -d)"
-    projecting.add_argument("-d", dest="drop", action="store_true", help="drop the project")
-    projecting.add_argument("name", nargs="?", type=project, metavar="PROJECT", help="the project")
-    projecting.set_defaults(usage=projecting)
+    facts = "It changes no state, is new for no one and wakes no waiting caller."
+    producing = command("product", "change the product", f"Change the product of the review, and print it. {facts}")
+    producing.add_argument("product", metavar="PRODUCT", help="the product, in full, by its id or by its words")
+
+    labelling = command("label", "add or take out labels", f"Add labels to the review, or take them out with -d, and print its labels. A label is any one line, whether or not the review's product offers it; a backport is a label. {facts}")
+    labelling.add_argument("-d", dest="remove", action="store_true", help="take the labels out")
+    labelling.add_argument("labels", nargs="+", metavar="LABEL", help="a label")
 
     basing = command("base", "change the base", "Change the branch the review is against, a local or remote tracking branch, by its short or full name.")
     basing.add_argument("base", metavar="BASE", help="the new base")
 
-    describing = command("describe", "replace the description", "Replace the description, and with it the title.")
+    describing = command("describe", "replace the description", "Replace the description, and with it the title; the name of the review stays.")
     describing.add_argument("file", metavar="FILE", help="the description, or - for standard input")
 
-    showing = command("show", "show the description, notes, threads and pending edits", "Show the review and its state, needs-input, approved or ready while it is open; the last line is its version. The notes come before the threads, the oldest first, each with its id. Each thread says where its lines are now, or that it is outdated, with the lines it sits on now when the diff that outdated it put its lines somewhere.")
+    showing = command(
+        "show",
+        "show the description, notes, threads and pending edits",
+        "Show the review: its title; its name, product and author; its branch, base and state, needs-input, approved or ready while it is open; its clone, its labels, its projects and the head and merge base it compares. The last line is its version. The notes come before the threads, the oldest first, each with its id. Each thread says where its lines are now, or that it is outdated, with the lines it sits on now when the diff that outdated it put its lines somewhere; a thread on a file as a whole says so.",
+    )
     showing.add_argument("-u", dest="unanswered", action="store_true", help="only what waits on the caller: the open threads whose last word is another name's, a message the caller posted for the reviewer being the caller's own word, and the pending edits")
-    showing.add_argument("-j", dest="json", action="store_true", help="print JSON, in which each thread carries position, its lines while it is current, and place, the lines it sits on, notes holds the notes and specs the run specifications")
+    showing.add_argument("-j", dest="json", action="store_true", help="print JSON, in which review is the record, each thread carries position, its lines while it is current, and place, the lines it sits on, notes holds the notes and specs the run specifications")
 
-    for_reviewer = "Only a message can be posted for the reviewer, and only where git names the reviewer, by coduck.webuser or else user.name."
+    for_reviewer = "Only a message can be posted for the reviewer, and only where git names the reviewer for the state repository, by coduck.webuser or else user.name."
     marking = "With -i, the message carries the mark needs input, recorded in the conversation: it ends the approval of an approved or ready review, and the ready signal with it, and changes the state of no other open review; a finished review refuses it. A message without the mark ends no approval."
     mark_help = "mark the message needs input, for one that asks something of the reviewer or reports what needs their action; it ends an approval"
     replying = command("reply", "add a message to a thread", f"Add a message to a thread, or to the conversation. With -w, post it for the reviewer: it is the reviewer's message, under the reviewer's name and on their side, and it records the caller's name as the one it was posted through. {for_reviewer} {marking}")
@@ -132,51 +123,64 @@ def parser() -> argparse.ArgumentParser:
         sub = command(name, f"{name} a thread", f"{verb} a thread.")
         sub.add_argument("thread", metavar="THREAD", help="a thread id")
 
-    commenting = command("comment", "start a thread on lines of the branch", f"Start a thread on lines of the branch head, or with old of the merge base. With -w, start it for the reviewer: it is the reviewer's thread, under the reviewer's name and on their side, and it records the caller's name as the one it was posted through. {for_reviewer} {marking}")
-    commenting.usage = "coduck comment [-h] [-r [REPO/]N] [-w] [-i] PATH:N[-M] [old] FILE"
+    commenting = command(
+        "comment",
+        "start a thread on lines or a file of the branch",
+        f"Start a thread on lines N to M of a file of the branch head, or with old of the merge base; or, with PATH alone, on the file as a whole, which with old is a file the branch deletes. A PATH whose part after its last colon is digits, or digits, a hyphen and digits, is read as a path with lines. With -w, start it for the reviewer: it is the reviewer's thread, under the reviewer's name and on their side, and it records the caller's name as the one it was posted through. {for_reviewer} {marking}",
+    )
+    commenting.usage = "coduck comment [-h] [-r REVIEW] [-w] [-i] PATH[:N[-M]] [old] FILE"
     commenting.add_argument("-w", dest="for_reviewer", action="store_true", help="start the thread for the reviewer, through the caller's name")
     commenting.add_argument("-i", dest="needs_input", action="store_true", help=mark_help)
-    commenting.add_argument("where", metavar="PATH:N[-M]", help="the file and its lines N to M")
-    commenting.add_argument("rest", nargs="+", metavar="[old] FILE", help="old for the merge base's lines; the message, or - for standard input")
+    commenting.add_argument("where", metavar="PATH[:N[-M]]", help="the file and its lines N to M, or the file alone for the file as a whole")
+    commenting.add_argument("rest", nargs="+", metavar="[old] FILE", help="old for the merge base; the message, or - for standard input")
     commenting.set_defaults(usage=commenting)
 
-    command("pull", "take in the pending edits", "Apply the review's pending edits to the worktree and its index, oldest first, and mark them taken; committing them is yours. It runs in the worktree of the review's repo that has the review's branch checked out, also with -r REPO/N, and prints a line per edit; the line of an edit that replaced earlier ones ends with the edits it replaces, oldest first.")
+    command("pull", "take in the pending edits", "Apply the review's pending edits to the worktree and its index, oldest first, and mark them taken; committing them is yours. It runs in a worktree of the review's clone that has the review's branch checked out, also with -r, and prints a line per edit; the line of an edit that replaced earlier ones ends with the edits it replaces, oldest first.")
     command("ready", "say that nothing more is in flight", "Give the ready signal on an approved review: say that nothing more is in flight. Given on a review that is approved, and refused on any other; on a review that is ready already it writes nothing. Another head of the branch, a new description or base, or a message with the mark needs input (reply -i, comment -i) after it takes the review back to needs input; a message without the mark does not.")
     noting = command("note", "add, change or remove a note", "Add a note to the review: a fact about it that nobody needs to answer, such as where its pull request is, in Markdown of at most 10000 characters. With -e, change note ID; with -d, remove it. A review of any state takes notes. A note changes no state, is new for no one and wakes no waiting caller.")
-    noting.usage = "coduck note [-h] [-r [REPO/]N] (FILE | -e ID FILE | -d ID)"
+    noting.usage = "coduck note [-h] [-r REVIEW] (FILE | -e ID FILE | -d ID)"
     noting.add_argument("-e", dest="change", metavar="ID", help="change note ID to the Markdown of FILE")
     noting.add_argument("-d", dest="remove", metavar="ID", help="remove note ID")
     noting.add_argument("file", nargs="?", metavar="FILE", help="the note's Markdown, or - for standard input")
     noting.set_defaults(usage=noting)
     command("done", "end the review", "End the review, once its work has landed or is dropped. Done takes no note: say where the work landed in a note.")
 
-    waiting = command("wait", "wait for news on the review", "Return once the review holds news for the caller, what a name other than the caller's wrote, a message the caller posted for the reviewer counting as the caller's own, or a Done by anyone; a migration, a note or a run specification is no news. Exit 0 on news; exit 1 when the time that -t gives runs out, or when the repo is gone from its path, as after its folder was moved, so that the wait must start again where the repo is now.")
+    waiting = command("wait", "wait for news on the review", "Return once the review holds news for the caller, what a name other than the caller's wrote, a message the caller posted for the reviewer counting as the caller's own, or a Done by anyone; a migration, a note, a run specification and a change of the product, the labels or the clone are no news. Exit 0 on news; exit 1 when the time that -t gives runs out.")
     waiting.add_argument("-s", dest="since", metavar="VERSION", help="count news after this version, as show printed it")
     waiting.add_argument("-t", dest="timeout", type=seconds, metavar="SECONDS", help="give up after this many seconds (default: no limit)")
 
-    bundling = command("bundle", "write a git bundle of the repo's reviews", "Write every review ref of the current repo to a git bundle, for the backup.", numbered=False)
-    bundling.add_argument("file", metavar="FILE", help="the bundle file to write, replaced whole")
+    registering = command(
+        "register",
+        "record a moved clone",
+        f"Record the clone this command runs in as the review's clone, as after its folder moved: the open review of the current branch whose clone is gone from its path, or the one -r names. Any clone is taken; one that does not hold the review's branch shows it as a branch that is gone. {facts}",
+        named=False,
+    )
+    registering.add_argument("-r", dest="review", metavar="REVIEW", help="the review, in full, by its id or by its words, as list prints it, instead of the open review of the current branch whose clone is gone from its path")
 
-    pushing = command("push", "push the repo's reviews to an archive", "Push every review of the current repo to an archive repository, each under a name of its own, only ever fast forwarding.", numbered=False)
-    pushing.add_argument("repository", metavar="REPOSITORY", help="the archive's URL or path; the name of a remote is refused")
+    listing = command("list", "list the reviews", "List the open reviews, and with -a the finished ones too, by id: the name, the state, the product, branch into base, its first project and the title. A review this version cannot read is listed after them, with why.", named=False)
+    listing.add_argument("-j", dest="json", action="store_true", help=AS_JSON)
+    listing.add_argument("-a", dest="all", action="store_true", help="the finished reviews too")
+    listing.add_argument("-p", dest="product", metavar="PRODUCT", help="only those of PRODUCT, in full, by its id or by its words")
+    migrating = command(
+        "migrate",
+        "bring the reviews of the clones into the state repository",
+        "Bring every review that a clone still keeps into the state repository: those of every repo of the list that versions before 1.0.0 kept, and of the clone this command runs in, a review that a version before format 6 kept under refs/redline/ among them, after the list and the drafts of the state folder of those versions are taken over. FILE maps a project name of those reviews to a product, one PROJECT PRODUCT per line, * for the reviews no line and no remote of their clone gives a product. It writes everything into the state repository in one step, checks it, and only then removes the reviews from the clones; run again, it does what is left. Exit 1 when it refused anything.",
+        named=False,
+    )
+    migrating.add_argument("-m", dest="map", metavar="FILE", help="the map of project names to products")
 
-    command("register", "add the current repo to the server's list", "Add the current repo to the list the server shows, without opening a review, as after restoring its reviews from a bundle.", numbered=False)
-
-    command("list", "list the open reviews of every registered repo", "List the open reviews of every registered repo, each with its state: needs-input, approved or ready; and a line for each repo that is missing or holds reviews this version cannot read.", numbered=False)
-    command("migrate", "bring every review to this version's format", "Bring every review of every registered repo that is present to the format this version of CoDuck reads, with one commit per step on each review that needs it, and print per repo how many reviews it migrated. A review that a version before format 6 kept under refs/redline/ is moved to refs/coduck/, and the repos and drafts of the state folder of those versions are taken over first, which a first line says, with a line for each repo or file of drafts left behind because the new folder holds one of its name. A repo it cannot migrate is named with the reason, and the others are migrated still: exit 1 when it refused one.", numbered=False)
-
-    serving = command("serve", "run the review server", "Run the review server on 127.0.0.1. It runs a code block of a review only when someone asks for it in the page, within the limits that coduck.runseconds and coduck.runmemory set, and stops the runs still going when it stops.", numbered=False)
+    serving = command("serve", "run the review server", "Run the review server on 127.0.0.1. It runs a code block of a review only when someone asks for it in the page, within the limits that coduck.runseconds and coduck.runmemory set for the state repository, and stops the runs still going when it stops.", named=False)
     serving.add_argument("-p", dest="port", type=port, default=8090, metavar="PORT", help="the port (default 8090; 0 picks a free one)")
 
-    command("skill", "print the skill for agents", "Print the skill that tells agents how to work with this version of CoDuck, for the folder an agent reads its skills from.", numbered=False)
-    command("version", "print the version", "Print the version of CoDuck that is installed.", numbered=False)
-    command("key", "print the key that running code needs", "Print the key that the page asks for the first time someone runs a code block in a browser, and sends with every request about runs. The server makes it in the state folder when it first starts, readable by the user alone. It is the reviewer's: an agent never runs this command.", numbered=False)
+    command("skill", "print the skill for agents", "Print the skill that tells agents how to work with this version of CoDuck, for the folder an agent reads its skills from.", named=False)
+    command("version", "print the version", "Print the version of CoDuck that is installed.", named=False)
+    command("key", "print the key that running code needs", "Print the key that the page asks for the first time someone runs a code block in a browser, and sends with every request about runs. The server makes it in the state folder when it first starts, readable by the user alone. It is the reviewer's: an agent never runs this command.", named=False)
     state_parsers(command)
     remoting = command(
         "remote",
         "show, set or take away the remote of the state repository",
-        "Show the remote of the state repository, set it to URL, or take it away with -d. The remote is the key remote.origin.url of the state repository's own configuration, an ordinary git remote: git's own means, as an ssh key or a credential helper, let it push there. Setting it first pushes what there is to URL as a test, within 15 seconds, and sets nothing when the test fails, which says git's words. The origin of a product is refused. The server then pushes main and the comments refs there within seconds of every change, never forcing, and fetches nothing from it.",
-        numbered=False,
+        "Show the remote of the state repository, set it to URL, or take it away with -d. The remote is the key remote.origin.url of the state repository's own configuration, an ordinary git remote: git's own means, as an ssh key or a credential helper, let it push there. Setting it first pushes what there is to URL as a test, within 15 seconds, and sets nothing when the test fails, which says git's words. The origin of a product is refused. The server then pushes main, the comments refs and the review refs there within seconds of every change, never forcing, and fetches nothing from it.",
+        named=False,
     )
     remoting.usage = "coduck remote [-h] [-d | URL]"
     remoting.add_argument("-d", dest="drop", action="store_true", help="take the remote away")
@@ -208,7 +212,7 @@ def state_parsers(command) -> None:
     }
     for kind, (summary, description) in kinds.items():
         folder, thing = issues.FOLDERS[kind], noun[kind]
-        verbs = command(folder, summary, description, numbered=False).add_subparsers(dest="verb", required=True, metavar="VERB", parser_class=Parser)
+        verbs = command(folder, summary, description, named=False).add_subparsers(dest="verb", required=True, metavar="VERB", parser_class=Parser)
         prog = f"coduck {folder}"
 
         listing = verb(verbs, "list", f"list the {'products' if kind == 'product' else f'open {folder}'}", list_description(kind))
@@ -267,11 +271,16 @@ def state_parsers(command) -> None:
         lists = issues.LISTS[kind]
         ordered = [field for field in lists if field in issues.ORDERED]
         named = ", ".join(lists[:-1]) + f" or {lists[-1]}" if len(lists) > 1 else lists[0]
-        adds = {"product": ("offer labels", "stop offering labels"), "project": ("name issues or labels", "take issues or labels out"), "issue": ("add labels, children, blocked-by or pull-requests", "take labels, children, blocked-by or pull-requests out")}[kind]
-        placed = f", or with -b before an item it holds among {ordered[0]}" if ordered else ""
+        adds = {
+            "product": ("offer labels", "stop offering labels"),
+            "project": ("name issues, labels or reviews", "take issues, labels or reviews out"),
+            "issue": ("add labels, children, blocked-by, pull-requests or reviews", "take labels, children, blocked-by, pull-requests or reviews out"),
+        }[kind]
+        among = issues.joined(ordered, "or") if ordered else ""
+        placed = f", or with -b before an item it holds among {among}" if ordered else ""
         adding = verb(verbs, "add", adds[0], f"Add items to a list of {issues.ARTICLE[kind]}, at its end{placed}, and print the whole list. An item the list holds already stays where it is.{names_help(kind, False)}")
         if ordered:
-            adding.add_argument("-b", dest="before", metavar="ITEM", help=f"place the items before ITEM (default: at the end), with {ordered[0]} only")
+            adding.add_argument("-b", dest="before", metavar="ITEM", help=f"place the items before ITEM (default: at the end), with {among} only")
         adding.add_argument("name", metavar=thing, help=f"the {kind}")
         adding.add_argument("field", choices=lists, metavar="FIELD", help=named)
         adding.add_argument("items", nargs="+", metavar="ITEM", help="an item to add")
@@ -280,12 +289,18 @@ def state_parsers(command) -> None:
         removing.add_argument("field", choices=lists, metavar="FIELD", help=named)
         removing.add_argument("items", nargs="+", metavar="ITEM", help="an item to take out")
         if ordered:
-            what = "an issue on the board" if kind == "project" else "a child"
+            what = "an issue on the board or a review" if kind == "project" else "a child or a review"
             moves = "an issue on the board of a project before another of its issues" if kind == "project" else "a child of an issue before another of its children"
-            moving = verb(verbs, "move", f"move {what}", f"Move {moves}, or to the end, and print the whole list. Both are named as the list holds them, or else in full, by their id or by their words.", f"{prog} move [-h] [-b ITEM] {thing} {ordered[0]} ITEM")
+            moving = verb(
+                verbs,
+                "move",
+                f"move {what}",
+                f"Move {moves}, or a review before another of its reviews, or to the end, and print the whole list. Both are named as the list holds them, or else in full, by their id or by their words.",
+                f"{prog} move [-h] [-b ITEM] {thing} FIELD ITEM",
+            )
             moving.add_argument("-b", dest="before", metavar="ITEM", help="place it before ITEM (default: at the end)")
             moving.add_argument("name", metavar=thing, help=f"the {kind}")
-            moving.add_argument("field", choices=ordered, metavar=ordered[0], help=f"the word {ordered[0]}")
+            moving.add_argument("field", choices=ordered, metavar="FIELD", help=among)
             moving.add_argument("item", metavar="ITEM", help="the item to move")
 
         below = "brief" if kind == "project" else "text"
@@ -295,7 +310,7 @@ def state_parsers(command) -> None:
         if kind != "product":
             comment_parsers(verbs, kind, thing, prog)
 
-    problems = command("problems", "list what does not fit in the state repository", "Print every file of the state repository that breaks the format, and every name that leads nowhere, one per line as path:line: problem, without the line where there is none: exit 0 when nothing is wrong, 1 when something is. It writes nothing.", numbered=False)
+    problems = command("problems", "list what does not fit in the state repository", "Print every file of the state repository that breaks the format, every name that leads nowhere, and every review ref this version cannot read, one per line as path:line: problem, without the line where there is none: exit 0 when nothing is wrong, 1 when something is. It writes nothing.", named=False)
     problems.add_argument("-j", dest="json", action="store_true", help=AS_JSON)
 
 
@@ -368,7 +383,11 @@ def list_description(kind: str) -> str:
 
 
 def show_description(kind: str) -> str:
-    known = {"product": "its origin, the labels it offers and those in use, how many of its issues and projects are open", "project": "its product, its state, its labels, its board, its reviews", "issue": "its product, its state, its labels, what it is a part of, its children, what blocks it and what it blocks, its pull requests and reviews"}[kind]
+    known = {
+        "product": "its origin, the labels it offers and those in use, how many of its issues and projects are open",
+        "project": "its product, its state, its labels, its board, its reviews, each with its state or not here",
+        "issue": "its product, its state, its labels, what it is a part of, its children, what blocks it and what it blocks, its pull requests and its reviews, each with its state or not here",
+    }[kind]
     return f"Show {issues.ARTICLE[kind]}: {known}, its other fields, who created and changed it, its problems and its text; the last line is the version of the state repository. One that cannot be read shows its problems and its file as it is."
 
 
@@ -378,7 +397,7 @@ def names_help(kind: str, removing: bool) -> str:
         return " A label is taken as written."
     literal = "labels are taken as written" if kind == "project" else "labels and pull requests, as owner/repo#N, are taken as written"
     named = "named as the list holds it, so that a name that leads nowhere can be taken out, or else" if removing else "named"
-    return f" An issue is {named} in full, by its id or by its words; {literal}."
+    return f" An issue or a review is {named} in full, by its id or by its words; {literal}."
 
 
 def read_text(file: str) -> str:
@@ -397,19 +416,17 @@ def read_as_it_is(file: str) -> str:
         raise common.Refused(f"{source_of(file)} is not UTF-8 text: {error}") from None
 
 
-def target(git_dir: Path, named: Named | None) -> int:
-    if named is not None:
-        return named.number
-    branch = git.current_branch(Path.cwd())
-    if branch is None:
-        raise common.Refused("HEAD is detached; name a review with -r N")
-    return review.open_review_of(git_dir, branch)
+def target(given: str | None, cat: issues.Catalog | None = None) -> review.Place:
+    """Rule 116: the review that -r names, in full, by its id or by its words, or without -r the open review of the
+    current branch in the clone the command runs in, refused with the ref of the branch's review that the clone still
+    keeps under a prefix of before, where the migration would find one."""
+    return review.here(Path.cwd(), (migrations.CLONE_REFS, migrations.FORMER_REF_PREFIX)) if given is None else review.found(given, cat)
 
 
-def writer_of(names: common.Names, name: str, for_reviewer: bool, repo: str = "the review's repo") -> common.Writer:
+def writer_of(names: common.Names, name: str, for_reviewer: bool) -> common.Writer:
     """Who a command writes as: the caller's name on the agent's side, or with -w the reviewer through that name,
-    refused where git names no web user for the repo the names were read in, which the refusal calls repo."""
-    return common.for_reviewer(names, name, repo) if for_reviewer else common.Writer(name, common.AGENT)
+    refused where the settings name no web user."""
+    return common.for_reviewer(names, name) if for_reviewer else common.Writer(name, common.AGENT)
 
 
 def run(args: argparse.Namespace) -> int:
@@ -423,9 +440,7 @@ def run(args: argparse.Namespace) -> int:
     if args.command == "remote":
         return remote_command(args)
     if args.command == "comment" and (len(args.rest) > 2 or (len(args.rest) == 2 and args.rest[0] != "old")):
-        args.usage.error("give the message FILE, after the word old for lines of the merge base")
-    if args.command == "project" and args.drop == (args.name is not None):
-        args.usage.error("name a project, or drop the project with -d")
+        args.usage.error("give the message FILE, after the word old for the merge base")
     if args.command == "note":
         removing = args.remove is not None
         if (args.file is None) != removing or (removing and args.change is not None):
@@ -444,13 +459,10 @@ def run(args: argparse.Namespace) -> int:
         print(f"coduck {version}")
         return 0
     if args.command == "list":
-        list_reviews()
-        return 0
+        return list_reviews(args)
     if args.command == "migrate":
-        return migrate()
-    named: Named | None = getattr(args, "review", None)
-    registered = None if named is None or named.repo is None else review.find_repo(named.repo)
-    names = common.screen_names(cwd=Path.cwd(), git_dir=registered)
+        return migrate(args.map)
+    names = common.screen_names()
     name = common.caller_name(names, args.caller)
     writer = writer_of(names, name, getattr(args, "for_reviewer", False))
     if args.command == "serve":
@@ -458,55 +470,47 @@ def run(args: argparse.Namespace) -> int:
             raise common.Refused(f"git has neither {common.WEBUSER} nor user.name set, and the server needs a name to write as")
         server.serve(args.port)
         return 0
-    git_dir = git.common_dir(Path.cwd()) if registered is None else registered
-    if args.command == "register":
-        repo = review.repo_name(git_dir)
-        print(f"registered {repo} at {git_dir}" if review.register(git_dir) else f"{repo} at {git_dir} is registered already")
-        try:
-            review.check_formats(git_dir)
-        except common.Refused as error:
-            print(error)
-        return 0
-    if args.command == "bundle":
-        count = review.bundle(git_dir, Path(args.file).absolute())
-        print(f"wrote {count} review {'ref' if count == 1 else 'refs'} of {review.repo_name(git_dir)} to {args.file}")
-        return 0
-    if args.command == "push":
-        return push(git_dir, args.repository)
     if args.command == "open":
-        branch = git.current_branch(Path.cwd())
-        if branch is None:
-            raise common.Refused("HEAD is detached; check out the branch to review")
-        number = review.open_review(git_dir, branch, review.base_of(git_dir, args.base), read_text(args.file), writer, args.project)
-        print(f"opened review {number} of {branch} in {review.repo_name(git_dir)}")
+        return open_review(args, writer)
+    if args.command == "register":
+        place = review.moved(Path.cwd()) if args.review is None else review.found(args.review)
+        print(f"{place.shown} is in the clone {review.register(place, git.common_dir(Path.cwd()), writer)['clone']}")
         return 0
     if args.command == "show":
-        caller = name if args.unanswered else None
-        place = review.place_of(git_dir, target(git_dir, named))
-        show(review.state_view(place, review.load(place)), caller, args.json)
+        cat = issues.catalog(state.read(), stamps=False)
+        place = target(args.review, cat)
+        show(review.state_view(place, review.load(place), cat), name if args.unanswered else None, args.json)
         return 0
+    place = target(args.review)
     if args.command == "wait":
-        return wait(git_dir, target(git_dir, named), name, args.since, args.timeout)
-    number = target(git_dir, named)
-    place = review.place_of(git_dir, number)
+        return wait(place, name, args.since, args.timeout)
+    return review_change(place, writer, args)
+
+
+def review_change(place: review.Place, writer: common.Writer, args: argparse.Namespace) -> int:
+    """A command that writes to a review the command names, rule 116, and says in its output which one."""
     if args.command == "pull":
-        return pull(place, number, writer)
+        return pull(place, writer)
     if args.command == "ready":
         review.ready(place, writer)
-        print(f"review {number} is ready")
+        print(f"{place.shown} is ready")
         return 0
     if args.command == "done":
         review.done(place, writer)
-        print(f"review {number} is done")
+        print(f"{place.shown} is done")
         return 0
     if args.command == "note":
-        return note(place, number, writer, args)
-    if args.command == "project":
-        made = review.change_project(place, writer, None if args.drop else args.name)
-        print(f"review {number} is in project {made['project']}" if made["project"] else f"review {number} is in no project")
+        return note(place, writer, args)
+    if args.command == "product":
+        cat = issues.catalog(state.read(), stamps=False)
+        print(f"product of {place.shown}: {review.change_product(place, writer, issues.lookup(cat, 'product', args.product), cat)['product']}")
+        return 0
+    if args.command == "label":
+        made = review.change_labels(place, writer, remove=args.labels) if args.remove else review.change_labels(place, writer, add=args.labels)
+        print(f"labels of {place.shown}: {', '.join(made['labels']) or 'none'}")
         return 0
     if args.command == "base":
-        print(f"review {number} is against {review.short_ref(review.change_base(place, writer, args.base)['base'])}")
+        print(f"{place.shown} is against {review.short_ref(review.change_base(place, writer, args.base)['base'])}")
         return 0
     if args.command == "describe":
         action = {"kind": "describe", "text": read_text(args.file)}
@@ -519,22 +523,44 @@ def run(args: argparse.Namespace) -> int:
         record = review.load(place).review
         action = {"kind": "thread", "anchor": review.agent_anchor(place, record, args.where, old), "body": read_text(file)}
     made = review.act(place, writer, args.command, review.action_of(action), getattr(args, "needs_input", False))
-    print(f"{args.command}: review {number}" + (f", thread {made['thread']}" if "thread" in made else ""))
+    thread = made.get("thread", args.thread if args.command == "reply" else None)
+    print(f"{args.command}: {place.shown}" + ("" if thread is None else f", thread {thread}"))
     return 0
 
 
-def note(place: review.Place, number: int, writer: common.Writer, args: argparse.Namespace) -> int:
+def open_review(args: argparse.Namespace, by: common.Writer) -> int:
+    """Rules 114, 118, 119 and 121: opens a review of the branch checked out where the command runs, for the product
+    that -p names, or else the one whose origin is a remote of the clone, with the labels of -l, named in the reviews
+    of the projects of -i and the issues of -c, and prints its name, its product and what names it."""
+    cwd = Path.cwd()
+    branch = git.current_branch(cwd)
+    if branch is None:
+        raise common.Refused("HEAD is detached; check out the branch to review")
+    clone = git.common_dir(cwd)
+    base = review.base_of(clone, args.base)
+    text = read_text(args.file)
+    cat = issues.catalog(state.read(), stamps=False)
+    product, found = review.product_found(clone, cat) if args.product is None else (issues.lookup(cat, "product", args.product), None)
+    projects = issues.unique(issues.lookup(cat, "project", given) for given in args.projects or ())
+    parents = issues.unique(issues.lookup(cat, "issue", given) for given in args.parents or ())
+    holders = [("project", held) for held in projects] + [("issue", held) for held in parents]
+    name = review.open_review(clone, branch, base, text, by, product, args.labels or (), found, holders)
+    print(f"opened review {name} of {branch} for product {product}" + "".join(f", in project {p}" for p in projects) + "".join(f", a part of issue {p}" for p in parents))
+    return 0
+
+
+def note(place: review.Place, writer: common.Writer, args: argparse.Namespace) -> int:
     """Rule 56: adds a note, changes one with -e, or removes one with -d."""
     if args.remove is not None:
         review.remove_note(place, writer, args.remove)
-        print(f"removed note {args.remove} from review {number}")
+        print(f"removed note {args.remove} from {place.shown}")
         return 0
     text = review.note_text(read_text(args.file))
     if args.change is not None:
         review.change_note(place, writer, args.change, text)
-        print(f"changed note {args.change} of review {number}")
+        print(f"changed note {args.change} of {place.shown}")
         return 0
-    print(f"added note {review.add_note(place, writer, text)['note']} to review {number}")
+    print(f"added note {review.add_note(place, writer, text)['note']} to {place.shown}")
     return 0
 
 
@@ -545,12 +571,12 @@ def replacing(ids: list[str]) -> str:
     return f"; it replaces edit {ids[0]}" if len(ids) == 1 else f"; it replaces edits {', '.join(ids[:-1])} and {ids[-1]}"
 
 
-def pull(place: review.Place, number: int, writer: common.Writer) -> int:
+def pull(place: review.Place, writer: common.Writer) -> int:
     """Rule 5: exits 1 when an edit clashed or could not be applied at all. The line of an edit that counts as taken
     names the edits it replaced, oldest first."""
     outcomes = review.pull(place, Path.cwd(), writer)
     if not outcomes:
-        print(f"review {number} has no pending edits")
+        print(f"{place.shown} has no pending edits")
     for edit in outcomes:
         what = f"edit {edit['id']} of {edit['path']} by {edit['author']}"
         if edit["outcome"] == "taken":
@@ -564,17 +590,6 @@ def pull(place: review.Place, number: int, writer: common.Writer) -> int:
     return 0 if all(edit["outcome"] == "taken" and edit["state"] == "taken" for edit in outcomes) else 1
 
 
-def push(git_dir: Path, repository: str) -> int:
-    """Prints how many reviews went to the archive and each one it refused; exits 1 when it refused one."""
-    outcomes = review.push(git_dir, repository)
-    sent, there = (sum(1 for o in outcomes if o["outcome"] == kind) for kind in ("sent", "there"))
-    print(f"sent {sent} {'review' if sent == 1 else 'reviews'} of {review.repo_name(git_dir)} to {repository}, {there} already there")
-    refused = [o for o in outcomes if o["outcome"] == "refused"]
-    for o in refused:
-        print(f"review {o['number']} was refused as {o['name']}: {o['reason']}", file=sys.stderr)
-    return 1 if refused else 0
-
-
 def lines_words(start: int, end: int) -> str:
     return f"line {start}" if start == end else f"lines {start} to {end}"
 
@@ -582,6 +597,8 @@ def lines_words(start: int, end: int) -> str:
 def where(anchor: dict | None) -> str:
     if anchor is None:
         return "conversation"
+    if review.is_whole(anchor):
+        return f"{anchor['path']} as a whole"
     place = anchor.get("path", "the description")
     side = "old " if anchor["side"] == "old" else ""
     return f"{place}, {side}{lines_words(anchor['startLine'], anchor['endLine'])}"
@@ -600,11 +617,19 @@ def event_lines(item: dict) -> list[str]:
         said = "approved" if item["verdict"] == "approve" else "reviewed"
         return [f"  {who} {said} at {at}" + (":" if item.get("summary") else ""), *indented(item.get("summary", ""), "    ")]
     if kind == "open":
-        return [f"  on {where(item['anchor'])} at {item['anchor']['commit']}:", *indented("\n".join(item["lines"]), "  | ")] if "anchor" in item else []
+        if "anchor" not in item:
+            return []
+        quoted = indented("\n".join(item["lines"]), "  | ") if "lines" in item else []
+        return [f"  on {where(item['anchor'])} at {item['anchor']['commit']}:", *quoted]
     if kind == "apply":
         return [f"  {who} applied the suggestion of message {item['message']} at {at}"]
     if kind == "base":
         return [f"  {who} changed the base from {review.short_ref(item['from'])} to {review.short_ref(item['to'])} at {at}"]
+    if kind == review.PRODUCT:
+        return [f"  {who} changed the product from {item['from']} to {item['to']} at {at}"]
+    if kind == review.LABELS:
+        said = [f"{verb} the labels {', '.join(item[key])}" for key, verb in (("added", "added"), ("removed", "took out")) if item.get(key)]
+        return [f"  {who} {' and '.join(said)} at {at}"]
     if kind == "project":
         return [f"  {who} changed the project from {item.get('from', 'none')} to {item.get('to', 'none')} at {at}"]
     if kind == review.READY:
@@ -630,13 +655,18 @@ def comment_heading(kind: str) -> Callable[[dict], str]:
 
 
 def thread_lines(thread: dict, head: Callable[[dict], str] = heading) -> list[str]:
+    """A thread as show prints it: its heading, with its state and where its lines are now or that it is outdated,
+    and a thread on a file as a whole, rule 122, with whether it is on a file the branch deletes and is outdated; then
+    its events."""
     said = head(thread)
     if thread["id"] != review.CONVERSATION:
         said += f", {thread['state']}"
-        position, place = thread["position"], thread["place"]
-        if position is not None:
+        anchor, position, place = thread["anchor"], thread["position"], thread["place"]
+        if anchor is not None and review.is_whole(anchor):
+            said += (", deleted by the branch" if anchor["side"] == "old" else "") + (", outdated" if position is None else "")
+        elif position is not None:
             said += f", now {lines_words(position['startLine'], position['endLine'])}"
-        elif thread["anchor"] is not None:
+        elif anchor is not None:
             said += ", outdated" + ("" if place is None else f", placed at {lines_words(place['startLine'], place['endLine'])}")
     return [said, *[line for item in thread["events"] for line in event_lines(item)]]
 
@@ -658,6 +688,31 @@ def waits_on(thread: dict, caller: str) -> bool:
     return thread["state"] == "open" and bool(said) and said[-1].get("through", said[-1]["author"]) != caller
 
 
+def head_lines(view: dict) -> list[str]:
+    """Rules 118 to 121: the head of a review as show prints it: the title; the name, the product with its title, or
+    no such product where its file is gone, and who opened it when; the branch into the base, the state and the
+    status; the clone and whether it is missing; the labels, the projects, those through an issue with the issues, and
+    the address of before of a migrated review, each where there is one; the head and the merge base."""
+    record, product = view["review"], view["product"]
+    title = "no such product" if product["title"] is None else product["title"]
+    through = {entry["project"]: entry["issues"] for entry in view["through"]}
+
+    def projected(name: str) -> str:
+        issued = through.get(name)
+        return name if not issued else f"{name} (through {'issue' if len(issued) == 1 else 'issues'} {issues.joined(issued)})"
+
+    return [
+        record["title"],
+        f"{view['name']}, product {product['name']} ({title}), opened by {record['author']} at {record['opened']}",
+        f"{record['branch']} into {review.short_ref(record['base'])}, {record['state']}" + (f", {view['status']}" if view["status"] else ""),
+        f"clone {view['clone']['path']}" + (", missing" if view["clone"]["missing"] else ""),
+        *([f"labels: {', '.join(view['labels'])}"] if view["labels"] else []),
+        *([f"projects: {', '.join(map(projected, view['projects']))}"] if view["projects"] else []),
+        *([f"formerly {view['formerly']}"] if "formerly" in view else []),
+        f"head {view['head'] or 'gone'}, merge base {view['mergeBase'] or 'none'}",
+    ]
+
+
 def show(view: dict, caller: str | None, as_json: bool) -> None:
     threads = view["threads"] if caller is None else [t for t in view["threads"] if waits_on(t, caller)]
     edits = [e for e in view["edits"] if e["state"] == "pending"]
@@ -665,18 +720,7 @@ def show(view: dict, caller: str | None, as_json: bool) -> None:
         found = {"review": view["review"], "threads": threads, "edits": edits, "version": view["version"]}
         print(json.dumps(found if caller else view | found, indent=2, ensure_ascii=False))
         return
-    record = view["review"]
-    out = []
-    if caller is None:
-        out += [
-            f"{record['title']}",
-            f"{record['branch']} into {review.short_ref(record['base'])}, {record['state']}{f', {view['status']}' if view['status'] else ''}, opened by {record['author']} at {record['opened']}",
-            *([f"project {record['project']}"] if record.get("project") else []),
-            f"head {view['head'] or 'gone'}, merge base {view['mergeBase'] or 'none'}",
-            "",
-            "description",
-            *indented(view["description"], "  "),
-        ]
+    out = [] if caller is not None else [*head_lines(view), "", "description", *indented(view["description"], "  ")]
     notes = view["notes"] if caller is None else []
     for block in [note_lines(n) for n in notes] + [thread_lines(t) for t in threads] + [edit_lines(e) for e in edits]:
         out += ["", *block] if out else block
@@ -696,32 +740,26 @@ def news_lines(item: dict, head: Callable[[dict], str] = heading) -> list[str]:
     return out
 
 
-def wait(git_dir: Path, number: int, caller: str, since: str | None, timeout: int | None) -> int:
+def wait(place: review.Place, caller: str, since: str | None, timeout: int | None) -> int:
     """Returns 0 once the review holds news for caller after since, checking every two seconds, and 1 once the
-    timeout runs out, when there is one. Refused, naming the path, when the repo's git directory is gone from it, as
-    after its folder was moved; any other failure keeps its own message."""
+    timeout runs out, when there is one. It reads the state repository alone, so a clone that moves meanwhile ends
+    no wait."""
     deadline = math.inf if timeout is None else time.monotonic() + timeout
-    place = review.place_of(git_dir, number)
-    try:
-        review.load(place)
-        if since is None:
-            since = review.own_last(place, caller)
-        else:
-            review.check_version(place, since)
-        start = since
+    review.load(place)
+    if since is None:
+        since = review.own_last(place, caller)
+    else:
+        review.check_version(place, since)
+    start = since
 
-        def news() -> tuple[str | None, list[dict]]:
-            head = review.head_of(place)
-            return head, review.news(place, start, caller, head)
+    def news() -> tuple[str | None, list[dict]]:
+        head = review.head_of(place)
+        return head, review.news(place, start, caller, head)
 
-        if waited(news, deadline):
-            return 0
-        print(f"no news on review {number} since {since}", file=sys.stderr)
-        return 1
-    except (common.Refused, git.GitError):
-        if git_dir.exists():
-            raise
-        raise common.Refused(f"the repo of review {number} is gone from {git_dir}, as after its folder was moved: start the wait again where the repo is now") from None
+    if waited(news, deadline):
+        return 0
+    print(f"no news on {place.shown} since {since}", file=sys.stderr)
+    return 1
 
 
 def waited(news: Callable[[], tuple[str | None, list[dict]]], deadline: float, head: Callable[[dict], str] = heading) -> bool:
@@ -738,40 +776,45 @@ def waited(news: Callable[[], tuple[str | None, list[dict]]], deadline: float, h
         time.sleep(min(POLL_SECONDS, left))
 
 
-def list_reviews() -> None:
-    found = review.listing()
-    rows = [(f"{r['repo']}/{r['number']}", r["status"], f"{r['branch']} into {review.short_ref(r['base'])}", r["project"] or "", r["title"]) for r in found["reviews"] if r["state"] == "open"]
-    widths = [max((len(row[i]) for row in rows), default=0) for i in range(4)]
+def list_reviews(args: argparse.Namespace) -> int:
+    """Rules 115, 117 and 118: the open reviews, and with -a the finished ones too, of the product -p names when it
+    names one, as rows by id, a column that no row fills left out, then each review ref this version cannot read, in
+    the order of the listing, unless -p names a product; or with -j the listing's entries those filters keep, as the
+    server answers them. It reads no screen name."""
+    cat = issues.catalog(state.read(), stamps=False)
+    product = None if args.product is None else issues.lookup(cat, "product", args.product)
+    entries = [
+        entry
+        for entry in review.listing(cat)["reviews"]
+        if ("refused" in entry and product is None) or ("refused" not in entry and (args.all or entry["state"] == "open") and (product is None or entry["product"]["name"] == product))
+    ]
+    if args.json:
+        print_json({"reviews": entries})
+        return 0
+    read = sorted((entry for entry in entries if "refused" not in entry), key=lambda entry: issues.order(entry["name"]))
+    rows = [
+        (entry["name"], entry["status"] or entry["state"], entry["product"]["name"], f"{entry['branch']} into {review.short_ref(entry['base'])}", (entry["projects"] or [""])[0], entry["title"])
+        for entry in read
+    ]
+    widths = [max((len(row[i]) for row in rows), default=0) for i in range(5)]
     for row in rows:
-        print("  ".join([*(cell.ljust(width) for cell, width in zip(row, widths, strict=False) if width), row[4]]))
-    for repo in found["repos"]:
-        if repo["missing"]:
-            print(f"{repo['name']}: missing")
-        elif repo["refused"]:
-            print(f"{repo['name']}: {repo['refused']}")
+        print("  ".join([*(cell.ljust(width) for cell, width in zip(row, widths, strict=False) if width), row[-1]]))
+    for entry in entries:
+        if "refused" in entry:
+            print(f"{entry['name']}: {entry['refused']}")
+    return 0
 
 
-def migrate() -> int:
-    """Rule 46: migrates every registered repo that is present, and exits 1 when it refused one. The repos and
-    drafts that the versions before format 6 kept in a state folder of another name are taken over first."""
-    left = migrations.move_state()
-    if left is not None:
-        print(f"took over the registered repos and the drafts of {review.former_state_dir()}")
-        for what in left:
-            print(f"left behind: {what}")
-    refused = False
-    for git_dir in review.registered():
-        if not git.is_repository(git_dir):
-            continue
-        repo = review.repo_name(git_dir)
-        try:
-            count = migrations.migrate(git_dir)
-        except (common.Refused, git.GitError) as error:
-            print(f"coduck: cannot migrate the reviews of {repo}: {error}", file=sys.stderr)
-            refused = True
-            continue
-        print(f"migrated {count} {'review' if count == 1 else 'reviews'} of {repo}")
-    return 1 if refused else 0
+def migrate(map_file: str | None) -> int:
+    """Rule 123: brings the reviews the clones keep into the state repository, with the products of the map file when
+    one is given, prints what the migration did and, on standard error, what it refused, and exits 1 when it refused
+    anything. It reads no screen name."""
+    report = migrations.migrate(None if map_file is None else Path(map_file))
+    for line in report.lines:
+        print(line)
+    for words in report.refusals:
+        print(f"coduck: {words}", file=sys.stderr)
+    return 1 if report.refused else 0
 
 
 def state_command(args: argparse.Namespace) -> int:
@@ -854,9 +897,9 @@ def comment_read(kind: str, args: argparse.Namespace) -> int:
 
 def comment_writer(args: argparse.Namespace) -> common.Writer:
     """The writer of a comment: the caller on the agent's side, or with -w the reviewer through the caller, by the
-    names of the state repository."""
+    names of the settings."""
     names = state.names()
-    return writer_of(names, common.caller_name(names, args.caller), getattr(args, "for_reviewer", False), "the state repository")
+    return writer_of(names, common.caller_name(names, args.caller), getattr(args, "for_reviewer", False))
 
 
 def comment_wait(kind: str, name: str, caller: str, since: str | None, deadline: float) -> int:
@@ -1027,16 +1070,17 @@ def product_lines(view: dict) -> list[str]:
 
 
 def thing_lines(kind: str, view: dict) -> list[str]:
-    """Rule 95: what show prints of a thing above its version: the title line, then for one that cannot be read its
-    problems and its file as it is, and for any other the lines of its kind, its reviews, the fields that kind gives
-    no meaning, who created and changed it, its problems, and its text. A line without a value is left out."""
+    """Rules 95 and 121: what show prints of a thing above its version: the title line, then for one that cannot be
+    read its problems and its file as it is, and for any other the lines of its kind, its reviews, each with its state
+    or not here, the fields that kind gives no meaning, who created and changed it, its problems, and its text. A line
+    without a value is left out."""
     head = f"{kind} {view['name']}: {view['title']}"
     problems = [f"  {problem_text(problem)}" for problem in view["problems"]]
     if view["unreadable"]:
         return [head, "cannot be read:", *problems, *(["", *indented(view["raw"], "  ")] if view["raw"] else [])]
     lines = [head, *{"issue": issue_lines, "project": project_lines, "product": product_lines}[kind](view)]
     if view.get("reviews"):
-        lines.append("reviews: " + ", ".join(found["name"] + " (not here)" for found in view["reviews"]))
+        lines.append("reviews: " + ", ".join(f"{found['name']} ({found['state'] if found['here'] else 'not here'})" for found in view["reviews"]))
     other = [field for field in view["fields"] if field["key"] not in issues.KNOWN[kind]]
     if other:
         lines += ["other fields:", *(f"  {field['key']}: {field_text(field)}".rstrip(" ") for field in other)]

@@ -15,8 +15,12 @@ GROUP = """(el) => {
 
 
 @pytest.fixture
-def page(repo, coduck, note):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def name(repo, coduck, note) -> str:
+    return coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+
+
+@pytest.fixture
+def page(name):
     with sync_playwright() as p:
         browser = p.chromium.launch()
         try:
@@ -29,8 +33,8 @@ def page(repo, coduck, note):
             browser.close()
 
 
-def test_the_key_hint_pairs_each_arrow_with_its_key_down_first(repo, server, page):
-    page.goto(server.url(f"/r/{repo.name}/1"))
+def test_the_key_hint_pairs_each_arrow_with_its_key_down_first(name, server, page):
+    page.goto(server.url(f"/reviews/{name}"))
     page.locator("[data-cd=tab][data-tab=files]").click()
     groups = page.locator("[data-cd=nav-group]")
     expect(groups).to_have_count(2)

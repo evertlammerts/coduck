@@ -1,11 +1,13 @@
 """Rules 91 to 95 for projects: made open with a product and a brief, the issues of their board named in their own file,
-closed and opened again, their board, and a project that cannot be read."""
+closed and opened again, their board, and a project that cannot be read. Rule 121: the reviews a project names and
+those its issues name."""
 
+import gitfixtures as g
 import statecases as cases
 import statefixtures as sf
 
 F = cases.F
-ORDERED_ONLY = "-b places an item among children or issues, whose order a board shows"
+ORDERED_ONLY = "-b places an item among children, issues or reviews, whose order a board shows"
 NO_STATE = f"{F}\nproduct: 1-coduck\nissues:\n  - 1-a\n{F}\n# Project without state\n\nThis project is missing the required state field.\n"
 
 
@@ -214,3 +216,27 @@ def test_closing_a_project_changes_none_of_its_issues(coduck, isolated, tmp_path
     assert sf.changes(path, sf.MAIN) == {"projects/1-p.md": "M"}
     assert {name: text for name, text in after.items() if name != "projects/1-p.md"} == {name: text for name, text in before.items() if name != "projects/1-p.md"}
     assert sf.outcome(listed) == (0, sf.aligned([("1-a", "todo", "1-coduck", "A"), ("2-b", "in progress", "1-coduck", "B")]), "")
+
+
+def test_a_project_shows_its_reviews_and_those_through_its_issues(repo, coduck, server, isolated, note, tmp_path):
+    sf.seed(isolated, sf.REVIEWED | {"projects/1-p.md": sf.project("P", issues=["1-a"]), "issues/1-a.md": sf.issue("A", children=["2-b"]), "issues/2-b.md": sf.issue("B")})
+    path = sf.state_path(isolated)
+    first = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    second_tree = g.branch_worktree(repo, "second", {"extra.txt": "extra\n"}, "Add an unrelated file")
+    second = coduck.opened(coduck(second_tree, "open", note("# Add an unrelated file\n")))
+    sf.hand_commit(path, {"issues/1-a.md": sf.issue("A", children=["2-b"], reviews=[second, "7-gone"]), "issues/2-b.md": sf.issue("B", reviews=[first, second])})
+
+    named = coduck(tmp_path, "projects", "add", "p", "reviews", "1")
+    project = server.get("/api/projects/1-p").expect_ok().json["project"]
+    shown = coduck(tmp_path, "projects", "show", "p")
+
+    assert sf.outcome(named) == (0, f"reviews of project 1-p: {first}\n", "")
+    product = {"name": sf.REVIEWED_PRODUCT, "title": "CoDuck"}
+    assert project["reviews"] == [{"name": first, "here": True, "title": g.TITLE, "state": "open", "product": product}]
+    assert project["reviewsThrough"] == [
+        {"name": second, "issues": ["1-a", "2-b"], "here": True, "title": "Add an unrelated file", "state": "open", "product": product},
+        {"name": "7-gone", "issues": ["1-a"], "here": False},
+    ]
+    assert f"reviews: {first} (open)" in shown.out.split("\n")
+    assert server.review(second)["projects"] == ["1-p"]
+    assert server.review(first)["partOf"] == {"issues": ["2-b"], "projects": ["1-p"]}

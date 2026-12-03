@@ -407,7 +407,8 @@ BROKEN_ABOUT = [
     {"field": "state"},
 ]
 # Every group a problem can be of, each the group of a row of PROBLEMS below.
-GROUPS = ["unreadable", "header", "field", "state", "product", "reference", "stray", "repository"]
+# The last is the group of a review ref of the state repository that CoDuck cannot read, which no file is.
+GROUPS = ["unreadable", "header", "field", "state", "product", "reference", "stray", "repository", "review"]
 # The things of the broken set that use no field, and the things that do although a problem shows on them.
 BROKEN_UNUSABLE = {
     "issue": ["i1-no-state", "i2-unknown-state", "i3-no-product", "i5-duplicate-field", "i6-empty-line-in-header"],

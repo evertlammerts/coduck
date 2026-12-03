@@ -98,16 +98,20 @@ function originLink(origin, shown, title) {
   return `<a data-cd="origin" href="${esc(origin)}" target="_blank" rel="noopener" title="${esc(title)}">${shown}</a>`;
 }
 
-// Two origins name one repository when their hosts, in any case, and their paths agree, whatever the scheme, a user
-// name, a port, a slash at the start of the path or a closing .git; an origin with no host, as a path, by what it
-// says less a closing slash and .git.
+// Two origins name one repository when their hosts and their paths agree without regard to case, whatever the
+// scheme, a user name, a port, the slashes at either end of the path or a closing .git, as issues.origin_key on the
+// server compares them; an origin with no host, as a path, by what it says less closing slashes and .git, since the
+// page cannot resolve a path as the server does.
 function originKey(origin) {
   const s = String(origin || "").trim();
-  const web = /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/]*@)?([^/]*)(.*)$/i.exec(s);
-  const scp = /^(?:[^@/]+@)?([^:/]+):(?!\/)(.*)$/.exec(s);
+  const colon = s.indexOf(":");
+  const web = /^[a-z][a-z0-9+.-]*:\/\/(?:[^/?#]*@)?([^/?#]*)(.*)$/is.exec(s);
+  const scp = colon > 0 && !s.slice(0, colon).includes("/") ? /^(?:[^@/:]*@)?([^@/:]+):(.*)$/s.exec(s) : null;
   const found = web || scp;
   if (!found || !found[1]) return s.replace(/\/+$/, "").replace(/\.git$/, "") || null;
-  return `${found[1].replace(/:\d+$/, "").toLowerCase()}/${found[2].replace(/^\/+|\/+$/g, "").replace(/\.git$/, "")}`;
+  const host = found[1].replace(/:\d*$/, "");
+  const path = found[2].replace(/^\/+|\/+$/g, "").replace(/\.git$/, "");
+  return host && path ? `${host}/${path}`.toLowerCase() : null;
 }
 
 function sameOrigin(origin, except) {

@@ -8,6 +8,8 @@ import json
 import re
 import shutil
 
+import pytest
+
 import gitfixtures as g
 import statecases as cases
 import statefixtures as sf
@@ -349,14 +351,20 @@ def test_a_server_whose_state_repository_names_no_web_user_writes_nothing_there(
     sf.seed(isolated, sf.PRODUCTS)
     path = sf.state_path(isolated)
     before = sf.main(path)
-    # The server starts in a repo that names its web user, which the state repository does not see.
+    # A repo the server starts in that names a web user names none for the state repository, so the server does not start.
     g.init_repo(tmp_path / "server-1")
     g.git(tmp_path / "server-1", "config", "coduck.webuser", "Repo Reviewer")
+    with pytest.raises(RuntimeError) as unstarted:
+        start_server(git_config({CLIUSER: AGENT}))
+    # A server started while the state repository named its web user, whose setting is taken away after.
+    g.git(path, "config", "coduck.webuser", "Store Reviewer")
     serving = start_server(git_config({CLIUSER: AGENT}))
+    g.forget_setting(path, "coduck.webuser")
 
     made = serving.post("/api/issues", {"title": "X", "product": "1-coduck"})
     listed = serving.get("/api/products")
 
+    assert str(unstarted.value) == "coduck serve exited with 1: coduck: git has neither coduck.webuser nor user.name set, and the server needs a name to write as"
     assert (made.status, made.json) == (409, {"error": f"git has neither coduck.webuser nor user.name set for {path}"})
     assert listed.status == 200
     assert sf.main(path) == before

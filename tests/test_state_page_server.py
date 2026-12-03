@@ -492,8 +492,8 @@ def test_the_watch_digests_the_comments_refs_and_the_pins_bytes(isolated):
         g.git(path, "update-ref", "-d", ref)
 
     # The digest of the remote is the server's, whose pusher keeps the outcome of the last push.
-    assert {key: before[key] for key in ("version", "comments", "pins")} == {"version": None, "comments": None, "pins": None}
-    assert {key: plain[key] for key in ("version", "comments", "pins")} == {"version": seeded, "comments": None, "pins": None}
+    assert {key: before[key] for key in ("version", "comments", "reviews", "pins")} == {"version": None, "comments": None, "reviews": None, "pins": None}
+    assert {key: plain[key] for key in ("version", "comments", "reviews", "pins")} == {"version": seeded, "comments": None, "reviews": None, "pins": None}
     assert (commented["version"], len(commented["comments"]), int(commented["comments"], 16) >= 0, commented["pins"]) == (seeded, 16, True, None)
     assert elsewhere == commented
     assert answered["version"] == moved
@@ -654,9 +654,9 @@ def test_a_project_view_names_the_reviews_its_issues_name_in_the_order_of_its_bo
     found = {name: issues.project_view(cat, name)["reviewsThrough"] for name in ("1-p", "2-q", "3-r")}
 
     assert found == {
-        "1-p": [{"name": "4-r", "issues": ["1-a", "3-c"]}, {"name": "5-r", "issues": ["1-a", "2-b"]}, {"name": "6-r", "issues": ["2-b"]}],
+        "1-p": [{"name": "4-r", "here": False, "issues": ["1-a", "3-c"]}, {"name": "5-r", "here": False, "issues": ["1-a", "2-b"]}, {"name": "6-r", "here": False, "issues": ["2-b"]}],
         "2-q": [],
-        "3-r": [{"name": "7-r", "issues": ["3-c"]}, {"name": "4-r", "issues": ["3-c"]}],
+        "3-r": [{"name": "7-r", "here": False, "issues": ["3-c"]}, {"name": "4-r", "here": False, "issues": ["3-c"]}],
     }
 
 

@@ -1,7 +1,7 @@
 import { CoDuck as R } from "./core.js";
-import { NAV_OFFSET, HEAD_ROOM, PANE_OFFSET, POLL_MS, CONVERSATION, S, F, threadUrl, apiUrl, blobUrl, fileIndex, fileOf, isMd, cssEsc, docOf, newKey, getJson, markSeen, toast, threadById, draftById, composersOf } from "./state.js";
-import { loadListing, pollListing, writeFilters, patchTitle, patchList, syncFilters, renderLists, renderList, setFilters, REVIEWS_KEYS, listKey } from "./list.js";
-import { TABS, setProject, syncNoteEditor, saveNote, renderOverview, canChangeBase, renderModal, changeBase, renderChrome, fitTopbar, renderBody, renderReview, scroller, rerender, renderFailure, shownOf, reload, queued } from "./review.js";
+import { NAV_OFFSET, HEAD_ROOM, PANE_OFFSET, POLL_MS, CONVERSATION, S, threadUrl, apiUrl, blobUrl, fileIndex, fileOf, isMd, cssEsc, docOf, newKey, getJson, markSeen, toast, threadById, draftById, composersOf } from "./state.js";
+import { loadListing, pollListing, patchTitle, patchList, renderList, REVIEWS_KEYS, listKey } from "./list.js";
+import { TABS, wireReview, syncNoteEditor, saveNote, renderOverview, canChangeBase, renderModal, changeBase, renderChrome, fitTopbar, renderBody, renderReview, scroller, rerender, renderFailure, shownOf, reload, queued } from "./review.js";
 import { closeDiagram, tabInDiagram, viewOf, fillCard, renderFiles } from "./files.js";
 import { sitting, marked, messageNumbers, submitComposer, openNewComment, syncSubmit } from "./threads.js";
 import { syncEditor } from "./edits.js";
@@ -216,7 +216,7 @@ async function openBlob(path, anchor) {
   S.modal = "blob";
   renderModal();
   try {
-    blob.data = await getJson(`${apiUrl(S.repo, S.number)}/blob?path=${encodeURIComponent(path)}`);
+    blob.data = await getJson(`${apiUrl(S.name)}/blob?path=${encodeURIComponent(path)}`);
   } catch (err) {
     blob.error = err.message;
   }
@@ -387,7 +387,7 @@ window.addEventListener(
 document.addEventListener("click", (e) => {
   const el = e.target.closest("[data-act]");
   const act = el ? el.dataset.act : null;
-  if (S.menu && !["toggle-commits", "toggle-project"].includes(act) && !e.target.closest(".menu")) {
+  if (S.menu && act !== "toggle-commits" && !e.target.closest(".menu")) {
     S.menu = null;
     renderChrome();
   }
@@ -400,17 +400,8 @@ document.addEventListener("click", (e) => {
   if (row && plain && !e.target.closest("a, button, input, select")) location.href = row.dataset.href;
 });
 
-document.addEventListener("submit", (e) => {
-  if (!e.target.matches("[data-form=new-project]")) return;
-  e.preventDefault();
-  const name = S.projectText.trim();
-  if (name) setProject(name);
-});
-
 document.addEventListener("change", (e) => {
-  if (e.target.matches("[data-cd=filter-repo]")) setFilters({ repo: e.target.value });
-  else if (e.target.matches("[data-cd=filter-project]")) setFilters({ project: e.target.value });
-  else if (e.target.matches("[data-cd=run-choice]")) choose(JSON.parse(e.target.dataset.on), e.target.checked);
+  if (e.target.matches("[data-cd=run-choice]")) choose(JSON.parse(e.target.dataset.on), e.target.checked);
 });
 
 // The text field written in last, which a dialog of running gives the focus back to, as a click on Run takes it away.
@@ -420,14 +411,10 @@ document.addEventListener("focusin", (e) => {
 
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) S.hides += 1;
-  else if (S.repo) poll();
+  else if (S.name) poll();
   else patchList();
 });
 window.addEventListener("pageshow", () => patchList());
-// Rebuilding a select's options under the hand closes it, so a focused filter takes new choices when it lets go.
-document.addEventListener("focusout", (e) => {
-  if (e.target.matches && e.target.matches("[data-cd=filter-repo], [data-cd=filter-project]")) setTimeout(syncFilters);
-});
 window.addEventListener("storage", (e) => {
   if (e.key && !e.key.startsWith("coduck.seen.")) return;
   if (document.hidden) patchTitle();
@@ -482,17 +469,6 @@ document.addEventListener("click", (e) => {
 });
 
 document.addEventListener("input", (e) => {
-  if (e.target.matches && e.target.matches("[data-cd=filter-text]")) {
-    F.q = e.target.value;
-    writeFilters();
-    syncFilters();
-    renderLists();
-    return;
-  }
-  if (e.target.matches && e.target.matches("[data-cd=project-input]")) {
-    S.projectText = e.target.value;
-    return;
-  }
   const hook = e.target.dataset ? e.target.dataset.cd : null;
   if (hook === "note-text" && S.noteEdit) {
     S.noteEdit.text = e.target.value;
@@ -621,7 +597,7 @@ async function poll() {
   const hides = S.hides;
   listRuns();
   try {
-    const now = await getJson(`${apiUrl(S.repo, S.number)}/version`);
+    const now = await getJson(`${apiUrl(S.name)}/version`);
     if (S.busy) return;
     if (S.stale || shownOf(now, now.drafts) !== S.seen) {
       await queued(async () => {
@@ -686,7 +662,7 @@ async function start() {
   for (const [id, view] of Object.entries(VIEWS)) if (view.keys && id !== at.view) registerKeys(id, view.keys);
   mountShell(at.nav, at.page);
   if (at.view === "reviews") startList();
-  else if (at.view === "review") startReview(at.params.thread, at.params.review);
+  else if (at.view === "review") startReview(at);
   else startView(at);
 }
 
@@ -715,28 +691,26 @@ async function startView(at) {
   watch((change) => view.refresh(change));
 }
 
-async function startList() {
+function startList() {
   renderList();
   setInterval(pollListing, POLL_MS);
-  try {
-    await loadListing();
-  } catch (err) {
-    S.listNotice = err.message;
-    renderLists();
-  }
 }
 
-async function startReview(to, m) {
-  S.repo = to ? to.repo : decodeURIComponent(m[1]);
-  S.number = to ? to.number : Number(m[2]);
-  S.address = m && m[3] ? [R.decoded(m[3]), R.decoded(location.hash.slice(1))] : null;
-  S.target = to;
-  R.showReview({ repo: S.repo, number: S.number });
-  setInterval(() => {
-    poll();
-    pollListing();
-  }, POLL_MS);
+// Rule 116: an id or the words alone name the review in the address, which the page then names in full.
+async function startReview(at) {
+  const app = document.getElementById("app");
+  // The feed reads the listing whatever the address names, a review of no such name too.
+  setInterval(pollListing, POLL_MS);
   loadListing().catch(() => {});
+  const name = await resolve("review", at.params.name, app, at.tail);
+  if (!name) return;
+  S.name = name;
+  S.address = at.params.blob ? [at.params.blob, R.decoded(location.hash.slice(1))] : null;
+  S.target = at.params.thread ? { name, ...at.params.thread } : null;
+  R.showReview({ name });
+  listen(app);
+  wireReview();
+  setInterval(poll, POLL_MS);
   try {
     await reload();
     firstRender();

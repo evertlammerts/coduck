@@ -219,9 +219,15 @@ def is_repository(git_dir: Path) -> bool:
 
 
 def is_bare(git_dir: Path) -> bool | None:
-    """Whether the git directory is a bare repo's, or None when git reads no repo there."""
+    """Whether the git directory is a bare repo's, or None when there is none there: no file HEAD, which every git
+    directory holds. Where there is one and git cannot read it, as for a setting it cannot read, git's own words are
+    raised."""
     proc = run(["rev-parse", "--is-bare-repository"], git_dir=git_dir, check=False)
-    return text(proc).strip() == "true" if proc.returncode == 0 else None
+    if proc.returncode == 0:
+        return text(proc).strip() == "true"
+    if (git_dir / "HEAD").is_file():
+        raise GitError(proc.stderr.decode(errors="replace").strip() or f"git rev-parse exited with {proc.returncode}")
+    return None
 
 
 def init_bare(path: Path) -> None:
@@ -516,12 +522,16 @@ def tree_with(git_dir: Path, commit: str | None, files: Mapping[str, str]) -> st
     return make_tree(git_dir, top)
 
 
-def commit_tree(git_dir: Path, tree: str, parents: list[str], message: str, name: str) -> str:
-    """A commit whose author and committer are the screen name, with an empty email."""
+def commit_tree(git_dir: Path, tree: str, parents: list[str], message: str, name: str, author: str | None = None, when: int | None = None) -> str:
+    """A commit whose committer is the screen name, with an empty email, and whose author is the author given, else
+    the same name, with an empty email, at the time when gives in seconds since the epoch, else now: an issue brought
+    in from elsewhere keeps the name and the date it had."""
     args = ["commit-tree", tree]
     for parent in parents:
         args += ["-p", parent]
-    identity = {"GIT_AUTHOR_NAME": name, "GIT_AUTHOR_EMAIL": "", "GIT_COMMITTER_NAME": name, "GIT_COMMITTER_EMAIL": ""}
+    identity = {"GIT_AUTHOR_NAME": name if author is None else author, "GIT_AUTHOR_EMAIL": "", "GIT_COMMITTER_NAME": name, "GIT_COMMITTER_EMAIL": ""}
+    if when is not None:
+        identity["GIT_AUTHOR_DATE"] = f"@{when} +0000"
     return text(run(args, git_dir=git_dir, input=message.encode(), env=identity)).strip()
 
 
@@ -530,12 +540,30 @@ def update_ref(git_dir: Path, ref: str, new: str, old: str | None) -> None:
     run(["update-ref", "--no-deref", ref, new, old or ""], git_dir=git_dir)
 
 
+def transaction(git_dir: Path, lines: list[str]) -> None:
+    """Changes refs in one transaction, all of them or none: each line is create REF NEW, which needs REF not to
+    exist, update REF NEW OLD, delete REF OLD or verify REF OLD, which each need REF to hold OLD. No ref is followed
+    to a ref it names, so a symbolic ref is changed itself."""
+    script = "start\n" + "".join(f"{line}\n" for line in lines) + "prepare\ncommit\n"
+    run(["update-ref", "--no-deref", "--stdin"], git_dir=git_dir, input=script.encode(errors="surrogateescape"))
+
+
 def move_refs(git_dir: Path, moves: list[tuple[str, str, str, str]]) -> None:
     """For each move, a ref, the commit it holds, a new name and a commit: makes the new name, which must not exist,
     point at that commit, and deletes the ref while it still holds what was given. All of them or none, in one
     transaction, so that what each ref held is under one of its two names whatever happens between."""
-    lines = [f"create {to} {new}\ndelete {ref} {old}\n" for ref, old, to, new in moves]
-    run(["update-ref", "--no-deref", "--stdin"], git_dir=git_dir, input="".join(lines).encode())
+    transaction(git_dir, [line for ref, old, to, new in moves for line in (f"create {to} {new}", f"delete {ref} {old}")])
+
+
+def fetch_objects(store: Path, source: Path, refs: list[str]) -> None:
+    """Fetches into the store, from the repository at the path source, the objects that the refs of source reach,
+    and stores no ref and no FETCH_HEAD, follows no tag, recurses into no submodule and runs no maintenance after.
+    Pruning is off by its option, so that a user's fetch.prune deletes nothing. Refuses to run without refs, since git
+    would then fetch what the source's HEAD names."""
+    if not refs:
+        raise ValueError("git fetch runs only with the refs to fetch named")
+    args = ["fetch", "--quiet", "--no-tags", "--no-prune", "--no-prune-tags", "--no-write-fetch-head", "--recurse-submodules=no", "--no-auto-maintenance"]
+    run([*args, "--", str(source), *refs], git_dir=store)
 
 
 def bundle(git_dir: Path, file: Path, refs: list[str]) -> None:

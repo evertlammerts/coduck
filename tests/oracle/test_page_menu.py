@@ -1,5 +1,5 @@
 """Rule 57: the menu of the open and the ready reviews behind the button at the left of every top bar, and the title
-of a review in its top bar, driven through the page's data-cd test hooks."""
+of a review in its head, driven through the page's data-cd test hooks."""
 
 import re
 import time
@@ -10,6 +10,8 @@ import pytest
 from playwright.sync_api import expect, sync_playwright
 
 import gitfixtures as g
+import reviewpage as rp
+import statefixtures as sf
 
 expect.set_options(timeout=10_000)
 
@@ -25,21 +27,12 @@ CH = """(el, n) => {
   probe.remove();
   return width;
 }"""
-# The width a name's text has, the width its whole text needs, and 8 characters of its font.
-ROOM = """(el) => {
-  const style = getComputedStyle(el);
-  const pad = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
-  const probe = document.createElement("span");
-  probe.style.cssText = "display: inline-block; width: 8ch";
-  el.append(probe);
-  const floor = probe.getBoundingClientRect().width;
-  probe.remove();
-  return [el.clientWidth - pad, el.scrollWidth - pad, floor];
-}"""
 WHOLE = "(el) => el.scrollWidth <= el.clientWidth && getComputedStyle(el).display !== 'none'"
+SIDEWAYS = "() => document.documentElement.scrollWidth > document.documentElement.clientWidth"
 WIDTHS = (1600, 1280, 1000, 900)
-TOP_BAR = ["top-repo", "top-title", "base", "branch", "change-base", "mode", "post-all"]
-NAMES = {"short": ("demo", "feature", "main"), "long": ("duckdb-python", "cut-long-titles-in-the-top-bar", "upstream/v2.0-cyanoptera")}
+TOP_BAR = ["review-state", "top-title", "num", "mode", "post-all"]
+NAMES = {"short": ("demo", "feature", "main"), "long": ("coduck-review-page", "cut-long-titles-in-the-top-bar", "upstream/v2.0-cyanoptera")}
+DOCS = "3-duck-docs"
 FORTY = "a-repository-whose-name-takes-forty-char"
 LONG_TITLE = "Cut a long review title in the top bar so that it never runs into the branch name after it"
 
@@ -126,6 +119,11 @@ def follows(page, first, then) -> bool:
     return page.evaluate(FOLLOWS, [first.element_handle(), then.element_handle()])
 
 
+def overlaps(one: dict, other: dict) -> bool:
+    """Whether two boxes share more than half a pixel each way."""
+    return all(one[at] + one[size] > other[at] + 0.5 and other[at] + other[size] > one[at] + 0.5 for at, size in (("x", "width"), ("y", "height")))
+
+
 def box(locator) -> dict:
     found = locator.bounding_box()
     assert found is not None
@@ -137,57 +135,58 @@ def right(locator) -> float:
     return b["x"] + b["width"]
 
 
-def test_the_menu_lists_open_and_ready_reviews(repo, coduck, server, note, page, tmp_path):
+def test_the_menu_lists_open_and_ready_reviews(repo, coduck, server, note, page, tmp_path, isolated):
+    rp.seeded(isolated, {f"projects/{DOCS}.md": sf.project("Duck docs")})
     other = g.make_repo(tmp_path / "elsewhere", name="other")
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    unreviewed = rp.opened(coduck, repo.worktree, note)
     approved = g.branch_worktree(repo, "approved", {"approved.txt": "approved\n"}, "Add approved")
-    coduck.ok(approved, "open", "-p", "duck-docs", note("# Add approved\n"))
+    approved_review = rp.opened(coduck, approved, note, "# Add approved\n", "-i", DOCS)
     coduck.ok(approved, "comment", "approved.txt:1", note("Is one line enough?"))
     coduck.ok(approved, "note", note("Waits for owner/demo#7."))
     ready = g.branch_worktree(repo, "ready", {"ready.txt": "ready\n"}, "Add ready")
-    coduck.ok(ready, "open", note("# Add ready\n"))
+    ready_review = rp.opened(coduck, ready, note, "# Add ready\n")
     finished = g.branch_worktree(repo, "finished", {"finished.txt": "finished\n"}, "Add finished")
-    coduck.ok(finished, "open", note("# Add finished\n"))
-    coduck.ok(other.worktree, "open", note("# Change the other repo\n"))
-    server.post_all(repo.name, 2, "approve").expect_ok()
-    server.post_all(repo.name, 3, "approve").expect_ok()
+    finished_review = rp.opened(coduck, finished, note, "# Add finished\n")
+    other_review = rp.opened(coduck, other.worktree, note, "# Change the other repo\n")
+    server.post_all(approved_review, "approve").expect_ok()
+    server.post_all(ready_review, "approve").expect_ok()
     coduck.ok(ready, "ready")
-    server.done(repo.name, 4).expect_ok()
+    server.done(finished_review).expect_ok()
 
     page.goto(server.url("/"))
     expect(section(page, "ready").locator("[data-cd=row]")).to_have_count(1)
     in_the_list = section(page, "open").locator("[data-cd=row]").evaluate_all(REVIEWS)
-    assert sorted(in_the_list) == ["demo/1", "demo/2", "other/1"]
+    assert sorted(in_the_list) == sorted([unreviewed, approved_review, other_review])
 
     page.locator("[data-cd=menu]").click()
 
-    expect_groups(page, in_the_list, ["demo/3"])
-    first = menu_row(page, "demo/1")
+    expect_groups(page, in_the_list, [ready_review])
+    first = menu_row(page, unreviewed)
     expect(first.locator("[data-cd=new-mark]")).to_have_attribute("data-reason", "unreviewed")
     expect(first.locator("[data-cd=new-mark]")).to_have_text(re.compile(r"^Not reviewed yet, \d+m$"))
     expect(first.locator("[data-cd=new-mark]")).to_have_attribute("title", re.compile("you have not written in it yet$"))
     expect(first.locator("[data-cd=status]")).to_have_count(0)
     expect(first.locator("[data-cd=menu-title]")).to_have_text(g.TITLE)
-    expect(first.locator("[data-cd=menu-where]")).to_have_text("demo/1")
-    second = menu_row(page, "demo/2")
+    expect(first.locator("[data-cd=menu-where]")).to_have_text("1")
+    second = menu_row(page, approved_review)
     expect(second.locator("[data-cd=new-mark]")).to_have_count(0)
     expect(second.locator("[data-cd=status]")).to_have_attribute("data-status", "approved")
-    assert second.text_content() == "Approved" + "Add approved" + "demo/2"
-    third = menu_row(page, "demo/3")
+    assert second.text_content() == "Approved" + "Add approved" + "2"
+    third = menu_row(page, ready_review)
     expect(third.locator("[data-cd=new-mark]")).to_have_attribute("data-reason", "ready")
     expect(third.locator("[data-cd=status]")).to_have_count(0)
     for each in (first, second, third):
         assert box(each)["height"] < 2 * box(each.locator("[data-cd=menu-title]"))["height"]
     assert follows(page, panel(page).locator("[data-cd=menu-group]").last, panel(page).locator("[data-cd=menu-all]"))
 
-    for address in (f"/r/{repo.name}/2", f"/r/{repo.name}/99"):
+    for address in (f"/reviews/{approved_review}", "/reviews/99"):
         page.goto(server.url(address))
-        expect(page.locator(".prhead, .notice.fail")).to_have_count(1)
+        expect(page.locator("[data-cd=review-head], [data-cd=not-found]")).to_have_count(1)
         page.locator("[data-cd=menu]").click()
-        expect_groups(page, in_the_list, ["demo/3"])
+        expect_groups(page, in_the_list, [ready_review])
 
-    for name, number in (("demo", 1), ("demo", 2), ("demo", 3), ("other", 1)):
-        server.done(name, number).expect_ok()
+    for name in (unreviewed, approved_review, ready_review, other_review):
+        server.done(name).expect_ok()
     page.goto(server.url("/"))
     expect(section(page, "done").locator("[data-cd=row]")).to_have_count(5)
     page.locator("[data-cd=menu]").click()
@@ -198,49 +197,49 @@ def test_the_menu_lists_open_and_ready_reviews(repo, coduck, server, note, page,
 
 
 def test_a_menu_row_opens_its_review_and_marks_the_one_shown(repo, coduck, server, note, page):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    first = rp.opened(coduck, repo.worktree, note)
     second = g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add second")
-    coduck.ok(second, "open", note("# Add second\n"))
-    heading = page.locator(".prhead h1")
-    page.goto(server.url(f"/r/{repo.name}/1"))
+    other = rp.opened(coduck, second, note, "# Add second\n")
+    heading = page.locator("[data-cd=review-head] [data-cd=top-title]")
+    page.goto(server.url(f"/reviews/{first}"))
     expect(heading).to_contain_text(g.TITLE)
     page.evaluate("() => { window.stayed = true; }")
     page.locator("[data-cd=menu]").click()
 
-    shown = menu_row(page, "demo/1")
+    shown = menu_row(page, first)
     expect(shown).to_have_attribute("aria-current", "page")
-    expect(menu_row(page, "demo/2")).not_to_have_attribute("aria-current", "page")
+    expect(menu_row(page, other)).not_to_have_attribute("aria-current", "page")
 
     shown.click()
     page.wait_for_timeout(500)
 
     expect(panel(page)).to_be_visible()
     assert page.evaluate("() => window.stayed") is True
-    assert urlsplit(page.url).path == f"/r/{repo.name}/1"
+    assert urlsplit(page.url).path == f"/reviews/{first}"
 
     for gesture in ({"button": "middle"}, {"modifiers": ["ControlOrMeta"]}):
         with page.context.expect_page() as opened:
-            menu_row(page, "demo/2").click(**gesture)
+            menu_row(page, other).click(**gesture)
         opened.value.close()
 
         expect(panel(page)).to_be_visible()
-        assert urlsplit(page.url).path == f"/r/{repo.name}/1"
+        assert urlsplit(page.url).path == f"/reviews/{first}"
 
     page.evaluate("() => window.addEventListener('click', (e) => e.preventDefault(), { once: true })")
-    menu_row(page, "demo/2").click()
+    menu_row(page, other).click()
 
     expect(panel(page)).to_have_count(0)
     assert page.evaluate("() => window.stayed") is True
 
     page.locator("[data-cd=menu]").click()
-    menu_row(page, "demo/2").click()
+    menu_row(page, other).click()
 
     expect(heading).to_contain_text("Add second")
-    assert urlsplit(page.url).path == f"/r/{repo.name}/2"
+    assert urlsplit(page.url).path == f"/reviews/{other}"
     expect(panel(page)).to_have_count(0)
 
     page.locator("[data-cd=menu]").click()
-    expect(menu_row(page, "demo/2")).to_have_attribute("aria-current", "page")
+    expect(menu_row(page, other)).to_have_attribute("aria-current", "page")
     page.locator("[data-cd=menu-all]").click()
 
     expect(section(page, "open").locator("[data-cd=row]")).to_have_count(2)
@@ -248,16 +247,16 @@ def test_a_menu_row_opens_its_review_and_marks_the_one_shown(repo, coduck, serve
 
     page.locator("[data-cd=menu]").click()
     expect(panel(page).locator("[aria-current]")).to_have_count(0)
-    menu_row(page, "demo/1").click()
+    menu_row(page, first).click()
 
     expect(heading).to_contain_text(g.TITLE)
-    assert urlsplit(page.url).path == f"/r/{repo.name}/1"
+    assert urlsplit(page.url).path == f"/reviews/{first}"
 
 
 def test_the_menu_closes(repo, coduck, server, note, page):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    name = rp.opened(coduck, repo.worktree, note)
     button = page.locator("[data-cd=menu]")
-    for address, outside in ((f"/r/{repo.name}/1", ".prhead"), ("/", "[data-cd=section][data-section=open] .lsec-h")):
+    for address, outside in ((f"/reviews/{name}", "[data-cd=review-facts]"), ("/", "[data-cd=section][data-section=open] .lsec-h")):
         page.goto(server.url(address))
         expect(page.locator(outside)).to_be_visible()
         expect(button).to_have_attribute("aria-label", "New for you")
@@ -296,7 +295,7 @@ def test_the_menu_closes(repo, coduck, server, note, page):
 
 
 def test_the_menu_follows_a_changed_listing_while_open(repo, coduck, server, note, page):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    first = rp.opened(coduck, repo.worktree, note)
     held: list = []
     hold = {"now": True}
     reads: list = []
@@ -304,7 +303,7 @@ def test_the_menu_follows_a_changed_listing_while_open(repo, coduck, server, not
     page.route(is_listing, holding(held, hold))
     loading = panel(page).locator("[data-cd=menu-loading]")
 
-    page.goto(server.url(f"/r/{repo.name}/1"))
+    page.goto(server.url(f"/reviews/{first}"))
     expect(page.locator("[data-cd=commit-list] [data-cd=commit]")).to_have_count(1)
     page.locator("[data-cd=menu]").click()
 
@@ -316,29 +315,29 @@ def test_the_menu_follows_a_changed_listing_while_open(repo, coduck, server, not
     for route in held:
         route.continue_()
 
-    expect_groups(page, ["demo/1"], [])
+    expect_groups(page, [first], [])
     expect(loading).to_have_count(0)
     count = len(reads)
     page.keyboard.press("Escape")
     page.locator("[data-cd=menu]").click()
-    expect_groups(page, ["demo/1"], [])
+    expect_groups(page, [first], [])
     page.wait_for_timeout(500)
     assert len(reads) == count
     page.evaluate("() => { window.panelBefore = document.querySelector('[data-cd=menu-panel]'); }")
 
     second = g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add second")
-    coduck.ok(second, "open", note("# Add second\n"))
+    other = rp.opened(coduck, second, note, "# Add second\n")
 
-    expect(menu_row(page, "demo/2")).to_have_count(1)
+    expect(menu_row(page, other)).to_have_count(1)
     expect(group(page, "open").locator("[data-cd=menu-count]")).to_have_text("2")
 
-    server.post_all(repo.name, 2, "approve").expect_ok()
+    server.post_all(other, "approve").expect_ok()
 
-    expect(menu_row(page, "demo/2").locator("[data-cd=status]")).to_have_attribute("data-status", "approved")
+    expect(menu_row(page, other).locator("[data-cd=status]")).to_have_attribute("data-status", "approved")
 
     coduck.ok(second, "ready")
 
-    expect_groups(page, ["demo/1"], ["demo/2"])
+    expect_groups(page, [first], [other])
     assert page.evaluate("() => document.querySelector('[data-cd=menu-panel]') === window.panelBefore")
     assert page.evaluate("() => document.querySelector('#body').firstElementChild === window.bodyBefore")
 
@@ -352,21 +351,19 @@ def test_the_menu_follows_a_changed_listing_while_open(repo, coduck, server, not
     for route in held[1:]:
         route.continue_()
 
-    expect_groups(page, ["demo/1"], ["demo/2"])
-    expect_rows(section(page, "open"), ["demo/1"])
-    page.evaluate("() => { window.panelBefore = document.querySelector('[data-cd=menu-panel]'); window.rowBefore = document.querySelector('[data-cd=row]'); }")
+    expect_groups(page, [first], [other])
+    expect_rows(section(page, "open"), [first])
+    page.evaluate("() => { window.panelBefore = document.querySelector('[data-cd=menu-panel]'); }")
 
     third = g.branch_worktree(repo, "third", {"third.txt": "third\n"}, "Add third")
-    coduck.ok(third, "open", note("# Add third\n"))
+    last = rp.opened(coduck, third, note, "# Add third\n")
 
-    expect(menu_row(page, "demo/3")).to_have_count(1)
-    expect(page.locator("[data-cd=list-changed]")).to_be_visible()
-    expect_rows(section(page, "open"), ["demo/1"])
+    expect(menu_row(page, last)).to_have_count(1)
+    expect_rows(section(page, "open"), [last, first])
     assert page.evaluate("() => document.querySelector('[data-cd=menu-panel]') === window.panelBefore")
-    assert page.evaluate("() => document.querySelector('[data-cd=row]') === window.rowBefore")
 
     page.set_viewport_size({"width": 760, "height": 900})
-    changed = box(page.locator("[data-cd=list-changed]"))
+    changed = box(section(page, "open").locator(f'[data-cd=row][data-name="{last}"]'))
     edge = min(right(panel(page)), changed["x"] + changed["width"])
     assert changed["x"] < edge
     point = [(changed["x"] + edge) / 2, changed["y"] + changed["height"] / 2]
@@ -374,12 +371,11 @@ def test_the_menu_follows_a_changed_listing_while_open(repo, coduck, server, not
 
 
 def test_the_menu_keeps_the_keyboards_focus(repo, coduck, server, note, page):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    first = rp.opened(coduck, repo.worktree, note)
     second = g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add second")
-    coduck.ok(second, "open", note("# Add second\n"))
+    row = menu_row(page, rp.opened(coduck, second, note, "# Add second\n"))
     button = page.locator("[data-cd=menu]")
-    row = menu_row(page, "demo/2")
-    page.goto(server.url(f"/r/{repo.name}/1"))
+    page.goto(server.url(f"/reviews/{first}"))
     expect(page.locator("[data-cd=new-badge]")).to_be_visible()
 
     page.keyboard.press("Tab")
@@ -396,9 +392,9 @@ def test_the_menu_keeps_the_keyboards_focus(repo, coduck, server, note, page):
     expect(row).to_be_focused()
 
     third = g.branch_worktree(repo, "third", {"third.txt": "third\n"}, "Add third")
-    coduck.ok(third, "open", note("# Add third\n"))
+    last = rp.opened(coduck, third, note, "# Add third\n")
 
-    expect(menu_row(page, "demo/3")).to_have_count(1)
+    expect(menu_row(page, last)).to_have_count(1)
     expect(row).to_be_focused()
 
     coduck.ok(repo.worktree, "reply", "conversation", note("A reply that redraws the review."))
@@ -420,12 +416,12 @@ def test_the_menu_keeps_the_keyboards_focus(repo, coduck, server, note, page):
 
 
 def test_the_ages_in_the_menu_move_with_the_minute(repo, coduck, server, note, page):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    name = rp.opened(coduck, repo.worktree, note)
     page.clock.install()
     page.goto(server.url("/"))
     expect(page.locator("[data-cd=new-badge]")).to_have_attribute("data-count", "1")
     page.locator("[data-cd=menu]").click()
-    mark = menu_row(page, "demo/1").locator("[data-cd=new-mark]")
+    mark = menu_row(page, name).locator("[data-cd=new-mark]")
     expect(mark).to_have_text("Not reviewed yet, 1m")
 
     page.clock.fast_forward("02:00")
@@ -434,42 +430,38 @@ def test_the_ages_in_the_menu_move_with_the_minute(repo, coduck, server, note, p
 
 
 def test_the_review_title_in_the_top_bar_is_no_menu(repo, coduck, server, note, page):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    name = rp.opened(coduck, repo.worktree, note)
     bar = page.locator(".topbar")
-    pill = bar.locator("[data-cd=top-repo]")
     title = bar.locator("[data-cd=top-title]")
-    page.goto(server.url(f"/r/{repo.name}/1"))
+    page.goto(server.url(f"/reviews/{name}"))
 
-    expect(pill).to_have_text(repo.name)
     expect(title).to_have_text(g.TITLE)
-    assert follows(page, pill, title)
-    assert follows(page, title, bar.locator("[data-cd=base]"))
     expect(bar).not_to_contain_text("#1")
     expect(bar).not_to_contain_text(f"{repo.name}/1")
     assert title.evaluate("(el) => !el.closest('button, a, [data-act]')")
-    assert pill.evaluate("(el) => !el.closest('button, a, [data-act]')")
 
     title.click()
     page.wait_for_timeout(300)
 
     expect(page.locator(".menu")).to_have_count(0)
-    assert urlsplit(page.url).path == f"/r/{repo.name}/1"
+    assert urlsplit(page.url).path == f"/reviews/{name}"
 
 
 @pytest.mark.parametrize("names", sorted(NAMES))
-def test_a_long_title_is_cut_in_the_top_bar_and_overlaps_nothing(names, coduck, server, note, page, tmp_path):
+def test_a_long_title_stays_inside_the_head_overlaps_nothing_and_never_scrolls_the_page_sideways(names, coduck, server, note, page, tmp_path, isolated):
     assert len(LONG_TITLE) == 90
+    rp.seeded(isolated)
     repo_name, branch, base = NAMES[names]
     made = g.make_repo(tmp_path / "repos", name=repo_name)
     worktree = made.worktree if branch == g.BRANCH else g.branch_worktree(made, branch, {"more.txt": "more\n"}, "Add more")
     if "/" in base:
         g.fetched(made.root, base, g.commit_of(made.root, "main"))
-    coduck.ok(worktree, "open", "-b", base, note(f"# {LONG_TITLE}\n\nA review with a long title.\n"))
+    name = rp.opened(coduck, worktree, note, f"# {LONG_TITLE}\n\nA review with a long title.\n", "-b", base)
     forty = g.make_repo(tmp_path / "forty", name=FORTY)
-    coduck.ok(forty.worktree, "open", note("# Change the repo with the long name\n"))
+    elsewhere = rp.opened(coduck, forty.worktree, note, "# Change the repo with the long name\n")
     bar = page.locator(".topbar")
     title = bar.locator("[data-cd=top-title]")
-    page.goto(server.url(f"/r/{repo_name}/1"))
+    page.goto(server.url(f"/reviews/{name}"))
     expect(page.locator("[data-cd=menu] [data-cd=new-badge]")).to_be_visible()
     title_floor = title.evaluate(CH, 12)
 
@@ -480,47 +472,42 @@ def test_a_long_title_is_cut_in_the_top_bar_and_overlaps_nothing(names, coduck, 
         page.wait_for_timeout(200)
 
         expect(title).to_have_attribute("title", LONG_TITLE)
-        expect(bar.locator("[data-cd=top-repo]")).to_have_attribute("title", repo_name)
-        expect(bar.locator("[data-cd=base]")).to_have_attribute("title", re.compile(f"^{re.escape(base)}"))
-        expect(bar.locator("[data-cd=branch]")).to_have_attribute("title", branch)
         assert title.evaluate("(el) => el.scrollWidth > el.clientWidth")
         boxes = {hook: box(bar.locator(f"[data-cd={hook}]")) for hook in TOP_BAR if hook != "top-title" or title.evaluate("(el) => el.clientWidth > 0")}
         shown = [hook for hook in TOP_BAR if hook in boxes]
         for one, then in pairwise(shown):
             assert boxes[one]["x"] + boxes[one]["width"] <= boxes[then]["x"] + 0.5, f"{one} runs into {then} at a window {width} wide"
         assert boxes["post-all"]["x"] + boxes["post-all"]["width"] <= width, f"Post all ends outside a window {width} wide"
+        head, cut = box(bar), box(title)
+        assert cut["x"] + cut["width"] <= head["x"] + head["width"] + 0.5, f"the title runs out of the head at a window {width} wide"
+        for hook in shown:
+            if hook != "top-title":
+                assert not overlaps(cut, boxes[hook]), f"the title overlaps {hook} at a window {width} wide"
+        assert not page.evaluate(SIDEWAYS), f"the page scrolls sideways at a window {width} wide"
         for whole in ("mode", "post-all"):
             assert bar.locator(f"[data-cd={whole}]").evaluate(WHOLE), f"{whole} is cut at a window {width} wide"
-        names_at = {hook: bar.locator(f"[data-cd={hook}]").evaluate(ROOM) for hook in ("top-repo", "base", "branch")}
-        for hook, (room, natural, floor) in names_at.items():
-            assert room >= min(natural, floor) - 0.5, f"{hook} is cut below 8 characters at a window {width} wide"
         titles[width] = title.evaluate("(el) => el.getBoundingClientRect().width")
         widths = {hook: box(bar.locator(f"[data-cd={hook}]"))["width"] for hook in ("mode",)}
         if width == WIDTHS[0]:
             wide = widths
         words_gone = not bar.locator(".mode-l").is_visible()
-        names_cut = any(room < natural - 0.5 for room, natural, _ in names_at.values())
-        # The room the bar has to spare beyond what the title and the names give at their least.
+        # The room the bar has to spare beyond what the title gives at its least.
         spare = box(bar.locator(".grow"))["width"] + max(0, titles[width] - title_floor)
-        cut_spare = spare + sum(room - min(natural, floor) for room, natural, floor in names_at.values())
         if words_gone:
             assert spare < wide["mode"] - widths["mode"] + 0.5, f"Comments went before the title was down to 12 characters at {width}"
-        if names_cut:
-            assert words_gone, f"a name was cut before Comments went at {width}"
         if titles[width] < title_floor - 0.5:
             assert words_gone, f"the title went below 12 characters before Comments went at {width}"
-            assert cut_spare < 0.5, f"the title went below 12 characters before the names were down to 8 characters at {width}"
+            assert spare < 0.5, f"the title went below 12 characters while the bar had room to spare at {width}"
 
     assert titles[1600] >= titles[1280] >= titles[1000] >= titles[900]
     if names == "short":
-        assert titles[1600] == pytest.approx(title.evaluate(CH, 32), abs=0.5)
         assert titles[1000] >= title_floor - 0.5
 
     page.locator("[data-cd=menu]").click()
-    row = menu_row(page, f"{FORTY}/1")
+    row = menu_row(page, elsewhere)
     where = row.locator("[data-cd=menu-where]")
-    expect(where).to_have_attribute("title", f"{FORTY}/1")
-    assert where.evaluate("(el) => el.scrollWidth > el.clientWidth")
+    expect(where).to_have_attribute("title", elsewhere)
+    expect(where).to_have_text("2")
     assert box(where)["width"] <= 0.35 * box(row)["width"]
     assert box(row.locator("[data-cd=menu-title]"))["width"] > 0
     assert panel(page).evaluate("(el) => el.scrollWidth <= el.clientWidth")

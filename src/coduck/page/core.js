@@ -175,6 +175,14 @@ function decoded(text) {
   }
 }
 
+// The id a name starts with, as 447 of 447-cast-1e15-as-decimal or coduck4 of coduck4-fix-the-split; a name that
+// follows no rule is its own id.
+const LEADING_ID = /^([a-z]*(?:0|[1-9][0-9]*))(?=-|$)/;
+function idOf(name) {
+  const found = LEADING_ID.exec(name || "");
+  return found ? found[1] : name;
+}
+
 // The review, the thread and the comment that an address of this server names, rule 58, or null. The server
 // answers under both of its names and decodes each part of a path, so the page reads an address the same way.
 function threadAddress(href) {
@@ -185,12 +193,12 @@ function threadAddress(href) {
     return null;
   }
   const here = url.origin === location.origin || (url.protocol === location.protocol && url.port === location.port && LOCAL.includes(url.hostname) && LOCAL.includes(location.hostname));
-  const [r, repo, number, word, thread, ...rest] = url.pathname.split("/").slice(1).map(decoded);
-  const named = r === "r" && repo && /^\d+$/.test(number) && word === "thread" && thread && rest.length <= 1 && rest.every((k) => /^\d{1,6}$/.test(k));
-  return here && named ? { repo, number: Number(number), thread, message: rest.length ? Number(rest[0]) : null } : null;
+  const [top, name, word, thread, ...rest] = url.pathname.split("/").slice(1).map(decoded);
+  const named = top === "reviews" && name && word === "thread" && thread && rest.length <= 1 && rest.every((k) => /^\d{1,6}$/.test(k));
+  return here && named ? { name, thread, message: rest.length ? Number(rest[0]) : null } : null;
 }
 
-const threadName = (to) => `${to.repo}/${to.number} thread ${to.thread}${to.message == null ? "" : `, comment ${to.message}`}`;
+const threadName = (to) => `review ${idOf(to.name)} thread ${to.thread}${to.message == null ? "" : `, comment ${to.message}`}`;
 
 // The review the page shows, whose thread addresses move in place; any other opens in a tab of its own.
 let shown = null;
@@ -363,7 +371,7 @@ function links(state) {
         if ((t.markup === "linkify" || t.markup === "autolink") && text && text.type === "text") text.content = threadName(to);
         // Only the review's own tabs move in place: a preview or a dialog opens a thread in a new tab, so that what
         // it holds stays.
-        if (!state.env.newTab && shown && shown.repo === to.repo && shown.number === to.number) {
+        if (!state.env.newTab && shown && shown.name === to.name) {
           t.attrSet("data-thread-link", "");
           continue;
         }
@@ -644,6 +652,8 @@ function renderBody(body, lines, opts) {
   return parseBody(body)
     .map((s) => {
       if (s.kind === "md") return mdPlain.render(s.text, env);
+      // Rule 122: a thread on a file as a whole has no lines a suggestion could replace, so it is only code there.
+      if (o.asCode) return `<pre class="cd-code"><code>${escapeHtml(s.lines.join("\n"))}</code></pre>`;
       const del = (lines || []).map((l) => `<div class="cd-sg-line cd-sg-del"><span class="cd-sg-sign">-</span>${escapeHtml(l) || " "}</div>`).join("");
       const add = s.lines.map((l) => `<div class="cd-sg-line cd-sg-add"><span class="cd-sg-sign">+</span>${escapeHtml(l) || " "}</div>`).join("");
       const button = o.applied
@@ -840,6 +850,7 @@ const CoDuck = {
   sideBySide,
   rowHtml,
   decoded,
+  idOf,
   threadAddress,
   showReview,
   parseHeader,

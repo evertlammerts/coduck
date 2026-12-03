@@ -1,8 +1,8 @@
 import { S, threadUrl, fileIndex, docOf, newKey, send, toast, modeNow, threadById, draftById, firstEvent, toggle } from "./state.js";
-import { renderLists, setFilters, removeRepo } from "./list.js";
-import { setProject, openNoteEditor, saveNote, removeNote, renderNotes, renderModal, changeBase, focusBaseInput, markDone, focusDone, renderChrome, rerender, focusComposer, refreshPlace, write, act, syncFinish, hidePush, showPushed } from "./review.js";
+import { setWindow } from "./list.js";
+import { openNoteEditor, saveNote, removeNote, renderNotes, renderModal, changeBase, focusBaseInput, markDone, focusDone, renderChrome, rerender, focusComposer, refreshPlace, write, act, syncFinish, hidePush, showPushed } from "./review.js";
 import { openDiagram, closeDiagram, fitDiagram, fillCard, renderTree, showFromBadge, setFile } from "./files.js";
-import { marked, draftContext, composer, seen, submitComposer, openNewComment, insertSuggestion, copyCode, replaceComposer, placeOfComposer, postAll } from "./threads.js";
+import { marked, draftContext, composer, seen, submitComposer, openNewComment, openWholeComment, insertSuggestion, copyCode, replaceComposer, placeOfComposer, postAll } from "./threads.js";
 import { saveEditor, openFileEditor, openDescriptionEditor } from "./edits.js";
 import { copyOutput, chooseRun, RUN, RUN_DIALOGS, refreshScript, refreshBatch, runBlock, confirmRun, answeredYes, cancelRun, closeText, postReply, keepAsEdit, cancelOther, insertBlock, showPart } from "./runs.js";
 import { loadRuntimes, chosenFor, closeRunDialog, openPicker, pickedScript, addTyped, openSpec, saveSpec, saveKey, giveUpKey } from "./picker.js";
@@ -190,27 +190,7 @@ const ACT = {
     if (again && col) col.scrollTop += again.getBoundingClientRect().top - was;
   },
   nav: (el) => navigate(el.dataset.kind, Number(el.dataset.dir)),
-  "remove-repo": (el) => removeRepo(el.dataset.repo),
-  "dismiss-notice": () => {
-    S.actionNotice = null;
-    renderLists();
-  },
-  "list-show": () => {
-    renderLists();
-    document.getElementById("lists").focus({ preventScroll: true });
-  },
-  "filter-repo": (el) => setFilters({ repo: el.dataset.val }),
-  "done-window": (el) => setFilters({ done: el.dataset.window }),
-  "clear-filters": () => setFilters({ q: "", repo: "", project: "" }),
-  "all-projects": () => setFilters({ project: "" }),
-  "toggle-project": () => {
-    S.menu = S.menu === "project" ? null : "project";
-    S.projectError = null;
-    renderChrome();
-    const input = document.querySelector("[data-cd=project-input]");
-    if (input) input.focus();
-  },
-  "set-project": (el) => setProject(el.dataset.val || null),
+  "done-window": (el) => setWindow(el.dataset.window),
   "show-pushed": () => showPushed(),
   "toast-close": () => hidePush(),
   "set-mode": (el) => {
@@ -235,6 +215,7 @@ const ACT = {
     const from = sits ? sits.startLine : n;
     openNewComment(path, { path, side, startLine: Math.min(from, n), endLine: Math.max(from, n), commit });
   },
+  "file-comment": (el) => openWholeComment(el.dataset.path),
   "block-comment": (el) => {
     const desc = el.dataset.desc === "true";
     const place = desc ? null : el.dataset.place;

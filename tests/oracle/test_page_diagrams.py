@@ -7,6 +7,7 @@ import pytest
 from playwright.sync_api import expect, sync_playwright
 
 import gitfixtures as g
+import statefixtures as sf
 
 expect.set_options(timeout=10_000)
 
@@ -53,12 +54,12 @@ def page(new_page):
 
 @pytest.fixture
 def drawn(repo, coduck, note):
-    """A review with a diagram in its description, in a Markdown file it adds, and in a file it does not change."""
+    """The name of a review with a diagram in its description, in a Markdown file it adds, and in a file it does not
+    change."""
     g.commit_on_main(repo, {"other.md": f"# Other\n\n{DIAGRAM}"}, "Add a file the review does not change")
     g.merge_into_branch(repo.worktree, "main")
     g.commit_files(repo.worktree, {PLAN: PLAN_TEXT}, "Add the plan")
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION + "\n" + DIAGRAM))
-    return repo
+    return coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION + "\n" + DIAGRAM)))
 
 
 def control(scope):
@@ -106,9 +107,9 @@ def same(one: dict, other: dict) -> bool:
     return all(abs(one[k] - other[k]) <= 0.5 for k in ("x", "y", "width", "height"))
 
 
-def review(page, server, repo, tab: str | None = None) -> None:
-    page.goto(server.url(f"/r/{repo.name}/1"))
-    expect(page.locator(".prhead")).to_be_visible()
+def review(page, server, name: str, tab: str | None = None) -> None:
+    page.goto(server.url(f"/reviews/{name}"))
+    expect(page.locator("[data-cd=review-head]")).to_be_visible()
     if tab:
         page.locator(f"[data-cd=tab][data-tab={tab}]").click()
 
@@ -149,7 +150,7 @@ def test_a_click_on_a_diagram_opens_it_large(drawn, server, page):
     opens_large(show_plan(page, "rendered").locator(".ren-inner"))
     opens_large(show_plan(page, "split").locator("[data-cd=split-rendered]"))
 
-    page.goto(server.url(f"/r/{drawn.name}/1/blob/other.md"))
+    page.goto(server.url(f"/reviews/{drawn}/blob/other.md"))
     opens_large(page.locator('[data-cd=blob][data-path="other.md"]'))
     expect(page.locator('[data-cd=blob][data-path="other.md"]')).to_be_visible()
 
@@ -364,9 +365,9 @@ def test_the_enlarge_control_works_from_the_keyboard(drawn, server, page):
 
 
 def test_a_diagram_that_could_not_be_drawn_opens_nothing(repo, coduck, server, note, page, new_page):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION + "\n" + DIAGRAM + "\n" + BROKEN))
+    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION + "\n" + DIAGRAM + "\n" + BROKEN)))
     coduck.ok(repo.worktree, "reply", "conversation", note("A diagram in a comment.\n\n" + DIAGRAM))
-    review(page, server, repo)
+    review(page, server, name)
     scope = page.locator(".desc-inner")
     good, broken = scope.locator(".cd-mermaid").nth(0), scope.locator(".cd-mermaid").nth(1)
     expect(control(good)).to_have_count(1)
@@ -384,8 +385,8 @@ def test_a_diagram_that_could_not_be_drawn_opens_nothing(repo, coduck, server, n
 
     blocked = new_page()
     blocked.route("**/static/vendor/mermaid.min.js", lambda route: route.abort())
-    blocked.goto(server.url(f"/r/{repo.name}/1"))
-    expect(blocked.locator(".prhead")).to_be_visible()
+    blocked.goto(server.url(f"/reviews/{name}"))
+    expect(blocked.locator("[data-cd=review-head]")).to_be_visible()
     unloaded = blocked.locator(".desc-inner .cd-mermaid").first
     expect(unloaded.locator("pre.mermaid")).to_contain_text("graph LR")
     blocked.wait_for_timeout(500)
@@ -399,7 +400,7 @@ def test_a_diagram_that_could_not_be_drawn_opens_nothing(repo, coduck, server, n
     expect(dialog(blocked)).to_have_count(0)
 
 
-def test_a_click_on_a_diagram_in_a_rendered_file_starts_no_comment(drawn, server, page):
+def test_a_click_on_a_diagram_in_a_rendered_file_starts_no_comment(drawn, repo, server, page, isolated):
     review(page, server, drawn, "files")
     page.locator("[data-cd=mode] [data-mode=direct]").click()
     card = show_plan(page, "rendered")
@@ -419,9 +420,9 @@ def test_a_click_on_a_diagram_in_a_rendered_file_starts_no_comment(drawn, server
     card.locator("[data-cd=composer-submit]").click()
 
     expect(card.locator("[data-cd=thread]")).to_contain_text("On the diagram.")
-    found = g.read_review(drawn.root, 1)
+    found = g.read_review(sf.state_path(isolated), drawn)
     start = g.line_number(PLAN_TEXT, "```mermaid")
-    anchor = {"path": PLAN, "side": "new", "startLine": start, "endLine": start + 4, "commit": g.head(drawn.worktree)}
+    anchor = {"path": PLAN, "side": "new", "startLine": start, "endLine": start + 4, "commit": g.head(repo.worktree)}
     assert found.threads[found.thread_with("On the diagram.")][0]["anchor"] == anchor
 
 
@@ -449,7 +450,7 @@ def test_the_keyboard_stays_in_the_large_diagram(drawn, server, page):
     expect(control(scope)).to_be_focused()
 
 
-def test_the_focus_returns_to_the_diagram_after_a_redraw(drawn, coduck, server, note, page):
+def test_the_focus_returns_to_the_diagram_after_a_redraw(drawn, repo, coduck, server, note, page):
     review(page, server, drawn)
     scope = page.locator(".desc-inner")
     expect(control(scope)).to_have_count(1)
@@ -457,7 +458,7 @@ def test_the_focus_returns_to_the_diagram_after_a_redraw(drawn, coduck, server, 
     drawing(scope).click()
     expect(dialog(page)).to_be_visible()
 
-    coduck.ok(drawn.worktree, "reply", "conversation", note("A reply that redraws the page."))
+    coduck.ok(repo.worktree, "reply", "conversation", note("A reply that redraws the page."))
 
     expect(page.locator("[data-cd=thread][data-thread=conversation]")).to_contain_text("A reply that redraws the page.")
     expect(control(scope)).to_have_count(1)
@@ -469,21 +470,21 @@ def test_the_focus_returns_to_the_diagram_after_a_redraw(drawn, coduck, server, 
     expect(control(scope)).to_be_focused()
 
 
-def test_going_back_closes_the_large_diagram(drawn, coduck, server, note, page):
-    tid = server.new_thread(drawn.name, 1, path=None, side="new", lines=(1, 1), commit=g.commit_of(drawn.root, "refs/coduck/1"), body="A shorter title?")
-    coduck.ok(drawn.worktree, "reply", "conversation", note(f"See {server.url(f'/r/{drawn.name}/1/thread/{tid}')}.\n"))
+def test_going_back_closes_the_large_diagram(drawn, repo, coduck, server, note, page, isolated):
+    tid = server.new_thread(drawn, path=None, side="new", lines=(1, 1), commit=g.commit_of(sf.state_path(isolated), g.review_ref(drawn)), body="A shorter title?")
+    coduck.ok(repo.worktree, "reply", "conversation", note(f"See {server.url(f'/reviews/{drawn}/thread/{tid}')}.\n"))
     review(page, server, drawn)
     scope = page.locator(".desc-inner")
     expect(control(scope)).to_have_count(1)
     page.locator("[data-cd=thread][data-thread=conversation] a[data-thread-link]").click()
-    expect(page).to_have_url(server.url(f"/r/{drawn.name}/1/thread/{tid}"))
+    expect(page).to_have_url(server.url(f"/reviews/{drawn}/thread/{tid}"))
     expect(control(scope)).to_have_count(1)
     drawing(scope).click()
     expect(dialog(page)).to_be_visible()
 
     page.go_back()
 
-    expect(page).to_have_url(server.url(f"/r/{drawn.name}/1"))
+    expect(page).to_have_url(server.url(f"/reviews/{drawn}"))
     expect(dialog(page)).to_have_count(0)
 
 
@@ -554,8 +555,8 @@ def test_a_click_that_ends_a_selection_in_a_diagram_opens_nothing(drawn, server,
 
 def test_the_wheel_outside_the_large_diagram_moves_nothing(repo, coduck, server, note, page):
     long = "\n\n".join(f"Paragraph {n} of a long description." for n in range(80))
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION + "\n" + DIAGRAM + "\n" + long + "\n"))
-    review(page, server, repo)
+    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION + "\n" + DIAGRAM + "\n" + long + "\n")))
+    review(page, server, name)
     scope = page.locator(".desc-inner")
     expect(control(scope)).to_have_count(1)
     scrolled = "() => [document.scrollingElement.scrollTop, document.querySelector('#body .ov').scrollTop]"

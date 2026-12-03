@@ -1,20 +1,18 @@
 ---
 name: coduck
-description: Work with local code reviews in CoDuck, which keeps each review of a branch in a git ref of its repo and shows it to the reviewer in a web page served on localhost. Use when you are asked for a review of a branch in CoDuck, or your instructions say an effort's work is reviewed there; covers the name you write under, opening the review and writing its description, the loop of reading what waits on you, answering and waiting, posting a message for the reviewer when they tell you to, taking in the reviewer's edits with coduck pull and committing them, changing the base and the project, the states of a review, when a message carries the mark needs input, what an approval means and the ready signal you give after it, notes, how a review ends with Done, and what you never do. Also covers issues: reporting what you find to the inbox, reading the inbox and an issue, saying the state of your issue, scoping a project with issues, and the comments on an issue: reading what waits on you, replying, commenting and waiting.
+description: Work with local code reviews in CoDuck, which keeps each review of a branch in its own git repository, the state repository, under a name of its own, and shows it to the reviewer in a web page served on localhost. Use when you are asked for a review of a branch in CoDuck, or your instructions say an effort's work is reviewed there; covers the name you write under, opening the review for its product, with its labels and the project or issue it belongs to, and writing its description, naming a review, the loop of reading what waits on you, answering and waiting, a thread on lines or on a file as a whole, posting a message for the reviewer when they tell you to, taking in the reviewer's edits with coduck pull and committing them, changing the base, the product and the labels, the states of a review, when a message carries the mark needs input, what an approval means and the ready signal you give after it, notes, how a review ends with Done, a clone that moved, and what you never do. Also covers issues: reporting what you find to the inbox, reading the inbox and an issue, saying the state of your issue, naming a review in an issue or a project, and the comments on an issue: reading what waits on you, replying, commenting and waiting.
 ---
 
 # Work with a CoDuck review
 
-CoDuck keeps a review of a branch in the branch's repo, under its own ref, and the reviewer reads it in the page
-that CoDuck's server serves at `http://localhost:PORT/r/REPO/N`: PORT is the server's port, 8090 unless you are
-told otherwise, REPO the repo's name and N the review's number. The reviewer comments on lines, edits Markdown files
-and the description, applies suggestions and approves, all in the page, and marks the review done once its work has
+CoDuck keeps a review of a branch in its state repository, a git repository of its own on this machine, and the
+reviewer reads it in the page that CoDuck's server serves at `http://localhost:PORT/reviews/NAME`: PORT is the
+server's port, 8090 unless you are told otherwise, and NAME the review's name, as
+`12-keep-the-split-as-tall-as-its-column`. The commits of the branch stay in your clone, the repo the review was
+opened in, and nothing of the review is in it. The reviewer comments on lines and on files, edits Markdown files and
+the description, applies suggestions and approves, all in the page, and marks the review done once its work has
 landed or is dropped; CoDuck does not merge. You, the author, open the review, answer the reviewer and take their
-edits in, all with the `coduck` command, run in the worktree that has the branch checked out; `-r N` names review N
-of the repo the command runs in, since each repo numbers its reviews from 1. From another folder, start the command
-as `coduck -n NAME -C DIR COMMAND`, which runs it as if it was started in DIR, or name the review as `-r REPO/N`,
-the form `coduck list` prints. `pull` takes edits into the worktree it runs in, so from elsewhere point it at that
-worktree with `-C`. Every command has `-h`.
+edits in, all with the `coduck` command, run in the worktree that has the branch checked out. Every command has `-h`.
 
 ## The name you write under
 
@@ -25,9 +23,9 @@ writes from news by it. The reviewer sees the name on your messages and on the o
 and the conversation; a description you replace still shows the name the review was opened under, and so does the
 review's row in the list. Leave `-n` out when your session has no such name: every command then writes under the
 git setting `coduck.cliuser`, `agent` unless set, which other sessions may share. Do not set `coduck.cliuser` to
-your session's name: the setting belongs to the repo, the user or the machine, and every session that passes no
-`-n` writes under it. The page writes under the reviewer's name, the git setting `coduck.webuser`, and a command
-refuses that name with `-n`. Where an example shows `-n NAME`, put your session's name in its place.
+your session's name: the setting belongs to the user or the machine, and every session that passes no `-n` writes
+under it. The page writes under the reviewer's name, the git setting `coduck.webuser`, and a command refuses that
+name with `-n`. Where an example shows `-n NAME`, put your session's name in its place.
 
 ## Opening a review
 
@@ -39,18 +37,20 @@ and open the review:
 coduck -n NAME open description.md
 ```
 
-It prints `opened review N of BRANCH in REPO`. Tell the reviewer the review is open, with the address of its page,
-`http://localhost:PORT/r/REPO/N`. A branch has one open review at a time; once that review is done, a new one gets a
-new number.
-
-When your instructions give the effort a name, pass it as the review's project with `-p`, so that the reviewer finds
-the review in the project's view of the list, beside the effort's reviews in other repos:
+A review is for a product of the state repository, and `open` takes the one whose origin is a remote of your clone.
+Where no product's origin is, or more than one is, it refuses and says so: name the product then with `-p PRODUCT`,
+by its id, and ask the user which one when none fits (`coduck products list` lists them). When your instructions
+name the project or the issue the work is for, put the review there with `-i PROJECT` or `-c ISSUE`, once per
+project or issue. `-l LABEL` gives a label, once per label; a backport is a label:
 
 ```sh
-coduck -n NAME open -p coduck-list description.md
+coduck -n NAME open -i 4 -l page description.md
 ```
 
-A project name is lowercase letters and digits in words joined by single hyphens, at most 64 characters.
+It prints `opened review 12-keep-the-split-as-tall-as-its-column of split-height for product 3-coduck, in project
+4-the-split-view`. Tell the reviewer the review is open, with the address of its page,
+`http://localhost:PORT/reviews/NAME`. A branch of a clone has one open review at a time; once that review is done, a
+new one gets a new name.
 
 The review is against the branch origin's `HEAD` names when that names an existing branch (a `HEAD` that names none
 counts as no `HEAD`), otherwise `main`, otherwise `master`. Name another base with `-b`: a local branch
@@ -58,18 +58,33 @@ counts as no `HEAD`), otherwise `main`, otherwise `master`. Name another base wi
 opened against that branch.
 
 The description is Markdown. Its first line that is not empty, without its leading `#` marks, is the review's title:
-start the file with `# <title>`, a few words in the imperative that name the change, at most 60 characters. Write
-the rest for a reviewer who has a minute: what the branch changes and why, and what to look at first. The file is
-plain Markdown, with no outer fence. The reviewer may edit the description in the page, so read it with `coduck -n
-NAME show` before you replace it with `coduck -n NAME describe FILE`.
+start the file with `# <title>`, a few words in the imperative that name the change, at most 60 characters. The
+review's name is its id and the words of that title, and never changes, though the title can. Write the rest for a
+reviewer who has a minute: what the branch changes and why, and what to look at first. The file is plain Markdown,
+with no outer fence. The reviewer may edit the description in the page, so read it with `coduck -n NAME show` before
+you replace it with `coduck -n NAME describe FILE`.
+
+## Naming a review
+
+Without `-r`, a command works on the open review of the branch checked out where it runs, in that clone. `-r REVIEW`
+names a review, also from another folder: in full, by its id (`-r 12`) or by its words
+(`-r keep-the-split-as-tall-as-its-column`), as `coduck list` prints them. Ids count across the whole state
+repository, so an id names one review whatever clone you are in. When an id or words fit several reviews, the command
+refuses and lists them; name the review in full then. `coduck -n NAME -C DIR COMMAND` runs a command as if it was
+started in DIR. `pull` takes edits into the worktree it runs in, so from elsewhere point it at that worktree with
+`-C`.
+
+A review made before version 1.0.0, when a review was named `REPO/N`, has as its id the letters of its repo's name
+followed by its old number: `coduck/4` became `coduck4-` and the words of its title. `REPO/N` names no review.
 
 ## The loop
 
 1. `coduck -n NAME show -u` prints only what waits on you: every thread that is open, the conversation among them,
-   whose last word is another name's (a message, a reopen, an applied suggestion or a verdict; a change of base or
-   of project and a mark needs input are no one's word), and the pending edits. A resolved thread is not open. Its
-   last line is `version: <id>`; keep that id. Without `-u`, `show` prints the review's title, branches and state, its
-   description, every thread and the pending edits; `-j` prints JSON with the version as a field.
+   whose last word is another name's (a message, a reopen, an applied suggestion or a verdict; a change of base, of
+   product or of labels and a mark needs input are no one's word), and the pending edits. A resolved thread is not
+   open. Its last line is `version: <id>`; keep that id. Without `-u`, `show` prints the review's title, name,
+   product, branches, state, clone, labels and projects, its description, every thread and the pending edits; `-j`
+   prints JSON with the version as a field.
 2. Act on each item: answer every thread that waits on you, change what was asked, and take pending edits in with
    `coduck -n NAME pull` (below).
 3. Wait with the version from step 1, not a later one:
@@ -82,19 +97,19 @@ NAME show` before you replace it with `coduck -n NAME describe FILE`.
    it a time limit with `-t SECONDS`, and when it ends without news, go back to step 1 and wait again. It never
    reads standard input. It returns as soon as someone writing under a name other than yours, the reviewer or
    another session, has added something after that version (a message, a resolve, an edit, a new description, a
-   change of base or of project, the ready signal), or anyone has marked the review done, prints what arrived, and
-   exits 0. A note, a run specification and a migration of the review are no news. Because it counts from the
-   version `show` printed,
-   nothing that arrived while you acted is missed. Then go back to step 1.
+   change of base, the ready signal), or anyone has marked the review done, prints what arrived, and exits 0. A
+   note, a run specification, a change of the product, the labels or the clone, and a migration of the review are
+   no news. Because it counts from the version `show` printed, nothing that arrived while you acted is missed. Then
+   go back to step 1.
 
 Without `-t`, `wait` has no time limit: leave it running for as long as the reviewer takes, and do not poll `show`
 in a loop instead. It exits 1 when the time that `-t` gives runs out, or when it was refused, with a message that
-says why. If your session has to stop while the review is open, say in your last message the state of review N, as
-`coduck list` or `show` prints it, and what you leave unfinished on it.
+says why. If your session has to stop while the review is open, say in your last message the review's name and its
+state, as `coduck list` or `show` prints it, and what you leave unfinished on it.
 
 What another session writes on your review, under another name, is news for you as the reviewer's is, a note
-and a run specification left out: `wait` wakes on it, and `show -u` lists a thread where it has the last word. Answer what is asked of you, and leave what is asked
-of someone else.
+and a run specification left out: `wait` wakes on it, and `show -u` lists a thread where it has the last word. Answer
+what is asked of you, and leave what is asked of someone else.
 
 ## Answering
 
@@ -111,13 +126,18 @@ of someone else.
   head, for a question to the reviewer; the word `old` before FILE puts it on the lines of the merge base. Any file
   of the head takes one, also a file the review does not change: the reviewer sees the thread on its lines, in a
   card of that file.
-- A question for the reviewer about this branch goes into its review: on the lines it concerns with
-  `coduck -n NAME comment`, or in the conversation when it concerns no line. The reviewer reads it with the code
+- `coduck -n NAME comment PATH FILE`, with no lines, starts a thread on the file as a whole, for what concerns the
+  file and none of its lines in particular; with `old` before FILE it is on a file the branch deletes. `show` prints
+  it as `thread ID on PATH as a whole`. It stays current while the head holds the file, whatever its text becomes,
+  and is outdated once the file is removed or renamed; one with `old` stays current while the head lacks the file
+  and the merge base is the commit it was written on. No suggestion applies to it.
+- A question for the reviewer about this branch goes into its review: on the lines or the file it concerns with
+  `coduck -n NAME comment`, or in the conversation when it concerns no file. The reviewer reads it with the code
   beside it, and the answer wakes your `wait`. Say what is to decide, the options with what each costs, and your
   recommendation. A question that blocks all your work, or is about no branch, goes where your instructions for
   questions say.
-- A thread is named by its review, `REPO/N`, and its id, and a comment by its number in the thread, counted from
-  1; the reviewer's page has an address for each, `/r/REPO/N/thread/ID` and `/r/REPO/N/thread/ID/K`, which you can
+- A thread is named by its review and its id, and a comment by its number in the thread, counted from 1; the
+  reviewer's page has an address for each, `/reviews/NAME/thread/ID` and `/reviews/NAME/thread/ID/K`, which you can
   give to the reviewer or to another session.
 - `coduck -n NAME reply -w THREAD FILE` and `coduck -n NAME comment -w PATH:N FILE` post a message for the
   reviewer: it is the reviewer's message, under the reviewer's name and on their side, and it records your name as
@@ -143,8 +163,9 @@ of someone else.
 The reviewer's edits of files wait in the review as pending edits; the page never moves your branch.
 `coduck -n NAME pull` applies them to your worktree and its index, in the order they were made, and marks them
 taken; it commits nothing. It prints each edit with the name of its author after `by`, which is the reviewer's name
-in the page. It needs the review's branch checked out in your worktree, no uncommitted change to a tracked file
-(untracked files are fine, staged ones are not), and no merge, cherry pick, revert or rebase in progress.
+in the page. It needs the review's branch checked out in a worktree of the review's clone, no uncommitted change to
+a tracked file (untracked files are fine, staged ones are not), and no merge, cherry pick, revert or rebase in
+progress.
 
 Then commit what it applied with `git commit`, as your rules for commits allow, in a message that starts with that
 name in square brackets: for a reviewer called Ada, `[Ada] Shorter troubleshooting paragraph`. Commit at once: an
@@ -214,12 +235,15 @@ change is one more commit on the review, which the reviewer sees in the conversa
 them through a rebase. A review whose base is gone shows no changes until its base is changed. The
 reviewer can change the base in the page too.
 
-## Changing the project
+## Product, labels and where the review belongs
 
-`coduck -n NAME project PROJECT` puts the review in another project, and `coduck -n NAME project -d` takes it out
-of its project; naming the project it has already changes nothing. Use it when you opened the review without `-p`,
-or when you are asked to. The reviewer can change the project in the page too. When `wait` wakes on a change of
-project, it added nothing for you to answer: act on what `show -u` shows, and wait again when that is nothing.
+`coduck -n NAME product PRODUCT` gives the review another product, `coduck -n NAME label LABEL ...` adds labels,
+and `coduck -n NAME label -d LABEL ...` takes them out; a label is any one line, whether or not the product offers
+it. A review belongs to the projects and issues whose files name it in their `reviews`:
+`coduck -n NAME projects add PROJECT reviews REVIEW` and `coduck -n NAME issues add ISSUE reviews REVIEW` name it
+there, as `open -i` and `-c` do, and `remove` in place of `add` takes it out. Use them when you opened the review
+without them, or when you are asked to. The reviewer can change all of these in the page too. None of them changes
+the state of the review or wakes a waiting session.
 
 ## The state of the review
 
@@ -229,8 +253,8 @@ approval saw (a new commit, and also a reset, a rebase or a deleted branch), a n
 with the mark needs input, by either side (yours with `-i`; the reviewer's from the page). The end of an approval
 takes an approved or ready review back to needs input. A message without the mark ends nothing, whoever writes it:
 a reply, a new thread, a message in the conversation, a review the reviewer posts with the verdict Comment. Nor does a
-resolve or a reopen, a note, a run specification, `pull`, a change of project or the ready signal. The conversation
-shows each mark as a line, `NAME marked the review as needing input at TIME`.
+resolve or a reopen, a note, a run specification, `pull`, a change of the product, the labels or the clone, or the
+ready signal. The conversation shows each mark as a line, `NAME marked the review as needing input at TIME`.
 
 ## When the reviewer approves
 
@@ -262,11 +286,20 @@ Change or remove only notes you added. `show` lists the notes with their ids and
 
 Done ends a review, once its work has landed or is dropped. `wait` reports it, also when you marked it done
 yourself; stop waiting then, and clean up as after any finished work. A done review takes messages, in its threads
-and its conversation, notes, run specifications, which only the page writes, and a change of project, and refuses
-every other change, as do reviews that an older
-CoDuck merged or closed. Its branch is free for a new review. Run `coduck -n NAME done` only when the reviewer
-asks. Done takes no note: where the work landed goes into a note, in which the page shows a pull request written as
-`owner/repo#N`, and an `http://` or `https://` address, as a link.
+and its conversation, notes, run specifications, which only the page writes, and a change of its product, labels or
+clone, and refuses every other change, as do reviews that an older CoDuck merged or closed. Its branch is free for a
+new review. Run `coduck -n NAME done` only when the reviewer asks. Done takes no note: where the work landed goes
+into a note, in which the page shows a pull request written as `owner/repo#N`, and an `http://` or `https://`
+address, as a link.
+
+## When your clone moved
+
+The review records the path of your clone when it opens, and reads the branch there. When the clone's folder moves,
+the review reads as one whose branch is gone: `show` prints `clone PATH, missing`, the page shows no commits and no
+changes, and what needs the code is refused, as a new thread on lines or on a file, a change of base and `pull`, with
+`run coduck register in the clone where it is now`. Then run `coduck -n NAME register` in the clone where it is
+now, with the review's branch checked out: it records that clone for the open review of the branch whose clone is
+missing, or for the review that `-r` names. Messages, notes, the product, the labels and Done need no clone.
 
 ## Issues
 
@@ -297,32 +330,18 @@ issue already says: look first with `coduck issues list -p PRODUCT -a`.
 
 **Read** the inbox with `coduck issues inbox`, the open issues of a product with `coduck issues list -p PRODUCT`,
 narrowed with `-s STATE` and `-l LABEL`, closed ones too with `-a`, and an issue with `coduck issues show 447`, which
-prints its fields, its children, what blocks it and its text. `-j` prints any of these as JSON. The word `blocked`
-after a state says that an issue it is blocked by is open.
+prints its fields, its children, what blocks it, its reviews and its text. `-j` prints any of these as JSON. The word
+`blocked` after a state says that an issue it is blocked by is open.
 
 **Say the state of the issue you work on**: run `coduck -n NAME issues set 447 state "in progress"` when you start.
 When the work has landed, say so in a comment on the issue, `coduck -n NAME issues comment 447 FILE`. `complete` and
 `cancelled` are the user's: set an issue `complete` or `cancelled` only when the user tells you to. Add a pull
-request to it with `coduck -n NAME issues add 447 pull-requests owner/repo#N`. Change the text below the title with
-`coduck -n NAME issues text 447 FILE`, and the title with `issues set 447 title The new title`.
+request to it with `coduck -n NAME issues add 447 pull-requests owner/repo#N`, and the review of its work with
+`coduck -n NAME issues add 447 reviews REVIEW`, unless `open -c 447` named it already. Change the text below the
+title with `coduck -n NAME issues text 447 FILE`, and the title with `issues set 447 title The new title`.
 
-**Scope a project with issues** when the user asks you to divide work: make the project, then its issues, which are
-proposed until the user accepts them by giving them `todo`. An issue made with `-i PROJECT` goes at the end of the
-project's board, one made with `-c ISSUE` at the end of that issue's children, and its product is that of the
-project or issue unless `-p` gives one:
-
-```sh
-coduck -n NAME projects new -p PRODUCT -t "Threads follow their lines"
-coduck -n NAME issues new -i 18 -t "Keep the anchor of each thread"
-coduck -n NAME issues new -c 448 -t "A test that rebases the branch mid review"
-coduck -n NAME issues new -i 18 -t "Document how a thread moves"
-coduck -n NAME issues add 450 blocked-by 448
-coduck projects show 18
-```
-
-`projects add 18 issues 447 -b 448` puts an issue that exists on the board before another, `projects move` and
-`issues move` change the order, and `issues add 448 children 451` makes one a part of another. Every change prints
-what the thing holds after it.
+**Scope a project with issues** when the user asks you to divide work: follow the `scope-of-work` skill, which says
+how to agree the division with the user and write the project and its issues with these commands.
 
 `coduck problems` lists what does not fit in the state repository, such as a name that leads nowhere; it changes
 nothing. A command that refuses a file that cannot be read names the problem: tell the user, and do not mend the
@@ -358,27 +377,24 @@ name.
   rules for commits and pushes, which CoDuck neither does nor stands in the way of. After a branch landed, a note
   says where it went, and the review is marked done when the reviewer asks.
 - Mark the review done, unless the reviewer asks you to.
-- Run `coduck push`, which sends a repo's reviews to an archive, unless you are asked to.
 - Run `coduck remote`, which shows, sets or takes away the remote the server backs the state repository up to,
   unless the user asks you to.
+- Run `coduck migrate`, which moves the reviews that clones still keep from before version 1.0.0 into the state
+  repository, unless the user asks you to.
 - Run `coduck key`, or start, read or stop a run of a code block. The key it prints lets whoever holds it run code
   as the user, and it is the reviewer's, for the page alone. A run happens only when the reviewer presses Run in the
   page.
-- Edit, rename, move or delete a file of the state repository by hand, in a clone or anywhere else, or push to it:
-  change products, projects and issues with the commands alone.
+- Edit, rename, move or delete a file or a ref of the state repository by hand, a review's among them, in a clone
+  of it or anywhere else, or push to it: change reviews, products, projects and issues with the commands alone.
 - Set an issue `complete` or `cancelled` unless the user tells you to, give a new issue a state with `-s` unless
   the user decided it, or move an issue to another product unless the user asks.
 
 ## Other commands
 
-`coduck list` shows the open reviews of every registered repo, each with its state, a registered repo being one on
-the server's list, to which `coduck open` adds its repo. `coduck problems` lists what does not fit in the state
-repository of products, projects and issues, and exits 1 when something does not. `coduck version` prints the version of CoDuck
-that is installed, as `coduck X.Y.Z`, for a report about CoDuck. `coduck bundle FILE` writes a repo's review refs
-to a git bundle, and `coduck register` lists a repo whose review refs came back from one; a backup and a restore
-use them, and you do not need to. Reviews that come back from a bundle made before their format changed need
-`coduck migrate` after `register`. `coduck migrate` brings the reviews of every registered repo to the format the
-installed CoDuck reads. When a command refuses a review as being in an older format, tell the user so, and run
-`coduck migrate` only when asked, since it changes every review in an older format, in every registered repo.
-A review that a version named redline wrote is in an older format too: it sits under `refs/redline/<number>` until
-the migration moves it to `refs/coduck/<number>`.
+`coduck list` shows the open reviews, one line each with its name, state, product, branch and base, first project
+and title; `-a` lists the finished ones too, `-p PRODUCT` those of one product, and `-j` prints JSON. `coduck
+problems` lists what does not fit in the state repository, and exits 1 when something does not. `coduck version`
+prints the version of CoDuck that is installed, as `coduck X.Y.Z`, for a report about CoDuck. When a command says that
+your clone still keeps a review from before version 1.0.0, `which still keeps refs/coduck/N from before 1.0.0; run
+coduck migrate`, or refuses a review as being in a format this version does not read, tell the user so, and run
+`coduck migrate` only when asked.

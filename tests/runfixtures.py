@@ -329,17 +329,17 @@ def keyed() -> dict[str, str]:
     return {"X-Coduck-Key": (state() / "key").read_text().strip()}
 
 
-def start_run(server, repo, kind: str, parts: list[str], on: dict, *, file: str | None = None, number: int = 1):
-    return server.post(f"/api/reviews/{repo.name}/{number}/runs", {"kind": kind, "file": file, "parts": parts, "on": on}, headers=keyed())
+def start_run(server, review: str, kind: str, parts: list[str], on: dict, *, file: str | None = None):
+    return server.post(f"/api/reviews/{review}/runs", {"kind": kind, "file": file, "parts": parts, "on": on}, headers=keyed())
 
 
 def stop(server, run: str):
     return server.delete(f"/api/runs/{run}", headers=keyed())
 
 
-def started(server, repo, kind: str, parts: list[str], on: dict, *, file: str | None = None, number: int = 1) -> str:
-    """The id of a run that the server took."""
-    return start_run(server, repo, kind, parts, on, file=file, number=number).expect_ok().json["run"]
+def started(server, review: str, kind: str, parts: list[str], on: dict, *, file: str | None = None) -> str:
+    """The id of a run that the server took for the review of the name."""
+    return start_run(server, review, kind, parts, on, file=file).expect_ok().json["run"]
 
 
 def view(server, run: str) -> dict:
@@ -364,9 +364,9 @@ def finished(server, run: str, timeout: float = 30) -> dict:
     return until(server, run, lambda found: found["phase"] == "done", timeout)
 
 
-def ran(server, repo, kind: str, parts: list[str], on: dict, *, file: str | None = None, number: int = 1, timeout: float = 30) -> dict:
-    """The final view of a run that the server took and ended."""
-    return finished(server, started(server, repo, kind, parts, on, file=file, number=number), timeout)
+def ran(server, review: str, kind: str, parts: list[str], on: dict, *, file: str | None = None, timeout: float = 30) -> dict:
+    """The final view of a run that the server took for the review of the name and ended."""
+    return finished(server, started(server, review, kind, parts, on, file=file), timeout)
 
 
 def texts(found: dict) -> list[str]:

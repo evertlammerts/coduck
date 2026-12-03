@@ -10,6 +10,7 @@ import pytest
 from playwright.sync_api import expect, sync_playwright
 
 import gitfixtures as g
+import reviewpage as rp
 from conftest import REVIEWER
 
 TROUBLESHOOTING = (21, 22)
@@ -81,8 +82,8 @@ def aged_branch(repo, name: str, when: int):
     return path
 
 
-def listed(server, repo, number: int = 1) -> dict:
-    (found,) = [r for r in server.reviews()["reviews"] if (r["repo"], r["number"]) == (repo.name, number)]
+def listed(server, name: str) -> dict:
+    (found,) = [r for r in server.reviews()["reviews"] if r["name"] == name]
     return found
 
 
@@ -93,13 +94,13 @@ def expect_status(chip, status: str, text: str) -> None:
 
 def test_page_shows_the_state_of_a_review(repo, coduck, server, note, page):
     g.restamp(repo.worktree, int(time.time()) - HOUR)
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    name = rp.opened(coduck, repo.worktree, note)
     chip = page.locator("[data-cd=status]")
-    page.goto(server.url(f"/r/{repo.name}/1"))
+    page.goto(server.url(f"/reviews/{name}"))
 
     expect_status(chip, "needs-input", "Needs input")
 
-    server.post_all(repo.name, 1, "approve").expect_ok()
+    server.post_all(name, "approve").expect_ok()
 
     expect_status(chip, "approved", "Approved")
 
@@ -109,49 +110,50 @@ def test_page_shows_the_state_of_a_review(repo, coduck, server, note, page):
 
     page.goto(server.url("/"))
 
-    expect_status(row(page, "demo/1").locator("[data-cd=status]"), "ready", "Ready")
+    expect_status(row(page, name).locator("[data-cd=status]"), "ready", "Ready")
 
-    page.goto(server.url(f"/r/{repo.name}/1"))
+    page.goto(server.url(f"/reviews/{name}"))
     coduck.ok(repo.worktree, "reply", "conversation", note("A check failed upstream; the fix follows."))
 
     expect(page.locator('[data-cd=thread][data-thread="conversation"] [data-cd=message]').last).to_contain_text("A check failed upstream")
     expect_status(chip, "ready", "Ready")
     expect(page.locator('[data-cd=thread][data-thread="conversation"] [data-cd=ready-event]')).to_contain_text("gave the ready signal")
 
-    server.done(repo.name, 1).expect_ok()
+    server.done(name).expect_ok()
 
-    expect(page.locator(".prhead")).to_contain_text("Done")
+    expect(page.locator("[data-cd=review-head] [data-cd=review-state]")).to_contain_text("Done")
     expect(chip).to_have_count(0)
 
 
-def test_row_shows_the_state_and_what_is_new(repo, coduck, server, note, page):
+def test_row_shows_the_state_and_what_is_new(repo, coduck, server, note, page, isolated):
     now = int(time.time())
+    store = rp.store(isolated)
     g.restamp(repo.worktree, now - 8 * DAY)
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    names = {1: rp.opened(coduck, repo.worktree, note)}
     opened = datetime.fromtimestamp(now - 8 * DAY, UTC).isoformat(timespec="seconds")
-    g.rewrite_review(repo.root, 1, g.read_review(repo.root, 1).review | {"opened": opened}, when=now - 8 * DAY)
-    drafted = server.act_ok(repo.name, 1, "scratch", "reply", thread="conversation", body="A drafted reply.").json
+    g.rewrite_review(store, names[1], g.read_review(store, names[1]).review | {"opened": opened}, when=now - 8 * DAY)
+    drafted = server.act_ok(names[1], "scratch", "reply", thread="conversation", body="A drafted reply.").json
     g.wait_past(int(datetime.fromisoformat(drafted["at"]).timestamp()))
     worktrees = {n: aged_branch(repo, name, now - HOUR) for n, name in ((2, "ready"), (3, "answered"), (4, "approved"))}
     for n, path in worktrees.items():
-        coduck.ok(path, "open", note(f"# Add {path.name}\n"))
-    server.post_all(repo.name, 2, "approve").expect_ok()
+        names[n] = rp.opened(coduck, path, note, f"# Add {path.name}\n")
+    server.post_all(names[2], "approve").expect_ok()
     coduck.ok(worktrees[2], "ready")
-    # Open, the latest activity first: demo/3 was answered after demo/4 was approved, demo/1 has only a draft.
-    server.post_all(repo.name, 4, "approve").expect_ok()
-    g.wait_past(g.committer_time(repo.root, "refs/coduck/4"))
-    server.act_ok(repo.name, 3, "direct", "reply", thread="conversation", body="Add a test, please.")
+    # Open, the latest activity first: review 3 was answered after review 4 was approved, review 1 has only a draft.
+    server.post_all(names[4], "approve").expect_ok()
+    g.wait_past(g.committer_time(store, g.review_ref(names[4])))
+    server.act_ok(names[3], "direct", "reply", thread="conversation", body="Add a test, please.")
     coduck.ok(worktrees[3], "reply", "conversation", note("The test is in."))
     g.commit_files(worktrees[3], {"test.txt": "test\n"}, "Add a test")
-    marks = {n: row(page, f"demo/{n}").locator("[data-cd=new-mark]") for n in (1, 2, 3, 4)}
+    marks = {n: row(page, names[n]).locator("[data-cd=new-mark]") for n in (1, 2, 3, 4)}
     badge = page.locator("[data-cd=menu] [data-cd=new-badge]")
 
     page.goto(server.url("/"))
 
-    expect_rows(section(page, "ready"), ["demo/2"])
-    expect_rows(section(page, "open"), ["demo/3", "demo/4", "demo/1"])
+    expect_rows(section(page, "ready"), [names[2]])
+    expect_rows(section(page, "open"), [names[3], names[4], names[1]])
     for n, status, text in ((1, "needs-input", "Needs input"), (2, "ready", "Ready"), (3, "needs-input", "Needs input"), (4, "approved", "Approved")):
-        expect_status(row(page, f"demo/{n}").locator("[data-cd=status]"), status, text)
+        expect_status(row(page, names[n]).locator("[data-cd=status]"), status, text)
     expect(marks[1]).to_have_attribute("data-reason", "unreviewed")
     expect(marks[1]).to_have_text("Not reviewed yet, 8d")
     expect(marks[1]).to_have_attribute("title", re.compile("you have not written in it yet; you have drafts to post"))
@@ -163,44 +165,43 @@ def test_row_shows_the_state_and_what_is_new(repo, coduck, server, note, page):
     expect(marks[4]).to_be_hidden()
     expect(badge).to_have_attribute("data-count", "3")
     expect(page).to_have_title("(3) Reviews: CoDuck")
-    assert listed(server, repo, 3)["new"] == ["messages", "commits"]
+    assert listed(server, names[3])["new"] == ["messages", "commits"]
 
     g.wait_past(g.committer_time(repo.root, "answered"))
-    server.act_ok(repo.name, 3, "direct", "reply", thread="conversation", body="Thanks.")
+    server.act_ok(names[3], "direct", "reply", thread="conversation", body="Thanks.")
 
     expect(marks[3]).to_be_hidden()
     expect(badge).to_have_attribute("data-count", "2")
-    expect(page.locator("[data-cd=list-changed]")).to_be_hidden()
+    expect_rows(section(page, "open"), [names[3], names[4], names[1]])
+    page.keyboard.press("j")
+    expect(row(page, names[3])).to_have_attribute("aria-current", "true")
 
     coduck.ok(worktrees[4], "reply", "conversation", note("Pushed upstream as owner/demo#7."))
 
-    expect(page.locator("[data-cd=list-changed]")).to_be_visible()
+    expect_rows(section(page, "open"), [names[4], names[3], names[1]])
     expect(marks[4]).to_be_visible()
     expect(marks[4]).to_have_attribute("data-reason", "messages")
-    expect(row(page, "demo/4").locator("[data-cd=status]")).to_have_attribute("data-status", "approved")
-
-    page.locator("[data-cd=list-show]").click()
-
-    expect_rows(section(page, "open"), ["demo/4", "demo/3", "demo/1"])
-    expect(row(page, "demo/4").locator("[data-cd=status]")).to_have_attribute("data-status", "approved")
+    expect(row(page, names[4]).locator("[data-cd=status]")).to_have_attribute("data-status", "approved")
+    expect(row(page, names[3])).to_have_attribute("aria-current", "true")
+    expect(page.locator('[data-cd=row][aria-current="true"]')).to_have_count(1)
 
 
-def test_approve_names_the_unresolved_threads(repo, coduck, server, note, page):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_approve_names_the_unresolved_threads(repo, coduck, server, note, page, isolated):
+    name = rp.opened(coduck, repo.worktree, note)
     head = g.head(repo.worktree)
-    first = server.new_thread(repo.name, 1, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status.")
-    drafted = server.new_thread(repo.name, 1, path="calc.py", side="new", lines=(13, 13), commit=head, body="Refuse an empty list?")
-    resolved = server.new_thread(repo.name, 1, path="notes.txt", side="new", lines=(4, 4), commit=head, body="Why delta?")
-    on_the_description = server.new_thread(repo.name, 1, path=None, side="new", lines=(1, 1), commit=g.commit_of(repo.root, "refs/coduck/1"), body="A shorter title?")
-    reopened = server.new_thread(repo.name, 1, path="calc.py", side="new", lines=(2, 2), commit=head, body="Why not sum?")
+    first = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status.")
+    drafted = server.new_thread(name, path="calc.py", side="new", lines=(13, 13), commit=head, body="Refuse an empty list?")
+    resolved = server.new_thread(name, path="notes.txt", side="new", lines=(4, 4), commit=head, body="Why delta?")
+    on_the_description = server.new_thread(name, path=None, side="new", lines=(1, 1), commit=g.commit_of(rp.store(isolated), g.review_ref(name)), body="A shorter title?")
+    reopened = server.new_thread(name, path="calc.py", side="new", lines=(2, 2), commit=head, body="Why not sum?")
     for tid in (resolved, reopened):
-        server.act_ok(repo.name, 1, "direct", "resolve", thread=tid)
-    server.act_ok(repo.name, 1, "scratch", "resolve", thread=drafted)
-    server.act_ok(repo.name, 1, "scratch", "reopen", thread=reopened)
-    new_thread = server.act_ok(repo.name, 1, "scratch", "thread", anchor=server.anchor("notes.txt", "new", (1, 1), head), body="A drafted question.").json["id"]
+        server.act_ok(name, "direct", "resolve", thread=tid)
+    server.act_ok(name, "scratch", "resolve", thread=drafted)
+    server.act_ok(name, "scratch", "reopen", thread=reopened)
+    new_thread = server.act_ok(name, "scratch", "thread", anchor=server.anchor("notes.txt", "new", (1, 1), head), body="A drafted question.").json["id"]
     ask = page.locator("[data-cd=unresolved]")
     confirm = page.locator("[data-cd=post-confirm]")
-    page.goto(server.url(f"/r/{repo.name}/1"))
+    page.goto(server.url(f"/reviews/{name}"))
 
     page.locator("[data-cd=post-all]").click()
 
@@ -235,21 +236,21 @@ def test_approve_names_the_unresolved_threads(repo, coduck, server, note, page):
     confirm.click()
 
     expect(page.locator("[role=dialog]")).to_have_count(0)
-    until(lambda: listed(server, repo)["status"] == "approved")
-    states = {t["id"]: t["state"] for t in server.review(repo.name, 1)["threads"]}
+    until(lambda: listed(server, name)["status"] == "approved")
+    states = {t["id"]: t["state"] for t in server.review(name)["threads"]}
     assert {tid: states[tid] for tid in (first, drafted, resolved, on_the_description, reopened)} == {first: "open", drafted: "resolved", resolved: "resolved", on_the_description: "open", reopened: "open"}
     assert len(states) == 7
 
 
 def test_approve_with_all_threads_resolved_asks_nothing(repo, coduck, server, note, page):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    name = rp.opened(coduck, repo.worktree, note)
     head = g.head(repo.worktree)
-    resolved = server.new_thread(repo.name, 1, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status.")
-    drafted = server.new_thread(repo.name, 1, path="calc.py", side="new", lines=(13, 13), commit=head, body="Refuse an empty list?")
-    server.act_ok(repo.name, 1, "direct", "resolve", thread=resolved)
-    server.act_ok(repo.name, 1, "scratch", "resolve", thread=drafted)
+    resolved = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status.")
+    drafted = server.new_thread(name, path="calc.py", side="new", lines=(13, 13), commit=head, body="Refuse an empty list?")
+    server.act_ok(name, "direct", "resolve", thread=resolved)
+    server.act_ok(name, "scratch", "resolve", thread=drafted)
     coduck.ok(repo.worktree, "reply", "conversation", note("The conversation is no thread to resolve."))
-    page.goto(server.url(f"/r/{repo.name}/1"))
+    page.goto(server.url(f"/reviews/{name}"))
 
     page.locator("[data-cd=post-all]").click()
     page.locator("[data-cd=verdict][data-verdict=approve]").click()
@@ -260,22 +261,22 @@ def test_approve_with_all_threads_resolved_asks_nothing(repo, coduck, server, no
 
     page.locator("[data-cd=post-confirm]").click()
 
-    until(lambda: listed(server, repo)["status"] == "approved")
+    until(lambda: listed(server, name)["status"] == "approved")
 
 
 def test_j_and_k_skip_resolved_threads(repo, coduck, server, note, page):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    name = rp.opened(coduck, repo.worktree, note)
     head = g.head(repo.worktree)
-    first = server.new_thread(repo.name, 1, path="calc.py", side="new", lines=(13, 13), commit=head, body="On the mean.")
-    reopening = server.new_thread(repo.name, 1, path="doc.md", side="new", lines=(1, 1), commit=head, body="On the title.")
-    resolved = server.new_thread(repo.name, 1, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="On the guide.")
-    resolving = server.new_thread(repo.name, 1, path="notes.txt", side="new", lines=(4, 4), commit=head, body="On delta.")
+    first = server.new_thread(name, path="calc.py", side="new", lines=(13, 13), commit=head, body="On the mean.")
+    reopening = server.new_thread(name, path="doc.md", side="new", lines=(1, 1), commit=head, body="On the title.")
+    resolved = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="On the guide.")
+    resolving = server.new_thread(name, path="notes.txt", side="new", lines=(4, 4), commit=head, body="On delta.")
     for tid in (reopening, resolved):
-        server.act_ok(repo.name, 1, "direct", "resolve", thread=tid)
-    server.act_ok(repo.name, 1, "scratch", "reopen", thread=reopening)
-    drafted_resolve = server.act_ok(repo.name, 1, "scratch", "resolve", thread=resolving).json["id"]
-    draft = server.act_ok(repo.name, 1, "scratch", "thread", anchor=server.anchor("calc.py", "new", (2, 2), head), body="A drafted thread.").json["id"]
-    page.goto(server.url(f"/r/{repo.name}/1"))
+        server.act_ok(name, "direct", "resolve", thread=tid)
+    server.act_ok(name, "scratch", "reopen", thread=reopening)
+    drafted_resolve = server.act_ok(name, "scratch", "resolve", thread=resolving).json["id"]
+    draft = server.act_ok(name, "scratch", "thread", anchor=server.anchor("calc.py", "new", (2, 2), head), body="A drafted thread.").json["id"]
+    page.goto(server.url(f"/reviews/{name}"))
     page.locator("[data-cd=tab][data-tab=files]").click()
     expect(page.locator("[data-cd=thread]")).to_have_count(4)
     expect(page.locator("[data-cd=draft]")).to_have_count(1)
@@ -293,7 +294,7 @@ def test_j_and_k_skip_resolved_threads(repo, coduck, server, note, page):
     for tid in (resolved, resolving):
         expect(page.locator(f'[data-cd=thread][data-thread="{tid}"]')).not_to_have_class(FLASHED)
 
-    server.delete(f"/api/reviews/{repo.name}/1/drafts/{drafted_resolve}").expect_ok()
+    server.delete(f"/api/reviews/{name}/drafts/{drafted_resolve}").expect_ok()
     page.reload()
     page.locator("[data-cd=tab][data-tab=files]").click()
     expect(page.locator(f'[data-cd=thread][data-thread="{resolving}"] [data-cd=message]')).to_have_count(1)
@@ -303,12 +304,12 @@ def test_j_and_k_skip_resolved_threads(repo, coduck, server, note, page):
     expect(page.locator("#navpos")).to_have_text("Thread 1 of 4")
 
 
-def test_approve_waits_for_a_write_on_its_way_and_asks_again(repo, coduck, server, note, page):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_approve_waits_for_a_write_on_its_way_and_asks_again(repo, coduck, server, note, page, isolated):
+    name = rp.opened(coduck, repo.worktree, note)
     held: list = []
     ask = page.locator("[data-cd=unresolved]")
     confirm = page.locator("[data-cd=post-confirm]")
-    page.goto(server.url(f"/r/{repo.name}/1"))
+    page.goto(server.url(f"/reviews/{name}"))
     page.locator("[data-cd=mode] [data-mode=direct]").click()
     page.locator("[data-cd=tab][data-tab=files]").click()
     page.route("**/actions", lambda route: held.append(route) if not held else route.continue_())
@@ -330,27 +331,27 @@ def test_approve_waits_for_a_write_on_its_way_and_asks_again(repo, coduck, serve
     expect(ask).to_contain_text("1 thread is not resolved")
     expect(confirm).to_have_text("Approve anyway")
     page.wait_for_timeout(500)
-    assert [e for e in g.read_review(repo.root, 1).threads.get("conversation", []) if e["type"] == "verdict"] == []
+    assert [e for e in rp.kept(isolated, name).threads.get("conversation", []) if e["type"] == "verdict"] == []
 
     confirm.click()
 
-    until(lambda: listed(server, repo)["status"] == "approved")
+    until(lambda: listed(server, name)["status"] == "approved")
 
 
-def test_approve_sends_nothing_while_the_review_could_not_be_read_again(repo, coduck, server, note, page):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_approve_sends_nothing_while_the_review_could_not_be_read_again(repo, coduck, server, note, page, isolated):
+    name = rp.opened(coduck, repo.worktree, note)
     held: list = []
     failing: list = []
     posted: list = []
     ask = page.locator("[data-cd=unresolved]")
     confirm = page.locator("[data-cd=post-confirm]")
     unread = page.locator("[role=dialog] [data-cd=post-error]")
-    page.goto(server.url(f"/r/{repo.name}/1"))
+    page.goto(server.url(f"/reviews/{name}"))
     page.locator("[data-cd=mode] [data-mode=direct]").click()
     page.locator("[data-cd=tab][data-tab=files]").click()
     page.on("request", lambda request: posted.append(request.url) if request.method == "POST" and request.url.endswith("/post") else None)
     page.route("**/actions", lambda route: held.append(route) if not held else route.continue_())
-    page.route(f"**/api/reviews/{repo.name}/1/version", lambda route: route.abort() if failing else route.continue_())
+    page.route(f"**/api/reviews/{name}/version", lambda route: route.abort() if failing else route.continue_())
     doc = page.locator('[data-cd=file][data-path="doc.md"]')
     doc.locator('[data-cd=line][data-side=new][data-line="21"]').click()
     doc.locator("[data-cd=composer] textarea").fill("Say which status.")
@@ -369,7 +370,7 @@ def test_approve_sends_nothing_while_the_review_could_not_be_read_again(repo, co
     expect(ask).to_have_count(0)
     page.wait_for_timeout(500)
     assert posted == []
-    assert [e for e in g.read_review(repo.root, 1).threads.get("conversation", []) if e["type"] == "verdict"] == []
+    assert [e for e in rp.kept(isolated, name).threads.get("conversation", []) if e["type"] == "verdict"] == []
 
     failing.clear()
 
@@ -379,7 +380,7 @@ def test_approve_sends_nothing_while_the_review_could_not_be_read_again(repo, co
 
     confirm.click()
 
-    until(lambda: listed(server, repo)["status"] == "approved")
+    until(lambda: listed(server, name)["status"] == "approved")
     assert len(posted) == 1
 
 
@@ -387,21 +388,21 @@ def conversation_of(page):
     return page.locator('[data-cd=thread][data-thread="conversation"]')
 
 
-def marks_in(repo) -> list[dict]:
-    return [e for e in g.read_review(repo.root, 1).threads.get("conversation", []) if e["type"] == "needs-input"]
+def marks_in(isolated, name: str) -> list[dict]:
+    return [e for e in rp.kept(isolated, name).threads.get("conversation", []) if e["type"] == "needs-input"]
 
 
-def test_a_composer_that_posts_at_once_can_mark_the_review_not_ready(repo, coduck, server, note, page):
+def test_a_composer_that_posts_at_once_can_mark_the_review_not_ready(repo, coduck, server, note, page, isolated):
     g.restamp(repo.worktree, int(time.time()) - HOUR)
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    tid = server.new_thread(repo.name, 1, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=g.head(repo.worktree), body="Say which status.")
-    server.post_all(repo.name, 1, "approve").expect_ok()
+    name = rp.opened(coduck, repo.worktree, note)
+    tid = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=g.head(repo.worktree), body="Say which status.")
+    server.post_all(name, "approve").expect_ok()
     coduck.ok(repo.worktree, "ready")
     chip = page.locator("[data-cd=status]")
     conv = page.locator('[data-cd=composer][data-key="conv"]')
     marks = page.locator("[data-cd=composer-mark]")
     doc = page.locator('[data-cd=file][data-path="doc.md"]')
-    page.goto(server.url(f"/r/{repo.name}/1"))
+    page.goto(server.url(f"/reviews/{name}"))
 
     expect_status(chip, "ready", "Ready")
     expect(conv).to_be_visible()
@@ -425,31 +426,31 @@ def test_a_composer_that_posts_at_once_can_mark_the_review_not_ready(repo, coduc
 
     expect(doc.locator(f'[data-cd=thread][data-thread="{tid}"] [data-cd=message]').last).to_contain_text("Status 1 is enough.")
     expect_status(chip, "ready", "Ready")
-    assert marks_in(repo) == []
+    assert marks_in(isolated, name) == []
 
     comment.locator("textarea").fill("Say so in the title too.")
     comment.locator("[data-cd=composer-mark]").click()
 
     expect_status(chip, "needs-input", "Needs input")
     expect(marks).to_have_count(0)
-    (mark,) = marks_in(repo)
+    (mark,) = marks_in(isolated, name)
     assert {k: v for k, v in mark.items() if k != "at"} == {"type": "needs-input", "author": REVIEWER, "role": "reviewer"}
-    assert sorted(t["events"][-1]["body"] for t in server.review(repo.name, 1)["threads"] if t["events"][-1]["type"] == "message") == ["Say so in the title too.", "Status 1 is enough."]
+    assert sorted(t["events"][-1]["body"] for t in server.review(name)["threads"] if t["events"][-1]["type"] == "message") == ["Say so in the title too.", "Status 1 is enough."]
 
     page.locator("[data-cd=tab][data-tab=overview]").click()
 
     expect(conversation_of(page).locator("[data-cd=needs-input-event]")).to_contain_text(f"{REVIEWER} {MARKED}")
 
 
-def test_post_all_can_mark_the_review_not_ready(repo, coduck, server, note, page):
+def test_post_all_can_mark_the_review_not_ready(repo, coduck, server, note, page, isolated):
     g.restamp(repo.worktree, int(time.time()) - HOUR)
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    server.post_all(repo.name, 1, "approve").expect_ok()
+    name = rp.opened(coduck, repo.worktree, note)
+    server.post_all(name, "approve").expect_ok()
     chip = page.locator("[data-cd=status]")
     choices = page.locator("[data-cd=verdict]")
     marking = page.locator("[data-cd=verdict][data-verdict=needs-input]")
     confirm = page.locator("[data-cd=post-confirm]")
-    page.goto(server.url(f"/r/{repo.name}/1"))
+    page.goto(server.url(f"/reviews/{name}"))
     expect_status(chip, "approved", "Approved")
 
     page.locator("[data-cd=post-all]").click()
@@ -475,7 +476,7 @@ def test_post_all_can_mark_the_review_not_ready(repo, coduck, server, note, page
     expect_status(chip, "needs-input", "Needs input")
     expect(conversation_of(page).locator("[data-cd=needs-input-event]")).to_contain_text(f"{REVIEWER} {MARKED}")
     expect(conversation_of(page)).to_contain_text("The guide needs a line on status 2.")
-    events = g.read_review(repo.root, 1).threads["conversation"]
+    events = rp.kept(isolated, name).threads["conversation"]
     assert [(e["type"], e.get("verdict")) for e in events[-2:]] == [("verdict", "comment"), ("needs-input", None)]
 
     page.locator("[data-cd=post-all]").click()
@@ -486,10 +487,10 @@ def test_post_all_can_mark_the_review_not_ready(repo, coduck, server, note, page
 
 def test_the_mark_is_offered_only_on_an_approved_or_ready_review(repo, coduck, server, note, page):
     g.restamp(repo.worktree, int(time.time()) - HOUR)
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    name = rp.opened(coduck, repo.worktree, note)
     chip = page.locator("[data-cd=status]")
     conv = page.locator('[data-cd=composer][data-key="conv"]')
-    page.goto(server.url(f"/r/{repo.name}/1"))
+    page.goto(server.url(f"/reviews/{name}"))
     page.locator("[data-cd=mode] [data-mode=direct]").click()
 
     expect_status(chip, "needs-input", "Needs input")
@@ -502,7 +503,7 @@ def test_the_mark_is_offered_only_on_an_approved_or_ready_review(repo, coduck, s
     expect(page.locator("[data-cd=verdict][data-verdict=needs-input]")).to_have_count(0)
 
     page.locator("[role=dialog] [data-act=modal-close]").first.click()
-    server.post_all(repo.name, 1, "approve").expect_ok()
+    server.post_all(name, "approve").expect_ok()
 
     expect_status(chip, "approved", "Approved")
     expect(conv.locator("[data-cd=composer-mark]")).to_have_count(1)
@@ -514,13 +515,13 @@ def test_the_mark_is_offered_only_on_an_approved_or_ready_review(repo, coduck, s
 
 def test_the_conversation_shows_who_marked_the_review(repo, coduck, server, note, page):
     g.restamp(repo.worktree, int(time.time()) - HOUR)
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    tid = server.new_thread(repo.name, 1, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=g.head(repo.worktree), body="Say which status.")
-    server.post_all(repo.name, 1, "approve").expect_ok()
+    name = rp.opened(coduck, repo.worktree, note)
+    tid = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=g.head(repo.worktree), body="Say which status.")
+    server.post_all(name, "approve").expect_ok()
     coduck.ok(repo.worktree, "-n", SESSION, "reply", "-i", tid, note("Which status do you want?"))
     coduck.ok(repo.worktree, "-n", FORK, "reply", "-w", "-i", "conversation", note("Status 2, as we agreed."))
     lines = conversation_of(page).locator("[data-cd=needs-input-event]")
-    page.goto(server.url(f"/r/{repo.name}/1"))
+    page.goto(server.url(f"/reviews/{name}"))
 
     expect(lines).to_have_count(2)
     expect(lines.nth(0)).to_contain_text(f"{SESSION} {MARKED}")
@@ -532,50 +533,47 @@ def test_the_conversation_shows_who_marked_the_review(repo, coduck, server, note
 
 def test_a_plain_message_leaves_a_ready_review_in_ready(repo, coduck, server, note, page):
     g.restamp(repo.worktree, int(time.time()) - HOUR)
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    server.post_all(repo.name, 1, "approve").expect_ok()
+    name = rp.opened(coduck, repo.worktree, note)
+    server.post_all(name, "approve").expect_ok()
     coduck.ok(repo.worktree, "ready")
-    mark = row(page, "demo/1").locator("[data-cd=new-mark]")
+    mark = row(page, name).locator("[data-cd=new-mark]")
     page.goto(server.url("/"))
 
-    expect_rows(section(page, "ready"), ["demo/1"])
+    expect_rows(section(page, "ready"), [name])
     expect_rows(section(page, "open"), [])
 
     coduck.ok(repo.worktree, "reply", "conversation", note("Pushed upstream as owner/demo#7."))
 
     expect(mark).to_have_attribute("data-reason", "messages")
 
-    server.act_ok(repo.name, 1, "direct", "reply", thread="conversation", body="I merged it.")
+    server.act_ok(name, "direct", "reply", thread="conversation", body="I merged it.")
 
     expect(mark).to_be_hidden()
-    expect(page.locator("[data-cd=list-changed]")).to_be_hidden()
+    expect_rows(section(page, "ready"), [name])
+    expect_rows(section(page, "open"), [])
 
     page.reload()
 
-    expect_rows(section(page, "ready"), ["demo/1"])
+    expect_rows(section(page, "ready"), [name])
     expect_rows(section(page, "open"), [])
-    expect_status(row(page, "demo/1").locator("[data-cd=status]"), "ready", "Ready")
+    expect_status(row(page, name).locator("[data-cd=status]"), "ready", "Ready")
 
     coduck.ok(repo.worktree, "reply", "-i", "conversation", note("A check failed upstream: the fix is the next commit."))
 
-    expect(page.locator("[data-cd=list-changed]")).to_be_visible()
-
-    page.locator("[data-cd=list-show]").click()
-
-    expect_rows(section(page, "open"), ["demo/1"])
+    expect_rows(section(page, "open"), [name])
     expect_rows(section(page, "ready"), [])
-    expect_status(row(page, "demo/1").locator("[data-cd=status]"), "needs-input", "Needs input")
+    expect_status(row(page, name).locator("[data-cd=status]"), "needs-input", "Needs input")
 
 
-def test_post_all_forgets_the_marked_choice_once_the_review_no_longer_offers_it(repo, coduck, server, note, page):
+def test_post_all_forgets_the_marked_choice_once_the_review_no_longer_offers_it(repo, coduck, server, note, page, isolated):
     g.restamp(repo.worktree, int(time.time()) - HOUR)
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    server.post_all(repo.name, 1, "approve").expect_ok()
+    name = rp.opened(coduck, repo.worktree, note)
+    server.post_all(name, "approve").expect_ok()
     chip = page.locator("[data-cd=status]")
     choices = page.locator("[data-cd=verdict]")
     commenting = page.locator("[data-cd=verdict][data-verdict=comment]")
     marking = page.locator("[data-cd=verdict][data-verdict=needs-input]")
-    page.goto(server.url(f"/r/{repo.name}/1"))
+    page.goto(server.url(f"/reviews/{name}"))
     expect_status(chip, "approved", "Approved")
     page.locator("[data-cd=post-all]").click()
     marking.click()
@@ -587,7 +585,7 @@ def test_post_all_forgets_the_marked_choice_once_the_review_no_longer_offers_it(
     expect(choices).to_have_count(2)
     expect(commenting).to_have_attribute("aria-checked", "true")
 
-    server.post_all(repo.name, 1, "approve").expect_ok()
+    server.post_all(name, "approve").expect_ok()
 
     expect_status(chip, "approved", "Approved")
     expect(choices).to_have_count(3)
@@ -600,17 +598,17 @@ def test_post_all_forgets_the_marked_choice_once_the_review_no_longer_offers_it(
     expect(page.locator("[role=dialog]")).to_have_count(0)
     expect(conversation_of(page)).to_contain_text("Seen the fix.")
     expect_status(chip, "approved", "Approved")
-    events = g.read_review(repo.root, 1).threads["conversation"]
-    assert (events[-1]["type"], events[-1]["verdict"], len(marks_in(repo))) == ("verdict", "comment", 1)
+    events = rp.kept(isolated, name).threads["conversation"]
+    assert (events[-1]["type"], events[-1]["verdict"], len(marks_in(isolated, name))) == ("verdict", "comment", 1)
 
 
-def test_ctrl_enter_posts_a_message_without_the_mark(repo, coduck, server, note, page):
+def test_ctrl_enter_posts_a_message_without_the_mark(repo, coduck, server, note, page, isolated):
     g.restamp(repo.worktree, int(time.time()) - HOUR)
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    server.post_all(repo.name, 1, "approve").expect_ok()
+    name = rp.opened(coduck, repo.worktree, note)
+    server.post_all(name, "approve").expect_ok()
     chip = page.locator("[data-cd=status]")
     conv = page.locator('[data-cd=composer][data-key="conv"]')
-    page.goto(server.url(f"/r/{repo.name}/1"))
+    page.goto(server.url(f"/reviews/{name}"))
     page.locator("[data-cd=mode] [data-mode=direct]").click()
     expect(conv.locator("[data-cd=composer-mark]")).to_have_text(MARK_LABEL)
 
@@ -619,5 +617,5 @@ def test_ctrl_enter_posts_a_message_without_the_mark(repo, coduck, server, note,
 
     expect(conversation_of(page).locator("[data-cd=message]").last).to_contain_text("Seen, thanks.")
     expect_status(chip, "approved", "Approved")
-    assert marks_in(repo) == []
-    assert g.read_review(repo.root, 1).threads["conversation"][-1]["body"] == "Seen, thanks."
+    assert marks_in(isolated, name) == []
+    assert rp.kept(isolated, name).threads["conversation"][-1]["body"] == "Seen, thanks."

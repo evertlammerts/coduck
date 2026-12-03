@@ -1,15 +1,25 @@
-"""The move of a repo's reviews from the refs they were kept under through format 5, under a rival writer."""
+"""The move of a clone's reviews from the refs they were kept under through format 5, under a rival writer: the first
+phase of a migration, which brings every review a clone keeps to format 7 in place before any goes to the state
+repository."""
 
 import pytest
 
 import gitfixtures as g
+import statefixtures as sf
 from coduck import common, migrations
 from coduck import git as coduck_git
 
 
-def test_a_move_is_made_again_when_a_writer_moves_a_former_ref_first(repo, coduck, note, monkeypatch):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    tip = g.as_kept_before(repo.root, 1, 4)
+def kept_before(repo, coduck, note, isolated, worktree, number: int, form: int, text: str = g.DESCRIPTION) -> str:
+    """Opens a review of the branch checked out in the worktree and makes it review number of the clone as a version
+    before format 6 kept it, in the format given; answers its tip."""
+    name = coduck.opened(coduck(worktree, "open", note(text)))
+    g.as_format_7(sf.state_path(isolated), name, repo.root, number)
+    return g.as_kept_before(repo.root, number, form)
+
+
+def test_a_move_is_made_again_when_a_writer_moves_a_former_ref_first(repo, coduck, note, isolated, monkeypatch):
+    tip = kept_before(repo, coduck, note, isolated, repo.worktree, 1, 4)
     former, current = f"{g.FORMER_REFS}1", "refs/coduck/1"
     move_refs, rivals = coduck_git.move_refs, []
 
@@ -21,7 +31,7 @@ def test_a_move_is_made_again_when_a_writer_moves_a_former_ref_first(repo, coduc
 
     monkeypatch.setattr(coduck_git, "move_refs", after_a_rival)
 
-    migrated = migrations.migrate(repo.git_dir)
+    migrated = migrations.in_place(repo.git_dir)
 
     chain = g.history(repo.root, current)
     assert migrated == 1
@@ -31,11 +41,9 @@ def test_a_move_is_made_again_when_a_writer_moves_a_former_ref_first(repo, coduc
     assert [g.commit_info(repo.root, sha).parents for sha in chain[:3]] == [[chain[1]], [chain[2]], [rivals[0]]]
 
 
-def test_a_move_that_meets_a_ref_made_meanwhile_under_the_new_name_moves_nothing(repo, coduck, note, monkeypatch):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_a_move_that_meets_a_ref_made_meanwhile_under_the_new_name_moves_nothing(repo, coduck, note, isolated, monkeypatch):
     second = g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add second")
-    coduck.ok(second, "open", note("# Add second\n"))
-    tips = {number: g.as_kept_before(repo.root, number, 5) for number in (1, 2)}
+    tips = {number: kept_before(repo, coduck, note, isolated, path, number, 5, text) for number, path, text in ((1, repo.worktree, g.DESCRIPTION), (2, second, "# Add second\n"))}
     move_refs, calls = coduck_git.move_refs, []
 
     def after_a_rival(git_dir, moves):
@@ -47,7 +55,7 @@ def test_a_move_that_meets_a_ref_made_meanwhile_under_the_new_name_moves_nothing
     monkeypatch.setattr(coduck_git, "move_refs", after_a_rival)
 
     with pytest.raises(common.Refused, match="could not move the reviews under"):
-        migrations.migrate(repo.git_dir)
+        migrations.in_place(repo.git_dir)
 
     refs = g.refs(repo.root)
     assert len(calls) == 1
@@ -55,9 +63,8 @@ def test_a_move_that_meets_a_ref_made_meanwhile_under_the_new_name_moves_nothing
     assert "refs/coduck/1" not in refs
 
 
-def test_a_move_counts_nothing_when_another_run_moved_the_reviews_first(repo, coduck, note):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    g.as_kept_before(repo.root, 1, 5)
+def test_a_move_counts_nothing_when_another_run_moved_the_reviews_first(repo, coduck, note, isolated):
+    kept_before(repo, coduck, note, isolated, repo.worktree, 1, 5)
 
     assert migrations.move(repo.git_dir, {1}) == 1
     assert migrations.move(repo.git_dir, {1}) == 0

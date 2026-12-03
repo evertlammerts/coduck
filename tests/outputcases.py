@@ -490,7 +490,7 @@ TRACEBACK = lines(
     '  File "invoice.py", line 5, in <module>',
     "    print(rel.fetchone())",
     "          ^^^^^^^^^^^^",
-    "AttributeError: 'DuckDBPyRelation' object has no attribute 'fetchone'",
+    "AttributeError: 'ReviewRelation' object has no attribute 'fetchone'",
 )
 
 KIND = "only a block marked python run or sql run runs"

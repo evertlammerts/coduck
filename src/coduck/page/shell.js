@@ -5,13 +5,14 @@
 // or the last push to it failed, and the remote's dialog. The keyboard shortcuts dialog, the key ?, the keys of the
 // page that is shown, and Escape, which closes the topmost menu, panel or dialog before the page sees the key.
 // Takes S, esc, plural and LOGO from state.js, the reviews menu from list.js, the pieces from ui.js and the
-// requests from things.js. Offers mountShell, feedOpen, closeFeed, updateFeed, registerKeys, openShortcuts, overPage.
+// requests from things.js. Offers mountShell, feedOpen, closeFeed, updateFeed, searchAgain, registerKeys, openShortcuts,
+// overPage.
 import { S, esc, plural, LOGO } from "./state.js";
 import { reviewsMenuHtml, choiceOf } from "./list.js";
 import { IC, pill, num, ago, time, productWords, dialog, closeDialog, dialogOpen, menuOpen, escape, matchesWords, failedLine, formError, toast, failed, on, listen } from "./ui.js";
 import { feed, search, rows, href, watch, watchRemote, newest, remote, setRemote, dropRemote, pushAgain, about } from "./things.js";
 
-export { mountShell, feedOpen, closeFeed, updateFeed, registerKeys, openShortcuts, overPage };
+export { mountShell, feedOpen, closeFeed, updateFeed, searchAgain, registerKeys, openShortcuts, overPage };
 
 let nav = "";
 let page = "";
@@ -22,6 +23,8 @@ let feedFailed = null;
 let askFeed = null;
 let reviewsShown = null;
 let closeSearch = () => false;
+// The search's reviews come from the listing, so an open popup draws again when a listing lands.
+let searchAgain = () => {};
 // The pusher's view of the remote, {url, last, pending}, as last read; null until then.
 let pushes = null;
 let askRemote = null;
@@ -450,7 +453,7 @@ function wireSearch(input) {
   };
   const line = (x, i) => {
     const st = x.kind === "issue" ? pill.issue(x.r.unreadable ? null : x.r.state) : x.kind === "project" ? pill.project(x.r.unreadable ? null : x.r.state) : `<span class="ck-kind">${x.kind === "review" ? IC.review : IC.product}</span>`;
-    const id = x.kind === "review" ? `<span class="ck-num">${esc(x.name)}</span>` : num(x.name);
+    const id = num(x.name);
     return `<a class="ck-sr${i === 0 ? " on" : ""}" href="${esc(x.to)}" data-cd="search-result" data-kind="${x.kind}" data-name="${esc(x.name)}" aria-selected="${i === 0}"><span class="ck-sr-k">${KIND_WORD[x.kind]}</span>${st}<span class="ck-sr-t">${esc(x.r.title)}</span>${id}</a>`;
   };
   const draw = async () => {
@@ -467,9 +470,9 @@ function wireSearch(input) {
     }
     if (!found || input.value.trim() !== q || document.activeElement !== input) return;
     const reviews = (S.listing ? S.listing.reviews : [])
-      .filter((r) => matchesWords(`${r.title} ${r.repo}/${r.number} #${r.number} ${r.branch}`, q))
+      .filter((r) => !r.refused && matchesWords(`${r.title} ${r.name} ${r.branch}`, q))
       .slice(0, 4)
-      .map((r) => ({ kind: "review", name: `${r.repo}/${r.number}`, r, to: `/r/${encodeURIComponent(r.repo)}/${r.number}` }));
+      .map((r) => ({ kind: "review", name: r.name, r, to: href("review", r.name) }));
     const of = (kind, list) => (list || []).map((r) => ({ kind, name: r.name, r, to: href(kind, r.name) }));
     const all = [...of("issue", found.issues), ...of("project", found.projects), ...reviews, ...of("product", found.products)];
     remove();
@@ -515,6 +518,9 @@ function wireSearch(input) {
     const was = !!pop;
     close();
     return was;
+  };
+  searchAgain = () => {
+    if (pop) draw();
   };
 }
 

@@ -4,6 +4,8 @@ writes that meet."""
 import json
 import shutil
 
+import pytest
+
 import gitfixtures as g
 import statecases as cases
 import statefixtures as sf
@@ -385,6 +387,7 @@ def test_coduck_never_deletes_renames_or_moves_a_file(coduck, server, isolated, 
     assert {commit.message.split("\n", 1)[0]: sorted(set(sf.changes(path, commit.sha).values())) for commit in written if not set(sf.changes(path, commit.sha).values()) <= {"A", "M"}} == {}
 
 
+@pytest.mark.no_product
 def test_nothing_is_written_beside_main(coduck, server, repo, isolated, tmp_path):
     status_before = g.status(repo.worktree)
     refs_before = g.refs(repo.root)

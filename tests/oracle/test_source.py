@@ -1,5 +1,6 @@
 """Rule 14: double hyphens only where git needs them; and the commands the command offers, `check` not among them
-(rule 110)."""
+(rule 110), nor from 1.0.0 `project`, `bundle` and `push`, with `product` and `label` new and `register` recording a
+review's clone (rule 127)."""
 
 import argparse
 import ast
@@ -45,7 +46,9 @@ LAYOUT = [
     "src/coduck/page/list.css",
     "src/coduck/page/runs.css",
 ]
-COMMANDS = ["open", "base", "describe", "project", "show", "reply", "resolve", "reopen", "comment", "pull", "wait", "ready", "note", "done", "list", "serve", "bundle", "push", "register", "skill", "version", "migrate", "key", "products", "projects", "issues", "problems", "remote"]
+COMMANDS = ["open", "base", "describe", "product", "label", "show", "reply", "resolve", "reopen", "comment", "pull", "wait", "ready", "note", "done", "list", "serve", "register", "skill", "version", "migrate", "key", "products", "projects", "issues", "problems", "remote"]
+# The commands that 1.0.0 took away, with no stand in.
+GONE = ["project", "bundle", "push"]
 # The verbs of the commands that keep products, projects and issues in the state repository.
 VERBS = {
     "products": ["list", "show", "new", "set", "add", "remove", "text"],
@@ -58,7 +61,7 @@ OLD_NAMES = (OLD_NAME, OLD_NAME.capitalize(), OLD_NAME.upper())
 FORMATS_UNDER_THE_OLD_NAME = [ROOT / "src" / "coduck" / "schema" / str(number) for number in range(1, 6)]
 # The code that names what the versions through format 5 left behind, with its number of lines that do, and the
 # documents that tell how to move from them.
-OLD_NAME_IN_CODE = {"src/coduck/review.py": 2, "src/coduck/cli.py": 1, "tests/gitfixtures.py": 3}
+OLD_NAME_IN_CODE = {"src/coduck/migrations.py": 2, "src/coduck/cli.py": 1, "tests/gitfixtures.py": 3}
 OLD_NAME_IN_TEXT = {"README.md", "AGENTS.md", "deploy/install.md", "src/coduck/SKILL.md"}
 STRING_TOKENS = {tokenize.STRING, tokenize.FSTRING_MIDDLE}
 
@@ -160,6 +163,24 @@ def test_check_is_refused_as_any_unknown_command_is(repo, coduck):
 
     assert [(r.status, r.out) for r in checked] == [(2, "")] * len(asked)
     assert [r.err for r in checked] == [r.err.replace("'nothing-here'", "'check'") for r in unknown]
+
+
+def test_project_bundle_and_push_are_refused_as_any_unknown_command_is(coduck, tmp_path):
+    asked = [(name, *rest) for name in GONE for rest in ((), ("x",), ("-h",))]
+
+    gone = [coduck(tmp_path, *args) for args in asked]
+    unknown = [coduck(tmp_path, "nothing-here", *args[1:]) for args in asked]
+
+    assert [(r.status, r.out) for r in gone] == [(2, "")] * len(asked)
+    assert [r.err for r in gone] == [r.err.replace("'nothing-here'", f"'{args[0]}'") for r, args in zip(unknown, asked, strict=True)]
+
+
+def test_register_records_the_clone_of_a_review(coduck, tmp_path):
+    helped = coduck(tmp_path, "register", "-h")
+
+    assert helped.status == 0, helped.err
+    assert "Record the clone this command runs in as the review's clone" in " ".join(helped.out.split())
+    assert "-r REVIEW" in helped.out
 
 
 def test_every_verb_has_help_without_long_options(coduck, tmp_path):

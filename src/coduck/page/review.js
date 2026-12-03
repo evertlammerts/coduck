@@ -1,32 +1,35 @@
 import { CoDuck as R } from "./core.js";
-import { esc, MINUS, CONVERSATION, STATE, S, I, plural, baseName, short, shortRef, baseRef, apiUrl, fileIndex, cssEsc, fmtDate, lineWords, excerpt, getJson, send, readSeen, seenQuery, toast, isReviewer, mine, avatar, agentTag, throughTag, FINISHED_TAKES, finished, threadById, draftsOn, openThreads, messagesOf, composersOf, andList } from "./state.js";
-import { choiceOf, loadListing, stateHtml, statusHtml, projectsInUse, projectLinkHtml } from "./list.js";
-import { renderMermaid, mountMarkdown, release, fillCard, blobModalHtml, renderFiles } from "./files.js";
+import { esc, MINUS, CONVERSATION, STATE, S, I, plural, baseName, short, shortRef, baseRef, apiUrl, fileIndex, cssEsc, fmtDate, lineWords, excerpt, getJson, send, readSeen, seenQuery, toast, isReviewer, mine, avatar, agentTag, throughTag, FINISHED_TAKES, finished, isWhole, threadById, draftsOn, openThreads, messagesOf, composersOf } from "./state.js";
+import { choiceOf } from "./list.js";
+import { renderMermaid, mountMarkdown, release, fillCard, placeWhole, blobModalHtml, renderFiles } from "./files.js";
 import { knows, placeComposers, followLines, forgetOtherReads, placeTheRest, draftTools, whenHtml, numberAttrs, addressed, messageNumbers, copyLinkHtml, freshIn, newDot, newSince, composerHtml, composer, endedHtml, postModalHtml, forgetMark, reconcile } from "./threads.js";
 import { patchHtml, editorHtml, editorFootHtml, fileModalHtml } from "./edits.js";
 import { RUN, STOPPED_BY_SAVE, readerOwns, noteOwner, sweepRuns, abandonRuns, othersHtml } from "./runs.js";
 import { pickerHtml, specHtml, trustHtml, keyHtml } from "./picker.js";
 import { ACT } from "./actions.js";
 import { flash, switchTab, taking } from "./app.js";
+import { rows, set, add, remove, watch, idOf } from "./things.js";
+import { IC, pill, chip, num, help, time, sideHead, facts, labelsEditor, on, pick, closesOwn, wrote, failed, toast as tell } from "./ui.js";
 
-export { TABS, projectChoicesHtml, setProject, syncNoteEditor, openNoteEditor, saveNote, removeNote, missingSpanHtml, renderOverview, renderNotes, canChangeBase, renderModal, changeBase, focusBaseInput, markDone, focusDone, renderChrome, fitTopbar, renderBody, renderReview, scroller, panePoints, keepPanes, rerender, focusComposer, refreshPlace, renderFailure, shownOf, reload, queued, HELD, write, act, syncFinish, hidePush, showPushed };
+export { TABS, wireReview, topHtml, syncNoteEditor, openNoteEditor, saveNote, removeNote, missingSpanHtml, renderOverview, renderNotes, canChangeBase, renderModal, changeBase, focusBaseInput, markDone, focusDone, renderChrome, fitTopbar, renderBody, renderReview, scroller, panePoints, keepPanes, rerender, focusComposer, refreshPlace, renderFailure, shownOf, reload, queued, HELD, write, act, syncFinish, hidePush, showPushed };
 
-// The review's own bar, a second row under the app bar; a page without a review has none.
+// Rule 124: the first line of a review, which stays under the app bar while the body scrolls: its state, title and
+// id, and the comment mode with Post all; a page without a review has none. It is the review's bar, .topbar.
 function topbarHtml() {
   const rv = S.rv;
   if (!rv) return "";
-  const title = `<span class="top-repo" data-cd="top-repo" title="${esc(S.repo)}">${esc(S.repo)}</span><span class="top-t" data-cd="top-title" title="${esc(rv.review.title)}">${esc(rv.review.title)}</span>`;
-  const change = finished() ? "" : `<button type="button" class="btn xs" data-act="open-base" data-cd="change-base" title="Review the branch against another base">Change base</button>`;
-  const refs = `<div class="refs" title="The base and the branch under review">${I.branch}${baseRef(rv.review.base)}${I.left}<code class="ref" data-cd="branch" title="${esc(rv.review.branch)}">${esc(rv.review.branch)}</code>${change}</div>`;
+  const title = `<h1 class="rv-title"><span class="top-t" data-cd="top-title" title="${esc(rv.review.title)}">${esc(rv.review.title)}</span>${num(S.name)}</h1>`;
   const modeBtn = (m, label, title) => `<button type="button" class="${S.mode === m ? "on" : ""}" data-act="set-mode" data-val="${m}" data-mode="${m}" title="${title}">${label}</button>`;
   const mode = `<div class="mode" data-cd="mode"><span class="mode-l">Comments</span><div class="seg">${modeBtn("scratch", "Scratch", "Comments and edits are drafts until Post all")}${modeBtn("direct", "Direct", "Everything you do posts at once")}</div></div>`;
   const n = rv.drafts.length;
   const post = `<button type="button" class="btn primary post" data-act="open-post" data-cd="post-all" title="Post your drafts together, with a summary and a verdict">Post all<span class="post-n${n ? "" : " zero"}">${n}</span></button>`;
   const done = `<span class="mode-note" data-cd="finished">${STATE[rv.review.state]}: messages post at once</span>`;
-  return `<header class="topbar">${title}${refs}<span class="grow"></span>${finished() ? done : mode + post}</header>`;
+  return `<header class="topbar rv-head" data-cd="review-head" data-name="${esc(S.name)}">${pill.review(rv.review.state, rv.status)}${title}<span class="grow"></span>${finished() ? done : mode + post}</header>`;
 }
 
-function prheadHtml() {
+// The facts under the first line, which scroll with the body: the product, the author, the counts, the branch with
+// its labels, the name, and what keeps the review from showing its changes.
+function factsHtml() {
   const rv = S.rv;
   const menu =
     S.menu === "commits"
@@ -39,64 +42,128 @@ function prheadHtml() {
   const newc = fresh ? `<span class="newc" title="Commits new since you last looked">${fresh} new</span>` : "";
   const open = openThreads().length;
   const drafts = rv.drafts.length;
+  const line = [
+    `<span data-cd="review-product">${facts.product("review", { name: S.name, product: rv.product }, productNote())}</span>`,
+    `<span class="ck-hpart" data-cd="review-author"><span class="av av-agent xs" title="Agent">${I.bot}</span><b>${esc(rv.review.author)}</b><span>opened this review</span>${time(rv.review.opened)}</span>`,
+    `<span class="ck-hpart commits"><button type="button" class="link" data-act="toggle-commits" aria-expanded="${S.menu === "commits"}">${I.commit}${plural(rv.commits.length, "commit")}</button>${menu}${newc}</span>`,
+    `<span class="ck-hpart">${plural(rv.files.length, "file")} changed</span>`,
+    `<span class="ck-hpart mc"><b>${open}</b> open ${open === 1 ? "thread" : "threads"}</span>`,
+    drafts ? `<span class="ck-hpart mc has"><b>${drafts}</b> ${drafts === 1 ? "draft" : "drafts"}</span>` : "",
+    finished() && rv.review.finished ? `<span class="ck-hpart" data-cd="review-finished">${esc(rv.review.state)} ${time(rv.review.finished)}</span>` : "",
+  ].filter(Boolean);
   const missing = S.missing ? `<p class="notice addr-missing" data-cd="address-missing">${esc(S.missing)}</p>` : "";
-  return `<section class="prhead"><h1>${esc(rv.review.title)} <span class="num">#${S.number}</span></h1><div class="prmeta">${finished() ? stateHtml(rv.review.state) : statusHtml(rv.status)}${projectHtml()}<span class="dot"></span><span class="by"><span class="av av-agent xs" title="Agent">${I.bot}</span><b>${esc(rv.review.author)}</b><span>opened this review</span><time title="${esc(fmtDate(rv.review.opened))}">${R.relTime(rv.review.opened)}</time></span><span class="dot"></span><span class="commits"><button type="button" class="link" data-act="toggle-commits" aria-expanded="${S.menu === "commits"}">${I.commit}${plural(rv.commits.length, "commit")}</button>${menu}</span>${newc}<span class="dot"></span><span>${plural(rv.files.length, "file")} changed</span><span class="dot"></span><span class="mc"><b>${open}</b> open ${open === 1 ? "thread" : "threads"}</span><span class="mc${drafts ? " has" : ""}"><b>${drafts}</b> ${drafts === 1 ? "draft" : "drafts"}</span></div>${missing}${othersHtml()}</section>`;
+  return `<section class="rv-facts ck-hmeta" data-cd="review-facts"><div class="ck-hline">${line.join(' <span class="ck-hsep" aria-hidden="true"></span> ')}</div>${branchHtml()}${nameHtml()}${cloneHtml()}${missing}${othersHtml()}</section>`;
 }
 
-function projectHtml() {
-  const p = S.rv.review.project || "";
-  const label = p ? projectLinkHtml(p) : '<span class="nochip">No project</span>';
-  const change = `<button type="button" class="btn xs" data-act="toggle-project" data-cd="change-project" aria-expanded="${S.menu === "project"}" title="Set the project this review belongs to">${p ? "Change" : "Set project"}</button>`;
-  return `<span class="projwrap" data-cd="project" data-project="${esc(p)}">${label}${change}${S.menu === "project" ? projectMenuHtml(p) : ""}</span>`;
+const clonePath = () => `<code>${esc(S.rv.clone.path)}</code>`;
+const cloneMissing = () => !!(S.rv.clone && S.rv.clone.missing);
+const eventsOf = (type) => (threadById(CONVERSATION) || { events: [] }).events.filter((e) => e.type === type);
+
+// How the product was found when the review was opened, from the remote the record names, or that it was changed
+// since, in the clone where the review was opened.
+function productNote() {
+  const found = S.rv.review.found;
+  if (eventsOf("product").length) return `The product was changed since the review was opened, here or with <code>coduck product</code>. The review was opened in the clone ${clonePath()}.`;
+  if (found) return `Found from the remote <code>${esc(found.remote)}</code> of the clone ${clonePath()}, whose address <code>${esc(found.url)}</code> is the origin of this product, when the review was opened.`;
+  return `Named when the review was opened, in the clone ${clonePath()}.`;
 }
 
-function projectChoicesHtml(p) {
-  const mark = (on) => (on ? I.check : '<span class="pm-gap"></span>');
-  const held = S.projectSending ? " disabled" : "";
-  const item = (name) => {
-    const n = (S.listing ? S.listing.reviews : []).filter((r) => r.project === name);
-    const where = [...new Set(n.map((r) => r.repo))].sort();
-    return `<button type="button" class="sw-item${p === name ? " on" : ""}" data-act="set-project" data-val="${esc(name)}" data-cd="project-choice" data-project="${esc(name)}"${held}><span class="sw-t pm-t">${mark(p === name)}${esc(name)}</span><span class="sw-m">${plural(n.length, "review")} in ${esc(andList(where))}</span></button>`;
+// The branch into its base with Change base, and the labels with Add label, which offers the product's labels.
+function branchHtml() {
+  const rv = S.rv;
+  const change = finished() || cloneMissing() ? "" : `<button type="button" class="btn xs" data-act="open-base" data-cd="change-base" title="Review the branch against another base">Change base</button>`;
+  const about = help(`The branch under review and its base, in the clone ${clonePath()}, where CoDuck reads its commits.`, "About the branch");
+  const labels = labelsEditor("review", { name: S.name, labels: rv.labels, offered: rv.offered });
+  return `<div class="ck-hline rv-branch" data-cd="review-branch"><span class="ck-hpart">${I.branch}<code class="ref" data-cd="branch" title="${esc(rv.review.branch)}">${esc(rv.review.branch)}</code> <span>into</span> ${baseRef(rv.review.base)}${change}${about}</span> <span class="ck-hsep" aria-hidden="true"></span> <span class="ck-hpart" data-cd="review-labels">${labels}</span></div>`;
+}
+
+function nameHtml() {
+  const was = S.rv.formerly || S.rv.review.formerly;
+  return `<div class="ck-hquiet rv-name" data-cd="review-name">${facts.name("review", { name: S.name }, was ? `Made from the review <code>${esc(was)}</code>, as CoDuck named reviews before 1.0.0.` : "")}</div>`;
+}
+
+function cloneHtml() {
+  if (!cloneMissing()) return "";
+  return `<p class="notice rv-clone" data-cd="clone-missing">The clone ${clonePath()} is not on this machine, so the review shows no changes. Run <code>coduck register</code> in the clone where it is now.</p>`;
+}
+
+// Rule 121: the issues and projects that name the review, each with a cross that takes it out of that file, and the
+// projects that hold such an issue without naming the review themselves, which have none.
+const PART_OF = "Read from the issues and projects that name this review. Adding it writes the file of that issue or project; the review itself names neither.";
+function partOfHtml() {
+  const rv = S.rv;
+  const issue = (n) => {
+    const r = S.things.issues.get(n);
+    return chip.issue(r ? { name: n, title: r.title, state: r.state, unreadable: r.unreadable } : { name: n, missing: true }, { max: 40 });
   };
-  const none = `<button type="button" class="sw-item${p ? "" : " on"}" data-act="set-project" data-val="" data-cd="project-none"${held}><span class="sw-t pm-t">${mark(!p)}No project</span><span class="sw-m">the review stays out of every project view</span></button>`;
-  return projectsInUse().map(item).join("") + none;
+  const project = (n) => chip.project({ name: n, title: S.things.projects.has(n) ? S.things.projects.get(n).title : n });
+  const cross = (kind, n) => `<button type="button" class="rv-x" data-do="unhold" data-cd="unhold" data-kind="${kind}" data-name="${esc(n)}" title="Take the review out of the reviews of ${esc(kind === "issue" ? "issues" : "projects")}/${esc(n)}.md">${IC.x}</button>`;
+  const holder = (kind, n, body, through) => `<div class="rv-holder${through ? " through" : ""}" data-cd="holder" data-kind="${kind}" data-name="${esc(n)}"${through ? ` data-through="${esc(through.join(" "))}"` : ""} data-keep="holder:${kind}:${esc(n)}">${body}</div>`;
+  const by = (t) => t.issues.map((n) => `<a href="/issues/${encodeURIComponent(n)}" title="${esc(n)}">${esc(idOf(n))}</a>`).join(", ");
+  const list = [
+    ...rv.partOf.issues.map((n) => holder("issue", n, issue(n) + cross("issue", n))),
+    ...rv.partOf.projects.map((n) => holder("project", n, project(n) + cross("project", n))),
+    ...(rv.through || []).map((t) => holder("project", t.project, `${project(t.project)}<span class="muted-sm">through ${by(t)}</span>`, t.issues)),
+  ];
+  const counted = [rv.partOf.issues.length ? plural(rv.partOf.issues.length, "issue") : "", rv.partOf.projects.length ? plural(rv.partOf.projects.length, "project") : "", (rv.through || []).length ? `${plural(rv.through.length, "project")} through an issue` : ""].filter(Boolean).join(", ");
+  const adds = `<button type="button" class="btn xs" data-do="hold-issue" data-cd="hold-issue" title="Name the review in the reviews of an issue">${IC.plus}Add to an issue</button><button type="button" class="btn xs" data-do="hold-project" data-cd="hold-project" title="Name the review in the reviews of a project">${IC.plus}Add to a project</button>`;
+  return `<section class="side-sec rv-part" data-cd="part-of">${sideHead("Part of", counted, PART_OF)}<div class="rv-adds">${adds}</div><div class="rv-holders">${list.join("") || '<span class="muted-sm">No issue or project names this review.</span>'}</div></section>`;
 }
 
-function projectMenuHtml(p) {
-  const error = S.projectError ? `<p class="notice fail pm-err" data-cd="project-error">${esc(S.projectError)}</p>` : "";
-  S.menuChoices = projectChoicesHtml(p);
-  return `<div class="menu pmenu"><div class="pm-cap">Project of this review</div><div class="pm-choices">${S.menuChoices}</div><form class="pm-new" data-form="new-project"><input class="base-input" data-cd="project-input" placeholder="New project name" autocomplete="off" spellcheck="false" value="${esc(S.projectText)}"${S.projectSending ? " disabled" : ""}><button type="submit" class="btn sm" data-cd="project-confirm"${S.projectSending ? " disabled" : ""}>Set</button></form>${error}</div>`;
-}
-
-function setProject(name) {
-  if (S.projectSending) return;
-  S.projectSending = true;
-  renderChrome();
-  queued(async () => {
-    try {
-      await send("POST", "/project", { project: name });
-    } catch (err) {
-      S.projectSending = false;
-      if (S.menu === "project") S.projectError = err.message;
-      else toast(`The project did not change: ${err.message}`);
-      renderChrome();
-      const field = document.querySelector("[data-cd=project-input]");
-      if (field) field.focus();
-      return;
-    }
-    try {
-      await reload();
-    } catch (err) {
-      S.stale = true;
-      toast(`Saved, but the page could not refresh: ${err.message}`);
-    }
-    S.projectSending = false;
-    if (S.menu === "project") S.menu = null;
-    S.projectError = null;
-    S.projectText = "";
-    rerender();
-    loadListing(true).catch(() => {});
+// The controls of the head and of Part of, which write the review's product and labels and the files that name the
+// review, each through the requests of things.js, whose watch draws the review again once a write is done.
+function wireReview() {
+  const click = (hook, fn) => on(hook, (el, e) => (e.type === "click" ? fn(el) : undefined));
+  const said = (what) => tell(`<code>${esc(S.name)}</code>: ${what}`);
+  click("product-change", (el) => {
+    if (closesOwn(el, "product")) return;
+    const from = el.dataset.from;
+    return pick.product(el, {
+      current: from,
+      again: true,
+      caption: "Another product: the review is of that product from then on. It keeps its labels, and marks one the new product does not offer.",
+      onPick: (to) => to !== from && set("review", S.name, "product", to).then(() => said(`product ${esc(from || "none")} becomes ${esc(to)}`), failed),
+    });
   });
+  click("label-add", (el) => {
+    if (closesOwn(el, "label")) return;
+    return pick.label(el, {
+      exclude: S.rv.labels,
+      offered: S.rv.offered || [],
+      used: false,
+      again: true,
+      caption: "The labels the review's product offers come first; any other words are a label too.",
+      onPick: (label) => add("review", S.name, "labels", [label]).then(() => said(`labels gains ${esc(label)}`), failed),
+    });
+  });
+  click("label-remove", (el) => {
+    const label = el.dataset.label;
+    return remove("review", S.name, "labels", [label]).then(() => said(`labels loses ${esc(label)}`), failed);
+  });
+  const hold = (kind) => (el) => {
+    if (closesOwn(el, kind)) return;
+    const held = kind === "issue" ? S.rv.partOf.issues : S.rv.partOf.projects;
+    const o = { exclude: held, again: true, caption: `${kind === "issue" ? "Issues" : "Projects"} of any product. Adding writes the file of the one you pick: its reviews gain this one.`, onPick: (n) => add(kind, n, "reviews", [S.name]).then(() => wrote(kind, n, `reviews gains ${esc(S.name)}`), failed) };
+    return kind === "issue" ? pick.issue(el, o) : pick.project(el, o);
+  };
+  click("hold-issue", hold("issue"));
+  click("hold-project", hold("project"));
+  click("unhold", (el) => {
+    const { kind, name } = el.dataset;
+    return remove(kind, name, "reviews", [S.name]).then(() => wrote(kind, name, `reviews loses ${esc(S.name)}`), failed);
+  });
+  // Rule 121: the issues and projects that name the review are read from main, so a change of main draws them again,
+  // as does every write of this page; the review's own changes come with its poll.
+  watch((change) => (S.shown && (change.version || change.own) ? fresh() : undefined));
+}
+
+// A read of the review begun now, drawn when no read begun later was drawn first.
+async function fresh() {
+  try {
+    if (await reload()) rerender();
+  } catch {
+    S.stale = true;
+  }
 }
 
 const TABS = ["overview", "files"];
@@ -183,6 +250,19 @@ function projectEventHtml(e, keep) {
   return `<div class="tl-event" data-keep="${keep}"><span class="ev-ic">${I.project}</span><span><b>${esc(e.author)}</b> changed the project from ${name(e.from)} to ${name(e.to)}</span><time title="${esc(fmtDate(e.at))}">${R.relTime(e.at)}</time></div>`;
 }
 
+const productTitle = (name) => (S.things.products.has(name) ? S.things.products.get(name).title : name);
+
+// Rules 118 and 119: a change of the product or the labels is an event of the conversation.
+function productEventHtml(e, keep) {
+  return `<div class="tl-event" data-keep="${keep}" data-cd="product-event"><span class="ev-ic">${IC.product}</span><span><b>${esc(e.author)}</b> ${throughTag(e)} changed the product from <b>${esc(productTitle(e.from))}</b> to <b>${esc(productTitle(e.to))}</b></span><time title="${esc(fmtDate(e.at))}">${R.relTime(e.at)}</time></div>`;
+}
+
+function labelsEventHtml(e, keep) {
+  const which = (list) => `${list.length === 1 ? "the label" : "the labels"} ${list.map((l) => `<b>${esc(l)}</b>`).join(", ")}`;
+  const what = [e.added && e.added.length ? `added ${which(e.added)}` : "", e.removed && e.removed.length ? `took out ${which(e.removed)}` : ""].filter(Boolean).join(" and ");
+  return `<div class="tl-event" data-keep="${keep}" data-cd="labels-event"><span class="ev-ic">${IC.tag}</span><span><b>${esc(e.author)}</b> ${throughTag(e)} ${what}</span><time title="${esc(fmtDate(e.at))}">${R.relTime(e.at)}</time></div>`;
+}
+
 function readyEventHtml(e, keep) {
   return `<div class="tl-event" data-keep="${keep}" data-cd="ready-event"><span class="ev-ic ok">${I.check}</span><span><b>${esc(e.author)}</b> gave the ready signal: nothing more is in flight</span><time title="${esc(fmtDate(e.at))}">${R.relTime(e.at)}</time></div>`;
 }
@@ -194,7 +274,7 @@ function needsInputEventHtml(e, keep) {
 
 function convHtml() {
   const t = threadById(CONVERSATION);
-  const shown = { message: (e, k, fresh, number, i) => tlMsgHtml(e, { keep: k, fresh, number, textKey: ["msg", CONVERSATION, i] }), verdict: (e, k, fresh, number, i) => verdictHtml(e, k, number, i), base: baseEventHtml, project: projectEventHtml, ready: readyEventHtml, "needs-input": needsInputEventHtml };
+  const shown = { message: (e, k, fresh, number, i) => tlMsgHtml(e, { keep: k, fresh, number, textKey: ["msg", CONVERSATION, i] }), verdict: (e, k, fresh, number, i) => verdictHtml(e, k, number, i), base: baseEventHtml, project: projectEventHtml, product: productEventHtml, labels: labelsEventHtml, ready: readyEventHtml, "needs-input": needsInputEventHtml };
   const fresh = t ? freshIn(t) : new Set();
   const numbers = messageNumbers(t);
   const first = Math.min(...Array.from(fresh).filter((i) => shown[t.events[i].type]));
@@ -231,12 +311,13 @@ function sideHtml() {
     .map((f) => `<li><button type="button" class="s-file" data-act="goto-file" data-path="${esc(f.path)}" title="${esc(f.path)}"><span class="st st-${esc(f.status)}">${esc(f.status)}</span><span class="s-fn">${esc(baseName(f.path))}</span><span class="a">+${f.additions}</span>${f.deletions ? `<span class="d">${MINUS}${f.deletions}</span>` : ""}</button></li>`)
     .join("");
   const open = openThreads();
+  const lines = (a, at) => `${a.side === "old" ? "old " : ""}${isWhole(a) ? "the whole file" : lineWords(at.startLine, at.endLine)}`;
   const threads = open
     .map((t) => {
       const where = t.anchor.path == null ? "Description" : baseName(t.anchor.path);
       const at = t.position || t.anchor;
       const last = messagesOf(t).pop();
-      return `<li><button type="button" class="s-thread" data-act="goto-thread" data-id="${t.id}" data-cd="side-thread"><span class="s-loc">${freshIn(t).size ? '<span class="tdot" title="New since you last looked"></span>' : ""}${esc(where)}<span class="muted">${t.outdated ? "outdated" : `${t.anchor.side === "old" ? "old " : ""}${lineWords(at.startLine, at.endLine)}`}</span></span><span class="s-ex">${esc(excerpt(last ? last.body : "", 84))}</span></button></li>`;
+      return `<li><button type="button" class="s-thread" data-act="goto-thread" data-id="${t.id}" data-cd="side-thread"><span class="s-loc">${freshIn(t).size ? '<span class="tdot" title="New since you last looked"></span>' : ""}${esc(where)}<span class="muted">${t.outdated ? "outdated" : lines(t.anchor, at)}</span></span><span class="s-ex">${esc(excerpt(last ? last.body : "", 84))}</span></button></li>`;
     })
     .join("");
   const drafted = rv.drafts.filter((d) => d.kind === "thread");
@@ -246,14 +327,14 @@ function sideHtml() {
       const where = at.path == null ? "Description" : baseName(at.path);
       // A drafted thread whose lines are gone has no position, as an outdated thread has none.
       const gone = "position" in d && d.position == null;
-      return `<li><button type="button" class="s-thread" data-act="goto-draft" data-id="${esc(d.id)}" data-cd="side-thread" data-draft="1"><span class="s-loc">${esc(where)}<span class="lbl lbl-draft">Draft</span><span class="muted">${gone ? "outdated" : `${at.side === "old" ? "old " : ""}${lineWords(at.startLine, at.endLine)}`}</span></span><span class="s-ex">${esc(excerpt(d.body, 84))}</span></button></li>`;
+      return `<li><button type="button" class="s-thread" data-act="goto-draft" data-id="${esc(d.id)}" data-cd="side-thread" data-draft="1"><span class="s-loc">${esc(where)}<span class="lbl lbl-draft">Draft</span><span class="muted">${gone ? "outdated" : lines(d.anchor, at)}</span></span><span class="s-ex">${esc(excerpt(d.body, 84))}</span></button></li>`;
     })
     .join("");
   const resolved = rv.threads.filter((t) => t.id !== CONVERSATION).length - open.length;
   const yours = finished()
     ? `<p class="side-p">The review is ${esc(rv.review.state)}: it takes only ${FINISHED_TAKES}, and they post at once.</p>`
     : `<p class="side-p">${modeText}</p><div class="side-row"><span class="mc${n ? " has" : ""}"><b>${n}</b> ${n === 1 ? "draft" : "drafts"} waiting</span><button type="button" class="btn sm" data-act="open-post">Post all</button></div>`;
-  return `${notesHtml()}<section class="side-sec"><h3 class="side-h">Your review</h3>${yours}</section><section class="side-sec"><h3 class="side-h">Open threads <span class="muted">${open.length} open${drafted.length ? `, ${drafted.length} ${drafted.length === 1 ? "draft" : "drafts"}` : ""}, ${resolved} resolved</span></h3><ul class="side-list">${threads + draftRows || '<li class="muted">None open.</li>'}</ul></section><section class="side-sec"><h3 class="side-h">Commits</h3><ul class="side-list" data-cd="commit-list">${commits || '<li class="muted">None.</li>'}</ul></section><section class="side-sec"><h3 class="side-h">Files changed</h3><ul class="side-list">${files || '<li class="muted">None.</li>'}</ul></section>`;
+  return `${notesHtml()}<section class="side-sec"><h3 class="side-h">Your review</h3>${yours}</section>${partOfHtml()}<section class="side-sec"><h3 class="side-h">Open threads <span class="muted">${open.length} open${drafted.length ? `, ${drafted.length} ${drafted.length === 1 ? "draft" : "drafts"}` : ""}, ${resolved} resolved</span></h3><ul class="side-list">${threads + draftRows || '<li class="muted">None open.</li>'}</ul></section><section class="side-sec"><h3 class="side-h">Commits</h3><ul class="side-list" data-cd="commit-list">${commits || '<li class="muted">None.</li>'}</ul></section><section class="side-sec"><h3 class="side-h">Files changed</h3><ul class="side-list">${files || '<li class="muted">None.</li>'}</ul></section>`;
 }
 
 function notesHtml() {
@@ -294,7 +375,7 @@ function noteModalHtml() {
   const title = ed.id ? "Change the note" : "New note";
   const preview = ed.text.trim() ? R.renderBody(ed.text, [], { newTab: true, textKey: ["note-edit"] }) : '<p class="muted">Nothing to preview.</p>';
   const error = ed.error ? `<p class="notice fail ne-error" data-cd="note-error">${esc(ed.error)}</p>` : "";
-  const head = `<div class="ne-head"><span class="nt-ic">${I.note}</span><b>${title}</b><span class="muted">on review ${esc(S.repo)}/${S.number}</span><span class="grow"></span><button type="button" class="icon-btn" data-act="modal-close" title="Close without saving">${I.x}</button></div>`;
+  const head = `<div class="ne-head"><span class="nt-ic">${I.note}</span><b>${title}</b><span class="muted">on review ${esc(S.name)}</span><span class="grow"></span><button type="button" class="icon-btn" data-act="modal-close" title="Close without saving">${I.x}</button></div>`;
   const area = `<textarea class="cmp-text mono ne-text" data-cd="note-text" spellcheck="false" placeholder="A fact about the review: a link, where the work went, what it waits for."${ed.sending ? " disabled" : ""}>${esc(ed.text)}</textarea>`;
   const cols = `<div class="ne-cols"><div class="ne-col"><div class="de-cap">Markdown</div>${area}</div><div class="ne-col"><div class="de-cap">Preview</div><div class="ne-preview prose" data-cd="note-preview">${preview}</div></div></div>`;
   const foot = `<div class="ne-foot"><span class="cmp-hint">Saves at once, also in Scratch mode. A note asks nobody for an answer and wakes nobody.</span><span class="grow"></span><button type="button" class="btn" data-act="modal-close">Cancel</button><button type="button" class="btn nt-save" data-act="note-save" data-cd="note-save"${canSaveNote() ? "" : " disabled"}>Save note</button></div>`;
@@ -368,17 +449,22 @@ function removeNote(id) {
   );
 }
 
+// Rule 120: a missing clone says so among the facts, which stand above this on both tabs.
 function missingSpanHtml() {
   const rv = S.rv;
+  if (cloneMissing()) return S.tab === "files" ? '<p class="notice" data-cd="no-span">No changes to show while the clone is missing.</p>' : "";
   if (rv.head && rv.mergeBase) return "";
   const base = esc(shortRef(rv.review.base));
   const why = rv.head ? `${esc(rv.review.branch)} and ${base} share no history, or ${base} is gone; change the base to see them` : `the branch ${esc(rv.review.branch)} is gone`;
   return `<p class="notice" data-cd="no-span">No changes to show: ${why}.</p>`;
 }
 
+// The facts and the tabs, at the top of what scrolls on either tab, so that they scroll with the body.
+const topHtml = () => `<div class="rv-top" id="rv-top">${factsHtml()}${tabsHtml()}</div>`;
+
 function renderOverview() {
   const body = document.getElementById("body");
-  body.innerHTML = `<div class="ov" id="ov"><div class="ov-grid"><div class="ov-main">${missingSpanHtml()}${descHtml()}${convHtml()}${finishHtml()}</div><aside class="ov-side">${sideHtml()}</aside></div></div>`;
+  body.innerHTML = `<div class="ov" id="ov">${topHtml()}<div class="ov-grid"><div class="ov-main">${missingSpanHtml()}${descHtml()}${convHtml()}${finishHtml()}</div><aside class="ov-side">${sideHtml()}</aside></div></div>`;
   const desc = body.querySelector(".desc-inner");
   if (desc) mountMarkdown(desc, S.rv.description, null, null);
   measureNotes();
@@ -434,7 +520,16 @@ function renderModal() {
   if (S.modal === "blob") renderMermaid(ov);
   const body = ov.querySelector(".modal-body");
   if (kept && body) body.scrollTop = top;
+  // Rule 122: a file's threads on the file as a whole stand in its read only view while that is open, and else in its
+  // card, so those two places are drawn again when the view opens, closes or shows another file. Only those: drawing
+  // the whole body again would draw its diagrams again while the view's is drawn.
+  const viewing = S.modal === "blob" && S.blob ? S.blob.path : null;
+  const was = viewWas;
+  viewWas = viewing;
+  if (viewing !== was && !drawingBody && S.rv) for (const path of [was, viewing]) placeWhole(path);
 }
+let viewWas = null;
+let drawingBody = false;
 
 function changeBase() {
   const base = S.baseText.trim();
@@ -531,7 +626,7 @@ function focusDone() {
   if (button) button.focus();
 }
 
-const FIELDS = "[data-cd=link-field], [data-cd=project-input], [data-cd=base-input], [data-cd=note-text], [data-cd=run-version], [data-cd=spec-name], [data-cd=spec-python], [data-cd=spec-requirements], [data-cd=key-input]";
+const FIELDS = "[data-cd=link-field], [data-cd=base-input], [data-cd=note-text], [data-cd=run-version], [data-cd=spec-name], [data-cd=spec-python], [data-cd=spec-requirements], [data-cd=key-input]";
 function keepField() {
   const el = document.activeElement;
   if (!el || !el.matches(FIELDS)) return () => {};
@@ -545,47 +640,40 @@ function keepField() {
   };
 }
 
+const MENUS = "#chrome .menu, #rv-top .menu";
 function keepMenu() {
-  const menu = document.querySelector("#chrome .menu");
+  const menu = document.querySelector(MENUS);
   const top = menu ? menu.scrollTop : 0;
   const focused = menu && menu.contains(document.activeElement) ? choiceOf(document.activeElement) : null;
   return () => {
-    const again = document.querySelector("#chrome .menu");
+    const again = document.querySelector(MENUS);
     if (again) again.scrollTop = top;
     const choice = focused && again && again.querySelector(focused);
     if (choice) choice.focus();
   };
 }
 
+// The first line, and the facts and tabs in place at the top of the body, which renderBody draws with the rest.
 function renderChrome() {
   const el = document.getElementById("chrome");
   if (!el) return;
-  el.innerHTML = S.rv ? topbarHtml() + prheadHtml() + tabsHtml() : topbarHtml();
+  el.innerHTML = topbarHtml();
+  const top = document.getElementById("rv-top");
+  if (top && S.rv) top.innerHTML = factsHtml() + tabsHtml();
   fitTopbar();
 }
 
-// Rule 57: as room runs out, the top bar gives way in this order: the title down to 12 characters, the word
-// Comments, the names down to 8 characters each, and then the rest of the title. No floor is wider than its part's
-// whole text, which is measured with nothing given way.
-const GIVE_WAY = ["no-label", "cut-names", "no-title"];
+// Rule 57: as room runs out, the first line gives way in this order: the title down to 12 characters, the word
+// Comments, and then the rest of the title. No floor is wider than the title's whole text, which is measured with
+// nothing given way.
+const GIVE_WAY = ["no-label", "no-title"];
 function fitTopbar() {
   const bar = document.querySelector("#chrome .topbar");
   if (!bar) return;
   bar.classList.remove(...GIVE_WAY);
   const title = bar.querySelector(".top-t");
-  const refs = bar.querySelector(".refs");
-  const names = Array.from(bar.querySelectorAll(".top-repo, .refs .ref"));
-  for (const el of [title, refs, ...names]) if (el) el.style.minWidth = "";
-  const padding = (el) => parseFloat(getComputedStyle(el).paddingLeft) + parseFloat(getComputedStyle(el).paddingRight);
-  const wide = names.map((el) => el.getBoundingClientRect().width);
-  const whole = refs ? refs.getBoundingClientRect().width : 0;
+  if (title) title.style.minWidth = "";
   if (title) title.style.minWidth = `min(12ch, ${title.scrollWidth}px)`;
-  for (const el of names) el.style.minWidth = `min(calc(8ch + ${padding(el)}px), ${el.scrollWidth}px)`;
-  // The base and the branch shrink inside a box of their own, which may shrink only as far as they may.
-  if (refs) {
-    const given = names.reduce((sum, el, i) => sum + (refs.contains(el) ? wide[i] - parseFloat(getComputedStyle(el).minWidth) : 0), 0);
-    refs.style.minWidth = `${whole - given}px`;
-  }
   for (const step of GIVE_WAY) {
     if (bar.scrollWidth <= bar.clientWidth) return;
     bar.classList.add(step);
@@ -597,7 +685,12 @@ function renderBody() {
   release(document.getElementById("body"));
   if (S.tab === "overview") renderOverview();
   else renderFiles();
-  renderModal();
+  drawingBody = true;
+  try {
+    renderModal();
+  } finally {
+    drawingBody = false;
+  }
 }
 
 function renderReview() {
@@ -721,6 +814,8 @@ function focusComposer(key, caret) {
   ta.setSelectionRange(at[0], at[1]);
 }
 
+// The place a change was made in drawn again: the card of its file, or the whole review; and the read only view of
+// the file while it shows that file, where its threads on the file as a whole stand.
 function refreshPlace(place) {
   const i = place == null ? -1 : fileIndex(place);
   if (S.tab !== "files" || i < 0) {
@@ -729,6 +824,7 @@ function refreshPlace(place) {
   }
   renderChrome();
   fillCard(i);
+  if (S.modal === "blob" && S.blob && S.blob.path === place) renderModal();
 }
 
 function renderFailure(err) {
@@ -740,7 +836,23 @@ function renderFailure(err) {
 
 // A version answer and a loaded review compare by these fields alone, so that the page knows what it shows even when
 // the review moved between the two reads.
-const shownOf = (v, drafts) => JSON.stringify([v.id, v.version, v.head, v.mergeBase, drafts]);
+const shownOf = (v, drafts) => JSON.stringify([v.opening, v.version, v.head, v.mergeBase, drafts]);
+
+// The issues, projects and products that the head, Part of and the conversation name by title, as main holds them; a
+// read of them that fails keeps those read before.
+async function thingsNow() {
+  try {
+    const [issues, projects, products] = await Promise.all([rows("issue"), rows("project"), rows("product")]);
+    const by = (list) => new Map(list.map((r) => [r.name, r]));
+    return { issues: by(issues), projects: by(projects), products: by(products) };
+  } catch {
+    return S.things;
+  }
+}
+
+// A read answered late never replaces a newer one: only a read begun after every read shown is shown.
+let readsBegun = 0;
+let readShown = 0;
 
 // Paths in the order git and the server give them, by code point: comparing strings orders them by UTF-16 unit,
 // which puts a character past U+FFFF before some below it.
@@ -751,18 +863,21 @@ function byPath(a, b) {
 }
 
 // The opening, the pair seen before the visit and the review shown change together, and only from a review read
-// with the pair kept under its own opening, so that a review replaced at the address inherits nothing.
+// with the pair kept under its own opening, so that a review replaced at the address inherits nothing. Answers
+// whether this read is the one shown.
 async function reload() {
-  const base = apiUrl(S.repo, S.number);
+  const mine = (readsBegun += 1);
+  const base = apiUrl(S.name);
   const seen = await getJson(`${base}/version`);
   const read = async (opening) => {
     const before = opening === S.opening ? S.seenBefore : readSeen(opening);
     const query = seenQuery(before);
     return { opening, before, rv: await getJson(query ? `${base}?${query}` : base) };
   };
-  let got = await read(seen.id);
-  if (got.rv.id !== got.opening) got = await read(got.rv.id);
-  if (got.rv.id !== got.opening) throw new Error("the review changed while it was read");
+  const [first, things] = await Promise.all([read(seen.opening), thingsNow()]);
+  let got = first;
+  if (got.rv.opening !== got.opening) got = await read(got.rv.opening);
+  if (got.rv.opening !== got.opening) throw new Error("the review changed while it was read");
   const { opening, before, rv } = got;
   const replaced = !!S.rv && opening !== S.opening;
   const shown = replaced ? null : S.rv;
@@ -780,6 +895,9 @@ async function reload() {
     await taking.ended;
     await placeComposers(rv, asked);
   }
+  if (mine < readShown) return false;
+  readShown = mine;
+  S.things = things;
   S.files = files;
   S.opening = opening;
   S.seenBefore = before;
@@ -796,6 +914,7 @@ async function reload() {
   if (replaced) hidePush();
   const listed = (v) => v.commits.map((c) => c.sha).join(" ");
   if (shown && (rv.head !== shown.head || listed(rv) !== listed(shown))) showPush(rv.head === shown.head);
+  return true;
 }
 
 // Writes and live reloads run one at a time, so that a click made during a reload waits for it instead of racing it.

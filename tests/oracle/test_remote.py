@@ -1,7 +1,7 @@
 """Rule 112: the state repository pushes itself to its remote. The remote is the key remote.origin.url of the state
 repository's own configuration, the one key CoDuck writes there: coduck remote and the routes set it only after a
 test push to the URL went through, and take it away. A URL is refused when it is no single line or the origin of a
-product; CoDuck owns no credentials and checks nothing else, and git refuses or takes the rest. The server pushes main and the comments refs with git push origin, so that the user's git configuration
+product; CoDuck owns no credentials and checks nothing else, and git refuses or takes the rest. The server pushes main, the review refs and the comments refs with git push origin, so that the user's git configuration
 applies, never forcing, once when it starts and soon after every change, one push for all that changed. A failed
 push is said with git's words and tried again for no reason of its own: by the next change, by Try again, by a new
 URL or by a new start. Nothing is ever fetched. Every remote is a bare repository or a folder in the test's own
@@ -519,19 +519,28 @@ def test_no_other_ref_of_the_store_is_pushed(coduck, start_server, isolated, not
     assert set(rf.refs_of(remote)) == {MAIN, ISSUE_REF, PROJECT_REF}
 
 
+# Where versions before 1.0.0 archived a review on the remote with coduck push, which no version writes any more.
+ARCHIVED = "refs/coduck/demo/20261201T101500Z-1-words"
+
+
 def test_the_archives_refs_on_the_remote_are_left_alone(repo, coduck, start_server, isolated, note, tmp_path):
     remote = rf.bare(tmp_path)
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    coduck.ok(repo.worktree, "push", remote)
+    store = rf.seeded(isolated, sf.REVIEWED)
+    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    record = {"format": 7, "reviewers": [], "repo": "demo", "branch": g.BRANCH, "base": "refs/heads/main", "title": "Words", "author": "old-session", "opened": "2026-12-01T10:15:00+00:00", "state": "open"}
+    archived = g.review_7(remote, 1, record, "# Words\n")[-1]
+    g.git(remote, "update-ref", ARCHIVED, archived, "")
+    g.git(remote, "update-ref", "-d", "refs/coduck/1", archived)
     g.git(remote, "update-ref", "refs/heads/elsewhere", g.lone_commit(remote, "A branch of the remote's own"))
     kept = rf.refs_of(remote)
-    store = rf.seeded(isolated)
 
     coduck.ok(tmp_path, "remote", remote)
     server = start_server(argv=rf.quick(soon=1))
     server.new_comment("issues", ISSUE, "Pushed beside the archive.")
     rf.until(lambda: rf.holds(remote, rf.pushable(store)), timeout=SLACK, what="the push of the comment")
 
+    assert set(kept) == {ARCHIVED, "refs/heads/elsewhere"}
+    assert g.review_ref(name) in rf.pushable(store)
     assert rf.refs_of(remote) == kept | rf.pushable(store)
 
 

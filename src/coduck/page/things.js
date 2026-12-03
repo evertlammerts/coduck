@@ -1,21 +1,19 @@
 // The state repository as the page reads and writes it: the requests to its routes, what they answered for the
-// commit main points at, the watch that follows a change made anywhere, its remote, and the addresses of things.
-// Takes POLL_MS from state.js. Offers rows, view, viewAt, feed, pins, search, lookup, problems, loops, comments,
-// summary, about, readAgain, write, set, text, add, remove, move, create, pin, comment, change, changes, remote,
-// setRemote, dropRemote, pushAgain, watch, watchRemote, drawn, newest, href, pathOf, idOf, words, nextId, nameFor,
-// issuesOutside, above, below, FOLDER.
+// commit main points at and the review refs it holds, the watch that follows a change made anywhere, its remote, and
+// the addresses of things. A review is a kind beside the others: rows("review") are the entries of the listing, and
+// set, add and remove change its product and labels.
+// Takes CoDuck from core.js and POLL_MS from state.js. Offers rows, view, viewAt, feed, pins, search, lookup,
+// problems, loops, comments, summary, about, readAgain, listed, write, set, text, add, remove, move, create, pin, comment,
+// change, changes, remote, setRemote, dropRemote, pushAgain, watch, watchRemote, drawn, newest, href, pathOf, idOf,
+// words, nextId, nameFor, issuesOutside, above, below, FOLDER.
+import { CoDuck as R } from "./core.js";
 import { POLL_MS } from "./state.js";
 
-export { rows, view, viewAt, feed, pins, search, lookup, problems, loops, comments, summary, about, readAgain, write, set, text, add, remove, move, create, pin, comment, change, changes, remote, setRemote, dropRemote, pushAgain, watch, watchRemote, drawn, newest, href, pathOf, idOf, words, nextId, nameFor, issuesOutside, above, below, FOLDER };
+export { rows, view, viewAt, feed, pins, search, lookup, problems, loops, comments, summary, about, readAgain, listed, write, set, text, add, remove, move, create, pin, comment, change, changes, remote, setRemote, dropRemote, pushAgain, watch, watchRemote, drawn, newest, href, pathOf, idOf, words, nextId, nameFor, issuesOutside, above, below, FOLDER };
 
-const FOLDER = { issue: "issues", project: "projects", product: "products" };
-const LEADING_ID = /^([a-z]*(?:0|[1-9][0-9]*))(?=-|$)/;
+const FOLDER = { issue: "issues", project: "projects", product: "products", review: "reviews" };
 
-// The id a name starts with, as 447 of 447-cast-1e15-as-decimal; a name that follows no rule is its own id.
-function idOf(name) {
-  const found = LEADING_ID.exec(name || "");
-  return found ? found[1] : name;
-}
+const idOf = (name) => R.idOf(name);
 
 const pathOf = (kind, name) => `${FOLDER[kind]}/${name}.md`;
 
@@ -216,9 +214,12 @@ function read(path, answers = [404], main = "version") {
 
 // What a view has read is read again at once, as after a change: for a view that holds two reads of one thing that
 // answered of other commits.
-const readAgain = () => changed({ version: true, comments: true, pins: false, own: false });
+const readAgain = () => changed({ version: true, comments: true, pins: false, reviews: false, own: false });
 
-const rows = (kind) => read(`/api/${FOLDER[kind]}`).then((a) => a[FOLDER[kind]]);
+const rows = (kind) => {
+  if (kind === "review") reviewsRead = true;
+  return read(`/api/${FOLDER[kind]}`).then((a) => a[FOLDER[kind]]);
+};
 const view = (kind, name) => read(`/api/${FOLDER[kind]}/${encodeURIComponent(name)}`).then((a) => a[kind]);
 // The view of one thing with the version of main it was read at.
 const viewAt = (kind, name) => read(`/api/${FOLDER[kind]}/${encodeURIComponent(name)}`).then((a) => ({ version: a.version, view: a[kind] }));
@@ -260,7 +261,7 @@ async function write(method, path, body) {
     try {
       answer = await request(method, path, body);
     } catch (err) {
-      if (err.status === 409 && err.body && "value" in err.body) changed({ version: true, comments: false, pins: false, own: false });
+      if (err.status === 409 && err.body && "value" in err.body) changed({ version: true, comments: false, pins: false, reviews: false, own: false });
       throw err;
     }
     const before = last;
@@ -268,10 +269,10 @@ async function write(method, path, body) {
       last = await request("GET", "/api/state/watch");
       tellRemote(before, last);
     } catch {
-      if (last && answer && "version" in answer) last = { ...last, version: answer.version };
+      if (last && answer && "version" in answer && !path.startsWith("/api/reviews/")) last = { ...last, version: answer.version };
     }
     const moved = (key) => !before || !last || last[key] !== before[key];
-    changed({ version: moved("version"), comments: !!before && moved("comments"), pins: before ? moved("pins") : path.startsWith("/api/pins"), own: true });
+    changed({ version: moved("version"), comments: !!before && moved("comments"), pins: before ? moved("pins") : path.startsWith("/api/pins"), reviews: before ? moved("reviews") : path.startsWith("/api/reviews/"), own: true });
     return answer;
   } finally {
     writing -= 1;
@@ -320,9 +321,10 @@ const setRemote = (url) => request("PUT", "/api/remote", { url });
 const dropRemote = () => request("DELETE", "/api/remote");
 const pushAgain = () => request("POST", "/api/remote/push", {});
 
-// The watch asks what main, the comments, the pins and the remote are now, at the pace of the review's poll and only
-// while the page is seen; a watcher hears {version, comments, pins, own}, each true when that moved, and a watcher
-// of the remote hears, with no change, that the remote's digest moved, and never makes a view read again.
+// The watch asks what main, the comments, the pins, the review refs and the remote are now, at the pace of the
+// review's poll and only while the page is seen; a watcher hears {version, comments, pins, reviews, own}, each true
+// when that moved, and a watcher of the remote hears, with no change, that the remote's digest moved, and never makes
+// a view read again.
 const watchers = new Set();
 const remoteWatchers = new Set();
 let last = null;
@@ -370,11 +372,11 @@ async function poll() {
     digests.clear();
     if (missedAt !== null && mine > missedAt) {
       missedAt = null;
-      changed({ version: true, comments: true, pins: true, own: false });
+      changed({ version: true, comments: true, pins: true, reviews: true, own: false });
     } else if (behind || older) {
-      changed({ version: behind, comments: older, pins: false, own: false });
-    } else if (before && (now.version !== before.version || now.comments !== before.comments || now.pins !== before.pins)) {
-      changed({ version: now.version !== before.version, comments: now.comments !== before.comments, pins: now.pins !== before.pins, own: false });
+      changed({ version: behind, comments: older, pins: false, reviews: false, own: false });
+    } else if (before && ["version", "comments", "pins", "reviews"].some((key) => now[key] !== before[key])) {
+      changed({ version: now.version !== before.version, comments: now.comments !== before.comments, pins: now.pins !== before.pins, reviews: now.reviews !== before.reviews, own: false });
     }
   } catch {
     // The next poll asks again; a server that is away for a moment loses the page nothing.
@@ -394,8 +396,8 @@ function done() {
   for (const resolve of idle) resolve();
   idle = [];
 }
-function changed(change) {
-  cache.clear();
+function changed(change, keep = false) {
+  if (!keep) cache.clear();
   for (const fn of watchers) {
     running += 1;
     setTimeout(() => {
@@ -413,6 +415,20 @@ function changed(change) {
     });
   }
 }
+
+// The listing of the reviews as the page read it after its version moved (list.js polls that version on every page):
+// rows("review") answers it from then on, and one of another version than the listing kept before tells every
+// watcher, since how far a review is moves with its branch, which no ref of the state repository follows; the first
+// tells them when a view read the reviews before it. What else was read stays.
+let listedAt = null;
+let reviewsRead = false;
+function listed(answer, version) {
+  const moved = listedAt === null ? reviewsRead : version !== listedAt;
+  listedAt = version;
+  cache.set(`/api/${FOLDER.review}`, Promise.resolve(answer));
+  if (moved) changed({ version: false, comments: false, pins: false, reviews: true, own: false }, true);
+}
+
 // Resolves once every watcher has dealt with every change told so far: the page shows the last write, or the read
 // after it failed.
 const drawn = () => (running ? new Promise((resolve) => idle.push(resolve)) : Promise.resolve());

@@ -3,6 +3,7 @@
 from urllib.parse import urlencode
 
 import gitfixtures as g
+import statefixtures as sf
 from conftest import Server
 
 TROUBLESHOOTING = (21, 22)
@@ -24,18 +25,18 @@ def rewritten(text: str, *changes: tuple[str, str]) -> str:
     return text
 
 
-def place_of(server, repo, query: dict):
-    return server.get(f"/api/reviews/{repo.name}/1/place?{urlencode(query)}")
+def place_of(server, name: str, query: dict):
+    return server.get(f"/api/reviews/{name}/place?{urlencode(query)}")
 
 
-def state_of(server, repo) -> dict:
+def state_of(server, name: str) -> dict:
     """The head, merge base and version of the review as the page reads them, which a request for a place names."""
-    review = server.review(repo.name, 1)
+    review = server.review(name)
     return {"head": review["head"] or "", "mergeBase": review["mergeBase"] or "", "version": review["version"]}
 
 
-def answered(server, repo, anchor: dict, state: dict) -> dict:
-    resp = place_of(server, repo, anchor | state)
+def answered(server, name: str, anchor: dict, state: dict) -> dict:
+    resp = place_of(server, name, anchor | state)
     assert resp.status == 200, resp.body
     return resp.json
 
@@ -64,9 +65,10 @@ MALFORMED = {
 
 
 def test_the_place_of_an_anchor_is_read_without_writing(repo, coduck, server, note, isolated):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    store = sf.state_path(isolated)
     first = g.head(repo.worktree)
-    written_on = g.commit_of(repo.root, "refs/coduck/1")
+    written_on = g.commit_of(store, g.review_ref(name))
     merge_base = g.merge_base(repo.root, "main", "feature")
     removed = g.line_number(g.DOC, REMOVED)
     fourth = g.line_number(g.DESCRIPTION, FOURTH)
@@ -79,9 +81,9 @@ def test_the_place_of_an_anchor_is_read_without_writing(repo, coduck, server, no
         "on the description, changed": Server.anchor(None, "new", (fourth, fourth), written_on),
         "on removed lines": Server.anchor("doc.md", "old", (removed, removed), merge_base),
     }
-    threads = {name: server.new_thread(repo.name, 1, path=a.get("path"), side=a["side"], lines=(a["startLine"], a["endLine"]), commit=a["commit"], body=f"Posted {name}.") for name, a in anchors.items()}
-    server.act_ok(repo.name, 1, "scratch", "reply", thread="conversation", body="A draft that stays.")
-    before = state_of(server, repo)
+    threads = {what: server.new_thread(name, path=a.get("path"), side=a["side"], lines=(a["startLine"], a["endLine"]), commit=a["commit"], body=f"Posted {what}.") for what, a in anchors.items()}
+    server.act_ok(name, "scratch", "reply", thread="conversation", body="A draft that stays.")
+    before = state_of(server, name)
     g.commit_files(
         repo.worktree,
         {"doc.md": rewritten(g.DOC_ON_BRANCH, ABOVE, SPLIT), "notes.txt": g.NOTES, "calc.py": None},
@@ -94,8 +96,8 @@ def test_the_place_of_an_anchor_is_read_without_writing(repo, coduck, server, no
     assert not g.has_object(repo.root, gone)
     elsewhere = g.commit_on_main(repo, {"elsewhere.txt": "elsewhere\n"}, "Add a file on main only")
     head = g.head(repo.worktree)
-    version = g.commit_of(repo.root, "refs/coduck/1")
-    now = state_of(server, repo)
+    version = g.commit_of(store, g.review_ref(name))
+    now = state_of(server, name)
     assert now == {"head": head, "mergeBase": merge_base, "version": version}
     anchors |= {
         "on old lines of another commit": Server.anchor("doc.md", "old", (16, 16), first),
@@ -116,21 +118,21 @@ def test_the_place_of_an_anchor_is_read_without_writing(repo, coduck, server, no
         "a merge base the review never had": urlencode(on_doc | now | {"mergeBase": head}),
         "a version the review never had": urlencode(on_doc | now | {"version": head}),
     }
-    refs_before = g.refs(repo.root)
+    refs_before = (g.refs(repo.root), g.refs(store))
     state_before = state_files(isolated)
 
-    found = {name: answered(server, repo, anchor, now) for name, anchor in anchors.items()}
-    earlier = {name: answered(server, repo, anchors[name], before) for name in ("moved", "changed", "on the description, moved")}
-    refused = {case: server.get(f"/api/reviews/{repo.name}/1/place?{query}") for case, query in malformed.items()}
+    found = {what: answered(server, name, anchor, now) for what, anchor in anchors.items()}
+    earlier = {what: answered(server, name, anchors[what], before) for what in ("moved", "changed", "on the description, moved")}
+    refused = {case: server.get(f"/api/reviews/{name}/place?{query}") for case, query in malformed.items()}
 
-    assert {name: set(answer) for name, answer in found.items()} == {name: READING for name in anchors}
-    assert {name: (answer["version"], answer["head"], answer["mergeBase"]) for name, answer in found.items()} == {name: (version, head, merge_base) for name in anchors}
-    assert {name: (answer["position"], answer["version"], answer["head"]) for name, answer in earlier.items()} == {
+    assert {what: set(answer) for what, answer in found.items()} == {what: READING for what in anchors}
+    assert {what: (answer["version"], answer["head"], answer["mergeBase"]) for what, answer in found.items()} == {what: (version, head, merge_base) for what in anchors}
+    assert {what: (answer["position"], answer["version"], answer["head"]) for what, answer in earlier.items()} == {
         "moved": (lines(*TROUBLESHOOTING), before["version"], first),
         "changed": (lines(16, 16), before["version"], first),
         "on the description, moved": (lines(3, 4), before["version"], first),
     }
-    assert {name: (answer["position"], answer["place"]) for name, answer in found.items()} == {
+    assert {what: (answer["position"], answer["place"]) for what, answer in found.items()} == {
         "moved": (lines(24, 25), lines(24, 25)),
         "changed": (None, lines(18, 19)),
         "deleted": (None, lines(3, 3)),
@@ -144,16 +146,16 @@ def test_the_place_of_an_anchor_is_read_without_writing(repo, coduck, server, no
         "on the description at a commit that is gone": (None, None),
         "on a commit that never was": (None, None),
     }
-    shown = {t["id"]: (t["position"], t["place"]) for t in server.review(repo.name, 1)["threads"]}
-    assert {name: shown[tid] for name, tid in threads.items()} == {name: (found[name]["position"], found[name]["place"]) for name in threads}
+    shown = {t["id"]: (t["position"], t["place"]) for t in server.review(name)["threads"]}
+    assert {what: shown[tid] for what, tid in threads.items()} == {what: (found[what]["position"], found[what]["place"]) for what in threads}
     assert {case: (resp.status, bool(resp.json["error"])) for case, resp in refused.items()} == {case: (400, True) for case in malformed}
-    assert (g.refs(repo.root), state_files(isolated)) == (refs_before, state_before)
+    assert ((g.refs(repo.root), g.refs(store)), state_files(isolated)) == (refs_before, state_before)
 
 
-def test_a_drafted_thread_has_a_place(repo, coduck, server, note):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_a_drafted_thread_has_a_place(repo, coduck, server, isolated, note):
+    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     first = g.head(repo.worktree)
-    written_on = g.commit_of(repo.root, "refs/coduck/1")
+    written_on = g.commit_of(sf.state_path(isolated), g.review_ref(name))
     fourth = g.line_number(g.DESCRIPTION, FOURTH)
     drafted = {
         "moved": Server.anchor("doc.md", "new", TROUBLESHOOTING, first),
@@ -161,17 +163,17 @@ def test_a_drafted_thread_has_a_place(repo, coduck, server, note):
         "in a removed file": Server.anchor("calc.py", "new", (13, 13), first),
         "on the description": Server.anchor(None, "new", (fourth, fourth), written_on),
     }
-    ids = {name: server.act_ok(repo.name, 1, "scratch", "thread", anchor=anchor, body=f"Drafted {name}.").json["id"] for name, anchor in drafted.items()}
+    ids = {what: server.act_ok(name, "scratch", "thread", anchor=anchor, body=f"Drafted {what}.").json["id"] for what, anchor in drafted.items()}
     g.commit_files(repo.worktree, {"doc.md": rewritten(g.DOC_ON_BRANCH, ABOVE, SPLIT), "calc.py": None}, "Add a version line, split a sentence and drop the calculator")
     coduck.ok(repo.worktree, "describe", note(rewritten(g.DESCRIPTION, (f"# {g.TITLE}\n", f"# {g.TITLE}\n\nA first paragraph.\n"), ("a fourth item.", "a fifth item."))))
 
-    drafts = {d["id"]: d for d in server.drafts(repo.name, 1)}
+    drafts = {d["id"]: d for d in server.drafts(name)}
 
-    assert {name: (drafts[did]["position"], drafts[did].get("place", "none given")) for name, did in ids.items()} == {
+    assert {what: (drafts[did]["position"], drafts[did].get("place", "none given")) for what, did in ids.items()} == {
         "moved": (lines(24, 25), lines(24, 25)),
         "changed": (None, lines(18, 19)),
         "in a removed file": (None, None),
         "on the description": (None, lines(fourth + 2, fourth + 2)),
     }
-    found = {name: answered(server, repo, anchor, state_of(server, repo)) for name, anchor in drafted.items()}
-    assert {name: (drafts[did]["position"], drafts[did]["place"]) for name, did in ids.items()} == {name: (a["position"], a["place"]) for name, a in found.items()}
+    found = {what: answered(server, name, anchor, state_of(server, name)) for what, anchor in drafted.items()}
+    assert {what: (drafts[did]["position"], drafts[did]["place"]) for what, did in ids.items()} == {what: (a["position"], a["place"]) for what, a in found.items()}

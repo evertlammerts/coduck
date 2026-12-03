@@ -1,7 +1,7 @@
 """The state repository's remote, rules 112 and 113: its URL, the key remote.origin.url of the state repository's own
 configuration, which the command and the server set, once a test push went through, and take away; and the server's
-pushes there, as git push origin with the refs named, so that the user's git configuration decides how the remote is
-reached, credentials included. CoDuck owns no credentials and checks nothing of a URL but its form and the origins of
+pushes there of main, the comments refs and the review refs, as git push origin with the refs named, so that the
+user's git configuration decides how the remote is reached, credentials included. CoDuck owns no credentials and checks nothing of a URL but its form and the origins of
 products. Only the server pushes, besides the test of a setting, never forcing,
 and nothing is ever fetched. A failed push is said, and no push is tried again for its own sake. SOON, TIMEOUT and
 TEST are read from this module each time they are used, so that whoever starts a server may set them on it first."""
@@ -12,53 +12,28 @@ import hashlib
 import json
 import logging
 import os
-import re
 import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
 
 from coduck import common, git, issues, state
 
 LOG = logging.getLogger("coduck")
 KEY = "remote.origin.url"
 REMOTE = "origin"
-# The refs that are the record of the state repository; every other ref of it, a branch or a tag made by hand among
-# them, stays on this machine.
-PUSHED = (state.MAIN, issues.COMMENTS)
+# The refs that are the record of the state repository, main, the comments and the reviews; every other ref of it, a
+# branch or a tag made by hand among them, stays on this machine.
+PUSHED = (state.MAIN, issues.COMMENTS, state.REVIEWS)
 # Seconds after a change, by anyone, within which a push starts.
 SOON = 5
 # Seconds after which a push still going is stopped and counts as failed.
 TIMEOUT = 300
 # Seconds the test push of a new setting may take.
 TEST = 15
-SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://")
 # The flags of git push for a ref it sent.
 SENT = ("*", " ")
 STOPPED = "the remote was not set: the server stopped before its test ended"
-
-
-def local_path(url: str) -> Path | None:
-    """The path of this machine that git reads the URL as, or None for an address of another host: a path, absolute
-    or from the folder git runs in, or a file address; a URL with no scheme is a host's when it has a colon before any
-    slash, the short form of an ssh address."""
-    if url.lower().startswith("file://"):
-        parts = urlsplit(url)
-        return Path(unquote(parts.path)) if parts.netloc in ("", "localhost") and parts.path else None
-    if SCHEME.match(url):
-        return None
-    colon = url.find(":")
-    return Path(url) if colon < 0 or "/" in url[:colon] else None
-
-
-def repository_of(path: Path) -> Path:
-    """A local path as the one repository it names, resolved, without a closing /.git or .git, so that two spellings
-    of one repository compare equal."""
-    found = path.resolve()
-    if found.name == ".git":
-        found = found.parent
-    return found.with_name(found.name.removesuffix(".git")) if found.name.endswith(".git") else found
 
 
 def checked(url: str) -> str:
@@ -66,23 +41,13 @@ def checked(url: str) -> str:
     return issues.origin_value(url)
 
 
-def one_repository(url: str, origin: str) -> bool:
-    """Whether the URL and a product's origin name one repository: two local paths when they name one, resolved;
-    two addresses of a host when their hosts and their paths agree, as Products compares origins (issues.origin_key),
-    without regard to case, as the hosts take them."""
-    mine, theirs = local_path(url), local_path(origin)
-    if mine is not None or theirs is not None:
-        return mine is not None and theirs is not None and repository_of(mine) == repository_of(theirs)
-    one, other = issues.origin_key(url), issues.origin_key(origin)
-    return one is not None and other is not None and one.casefold() == other.casefold()
-
-
 def no_product_has(url: str, cat: issues.Catalog) -> None:
-    """Rule 112: refuses a URL that names the origin of a product: nothing of CoDuck's state goes to a product's
+    """Rule 112: refuses a URL that names the repository of a product's origin, compared as a review's product is
+    found from its clone's remotes (issues.one_repository): nothing of CoDuck's state goes to a product's
     repository."""
     for thing in issues.by_name(cat.things["product"]):
         origin = thing.value("origin")
-        if origin is not None and one_repository(url, origin):
+        if origin is not None and issues.one_repository(url, origin):
             raise common.Refused(f"{url} is the origin of product {thing.name}, and nothing of CoDuck's state goes to a product's repository")
 
 

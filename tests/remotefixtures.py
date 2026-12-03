@@ -121,8 +121,8 @@ def refs_of(path: Path) -> dict[str, str]:
 
 
 def pushable(store: Path) -> dict[str, str]:
-    """The refs of the state repository that its remote gets: main and every comments ref."""
-    return g.refs(store, MAIN) | g.refs(store, COMMENTS)
+    """The refs of the state repository that its remote gets: main, every review ref and every comments ref."""
+    return g.refs(store, MAIN) | g.refs(store, g.STORED) | g.refs(store, COMMENTS)
 
 
 def landed(remote: Path, store: Path, timeout: float, what: str) -> None:

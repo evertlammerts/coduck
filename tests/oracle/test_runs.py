@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 import gitfixtures as g
+import statefixtures as sf
 from runfixtures import (
     DOUBLE,
     REAL_UV,
@@ -56,12 +57,17 @@ GIB = 1024**3
 
 
 @pytest.fixture
-def running(repo, coduck, start_server, note, isolated, tmp_path):
-    """Opens the review of the branch, puts a stand-in DuckDB 1.5.6 in the home folder and a virtual environment in
-    the branch's worktree, and starts servers that can run code with the environment overrides given."""
+def review(repo, coduck, note, isolated) -> str:
+    """Puts a stand-in DuckDB 1.5.6 in the home folder and a virtual environment in the branch's worktree, and opens
+    the review of the branch: its name."""
     standin_duckdb(isolated.home / ".duckdb" / "cli" / "1.5.6" / "duckdb")
     make_venv(repo.worktree / ".venv")
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    return coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+
+
+@pytest.fixture
+def running(review, start_server, tmp_path):
+    """Starts servers that can run code with the environment overrides given, once the review of the branch is open."""
 
     def start(**overrides):
         return start_server(run_environment(tmp_path, **overrides))
@@ -91,8 +97,8 @@ def pid_in(path: Path, timeout: float = 20) -> int:
     return int(path.read_text())
 
 
-def runtimes(server, repo) -> dict:
-    found = server.get(f"/api/reviews/{repo.name}/1/runtimes")
+def runtimes(server, review: str) -> dict:
+    found = server.get(f"/api/reviews/{review}/runtimes")
     assert found.status == 200, found.body
     return found.json
 
@@ -115,7 +121,7 @@ def in_memory(path: Path) -> bool:
 
 
 @pytest.mark.parametrize("kind", ["python", "1.5.6", "2.0.1"])
-def test_parts_of_one_file_share_state_and_blocks_alone_do_not(repo, running, isolated, kind):
+def test_parts_of_one_file_share_state_and_blocks_alone_do_not(running, review, isolated, kind):
     if kind == "python":
         on, together, alone = VENV, ["x = 41", "x += 1\nprint(x)"], ["print(x)"]
     else:
@@ -123,8 +129,8 @@ def test_parts_of_one_file_share_state_and_blocks_alone_do_not(repo, running, is
     server = running()
     kind_name = "python" if kind == "python" else "sql"
 
-    file = ran(server, repo, kind_name, together, on, file="state.py" if kind == "python" else "state.sql")
-    block = ran(server, repo, kind_name, alone, on)
+    file = ran(server, review, kind_name, together, on, file="state.py" if kind == "python" else "state.sql")
+    block = ran(server, review, kind_name, alone, on)
 
     assert file["outcome"] == "finished"
     if kind == "python":
@@ -137,12 +143,12 @@ def test_parts_of_one_file_share_state_and_blocks_alone_do_not(repo, running, is
         assert "Catalog Error" in texts(block)[0]
 
 
-def test_a_python_file_stops_at_an_exception(repo, running):
+def test_a_python_file_stops_at_an_exception(running, review):
     server = running()
 
-    raised = ran(server, repo, "python", ["print('one')", "print('two')\nraise ValueError('bad')\nprint('not here')", "print('three')"], VENV, file="stops.py")
-    exited = ran(server, repo, "python", ["import sys\nprint('leaving')\nsys.exit(4)", "print('after')"], VENV, file="exits.py")
-    broken = ran(server, repo, "python", ["print('one')", "def broken(:\n    pass"], VENV, file="broken.py")
+    raised = ran(server, review, "python", ["print('one')", "print('two')\nraise ValueError('bad')\nprint('not here')", "print('three')"], VENV, file="stops.py")
+    exited = ran(server, review, "python", ["import sys\nprint('leaving')\nsys.exit(4)", "print('after')"], VENV, file="exits.py")
+    broken = ran(server, review, "python", ["print('one')", "def broken(:\n    pass"], VENV, file="broken.py")
 
     assert texts(raised) == ["one\n", "two\nTraceback (most recent call last):\n  File \"stops.py\", line 3, in <module>\n    raise ValueError('bad')\nValueError: bad\n", ""]
     assert headers(raised) == [{"python": PYTHON}, {"python": PYTHON, "exit": "1"}, {"python": PYTHON, "stopped": "not run, part 2 raised ValueError"}]
@@ -156,11 +162,11 @@ def test_a_python_file_stops_at_an_exception(repo, running):
 
 
 @pytest.mark.parametrize("version", REAL_VERSIONS)
-def test_a_sql_file_goes_on_after_an_error(repo, running, isolated, version):
+def test_a_sql_file_goes_on_after_an_error(running, review, isolated, version):
     on = installed_real(isolated, version)
     server = running()
 
-    found = ran(server, repo, "sql", [f"{SMALL_SQL}\nselect nope;", "select 2 as b;"], on, file="goes-on.sql")
+    found = ran(server, review, "sql", [f"{SMALL_SQL}\nselect nope;", "select 2 as b;"], on, file="goes-on.sql")
 
     first, second = texts(found)
     assert first.startswith('Binder Error: Referenced column "nope" was not found'), first
@@ -169,12 +175,12 @@ def test_a_sql_file_goes_on_after_an_error(repo, running, isolated, version):
     assert headers(found) == [{"duckdb": measured}, {"duckdb": measured, "exit": "1"}]
 
 
-def test_a_run_reports_its_output_as_it_comes(repo, running, tmp_path):
+def test_a_run_reports_its_output_as_it_comes(running, review, tmp_path):
     server = running()
     flags = [tmp_path / "go-sql", tmp_path / "go-python"]
     runs = [
-        started(server, repo, "sql", [f"echo first\nwait for {flags[0]}\necho second", "echo third"], INSTALLED),
-        started(server, repo, "python", [f"import os, time\nprint('first')\nwhile not os.path.exists({str(flags[1])!r}):\n    time.sleep(0.02)\nprint('second')", "print('third')"], VENV),
+        started(server, review, "sql", [f"echo first\nwait for {flags[0]}\necho second", "echo third"], INSTALLED),
+        started(server, review, "python", [f"import os, time\nprint('first')\nwhile not os.path.exists({str(flags[1])!r}):\n    time.sleep(0.02)\nprint('second')", "print('third')"], VENV),
     ]
 
     early = [until(server, run, lambda found: found["parts"][0]["text"] == "first\n") for run in runs]
@@ -193,15 +199,15 @@ def test_a_run_reports_its_output_as_it_comes(repo, running, tmp_path):
         assert [p["done"] for p in found["parts"]] == [True, True]
 
 
-def test_stopping_a_run_ends_every_process_of_it(repo, running, isolated, tmp_path):
+def test_stopping_a_run_ends_every_process_of_it(repo, running, review, isolated, tmp_path):
     hanging = make_venv(tmp_path / "hanging", duckdb="9.9.8", before="import sys, time\nprint('building the client', flush=True)\ntime.sleep(300)\n")
     (repo.worktree / ".venv").rename(tmp_path / "kept-venv")
     hanging.rename(repo.worktree / ".venv")
     server = running()
     pids = [tmp_path / "sql.pid", tmp_path / "python.pid"]
     runs = [
-        started(server, repo, "sql", [f"echo going\nspawn {pids[0]}\nsleep 300", "echo never"], INSTALLED),
-        started(server, repo, "python", ["print('never')"], VENV),
+        started(server, review, "sql", [f"echo going\nspawn {pids[0]}\nsleep 300", "echo never"], INSTALLED),
+        started(server, review, "python", ["print('never')"], VENV),
     ]
     children = [pid_in(pids[0])]
     until(server, runs[0], lambda found: found["parts"][0]["text"] == "going\n")
@@ -225,37 +231,37 @@ def test_stopping_a_run_ends_every_process_of_it(repo, running, isolated, tmp_pa
     assert server.get("/api/runs/0123456789abcdef", headers=keyed()).status == 404
 
 
-def test_a_third_run_is_refused(repo, running, tmp_path):
+def test_a_third_run_is_refused(running, review, tmp_path):
     server = running()
     flag = tmp_path / "go"
-    going = [started(server, repo, "sql", [f"wait for {flag}\necho {n}"], INSTALLED) for n in (1, 2)]
+    going = [started(server, review, "sql", [f"wait for {flag}\necho {n}"], INSTALLED) for n in (1, 2)]
 
-    third = start_run(server, repo, "sql", ["echo 3"], INSTALLED)
-    python = start_run(server, repo, "python", ["print(3)"], VENV)
+    third = start_run(server, review, "sql", ["echo 3"], INSTALLED)
+    python = start_run(server, review, "python", ["print(3)"], VENV)
 
     assert (third.status, python.status) == (409, 409)
     assert third.json["error"] == "two runs go at once at most: wait for one to end, or stop one"
     stop(server, going[0]).expect_ok()
     finished(server, going[0])
-    taken = started(server, repo, "sql", ["echo 3"], INSTALLED)
+    taken = started(server, review, "sql", ["echo 3"], INSTALLED)
     flag.touch()
     assert texts(finished(server, taken)) == ["3\n"]
     assert texts(finished(server, going[1])) == ["2\n"]
 
 
-def test_the_runs_that_go_for_a_review_are_listed(repo, coduck, running, note, tmp_path):
+def test_the_runs_that_go_for_a_review_are_listed(repo, coduck, running, review, note, tmp_path):
     other = g.branch_worktree(repo, "other", {"other.txt": "other\n"}, "Add other")
-    coduck.ok(other, "open", note("# Add other\n"))
+    other_review = coduck.opened(coduck(other, "open", note("# Add other\n")))
     server = running(settings={"coduck.runseconds": "30", "coduck.runmemory": "2G"})
     flag = tmp_path / "go"
-    listing = f"/api/reviews/{repo.name}/1/runs"
-    sql = started(server, repo, "sql", [f"wait for {flag}"], INSTALLED, file="waits.sql")
-    elsewhere = started(server, repo, "sql", [f"wait for {flag}"], INSTALLED, number=2)
+    listing = f"/api/reviews/{review}/runs"
+    sql = started(server, review, "sql", [f"wait for {flag}"], INSTALLED, file="waits.sql")
+    elsewhere = started(server, other_review, "sql", [f"wait for {flag}"], INSTALLED)
     until(server, sql, lambda found: found["phase"] == "running")
 
     listed = server.get(listing, headers=keyed())
-    beside = server.get(f"/api/reviews/{repo.name}/2/runs", headers=keyed())
-    refused = [server.get(listing), server.get(listing, headers={"X-Coduck-Key": "0" * 64}), server.get(f"/api/reviews/{repo.name}/9/runs", headers=keyed())]
+    beside = server.get(f"/api/reviews/{other_review}/runs", headers=keyed())
+    refused = [server.get(listing), server.get(listing, headers={"X-Coduck-Key": "0" * 64}), server.get("/api/reviews/9-no-such-review/runs", headers=keyed())]
     flag.touch()
     finished(server, sql)
     finished(server, elsewhere)
@@ -268,9 +274,9 @@ def test_the_runs_that_go_for_a_review_are_listed(repo, coduck, running, note, t
     assert (after.json["runs"], after.json["going"]) == ([], 0)
 
 
-def test_a_cancelled_run_says_what_it_ran_on(repo, running):
+def test_a_cancelled_run_says_what_it_ran_on(running, review):
     server = running()
-    runs = [started(server, repo, "sql", ["echo start\nsleep 300"], INSTALLED), started(server, repo, "python", ["import time\nprint('start', flush=True)\ntime.sleep(300)"], VENV)]
+    runs = [started(server, review, "sql", ["echo start\nsleep 300"], INSTALLED), started(server, review, "python", ["import time\nprint('start', flush=True)\ntime.sleep(300)"], VENV)]
     for run in runs:
         until(server, run, lambda found: found["parts"][0]["text"] == "start\n")
 
@@ -282,10 +288,10 @@ def test_a_cancelled_run_says_what_it_ran_on(repo, running):
     assert (sql, python) == ({"duckdb": STANDIN}, {"python": PYTHON})
 
 
-def test_measuring_after_a_cancel_is_short_and_keeps_the_cancel(repo, running, isolated):
+def test_measuring_after_a_cancel_is_short_and_keeps_the_cancel(running, review, isolated):
     standin_duckdb(program(isolated), "9.9.9", slow_version=True)
     server = running()
-    run = started(server, repo, "sql", ["echo start\nsleep 300"], INSTALLED)
+    run = started(server, review, "sql", ["echo start\nsleep 300"], INSTALLED)
     until(server, run, lambda found: found["parts"][0]["text"] == "start\n")
 
     asked = time.monotonic()
@@ -298,10 +304,10 @@ def test_measuring_after_a_cancel_is_short_and_keeps_the_cancel(repo, running, i
     assert found["outcome"] == "stopped"
 
 
-def test_a_cancel_while_measuring_leaves_it_five_seconds(repo, running, isolated):
+def test_a_cancel_while_measuring_leaves_it_five_seconds(running, review, isolated):
     duckdb = standin_duckdb(program(isolated), "9.9.9", slow_version=True)
     server = running()
-    run = started(server, repo, "sql", ["swallow"], INSTALLED)
+    run = started(server, review, "sql", ["swallow"], INSTALLED)
     deadline = time.monotonic() + 30
     while not any("-version" in start["argv"] for start in starts(duckdb)):
         assert time.monotonic() < deadline, "the run never asked the program for its version"
@@ -317,19 +323,20 @@ def test_a_cancel_while_measuring_leaves_it_five_seconds(repo, running, isolated
 
 
 @pytest.mark.parametrize("name", ["...", "a..b", ".hidden"])
-def test_a_file_of_dots_and_letters_is_a_name_and_a_dot_is_none(repo, running, name):
+def test_a_file_of_dots_and_letters_is_a_name_and_a_dot_is_none(running, review, name):
     server = running()
 
-    found = ran(server, repo, "python", ["print(__file__.rsplit('/', 1)[-1])"], VENV, file=name)
-    refused = [start_run(server, repo, "python", ["print(1)"], VENV, file=dots) for dots in (".", "..")]
+    found = ran(server, review, "python", ["print(__file__.rsplit('/', 1)[-1])"], VENV, file=name)
+    refused = [start_run(server, review, "python", ["print(1)"], VENV, file=dots) for dots in (".", "..")]
 
     assert texts(found) == [f"{name}\n"]
     assert [r.status for r in refused] == [400, 400]
 
 
-def test_a_run_writes_nothing_to_git_or_the_state_folder(repo, running, isolated):
+def test_a_run_writes_nothing_to_git_or_the_state_folder(repo, running, review, isolated):
     server = running()
-    refs, status = g.refs(repo.root), g.status(repo.worktree)
+    store = sf.state_path(isolated)
+    refs, status = (g.refs(repo.root), g.refs(store)), g.status(repo.worktree)
 
     def kept() -> dict:
         """Every path of the state folder with what its file holds; a run's folder outlasts no run."""
@@ -338,22 +345,22 @@ def test_a_run_writes_nothing_to_git_or_the_state_folder(repo, running, isolated
     before = kept()
 
     found = [
-        ran(server, repo, "sql", ["echo hello", "complain oops"], INSTALLED),
-        ran(server, repo, "python", ["open('made.txt', 'w').write('x')\nprint('hello')", "raise SystemExit(2)"], VENV),
+        ran(server, review, "sql", ["echo hello", "complain oops"], INSTALLED),
+        ran(server, review, "python", ["open('made.txt', 'w').write('x')\nprint('hello')", "raise SystemExit(2)"], VENV),
     ]
 
     assert [texts(f) for f in found] == [["hello\n", "oops\n"], ["hello\n", ""]]
-    assert g.refs(repo.root) == refs
+    assert (g.refs(repo.root), g.refs(store)) == refs
     assert g.status(repo.worktree) == status
     assert kept() == before
 
 
-def test_a_script_runs_in_a_folder_that_is_gone_afterwards(repo, running):
+def test_a_script_runs_in_a_folder_that_is_gone_afterwards(repo, running, review):
     server = running()
 
     found = [
-        ran(server, repo, "sql", ["where\ntouch made.txt"], INSTALLED),
-        ran(server, repo, "python", ["import os\nprint(os.getcwd())\nopen('made.txt', 'w').write('x')\nprint(sorted(os.listdir('.')))"], VENV),
+        ran(server, review, "sql", ["where\ntouch made.txt"], INSTALLED),
+        ran(server, review, "python", ["import os\nprint(os.getcwd())\nopen('made.txt', 'w').write('x')\nprint(sorted(os.listdir('.')))"], VENV),
     ]
 
     folders = [Path(texts(f)[0].split("\n")[0]) for f in found]
@@ -369,14 +376,14 @@ def test_a_script_runs_in_a_folder_that_is_gone_afterwards(repo, running):
     assert stat.S_IMODE(runs_root().lstat().st_mode) == 0o700
 
 
-def test_the_time_limit_stops_a_script(repo, running, tmp_path):
+def test_the_time_limit_stops_a_script(running, review, tmp_path):
     server = running(settings={"coduck.runseconds": "2"})
     pid = tmp_path / "child.pid"
     begun = time.monotonic()
 
     found = [
-        ran(server, repo, "python", ["import time\nprint('start')\ntime.sleep(300)", "print('later')"], VENV),
-        ran(server, repo, "sql", [f"echo start\nspawn {pid}\nsleep 300", "echo later"], INSTALLED),
+        ran(server, review, "python", ["import time\nprint('start')\ntime.sleep(300)", "print('later')"], VENV),
+        ran(server, review, "sql", [f"echo start\nspawn {pid}\nsleep 300", "echo later"], INSTALLED),
     ]
 
     assert time.monotonic() - begun < 20
@@ -388,31 +395,32 @@ def test_the_time_limit_stops_a_script(repo, running, tmp_path):
     assert gone(pid_in(pid))
 
     wrong = [running(settings={"coduck.runseconds": "soon"}), running(settings={"coduck.runmemory": "lots"})]
-    refused = [start_run(s, repo, "sql", ["echo x"], INSTALLED) for s in wrong]
+    refused = [start_run(s, review, "sql", ["echo x"], INSTALLED) for s in wrong]
 
     assert [r.status for r in refused] == [409, 409]
     assert "coduck.runseconds" in refused[0].json["error"] and "coduck.runmemory" in refused[1].json["error"]
 
 
-def test_the_memory_setting_takes_bytes_and_units_in_either_case(repo, running):
+def test_the_memory_setting_takes_bytes_and_units_in_either_case(running, review, isolated):
     server = running()
+    store = sf.state_path(isolated)
     taken = ["4G", "512m", "2048KB", "3tb", "1073741824", "1024B"]
     refused = ["0", "0G", "4GiB", "1 G", "G", "1234567890123"]
 
     def limits(value: str):
-        g.git(repo.worktree, "config", "coduck.runmemory", value)
-        return server.get(f"/api/reviews/{repo.name}/1/runs", headers=keyed()).json["limits"]
+        g.git(store, "config", "coduck.runmemory", value)
+        return server.get(f"/api/reviews/{review}/runs", headers=keyed()).json["limits"]
 
     assert [limits(value)["memory"] for value in taken] == taken
     assert [limits(value) for value in refused] == [None] * len(refused)
 
 
-def test_output_beyond_the_limit_is_dropped_and_counted(repo, running):
+def test_output_beyond_the_limit_is_dropped_and_counted(running, review):
     server = running()
 
     found = [
-        ran(server, repo, "python", ["import sys\nsys.stdout.write('x' * 200000)", "print('small')"], VENV),
-        ran(server, repo, "sql", ["bytes 100000", "echo small"], INSTALLED),
+        ran(server, review, "python", ["import sys\nsys.stdout.write('x' * 200000)", "print('small')"], VENV),
+        ran(server, review, "sql", ["bytes 100000", "echo small"], INSTALLED),
     ]
 
     for run, total in zip(found, (200000, 100000), strict=True):
@@ -422,16 +430,16 @@ def test_output_beyond_the_limit_is_dropped_and_counted(repo, running):
         assert (second["text"], second["dropped"]) == ("small\n", 0)
 
 
-def test_the_environment_of_a_script_is_small(repo, running, isolated, tmp_path):
+def test_the_environment_of_a_script_is_small(running, review, isolated, tmp_path):
     older = standin_duckdb(program(isolated, "1.4.4"), "1.4.4", no_agent=False)
     noisy = {"CLAUDECODE": "1", "DUCKDB_AGENT_MODE": "1", "PYTHONPATH": str(tmp_path), "PYTHONSTARTUP": str(tmp_path / "startup.py"), "LC_ALL": "C", "LANG": "C", "SOMETHING": "else"}
     server = running(**noisy)
     path = os.environ["PATH"]
 
     found = [
-        ran(server, repo, "python", ["import json, os\nprint(json.dumps(dict(os.environ), sort_keys=True))"], VENV),
-        ran(server, repo, "sql", ["environment"], INSTALLED),
-        ran(server, repo, "sql", ["environment"], {"source": "installed", "version": "1.4.4"}),
+        ran(server, review, "python", ["import json, os\nprint(json.dumps(dict(os.environ), sort_keys=True))"], VENV),
+        ran(server, review, "sql", ["environment"], INSTALLED),
+        ran(server, review, "sql", ["environment"], {"source": "installed", "version": "1.4.4"}),
     ]
 
     small = {"HOME": str(isolated.home), "PATH": path, "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8"}
@@ -443,11 +451,11 @@ def test_the_environment_of_a_script_is_small(repo, running, isolated, tmp_path)
 
 
 @pytest.mark.parametrize("version", REAL_VERSIONS)
-def test_a_real_duckdb_prints_for_people_whatever_the_server_sees(repo, running, isolated, version):
+def test_a_real_duckdb_prints_for_people_whatever_the_server_sees(running, review, isolated, version):
     on = installed_real(isolated, version)
     server = running(CLAUDECODE="1", CODEX_SANDBOX="seatbelt")
 
-    found = ran(server, repo, "sql", [f"{SMALL_SQL}\nselect 42 as answer;", "select nope;"], on)
+    found = ran(server, review, "sql", [f"{SMALL_SQL}\nselect 42 as answer;", "select nope;"], on)
 
     first, second = texts(found)
     assert first.startswith("┌") and box_holds(first, "answer"), first
@@ -486,7 +494,7 @@ def test_leftover_folders_are_swept_at_start(repo, coduck, start_server, note, t
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
-def test_runs_are_off_when_their_folder_is_not_the_users_alone(repo, running, tmp_path):
+def test_runs_are_off_when_their_folder_is_not_the_users_alone(running, review, tmp_path):
     elsewhere = tmp_path / "elsewhere"
     (elsewhere / "server-1-dead" / "run-0123").mkdir(parents=True)
     Path(f"{elsewhere / 'server-1-dead'}.lock").write_text("")
@@ -498,8 +506,8 @@ def test_runs_are_off_when_their_folder_is_not_the_users_alone(repo, running, tm
     for name, arrange in cases.items():
         arrange()
         server = running()
-        listed = runtimes(server, repo)
-        refused = start_run(server, repo, "sql", ["echo never"], INSTALLED)
+        listed = runtimes(server, review)
+        refused = start_run(server, review, "sql", ["echo never"], INSTALLED)
         found[name] = (server.reviews()["reviews"] != [], listed["off"], refused.status, refused.json["error"])
 
     for name, (served, off, status, error) in found.items():
@@ -511,18 +519,18 @@ def test_runs_are_off_when_their_folder_is_not_the_users_alone(repo, running, tm
     assert (elsewhere / "server-1-dead" / "run-0123").is_dir() and Path(f"{elsewhere / 'server-1-dead'}.lock").exists()
 
 
-def test_a_run_needs_the_key(repo, running, isolated):
+def test_a_run_needs_the_key(running, review, isolated):
     server = running()
-    url = f"/api/reviews/{repo.name}/1/runs"
+    url = f"/api/reviews/{review}/runs"
     body = {"kind": "sql", "file": None, "parts": ["echo keyed"], "on": INSTALLED}
     wrongs = [None, {"X-Coduck-Key": "0" * 64}, {"X-Coduck-Key": keyed()["X-Coduck-Key"][:-1]}, {"X-Coduck-Key": ""}]
 
     starting = [server.post(url, body, headers=wrong) for wrong in wrongs]
-    run = started(server, repo, "sql", ["echo keyed"], INSTALLED)
+    run = started(server, review, "sql", ["echo keyed"], INSTALLED)
     reading = [server.get(f"/api/runs/{run}", headers=wrong) for wrong in wrongs]
     stopping = [server.delete(f"/api/runs/{run}", headers=wrong) for wrong in wrongs]
     found = finished(server, run)
-    listed = server.get(f"/api/reviews/{repo.name}/1/runtimes")
+    listed = server.get(f"/api/reviews/{review}/runtimes")
 
     for answer in starting + reading + stopping:
         assert answer.status == 403, answer.body
@@ -534,7 +542,7 @@ def test_a_run_needs_the_key(repo, running, isolated):
 
 def test_the_key_is_the_users_alone(repo, coduck, start_server, note, tmp_path):
     standin_duckdb(Path(os.environ["HOME"]) / ".duckdb" / "cli" / "1.5.6" / "duckdb")
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    review = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     before = coduck(tmp_path, "key")
     server = start_server(run_environment(tmp_path))
     path = state() / "key"
@@ -552,14 +560,14 @@ def test_the_key_is_the_users_alone(repo, coduck, start_server, note, tmp_path):
 
     path.chmod(0o640)
     server.restart()
-    readable = (runtimes(server, repo)["off"], start_run(server, repo, "sql", ["echo x"], INSTALLED), coduck(tmp_path, "key"))
+    readable = (runtimes(server, review)["off"], start_run(server, review, "sql", ["echo x"], INSTALLED), coduck(tmp_path, "key"))
     elsewhere = tmp_path / "elsewhere-key"
     elsewhere.write_text(key)
     elsewhere.chmod(0o600)
     path.unlink()
     path.symlink_to(elsewhere)
     server.restart()
-    linked = (runtimes(server, repo)["off"], start_run(server, repo, "sql", ["echo x"], INSTALLED), coduck(tmp_path, "key"))
+    linked = (runtimes(server, review)["off"], start_run(server, review, "sql", ["echo x"], INSTALLED), coduck(tmp_path, "key"))
 
     for off, refused, command in (readable, linked):
         assert off is not None and str(path) in off
@@ -570,11 +578,11 @@ def test_the_key_is_the_users_alone(repo, coduck, start_server, note, tmp_path):
     assert elsewhere.read_text() == key
 
 
-def test_a_server_without_its_key_refuses_every_request_about_runs_as_off(repo, running):
+def test_a_server_without_its_key_refuses_every_request_about_runs_as_off(running, review):
     server = running()
     (state() / "key").chmod(0o640)
     server.restart()
-    listing = f"/api/reviews/{repo.name}/1/runs"
+    listing = f"/api/reviews/{review}/runs"
     some_key = {"X-Coduck-Key": "0" * 64}
 
     asked = [server.get(listing, headers=some_key), server.get("/api/runs/0123456789abcdef", headers=some_key), server.delete("/api/runs/0123456789abcdef", headers=some_key)]
@@ -586,7 +594,7 @@ def test_a_server_without_its_key_refuses_every_request_about_runs_as_off(repo, 
 
 
 @pytest.mark.parametrize("kind", ["standin", *REAL_VERSIONS])
-def test_sql_parts_are_told_apart_and_a_swallowed_line_is_said(repo, running, isolated, kind):
+def test_sql_parts_are_told_apart_and_a_swallowed_line_is_said(running, review, isolated, kind):
     if kind == "standin":
         on = INSTALLED
         middle = ["echo one", "echo two\nswallow until resume", "resume\necho three", "echo four"]
@@ -597,8 +605,8 @@ def test_sql_parts_are_told_apart_and_a_swallowed_line_is_said(repo, running, is
         to_the_end = [f"{SMALL_SQL}\nselect 1 as a;", "select 'abc", "select 3 as c;", "select 4 as d;"]
     server = running()
 
-    closed = ran(server, repo, "sql", middle, on, file="apart.sql")
-    open_to_the_end = ran(server, repo, "sql", to_the_end, on, file="apart.sql")
+    closed = ran(server, review, "sql", middle, on, file="apart.sql")
+    open_to_the_end = ran(server, review, "sql", to_the_end, on, file="apart.sql")
 
     measured = STANDIN if kind == "standin" else f"{kind} ({REAL_VERSIONS[kind]})"
     assert [p["joined"] for p in closed["parts"]] == [None, None, 2, None]
@@ -619,12 +627,12 @@ def test_sql_parts_are_told_apart_and_a_swallowed_line_is_said(repo, running, is
 
 
 @pytest.mark.parametrize("version", REAL_VERSIONS)
-def test_only_a_whole_line_coduck_printed_tells_parts_apart(repo, running, isolated, version):
+def test_only_a_whole_line_coduck_printed_tells_parts_apart(running, review, isolated, version):
     on = installed_real(isolated, version)
     server = running()
 
-    echoed = ran(server, repo, "sql", [f"{SMALL_SQL}\n.echo on\nselect 1 as a;", "select 2 as b;", "select 3 as c;"], on)
-    quoted = ran(server, repo, "sql", [SMALL_SQL, "select 1 as a; /* never closed", "select 2 as b;", "select 3 as c;"], on)
+    echoed = ran(server, review, "sql", [f"{SMALL_SQL}\n.echo on\nselect 1 as a;", "select 2 as b;", "select 3 as c;"], on)
+    quoted = ran(server, review, "sql", [SMALL_SQL, "select 1 as a; /* never closed", "select 2 as b;", "select 3 as c;"], on)
 
     assert [p["joined"] for p in echoed["parts"]] == [None, None, None]
     for text, mine, others in zip(texts(echoed), ("1", "2", "3"), (("2", "3"), ("1", "3"), ("1", "2")), strict=True):
@@ -636,13 +644,13 @@ def test_only_a_whole_line_coduck_printed_tells_parts_apart(repo, running, isola
 
 
 @pytest.mark.parametrize("kind", ["standin", *REAL_VERSIONS])
-def test_a_sql_file_that_ends_early_says_so(repo, running, isolated, kind):
+def test_a_sql_file_that_ends_early_says_so(running, review, isolated, kind):
     on = INSTALLED if kind == "standin" else installed_real(isolated, kind)
     first = "echo one" if kind == "standin" else f"{SMALL_SQL}\nselect 1 as a;"
     endings = {"quit": "quit 0", "exit": "quit 3", "bail": "quit 1"} if kind == "standin" else {"quit": ".quit", "exit": ".exit 3", "bail": ".bail on\nselect nope;"}
     server = running()
 
-    found = {name: ran(server, repo, "sql", [first, ending, "select 3 as c;" if kind != "standin" else "echo three"], on) for name, ending in endings.items()}
+    found = {name: ran(server, review, "sql", [first, ending, "select 3 as c;" if kind != "standin" else "echo three"], on) for name, ending in endings.items()}
 
     for name, run in found.items():
         assert [p["joined"] for p in run["parts"]] == [None, None, None], name
@@ -655,7 +663,7 @@ def test_a_sql_file_that_ends_early_says_so(repo, running, isolated, kind):
 
 
 @pytest.mark.parametrize("version", REAL_VERSIONS)
-def test_measuring_never_shows_as_a_parts_output(repo, running, isolated, tmp_path, version):
+def test_measuring_never_shows_as_a_parts_output(running, review, isolated, tmp_path, version):
     on = installed_real(isolated, version)
     target, calls = program(isolated, version), tmp_path / "calls.log"
     real = target.resolve()
@@ -664,8 +672,8 @@ def test_measuring_never_shows_as_a_parts_output(repo, running, isolated, tmp_pa
     target.chmod(0o755)
     server = running()
 
-    redirected = ran(server, repo, "sql", [f"{SMALL_SQL}\nselect 1 as a;", ".output elsewhere.txt\nselect 2 as b;", "select 3 as c;"], on)
-    once = ran(server, repo, "sql", [f"{SMALL_SQL}\n.once elsewhere.txt\nselect 1 as a;", "select 2 as b;"], on)
+    redirected = ran(server, review, "sql", [f"{SMALL_SQL}\nselect 1 as a;", ".output elsewhere.txt\nselect 2 as b;", "select 3 as c;"], on)
+    once = ran(server, review, "sql", [f"{SMALL_SQL}\n.once elsewhere.txt\nselect 1 as a;", "select 2 as b;"], on)
 
     for run in (redirected, once):
         assert not any("coduck" in text for text in texts(run)), texts(run)
@@ -676,11 +684,11 @@ def test_measuring_never_shows_as_a_parts_output(repo, running, isolated, tmp_pa
     assert box_holds(texts(once)[1], "b", "2")
 
 
-def test_python_parts_are_captured_apart_with_file_line_numbers(repo, running):
+def test_python_parts_are_captured_apart_with_file_line_numbers(running, review):
     server = running()
 
-    found = ran(server, repo, "python", ["import sys\ndef f():\n    raise ValueError('deep')\nprint('one')\nprint('one err', file=sys.stderr)", "print('two')\nf()"], VENV, file="invoice.py")
-    alone = ran(server, repo, "python", ["import sys\nprint('out')\nprint('err', file=sys.stderr)\nraise KeyError('k')"], VENV)
+    found = ran(server, review, "python", ["import sys\ndef f():\n    raise ValueError('deep')\nprint('one')\nprint('one err', file=sys.stderr)", "print('two')\nf()"], VENV, file="invoice.py")
+    alone = ran(server, review, "python", ["import sys\nprint('out')\nprint('err', file=sys.stderr)\nraise KeyError('k')"], VENV)
 
     assert texts(found) == [
         "one\none err\n",
@@ -689,12 +697,12 @@ def test_python_parts_are_captured_apart_with_file_line_numbers(repo, running):
     assert texts(alone) == ["out\nerr\nTraceback (most recent call last):\n  File \"block.py\", line 4, in <module>\n    raise KeyError('k')\nKeyError: 'k'\n"]
 
 
-def test_a_python_file_is_parsed_once_as_a_whole(repo, running):
+def test_a_python_file_is_parsed_once_as_a_whole(running, review):
     server = running()
 
-    future = ran(server, repo, "python", ["from __future__ import annotations\ndef f(x: Undefined) -> None:\n    pass", "def g(y: Missing):\n    pass\nprint(g.__annotations__)"], VENV, file="future.py")
-    spanning = ran(server, repo, "python", ["x = [1,", "2]\nprint(x)"], VENV, file="span.py")
-    late = ran(server, repo, "python", ["print('never')", "print('nor this')", "def broken(:\n    pass"], VENV, file="late.py")
+    future = ran(server, review, "python", ["from __future__ import annotations\ndef f(x: Undefined) -> None:\n    pass", "def g(y: Missing):\n    pass\nprint(g.__annotations__)"], VENV, file="future.py")
+    spanning = ran(server, review, "python", ["x = [1,", "2]\nprint(x)"], VENV, file="span.py")
+    late = ran(server, review, "python", ["print('never')", "print('nor this')", "def broken(:\n    pass"], VENV, file="late.py")
 
     assert texts(future) == ["", "{'y': 'Missing'}\n"]
     assert texts(spanning) == ["", "[1, 2]\n"]
@@ -703,32 +711,32 @@ def test_a_python_file_is_parsed_once_as_a_whole(repo, running):
     assert [h.get("stopped") for h in headers(late)] == ["not run, part 3 does not compile"] * 2 + [None]
 
 
-def test_a_python_file_runs_as_its_main_module(repo, running):
+def test_a_python_file_runs_as_its_main_module(running, review):
     server = running()
 
-    found = ran(server, repo, "python", [
+    found = ran(server, review, "python", [
         "import os, pickle, sys\ndef double(x):\n    return 2 * x",
         "if __name__ == '__main__':\n    print(os.path.basename(__file__), sorted(os.listdir('.')))\n    print(pickle.loads(pickle.dumps(double))(21))\n    import __main__\n    print(__main__.double is double, os.path.dirname(__file__) == os.getcwd())\n    import multiprocessing\n    with multiprocessing.get_context('spawn').Pool(1) as pool:\n        print(pool.map(double, [1, 2]))",
     ], VENV, file="main.py", timeout=60)
-    shown = ran(server, repo, "python", ["x = 1", "raise ValueError('shown')"], VENV, file="shown.py")
+    shown = ran(server, review, "python", ["x = 1", "raise ValueError('shown')"], VENV, file="shown.py")
 
     assert texts(found) == ["", "main.py ['main.py']\n42\nTrue True\n[2, 4]\n"]
     assert texts(shown)[1] == "Traceback (most recent call last):\n  File \"shown.py\", line 2, in <module>\n    raise ValueError('shown')\nValueError: shown\n"
 
 
-def test_what_a_python_file_prints_as_it_exits_is_kept(repo, running):
+def test_what_a_python_file_prints_as_it_exits_is_kept(running, review):
     server = running()
 
-    found = ran(server, repo, "python", ["import atexit, threading, time\natexit.register(print, 'at exit')\nprint('one')", "def later():\n    time.sleep(0.3)\n    print('from a thread')\nthreading.Thread(target=later).start()\nprint('two')"], VENV)
+    found = ran(server, review, "python", ["import atexit, threading, time\natexit.register(print, 'at exit')\nprint('one')", "def later():\n    time.sleep(0.3)\n    print('from a thread')\nthreading.Thread(target=later).start()\nprint('two')"], VENV)
 
     assert texts(found) == ["one\n", "two\nfrom a thread\nat exit\n"]
     assert headers(found) == [{"python": PYTHON}, {"python": PYTHON}]
 
 
-def test_a_failure_while_measuring_is_the_runs_error(repo, running):
+def test_a_failure_while_measuring_is_the_runs_error(running, review):
     server = running()
 
-    found = ran(server, repo, "python", ["import sys\nclass Broken:\n    def __getattr__(self, name):\n        raise RuntimeError('no ' + name)\nsys.modules['duckdb'] = Broken()\nprint('ran')"], VENV)
+    found = ran(server, review, "python", ["import sys\nclass Broken:\n    def __getattr__(self, name):\n        raise RuntimeError('no ' + name)\nsys.modules['duckdb'] = Broken()\nprint('ran')"], VENV)
 
     assert texts(found) == ["ran\n"]
     assert headers(found) == [{"python": PYTHON}]
@@ -736,26 +744,26 @@ def test_a_failure_while_measuring_is_the_runs_error(repo, running):
     assert found["error"] is not None and "measur" in found["error"] and "RuntimeError" in found["error"]
 
 
-def test_a_run_stopped_after_its_last_part_says_why(repo, running):
+def test_a_run_stopped_after_its_last_part_says_why(running, review):
     server = running(settings={"coduck.runseconds": "2"})
 
-    found = ran(server, repo, "python", ["import threading, time\nthreading.Thread(target=time.sleep, args=(300,)).start()\nprint('done')"], VENV)
+    found = ran(server, review, "python", ["import threading, time\nthreading.Thread(target=time.sleep, args=(300,)).start()\nprint('done')"], VENV)
 
     assert texts(found) == ["done\n"]
     assert headers(found)[0]["stopped"] == "time limit 2 s"
     assert found["outcome"] == "stopped"
 
 
-def test_the_configuration_is_measured_not_declared(repo, running, isolated, tmp_path):
+def test_the_configuration_is_measured_not_declared(repo, running, review, isolated, tmp_path):
     standin_duckdb(program(isolated), "9.9.9", extensions=(("httpfs", "v9.9.9"), ("spatial", "")))
     (repo.worktree / ".venv").rename(tmp_path / "plain-venv")
     make_venv(repo.worktree / ".venv", duckdb="9.9.8", packages={"tinypkg": "1.2.3", "unused": "4.5.6"})
     server = running()
 
     found = [
-        ran(server, repo, "sql", ["echo one", "echo two"], INSTALLED),
-        ran(server, repo, "python", ["import duckdb, tinypkg\nprint(duckdb.__version__)", "print(tinypkg.__version__)"], VENV),
-        ran(server, repo, "python", ["print('nothing loaded')"], VENV),
+        ran(server, review, "sql", ["echo one", "echo two"], INSTALLED),
+        ran(server, review, "python", ["import duckdb, tinypkg\nprint(duckdb.__version__)", "print(tinypkg.__version__)"], VENV),
+        ran(server, review, "python", ["print('nothing loaded')"], VENV),
     ]
 
     sql = {"duckdb": STANDIN, "extensions": "httpfs v9.9.9, spatial"}
@@ -768,18 +776,19 @@ def test_the_configuration_is_measured_not_declared(repo, running, isolated, tmp
 
 
 @pytest.mark.parametrize("version", REAL_VERSIONS)
-def test_the_configuration_of_a_real_duckdb_is_measured(repo, running, isolated, version):
+def test_the_configuration_of_a_real_duckdb_is_measured(running, review, isolated, version):
     on = installed_real(isolated, version)
     server = running()
 
-    found = ran(server, repo, "sql", [f"{SMALL_SQL}\nselect 42;"], on)
+    found = ran(server, review, "sql", [f"{SMALL_SQL}\nselect 42;"], on)
 
     assert headers(found) == [{"duckdb": f"{version} ({REAL_VERSIONS[version]})"}]
 
 
-def test_a_run_is_asked_for_with_what_it_runs_on(repo, running, isolated):
+def test_a_run_is_asked_for_with_what_it_runs_on(repo, running, review, isolated):
     server = running()
-    refs = g.refs(repo.root)
+    store = sf.state_path(isolated)
+    refs = g.refs(repo.root), g.refs(store)
     good = {"kind": "sql", "file": None, "parts": ["echo x"], "on": INSTALLED}
     malformed = [
         good | {"kind": "ruby"},
@@ -808,24 +817,24 @@ def test_a_run_is_asked_for_with_what_it_runs_on(repo, running, isolated):
         good | {"on": {"source": "build", "build": "release"}},
         good | {"kind": "python", "on": {"source": "spec", "spec": "0123abcd"}},
     ]
-    url = f"/api/reviews/{repo.name}/1/runs"
+    url = f"/api/reviews/{review}/runs"
 
     assert [server.post(url, body, headers=keyed()).status for body in malformed] == [400] * len(malformed)
     assert [server.post(url, body, headers=keyed()).status for body in missing] == [404] * len(missing)
-    assert server.post(f"/api/reviews/{repo.name}/9/runs", good, headers=keyed()).status == 404
+    assert server.post("/api/reviews/9-no-such-review/runs", good, headers=keyed()).status == 404
     assert server.post(url, good, write_header=False, headers=keyed()).status == 403
     assert server.request("DELETE", "/api/runs/0123456789abcdef", write_header=False, headers=keyed()).status == 403
-    assert g.refs(repo.root) == refs
+    assert (g.refs(repo.root), g.refs(store)) == refs
     assert starts(program(isolated)) == []
 
 
-def test_a_release_is_fetched_through_uv_while_preparing(repo, running, isolated, tmp_path):
+def test_a_release_is_fetched_through_uv_while_preparing(running, review, isolated, tmp_path):
     release = standin_duckdb(tmp_path / "uv-cache" / "duckdb_cli" / "duckdb", "1.5.3")
     hold = tmp_path / "fetched"
     uv = standin_uv(tmp_path / "uv-bin", release=release, hold=hold)
     server = running(path=(uv,))
 
-    run = started(server, repo, "sql", ["echo fetched"], {"source": "release", "version": "1.5.3"})
+    run = started(server, review, "sql", ["echo fetched"], {"source": "release", "version": "1.5.3"})
     fetching = until(server, run, lambda found: "Downloading duckdb-cli" in found["prepareText"])
     hold.touch()
     found = finished(server, run)
@@ -838,14 +847,14 @@ def test_a_release_is_fetched_through_uv_while_preparing(repo, running, isolated
     assert any(start["argv"][:1] == ["-no-agent"] for start in starts(release))
 
 
-def test_a_specification_runs_through_uv(repo, running, tmp_path):
+def test_a_specification_runs_through_uv(running, review, tmp_path):
     hold = tmp_path / "fetched"
     interpreter = make_venv(tmp_path / "spec-venv", duckdb="9.9.7") / "bin" / "python"
     uv = standin_uv(tmp_path / "uv-bin", interpreter=interpreter, hold=hold)
     server = running(path=(uv,))
-    sid = server.post(f"/api/reviews/{repo.name}/1/specs", {"name": "two", "python": "3.12", "requirements": ["duckdb==2.0.1", "pandas>=2"]}).expect_ok().json["spec"]
+    sid = server.post(f"/api/reviews/{review}/specs", {"name": "two", "python": "3.12", "requirements": ["duckdb==2.0.1", "pandas>=2"]}).expect_ok().json["spec"]
 
-    run = started(server, repo, "python", ["import duckdb\nprint('specified')"], {"source": "spec", "spec": sid})
+    run = started(server, review, "python", ["import duckdb\nprint('specified')"], {"source": "spec", "spec": sid})
     fetching = until(server, run, lambda found: "Downloading" in found["prepareText"])
     hold.touch()
     found = finished(server, run)
@@ -861,16 +870,16 @@ def test_a_specification_runs_through_uv(repo, running, tmp_path):
 
 
 @pytest.mark.parametrize("version", REAL_VERSIONS)
-def test_a_specification_runs_on_what_uv_has_offline(repo, running, version):
+def test_a_specification_runs_on_what_uv_has_offline(running, review, version):
     if REAL_UV is None:
         pytest.skip("uv is not on the path")
     probe = subprocess.run(["uv", "run", "-q", DOUBLE + "no-project", DOUBLE + "python", "3.12", DOUBLE + "with", f"duckdb=={version}", "python", "-c", "import duckdb"], env=dict(os.environ, UV_OFFLINE="1", **REAL_UV), capture_output=True, text=True, timeout=60, check=False)
     if probe.returncode != 0:
         pytest.skip(f"uv's cache holds no duckdb {version} for Python 3.12: {probe.stderr.strip()}")
     server = running(UV_OFFLINE="1", **REAL_UV)
-    sid = server.post(f"/api/reviews/{repo.name}/1/specs", {"name": version, "python": "3.12", "requirements": [f"duckdb=={version}"]}).expect_ok().json["spec"]
+    sid = server.post(f"/api/reviews/{review}/specs", {"name": version, "python": "3.12", "requirements": [f"duckdb=={version}"]}).expect_ok().json["spec"]
 
-    found = ran(server, repo, "python", [f"import duckdb\ncon = duckdb.connect({SMALL_CONFIG})\nprint(con.sql('select 42 as answer').fetchall())"], {"source": "spec", "spec": sid}, timeout=60)
+    found = ran(server, review, "python", [f"import duckdb\ncon = duckdb.connect({SMALL_CONFIG})\nprint(con.sql('select 42 as answer').fetchall())"], {"source": "spec", "spec": sid}, timeout=60)
 
     assert texts(found) == ["[(42,)]\n"]
     assert headers(found)[0]["duckdb"] == f"{version} ({REAL_VERSIONS[version]})"
@@ -878,23 +887,23 @@ def test_a_specification_runs_on_what_uv_has_offline(repo, running, version):
     assert "packages" not in headers(found)[0]
 
 
-def test_a_branch_venv_is_prepared_before_the_script(repo, running, tmp_path):
+def test_a_branch_venv_is_prepared_before_the_script(repo, running, review, tmp_path):
     built = tmp_path / "built"
     (repo.worktree / ".venv").rename(tmp_path / "plain-venv")
     make_venv(repo.worktree / ".venv", duckdb="9.9.6", before=f"import os\nif not os.path.exists({str(built)!r}):\n    print('building the client')\n    open({str(built)!r}, 'w').close()\n")
     server = running()
 
-    found = ran(server, repo, "python", ["import duckdb\nprint('imported')"], VENV)
+    found = ran(server, review, "python", ["import duckdb\nprint('imported')"], VENV)
 
     assert found["prepareText"] == "building the client\n"
     assert texts(found) == ["imported\n"]
     assert headers(found) == [{"python": PYTHON, "duckdb": "9.9.6 (standin)"}]
 
 
-def test_the_server_stops_its_runs_when_it_stops(repo, running, isolated, tmp_path):
+def test_the_server_stops_its_runs_when_it_stops(running, review, isolated, tmp_path):
     server = running()
     pid = tmp_path / "child.pid"
-    started(server, repo, "sql", [f"spawn {pid}\nsleep 300"], INSTALLED)
+    started(server, review, "sql", [f"spawn {pid}\nsleep 300"], INSTALLED)
     child = pid_in(pid)
     (standin,) = starts(program(isolated))[1:]
     assert alive(child) and alive(standin["pid"])
@@ -905,7 +914,7 @@ def test_the_server_stops_its_runs_when_it_stops(repo, running, isolated, tmp_pa
     assert [p.name for p in runs_root().iterdir()] == [".lock"]
 
 
-def test_a_stop_gives_the_whole_group_its_grace(repo, running, tmp_path):
+def test_a_stop_gives_the_whole_group_its_grace(repo, running, review, tmp_path):
     cleaned, ready = tmp_path / "cleaned", tmp_path / "child.ready"
     child = f"import signal, sys, time\ndef end(*args):\n    time.sleep(1)\n    open({str(cleaned)!r}, 'w').close()\n    sys.exit(0)\nsignal.signal(signal.SIGTERM, end)\nopen({str(ready)!r}, 'w').close()\ntime.sleep(300)\n"
     before = f"import subprocess, sys, time\nsubprocess.Popen([sys.executable, '-c', {child!r}])\nprint('building the client', flush=True)\ntime.sleep(300)\n"
@@ -913,7 +922,7 @@ def test_a_stop_gives_the_whole_group_its_grace(repo, running, tmp_path):
     make_venv(repo.worktree / ".venv", duckdb="9.9.6", before=before)
     server = running()
 
-    run = started(server, repo, "python", ["print('never')"], VENV)
+    run = started(server, review, "python", ["print('never')"], VENV)
     until(server, run, lambda found: "building the client" in found["prepareText"] and ready.exists())
     stop(server, run).expect_ok()
     found = finished(server, run, timeout=40)
@@ -922,12 +931,12 @@ def test_a_stop_gives_the_whole_group_its_grace(repo, running, tmp_path):
     assert cleaned.exists()
 
 
-def test_questions_before_a_run_are_stopped_by_cancel(repo, running, isolated, tmp_path):
+def test_questions_before_a_run_are_stopped_by_cancel(running, review, isolated, tmp_path):
     hang = tmp_path / "help.pid"
     standin_duckdb(program(isolated), hang=hang)
     server = running()
 
-    run = started(server, repo, "sql", ["echo never"], INSTALLED)
+    run = started(server, review, "sql", ["echo never"], INSTALLED)
     child = pid_in(hang)
     begun = time.monotonic()
     stop(server, run).expect_ok()
@@ -938,15 +947,15 @@ def test_questions_before_a_run_are_stopped_by_cancel(repo, running, isolated, t
     assert gone(child) and all(gone(start["pid"]) for start in starts(program(isolated)))
 
 
-def test_a_script_that_closes_its_outputs_is_still_stopped(repo, running):
+def test_a_script_that_closes_its_outputs_is_still_stopped(running, review):
     server = running(settings={"coduck.runseconds": "2"})
 
     timed = [
-        ran(server, repo, "sql", ["echo start\nclose outputs", "echo later"], INSTALLED, timeout=40),
-        ran(server, repo, "python", ["import os, time\nprint('start')\nos.close(1)\nos.close(2)\ntime.sleep(300)", "print('later')"], VENV, timeout=40),
+        ran(server, review, "sql", ["echo start\nclose outputs", "echo later"], INSTALLED, timeout=40),
+        ran(server, review, "python", ["import os, time\nprint('start')\nos.close(1)\nos.close(2)\ntime.sleep(300)", "print('later')"], VENV, timeout=40),
     ]
     patient = running()
-    cancelled = started(patient, repo, "sql", ["echo start\nclose outputs"], INSTALLED)
+    cancelled = started(patient, review, "sql", ["echo start\nclose outputs"], INSTALLED)
     until(patient, cancelled, lambda found: found["parts"][0]["text"] == "start\n")
     stop(patient, cancelled).expect_ok()
     ended = finished(patient, cancelled, timeout=40)
@@ -957,12 +966,12 @@ def test_a_script_that_closes_its_outputs_is_still_stopped(repo, running):
     assert re.fullmatch(r"cancelled at \d+ s", headers(ended)[0]["stopped"])
 
 
-def test_the_server_keeps_the_last_twenty_finished_runs(repo, running):
+def test_the_server_keeps_the_last_twenty_finished_runs(running, review):
     server = running()
 
     runs: list[str] = []
     for n in range(22):
-        run = started(server, repo, "sql", [f"echo {n}"], INSTALLED)
+        run = started(server, review, "sql", [f"echo {n}"], INSTALLED)
         finished(server, run)
         runs.append(run)
 
@@ -970,35 +979,35 @@ def test_the_server_keeps_the_last_twenty_finished_runs(repo, running):
     assert texts(view(server, runs[2])) == ["2\n"]
 
 
-def test_what_the_driver_reports_is_bounded(repo, running):
+def test_what_the_driver_reports_is_bounded(running, review):
     server = running()
 
-    found = ran(server, repo, "python", ["import os\nfor fd in range(3, 30):\n    try:\n        os.write(fd, b'x' * 70000)\n    except OSError:\n        pass\nprint('after')"], VENV)
+    found = ran(server, review, "python", ["import os\nfor fd in range(3, 30):\n    try:\n        os.write(fd, b'x' * 70000)\n    except OSError:\n        pass\nprint('after')"], VENV)
 
     assert found["outcome"] == "failed"
     assert "KiB" in found["error"] and "driver" in found["error"]
 
 
-def test_the_disk_limit_stops_a_script(repo, running):
+def test_the_disk_limit_stops_a_script(running, review):
     if in_memory(state().parent):
         pytest.skip("the state folder of the tests is in memory here, where 4 GB would take memory")
     server = running()
 
-    found = ran(server, repo, "python", [f"import os, time\nprint('filling')\nwith open('big', 'wb') as f:\n    os.posix_fallocate(f.fileno(), 0, {4 * GIB + 64 * 1024**2})\ntime.sleep(300)", "print('later')"], VENV, timeout=40)
+    found = ran(server, review, "python", [f"import os, time\nprint('filling')\nwith open('big', 'wb') as f:\n    os.posix_fallocate(f.fileno(), 0, {4 * GIB + 64 * 1024**2})\ntime.sleep(300)", "print('later')"], VENV, timeout=40)
 
     assert texts(found) == ["filling\n", ""]
     assert [h["stopped"] for h in headers(found)] == ["disk limit 4 GB", "not run, the disk limit stopped part 1"]
     assert found["outcome"] == "stopped"
 
 
-def test_a_scope_holds_the_memory_limit_and_every_process(repo, running, isolated, tmp_path):
+def test_a_scope_holds_the_memory_limit_and_every_process(running, review, isolated, tmp_path):
     scopes = user_scopes()
     server = running(settings={"coduck.runmemory": "200M"}, **scopes)
     pid = tmp_path / "escaped.pid"
 
-    big = ran(server, repo, "python", ["print('before')\nheld = bytearray(1024 * 1024 * 1024)\nprint('after')", "print('later')"], VENV)
-    many = ran(server, repo, "python", ["import threading, time\nn = 0\ntry:\n    for _ in range(300):\n        threading.Thread(target=time.sleep, args=(3,), daemon=True).start()\n        n += 1\nexcept RuntimeError:\n    print('refused after', n < 256)"], VENV)
-    run = started(server, repo, "sql", [f"escape {pid}\nsleep 300"], INSTALLED)
+    big = ran(server, review, "python", ["print('before')\nheld = bytearray(1024 * 1024 * 1024)\nprint('after')", "print('later')"], VENV)
+    many = ran(server, review, "python", ["import threading, time\nn = 0\ntry:\n    for _ in range(300):\n        threading.Thread(target=time.sleep, args=(3,), daemon=True).start()\n        n += 1\nexcept RuntimeError:\n    print('refused after', n < 256)"], VENV)
+    run = started(server, review, "sql", [f"escape {pid}\nsleep 300"], INSTALLED)
     escaped = pid_in(pid)
     stop(server, run).expect_ok()
     stopped = finished(server, run)
@@ -1012,16 +1021,16 @@ def test_a_scope_holds_the_memory_limit_and_every_process(repo, running, isolate
     assert gone(escaped)
 
 
-def test_a_process_that_ignores_the_end_does_not_keep_a_run(repo, running, tmp_path):
+def test_a_process_that_ignores_the_end_does_not_keep_a_run(running, review, tmp_path):
     scopes = user_scopes()
     server = running(**scopes)
     pid = tmp_path / "stubborn.pid"
 
-    run = started(server, repo, "sql", [f"stubborn {pid}\nsleep 300", "echo never"], INSTALLED)
+    run = started(server, review, "sql", [f"stubborn {pid}\nsleep 300", "echo never"], INSTALLED)
     stubborn = pid_in(pid)
     stop(server, run).expect_ok()
     found = finished(server, run, timeout=40)
-    after = [finished(server, started(server, repo, "sql", [f"echo {n}"], INSTALLED)) for n in (1, 2)]
+    after = [finished(server, started(server, review, "sql", [f"echo {n}"], INSTALLED)) for n in (1, 2)]
 
     assert found["outcome"] == "stopped"
     assert gone(stubborn)
@@ -1031,32 +1040,32 @@ def test_a_process_that_ignores_the_end_does_not_keep_a_run(repo, running, tmp_p
 
 
 def test_a_key_that_is_a_pipe_hangs_nothing(repo, coduck, start_server, note, tmp_path):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    review = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     state().mkdir(parents=True, exist_ok=True)
     os.mkfifo(state() / "key", 0o600)
 
     server = start_server(run_environment(tmp_path))
     printed = coduck(tmp_path, "key", timeout=10)
-    off = runtimes(server, repo)["off"]
+    off = runtimes(server, review)["off"]
 
     assert off is not None and f"{state() / 'key'} is no file" in off
     assert (printed.status, printed.out) == (1, "")
     assert f"{state() / 'key'} is no file" in printed.err
 
 
-def test_the_key_is_checked_first(repo, running, tmp_path):
+def test_the_key_is_checked_first(running, review, tmp_path):
     state().mkdir(parents=True, exist_ok=True)
     (tmp_path / "elsewhere").mkdir()
     runs_root().symlink_to(tmp_path / "elsewhere")
     server = running()
-    url, run = f"/api/reviews/{repo.name}/1/runs", "/api/runs/0123456789abcdef"
+    url, run = f"/api/reviews/{review}/runs", "/api/runs/0123456789abcdef"
     body = {"kind": "sql", "file": None, "parts": ["echo never"], "on": INSTALLED}
 
     def asked(headers: dict | None) -> list:
         return [server.post(url, body, headers=headers), server.get(run, headers=headers), server.delete(run, headers=headers)]
 
     without, wrong, right = asked(None), asked({"X-Coduck-Key": "0" * 64}), asked(keyed())
-    off = runtimes(server, repo)["off"]
+    off = runtimes(server, review)["off"]
 
     assert off is not None
     assert [a.status for a in without + wrong] == [403] * 6
@@ -1064,22 +1073,22 @@ def test_the_key_is_checked_first(repo, running, tmp_path):
     assert [(a.status, a.json["error"]) for a in right] == [(409, off)] * 3
 
 
-def test_a_python_files_doc_is_what_its_first_statement_makes_it(repo, running):
+def test_a_python_files_doc_is_what_its_first_statement_makes_it(running, review):
     server = running()
 
-    later = ran(server, repo, "python", ["x = 1", "'not the doc'\nprint(repr(__doc__))"], VENV, file="later.py")
-    first = ran(server, repo, "python", ["'the doc'", "print(repr(__doc__))"], VENV, file="first.py")
-    empty = ran(server, repo, "python", ["", "'from part 2'\nprint(repr(__doc__))"], VENV, file="empty.py")
+    later = ran(server, review, "python", ["x = 1", "'not the doc'\nprint(repr(__doc__))"], VENV, file="later.py")
+    first = ran(server, review, "python", ["'the doc'", "print(repr(__doc__))"], VENV, file="first.py")
+    empty = ran(server, review, "python", ["", "'from part 2'\nprint(repr(__doc__))"], VENV, file="empty.py")
 
     assert texts(later) == ["", "None\n"]
     assert texts(first) == ["", "'the doc'\n"]
     assert texts(empty) == ["", "'from part 2'\n"]
 
 
-def test_a_folder_that_cannot_be_entered_is_removed_too(repo, running):
+def test_a_folder_that_cannot_be_entered_is_removed_too(running, review):
     server = running()
 
-    found = ran(server, repo, "python", ["import os\nos.makedirs('locked/inner')\nopen('locked/inner/kept.txt', 'w').write('x')\nos.chmod('locked/inner', 0)\nos.chmod('locked', 0)\nprint(os.getcwd())"], VENV)
+    found = ran(server, review, "python", ["import os\nos.makedirs('locked/inner')\nopen('locked/inner/kept.txt', 'w').write('x')\nos.chmod('locked/inner', 0)\nos.chmod('locked', 0)\nprint(os.getcwd())"], VENV)
     folder = Path(texts(found)[0].strip())
     dead = runs_root() / "server-1-dead" / "run-0123" / "work" / "locked"
     dead.mkdir(parents=True)
@@ -1091,14 +1100,14 @@ def test_a_folder_that_cannot_be_entered_is_removed_too(repo, running):
     assert not (runs_root() / "server-1-dead").exists()
 
 
-def test_the_server_keeps_the_last_twenty_runs_that_finished(repo, running, tmp_path):
+def test_the_server_keeps_the_last_twenty_runs_that_finished(running, review, tmp_path):
     server = running()
     flag = tmp_path / "go"
 
-    slow = started(server, repo, "sql", [f"wait for {flag}\necho slow"], INSTALLED)
+    slow = started(server, review, "sql", [f"wait for {flag}\necho slow"], INSTALLED)
     quick = []
     for n in range(20):
-        run = started(server, repo, "sql", [f"echo {n}"], INSTALLED)
+        run = started(server, review, "sql", [f"echo {n}"], INSTALLED)
         finished(server, run)
         quick.append(run)
     flag.touch()

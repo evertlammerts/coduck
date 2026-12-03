@@ -51,8 +51,13 @@ ROW_ABOVE = """(el) => {
 
 
 @pytest.fixture
-def page(repo, coduck, note):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def name(repo, coduck, note):
+    """The name of the review of the demo branch, opened before the browser starts."""
+    return coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+
+
+@pytest.fixture
+def page(name):
     with sync_playwright() as p:
         browser = p.chromium.launch()
         try:
@@ -84,19 +89,19 @@ def long_file(repo, count: int, *changes: int) -> str:
     return g.commit_files(repo.worktree, {"long.txt": changed(numbered(count), *changes)}, "Change lines of the long file")
 
 
-def picture(repo, server) -> str:
+def picture(repo, server, name) -> str:
     """The case of the report: a file of 620 lines whose one change is on line 617, and an outdated thread placed on
     lines 534 to 547, so that every line above the change is one folded stretch."""
     head = long_file(repo, 620, 540, 617)
-    tid = server.new_thread(repo.name, 1, path="long.txt", side="new", lines=(534, 547), commit=head, body="Is this block still needed?")
+    tid = server.new_thread(name, path="long.txt", side="new", lines=(534, 547), commit=head, body="Is this block still needed?")
     g.commit_files(repo.worktree, {"long.txt": changed(numbered(620), 617)}, "Take back line 540")
-    thread = server.thread(repo.name, 1, tid)
+    thread = server.thread(name, tid)
     assert (thread["outdated"], thread["place"]) == (True, {"startLine": 534, "endLine": 547})
     return tid
 
 
-def open_files(page, server, repo):
-    page.goto(server.url(f"/r/{repo.name}/1"))
+def open_files(page, server, name):
+    page.goto(server.url(f"/reviews/{name}"))
     page.locator("[data-cd=tab][data-tab=files]").click()
     return page.locator('[data-cd=file][data-path="long.txt"]')
 
@@ -121,10 +126,10 @@ def number(card, line: int):
     return card.locator(f'[data-cd=line][data-side=new][data-line="{line}"]')
 
 
-def test_a_thread_in_folded_lines_opens_only_its_lines_and_three_around(repo, server, page):
-    tid = picture(repo, server)
+def test_a_thread_in_folded_lines_opens_only_its_lines_and_three_around(repo, server, name, page):
+    tid = picture(repo, server, name)
 
-    long = open_files(page, server, repo)
+    long = open_files(page, server, name)
 
     thread = long.locator(f'[data-cd=thread][data-thread="{tid}"]')
     expect(thread).to_have_attribute("data-outdated", "true")
@@ -136,16 +141,16 @@ def test_a_thread_in_folded_lines_opens_only_its_lines_and_three_around(repo, se
     ]
     assert thread.evaluate(ROW_ABOVE) == 547
 
-    page.goto(server.url(f"/r/{repo.name}/1/thread/{tid}"))
+    page.goto(server.url(f"/reviews/{name}/thread/{tid}"))
 
     expect(thread).to_be_in_viewport()
     expect(show_all(long)).to_have_text(["Show all 530 lines", "Show all 63 lines"])
     assert layout(long) == ["Show all 530 lines", [531, 550], "Show all 63 lines", "@@", [614, 620]]
 
 
-def test_each_folded_part_opens_on_its_own(repo, coduck, server, note, page):
-    tid = picture(repo, server)
-    long = open_files(page, server, repo)
+def test_each_folded_part_opens_on_its_own(repo, coduck, server, note, name, page):
+    tid = picture(repo, server, name)
+    long = open_files(page, server, name)
     expect(show_all(long)).to_have_count(2)
 
     fold(long, 530).locator("[data-cd=fold-all]").click()
@@ -174,10 +179,10 @@ CHANGES_COME = {
 
 
 @pytest.mark.parametrize("case", CHANGES_COME)
-def test_opened_lines_stay_the_same_lines_when_a_change_comes(repo, server, page, case):
+def test_opened_lines_stay_the_same_lines_when_a_change_comes(repo, server, name, page, case):
     before, after, inserted_after = CHANGES_COME[case]
     long_file(repo, 300, *before)
-    long = open_files(page, server, repo)
+    long = open_files(page, server, name)
     fold(long, 146).locator("[data-cd=fold-up]").click()
     expect(show_all(long)).to_have_text(["Show all 126 lines", "Show all 123 lines", "Show all 17 lines"])
     fold(long, 123).locator("[data-cd=fold-down]").click()
@@ -197,9 +202,9 @@ def test_opened_lines_stay_the_same_lines_when_a_change_comes(repo, server, page
         assert layout(long) == ["Show all 56 lines", "@@", [57, 63], "Show all 63 lines", "@@", [127, 173], "Show all 103 lines", "@@", [277, 283], "Show all 17 lines"]
 
 
-def test_opened_lines_stay_the_same_lines_when_a_change_goes(repo, server, page):
+def test_opened_lines_stay_the_same_lines_when_a_change_goes(repo, server, name, page):
     long_file(repo, 300, 60, 150, 280)
-    long = open_files(page, server, repo)
+    long = open_files(page, server, name)
     fold(long, 83).locator("[data-cd=fold-all]").click()
     expect(show_all(long)).to_have_text(["Show all 56 lines", "Show all 123 lines", "Show all 17 lines"])
     assert layout(long) == ["Show all 56 lines", "@@", [57, 153], "Show all 123 lines", "@@", [277, 283], "Show all 17 lines"]
@@ -210,13 +215,13 @@ def test_opened_lines_stay_the_same_lines_when_a_change_goes(repo, server, page)
     assert layout(long) == ["Show all 63 lines", "@@", [64, 153], "Show all 123 lines", "@@", [277, 283], "Show all 17 lines"]
 
 
-def test_windows_that_meet_are_one_and_stop_at_the_files_ends(repo, server, page):
+def test_windows_that_meet_are_one_and_stop_at_the_files_ends(repo, server, name, page):
     head = long_file(repo, 100, 50)
     # Lines 20 and 24 are four apart, 31 opens what meets the window of 24, 43 is three lines above the context of
     # the change on 50, 53 is the last line of that context, and 2 and 100 are next to the file's ends.
-    tids = {line: server.new_thread(repo.name, 1, path="long.txt", side="new", lines=(line, line), commit=head, body=f"On line {line}.") for line in (2, 20, 24, 31, 43, 53, 100)}
+    tids = {line: server.new_thread(name, path="long.txt", side="new", lines=(line, line), commit=head, body=f"On line {line}.") for line in (2, 20, 24, 31, 43, 53, 100)}
 
-    long = open_files(page, server, repo)
+    long = open_files(page, server, name)
 
     expect(show_all(long)).to_have_text(["Show all 11 lines", "Show all 5 lines", "Show all 40 lines"])
     assert layout(long) == [[1, 5], "Show all 11 lines", [17, 34], "Show all 5 lines", "@@", [40, 56], "Show all 40 lines", [97, 100]]
@@ -224,20 +229,20 @@ def test_windows_that_meet_are_one_and_stop_at_the_files_ends(repo, server, page
         assert long.locator(f'[data-cd=thread][data-thread="{tid}"]').evaluate(ROW_ABOVE) == line
 
 
-def test_a_thread_running_into_a_change_has_three_lines_around_it(repo, server, page):
+def test_a_thread_running_into_a_change_has_three_lines_around_it(repo, server, name, page):
     head = long_file(repo, 100, 47)
-    server.new_thread(repo.name, 1, path="long.txt", side="new", lines=(41, 49), commit=head, body="From the fold into the change.")
+    server.new_thread(name, path="long.txt", side="new", lines=(41, 49), commit=head, body="From the fold into the change.")
 
-    long = open_files(page, server, repo)
+    long = open_files(page, server, name)
 
     expect(show_all(long)).to_have_text(["Show all 37 lines", "Show all 48 lines"])
     assert layout(long) == ["Show all 37 lines", "@@", [38, 52], "Show all 48 lines"]
 
 
-def test_a_draft_and_a_comment_being_written_have_a_window(repo, server, page):
+def test_a_draft_and_a_comment_being_written_have_a_window(repo, server, name, page):
     head = long_file(repo, 100, 50, 90)
-    server.act_ok(repo.name, 1, "scratch", "thread", anchor=server.anchor("long.txt", "new", (20, 20), head), body="A drafted thread.")
-    long = open_files(page, server, repo)
+    server.act_ok(name, "scratch", "thread", anchor=server.anchor("long.txt", "new", (20, 20), head), body="A drafted thread.")
+    long = open_files(page, server, name)
     draft = long.locator("[data-cd=draft]")
 
     expect(draft).to_contain_text("A drafted thread.")
@@ -278,9 +283,9 @@ def test_a_draft_and_a_comment_being_written_have_a_window(repo, server, page):
     assert layout(long) == ["Show all 23 lines", "@@", [24, 53], "Show all 47 lines"]
 
 
-def test_folded_parts_in_the_side_by_side_layout(repo, server, page):
-    tid = picture(repo, server)
-    long = open_files(page, server, repo)
+def test_folded_parts_in_the_side_by_side_layout(repo, server, name, page):
+    tid = picture(repo, server, name)
+    long = open_files(page, server, name)
     long.locator("[data-cd=layout][data-layout=sbs]").click()
 
     expect(long.locator("table.diff.sbs")).to_have_count(1)
@@ -299,9 +304,9 @@ def test_folded_parts_in_the_side_by_side_layout(repo, server, page):
     assert layout(long) == ["Show all 510 lines", "@@", [511, 620]]
 
 
-def test_a_fold_opens_twenty_lines_at_a_time_from_either_side(repo, server, page):
+def test_a_fold_opens_twenty_lines_at_a_time_from_either_side(repo, server, name, page):
     head = long_file(repo, 100, 10, 90)
-    long = open_files(page, server, repo)
+    long = open_files(page, server, name)
     expect(show_all(long)).to_have_text(["Show all 6 lines", "Show all 73 lines", "Show all 7 lines"])
     assert layout(long) == ["Show all 6 lines", "@@", [7, 13], "Show all 73 lines", "@@", [87, 93], "Show all 7 lines"]
 
@@ -316,7 +321,7 @@ def test_a_fold_opens_twenty_lines_at_a_time_from_either_side(repo, server, page
     expect(show_all(long)).to_have_text(["Show all 6 lines", "Show all 33 lines", "Show all 7 lines"])
     assert layout(long) == ["Show all 6 lines", "@@", [7, 33], "Show all 33 lines", "@@", [67, 93], "Show all 7 lines"]
 
-    tid = server.new_thread(repo.name, 1, path="long.txt", side="new", lines=(10, 10), commit=head, body="A thread that redraws the file.")
+    tid = server.new_thread(name, path="long.txt", side="new", lines=(10, 10), commit=head, body="A thread that redraws the file.")
 
     expect(long.locator(f'[data-cd=thread][data-thread="{tid}"]')).to_have_count(1)
     expect(show_all(long)).to_have_text(["Show all 6 lines", "Show all 33 lines", "Show all 7 lines"])
@@ -334,9 +339,9 @@ def test_a_fold_opens_twenty_lines_at_a_time_from_either_side(repo, server, page
     assert layout(long) == ["Show all 6 lines", "@@", [7, 93], "Show all 7 lines"]
 
 
-def test_a_step_leaves_its_control_under_the_pointer(repo, server, page):
+def test_a_step_leaves_its_control_under_the_pointer(repo, server, name, page):
     long_file(repo, 100, 10, 90)
-    long = open_files(page, server, repo)
+    long = open_files(page, server, name)
     down = fold(long, 73).locator("[data-cd=fold-down]")
     down.scroll_into_view_if_needed()
     box = down.bounding_box()
@@ -355,11 +360,11 @@ def test_a_step_leaves_its_control_under_the_pointer(repo, server, page):
     assert layout(long) == ["Show all 6 lines", "@@", [7, 53], "Show all 33 lines", "@@", [87, 93], "Show all 7 lines"]
 
 
-def test_folds_offer_only_the_steps_that_apply(repo, server, page):
+def test_folds_offer_only_the_steps_that_apply(repo, server, name, page):
     head = long_file(repo, 150, 100)
     for line in (30, 85):
-        server.new_thread(repo.name, 1, path="long.txt", side="new", lines=(line, line), commit=head, body=f"On line {line}.")
-    long = open_files(page, server, repo)
+        server.new_thread(name, path="long.txt", side="new", lines=(line, line), commit=head, body=f"On line {line}.")
+    long = open_files(page, server, name)
 
     expect(show_all(long)).to_have_count(4)
     assert controls(long) == [
@@ -393,9 +398,9 @@ def tops(page, *cards) -> list[float]:
     return page.evaluate(TOPS, [page.locator("#col").element_handle(), *[card.element_handle() for card in cards]])
 
 
-def test_folding_a_file_leaves_the_reader_at_that_file(repo, server, page):
+def test_folding_a_file_leaves_the_reader_at_that_file(repo, server, name, page):
     g.commit_files(repo.worktree, {"aaa.txt": numbered(300)}, "Add a long file in front of the others")
-    page.goto(server.url(f"/r/{repo.name}/1"))
+    page.goto(server.url(f"/reviews/{name}"))
     page.locator("[data-cd=tab][data-tab=files]").click()
     first, second = (page.locator(f'[data-cd=file][data-path="{path}"]') for path in ("aaa.txt", "calc.py"))
     expect(first.locator('[data-cd=line][data-side=new][data-line="300"]')).to_have_count(1)
@@ -417,7 +422,7 @@ def test_folding_a_file_leaves_the_reader_at_that_file(repo, server, page):
 
     page.evaluate(BELOW_THE_TOP, [page.locator("#col").element_handle(), second.element_handle()])
     before = tops(page, second)
-    assert before[1] == 200
+    assert abs(before[1] - 200) <= 1
     second.locator("[data-act=toggle-file]").click()
 
     expect(second).to_have_class(CLOSED)

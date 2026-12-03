@@ -178,4 +178,5 @@ def test_each_problem_has_its_words_and_its_group(files, expected, groups):
 
 def test_every_group_is_that_of_some_problem_and_no_problem_is_of_another():
     assert issues().PROBLEM_GROUPS == tuple(cases.GROUPS)
-    assert sorted({group for *_, groups in cases.PROBLEMS for group in groups}) == sorted(cases.GROUPS)
+    # The problems of review refs are no case of the files' table: test_review_names makes them from refs.
+    assert sorted({group for *_, groups in cases.PROBLEMS for group in groups}) == sorted(group for group in cases.GROUPS if group != "review")

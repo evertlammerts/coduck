@@ -25,13 +25,16 @@ let drawn = false;
 let fieldsOpen = false;
 let fetchView = null;
 let talk = null;
+// The listing's entries of the reviews by name: how far an open review is, which the issue's view does not say.
+let listed = new Map();
 
 // The view is read before the redraw, which is one step; only the newest read draws. Answers whether this read is
 // the one to draw.
 async function load() {
   const got = await fetchView();
   if (!got) return false;
-  const [one, issues, found, said] = got;
+  const [one, issues, found, said, entries] = got;
+  listed = new Map(entries.map((r) => [r.name, r]));
   v = one.view;
   // A refresh of the comments that failed keeps the threads drawn, and says so as every read of the view does.
   const failure = talk.take(said, one.version);
@@ -49,7 +52,7 @@ async function mount(el, params) {
   name = params.name;
   talk = commentsFor("issue", name);
   talk.address(params.thread, params.message);
-  fetchView = newest(() => Promise.all([viewAt("issue", name), rows("issue"), loops().catch(() => ({ loops: [] })), talk.read()]));
+  fetchView = newest(() => Promise.all([viewAt("issue", name), rows("issue"), loops().catch(() => ({ loops: [] })), talk.read(), rows("review").catch(() => [])]));
   wire();
   wireComments(() => v && keepPlace(root, draw));
   try {
@@ -152,12 +155,14 @@ function fieldValue(key, value) {
   if (key === "state") return `<span class="issue-fv">${dot(value)}${esc(value)}</span>`;
   if (key === "labels") return chip.label(value, { offered: v.offered });
   if (key === "children" || key === "blocked-by") return chip.issue(ref(value));
-  if (key === "reviews") return chip.review(value);
+  if (key === "reviews") return v.reviews.some((r) => r.name === value && r.here) ? `<a class="issue-fv" href="${esc(href("review", value))}">${esc(value)}</a>` : chip.review(value);
   return `<span class="issue-fv">${esc(value)}</span>`;
 }
 
 // ==== the side column: one section per relation
 
+// A review the issue names, in the state its head shows, how far an open one is from the listing.
+const reviewState = (r) => pill.review(r.state, listed.has(r.name) ? listed.get(r.name).status : null);
 const titled = (to, r, meta) => `<div class="ck-tl"><a class="issue-r-t" href="${esc(to)}" title="${esc(r.title)}">${esc(r.title)}</a>${num(r.name)}</div>${meta ? `<div class="issue-r-m">${meta}</div>` : ""}`;
 const sideRow = (side, n, lead, body, tools) => `<div class="issue-r" data-cd="side-row" data-name="${esc(n)}" data-keep="row:${esc(side)}:${esc(n)}"><span class="issue-r-lead">${lead}</span><div class="issue-r-b">${body}</div><span class="issue-r-tools">${tools || ""}</span></div>`;
 const adder = (hook, label, title) => `<button type="button" class="btn xs" data-do="${hook}" data-cd="${hook}" title="${esc(title)}">${IC.plus}${esc(label)}</button>`;
@@ -199,8 +204,8 @@ function sidesHtml() {
     });
     out.push(section("children", "Children", kids.length, "In the order its board shows them. A new child is created as proposed.", kidRows, "No children.", adder("add-child", "Add issue", "Add an existing issue as a child, at the end") + adder("new-child", "New issue", "Create a new issue as a child, in the state proposed")));
 
-    const reviews = v.reviews.map((r) => sideRow("reviews", r.name, "", chip.review(r.name), ""));
-    out.push(section("reviews", "Reviews", reviews.length, "The <code>reviews</code> field of its file names these, in this order. No review has such a name in this copy yet, so each shows as not here and stays in the file as written.", reviews, "No review is added to it.", ""));
+    const reviews = v.reviews.map((r) => (r.here ? sideRow("reviews", r.name, reviewState(r), titled(href("review", r.name), r, chip.product(r.product, { link: false })), remover("review-remove", r.name)) : sideRow("reviews", r.name, "", chip.review(r.name), remover("review-remove", r.name))));
+    out.push(section("reviews", "Reviews", reviews.length, "The <code>reviews</code> field of its file names these, in this order. A review can be of any product, and shows its own; a name that is no review in this copy shows as not here and stays in the file as written.", reviews, "No review is added to it.", adder("add-review", "Add review", "Name a review of any product in the issue's reviews, at the end")));
 
     const why = (b) => (b.missing ? "does not block" : b.unreadable ? "does not block: CoDuck cannot read it" : b.open ? "blocks it" : `no longer blocks: ${b.state}`);
     const blockers = v.blockedBy.map((b) => issueLine("blocked-by", b.missing ? { name: b.name, missing: true } : { ...ref(b.name), ...b }, { extra: `<span class="issue-blocks${b.open ? " yes" : ""}" data-cd="blocks-why">${esc(why(b))}</span>`, tools: remover("blocker-rm", b.name) }));
@@ -237,6 +242,7 @@ function removal(hook, n) {
   if (hook === "unpart-issue") return { what: `Takes it out of the children of ${esc(id)}: <code>${esc(pathOf("issue", n))}</code> changes, and this issue's own file does not.`, run: () => remove("issue", n, "children", [name]).then(() => wrote("issue", n, `children loses ${esc(name)}`)) };
   if (hook === "child-rm") return { what: `Takes ${esc(id)} out of the children; it stays an issue, and its own file does not change.`, run: () => remove("issue", name, "children", [n]).then(() => wrote("issue", name, `children loses ${esc(n)}`)) };
   if (hook === "blocker-rm") return { what: `Takes ${esc(id)} out of blocked-by; that issue's own file does not change.`, run: () => remove("issue", name, "blocked-by", [n]).then(() => wrote("issue", name, `blocked-by loses ${esc(n)}`)) };
+  if (hook === "review-remove") return { what: `Takes <code>${esc(n)}</code> out of the reviews of this issue; the review itself does not change.`, run: () => remove("issue", name, "reviews", [n]).then(() => wrote("issue", name, `reviews loses ${esc(n)}`)) };
   return { what: `Takes this issue out of the blocked-by of ${esc(id)}: <code>${esc(pathOf("issue", n))}</code> changes, and this issue's own file does not.`, run: () => remove("issue", n, "blocked-by", [name]).then(() => wrote("issue", n, `blocked-by loses ${esc(name)}`)) };
 }
 
@@ -292,6 +298,15 @@ function wire() {
     });
   });
   click("new-child", () => newChild());
+  click("add-review", (el) => {
+    if (closesOwn(el, "review")) return;
+    return pick.review(el, {
+      exclude: v.reviews.map((r) => r.name),
+      again: true,
+      caption: "Reviews of any product. It goes at the end of the issue's reviews; the review itself does not change.",
+      onPick: (r) => add("issue", name, "reviews", [r]).then(() => wrote("issue", name, `reviews gains ${esc(r)}`), failed),
+    });
+  });
   click("child-up", (el) => shift(el.dataset.name, -1));
   click("child-down", (el) => shift(el.dataset.name, 1));
   click("add-blocker", (el) => {

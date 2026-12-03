@@ -1,11 +1,11 @@
 import { CoDuck as R } from "./core.js";
-import { esc, MINUS, BADGE_ROOM, HOVER_BAND, STATUS, S, I, plural, baseName, dirName, short, fileIndex, isMd, newKey, lineWords, finished, threadById, draftById } from "./state.js";
-import { missingSpanHtml, scroller, panePoints, keepPanes } from "./review.js";
-import { itemsFor, marked, itemHtml, looseHtml, threadHtml, draftThreadHtml } from "./threads.js";
+import { esc, MINUS, BADGE_ROOM, HOVER_BAND, STATUS, S, I, plural, baseName, dirName, short, fileIndex, isMd, isWhole, newKey, lineWords, finished, threadById, draftById, composersOf } from "./state.js";
+import { missingSpanHtml, topHtml, scroller, panePoints, keepPanes } from "./review.js";
+import { itemsFor, wholeHtml, marked, itemHtml, looseHtml, threadHtml, draftThreadHtml } from "./threads.js";
 import { editCount, editOf, editsHtml } from "./edits.js";
 import { reveal, takingOn } from "./app.js";
 
-export { renderMermaid, openDiagram, closeDiagram, fitDiagram, tabInDiagram, mountMarkdown, viewOf, release, fillCard, renderTree, blobModalHtml, renderFiles, showFromBadge, setFile };
+export { renderMermaid, openDiagram, closeDiagram, fitDiagram, tabInDiagram, mountMarkdown, viewOf, release, fillCard, placeWhole, renderTree, blobModalHtml, renderFiles, showFromBadge, setFile };
 
 // Rule 65: a thread, a draft and a comment being written have as many lines around them shown as git's diff gives
 // a change. Rule 66: a fold opens this many lines at a time.
@@ -451,18 +451,19 @@ function mountRendered(card, f) {
 function sizeSplit(card) {
   const split = card.querySelector(".split");
   const col = document.getElementById("col");
-  if (split && col) split.style.height = `${Math.max(360, col.clientHeight - card.querySelector(".card-head").offsetHeight - 2)}px`;
+  const above = card.querySelector(".card-body > [data-cd=whole-items]");
+  if (split && col) split.style.height = `${Math.max(360, col.clientHeight - card.querySelector(".card-head").offsetHeight - (above ? above.offsetHeight : 0) - 2)}px`;
 }
 
 // The whole file's source with its threads and pending edits on the left and the file rendered at head on the
-// right, each scrolling on its own and kept aligned by source line.
-function mountSplit(card, f, items) {
+// right, each scrolling on its own and kept aligned by source line; the threads on the file as a whole stand above.
+function mountSplit(card, f, items, top) {
   const body = card.querySelector(".card-body");
   const rows = R.fileRows(f, "full");
   const span = `${esc(short(S.rv.mergeBase))} to ${esc(short(S.rv.head))}`;
   const source = `<div class="split-col"><div class="split-cap"><b>Source</b><span>the whole file, threads inline</span><span class="grow"></span><code>${span}</code></div><div class="split-pane" data-cd="split-source">${editsHtml(f.path)}${diffHtml(f, rows, "compact", items)}<div class="pane-end"></div></div></div>`;
   const rendered = `<div class="split-col"><div class="split-cap"><b>Rendered</b><span>at <code>${esc(short(S.rv.head))}</code></span><span class="grow"></span>${legendOf(f)}</div><div class="split-pane" data-cd="split-rendered"><div class="ren-inner"></div><div class="pane-end"></div></div></div>`;
-  body.innerHTML = `<div class="split">${source}${rendered}</div>`;
+  body.innerHTML = `${top}<div class="split">${source}${rendered}</div>`;
   sizeSplit(card);
   const left = body.querySelector("[data-cd=split-source]");
   const right = body.querySelector("[data-cd=split-rendered]");
@@ -516,6 +517,7 @@ function cardHeadHtml(f) {
     const editing = S.comp.get(`file:${f.path}`);
     ctr.push(`<button type="button" class="btn sm" data-act="edit-file" data-cd="edit-file" data-path="${p}" title="Edit the file; the change waits as a pending edit until the agent takes it in">${I.pencil}${editing && editing.text !== editing.base ? "Continue editing" : "Edit"}</button>`);
   }
+  ctr.push(fileCommentHtml(f.path));
   const open = S.rv.threads.filter((t) => t.anchor && t.anchor.path === f.path && t.state === "open").length;
   const edits = editCount(f.path);
   const chip = (open ? `<span class="chip chip-th" title="${plural(open, "open thread")}">${I.comment}${open}</span>` : "") + (edits ? `<span class="chip chip-edit" title="${plural(edits, "edit")} waiting for the agent">${I.pencil}${plural(edits, "edit")}</span>` : "");
@@ -523,6 +525,12 @@ function cardHeadHtml(f) {
   const status = changed(f) ? `<span class="st st-${esc(f.status)}" title="${STATUS[f.status] || esc(f.status)}">${esc(f.status)}</span>` : UNCHANGED;
   const stat = changed(f) ? `<span class="dstat"><span class="a">+${f.additions}</span>${del}${statBar(f)}</span>` : '<span class="dstat muted">Not changed</span>';
   return `<header class="card-head"><button type="button" class="icon-btn" data-act="toggle-file" data-path="${p}" title="${closed ? "Expand" : "Collapse"} this file">${closed ? I.right : I.down}</button>${status}<span class="path" title="${p}"><span class="pdir">${esc(dirName(f.path))}</span><span class="pbase">${esc(baseName(f.path))}</span></span>${stat}${chip}<span class="grow"></span>${ctr.join("")}</header>`;
+}
+
+// Rule 122: every card of an open review, and the read only view of a file, offers a comment on the file as a whole.
+function fileCommentHtml(path) {
+  if (finished() || !S.rv.head) return "";
+  return `<button type="button" class="btn sm" data-act="file-comment" data-cd="file-comment" data-path="${esc(path)}" title="Start a thread on the file as a whole, on no lines of it">${I.comment}Comment on the file</button>`;
 }
 
 function viewOf(f) {
@@ -556,15 +564,16 @@ function fillCard(i) {
   if (closed) return;
   const body = card.querySelector(".card-body");
   const items = itemsFor(f.path);
+  const top = wholeHtml(f.path);
   // Rule 88: a file without changed lines shows the lines around what sits on it, in one column, since its two
   // sides read the same; the head offers no other layout or extent for it.
   const flat = !f.hunks.length;
-  if (f.error || f.binary) body.innerHTML = editsHtml(f.path) + (f.error ? `<div class="card-note fail">This file did not load: ${esc(f.error)}</div>` : '<div class="card-note">Binary file, not shown.</div>') + looseHtml(items, "Threads on this file", "file-threads");
-  else if (viewOf(f) === "split") mountSplit(card, f, items);
+  if (f.error || f.binary) body.innerHTML = top + editsHtml(f.path) + (f.error ? `<div class="card-note fail">This file did not load: ${esc(f.error)}</div>` : '<div class="card-note">Binary file, not shown.</div>') + looseHtml(items, "Threads on this file", "file-threads");
+  else if (viewOf(f) === "split") mountSplit(card, f, items, top);
   else if (viewOf(f) === "rendered") {
-    body.innerHTML = editsHtml(f.path);
+    body.innerHTML = top + editsHtml(f.path);
     mountRendered(card, f);
-  } else body.innerHTML = editsHtml(f.path) + (flat && changed(f) ? '<div class="card-note">No lines changed.</div>' : "") + diffHtml(f, rowsFor(f, flat ? "hunks" : extentOf(f), items), flat ? "compact" : layoutOf(f), items);
+  } else body.innerHTML = top + editsHtml(f.path) + (flat && changed(f) ? '<div class="card-note">No lines changed.</div>' : "") + diffHtml(f, rowsFor(f, flat ? "hunks" : extentOf(f), items), flat ? "compact" : layoutOf(f), items);
   keepPanes(card, panes);
 }
 
@@ -636,7 +645,8 @@ function blobHtml(b) {
 function blobModalHtml() {
   const b = S.blob;
   const at = b.data ? `<span class="muted">read only, at <code>${esc(short(b.data.head))}</code></span>` : "";
-  return `<div class="modal-back" data-act="modal-bg"><div class="modal wide" role="dialog" aria-modal="true" aria-label="${esc(b.path)}" data-cd="blob" data-path="${esc(b.path)}"><header class="modal-head"><h2><code>${esc(b.path)}</code></h2>${at}<button type="button" class="icon-btn" data-act="modal-close" title="Close">${I.x}</button></header><div class="modal-body">${blobHtml(b)}</div></div></div>`;
+  const comment = b.data ? fileCommentHtml(b.path) : "";
+  return `<div class="modal-back" data-act="modal-bg"><div class="modal wide" role="dialog" aria-modal="true" aria-label="${esc(b.path)}" data-cd="blob" data-path="${esc(b.path)}"><header class="modal-head"><h2><code>${esc(b.path)}</code></h2>${at}<span class="grow"></span>${comment}<button type="button" class="icon-btn" data-act="modal-close" title="Close">${I.x}</button></header><div class="modal-body">${wholeHtml(b.path, true)}${blobHtml(b)}</div></div></div>`;
 }
 
 // Threads, drafts, edits and open composers on files that have no card, so that none is out of sight: rule 88 gives a
@@ -650,9 +660,11 @@ function strayHtml() {
     if (!paths.has(path)) paths.set(path, [editsHtml(path)]);
     if (html) paths.get(path).push(html);
   };
-  for (const t of S.rv.threads) if (t.anchor) add(t.anchor.path, threadHtml(t, true));
+  const whole = new Set([...S.rv.threads.filter((t) => isWhole(t.anchor)).map((t) => t.anchor.path), ...S.rv.drafts.filter((d) => d.kind === "thread" && isWhole(d.anchor)).map((d) => d.anchor.path), ...composersOf("whole", () => true).map((c) => c.place)]);
+  for (const path of whole) if (!shown.has(path) && wholeHtml(path)) add(path, wholeHtml(path));
+  for (const t of S.rv.threads) if (t.anchor && !isWhole(t.anchor)) add(t.anchor.path, threadHtml(t, true));
   for (const d of S.rv.drafts) {
-    if (d.kind === "thread") add(d.anchor.path, draftThreadHtml(d));
+    if (d.kind === "thread" && !isWhole(d.anchor)) add(d.anchor.path, draftThreadHtml(d));
     if (d.kind === "edit") add(d.path, "");
   }
   for (const e of S.rv.edits) if (e.state === "pending") add(e.path, "");
@@ -665,16 +677,36 @@ function strayHtml() {
   return `<section class="card stray"><header class="card-head"><span class="path">${heading}</span></header><div class="card-body"><div class="unplaced">${parts.join("")}</div></div></section>`;
 }
 
+// Rule 122: the place of a file's threads on the file as a whole in the body, its card or the card of files with no
+// card, drawn again where what it shows of them changed, as when the read only view of the file opens or closes.
+function placeWhole(path) {
+  if (S.tab !== "files" || path == null) return;
+  const i = fileIndex(path);
+  if (i >= 0) {
+    const card = document.getElementById(`card-${i}`);
+    if (card && !!card.querySelector(".card-body > [data-cd=whole-items]") !== !!wholeHtml(path)) fillCard(i);
+    return;
+  }
+  const stray = document.querySelector("#body .card.stray");
+  const html = strayHtml();
+  if (stray) stray.outerHTML = html;
+  else if (html) {
+    const end = document.querySelector("#body .cards-end");
+    if (end) end.insertAdjacentHTML("beforebegin", html);
+    else document.querySelector("#body .cards").insertAdjacentHTML("beforeend", html);
+  }
+}
+
 const NO_CHANGES = '<p class="notice" data-cd="no-changes">The branch changes no files.</p>';
 
 function renderFiles() {
   const body = document.getElementById("body");
   if (!S.files.length) {
-    body.innerHTML = `<div class="ov"><div class="ov-grid">${missingSpanHtml() || NO_CHANGES}</div><div class="cards">${strayHtml()}</div></div>`;
+    body.innerHTML = `<div class="ov">${topHtml()}<div class="ov-grid">${missingSpanHtml() || NO_CHANGES}</div><div class="cards">${strayHtml()}</div></div>`;
     return;
   }
   const none = S.rv.files.length ? "" : NO_CHANGES;
-  body.innerHTML = `<div class="files"><aside class="tree${S.treeOpen ? "" : " hidden"}" id="tree"></aside><div class="col" id="col"><div class="cards">${none}${S.files.map((f, i) => `<section class="card" id="card-${i}" data-cd="file" data-path="${esc(f.path)}"></section>`).join("")}${strayHtml()}<div class="cards-end">End of the changes</div></div></div></div>`;
+  body.innerHTML = `<div class="files"><aside class="tree${S.treeOpen ? "" : " hidden"}" id="tree"></aside><div class="col" id="col">${topHtml()}<div class="cards">${none}${S.files.map((f, i) => `<section class="card" id="card-${i}" data-cd="file" data-path="${esc(f.path)}"></section>`).join("")}${strayHtml()}<div class="cards-end">End of the changes</div></div></div></div>`;
   renderTree();
   S.files.forEach((f, i) => fillCard(i));
   document.getElementById("col").addEventListener("scroll", onColScroll, { passive: true });

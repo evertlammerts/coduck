@@ -9,6 +9,7 @@ from playwright.sync_api import expect
 
 import gitfixtures as g
 import pagefixtures as pf
+import reviewpage as rp
 from pagefixtures import cd
 
 KINDS = "(found) => found.map((el) => el.dataset.kind)"
@@ -25,14 +26,14 @@ def searched(tab, server, words: str):
 
 
 def test_search_finds_every_kind(repo, coduck, note, server, example_state, tab):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    first = rp.opened(coduck, repo.worktree, note)
     guide = g.branch_worktree(repo, "guide", {"guide.txt": "guide\n"}, "Add guide")
-    coduck.ok(guide, "open", note("# Keep the pins guide\n"))
+    pins = rp.opened(coduck, guide, note, "# Keep the pins guide\n")
 
     _, pop = searched(tab, server, "pins")
     results = pop.locator(cd("search-result"))
 
-    pf.expect_names(results, ["16-a-lock-for-the-pins-file", "14-keep-the-pins-in-a-file", "36-drag-the-pins", "2-pins-on-the-box", f"{repo.name}/2"])
+    pf.expect_names(results, ["16-a-lock-for-the-pins-file", "14-keep-the-pins-in-a-file", "36-drag-the-pins", "2-pins-on-the-box", pins])
     assert results.evaluate_all(KINDS) == ["issue", "issue", "issue", "project", "review"]
     issue = results.first
     expect(issue).to_have_attribute("href", "/issues/16-a-lock-for-the-pins-file")
@@ -45,7 +46,8 @@ def test_search_finds_every_kind(repo, coduck, note, server, example_state, tab)
     expect(project).to_contain_text("Project")
     expect(project).to_contain_text("Pins on the box")
     review = pop.locator(cd("search-result", kind="review"))
-    expect(review).to_have_attribute("href", f"/r/{repo.name}/2")
+    expect(review).to_have_attribute("href", f"/reviews/{pins}")
+    expect(review.locator(cd("num"))).to_have_text("2")
     expect(review).to_contain_text("Review")
     expect(review).to_contain_text("Keep the pins guide")
 
@@ -59,7 +61,7 @@ def test_search_finds_every_kind(repo, coduck, note, server, example_state, tab)
 
     pf.app_bar(tab).locator(cd("search")).fill("calculator GUIDE")
 
-    pf.expect_names(pop.locator(cd("search-result")), [f"{repo.name}/1"])
+    pf.expect_names(pop.locator(cd("search-result")), [first])
 
 
 def test_open_issues_come_first(server, example_state, tab):

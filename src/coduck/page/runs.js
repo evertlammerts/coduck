@@ -587,7 +587,7 @@ async function startRun(batch, r) {
     refreshBatch(batch);
   };
   try {
-    const got = await runRequest("POST", `${apiUrl(S.repo, S.number)}/runs`, { kind: batch.kind, file: batch.name, parts: batch.codes, on: r.on }, late);
+    const got = await runRequest("POST", `${apiUrl(S.name)}/runs`, { kind: batch.kind, file: batch.name, parts: batch.codes, on: r.on }, late);
     r.unanswered = null;
     r.rid = got.run;
     r.state = "going";
@@ -627,7 +627,7 @@ async function startRun(batch, r) {
 // Whether the server has a free place, has none, or refused to say.
 async function placeOnServer() {
   try {
-    const got = await runRequest("GET", `${apiUrl(S.repo, S.number)}/runs`);
+    const got = await runRequest("GET", `${apiUrl(S.name)}/runs`);
     noteListed(got);
     return got.going >= got.most ? { full: true } : { free: true };
   } catch (err) {
@@ -947,7 +947,7 @@ function keepAsEdit(batch) {
 function listRuns() {
   if (!storedKey() || !S.rv || RUN.waitingKey) return Promise.resolve();
   if (RUN.listing) return RUN.listing;
-  RUN.listing = runRequest("GET", `${apiUrl(S.repo, S.number)}/runs`)
+  RUN.listing = runRequest("GET", `${apiUrl(S.name)}/runs`)
     .then(noteListed, listingRefused)
     .finally(() => {
       RUN.listing = null;

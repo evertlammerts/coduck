@@ -1,20 +1,21 @@
 import { CoDuck as R } from "./core.js";
-import { esc, CONVERSATION, S, I, plural, baseName, short, threadUrl, apiUrl, fileOf, cssEsc, docOf, newKey, fmtDate, lineWords, locLabel, excerpt, getJson, send, toast, isReviewer, mine, avatar, agentTag, throughTag, finished, modeNow, threadById, draftById, draftsOn, firstEvent, messagesOf, textOf, composersOf } from "./state.js";
+import { esc, CONVERSATION, S, I, plural, baseName, short, threadUrl, apiUrl, fileOf, cssEsc, docOf, isWhole, newKey, wholeKey, fmtDate, lineWords, locLabel, excerpt, getJson, send, toast, isReviewer, mine, avatar, agentTag, throughTag, finished, modeNow, threadById, draftById, draftsOn, firstEvent, messagesOf, textOf, composersOf } from "./state.js";
 import { rerender, focusComposer, refreshPlace, reload, HELD, write, act, syncFinish } from "./review.js";
 import { canSave, saveEditor, heldHtml } from "./edits.js";
 import { STOPPED_BY_SAVE, stripHtml, syncCaret, closeText, abandonRuns } from "./runs.js";
 
-export { itemsFor, knows, sitting, placeComposers, followLines, forgetOtherReads, placeTheRest, marked, itemHtml, looseHtml, draftTools, whenHtml, messageLink, numberAttrs, addressed, messageNumbers, messageShell, stateEventHtml, outdatedHtml, copyLinkHtml, freshIn, newDot, newSince, threadHtml, draftContext, draftThreadHtml, composerHtml, syncButtons, composer, endedHtml, postModalHtml, forgetMark, reconcile, seen, submitComposer, openNewComment, insertSuggestion, copyCode, replaceComposer, syncSubmit, placeOfComposer, postAll };
+export { itemsFor, wholeHtml, knows, sitting, placeComposers, followLines, forgetOtherReads, placeTheRest, marked, itemHtml, looseHtml, draftTools, whenHtml, messageLink, numberAttrs, addressed, messageNumbers, messageShell, stateEventHtml, outdatedHtml, copyLinkHtml, freshIn, newDot, newSince, threadHtml, draftContext, draftThreadHtml, composerHtml, syncButtons, composer, endedHtml, postModalHtml, forgetMark, reconcile, seen, submitComposer, openNewComment, openWholeComment, insertSuggestion, copyCode, replaceComposer, syncSubmit, placeOfComposer, postAll };
 
-// An item's at is where it sits at the head the page shows, or null when it sits nowhere there.
+// An item's at is where it sits at the head the page shows, or null when it sits nowhere there. A thread on a file
+// as a whole sits on no lines, and stands apart, at the top of its file (wholeHtml).
 function itemsFor(doc) {
   const out = [];
   const at = (side, place) => place && { side, startLine: place.startLine, endLine: place.endLine };
   for (const t of S.rv.threads) {
-    if (t.anchor && docOf(t.anchor) === doc) out.push({ kind: "thread", t, at: at(t.anchor.side, t.place) });
+    if (t.anchor && docOf(t.anchor) === doc && !isWhole(t.anchor)) out.push({ kind: "thread", t, at: at(t.anchor.side, t.place) });
   }
   for (const d of S.rv.drafts) {
-    if (d.kind === "thread" && docOf(d.anchor) === doc) out.push({ kind: "draft", d, at: at(d.anchor.side, d.place) });
+    if (d.kind === "thread" && docOf(d.anchor) === doc && !isWhole(d.anchor)) out.push({ kind: "draft", d, at: at(d.anchor.side, d.place) });
   }
   for (const c of composersOf("comment", (x) => x.place === doc)) {
     const sits = sitting(c);
@@ -52,7 +53,7 @@ function askPlace(c, v) {
   const keep = (sits) => {
     if (c.anchor === a) c.places.set(reading, sits);
   };
-  const run = getJson(`${apiUrl(S.repo, S.number)}/place?${query}`)
+  const run = getJson(`${apiUrl(S.name)}/place?${query}`)
     .then(
       (got) => keep({ position: got.position, place: got.place }),
       (err) => {
@@ -129,6 +130,26 @@ function looseHtml(items, caption, hook) {
   return items.length ? `<div class="unplaced" data-cd="${hook}"><div class="unplaced-cap">${caption}</div>${items.map(itemHtml).join("")}</div>` : "";
 }
 
+// Rule 122: the threads on a file as a whole stand at the top of its card, or of the read only view of the file, in
+// the order they were opened, current or outdated, then the drafted ones, then the comments on the file being written,
+// one kept from an editor of a draft that went among them. They stand in one place: in the view while it shows the
+// file, so that a field opened in them takes the keys where the reader sees it, and else in the card. inView asks for
+// the view's.
+const openedAt = (t) => Date.parse(firstEvent(t).at) || 0;
+const viewedFile = () => (S.modal === "blob" && S.blob ? S.blob.path : null);
+function wholeHtml(path, inView = false) {
+  if ((viewedFile() === path) !== inView) return "";
+  const threads = S.rv.threads.filter((t) => isWhole(t.anchor) && t.anchor.path === path).sort((a, b) => openedAt(a) - openedAt(b));
+  const drafts = S.rv.drafts.filter((d) => d.kind === "thread" && isWhole(d.anchor) && d.anchor.path === path);
+  const writing = composersOf("whole", (c) => c.place === path && c.key !== wholeKey(path));
+  const c = S.comp.get(wholeKey(path));
+  const parts = [...threads.map((t) => threadHtml(t)), ...drafts.map(draftThreadHtml), ...[...writing, ...(c ? [c] : [])].map((x) => `<div class="new-wrap">${composerHtml(x)}</div>`)].join("");
+  return parts ? `<div class="whole-items" data-cd="whole-items">${parts}</div>` : "";
+}
+
+// Where a thread or a draft is in its file, as its head says it.
+const placeLabel = (anchor, at) => (isWhole(anchor) ? `The whole file${anchor.side === "old" ? ", as the merge base has it" : ""}` : locLabel(anchor.side, at.startLine, at.endLine));
+
 function draftTools(id) {
   return `<span class="grow"></span><button type="button" class="btn xs" data-act="draft-edit" data-id="${esc(id)}">Edit</button><button type="button" class="btn xs danger" data-act="draft-delete" data-id="${esc(id)}">Delete</button>`;
 }
@@ -155,7 +176,7 @@ function messageNumbers(t) {
 const copyLinkHtml = (id) => `<button type="button" class="th-copy" data-act="copy-thread-link" data-cd="copy-thread-link" data-thread="${esc(id)}" title="Copy the address of this thread">${I.link}Copy link</button>`;
 
 function msgHtml(m, o) {
-  const body = R.renderBody(m.body, o.lines || [], { canApply: o.canApply, applied: o.applied, doc: o.doc, textKey: o.textKey });
+  const body = R.renderBody(m.body, o.lines || [], { canApply: o.canApply, applied: o.applied, doc: o.doc, textKey: o.textKey, asCode: o.asCode });
   const mi = o.index == null ? "" : ` data-mi="${o.index}"`;
   const mark = o.fresh ? '<span class="lbl lbl-new" data-cd="message-new">New</span>' : "";
   const marked = o.number ? addressed(o.thread, o.number) : "";
@@ -178,6 +199,10 @@ const lineRows = (lines, first) => lines.map((text, i) => `<div class="od-line">
 
 function outdatedHtml(t) {
   const a = t.anchor;
+  if (isWhole(a)) {
+    const why = a.side === "old" ? "The merge base has moved, or the head holds the file again." : "The head of the branch holds no file at this path any more.";
+    return `<div class="od-src" data-cd="written-on"><div class="od-cap">Written on the whole file at <code>${esc(short(a.commit))}</code>. ${why}</div></div>`;
+  }
   const rows = lineRows(firstEvent(t).lines || [], a.startLine);
   const what = a.side === "old" ? "The merge base has moved, or the branch no longer removes them." : "They have changed since.";
   return `<div class="od-src" data-cd="written-on"><div class="od-cap">Written on ${a.side === "old" ? "old " : ""}${lineWords(a.startLine, a.endLine)} at <code>${esc(short(a.commit))}</code>. ${what}</div>${rows}</div>`;
@@ -187,7 +212,7 @@ function outdatedHtml(t) {
 // server finds the suggestion the same way.
 function applyState(t, index, body) {
   if (t.events.some((e) => e.type === "apply" && e.message === index)) return "applied";
-  const fits = !finished() && t.anchor && "path" in t.anchor && t.anchor.side === "new" && t.position;
+  const fits = !finished() && t.anchor && "path" in t.anchor && !isWhole(t.anchor) && t.anchor.side === "new" && t.position;
   const found = R.parseBody(body).filter((seg) => seg.kind === "suggestion");
   const anchored = firstEvent(t).lines || [];
   const changes = found.length === 1 && (found[0].lines.length !== anchored.length || found[0].lines.some((line, i) => line !== anchored[i]));
@@ -224,9 +249,10 @@ function threadHtml(t, bare = false) {
   if (t.events.some((e) => e.type === "apply")) labels.push(`<span class="lbl lbl-applied">${I.check}Suggestion applied</span>`);
   const first = messagesOf(t)[0];
   const sum = open || !first ? "" : `<span class="th-sum"><b>${esc(first.author)}</b> ${throughTag(first)} ${esc(excerpt(first.body))}</span><span class="th-n">${plural(messagesOf(t).length, "message")}</span>`;
-  const head = `<button type="button" class="th-head" data-act="toggle-thread" data-id="${t.id}" aria-expanded="${open}">${open ? I.down : I.right}${fresh.size ? newDot : ""}<span class="th-loc" data-cd="thread-lines">${locLabel(t.anchor.side, at.startLine, at.endLine)}</span>${labels.join("")}${sum}</button>`;
-  const attrs = `data-cd="thread" data-thread="${t.id}"${t.place ? ` data-line="${t.place.endLine}"` : ""}${t.outdated ? ' data-outdated="true"' : ""}${staysOpen(t) ? " data-nav-thread" : ""} id="thread-${t.id}"`;
-  const cls = `thread${resolved ? " resolved" : ""}${t.outdated ? " outdated" : ""}${open ? "" : " collapsed"}${fresh.size ? " has-news" : ""}${addressed(t.id, null)}`;
+  const whole = isWhole(t.anchor);
+  const head = `<button type="button" class="th-head" data-act="toggle-thread" data-id="${t.id}" aria-expanded="${open}">${open ? I.down : I.right}${fresh.size ? newDot : ""}<span class="th-loc" data-cd="thread-lines">${placeLabel(t.anchor, at)}</span>${labels.join("")}${sum}</button>`;
+  const attrs = `data-cd="thread" data-thread="${t.id}"${t.place ? ` data-line="${t.place.endLine}"` : ""}${whole ? ' data-whole="true"' : ""}${t.outdated ? ' data-outdated="true"' : ""}${staysOpen(t) ? " data-nav-thread" : ""} id="thread-${t.id}"`;
+  const cls = `thread${whole ? " whole" : ""}${resolved ? " resolved" : ""}${t.outdated ? " outdated" : ""}${open ? "" : " collapsed"}${fresh.size ? " has-news" : ""}${addressed(t.id, null)}`;
   if (!open) return `<div class="${cls}" ${attrs}>${head}${copyLinkHtml(t.id)}</div>`;
   let index = -1;
   const numbers = messageNumbers(t);
@@ -235,14 +261,14 @@ function threadHtml(t, bare = false) {
       if (e.type !== "message") return ["resolve", "reopen", "apply"].includes(e.type) ? stateEventHtml(e) : "";
       index += 1;
       const state = applyState(t, index, e.body);
-      return msgHtml(e, { lines, index, canApply: state === "open", applied: state === "applied", doc: docOf(t.anchor), fresh: fresh.has(i), thread: t.id, number: numbers.get(i), textKey: ["msg", t.id, i] });
+      return msgHtml(e, { lines, index, canApply: state === "open", applied: state === "applied", asCode: whole, doc: docOf(t.anchor), fresh: fresh.has(i), thread: t.id, number: numbers.get(i), textKey: ["msg", t.id, i] });
     })
     .join("");
   const drafted = replies
     .map((d) => {
       const c = S.comp.get(`draft:${d.id}`);
       if (c) return `<div class="msg-edit">${composerHtml(c)}</div>`;
-      return msgHtml(mine({ body: d.body }), { lines, draft: true, tools: draftTools(d.id), doc: docOf(t.anchor), textKey: ["draft", d.id] });
+      return msgHtml(mine({ body: d.body }), { lines, draft: true, asCode: whole, tools: draftTools(d.id), doc: docOf(t.anchor), textKey: ["draft", d.id] });
     })
     .join("");
   const pendingWhat = (d) => (d.kind === "apply" ? `Applies the suggestion of message ${d.message + 1} as a pending edit` : `${d.kind === "resolve" ? "Resolves" : "Reopens"} the thread`);
@@ -255,12 +281,13 @@ function threadHtml(t, bare = false) {
     .join("");
   const reply = rc ? composerHtml(rc) : `<button type="button" class="reply-fake" data-act="open-reply" data-id="${t.id}">Write a reply</button>`;
   const toggle = finished() || draftsOn(t.id, ["resolve", "reopen"]).length ? "" : `<button type="button" class="btn" data-act="${resolved ? "reopen" : "resolve"}" data-id="${t.id}">${resolved ? "Reopen" : "Resolve"}</button>`;
-  return `<div class="${cls}" ${attrs}>${head}${copyLinkHtml(t.id)}${t.outdated ? outdatedHtml(t) : bare ? onLinesHtml(t) : ""}<div class="th-msgs">${events}${drafted}${drafts}${kept}</div><div class="th-foot${rc ? " has-cmp" : ""}">${reply}${toggle}</div></div>`;
+  return `<div class="${cls}" ${attrs}>${head}${copyLinkHtml(t.id)}${t.outdated ? outdatedHtml(t) : bare && !whole ? onLinesHtml(t) : ""}<div class="th-msgs">${events}${drafted}${drafts}${kept}</div><div class="th-foot${rc ? " has-cmp" : ""}">${reply}${toggle}</div></div>`;
 }
 
 // The anchor and lines a draft's suggestions replace: a drafted thread's own while it is current, and a drafted
 // reply's thread's, as for a reply not drafted.
 function draftContext(d) {
+  if (d.kind === "thread" && isWhole(d.anchor)) return { anchor: d.anchor, lines: [] };
   if (d.kind === "thread") return readable(d) ? { anchor: Object.assign({}, d.anchor, d.position), lines: R.anchorLines(textOf(docOf(d.anchor), d.anchor.side), d.position) } : { anchor: d.anchor, lines: d.lines || [] };
   const t = threadById(d.thread);
   return t && t.anchor && t.position ? { anchor: Object.assign({}, t.anchor, t.position), lines: firstEvent(t).lines || [] } : { anchor: null, lines: [] };
@@ -268,19 +295,24 @@ function draftContext(d) {
 
 function draftThreadHtml(d) {
   const c = S.comp.get(`draft:${d.id}`);
+  const whole = isWhole(d.anchor);
   const at = d.place || d.anchor;
-  const note = d.position ? "New thread, held until you post" : `New thread on ${lineWords(d.anchor.startLine, d.anchor.endLine)} at <code>${esc(short(d.anchor.commit))}</code>, which have changed since`;
-  const head = `<div class="th-head static"><span class="th-loc">${locLabel(d.anchor.side, at.startLine, at.endLine)}</span><span class="lbl lbl-draft">Draft</span><span class="th-note">${note}</span></div>`;
+  const gone = whole ? `New thread on the whole file at <code>${esc(short(d.anchor.commit))}</code>, which is not where it was any more` : `New thread on ${lineWords(d.anchor.startLine, d.anchor.endLine)} at <code>${esc(short(d.anchor.commit))}</code>, which have changed since`;
+  const note = d.position ? "New thread, held until you post" : gone;
+  const head = `<div class="th-head static"><span class="th-loc">${placeLabel(d.anchor, at)}</span><span class="lbl lbl-draft">Draft</span><span class="th-note">${note}</span></div>`;
   const lines = draftContext(d).lines;
-  const body = c ? `<div class="msg-edit">${composerHtml(c)}</div>` : `<div class="th-msgs">${msgHtml(mine({ body: d.body }), { lines, draft: true, tools: draftTools(d.id), doc: docOf(d.anchor), textKey: ["draft", d.id] })}</div>`;
-  return `<div class="thread draft" data-cd="draft" data-draft="${esc(d.id)}" data-nav-thread>${head}${body}</div>`;
+  const body = c ? `<div class="msg-edit">${composerHtml(c)}</div>` : `<div class="th-msgs">${msgHtml(mine({ body: d.body }), { lines, draft: true, asCode: whole, tools: draftTools(d.id), doc: docOf(d.anchor), textKey: ["draft", d.id] })}</div>`;
+  return `<div class="thread draft${whole ? " whole" : ""}" data-cd="draft" data-draft="${esc(d.id)}"${whole ? ' data-whole="true"' : ""} data-nav-thread>${head}${body}</div>`;
 }
 
 const SUBMIT = {
   comment: ["Save draft", "Comment"],
+  whole: ["Save draft", "Comment"],
   reply: ["Save draft reply", "Reply"],
   conv: ["Save draft", "Comment"],
 };
+// A composer that starts a thread: on lines, or on a file as a whole.
+const starts = (c) => c.kind === "comment" || c.kind === "whole";
 const MARK = "needs-input";
 const MARK_LABEL = "Comment and mark not ready";
 
@@ -295,7 +327,7 @@ function submitLabel(c) {
 }
 function hintFor(c) {
   if (c.kind === "draft") return "Still a draft until Post all.";
-  if (finished()) return c.kind === "comment" ? `The review is ${S.rv.review.state} and takes no new threads; copy the text or cancel.` : `The review is ${S.rv.review.state}: messages post at once.`;
+  if (finished()) return starts(c) ? `The review is ${S.rv.review.state} and takes no new threads; copy the text or cancel.` : `The review is ${S.rv.review.state}: messages post at once.`;
   return S.mode === "scratch" ? "Scratch mode: kept as a draft until Post all." : "Direct mode: posts at once.";
 }
 function placeholderFor(c) {
@@ -312,13 +344,14 @@ function suggestLines(c) {
 
 function quoteHtml(c) {
   const a = c.anchor;
+  if (c.kind === "whole") return `<div class="cmp-ctx">${esc(placeLabel(a))} at <code>${esc(short(a.commit))}</code></div>`;
   const rows = lineRows(c.lines, a.startLine);
   return `<div class="cmp-ctx">${c.place == null ? "Description, " : ""}${locLabel(a.side, a.startLine, a.endLine)} at <code>${esc(short(a.commit))}</code></div><div class="od-src cmp-quote">${rows}</div>`;
 }
 
 // The file a comment's thread is on, whose folder the comment's relative links start from.
 function commentDoc(c) {
-  if (c.kind === "comment") return c.place;
+  if (starts(c)) return c.place;
   const d = c.draft && draftById(c.draft);
   if (d && d.kind === "thread") return docOf(d.anchor);
   const t = threadById(c.thread || (d && d.thread));
@@ -353,7 +386,7 @@ function composerHtml(c) {
   const suggest = suggestLines(c) ? `<button type="button" class="btn xs ghost" data-act="cmp-suggest" data-key="${k}" title="Insert a suggestion block with the anchored lines">${I.suggest}Suggest change</button>` : "";
   const code = codeOn(c);
   const copy = code ? `<button type="button" class="btn xs ghost" data-act="cmp-copy-code" data-cd="run-this-code" data-key="${k}" title="Put a copy of the block's code into the comment as a block that runs, with the caret in it, for Shift Enter; what you comment on does not change">${I.play}Run this code</button>` : "";
-  const ctx = c.kind === "comment" ? quoteHtml(c) : "";
+  const ctx = starts(c) ? quoteHtml(c) : "";
   const rows = Math.min(Math.max(c.text.split("\n").length + 1, c.kind === "summary" ? 4 : 5), 16);
   const preview = c.text.trim() ? R.renderBody(c.text, suggestLines(c) || [], { doc: commentDoc(c), newTab: true, textKey: ["comp", c.key] }) : '<p class="muted">Nothing to preview.</p>';
   const area = c.tab === "preview" ? `<div class="cmp-preview prose">${preview}</div>` : `<textarea class="cmp-text" data-key="${k}" rows="${rows}" placeholder="${placeholderFor(c)}">${esc(c.text)}</textarea>`;
@@ -371,7 +404,7 @@ function composerHtml(c) {
   return `<div class="composer kind-${c.kind}${scratch}" data-cd="composer" data-key="${k}"><div class="cmp-tabs">${tab("write", "Write")}${tab("preview", "Preview")}<span class="grow"></span><span class="cmp-tools">${blocks}${copy}${suggest}</span></div>${ctx}${area}${runsNot}${strip}${foot}</div>`;
 }
 
-const canSubmit = (c) => !c.sending && !!c.text.trim() && !(finished() && c.kind === "comment");
+const canSubmit = (c) => !c.sending && !!c.text.trim() && !(finished() && starts(c));
 
 function markHtml(c) {
   if (!offersMark(c)) return "";
@@ -393,7 +426,7 @@ function composer(key, init) {
 const DRAFT_KIND = { thread: "New thread", resolve: "Resolve", reopen: "Reopen", apply: "Apply suggestion", edit: "Edit", withdraw: "Withdraw edit", describe: "Description" };
 function draftWhere(d) {
   if (d.kind === "withdraw") return (S.rv.edits.find((e) => e.id === d.edit) || { path: d.edit }).path;
-  if (d.kind === "thread") return `${d.anchor.path == null ? "Description" : baseName(d.anchor.path)}, ${lineWords(d.anchor.startLine, d.anchor.endLine)}`;
+  if (d.kind === "thread") return `${d.anchor.path == null ? "Description" : baseName(d.anchor.path)}, ${isWhole(d.anchor) ? "the whole file" : lineWords(d.anchor.startLine, d.anchor.endLine)}`;
   if (d.kind === "edit") return d.path;
   if (d.kind === "describe") return "Description";
   if (d.thread === CONVERSATION) return "Conversation";
@@ -403,7 +436,7 @@ function draftWhere(d) {
 
 function threadWhere(t) {
   const at = t.position || t.anchor;
-  return `${t.anchor.path == null ? "Description" : baseName(t.anchor.path)}, ${t.outdated ? "outdated" : lineWords(at.startLine, at.endLine)}`;
+  return `${t.anchor.path == null ? "Description" : baseName(t.anchor.path)}, ${t.outdated ? "outdated" : isWhole(t.anchor) ? "the whole file" : lineWords(at.startLine, at.endLine)}`;
 }
 
 // A thread is unresolved as the review will be once the drafts are posted, for Approve and for j and k: rules 54
@@ -482,7 +515,8 @@ function reconcile() {
       S.comp.delete(key);
       const kept = `kept:${d.id}`;
       const fresh = { key: kept, text: c.text, tab: "write" };
-      if (d.kind === "thread") S.comp.set(kept, Object.assign(fresh, { kind: "comment" }, anchorNow(c)));
+      if (d.kind === "thread" && isWhole(d.anchor)) S.comp.set(kept, Object.assign(fresh, { kind: "whole", place: d.anchor.path, anchor: d.anchor }));
+      else if (d.kind === "thread") S.comp.set(kept, Object.assign(fresh, { kind: "comment" }, anchorNow(c)));
       else S.comp.set(kept, Object.assign(fresh, { kind: d.thread === CONVERSATION ? "conv" : "reply", thread: d.thread, anchor: c.anchor, lines: c.lines }));
     }
   }
@@ -493,12 +527,12 @@ const shownAt = () => `${S.rv.head} ${S.rv.mergeBase} ${S.rv.version}`;
 // A drafted thread that sits nowhere now, or on a file the diff no longer holds, as after a change of base, has no
 // lines to read, so an editor of it keeps the lines it read last, with the head, merge base and version it read
 // them at.
-const readable = (d) => d.kind !== "thread" || (!!d.position && textOf(docOf(d.anchor), d.anchor.side) != null);
+const readable = (d) => d.kind !== "thread" || isWhole(d.anchor) || (!!d.position && textOf(docOf(d.anchor), d.anchor.side) != null);
 
 // An editor of a drafted message knows its draft as last seen: what it says, where it sat, on which lines, and the
 // head, merge base and version that place was worked out at.
 function seen(d) {
-  const lines = d.kind !== "thread" ? [] : readable(d) ? R.anchorLines(textOf(docOf(d.anchor), d.anchor.side), d.position) : d.lines || [];
+  const lines = d.kind !== "thread" || isWhole(d.anchor) ? [] : readable(d) ? R.anchorLines(textOf(docOf(d.anchor), d.anchor.side), d.position) : d.lines || [];
   return { origin: d, originAt: shownAt(), originLines: lines };
 }
 
@@ -540,7 +574,7 @@ function submitComposer(key, withMark = false) {
     run = () => send("PUT", `/drafts/${encodeURIComponent(d.id)}`, fields);
   } else {
     const mark = withMark ? { needsInput: true } : {};
-    if (c.kind === "comment") run = () => act(Object.assign({ kind: "thread", anchor: c.anchor, body }, mark), mode);
+    if (starts(c)) run = () => act(Object.assign({ kind: "thread", anchor: c.anchor, body }, mark), mode);
     else run = () => act(Object.assign({ kind: "reply", thread: c.thread, body }, mark), mode);
   }
   write(run, () => {
@@ -565,6 +599,21 @@ function openNewComment(place, anchor) {
   const lines = R.anchorLines(textOf(place, anchor.side) || "", anchor);
   S.comp.set(key, { key, kind: "comment", place, anchor, lines, places: openedHere(anchor), text: prev ? prev.text : "", tab: "write" });
   refreshPlace(place);
+  focusComposer(key);
+}
+
+// Rule 122: a comment on a file as a whole, on the head's file or, for a file the branch deletes, on the merge base's;
+// it opens at the top of the file's card, or in the read only view of the file when that shows it.
+function openWholeComment(path) {
+  const f = fileOf(path);
+  const old = !!f && f.status === "D";
+  const blob = S.modal === "blob" && S.blob && S.blob.path === path ? S.blob : null;
+  const head = blob && blob.data && blob.data.head ? blob.data.head : S.rv.head;
+  const key = wholeKey(path);
+  const prev = S.comp.get(key);
+  S.comp.set(key, { key, kind: "whole", place: path, anchor: { path, side: old ? "old" : "new", commit: old ? S.rv.mergeBase : head }, text: prev ? prev.text : "", tab: "write" });
+  S.fileClosed.delete(path);
+  refreshPlace(path);
   focusComposer(key);
 }
 
@@ -633,7 +682,7 @@ function syncSubmit(ta, c) {
 }
 
 function placeOfComposer(c) {
-  if (c.kind === "comment") return c.place;
+  if (starts(c)) return c.place;
   if (c.kind === "reply") return docOf(threadById(c.thread).anchor);
   if (c.kind === "draft") {
     const d = draftById(c.draft);

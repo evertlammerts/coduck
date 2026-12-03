@@ -8,6 +8,7 @@ from playwright.sync_api import expect
 
 import gitfixtures as g
 import pagefixtures as pf
+import reviewpage as rp
 import statefixtures as sf
 from pagefixtures import cd
 
@@ -24,10 +25,10 @@ def open_feed(tab, server, address: str = "/issues"):
 
 
 def test_the_feed_holds_pins_then_open_and_ready_then_the_inbox(repo, coduck, note, server, isolated, example_state, tab):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    unreviewed = rp.opened(coduck, repo.worktree, note)
     ready = g.branch_worktree(repo, "ready", {"ready.txt": "ready\n"}, "Add ready")
-    coduck.ok(ready, "open", note("# Add ready\n"))
-    server.post_all(repo.name, 2, "approve").expect_ok()
+    readied = rp.opened(coduck, ready, note, "# Add ready\n")
+    server.post_all(readied, "approve").expect_ok()
     coduck.ok(ready, "ready")
     for name in PINNED:
         server.put(f"/api/pins/{name}", {}).expect_ok()
@@ -50,8 +51,8 @@ def test_the_feed_holds_pins_then_open_and_ready_then_the_inbox(repo, coduck, no
     reviews = panel.locator(cd("feed-reviews"))
     assert reviews.locator(cd("menu-group")).evaluate_all("(found) => found.map((el) => el.dataset.group)") == ["open", "ready"]
     expect(reviews.locator(cd("menu-group", group="open")).locator(cd("menu-row"))).to_have_count(1)
-    expect(reviews.locator(cd("menu-group", group="open")).locator(cd("menu-row", review=f"{repo.name}/1"))).to_have_count(1)
-    expect(reviews.locator(cd("menu-group", group="ready")).locator(cd("menu-row", review=f"{repo.name}/2"))).to_have_count(1)
+    expect(reviews.locator(cd("menu-group", group="open")).locator(cd("menu-row", review=unreviewed))).to_have_count(1)
+    expect(reviews.locator(cd("menu-group", group="ready")).locator(cd("menu-row", review=readied))).to_have_count(1)
     expect(reviews.locator(cd("menu-all"))).to_be_visible()
     inbox = panel.locator(cd("feed-inbox"))
     expect(inbox).to_contain_text("Newest in the inbox")
@@ -117,9 +118,9 @@ def test_the_feed_button_counts_what_is_new(repo, coduck, note, server, example_
     expect(badge).to_have_attribute("data-count", "0")
     expect(badge).to_be_hidden()
 
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    first = rp.opened(coduck, repo.worktree, note)
     second = g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add second")
-    coduck.ok(second, "open", note("# Add second\n"))
+    other = rp.opened(coduck, second, note, "# Add second\n")
     tab.reload()
 
     expect(badge).to_have_attribute("data-count", "2")
@@ -127,8 +128,8 @@ def test_the_feed_button_counts_what_is_new(repo, coduck, note, server, example_
     expect(badge).to_have_text("2")
     assert badge.evaluate("(el) => !el.querySelector('.nb-words')")
 
-    server.act_ok(repo.name, 1, "direct", "reply", thread="conversation", body="Looking now.")
-    for address in ("/inbox", "/projects/1-the-feed", f"/r/{repo.name}/2", "/"):
+    server.act_ok(first, "direct", "reply", thread="conversation", body="Looking now.")
+    for address in ("/inbox", "/projects/1-the-feed", f"/reviews/{other}", "/"):
         tab.goto(server.url(address))
 
         expect(pf.app_bar(tab).locator(cd("menu")).locator(cd("new-badge"))).to_have_attribute("data-count", "1")

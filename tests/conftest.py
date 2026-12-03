@@ -115,6 +115,8 @@ INVALID_ON_PURPOSE = {
     "test_migrate_passes_over_a_ref_that_is_no_review",
     "test_a_numbered_ref_under_the_former_name_that_is_no_review_is_passed_over",
     "test_migrate_refuses_a_review_that_states_no_format_it_knows",
+    "test_a_ref_whose_name_follows_no_rule_is_a_problem",
+    "test_a_review_in_no_format_it_knows_refuses_before_anything_is_written",
 }
 
 
@@ -169,8 +171,11 @@ def comment_problems(git_dir: Path, name: str, commit: str) -> list[str]:
     if "comments.json" not in files:
         return [f"{name} holds no comments.json"]
     texts = dict(zip(files, gitfixtures.blobs(git_dir, list(files.values())), strict=True))
-    record = json.loads(texts["comments.json"])
-    form = record.get("format") if isinstance(record, dict) else None
+    unparsed: list[str] = []
+    record = parsed(texts["comments.json"], f"{name} comments.json", unparsed)
+    if not isinstance(record, dict):
+        return unparsed or [f"{name} comments.json is no JSON object"]
+    form = record.get("format")
     found = comment_validators(form) if type(form) is int else None
     if found is None:
         return [f"{name} is in format {form}, which has no schemas of comments"]
@@ -181,8 +186,8 @@ def comment_problems(git_dir: Path, name: str, commit: str) -> list[str]:
     problems += [f"{name} comments.json: {error.message}" for error in found["comments"].iter_errors(record)]
     for path, text in texts.items():
         if THREAD_FILE.fullmatch(path):
-            events = [(n, json.loads(line)) for n, line in enumerate(text.split("\n"), start=1) if line.strip()]
-            problems += [f"{name} {path} line {n}: {error.message}" for n, event in events for error in found["event"].iter_errors(event)]
+            events = [(n, parsed(line, f"{name} {path} line {n}", problems)) for n, line in enumerate(text.split("\n"), start=1) if line.strip()]
+            problems += [f"{name} {path} line {n}: {error.message}" for n, event in events if event is not NO_JSON for error in found["event"].iter_errors(event)]
     return problems
 
 
@@ -195,21 +200,39 @@ def commit_problems(git_dir: Path, name: str, commit: str) -> list[str]:
         return [f"{name} holds no review.json"]
     paths = ["review.json", *(p for p in files if p.startswith(("threads/", *FOLDERS)) or (p.startswith("edits/") and p.endswith(".json")))]
     texts = dict(zip(paths, gitfixtures.blobs(git_dir, [files[p] for p in paths]), strict=True))
-    record = json.loads(texts["review.json"])
+    unparsed: list[str] = []
+    record = parsed(texts["review.json"], f"{name} review.json", unparsed)
+    if not isinstance(record, dict):
+        return unparsed or [f"{name} review.json is no JSON object"]
     form = record.get("format", 1)
-    found = validators(form)
+    found = validators(form) if type(form) is int else None
     if found is None:
         return [f"{name} is in format {form}, which has no schemas"]
-    items = [("review", "review.json", record)]
+    items: list[tuple[str, str, object]] = [("review", "review.json", record)]
     for path, text in texts.items():
         if path.startswith("threads/"):
-            items += [("event", f"{path} line {n}", json.loads(line)) for n, line in enumerate(text.split("\n"), start=1) if line.strip()]
+            items += [("event", f"{path} line {n}", parsed(line, f"{name} {path} line {n}", unparsed)) for n, line in enumerate(text.split("\n"), start=1) if line.strip()]
         elif path.startswith("edits/"):
-            items.append(("edit", path, json.loads(text)))
+            items.append(("edit", path, parsed(text, f"{name} {path}", unparsed)))
         elif path.startswith(tuple(FOLDERS)):
-            items.append((FOLDERS[path[: path.index("/") + 1]], path, json.loads(text)))
+            items.append((FOLDERS[path[: path.index("/") + 1]], path, parsed(text, f"{name} {path}", unparsed)))
+    items = [(kind, where, item) for kind, where, item in items if item is not NO_JSON]
     missing = [f"{name} {where} is a {kind}, which format {form} has no schema for" for kind, where, _ in items if kind not in found]
-    return missing + [f"{name} {where}: {error.message}" for kind, where, item in items if kind in found for error in found[kind].iter_errors(item)]
+    return unparsed + missing + [f"{name} {where}: {error.message}" for kind, where, item in items if kind in found for error in found[kind].iter_errors(item)]
+
+
+# What parsed answers for a text that is no JSON, which the problems name instead of a check reading it.
+NO_JSON = object()
+
+
+def parsed(text: str, where: str, problems: list[str]) -> object:
+    """The JSON of a stored text, or NO_JSON after a line in problems that says where it is none, so that a test that
+    leaves such a text fails on it and the check goes on with the rest."""
+    try:
+        return json.loads(text)
+    except ValueError as error:
+        problems.append(f"{where} is no JSON: {error}")
+        return NO_JSON
 
 
 def git_dirs(folder: Path) -> list[Path]:
@@ -223,17 +246,64 @@ def git_dirs(folder: Path) -> list[Path]:
     return found
 
 
+def placement_problems(git_dir: Path, store: Path) -> list[str]:
+    """Rule 114: what is kept where it does not belong. In the state repository, a ref under refs/coduck/ that is no
+    review under refs/coduck/reviews/ and no comments ref; anywhere else, a review in format 8 or later, which only the
+    state repository keeps, but in a bare copy of it, as a backup restores or a fetch from its bundle makes, under
+    refs/coduck/reviews/. A clone is never bare, so nothing of a review may stand in one."""
+    found = {name: sha for name, sha in gitfixtures.refs(git_dir, "refs/coduck/").items() if not name.startswith(COMMENTS)}
+    if git_dir == store:
+        return [f"the state repository holds {name}, which is no review and no comments" for name in found if not name.startswith(gitfixtures.STORED)]
+    if found and gitfixtures.is_bare(git_dir):
+        found = {name: sha for name, sha in found.items() if not name.startswith(gitfixtures.STORED)}
+    named = {name: sha for name, sha in found.items() if "review.json" in gitfixtures.tree_files(git_dir, sha)}
+    records = dict(zip(named, gitfixtures.blobs(git_dir, [f"{sha}:review.json" for sha in named.values()]), strict=True))
+    problems = []
+    for name, text in records.items():
+        try:
+            form = json.loads(text).get("format", 1)
+        except (ValueError, AttributeError):
+            continue
+        if type(form) is int and form >= STORE_FORMAT:
+            problems.append(f"{git_dir} keeps {name} in format {form}, which only the state repository keeps")
+    return problems
+
+
+# The first format of a review that the state repository keeps, and its clone does not.
+STORE_FORMAT = 8
+
+
 @pytest.fixture(autouse=True)
 def reviews_are_valid(request: pytest.FixtureRequest, tmp_path: Path, isolated: Isolation) -> Iterator[None]:
-    """After every test, every review ref left in a repo the test made is valid in its format's schemas, and every ref
-    of comments on an issue or a project in the schemas of comments."""
+    """After every test, every review ref left in a repo the test made is valid in its format's schemas, those of the
+    state repository under refs/coduck/reviews/ and those a migration left in a clone under refs/coduck/N alike, and
+    every ref of comments on an issue or a project in the schemas of comments; and nothing is kept where it does not
+    belong (placement_problems)."""
     yield
     if request.node.originalname in INVALID_ON_PURPOSE:
         return
+    store = statefixtures.state_path(isolated)
     # The seeded remote holds copies of the state repository's refs, among them one a test damaged by hand and removed.
     checked = [git_dir for git_dir in git_dirs(tmp_path) if git_dir != tmp_path / statefixtures.SEEDED_REMOTE]
-    problems = [problem for git_dir in checked for problem in review_problems(git_dir) + comments_problems(git_dir)]
+    problems = [problem for git_dir in checked for problem in review_problems(git_dir) + comments_problems(git_dir) + placement_problems(git_dir, store)]
     assert problems == []
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line("markers", "no_product: the test's state repository starts empty, without the product of the repos' origin")
+
+
+# The product that a review opened in a repo the tests make finds by the repo's remote origin.
+PRODUCT = statefixtures.REVIEWED_PRODUCT
+
+
+@pytest.fixture(autouse=True)
+def origin_product(request: pytest.FixtureRequest, isolated: Isolation) -> None:
+    """A review needs a product: a test that has a repo starts with a state repository that holds the product whose
+    origin is the repo's remote origin, PRODUCT, unless it is marked no_product. A test that seeds a state repository
+    of its own replaces this one, and gives the products of its reviews itself."""
+    if "repo" in request.fixturenames and request.node.get_closest_marker("no_product") is None:
+        statefixtures.seed(isolated, statefixtures.REVIEWED, message=statefixtures.MADE_FOR_REVIEWS)
 
 
 def environment(overrides: dict[str, str | None] | None = None) -> dict[str, str]:
@@ -254,23 +324,13 @@ def repo(tmp_path: Path) -> gitfixtures.Repo:
 
 @dataclass(frozen=True)
 class Apart:
-    """A review kept apart from its code: its ref in the store, a bare repository that holds that ref alone, and its
-    branch in the repo, the clone, which holds no ref and no object of the review; clone is the clone's resolved git
-    directory."""
+    """A review kept apart from its code: its ref in the store and its branch in the repo, the clone, which holds no
+    ref and no object of the review; store and clone are resolved git directories."""
 
     repo: gitfixtures.Repo
     store: Path
     clone: Path
     ref: str
-
-
-@pytest.fixture
-def apart(repo: gitfixtures.Repo, coduck: CoDuck, note, tmp_path: Path) -> Apart:
-    """Review 1 of the repo's branch, opened by the command and then moved with its objects into a store of its own."""
-    coduck.ok(repo.worktree, "open", note(gitfixtures.DESCRIPTION))
-    ref = "refs/coduck/1"
-    store = gitfixtures.keep_apart(repo.root, tmp_path / "stores" / "reviews.git", ref)
-    return Apart(repo, store.resolve(), repo.git_dir.resolve(), ref)
 
 
 @pytest.fixture
@@ -293,6 +353,15 @@ class Result:
     status: int
     out: str
     err: str
+
+
+# The name of a review, an id and the words of its title, in the form of the names of the state repository.
+REVIEW_NAME = r"[a-z]*(?:0|[1-9][0-9]*)(?:-[a-z0-9]+)*"
+OPENED = re.compile(rf"opened review (?P<name>{REVIEW_NAME}) of \S+ for product \S+(?:, in project \S+)*(?:, a part of issue \S+)*\n")
+
+
+def is_review_name(text: str) -> bool:
+    return re.fullmatch(REVIEW_NAME, text) is not None
 
 
 class CoDuck:
@@ -330,6 +399,15 @@ class CoDuck:
         result = self(cwd, *args, **kwargs)
         assert result.status == 0, f"coduck {' '.join(map(str, args))} exited with {result.status}: {result.err.strip()}"
         return result
+
+    @staticmethod
+    def opened(result: Result) -> str:
+        """The name of the review that `open` opened, which its output gives as `opened review NAME of BRANCH for
+        product PRODUCT`, then the projects and the issues that name it."""
+        assert result.status == 0, f"coduck open exited with {result.status}: {result.err.strip()}"
+        found = OPENED.fullmatch(result.out)
+        assert found is not None, f"open printed {result.out!r}, which names no review in the form of a name"
+        return found["name"]
 
     def version(self, cwd: Path, *args: object) -> str:
         """The review's version, which `show` prints on its last line as `version: <sha>`."""
@@ -510,44 +588,75 @@ class Server:
         return self.request("DELETE", path, **kwargs)
 
     @staticmethod
-    def anchor(path: str | None, side: str, lines: tuple[int, int], commit: str) -> dict:
-        """An anchor as the API takes it; a path of None anchors on the description."""
-        anchor = {"side": side, "startLine": lines[0], "endLine": lines[1], "commit": commit}
+    def anchor(path: str | None, side: str, lines: tuple[int, int] | None, commit: str) -> dict:
+        """An anchor as the API takes it; a path of None anchors on the description, and lines of None on the file
+        as a whole, rule 122."""
+        anchor = {"side": side, "commit": commit} if lines is None else {"side": side, "startLine": lines[0], "endLine": lines[1], "commit": commit}
         return anchor if path is None else {"path": path, **anchor}
+
+    @staticmethod
+    def at(review: str, number: int | None = None) -> str:
+        """The path of the API's routes of a review: at(name) for a review of the state repository, as from 1.0.0;
+        at(repo, number) for review number of a registered repo, as before, until the tests that address a review so
+        are converted. A first argument that is no review name, as a repo's, names review 1 of that repo."""
+        if number is None and is_review_name(review):
+            return f"/api/reviews/{review}"
+        return f"/api/reviews/{review}/{1 if number is None else number}"
+
+    @staticmethod
+    def split(review: str, args: tuple) -> tuple[str, tuple]:
+        """The path of a review's routes and the arguments that follow the review: a number after a repo's name is
+        the review's, and anything else follows a review's name."""
+        if args and type(args[0]) is int:
+            return Server.at(review, args[0]), args[1:]
+        return Server.at(review), args
 
     def reviews(self) -> dict:
         resp = self.get("/api/reviews")
         assert resp.status == 200, resp.body
         return resp.json
 
-    def review(self, repo: str, number: int = 1) -> dict:
-        resp = self.get(f"/api/reviews/{repo}/{number}")
+    def review(self, review: str, number: int | None = None) -> dict:
+        """The view of one review: review(name), or review(repo, number) as before reviews had names."""
+        resp = self.get(self.at(review, number))
         assert resp.status == 200, resp.body
         return resp.json
 
-    def thread(self, repo: str, number: int, thread: str) -> dict:
-        found = [t for t in self.review(repo, number)["threads"] if t["id"] == thread]
-        assert len(found) == 1, f"thread {thread} is not in review {repo}/{number}"
+    def entry(self, name: str) -> dict:
+        """The one entry of the listing that names the review."""
+        found = [r for r in self.reviews()["reviews"] if r.get("name") == name]
+        assert len(found) == 1, f"the listing holds {len(found)} entries of {name}"
         return found[0]
 
-    def drafts(self, repo: str, number: int = 1) -> list[dict]:
-        return self.review(repo, number)["drafts"]
+    def thread(self, review: str, *args) -> dict:
+        """One thread of a review: thread(name, thread), or thread(repo, number, thread)."""
+        path, (thread,) = self.split(review, args)
+        resp = self.get(path)
+        assert resp.status == 200, resp.body
+        found = [t for t in resp.json["threads"] if t["id"] == thread]
+        assert len(found) == 1, f"thread {thread} is not in {path}"
+        return found[0]
 
-    def act(self, repo: str, number: int, mode: str, kind: str, **fields) -> Response:
-        return self.post(f"/api/reviews/{repo}/{number}/actions", {"mode": mode, "kind": kind, **fields})
+    def drafts(self, review: str, number: int | None = None) -> list[dict]:
+        return self.review(review, number)["drafts"]
 
-    def act_ok(self, repo: str, number: int, mode: str, kind: str, **fields) -> Response:
+    def act(self, review: str, *args, **fields) -> Response:
+        """One action on a review: act(name, mode, kind, ...), or act(repo, number, mode, kind, ...)."""
+        path, (mode, kind) = self.split(review, args)
+        return self.post(f"{path}/actions", {"mode": mode, "kind": kind, **fields})
+
+    def act_ok(self, review: str, *args, **fields) -> Response:
         """Runs an arrange step that must succeed."""
-        return self.act(repo, number, mode, kind, **fields).expect_ok()
+        return self.act(review, *args, **fields).expect_ok()
 
-    def new_thread(self, repo: str, number: int, *, path: str | None, side: str, lines: tuple[int, int], commit: str, body: str) -> str:
-        """Starts a thread in direct mode and returns its id."""
-        self.act_ok(repo, number, "direct", "thread", anchor=self.anchor(path, side, lines, commit), body=body)
-        found = [
-            t["id"]
-            for t in self.review(repo, number)["threads"]
-            if any(e.get("type") == "message" and e.get("body") == body for e in t["events"])
-        ]
+    def new_thread(self, review: str, number: int | None = None, *, path: str | None, side: str, lines: tuple[int, int] | None, commit: str, body: str) -> str:
+        """Starts a thread in direct mode, on lines or, with lines of None, on a file as a whole, and returns its id:
+        new_thread(name, ...), or new_thread(repo, number, ...)."""
+        at = self.at(review, number)
+        self.post(f"{at}/actions", {"mode": "direct", "kind": "thread", "anchor": self.anchor(path, side, lines, commit), "body": body}).expect_ok()
+        resp = self.get(at)
+        assert resp.status == 200, resp.body
+        found = [t["id"] for t in resp.json["threads"] if any(e.get("type") == "message" and e.get("body") == body for e in t["events"])]
         assert len(found) == 1, f"no single thread holds {body!r}"
         return found[0]
 
@@ -571,16 +680,29 @@ class Server:
         """Posts one change of many things, the changes given in their order, made as one commit or not at all."""
         return self.post("/api/changes", {"changes": changes}, **kwargs)
 
-    def post_all(self, repo: str, number: int, verdict: str, summary: str | None = None, *, needs_input: bool = False) -> Response:
+    def post_all(self, review: str, *args, summary: str | None = None, needs_input: bool = False) -> Response:
+        """Post all with a verdict and maybe a summary: post_all(name, verdict[, summary]), or post_all(repo, number,
+        verdict[, summary])."""
+        path, (verdict, *rest) = self.split(review, args)
+        summary = rest[0] if rest else summary
         body: dict = {"verdict": verdict}
         if summary is not None:
             body["summary"] = summary
         if needs_input:
             body["needsInput"] = True
-        return self.post(f"/api/reviews/{repo}/{number}/post", body)
+        return self.post(f"{path}/post", body)
 
-    def done(self, repo: str, number: int = 1) -> Response:
-        return self.post(f"/api/reviews/{repo}/{number}/done", {})
+    def done(self, review: str, number: int | None = None) -> Response:
+        """Done: done(name), or done(repo, number)."""
+        return self.post(f"{self.at(review, number)}/done", {})
+
+    def product(self, name: str, value: str) -> Response:
+        """Changes the product of the review, rule 118."""
+        return self.put(f"/api/reviews/{name}/product", {"value": value})
+
+    def labels(self, name: str, add: list[str] | None = None, remove: list[str] | None = None) -> Response:
+        """Adds labels to the review, or takes them out, rule 119."""
+        return self.post(f"/api/reviews/{name}/labels", {"add": add} if remove is None else {"remove": remove})
 
 
 RIVAL_GIT = """#!{python}
@@ -678,8 +800,9 @@ def large_store(isolated: Isolation) -> dict[str, str]:
 
 @pytest.fixture
 def repos_names_server(start_server, tmp_path: Path):
-    """Starts a server that reads the web user's name from each repo's own settings; a global user.name that no repo
-    of the tests uses lets it start."""
+    """Starts a server whose environment names no web user, so that the web user's name comes from the state
+    repository's own configuration, and else from a global user.name that no repo of the tests uses, which lets it
+    start."""
 
     def start() -> Server:
         user = tmp_path / "server-user.gitconfig"

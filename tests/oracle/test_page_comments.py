@@ -1444,14 +1444,14 @@ FLAT = "(el) => el.textContent.replace(/\\s+/g, ' ').trim()"
 
 def test_a_code_span_across_lines_is_drawn_as_before(repo, coduck, server, state, tab, note):
     state.commit({"issues/50-a-code-span-over-lines.md": sf.issue("A code span over lines", state="todo", text=CODE_SPAN)})
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    name = coduck.opened(coduck(repo.worktree, "open", "-p", sf.REVIEWED_PRODUCT, note(g.DESCRIPTION)))
     tab.goto(server.url("/issues/50-a-code-span-over-lines"))
 
     expect(block(tab, "Use")).to_be_visible()
     assert block(tab, "Use").evaluate(FLAT) == "Use value, then."
 
-    on_file = server.new_thread(repo.name, 1, path="calc.py", side="new", lines=(13, 13), commit=g.head(repo.worktree), body=CODE_SPAN)
-    tab.goto(server.url(f"/r/{repo.name}/1/thread/{on_file}"))
+    on_file = server.new_thread(name, path="calc.py", side="new", lines=(13, 13), commit=g.head(repo.worktree), body=CODE_SPAN)
+    tab.goto(server.url(f"/reviews/{name}/thread/{on_file}"))
     said = tab.locator(cd("thread", thread=on_file)).locator(cd("message", number="1")).locator("p", has_text="Use")
 
     expect(said).to_be_visible()
@@ -1632,8 +1632,8 @@ def test_the_threads_on_a_text_being_edited_stand_in_the_section(server, state, 
 
 
 def test_a_message_and_a_reopen_look_as_on_a_review(repo, coduck, server, state, tab, note, tmp_path):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    on_file = server.new_thread(repo.name, 1, path="calc.py", side="new", lines=(13, 13), commit=g.head(repo.worktree), body="A comment by the reviewer.")
+    name = coduck.opened(coduck(repo.worktree, "open", "-p", sf.REVIEWED_PRODUCT, note(g.DESCRIPTION)))
+    on_file = server.new_thread(name, path="calc.py", side="new", lines=(13, 13), commit=g.head(repo.worktree), body="A comment by the reviewer.")
     coduck.ok(repo.worktree, "reply", on_file, note("A reply by the agent."))
     tid = server.new_comment("issues", ISSUE, "Does the feed count a reply by an agent too?")
     coduck.ok(tmp_path, "issues", "reply", ISSUE, tid, note("An answer by the agent."))
@@ -1641,7 +1641,7 @@ def test_a_message_and_a_reopen_look_as_on_a_review(repo, coduck, server, state,
     server.comment("issues", ISSUE, "reopen", thread=tid).expect_ok()
     on_review = tab.locator(cd("thread", thread=on_file)).locator(cd("message"))
     # Opened once before, so that nothing of the review is new for the reader and no message carries that mark.
-    tab.goto(server.url(f"/r/{repo.name}/1/thread/{on_file}"))
+    tab.goto(server.url(f"/reviews/{name}/thread/{on_file}"))
     expect(on_review).to_have_count(2)
     pumped(tab, lambda: tab.evaluate("() => Object.keys(localStorage).some((key) => key.startsWith('coduck.seen.'))"), "the review marked as seen")
     tab.reload()

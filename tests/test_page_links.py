@@ -43,7 +43,7 @@ DESCRIPTION = """# Link the docs
 - [Later](docs/mode.md#later) in a file whose mode alone changes
 - [Outside](../elsewhere.md), [missing](docs/missing.md), [a folder](docs/), [the old notes](old.md)
 - [A site](https://example.test/page)
-- Fixes duckdb/duckdb-python#123 and docs/setup.md#2, not #45, and not `duckdb/duckdb#7`.
+- Fixes coduck/coduck#123 and docs/setup.md#2, not #45, and not `coduck/coduck#7`.
 """
 
 HEADINGS = """# Guide
@@ -63,16 +63,15 @@ COMMENT = "## Step\n\n```suggestion\nreplacement\n```\n\n## Step\n\n[Second](#st
 
 @pytest.fixture
 def linked(repo, coduck, note):
-    """A review whose description links to a changed guide, a file whose mode alone changes, an unchanged setup file
-    (beside one of the same name at the root) and runner, and some places that are no files of the head."""
+    """The name of a review whose description links to a changed guide, a file whose mode alone changes, an unchanged
+    setup file (beside one of the same name at the root) and runner, and some places that are no files of the head."""
     docs = {"docs/guide.md": GUIDE, "docs/setup.md": SETUP, "setup.md": "# Root setup\n", "docs/mode.md": MODE, "tools/run.py": RUNNER, "old.md": "Old.\n"}
     g.commit_on_main(repo, docs, "Add the docs")
     g.merge_into_branch(repo.worktree, "main")
     (repo.worktree / "docs" / "mode.md").chmod(0o755)
     g.git(repo.worktree, "add", "docs/mode.md")
     g.commit_files(repo.worktree, {"docs/guide.md": GUIDE_ON_BRANCH, "old.md": None}, "Reword the guide, drop the old notes, make the mode file executable")
-    coduck.ok(repo.worktree, "open", note(DESCRIPTION))
-    return repo
+    return coduck.opened(coduck(repo.worktree, "open", note(DESCRIPTION)))
 
 
 @dataclass
@@ -107,10 +106,10 @@ NOTES = """(root) => [...root.querySelectorAll(".cd-nolink")].map((el) => [el.te
 TOP = """(el) => el.getBoundingClientRect().top - el.closest(".col, .modal-body").getBoundingClientRect().top"""
 
 
-def in_page(path: str, anchor: str | None = None) -> dict:
+def in_page(name: str, path: str, anchor: str | None = None) -> dict:
     return {
         "text": None,
-        "href": f"/r/demo/1/blob/{path}" + (f"#{anchor}" if anchor else ""),
+        "href": f"/reviews/{name}/blob/{path}" + (f"#{anchor}" if anchor else ""),
         "path": path,
         "anchor": anchor,
         "target": None,
@@ -121,10 +120,10 @@ def elsewhere(text: str, href: str) -> dict:
     return {"text": text, "href": href, "path": None, "anchor": None, "target": "_blank"}
 
 
-def test_relative_links_resolve_against_the_documents_folder(linked, coduck, note, server, watched):
-    coduck.ok(linked.worktree, "reply", "conversation", note("Start at [step 1](docs/guide.md#step-1), as owner/repo#9 asks.\n"))
+def test_relative_links_resolve_against_the_documents_folder(linked, repo, coduck, note, server, watched):
+    coduck.ok(repo.worktree, "reply", "conversation", note("Start at [step 1](docs/guide.md#step-1), as owner/repo#9 asks.\n"))
     page = watched.page
-    page.goto(server.url("/r/demo/1"))
+    page.goto(server.url(f"/reviews/{linked}"))
     description = page.locator(".desc-inner .cd-md")
     expect(description).to_contain_text("Link the docs")
 
@@ -138,26 +137,26 @@ def test_relative_links_resolve_against_the_documents_folder(linked, coduck, not
     in_guide = guide.locator(".cd-md").evaluate(LINKS)
 
     assert links == [
-        in_page("docs/guide.md", "step-20") | {"text": "Step 20"},
-        in_page("docs/setup.md", "run-it-once") | {"text": "Running once"},
-        in_page("tools/run.py") | {"text": "The runner"},
-        in_page("docs/mode.md", "later") | {"text": "Later"},
-        in_page("docs/missing.md") | {"text": "missing"},
-        in_page("docs") | {"text": "a folder"},
-        in_page("old.md") | {"text": "the old notes"},
+        in_page(linked, "docs/guide.md", "step-20") | {"text": "Step 20"},
+        in_page(linked, "docs/setup.md", "run-it-once") | {"text": "Running once"},
+        in_page(linked, "tools/run.py") | {"text": "The runner"},
+        in_page(linked, "docs/mode.md", "later") | {"text": "Later"},
+        in_page(linked, "docs/missing.md") | {"text": "missing"},
+        in_page(linked, "docs") | {"text": "a folder"},
+        in_page(linked, "old.md") | {"text": "the old notes"},
         elsewhere("A site", "https://example.test/page"),
-        elsewhere("duckdb/duckdb-python#123", "https://github.com/duckdb/duckdb-python/issues/123"),
+        elsewhere("coduck/coduck#123", "https://github.com/coduck/coduck/issues/123"),
         elsewhere("docs/setup.md#2", "https://github.com/docs/setup.md/issues/2"),
     ]
     assert notes == [["Outside", "outside the repo"]]
-    assert codes == ["duckdb/duckdb#7"]
-    assert message == [in_page("docs/guide.md", "step-1") | {"text": "step 1"}, elsewhere("owner/repo#9", "https://github.com/owner/repo/issues/9")]
-    assert in_guide == [in_page("docs/setup.md", "install") | {"text": "the setup"}, in_page("docs/guide.md", "guide") | {"text": "the top", "path": None}]
+    assert codes == ["coduck/coduck#7"]
+    assert message == [in_page(linked, "docs/guide.md", "step-1") | {"text": "step 1"}, elsewhere("owner/repo#9", "https://github.com/owner/repo/issues/9")]
+    assert in_guide == [in_page(linked, "docs/setup.md", "install") | {"text": "the setup"}, in_page(linked, "docs/guide.md", "guide") | {"text": "the top", "path": None}]
     assert watched.errors == []
 
 
 def test_headings_get_the_ids_github_gives_them(linked, server, watched):
-    watched.page.goto(server.url("/r/demo/1"))
+    watched.page.goto(server.url(f"/reviews/{linked}"))
     watched.page.wait_for_function("() => window.CoDuck")
 
     ids = watched.page.evaluate("(text) => [...window.CoDuck.renderMarkdown(text).querySelectorAll('h1, h2')].map((h) => h.id)", HEADINGS)
@@ -167,7 +166,7 @@ def test_headings_get_the_ids_github_gives_them(linked, server, watched):
 
 
 def test_a_comment_counts_its_headings_across_its_suggestions(linked, server, watched):
-    watched.page.goto(server.url("/r/demo/1"))
+    watched.page.goto(server.url(f"/reviews/{linked}"))
     watched.page.wait_for_function("() => window.CoDuck")
 
     found = watched.page.evaluate(
@@ -182,13 +181,13 @@ def test_a_comment_counts_its_headings_across_its_suggestions(linked, server, wa
     assert found == [["user-content-step", "user-content-step-1"], 1]
 
 
-def test_comments_resolve_links_against_the_folder_of_the_file_they_are_on(linked, coduck, note, server, watched):
-    head = g.head(linked.worktree)
-    server.new_thread("demo", 1, path="docs/guide.md", side="new", lines=(CHANGED_LINE, CHANGED_LINE), commit=head, body="Posted: [the setup](setup.md).")
-    server.act_ok("demo", 1, "scratch", "thread", anchor=server.anchor("docs/guide.md", "new", (5, 5), head), body="Drafted: [the setup](setup.md).")
-    coduck.ok(linked.worktree, "reply", "conversation", note("In the conversation: [the setup](setup.md).\n"))
+def test_comments_resolve_links_against_the_folder_of_the_file_they_are_on(linked, repo, coduck, note, server, watched):
+    head = g.head(repo.worktree)
+    server.new_thread(linked, path="docs/guide.md", side="new", lines=(CHANGED_LINE, CHANGED_LINE), commit=head, body="Posted: [the setup](setup.md).")
+    server.act_ok(linked, "scratch", "thread", anchor=server.anchor("docs/guide.md", "new", (5, 5), head), body="Drafted: [the setup](setup.md).")
+    coduck.ok(repo.worktree, "reply", "conversation", note("In the conversation: [the setup](setup.md).\n"))
     page = watched.page
-    page.goto(server.url("/r/demo/1"))
+    page.goto(server.url(f"/reviews/{linked}"))
     conversation = page.locator(".tl-body", has_text="In the conversation")
     expect(conversation).to_be_visible()
     in_conversation = conversation.evaluate(LINKS)
@@ -202,15 +201,15 @@ def test_comments_resolve_links_against_the_folder_of_the_file_they_are_on(linke
     guide.locator("[data-act=cmp-tab][data-tab=preview]").click()
     previewed = guide.locator(".cmp-preview").evaluate(LINKS)
 
-    assert posted == drafted == previewed == [in_page("docs/setup.md") | {"text": "the setup"}]
-    assert in_conversation == [in_page("setup.md") | {"text": "the setup"}]
+    assert posted == drafted == previewed == [in_page(linked, "docs/setup.md") | {"text": "the setup"}]
+    assert in_conversation == [in_page(linked, "setup.md") | {"text": "the setup"}]
     assert watched.errors == []
 
 
-def test_a_link_in_the_description_opens_a_changed_file_at_its_heading(linked, server, watched):
-    server.new_thread("demo", 1, path="docs/guide.md", side="new", lines=(3, 3), commit=g.head(linked.worktree), body="## Step 20\n\nA heading in a comment.")
+def test_a_link_in_the_description_opens_a_changed_file_at_its_heading(linked, repo, server, watched):
+    server.new_thread(linked, path="docs/guide.md", side="new", lines=(3, 3), commit=g.head(repo.worktree), body="## Step 20\n\nA heading in a comment.")
     page = watched.page
-    page.goto(server.url("/r/demo/1"))
+    page.goto(server.url(f"/reviews/{linked}"))
 
     page.locator(".desc-inner a", has_text="Step 20").click()
 
@@ -223,7 +222,7 @@ def test_a_link_in_the_description_opens_a_changed_file_at_its_heading(linked, s
 
 def test_a_link_in_the_description_opens_any_other_file_read_only_at_its_heading(linked, server, watched):
     page = watched.page
-    page.goto(server.url("/r/demo/1"))
+    page.goto(server.url(f"/reviews/{linked}"))
 
     page.locator(".desc-inner a", has_text="Running once").click()
 
@@ -244,7 +243,7 @@ def test_a_link_in_the_description_opens_any_other_file_read_only_at_its_heading
 
 def test_a_link_with_a_heading_renders_a_file_whose_mode_alone_changed(linked, server, watched):
     page = watched.page
-    page.goto(server.url("/r/demo/1"))
+    page.goto(server.url(f"/reviews/{linked}"))
 
     page.locator(".desc-inner a", has_text="Later").click()
 
@@ -262,13 +261,13 @@ def test_a_link_with_a_heading_renders_a_file_whose_mode_alone_changed(linked, s
 def test_the_address_of_a_changed_or_deleted_file_opens_it_in_files(linked, server, watched):
     page = watched.page
 
-    page.goto(server.url("/r/demo/1/blob/docs/guide.md#step-20"))
+    page.goto(server.url(f"/reviews/{linked}/blob/docs/guide.md#step-20"))
 
     heading = page.locator('[data-cd=file][data-path="docs/guide.md"] [id="user-content-step-20"]')
     expect(heading).to_be_in_viewport()
     assert 0 <= heading.evaluate(TOP) <= 150
     expect(page.locator("[data-cd=blob]")).to_have_count(0)
-    page.goto(server.url("/r/demo/1"))
+    page.goto(server.url(f"/reviews/{linked}"))
     page.locator("[data-cd=tab][data-tab=files]").click()
     guide = page.locator('[data-cd=file][data-path="docs/guide.md"]')
     guide.locator("[data-cd=view][data-view=rendered]").click()
@@ -276,7 +275,7 @@ def test_the_address_of_a_changed_or_deleted_file_opens_it_in_files(linked, serv
     top = page.locator('[data-cd=file][data-path="docs/guide.md"] [id="user-content-guide"]')
     expect(top).to_be_in_viewport()
     assert 0 <= top.evaluate(TOP) <= 150
-    page.goto(server.url("/r/demo/1/blob/old.md"))
+    page.goto(server.url(f"/reviews/{linked}/blob/old.md"))
     expect(page.locator('[data-cd=file][data-path="old.md"]')).to_be_in_viewport()
     expect(page.locator('[data-cd=file][data-path="old.md"]')).to_contain_text("Old.")
     expect(page.locator("[data-cd=blob]")).to_have_count(0)
@@ -285,7 +284,7 @@ def test_the_address_of_a_changed_or_deleted_file_opens_it_in_files(linked, serv
 
 def test_a_link_to_no_file_at_the_head_opens_the_read_only_view_which_says_so(linked, server, watched):
     page = watched.page
-    page.goto(server.url("/r/demo/1"))
+    page.goto(server.url(f"/reviews/{linked}"))
 
     page.locator(".desc-inner a", has_text="missing").click()
 
@@ -295,27 +294,27 @@ def test_a_link_to_no_file_at_the_head_opens_the_read_only_view_which_says_so(li
 
 def test_the_read_only_view_highlights_code_and_has_a_route_of_its_own(linked, server, watched):
     page = watched.page
-    page.goto(server.url("/r/demo/1"))
+    page.goto(server.url(f"/reviews/{linked}"))
     page.locator(".desc-inner a", has_text="The runner").click()
     expect(page.locator('[data-cd=blob][data-path="tools/run.py"] .hljs-keyword')).to_have_text(["def", "return"])
 
-    page.goto(server.url("/r/demo/1/blob/docs/setup.md#run-it-once"))
+    page.goto(server.url(f"/reviews/{linked}/blob/docs/setup.md#run-it-once"))
 
     heading = page.locator('[data-cd=blob][data-path="docs/setup.md"] [id="user-content-run-it-once"]')
     expect(heading).to_be_in_viewport()
     assert 0 <= heading.evaluate(TOP) <= 60
-    page.goto(server.url("/r/demo/1/blob/tools/run.py#%E0"))
+    page.goto(server.url(f"/reviews/{linked}/blob/tools/run.py#%E0"))
     expect(page.locator('[data-cd=blob][data-path="tools/run.py"]')).to_contain_text("def run")
-    assert server.get("/r/demo/1/blob/").status == 404
+    assert server.get(f"/reviews/{linked}/blob/").status == 404
     assert watched.errors == []
 
 
-def test_blob_serves_any_file_of_the_branch_head(linked, server):
-    head = g.head(linked.worktree)
+def test_blob_serves_any_file_of_the_branch_head(linked, repo, server):
+    head = g.head(repo.worktree)
 
-    setup = server.get("/api/reviews/demo/1/blob?path=docs/setup.md")
-    guide = server.get("/api/reviews/demo/1/blob?path=docs/guide.md")
-    runner = server.get("/api/reviews/demo/1/blob?path=tools/run.py")
+    setup = server.get(f"/api/reviews/{linked}/blob?path=docs/setup.md")
+    guide = server.get(f"/api/reviews/{linked}/blob?path=docs/guide.md")
+    runner = server.get(f"/api/reviews/{linked}/blob?path=tools/run.py")
 
     assert setup.status == 200, setup.body
     assert setup.json == {"path": "docs/setup.md", "head": head, "language": "markdown", "text": SETUP}
@@ -325,7 +324,7 @@ def test_blob_serves_any_file_of_the_branch_head(linked, server):
 
 @pytest.mark.parametrize("path", ["docs/missing.md", "docs", "old.md"])
 def test_blob_of_no_file_at_the_head_is_not_found(linked, server, path):
-    resp = server.get(f"/api/reviews/demo/1/blob?path={path}")
+    resp = server.get(f"/api/reviews/{linked}/blob?path={path}")
 
     assert resp.status == 404
     assert path in resp.json["error"]
@@ -333,7 +332,7 @@ def test_blob_of_no_file_at_the_head_is_not_found(linked, server, path):
 
 @pytest.mark.parametrize("path", ["../elsewhere.md", "/etc/passwd", "docs/../old.md"])
 def test_blob_of_a_path_outside_the_repo_is_refused(linked, server, path):
-    assert server.get(f"/api/reviews/demo/1/blob?path={path}").status == 400
+    assert server.get(f"/api/reviews/{linked}/blob?path={path}").status == 400
 
 
 STATE_TEXT = """See [the feed](../projects/1-the-feed.md), [its brief](../projects/1-the-feed.md#the-brief), [the folding](12-fold-the-feed-sections.md),

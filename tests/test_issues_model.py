@@ -17,7 +17,7 @@ AGENT = common.Writer("diff-session", common.AGENT)
 PRODUCTS = sf.PRODUCTS
 CODUCK = {"name": "1-coduck", "title": "CoDuck"}
 NO_PRODUCT = "a new issue needs a product, and no project or issue it is made a part of has one"
-ORDERLESS = "keeps no order: an item is placed only among children or issues, whose order a board shows"
+ORDERLESS = "keeps no order: an item is placed only among children, issues or reviews, whose order a board shows"
 
 
 def refusal(call) -> tuple[str, str]:
@@ -194,7 +194,7 @@ def test_a_place_needs_an_ordered_list_and_names_that_are_in_it(isolated):
         (lambda: issues.add_items(AGENT, "issue", "1-x", "labels", ["crash"], before="defect"), ("Malformed", f"labels {ORDERLESS}")),
         (lambda: issues.move_item(AGENT, "issue", "1-x", "labels", "defect"), ("Malformed", f"labels {ORDERLESS}")),
         (lambda: issues.move_item(AGENT, "project", "1-p", "labels", "x", before="y"), ("Malformed", f"labels {ORDERLESS}")),
-        (lambda: issues.add_items(AGENT, "issue", "1-x", "reviews", ["4-r"]), ("Malformed", "the lists of an issue are its labels, children, blocked-by and pull-requests, not reviews")),
+        (lambda: issues.add_items(AGENT, "issue", "1-x", "reviews", ["4-r"]), ("NotFound", "there is no review 4-r")),
         (lambda: issues.set_value(AGENT, "issue", "1-x", "labels", "x"), ("Malformed", "the values of an issue are its title, its state and its product, and labels is none of them")),
         (lambda: issues.set_value(AGENT, "issue", "1-x", "state", None), ("Malformed", "the state of an issue takes a value; only the origin of a product can be taken away")),
         (lambda: issues.remove_items(AGENT, "issue", "1-x", "children", ["2-b", "3-c"]), ("Refused", "3-c is not among the children of issue 1-x")),

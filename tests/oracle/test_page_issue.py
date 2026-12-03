@@ -455,7 +455,7 @@ def test_blocked_by_and_blocks(server, example_state, tab):
     expect(tab.locator(cd("loop-notice"))).to_contain_text("It is in a loop: 20 is blocked by 21, which is blocked by 20. Every issue in the loop shows as blocked until someone breaks it.")
 
 
-def test_reviews_show_as_not_here_with_no_control(server, example_state, tab):
+def test_reviews_show_as_not_here_and_can_be_removed(server, example_state, tab):
     reviews = side(tab, "reviews")
     ref = reviews.locator(cd("review-ref", name="12-render-the-profile"))
     tab.goto(server.url("/issues/13-count-the-folded-rows"))
@@ -465,14 +465,18 @@ def test_reviews_show_as_not_here_with_no_control(server, example_state, tab):
     expect(ref).to_contain_text("not here")
     expect(ref).to_have_attribute("title", "No review of this name is in this copy; it may be in another copy whose refs have not arrived. It stays in the file as written.")
     assert ref.evaluate("(el) => !el.closest('a')")
-    expect(reviews.locator("button:not([data-cd=help])")).to_have_count(0)
-    expect(reviews.locator("input, textarea, select")).to_have_count(0)
+    row = reviews.locator(cd("side-row", name="12-render-the-profile"))
+    more = row.locator(cd("row-menu"))
+    expect(more).to_have_count(1)
+    more.click()
+    menu = tab.locator(cd("ck-menu"))
+    expect(menu.locator(cd("review-remove"))).to_have_text("Remove")
 
     tab.goto(server.url(f"/issues/{LABELLED}"))
 
     expect(reviews).to_have_attribute("data-n", "0")
     expect(reviews).to_contain_text("No review is added to it.")
-    expect(reviews.locator("button:not([data-cd=help])")).to_have_count(0)
+    expect(reviews.locator(cd("add-review"))).to_have_count(1)
 
 
 def test_a_name_of_nothing_shows_not_found_and_can_be_removed(server, example_state, tab):

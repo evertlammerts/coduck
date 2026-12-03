@@ -1,6 +1,6 @@
-"""The review server: a JSON API over the review refs of every registered repo, over the products, projects and
-issues of the state repository and the comments on issues and projects, over the reviewer's pins and over the remote
-of the state repository, which it pushes to, and the page."""
+"""The review server: a JSON API over the reviews, products, projects and issues of the state repository and the
+comments on issues and projects, over the reviewer's pins and over the remote of the state repository, which it pushes
+to, and the page."""
 
 from __future__ import annotations
 
@@ -24,6 +24,7 @@ MAX_BODY = 64 * 1024 * 1024
 SEARCH_LENGTH = 200
 STATE_PAGES = ("projects", "issues", "products", "inbox", "problems")
 ONE_THING_PAGES = ("projects", "issues", "products")
+NAMED = issues.KIND_OF | {"reviews": "review"}
 IDLE_SECONDS = 30
 MOST_CHANGES = 500
 LIMITS = f"a change of many things takes changes, a list of 1 to {MOST_CHANGES} changes"
@@ -119,11 +120,11 @@ class Handler(BaseHTTPRequestHandler):
         match method, parts:
             case "GET", [""]:
                 return static(["index.html"])
-            case "GET", ["r", _, number] if number.isascii() and number.isdigit():
+            case "GET", ["reviews", name] if name:
                 return static(["index.html"])
-            case "GET", ["r", _, number, "blob", *path] if number.isascii() and number.isdigit() and path and all(path):
+            case "GET", ["reviews", name, "blob", *path] if name and path and all(path):
                 return static(["index.html"])
-            case "GET", ["r", _, number, "thread", thread, *message] if thread and len(message) <= 1 and all(n.isascii() and n.isdigit() for n in [number, *message]) and all(len(k) <= 6 for k in message):
+            case "GET", ["reviews", name, "thread", thread, *message] if name and thread and len(message) <= 1 and all(k.isascii() and k.isdigit() and len(k) <= 6 for k in message):
                 return static(["index.html"])
             case "GET", [page] if page in STATE_PAGES:
                 return static(["index.html"])
@@ -134,35 +135,34 @@ class Handler(BaseHTTPRequestHandler):
             case "GET", ["static", *rest]:
                 return static(rest)
             case "GET", ["api", "reviews"]:
-                return reply(review.listing())
+                return reply(review.listing(issues.current()))
             case "GET", ["api", "version"]:
                 return reply(review.listing_version())
-            case "GET", ["api", "reviews", repo, number]:
-                n, seen = review_number(number), seen_of(url.query)
-                return reply(review.review_view(place_of(repo, n), *seen))
-            case "GET", ["api", "reviews", repo, number, "news"]:
-                n, seen = review_number(number), seen_of(url.query)
-                return reply(review.news_view(place_of(repo, n), *seen))
-            case "GET", ["api", "reviews", repo, number, "version"]:
-                return reply(review.version_view(place_of(repo, review_number(number))))
-            case "GET", ["api", "reviews", repo, number, "runtimes"]:
-                return reply(runs.runtimes(repo, review_number(number)))
-            case "POST", ["api", "reviews", repo, number, "runs"]:
+            case "GET", ["api", "reviews", name]:
+                return reply(review.review_view(name, *seen_of(url.query), cat=issues.current()))
+            case "GET", ["api", "reviews", name, "news"]:
+                seen = seen_of(url.query)
+                return reply(review.news_view(review.place_of(name), *seen))
+            case "GET", ["api", "reviews", name, "version"]:
+                return reply(review.version_view(name))
+            case "GET", ["api", "reviews", name, "runtimes"]:
+                return reply(runs.runtimes(name))
+            case "POST", ["api", "reviews", name, "runs"]:
                 runs.RUNS.admit(self.headers.get_all(runs.KEY_HEADER))
-                return reply(runs.start(repo, review_number(number), json_object(data)))
-            case "GET", ["api", "reviews", repo, number, "runs"]:
+                return reply(runs.start(name, json_object(data)))
+            case "GET", ["api", "reviews", name, "runs"]:
                 runs.RUNS.admit(self.headers.get_all(runs.KEY_HEADER))
-                return reply(runs.listed(repo, review_number(number)))
+                return reply(runs.listed(name))
             case "GET", ["api", "runs", run]:
                 runs.RUNS.admit(self.headers.get_all(runs.KEY_HEADER))
                 return reply(runs.RUNS.get(run).view())
             case "DELETE", ["api", "runs", run]:
                 runs.RUNS.admit(self.headers.get_all(runs.KEY_HEADER))
                 return reply(runs.RUNS.get(run).stop())
-            case "GET", ["api", "reviews", repo, number, "place"]:
-                n, asked = review_number(number), place_query(url.query)
-                return reply(review.place_view(place_of(repo, n), *asked))
-            case "GET", ["api", "reviews", repo, number, ("file" | "blob") as kind]:
+            case "GET", ["api", "reviews", name, "place"]:
+                asked = place_query(url.query)
+                return reply(review.place_view(review.place_of(name), *asked))
+            case "GET", ["api", "reviews", name, ("file" | "blob") as kind]:
                 query = parse_qs(url.query, keep_blank_values=True)
                 if any(not value or "\0" in value for values in query.values() for value in values):
                     raise Failure(400, "a query value is empty or holds a NUL")
@@ -170,11 +170,11 @@ class Handler(BaseHTTPRequestHandler):
                 if len(paths) != 1:
                     raise Failure(400, "name one file with ?path=")
                 if kind == "blob":
-                    n, path = review_number(number), review.path_of(paths[0])
-                    return reply(review.blob_view(place_of(repo, n), path))
-                n, at, path = review_number(number), span_of(query), review.path_of(paths[0])
-                return reply(review.file_view(place_of(repo, n), path, at))
-            case "POST", ["api", "reviews", repo, number, "actions"]:
+                    path = review.path_of(paths[0])
+                    return reply(review.blob_view(review.place_of(name), path))
+                at, path = span_of(query), review.path_of(paths[0])
+                return reply(review.file_view(review.place_of(name), path, at))
+            case "POST", ["api", "reviews", name, "actions"]:
                 fields = json_object(data)
                 mode = fields.pop("mode", None)
                 marked = mark_of(fields)
@@ -182,72 +182,70 @@ class Handler(BaseHTTPRequestHandler):
                     raise Failure(400, "an action's mode is direct or scratch")
                 if marked and mode != "direct":
                     raise Failure(400, f"a draft carries no mark {review.NEEDS_INPUT}: a message takes it when it posts at once, in direct mode")
-                git_dir, n, action = review.find_repo(repo), review_number(number), review.action_of(fields)
-                place = review.place_of(git_dir, n)
+                action = review.action_of(fields)
+                place = review.place_of(name)
                 if mode == "scratch":
-                    return reply(review.add_draft(place, common.reviewer(place.store), action))
-                return reply(review.act(place, common.reviewer(place.store), action["kind"], action, marked))
-            case "PUT", ["api", "reviews", repo, number, "drafts", draft]:
+                    return reply(review.add_draft(place, state.reviewer(), action))
+                return reply(review.act(place, state.reviewer(), action["kind"], action, marked))
+            case "PUT", ["api", "reviews", name, "drafts", draft]:
                 action = review.action_of(json_object(data))
-                place = review.place_of(review.find_repo(repo), review_number(number))
-                return reply(review.change_draft(place, common.reviewer(place.store), draft, action))
-            case "DELETE", ["api", "reviews", repo, number, "drafts", draft]:
-                review.drop_draft(review.place_of(review.find_repo(repo), review_number(number)), draft)
+                place = review.place_of(name)
+                return reply(review.change_draft(place, state.reviewer(), draft, action))
+            case "DELETE", ["api", "reviews", name, "drafts", draft]:
+                review.drop_draft(review.place_of(name), draft)
                 return reply({})
-            case "POST", ["api", "reviews", repo, number, "post"]:
+            case "POST", ["api", "reviews", name, "post"]:
                 fields = json_object(data)
                 verdict, summary, marked = fields.pop("verdict", None), fields.pop("summary", None), mark_of(fields)
                 if fields or verdict not in review.VERDICTS:
                     raise Failure(400, "Post all takes a verdict, approve or comment, an optional summary and, with comment, an optional needsInput")
                 summary = None if summary is None else review.text_of(summary, "summary")
-                place = review.place_of(review.find_repo(repo), review_number(number))
-                return reply(review.post_all(place, common.reviewer(place.store), verdict, summary, marked))
-            case "POST", ["api", "reviews", repo, number, "done"]:
+                place = review.place_of(name)
+                return reply(review.post_all(place, state.reviewer(), verdict, summary, marked))
+            case "POST", ["api", "reviews", name, "done"]:
                 if json_object(data):
                     raise Failure(400, "done takes nothing; where the work landed goes into a note")
-                place = review.place_of(review.find_repo(repo), review_number(number))
-                return reply(review.done(place, common.reviewer(place.store)))
-            case "POST", ["api", "reviews", repo, number, "notes"]:
+                place = review.place_of(name)
+                return reply(review.done(place, state.reviewer()))
+            case "POST", ["api", "reviews", name, "notes"]:
                 text = note_of(data)
-                place = review.place_of(review.find_repo(repo), review_number(number))
-                return reply(review.add_note(place, common.reviewer(place.store), text))
-            case "PUT", ["api", "reviews", repo, number, "notes", note]:
+                place = review.place_of(name)
+                return reply(review.add_note(place, state.reviewer(), text))
+            case "PUT", ["api", "reviews", name, "notes", note]:
                 text = note_of(data)
-                place = review.place_of(review.find_repo(repo), review_number(number))
-                return reply(review.change_note(place, common.reviewer(place.store), note, text))
-            case "DELETE", ["api", "reviews", repo, number, "notes", note]:
-                place = review.place_of(review.find_repo(repo), review_number(number))
-                return reply(review.remove_note(place, common.reviewer(place.store), note))
-            case "POST", ["api", "reviews", repo, number, "specs"]:
+                place = review.place_of(name)
+                return reply(review.change_note(place, state.reviewer(), note, text))
+            case "DELETE", ["api", "reviews", name, "notes", note]:
+                place = review.place_of(name)
+                return reply(review.remove_note(place, state.reviewer(), note))
+            case "POST", ["api", "reviews", name, "specs"]:
                 fields = review.spec_of(json_object(data))
-                place = review.place_of(review.find_repo(repo), review_number(number))
-                return reply(review.add_spec(place, common.reviewer(place.store), fields))
-            case "PUT", ["api", "reviews", repo, number, "specs", spec]:
+                place = review.place_of(name)
+                return reply(review.add_spec(place, state.reviewer(), fields))
+            case "PUT", ["api", "reviews", name, "specs", spec]:
                 fields = review.spec_of(json_object(data))
-                place = review.place_of(review.find_repo(repo), review_number(number))
-                return reply(review.change_spec(place, common.reviewer(place.store), spec, fields))
-            case "DELETE", ["api", "reviews", repo, number, "specs", spec]:
-                place = review.place_of(review.find_repo(repo), review_number(number))
-                return reply(review.remove_spec(place, common.reviewer(place.store), spec))
-            case "POST", ["api", "reviews", repo, number, "base"]:
+                place = review.place_of(name)
+                return reply(review.change_spec(place, state.reviewer(), spec, fields))
+            case "DELETE", ["api", "reviews", name, "specs", spec]:
+                place = review.place_of(name)
+                return reply(review.remove_spec(place, state.reviewer(), spec))
+            case "POST", ["api", "reviews", name, "base"]:
                 fields = json_object(data)
                 if set(fields) != {"base"}:
                     raise Failure(400, "a change of base takes the base, the short or full name of a branch")
                 base = review.text_of(fields["base"], "base")
                 if not base or "\0" in base:
                     raise Failure(400, "the base is the short or full name of a branch")
-                place = review.place_of(review.find_repo(repo), review_number(number))
-                return reply(review.change_base(place, common.reviewer(place.store), base))
-            case "POST", ["api", "reviews", repo, number, "project"]:
-                fields = json_object(data)
-                if set(fields) != {"project"}:
-                    raise Failure(400, "a change of project takes the project, a name or null")
-                project = None if fields["project"] is None else review.project_name(fields["project"])
-                place = review.place_of(review.find_repo(repo), review_number(number))
-                return reply(review.change_project(place, common.reviewer(place.store), project))
-            case "DELETE", ["api", "repos", repo]:
-                review.unregister(repo)
-                return reply({})
+                place = review.place_of(name)
+                return reply(review.change_base(place, state.reviewer(), base))
+            case "PUT", ["api", "reviews", name, "product"]:
+                product = product_of(json_object(data))
+                place = review.place_of(name)
+                return reply(review.change_product(place, state.reviewer(), product, issues.current()))
+            case "POST", ["api", "reviews", name, "labels"]:
+                add, remove = labels_of(json_object(data))
+                place = review.place_of(name)
+                return reply(review.change_labels(place, state.reviewer(), add, remove))
             case "GET", ["api", "state", "version"]:
                 return reply({"version": state.version()})
             case "GET", ["api", "state", "watch"]:
@@ -274,8 +272,8 @@ class Handler(BaseHTTPRequestHandler):
             case "GET", ["api", "search"]:
                 query = search_query(url.query)
                 return reply(issues.search(issues.current(), query))
-            case "GET", ["api", "names", folder, text] if folder in issues.KIND_OF:
-                return reply(named(issues.KIND_OF[folder], text))
+            case "GET", ["api", "names", folder, text] if folder in NAMED:
+                return reply(named(NAMED[folder], text))
             case "GET", ["api", "loops"]:
                 cat = issues.current()
                 return reply({"version": cat.version} | issues.loops(cat))
@@ -313,15 +311,20 @@ class Handler(BaseHTTPRequestHandler):
         raise Failure(404, f"nothing at {method} {url.path}")
 
 
-def review_number(text: str) -> int:
-    if not text.isascii() or not text.isdigit():
-        raise Failure(404, f"not a review number: {text}")
-    return int(text)
+def product_of(fields: dict) -> str:
+    """Rule 118: the product a change of a review's product takes, its value, the name of a product in full, which
+    the change refuses where it names none."""
+    if set(fields) != {"value"} or not isinstance(fields["value"], str):
+        raise Failure(400, "a change of the product of a review takes its value, the name of a product in full")
+    return fields["value"]
 
 
-def place_of(repo: str, number: int) -> review.Place:
-    """Review number of the repo registered under the name repo."""
-    return review.place_of(review.find_repo(repo), number)
+def labels_of(fields: dict) -> tuple[list[str], list[str]]:
+    """Rule 119: the labels a change of a review's labels adds and those it takes out, add and remove, each a list of
+    labels, one of them at least."""
+    if not fields or set(fields) - {"add", "remove"} or not all(texts(value) for value in fields.values()):
+        raise Failure(400, "a change of the labels of a review takes add, remove or both, each a list of labels")
+    return fields.get("add", []), fields.get("remove", [])
 
 
 def span_of(query: dict[str, list[str]]) -> review.Span | None:
@@ -622,13 +625,14 @@ def told(failure: Exception) -> dict[str, object]:
 
 
 def named(kind: str, given: str) -> dict:
-    """Rule 95: the name a short form names, as the command finds it; where it names nothing, the refusal holds the
-    one name it may have meant by the rule of a reference's hint, when there is one."""
+    """Rules 95 and 116: the name a short form names, of a product, a project, an issue or a review, as the command
+    finds it; where it names nothing, the refusal holds the one name it may have meant by the rule of a reference's
+    hint, when there is one."""
     cat = issues.current()
     try:
         return {"name": issues.lookup(cat, kind, given)}
     except common.NotFound as missing:
-        hint = issues.hinted(cat.things[kind], given)
+        hint = issues.hinted(issues.names_of(cat, kind), given)
         raise Failure(404, str(missing), {} if hint is None else {"hint": hint}) from None
 
 

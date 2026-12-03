@@ -129,7 +129,7 @@ def test_the_words_for_a_change_the_route_does_not_know(server, isolated):
         ({"kind": "issue", "name": "1-a", "add": ["crash"]}, f"issue 1-a: {UNKNOWN}"),
         ({"kind": "issue", "name": "1-a", "set": "owner", "value": "someone"}, "issue 1-a: set names a value of an issue: its title, state, product or text"),
         ({"kind": "product", "name": "1-coduck", "set": ["origin"], "value": "x"}, "product 1-coduck: set names a value of a product: its title, origin or text"),
-        ({"kind": "project", "name": "1-p", "field": "children", "add": ["1-a"]}, "project 1-p: field names a list of a project: its issues or labels"),
+        ({"kind": "project", "name": "1-p", "field": "children", "add": ["1-a"]}, "project 1-p: field names a list of a project: its issues, labels or reviews"),
         ({"kind": "issue", "name": "1-a", "field": "labels", "add": "crash"}, "issue 1-a: a change of the labels of an issue takes add or remove, a list of items"),
         ({"kind": "issue", "name": "1-a", "set": "title", "value": "Mine", "over": None}, "issue 1-a: over is the title the change was made over, as text"),
     ]
@@ -145,8 +145,9 @@ def test_a_batch_the_web_user_cannot_write_is_refused_as_a_single_write_is(start
     before = sf.main(path)
     user = tmp_path / "user.gitconfig"
     user.write_text(f"[coduck]\n\twebuser = {REVIEWER}\n\tcliuser = {AGENT}\n")
-    g.git(path, "config", "coduck.cliuser", REVIEWER.lower())
     server = start_server({"GIT_CONFIG_COUNT": None, "GIT_CONFIG_GLOBAL": str(user)})
+    # The server refuses to start with these names, so the state repository takes them once it runs.
+    g.git(path, "config", "coduck.cliuser", REVIEWER.lower())
 
     batched = [server.changes([sf.set_change("issue", "1-a", "state", state)]) for state in ("todo", "done")]
     alone = [server.put("/api/issues/1-a/state", {"value": state}) for state in ("todo", "done")]

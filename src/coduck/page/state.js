@@ -1,6 +1,6 @@
 import { CoDuck as R } from "./core.js";
 
-export { esc, MINUS, NAV_OFFSET, HEAD_ROOM, PANE_OFFSET, BADGE_ROOM, HOVER_BAND, POLL_MS, CONVERSATION, STATUS, STATE, STATUSES, S, F, I, LOGO, plural, baseName, dirName, short, shortRef, baseRef, reviewUrl, threadUrl, apiUrl, blobUrl, fileIndex, fileOf, isMd, cssEsc, docOf, newKey, fmtDate, lineWords, locLabel, excerpt, getJson, send, readSeen, markSeen, seenQuery, toast, toastToo, isReviewer, mine, avatar, agentTag, throughTag, FINISHED_TAKES, finished, modeNow, threadById, draftById, draftsOn, openThreads, firstEvent, messagesOf, textOf, composersOf, andList, toggle };
+export { esc, MINUS, NAV_OFFSET, HEAD_ROOM, PANE_OFFSET, BADGE_ROOM, HOVER_BAND, POLL_MS, CONVERSATION, STATUS, STATE, STATUSES, S, I, LOGO, plural, baseName, dirName, short, shortRef, baseRef, reviewUrl, threadUrl, apiUrl, blobUrl, fileIndex, fileOf, isMd, cssEsc, docOf, isWhole, newKey, wholeKey, fmtDate, lineWords, locLabel, excerpt, getJson, send, readSeen, markSeen, seenQuery, toast, toastToo, isReviewer, mine, avatar, agentTag, throughTag, FINISHED_TAKES, finished, modeNow, threadById, draftById, draftsOn, openThreads, firstEvent, messagesOf, textOf, composersOf, andList, toggle };
 
 const esc = R.escapeHtml;
 const MINUS = "−";
@@ -29,8 +29,7 @@ function storedMode() {
 
 const S = {
   listing: null,
-  repo: null,
-  number: null,
+  name: null,
   rv: null,
   files: [],
   blob: null,
@@ -71,17 +70,11 @@ const S = {
   seenBefore: null,
   visitShas: new Set(),
   pushed: [],
-  projectText: "",
-  projectError: null,
-  projectSending: false,
   hides: 0,
   shown: false,
   failed: false,
   listNotice: null,
-  actionNotice: null,
-  drawn: null,
-  menuChoices: null,
-  removal: null,
+  things: { issues: new Map(), projects: new Map(), products: new Map() },
   address: null,
   target: null,
   mark: null,
@@ -90,7 +83,6 @@ const S = {
   diagram: null,
   runChoices: new Map(),
 };
-const F = { q: "", repo: "", project: "", done: "14" };
 
 function svg(body, size) {
   const s = size || 16;
@@ -143,17 +135,20 @@ function shortRef(ref) {
 }
 const isRemote = (ref) => ref.startsWith("refs/remotes/");
 const baseRef = (ref) => `<code class="ref" data-cd="base" data-remote="${isRemote(ref)}" title="${esc(shortRef(ref))}${isRemote(ref) ? ": a remote tracking branch, as the last fetch left it" : ""}">${esc(shortRef(ref))}</code>`;
-const reviewUrl = (repo, n) => `/r/${encodeURIComponent(repo)}/${n}`;
-const threadUrl = (id, k) => `${reviewUrl(S.repo, S.number)}/thread/${encodeURIComponent(id)}${k == null ? "" : `/${k}`}`;
-const apiUrl = (repo, n) => `/api/reviews/${encodeURIComponent(repo)}/${n}`;
-const blobUrl = (path, review) => `${review ? reviewUrl(review.repo, review.number) : reviewUrl(S.repo, S.number)}/blob/${path.split("/").map(encodeURIComponent).join("/")}`;
+const reviewUrl = (name) => `/reviews/${encodeURIComponent(name)}`;
+const threadUrl = (id, k) => `${reviewUrl(S.name)}/thread/${encodeURIComponent(id)}${k == null ? "" : `/${k}`}`;
+const apiUrl = (name) => `/api/reviews/${encodeURIComponent(name)}`;
+const blobUrl = (path, review) => `${reviewUrl(review ? review.name : S.name)}/blob/${path.split("/").map(encodeURIComponent).join("/")}`;
 const fileIndex = (path) => S.files.findIndex((f) => f.path === path);
 const fileOf = (path) => S.files.find((f) => f.path === path);
 const isMd = (f) => f.language === "markdown" && f.newText != null;
 const cssEsc = (s) => (window.CSS && CSS.escape ? CSS.escape(s) : s);
 // A thread on the description has no path, so null names the description wherever a file path would go.
 const docOf = (anchor) => (anchor && "path" in anchor ? anchor.path : null);
+// Rule 122: a thread on a file as a whole names its path and side, and no lines.
+const isWhole = (anchor) => !!anchor && "path" in anchor && anchor.startLine == null;
 const newKey = (place) => `new:${place == null ? "" : place}`;
+const wholeKey = (path) => `whole:${path}`;
 // One formatter, made once: formatting with options is the dearest part of drawing a row of a list.
 const DATE_TIME = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 function fmtDate(iso) {
@@ -199,7 +194,7 @@ function send(method, path, body) {
     options.headers["Content-Type"] = "application/json";
     options.body = JSON.stringify(body);
   }
-  return getJson(`${apiUrl(S.repo, S.number)}${path}`, options);
+  return getJson(`${apiUrl(S.name)}${path}`, options);
 }
 
 const seenKey = (id) => `coduck.seen.${id}`;
@@ -263,7 +258,7 @@ const agentTag = () => "";
 const throughTag = (m) => (m.through ? `<span class="through" data-cd="through">through ${esc(m.through)}</span>` : "");
 
 // What a finished review still takes, each at once and never as a draft.
-const FINISHED_TAKES = "messages, notes and a change of project";
+const FINISHED_TAKES = "messages, notes and changes of its product and labels";
 const finished = () => S.rv.review.state !== "open";
 const modeNow = () => (finished() ? "direct" : S.mode);
 const threadById = (id) => S.rv.threads.find((t) => t.id === id);

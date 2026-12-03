@@ -1,9 +1,10 @@
-"""The state repository, rules 90, 92, 93 and 97: one bare git repository, state.git in the state folder, whose
-branch main holds every product, project and issue as a Markdown file. Where it is, making it at the first write,
-the repositories and formats it refuses, reading the commit main points at, writing one commit on main by compare
-and swap, of one change or of many, the names writes go under, and the history of each file. The subjects of the
-commits CoDuck writes name their action; a commit made by hand may say anything. What the files say is no business
-of this module."""
+"""The state repository, rules 90, 92, 93, 97 and 114: one bare git repository, state.git in the state folder, whose
+branch main holds every product, project and issue as a Markdown file, and whose refs under refs/coduck/reviews/ are
+the reviews. Where it is, making it at the first write, the repositories and formats it refuses, reading the commit
+main points at with the record at the tip of each review ref, writing one commit on main by compare and swap, of one
+change or of many, the names writes go under, and the history of each file. The subjects of the commits CoDuck writes
+name their action; a commit made by hand may say anything. What the files and the records say is no business of
+this module."""
 
 from __future__ import annotations
 
@@ -18,8 +19,9 @@ from pathlib import Path
 from coduck import common, git
 
 FORMAT = 1
-FOLDER = "state.git"
 MAIN = "refs/heads/main"
+# Every review is a ref under this prefix, named by the rest of the ref, rule 114.
+REVIEWS = "refs/coduck/reviews/"
 KINDS = ("products", "projects", "issues")
 # The commit that makes the repository writes for neither side, under a name of its own, as a migration does.
 MAKER = common.Writer("coduck", None)
@@ -59,10 +61,11 @@ class Entry:
 class Snapshot:
     """What main holds at one commit: every entry of its tree at every depth but its folders, by path, the bytes of
     every plain file at the top and directly in the three folders, and the path of every folder at every depth, an
-    empty one too. Before the first write there is no commit and nothing is held. What a reader derives from a
-    snapshot is kept with it, in derived. A snapshot that a change of many things made of an earlier one holds the
-    same entries with other bytes in the files written, and names what was derived from the earlier one and those
-    files, so that a reader derives again only what they change."""
+    empty one too; and, read with it, the tip of every review ref, by the rest of its name after REVIEWS, with the
+    bytes of the record at each tip that holds one. Before the first write there is no commit and nothing is held.
+    What a reader derives from a snapshot is kept with it, in derived. A snapshot that a change of many things made of
+    an earlier one holds the same entries and reviews with other bytes in the files written, and names what was
+    derived from the earlier one and those files, so that a reader derives again only what they change."""
 
     commit: str | None
     entries: dict[str, Entry]
@@ -71,6 +74,8 @@ class Snapshot:
     derived: dict[str, object] = field(default_factory=dict, compare=False, repr=False)
     earlier: dict[str, object] | None = field(default=None, compare=False, repr=False)
     written: frozenset[str] = field(default=frozenset(), compare=False)
+    reviews: dict[str, str] = field(default_factory=dict)
+    records: dict[str, bytes] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -97,16 +102,19 @@ class Stamp:
 
 
 def path() -> Path:
-    return common.state_dir() / FOLDER
+    return common.state_repository()
 
 
 def repository() -> Path | None:
     """The state repository, or None when nothing is at its path; refused, rule 90, when what is there is no git
-    repository or one with a worktree."""
+    repository or one with a worktree, and in git's own words when git cannot read it."""
     where = path()
     if not os.path.lexists(where):
         return None
-    bare = git.is_bare(where)
+    try:
+        bare = git.is_bare(where)
+    except git.GitError as error:
+        raise Unreadable(f"git cannot read the state repository {where}: {error}") from None
     if bare:
         return where
     if bare is False or git.is_repository(where / ".git"):
@@ -157,9 +165,9 @@ def readable(where: Path, entry: Entry | None) -> None:
 
 
 def read() -> Snapshot:
-    """Rule 93: what main holds, read from the commit it points at and never from a worktree. A repository that does
-    not exist reads as an empty one and is not made; one CoDuck cannot read as a whole is refused before any file of
-    it is read."""
+    """Rules 93 and 114: what main holds, read from the commit it points at and never from a worktree, and the review
+    refs with the record at each tip, review.json, in one batch. A repository that does not exist reads as an empty
+    one and is not made; one CoDuck cannot read as a whole is refused before any file of it is read."""
     where = repository()
     if where is None:
         return Snapshot(None, {}, {})
@@ -168,7 +176,16 @@ def read() -> Snapshot:
     entries = {name: Entry(*item) for name, item in listing.items() if item[1] != "tree"}
     readable(where, entries.get("format"))
     held = {name: entry.sha for name, entry in entries.items() if entry.mode in git.PLAIN_MODES and at_top_or_in_a_kind(name)}
-    return Snapshot(commit, entries, contents(where, held), frozenset(name for name, item in listing.items() if item[1] == "tree"))
+    reviews = reviews_of(where)
+    found = git.read_blobs(where, [f"{tip}:review.json" for tip in reviews.values()])
+    records = {name: data for name, data in zip(reviews, found, strict=True) if data is not None}
+    folders = frozenset(name for name, item in listing.items() if item[1] == "tree")
+    return Snapshot(commit, entries, contents(where, held), folders, reviews=reviews, records=records)
+
+
+def reviews_of(where: Path) -> dict[str, str]:
+    """Rule 114: the tip of every ref under REVIEWS, by the rest of its name, whether or not that rest is a name."""
+    return {ref.removeprefix(REVIEWS): tip for ref, tip in git.refs(where, REVIEWS).items()}
 
 
 def at_top_or_in_a_kind(name: str) -> bool:
@@ -213,12 +230,10 @@ def make() -> Path:
 
 
 def names() -> common.Names:
-    """Rule 92: the screen names of git's configuration in the state repository, from its system, global and own
-    layers. Before the repository exists git reads them outside every repo, since it reads the configuration of no
-    repo through a git directory that does not exist, so a command run in a clone of something else takes none of
-    that clone's names."""
+    """Rule 92: the screen names of the settings, which common.settings reads in the state repository alone; refused,
+    as a read is, while what is at its path is no state repository CoDuck can read."""
     repository()
-    return common.screen_names(git_dir=path())
+    return common.screen_names()
 
 
 def writer(given: str | None) -> common.Writer:
@@ -231,7 +246,7 @@ def reviewer() -> common.Writer:
     """Rule 92: the server, writing under coduck.webuser or else user.name, on the reviewer's side; refused, making
     nothing, when neither is set."""
     repository()
-    return common.reviewer(path())
+    return common.reviewer()
 
 
 def subject_of(made: Made) -> str:
@@ -274,37 +289,64 @@ def write_many(by: common.Writer, changes: Sequence[Change]) -> dict:
     failure = None
     for _ in range(common.ATTEMPTS):
         current = read()
-        seen = current
-        files: dict[str, bytes] = {}
-        said: list[str] = []
-        results: list[dict] = []
-        for change in changes:
-            made = change(seen)
-            new = [] if made is None or len(changes) == 1 else [name for name in made.files if name not in current.entries]
-            if new:
-                raise ValueError(f"a change of many things changes files that main holds, and {', '.join(new)} is none of them: a new thing is made by a write of its own")
-            written = frozenset() if made is None else frozenset(name for name, data in made.files.items() if seen.files.get(name) != data)
-            if made is not None and written:
-                said.append(subject_of(made))
-                files |= made.files
-                seen = Snapshot(current.commit, current.entries, current.files | files, current.folders, earlier=seen.derived, written=written)
-            results.append(({} if made is None else made.result) | {"wrote": bool(written)})
-        if all(current.files.get(name) == data for name, data in files.items()):
-            return {"version": current.commit, "results": results}
+        done = applied(current, changes)
+        if not done.changed:
+            return {"version": current.commit, "results": done.results}
         if current.commit is None:
             make()
             continue
-        where = path()
-        rest = len(said) - NAMED
-        subject = "; ".join(said[:NAMED]) + (f"; and {rest} more" if rest > 0 else "")
-        commit = git.commit_tree(where, written_tree(where, current.commit, files), [current.commit], message(subject, by), by.name)
+        commit = committed(current, done, by)
         try:
-            git.update_ref(where, MAIN, commit, current.commit)
-            return {"version": commit, "results": results}
+            git.update_ref(path(), MAIN, commit, current.commit)
+            return {"version": commit, "results": done.results}
         except git.GitError as error:
             failure = error
         common.pause()
     raise common.Refused(f"could not add a commit to main of the state repository {path()}: {failure}")
+
+
+@dataclass(frozen=True)
+class Applied:
+    """What changes made of one snapshot of main, as write_many makes them: the files they write, the subject of their
+    commit, the result of each change with whether it wrote, and whether the files hold anything main does not."""
+
+    files: dict[str, bytes]
+    subject: str
+    results: list[dict]
+    changed: bool
+
+
+def applied(current: Snapshot, changes: Sequence[Change]) -> Applied:
+    """Rules 92 and 97: what the changes make of the snapshot, each in its order of the snapshot with the files the
+    changes before it wrote, as write_many describes; a change of many things that writes a file main does not hold
+    is refused as a fault of its caller."""
+    seen = current
+    files: dict[str, bytes] = {}
+    said: list[str] = []
+    results: list[dict] = []
+    for change in changes:
+        made = change(seen)
+        new = [] if made is None or len(changes) == 1 else [name for name in made.files if name not in current.entries]
+        if new:
+            raise ValueError(f"a change of many things changes files that main holds, and {', '.join(new)} is none of them: a new thing is made by a write of its own")
+        written = frozenset() if made is None else frozenset(name for name, data in made.files.items() if seen.files.get(name) != data)
+        if made is not None and written:
+            said.append(subject_of(made))
+            files |= made.files
+            seen = Snapshot(current.commit, current.entries, current.files | files, current.folders, earlier=seen.derived, written=written, reviews=current.reviews, records=current.records)
+        results.append(({} if made is None else made.result) | {"wrote": bool(written)})
+    rest = len(said) - NAMED
+    subject = "; ".join(said[:NAMED]) + (f"; and {rest} more" if rest > 0 else "")
+    return Applied(files, subject, results, any(current.files.get(name) != data for name, data in files.items()))
+
+
+def committed(current: Snapshot, done: Applied, by: common.Writer) -> str:
+    """Rule 92: the commit of what the changes made of the snapshot, by the writer, whose parent is the commit the
+    snapshot was read from, which must be one; it sets no ref."""
+    if current.commit is None:
+        raise ValueError("a commit on main is made on the commit main points at, and there is none yet")
+    where = path()
+    return git.commit_tree(where, written_tree(where, current.commit, done.files), [current.commit], message(done.subject, by), by.name)
 
 
 def history(snapshot: Snapshot) -> dict[str, tuple[Stamp, Stamp]]:

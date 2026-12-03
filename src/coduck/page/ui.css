@@ -1198,3 +1198,20 @@ textarea.ck-input {
 :where([data-cd="text"], [data-cd="brief"]) .ck-texted-cap {
   border-radius: 0;
 }
+
+/* A review's state where a row or a picker shows it; the first line of a review draws it larger. */
+.ck-rstate {
+  display: inline-flex;
+  flex: none;
+}
+
+.ck-rstate .state {
+  padding: 0 8px;
+  font-size: 11.5px;
+  line-height: 19px;
+}
+
+.ck-rstate .state .ic {
+  width: 11px;
+  height: 11px;
+}

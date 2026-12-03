@@ -1,8 +1,8 @@
-"""A review kept apart from its code, rule 111: every read and write of the review's ref, commits, trees and blobs goes
-to its store, and every read of its branch, base and code to its clone. Here the store is a bare repository that holds
-the review's ref alone, and the clone holds the branch and no ref and no object of the review, so that a call sent to
-the wrong one fails, where it works by luck while the two are one directory. Each test checks both: what the store
-holds after, and that the clone gained no object and no ref, but for what pull writes into it."""
+"""A review kept apart from its code, rules 111 and 114: every read and write of the review's ref, commits, trees and
+blobs goes to its store, the state repository, and every read of its branch, base and code to its clone. The state
+repository holds no object of the code, and the clone holds the branch and no ref and no object of the review, so that
+a call sent to the wrong one fails. Each test checks both: what the store holds after, and that the clone gained no
+object and no ref, but for what pull writes into it."""
 
 from __future__ import annotations
 
@@ -31,8 +31,26 @@ ISSUE = "1-keep-reviews-apart-from-their-code"
 ISSUE_FILE = sf.issue("Keep reviews apart from their code", state="todo", text="One line.\nAnother line.")
 
 
+@pytest.fixture
+def apart(repo: g.Repo, coduck, note, isolated) -> Apart:
+    """The review of the repo's branch as the command opens it: its ref in the state repository, which holds no object
+    of the code, and its branch in the clone, which holds no ref and no object of the review."""
+    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    found = Apart(repo, sf.state_path(isolated).resolve(), repo.git_dir.resolve(), g.review_ref(name))
+    assert not g.has_object(found.store, g.head(repo.worktree))
+    assert not g.has_object(found.clone, g.commit_of(found.store, found.ref))
+    assert g.refs(found.clone, "refs/coduck/") == {}
+    return found
+
+
+def name_of(apart: Apart) -> str:
+    return apart.ref.removeprefix(g.STORED)
+
+
 def place_of(apart: Apart) -> Any:
-    return review.Place(store=apart.store, ref=apart.ref, shown=f"review 1 of {apart.repo.name}", clone=apart.clone)
+    place = review.place_of(name_of(apart))
+    assert (place.store.resolve(), place.ref, place.shown, place.clone) == (apart.store, apart.ref, f"review {name_of(apart)}", apart.clone)
+    return place
 
 
 def writers() -> tuple[Any, Any]:
@@ -96,12 +114,12 @@ def test_the_view_reads_the_review_from_the_store_and_the_code_from_the_clone(ap
     start = g.merge_base(root, "main", head)
     clone, store = held(root), held(apart.store)
 
-    view = review.review_view(place)
+    view = review.review_view(name_of(apart))
     shown = review.state_view(place, review.load(place))
     doc = review.file_view(place, "doc.md")
     calc = review.blob_view(place, "calc.py")
 
-    assert (view["id"], view["version"], view["head"], view["mergeBase"], view["status"]) == (opening, opening, head, start, "needs-input")
+    assert (view["opening"], view["version"], view["head"], view["mergeBase"], view["status"]) == (opening, opening, head, start, "needs-input")
     assert (view["review"]["title"], view["description"]) == (g.TITLE, g.DESCRIPTION)
     assert [(c["sha"], c["subject"]) for c in view["commits"]] == [(head, "Edit the guide, the calculator and the notes")]
     assert [f["path"] for f in view["files"]] == CHANGED
@@ -110,7 +128,7 @@ def test_the_view_reads_the_review_from_the_store_and_the_code_from_the_clone(ap
     assert doc["hunks"] != []
     assert review.file_view(place, "doc.md", review.Span(start, head)) == doc
     assert (calc["head"], calc["text"]) == (head, g.CALC_ON_BRANCH)
-    assert review.version_view(place) == {"id": opening, "version": opening, "head": head, "mergeBase": start, "drafts": review.drafts_digest([])}
+    assert review.version_view(name_of(apart)) == {"opening": opening, "version": opening, "head": head, "mergeBase": start, "drafts": review.drafts_digest([])}
     assert (review.head_of(place), review.tip_of(place).commit) == (opening, opening)
     assert_untouched(root, clone)
     assert_untouched(apart.store, store)
@@ -146,7 +164,7 @@ def test_a_thread_on_lines_and_one_on_the_description_follow_their_texts(apart):
     clone = held(root)
     wrote(apart, "describe", lambda: review.act(place, agent, "describe", review.action_of({"kind": "describe", "text": DESCRIBED})))
     version = g.commit_of(apart.store, apart.ref)
-    view = review.review_view(place)
+    view = review.review_view(name_of(apart))
 
     assert {t["id"]: t["position"] for t in view["threads"]} == {file_thread: lines(TROUBLESHOOTING + 2), old_thread: lines(removed), text_thread: lines(FOURTH_ITEM + 2)}
     assert [t["id"] for t in view["threads"] if t["outdated"]] == []
@@ -213,8 +231,6 @@ def test_each_action_writes_only_into_the_store(apart):
 
     made, files = wrote(apart, "base", lambda: review.change_base(place, agent, "release"))
     assert made["base"] == json.loads(files["review.json"])["base"] == "refs/heads/release"
-    _, files = wrote(apart, "project", lambda: review.change_project(place, agent, "review-apart"))
-    assert json.loads(files["review.json"])["project"] == "review-apart"
     wrote(apart, "post", lambda: review.post_all(place, eva, "approve", None))
     _, files = wrote(apart, "ready", lambda: review.ready(place, agent))
     assert events(files, "conversation")[-1]["type"] == "ready"
@@ -243,7 +259,7 @@ def test_post_all_writes_the_drafts_into_the_store(apart, isolated):
     drafts = json.loads((isolated.drafts_dir / f"{opening}.json").read_text())
     assert [d["kind"] for d in drafts] == ["thread", "edit", "describe"]
     assert (drafts[0]["kept"], drafts[1]["kept"]) == ({"lines": ["## Troubleshooting"]}, {"mode": "100644", "base": g.NOTES_ON_BRANCH})
-    shown = review.review_view(place)["drafts"]
+    shown = review.review_view(name_of(apart))["drafts"]
     assert (shown[0]["position"], shown[1]["current"]) == (lines(TROUBLESHOOTING), True)
     assert_untouched(apart.store, store)
 
@@ -330,7 +346,7 @@ def test_done_records_the_span_from_the_clone(apart, branch):
 
     record = json.loads(files["review.json"])
     assert (record["state"], record["doneBase"], record["doneHead"]) == ("done", start, head)
-    view = review.review_view(place)
+    view = review.review_view(name_of(apart))
     assert (view["head"], view["mergeBase"], view["status"]) == (head, start, None)
     assert [f["path"] for f in view["files"]] == CHANGED
     assert_untouched(root, clone)
@@ -375,12 +391,11 @@ def test_the_listing_entry_and_its_version(apart):
     moved = g.commit_files(worktree, {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\n"}, "Add a fifth note", when=later)
     clone, store = held(root), held(apart.store)
 
-    (entry,) = review.repo_reviews(apart.store, apart.clone)
+    (entry,) = review.listing()["reviews"]
 
-    assert {key: entry[key] for key in ("repo", "number", "id", "version", "head", "branch", "base", "state", "status")} == {
-        "repo": apart.repo.name,
-        "number": 1,
-        "id": opening,
+    assert {key: entry[key] for key in ("name", "opening", "version", "head", "branch", "base", "state", "status")} == {
+        "name": name_of(apart),
+        "opening": opening,
         "version": looked,
         "head": moved,
         "branch": "feature",
@@ -394,27 +409,16 @@ def test_the_listing_entry_and_its_version(apart):
     assert_untouched(apart.store, store)
 
 
-def test_a_run_reads_its_limits_from_the_clone(apart, monkeypatch):
+def test_a_run_reads_its_limits_from_the_state_repository_and_never_from_the_clone(apart, monkeypatch):
     for key, (in_clone, in_store) in {"coduck.runseconds": ("7", "9"), "coduck.runmemory": ("64M", "128M")}.items():
         g.git(apart.repo.root, "config", key, in_clone)
         g.git(apart.store, "config", key, in_store)
-    split = place_of(apart)
-    real = review.place_of
-    asked: list[tuple[Path, int]] = []
-
-    def placed(git_dir: Path, number: int):
-        asked.append((Path(git_dir), number))
-        return split if (Path(git_dir), number) == (apart.clone, 1) else real(git_dir, number)
-
-    # The command and the server name a review by its repo and number; the place they find for it is the split one.
-    monkeypatch.setattr(review, "place_of", placed)
     monkeypatch.setattr(runs, "scopes", lambda: False)
     clone = held(apart.repo.root)
 
-    found = runs.listed(apart.repo.name, 1)
+    found = runs.listed(name_of(apart))
 
-    assert (apart.clone, 1) in asked
-    assert found["limits"] == {"seconds": 7, "memory": "64M", "scope": False}
+    assert found["limits"] == {"seconds": 9, "memory": "128M", "scope": False}
     assert found["runs"] == []
     assert_untouched(apart.repo.root, clone)
 
@@ -486,7 +490,7 @@ def test_an_edit_whose_base_cannot_be_written_into_the_clone_stays_pending_and_t
     monkeypatch.setattr(review, "pull", pull)
     monkeypatch.chdir(worktree)
 
-    status = cli.pull(place, 1, agent)
+    status = cli.pull(place, agent)
 
     told = capsys.readouterr()
     assert [(o["id"], o["outcome"], o.get("state"), o.get("reason")) for o in pulled[0]] == [(first, "taken", "taken", None), (second, "failed", "pending", refusal), (third, "taken", "taken", None)]
@@ -502,9 +506,6 @@ def test_the_server_writes_under_the_web_user_of_the_store_and_the_page_shows_th
     monkeypatch.delenv("GIT_CONFIG_COUNT")
     g.git(apart.store, "config", "coduck.webuser", "Store Eva")
     g.git(apart.repo.root, "config", "coduck.webuser", "Clone Eva")
-    split = place_of(apart)
-    real = review.place_of
-    monkeypatch.setattr(review, "place_of", lambda git_dir, number: split if (Path(git_dir), number) == (apart.clone, 1) else real(git_dir, number))
     before = g.commit_of(apart.store, apart.ref)
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), serving.Handler)
     httpd.daemon_threads = True
@@ -512,8 +513,8 @@ def test_the_server_writes_under_the_web_user_of_the_store_and_the_page_shows_th
     client = Server(tmp_path / "in-process")
     client.port = httpd.server_port
     try:
-        client.act_ok(apart.repo.name, 1, "direct", "reply", thread="conversation", body="Read the guide again.")
-        shown = client.review(apart.repo.name)
+        client.act_ok(name_of(apart), "direct", "reply", thread="conversation", body="Read the guide again.")
+        shown = client.review(name_of(apart))
     finally:
         httpd.shutdown()
         httpd.server_close()

@@ -7,6 +7,7 @@ import pytest
 from playwright.sync_api import expect, sync_playwright
 
 import gitfixtures as g
+import statefixtures as sf
 
 expect.set_options(timeout=10_000)
 
@@ -77,11 +78,17 @@ INSIDE = """([el, pane]) => {
 
 
 @pytest.fixture
-def page(repo, coduck, note):
+def name(repo, coduck, note):
+    """The name of the review of the demo branch with the long guide changed on it, opened before the browser
+    starts."""
     g.commit_on_main(repo, {"guide.md": GUIDE}, "Add a long guide")
     g.merge_into_branch(repo.worktree, "main")
     g.commit_files(repo.worktree, {"guide.md": GUIDE_ON_BRANCH}, "Say paragraph 20 better")
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    return coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+
+
+@pytest.fixture
+def page(name):
     with sync_playwright() as p:
         browser = p.chromium.launch()
         try:
@@ -94,8 +101,8 @@ def page(repo, coduck, note):
             browser.close()
 
 
-def open_split(page, server, repo, mode: str = "scratch", path: str = "guide.md"):
-    page.goto(server.url(f"/r/{repo.name}/1"))
+def open_split(page, server, name, mode: str = "scratch", path: str = "guide.md"):
+    page.goto(server.url(f"/reviews/{name}"))
     page.locator(f"[data-cd=mode] [data-mode={mode}]").click()
     page.locator("[data-cd=tab][data-tab=files]").click()
     section = page.locator(f'[data-cd=file][data-path="{path}"]')
@@ -118,13 +125,13 @@ def wait_for(page, check, timeout: float = 10) -> None:
     raise AssertionError(f"not true within {timeout} seconds")
 
 
-def test_the_split_shows_the_whole_source_with_threads_and_edits_beside_the_marked_rendering(repo, server, page):
+def test_the_split_shows_the_whole_source_with_threads_and_edits_beside_the_marked_rendering(repo, server, name, page):
     head = g.head(repo.worktree)
     line = g.line_number(GUIDE_ON_BRANCH, "Paragraph 20 now")
-    tid = server.new_thread(repo.name, 1, path="guide.md", side="new", lines=(line, line + 1), commit=head, body="Better indeed?")
-    server.act_ok(repo.name, 1, "direct", "edit", path="guide.md", commit=head, text=GUIDE_ON_BRANCH + "\nA closing line.\n")
+    tid = server.new_thread(name, path="guide.md", side="new", lines=(line, line + 1), commit=head, body="Better indeed?")
+    server.act_ok(name, "direct", "edit", path="guide.md", commit=head, text=GUIDE_ON_BRANCH + "\nA closing line.\n")
 
-    section, source, rendered = open_split(page, server, repo)
+    section, source, rendered = open_split(page, server, name)
 
     expect(source.locator("tr[data-new]")).to_have_count(len(GUIDE_ON_BRANCH.splitlines()))
     expect(source.locator(f'[data-cd=thread][data-thread="{tid}"]')).to_contain_text("Better indeed?")
@@ -141,12 +148,12 @@ def test_the_split_shows_the_whole_source_with_threads_and_edits_beside_the_mark
     assert abs(split_bottom - col_bottom) <= 2
 
 
-def test_a_badge_opens_its_thread_in_the_source_beside_its_block(repo, server, page):
+def test_a_badge_opens_its_thread_in_the_source_beside_its_block(repo, server, name, page):
     head = g.head(repo.worktree)
     line = g.line_number(GUIDE_ON_BRANCH, "Paragraph 25 says")
-    tid = server.new_thread(repo.name, 1, path="guide.md", side="new", lines=(line, line + 1), commit=head, body="Settled already.")
-    server.act_ok(repo.name, 1, "direct", "resolve", thread=tid)
-    _, source, rendered = open_split(page, server, repo)
+    tid = server.new_thread(name, path="guide.md", side="new", lines=(line, line + 1), commit=head, body="Settled already.")
+    server.act_ok(name, "direct", "resolve", thread=tid)
+    _, source, rendered = open_split(page, server, name)
     thread = source.locator(f'[data-cd=thread][data-thread="{tid}"]')
     expect(thread).to_contain_class("collapsed")
     # syncScroll ignores scroll events on a pane for a moment after it scrolled that pane itself, as it does on mounting.
@@ -164,13 +171,13 @@ def test_a_badge_opens_its_thread_in_the_source_beside_its_block(repo, server, p
     wait_aligned(page, source, rendered)
 
 
-def test_a_badge_opens_an_outdated_thread_beside_the_first_row_of_its_place(repo, server, page):
+def test_a_badge_opens_an_outdated_thread_beside_the_first_row_of_its_place(repo, server, name, page):
     head = g.head(repo.worktree)
     line = g.line_number(GUIDE_ON_BRANCH, "Paragraph 25 says")
-    tid = server.new_thread(repo.name, 1, path="guide.md", side="new", lines=(line, line + 1), commit=head, body="Say it better.")
+    tid = server.new_thread(name, path="guide.md", side="new", lines=(line, line + 1), commit=head, body="Say it better.")
     g.commit_files(repo.worktree, {"guide.md": GUIDE_ON_BRANCH.replace("Paragraph 25 says what section 25 is about,", "Paragraph 25 now says it better,")}, "Say paragraph 25 better")
-    assert server.thread(repo.name, 1, tid)["place"] == {"startLine": line, "endLine": line + 1}
-    _, source, rendered = open_split(page, server, repo)
+    assert server.thread(name, tid)["place"] == {"startLine": line, "endLine": line + 1}
+    _, source, rendered = open_split(page, server, name)
     thread = source.locator(f'[data-cd=thread][data-thread="{tid}"]')
     page.wait_for_timeout(500)
     rendered.locator("p", has_text="Paragraph 25 now says").evaluate("(block) => { const pane = block.closest('.split-pane'); pane.scrollTop += block.getBoundingClientRect().top - pane.getBoundingClientRect().top - 100; }")
@@ -184,10 +191,10 @@ def test_a_badge_opens_an_outdated_thread_beside_the_first_row_of_its_place(repo
     assert abs(source.evaluate(ROW_TOP, "Paragraph 25 now says it better,") - 40) <= 2
 
 
-def test_the_plus_on_a_rendered_block_comments_on_its_source_lines(repo, server, page):
+def test_the_plus_on_a_rendered_block_comments_on_its_source_lines(repo, server, name, page, isolated):
     head = g.head(repo.worktree)
     line = g.line_number(GUIDE_ON_BRANCH, "Paragraph 3 says")
-    _, source, rendered = open_split(page, server, repo, "direct")
+    _, source, rendered = open_split(page, server, name, "direct")
 
     rendered.locator("p", has_text="Paragraph 3 says").hover()
     rendered.locator(".hovertool [data-act=block-comment]").click()
@@ -196,16 +203,17 @@ def test_the_plus_on_a_rendered_block_comments_on_its_source_lines(repo, server,
     expect(composer).to_contain_text(f"Lines {line} to {line + 1}")
     composer.locator("textarea").fill("Two lines for one thought.")
     composer.locator("[data-cd=composer-submit]").click()
-    wait_for(page, lambda: "threads/" in "".join(g.read_review(repo.root, 1).files))
-    review = g.read_review(repo.root, 1)
+    store = sf.state_path(isolated)
+    wait_for(page, lambda: "threads/" in "".join(g.read_review(store, name).files))
+    review = g.read_review(store, name)
     tid = review.thread_with("Two lines for one thought.")
     anchor = review.threads[tid][0]["anchor"]
     assert (anchor["path"], anchor["side"], anchor["startLine"], anchor["endLine"], anchor["commit"]) == ("guide.md", "new", line, line + 1, head)
     expect(source.locator(f'[data-cd=thread][data-thread="{tid}"]')).to_have_count(1)
 
 
-def test_a_refresh_keeps_the_source_text_at_the_top_of_the_split_and_the_rendering_beside_it(repo, server, page):
-    _, source, rendered = open_split(page, server, repo)
+def test_a_refresh_keeps_the_source_text_at_the_top_of_the_split_and_the_rendering_beside_it(repo, server, name, page):
+    _, source, rendered = open_split(page, server, name)
     source.evaluate(SCROLL_SOURCE_TO, "## Section 15")
     wait_aligned(page, source, rendered)
 
@@ -216,11 +224,11 @@ def test_a_refresh_keeps_the_source_text_at_the_top_of_the_split_and_the_renderi
     wait_aligned(page, source, rendered)
 
 
-def test_thread_keys_step_into_the_threads_of_a_split(repo, server, page):
+def test_thread_keys_step_into_the_threads_of_a_split(repo, server, name, page):
     head = g.head(repo.worktree)
-    first = server.new_thread(repo.name, 1, path="guide.md", side="new", lines=(g.line_number(GUIDE_ON_BRANCH, "## Section 10"),) * 2, commit=head, body="First.")
-    second = server.new_thread(repo.name, 1, path="guide.md", side="new", lines=(g.line_number(GUIDE_ON_BRANCH, "## Section 26"),) * 2, commit=head, body="Second.")
-    _, source, rendered = open_split(page, server, repo)
+    first = server.new_thread(name, path="guide.md", side="new", lines=(g.line_number(GUIDE_ON_BRANCH, "## Section 10"),) * 2, commit=head, body="First.")
+    second = server.new_thread(name, path="guide.md", side="new", lines=(g.line_number(GUIDE_ON_BRANCH, "## Section 26"),) * 2, commit=head, body="Second.")
+    _, source, rendered = open_split(page, server, name)
 
     def inside(tid: str) -> bool:
         return page.evaluate(INSIDE, [source.locator(f'[data-cd=thread][data-thread="{tid}"]').element_handle(), source.element_handle()])
@@ -238,8 +246,8 @@ def test_thread_keys_step_into_the_threads_of_a_split(repo, server, page):
     wait_aligned(page, source, rendered)
 
 
-def test_a_split_realigns_when_its_width_changes(repo, server, page):
-    _, source, rendered = open_split(page, server, repo)
+def test_a_split_realigns_when_its_width_changes(repo, server, name, page):
+    _, source, rendered = open_split(page, server, name)
     source.evaluate(SCROLL_SOURCE_TO, "## Section 15")
     wait_aligned(page, source, rendered)
 
@@ -252,7 +260,7 @@ def filler(name: str, count: int) -> str:
     return "".join(f"\n## {name} {n}\n\nA paragraph of {name.lower()} {n}, which fills the file.\n" for n in range(1, count + 1))
 
 
-def test_a_refresh_keeps_an_added_source_line_at_the_top_when_it_turns_into_context(repo, server, page):
+def test_a_refresh_keeps_an_added_source_line_at_the_top_when_it_turns_into_context(repo, server, name, page):
     lines = ["# A story", "", *[f"An opening line {n}." for n in range(1, 9)], filler("Part", 12), "The middle in its old words.", filler("Rest", 12), "The end in its old words.", ""]
     g.commit_on_main(repo, {"story.md": "\n".join(lines)}, "Add a story")
     g.merge_into_branch(repo.worktree, "main")
@@ -260,7 +268,7 @@ def test_a_refresh_keeps_an_added_source_line_at_the_top_when_it_turns_into_cont
     g.commit_files(repo.worktree, {"story.md": "\n".join(shorter).replace("The middle in its old words.", "The middle in its new words.")}, "Drop the opening and reword the middle")
     reworded = g.head(repo.worktree)
     g.commit_files(repo.worktree, {"story.md": "\n".join(shorter).replace("The middle in its old words.", "The middle in its new words.").replace("old words.", "last words.")}, "Reword the end")
-    _, source, rendered = open_split(page, server, repo, path="story.md")
+    _, source, rendered = open_split(page, server, name, path="story.md")
     source.evaluate(SCROLL_SOURCE_TO, "The middle in its new words.")
     wait_aligned(page, source, rendered)
 
@@ -271,10 +279,10 @@ def test_a_refresh_keeps_an_added_source_line_at_the_top_when_it_turns_into_cont
     wait_aligned(page, source, rendered)
 
 
-def test_scrolling_the_rendering_aligns_a_list_item_by_its_own_words_above_its_nested_list(repo, server, page):
+def test_scrolling_the_rendering_aligns_a_list_item_by_its_own_words_above_its_nested_list(repo, server, name, page):
     words = "\n".join(f"  word{n}" for n in range(12))
     g.commit_files(repo.worktree, {"lists.md": f"# Lists\n{filler('Before', 15)}\n- A parent item\n{words}\n  - a nested item\n  - another nested item\n{filler('After', 15)}"}, "Add lists")
-    _, source, rendered = open_split(page, server, repo, path="lists.md")
+    _, source, rendered = open_split(page, server, name, path="lists.md")
     parent = rendered.locator("li").first
     # syncScroll ignores scroll events on a pane for a moment after it scrolled that pane itself, as it does on mounting.
     page.wait_for_timeout(500)
@@ -286,11 +294,11 @@ def test_scrolling_the_rendering_aligns_a_list_item_by_its_own_words_above_its_n
     assert abs(source.evaluate(ROW_TOP, "- A parent item") - round(parent.evaluate("(li) => li.getBoundingClientRect().top - li.closest('.split-pane').getBoundingClientRect().top"))) <= 2
 
 
-def test_the_panes_realign_when_an_image_arrives_late(repo, server, page):
+def test_the_panes_realign_when_an_image_arrives_late(repo, server, name, page):
     g.commit_files(repo.worktree, {"pictures.md": f"# Pictures\n{filler('Before', 5)}\n![a tall picture](http://pictures.test/tall.svg)\n\n## After the picture\n{filler('After', 20)}"}, "Add a picture")
     held = []
     page.route("http://pictures.test/tall.svg", lambda route: held.append(route))
-    _, source, rendered = open_split(page, server, repo, path="pictures.md")
+    _, source, rendered = open_split(page, server, name, path="pictures.md")
     source.evaluate(SCROLL_SOURCE_TO, "## After the picture")
     wait_aligned(page, source, rendered)
     wait_for(page, lambda: held)
@@ -302,12 +310,12 @@ def test_the_panes_realign_when_an_image_arrives_late(repo, server, page):
     assert source.evaluate(FIRST_ROW) == ["## After the picture", 0]
 
 
-def test_threads_on_a_table_header_and_its_separator_share_one_badge(repo, server, page):
+def test_threads_on_a_table_header_and_its_separator_share_one_badge(repo, server, name, page):
     g.commit_files(repo.worktree, {"table.md": "| key | value |\n| - | - |\n| a | b |\n" + filler("After", 5)}, "Add a table")
     head = g.head(repo.worktree)
-    on_header = server.new_thread(repo.name, 1, path="table.md", side="new", lines=(1, 1), commit=head, body="On the header.")
-    server.new_thread(repo.name, 1, path="table.md", side="new", lines=(2, 2), commit=head, body="On the separator.")
-    _, source, rendered = open_split(page, server, repo, path="table.md")
+    on_header = server.new_thread(name, path="table.md", side="new", lines=(1, 1), commit=head, body="On the header.")
+    server.new_thread(name, path="table.md", side="new", lines=(2, 2), commit=head, body="On the separator.")
+    _, source, rendered = open_split(page, server, name, path="table.md")
 
     badge = rendered.locator("[data-cd=split-badge]")
     expect(badge).to_have_count(1)
@@ -318,17 +326,17 @@ def test_threads_on_a_table_header_and_its_separator_share_one_badge(repo, serve
     expect(thread).to_have_class(re.compile(r"\bflash\b"))
 
 
-def test_a_badge_shows_the_thread_that_comes_first_in_the_source(repo, server, page):
+def test_a_badge_shows_the_thread_that_comes_first_in_the_source(repo, server, name, page):
     head = g.head(repo.worktree)
     for n in range(1, 21):
         line = g.line_number(GUIDE_ON_BRANCH, f"Paragraph {n} says")
-        second = server.new_thread(repo.name, 1, path="guide.md", side="new", lines=(line + 1, line + 1), commit=head, body=f"On the second line of paragraph {n}.")
-        first = server.new_thread(repo.name, 1, path="guide.md", side="new", lines=(line, line), commit=head, body=f"On the first line of paragraph {n}.")
+        second = server.new_thread(name, path="guide.md", side="new", lines=(line + 1, line + 1), commit=head, body=f"On the second line of paragraph {n}.")
+        first = server.new_thread(name, path="guide.md", side="new", lines=(line, line), commit=head, body=f"On the first line of paragraph {n}.")
         if second < first:
             break
     else:
         raise AssertionError("no paragraph got its threads with ids in the order the test needs")
-    _, source, rendered = open_split(page, server, repo)
+    _, source, rendered = open_split(page, server, name)
     page.wait_for_timeout(500)
     rendered.locator("p", has_text=f"Paragraph {n} says").evaluate("(b) => { const pane = b.closest('.split-pane'); pane.scrollTop += b.getBoundingClientRect().top - pane.getBoundingClientRect().top - 100; }")
     wait_aligned(page, source, rendered, ALIGNED_FROM_RENDERED)
@@ -354,7 +362,7 @@ SCROLL_TO_NEW = """(pane, n) => {
 FENCE = "`" * 3
 
 
-def test_a_refresh_keeps_the_reading_point_when_removed_rows_of_the_same_text_go(repo, server, page):
+def test_a_refresh_keeps_the_reading_point_when_removed_rows_of_the_same_text_go(repo, server, name, page):
     lines = ["# A story", "", "Intro line.", "", FENCE, "old example", FENCE, "", filler("Part", 6), FENCE, "kept one", FENCE, filler("Mid", 6), FENCE, "kept two", FENCE, filler("More", 6), FENCE, "kept three", FENCE, filler("Rest", 12), "The end in its old words.", ""]
     text = "\n".join(lines)
     g.commit_on_main(repo, {"story.md": text}, "Add a story")
@@ -364,7 +372,7 @@ def test_a_refresh_keeps_the_reading_point_when_removed_rows_of_the_same_text_go
     final = without_example.replace("The end in its old words.", "The end in its new words.")
     g.commit_files(repo.worktree, {"story.md": final}, "Reword the end")
     closing_of_kept_two = final.split("\n").index("kept two") + 2
-    _, source, _ = open_split(page, server, repo, path="story.md")
+    _, source, _ = open_split(page, server, name, path="story.md")
     source.evaluate(SCROLL_TO_NEW, closing_of_kept_two)
     assert source.evaluate(TOP_NEW) == [closing_of_kept_two, 0]
 
@@ -374,12 +382,12 @@ def test_a_refresh_keeps_the_reading_point_when_removed_rows_of_the_same_text_go
     assert source.evaluate(TOP_NEW) == [closing_of_kept_two, 0]
 
 
-def test_rendered_text_that_grows_below_the_view_leaves_the_reader_in_place(repo, server, page):
+def test_rendered_text_that_grows_below_the_view_leaves_the_reader_in_place(repo, server, name, page):
     words = "\n".join(f"A line of words that fills some of the width, number {n}." for n in range(200))
     g.commit_files(repo.worktree, {"pictures.md": f"# Pictures\n\n{words}\n\n{filler('After', 10)}\n![a tall picture](http://pictures.test/tall.svg)\n\n## After the picture\n"}, "Add a picture")
     held = []
     page.route("http://pictures.test/tall.svg", lambda route: held.append(route))
-    _, _, rendered = open_split(page, server, repo, path="pictures.md")
+    _, _, rendered = open_split(page, server, name, path="pictures.md")
     # syncScroll ignores scroll events on a pane for a moment after it scrolled that pane itself, as it does on mounting.
     page.wait_for_timeout(500)
     rendered.locator("p").first.evaluate("(b) => { const pane = b.closest('.split-pane'); pane.scrollTop += b.getBoundingClientRect().top - pane.getBoundingClientRect().top + 600; }")
@@ -395,7 +403,7 @@ def test_rendered_text_that_grows_below_the_view_leaves_the_reader_in_place(repo
     assert abs(rendered.evaluate("(pane) => pane.scrollTop") - before) <= 2
 
 
-def test_a_refresh_keeps_the_reading_point_when_a_removed_row_reads_like_a_kept_one_without_its_mark(repo, server, page):
+def test_a_refresh_keeps_the_reading_point_when_a_removed_row_reads_like_a_kept_one_without_its_mark(repo, server, name, page):
     lines = ["# A story", "", "example", "", filler("Part", 8), "-example", "", filler("Mid", 8), "-example", "", filler("Rest", 12), "The end in its old words.", ""]
     text = "\n".join(lines)
     g.commit_on_main(repo, {"story.md": text}, "Add a story")
@@ -405,7 +413,7 @@ def test_a_refresh_keeps_the_reading_point_when_a_removed_row_reads_like_a_kept_
     final = without_example.replace("The end in its old words.", "The end in its new words.")
     g.commit_files(repo.worktree, {"story.md": final}, "Reword the end")
     first_kept = final.split("\n").index("-example") + 1
-    _, source, _ = open_split(page, server, repo, path="story.md")
+    _, source, _ = open_split(page, server, name, path="story.md")
     source.evaluate(SCROLL_TO_NEW, first_kept)
     assert source.evaluate(TOP_NEW) == [first_kept, 0]
 
@@ -415,13 +423,13 @@ def test_a_refresh_keeps_the_reading_point_when_a_removed_row_reads_like_a_kept_
     assert source.evaluate(TOP_NEW) == [first_kept, 0]
 
 
-def test_rendered_text_that_grows_below_a_reader_inside_a_list_item_above_its_nested_list_leaves_the_reader_in_place(repo, server, page):
+def test_rendered_text_that_grows_below_a_reader_inside_a_list_item_above_its_nested_list_leaves_the_reader_in_place(repo, server, name, page):
     words = "\n".join(f"  a line of the parent's own words that fills some of the width, number {n}." for n in range(120))
     listing = f"- The parent item.\n{words}\n  ![a late picture](http://pictures.test/tall.svg)\n  - the nested item\n"
     g.commit_files(repo.worktree, {"pictures.md": f"# Pictures\n\n{listing}{filler('After', 10)}"}, "Add a list with a picture")
     held = []
     page.route("http://pictures.test/tall.svg", lambda route: held.append(route))
-    _, _, rendered = open_split(page, server, repo, path="pictures.md")
+    _, _, rendered = open_split(page, server, name, path="pictures.md")
     # syncScroll ignores scroll events on a pane for a moment after it scrolled that pane itself, as it does on mounting.
     page.wait_for_timeout(500)
     rendered.locator("li").first.evaluate("(li) => { const pane = li.closest('.split-pane'); pane.scrollTop += li.getBoundingClientRect().top - pane.getBoundingClientRect().top + 600; }")
@@ -444,8 +452,8 @@ FILLS_COLUMN = """(card) => {
 }"""
 
 
-def test_the_split_fills_the_column_when_the_column_or_the_cards_head_changes_size_without_the_window(repo, server, page):
-    section, _, _ = open_split(page, server, repo)
+def test_the_split_fills_the_column_when_the_column_or_the_cards_head_changes_size_without_the_window(repo, server, name, page):
+    section, _, _ = open_split(page, server, name)
     card = section.element_handle()
     page.wait_for_function(FILLS_COLUMN, arg=card, timeout=10_000)
     before = section.locator(".split").evaluate("(el) => el.getBoundingClientRect().height")

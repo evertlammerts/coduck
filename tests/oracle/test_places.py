@@ -5,6 +5,7 @@ import json
 import pytest
 
 import gitfixtures as g
+import statefixtures as sf
 
 TROUBLESHOOTING = (21, 22)
 REMOVED = "Run the command in a worktree."
@@ -54,12 +55,12 @@ def where(thread: dict) -> tuple[bool, dict | None, dict | None]:
 @pytest.mark.parametrize("case", REPLACED)
 def test_an_outdated_thread_sits_on_the_lines_that_replaced_its_own(repo, coduck, server, note, case):
     anchored, changes, place = REPLACED[case]
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     head = g.head(repo.worktree)
-    tid = server.new_thread(repo.name, 1, path="doc.md", side="new", lines=anchored, commit=head, body="On these lines.")
+    tid = server.new_thread(name, path="doc.md", side="new", lines=anchored, commit=head, body="On these lines.")
     g.commit_files(repo.worktree, {"doc.md": rewritten(g.DOC_ON_BRANCH, ABOVE, *changes)}, "Change the guide")
 
-    thread = server.thread(repo.name, 1, tid)
+    thread = server.thread(name, tid)
 
     assert where(thread) == (True, None, lines(*place))
     assert (thread["anchor"]["startLine"], thread["anchor"]["endLine"]) == anchored
@@ -71,61 +72,61 @@ def test_an_outdated_thread_on_a_file_rewritten_whole_or_at_its_end_has_a_place(
     before, anchored, after, place = ENDS[case]
     if before != g.NOTES_ON_BRANCH:
         g.commit_files(repo.worktree, {"notes.txt": before}, "Drop the final newline of the notes")
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    tid = server.new_thread(repo.name, 1, path="notes.txt", side="new", lines=anchored, commit=g.head(repo.worktree), body="On these notes.")
+    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    tid = server.new_thread(name, path="notes.txt", side="new", lines=anchored, commit=g.head(repo.worktree), body="On these notes.")
     g.commit_files(repo.worktree, {"notes.txt": after}, "Change the notes")
 
-    assert where(server.thread(repo.name, 1, tid)) == (True, None, lines(*place))
+    assert where(server.thread(name, tid)) == (True, None, lines(*place))
 
 
 def test_an_outdated_thread_on_deleted_lines_sits_where_the_deletion_follows(repo, coduck, server, note):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     head = g.head(repo.worktree)
-    on_list = server.new_thread(repo.name, 1, path="doc.md", side="new", lines=(11, 12), commit=head, body="On the list.")
-    on_title = server.new_thread(repo.name, 1, path="doc.md", side="new", lines=(1, 1), commit=head, body="On the title.")
-    on_the_last = server.new_thread(repo.name, 1, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="On the last lines.")
+    on_list = server.new_thread(name, path="doc.md", side="new", lines=(11, 12), commit=head, body="On the list.")
+    on_title = server.new_thread(name, path="doc.md", side="new", lines=(1, 1), commit=head, body="On the title.")
+    on_the_last = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="On the last lines.")
     section = "\n## Troubleshooting\n\nWhen the command fails, it says why on its error output\nand exits with a status other than zero.\n"
     g.commit_files(repo.worktree, {"doc.md": rewritten(g.DOC_ON_BRANCH, ("# Field guide\n\n", ""), ("- one item\n- another item\n", ""), (section, ""))}, "Drop the title, the list and the last section")
 
-    in_the_middle = server.thread(repo.name, 1, on_list)
-    at_the_top = server.thread(repo.name, 1, on_title)
-    at_the_end = server.thread(repo.name, 1, on_the_last)
+    in_the_middle = server.thread(name, on_list)
+    at_the_top = server.thread(name, on_title)
+    at_the_end = server.thread(name, on_the_last)
 
     assert where(in_the_middle) == (True, None, lines(8, 8))
     assert where(at_the_top) == (True, None, lines(1, 1))
     assert where(at_the_end) == (True, None, lines(13, 13))
 
 
-def remove_the_file(repo, server, head: str) -> str:
-    tid = server.new_thread(repo.name, 1, path="notes.txt", side="new", lines=(4, 4), commit=head, body="Why delta?")
+def remove_the_file(repo, server, name: str, head: str) -> str:
+    tid = server.new_thread(name, path="notes.txt", side="new", lines=(4, 4), commit=head, body="Why delta?")
     g.commit_files(repo.worktree, {"notes.txt": None}, "Remove the notes")
     return tid
 
 
-def rename_the_file(repo, server, head: str) -> str:
-    tid = server.new_thread(repo.name, 1, path="notes.txt", side="new", lines=(4, 4), commit=head, body="Why delta?")
+def rename_the_file(repo, server, name: str, head: str) -> str:
+    tid = server.new_thread(name, path="notes.txt", side="new", lines=(4, 4), commit=head, body="Why delta?")
     g.rename_file(repo.worktree, "notes.txt", "list.txt", "Rename the notes")
     return tid
 
 
-def empty_the_file(repo, server, head: str) -> str:
-    tid = server.new_thread(repo.name, 1, path="notes.txt", side="new", lines=(4, 4), commit=head, body="Why delta?")
+def empty_the_file(repo, server, name: str, head: str) -> str:
+    tid = server.new_thread(name, path="notes.txt", side="new", lines=(4, 4), commit=head, body="Why delta?")
     g.commit_files(repo.worktree, {"notes.txt": ""}, "Empty the notes")
     return tid
 
 
-def replace_a_link_with_a_file(repo, server, head: str) -> str:
+def replace_a_link_with_a_file(repo, server, name: str, head: str) -> str:
     (repo.worktree / "link").symlink_to("notes.txt")
     g.git(repo.worktree, "add", "link")
     head = g.commit_staged(repo.worktree, "Link the notes")
-    tid = server.new_thread(repo.name, 1, path="link", side="new", lines=(1, 1), commit=head, body="Why a link?")
+    tid = server.new_thread(name, path="link", side="new", lines=(1, 1), commit=head, body="Why a link?")
     (repo.worktree / "link").unlink()
     g.commit_files(repo.worktree, {"link": "one\ntwo\n"}, "Make the link a file")
     return tid
 
 
-def replace_the_file_with_a_link(repo, server, head: str) -> str:
-    tid = server.new_thread(repo.name, 1, path="notes.txt", side="new", lines=(4, 4), commit=head, body="Why delta?")
+def replace_the_file_with_a_link(repo, server, name: str, head: str) -> str:
+    tid = server.new_thread(name, path="notes.txt", side="new", lines=(4, 4), commit=head, body="Why delta?")
     (repo.worktree / "notes.txt").unlink()
     (repo.worktree / "notes.txt").symlink_to("doc.md")
     g.git(repo.worktree, "add", "notes.txt")
@@ -133,77 +134,78 @@ def replace_the_file_with_a_link(repo, server, head: str) -> str:
     return tid
 
 
-def prune_the_commit(repo, server, head: str) -> str:
-    tid = server.new_thread(repo.name, 1, path="notes.txt", side="new", lines=(4, 4), commit=head, body="Why delta?")
+def prune_the_commit(repo, server, name: str, head: str) -> str:
+    tid = server.new_thread(name, path="notes.txt", side="new", lines=(4, 4), commit=head, body="Why delta?")
     g.replace_last_commit(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH.replace("delta", "Delta")}, "Edit the guide, the calculator and the notes")
     g.prune_unreachable(repo.root)
     assert not g.has_object(repo.root, head)
     return tid
 
 
-def bring_the_old_line_back(repo, server, head: str) -> str:
+def bring_the_old_line_back(repo, server, name: str, head: str) -> str:
     removed = g.line_number(g.DOC, REMOVED)
-    tid = server.new_thread(repo.name, 1, path="doc.md", side="old", lines=(removed, removed), commit=g.merge_base(repo.root, "main", "feature"), body="Why drop this?")
+    tid = server.new_thread(name, path="doc.md", side="old", lines=(removed, removed), commit=g.merge_base(repo.root, "main", "feature"), body="Why drop this?")
     g.commit_files(repo.worktree, {"doc.md": g.DOC_ON_BRANCH.replace("in its own worktree.", "in a worktree.")}, "Bring the old sentence back")
     return tid
 
 
 @pytest.mark.parametrize("outdate", [remove_the_file, rename_the_file, empty_the_file, replace_a_link_with_a_file, replace_the_file_with_a_link, prune_the_commit, bring_the_old_line_back])
 def test_an_outdated_thread_without_a_file_or_a_commit_has_no_place(repo, coduck, server, note, outdate):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    tid = outdate(repo, server, g.head(repo.worktree))
+    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    tid = outdate(repo, server, name, g.head(repo.worktree))
 
-    assert where(server.thread(repo.name, 1, tid)) == (True, None, None)
+    assert where(server.thread(name, tid)) == (True, None, None)
 
 
-def test_a_place_is_no_position(repo, coduck, server, note):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_a_place_is_no_position(repo, coduck, server, isolated, note):
+    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    store = sf.state_path(isolated)
     head = g.head(repo.worktree)
-    suggested = server.new_thread(repo.name, 1, path="calc.py", side="new", lines=(2, 2), commit=head, body=SUGGESTION)
-    current = server.new_thread(repo.name, 1, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status.")
+    suggested = server.new_thread(name, path="calc.py", side="new", lines=(2, 2), commit=head, body=SUGGESTION)
+    current = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status.")
     removed = g.line_number(g.DOC, REMOVED)
-    current_old = server.new_thread(repo.name, 1, path="doc.md", side="old", lines=(removed, removed), commit=g.merge_base(repo.root, "main", "feature"), body="Why drop this?")
-    server.act_ok(repo.name, 1, "direct", "reply", thread="conversation", body="Nearly there.")
+    current_old = server.new_thread(name, path="doc.md", side="old", lines=(removed, removed), commit=g.merge_base(repo.root, "main", "feature"), body="Why drop this?")
+    server.act_ok(name, "direct", "reply", thread="conversation", body="Nearly there.")
     g.commit_files(
         repo.worktree,
         {"calc.py": g.CALC_ON_BRANCH.replace("return a + b", "return a + b + 0"), "doc.md": rewritten(g.DOC_ON_BRANCH, ABOVE)},
         "Add a zero and a version line",
     )
-    ref_before = g.rev_parse(repo.root, "refs/coduck/1")
+    ref_before = g.rev_parse(store, g.review_ref(name))
 
-    applied = {mode: server.act(repo.name, 1, mode, "apply", thread=suggested, message=0) for mode in ("direct", "scratch")}
-    threads = {t["id"]: t for t in server.review(repo.name, 1)["threads"]}
+    applied = {mode: server.act(name, mode, "apply", thread=suggested, message=0) for mode in ("direct", "scratch")}
+    threads = {t["id"]: t for t in server.review(name)["threads"]}
 
     assert where(threads[suggested]) == (True, None, lines(2, 2))
     assert {mode: (r.status, "is outdated" in r.json["error"]) for mode, r in applied.items()} == {"direct": (400, True), "scratch": (400, True)}
-    assert g.rev_parse(repo.root, "refs/coduck/1") == ref_before
-    assert server.drafts(repo.name, 1) == []
+    assert g.rev_parse(store, g.review_ref(name)) == ref_before
+    assert server.drafts(name) == []
     assert where(threads[current]) == (False, lines(23, 24), lines(23, 24))
     assert where(threads[current_old]) == (False, lines(removed, removed), lines(removed, removed))
     assert (threads["conversation"]["position"], threads["conversation"]["place"]) == (None, None)
 
 
-def test_an_outdated_description_thread_has_a_place(repo, coduck, server, note):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    written_on = g.commit_of(repo.root, "refs/coduck/1")
+def test_an_outdated_description_thread_has_a_place(repo, coduck, server, isolated, note):
+    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    written_on = g.commit_of(sf.state_path(isolated), g.review_ref(name))
     line = g.line_number(g.DESCRIPTION, "The notes gain a fourth item.")
-    tid = server.new_thread(repo.name, 1, path=None, side="new", lines=(line, line), commit=written_on, body="Say which item.")
+    tid = server.new_thread(name, path=None, side="new", lines=(line, line), commit=written_on, body="Say which item.")
     changed = rewritten(g.DESCRIPTION, (f"# {g.TITLE}\n", f"# {g.TITLE}\n\nA first paragraph.\n"), ("a fourth item.", "a fifth item."))
     coduck.ok(repo.worktree, "describe", note(changed))
 
-    thread = server.thread(repo.name, 1, tid)
+    thread = server.thread(name, tid)
 
     assert where(thread) == (True, None, lines(line + 2, line + 2))
     assert changed.splitlines()[line + 1] == "The notes gain a fifth item."
 
 
 def test_show_names_the_place_of_an_outdated_thread(repo, coduck, server, note):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     head = g.head(repo.worktree)
     threads = {
-        "current": server.new_thread(repo.name, 1, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status."),
-        "placed": server.new_thread(repo.name, 1, path="doc.md", side="new", lines=(16, 16), commit=head, body="Which worktree?"),
-        "unplaced": server.new_thread(repo.name, 1, path="notes.txt", side="new", lines=(4, 4), commit=head, body="Why delta?"),
+        "current": server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status."),
+        "placed": server.new_thread(name, path="doc.md", side="new", lines=(16, 16), commit=head, body="Which worktree?"),
+        "unplaced": server.new_thread(name, path="notes.txt", side="new", lines=(4, 4), commit=head, body="Why delta?"),
     }
     g.commit_files(
         repo.worktree,

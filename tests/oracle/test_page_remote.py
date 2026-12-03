@@ -32,7 +32,10 @@ FIXED = {
     "issues/6-an-issue-of-a-product-that-is-gone.md": None,
     "issues/12-fold-the-feed-sections.md": sf.issue("Fold the sections of the feed", state="todo", labels=["page"], children=["13-count-the-folded-rows"]),
 }
-EVERY_PAGE = ["/", "/r/demo/1", "/projects", "/projects/1-the-feed", "/issues", "/issues/14-keep-the-pins-in-a-file", "/inbox", "/products", "/products/1-coduck", "/problems"]
+
+
+def every_page(name: str) -> list[str]:
+    return ["/", f"/reviews/{name}", "/projects", "/projects/1-the-feed", "/issues", "/issues/14-keep-the-pins-in-a-file", "/inbox", "/products", "/products/1-coduck", "/problems"]
 
 
 def notice(page):
@@ -130,9 +133,9 @@ def test_the_notice_without_a_remote_closes_for_the_session(server, isolated, ta
 
 def test_the_notice_shows_on_every_page_under_the_app_bar(repo, coduck, note, server, example_state, tab, tmp_path):
     coduck.ok(tmp_path, "remote", "-d")
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
 
-    for address in EVERY_PAGE:
+    for address in every_page(name):
         tab.goto(server.url(address))
 
         expect(notice(tab)).to_have_count(1)
@@ -146,9 +149,9 @@ def test_the_notice_shows_on_every_page_under_the_app_bar(repo, coduck, note, se
 
 def test_the_notice_takes_no_room_while_there_is_a_remote(repo, coduck, note, server, isolated, tab):
     sf.seed(isolated, rf.FILES)
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    name = coduck.opened(coduck(repo.worktree, "open", "-p", "1-coduck", note(g.DESCRIPTION)))
 
-    for address in ("/", "/r/demo/1", "/issues", "/projects/1-a-remote-for-the-state"):
+    for address in ("/", f"/reviews/{name}", "/issues", "/projects/1-a-remote-for-the-state"):
         tab.goto(server.url(address))
         expect(pf.app_bar(tab).locator(cd("app-tab")).first).to_be_visible()
         tab.wait_for_timeout(2_000)

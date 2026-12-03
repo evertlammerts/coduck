@@ -1,5 +1,6 @@
-"""What every module of CoDuck shares: the refusals, the screen names and the writer with its side, the state folder,
-times, the version of the package, the tries of a compare and swap, and the trailers of a commit's message."""
+"""What every module of CoDuck shares: the refusals, the state folder and the state repository's path in it, the
+settings, read there alone, the screen names and the writer with its side, times, the version of the package, the
+tries of a compare and swap, and the trailers of a commit's message."""
 
 from __future__ import annotations
 
@@ -45,9 +46,8 @@ class Malformed(Refused):
 
 @dataclass(frozen=True)
 class Names:
-    """The screen names of git's configuration where it is read: the web user, whom the server writes as, or None
-    when neither coduck.webuser nor user.name is set, and the command user, whom a command writes as when -n gives
-    no name."""
+    """The screen names of the settings: the web user, whom the server writes as, or None when neither
+    coduck.webuser nor user.name is set, and the command user, whom a command writes as when -n gives no name."""
 
     web: str | None
     cli: str
@@ -83,12 +83,25 @@ def caller_name(names: Names, given: str | None) -> str:
     return given
 
 
-def screen_names(*, cwd: Path | None = None, git_dir: Path | None = None) -> Names:
-    """The two screen names as git's configuration gives them in cwd or in the named git directory, without the
-    layer of a single worktree, so that a command and the server read the same names for a repo. Refused when they
-    are equal in any case, so that no command writes as the web user and wait never takes the web user's words for
-    the command user's own."""
-    found = git.settings([WEBUSER, CLIUSER, "user.name"], cwd=cwd, git_dir=git_dir)
+def state_repository() -> Path:
+    """Where the state repository is, in the state folder, whether or not anything is there yet."""
+    return state_dir() / "state.git"
+
+
+def settings(keys: list[str]) -> dict[str, str]:
+    """The one place CoDuck reads its settings, coduck.webuser, coduck.cliuser, coduck.runseconds and
+    coduck.runmemory, and git's user.name: the git configuration of the state repository, with git's own layers, its
+    own configuration, then the user's global one and the system's. The configuration of a clone, or of the folder a
+    command runs in, is never read. Before the state repository exists git reads through its path, a git directory
+    that names nothing yet, the global and system layers alone, so a read makes nothing."""
+    return git.settings(keys, git_dir=state_repository())
+
+
+def screen_names() -> Names:
+    """The two screen names as the settings give them, so that every command and the server read the same names.
+    Refused when they are equal in any case, so that no command writes as the web user and wait never takes the web
+    user's words for the command user's own."""
+    found = settings([WEBUSER, CLIUSER, "user.name"])
     web_setting = WEBUSER if WEBUSER in found else "user.name"
     web = found.get(web_setting)
     names = Names(None if web is None else screen_name(web_setting, web), screen_name(CLIUSER, found.get(CLIUSER, DEFAULT_CLIUSER)))
@@ -97,25 +110,24 @@ def screen_names(*, cwd: Path | None = None, git_dir: Path | None = None) -> Nam
     return names
 
 
-def webuser(git_dir: Path) -> str:
-    """The name the server writes to the repo as, read from the repo's own configuration."""
-    name = screen_names(git_dir=git_dir).web
+def webuser() -> str:
+    """The name the server writes as and the page shows for the reviewer, as the settings give it."""
+    name = screen_names().web
     if name is None:
-        raise Refused(f"git has neither {WEBUSER} nor user.name set for {git_dir}")
+        raise Refused(f"git has neither {WEBUSER} nor user.name set for {state_repository()}")
     return name
 
 
-def reviewer(git_dir: Path) -> Writer:
-    """The server, writing to the repo as its web user, on the reviewer's side."""
-    return Writer(webuser(git_dir), REVIEWER)
+def reviewer() -> Writer:
+    """The server, writing as the web user, on the reviewer's side."""
+    return Writer(webuser(), REVIEWER)
 
 
-def for_reviewer(names: Names, caller: str, repo: str = "the review's repo") -> Writer:
+def for_reviewer(names: Names, caller: str) -> Writer:
     """A command that posts a message for the reviewer, rule 59: it writes as the web user on the reviewer's side,
-    through caller, the name it runs under. Refused, as the server is, where git names no web user for the repo the
-    names were read in, which the refusal calls repo."""
+    through caller, the name it runs under. Refused, as the server is, where the settings name no web user."""
     if names.web is None:
-        raise Refused(f"-w posts the message as the reviewer, under the name that {WEBUSER} or else user.name gives, and git sets neither for {repo}")
+        raise Refused(f"-w posts the message as the reviewer, under the name that {WEBUSER} or else user.name gives, and git sets neither for the state repository")
     return Writer(names.web, REVIEWER, caller)
 
 

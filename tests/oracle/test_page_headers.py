@@ -23,8 +23,8 @@ GUIDE_TEXT = f"{F}\nowner: coduck\n{F}\n\n# Guide\n\nText of the guide.\n\n- [x]
 NO_HEADER = "[data-cd=header], [data-cd=header-problem]"
 
 
-def files_of(page, server, repo) -> None:
-    page.goto(server.url(f"/r/{repo.name}/1"))
+def files_of(page, server, name: str) -> None:
+    page.goto(server.url(f"/reviews/{name}"))
     page.locator(cd("tab", tab="files")).click()
 
 
@@ -35,8 +35,8 @@ def rendered(page, path: str):
 
 
 def test_page_reads_headers_as_the_command_does(repo, coduck, note, server, tab):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    tab.goto(server.url(f"/r/{repo.name}/1"))
+    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    tab.goto(server.url(f"/reviews/{name}"))
     tab.wait_for_function("() => window.CoDuck")
 
     read = tab.evaluate(READ, [text for _, text, _ in cases.HEADERS])
@@ -46,8 +46,8 @@ def test_page_reads_headers_as_the_command_does(repo, coduck, note, server, tab)
 
 def test_page_renders_a_header_as_a_table(repo, coduck, note, server, tab):
     g.commit_files(repo.worktree, {GUIDE: GUIDE_TEXT}, "Add the guide")
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    files_of(tab, server, repo)
+    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    files_of(tab, server, name)
 
     shown = rendered(tab, GUIDE)
     header = shown.locator(cd("header"))
@@ -64,8 +64,8 @@ def test_page_renders_a_header_as_a_table(repo, coduck, note, server, tab):
 
 def test_page_renders_checkboxes(repo, coduck, note, server, tab):
     g.commit_files(repo.worktree, {GUIDE: GUIDE_TEXT}, "Add the guide")
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    files_of(tab, server, repo)
+    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    files_of(tab, server, name)
 
     shown = rendered(tab, GUIDE)
     boxes = shown.locator(cd("checkbox"))
@@ -82,9 +82,9 @@ def test_page_renders_a_header_only_where_a_file_has_one(repo, coduck, note, ser
     (repo.worktree / "plan" / "windows.md").write_bytes(GUIDE_TEXT.replace("\n", "\r\n").encode())
     g.git(repo.worktree, "add", "plan/windows.md")
     g.commit_staged(repo.worktree, "Add a file with Windows line endings")
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    server.new_thread(repo.name, 1, path="doc.md", side="new", lines=(1, 1), commit=g.head(repo.worktree), body=f"{F}\nstate: todo\n{F}\n\nA comment that looks like a header.")
-    files_of(tab, server, repo)
+    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    server.new_thread(name, path="doc.md", side="new", lines=(1, 1), commit=g.head(repo.worktree), body=f"{F}\nstate: todo\n{F}\n\nA comment that looks like a header.")
+    files_of(tab, server, name)
 
     expect(rendered(tab, "ruled.md").locator("hr")).to_have_count(2)
     expect(rendered(tab, "ruled.md").locator(NO_HEADER)).to_have_count(0)

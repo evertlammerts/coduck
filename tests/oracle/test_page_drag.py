@@ -17,8 +17,13 @@ LONG = "".join(f"Line {n} of a long list.\n" for n in range(1, 201))
 
 
 @pytest.fixture
-def page(repo, coduck, note):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def review(repo, coduck, note) -> str:
+    """The name of the review of the demo repo's branch, which the page of every test shows."""
+    return coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+
+
+@pytest.fixture
+def page(review):
     with sync_playwright() as p:
         browser = p.chromium.launch()
         try:
@@ -31,8 +36,8 @@ def page(repo, coduck, note):
             browser.close()
 
 
-def open_files(page, server, repo) -> None:
-    page.goto(server.url(f"/r/{repo.name}/1"))
+def open_files(page, server, review: str) -> None:
+    page.goto(server.url(f"/reviews/{review}"))
     page.locator("[data-cd=tab][data-tab=files]").click()
 
 
@@ -111,10 +116,10 @@ KEPT = "(el) => el.cdKept === true"
 
 @pytest.mark.parametrize("direction", ["down", "up"])
 @pytest.mark.parametrize("layout", LAYOUTS)
-def test_a_drag_over_line_numbers_takes_the_lines(repo, server, page, layout, direction):
+def test_a_drag_over_line_numbers_takes_the_lines(repo, server, page, review, layout, direction):
     head = g.head(repo.worktree)
     first, last = LAYOUTS[layout]
-    open_files(page, server, repo)
+    open_files(page, server, review)
     doc = card(page, "doc.md")
     if layout == "side by side":
         doc.locator("[data-cd=layout][data-layout=sbs]").click()
@@ -151,8 +156,8 @@ def test_a_drag_over_line_numbers_takes_the_lines(repo, server, page, layout, di
         assert marked(scope) == []
 
 
-def test_a_click_and_a_shift_click_take_lines_as_before(repo, server, page):
-    open_files(page, server, repo)
+def test_a_click_and_a_shift_click_take_lines_as_before(repo, server, page, review):
+    open_files(page, server, review)
     doc = card(page, "doc.md")
 
     number(doc, "new", 19).click()
@@ -174,10 +179,10 @@ def test_a_click_and_a_shift_click_take_lines_as_before(repo, server, page):
     assert marked(doc) == [21]
 
 
-def test_a_drag_stays_on_its_side_and_starts_only_on_a_number(repo, server, page):
+def test_a_drag_stays_on_its_side_and_starts_only_on_a_number(repo, server, page, review):
     merge_base = g.merge_base(repo.root, "main", "feature")
     g.commit_files(repo.worktree, {"doc.md": g.DOC_ON_BRANCH.replace("- one item\n- another item\n", "")}, "Drop the list")
-    open_files(page, server, repo)
+    open_files(page, server, review)
     doc = card(page, "doc.md")
     doc.locator("[data-cd=layout][data-layout=sbs]").click()
     at = {line: g.line_number(g.DOC_ON_BRANCH.replace("- one item\n- another item\n", ""), text) for line, text in (("last", "The last paragraph ends the guide."), ("heading", "## Troubleshooting"))}
@@ -224,10 +229,10 @@ def test_a_drag_stays_on_its_side_and_starts_only_on_a_number(repo, server, page
 
 
 @pytest.mark.parametrize("where", ["diff", "split"])
-def test_a_drag_near_the_edge_scrolls_and_escape_gives_it_up(repo, server, page, where):
+def test_a_drag_near_the_edge_scrolls_and_escape_gives_it_up(repo, server, page, review, where):
     path = "long.txt" if where == "diff" else "long.md"
     g.commit_files(repo.worktree, {path: LONG}, "Add a long list")
-    open_files(page, server, repo)
+    open_files(page, server, review)
     long = card(page, path)
     page.locator("#col").evaluate("(col, el) => { col.scrollTop += el.getBoundingClientRect().top - col.getBoundingClientRect().top - 20; }", long.element_handle())
     if where == "split":
@@ -274,8 +279,8 @@ def test_a_drag_near_the_edge_scrolls_and_escape_gives_it_up(repo, server, page,
     expect(composer).to_contain_text(f"Lines 2 to {taken[-1]} at")
 
 
-def test_a_drag_moves_an_open_comment_and_keeps_its_text(repo, server, page):
-    open_files(page, server, repo)
+def test_a_drag_moves_an_open_comment_and_keeps_its_text(repo, server, page, review):
+    open_files(page, server, review)
     doc = card(page, "doc.md")
     number(doc, "new", 13).click()
     doc.locator("[data-cd=composer] textarea").fill("Moved, not lost.")
@@ -291,9 +296,9 @@ def test_a_drag_moves_an_open_comment_and_keeps_its_text(repo, server, page):
     assert marked(doc) == [19, 20, 21, 22]
 
 
-def test_a_finished_review_starts_no_drag(repo, server, page):
-    server.done(repo.name, 1).expect_ok()
-    open_files(page, server, repo)
+def test_a_finished_review_starts_no_drag(repo, server, page, review):
+    server.done(review).expect_ok()
+    open_files(page, server, review)
     doc = card(page, "doc.md")
     expect(number(doc, "new", 19)).to_be_visible()
 
@@ -305,10 +310,10 @@ def test_a_finished_review_starts_no_drag(repo, server, page):
     assert marked(doc) == []
 
 
-def watch_reads(page, repo) -> list[str]:
+def watch_reads(page, review: str) -> list[str]:
     """The parts of a read of the review whose answers arrived, in order: the review and each file."""
     seen: list[str] = []
-    base = f"/api/reviews/{repo.name}/1"
+    base = f"/api/reviews/{review}"
     parts = {base: "review", f"{base}/file": "file"}
     page.on("response", lambda response: seen.append(parts[urlsplit(response.url).path]) if urlsplit(response.url).path in parts else None)
     return seen
@@ -319,13 +324,13 @@ def wait_for_a_read(page, seen: list[str], since: int, files: int = 3) -> None:
     page.wait_for_timeout(300)
 
 
-def test_a_poll_during_a_drag_waits_for_its_release(repo, server, page):
-    open_files(page, server, repo)
+def test_a_poll_during_a_drag_waits_for_its_release(repo, server, page, review):
+    open_files(page, server, review)
     doc = card(page, "doc.md")
-    seen = watch_reads(page, repo)
+    seen = watch_reads(page, review)
     slow: list = []
     released: list = []
-    page.route(lambda url: urlsplit(url).path.endswith("/1/file"), lambda route: route.continue_() if released else slow.append(route))
+    page.route(lambda url: urlsplit(url).path.endswith(f"/{review}/file"), lambda route: route.continue_() if released else slow.append(route))
 
     press(page, number(doc, "new", 19))
     move(page, number(doc, "new", 20))
@@ -351,10 +356,10 @@ def test_a_poll_during_a_drag_waits_for_its_release(repo, server, page):
 
 
 @pytest.mark.parametrize("layout", ["unified", "side by side", "full file", "split"])
-def test_a_drag_near_the_top_scrolls_up_in_every_layout(repo, server, page, layout):
+def test_a_drag_near_the_top_scrolls_up_in_every_layout(repo, server, page, review, layout):
     path = "long.md" if layout == "split" else "long.txt"
     g.commit_files(repo.worktree, {path: LONG}, "Add a long list")
-    open_files(page, server, repo)
+    open_files(page, server, review)
     long = card(page, path)
     if layout == "side by side":
         long.locator("[data-cd=layout][data-layout=sbs]").click()
@@ -383,11 +388,11 @@ def test_a_drag_near_the_top_scrolls_up_in_every_layout(repo, server, page, layo
     assert found is not None and int(found.group(1)) < shown - 15
 
 
-def test_a_second_press_during_a_drag_ends_it_and_leaves_nothing_waiting(repo, server, page):
-    open_files(page, server, repo)
+def test_a_second_press_during_a_drag_ends_it_and_leaves_nothing_waiting(repo, server, page, review):
+    open_files(page, server, review)
     page.locator("[data-cd=mode] [data-mode=direct]").click()
     doc = card(page, "doc.md")
-    seen = watch_reads(page, repo)
+    seen = watch_reads(page, review)
     press(page, number(doc, "new", 19))
     move(page, number(doc, "new", 20))
     expect_marked(page, doc, [19, 20])
@@ -407,10 +412,10 @@ def test_a_second_press_during_a_drag_ends_it_and_leaves_nothing_waiting(repo, s
     expect(doc.locator("[data-cd=thread]")).to_contain_text("Posted after the second press.")
 
 
-def test_a_click_released_while_a_read_waits_on_it_opens_its_comment(repo, server, page):
-    open_files(page, server, repo)
+def test_a_click_released_while_a_read_waits_on_it_opens_its_comment(repo, server, page, review):
+    open_files(page, server, review)
     doc = card(page, "doc.md")
-    seen = watch_reads(page, repo)
+    seen = watch_reads(page, review)
     press(page, number(doc, "new", 19))
     since = len(seen)
     g.commit_files(repo.worktree, {"doc.md": "A new first line.\n" + g.DOC_ON_BRANCH}, "Add a first line")
@@ -425,8 +430,8 @@ def test_a_click_released_while_a_read_waits_on_it_opens_its_comment(repo, serve
     expect(composer.locator("textarea")).to_be_focused()
 
 
-def test_a_drag_given_up_by_a_blur_opens_nothing(repo, server, page):
-    open_files(page, server, repo)
+def test_a_drag_given_up_by_a_blur_opens_nothing(repo, server, page, review):
+    open_files(page, server, review)
     doc = card(page, "doc.md")
     press(page, number(doc, "new", 19))
     move(page, number(doc, "new", 21))

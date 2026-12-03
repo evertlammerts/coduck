@@ -27,8 +27,8 @@ SPEC = {"name": "pandas on 3.12", "python": "3.12", "requirements": ["duckdb==2.
 PYTHON = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
 
 
-def runtimes(server, repo, number: int = 1) -> dict:
-    found = server.get(f"/api/reviews/{repo.name}/{number}/runtimes")
+def runtimes(server, name: str) -> dict:
+    found = server.get(f"/api/reviews/{name}/runtimes")
     assert found.status == 200, found.body
     return found.json
 
@@ -52,16 +52,16 @@ def test_installed_programs_and_the_branch_build_are_found(repo, coduck, start_s
     (build / "reldebug" / "duckdb").write_text("not a program\n")
     standin_duckdb(build / "release" / "tools" / "duckdb")
     venv = make_venv(repo.worktree / ".venv", duckdb="1.5.6")
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     loose = g.branch_worktree(repo, "loose", {"loose.txt": "loose\n"}, "Add loose")
-    coduck.ok(loose, "open", note("# Add loose\n"))
+    loose_name = coduck.opened(coduck(loose, "open", note("# Add loose\n")))
     g.remove_worktree(repo, loose)
     uv = standin_uv(tmp_path / "uv-bin", pythons=("3.13.1", "3.12.8", "3.13.1"))
     server = start_server(run_environment(tmp_path, path=(uv,)))
-    sid = server.post(f"/api/reviews/{repo.name}/1/specs", SPEC).expect_ok().json["spec"]
+    sid = server.post(f"/api/reviews/{name}/specs", SPEC).expect_ok().json["spec"]
 
-    found = runtimes(server, repo)
-    elsewhere = runtimes(server, repo, 2)
+    found = runtimes(server, name)
+    elsewhere = runtimes(server, loose_name)
 
     releases = found["sql"].pop("releases")
     assert releases[0] == "1.5.0" and "2.0.1" in releases
@@ -91,19 +91,19 @@ def test_without_uv_only_what_is_there_is_offered(repo, coduck, start_server, no
     standin_duckdb(isolated.home / ".duckdb" / "cli" / "1.5.6" / "duckdb", "1.5.6")
     standin_duckdb(repo.worktree / "build" / "release" / "duckdb")
     make_venv(repo.worktree / ".venv")
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     path = bin_with(tmp_path / "bin", "git")
     assert shutil.which("uv", path=str(path)) is None
     server = start_server(run_environment(tmp_path, PATH=str(path)))
-    sid = server.post(f"/api/reviews/{repo.name}/1/specs", SPEC).expect_ok().json["spec"]
+    sid = server.post(f"/api/reviews/{name}/specs", SPEC).expect_ok().json["spec"]
 
-    found = runtimes(server, repo)
-    fetched = start_run(server, repo, "sql", ["echo fetched"], {"source": "release", "version": "1.5.3"})
-    specified = start_run(server, repo, "python", ["print('specified')"], {"source": "spec", "spec": sid})
+    found = runtimes(server, name)
+    fetched = start_run(server, name, "sql", ["echo fetched"], {"source": "release", "version": "1.5.3"})
+    specified = start_run(server, name, "python", ["print('specified')"], {"source": "spec", "spec": sid})
     there = [
-        finished(server, started(server, repo, "sql", ["echo installed"], {"source": "installed", "version": "1.5.6"})),
-        finished(server, started(server, repo, "sql", ["echo built"], {"source": "build", "build": "release"})),
-        finished(server, started(server, repo, "python", ["print('in the venv')"], {"source": "venv"})),
+        finished(server, started(server, name, "sql", ["echo installed"], {"source": "installed", "version": "1.5.6"})),
+        finished(server, started(server, name, "sql", ["echo built"], {"source": "build", "build": "release"})),
+        finished(server, started(server, name, "python", ["print('in the venv')"], {"source": "venv"})),
     ]
 
     assert found["uv"] is False
@@ -128,12 +128,12 @@ def test_listing_what_is_available_fetches_nothing(repo, coduck, start_server, n
     python.unlink()
     python.write_text(f"#!/bin/sh\necho started >> {log}\nexec {real} \"$@\"\n")
     python.chmod(0o755)
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     uv = standin_uv(tmp_path / "uv-bin")
     server = start_server(run_environment(tmp_path, path=(uv,)))
     temporary = sorted(os.listdir(tmp_path / "tmp"))
 
-    first, second = runtimes(server, repo), runtimes(server, repo)
+    first, second = runtimes(server, name), runtimes(server, name)
 
     assert first == second
     assert [p["version"] for p in first["python"]["pythons"]] == ["3.13.1", "3.12.8"]

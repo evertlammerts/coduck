@@ -1,8 +1,10 @@
 """Rules 91 to 95 for issues: reporting and writing them, their state, product, labels, children, what blocks them and
-their pull requests, showing and listing them, and the short forms that name them on the command line."""
+their pull requests, showing and listing them, and the short forms that name them on the command line. Rule 121: the
+reviews an issue names."""
 
 import json
 
+import gitfixtures as g
 import statecases as cases
 import statefixtures as sf
 from coduck import tasks
@@ -13,7 +15,7 @@ REPORTED = f"{F}\nproduct: 1-coduck\nstate: inbox\nlabels:\n  - defect\n{F}\n" +
 NO_STATE = f"{F}\nproduct: 1-coduck\n{F}\n# Issue without state\n\nThis issue is missing the required state field.\n"
 UNREADABLE = "issue i1-no-state cannot be changed while its header cannot be read: issues/i1-no-state.md:1: the header has no state"
 NO_PRODUCT = "a new issue needs a product, and no project or issue it is made a part of has one; name the product with -p, or make the issue a part of one that has one"
-ORDERED_ONLY = "-b places an item among children or issues, whose order a board shows"
+ORDERED_ONLY = "-b places an item among children, issues or reviews, whose order a board shows"
 X = {"issues/19-x.md": sf.issue("Wait never returns", text="The text.")}
 SHOWN_FILE = (
     f"{F}\nproduct: 1-coduck\nstate: todo\nlabels:\n  - defect\n  - crash\nchildren:\n  - 13-a\n  - 99-gone\nblocked-by:\n  - 15-z\n  - 98-nothing\n"
@@ -734,3 +736,30 @@ def test_part_of_is_read_from_the_holders(coduck, server, isolated, tmp_path):
         "issues": [{"name": "12-parent", "title": "Parent", "state": "todo"}],
     }
     assert "part of: project 3-p (The project), project 4-q (A closed one), issue 12-parent (Parent)" in shown.out.split("\n")
+
+
+def test_an_issue_names_reviews_in_order_and_shows_each_with_its_state(repo, coduck, server, isolated, note, tmp_path):
+    sf.seed(isolated, sf.REVIEWED | X | {"issues/20-y.md": sf.issue("Another", reviews=["19-x"])})
+    path = sf.state_path(isolated)
+    first = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    second_tree = g.branch_worktree(repo, "second", {"extra.txt": "extra\n"}, "Add an unrelated file")
+    second = coduck.opened(coduck(second_tree, "open", note("# Add an unrelated file\n")))
+    coduck.ok(second_tree, "done")
+
+    added = coduck(tmp_path, "issues", "add", "19", "reviews", "2", "edit-the-guide-the-calculator-and-the-notes", "2")
+    placed = coduck(tmp_path, "issues", "move", "-b", "2", "19", "reviews", "1")
+    shown = coduck(tmp_path, "issues", "show", "19")
+    view = server.get("/api/issues/19-x").expect_ok().json["issue"]
+    other = server.get("/api/issues/20-y").expect_ok().json["issue"]
+
+    assert sf.outcome(added) == (0, f"reviews of issue 19-x: {second}, {first}\n", "")
+    assert sf.outcome(placed) == (0, f"reviews of issue 19-x: {first}, {second}\n", "")
+    assert sf.file_at(path, "issues/19-x.md") == sf.issue("Wait never returns", reviews=[first, second], text="The text.")
+    assert f"reviews: {first} (open), {second} (done)" in shown.out.split("\n")
+    product = {"name": sf.REVIEWED_PRODUCT, "title": "CoDuck"}
+    assert view["reviews"] == [
+        {"name": first, "here": True, "title": g.TITLE, "state": "open", "product": product},
+        {"name": second, "here": True, "title": "Add an unrelated file", "state": "done", "product": product},
+    ]
+    assert other["reviews"] == [{"name": "19-x", "here": False}]
+    assert view["partOf"] == {"projects": [], "issues": []}

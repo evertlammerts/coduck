@@ -183,12 +183,13 @@ def pythons(uv: str | None) -> list[dict]:
     return found
 
 
-def runtimes(name: str, number: int) -> dict:
-    """What a block of review number can run on, rule 72, found without starting any program that fetches: uv is
-    asked only which Pythons it has, with the network off. off says why runs are off, or is null."""
-    place = review.place_of(review.find_repo(name), number)
+def runtimes(name: str) -> dict:
+    """What a block of the review named in full can run on, rule 72, found without starting any program that fetches:
+    uv is asked only which Pythons it has, with the network off. off says why runs are off, or is null. While the
+    review's clone is missing, rule 120, the branch is checked out in no worktree."""
+    place = review.place_of(name)
     current = review.load(place)
-    worktree = git.worktree_of(place.clone, current.review["branch"])
+    worktree = None if place.clone is None else git.worktree_of(place.clone, current.review["branch"])
     uv = shutil.which("uv")
     RUNS.begin()
     return {
@@ -366,10 +367,10 @@ def scopes() -> bool:
     return proc.returncode == 0
 
 
-def limits_of(git_dir: Path) -> Limits:
-    """The limits that the settings coduck.runseconds and coduck.runmemory give a run in the repo, refused when a
-    setting holds no such value."""
-    found = git.settings([SECONDS_SETTING, MEMORY_SETTING], git_dir=git_dir)
+def limits_of() -> Limits:
+    """The limits that the settings coduck.runseconds and coduck.runmemory give a run, as common.settings reads them,
+    the same for every review; refused when a setting holds no such value."""
+    found = common.settings([SECONDS_SETTING, MEMORY_SETTING])
     seconds = found.get(SECONDS_SETTING, str(DEFAULT_SECONDS))
     if not (seconds.isascii() and seconds.isdigit() and 0 < int(seconds) <= MOST_SECONDS):
         raise common.Refused(f"{SECONDS_SETTING} is {seconds!r}, and it must be a whole number of seconds from 1 to {MOST_SECONDS}")
@@ -408,8 +409,9 @@ def request_of(data: dict) -> tuple[str, str | None, list[str], dict]:
     return kind, file, parts, on
 
 
-def target_of(place: review.Place, current: review.Snapshot, kind: str, on: dict) -> Target:
-    """What on names for a run of the kind, found where rule 72 finds it; refused when it is not there."""
+def target_of(place: review.Place, clone: Path, current: review.Snapshot, kind: str, on: dict) -> Target:
+    """What on names for a run of the kind, found where rule 72 finds it, a build or a .venv in a worktree of the
+    review's clone; refused when it is not there."""
     source = on.get("source")
     if not isinstance(source, str) or source not in SOURCES[kind] or set(on) != {"source", *SOURCES[kind][source]}:
         choices = "; ".join(f"{name} with {', '.join(sorted(taken)) or 'nothing more'}" for name, taken in SOURCES[kind].items())
@@ -435,7 +437,7 @@ def target_of(place: review.Place, current: review.Snapshot, kind: str, on: dict
         if shutil.which("uv") is None:
             raise common.Refused("a run specification runs through uv, which is not on the server's path")
         return Target(kind, source, None, spec=spec)
-    worktree = git.worktree_of(place.clone, branch)
+    worktree = git.worktree_of(clone, branch)
     if source == "build":
         name = on["build"]
         if not isinstance(name, str) or not name.strip(".") or "/" in name or "\0" in name:
@@ -560,7 +562,7 @@ class Run:
     """One run of a script, from its request to its end, rule 74. Its thread changes it and requests read it, each
     under its lock."""
 
-    def __init__(self, rid: str, where: dict, kind: str, file: str | None, parts: list[str], on: dict, target: Target, limits: Limits, ended: Callable[[Run], None]) -> None:
+    def __init__(self, rid: str, where: str, kind: str, file: str | None, parts: list[str], on: dict, target: Target, limits: Limits, ended: Callable[[Run], None]) -> None:
         self.id = rid
         self.where = where
         self.kind = kind
@@ -1238,8 +1240,8 @@ class Runs:
             for found in done[:-KEEP_RUNS]:
                 del self.items[found.id]
 
-    def going_for(self, where: dict) -> tuple[list[Run], int]:
-        """The runs that go for one review, oldest first, and how many go on the server."""
+    def going_for(self, where: str) -> tuple[list[Run], int]:
+        """The runs that go for the review named in full, oldest first, and how many go on the server."""
         with self.lock:
             going = [run for run in self.items.values() if run.going()]
         return [run for run in going if run.where == where], len(going)
@@ -1272,27 +1274,27 @@ class Runs:
 RUNS = Runs()
 
 
-def start(name: str, number: int, data: dict) -> dict:
-    """Takes a request for a run of review number, rule 74, and answers at once with the run's id; the request was
-    admitted with its key."""
+def start(name: str, data: dict) -> dict:
+    """Takes a request for a run of the review named in full, rule 74, and answers at once with the run's id; the
+    request was admitted with its key. A run of a review whose clone is missing is refused, rule 120."""
     kind, file, parts, on = request_of(data)
-    place = review.place_of(review.find_repo(name), number)
+    place = review.place_of(name)
     current = review.load(place)
-    target = target_of(place, current, kind, on)
-    limits = limits_of(place.clone)
-    run = RUNS.add(lambda rid, ended: Run(rid, {"repo": name, "number": number}, kind, file, parts, on, target, limits, ended))
+    clone = review.code_of(place, current.review)
+    target = target_of(place, clone, current, kind, on)
+    limits = limits_of()
+    run = RUNS.add(lambda rid, ended: Run(rid, name, kind, file, parts, on, target, limits, ended))
     return {"run": run.id}
 
 
-def listed(name: str, number: int) -> dict:
-    """The runs that go for review number, so that a page that did not start one, as after a reload or in another
-    tab, can show it and stop it; how many go on the server, of the most it takes; and the limits a run of the
-    review has, null while their settings are wrong. The request was admitted with its key."""
-    place = review.place_of(review.find_repo(name), number)
-    review.load(place)
-    going, count = RUNS.going_for({"repo": name, "number": number})
+def listed(name: str) -> dict:
+    """The runs that go for the review named in full, so that a page that did not start one, as after a reload or in
+    another tab, can show it and stop it; how many go on the server, of the most it takes; and the limits a run has,
+    null while their settings are wrong. The request was admitted with its key."""
+    review.load(review.place_of(name))
+    going, count = RUNS.going_for(name)
     try:
-        found = limits_of(place.clone)
+        found = limits_of()
         limits = {"seconds": found.seconds, "memory": found.memory, "scope": found.scope}
     except common.Refused:
         limits = None

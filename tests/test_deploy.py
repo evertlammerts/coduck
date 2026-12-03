@@ -28,171 +28,87 @@ def executable(path: Path, text: str) -> None:
     path.chmod(0o755)
 
 
-def run_script(*args: Path | str, cwd: Path | None = None, stubs: Path | None = None) -> subprocess.CompletedProcess[str]:
-    env = {**os.environ, "PATH": f"{stubs}:{os.environ['PATH']}" if stubs else os.environ["PATH"]}
-    return subprocess.run(["bash", str(DEPLOY / "backup.sh"), *map(str, args)], stdin=subprocess.DEVNULL, capture_output=True, text=True, env=env, cwd=cwd, timeout=60, check=False)
+def run_script(*args: Path | str, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["bash", str(DEPLOY / "backup.sh"), *map(str, args)], stdin=subprocess.DEVNULL, capture_output=True, text=True, cwd=cwd, timeout=60, check=False)
 
 
-def backup(isolated, *args: Path | str, cwd: Path | None = None, stubs: Path | None = None, before: str = "") -> subprocess.CompletedProcess[str]:
-    """Runs the backup script on the folder of bundles, and the archive when one is given, with the isolated home's
-    CoDuck, which first runs before, and with the commands in stubs ahead of the others."""
-    executable(isolated.home / ".local" / "bin" / "coduck", f'#!/bin/sh\n{before}\nexec {sys.executable} -m coduck "$@"\n')
-    return run_script(*args, cwd=cwd, stubs=stubs)
+def backup(isolated, *args: Path | str, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+    """Runs the backup script on the folder of bundles with the isolated home's CoDuck in its place, as an install
+    leaves it."""
+    executable(isolated.home / ".local" / "bin" / "coduck", f'#!/bin/sh\nexec {sys.executable} -m coduck "$@"\n')
+    return run_script(*args, cwd=cwd)
 
 
 def failures(ran: subprocess.CompletedProcess[str]) -> list[str]:
     return [line for line in ran.stderr.splitlines() if line.startswith("FAILED")]
 
 
-def test_backup_script_bundles_and_pushes_every_registered_repo_and_skips_a_missing_one(repo, coduck, note, isolated, tmp_path):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    with isolated.repos_file.open("a") as listed:
-        listed.write(f"{tmp_path / 'gone' / '.git'}\n")
-    archive, bundles = g.init_bare(tmp_path / "archive.git"), tmp_path / "bundles"
+def bundle_of_the_store(folder: Path) -> Path:
+    return folder / "state" / "state.bundle"
 
-    ran = backup(isolated, bundles, archive)
+
+def test_backup_script_says_what_the_bundle_of_the_state_repository_holds(repo, coduck, note, isolated, tmp_path):
+    coduck.ok(tmp_path, "issues", "new", "-p", "1", "-t", "Reported")
+    folders = [tmp_path / f"bundles-{n}" for n in range(1, 5)]
+    ran = [backup(isolated, folders[0])]
+    coduck.ok(tmp_path, "issues", "comment", "1", note("Is this reported twice?"))
+    ran.append(backup(isolated, folders[1]))
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    ran.append(backup(isolated, folders[2]))
+    second = g.branch_worktree(repo, "second", {"extra.txt": "extra\n"}, "Add an unrelated file")
+    coduck.ok(second, "open", note("# Add an unrelated file\n"))
+    coduck.ok(tmp_path, "projects", "new", "-p", "1", "-t", "Planned")
+    coduck.ok(tmp_path, "projects", "comment", "1", note("Which issues does it take?"))
+    ran.append(backup(isolated, folders[3]))
+
+    assert [(r.returncode, r.stderr) for r in ran] == [(0, "")] * 4
+    assert [r.stdout for r in ran] == [
+        f"wrote main of the state repository to {bundle_of_the_store(folders[0])}\n",
+        f"wrote main of the state repository and its 1 ref of comments to {bundle_of_the_store(folders[1])}\n",
+        f"wrote main of the state repository, its 1 review and its 1 ref of comments to {bundle_of_the_store(folders[2])}\n",
+        f"wrote main of the state repository, its 2 reviews and its 2 refs of comments to {bundle_of_the_store(folders[3])}\n",
+    ]
+
+
+def test_backup_script_reads_no_list_of_repos(repo, coduck, note, isolated, tmp_path):
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    isolated.repos_file.parent.mkdir(parents=True, exist_ok=True)
+    isolated.repos_file.write_text(f"{repo.git_dir.resolve()}\n{tmp_path / 'gone' / '.git'}\n")
+    # A list nobody may read stops any script that reads it.
+    isolated.repos_file.chmod(0)
+    bundles = tmp_path / "bundles"
+
+    ran = backup(isolated, bundles)
 
     assert (ran.returncode, ran.stderr) == (0, "")
-    assert ran.stdout.splitlines() == [
-        f"wrote 1 review ref of demo to {bundles / 'demo.bundle'}",
-        f"sent 1 review of demo to {archive}, 0 already there",
-        f"skip gone: {tmp_path / 'gone' / '.git'} is missing",
-    ]
-    assert [path.name for path in bundles.iterdir()] == ["demo.bundle"]
-    restored = g.init_repo(tmp_path / "restored")
-    g.fetch_bundle(restored, bundles / "demo.bundle")
-    assert g.refs(restored, "refs/coduck/") == g.refs(repo.root, "refs/coduck/")
-    (pushed,) = g.refs(archive).items()
-    assert pushed[0].startswith("refs/coduck/demo/") and pushed[1] == g.commit_of(repo.root, "refs/coduck/1")
-
-
-def test_backup_script_without_an_archive_writes_the_bundles_alone(repo, coduck, note, isolated, tmp_path):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    calls = tmp_path / "timeout-calls"
-    executable(tmp_path / "stubs" / "timeout", f'#!/bin/sh\nprintf "%s\\n" "$*" >> {calls}\nexit 124\n')
-
-    ran = backup(isolated, tmp_path / "bundles", stubs=tmp_path / "stubs")
-
-    assert (ran.returncode, ran.stdout, ran.stderr) == (0, f"wrote 1 review ref of demo to {tmp_path / 'bundles' / 'demo.bundle'}\n", "")
-    assert not calls.exists()
-
-
-def test_backup_script_says_a_failed_push_goes_on_and_exits_1(repo, coduck, note, isolated, tmp_path):
-    other = g.make_repo(tmp_path / "others", "other")
-    for path in (repo.worktree, other.worktree):
-        coduck.ok(path, "open", note(g.DESCRIPTION))
-    missing, bundles = tmp_path / "nowhere.git", tmp_path / "bundles"
-
-    ran = backup(isolated, bundles, missing)
-
-    assert ran.returncode == 1
-    assert failures(ran) == [f"FAILED push of demo to {missing}", f"FAILED push of other to {missing}"]
-    assert {path.name for path in bundles.iterdir()} == {"demo.bundle", "other.bundle"}
-    assert not missing.exists()
-
-
-def test_backup_script_says_a_failed_bundle_goes_on_and_exits_1(repo, coduck, note, isolated, tmp_path):
-    empty = g.make_repo(tmp_path / "others", "empty")
-    coduck.ok(empty.worktree, "register")
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    archive, bundles = g.init_bare(tmp_path / "archive.git"), tmp_path / "bundles"
-
-    ran = backup(isolated, bundles, archive)
-
-    assert ran.returncode == 1
-    assert failures(ran) == ["FAILED bundle of empty", f"FAILED push of empty to {archive}"]
-    assert [path.name for path in bundles.iterdir()] == ["demo.bundle"]
-    assert f"sent 1 review of demo to {archive}, 0 already there" in ran.stdout.splitlines()
-
-
-def test_backup_script_gives_each_push_a_time_limit_and_says_one_that_runs_out(repo, coduck, note, isolated, tmp_path):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    calls = tmp_path / "timeout-calls"
-    # A stand in for a push that ran out of time: timeout's own exit status, with nothing run.
-    executable(tmp_path / "stubs" / "timeout", f'#!/bin/sh\nprintf "%s\\n" "$*" >> {calls}\nexit 124\n')
-    archive = g.init_bare(tmp_path / "archive.git")
-
-    ran = backup(isolated, tmp_path / "bundles", archive, stubs=tmp_path / "stubs")
-
-    assert ran.returncode == 1
-    coduck_command = isolated.home / ".local" / "bin" / "coduck"
-    assert calls.read_text() == f"-k 30 300 {coduck_command} push {archive}\n"
-    assert failures(ran) == [f"FAILED push of demo to {archive}"]
-    assert g.refs(archive) == {}
-
-
-def test_backup_script_reads_the_repo_list_under_its_shared_lock_and_lets_it_go_before_bundling(repo, coduck, note, isolated, tmp_path):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    real = shutil.which("flock")
-    calls, held = tmp_path / "flock-calls", tmp_path / "held-while-bundling"
-    executable(tmp_path / "stubs" / "flock", f'#!/bin/sh\nprintf "%s\\n" "$*" >> {calls}\nexec {real} "$@"\n')
-    repos = isolated.repos_file
-
-    ran = backup(isolated, tmp_path / "bundles", stubs=tmp_path / "stubs", before=f"{real} -n -x {repos} true || touch {held}")
-
-    assert ran.returncode == 0, ran.stderr
-    assert calls.read_text() == f"-s {repos} cat {repos}\n"
-    assert not held.exists()
-    assert (tmp_path / "bundles" / "demo.bundle").is_file()
+    assert ran.stdout == f"wrote main of the state repository and its 1 review to {bundle_of_the_store(bundles)}\n"
+    assert sorted(path.relative_to(bundles).as_posix() for path in bundles.rglob("*")) == ["state", "state/state.bundle"]
 
 
 def test_backup_script_reads_relative_paths_from_the_folder_it_starts_in(repo, coduck, note, isolated, tmp_path, monkeypatch):
     coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     start = tmp_path / "start here"
-    archive = g.init_bare(start / "archive.git")
+    start.mkdir()
     # A folder a plain cd would look up elsewhere, or take for an option.
     (tmp_path / "elsewhere" / "-bundles").mkdir(parents=True)
     monkeypatch.setenv("CDPATH", str(tmp_path / "elsewhere"))
 
-    ran = backup(isolated, "-bundles", "archive.git", cwd=start)
+    ran = backup(isolated, "-bundles", cwd=start)
 
     assert (ran.returncode, ran.stderr) == (0, "")
-    assert ran.stdout.splitlines() == [
-        f"wrote 1 review ref of demo to {start / '-bundles' / 'demo.bundle'}",
-        f"sent 1 review of demo to {archive}, 0 already there",
-    ]
+    assert ran.stdout == f"wrote main of the state repository and its 1 review to {bundle_of_the_store(start / '-bundles')}\n"
     assert list((tmp_path / "elsewhere" / "-bundles").iterdir()) == []
 
 
-def test_backup_script_goes_on_after_a_command_that_reads_standard_input(repo, coduck, note, isolated, tmp_path):
-    other = g.make_repo(tmp_path / "others", "other")
-    for path in (repo.worktree, other.worktree):
-        coduck.ok(path, "open", note(g.DESCRIPTION))
-    archive, bundles = g.init_bare(tmp_path / "archive.git"), tmp_path / "bundles"
+def test_backup_script_with_no_state_repository_has_nothing_to_do(isolated, tmp_path):
+    isolated.repos_file.parent.mkdir(parents=True, exist_ok=True)
+    isolated.repos_file.write_text(f"{tmp_path / 'somewhere' / '.git'}\n")
 
-    ran = backup(isolated, bundles, archive, before="cat > /dev/null")
-
-    assert (ran.returncode, ran.stderr) == (0, "")
-    assert {path.name for path in bundles.iterdir()} == {"demo.bundle", "other.bundle"}
-    assert len(g.refs(archive)) == 2
-
-
-def test_backup_script_with_no_repo_registered_and_no_state_repository_has_nothing_to_do(isolated, tmp_path):
     ran = backup(isolated, tmp_path / "bundles")
 
     state = isolated.state / "coduck" / "state.git"
-    assert (ran.returncode, ran.stdout, ran.stderr) == (0, f"nothing to back up: no repo is registered in {isolated.repos_file}, and there is no state repository at {state}\n", "")
-    assert not isolated.repos_file.exists()
+    assert (ran.returncode, ran.stdout, ran.stderr) == (0, f"nothing to back up: there is no state repository at {state}\n", "")
     assert not state.exists()
-
-
-def test_backup_script_bundles_main_of_the_state_repository_with_or_without_a_registered_repo(repo, coduck, note, isolated, tmp_path):
-    coduck.ok(tmp_path, "products", "new", "-t", "CoDuck")
-    alone = backup(isolated, tmp_path / "alone")
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    coduck.ok(tmp_path, "issues", "new", "-p", "1", "-t", "Reported")
-    bundles = tmp_path / "bundles"
-
-    both = backup(isolated, bundles)
-    restored = g.init_bare(tmp_path / "restored.git")
-    g.git(restored, "fetch", "-q", str(bundles / "state" / "state.bundle"), "refs/heads/main:refs/heads/main")
-
-    state = isolated.state / "coduck" / "state.git"
-    assert (alone.returncode, alone.stdout, alone.stderr) == (0, f"wrote main of the state repository to {tmp_path / 'alone' / 'state' / 'state.bundle'}\n", "")
-    assert (both.returncode, both.stderr) == (0, "")
-    assert both.stdout.splitlines() == [f"wrote main of the state repository to {bundles / 'state' / 'state.bundle'}", f"wrote 1 review ref of demo to {bundles / 'demo.bundle'}"]
-    assert g.bundle_heads(restored, bundles / "state" / "state.bundle") == ["refs/heads/main"]
-    assert g.commit_of(restored, "refs/heads/main") == g.commit_of(state, "refs/heads/main")
 
 
 def test_backup_script_bundles_the_comments_refs_beside_main(coduck, note, isolated, tmp_path):
@@ -213,28 +129,10 @@ def test_backup_script_bundles_the_comments_refs_beside_main(coduck, note, isola
     assert g.refs(restored) == g.refs(state)
 
 
-def test_backup_script_keeps_the_state_repository_apart_from_a_repo_named_state(coduck, note, isolated, tmp_path):
-    named_state = g.make_repo(tmp_path / "others", "state")
-    coduck.ok(named_state.worktree, "open", note(g.DESCRIPTION))
-    coduck.ok(tmp_path, "products", "new", "-t", "CoDuck")
-    bundles = tmp_path / "bundles"
-
-    ran = backup(isolated, bundles)
-    reviews = g.init_repo(tmp_path / "restored-reviews")
-    g.fetch_bundle(reviews, bundles / "state.bundle")
-    main = g.init_bare(tmp_path / "restored-state.git")
-    g.git(main, "fetch", "-q", str(bundles / "state" / "state.bundle"), "refs/heads/main:refs/heads/main")
-
-    assert (ran.returncode, ran.stderr) == (0, "")
-    assert ran.stdout.splitlines() == [f"wrote main of the state repository to {bundles / 'state' / 'state.bundle'}", f"wrote 1 review ref of state to {bundles / 'state.bundle'}"]
-    assert g.refs(reviews, "refs/coduck/") == g.refs(named_state.root, "refs/coduck/")
-    assert g.commit_of(main, "refs/heads/main") == g.commit_of(isolated.state / "coduck" / "state.git", "refs/heads/main")
-
-
-def test_backup_script_says_a_state_repository_it_cannot_bundle_and_goes_on(repo, coduck, note, isolated, tmp_path):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_backup_script_says_a_state_repository_it_cannot_bundle_and_exits_1(coduck, isolated, tmp_path):
     # The state folder in a repo of its own, as in a home kept in git: that repo's main is no state repository.
     folder = isolated.state / "coduck"
+    folder.mkdir(parents=True)
     g.git(folder, "init", "-q", "-b", "main")
     g.git(folder, "update-ref", "refs/heads/main", g.lone_commit(folder, "Keep the home in git"))
     state = folder / "state.git"
@@ -244,27 +142,26 @@ def test_backup_script_says_a_state_repository_it_cannot_bundle_and_goes_on(repo
 
     ran = backup(isolated, bundles)
 
-    assert ran.returncode == 1
+    assert (ran.returncode, ran.stdout) == (1, "")
     assert failures(ran) == [f"FAILED bundle of the state repository {state}"]
-    assert sorted(path.name for path in bundles.iterdir()) == ["demo.bundle", "state"]
+    assert sorted(path.name for path in bundles.iterdir()) == ["state"]
     assert list((bundles / "state").iterdir()) == []
-    assert f"wrote 1 review ref of demo to {bundles / 'demo.bundle'}" in ran.stdout.splitlines()
 
 
-def test_backup_script_without_the_coduck_command_fails_at_once(repo, coduck, note, isolated, tmp_path):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+def test_backup_script_needs_no_coduck_command(coduck, isolated, tmp_path):
+    coduck.ok(tmp_path, "products", "new", "-t", "CoDuck")
 
     ran = run_script(tmp_path / "bundles")
 
-    assert (ran.returncode, ran.stdout) == (1, "")
-    assert failures(ran) == [f"FAILED: there is no coduck command at {isolated.home / '.local' / 'bin' / 'coduck'}"]
+    assert (ran.returncode, ran.stdout, ran.stderr) == (0, f"wrote main of the state repository to {bundle_of_the_store(tmp_path / 'bundles')}\n", "")
+    assert not (isolated.home / ".local" / "bin" / "coduck").exists()
 
 
-@pytest.mark.parametrize("args", [(), ("bundles", "archive.git", "more")])
-def test_backup_script_given_no_folder_or_too_much_says_its_usage(isolated, tmp_path, args):
+@pytest.mark.parametrize("args", [(), ("bundles", "archive.git")])
+def test_backup_script_given_no_folder_or_more_says_its_usage(isolated, tmp_path, args):
     ran = run_script(*args, cwd=tmp_path)
 
-    assert (ran.returncode, ran.stdout, ran.stderr) == (2, "", "usage: backup.sh FOLDER [ARCHIVE]\n")
+    assert (ran.returncode, ran.stdout, ran.stderr) == (2, "", "usage: backup.sh FOLDER\n")
     assert not (tmp_path / "bundles").exists()
 
 

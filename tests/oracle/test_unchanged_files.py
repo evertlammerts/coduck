@@ -5,6 +5,7 @@ text at the head on both sides and no hunks."""
 import json
 
 import gitfixtures as g
+import statefixtures as sf
 
 SAME = "one\ntwo\nthree\nfour\n"
 
@@ -20,31 +21,31 @@ def kept(repo, files) -> str:
     return g.merge_into_branch(repo.worktree, "main")
 
 
-def edit_of(server, repo, path: str) -> str:
-    (found,) = [e["id"] for e in server.review(repo.name)["edits"] if e["path"] == path]
+def edit_of(server, name: str, path: str) -> str:
+    (found,) = [e["id"] for e in server.review(name)["edits"] if e["path"] == path]
     return found
 
 
 def test_the_review_view_names_the_unchanged_files_that_hold_threads_drafts_or_edits(repo, coduck, server, note):
     g.commit_files(repo.worktree, {"gone.txt": "gone\n"}, "Add a file the branch drops again")
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     head = kept(repo, dict.fromkeys(("thread.txt", "drafted.txt", "edited.txt", "drafted-edit.txt", "withdrawn.txt", "taken.txt", "withdrawing.txt"), SAME))
-    server.new_thread(repo.name, 1, path="gone.txt", side="new", lines=(1, 1), commit=head, body="Is this file needed?")
+    server.new_thread(name, path="gone.txt", side="new", lines=(1, 1), commit=head, body="Is this file needed?")
     head = g.commit_files(repo.worktree, {"gone.txt": None}, "Drop the file again")
-    before = server.review(repo.name)["files"]
+    before = server.review(name)["files"]
     for path in ("taken.txt", "withdrawing.txt"):
-        server.act_ok(repo.name, 1, "direct", "edit", path=path, commit=head, text="taken\n")
-    server.act_ok(repo.name, 1, "scratch", "withdraw", edit=edit_of(server, repo, "withdrawing.txt"))
+        server.act_ok(name, "direct", "edit", path=path, commit=head, text="taken\n")
+    server.act_ok(name, "scratch", "withdraw", edit=edit_of(server, name, "withdrawing.txt"))
     coduck.ok(repo.worktree, "pull")
-    server.new_thread(repo.name, 1, path="thread.txt", side="new", lines=(2, 2), commit=head, body="On two.")
-    server.new_thread(repo.name, 1, path="doc.md", side="new", lines=(21, 21), commit=head, body="On a changed file.")
-    server.act_ok(repo.name, 1, "scratch", "thread", anchor=server.anchor("drafted.txt", "new", (3, 3), head), body="A drafted thread.")
-    server.act_ok(repo.name, 1, "direct", "edit", path="edited.txt", commit=head, text="edited\n")
-    server.act_ok(repo.name, 1, "scratch", "edit", path="drafted-edit.txt", commit=head, text="drafted\n")
-    server.act_ok(repo.name, 1, "direct", "edit", path="withdrawn.txt", commit=head, text="withdrawn\n")
-    server.act_ok(repo.name, 1, "direct", "withdraw", edit=edit_of(server, repo, "withdrawn.txt"))
+    server.new_thread(name, path="thread.txt", side="new", lines=(2, 2), commit=head, body="On two.")
+    server.new_thread(name, path="doc.md", side="new", lines=(21, 21), commit=head, body="On a changed file.")
+    server.act_ok(name, "scratch", "thread", anchor=server.anchor("drafted.txt", "new", (3, 3), head), body="A drafted thread.")
+    server.act_ok(name, "direct", "edit", path="edited.txt", commit=head, text="edited\n")
+    server.act_ok(name, "scratch", "edit", path="drafted-edit.txt", commit=head, text="drafted\n")
+    server.act_ok(name, "direct", "edit", path="withdrawn.txt", commit=head, text="withdrawn\n")
+    server.act_ok(name, "direct", "withdraw", edit=edit_of(server, name, "withdrawn.txt"))
 
-    view = server.review(repo.name)
+    view = server.review(name)
 
     assert view["unchangedFiles"] == [unchanged(path) for path in ("drafted-edit.txt", "drafted.txt", "edited.txt", "thread.txt", "withdrawing.txt")]
     assert view["files"] == before
@@ -61,44 +62,45 @@ UNREADABLE_DRAFTS = [
 
 
 def test_a_draft_that_names_no_file_fails_no_read_and_gives_no_card(repo, coduck, server, note, isolated):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    store = sf.state_path(isolated)
     kept(repo, {"same.txt": SAME})
     isolated.drafts_dir.mkdir(parents=True, exist_ok=True)
-    (isolated.drafts_dir / f"{g.history(repo.root, 'refs/coduck/1')[-1]}.json").write_text(json.dumps(UNREADABLE_DRAFTS))
+    (isolated.drafts_dir / f"{g.history(store, g.review_ref(name))[-1]}.json").write_text(json.dumps(UNREADABLE_DRAFTS))
 
-    view = server.get(f"/api/reviews/{repo.name}/1")
+    view = server.get(f"/api/reviews/{name}")
 
     assert view.status == 200, view.body
     assert ([d["id"] for d in view.json["drafts"]], view.json["unchangedFiles"]) == (["d1", "d2", "d3", "d4"], [])
 
 
 def test_a_link_at_the_head_is_listed_and_served_as_a_changed_link_is(repo, coduck, server, note, tmp_path):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     main = g.checkout_worktree(repo, tmp_path / "main", "main")
     (main / "link.txt").symlink_to("notes.txt")
     g.git(main, "add", "link.txt")
     g.git(main, "commit", "-q", "-m", "Add a link")
     g.remove_worktree(repo, main)
     head = g.merge_into_branch(repo.worktree, "main")
-    server.new_thread(repo.name, 1, path="link.txt", side="new", lines=(1, 1), commit=head, body="Why a link?")
+    server.new_thread(name, path="link.txt", side="new", lines=(1, 1), commit=head, body="Why a link?")
 
-    view = server.review(repo.name)
-    shown = server.get(f"/api/reviews/{repo.name}/1/file?path=link.txt")
+    view = server.review(name)
+    shown = server.get(f"/api/reviews/{name}/file?path=link.txt")
 
     assert view["unchangedFiles"] == [unchanged("link.txt")]
     assert shown.json == unchanged("link.txt") | {"oldText": "notes.txt", "newText": "notes.txt", "hunks": []}
 
 
 def test_a_resolved_or_outdated_thread_keeps_its_file_listed(repo, coduck, server, note):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     head = kept(repo, {"resolved.txt": SAME, "outdated.txt": SAME})
-    resolved = server.new_thread(repo.name, 1, path="resolved.txt", side="new", lines=(2, 2), commit=head, body="Settled.")
-    server.act_ok(repo.name, 1, "direct", "resolve", thread=resolved)
-    outdated = server.new_thread(repo.name, 1, path="outdated.txt", side="new", lines=(2, 2), commit=head, body="On two.")
+    resolved = server.new_thread(name, path="resolved.txt", side="new", lines=(2, 2), commit=head, body="Settled.")
+    server.act_ok(name, "direct", "resolve", thread=resolved)
+    outdated = server.new_thread(name, path="outdated.txt", side="new", lines=(2, 2), commit=head, body="On two.")
     kept(repo, {"outdated.txt": SAME.replace("two", "TWO")})
-    assert server.thread(repo.name, 1, outdated)["outdated"]
+    assert server.thread(name, outdated)["outdated"]
 
-    view = server.review(repo.name)
+    view = server.review(name)
 
     assert view["unchangedFiles"] == [unchanged("outdated.txt"), unchanged("resolved.txt")]
 
@@ -106,50 +108,50 @@ def test_a_resolved_or_outdated_thread_keeps_its_file_listed(repo, coduck, serve
 def test_unchanged_files_need_both_ends_of_the_span(repo, coduck, server, note):
     head = kept(repo, {"same.txt": SAME})
     second = g.branch_worktree(repo, "second", {"extra.txt": "extra\n"}, "Add an unrelated file")
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    coduck.ok(second, "open", note("# Add an unrelated file\n"))
-    for number, commit in ((1, head), (2, g.head(second))):
-        server.new_thread(repo.name, number, path="same.txt", side="new", lines=(2, 2), commit=commit, body=f"On review {number}.")
-    server.done(repo.name, 2).expect_ok()
+    first_name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    second_name = coduck.opened(coduck(second, "open", note("# Add an unrelated file\n")))
+    for n, (name, commit) in enumerate(((first_name, head), (second_name, g.head(second))), start=1):
+        server.new_thread(name, path="same.txt", side="new", lines=(2, 2), commit=commit, body=f"On review {n}.")
+    server.done(second_name).expect_ok()
     g.commit_files(second, {"same.txt": None}, "Drop the kept file after the review")
     g.create_branch(repo.root, "to-delete", "main")
-    server.post(f"/api/reviews/{repo.name}/1/base", {"base": "to-delete"}).expect_ok()
+    server.post(f"/api/reviews/{first_name}/base", {"base": "to-delete"}).expect_ok()
     g.delete_branch(repo.root, "to-delete")
 
-    no_base = server.review(repo.name, 1)
-    no_base_file = server.get(f"/api/reviews/{repo.name}/1/file?path=same.txt")
+    no_base = server.review(first_name)
+    no_base_file = server.get(f"/api/reviews/{first_name}/file?path=same.txt")
     g.detach(repo.worktree)
     g.delete_branch(repo.root, "feature")
-    no_branch = server.review(repo.name, 1)
-    done = server.review(repo.name, 2)
+    no_branch = server.review(first_name)
+    done = server.review(second_name)
 
     assert (no_base["head"] is not None, no_base["mergeBase"], no_base["unchangedFiles"]) == (True, None, [])
-    assert (no_base_file.status, no_base_file.json["error"]) == (404, "review 1 has no changes to show: its branch is gone, or its base is gone or shares no history with it")
+    assert (no_base_file.status, no_base_file.json["error"]) == (404, f"review {first_name} has no changes to show: its branch is gone, or its base is gone or shares no history with it")
     assert (no_branch["head"], no_branch["unchangedFiles"]) == (None, [])
     assert done["unchangedFiles"] == [unchanged("same.txt")]
-    assert server.get(f"/api/reviews/{repo.name}/2/file?path=same.txt").json == unchanged("same.txt") | {"oldText": SAME, "newText": SAME, "hunks": []}
+    assert server.get(f"/api/reviews/{second_name}/file?path=same.txt").json == unchanged("same.txt") | {"oldText": SAME, "newText": SAME, "hunks": []}
 
 
 def test_a_file_that_joins_the_changes_leaves_the_unchanged_files(repo, coduck, server, note):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     head = kept(repo, {"same.txt": SAME})
-    server.new_thread(repo.name, 1, path="same.txt", side="new", lines=(2, 2), commit=head, body="On two.")
+    server.new_thread(name, path="same.txt", side="new", lines=(2, 2), commit=head, body="On two.")
 
     g.commit_files(repo.worktree, {"same.txt": SAME + "five\n"}, "Add a line to the kept file")
-    joined = server.review(repo.name)
+    joined = server.review(name)
     g.commit_files(repo.worktree, {"same.txt": SAME}, "Take the line back")
-    left = server.review(repo.name)
+    left = server.review(name)
 
     assert ([f["path"] for f in joined["files"]], joined["unchangedFiles"]) == (["calc.py", "doc.md", "notes.txt", "same.txt"], [])
     assert ([f["path"] for f in left["files"]], left["unchangedFiles"]) == (["calc.py", "doc.md", "notes.txt"], [unchanged("same.txt")])
 
 
 def test_file_view_serves_an_unchanged_file_at_the_head_it_is_given(repo, coduck, server, note):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     kept(repo, {"same.txt": SAME, "image.bin": "one\0\ntwo\n", "src/a.txt": "a\n"})
-    read = server.review(repo.name)
+    read = server.review(name)
     kept(repo, {"same.txt": "zero\n" + SAME})
-    file = f"/api/reviews/{repo.name}/1/file?path="
+    file = f"/api/reviews/{name}/file?path="
 
     at_read = server.get(f"{file}same.txt&mergeBase={read['mergeBase']}&head={read['head']}")
     now = server.get(f"{file}same.txt")
@@ -163,14 +165,14 @@ def test_file_view_serves_an_unchanged_file_at_the_head_it_is_given(repo, coduck
 
 
 def test_a_thread_on_a_file_the_review_does_not_change_follows_its_lines_through_a_merge(repo, coduck, server, note):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     head = kept(repo, {"same.txt": SAME})
-    tid = server.new_thread(repo.name, 1, path="same.txt", side="new", lines=(2, 3), commit=head, body="On two and three.")
+    tid = server.new_thread(name, path="same.txt", side="new", lines=(2, 3), commit=head, body="On two and three.")
 
     kept(repo, {"same.txt": "zero\n" + SAME})
-    moved = server.thread(repo.name, 1, tid)
+    moved = server.thread(name, tid)
     kept(repo, {"same.txt": "zero\n" + SAME.replace("three", "THREE")})
-    rewritten = server.thread(repo.name, 1, tid)
+    rewritten = server.thread(name, tid)
 
     assert (moved["position"], moved["outdated"]) == ({"startLine": 3, "endLine": 4}, False)
     assert (rewritten["position"], rewritten["place"], rewritten["outdated"]) == (None, {"startLine": 3, "endLine": 4}, True)

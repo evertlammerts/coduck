@@ -303,16 +303,6 @@ kbd {
   color: #1f2328;
 }
 
-.top-repo {
-  flex: none;
-  padding: 1px 7px;
-  border-radius: 5px;
-  background: #f0f3f6;
-  color: #46525f;
-  font-size: 12px;
-  font-weight: 600;
-}
-
 .top-t {
   max-width: 32ch;
   overflow: hidden;
@@ -323,23 +313,6 @@ kbd {
 
 .topbar.no-label .mode-l {
   display: none;
-}
-
-.topbar.cut-names .refs {
-  flex: 0 1 auto;
-}
-
-.topbar.cut-names .top-repo,
-.topbar.cut-names .refs .ref {
-  flex: 0 1 auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.topbar.cut-names .top-t {
-  flex: none;
-  width: 0;
 }
 
 .topbar.no-title .top-t {
@@ -506,14 +479,6 @@ a.rv-row:hover {
   text-decoration: underline;
 }
 
-.refs {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: #6a737d;
-  flex: none;
-}
-
 .ref {
   padding: 2px 8px;
   border-radius: 6px;
@@ -547,38 +512,6 @@ a.rv-row:hover {
   border-radius: 6px;
   font-size: 13px;
   font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", "DejaVu Sans Mono", monospace;
-}
-
-.prhead {
-  padding: 16px 28px 0;
-}
-
-.prhead h1 {
-  margin: 0;
-  font-size: 21px;
-  font-weight: 600;
-  line-height: 1.3;
-  letter-spacing: -0.01em;
-}
-
-.prmeta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 10px;
-  margin-top: 8px;
-  color: #59636e;
-  font-size: 13.5px;
-}
-
-.prmeta .by {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.prmeta .by b {
-  color: #1f2328;
 }
 
 .state {
@@ -852,3 +785,154 @@ a.rv-row:hover {
   font-size: 12px;
 }
 
+
+/* Rule 124: the first line of a review stays under the app bar, within the column of the body below it; the facts
+   and the tabs are the first part of what scrolls, on either tab. */
+.topbar.rv-head {
+  gap: 12px;
+  height: auto;
+  min-height: 60px;
+  padding: 10px max(20px, calc((100% - 1184px) / 2));
+}
+
+.rv-head > .ck-rstate {
+  flex: none;
+}
+
+.rv-head .ck-rstate .state {
+  padding: 1px 10px;
+  font-size: 12.5px;
+}
+
+.rv-title {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  font-size: 21px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+.rv-head .rv-title .top-t {
+  max-width: none;
+}
+
+.rv-title .ck-num {
+  font-size: inherit;
+}
+
+.rv-top {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 4px 28px 0;
+}
+
+.col > .rv-top {
+  max-width: none;
+  margin: 0;
+  padding: 10px 20px 0;
+  background: #fff;
+}
+
+.rv-top .tabs {
+  margin-top: 14px;
+  padding: 0;
+}
+
+.rv-facts.ck-hmeta {
+  margin: 0;
+}
+
+.rv-facts .ck-hline {
+  color: #59636e;
+  font-size: 13.5px;
+}
+
+.rv-facts .ck-hline b {
+  color: #1f2328;
+}
+
+.rv-facts .commits {
+  flex-wrap: nowrap;
+}
+
+.rv-branch .ref {
+  padding: 1px 7px;
+  font-size: 11.5px;
+}
+
+.rv-branch .ck-hpart > .ic {
+  color: #8a94a3;
+}
+
+.rv-facts .rv-clone,
+.rv-facts .addr-missing {
+  margin: 2px 0 0;
+}
+
+/* Rule 121: Part of, the issues and projects that name the review. */
+.rv-adds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 2px 0 10px;
+}
+
+.rv-holders {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.rv-holder {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.rv-holder > .ck-ref,
+.rv-holder > .pchip {
+  min-width: 0;
+}
+
+.rv-holder.through .muted-sm {
+  color: #6a737d;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.rv-holder.through a {
+  color: #0969da;
+}
+
+.rv-x {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: #8a94a3;
+  cursor: pointer;
+}
+
+.rv-x:hover,
+.rv-x:focus-visible {
+  background: #eaeef2;
+  color: #cf222e;
+}
+
+.rv-x .ic {
+  width: 11px;
+  height: 11px;
+}

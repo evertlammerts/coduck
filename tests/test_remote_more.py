@@ -204,7 +204,7 @@ def test_a_products_origin_is_refused_in_any_case_and_any_spelling_of_its_path(i
     ],
 )
 def test_origins_name_one_repository_by_host_and_path(url, origin, same):
-    assert sf.coduck_module("remote").one_repository(url, origin) is same
+    assert sf.coduck_module("issues").one_repository(url, origin) is same
 
 
 # ==== what the server pushes

@@ -26,6 +26,17 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   refs: it never merges,
   pushes, fetches or moves a branch of a repo it reviews. `coduck pull` writes the worktree it runs in and its
   index, and marks the edits taken in the review; it commits nothing.
+- Every function of `review.py` that took a git directory and a review's number works on the review's place,
+  `review.Place`: the store, the git directory that holds the review's ref, and the clone, the git directory that
+  holds its branch. A read or write of the review ref, its commits, trees and blobs goes to the store; a read of the
+  branch, the base, a merge base, a head or the code goes to the clone. The name the server writes a review under,
+  and the reviewer's name the page shows, are read in the store; the limits of a run in the clone. An edit is made
+  in the store, and the server writes no object into a clone; the one write of a review into a clone's objects is
+  `coduck pull`'s, which writes the base blob of each edit it applies before git's three way merge. Until reviews
+  move, these still work on one git directory, the repo of the branch: opening a review and finding the open review
+  of a branch, the numbers and records of a repo, the listing and its version, `register`, `bundle`, `push` and the
+  steps of a migration. Today store and clone are both that repo (`review.place_of`), and `tests/test_seam.py` keeps
+  them apart, so that a call sent to the wrong one fails: rule 111.
 - Products, projects and issues live only in the state repository, the bare git repository `state.git` in the state
   folder, as Markdown files on its branch `main`. CoDuck reads them from the commit `main` points at, never from a
   worktree, and changes them only by a new commit on `main`, on the condition of the branch's old value, made again
@@ -125,8 +136,13 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
 ## Layout
 
 - `src/coduck/git.py`: the only module that runs git.
-- `src/coduck/review.py`: review refs, events, numbering, anchors and how they move, edits, notes, drafts, the
-  listing, the state of a review and what is new for the reviewer, bundle and push.
+- `src/coduck/common.py`: what every module shares: the refusals, the screen names and the writer with its side,
+  the state folder, times, the version of the package, the tries of a compare and swap and the trailers of a
+  commit's message. It imports `git` alone, and the other modules take these names from it, never from `review.py`,
+  so that `review.py` can import `state` without a circle: a module imports only those before it in the order
+  `git`, `common`, `tasks`, `state`, `pins`, `issues`, `review`, `comments`, `migrations`, `runs`, `server`, `cli`.
+- `src/coduck/review.py`: the place of a review, review refs, events, numbering, anchors and how they move, edits,
+  notes, drafts, the listing, the state of a review and what is new for the reviewer, bundle and push.
 - `src/coduck/migrations.py`: one step per format, and what `coduck migrate` runs.
 - `src/coduck/schema/<format>/`: the JSON Schemas of `review.json`, of one event of a thread's log, of an
   edit's record and, from format 3, of a note, for each format. CoDuck itself validates nothing with them; the

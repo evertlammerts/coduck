@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 import gitfixtures as g
-from coduck import review
+from coduck import common, review
 from conftest import AGENT, CLIUSER, NAMES, REVIEWER, WEBUSER, Server, git_config
 
 TROUBLESHOOTING = (21, 22)
@@ -86,7 +86,7 @@ def test_the_review_view_follows_each_thread_once(repo, coduck, server, note, mo
     of = review.Positions.of
     monkeypatch.setattr(review.Positions, "of", lambda self, anchor: followed.append(anchor) or of(self, anchor))
 
-    view = review.review_view(repo.name, 1)
+    view = review.review_view(review.place_of(review.find_repo(repo.name), 1))
 
     assert sorted(t["outdated"] for t in view["threads"]) == [False, True]
     assert len(followed) == 2
@@ -620,8 +620,8 @@ def test_a_screen_name_is_refused_exactly_when_git_would_not_store_it_as_given_o
 
 def accepted(name: str) -> bool:
     try:
-        review.screen_name(CLIUSER, name)
-    except review.Refused:
+        common.screen_name(CLIUSER, name)
+    except common.Refused:
         return False
     return True
 

@@ -5,8 +5,8 @@ import time
 import pytest
 
 import gitfixtures as g
+from coduck import common, review
 from coduck import git as coduck_git
-from coduck import review
 from conftest import AGENT, NAMES, REVIEWER, WEBUSER, Server, git_config
 
 TROUBLESHOOTING = (21, 22)
@@ -334,7 +334,7 @@ def test_taking_an_edit_no_longer_pending_adds_no_commit(repo, coduck, server, n
     server.act_ok(repo.name, 1, "direct", "withdraw", edit=edit)
     ref_before = g.rev_parse(repo.root, "refs/coduck/1")
 
-    ends = review.take(repo.git_dir.resolve(), 1, review.Writer(AGENT, review.AGENT), edit)
+    ends = review.take(review.place_of(repo.git_dir.resolve(), 1), common.Writer(AGENT, common.AGENT), edit)
 
     assert ends == "withdrawn"
     assert g.rev_parse(repo.root, "refs/coduck/1") == ref_before
@@ -381,12 +381,12 @@ def test_pull_says_so_when_an_edit_is_withdrawn_while_it_is_taken_in(repo, coduc
 
     def withdrawn_meanwhile(*args, **kwargs):
         applied = real(*args, **kwargs)
-        review.act(git_dir, 1, review.Writer(REVIEWER, review.REVIEWER), "withdraw", {"kind": "withdraw", "edit": edit})
+        review.act(review.place_of(git_dir, 1), common.Writer(REVIEWER, common.REVIEWER), "withdraw", {"kind": "withdraw", "edit": edit})
         return applied
 
     monkeypatch.setattr(coduck_git, "apply_three_way", withdrawn_meanwhile)
 
-    (outcome,) = review.pull(git_dir, repo.worktree, 1, review.Writer(AGENT, review.AGENT))
+    (outcome,) = review.pull(review.place_of(git_dir, 1), repo.worktree, common.Writer(AGENT, common.AGENT))
 
     assert (outcome["outcome"], outcome["state"]) == ("taken", "withdrawn")
     assert in_worktree(repo, "notes.txt") == g.NOTES_ON_BRANCH + "epsilon\n"
@@ -417,8 +417,8 @@ def test_removing_the_last_line_keeps_the_line_before_it_as_it_was(repo, coduck,
     tid = server.new_thread(repo.name, 1, path="bare.txt", side="new", lines=(2, 2), commit=g.head(repo.worktree), body="Drop it.\n\n```suggestion\n```")
     git_dir = repo.git_dir.resolve()
 
-    current = review.load(git_dir, 1)
-    edit = review.suggested_edit(git_dir, current, current.files, {"thread": tid, "message": 0})
+    current = review.load(review.place_of(git_dir, 1))
+    edit = review.suggested_edit(review.place_of(git_dir, 1), current, current.files, {"thread": tid, "message": 0})
 
     assert edit["text"] == kept
 
@@ -429,13 +429,13 @@ def test_pull_takes_edits_in_the_order_they_were_made_whatever_their_ids(repo, c
     head = g.head(repo.worktree)
     ids = iter(["ffffffff", "00000000"])
     monkeypatch.setattr(review, "fresh_id", lambda taken: next(ids))
-    monkeypatch.setattr(review, "now", lambda: "2026-11-19T12:00:00+00:00")
+    monkeypatch.setattr(common, "now", lambda: "2026-11-19T12:00:00+00:00")
     edits = {
         "doc.md": g.DOC_ON_BRANCH.replace("The last paragraph ends the guide.", "Eva's last words."),
         "calc.py": g.CALC_ON_BRANCH.replace("return a + b", "return sum((a, b))"),
     }
     for path, text in edits.items():
-        review.act(git_dir, 1, review.Writer(REVIEWER, review.REVIEWER), "edit", {"kind": "edit", "path": path, "commit": head, "text": text})
+        review.act(review.place_of(git_dir, 1), common.Writer(REVIEWER, common.REVIEWER), "edit", {"kind": "edit", "path": path, "commit": head, "text": text})
     g.commit_files(repo.worktree, {"doc.md": g.DOC_ON_BRANCH.replace("The last paragraph ends the guide.", "The agent's last words.")}, "Reword")
 
     pulled = coduck(repo.worktree, "pull")
@@ -481,7 +481,7 @@ def test_a_pull_interrupted_before_it_marks_the_edit_taken_is_finished_by_the_ne
 
     monkeypatch.setattr(review, "take", interrupted)
     with pytest.raises(KeyboardInterrupt):
-        review.pull(repo.git_dir.resolve(), repo.worktree, 1, review.Writer(AGENT, review.AGENT))
+        review.pull(review.place_of(repo.git_dir.resolve(), 1), repo.worktree, common.Writer(AGENT, common.AGENT))
     monkeypatch.setattr(review, "take", real)
     assert g.status(repo.worktree) == "M  notes.txt\n"
     assert states(repo) == {edit: "pending"}

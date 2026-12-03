@@ -14,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from coduck import comments, issues, pins, review, runs, state
+from coduck import comments, common, issues, pins, review, runs, state
 
 LOG = logging.getLogger("coduck")
 PAGE = Path(__file__).resolve().parent / "page"
@@ -82,7 +82,7 @@ class Handler(BaseHTTPRequestHandler):
             raise
         except Failure as failure:
             status, kind, body = failure.status, "application/json", error(failure)
-        except review.Refused as failure:
+        except common.Refused as failure:
             status, kind, body = status_of(failure), "application/json", error(failure)
         except Exception as failure:
             LOG.exception("%s %s failed", method, self.path)
@@ -135,11 +135,13 @@ class Handler(BaseHTTPRequestHandler):
             case "GET", ["api", "version"]:
                 return reply(review.listing_version())
             case "GET", ["api", "reviews", repo, number]:
-                return reply(review.review_view(repo, review_number(number), *seen_of(url.query)))
+                n, seen = review_number(number), seen_of(url.query)
+                return reply(review.review_view(place_of(repo, n), *seen))
             case "GET", ["api", "reviews", repo, number, "news"]:
-                return reply(review.news_view(repo, review_number(number), *seen_of(url.query)))
+                n, seen = review_number(number), seen_of(url.query)
+                return reply(review.news_view(place_of(repo, n), *seen))
             case "GET", ["api", "reviews", repo, number, "version"]:
-                return reply(review.version_view(repo, review_number(number)))
+                return reply(review.version_view(place_of(repo, review_number(number))))
             case "GET", ["api", "reviews", repo, number, "runtimes"]:
                 return reply(runs.runtimes(repo, review_number(number)))
             case "POST", ["api", "reviews", repo, number, "runs"]:
@@ -155,7 +157,8 @@ class Handler(BaseHTTPRequestHandler):
                 runs.RUNS.admit(self.headers.get_all(runs.KEY_HEADER))
                 return reply(runs.RUNS.get(run).stop())
             case "GET", ["api", "reviews", repo, number, "place"]:
-                return reply(review.place_view(repo, review_number(number), *place_query(url.query)))
+                n, asked = review_number(number), place_query(url.query)
+                return reply(review.place_view(place_of(repo, n), *asked))
             case "GET", ["api", "reviews", repo, number, ("file" | "blob") as kind]:
                 query = parse_qs(url.query, keep_blank_values=True)
                 if any(not value or "\0" in value for values in query.values() for value in values):
@@ -164,8 +167,10 @@ class Handler(BaseHTTPRequestHandler):
                 if len(paths) != 1:
                     raise Failure(400, "name one file with ?path=")
                 if kind == "blob":
-                    return reply(review.blob_view(repo, review_number(number), paths[0]))
-                return reply(review.file_view(repo, review_number(number), paths[0], span_of(query)))
+                    n, path = review_number(number), review.path_of(paths[0])
+                    return reply(review.blob_view(place_of(repo, n), path))
+                n, at, path = review_number(number), span_of(query), review.path_of(paths[0])
+                return reply(review.file_view(place_of(repo, n), path, at))
             case "POST", ["api", "reviews", repo, number, "actions"]:
                 fields = json_object(data)
                 mode = fields.pop("mode", None)
@@ -175,15 +180,16 @@ class Handler(BaseHTTPRequestHandler):
                 if marked and mode != "direct":
                     raise Failure(400, f"a draft carries no mark {review.NEEDS_INPUT}: a message takes it when it posts at once, in direct mode")
                 git_dir, n, action = review.find_repo(repo), review_number(number), review.action_of(fields)
+                place = review.place_of(git_dir, n)
                 if mode == "scratch":
-                    return reply(review.add_draft(git_dir, n, review.reviewer(git_dir), action))
-                return reply(review.act(git_dir, n, review.reviewer(git_dir), action["kind"], action, marked))
+                    return reply(review.add_draft(place, common.reviewer(place.store), action))
+                return reply(review.act(place, common.reviewer(place.store), action["kind"], action, marked))
             case "PUT", ["api", "reviews", repo, number, "drafts", draft]:
                 action = review.action_of(json_object(data))
-                git_dir = review.find_repo(repo)
-                return reply(review.change_draft(git_dir, review_number(number), review.reviewer(git_dir), draft, action))
+                place = review.place_of(review.find_repo(repo), review_number(number))
+                return reply(review.change_draft(place, common.reviewer(place.store), draft, action))
             case "DELETE", ["api", "reviews", repo, number, "drafts", draft]:
-                review.drop_draft(review.find_repo(repo), review_number(number), draft)
+                review.drop_draft(review.place_of(review.find_repo(repo), review_number(number)), draft)
                 return reply({})
             case "POST", ["api", "reviews", repo, number, "post"]:
                 fields = json_object(data)
@@ -191,35 +197,35 @@ class Handler(BaseHTTPRequestHandler):
                 if fields or verdict not in review.VERDICTS:
                     raise Failure(400, "Post all takes a verdict, approve or comment, an optional summary and, with comment, an optional needsInput")
                 summary = None if summary is None else review.text_of(summary, "summary")
-                git_dir = review.find_repo(repo)
-                return reply(review.post_all(git_dir, review_number(number), review.reviewer(git_dir), verdict, summary, marked))
+                place = review.place_of(review.find_repo(repo), review_number(number))
+                return reply(review.post_all(place, common.reviewer(place.store), verdict, summary, marked))
             case "POST", ["api", "reviews", repo, number, "done"]:
                 if json_object(data):
                     raise Failure(400, "done takes nothing; where the work landed goes into a note")
-                git_dir = review.find_repo(repo)
-                return reply(review.done(git_dir, review_number(number), review.reviewer(git_dir)))
+                place = review.place_of(review.find_repo(repo), review_number(number))
+                return reply(review.done(place, common.reviewer(place.store)))
             case "POST", ["api", "reviews", repo, number, "notes"]:
                 text = note_of(data)
-                git_dir = review.find_repo(repo)
-                return reply(review.add_note(git_dir, review_number(number), review.reviewer(git_dir), text))
+                place = review.place_of(review.find_repo(repo), review_number(number))
+                return reply(review.add_note(place, common.reviewer(place.store), text))
             case "PUT", ["api", "reviews", repo, number, "notes", note]:
                 text = note_of(data)
-                git_dir = review.find_repo(repo)
-                return reply(review.change_note(git_dir, review_number(number), review.reviewer(git_dir), note, text))
+                place = review.place_of(review.find_repo(repo), review_number(number))
+                return reply(review.change_note(place, common.reviewer(place.store), note, text))
             case "DELETE", ["api", "reviews", repo, number, "notes", note]:
-                git_dir = review.find_repo(repo)
-                return reply(review.remove_note(git_dir, review_number(number), review.reviewer(git_dir), note))
+                place = review.place_of(review.find_repo(repo), review_number(number))
+                return reply(review.remove_note(place, common.reviewer(place.store), note))
             case "POST", ["api", "reviews", repo, number, "specs"]:
                 fields = review.spec_of(json_object(data))
-                git_dir = review.find_repo(repo)
-                return reply(review.add_spec(git_dir, review_number(number), review.reviewer(git_dir), fields))
+                place = review.place_of(review.find_repo(repo), review_number(number))
+                return reply(review.add_spec(place, common.reviewer(place.store), fields))
             case "PUT", ["api", "reviews", repo, number, "specs", spec]:
                 fields = review.spec_of(json_object(data))
-                git_dir = review.find_repo(repo)
-                return reply(review.change_spec(git_dir, review_number(number), review.reviewer(git_dir), spec, fields))
+                place = review.place_of(review.find_repo(repo), review_number(number))
+                return reply(review.change_spec(place, common.reviewer(place.store), spec, fields))
             case "DELETE", ["api", "reviews", repo, number, "specs", spec]:
-                git_dir = review.find_repo(repo)
-                return reply(review.remove_spec(git_dir, review_number(number), review.reviewer(git_dir), spec))
+                place = review.place_of(review.find_repo(repo), review_number(number))
+                return reply(review.remove_spec(place, common.reviewer(place.store), spec))
             case "POST", ["api", "reviews", repo, number, "base"]:
                 fields = json_object(data)
                 if set(fields) != {"base"}:
@@ -227,15 +233,15 @@ class Handler(BaseHTTPRequestHandler):
                 base = review.text_of(fields["base"], "base")
                 if not base or "\0" in base:
                     raise Failure(400, "the base is the short or full name of a branch")
-                git_dir = review.find_repo(repo)
-                return reply(review.change_base(git_dir, review_number(number), review.reviewer(git_dir), base))
+                place = review.place_of(review.find_repo(repo), review_number(number))
+                return reply(review.change_base(place, common.reviewer(place.store), base))
             case "POST", ["api", "reviews", repo, number, "project"]:
                 fields = json_object(data)
                 if set(fields) != {"project"}:
                     raise Failure(400, "a change of project takes the project, a name or null")
                 project = None if fields["project"] is None else review.project_name(fields["project"])
-                git_dir = review.find_repo(repo)
-                return reply(review.change_project(git_dir, review_number(number), review.reviewer(git_dir), project))
+                place = review.place_of(review.find_repo(repo), review_number(number))
+                return reply(review.change_project(place, common.reviewer(place.store), project))
             case "DELETE", ["api", "repos", repo]:
                 review.unregister(repo)
                 return reply({})
@@ -295,6 +301,11 @@ def review_number(text: str) -> int:
     if not text.isascii() or not text.isdigit():
         raise Failure(404, f"not a review number: {text}")
     return int(text)
+
+
+def place_of(repo: str, number: int) -> review.Place:
+    """Review number of the repo registered under the name repo."""
+    return review.place_of(review.find_repo(repo), number)
 
 
 def span_of(query: dict[str, list[str]]) -> review.Span | None:
@@ -374,7 +385,7 @@ def view_reply(kind: str, name: str) -> tuple[str, bytes]:
     try:
         return reply(found)
     except RecursionError:
-        raise review.Refused(f"the board of {kind} {name} nests deeper than the server writes JSON") from None
+        raise common.Refused(f"the board of {kind} {name} nests deeper than the server writes JSON") from None
 
 
 def state_view() -> dict:
@@ -398,13 +409,13 @@ def created(kind: str, fields: dict) -> dict:
     check of the command; a name in it is taken in full."""
     needed, scalars, lists = NEW[kind]
     if not set(needed) <= set(fields) <= {*needed, *scalars, *lists}:
-        raise review.Malformed(f"a new {kind} takes {issues.joined(needed)}, and may take {issues.joined([*scalars, *lists])}")
+        raise common.Malformed(f"a new {kind} takes {issues.joined(needed)}, and may take {issues.joined([*scalars, *lists])}")
     for key in (*needed, *scalars):
         if key in fields and not isinstance(fields[key], str):
-            raise review.Malformed(f"the {key} of a new {kind} is text")
+            raise common.Malformed(f"the {key} of a new {kind} is text")
     for key in lists:
         if key in fields and not texts(fields[key]):
-            raise review.Malformed(f"the {key} of a new {kind} are a list of texts")
+            raise common.Malformed(f"the {key} of a new {kind} are a list of texts")
     by, text, labels = state.reviewer(), fields.get("text", ""), fields.get("labels", ())
     if kind == "product":
         return issues.create_product(by, fields["title"], text, fields.get("origin"), labels)
@@ -429,9 +440,9 @@ def value_of(kind: str, field: str, fields: dict) -> tuple[str | None, str | Non
     over = fields.pop("over") if overs else None
     value = fields.get("value")
     if set(fields) != {"value"} or not (isinstance(value, str) or (value is None and field == "origin")):
-        raise review.Malformed(f"a change of the {field} of {issues.ARTICLE[kind]} takes its value, text" + (", or null to take it away" if field == "origin" else ""))
+        raise common.Malformed(f"a change of the {field} of {issues.ARTICLE[kind]} takes its value, text" + (", or null to take it away" if field == "origin" else ""))
     if overs and not isinstance(over, str):
-        raise review.Malformed(f"over is the {field} the change was made over, as text")
+        raise common.Malformed(f"over is the {field} the change was made over, as text")
     return value, over
 
 
@@ -458,7 +469,7 @@ def list_of(kind: str, field: str, fields: dict) -> tuple[str, list[str] | str, 
     list, and the list it was made over, as the view gave it, each None where it names none."""
     ordered = field in issues.ORDERED
     how = "add, a list of items, or move, an item, either with before, an item it holds; or remove, a list of items" if ordered else "add or remove, a list of items"
-    refused = review.Malformed(f"a change of the {field} of {issues.ARTICLE[kind]} takes {how}")
+    refused = common.Malformed(f"a change of the {field} of {issues.ARTICLE[kind]} takes {how}")
     actions = [key for key in ("add", "remove", "move") if key in fields]
     if len(actions) != 1:
         raise refused
@@ -470,7 +481,7 @@ def list_of(kind: str, field: str, fields: dict) -> tuple[str, list[str] | str, 
     if not (isinstance(given, str) if action == "move" else texts(given)) or ("before" in fields and not isinstance(before, str)):
         raise refused
     if "over" in fields and not texts(over):
-        raise review.Malformed(f"over is the {field} the change was made over, as a list of items")
+        raise common.Malformed(f"over is the {field} the change was made over, as a list of items")
     return action, given, before, over
 
 
@@ -504,7 +515,7 @@ def changed_many(fields: dict) -> dict:
     for at, (_, kind, name, change) in enumerate(shaped):
         try:
             made.append(placed(at, kind, name, change()))
-        except review.Refused as refusal:
+        except common.Refused as refusal:
             raise refused_in(at, kind, name, refusal) from refusal
     return state.write_many(by, made)
 
@@ -519,17 +530,17 @@ def change_of(at: int, change: object) -> tuple[str, str, str, Callable[[], stat
         if "set" in change:
             field = change["set"]
             if field not in issues.SETS[kind]:
-                raise review.Malformed(f"set names a value of {issues.ARTICLE[kind]}: its {issues.joined(issues.SETS[kind], 'or')}")
+                raise common.Malformed(f"set names a value of {issues.ARTICLE[kind]}: its {issues.joined(issues.SETS[kind], 'or')}")
             value, over = value_of(kind, field, rest_of(change, "set"))
             return "set", kind, name, partial(value_change, kind, name, field, value, over)
         if "field" not in change:
-            raise review.Malformed(UNKNOWN_CHANGE)
+            raise common.Malformed(UNKNOWN_CHANGE)
         field = change["field"]
         if field not in issues.LISTS[kind]:
-            raise review.Malformed(f"field names a list of {issues.ARTICLE[kind]}: its {issues.joined(issues.LISTS[kind], 'or')}")
+            raise common.Malformed(f"field names a list of {issues.ARTICLE[kind]}: its {issues.joined(issues.LISTS[kind], 'or')}")
         action, given, before, over = list_of(kind, field, rest_of(change, "field"))
         return action, kind, name, partial(list_change, kind, name, field, action, given, before, over)
-    except review.Refused as refusal:
+    except common.Refused as refusal:
         raise refused_in(at, kind, name, refusal) from refusal
 
 
@@ -544,26 +555,26 @@ def placed(at: int, kind: str, name: str, change: state.Change) -> state.Change:
     def made(snapshot: state.Snapshot) -> state.Made | None:
         try:
             return change(snapshot)
-        except review.Refused as refusal:
+        except common.Refused as refusal:
             raise refused_in(at, kind, name, refusal) from refusal
 
     return made
 
 
-def refused_in(at: int, kind: str, name: str, refusal: review.Refused) -> Failure:
+def refused_in(at: int, kind: str, name: str, refusal: common.Refused) -> Failure:
     """Rule 96: the refusal of the change at a place among many, with the status and all the refusal holds, and its
     words after the kind and the name of the change's thing."""
     return Failure(status_of(refusal), f"{kind} {name}: {refusal}", told(refusal) | {"change": at})
 
 
-def status_of(refusal: review.Refused) -> int:
+def status_of(refusal: common.Refused) -> int:
     """The status a refusal answers: 403 for a request about runs without the key, 404 where there is nothing, 400
     for a request that is malformed, and 409 for every other."""
     if isinstance(refusal, runs.Locked):
         return 403
-    if isinstance(refusal, review.NotFound):
+    if isinstance(refusal, common.NotFound):
         return 404
-    return 400 if isinstance(refusal, review.Malformed) else 409
+    return 400 if isinstance(refusal, common.Malformed) else 409
 
 
 def json_object(data: bytes) -> dict:
@@ -600,7 +611,7 @@ def named(kind: str, given: str) -> dict:
     cat = issues.current()
     try:
         return {"name": issues.lookup(cat, kind, given)}
-    except review.NotFound as missing:
+    except common.NotFound as missing:
         hint = issues.hinted(cat.things[kind], given)
         raise Failure(404, str(missing), {} if hint is None else {"hint": hint}) from None
 

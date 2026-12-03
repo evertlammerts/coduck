@@ -13,7 +13,17 @@ from dataclasses import dataclass
 from importlib import metadata
 from pathlib import Path
 
-from coduck import comments, git, issues, migrations, review, runs, server, state
+from coduck import (
+    comments,
+    common,
+    git,
+    issues,
+    migrations,
+    review,
+    runs,
+    server,
+    state,
+)
 
 SKILL = Path(__file__).resolve().parent / "SKILL.md"
 POLL_SECONDS = 2
@@ -71,7 +81,7 @@ def seconds(value: str) -> int:
 def project(value: str) -> str:
     try:
         return review.project_name(value)
-    except review.Malformed as error:
+    except common.Malformed as error:
         raise argparse.ArgumentTypeError(str(error)) from None
 
 
@@ -282,7 +292,7 @@ def comment_parsers(verbs: argparse._SubParsersAction, kind: str, thing: str, pr
     """The verbs of the comments on an issue or a project: its threads, each on the whole thing or on lines of its
     file, kept in the state repository beside main."""
     named = f"the {kind}, in full, by its id or by its words"
-    posted = f"Only a message can be posted for the reviewer, and only where git names the reviewer for the state repository, by {review.WEBUSER} or else user.name."
+    posted = f"Only a message can be posted for the reviewer, and only where git names the reviewer for the state repository, by {common.WEBUSER} or else user.name."
     showing = verb(
         verbs,
         "comments",
@@ -364,7 +374,7 @@ def read_text(file: str) -> str:
     try:
         return sys.stdin.read() if file == "-" else Path(file).read_text(encoding="utf-8")
     except UnicodeDecodeError as error:
-        raise review.Refused(f"{'standard input' if file == '-' else file} is not UTF-8 text: {error}") from None
+        raise common.Refused(f"{'standard input' if file == '-' else file} is not UTF-8 text: {error}") from None
 
 
 def read_as_it_is(file: str) -> str:
@@ -373,7 +383,7 @@ def read_as_it_is(file: str) -> str:
     try:
         return (sys.stdin.buffer.read() if file == "-" else Path(file).read_bytes()).decode("utf-8")
     except UnicodeDecodeError as error:
-        raise review.Refused(f"{source_of(file)} is not UTF-8 text: {error}") from None
+        raise common.Refused(f"{source_of(file)} is not UTF-8 text: {error}") from None
 
 
 def target(git_dir: Path, named: Named | None) -> int:
@@ -381,14 +391,14 @@ def target(git_dir: Path, named: Named | None) -> int:
         return named.number
     branch = git.current_branch(Path.cwd())
     if branch is None:
-        raise review.Refused("HEAD is detached; name a review with -r N")
+        raise common.Refused("HEAD is detached; name a review with -r N")
     return review.open_review_of(git_dir, branch)
 
 
-def writer_of(names: review.Names, name: str, for_reviewer: bool, repo: str = "the review's repo") -> review.Writer:
+def writer_of(names: common.Names, name: str, for_reviewer: bool, repo: str = "the review's repo") -> common.Writer:
     """Who a command writes as: the caller's name on the agent's side, or with -w the reviewer through that name,
     refused where git names no web user for the repo the names were read in, which the refusal calls repo."""
-    return review.for_reviewer(names, name, repo) if for_reviewer else review.Writer(name, review.AGENT)
+    return common.for_reviewer(names, name, repo) if for_reviewer else common.Writer(name, common.AGENT)
 
 
 def run(args: argparse.Namespace) -> int:
@@ -396,7 +406,7 @@ def run(args: argparse.Namespace) -> int:
         try:
             os.chdir(args.directory)
         except OSError:
-            raise review.Refused(f"cannot run in {args.directory}, which is no directory CoDuck can enter") from None
+            raise common.Refused(f"cannot run in {args.directory}, which is no directory CoDuck can enter") from None
     if args.command in STATE_COMMANDS:
         return state_command(args)
     if args.command == "comment" and (len(args.rest) > 2 or (len(args.rest) == 2 and args.rest[0] != "old")):
@@ -417,7 +427,7 @@ def run(args: argparse.Namespace) -> int:
         try:
             version = metadata.version("coduck")
         except metadata.PackageNotFoundError:
-            raise review.Refused("CoDuck runs from its source here, not from an installed package, so it has no version to print") from None
+            raise common.Refused("CoDuck runs from its source here, not from an installed package, so it has no version to print") from None
         print(f"coduck {version}")
         return 0
     if args.command == "list":
@@ -427,12 +437,12 @@ def run(args: argparse.Namespace) -> int:
         return migrate()
     named: Named | None = getattr(args, "review", None)
     registered = None if named is None or named.repo is None else review.find_repo(named.repo)
-    names = review.screen_names(cwd=Path.cwd(), git_dir=registered)
-    name = review.caller_name(names, args.caller)
+    names = common.screen_names(cwd=Path.cwd(), git_dir=registered)
+    name = common.caller_name(names, args.caller)
     writer = writer_of(names, name, getattr(args, "for_reviewer", False))
     if args.command == "serve":
         if names.web is None:
-            raise review.Refused(f"git has neither {review.WEBUSER} nor user.name set, and the server needs a name to write as")
+            raise common.Refused(f"git has neither {common.WEBUSER} nor user.name set, and the server needs a name to write as")
         server.serve(args.port)
         return 0
     git_dir = git.common_dir(Path.cwd()) if registered is None else registered
@@ -441,7 +451,7 @@ def run(args: argparse.Namespace) -> int:
         print(f"registered {repo} at {git_dir}" if review.register(git_dir) else f"{repo} at {git_dir} is registered already")
         try:
             review.check_formats(git_dir)
-        except review.Refused as error:
+        except common.Refused as error:
             print(error)
         return 0
     if args.command == "bundle":
@@ -453,36 +463,37 @@ def run(args: argparse.Namespace) -> int:
     if args.command == "open":
         branch = git.current_branch(Path.cwd())
         if branch is None:
-            raise review.Refused("HEAD is detached; check out the branch to review")
+            raise common.Refused("HEAD is detached; check out the branch to review")
         number = review.open_review(git_dir, branch, review.base_of(git_dir, args.base), read_text(args.file), writer, args.project)
         print(f"opened review {number} of {branch} in {review.repo_name(git_dir)}")
         return 0
     if args.command == "show":
         caller = name if args.unanswered else None
-        number = target(git_dir, named)
-        show(review.state_view(git_dir, number, review.load(git_dir, number)), caller, args.json)
+        place = review.place_of(git_dir, target(git_dir, named))
+        show(review.state_view(place, review.load(place)), caller, args.json)
         return 0
     if args.command == "wait":
         return wait(git_dir, target(git_dir, named), name, args.since, args.timeout)
     number = target(git_dir, named)
+    place = review.place_of(git_dir, number)
     if args.command == "pull":
-        return pull(git_dir, number, writer)
+        return pull(place, number, writer)
     if args.command == "ready":
-        review.ready(git_dir, number, writer)
+        review.ready(place, writer)
         print(f"review {number} is ready")
         return 0
     if args.command == "done":
-        review.done(git_dir, number, writer)
+        review.done(place, writer)
         print(f"review {number} is done")
         return 0
     if args.command == "note":
-        return note(git_dir, number, writer, args)
+        return note(place, number, writer, args)
     if args.command == "project":
-        made = review.change_project(git_dir, number, writer, None if args.drop else args.name)
+        made = review.change_project(place, writer, None if args.drop else args.name)
         print(f"review {number} is in project {made['project']}" if made["project"] else f"review {number} is in no project")
         return 0
     if args.command == "base":
-        print(f"review {number} is against {review.short_ref(review.change_base(git_dir, number, writer, args.base)['base'])}")
+        print(f"review {number} is against {review.short_ref(review.change_base(place, writer, args.base)['base'])}")
         return 0
     if args.command == "describe":
         action = {"kind": "describe", "text": read_text(args.file)}
@@ -492,25 +503,25 @@ def run(args: argparse.Namespace) -> int:
         action = {"kind": args.command, "thread": args.thread}
     else:
         old, file = len(args.rest) == 2, args.rest[-1]
-        record = review.load(git_dir, number).review
-        action = {"kind": "thread", "anchor": review.agent_anchor(git_dir, record, args.where, old), "body": read_text(file)}
-    made = review.act(git_dir, number, writer, args.command, review.action_of(action), getattr(args, "needs_input", False))
+        record = review.load(place).review
+        action = {"kind": "thread", "anchor": review.agent_anchor(place, record, args.where, old), "body": read_text(file)}
+    made = review.act(place, writer, args.command, review.action_of(action), getattr(args, "needs_input", False))
     print(f"{args.command}: review {number}" + (f", thread {made['thread']}" if "thread" in made else ""))
     return 0
 
 
-def note(git_dir: Path, number: int, writer: review.Writer, args: argparse.Namespace) -> int:
+def note(place: review.Place, number: int, writer: common.Writer, args: argparse.Namespace) -> int:
     """Rule 56: adds a note, changes one with -e, or removes one with -d."""
     if args.remove is not None:
-        review.remove_note(git_dir, number, writer, args.remove)
+        review.remove_note(place, writer, args.remove)
         print(f"removed note {args.remove} from review {number}")
         return 0
     text = review.note_text(read_text(args.file))
     if args.change is not None:
-        review.change_note(git_dir, number, writer, args.change, text)
+        review.change_note(place, writer, args.change, text)
         print(f"changed note {args.change} of review {number}")
         return 0
-    print(f"added note {review.add_note(git_dir, number, writer, text)['note']} to review {number}")
+    print(f"added note {review.add_note(place, writer, text)['note']} to review {number}")
     return 0
 
 
@@ -521,10 +532,10 @@ def replacing(ids: list[str]) -> str:
     return f"; it replaces edit {ids[0]}" if len(ids) == 1 else f"; it replaces edits {', '.join(ids[:-1])} and {ids[-1]}"
 
 
-def pull(git_dir: Path, number: int, writer: review.Writer) -> int:
+def pull(place: review.Place, number: int, writer: common.Writer) -> int:
     """Rule 5: exits 1 when an edit clashed or could not be applied at all. The line of an edit that counts as taken
     names the edits it replaced, oldest first."""
-    outcomes = review.pull(git_dir, Path.cwd(), number, writer)
+    outcomes = review.pull(place, Path.cwd(), writer)
     if not outcomes:
         print(f"review {number} has no pending edits")
     for edit in outcomes:
@@ -677,26 +688,27 @@ def wait(git_dir: Path, number: int, caller: str, since: str | None, timeout: in
     timeout runs out, when there is one. Refused, naming the path, when the repo's git directory is gone from it, as
     after its folder was moved; any other failure keeps its own message."""
     deadline = math.inf if timeout is None else time.monotonic() + timeout
+    place = review.place_of(git_dir, number)
     try:
-        review.load(git_dir, number)
+        review.load(place)
         if since is None:
-            since = review.own_last(git_dir, number, caller)
+            since = review.own_last(place, caller)
         else:
-            review.check_version(git_dir, number, since)
+            review.check_version(place, since)
         start = since
 
         def news() -> tuple[str | None, list[dict]]:
-            head = review.head_of(git_dir, number)
-            return head, review.news(git_dir, head, start, caller)
+            head = review.head_of(place)
+            return head, review.news(place, start, caller, head)
 
         if waited(news, deadline):
             return 0
         print(f"no news on review {number} since {since}", file=sys.stderr)
         return 1
-    except (review.Refused, git.GitError):
+    except (common.Refused, git.GitError):
         if git_dir.exists():
             raise
-        raise review.Refused(f"the repo of review {number} is gone from {git_dir}, as after its folder was moved: start the wait again where the repo is now") from None
+        raise common.Refused(f"the repo of review {number} is gone from {git_dir}, as after its folder was moved: start the wait again where the repo is now") from None
 
 
 def waited(news: Callable[[], tuple[str | None, list[dict]]], deadline: float, head: Callable[[dict], str] = heading) -> bool:
@@ -741,7 +753,7 @@ def migrate() -> int:
         repo = review.repo_name(git_dir)
         try:
             count = migrations.migrate(git_dir)
-        except (review.Refused, git.GitError) as error:
+        except (common.Refused, git.GitError) as error:
             print(f"coduck: cannot migrate the reviews of {repo}: {error}", file=sys.stderr)
             refused = True
             continue
@@ -765,7 +777,7 @@ def state_command(args: argparse.Namespace) -> int:
     try:
         return state_change(kind, args)
     except issues.Unfit as unfit:
-        raise review.Malformed(f"{unfit}{ENDINGS[unfit.case].format(source=unfit.source)}") from None
+        raise common.Malformed(f"{unfit}{ENDINGS[unfit.case].format(source=unfit.source)}") from None
 
 
 COMMENT_VERBS = ("comments", "comment", "reply", "resolve", "reopen", "wait")
@@ -811,11 +823,11 @@ def comment_read(kind: str, args: argparse.Namespace) -> int:
     return 0
 
 
-def comment_writer(args: argparse.Namespace) -> review.Writer:
+def comment_writer(args: argparse.Namespace) -> common.Writer:
     """The writer of a comment: the caller on the agent's side, or with -w the reviewer through the caller, by the
     names of the state repository."""
     names = state.names()
-    return writer_of(names, review.caller_name(names, args.caller), getattr(args, "for_reviewer", False), "the state repository")
+    return writer_of(names, common.caller_name(names, args.caller), getattr(args, "for_reviewer", False), "the state repository")
 
 
 def comment_wait(kind: str, name: str, caller: str, since: str | None, deadline: float) -> int:
@@ -1018,7 +1030,7 @@ def state_show(kind: str, args: argparse.Namespace) -> int:
             shown = json.dumps(found, indent=2, ensure_ascii=False)
         except RecursionError:
             name = found[kind]["name"]
-            raise review.Refused(f"the board of {kind} {name} nests deeper than the command prints as JSON; the server may answer it at /api/{issues.FOLDERS[kind]}/{name}") from None
+            raise common.Refused(f"the board of {kind} {name} nests deeper than the command prints as JSON; the server may answer it at /api/{issues.FOLDERS[kind]}/{name}") from None
         print(shown)
         return 0
     print("\n".join([*thing_lines(kind, found[kind]), "", f"version: {found['version']}"]))
@@ -1077,7 +1089,7 @@ def source_of(file: str) -> str:
     return "standard input" if file == "-" else file
 
 
-def state_new(kind: str, by: review.Writer, args: argparse.Namespace) -> int:
+def state_new(kind: str, by: common.Writer, args: argparse.Namespace) -> int:
     """Rules 91 and 95: a new product, project or issue, its title from -t or from FILE's first heading, its product,
     projects and parents named by their short forms."""
     text = "" if args.file is None else read_as_it_is(args.file)
@@ -1104,6 +1116,6 @@ def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     try:
         return run(args)
-    except (review.Refused, git.GitError, OSError) as error:
+    except (common.Refused, git.GitError, OSError) as error:
         print(f"coduck: {error}", file=sys.stderr)
         return 1

@@ -546,6 +546,24 @@ def has_object(cwd: Path, sha: str) -> bool:
     return git_run(cwd, "cat-file", "-e", sha).returncode == 0
 
 
+def objects(cwd: Path) -> set[str]:
+    """The id of every object the repo holds, loose or packed, whether anything reaches it or not."""
+    return set(git(cwd, "cat-file", "--batch-all-objects", "--batch-check=%(objectname)").split())
+
+
+def keep_apart(clone: Path, store: Path, ref: str) -> Path:
+    """Moves the ref of the repo at clone, with the objects it reaches, into a new bare repo at store that holds that
+    ref alone, and prunes those objects from clone, so that nothing of the ref can be read there any more."""
+    init_bare(store)
+    tip = commit_of(clone, ref)
+    git(store, "fetch", "--quiet", "--no-tags", str(clone), f"{ref}:{ref}")
+    git(clone, "update-ref", "-d", ref, tip)
+    prune_unreachable(clone)
+    if has_object(clone, tip):
+        raise GitError(f"{clone} still holds {tip} after its ref went")
+    return store
+
+
 @dataclass
 class ReviewTree:
     """The tree of one commit of a review ref, read as the plan lays it out."""

@@ -9,10 +9,10 @@ import shutil
 from collections.abc import Callable
 from pathlib import Path
 
-from coduck import git, review
+from coduck import common, git, review
 
 # A migration writes as no one's side, under a name of its own that wait and what is new never take for a write.
-MIGRATOR = review.Writer("coduck", None)
+MIGRATOR = common.Writer("coduck", None)
 
 
 def to_2(git_dir: Path, number: int, current: review.Snapshot) -> dict[str, bytes]:
@@ -24,12 +24,12 @@ def to_2(git_dir: Path, number: int, current: review.Snapshot) -> dict[str, byte
     lacking: dict = {}
     if record["state"] != "open" and "finished" not in record:
         finished = finishing(git_dir, number, current.commit)
-        lacking["finished"] = review.iso(git.commit_times(git_dir, [finished])[finished])
+        lacking["finished"] = common.iso(git.commit_times(git_dir, [finished])[finished])
     if record["state"] == "closed" and "closedHead" not in record:
         between = review.live_span(git_dir, record)
         lacking |= {"closedBase": between.start, "closedHead": between.head}
     kept = {k: v for k, v in record.items() if k not in ("format", "reviewers")}
-    return {"review.json": review.dump({"format": 2, "reviewers": [review.webuser(git_dir)]} | kept | lacking)}
+    return {"review.json": review.dump({"format": 2, "reviewers": [common.webuser(git_dir)]} | kept | lacking)}
 
 
 def to_3(git_dir: Path, number: int, current: review.Snapshot) -> dict[str, bytes]:
@@ -41,7 +41,7 @@ def to_3(git_dir: Path, number: int, current: review.Snapshot) -> dict[str, byte
     made = {"review.json": review.dump({k: v for k, v in record.items() if k != "note"} | {"format": 3})}
     try:
         text = review.note_text(record.get("note"))
-    except review.Malformed:
+    except common.Malformed:
         return made
     finished = finishing(git_dir, number, current.commit)
     (by,) = [c for c in review.changes(git_dir, {number: current.commit})[number] if c.sha == finished]
@@ -83,13 +83,13 @@ def finishing(git_dir: Path, number: int, tip: str) -> str:
     record is read as the tip's is, so that one that is no JSON object refuses the review."""
     chain = [sha for sha, _, _ in git.authored(git_dir, tip)]
     records = git.read_blobs(git_dir, [f"{sha}:review.json" for sha in chain])
-    return next(sha for sha, data in zip(chain, records, strict=True) if data is not None and review.record_of(git_dir, number, data)["state"] != "open")
+    return next(sha for sha, data in zip(chain, records, strict=True) if data is not None and review.record_of(review.place_of(git_dir, number), data)["state"] != "open")
 
 
 def reviews_at(git_dir: Path, tips: dict[int, str]) -> dict[int, dict]:
     """The record of each numbered ref that holds a review.json, read in whatever format it is in."""
     blobs = git.read_blobs(git_dir, [f"{tip}:review.json" for tip in tips.values()])
-    return {number: review.record_of(git_dir, number, data) for number, data in zip(tips, blobs, strict=True) if data is not None}
+    return {number: review.record_of(review.place_of(git_dir, number), data) for number, data in zip(tips, blobs, strict=True) if data is not None}
 
 
 def migrate(git_dir: Path) -> int:
@@ -102,15 +102,16 @@ def migrate(git_dir: Path) -> int:
     current, unmoved = review.numbers_by_place(git_dir)
     reviews, former = reviews_at(git_dir, current), reviews_at(git_dir, unmoved)
     for number, record in [*reviews.items(), *former.items()]:
-        if review.format_in(git_dir, number, record) > review.FORMAT:
-            review.readable(git_dir, number, record)
+        if review.format_in(review.place_of(git_dir, number), record) > review.FORMAT:
+            review.readable(review.place_of(git_dir, number), record)
     for number in sorted(set(current) & set(former)):
-        raise review.Refused(review.kept_twice(git_dir, number))
+        raise common.Refused(review.kept_twice(review.place_of(git_dir, number)))
     migrated = 0
     for number in reviews:
+        place = review.place_of(git_dir, number)
         changed = False
-        while (found := review.format_in(git_dir, number, review.tip_of(git_dir, number).review)) < review.FORMAT:
-            review.update(git_dir, number, MIGRATOR, review.MIGRATE, stepped(git_dir, number, found), read=review.tip_of)
+        while (found := review.format_in(place, review.tip_of(place).review)) < review.FORMAT:
+            review.update(place, MIGRATOR, review.MIGRATE, stepped(git_dir, number, found), read=review.tip_of)
             changed = True
         migrated += 1 if changed else 0
     return migrated + move(git_dir, set(former))
@@ -124,14 +125,15 @@ def move(git_dir: Path, numbers: set[int]) -> int:
     throughout. Made again from the newest commits when another writer changed a former ref meanwhile, so that no
     write is lost, and refused with git's reason when nothing changed and the transaction still fails."""
     failure = None
-    for _ in range(review.ATTEMPTS):
+    for _ in range(common.ATTEMPTS):
         starts = {number: tip for number, tip in review.numbers_by_place(git_dir)[1].items() if number in numbers}
         moves = []
         for number, start in starts.items():
-            current = review.snapshot(git_dir, start)
-            while (found := review.format_in(git_dir, number, current.review)) < review.FORMAT:
+            place = review.place_of(git_dir, number)
+            current = review.snapshot(place.store, start)
+            while (found := review.format_in(place, current.review)) < review.FORMAT:
                 made = stepped(git_dir, number, found)(current)
-                current = review.snapshot(git_dir, review.commit_change(git_dir, current, made, review.MIGRATE, MIGRATOR))
+                current = review.snapshot(place.store, review.commit_change(place, current, made, review.MIGRATE, MIGRATOR))
             moves.append((review.former_ref(number), start, review.ref(number), current.commit))
         if not moves:
             return 0
@@ -142,8 +144,8 @@ def move(git_dir: Path, numbers: set[int]) -> int:
             failure = error
         if {number: tip for number, tip in review.numbers_by_place(git_dir)[1].items() if number in numbers} == starts:
             break
-        review.pause()
-    raise review.Refused(f"could not move the reviews under {review.FORMER_REF_PREFIX} to {review.REF_PREFIX}: {failure}")
+        common.pause()
+    raise common.Refused(f"could not move the reviews under {review.FORMER_REF_PREFIX} to {review.REF_PREFIX}: {failure}")
 
 
 def move_state() -> list[str] | None:
@@ -151,7 +153,7 @@ def move_state() -> list[str] | None:
     left behind, or None when there was no such folder. Its registered repos join the list, but for one whose name
     another repo holds there; each file of drafts moves, but for one whose name a file holds there; and the former
     folder goes, with its key and what it remembers of runs, which a server makes anew."""
-    former, current = review.former_state_dir(), review.state_dir()
+    former, current = review.former_state_dir(), common.state_dir()
     if not former.is_dir():
         return None
     left = []
@@ -183,12 +185,14 @@ def stepped(git_dir: Path, number: int, start: int) -> Callable[[review.Snapshot
     and is refused when the step does not leave the review in the next format, so that no migration runs without
     end."""
 
+    place = review.place_of(git_dir, number)
+
     def change(current: review.Snapshot) -> dict[str, bytes]:
-        if review.format_in(git_dir, number, current.review) != start:
+        if review.format_in(place, current.review) != start:
             return {}
         made = STEPS[start](git_dir, number, current)
-        if review.format_in(git_dir, number, json.loads(made["review.json"])) != start + 1:
-            raise review.Refused(f"the step from format {start} of review {number} of {review.repo_name(git_dir)} does not write format {start + 1}")
+        if review.format_in(place, json.loads(made["review.json"])) != start + 1:
+            raise common.Refused(f"the step from format {start} of {place.shown} does not write format {start + 1}")
         return made
 
     return change

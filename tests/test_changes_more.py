@@ -187,7 +187,7 @@ def counted(monkeypatch, issues) -> list[str]:
 def test_a_batch_parses_the_store_once_and_then_only_the_files_it_wrote(isolated, monkeypatch):
     names = [f"{n}-i" for n in range(1, 301)]
     seeded(isolated, sf.PRODUCTS | {f"issues/{name}.md": sf.issue(f"Issue {name}") for name in names})
-    issues, server, review = (sf.coduck_module(name) for name in ("issues", "server", "review"))
+    issues, server, common = (sf.coduck_module(name) for name in ("issues", "server", "common"))
     files = len(names) + len(sf.PRODUCTS)
     # Every other change sets the state the issue holds, so it writes nothing.
     changes = [sf.set_change("issue", f"{n}-i", "state", "todo" if n % 2 else "inbox") for n in range(1, 201)]
@@ -196,7 +196,7 @@ def test_a_batch_parses_the_store_once_and_then_only_the_files_it_wrote(isolated
     batched = server.changed_many({"changes": changes})
     by_the_batch = list(parsed)
     parsed.clear()
-    issues.set_value(review.Writer(REVIEWER, review.REVIEWER), "issue", "1-i", "state", "paused")
+    issues.set_value(common.Writer(REVIEWER, common.REVIEWER), "issue", "1-i", "state", "paused")
 
     assert [result["wrote"] for result in batched["results"]] == [n % 2 == 1 for n in range(1, 201)]
     assert len(by_the_batch) <= files + 100
@@ -257,8 +257,8 @@ DEPENDING = {
 def test_a_batch_on_the_catalog_kept_up_to_date_answers_and_writes_what_one_built_whole_after_each_change_does(isolated, monkeypatch):
     seed = sf.seed(isolated, DEPENDS)
     path = sf.state_path(isolated)
-    issues, state, review = (sf.coduck_module(name) for name in ("issues", "state", "review"))
-    by = review.Writer(REVIEWER, review.REVIEWER)
+    issues, state, common = (sf.coduck_module(name) for name in ("issues", "state", "common"))
+    by = common.Writer(REVIEWER, common.REVIEWER)
     kept = issues.change_catalog
     compared = []
     seen: list[tuple] = []
@@ -273,7 +273,7 @@ def test_a_batch_on_the_catalog_kept_up_to_date_answers_and_writes_what_one_buil
         seen.clear()
         try:
             found = state.write_many(by, make(issues))
-        except review.Refused as refusal:
+        except common.Refused as refusal:
             return ("refused", type(refusal).__name__, str(refusal), getattr(refusal, "value", None), sf.main(path))
         finally:
             # A catalog that a later change made of an earlier one leaves the earlier one as it was.
@@ -309,8 +309,8 @@ def test_a_batch_on_the_catalog_kept_up_to_date_answers_and_writes_what_one_buil
 def test_a_change_of_many_things_changes_files_main_holds_and_a_new_thing_is_a_write_of_its_own(isolated):
     seed = sf.seed(isolated, DEPENDS)
     path = sf.state_path(isolated)
-    issues, state, review = (sf.coduck_module(name) for name in ("issues", "state", "review"))
-    by = review.Writer(REVIEWER, review.REVIEWER)
+    issues, state, common = (sf.coduck_module(name) for name in ("issues", "state", "common"))
+    by = common.Writer(REVIEWER, common.REVIEWER)
 
     def new_issue(snapshot):
         return state.Made("create issue 9-new", {"issues/9-new.md": sf.issue("New").encode()}, {"name": "9-new"})
@@ -386,7 +386,7 @@ def test_a_batch_on_a_state_repository_it_cannot_read_is_refused_as_a_single_wri
 def test_a_batch_that_clashes_every_time_is_refused_as_a_whole(isolated, monkeypatch):
     seed = sf.seed(isolated, SEED)
     path = sf.state_path(isolated)
-    git, review, server = (sf.coduck_module(name) for name in ("git", "review", "server"))
+    git, common, server = (sf.coduck_module(name) for name in ("git", "common", "server"))
     tries = []
 
     def clash(git_dir, ref, new, old):
@@ -394,15 +394,15 @@ def test_a_batch_that_clashes_every_time_is_refused_as_a_whole(isolated, monkeyp
         raise git.GitError(f"cannot lock ref '{ref}': is at {'0' * 40} but expected {old}")
 
     monkeypatch.setattr(git, "update_ref", clash)
-    monkeypatch.setattr(review, "pause", lambda: None)
+    monkeypatch.setattr(common, "pause", lambda: None)
     try:
         server.changed_many({"changes": [sf.set_change("issue", "1-a", "state", "todo"), sf.set_change("issue", "2-b", "state", "paused")]})
-    except review.Refused as error:
+    except common.Refused as error:
         refused = error
 
-    assert (type(refused), server.status_of(refused), server.told(refused)) == (review.Refused, 409, {})
+    assert (type(refused), server.status_of(refused), server.told(refused)) == (common.Refused, 409, {})
     assert str(refused) == f"could not add a commit to main of the state repository {path}: cannot lock ref 'refs/heads/main': is at {'0' * 40} but expected {seed}"
-    assert tries == [seed] * review.ATTEMPTS
+    assert tries == [seed] * common.ATTEMPTS
     assert sf.main(path) == seed
 
 

@@ -250,6 +250,27 @@ def repo(tmp_path: Path) -> gitfixtures.Repo:
     return gitfixtures.make_repo(tmp_path / "repos")
 
 
+@dataclass(frozen=True)
+class Apart:
+    """A review kept apart from its code: its ref in the store, a bare repository that holds that ref alone, and its
+    branch in the repo, the clone, which holds no ref and no object of the review; clone is the clone's resolved git
+    directory."""
+
+    repo: gitfixtures.Repo
+    store: Path
+    clone: Path
+    ref: str
+
+
+@pytest.fixture
+def apart(repo: gitfixtures.Repo, coduck: CoDuck, note, tmp_path: Path) -> Apart:
+    """Review 1 of the repo's branch, opened by the command and then moved with its objects into a store of its own."""
+    coduck.ok(repo.worktree, "open", note(gitfixtures.DESCRIPTION))
+    ref = "refs/coduck/1"
+    store = gitfixtures.keep_apart(repo.root, tmp_path / "stores" / "reviews.git", ref)
+    return Apart(repo, store.resolve(), repo.git_dir.resolve(), ref)
+
+
 @pytest.fixture
 def note(tmp_path: Path):
     """Writes a text to a new file outside every worktree and returns its path."""

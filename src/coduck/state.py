@@ -15,14 +15,14 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from coduck import git, review
+from coduck import common, git
 
 FORMAT = 1
 FOLDER = "state.git"
 MAIN = "refs/heads/main"
 KINDS = ("products", "projects", "issues")
 # The commit that makes the repository writes for neither side, under a name of its own, as a migration does.
-MAKER = review.Writer("coduck", None)
+MAKER = common.Writer("coduck", None)
 # The first word of the subject of every commit CoDuck writes on main names its action, as on review refs, so that a
 # reader of the history can tell the actions apart by it; a commit made by hand may say anything.
 ACTIONS = ("make", "create", "set", "add", "remove", "move")
@@ -41,7 +41,7 @@ README = (
 )
 
 
-class Unreadable(review.Refused):
+class Unreadable(common.Refused):
     """A state repository that CoDuck neither reads nor writes as a whole, rule 90: no git repository at its path,
     one with a worktree, one without main, or one in another format than this version's."""
 
@@ -97,7 +97,7 @@ class Stamp:
 
 
 def path() -> Path:
-    return review.state_dir() / FOLDER
+    return common.state_dir() / FOLDER
 
 
 def repository() -> Path | None:
@@ -176,10 +176,10 @@ def at_top_or_in_a_kind(name: str) -> bool:
     return not rest or (folder in KINDS and "/" not in rest)
 
 
-def message(subject: str, by: review.Writer) -> str:
+def message(subject: str, by: common.Writer) -> str:
     """Rule 92: the subject, then as git trailers the side that wrote, the name a message for the reviewer was
     posted through, and the version of CoDuck; a write for neither side records no side."""
-    named = (("Role", by.role), ("Through", by.through), ("Coduck", review.package_version()))
+    named = (("Role", by.role), ("Through", by.through), ("Coduck", common.package_version()))
     trailers = "".join(f"{name}: {value}\n" for name, value in named if value)
     return f"{subject}\n" + (f"\n{trailers}" if trailers else "")
 
@@ -212,31 +212,31 @@ def make() -> Path:
     return make()
 
 
-def names() -> review.Names:
+def names() -> common.Names:
     """Rule 92: the screen names of git's configuration in the state repository, from its system, global and own
     layers. Before the repository exists git reads them outside every repo, since it reads the configuration of no
     repo through a git directory that does not exist, so a command run in a clone of something else takes none of
     that clone's names."""
     repository()
-    return review.screen_names(git_dir=path())
+    return common.screen_names(git_dir=path())
 
 
-def writer(given: str | None) -> review.Writer:
+def writer(given: str | None) -> common.Writer:
     """Rule 92: a command, writing under the name -n gives or else coduck.cliuser, on the agent's side; a name equal
     to the web user's is refused before anything is made."""
-    return review.Writer(review.caller_name(names(), given), review.AGENT)
+    return common.Writer(common.caller_name(names(), given), common.AGENT)
 
 
-def reviewer() -> review.Writer:
+def reviewer() -> common.Writer:
     """Rule 92: the server, writing under coduck.webuser or else user.name, on the reviewer's side; refused, making
     nothing, when neither is set."""
     repository()
-    return review.reviewer(path())
+    return common.reviewer(path())
 
 
 def subject_of(made: Made) -> str:
     """Rule 92: the subject of what a change made, which must be one line whose first word names its action."""
-    if made.subject.partition(" ")[0] not in ACTIONS or review.CONTROL.search(made.subject):
+    if made.subject.partition(" ")[0] not in ACTIONS or common.CONTROL.search(made.subject):
         raise ValueError(f"a subject on main is one line whose first word is one of {', '.join(ACTIONS)}: {made.subject!r}")
     return made.subject
 
@@ -247,10 +247,10 @@ def written_tree(where: Path, commit: str, files: Mapping[str, bytes]) -> str:
     try:
         return git.tree_with(where, commit, blobs)
     except ValueError as error:
-        raise review.Refused(str(error)) from error
+        raise common.Refused(str(error)) from error
 
 
-def write(by: review.Writer, change: Change) -> dict:
+def write(by: common.Writer, change: Change) -> dict:
     """Rules 92 and 97: one commit on main of what one change makes of the snapshot of main, by the writer, as
     write_many makes it. A change of nothing, None or files that hold what main holds already, writes nothing.
     Answers the version main holds after the write, with the change's result."""
@@ -258,7 +258,7 @@ def write(by: review.Writer, change: Change) -> dict:
     return {"version": found["version"]} | {key: value for key, value in found["results"][0].items() if key != "wrote"}
 
 
-def write_many(by: review.Writer, changes: Sequence[Change]) -> dict:
+def write_many(by: common.Writer, changes: Sequence[Change]) -> dict:
     """Rules 92 and 97: one commit on main of what the changes make, by the writer, each made in its order of the
     snapshot of main with the files the changes before it wrote, so that it sees what they made: after a change that
     wrote, a snapshot made of the one before, and after one that wrote nothing, the same snapshot. Its parent is the
@@ -272,7 +272,7 @@ def write_many(by: review.Writer, changes: Sequence[Change]) -> dict:
     own, a change of one, which may make files. Answers the version main holds after the write and the result of
     each change, with whether it wrote."""
     failure = None
-    for _ in range(review.ATTEMPTS):
+    for _ in range(common.ATTEMPTS):
         current = read()
         seen = current
         files: dict[str, bytes] = {}
@@ -303,8 +303,8 @@ def write_many(by: review.Writer, changes: Sequence[Change]) -> dict:
             return {"version": commit, "results": results}
         except git.GitError as error:
             failure = error
-        review.pause()
-    raise review.Refused(f"could not add a commit to main of the state repository {path()}: {failure}")
+        common.pause()
+    raise common.Refused(f"could not add a commit to main of the state repository {path()}: {failure}")
 
 
 def history(snapshot: Snapshot) -> dict[str, tuple[Stamp, Stamp]]:
@@ -317,7 +317,7 @@ def history(snapshot: Snapshot) -> dict[str, tuple[Stamp, Stamp]]:
     created: dict[str, Stamp] = {}
     changed: dict[str, Stamp] = {}
     for _, author, when, said, changes in git.file_log(path(), snapshot.commit, list(KINDS)):
-        stamp = Stamp(review.iso(when), author, review.trailers(said).get("Role"))
+        stamp = Stamp(common.iso(when), author, common.trailers(said).get("Role"))
         for status, name in changes:
             changed.setdefault(name, stamp)
             if status == "A":

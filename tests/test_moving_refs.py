@@ -3,8 +3,8 @@
 import pytest
 
 import gitfixtures as g
+from coduck import common, migrations
 from coduck import git as coduck_git
-from coduck import migrations, review
 
 
 def test_a_move_is_made_again_when_a_writer_moves_a_former_ref_first(repo, coduck, note, monkeypatch):
@@ -46,7 +46,7 @@ def test_a_move_that_meets_a_ref_made_meanwhile_under_the_new_name_moves_nothing
 
     monkeypatch.setattr(coduck_git, "move_refs", after_a_rival)
 
-    with pytest.raises(review.Refused, match="could not move the reviews under"):
+    with pytest.raises(common.Refused, match="could not move the reviews under"):
         migrations.migrate(repo.git_dir)
 
     refs = g.refs(repo.root)

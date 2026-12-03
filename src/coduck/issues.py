@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
 
-from coduck import git, pins, review, tasks
+from coduck import common, git, pins, tasks
 from coduck import state as store
 
 ISSUE_STATES = ("inbox", "proposed", "todo", "in progress", "paused", "complete", "cancelled")
@@ -202,43 +202,43 @@ def encodable(text: str) -> bool:
 
 def title_value(value: object) -> str:
     """Rule 92: a title is one line without control characters that holds more than space, stored stripped."""
-    if not isinstance(value, str) or review.CONTROL.search(value) or not value.strip() or not encodable(value):
-        raise review.Malformed(f"a title is one line that holds more than space: {value!r}")
+    if not isinstance(value, str) or common.CONTROL.search(value) or not value.strip() or not encodable(value):
+        raise common.Malformed(f"a title is one line that holds more than space: {value!r}")
     return value.strip()
 
 
 def label_value(value: object) -> str:
-    if not isinstance(value, str) or review.CONTROL.search(value) or not value.strip() or not encodable(value):
-        raise review.Malformed(f"a label is one line without control characters that holds more than space: {value!r}")
+    if not isinstance(value, str) or common.CONTROL.search(value) or not value.strip() or not encodable(value):
+        raise common.Malformed(f"a label is one line without control characters that holds more than space: {value!r}")
     return value.strip()
 
 
 def origin_value(value: object) -> str:
-    if not isinstance(value, str) or not value or review.CONTROL.search(value) or any(char.isspace() for char in value) or not encodable(value):
-        raise review.Malformed(f"an origin is one line without white space or control characters: {value!r}")
+    if not isinstance(value, str) or not value or common.CONTROL.search(value) or any(char.isspace() for char in value) or not encodable(value):
+        raise common.Malformed(f"an origin is one line without white space or control characters: {value!r}")
     return value
 
 
 def state_value(kind: str, value: object) -> str:
     if value not in STATES[kind]:
-        raise review.Malformed(f'"{value}" is no state of {ARTICLE[kind]}; a state is {WHICH[kind]}')
+        raise common.Malformed(f'"{value}" is no state of {ARTICLE[kind]}; a state is {WHICH[kind]}')
     return str(value)
 
 
 def pull_request_value(value: object) -> str:
     if not isinstance(value, str) or not tasks.PULL_REQUEST.fullmatch(value):
-        raise review.Malformed(f'"{value}" is no pull request in the form owner/repo#N')
+        raise common.Malformed(f'"{value}" is no pull request in the form owner/repo#N')
     return value
 
 
 def name_value(value: object) -> str:
     """A name as a change takes it: text, matched against the names of its kind exactly."""
     if not isinstance(value, str):
-        raise review.Malformed(f"a name is text: {value!r}")
+        raise common.Malformed(f"a name is text: {value!r}")
     return value
 
 
-class Unfit(review.Malformed):
+class Unfit(common.Malformed):
     """Rule 92: a text or a title that a change refuses, in words for every caller, which say what is wrong and not
     how to give it right: the command ends them with that, by the case they are, and names the source in it."""
 
@@ -253,11 +253,11 @@ def text_value(text: object, source: str) -> str:
     cannot write, and no first line of three hyphens as the text is written, without the line ends around it, where
     it would open a header."""
     if not isinstance(text, str):
-        raise review.Malformed(f"{source} is no text")
+        raise common.Malformed(f"{source} is no text")
     if "\0" in text:
-        raise review.Malformed(f"{source} holds a NUL byte, and the files of the state repository are text")
+        raise common.Malformed(f"{source} holds a NUL byte, and the files of the state repository are text")
     if not encodable(text):
-        raise review.Malformed(f"{source} holds a character that UTF-8 cannot write")
+        raise common.Malformed(f"{source} holds a character that UTF-8 cannot write")
     if text.strip("\n").split("\n", 1)[0].removesuffix("\r") == tasks.FENCE:
         raise Unfit(f"{source} opens with a header", "header", source)
     return text
@@ -582,7 +582,7 @@ def reread(cat: Catalog, snapshot: store.Snapshot) -> Catalog:
     return Catalog(snapshot.commit, things, {}, cat.taken, cat.unwritable, cat.strays)
 
 
-class Ambiguous(review.Refused):
+class Ambiguous(common.Refused):
     """Rule 95: a short form that fits several things at one step, in words and with their names."""
 
     def __init__(self, words: str, names: list[str]) -> None:
@@ -606,13 +606,13 @@ def lookup(cat: Catalog, kind: str, given: str) -> str:
         return by_words[0]
     if by_words:
         raise Ambiguous(f"{given} is the words of {joined(by_words)}; name the {kind} in full", by_words)
-    raise review.NotFound(f"there is no {kind} {given}")
+    raise common.NotFound(f"there is no {kind} {given}")
 
 
 def found_thing(cat: Catalog, kind: str, name: str) -> Thing:
     thing = cat.things[kind].get(name)
     if thing is None:
-        raise review.NotFound(f"there is no {kind} {name}")
+        raise common.NotFound(f"there is no {kind} {name}")
     return thing
 
 
@@ -1129,13 +1129,13 @@ def changeable(cat: Catalog, kind: str, name: str) -> Thing:
     """Rule 92: a thing a change may write: one that exists and whose fields are used."""
     thing = found_thing(cat, kind, name)
     if not thing.usable:
-        raise review.Refused(f"{kind} {name} cannot be changed while its header cannot be read: {thing.problems[0].shown()}")
+        raise common.Refused(f"{kind} {name} cannot be changed while its header cannot be read: {thing.problems[0].shown()}")
     return thing
 
 
 def writable(cat: Catalog, kind: str) -> None:
     if kind in cat.unwritable:
-        raise review.Refused(cat.unwritable[kind])
+        raise common.Refused(cat.unwritable[kind])
 
 
 def written(thing: Thing, raw: str) -> dict[str, bytes]:
@@ -1148,14 +1148,14 @@ def rewritten(thing: Thing, field: str, items: Sequence[str]) -> dict[str, bytes
     ending in a carriage return: taking that item out is the one change of such a list that goes."""
     for line, item in entries(thing.field(field)):
         if item in items and not tasks.writable(item):
-            raise review.Refused(f"{thing.kind} {thing.name} holds {item!r} in {field}, on line {line} of {thing.path}, and CoDuck cannot write such an item into a header; the list changes only by taking that item out")
+            raise common.Refused(f"{thing.kind} {thing.name} holds {item!r} in {field}, on line {line} of {thing.path}, and CoDuck cannot write such an item into a header; the list changes only by taking that item out")
     return written(thing, tasks.with_field(thing.raw or "", field, list(items)))
 
 
 def visible(value: str) -> str:
     """Rule 92: a value as the subject of a commit shows it, as it is, or as Python writes it when it holds a control
     character, which a subject of one line cannot hold; a name a file holds as written can."""
-    return repr(value) if review.CONTROL.search(value) else value
+    return repr(value) if common.CONTROL.search(value) else value
 
 
 def made_title(title: object, text: str, source: str) -> tuple[str | None, str]:
@@ -1169,7 +1169,7 @@ def made_title(title: object, text: str, source: str) -> tuple[str | None, str]:
     return given, given
 
 
-def create_product(by: review.Writer, title: str | None, text: str, origin: str | None = None, labels: Iterable[str] = (), source: str = DEFAULT_SOURCE) -> dict:
+def create_product(by: common.Writer, title: str | None, text: str, origin: str | None = None, labels: Iterable[str] = (), source: str = DEFAULT_SOURCE) -> dict:
     """Rules 91 and 92: a new product, with the origin and the labels it offers in a header only when it has
     either. Answers its name."""
     text = text_value(text, source)
@@ -1185,7 +1185,7 @@ def create_product(by: review.Writer, title: str | None, text: str, origin: str 
     return store.write(by, change)
 
 
-def create_project(by: review.Writer, product: str, title: str | None, text: str, labels: Iterable[str] = (), source: str = DEFAULT_SOURCE) -> dict:
+def create_project(by: common.Writer, product: str, title: str | None, text: str, labels: Iterable[str] = (), source: str = DEFAULT_SOURCE) -> dict:
     """Rules 91 and 92: a new project, open, about a product that exists. Answers its name."""
     text = text_value(text, source)
     given, named = made_title(title, text, source)
@@ -1203,7 +1203,7 @@ def create_project(by: review.Writer, product: str, title: str | None, text: str
 
 
 def create_issue(
-    by: review.Writer,
+    by: common.Writer,
     title: str | None,
     text: str,
     product: str | None = None,
@@ -1247,7 +1247,7 @@ def create_issue(
     return store.write(by, change)
 
 
-class Stale(review.Refused):
+class Stale(common.Refused):
     """A change of a title, a text, a state or a list made over a value the thing no longer holds, in words, with
     the value it holds."""
 
@@ -1268,7 +1268,7 @@ def still(thing: Thing, field: str, held_now: str | list[str], over: str | list[
         raise Stale(f"{thing.kind} {thing.name} has {since}", held_now)
 
 
-def set_value(by: review.Writer, kind: str, name: str, field: str, value: str | None, over: str | None = None) -> dict:
+def set_value(by: common.Writer, kind: str, name: str, field: str, value: str | None, over: str | None = None) -> dict:
     """Rule 92: the change of set_value_change in a commit of its own, by the writer. Answers the value."""
     return store.write(by, set_value_change(kind, name, field, value, over))
 
@@ -1279,11 +1279,11 @@ def set_value_change(kind: str, name: str, field: str, value: str | None, over: 
     nothing. A title or a state may be set over the value it was read with, and is refused when the thing holds
     another by then, compared in the same write. Its result is the value."""
     if field not in SET[kind]:
-        raise review.Malformed(f"the values of {ARTICLE[kind]} are {joined([f'its {key}' for key in SET[kind]])}, and {field} is none of them")
+        raise common.Malformed(f"the values of {ARTICLE[kind]} are {joined([f'its {key}' for key in SET[kind]])}, and {field} is none of them")
     if value is None and field != "origin":
-        raise review.Malformed(f"the {field} of {ARTICLE[kind]} takes a value; only the origin of a product can be taken away")
+        raise common.Malformed(f"the {field} of {ARTICLE[kind]} takes a value; only the origin of a product can be taken away")
     if over is not None and field not in SINCE:
-        raise review.Malformed(f"only a title, a text or a state is set over the value it was read with, not the {field}")
+        raise common.Malformed(f"only a title, a text or a state is set over the value it was read with, not the {field}")
     checks: dict[str, Callable[[object], str]] = {"title": title_value, "state": lambda v: state_value(kind, v), "product": name_value, "origin": origin_value}
     new = None if value is None else checks[field](value)
     if field == "title":
@@ -1306,7 +1306,7 @@ def set_value_change(kind: str, name: str, field: str, value: str | None, over: 
     return change
 
 
-def set_text(by: review.Writer, kind: str, name: str, text: str, source: str = DEFAULT_SOURCE, over: str | None = None) -> dict:
+def set_text(by: common.Writer, kind: str, name: str, text: str, source: str = DEFAULT_SOURCE, over: str | None = None) -> dict:
     """Rule 92: the change of set_text_change in a commit of its own, by the writer. Answers the text as it reads
     back."""
     return store.write(by, set_text_change(kind, name, text, source, over))
@@ -1339,16 +1339,16 @@ def set_text_change(kind: str, name: str, text: str, source: str = DEFAULT_SOURC
 
 def list_field(kind: str, field: str, ordered: bool) -> None:
     if field not in LISTS[kind]:
-        raise review.Malformed(f"the lists of {ARTICLE[kind]} are its {joined(LISTS[kind])}, not {field}")
+        raise common.Malformed(f"the lists of {ARTICLE[kind]} are its {joined(LISTS[kind])}, not {field}")
     if ordered and field not in ORDERED:
-        raise review.Malformed(f"{field} keeps no order: an item is placed only among children or issues, whose order a board shows")
+        raise common.Malformed(f"{field} keeps no order: an item is placed only among children or issues, whose order a board shows")
 
 
-def not_among(item: str, field: str, kind: str, name: str) -> review.Refused:
-    return review.Refused(f"{item} is not among the {field} of {kind} {name}")
+def not_among(item: str, field: str, kind: str, name: str) -> common.Refused:
+    return common.Refused(f"{item} is not among the {field} of {kind} {name}")
 
 
-def add_items(by: review.Writer, kind: str, name: str, field: str, items: Iterable[str], before: str | None = None) -> dict:
+def add_items(by: common.Writer, kind: str, name: str, field: str, items: Iterable[str], before: str | None = None) -> dict:
     """Rule 92: the change of add_items_change in a commit of its own, by the writer. Answers the list before and after."""
     return store.write(by, add_items_change(kind, name, field, items, before))
 
@@ -1389,7 +1389,7 @@ def add_items_change(kind: str, name: str, field: str, items: Iterable[str], bef
     return change
 
 
-def remove_items(by: review.Writer, kind: str, name: str, field: str, items: Iterable[str]) -> dict:
+def remove_items(by: common.Writer, kind: str, name: str, field: str, items: Iterable[str]) -> dict:
     """Rule 92: the change of remove_items_change in a commit of its own, by the writer. Answers the list before and after."""
     return store.write(by, remove_items_change(kind, name, field, items))
 
@@ -1414,7 +1414,7 @@ def remove_items_change(kind: str, name: str, field: str, items: Iterable[str], 
     return change
 
 
-def move_item(by: review.Writer, kind: str, name: str, field: str, item: str, before: str | None = None) -> dict:
+def move_item(by: common.Writer, kind: str, name: str, field: str, item: str, before: str | None = None) -> dict:
     """Rule 92: the change of move_item_change in a commit of its own, by the writer. Answers the list before and after."""
     return store.write(by, move_item_change(kind, name, field, item, before))
 

@@ -32,7 +32,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from coduck import git, review
+from coduck import common, git, review
 
 LOG = logging.getLogger("coduck")
 LONG = "-" * 2
@@ -97,7 +97,7 @@ LOOKS_AGAIN = "The server looks again only when it starts again."
 LATER = {"time": "the time limit stopped", "cancel": "cancelled in", "memory": "the memory limit stopped", "disk": "the disk limit stopped"}
 
 
-class Failed(review.Refused):
+class Failed(common.Refused):
     """A run that could not be prepared, started or watched; the message says why."""
 
 
@@ -105,7 +105,7 @@ class Stopped(Exception):
     """A run stopped while it prepared."""
 
 
-class Locked(review.Refused):
+class Locked(common.Refused):
     """A request about runs without the key, rule 79."""
 
 
@@ -186,9 +186,9 @@ def pythons(uv: str | None) -> list[dict]:
 def runtimes(name: str, number: int) -> dict:
     """What a block of review number can run on, rule 72, found without starting any program that fetches: uv is
     asked only which Pythons it has, with the network off. off says why runs are off, or is null."""
-    git_dir = review.find_repo(name)
-    current = review.load(git_dir, number)
-    worktree = git.worktree_of(git_dir, current.review["branch"])
+    place = review.place_of(review.find_repo(name), number)
+    current = review.load(place)
+    worktree = git.worktree_of(place.clone, current.review["branch"])
     uv = shutil.which("uv")
     RUNS.begin()
     return {
@@ -197,7 +197,7 @@ def runtimes(name: str, number: int) -> dict:
         "worktree": None if worktree is None else str(worktree),
         "uv": uv is not None,
         "sql": {"installed": installed(), "releases": list(RELEASES), "builds": builds(worktree)},
-        "python": {"venv": venv_of(worktree), "pythons": pythons(uv), "specs": review.specs_of(git_dir, number, current.files)},
+        "python": {"venv": venv_of(worktree), "pythons": pythons(uv), "specs": review.specs_of(place, current.files)},
     }
 
 
@@ -206,17 +206,17 @@ def unshared(info: os.stat_result, path: Path, what: str) -> None:
     another user can read or enter."""
     kind = stat.S_ISDIR if what == "folder" else stat.S_ISREG
     if stat.S_ISLNK(info.st_mode):
-        raise review.Refused(f"{path} is a link, and it must be a {what} of its own: remove it, and the server makes a new one when it starts")
+        raise common.Refused(f"{path} is a link, and it must be a {what} of its own: remove it, and the server makes a new one when it starts")
     if not kind(info.st_mode):
-        raise review.Refused(f"{path} is no {what}: remove it, and the server makes one when it starts")
+        raise common.Refused(f"{path} is no {what}: remove it, and the server makes one when it starts")
     if info.st_uid != os.getuid():
-        raise review.Refused(f"{path} belongs to another user")
+        raise common.Refused(f"{path} belongs to another user")
     if stat.S_IMODE(info.st_mode) & 0o077:
-        raise review.Refused(f"other users can {'enter' if what == 'folder' else 'read'} {path}: make it yours alone with chmod {'700' if what == 'folder' else '600'} {path}")
+        raise common.Refused(f"other users can {'enter' if what == 'folder' else 'read'} {path}: make it yours alone with chmod {'700' if what == 'folder' else '600'} {path}")
 
 
 def key_file() -> Path:
-    return review.state_dir() / "key"
+    return common.state_dir() / "key"
 
 
 def read_key(path: Path) -> str:
@@ -225,16 +225,16 @@ def read_key(path: Path) -> str:
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except FileNotFoundError:
-        raise review.Refused(f"there is no key in {path} yet: the server makes it when it first starts (coduck serve)") from None
+        raise common.Refused(f"there is no key in {path} yet: the server makes it when it first starts (coduck serve)") from None
     except OSError as error:
         if error.errno == errno.ELOOP:
             unshared(os.lstat(path), path, "file")
-        raise review.Refused(f"cannot read the key {path}: {error.strerror}") from None
+        raise common.Refused(f"cannot read the key {path}: {error.strerror}") from None
     with os.fdopen(fd, "rb") as file:
         unshared(os.fstat(file.fileno()), path, "file")
         text = file.read(256).decode("ascii", "replace").strip()
     if not KEY.fullmatch(text):
-        raise review.Refused(f"{path} holds no key: remove it, and the server makes a new one when it starts")
+        raise common.Refused(f"{path} holds no key: remove it, and the server makes a new one when it starts")
     return text
 
 
@@ -267,7 +267,7 @@ def private_folder(path: Path) -> None:
     except FileExistsError:
         pass
     except OSError as error:
-        raise review.Refused(f"the folder of runs {path} cannot be made: {error.strerror}") from None
+        raise common.Refused(f"the folder of runs {path} cannot be made: {error.strerror}") from None
     unshared(os.lstat(path), path, "folder")
 
 
@@ -372,11 +372,11 @@ def limits_of(git_dir: Path) -> Limits:
     found = git.settings([SECONDS_SETTING, MEMORY_SETTING], git_dir=git_dir)
     seconds = found.get(SECONDS_SETTING, str(DEFAULT_SECONDS))
     if not (seconds.isascii() and seconds.isdigit() and 0 < int(seconds) <= MOST_SECONDS):
-        raise review.Refused(f"{SECONDS_SETTING} is {seconds!r}, and it must be a whole number of seconds from 1 to {MOST_SECONDS}")
+        raise common.Refused(f"{SECONDS_SETTING} is {seconds!r}, and it must be a whole number of seconds from 1 to {MOST_SECONDS}")
     memory = found.get(MEMORY_SETTING, DEFAULT_MEMORY)
     size = MEMORY.fullmatch(memory)
     if size is None or int(size[1]) == 0:
-        raise review.Refused(f"{MEMORY_SETTING} is {memory!r}, and it must be a size such as 4G, 512M or 2048K")
+        raise common.Refused(f"{MEMORY_SETTING} is {memory!r}, and it must be a size such as 4G, 512M or 2048K")
     return Limits(int(seconds), memory, int(size[1]) * 1024 ** " KMGT".index(size[2].upper() or " "), scopes())
 
 
@@ -395,58 +395,58 @@ class Target:
 def request_of(data: dict) -> tuple[str, str | None, list[str], dict]:
     """The kind, the file's name, the parts and what to run on that a request for a run gives, rule 74."""
     if set(data) != {"kind", "file", "parts", "on"}:
-        raise review.Malformed("a run takes its kind, sql or python, its file's name or null, its parts and what it runs on")
+        raise common.Malformed("a run takes its kind, sql or python, its file's name or null, its parts and what it runs on")
     kind, file, parts, on = data["kind"], data["file"], data["parts"], data["on"]
     if kind not in KINDS:
-        raise review.Malformed("a run's kind is sql or python")
+        raise common.Malformed("a run's kind is sql or python")
     if file is not None and (not isinstance(file, str) or not FILE_NAME.fullmatch(file) or file in (".", "..")):
-        raise review.Malformed("a run's file is null or a name of letters, digits, dots, hyphens and underscores, at most 64 characters")
+        raise common.Malformed("a run's file is null or a name of letters, digits, dots, hyphens and underscores, at most 64 characters")
     if not isinstance(parts, list) or not 0 < len(parts) <= MOST_PARTS or not all(isinstance(part, str) and "\0" not in part and review.is_unicode(part) for part in parts) or sum(map(len, parts)) > MOST_CODE:
-        raise review.Malformed(f"a run's parts are 1 to {MOST_PARTS} texts without NUL, of at most {MOST_CODE} characters together")
+        raise common.Malformed(f"a run's parts are 1 to {MOST_PARTS} texts without NUL, of at most {MOST_CODE} characters together")
     if not isinstance(on, dict):
-        raise review.Malformed("a run names what it runs on as an object with its source")
+        raise common.Malformed("a run names what it runs on as an object with its source")
     return kind, file, parts, on
 
 
-def target_of(git_dir: Path, number: int, current: review.Snapshot, kind: str, on: dict) -> Target:
+def target_of(place: review.Place, current: review.Snapshot, kind: str, on: dict) -> Target:
     """What on names for a run of the kind, found where rule 72 finds it; refused when it is not there."""
     source = on.get("source")
     if not isinstance(source, str) or source not in SOURCES[kind] or set(on) != {"source", *SOURCES[kind][source]}:
         choices = "; ".join(f"{name} with {', '.join(sorted(taken)) or 'nothing more'}" for name, taken in SOURCES[kind].items())
-        raise review.Malformed(f"a {kind} run runs on one of these sources: {choices}")
+        raise common.Malformed(f"a {kind} run runs on one of these sources: {choices}")
     branch = current.review["branch"]
     if source in ("installed", "release"):
         version = on["version"]
         if not isinstance(version, str) or not VERSION.fullmatch(version):
-            raise review.Malformed("a DuckDB version is MAJOR.MINOR.PATCH, such as 1.5.6")
+            raise common.Malformed("a DuckDB version is MAJOR.MINOR.PATCH, such as 1.5.6")
         if source == "release":
             if shutil.which("uv") is None:
-                raise review.Refused(f"DuckDB {version} is fetched through uv, which is not on the server's path")
+                raise common.Refused(f"DuckDB {version} is fetched through uv, which is not on the server's path")
             return Target(kind, source, None, version=version)
         program = home_programs() / version / "duckdb"
         if not is_program(program):
-            raise review.NotFound(f"no DuckDB {version} is installed as {program}")
+            raise common.NotFound(f"no DuckDB {version} is installed as {program}")
         return Target(kind, source, program)
     if source == "spec":
         sid = on["spec"]
         if not isinstance(sid, str) or not review.ID.fullmatch(sid):
-            raise review.Malformed("a run specification is named by its id")
-        spec = review.spec_record(git_dir, number, current.files, sid)
+            raise common.Malformed("a run specification is named by its id")
+        spec = review.spec_record(place, current.files, sid)
         if shutil.which("uv") is None:
-            raise review.Refused("a run specification runs through uv, which is not on the server's path")
+            raise common.Refused("a run specification runs through uv, which is not on the server's path")
         return Target(kind, source, None, spec=spec)
-    worktree = git.worktree_of(git_dir, branch)
+    worktree = git.worktree_of(place.clone, branch)
     if source == "build":
         name = on["build"]
         if not isinstance(name, str) or not name.strip(".") or "/" in name or "\0" in name:
-            raise review.Malformed("a build is named by its folder under build/")
+            raise common.Malformed("a build is named by its folder under build/")
         program = None if worktree is None else worktree / "build" / name / "duckdb"
         if program is None or not is_program(program):
-            raise review.NotFound(f"the worktree of branch {branch} has no DuckDB built in build/{name}")
+            raise common.NotFound(f"the worktree of branch {branch} has no DuckDB built in build/{name}")
         return Target(kind, source, program)
     program = None if worktree is None else worktree / ".venv" / "bin" / "python"
     if program is None or not is_program(program):
-        raise review.NotFound(f"branch {branch} is checked out in no worktree with a .venv")
+        raise common.NotFound(f"branch {branch} is checked out in no worktree with a .venv")
     return Target(kind, source, program)
 
 
@@ -1196,12 +1196,12 @@ class Runs:
             self.begun = True
             resource.setrlimit(resource.RLIMIT_CORE, (0, resource.getrlimit(resource.RLIMIT_CORE)[1]))
             try:
-                folder = review.state_dir()
+                folder = common.state_dir()
                 folder.mkdir(parents=True, exist_ok=True)
                 self.key = made_key(folder / "key")
                 private_folder(folder / "runs")
                 self.folder, self.holder = claimed(folder / "runs")
-            except review.Refused as error:
+            except common.Refused as error:
                 self.off = f"runs are off: {error}. {LOOKS_AGAIN}"
             except OSError as error:
                 self.off = f"runs are off: {error.filename or ''} {error.strerror}. {LOOKS_AGAIN}".replace("  ", " ")
@@ -1214,16 +1214,16 @@ class Runs:
         if not KEY.fullmatch(found) or (self.key is not None and not hmac.compare_digest(found.encode(), self.key.encode())):
             raise Locked(f"a request about runs carries the key in the header {KEY_HEADER}: run coduck key in a terminal and give the page what it prints")
         if self.off is not None:
-            raise review.Refused(self.off)
+            raise common.Refused(self.off)
 
     def add(self, make: Callable[[str, Callable[[Run], None]], Run]) -> Run:
         """Takes a run and starts its thread, refused while two runs go, while runs are off and once the server is
         stopping."""
         with self.lock:
             if self.closing or self.folder is None:
-                raise review.Refused(self.off or "the server is stopping, and starts no run")
+                raise common.Refused(self.off or "the server is stopping, and starts no run")
             if sum(1 for run in self.items.values() if run.going()) >= MOST_RUNS:
-                raise review.Refused("two runs go at once at most: wait for one to end, or stop one")
+                raise common.Refused("two runs go at once at most: wait for one to end, or stop one")
             run = make(secrets.token_hex(8), self.ended)
             self.items[run.id] = run
             run.thread = threading.Thread(target=run.work, args=(self.folder / f"run-{run.id}",), name=f"run-{run.id}", daemon=True)
@@ -1248,7 +1248,7 @@ class Runs:
         with self.lock:
             found = self.items.get(rid)
         if found is None:
-            raise review.NotFound(f"there is no run {rid}")
+            raise common.NotFound(f"there is no run {rid}")
         return found
 
     def end(self) -> None:
@@ -1276,10 +1276,10 @@ def start(name: str, number: int, data: dict) -> dict:
     """Takes a request for a run of review number, rule 74, and answers at once with the run's id; the request was
     admitted with its key."""
     kind, file, parts, on = request_of(data)
-    git_dir = review.find_repo(name)
-    current = review.load(git_dir, number)
-    target = target_of(git_dir, number, current, kind, on)
-    limits = limits_of(git_dir)
+    place = review.place_of(review.find_repo(name), number)
+    current = review.load(place)
+    target = target_of(place, current, kind, on)
+    limits = limits_of(place.clone)
     run = RUNS.add(lambda rid, ended: Run(rid, {"repo": name, "number": number}, kind, file, parts, on, target, limits, ended))
     return {"run": run.id}
 
@@ -1288,13 +1288,13 @@ def listed(name: str, number: int) -> dict:
     """The runs that go for review number, so that a page that did not start one, as after a reload or in another
     tab, can show it and stop it; how many go on the server, of the most it takes; and the limits a run of the
     review has, null while their settings are wrong. The request was admitted with its key."""
-    git_dir = review.find_repo(name)
-    review.load(git_dir, number)
+    place = review.place_of(review.find_repo(name), number)
+    review.load(place)
     going, count = RUNS.going_for({"repo": name, "number": number})
     try:
-        found = limits_of(git_dir)
+        found = limits_of(place.clone)
         limits = {"seconds": found.seconds, "memory": found.memory, "scope": found.scope}
-    except review.Refused:
+    except common.Refused:
         limits = None
     runs = []
     for run in going:

@@ -24,8 +24,8 @@ from jsonschema import Draft202012Validator
 import gitfixtures as g
 import statecases as cases
 import statefixtures as sf
+from coduck import common, issues, pins
 from coduck import git as coduck_git
-from coduck import issues, pins, review
 
 F = cases.F
 ROOT = Path(__file__).resolve().parents[1]
@@ -502,7 +502,7 @@ def test_the_watch_digests_the_comments_refs_and_the_pins_bytes(isolated):
 
 
 def test_a_stamp_says_which_side_wrote_its_commit_and_the_history_is_one_log(isolated, monkeypatch):
-    agent, reviewer = review.Writer("stamp-agent", review.AGENT), review.Writer("Eva", review.REVIEWER)
+    agent, reviewer = common.Writer("stamp-agent", common.AGENT), common.Writer("Eva", common.REVIEWER)
 
     def at(when: int) -> None:
         for name, value in g.dated(when).items():
@@ -749,7 +749,7 @@ def test_a_save_over_a_value_compares_again_when_another_writer_moved_main_first
         return update_ref(*args, **kwargs)
 
     monkeypatch.setattr(coduck_git, "update_ref", a_rival_first)
-    writer = review.Writer("Eva", review.REVIEWER)
+    writer = common.Writer("Eva", common.REVIEWER)
 
     with pytest.raises(issues.Stale) as text:
         issues.set_text(writer, "issue", "1-a", "Mine.", over="Old text.")
@@ -807,7 +807,7 @@ def test_a_change_of_state_over_a_state_compares_again_when_another_writer_moved
     monkeypatch.setattr(coduck_git, "update_ref", a_rival_first)
 
     with pytest.raises(issues.Stale) as stale:
-        issues.set_value(review.Writer("Eva", review.REVIEWER), "issue", "1-a", "state", "todo", over="inbox")
+        issues.set_value(common.Writer("Eva", common.REVIEWER), "issue", "1-a", "state", "todo", over="inbox")
 
     assert (str(stale.value), stale.value.value) == ("issue 1-a has another state since it was read", "paused")
     assert sf.main(path) == rivals[0]

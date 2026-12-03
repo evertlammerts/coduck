@@ -9,11 +9,11 @@ import pytest
 
 import statecases as cases
 import statefixtures as sf
+from coduck import common, issues, state, tasks
 from coduck import git as coduck_git
-from coduck import issues, review, state, tasks
 
 F = cases.F
-AGENT = review.Writer("diff-session", review.AGENT)
+AGENT = common.Writer("diff-session", common.AGENT)
 PRODUCTS = sf.PRODUCTS
 CODUCK = {"name": "1-coduck", "title": "CoDuck"}
 NO_PRODUCT = "a new issue needs a product, and no project or issue it is made a part of has one"
@@ -22,7 +22,7 @@ ORDERLESS = "keeps no order: an item is placed only among children or issues, wh
 
 def refusal(call) -> tuple[str, str]:
     """The kind of refusal the call raises, and its words."""
-    with pytest.raises(review.Refused) as raised:
+    with pytest.raises(common.Refused) as raised:
         call()
     return type(raised.value).__name__, str(raised.value)
 
@@ -404,7 +404,7 @@ def test_a_change_is_made_again_on_the_main_another_writer_moved(isolated, monke
     def a_rival_first(*args, **kwargs):
         if not rivals:
             rivals.append({})
-            rivals[0] = issues.create_issue(review.Writer("rival", review.AGENT), "The rival's", "", product="1-coduck", parents=["1-x"])
+            rivals[0] = issues.create_issue(common.Writer("rival", common.AGENT), "The rival's", "", product="1-coduck", parents=["1-x"])
         return update_ref(*args, **kwargs)
 
     monkeypatch.setattr(coduck_git, "update_ref", a_rival_first)

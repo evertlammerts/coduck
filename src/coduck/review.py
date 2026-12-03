@@ -8,46 +8,29 @@ import fcntl
 import hashlib
 import json
 import os
-import random
 import re
 import secrets
 import tempfile
-import time
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from functools import cache
-from importlib import metadata
 from itertools import pairwise
 from pathlib import Path, PurePosixPath
 from typing import IO
 
-from coduck import git
+from coduck import common, git
 
 REF_PREFIX = "refs/coduck/"
 # Where reviews were kept through format 5, when CoDuck had another name. A review there is refused until migrated.
 FORMER_REF_PREFIX = "refs/redline/"
-WEBUSER = "coduck.webuser"
-CLIUSER = "coduck.cliuser"
-DEFAULT_CLIUSER = "agent"
 BRANCHES = ("refs/heads/", "refs/remotes/")
 LOCAL = "refs/heads/"
-# What git drops from either end of a name it stores as a commit's author or committer, as git 2.50 does: control
-# characters, the space and ,:;"'\ besides < and >, which it drops anywhere.
-TRIMMED = "".join(map(chr, range(1, 33))) + ",:;\"'\\<>"
-ATTEMPTS = 50
 CONVERSATION = "conversation"
 DESCRIPTION = "PR.md"
 KEPT = "kept"
 ID = re.compile(r"[0-9a-f]{8}")
-COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
-SCREEN_NAME = re.compile(f"(?![{re.escape(TRIMMED)}])[^\n\r<>]+(?<![{re.escape(TRIMMED)}])")
-# Each trailer commit_change writes, and the one form of its value that is read back.
-TRAILERS = {"Head": COMMIT, "Merge-Base": COMMIT, "Role": re.compile("reviewer|agent"), "Through": SCREEN_NAME, "Coduck": re.compile(r"\S+")}
 FORMAT = 7
-REVIEWER = "reviewer"
-AGENT = "agent"
 MIGRATE = "migrate"
 # The states of an open review, rule 50; the ready signal's event and commit are named as its state is, and the mark
 # needs input that a message can carry, rule 85, is an event named as its state is.
@@ -86,7 +69,6 @@ SPEC_NAME = 64
 SPEC_REQUIREMENTS = 50
 REQUIREMENT_LENGTH = 200
 PYTHON_VERSION = re.compile(r"[0-9]+\.[0-9]+(?:\.[0-9]+)?")
-CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 # Commits that are no write of the reviewer's for what is new, rules 46, 51, 56 and 73.
 NO_WRITE = ("project", MIGRATE, NOTE, SPEC)
 # Commits that are no news for a waiting caller and nothing new in the page, rules 46, 56 and 73.
@@ -137,130 +119,26 @@ LANGUAGES = {
 }
 
 
-class Refused(Exception):
-    """A command or request that CoDuck refuses; the message says why."""
-
-
-class NotFound(Refused):
-    """A repo, review, thread, draft or file that does not exist."""
-
-
-class Malformed(Refused):
-    """A request whose content is not what its action takes."""
-
-
-@dataclass(frozen=True)
-class Names:
-    """The screen names of git's configuration where it is read: the web user, whom the server writes as, or None
-    when neither coduck.webuser nor user.name is set, and the command user, whom a command writes as when -n gives
-    no name."""
-
-    web: str | None
-    cli: str
-
-
-def screen_name(setting: str, name: str) -> str:
-    """The name, which must be one line that git stores as a commit's author exactly as given, since wait tells the
-    caller's own commits by it."""
-    if not SCREEN_NAME.fullmatch(name):
-        raise Refused(f"{setting} must be one line that git stores as given: not empty, no < or >, and no white space, control character or one of ,:;\"'\\ at either end: {name!r}")
-    return name
-
-
-@dataclass(frozen=True)
-class Writer:
-    """Who writes to a review: the screen name, and the side, the reviewer's for the server and an agent's for a
-    command, which the write records; a migration writes for neither side. A command that posts a message for the
-    reviewer writes as the reviewer, through the name it runs under, which the write records too, rule 59."""
-
-    name: str
-    role: str | None
-    through: str | None = None
-
-
-def caller_name(names: Names, given: str | None) -> str:
-    """The name a command writes under and counts as its caller's: the one -n gives, a screen name that is not the
-    web user's in any case, or else the command user."""
-    if given is None:
-        return names.cli
-    screen_name("the name that -n gives", given)
-    if names.web is not None and given.casefold() == names.web.casefold():
-        raise Refused(f"the name that -n gives, {given}, is the name of {WEBUSER}, {names.web}, ignoring case: the server writes as {WEBUSER}, so a command writes under another name")
-    return given
-
-
-def screen_names(*, cwd: Path | None = None, git_dir: Path | None = None) -> Names:
-    """The two screen names as git's configuration gives them in cwd or in the named git directory, without the
-    layer of a single worktree, so that a command and the server read the same names for a repo. Refused when they
-    are equal in any case, so that no command writes as the web user and wait never takes the web user's words for
-    the command user's own."""
-    found = git.settings([WEBUSER, CLIUSER, "user.name"], cwd=cwd, git_dir=git_dir)
-    web_setting = WEBUSER if WEBUSER in found else "user.name"
-    web = found.get(web_setting)
-    names = Names(None if web is None else screen_name(web_setting, web), screen_name(CLIUSER, found.get(CLIUSER, DEFAULT_CLIUSER)))
-    if names.web is not None and names.web.casefold() == names.cli.casefold():
-        raise Refused(f"{CLIUSER} is {names.cli}, the same name as {WEBUSER}, {names.web}: a command writes as {CLIUSER} and the server as {WEBUSER}, so the two must differ")
-    return names
-
-
-def webuser(git_dir: Path) -> str:
-    """The name the server writes to the repo as, read from the repo's own configuration."""
-    name = screen_names(git_dir=git_dir).web
-    if name is None:
-        raise Refused(f"git has neither {WEBUSER} nor user.name set for {git_dir}")
-    return name
-
-
-def reviewer(git_dir: Path) -> Writer:
-    """The server, writing to the repo as its web user, on the reviewer's side."""
-    return Writer(webuser(git_dir), REVIEWER)
-
-
-def for_reviewer(names: Names, caller: str, repo: str = "the review's repo") -> Writer:
-    """A command that posts a message for the reviewer, rule 59: it writes as the web user on the reviewer's side,
-    through caller, the name it runs under. Refused, as the server is, where git names no web user for the repo the
-    names were read in, which the refusal calls repo."""
-    if names.web is None:
-        raise Refused(f"-w posts the message as the reviewer, under the name that {WEBUSER} or else user.name gives, and git sets neither for {repo}")
-    return Writer(names.web, REVIEWER, caller)
-
-
-def now() -> str:
-    return datetime.now(UTC).isoformat(timespec="seconds")
-
-
-def iso(when: int) -> str:
-    return datetime.fromtimestamp(when, UTC).isoformat(timespec="seconds")
-
-
-def seconds(when: str) -> int:
-    return int(datetime.fromisoformat(when).timestamp())
-
-
 def project_name(value: object) -> str:
     """The name of a project, as its folder is named: lowercase letters and digits in words joined by single
     hyphens, at most 64 characters, rule 17."""
     if not isinstance(value, str) or len(value) > PROJECT_LENGTH or not PROJECT.fullmatch(value):
-        raise Malformed(f"a project is named in lowercase letters and digits, in words joined by single hyphens, at most {PROJECT_LENGTH} characters: {value!r}")
+        raise common.Malformed(f"a project is named in lowercase letters and digits, in words joined by single hyphens, at most {PROJECT_LENGTH} characters: {value!r}")
     return value
-
-
-def state_dir(name: str = "coduck") -> Path:
-    return Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / name
 
 
 def former_state_dir() -> Path:
     """The state folder of the versions that wrote formats 1 to 5, which a migration empties into the current one."""
-    return state_dir("redline")
+    return common.state_dir("redline")
 
 
 def repos_file() -> Path:
-    return state_dir() / "repos"
+    return common.state_dir() / "repos"
 
 
 def drafts_file(opening: str) -> Path:
     """The reviewer's drafts on the review whose ref starts with the commit opening, which no later write changes."""
-    return state_dir() / "drafts" / f"{opening}.json"
+    return common.state_dir() / "drafts" / f"{opening}.json"
 
 
 def repo_name(git_dir: Path) -> str:
@@ -299,7 +177,7 @@ def register(git_dir: Path) -> bool:
             return False
         taken = [path for path in paths if repo_name(path) == repo_name(git_dir)]
         if taken:
-            raise Refused(f"another repo is registered under the name {repo_name(git_dir)}: {taken[0]}")
+            raise common.Refused(f"another repo is registered under the name {repo_name(git_dir)}: {taken[0]}")
         file.write(f"{git_dir}\n")
         return True
 
@@ -308,10 +186,10 @@ def unregister(name: str) -> None:
     with repos_list() as (file, paths):
         named = [path for path in paths if repo_name(path) == name]
         if not named:
-            raise NotFound(f"no repo is registered under the name {name}")
+            raise common.NotFound(f"no repo is registered under the name {name}")
         present = [path for path in named if git.is_repository(path)]
         if present:
-            raise Refused(f"repo {name} is not missing: {present[0]}")
+            raise common.Refused(f"repo {name} is not missing: {present[0]}")
         file.truncate(0)
         file.write("".join(f"{path}\n" for path in paths if path not in named))
 
@@ -322,9 +200,9 @@ def find_repo(name: str) -> Path:
     for path in registered():
         if repo_name(path) == name:
             if not path.exists():
-                raise NotFound(f"repo {name} is missing from {path}")
+                raise common.NotFound(f"repo {name} is missing from {path}")
             return path
-    raise NotFound(f"no repo named {name} is registered")
+    raise common.NotFound(f"no repo named {name} is registered")
 
 
 def ref(number: int) -> str:
@@ -333,6 +211,30 @@ def ref(number: int) -> str:
 
 def former_ref(number: int) -> str:
     return f"{FORMER_REF_PREFIX}{number}"
+
+
+@dataclass(frozen=True)
+class Place:
+    """Where one review is kept and where its code is, rule 111: the git directory that holds its ref, the store, the
+    ref, the words a message names it by, and the git directory of its clone, which holds its branch and base. Every
+    read and write of the ref, its commits, trees and blobs goes to the store, and every read of the branch, the base
+    and the code to the clone."""
+
+    store: Path
+    ref: str
+    shown: str
+    clone: Path
+
+
+def place_of(git_dir: Path, number: int) -> Place:
+    """Review number of the repo, which keeps the review's ref and is its clone."""
+    return Place(git_dir, ref(number), f"review {number} of {repo_name(git_dir)}", git_dir)
+
+
+def number_of(place: Place) -> int:
+    """The number of the review whose ref the place names, as a message that names the review without its repo says
+    it."""
+    return int(place.ref.removeprefix(REF_PREFIX))
 
 
 def numbered(refs: Mapping[str, str], prefix: str) -> dict[int, str]:
@@ -352,17 +254,17 @@ def numbers_by_place(git_dir: Path) -> tuple[dict[int, str], dict[int, str]]:
     return numbered(refs, REF_PREFIX), numbered(refs, FORMER_REF_PREFIX)
 
 
-def refuse_unmoved(git_dir: Path, number: int, commit: str) -> None:
-    """Refuses review number, kept at commit where formats 1 to 5 were, as a review in an older format: rule 46.
-    A numbered ref there that holds no review.json is no review, and is passed over."""
-    (data,) = git.read_blobs(git_dir, [f"{commit}:review.json"])
+def refuse_unmoved(place: Place, commit: str) -> None:
+    """Refuses the review, kept at commit where formats 1 to 5 were, as a review in an older format: rule 46. A
+    numbered ref there that holds no review.json is no review, and is passed over."""
+    (data,) = git.read_blobs(place.store, [f"{commit}:review.json"])
     if data is not None:
-        found = format_in(git_dir, number, record_of(git_dir, number, data))
-        raise Refused(f"review {number} of {repo_name(git_dir)} is in format {found}; run coduck migrate")
+        found = format_in(place, record_of(place, data))
+        raise common.Refused(f"{place.shown} is in format {found}; run coduck migrate")
 
 
-def kept_twice(git_dir: Path, number: int) -> str:
-    return f"review {number} of {repo_name(git_dir)} is kept twice, under {former_ref(number)} and under {ref(number)}: delete the ref that is not the review, then migrate again"
+def kept_twice(place: Place) -> str:
+    return f"{place.shown} is kept twice, under {former_ref(number_of(place))} and under {place.ref}: delete the ref that is not the review, then migrate again"
 
 
 def numbers(git_dir: Path) -> dict[int, str]:
@@ -370,50 +272,50 @@ def numbers(git_dir: Path) -> dict[int, str]:
     a review where formats 1 to 5 were, so that nothing lists or numbers reviews beside it."""
     current, unmoved = numbers_by_place(git_dir)
     for number, commit in unmoved.items():
-        refuse_unmoved(git_dir, number, commit)
+        refuse_unmoved(place_of(git_dir, number), commit)
     return current
 
 
-def record_of(git_dir: Path, number: int, data: bytes) -> dict:
-    """Review number's review.json, refused with a reason that names the review when it is no JSON object."""
+def record_of(place: Place, data: bytes) -> dict:
+    """The review's review.json, refused with a reason that names the review when it is no JSON object."""
     try:
         record = json.loads(data)
     except ValueError:
         record = None
     if not isinstance(record, dict):
-        raise Refused(f"review {number} of {repo_name(git_dir)} holds a review.json that is no JSON object")
+        raise common.Refused(f"{place.shown} holds a review.json that is no JSON object")
     return record
 
 
-def format_in(git_dir: Path, number: int, record: dict) -> int:
-    """The format review number's record states, format 1 when it states none, as everything written before reviews
+def format_in(place: Place, record: dict) -> int:
+    """The format the review's record states, format 1 when it states none, as everything written before reviews
     recorded their format; refused when what it states is no format."""
     found = record.get("format", 1)
     if type(found) is not int or found < 1:
-        raise Refused(f"review {number} of {repo_name(git_dir)} states the format {found!r}, which is no format: a format is a whole number from 1 up")
+        raise common.Refused(f"{place.shown} states the format {found!r}, which is no format: a format is a whole number from 1 up")
     return found
 
 
-def readable(git_dir: Path, number: int, record: dict) -> dict:
+def readable(place: Place, record: dict) -> dict:
     """The record, refused when it is in another format than this version reads, rule 46."""
-    found = format_in(git_dir, number, record)
+    found = format_in(place, record)
     if found < FORMAT:
-        raise Refused(f"review {number} of {repo_name(git_dir)} is in format {found}; run coduck migrate")
+        raise common.Refused(f"{place.shown} is in format {found}; run coduck migrate")
     if found > FORMAT:
-        raise Refused(f"review {number} of {repo_name(git_dir)} is in format {found}, written by a newer CoDuck")
+        raise common.Refused(f"{place.shown} is in format {found}, written by a newer CoDuck")
     return record
 
 
 def records(git_dir: Path, reviews: dict[int, str]) -> dict[int, dict]:
     """The review.json of each review, each in the format this version reads."""
     blobs = git.read_blobs(git_dir, [f"{commit}:review.json" for commit in reviews.values()])
-    return {number: readable(git_dir, number, record_of(git_dir, number, blob)) for number, blob in zip(reviews, blobs, strict=True) if blob is not None}
+    return {number: readable(place_of(git_dir, number), record_of(place_of(git_dir, number), blob)) for number, blob in zip(reviews, blobs, strict=True) if blob is not None}
 
 
 def open_review_of(git_dir: Path, branch: str) -> int:
     found = [n for n, record in records(git_dir, numbers(git_dir)).items() if record["branch"] == branch and record["state"] == "open"]
     if not found:
-        raise Refused(f"branch {branch} has no open review")
+        raise common.Refused(f"branch {branch} has no open review")
     return found[0]
 
 
@@ -462,29 +364,29 @@ def note_file(nid: str) -> str:
     return f"notes/{nid}.json"
 
 
-def record_in(git_dir: Path, number: int, data: bytes | None, what: str) -> dict:
-    """A record of review number kept in a file of its own, named by what, refused with a reason that names both
-    when the review has no such file or holds one that is no JSON object."""
+def record_in(place: Place, data: bytes | None, what: str) -> dict:
+    """A record of the review kept in a file of its own, named by what, refused with a reason that names both when
+    the review has no such file or holds one that is no JSON object."""
     if data is None:
-        raise NotFound(f"the review has no {what}")
+        raise common.NotFound(f"the review has no {what}")
     try:
         record = json.loads(data)
     except ValueError:
         record = None
     if not isinstance(record, dict):
-        raise Refused(f"review {number} of {repo_name(git_dir)} holds a {what} that is no JSON object")
+        raise common.Refused(f"{place.shown} holds a {what} that is no JSON object")
     return record
 
 
-def note_record(git_dir: Path, number: int, files: Mapping[str, bytes], nid: str) -> dict:
-    """Note nid of review number, rule 56."""
-    return record_in(git_dir, number, files.get(note_file(nid)), f"note {nid}")
+def note_record(place: Place, files: Mapping[str, bytes], nid: str) -> dict:
+    """Note nid of the review, rule 56."""
+    return record_in(place, files.get(note_file(nid)), f"note {nid}")
 
 
-def notes_of(git_dir: Path, number: int, files: Mapping[str, bytes]) -> list[dict]:
-    """The notes among review number's files, each with its id, in the order they were added, so that a changed note
+def notes_of(place: Place, files: Mapping[str, bytes]) -> list[dict]:
+    """The notes among the review's files, each with its id, in the order they were added, so that a changed note
     keeps its place: rule 56."""
-    found = [{"id": nid} | note_record(git_dir, number, files, nid) for nid in sorted(ids_under(files, "notes/", ".json"))]
+    found = [{"id": nid} | note_record(place, files, nid) for nid in sorted(ids_under(files, "notes/", ".json"))]
     return sorted(found, key=lambda note: note["seq"])
 
 
@@ -492,14 +394,14 @@ def spec_file(sid: str) -> str:
     return f"specs/{sid}.json"
 
 
-def spec_record(git_dir: Path, number: int, files: Mapping[str, bytes], sid: str) -> dict:
-    """Run specification sid of review number, rule 73."""
-    return record_in(git_dir, number, files.get(spec_file(sid)), f"run specification {sid}")
+def spec_record(place: Place, files: Mapping[str, bytes], sid: str) -> dict:
+    """Run specification sid of the review, rule 73."""
+    return record_in(place, files.get(spec_file(sid)), f"run specification {sid}")
 
 
-def specs_of(git_dir: Path, number: int, files: Mapping[str, bytes]) -> list[dict]:
-    """The run specifications among review number's files, each with its id, in the order they were made, rule 73."""
-    found = [{"id": sid} | spec_record(git_dir, number, files, sid) for sid in sorted(ids_under(files, "specs/", ".json"))]
+def specs_of(place: Place, files: Mapping[str, bytes]) -> list[dict]:
+    """The run specifications among the review's files, each with its id, in the order they were made, rule 73."""
+    found = [{"id": sid} | spec_record(place, files, sid) for sid in sorted(ids_under(files, "specs/", ".json"))]
     return sorted(found, key=lambda spec: spec["seq"])
 
 
@@ -514,26 +416,27 @@ def snapshot(git_dir: Path, commit: str) -> Snapshot:
     return Snapshot(commit, blobs, {path: data for path, data in zip(blobs, contents, strict=True) if data is not None})
 
 
-def head_of(git_dir: Path, number: int) -> str:
+def head_of(place: Place) -> str:
     """The newest commit of the review's ref, its version."""
-    commit = git.ref_commit(git_dir, ref(number))
+    commit = git.ref_commit(place.store, place.ref)
     if commit is None:
-        unmoved = git.ref_commit(git_dir, former_ref(number))
+        number = number_of(place)
+        unmoved = git.ref_commit(place.store, former_ref(number))
         if unmoved is not None:
-            refuse_unmoved(git_dir, number, unmoved)
-        raise NotFound(f"there is no review {number}")
+            refuse_unmoved(place, unmoved)
+        raise common.NotFound(f"there is no review {number}")
     return commit
 
 
-def tip_of(git_dir: Path, number: int) -> Snapshot:
+def tip_of(place: Place) -> Snapshot:
     """The review's newest commit in whatever format it is in, for a migration."""
-    return snapshot(git_dir, head_of(git_dir, number))
+    return snapshot(place.store, head_of(place))
 
 
-def load(git_dir: Path, number: int) -> Snapshot:
+def load(place: Place) -> Snapshot:
     """The review's newest commit, refused when the review is in another format than this version reads."""
-    current = tip_of(git_dir, number)
-    readable(git_dir, number, record_of(git_dir, number, current.files.get("review.json", b"")))
+    current = tip_of(place)
+    readable(place, record_of(place, current.files.get("review.json", b"")))
     return current
 
 
@@ -541,22 +444,13 @@ def dump(record: dict) -> bytes:
     return (json.dumps(record, indent=2, ensure_ascii=False) + "\n").encode()
 
 
-@cache
-def package_version() -> str | None:
-    """The version of the installed package, or None when CoDuck runs from its source without one."""
-    try:
-        return metadata.version("coduck")
-    except metadata.PackageNotFoundError:
-        return None
-
-
-def commit_change(git_dir: Path, parent: Snapshot | None, changes: Mapping[str, bytes | None], action: str, by: Writer) -> str:
+def commit_change(place: Place, parent: Snapshot | None, changes: Mapping[str, bytes | None], action: str, by: common.Writer) -> str:
     """A review ref commit of the changes on top of parent, a file's new content or None for a file that goes,
     authored by the writer's screen name, whose message names the action on its first line, the only line a reader
     takes, and as git trailers the branch head and merge base that the review it records compares now, each left out
     when there is no such commit, so that every action says which code it covered; then the side that wrote it, the
     name it was posted through when a command wrote it for the reviewer, and the version of CoDuck that wrote it, for
-    a reader of the history."""
+    a reader of the history. Its objects are written in the store and its span is read in the clone, rule 111."""
     blobs = dict(parent.blobs) if parent else {}
     files = dict(parent.files) if parent else {}
     for path, data in changes.items():
@@ -564,30 +458,26 @@ def commit_change(git_dir: Path, parent: Snapshot | None, changes: Mapping[str, 
             blobs.pop(path, None)
             files.pop(path, None)
         else:
-            blobs[path] = git.hash_blob(git_dir, data)
+            blobs[path] = git.hash_blob(place.store, data)
             files[path] = data
-    between = span(git_dir, json.loads(files["review.json"]))
-    named = (("Head", between.head), ("Merge-Base", between.start), ("Role", by.role), ("Through", by.through), ("Coduck", package_version()))
+    between = span(place.clone, json.loads(files["review.json"]))
+    named = (("Head", between.head), ("Merge-Base", between.start), ("Role", by.role), ("Through", by.through), ("Coduck", common.package_version()))
     trailers = "".join(f"{name}: {value}\n" for name, value in named if value)
     message = f"{action} by {by.name}\n" + (f"\n{trailers}" if trailers else "")
-    return git.commit_tree(git_dir, git.write_tree(git_dir, blobs), [parent.commit] if parent else [], message, by.name)
+    return git.commit_tree(place.store, git.write_tree(place.store, blobs), [parent.commit] if parent else [], message, by.name)
 
 
-def pause() -> None:
-    time.sleep(random.uniform(0, 0.02))
-
-
-def update(git_dir: Path, number: int, by: Writer, action: str, change: Callable[[Snapshot], Mapping[str, bytes | None]], read: Callable[[Path, int], Snapshot] = load) -> str:
+def update(place: Place, by: common.Writer, action: str, change: Callable[[Snapshot], Mapping[str, bytes | None]], read: Callable[[Place], Snapshot] = load) -> str:
     """Adds one commit to the review's ref, made by change from the ref's newest commit as read gives it, and makes
     it again from the new newest commit whenever another writer moved the ref first; a change of nothing adds no
     commit."""
 
     def make() -> tuple[str | None, str]:
-        current = read(git_dir, number)
+        current = read(place)
         changes = change(current)
-        return current.commit, commit_change(git_dir, current, changes, action, by) if changes else current.commit
+        return current.commit, commit_change(place, current, changes, action, by) if changes else current.commit
 
-    return swapped(git_dir, ref(number), make)
+    return swapped(place.store, place.ref, make)
 
 
 def swapped(git_dir: Path, name: str, make: Callable[[], tuple[str | None, str]]) -> str:
@@ -596,7 +486,7 @@ def swapped(git_dir: Path, name: str, make: Callable[[], tuple[str | None, str]]
     ref held when it read it, None for no ref, and the commit to set, or what the ref held for a change of nothing,
     which writes nothing. Answers what the ref holds after."""
     failure = None
-    for _ in range(ATTEMPTS):
+    for _ in range(common.ATTEMPTS):
         old, new = make()
         if new == old:
             return new
@@ -605,15 +495,15 @@ def swapped(git_dir: Path, name: str, make: Callable[[], tuple[str | None, str]]
             return new
         except git.GitError as error:
             failure = error
-        pause()
-    raise Refused(f"could not update {name}: {failure}")
+        common.pause()
+    raise common.Refused(f"could not update {name}: {failure}")
 
 
 def title_of(description: str) -> str:
     lines = [line for line in description.split("\n") if line.strip()]
     title = re.sub(r"^#+", "", lines[0].strip()).strip() if lines else ""
     if not title:
-        raise Malformed("the description has no first line to take the title from")
+        raise common.Malformed("the description has no first line to take the title from")
     return title
 
 
@@ -640,13 +530,13 @@ def base_of(git_dir: Path, name: str | None) -> str:
     if name is not None:
         found = branch_ref(git_dir, name)
         if found is None:
-            raise Refused(f"there is no local or remote tracking branch {name} to review against")
+            raise common.Refused(f"there is no local or remote tracking branch {name} to review against")
         return found
     for default in ("refs/remotes/origin/HEAD", "main", "master"):
         found = branch_ref(git_dir, default)
         if found is not None:
             return found
-    raise Refused("origin has no HEAD and there is no main or master branch; name the base with -b")
+    raise common.Refused("origin has no HEAD and there is no main or master branch; name the base with -b")
 
 
 def without_secrets(url: str) -> str:
@@ -656,38 +546,39 @@ def without_secrets(url: str) -> str:
     return found[1] + found[2] if found else url
 
 
-def open_review(git_dir: Path, branch: str, base: str, description: str, by: Writer, project: str | None = None) -> int:
+def open_review(git_dir: Path, branch: str, base: str, description: str, by: common.Writer, project: str | None = None) -> int:
     """Opens a review of the local branch against the base, a full ref name, in the project when one is named, and
     with the URL of the repo's remote origin, when it has one, that git fetches from: the first configured, without
     the user and password, the query and the fragment of a URL with a scheme."""
     if base == LOCAL + branch:
-        raise Refused(f"branch {branch} cannot be reviewed against itself")
+        raise common.Refused(f"branch {branch} cannot be reviewed against itself")
     if git.ref_commit(git_dir, LOCAL + branch) is None:
-        raise Refused(f"branch {branch} has no commits")
+        raise common.Refused(f"branch {branch} has no commits")
     title = title_of(description)
     urls = [value for _, value in git.configured([ORIGIN], git_dir=git_dir)]
     origin = without_secrets(urls[0]) if urls else None
     register(git_dir)
     failure = None
-    for _ in range(ATTEMPTS):
+    for _ in range(common.ATTEMPTS):
         reviews = numbers(git_dir)
         taken = [n for n, record in records(git_dir, reviews).items() if record["branch"] == branch and record["state"] == "open"]
         if taken:
-            raise Refused(f"branch {branch} has an open review already: review {taken[0]}")
+            raise common.Refused(f"branch {branch} has an open review already: review {taken[0]}")
         # Numbers are taken in order and never freed, so creating the ref after the highest one succeeds
         # only when no review was opened since the reviews were read, which makes the check above hold.
         number = max(reviews, default=0) + 1
-        record = {"format": FORMAT, "reviewers": [], "repo": repo_name(git_dir), "branch": branch, "base": base, "title": title, "author": by.name, "opened": now(), "state": "open"}
+        record = {"format": FORMAT, "reviewers": [], "repo": repo_name(git_dir), "branch": branch, "base": base, "title": title, "author": by.name, "opened": common.now(), "state": "open"}
         record |= ({"project": project} if project else {}) | ({"origin": origin} if origin is not None else {})
+        place = place_of(git_dir, number)
         # The number makes the opening commit unique in the repo, as the drafts and the page's marks are keyed by it.
-        commit = commit_change(git_dir, None, {"review.json": dump(record), DESCRIPTION: description.encode()}, f"open review {number}", by)
+        commit = commit_change(place, None, {"review.json": dump(record), DESCRIPTION: description.encode()}, f"open review {number}", by)
         try:
-            git.update_ref(git_dir, ref(number), commit, None)
+            git.update_ref(place.store, place.ref, commit, None)
             return number
         except git.GitError as error:
             failure = error
-        pause()
-    raise Refused(f"could not create a review ref: {failure}")
+        common.pause()
+    raise common.Refused(f"could not create a review ref: {failure}")
 
 
 @dataclass(frozen=True)
@@ -725,9 +616,9 @@ def span(git_dir: Path, record: dict) -> Span:
     return Span(start if head else None, head)
 
 
-def event(kind: str, by: Writer, **fields: object) -> dict:
+def event(kind: str, by: common.Writer, **fields: object) -> dict:
     through = {} if by.through is None else {"through": by.through}
-    return {"type": kind, "author": by.name, "role": by.role, **through, "at": now(), **fields}
+    return {"type": kind, "author": by.name, "role": by.role, **through, "at": common.now(), **fields}
 
 
 def side_of(author: str, role: str | None, reviewers: list[str]) -> str:
@@ -735,7 +626,7 @@ def side_of(author: str, role: str | None, reviewers: list[str]) -> str:
     reviewer's when its author is among the names the review keeps for the reviewer, rule 46."""
     if role is not None:
         return role
-    return REVIEWER if author in reviewers else AGENT
+    return common.REVIEWER if author in reviewers else common.AGENT
 
 
 def event_side(item: dict, reviewers: list[str]) -> str:
@@ -837,72 +728,74 @@ def removed(hunks: list[dict], start: int, end: int) -> bool:
 
 
 class Positions:
-    """The current positions of anchors in one review read at one span, with each diff they need run once."""
+    """The current positions of anchors in one review read at one span, with each diff they need run once. A thread
+    on a file follows its lines in the review's clone, and a thread on the description in its store, rule 111."""
 
-    def __init__(self, git_dir: Path, review_commit: str, between: Span) -> None:
-        self.git_dir = git_dir
+    def __init__(self, place: Place, review_commit: str, between: Span) -> None:
+        self.store = place.store
+        self.clone = place.clone
         self.review_commit = review_commit
         self.between = between
-        self.diffs: dict[tuple[str, str, str], list[dict]] = {}
-        self.known: dict[str, bool] = {}
-        self.filled: dict[tuple[str, str], bool] = {}
+        self.diffs: dict[tuple[Path, str, str, str], list[dict]] = {}
+        self.known: dict[tuple[Path, str], bool] = {}
+        self.filled: dict[tuple[Path, str, str], bool] = {}
 
-    def hunks(self, old: str, new: str, path: str) -> list[dict]:
-        key = (old, new, path)
+    def hunks(self, repo: Path, old: str, new: str, path: str) -> list[dict]:
+        key = (repo, old, new, path)
         if key not in self.diffs:
-            self.diffs[key] = parse_hunks(git.patch(self.git_dir, old, new, path, context=0))
+            self.diffs[key] = parse_hunks(git.patch(repo, old, new, path, context=0))
         return self.diffs[key]
 
-    def exists(self, commit: str) -> bool:
-        if commit not in self.known:
-            self.known[commit] = git.object_type(self.git_dir, commit) == "commit"
-        return self.known[commit]
+    def exists(self, repo: Path, commit: str) -> bool:
+        if (repo, commit) not in self.known:
+            self.known[repo, commit] = git.object_type(repo, commit) == "commit"
+        return self.known[repo, commit]
 
-    def has_lines(self, commit: str, path: str) -> bool:
+    def has_lines(self, repo: Path, commit: str, path: str) -> bool:
         """Whether the commit holds a plain file at the path with at least one line."""
-        key = (commit, path)
+        key = (repo, commit, path)
         if key not in self.filled:
-            found = git.files_at(self.git_dir, commit, [path])[path]
+            found = git.files_at(repo, commit, [path])[path]
             self.filled[key] = isinstance(found, bytes) and found != b""
         return self.filled[key]
 
-    def target(self, anchor: dict) -> tuple[str, str | None]:
-        """What a thread on the new side follows its lines into: its file at the branch head, or the description at
-        the review ref's newest commit."""
-        return (anchor["path"], self.between.head) if "path" in anchor else (DESCRIPTION, self.review_commit)
+    def target(self, anchor: dict) -> tuple[Path, str, str | None]:
+        """What a thread on the new side follows its lines into, and the repository that holds it: its file at the
+        branch head, in the clone, or the description at the review ref's newest commit, in the store."""
+        return (self.clone, anchor["path"], self.between.head) if "path" in anchor else (self.store, DESCRIPTION, self.review_commit)
 
     def of(self, anchor: dict) -> dict | None:
         """The anchor's lines at the head, or None when the thread is outdated.
 
         A thread on the new side follows its lines by the diff from the commit it was written on to the head (the
         review ref's newest commit for the description), whether or not that commit is an ancestor of the head, as
-        after a rebase, and goes outdated once that commit is gone from the repo. A thread on removed lines stays put
-        while the merge base is the commit it was written against and the diff still removes its lines.
+        after a rebase, and goes outdated once that commit is gone from its repository. A thread on removed lines stays
+        put while the merge base is the commit it was written against and the diff still removes its lines.
         """
         start, end, commit = anchor["startLine"], anchor["endLine"], anchor["commit"]
         if anchor["side"] == "old":
             if self.between.start != commit or self.between.head is None:
                 return None
-            hunks = self.hunks(commit, self.between.head, anchor["path"])
+            hunks = self.hunks(self.clone, commit, self.between.head, anchor["path"])
             return {"startLine": start, "endLine": end} if removed(hunks, start, end) else None
-        path, head = self.target(anchor)
-        if head is None or not self.exists(commit):
+        repo, path, head = self.target(anchor)
+        if head is None or not self.exists(repo, commit):
             return None
-        return follow(self.hunks(commit, head, path), start, end)
+        return follow(self.hunks(repo, commit, head, path), start, end)
 
     def place(self, anchor: dict, position: dict | None) -> dict | None:
         """Where the anchor's lines sit at the head, given their position there, rule 49: the position while the
         thread is current, and for an outdated thread on the new side where the same diff puts them, while the commit
-        it was written on is in the repo and its file is a plain file with a line both there and at the head. An
+        it was written on is in its repository and its file is a plain file with a line both there and at the head. An
         outdated thread on removed lines has no place.
         """
         if position is not None or anchor["side"] == "old":
             return position
-        path, head = self.target(anchor)
+        repo, path, head = self.target(anchor)
         commit = anchor["commit"]
-        if head is None or not self.exists(commit) or not self.has_lines(commit, path) or not self.has_lines(head, path):
+        if head is None or not self.exists(repo, commit) or not self.has_lines(repo, commit, path) or not self.has_lines(repo, head, path):
             return None
-        return placed(self.hunks(commit, head, path), anchor["startLine"], anchor["endLine"])
+        return placed(self.hunks(repo, commit, head, path), anchor["startLine"], anchor["endLine"])
 
     def where(self, anchor: dict) -> dict:
         """The anchor's position and its place at the head, as a thread, a drafted thread and a comment still being
@@ -911,32 +804,35 @@ class Positions:
         return {"position": position, "place": self.place(anchor, position)}
 
 
-def anchored_lines(git_dir: Path, review_commit: str, anchor: dict, outside: Callable[[int], str] | None = None) -> list[str]:
-    """A copy of the lines an anchor names, which must be lines of the text it was written on. Lines past its end are
-    refused in the words that outside gives from the number of lines the text has, or else in a review's words."""
+def anchored_lines(place: Place, review_commit: str, anchor: dict, outside: Callable[[int], str] | None = None) -> list[str]:
+    """A copy of the lines an anchor names, which must be lines of the text it was written on: a file of the clone, or
+    the description of a commit of the review's ref in the store, rule 111. Lines past its end are refused in the
+    words that outside gives from the number of lines the text has, or else in a review's words."""
     if "path" in anchor:
-        known = git.object_type(git_dir, anchor["commit"]) == "commit"
+        repo = place.clone
+        known = git.object_type(repo, anchor["commit"]) == "commit"
         name, where = f"{anchor['commit']}:{anchor['path']}", f"{anchor['path']} at {anchor['commit']}"
     else:
-        known = git.is_ancestor(git_dir, anchor["commit"], review_commit)
+        repo = place.store
+        known = git.is_ancestor(repo, anchor["commit"], review_commit)
         name, where = f"{anchor['commit']}:{DESCRIPTION}", f"the description at {anchor['commit']}"
-    (data,) = git.read_blobs(git_dir, [name]) if known else [None]
+    (data,) = git.read_blobs(repo, [name]) if known else [None]
     lines = text_lines(data) if data is not None else []
     if anchor["endLine"] > len(lines):
-        raise Malformed(f"the anchor names lines {anchor['startLine']} to {anchor['endLine']}, which {where} does not have" if outside is None else outside(len(lines)))
+        raise common.Malformed(f"the anchor names lines {anchor['startLine']} to {anchor['endLine']}, which {where} does not have" if outside is None else outside(len(lines)))
     return lines[anchor["startLine"] - 1 : anchor["endLine"]]
 
 
-def agent_anchor(git_dir: Path, record: dict, where: str, old: bool) -> dict:
+def agent_anchor(place: Place, record: dict, where: str, old: bool) -> dict:
     """The anchor of an agent's PATH:N or PATH:N-M, on the branch head or, when old, on the merge base."""
     path, _, numbers_text = where.rpartition(":")
     first, dash, last = numbers_text.partition("-")
     if not path or not all(n.isascii() and n.isdigit() for n in ([first, last] if dash else [first])):
-        raise Malformed(f"not PATH:N or PATH:N-M: {where}")
-    between = span(git_dir, record)
+        raise common.Malformed(f"not PATH:N or PATH:N-M: {where}")
+    between = span(place.clone, record)
     commit = between.start if old else between.head
     if commit is None:
-        raise Refused(f"the review has no {'merge base' if old else 'branch head'} to comment on")
+        raise common.Refused(f"the review has no {'merge base' if old else 'branch head'} to comment on")
     return {"path": path, "side": "old" if old else "new", "startLine": int(first), "endLine": int(last or first), "commit": commit}
 
 
@@ -951,9 +847,9 @@ def is_unicode(value: str) -> bool:
 
 def text_of(value: object, name: str) -> str:
     if not isinstance(value, str):
-        raise Malformed(f"{name} must be a string")
+        raise common.Malformed(f"{name} must be a string")
     if not is_unicode(value):
-        raise Malformed(f"{name} is not valid Unicode")
+        raise common.Malformed(f"{name} is not valid Unicode")
     return value
 
 
@@ -961,50 +857,50 @@ def body_of(value: object, empty: str = "the message is empty") -> str:
     """The text of a message, refused in the words of empty when it holds nothing but space."""
     body = text_of(value, "body")
     if not body.strip():
-        raise Malformed(empty)
+        raise common.Malformed(empty)
     return body
 
 
 def path_of(value: object) -> str:
     path = text_of(value, "path")
     if "\0" in path or any(part in ("", ".", "..") for part in path.split("/")):
-        raise Malformed(f"not a path of a file in the repo: {path!r}")
+        raise common.Malformed(f"not a path of a file in the repo: {path!r}")
     return path
 
 
 def commit_of(value: object) -> str:
-    if not isinstance(value, str) or not COMMIT.fullmatch(value):
-        raise Malformed("commit must name a commit by its full id")
+    if not isinstance(value, str) or not common.COMMIT.fullmatch(value):
+        raise common.Malformed("commit must name a commit by its full id")
     return value
 
 
 def thread_of(value: object) -> str:
     if not isinstance(value, str) or not (ID.fullmatch(value) or value == CONVERSATION):
-        raise Malformed(f"not a thread id: {value!r}")
+        raise common.Malformed(f"not a thread id: {value!r}")
     return value
 
 
 def index_of(value: object) -> int:
     if type(value) is not int or value < 0:
-        raise Malformed("message is the index of a message among the thread's messages, counted from 0")
+        raise common.Malformed("message is the index of a message among the thread's messages, counted from 0")
     return value
 
 
 def edit_of(value: object) -> str:
     if not isinstance(value, str) or not ID.fullmatch(value):
-        raise Malformed(f"not an edit id: {value!r}")
+        raise common.Malformed(f"not an edit id: {value!r}")
     return value
 
 
 def anchor_of(value: object) -> dict:
     keys = {"side", "startLine", "endLine", "commit"}
     if not isinstance(value, dict) or not keys <= set(value) <= keys | {"path"}:
-        raise Malformed("an anchor takes side, startLine, endLine and commit, and path on a file")
+        raise common.Malformed("an anchor takes side, startLine, endLine and commit, and path on a file")
     start, end, side = value["startLine"], value["endLine"], value["side"]
     if side not in ("new", "old") or not all(type(n) is int and n >= 1 for n in (start, end)) or start > end:
-        raise Malformed("an anchor's side is new or old, and its lines run from startLine to endLine, counted from 1")
+        raise common.Malformed("an anchor's side is new or old, and its lines run from startLine to endLine, counted from 1")
     if "path" not in value and side != "new":
-        raise Malformed("a thread on the description sits on its new text")
+        raise common.Malformed("a thread on the description sits on its new text")
     on = {"path": path_of(value["path"])} if "path" in value else {}
     return on | {"side": side, "startLine": start, "endLine": end, "commit": commit_of(value["commit"])}
 
@@ -1032,25 +928,25 @@ def commit_over_pulled(git_dir: Path, current: Snapshot, files: Mapping[str, byt
     path = action["path"]
     head = span(git_dir, current.review).head
     if head is None:
-        raise Refused(f"the branch of this review is gone, so {path} takes no edit")
+        raise common.Refused(f"the branch of this review is gone, so {path} takes no edit")
     at_head = git.files_at(git_dir, head, [path])[path]
     for replaced, taken in pulled.items():
         left = None if edit_record(files, taken).get("change") == "remove" else files.get(f"edits/{taken}.text", False)
         if taken == replaced and at_head is not False and left is not False and at_head == left:
             continue
         if taken == replaced and awaits_commit(edit_record(files, taken), at_head, files.get(f"edits/{taken}.base"), head):
-            raise Refused(f"this change of {path} was built on edit {taken}, which coduck pull took in and the branch does not hold yet; it can be posted once that edit is committed")
+            raise common.Refused(f"this change of {path} was built on edit {taken}, which coduck pull took in and the branch does not hold yet; it can be posted once that edit is committed")
         which = f"edit {replaced}" if taken == replaced else f"edit {replaced}, replaced since by edit {taken}"
-        raise Refused(f"this change of {path} was built on {which}, which coduck pull took in, and the branch does not hold the file as that edit left it; drop it and make the change again")
+        raise common.Refused(f"this change of {path} was built on {which}, which coduck pull took in, and the branch does not hold the file as that edit left it; drop it and make the change again")
     return head
 
 
 def replaces_of(value: object) -> list[str]:
     if not isinstance(value, list):
-        raise Malformed("replaces is a list of edit ids")
+        raise common.Malformed("replaces is a list of edit ids")
     found = [edit_of(item) for item in value]
     if len(set(found)) != len(found):
-        raise Malformed("replaces names an edit twice")
+        raise common.Malformed("replaces names an edit twice")
     return found
 
 
@@ -1058,12 +954,12 @@ def action_of(data: object) -> dict:
     """The action a request or a draft names, checked for its shape: a kind, that kind's fields, and of the fields
     it may also take those that are given. An edit's text is None for a file that goes."""
     if not isinstance(data, dict) or not isinstance(data.get("kind"), str) or data["kind"] not in FIELDS:
-        raise Malformed(f"an action's kind is one of {', '.join(FIELDS)}")
+        raise common.Malformed(f"an action's kind is one of {', '.join(FIELDS)}")
     kind = data["kind"]
     given = set(data) - {"kind"}
     if not FIELDS[kind] <= given <= FIELDS[kind] | OPTIONAL.get(kind, set()):
         may = f", and may take {', '.join(sorted(OPTIONAL[kind]))}" if kind in OPTIONAL else ""
-        raise Malformed(f"a {kind} action takes {', '.join(sorted(FIELDS[kind]))}{may}")
+        raise common.Malformed(f"a {kind} action takes {', '.join(sorted(FIELDS[kind]))}{may}")
     parse: dict[str, Callable[[object], object]] = {
         "anchor": anchor_of,
         "body": body_of,
@@ -1082,7 +978,7 @@ def action_of(data: object) -> dict:
 
 def known_thread(files: Mapping[str, bytes], tid: str) -> None:
     if tid != CONVERSATION and thread_file(tid) not in files:
-        raise NotFound(f"the review has no thread {tid}")
+        raise common.NotFound(f"the review has no thread {tid}")
 
 
 def is_binary(data: bytes) -> bool:
@@ -1112,26 +1008,26 @@ def edited_file(git_dir: Path, path: str, commit: str, text: str | None) -> Edit
     """The text file at path in commit that an edit replaces with text, which must change it: rule 22. A path the
     commit does not hold is a file the edit adds, and a text of None removes the file."""
     if git.object_type(git_dir, commit) != "commit":
-        raise Malformed(f"{path} is no file of {commit}")
+        raise common.Malformed(f"{path} is no file of {commit}")
     entry = git.tree_entry(git_dir, commit, path)
     if entry is None:
         if text is None:
-            raise Malformed(f"{commit} has no file {path} to remove")
+            raise common.Malformed(f"{commit} has no file {path} to remove")
         if any(GIT_FOLDER.fullmatch(part) for part in re.split(r"[/\\]", path)):
-            raise Malformed(f"{path} cannot be added: git keeps no file in a folder named .git, or one it reads as that name")
+            raise common.Malformed(f"{path} cannot be added: git keeps no file in a folder named .git, or one it reads as that name")
         folders = path.split("/")[:-1]
         for depth in range(1, len(folders) + 1):
             above = git.tree_entry(git_dir, commit, "/".join(folders[:depth]))
             if above is not None and above[1] != "tree":
-                raise Malformed(f"{path} cannot be added: {'/'.join(folders[:depth])} is a file of {commit}")
+                raise common.Malformed(f"{path} cannot be added: {'/'.join(folders[:depth])} is a file of {commit}")
         return Edited("100644", None, None)
     if entry[:2] not in (("100644", "blob"), ("100755", "blob")):
-        raise Malformed(f"{path} is no file of {commit}")
+        raise common.Malformed(f"{path} is no file of {commit}")
     (old,) = git.read_blobs(git_dir, [entry[2]])
     if old is None or not is_text(old):
-        raise Malformed(f"{path} is no text file")
+        raise common.Malformed(f"{path} is no text file")
     if text is not None and text.encode() == old:
-        raise Malformed(f"the edit leaves {path} as it is")
+        raise common.Malformed(f"the edit leaves {path} as it is")
     return Edited(entry[0], entry[2], old)
 
 
@@ -1272,29 +1168,29 @@ def suggestion_of(files: Mapping[str, bytes], action: dict) -> tuple[dict, list[
     events = parse_events(files.get(thread_file(tid)))
     anchor = anchor_of_thread(events)
     if anchor is None or "path" not in anchor or anchor["side"] != "new":
-        raise Malformed("a suggestion is applied to the lines of a file of the branch that its thread is on")
+        raise common.Malformed("a suggestion is applied to the lines of a file of the branch that its thread is on")
     messages = [e for e in events if e["type"] == "message"]
     if index >= len(messages):
-        raise NotFound(f"thread {tid} has no message {index}")
+        raise common.NotFound(f"thread {tid} has no message {index}")
     found = suggestions(messages[index]["body"])
     if len(found) != 1:
-        raise Malformed(f"message {index} of thread {tid} holds {len(found)} suggestions; one is applied at a time")
+        raise common.Malformed(f"message {index} of thread {tid} holds {len(found)} suggestions; one is applied at a time")
     return anchor, found[0]
 
 
-def suggested_edit(git_dir: Path, current: Snapshot, files: Mapping[str, bytes], action: dict) -> dict:
+def suggested_edit(place: Place, current: Snapshot, files: Mapping[str, bytes], action: dict) -> dict:
     """The edit an apply makes: the file at the branch head, the lines where the thread sits now replaced by the
     suggestion, so that a thread that followed its lines through a rebase can be applied. A drafted apply keeps the
     edit it made when it was accepted, so Post all does not make it again."""
     anchor, suggestion = suggestion_of(files, action)
-    between = span(git_dir, current.review)
-    at = Positions(git_dir, current.commit, between).of(anchor)
+    between = span(place.clone, current.review)
+    at = Positions(place, current.commit, between).of(anchor)
     if at is None or between.head is None:
-        raise Malformed(f"thread {action['thread']} is outdated: its lines changed after the suggestion was written")
+        raise common.Malformed(f"thread {action['thread']} is outdated: its lines changed after the suggestion was written")
     commit = between.head
-    (data,) = git.read_blobs(git_dir, [f"{commit}:{anchor['path']}"])
+    (data,) = git.read_blobs(place.clone, [f"{commit}:{anchor['path']}"])
     if data is None:
-        raise Malformed(f"{anchor['path']} at {commit} can no longer be read")
+        raise common.Malformed(f"{anchor['path']} at {commit} can no longer be read")
     # Each line with the newline that ends it, so that what lies outside the anchored lines is kept byte for byte.
     lines = re.findall(r"[^\n]*\n|[^\n]+$", data.decode(errors="replace"))
     start, end = at["startLine"] - 1, at["endLine"]
@@ -1308,17 +1204,17 @@ def suggested_edit(git_dir: Path, current: Snapshot, files: Mapping[str, bytes],
 def check_open(record: dict, kind: str) -> None:
     """A finished review takes messages in its threads and its conversation, and refuses every other write."""
     if record["state"] != "open" and kind != "reply":
-        raise Refused(f"the review is {record['state']} and takes only messages, notes and a change of project now")
+        raise common.Refused(f"the review is {record['state']} and takes only messages, notes and a change of project now")
 
 
 def edit_record(files: Mapping[str, bytes], eid: str) -> dict:
     data = files.get(f"edits/{eid}.json")
     if data is None:
-        raise NotFound(f"the review has no edit {eid}")
+        raise common.NotFound(f"the review has no edit {eid}")
     return json.loads(data)
 
 
-def admit(git_dir: Path, current: Snapshot, action: dict, known: dict | None = None) -> None:
+def admit(place: Place, current: Snapshot, action: dict, known: dict | None = None) -> None:
     """The checks an action passes when it is accepted and not again at Post all: the review takes it, a new thread
     is current at the head and, on the branch's text, written on the head or one of its ancestors, an edit is made
     on the branch head or one of its ancestors, a suggestion is applied from a thread that is current, and a
@@ -1330,31 +1226,31 @@ def admit(git_dir: Path, current: Snapshot, action: dict, known: dict | None = N
     if kind == "apply":
         anchor, _ = suggestion_of(current.files, action)
         if any(e["type"] == "apply" and e["message"] == action["message"] for e in current.threads()[action["thread"]]):
-            raise Refused(f"the suggestion of message {action['message']} of thread {action['thread']} is applied already")
-        if Positions(git_dir, current.commit, span(git_dir, current.review)).of(anchor) is None:
-            raise Malformed(f"thread {action['thread']} is outdated: its lines changed after the suggestion was written")
-        edit = suggested_edit(git_dir, current, current.files, action)
-        admit(git_dir, current, edit)
-        edited_file(git_dir, edit["path"], edit["commit"], edit["text"])
+            raise common.Refused(f"the suggestion of message {action['message']} of thread {action['thread']} is applied already")
+        if Positions(place, current.commit, span(place.clone, current.review)).of(anchor) is None:
+            raise common.Malformed(f"thread {action['thread']} is outdated: its lines changed after the suggestion was written")
+        edit = suggested_edit(place, current, current.files, action)
+        admit(place, current, edit)
+        edited_file(place.clone, edit["path"], edit["commit"], edit["text"])
     if kind == "withdraw":
         state = edit_record(current.files, action["edit"])["state"]
         if state != "pending":
-            raise Refused(f"edit {action['edit']} is {state}; only a pending edit can be withdrawn")
+            raise common.Refused(f"edit {action['edit']} is {state}; only a pending edit can be withdrawn")
     if kind == "thread":
         anchor = action["anchor"]
-        anchored_lines(git_dir, current.commit, anchor)
-        between = span(git_dir, current.review)
-        if "path" in anchor and anchor["side"] == "new" and (between.head is None or not git.is_ancestor(git_dir, anchor["commit"], between.head)):
-            raise Malformed(f"a thread on the branch is written on its head or one of its ancestors, and {anchor['commit']} is neither")
-        check_current(Positions(git_dir, current.commit, between), anchor, CURRENT[anchor["side"] if "path" in anchor else "description"])
+        anchored_lines(place, current.commit, anchor)
+        between = span(place.clone, current.review)
+        if "path" in anchor and anchor["side"] == "new" and (between.head is None or not git.is_ancestor(place.clone, anchor["commit"], between.head)):
+            raise common.Malformed(f"a thread on the branch is written on its head or one of its ancestors, and {anchor['commit']} is neither")
+        check_current(Positions(place, current.commit, between), anchor, CURRENT[anchor["side"] if "path" in anchor else "description"])
     if kind == "edit":
-        head = span(git_dir, current.review).head
-        if head is None or not git.is_ancestor(git_dir, action["commit"], head):
-            raise Malformed(f"an edit is made on the branch head or one of its ancestors, and {action['commit']} is neither")
+        head = span(place.clone, current.review).head
+        if head is None or not git.is_ancestor(place.clone, action["commit"], head):
+            raise common.Malformed(f"an edit is made on the branch head or one of its ancestors, and {action['commit']} is neither")
         for replaced in action.get("replaces", ()):
             data = current.files.get(f"edits/{replaced}.json")
             if data is None or json.loads(data)["path"] != action["path"]:
-                raise Malformed(f"{replaced} is no edit of {action['path']} in this review, so an edit of that file cannot replace it")
+                raise common.Malformed(f"{replaced} is no edit of {action['path']} in this review, so an edit of that file cannot replace it")
 
 
 # What the checks of an action read when it is accepted: a draft changed without changing these is not checked again.
@@ -1378,7 +1274,7 @@ def check_current(positions: Positions, anchor: dict, needs: str) -> None:
     """Refuses a new thread whose lines the positions find outdated at once, saying what its anchor needs in the
     words of needs."""
     if positions.of(anchor) is None:
-        raise Malformed(f"a thread on {where_written(anchor)} would be outdated at once; {needs}")
+        raise common.Malformed(f"a thread on {where_written(anchor)} would be outdated at once; {needs}")
 
 
 def where_written(anchor: dict) -> str:
@@ -1386,13 +1282,14 @@ def where_written(anchor: dict) -> str:
     return f"{lines} of {anchor['path']} at {anchor['commit']}" if "path" in anchor else f"{lines} of the description at {anchor['commit']}"
 
 
-def write(git_dir: Path, current: Snapshot, files: Mapping[str, bytes], by: Writer, action: dict, kept: dict | None = None) -> tuple[dict[str, bytes], dict]:
+def write(place: Place, current: Snapshot, files: Mapping[str, bytes], by: common.Writer, action: dict, kept: dict | None = None) -> tuple[dict[str, bytes], dict]:
     """The files one action changes, on top of files: the tree of the review ref's newest commit, current, with the
     actions taken before it in the same commit. Also what it made, a thread or an edit, by its new id. What a draft
-    kept when it was accepted is written as it was kept, not read from git again."""
+    kept when it was accepted is written as it was kept, not read from git again. An edit is made in the store, from
+    the file of the clone that it replaces, rule 111."""
     kind = action["kind"]
     if kind == "thread":
-        lines = kept["lines"] if kept else anchored_lines(git_dir, current.commit, action["anchor"])
+        lines = kept["lines"] if kept else anchored_lines(place, current.commit, action["anchor"])
         tid = fresh_id(ids_under(files, "threads/", ".jsonl"))
         opening = event("open", by, anchor=action["anchor"], lines=lines)
         return appended(files, tid, opening, event("message", by, body=action["body"])), {"thread": tid}
@@ -1401,15 +1298,15 @@ def write(git_dir: Path, current: Snapshot, files: Mapping[str, bytes], by: Writ
         return appended(files, action["thread"], event("message", by, body=action["body"])), {}
     if kind in ("resolve", "reopen"):
         if action["thread"] == CONVERSATION:
-            raise Malformed(f"the conversation is not a thread to {kind}")
+            raise common.Malformed(f"the conversation is not a thread to {kind}")
         known_thread(files, action["thread"])
         return appended(files, action["thread"], event(kind, by)), {}
     if kind == "apply":
         # A suggestion is applied once, so a drafted apply of one applied meanwhile changes nothing at Post all.
         if any(e["type"] == "apply" and e["message"] == action["message"] for e in parse_events(files.get(thread_file(action["thread"])))):
             return {}, {}
-        edit = kept["edit"] if kept else suggested_edit(git_dir, current, files, action)
-        changes, made = write(git_dir, current, files, by, edit, kept)
+        edit = kept["edit"] if kept else suggested_edit(place, current, files, action)
+        changes, made = write(place, current, files, by, edit, kept)
         return changes | appended(files, action["thread"], event("apply", by, message=action["message"])), made
     if kind == "withdraw":
         # An edit's state moves once, from pending, so a drafted withdraw of an edit taken since changes nothing.
@@ -1420,19 +1317,21 @@ def write(git_dir: Path, current: Snapshot, files: Mapping[str, bytes], by: Writ
         commit = action["commit"]
         pulled = {replaced: taken for replaced in action.get("replaces", ()) if (taken := pulled_under(files, replaced))}
         if pulled:
-            commit, kept = commit_over_pulled(git_dir, current, files, action, pulled), None
+            commit, kept = commit_over_pulled(place.clone, current, files, action, pulled), None
         if not kept:
-            old = edited_file(git_dir, action["path"], commit, text)
+            found = edited_file(place.clone, action["path"], commit, text)
+            # The patch is made in the store, so its old side is the file's blob as the store holds it.
+            old = found if found.data is None else replace(found, blob=git.hash_blob(place.store, found.data))
         elif kept["base"] is None:
             old = Edited(kept["mode"], None, None)
         else:
-            old = Edited(kept["mode"], git.hash_blob(git_dir, kept["base"].encode()), kept["base"].encode())
-        patch = git.edit_patch(git_dir, action["path"], old.mode, old.blob, None if text is None else git.hash_blob(git_dir, text.encode()))
+            old = Edited(kept["mode"], git.hash_blob(place.store, kept["base"].encode()), kept["base"].encode())
+        patch = git.edit_patch(place.store, action["path"], old.mode, old.blob, None if text is None else git.hash_blob(place.store, text.encode()))
         eids = ids_under(files, "edits/", ".json")
         eid = fresh_id(eids)
         seq = 1 + max((json.loads(files[f"edits/{e}.json"]).get("seq", 0) for e in eids), default=0)
         change = "add" if old.data is None else "remove" if text is None else "edit"
-        record = {"author": by.name, "at": now(), "commit": commit, "path": action["path"], "state": "pending", "seq": seq, "change": change}
+        record = {"author": by.name, "at": common.now(), "commit": commit, "path": action["path"], "state": "pending", "seq": seq, "change": change}
         made = {f"edits/{eid}.json": dump(record), f"edits/{eid}.patch": patch}
         if old.data is not None:
             made[f"edits/{eid}.base"] = old.data
@@ -1448,26 +1347,26 @@ def write(git_dir: Path, current: Snapshot, files: Mapping[str, bytes], by: Writ
     return {DESCRIPTION: action["text"].encode(), "review.json": dump(json.loads(files["review.json"]) | {"title": title})}, {}
 
 
-def act(git_dir: Path, number: int, by: Writer, name: str, action: dict, marked: bool = False) -> dict:
+def act(place: Place, by: common.Writer, name: str, action: dict, marked: bool = False) -> dict:
     """Writes one action as one commit named name, and says the review's new version and what it made. When marked,
     the commit also adds the mark needs input to the end of the conversation, rule 85, which only a message takes and
     only on an open review."""
     if marked and action["kind"] not in MARKABLE:
-        raise Malformed(f"only a message, a reply or a new thread, carries the mark {NEEDS_INPUT}")
+        raise common.Malformed(f"only a message, a reply or a new thread, carries the mark {NEEDS_INPUT}")
     made: dict = {}
 
     def change(current: Snapshot) -> dict[str, bytes]:
-        admit(git_dir, current, action)
+        admit(place, current, action)
         if marked and current.review["state"] != "open":
-            raise Refused(f"the review is {current.review['state']}, so a message to it cannot mark it as needing input; a message without the mark is taken")
-        changes, created = write(git_dir, current, current.files, by, action)
+            raise common.Refused(f"the review is {current.review['state']}, so a message to it cannot mark it as needing input; a message without the mark is taken")
+        changes, created = write(place, current, current.files, by, action)
         made.clear()
         made.update(created)
         if marked:
             changes |= appended(current.files | changes, CONVERSATION, event(NEEDS_INPUT, by))
         return changes
 
-    return {"version": update(git_dir, number, by, name, change), **made}
+    return {"version": update(place, by, name, change), **made}
 
 
 def read_drafts(opening: str) -> list[dict]:
@@ -1500,7 +1399,7 @@ def save_drafts(opening: str, drafts: list[dict]) -> None:
 @contextmanager
 def held_drafts(opening: str) -> Generator[list[dict]]:
     """A review's drafts under a lock, written back when the block changed them, so that no change is lost."""
-    lock = state_dir() / "drafts.lock"
+    lock = common.state_dir() / "drafts.lock"
     lock.parent.mkdir(parents=True, exist_ok=True)
     with lock.open("a") as held:
         fcntl.flock(held, fcntl.LOCK_EX)
@@ -1515,31 +1414,31 @@ def opening_of(git_dir: Path, current: Snapshot) -> str:
     return git.root_commit(git_dir, current.commit)
 
 
-def check_draft(git_dir: Path, current: Snapshot, by: Writer, action: dict, known: dict | None = None) -> dict:
+def check_draft(place: Place, current: Snapshot, by: common.Writer, action: dict, known: dict | None = None) -> dict:
     """Checks an action as it is accepted and as Post all will write it, without writing a drafted edit's text, or
     an applied suggestion's, into git's objects, and says what the draft keeps for Post all."""
-    admit(git_dir, current, action, known)
-    kept = known[KEPT] if unchanged(known, action) and known is not None and KEPT in known else kept_of(git_dir, current, action)
+    admit(place, current, action, known)
+    kept = known[KEPT] if unchanged(known, action) and known is not None and KEPT in known else kept_of(place, current, action)
     # An edit built on a pulled edit is made on the branch head, rule 23, so its own commit's file says nothing of it.
     on_pulled = action["kind"] == "edit" and any(pulled_under(current.files, replaced) for replaced in action.get("replaces", ()))
     if action["kind"] == "edit" and action["text"] == kept["base"] and not on_pulled:
-        raise Malformed(f"the edit leaves {action['path']} as it is")
+        raise common.Malformed(f"the edit leaves {action['path']} as it is")
     if action["kind"] not in ("edit", "apply"):
-        write(git_dir, current, current.files, by, action, kept)
+        write(place, current, current.files, by, action, kept)
     return kept
 
 
-def kept_of(git_dir: Path, current: Snapshot, action: dict) -> dict:
+def kept_of(place: Place, current: Snapshot, action: dict) -> dict:
     """What Post all needs of a draft and does not read from git again, since a commit can be pruned meanwhile: a
     thread's anchored lines, an edit's file mode and base file, and for an applied suggestion the edit it makes."""
     if action["kind"] == "thread":
-        return {"lines": anchored_lines(git_dir, current.commit, action["anchor"])}
+        return {"lines": anchored_lines(place, current.commit, action["anchor"])}
     if action["kind"] == "edit":
-        old = edited_file(git_dir, action["path"], action["commit"], action["text"])
+        old = edited_file(place.clone, action["path"], action["commit"], action["text"])
         return {"mode": old.mode, "base": None if old.data is None else old.data.decode()}
     if action["kind"] == "apply":
-        edit = suggested_edit(git_dir, current, current.files, action)
-        return {"edit": edit} | kept_of(git_dir, current, edit)
+        edit = suggested_edit(place, current, current.files, action)
+        return {"edit": edit} | kept_of(place, current, edit)
     return {}
 
 
@@ -1612,75 +1511,75 @@ def place_draft(drafts: list[dict], draft: dict) -> dict:
     return draft | ({"replaced": gone[0]} if gone else {})
 
 
-def check_draftable(git_dir: Path, number: int) -> None:
+def check_draftable(place: Place) -> None:
     """A finished review takes no drafts. Read under the drafts lock, which done holds while it ends a review, so
     that no draft lands on a finished review."""
-    state = load(git_dir, number).review["state"]
+    state = load(place).review["state"]
     if state != "open":
-        raise Refused(f"the review is {state}; a message to it posts at once, in direct mode")
+        raise common.Refused(f"the review is {state}; a message to it posts at once, in direct mode")
 
 
-def add_draft(git_dir: Path, number: int, by: Writer, action: dict) -> dict:
+def add_draft(place: Place, by: common.Writer, action: dict) -> dict:
     """Keeps an action of the reviewer's as a draft, once it is checked."""
-    current = load(git_dir, number)
-    kept = check_draft(git_dir, current, by, action)
-    with held_drafts(opening_of(git_dir, current)) as drafts:
-        check_draftable(git_dir, number)
-        return public(place_draft(drafts, {"id": fresh_id({d["id"] for d in drafts})} | action | {"at": now(), KEPT: kept}))
+    current = load(place)
+    kept = check_draft(place, current, by, action)
+    with held_drafts(opening_of(place.store, current)) as drafts:
+        check_draftable(place)
+        return public(place_draft(drafts, {"id": fresh_id({d["id"] for d in drafts})} | action | {"at": common.now(), KEPT: kept}))
 
 
-def change_draft(git_dir: Path, number: int, by: Writer, draft_id: str, action: dict) -> dict:
-    current = load(git_dir, number)
-    known = next((d for d in read_drafts(opening_of(git_dir, current)) if d["id"] == draft_id), None)
-    kept = check_draft(git_dir, current, by, action, known)
-    with held_drafts(opening_of(git_dir, current)) as drafts:
-        check_draftable(git_dir, number)
+def change_draft(place: Place, by: common.Writer, draft_id: str, action: dict) -> dict:
+    current = load(place)
+    known = next((d for d in read_drafts(opening_of(place.store, current)) if d["id"] == draft_id), None)
+    kept = check_draft(place, current, by, action, known)
+    with held_drafts(opening_of(place.store, current)) as drafts:
+        check_draftable(place)
         if not any(d["id"] == draft_id for d in drafts):
-            raise NotFound(f"there is no draft {draft_id}")
-        return public(place_draft(drafts, {"id": draft_id} | action | {"at": now(), KEPT: kept}))
+            raise common.NotFound(f"there is no draft {draft_id}")
+        return public(place_draft(drafts, {"id": draft_id} | action | {"at": common.now(), KEPT: kept}))
 
 
-def drop_draft(git_dir: Path, number: int, draft_id: str) -> None:
-    with held_drafts(opening_of(git_dir, load(git_dir, number))) as drafts:
+def drop_draft(place: Place, draft_id: str) -> None:
+    with held_drafts(opening_of(place.store, load(place))) as drafts:
         if not any(d["id"] == draft_id for d in drafts):
-            raise NotFound(f"there is no draft {draft_id}")
+            raise common.NotFound(f"there is no draft {draft_id}")
         drafts[:] = [d for d in drafts if d["id"] != draft_id]
 
 
-def post_all(git_dir: Path, number: int, by: Writer, verdict: str, summary: str | None, marked: bool = False) -> dict:
+def post_all(place: Place, by: common.Writer, verdict: str, summary: str | None, marked: bool = False) -> dict:
     """Writes every draft, and the verdict with its summary in the conversation, as one commit, and empties the drafts.
     With the verdict comment, and a summary or drafts that make it a message, it can carry the mark needs input, rule
     85, written last."""
     if marked and verdict != "comment":
-        raise Malformed(f"the mark {NEEDS_INPUT} goes with the verdict comment, never with an approval")
+        raise common.Malformed(f"the mark {NEEDS_INPUT} goes with the verdict comment, never with an approval")
     verdict_fields = {"verdict": verdict} | ({"summary": summary} if summary and summary.strip() else {})
-    with held_drafts(opening_of(git_dir, load(git_dir, number))) as drafts:
+    with held_drafts(opening_of(place.store, load(place))) as drafts:
         actions = [(action_of({k: v for k, v in public(draft).items() if k not in ("id", "at")}), draft.get(KEPT)) for draft in drafts]
         if marked and not actions and "summary" not in verdict_fields:
-            raise Malformed(f"the mark {NEEDS_INPUT} goes with a message: a Post all that carries it posts a summary or drafts")
+            raise common.Malformed(f"the mark {NEEDS_INPUT} goes with a message: a Post all that carries it posts a summary or drafts")
 
         def change(current: Snapshot) -> dict[str, bytes]:
             check_open(current.review, "post")
             files = dict(current.files)
             for action, kept in actions:
-                files.update(write(git_dir, current, files, by, action, kept)[0])
+                files.update(write(place, current, files, by, action, kept)[0])
             files.update(appended(files, CONVERSATION, event("verdict", by, **verdict_fields)))
             if marked:
                 files.update(appended(files, CONVERSATION, event(NEEDS_INPUT, by)))
             return {path: data for path, data in files.items() if current.files.get(path) != data}
 
-        version = update(git_dir, number, by, "post", change)
+        version = update(place, by, "post", change)
         drafts.clear()
     return {"version": version}
 
 
 @contextmanager
-def without_drafts(git_dir: Path, number: int) -> Generator[None]:
+def without_drafts(place: Place) -> Generator[None]:
     """Holds the drafts lock while the review has no drafts, so that none lands while the block ends the review: done
     is refused while the reviewer has drafts, so that nothing they wrote is lost."""
-    with held_drafts(opening_of(git_dir, load(git_dir, number))) as drafts:
+    with held_drafts(opening_of(place.store, load(place))) as drafts:
         if drafts:
-            raise Refused(f"review {number} has {len(drafts)} drafts; post or drop them first")
+            raise common.Refused(f"review {number_of(place)} has {len(drafts)} drafts; post or drop them first")
         yield
 
 
@@ -1689,53 +1588,53 @@ def note_text(value: object) -> str:
     rule 56."""
     text = text_of(value, "text")
     if not text.strip():
-        raise Malformed("a note holds text")
+        raise common.Malformed("a note holds text")
     if len(text) > NOTE_LENGTH:
-        raise Malformed(f"a note holds at most {NOTE_LENGTH} characters")
+        raise common.Malformed(f"a note holds at most {NOTE_LENGTH} characters")
     return text
 
 
-def add_note(git_dir: Path, number: int, by: Writer, text: str) -> dict:
+def add_note(place: Place, by: common.Writer, text: str) -> dict:
     """Adds a note to a review of any state, numbered one more than the review's notes so far, rule 56, and says the
     review's new version and the note's id."""
     made: list[str] = []
 
     def change(current: Snapshot) -> dict[str, bytes]:
-        seq = 1 + max((note["seq"] for note in notes_of(git_dir, number, current.files)), default=0)
+        seq = 1 + max((note["seq"] for note in notes_of(place, current.files)), default=0)
         made[:] = [fresh_id(ids_under(current.files, "notes/", ".json"))]
-        return {note_file(made[0]): dump({"author": by.name, "role": by.role, "at": now(), "text": text, "seq": seq})}
+        return {note_file(made[0]): dump({"author": by.name, "role": by.role, "at": common.now(), "text": text, "seq": seq})}
 
-    return {"version": update(git_dir, number, by, NOTE, change), "note": made[0]}
+    return {"version": update(place, by, NOTE, change), "note": made[0]}
 
 
-def change_note(git_dir: Path, number: int, by: Writer, nid: str, text: str) -> dict:
+def change_note(place: Place, by: common.Writer, nid: str, text: str) -> dict:
     """Gives a note new text, whoever added it, keeping who added it and when and recording who changed it and when,
     rule 56. The text it has already changes nothing."""
 
     def change(current: Snapshot) -> dict[str, bytes]:
-        record = note_record(git_dir, number, current.files, nid)
+        record = note_record(place, current.files, nid)
         if record["text"] == text:
             return {}
-        return {note_file(nid): dump(record | {"text": text, "changedBy": by.name, "changedRole": by.role, "changedAt": now()})}
+        return {note_file(nid): dump(record | {"text": text, "changedBy": by.name, "changedRole": by.role, "changedAt": common.now()})}
 
-    return {"version": update(git_dir, number, by, NOTE, change)}
+    return {"version": update(place, by, NOTE, change)}
 
 
-def remove_note(git_dir: Path, number: int, by: Writer, nid: str) -> dict:
+def remove_note(place: Place, by: common.Writer, nid: str) -> dict:
     """Removes a note, whoever added it and whatever its file holds, rule 56."""
 
     def change(current: Snapshot) -> dict[str, bytes | None]:
         if note_file(nid) not in current.files:
-            raise NotFound(f"the review has no note {nid}")
+            raise common.NotFound(f"the review has no note {nid}")
         return {note_file(nid): None}
 
-    return {"version": update(git_dir, number, by, NOTE, change)}
+    return {"version": update(place, by, NOTE, change)}
 
 
 def is_requirement(value: object) -> bool:
     """Whether the value is one requirement as pip reads one: a line of at most 200 characters, without white space
     at either end, that is no option and no comment."""
-    return isinstance(value, str) and 0 < len(value) <= REQUIREMENT_LENGTH and value == value.strip() and not CONTROL.search(value) and not value.startswith(("-", "#")) and is_unicode(value)
+    return isinstance(value, str) and 0 < len(value) <= REQUIREMENT_LENGTH and value == value.strip() and not common.CONTROL.search(value) and not value.startswith(("-", "#")) and is_unicode(value)
 
 
 def spec_of(value: object) -> dict:
@@ -1743,98 +1642,86 @@ def spec_of(value: object) -> dict:
     characters that is not all white space, the Python version as MAJOR.MINOR or MAJOR.MINOR.PATCH, and at most 50
     requirements."""
     if not isinstance(value, dict) or set(value) != {"name", "python", "requirements"}:
-        raise Malformed("a run specification takes its name, its Python version and its requirements")
+        raise common.Malformed("a run specification takes its name, its Python version and its requirements")
     name, python, requirements = value["name"], value["python"], value["requirements"]
-    if not isinstance(name, str) or not name.strip() or len(name) > SPEC_NAME or CONTROL.search(name) or not is_unicode(name):
-        raise Malformed(f"a run specification's name is one line of at most {SPEC_NAME} characters")
+    if not isinstance(name, str) or not name.strip() or len(name) > SPEC_NAME or common.CONTROL.search(name) or not is_unicode(name):
+        raise common.Malformed(f"a run specification's name is one line of at most {SPEC_NAME} characters")
     if not isinstance(python, str) or not PYTHON_VERSION.fullmatch(python):
-        raise Malformed("a run specification names its Python version as MAJOR.MINOR or MAJOR.MINOR.PATCH, such as 3.12")
+        raise common.Malformed("a run specification names its Python version as MAJOR.MINOR or MAJOR.MINOR.PATCH, such as 3.12")
     if not isinstance(requirements, list) or len(requirements) > SPEC_REQUIREMENTS or not all(map(is_requirement, requirements)):
-        raise Malformed(f"a run specification's requirements are a list of at most {SPEC_REQUIREMENTS}, each a requirement as pip reads it on a line of at most {REQUIREMENT_LENGTH} characters, and no option or comment")
+        raise common.Malformed(f"a run specification's requirements are a list of at most {SPEC_REQUIREMENTS}, each a requirement as pip reads it on a line of at most {REQUIREMENT_LENGTH} characters, and no option or comment")
     return {"name": name, "python": python, "requirements": requirements}
 
 
-def add_spec(git_dir: Path, number: int, by: Writer, fields: dict) -> dict:
+def add_spec(place: Place, by: common.Writer, fields: dict) -> dict:
     """Adds a run specification to a review of any state, numbered one more than the review's specifications so far,
     rule 73, and says the review's new version and the specification's id."""
     made: list[str] = []
 
     def change(current: Snapshot) -> dict[str, bytes]:
-        seq = 1 + max((spec["seq"] for spec in specs_of(git_dir, number, current.files)), default=0)
+        seq = 1 + max((spec["seq"] for spec in specs_of(place, current.files)), default=0)
         made[:] = [fresh_id(ids_under(current.files, "specs/", ".json"))]
-        return {spec_file(made[0]): dump(fields | {"author": by.name, "role": by.role, "at": now(), "seq": seq})}
+        return {spec_file(made[0]): dump(fields | {"author": by.name, "role": by.role, "at": common.now(), "seq": seq})}
 
-    return {"version": update(git_dir, number, by, SPEC, change), "spec": made[0]}
+    return {"version": update(place, by, SPEC, change), "spec": made[0]}
 
 
-def change_spec(git_dir: Path, number: int, by: Writer, sid: str, fields: dict) -> dict:
+def change_spec(place: Place, by: common.Writer, sid: str, fields: dict) -> dict:
     """Gives a run specification a new name, Python version or requirements, keeping who made it and when and
     recording who changed it and when, rule 73. The fields it has already change nothing."""
 
     def change(current: Snapshot) -> dict[str, bytes]:
-        record = spec_record(git_dir, number, current.files, sid)
+        record = spec_record(place, current.files, sid)
         if all(record.get(name) == value for name, value in fields.items()):
             return {}
-        return {spec_file(sid): dump(record | fields | {"changedBy": by.name, "changedRole": by.role, "changedAt": now()})}
+        return {spec_file(sid): dump(record | fields | {"changedBy": by.name, "changedRole": by.role, "changedAt": common.now()})}
 
-    return {"version": update(git_dir, number, by, SPEC, change)}
+    return {"version": update(place, by, SPEC, change)}
 
 
-def remove_spec(git_dir: Path, number: int, by: Writer, sid: str) -> dict:
+def remove_spec(place: Place, by: common.Writer, sid: str) -> dict:
     """Removes a run specification, whatever its file holds, rule 73."""
 
     def change(current: Snapshot) -> dict[str, bytes | None]:
         if spec_file(sid) not in current.files:
-            raise NotFound(f"the review has no run specification {sid}")
+            raise common.NotFound(f"the review has no run specification {sid}")
         return {spec_file(sid): None}
 
-    return {"version": update(git_dir, number, by, SPEC, change)}
+    return {"version": update(place, by, SPEC, change)}
 
 
-def trailers(message: str) -> dict[str, str]:
-    """The Head, Merge-Base, Role, Through and Coduck lines that commit_change writes in the last paragraph of a
-    review ref commit's message, read back in the form it writes them, so that no trailer setting of the repo changes
-    what is read."""
-    last = message.rstrip("\n").rpartition("\n\n")[2]
-    found = {}
-    for line in last.split("\n"):
-        name, separator, value = line.partition(": ")
-        if separator and name in TRAILERS and TRAILERS[name].fullmatch(value):
-            found[name] = value
-    return found
-
-
-def done_span(git_dir: Path, current: Snapshot) -> Span:
+def done_span(place: Place, current: Snapshot) -> Span:
     """The span a review covered when it is marked done: the one it compares now, or, when that holds no change or a
     part of it is gone, as after its branch landed in its base or was deleted, the one that the Head and Merge-Base
-    lines of its newest commit name that differ and both still exist, so that it shows what was reviewed."""
-    between = span(git_dir, current.review)
+    lines of its newest commit name that differ and both still exist, so that it shows what was reviewed. The lines
+    are read in the store and the commits they name looked for in the clone, rule 111."""
+    between = span(place.clone, current.review)
     if between.start is not None and between.head is not None and between.start != between.head:
         return between
-    for message in git.messages(git_dir, current.commit):
-        named = trailers(message)
+    for message in git.messages(place.store, current.commit):
+        named = common.trailers(message)
         head, start = named.get("Head"), named.get("Merge-Base")
-        if head and start and head != start and all(git.object_type(git_dir, sha) == "commit" for sha in (head, start)):
+        if head and start and head != start and all(git.object_type(place.clone, sha) == "commit" for sha in (head, start)):
             return Span(start, head)
     return between
 
 
-def done(git_dir: Path, number: int, by: Writer) -> dict:
+def done(place: Place, by: common.Writer) -> dict:
     """Ends the review, recording when and the span it covered, which it shows from then on; where the work landed is
     a note's business, rule 56. Refused while the reviewer has drafts; an edit of theirs still pending is never taken
     in."""
-    with without_drafts(git_dir, number):
+    with without_drafts(place):
 
         def change(current: Snapshot) -> dict[str, bytes]:
             check_open(current.review, "done")
-            between = done_span(git_dir, current)
-            ended = {"state": "done", "finished": now(), "doneBase": between.start, "doneHead": between.head}
+            between = done_span(place, current)
+            ended = {"state": "done", "finished": common.now(), "doneBase": between.start, "doneHead": between.head}
             return {"review.json": dump(current.review | ended)}
 
-        return {"version": update(git_dir, number, by, "done", change)}
+        return {"version": update(place, by, "done", change)}
 
 
-def take(git_dir: Path, number: int, by: Writer, eid: str) -> str:
+def take(place: Place, by: common.Writer, eid: str) -> str:
     """Marks a pending edit taken, and says the state the edit ends in: an edit withdrawn meanwhile stays withdrawn."""
     ends: list[str] = []
 
@@ -1842,9 +1729,9 @@ def take(git_dir: Path, number: int, by: Writer, eid: str) -> str:
         check_open(current.review, "pull")
         record = edit_record(current.files, eid)
         ends[:] = ["taken" if record["state"] == "pending" else record["state"]]
-        return {f"edits/{eid}.json": dump(record | {"state": "taken", "takenHead": span(git_dir, current.review).head})} if record["state"] == "pending" else {}
+        return {f"edits/{eid}.json": dump(record | {"state": "taken", "takenHead": span(place.clone, current.review).head})} if record["state"] == "pending" else {}
 
-    update(git_dir, number, by, "pull", change)
+    update(place, by, "pull", change)
     return ends[0]
 
 
@@ -1859,65 +1746,74 @@ def replaced_by(edits: list[dict], eid: str) -> list[str]:
     return [edit["id"] for edit in edits if edit["id"] in chain - {eid}]
 
 
-def pull(git_dir: Path, worktree: Path, number: int, by: Writer) -> list[dict]:
-    """Applies the review's pending edits to the worktree, which must be one of the review's repo, and its index,
+def pull(place: Place, worktree: Path, by: common.Writer) -> list[dict]:
+    """Applies the review's pending edits to the worktree, which must be one of the review's clone, and its index,
     oldest first, and marks each taken, making no commit: rule 5. An edit that clashes leaves git's conflict markers,
-    counts as taken and ends the pull; one git cannot apply at all stays pending. Says what became of each edit, and
-    which edits each one replaced, oldest first."""
-    start = load(git_dir, number)
+    counts as taken and ends the pull; one git cannot apply at all, or whose base file git cannot write into the
+    clone, stays pending. Says what became of each edit, and which edits each one replaced, oldest first. The base
+    file of each edit it applies is written into the clone's objects, the one write of a review into them, rule 111."""
+    start = load(place)
     check_open(start.review, "pull")
-    if git.worktree_repo(worktree) != git_dir or git.current_branch(worktree) != start.review["branch"]:
-        raise Refused(f"review {number} of {repo_name(git_dir)} is of {start.review['branch']}; pull runs in the worktree that has it checked out")
+    if git.worktree_repo(worktree) != place.clone or git.current_branch(worktree) != start.review["branch"]:
+        raise common.Refused(f"{place.shown} is of {start.review['branch']}; pull runs in the worktree that has it checked out")
     top = git.toplevel(worktree)
     operation = git.operation_in_progress(top)
     if operation is not None:
-        raise Refused(f"git has an operation in progress in the worktree ({operation}); finish or abort it first")
+        raise common.Refused(f"git has an operation in progress in the worktree ({operation}); finish or abort it first")
     if git.has_tracked_changes(top):
-        raise Refused("the worktree has changes that are not committed; commit them first")
+        raise common.Refused("the worktree has changes that are not committed; commit them first")
     pending = sorted((e for e in start.edits() if e["state"] == "pending"), key=lambda e: e["seq"])
     outcomes = []
     for eid in [e["id"] for e in pending]:
-        current = load(git_dir, number)
+        current = load(place)
         check_open(current.review, "pull")
         edit: dict = edit_record(current.files, eid) | {"id": eid, "replaced": replaced_by(current.edits(), eid)}
         if edit["state"] != "pending":
             continue
         if edit.get("change") == "remove" and not git.tracked(top, edit["path"]):
-            outcomes.append(edit | {"outcome": "taken", "state": take(git_dir, number, by, eid)})
+            outcomes.append(edit | {"outcome": "taken", "state": take(place, by, eid)})
             continue
-        # The patch names its old side by the blob of edits/<id>.base, so the review keeps what the merge needs.
+        base = current.files.get(f"edits/{eid}.base")
+        # The patch names its old side by the blob of edits/<id>.base, which git's three way fallback reads from the
+        # clone, and the review keeps it in the store.
+        if base is not None:
+            try:
+                git.hash_blob(place.clone, base)
+            except git.GitError as error:
+                outcomes.append(edit | {"outcome": "failed", "reason": str(error)})
+                continue
         applied = git.apply_three_way(top, current.files[f"edits/{eid}.patch"])
         if git.has_unmerged(top):
-            outcomes.append(edit | {"outcome": "clash", "state": take(git_dir, number, by, eid)})
+            outcomes.append(edit | {"outcome": "clash", "state": take(place, by, eid)})
             break
         if applied.returncode != 0:
             outcomes.append(edit | {"outcome": "failed", "reason": applied.stderr.decode(errors="replace").strip()})
             continue
-        outcomes.append(edit | {"outcome": "taken", "state": take(git_dir, number, by, eid)})
+        outcomes.append(edit | {"outcome": "taken", "state": take(place, by, eid)})
     return outcomes
 
 
-def change_base(git_dir: Path, number: int, by: Writer, name: str) -> dict:
+def change_base(place: Place, by: common.Writer, name: str) -> dict:
     """Points the review at another base, the local or remote tracking branch the name names, in one commit with a
     base event in the conversation: rule 15. The base it has already changes nothing."""
-    to = branch_ref(git_dir, name)
+    to = branch_ref(place.clone, name)
     if to is None:
-        raise Malformed(f"there is no local or remote tracking branch {name}")
+        raise common.Malformed(f"there is no local or remote tracking branch {name}")
 
     def change(current: Snapshot) -> dict[str, bytes]:
         record = current.review
         check_open(record, "base")
         if to == LOCAL + record["branch"]:
-            raise Malformed(f"branch {record['branch']} cannot be reviewed against itself")
+            raise common.Malformed(f"branch {record['branch']} cannot be reviewed against itself")
         if to == record["base"]:
             return {}
         moved = event("base", by, **{"from": record["base"], "to": to})
         return {"review.json": dump(record | {"base": to})} | appended(current.files, CONVERSATION, moved)
 
-    return {"version": update(git_dir, number, by, "base", change), "base": to}
+    return {"version": update(place, by, "base", change), "base": to}
 
 
-def change_project(git_dir: Path, number: int, by: Writer, name: str | None) -> dict:
+def change_project(place: Place, by: common.Writer, name: str | None) -> dict:
     """Sets the review's project, or drops it when name is None, in one commit with a project event in the
     conversation, on an open or a finished review alike: rule 17. The project it has already changes nothing."""
 
@@ -1930,25 +1826,25 @@ def change_project(git_dir: Path, number: int, by: Writer, name: str | None) -> 
         kept = {key: value for key, value in record.items() if key != "project"}
         return {"review.json": dump(kept | ({"project": name} if name else {}))} | appended(current.files, CONVERSATION, moved)
 
-    return {"version": update(git_dir, number, by, "project", change), "project": name}
+    return {"version": update(place, by, "project", change), "project": name}
 
 
 def through_of(named: Mapping[str, str]) -> str | None:
     """The name a command posted a review ref commit through for the reviewer, rule 59, read from the commit's
     trailers: its Through trailer, which counts only beside the Role trailer reviewer, as an event's through is
     allowed only beside the role reviewer."""
-    return named.get("Through") if named.get("Role") == REVIEWER else None
+    return named.get("Through") if named.get("Role") == common.REVIEWER else None
 
 
 def poster(author: str, message: str) -> str:
     """The name a review ref commit counts as written by for wait: the name a command posted it through for the
     reviewer, or else its author."""
-    return through_of(trailers(message)) or author
+    return through_of(common.trailers(message)) or author
 
 
-def own_last(git_dir: Path, number: int, caller: str) -> str:
+def own_last(place: Place, caller: str) -> str:
     """The caller's newest commit on the review, or the review's first commit when the caller made none."""
-    chain = git.authored(git_dir, head_of(git_dir, number))
+    chain = git.authored(place.store, head_of(place))
     return last_own(chain, caller) or chain[0][0]
 
 
@@ -1959,15 +1855,15 @@ def last_own(chain: list[tuple[str, str, str]], caller: str) -> str | None:
     return own[-1] if own else None
 
 
-def check_version(git_dir: Path, number: int, version: str) -> None:
-    if not in_chain(git_dir, version, head_of(git_dir, number)):
-        raise Refused(f"{version} is no version of review {number}; show prints the current one")
+def check_version(place: Place, version: str) -> None:
+    if not in_chain(place.store, version, head_of(place)):
+        raise common.Refused(f"{version} is no version of review {number_of(place)}; show prints the current one")
 
 
 def in_chain(git_dir: Path, version: str, head: str | None) -> bool:
     """Whether version names a commit of the chain that ends at head by its full id; no commit is when there is no
     head."""
-    return head is not None and bool(COMMIT.fullmatch(version)) and git.is_ancestor(git_dir, version, head)
+    return head is not None and bool(common.COMMIT.fullmatch(version)) and git.is_ancestor(git_dir, version, head)
 
 
 def arrived(git_dir: Path, before: str | None, after: str) -> dict:
@@ -1995,18 +1891,18 @@ def arrived(git_dir: Path, before: str | None, after: str) -> dict:
     }
 
 
-def news(git_dir: Path, head: str, since: str | None, caller: str) -> list[dict]:
-    """Each commit of the chain that ends at head after since, or from its first without since, that another name
-    than caller wrote, as poster reads it, with what it added, and a Done by anyone: two sessions can share a name,
-    so the one that waits cannot always be told from the one that ended the review. A migration and a note are no
-    news."""
+def news(place: Place, since: str | None, caller: str, head: str | None = None) -> list[dict]:
+    """Each commit of the chain of the place's ref that ends at head, its newest commit when head is None, after
+    since, or from its first without since, that another name than caller wrote, as poster reads it, with what it
+    added, and a Done by anyone: two sessions can share a name, so the one that waits cannot always be told from the
+    one that ended the review. A migration and a note are no news."""
     found = []
     before = since
-    for sha, author, message in git.authored(git_dir, head, since):
+    for sha, author, message in git.authored(place.store, head_of(place) if head is None else head, since):
         subject = message.partition("\n")[0]
         action = subject.partition(" ")[0]
         if action not in NO_NEWS and (poster(author, message) != caller or action == "done"):
-            found.append({"commit": sha, "subject": subject} | arrived(git_dir, before, sha))
+            found.append({"commit": sha, "subject": subject} | arrived(place.store, before, sha))
         before = sha
     return found
 
@@ -2017,7 +1913,7 @@ def bundle(git_dir: Path, file: Path) -> int:
     returns how many refs it holds."""
     refs = sorted(git.refs(git_dir, REF_PREFIX, FORMER_REF_PREFIX))
     if not refs:
-        raise Refused(f"repo {repo_name(git_dir)} has no reviews to bundle")
+        raise common.Refused(f"repo {repo_name(git_dir)} has no reviews to bundle")
     git.bundle(git_dir, file, refs)
     return len(refs)
 
@@ -2051,26 +1947,26 @@ def push(git_dir: Path, repository: str) -> list[dict]:
     a ref name."""
     repo = repo_name(git_dir)
     if repository in git.remotes(git_dir):
-        raise Refused(f"{repository} is the name of a remote, whose own settings (refspecs, push URLs, mirroring) would take part in the push; name the archive by its URL or path")
+        raise common.Refused(f"{repository} is the name of a remote, whose own settings (refspecs, push URLs, mirroring) would take part in the push; name the archive by its URL or path")
     current, unmoved = numbers_by_place(git_dir)
     for number in sorted(set(current) & set(unmoved)):
-        raise Refused(kept_twice(git_dir, number))
+        raise common.Refused(kept_twice(place_of(git_dir, number)))
     tips = dict(sorted((current | unmoved).items()))
     kept = {number: former_ref(number) if number in unmoved else ref(number) for number in tips}
     if not tips:
-        raise Refused(f"repo {repo} has no reviews to push")
+        raise common.Refused(f"repo {repo} has no reviews to push")
     openings = {number: git.root_commit(git_dir, tip) for number, tip in tips.items()}
     found = git.read_blobs(git_dir, [f"{opening}:review.json" for opening in openings.values()])
     names = {}
     for (number, opening), data in zip(openings.items(), found, strict=True):
         if data is None:
-            raise Refused(f"{kept[number]} is no review: its first commit {opening} holds no review.json")
+            raise common.Refused(f"{kept[number]} is no review: its first commit {opening} holds no review.json")
         record = opening_record(data)
         if record is None:
-            raise Refused(f"{kept[number]} is no review: the review.json of its first commit {opening} does not hold the time and the title of an opening")
+            raise common.Refused(f"{kept[number]} is no review: the review.json of its first commit {opening} does not hold the time and the title of an opening")
         names[number] = archive_name(repo, record["opened"], number, record["title"])
         if not git.is_ref_name(names[number]):
-            raise Refused(f"repo {repo} has a name that cannot be part of a ref name, so its reviews cannot be pushed: git refuses {names[number]}")
+            raise common.Refused(f"repo {repo} has a name that cannot be part of a ref name, so its reviews cannot be pushed: git refuses {names[number]}")
     pushed = git.push(git_dir, repository, {name: tips[number] for number, name in names.items()})
     return [{"number": number, "name": name, "outcome": PUSHED[pushed[name][0]], "reason": pushed[name][1]} for number, name in names.items()]
 
@@ -2095,19 +1991,19 @@ class Change:
         return side_of(self.author, self.role, reviewers)
 
 
-def changes(git_dir: Path, tips: Mapping[int, str]) -> dict[int, list[Change]]:
-    """Every commit of each review's ref, oldest first."""
+def changes[K](git_dir: Path, tips: Mapping[K, str]) -> dict[K, list[Change]]:
+    """Every commit of each review's ref, oldest first, by the key its tip is given under."""
     found = git.chains(git_dir, list(tips.values()))
     chains = {}
-    for number, tip in tips.items():
+    for key, tip in tips.items():
         chain: list[Change] = []
         sha: str | None = tip
         while sha is not None:
             parent, author, at, message = found[sha]
-            named = trailers(message)
+            named = common.trailers(message)
             chain.append(Change(sha, author, at, message.partition(" ")[0], named.get("Role"), named.get("Head"), through_of(named)))
             sha = parent
-        chains[number] = chain[::-1]
+        chains[key] = chain[::-1]
     return chains
 
 
@@ -2135,8 +2031,8 @@ def approval_of(record: dict, chain: list[Change], conversation: list[dict]) -> 
     if record["state"] != "open":
         return None
     reviewers = record["reviewers"]
-    verdicts = [i for i, e in enumerate(conversation) if e["type"] == "verdict" and event_side(e, reviewers) == REVIEWER]
-    posts = [i for i, c in enumerate(chain) if c.action == "post" and c.side(reviewers) == REVIEWER]
+    verdicts = [i for i, e in enumerate(conversation) if e["type"] == "verdict" and event_side(e, reviewers) == common.REVIEWER]
+    posts = [i for i, c in enumerate(chain) if c.action == "post" and c.side(reviewers) == common.REVIEWER]
     approvals = [n for n, i in enumerate(verdicts) if conversation[i]["verdict"] == "approve"]
     if len(verdicts) != len(posts) or not approvals:
         return None
@@ -2179,7 +2075,7 @@ def status_of(record: dict, description: bytes | None, chain: list[Change], conv
     if approving.head is None or approving.head != head or marked or held.get(approving.sha) != (description, record["base"]):
         return NEEDS_INPUT
     reviewers = record["reviewers"]
-    return READY if any(c.action == READY and c.side(reviewers) == AGENT for c in after) else APPROVED
+    return READY if any(c.action == READY and c.side(reviewers) == common.AGENT for c in after) else APPROVED
 
 
 def new_of(record: dict, chain: list[Change], drafted: list[int], branch: list[int], head: str | None) -> dict[str, int]:
@@ -2198,14 +2094,14 @@ def new_of(record: dict, chain: list[Change], drafted: list[int], branch: list[i
         return {}
     reviewers = record["reviewers"]
     found: dict[str, int] = {}
-    written = [i for i, c in enumerate(chain) if c.side(reviewers) == REVIEWER and c.action not in NO_WRITE]
+    written = [i for i, c in enumerate(chain) if c.side(reviewers) == common.REVIEWER and c.action not in NO_WRITE]
     looked = [i for i in written if chain[i].through is None]
     if not looked:
-        found["unreviewed"] = seconds(record["opened"])
+        found["unreviewed"] = common.seconds(record["opened"])
     else:
         last = chain[looked[-1]]
-        theirs = [c for c in chain[looked[-1] + 1 :] if c.side(reviewers) == AGENT and c.action != MIGRATE]
-        unanswered = [c for c in chain[written[-1] + 1 :] if c.side(reviewers) == AGENT]
+        theirs = [c for c in chain[looked[-1] + 1 :] if c.side(reviewers) == common.AGENT and c.action != MIGRATE]
+        unanswered = [c for c in chain[written[-1] + 1 :] if c.side(reviewers) == common.AGENT]
         times = {
             "messages": [c.at for c in unanswered if c.action in MESSAGES],
             "commits": [min([at for at in branch if at >= last.at], default=last.at)] if head != last.head else [],
@@ -2232,20 +2128,20 @@ def state_of(git_dir: Path, current: Snapshot, chain: list[Change], between: Spa
     return status_of(current.review, current.files.get(DESCRIPTION), chain, conversation, between.head, held)
 
 
-def ready(git_dir: Path, number: int, by: Writer) -> dict:
+def ready(place: Place, by: common.Writer) -> dict:
     """The ready signal of the author's side, rule 52: one ready event in the conversation of an approved review. A
     review that is ready already changes nothing, and any other is refused."""
 
     def change(current: Snapshot) -> dict[str, bytes]:
         check_open(current.review, READY)
-        found = state_of(git_dir, current, changes(git_dir, {number: current.commit})[number], span(git_dir, current.review))
+        found = state_of(place.store, current, changes(place.store, {place.ref: current.commit})[place.ref], span(place.clone, current.review))
         if found == READY:
             return {}
         if found != APPROVED:
-            raise Refused(f"review {number} needs input; the ready signal is given on a review that is approved, and refused on any other")
+            raise common.Refused(f"review {number_of(place)} needs input; the ready signal is given on a review that is approved, and refused on any other")
         return appended(current.files, CONVERSATION, event(READY, by))
 
-    return {"version": update(git_dir, number, by, READY, change)}
+    return {"version": update(place, by, READY, change)}
 
 
 def acted_at(chain: list[Change]) -> int:
@@ -2263,36 +2159,38 @@ def drafted_times(opening: str) -> list[int]:
     except FileNotFoundError:
         return []
     # Drafts kept before they carried a time count from the last write of their file.
-    return [seconds(d["at"]) if "at" in d else written for d in drafts]
+    return [common.seconds(d["at"]) if "at" in d else written for d in drafts]
 
 
-def repo_reviews(git_dir: Path) -> list[dict]:
-    """The listing's entry of each review of the repo, read with a few git calls for the repo, one of them for what the
-    approving Post all of every open review holds, and two for each open review; refused when a review is in another
-    format than this version reads."""
-    name = repo_name(git_dir)
-    tips = numbers(git_dir)
+def repo_reviews(store: Path, clone: Path) -> list[dict]:
+    """The listing's entry of each review of a repo, its refs read in the store and its branches and their commits in
+    the clone, rule 111, read with a few git calls for the repo, one of them for what the approving Post all of every
+    open review holds, and two for each open review; refused when a review is in another format than this version
+    reads."""
+    name = repo_name(clone)
+    tips = numbers(store)
     if not tips:
         return []
-    chains = changes(git_dir, tips)
-    branches = git.refs(git_dir, *BRANCHES)
+    places = {number: replace(place_of(clone, number), store=store) for number in tips}
+    chains = changes(store, tips)
+    branches = git.refs(clone, *BRANCHES)
     folders = ("threads", "edits", "notes")
-    trees = git.tree_entries(git_dir, [f"{tip}:{folder}" for tip in tips.values() for folder in folders])
+    trees = git.tree_entries(store, [f"{tip}:{folder}" for tip in tips.values() for folder in folders])
     contents: list[dict[str, str]] = []
     for i, tip in enumerate(tips.values()):
         thread_tree, edit_tree, note_tree = (trees[len(folders) * i + n] or {} for n in range(len(folders)))
         contents.append({"review.json": f"{tip}:review.json", DESCRIPTION: f"{tip}:{DESCRIPTION}"} | {f"threads/{k}": v for k, v in thread_tree.items()} | {f"edits/{k}": v for k, v in edit_tree.items() if k.endswith(".json")} | {f"notes/{k}": v for k, v in note_tree.items()})
-    blobs = iter(git.read_blobs(git_dir, [blob for files in contents for blob in files.values()]))
+    blobs = iter(git.read_blobs(store, [blob for files in contents for blob in files.values()]))
     files = [{path: next(blobs) or b"" for path in found} for found in contents]
-    records = [readable(git_dir, number, record_of(git_dir, number, found["review.json"])) for number, found in zip(tips, files, strict=True)]
+    records = [readable(places[number], record_of(places[number], found["review.json"])) for number, found in zip(tips, files, strict=True)]
     heads = {}
     for number, record in zip(tips, records, strict=True):
         kept = recorded(record)
         heads[number] = kept[1] if kept is not None else branches.get(LOCAL + record["branch"])
-    times = git.commit_times(git_dir, sorted({head for head in heads.values() if head}))
+    times = git.commit_times(clone, sorted({head for head in heads.values() if head}))
     threads_of = {number: {path.removeprefix("threads/").removesuffix(".jsonl"): parse_events(data) for path, data in sorted(found.items()) if path.startswith("threads/") and path.endswith(".jsonl")} for number, found in zip(tips, files, strict=True)}
     approvals = {number: approval_of(record, chains[number], threads_of[number].get(CONVERSATION, [])) for number, record in zip(tips, records, strict=True)}
-    held = held_at(git_dir, [chains[number][approval.post].sha for number, approval in approvals.items() if approval is not None])
+    held = held_at(store, [chains[number][approval.post].sha for number, approval in approvals.items() if approval is not None])
     entries = []
     for (number, tip), record, found in zip(tips.items(), records, files, strict=True):
         chain = chains[number]
@@ -2302,9 +2200,9 @@ def repo_reviews(git_dir: Path) -> list[dict]:
         drafted = drafted_times(chain[0].sha)
         branch: list[int] = []
         if record["state"] == "open" and head is not None and record["base"] in branches:
-            branch = branch_times(git_dir, Span(git.merge_base(git_dir, branches[record["base"]], head), head))
+            branch = branch_times(clone, Span(git.merge_base(clone, branches[record["base"]], head), head))
         new = new_of(record, chain, drafted, branch, head)
-        notes = notes_of(git_dir, number, found)
+        notes = notes_of(places[number], found)
         entries.append(
             {
                 "repo": name,
@@ -2320,13 +2218,13 @@ def repo_reviews(git_dir: Path) -> list[dict]:
                 "project": record.get("project"),
                 "opened": record["opened"],
                 "finished": None if record["state"] == "open" else record["finished"],
-                "activity": iso(max([acted_at(chain), *([times[head]] if head else []), *drafted])),
+                "activity": common.iso(max([acted_at(chain), *([times[head]] if head else []), *drafted])),
                 "openThreads": sum(1 for tid, events in threads.items() if tid != CONVERSATION and thread_state(events) == "open"),
                 "drafts": len(drafted),
                 "pendingEdits": sum(1 for edit in edits if edit["state"] == "pending"),
                 "status": status_of(record, found[DESCRIPTION], chain, threads.get(CONVERSATION, []), head, held),
                 "new": list(new),
-                "newSince": iso(min(new.values())) if new else None,
+                "newSince": common.iso(min(new.values())) if new else None,
                 "noteCount": len(notes),
                 "newestNote": newest_note(notes),
             }
@@ -2344,8 +2242,8 @@ def listing() -> dict:
         refused = None
         if not missing:
             try:
-                reviews += repo_reviews(git_dir)
-            except Refused as error:
+                reviews += repo_reviews(git_dir, git_dir)
+            except common.Refused as error:
                 refused = str(error)
         repos.append({"name": repo_name(git_dir), "missing": missing, "refused": refused})
     return {"repos": repos, "reviews": reviews}
@@ -2364,9 +2262,9 @@ def listing_version() -> dict:
     for git_dir in registered():
         present = git.is_repository(git_dir)
         refs = git.refs(git_dir, REF_PREFIX, FORMER_REF_PREFIX, *BRANCHES) if present else {}
-        names = git.settings([WEBUSER, CLIUSER, "user.name"], git_dir=git_dir) if present else {}
+        names = git.settings([common.WEBUSER, common.CLIUSER, "user.name"], git_dir=git_dir) if present else {}
         digest.update(json.dumps([str(git_dir), present, sorted(refs.items()), sorted(names.items())]).encode() + b"\n")
-    folder = state_dir() / "drafts"
+    folder = common.state_dir() / "drafts"
     for file in sorted(folder.glob("*.json")) if folder.is_dir() else []:
         digest.update(json.dumps([file.name, file.stat().st_mtime_ns]).encode() + file.read_bytes() + b"\n")
     return {"version": digest.hexdigest()[:16]}
@@ -2388,15 +2286,14 @@ def after_seen(chain: list[Change], seen_version: str | None) -> list[Change]:
     return chain[shas.index(seen_version) + 1 :] if seen_version in shas else chain
 
 
-def news_view(name: str, number: int, seen_version: str | None, seen_head: str | None) -> dict:
+def news_view(place: Place, seen_version: str | None, seen_head: str | None) -> dict:
     """How many branch commits, and actions of the agent's side, are new since the reviewer last saw the review,
     rule 20; a migration and a note are none."""
-    git_dir = find_repo(name)
-    chain = changes(git_dir, {number: head_of(git_dir, number)})[number]
-    (data,) = git.read_blobs(git_dir, [f"{chain[-1].sha}:review.json"])
-    record = readable(git_dir, number, record_of(git_dir, number, data or b""))
-    actions = [c for c in after_seen(chain, seen_version) if c.action not in NO_NEWS and c.side(record["reviewers"]) == AGENT]
-    return {"commits": len(seen_commits(git_dir, span(git_dir, record), seen_head)), "actions": len(actions)}
+    chain = changes(place.store, {place.ref: head_of(place)})[place.ref]
+    (data,) = git.read_blobs(place.store, [f"{chain[-1].sha}:review.json"])
+    record = readable(place, record_of(place, data or b""))
+    actions = [c for c in after_seen(chain, seen_version) if c.action not in NO_NEWS and c.side(record["reviewers"]) == common.AGENT]
+    return {"commits": len(seen_commits(place.clone, span(place.clone, record), seen_head)), "actions": len(actions)}
 
 
 def language_of(path: str) -> str:
@@ -2482,57 +2379,56 @@ def threads_view(positions: Positions, threads: Mapping[str, list[dict]], review
     return found
 
 
-def state_view(git_dir: Path, number: int, current: Snapshot) -> dict:
+def state_view(place: Place, current: Snapshot) -> dict:
     """What the command shows of a review: its record and state, description, notes, run specifications, threads,
     edits and version."""
-    between = span(git_dir, current.review)
+    between = span(place.clone, current.review)
     return {
         "review": current.review,
-        "status": state_of(git_dir, current, changes(git_dir, {number: current.commit})[number], between),
+        "status": state_of(place.store, current, changes(place.store, {place.ref: current.commit})[place.ref], between),
         "description": current.description,
         "version": current.commit,
         "head": between.head,
         "mergeBase": between.start,
-        "notes": notes_of(git_dir, number, current.files),
-        "specs": specs_of(git_dir, number, current.files),
-        "threads": threads_view(Positions(git_dir, current.commit, between), current.threads(), current.review["reviewers"]),
+        "notes": notes_of(place, current.files),
+        "specs": specs_of(place, current.files),
+        "threads": threads_view(Positions(place, current.commit, between), current.threads(), current.review["reviewers"]),
         "edits": current.edits(),
     }
 
 
-def review_view(name: str, number: int, seen_version: str | None = None, seen_head: str | None = None) -> dict:
+def review_view(place: Place, seen_version: str | None = None, seen_head: str | None = None) -> dict:
     """One review for the page, with what is new since the version and head the reviewer last saw, rule 20."""
-    git_dir = find_repo(name)
-    current = load(git_dir, number)
-    between = span(git_dir, current.review)
-    positions = Positions(git_dir, current.commit, between)
-    commits = git.commits(git_dir, between.start, between.head) if between.start and between.head else []
-    unseen = seen_commits(git_dir, between, seen_head)
-    chain = changes(git_dir, {number: current.commit})[number]
+    current = load(place)
+    between = span(place.clone, current.review)
+    positions = Positions(place, current.commit, between)
+    commits = git.commits(place.clone, between.start, between.head) if between.start and between.head else []
+    unseen = seen_commits(place.clone, between, seen_head)
+    chain = changes(place.store, {place.ref: current.commit})[place.ref]
     drafts = read_drafts(chain[0].sha)
     threads = threads_view(positions, current.threads(), current.review["reviewers"])
     known = seen_version if seen_version in {c.sha for c in chain} else None
-    before = git.read_blobs(git_dir, [f"{known}:{thread_file(t['id'])}" for t in threads]) if known else [None] * len(threads)
+    before = git.read_blobs(place.store, [f"{known}:{thread_file(t['id'])}" for t in threads]) if known else [None] * len(threads)
     for thread, data in zip(threads, before, strict=True):
         thread["newEvents"] = len(thread["events"]) - len(parse_events(data))
     edited = {e["path"] for e in current.edits() if e["state"] in ("pending", "taken")} | {str(d["path"]) for d in drafts if d.get("kind") == "edit"}
-    at_head = git.files_at(git_dir, between.head, sorted(edited))
-    changed = changed_files(git_dir, between)
+    at_head = git.files_at(place.clone, between.head, sorted(edited))
+    changed = changed_files(place.clone, between)
     return {
         "id": chain[0].sha,
         "review": current.review,
-        "status": state_of(git_dir, current, chain, between),
+        "status": state_of(place.store, current, chain, between),
         "description": current.description,
         "version": current.commit,
         "head": between.head,
         "mergeBase": between.start,
-        "reviewer": webuser(git_dir),
+        "reviewer": common.webuser(place.store),
         "draftsDigest": drafts_digest(drafts),
         "commits": [{"sha": sha, "subject": subject, "author": author, "at": at, "new": sha in unseen} for sha, subject, author, at in commits],
         "files": changed,
-        "unchangedFiles": unchanged_files(git_dir, between, changed, held_paths(threads, drafts, current.edits())),
-        "notes": notes_of(git_dir, number, current.files),
-        "specs": specs_of(git_dir, number, current.files),
+        "unchangedFiles": unchanged_files(place.clone, between, changed, held_paths(threads, drafts, current.edits())),
+        "notes": notes_of(place, current.files),
+        "specs": specs_of(place, current.files),
         "threads": threads,
         "edits": edits_view(current, at_head, between.head),
         "drafts": [draft_view(d, current.description, positions, at_head) for d in drafts],
@@ -2561,59 +2457,59 @@ def drafts_digest(drafts: list[dict]) -> str:
     return hashlib.sha256(json.dumps(drafts, sort_keys=True).encode()).hexdigest()[:16]
 
 
-def version_view(name: str, number: int) -> dict:
+def version_view(place: Place) -> dict:
     """What a page compares to learn that it shows an old state: the review's version, the span and the drafts, with
     the review's opening commit, under which the page keeps what it last showed of the review."""
-    git_dir = find_repo(name)
-    current = load(git_dir, number)
-    between = span(git_dir, current.review)
-    opening = opening_of(git_dir, current)
+    current = load(place)
+    between = span(place.clone, current.review)
+    opening = opening_of(place.store, current)
     return {"id": opening, "version": current.commit, "head": between.head, "mergeBase": between.start, "drafts": drafts_digest(read_drafts(opening))}
 
 
-def check_had(git_dir: Path, current: Snapshot, version: str, between: Span) -> None:
+def check_had(place: Place, current: Snapshot, version: str, between: Span) -> None:
     """Refuses a version, head or merge base that the review neither has nor had, rule 62. A version is the review
     ref's newest commit or one before it. A head is the branch head now, one of its ancestors, or one that a write on
     the review recorded; a head that was read and rebased away before any write recorded it is refused. A merge base is
     the one now, the one of the head named and the base now, or one that a write recorded. The review's whole history
-    is read only for a state that the cheaper checks did not find, since nearly every request names the current one."""
-    now = span(git_dir, current.review)
+    is read only for a state that the cheaper checks did not find, since nearly every request names the current one.
+    Versions and what writes recorded are read in the store, heads and merge bases in the clone, rule 111."""
+    now = span(place.clone, current.review)
     head, start = between.head, between.start
     if version == current.commit and head == now.head and start == now.start:
         return
-    if version != current.commit and not git.is_ancestor(git_dir, version, current.commit):
-        raise Malformed(f"{version} is no version of the review")
+    if version != current.commit and not git.is_ancestor(place.store, version, current.commit):
+        raise common.Malformed(f"{version} is no version of the review")
     written: list[dict[str, str]] | None = None
 
     def recorded(name: str) -> set[str | None]:
         nonlocal written
         if written is None:
-            written = [trailers(message) for *_, message in git.chains(git_dir, [current.commit]).values()]
+            written = [common.trailers(message) for *_, message in git.chains(place.store, [current.commit]).values()]
         return {t.get(name) for t in written}
 
-    if head is not None and head != now.head and not (now.head and git.is_ancestor(git_dir, head, now.head)) and head not in recorded("Head"):
-        raise Malformed(f"{head} is no head the review's branch has or had")
+    if head is not None and head != now.head and not (now.head and git.is_ancestor(place.clone, head, now.head)) and head not in recorded("Head"):
+        raise common.Malformed(f"{head} is no head the review's branch has or had")
     if start is None or start == now.start:
         return
-    base = git.ref_commit(git_dir, current.review["base"])
-    if not (head is not None and base is not None and git.merge_base(git_dir, base, head) == start) and start not in recorded("Merge-Base"):
-        raise Malformed(f"{start} is no merge base the review has or had")
+    base = git.ref_commit(place.clone, current.review["base"])
+    if not (head is not None and base is not None and git.merge_base(place.clone, base, head) == start) and start not in recorded("Merge-Base"):
+        raise common.Malformed(f"{start} is no merge base the review has or had")
 
 
-def place_view(name: str, number: int, anchor: dict, version: str, between: Span) -> dict:
+def place_view(place: Place, anchor: dict, version: str, between: Span) -> dict:
     """Where the lines of an anchor sit in the review as the page read it, its version, head and merge base, as a
     thread with that anchor would sit there, so that the page can draw a comment still being written beside them:
     rule 62. It writes nothing. An anchor on an object that is no commit, or on lines that its commit's text does not
-    have, is malformed, as for a new thread; one on a commit that is gone from the repo sits nowhere."""
-    git_dir = find_repo(name)
-    current = load(git_dir, number)
-    check_had(git_dir, current, version, between)
-    kind = git.object_type(git_dir, anchor["commit"])
+    have, is malformed, as for a new thread; one on a commit that is gone from its repository, the clone for a file
+    and the store for the description, rule 111, sits nowhere."""
+    current = load(place)
+    check_had(place, current, version, between)
+    kind = git.object_type(place.clone if "path" in anchor else place.store, anchor["commit"])
     if kind not in (None, "commit"):
-        raise Malformed(f"{anchor['commit']} names a {kind}, not a commit")
+        raise common.Malformed(f"{anchor['commit']} names a {kind}, not a commit")
     if kind == "commit":
-        anchored_lines(git_dir, version, anchor)
-    return Positions(git_dir, version, between).where(anchor) | {"version": version, "head": between.head, "mergeBase": between.start}
+        anchored_lines(place, version, anchor)
+    return Positions(place, version, between).where(anchor) | {"version": version, "head": between.head, "mergeBase": between.start}
 
 
 def parse_hunks(patch: str) -> list[dict]:
@@ -2657,38 +2553,36 @@ def parse_hunks(patch: str) -> list[dict]:
     return hunks
 
 
-def file_view(name: str, number: int, path: str, at: Span | None = None) -> dict:
+def file_view(place: Place, path: str, at: Span | None = None) -> dict:
     """One file of the review between the merge base and head of at, or of the review now: a file it changes, or a
     file of the head it does not change, which reads the same on both sides and has no hunks, rule 88."""
     path = path_of(path)
-    git_dir = find_repo(name)
-    current = load(git_dir, number)
-    between = at or span(git_dir, current.review)
+    current = load(place)
+    between = at or span(place.clone, current.review)
     if between.start is None or between.head is None:
-        raise NotFound(f"review {number} has no changes to show: its branch is gone, or its base is gone or shares no history with it")
-    entry = next((f for f in changed_files(git_dir, between, path) if f["path"] == path), None)
+        raise common.NotFound(f"review {number_of(place)} has no changes to show: its branch is gone, or its base is gone or shares no history with it")
+    entry = next((f for f in changed_files(place.clone, between, path) if f["path"] == path), None)
     if entry is None:
-        (data,) = git.read_blobs(git_dir, [f"{between.head}:{path}"])
+        (data,) = git.read_blobs(place.clone, [f"{between.head}:{path}"])
         if data is None:
-            raise NotFound(f"no such file at the head: {path}")
+            raise common.NotFound(f"no such file at the head: {path}")
         text = None if is_binary(data) else data.decode(errors="replace")
         return unchanged_entry(path, data) | {"oldText": text, "newText": text, "hunks": []}
     if entry["binary"]:
         return entry | {"oldText": None, "newText": None, "hunks": []}
-    old, new = git.read_blobs(git_dir, [f"{between.start}:{path}", f"{between.head}:{path}"])
+    old, new = git.read_blobs(place.clone, [f"{between.start}:{path}", f"{between.head}:{path}"])
     return entry | {
         "oldText": None if old is None else old.decode(errors="replace"),
         "newText": None if new is None else new.decode(errors="replace"),
-        "hunks": parse_hunks(git.patch(git_dir, between.start, between.head, path, headings=True)),
+        "hunks": parse_hunks(git.patch(place.clone, between.start, between.head, path, headings=True)),
     }
 
 
-def blob_view(name: str, number: int, path: str) -> dict:
+def blob_view(place: Place, path: str) -> dict:
     """Any file of the review's branch head, read whole."""
     path = path_of(path)
-    git_dir = find_repo(name)
-    head = span(git_dir, load(git_dir, number).review).head
-    data = git.read_blobs(git_dir, [f"{head}:{path}"])[0] if head else None
+    head = span(place.clone, load(place).review).head
+    data = git.read_blobs(place.clone, [f"{head}:{path}"])[0] if head else None
     if data is None:
-        raise NotFound(f"no such file at the head: {path}")
+        raise common.NotFound(f"no such file at the head: {path}")
     return {"path": path, "head": head, "language": language_of(path), "text": None if is_binary(data) else data.decode(errors="replace")}

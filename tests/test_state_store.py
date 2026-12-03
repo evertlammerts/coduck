@@ -20,13 +20,13 @@ import pytest
 
 import gitfixtures as g
 import statefixtures as sf
+from coduck import common, state
 from coduck import git as coduck_git
-from coduck import review, state
 from conftest import NAMES, VERSION, git_config
 
 MAIN = "refs/heads/main"
-AGENT = review.Writer("diff-session", review.AGENT)
-REVIEWER = review.Writer("Eva", review.REVIEWER)
+AGENT = common.Writer("diff-session", common.AGENT)
+REVIEWER = common.Writer("Eva", common.REVIEWER)
 # The type of object git keeps under each mode a tree entry can have.
 TYPES = {"100644": "blob", "100755": "blob", "120000": "blob", "160000": "commit", "040000": "tree"}
 # A commit of another repository, which a submodule entry names and this one does not hold.
@@ -61,7 +61,7 @@ import sys
 import time
 from pathlib import Path
 
-from coduck import review, state
+from coduck import common, state
 
 name, count, signals = sys.argv[1], int(sys.argv[2]), Path(sys.argv[3])
 (signals / f"{name}.ready").touch()
@@ -82,7 +82,7 @@ def adding(k):
 
 
 for k in range(count):
-    state.write(review.Writer(name, review.AGENT), adding(k))
+    state.write(common.Writer(name, common.AGENT), adding(k))
 """
 
 
@@ -200,7 +200,7 @@ def test_reads_before_the_first_write_find_nothing_and_make_nothing(isolated):
     assert snapshot == state.Snapshot(None, {}, {})
     assert state.version() is None
     assert state.history(snapshot) == {}
-    assert state.names() == review.Names("Eva", "oracle-agent")
+    assert state.names() == common.Names("Eva", "oracle-agent")
     assert not (isolated.state / "coduck").exists()
 
 
@@ -410,17 +410,17 @@ def test_a_change_of_nothing_writes_nothing(isolated):
 
 def test_a_failed_write_leaves_main_and_the_state_folder_as_they_were(isolated):
     def refuse(snapshot: state.Snapshot) -> state.Made:
-        raise review.Malformed("a label is one line")
+        raise common.Malformed("a label is one line")
 
-    with pytest.raises(review.Malformed):
+    with pytest.raises(common.Malformed):
         state.write(AGENT, refuse)
     made_by_a_refusal = state.path().exists()
     seed(FOREIGN)
     before = main_commit()
 
-    with pytest.raises(review.Malformed):
+    with pytest.raises(common.Malformed):
         state.write(AGENT, refuse)
-    with pytest.raises(review.Refused) as no_folder:
+    with pytest.raises(common.Refused) as no_folder:
         state.write(AGENT, adding({"link/x.md": "x\n"}))
 
     assert made_by_a_refusal is False
@@ -445,7 +445,7 @@ def test_two_writers_that_meet_on_one_commit_both_land(isolated):
         return change
 
     with ThreadPoolExecutor(2) as pool:
-        futures = {name: pool.submit(state.write, review.Writer(name, review.AGENT), appending(name)) for name in ("ann", "bob")}
+        futures = {name: pool.submit(state.write, common.Writer(name, common.AGENT), appending(name)) for name in ("ann", "bob")}
         results = {name: future.result(timeout=30) for name, future in futures.items()}
 
     where = state.path()
@@ -520,14 +520,14 @@ def test_an_endless_clash_is_refused_after_the_attempts(isolated, monkeypatch):
         raise coduck_git.GitError(f"cannot lock ref '{ref}': is at {'0' * 40} but expected {old}")
 
     monkeypatch.setattr(coduck_git, "update_ref", clash)
-    monkeypatch.setattr(review, "pause", lambda: None)
+    monkeypatch.setattr(common, "pause", lambda: None)
 
-    with pytest.raises(review.Refused) as refused:
+    with pytest.raises(common.Refused) as refused:
         state.write(AGENT, adding({"issues/1-a.md": "# A\n"}))
 
     assert str(refused.value) == f"could not add a commit to main of the state repository {state.path()}: cannot lock ref 'refs/heads/main': is at {'0' * 40} but expected {before}"
     assert not isinstance(refused.value, state.Unreadable)
-    assert tries == [before] * review.ATTEMPTS
+    assert tries == [before] * common.ATTEMPTS
     assert main_commit() == before
 
 
@@ -700,7 +700,7 @@ def test_names_are_read_in_the_state_repository_and_before_it_exists_outside_eve
     monkeypatch.chdir(elsewhere)
 
     before = (state.names(), state.writer(None), state.writer("diff-session"), state.reviewer())
-    with pytest.raises(review.Refused) as as_the_web_user:
+    with pytest.raises(common.Refused) as as_the_web_user:
         state.writer("eva")
     made_before = state.path().exists()
     state.make()
@@ -708,20 +708,20 @@ def test_names_are_read_in_the_state_repository_and_before_it_exists_outside_eve
     after = (state.names(), state.writer(None), state.reviewer())
 
     assert before == (
-        review.Names("Eva", "global-agent"),
-        review.Writer("global-agent", review.AGENT),
-        review.Writer("diff-session", review.AGENT),
-        review.Writer("Eva", review.REVIEWER),
+        common.Names("Eva", "global-agent"),
+        common.Writer("global-agent", common.AGENT),
+        common.Writer("diff-session", common.AGENT),
+        common.Writer("Eva", common.REVIEWER),
     )
     assert str(as_the_web_user.value).startswith("the name that -n gives, eva, is the name of coduck.webuser, Eva, ignoring case")
     assert made_before is False
-    assert after == (review.Names("Eva", "state-agent"), review.Writer("state-agent", review.AGENT), review.Writer("Eva", review.REVIEWER))
+    assert after == (common.Names("Eva", "state-agent"), common.Writer("state-agent", common.AGENT), common.Writer("Eva", common.REVIEWER))
 
 
 def test_the_server_has_no_name_to_write_under_without_a_web_user(isolated, monkeypatch):
     monkeypatch.delenv("GIT_CONFIG_COUNT")
 
-    with pytest.raises(review.Refused) as refused:
+    with pytest.raises(common.Refused) as refused:
         state.reviewer()
 
     assert str(refused.value) == f"git has neither coduck.webuser nor user.name set for {state.path()}"
@@ -758,7 +758,7 @@ def test_history_of_created_and_changed_across_merges(isolated, monkeypatch):
     log = coduck_git.file_log(state.path(), rejoined, ["issues"])
 
     def stamp(offset: int, by: str) -> state.Stamp:
-        return state.Stamp(review.iso(t + offset), by)
+        return state.Stamp(common.iso(t + offset), by)
 
     assert found == {
         "issues/9-root.md": (stamp(0, "Ros"), stamp(0, "Ros")),

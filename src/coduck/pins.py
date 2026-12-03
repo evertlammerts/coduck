@@ -14,18 +14,18 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 
-from coduck import review
+from coduck import common
 
 FORMAT = 1
 UNREADABLE = "0" * 16
 
 
 def path() -> Path:
-    return review.state_dir() / "pins.json"
+    return common.state_dir() / "pins.json"
 
 
-def unreadable() -> review.Refused:
-    return review.Refused(f"the pins file {path()} holds what this version cannot read; move it away")
+def unreadable() -> common.Refused:
+    return common.Refused(f"the pins file {path()} holds what this version cannot read; move it away")
 
 
 def raw() -> bytes | None:
@@ -66,7 +66,7 @@ def told() -> tuple[list[str], str | None]:
     answer that holds the pins beside other things and must not fail for them."""
     try:
         return read(), None
-    except review.Refused as refused:
+    except common.Refused as refused:
         return [], str(refused)
 
 
@@ -75,7 +75,7 @@ def digest() -> str | None:
     the file cannot be read at all, so that a poll never fails for it."""
     try:
         data = raw()
-    except review.Refused:
+    except common.Refused:
         return UNREADABLE
     return None if data is None else hashlib.sha256(data).hexdigest()[:16]
 
@@ -102,7 +102,7 @@ def save(names: list[str]) -> None:
 @contextmanager
 def held() -> Generator[list[str]]:
     """The pins under a lock, written back when the block changed them."""
-    folder = review.state_dir()
+    folder = common.state_dir()
     folder.mkdir(parents=True, exist_ok=True)
     lock = os.open(folder / "pins.lock", os.O_RDWR | os.O_CREAT, 0o600)
     try:
@@ -128,6 +128,6 @@ def unpin(name: str) -> list[str]:
     """The name taken out of the pins, where it must be. Answers the pins."""
     with held() as names:
         if name not in names:
-            raise review.NotFound(f"{name} is not pinned")
+            raise common.NotFound(f"{name} is not pinned")
         names.remove(name)
         return list(names)

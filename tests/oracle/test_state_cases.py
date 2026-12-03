@@ -6,7 +6,7 @@ import pytest
 
 import statecases as cases
 import statefixtures as sf
-from coduck import review, tasks
+from coduck import common, tasks
 
 F = cases.F
 PRODUCT = {"products/1-a.md": ""}
@@ -120,10 +120,10 @@ def test_lookups(kind, names, given, expected):
 def test_lookups_that_are_refused(kind, names, given, expected):
     found = sf.catalog(PRODUCT | {f"{FOLDERS[kind]}/{name}.md": THING[kind] for name in names})
 
-    with pytest.raises(review.Refused) as refused:
+    with pytest.raises(common.Refused) as refused:
         issues().lookup(found, kind, given)
 
-    assert (str(refused.value), isinstance(refused.value, review.NotFound)) == (expected.message, expected.not_found)
+    assert (str(refused.value), isinstance(refused.value, common.NotFound)) == (expected.message, expected.not_found)
 
 
 @pytest.mark.parametrize(("issues_of", "board", "drawn"), [pytest.param(*case[1:], id=case[0]) for case in cases.BOARDS])

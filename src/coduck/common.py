@@ -1,0 +1,161 @@
+"""What every module of CoDuck shares: the refusals, the screen names and the writer with its side, the state folder,
+times, the version of the package, the tries of a compare and swap, and the trailers of a commit's message."""
+
+from __future__ import annotations
+
+import os
+import random
+import re
+import time
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from functools import cache
+from importlib import metadata
+from pathlib import Path
+
+from coduck import git
+
+WEBUSER = "coduck.webuser"
+CLIUSER = "coduck.cliuser"
+DEFAULT_CLIUSER = "agent"
+# What git drops from either end of a name it stores as a commit's author or committer, as git 2.50 does: control
+# characters, the space and ,:;"'\ besides < and >, which it drops anywhere.
+TRIMMED = "".join(map(chr, range(1, 33))) + ",:;\"'\\<>"
+ATTEMPTS = 50
+COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+SCREEN_NAME = re.compile(f"(?![{re.escape(TRIMMED)}])[^\n\r<>]+(?<![{re.escape(TRIMMED)}])")
+# Each trailer review.commit_change writes, and the one form of its value that is read back.
+TRAILERS = {"Head": COMMIT, "Merge-Base": COMMIT, "Role": re.compile("reviewer|agent"), "Through": SCREEN_NAME, "Coduck": re.compile(r"\S+")}
+REVIEWER = "reviewer"
+AGENT = "agent"
+CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+
+
+class Refused(Exception):
+    """A command or request that CoDuck refuses; the message says why."""
+
+
+class NotFound(Refused):
+    """A repo, review, thread, draft or file that does not exist."""
+
+
+class Malformed(Refused):
+    """A request whose content is not what its action takes."""
+
+
+@dataclass(frozen=True)
+class Names:
+    """The screen names of git's configuration where it is read: the web user, whom the server writes as, or None
+    when neither coduck.webuser nor user.name is set, and the command user, whom a command writes as when -n gives
+    no name."""
+
+    web: str | None
+    cli: str
+
+
+def screen_name(setting: str, name: str) -> str:
+    """The name, which must be one line that git stores as a commit's author exactly as given, since wait tells the
+    caller's own commits by it."""
+    if not SCREEN_NAME.fullmatch(name):
+        raise Refused(f"{setting} must be one line that git stores as given: not empty, no < or >, and no white space, control character or one of ,:;\"'\\ at either end: {name!r}")
+    return name
+
+
+@dataclass(frozen=True)
+class Writer:
+    """Who writes to a review: the screen name, and the side, the reviewer's for the server and an agent's for a
+    command, which the write records; a migration writes for neither side. A command that posts a message for the
+    reviewer writes as the reviewer, through the name it runs under, which the write records too, rule 59."""
+
+    name: str
+    role: str | None
+    through: str | None = None
+
+
+def caller_name(names: Names, given: str | None) -> str:
+    """The name a command writes under and counts as its caller's: the one -n gives, a screen name that is not the
+    web user's in any case, or else the command user."""
+    if given is None:
+        return names.cli
+    screen_name("the name that -n gives", given)
+    if names.web is not None and given.casefold() == names.web.casefold():
+        raise Refused(f"the name that -n gives, {given}, is the name of {WEBUSER}, {names.web}, ignoring case: the server writes as {WEBUSER}, so a command writes under another name")
+    return given
+
+
+def screen_names(*, cwd: Path | None = None, git_dir: Path | None = None) -> Names:
+    """The two screen names as git's configuration gives them in cwd or in the named git directory, without the
+    layer of a single worktree, so that a command and the server read the same names for a repo. Refused when they
+    are equal in any case, so that no command writes as the web user and wait never takes the web user's words for
+    the command user's own."""
+    found = git.settings([WEBUSER, CLIUSER, "user.name"], cwd=cwd, git_dir=git_dir)
+    web_setting = WEBUSER if WEBUSER in found else "user.name"
+    web = found.get(web_setting)
+    names = Names(None if web is None else screen_name(web_setting, web), screen_name(CLIUSER, found.get(CLIUSER, DEFAULT_CLIUSER)))
+    if names.web is not None and names.web.casefold() == names.cli.casefold():
+        raise Refused(f"{CLIUSER} is {names.cli}, the same name as {WEBUSER}, {names.web}: a command writes as {CLIUSER} and the server as {WEBUSER}, so the two must differ")
+    return names
+
+
+def webuser(git_dir: Path) -> str:
+    """The name the server writes to the repo as, read from the repo's own configuration."""
+    name = screen_names(git_dir=git_dir).web
+    if name is None:
+        raise Refused(f"git has neither {WEBUSER} nor user.name set for {git_dir}")
+    return name
+
+
+def reviewer(git_dir: Path) -> Writer:
+    """The server, writing to the repo as its web user, on the reviewer's side."""
+    return Writer(webuser(git_dir), REVIEWER)
+
+
+def for_reviewer(names: Names, caller: str, repo: str = "the review's repo") -> Writer:
+    """A command that posts a message for the reviewer, rule 59: it writes as the web user on the reviewer's side,
+    through caller, the name it runs under. Refused, as the server is, where git names no web user for the repo the
+    names were read in, which the refusal calls repo."""
+    if names.web is None:
+        raise Refused(f"-w posts the message as the reviewer, under the name that {WEBUSER} or else user.name gives, and git sets neither for {repo}")
+    return Writer(names.web, REVIEWER, caller)
+
+
+def now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def iso(when: int) -> str:
+    return datetime.fromtimestamp(when, UTC).isoformat(timespec="seconds")
+
+
+def seconds(when: str) -> int:
+    return int(datetime.fromisoformat(when).timestamp())
+
+
+def state_dir(name: str = "coduck") -> Path:
+    return Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / name
+
+
+@cache
+def package_version() -> str | None:
+    """The version of the installed package, or None when CoDuck runs from its source without one."""
+    try:
+        return metadata.version("coduck")
+    except metadata.PackageNotFoundError:
+        return None
+
+
+def pause() -> None:
+    time.sleep(random.uniform(0, 0.02))
+
+
+def trailers(message: str) -> dict[str, str]:
+    """The Head, Merge-Base, Role, Through and Coduck lines that review.commit_change writes in the last paragraph of
+    a review ref commit's message, read back in the form it writes them, so that no trailer setting of the repo changes
+    what is read."""
+    last = message.rstrip("\n").rpartition("\n\n")[2]
+    found = {}
+    for line in last.split("\n"):
+        name, separator, value = line.partition(": ")
+        if separator and name in TRAILERS and TRAILERS[name].fullmatch(value):
+            found[name] = value
+    return found

@@ -430,7 +430,7 @@ def test_setting_what_is_set_writes_nothing(coduck, server, isolated, note, tmp_
         (0, "labels of issue 19-x: defect\n", ""),
         (0, "issue 19-x has a new text\n", ""),
     ]
-    assert [(answer.status, answer.json) for answer in answers] == [(200, {"version": before, "value": "inbox"}), (200, {"version": before, "items": ["defect"]})]
+    assert [(answer.status, answer.json) for answer in answers] == [(200, {"version": before, "value": "inbox"}), (200, {"version": before, "was": ["defect"], "items": ["defect"]})]
     assert sf.main(path) == before
 
 

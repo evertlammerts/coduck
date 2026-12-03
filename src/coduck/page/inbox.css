@@ -283,6 +283,32 @@
   font-size: 12.5px;
 }
 
+/* While issues are checked the head of the list is the bar of the actions on them. */
+.inbox-lhead.selecting {
+  background: #eef5ff;
+}
+
+.inbox-lhead .ck-lbar {
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.inbox-bnote {
+  flex-basis: 100%;
+  color: #59636e;
+  font-size: 12px;
+}
+
+.inbox-dlg-list {
+  margin: 0 0 12px;
+  padding-left: 18px;
+  font-size: 13px;
+}
+
 .inbox-rows {
   flex: 1;
   min-height: 0;
@@ -344,13 +370,29 @@
 }
 
 .inbox-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
   padding: 7px 12px;
   border-bottom: 1px solid #eef0f3;
   cursor: pointer;
 }
 
+.inbox-row > .ck-check {
+  margin-top: 3px;
+}
+
+.inbox-rb {
+  flex: 1;
+  min-width: 0;
+}
+
 .inbox-row:hover {
   background: #f8fafc;
+}
+
+.inbox-row.ck-checked {
+  background: #f5f9ff;
 }
 
 .inbox-row[aria-current="true"] {

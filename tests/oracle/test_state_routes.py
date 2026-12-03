@@ -214,11 +214,11 @@ def test_each_write_through_the_api(server, isolated):
         {"value": "First, renamed"},
         {"value": "2-coducks-page"},
         {"value": None},
-        {"items": ["defect", "crash"]},
-        {"items": ["crash"]},
-        {"items": ["1-first", "2-second"]},
-        {"items": ["2-second", "1-first"]},
-        {"items": ["1-first", "2-second"]},
+        {"was": ["defect"], "items": ["defect", "crash"]},
+        {"was": ["defect", "crash"], "items": ["crash"]},
+        {"was": ["2-second"], "items": ["1-first", "2-second"]},
+        {"was": ["1-first", "2-second"], "items": ["2-second", "1-first"]},
+        {"was": ["2-second", "1-first"], "items": ["1-first", "2-second"]},
         {"value": "closed"},
     ]
     assert set(bodies[8]) == {"value"}

@@ -28,17 +28,34 @@ D = "6-d"
 L = "7-l"
 X = "99-x"
 TITLES = {A: "Issue A", B: "Issue B", C: "Issue C", C1: "Issue C1", C2: "Issue C2", D: "Issue D", L: "Issue L"}
+# The fields of each issue's header, in the order its file holds them.
+FIELDS: dict[str, dict] = {
+    A: {"state": "todo", "labels": ["l1"]},
+    B: {"state": "proposed", "blocked_by": [A]},
+    C: {"state": "in progress", "children": [C1, C2]},
+    C1: {"state": "complete"},
+    C2: {"state": "todo", "labels": ["l1"], "children": [L]},
+    D: {"state": "cancelled"},
+    L: {"state": "todo", "children": [C2]},
+}
+BRIEF = "The brief of the board."
 FILES = {
     f"products/{PRODUCT}.md": sf.product("CoDuck", labels=["l1"]),
-    f"projects/{P}.md": sf.project("The board", issues=[A, B, C, D, X], text="The brief of the board."),
-    f"issues/{A}.md": sf.issue(TITLES[A], state="todo", labels=["l1"]),
-    f"issues/{B}.md": sf.issue(TITLES[B], state="proposed", blocked_by=[A]),
-    f"issues/{C}.md": sf.issue(TITLES[C], state="in progress", children=[C1, C2]),
-    f"issues/{C1}.md": sf.issue(TITLES[C1], state="complete"),
-    f"issues/{C2}.md": sf.issue(TITLES[C2], state="todo", labels=["l1"], children=[L]),
-    f"issues/{D}.md": sf.issue(TITLES[D], state="cancelled"),
-    f"issues/{L}.md": sf.issue(TITLES[L], state="todo", children=[C2]),
-}
+    f"projects/{P}.md": sf.project("The board", issues=[A, B, C, D, X], text=BRIEF),
+} | {f"issues/{name}.md": sf.issue(title, **FIELDS[name]) for name, title in TITLES.items()}
+
+
+def issue_file(name: str, **changed) -> dict[str, str]:
+    """The path and the text of an issue of P whose fields given by keyword were changed in place, an empty list taking
+    a field away; every other field as FILES holds it."""
+    return {f"issues/{name}.md": sf.issue(TITLES[name], **(FIELDS[name] | changed))}
+
+
+def project_file(issues: list[str]) -> dict[str, str]:
+    """The path and the text of P naming these issues, in this order."""
+    return {f"projects/{P}.md": sf.project("The board", issues=issues, text=BRIEF)}
+
+
 OPEN_COLUMNS = ["inbox", "proposed", "todo", "in progress", "paused"]
 NO_STATE = "No state is chosen, so the board has no column. Choose Open, All or a state under State."
 NO_MATCH = "No issue on the board matches the filters."

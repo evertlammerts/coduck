@@ -539,6 +539,10 @@ class Server:
         returns its id."""
         return self.comment(folder, name, "thread", body=body, **fields).expect_ok().json["thread"]
 
+    def changes(self, changes: list, **kwargs) -> Response:
+        """Posts one change of many things, the changes given in their order, made as one commit or not at all."""
+        return self.post("/api/changes", {"changes": changes}, **kwargs)
+
     def post_all(self, repo: str, number: int, verdict: str, summary: str | None = None, *, needs_input: bool = False) -> Response:
         body: dict = {"verdict": verdict}
         if summary is not None:

@@ -125,6 +125,56 @@ a.board-inbox {
   font-style: italic;
 }
 
+/* The grip at the right of a row, which drags it within its own list, and where a dragged row would go. */
+.board-grip {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 22px;
+  border-radius: 5px;
+  color: #b5bdc6;
+  opacity: 0.55;
+  cursor: grab;
+}
+
+.board-node:hover .board-grip,
+.board-node[aria-current="true"] .board-grip {
+  opacity: 1;
+}
+
+.board-grip:hover {
+  background: #eef1f4;
+  color: #59636e;
+}
+
+.board-node.dragging > .ck-row,
+.board-card.dragging {
+  opacity: 0.4;
+}
+
+.board-node > .ck-row {
+  position: relative;
+}
+
+.board-node.drop-before > .ck-row::before,
+.board-node.drop-after > .ck-row::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 3px;
+  border-radius: 2px;
+  background: #0969da;
+}
+
+.board-node.drop-before > .ck-row::before {
+  top: -2px;
+}
+
+.board-node.drop-after > .ck-row::after {
+  bottom: -2px;
+}
+
 /* What stands on a board in the place of an issue: a name that leads nowhere, where a loop closes, an issue shown
    above, or a file CoDuck cannot read. */
 .ck-row.board-stand {
@@ -222,6 +272,22 @@ a.board-inbox {
   min-height: 90px;
   padding: 2px;
   border-radius: 8px;
+}
+
+/* A column, or a part of Closed, that takes the card dragged over it. */
+.board-col.drop-on,
+.board-zone.drop-on {
+  outline: 2px dashed #0969da;
+  outline-offset: -1px;
+  background: #eaf3ff;
+}
+
+.board-card.ck-checked {
+  background: #f5f9ff;
+}
+
+.board-card-top .ck-check {
+  margin-right: 2px;
 }
 
 .board-drop-e {

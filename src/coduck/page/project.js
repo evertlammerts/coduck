@@ -13,7 +13,7 @@ import { commentsFor, wireComments, readMarks } from "./comments.js";
 
 export { mount, refresh, keys, key };
 
-const keys = { title: "A project's board", rows: [["j k", "move"], ["Enter", "open the issue"], ["s", "state"], ["a", "accept a proposed issue"], ["Left Right", "fold or unfold its children"], ["n", "add an issue"], ["v", "switch the layout"], ["1 2 3", "Board, Brief, Reviews"]] };
+const keys = { title: "A project's board", rows: [["j k", "move"], ["x", "select the row"], ["Enter", "open the issue"], ["s", "state"], ["a", "accept a proposed issue"], ["Left Right", "fold or unfold its children"], ["Shift+J Shift+K", "move it down or up in its list"], ["n", "add an issue"], ["v", "switch the layout"], ["1 2 3", "Board, Brief, Reviews"]] };
 const TABS = ["board", "brief", "reviews"];
 const PRODUCT_NOTE = "The one product the project is about; its issues and reviews can be of any product.";
 const NO_BOARD = "CoDuck shows none of the parts of a project whose file it cannot read, and offers no control that would rewrite it. The issues it names are still issues: they are found in the inbox, on their products and through the search.";
@@ -37,8 +37,8 @@ let counts = {};
 const said = (what) => wrote("project", name, what);
 
 async function load() {
-  const [found, issues, told, products, said, marks] = await Promise.all([viewAt("project", name), rows("issue"), pinsTold(), rows("product"), talk.read(), readMarks()]);
-  return { found: found.view, version: found.version, issues, names: told.names, products, said, marks };
+  const [found, issues, told, products, projects, said, marks] = await Promise.all([viewAt("project", name), rows("issue"), pinsTold(), rows("product"), rows("project"), talk.read(), readMarks()]);
+  return { found: found.view, version: found.version, issues, names: told.names, products, projects, said, marks };
 }
 
 // The reviews the issues of the board name, each with those issues, as the project's view gives them. A refresh of
@@ -50,7 +50,7 @@ function take(data) {
   through = new Map((v.reviewsThrough || []).map((r) => [r.name, r.issues.map((n) => byName.get(n) || { name: n, missing: true })]));
   const failure = talk.take(data.said, data.version);
   if (data.marks.marks) counts = data.marks.marks;
-  setBoard({ project: v, issues: data.issues, products: data.products, marks: counts.issues || {} });
+  setBoard({ project: v, issues: data.issues, products: data.products, projects: data.projects, marks: counts.issues || {} });
   return failure || data.marks.failure || null;
 }
 

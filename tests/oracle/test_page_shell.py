@@ -24,7 +24,7 @@ PAGES = {
     "/problems": None,
 }
 TABS = [("reviews", "Reviews", "/"), ("projects", "Projects", "/projects"), ("issues", "Issues", "/issues")]
-ISSUES_KEYS = ["j k", "Enter", "/", "n"]
+ISSUES_KEYS = ["j k", "x", "Enter", "/", "n"]
 EVERYWHERE_KEYS = ["?", "Escape"]
 OTHER_PAGES = ["reviews", "projects", "project", "inbox"]
 

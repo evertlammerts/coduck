@@ -306,6 +306,27 @@ def product(title: str | None = "A product", *, text: str | None = None, **field
     return thing(keyed(fields), title, text)
 
 
+def set_change(kind: str, name: str, field: str, value: str | None, over: str | None = None) -> dict:
+    """One change of a change of many things, as POST /api/changes takes it: a value or the text of a thing set, made
+    over the value given when there is one. kind is issue, project or product."""
+    return {"kind": kind, "name": name, "set": field, "value": value} | ({} if over is None else {"over": over})
+
+
+def add_change(kind: str, name: str, field: str, items: Sequence[str], before: str | None = None) -> dict:
+    """One change of a change of many things: items added to a list of a thing, at its end or before an item."""
+    return {"kind": kind, "name": name, "field": field, "add": list(items)} | ({} if before is None else {"before": before})
+
+
+def remove_change(kind: str, name: str, field: str, items: Sequence[str]) -> dict:
+    """One change of a change of many things: items taken out of a list of a thing."""
+    return {"kind": kind, "name": name, "field": field, "remove": list(items)}
+
+
+def move_change(kind: str, name: str, field: str, item: str, before: str | None = None) -> dict:
+    """One change of a change of many things: an item of an ordered list moved to its end or before another item."""
+    return {"kind": kind, "name": name, "field": field, "move": item} | ({} if before is None else {"before": before})
+
+
 def snapshot(files: Mapping[str, File], format: str | None = "1\n", commit: str | None = "c" * 40):
     """The state repository's main as `state.read` gives it, built without git: every entry of the tree but its
     folders, by its whole path (ls-tree, recursive), the bytes of each plain file at the top or directly in one of

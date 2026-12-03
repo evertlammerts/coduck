@@ -76,9 +76,33 @@
   color: inherit;
 }
 
-.ck-lcount {
+.ck-lcount,
+.ck-lsel {
   color: #59636e;
   font-size: 13.5px;
+}
+
+.ck-lsel b {
+  color: #1f2328;
+}
+
+/* While rows are checked the bar says how many and offers the actions on them. */
+.ck-lbar.selecting {
+  background: #eef5ff;
+}
+
+.ck-check {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  flex: none;
+  accent-color: #0969da;
+  cursor: pointer;
+}
+
+.ck-lcard .ck-row.ck-checked,
+.ck-row.ck-checked {
+  background: #f5f9ff;
 }
 
 .ck-lmenu,
@@ -261,6 +285,17 @@
   margin-left: auto;
   color: #8a94a3;
   font-size: 12px;
+}
+
+/* A choice of an action that some of the rows checked have, and others lack. */
+.ck-bp-mixed {
+  display: inline-block;
+  flex: none;
+  width: 13px;
+  height: 2px;
+  margin: 0 1px;
+  border-radius: 1px;
+  background: #0969da;
 }
 
 .ck-bp-foot {

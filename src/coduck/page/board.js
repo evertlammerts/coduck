@@ -1,21 +1,25 @@
 // The board of a project, in two layouts on the same data: In order, the project's issues in their order with the
 // children of each nested under it, and By state, a column for each state chosen with a card for each issue the
 // project names itself. Its filters (Open, All and the State menu as one, Only blocked, Labels) and its layout live
-// in the address; folds, Accept and Add issue act on it one write at a time.
-// Takes esc and plural from state.js, the requests from things.js, the pieces from ui.js, the bar from listbar.js
-// and the marks of open threads from comments.js. Offers readBoard, boardQuery, setBoard, wireBoard, boardHtml,
-// boardKey, onlyBlocked.
+// in the address; folds, Accept and Add issue act on it one write at a time. Rows and cards can be checked, for the
+// actions on many; a row moves within its own list by its grip or by Shift+J and Shift+K, a card dropped on a column
+// takes its state, and Accept all accepts every proposed issue; each of these is one commit with its Undo.
+// Takes esc and plural from state.js, the requests from things.js, the pieces and the commit of many changes from
+// ui.js, the bar and the actions on the rows checked from listbar.js and the marks of open threads from comments.js.
+// Offers readBoard, boardQuery, setBoard, wireBoard, boardHtml, boardKey, onlyBlocked.
 import { esc, plural } from "./state.js";
-import { rows, set, add, create, href, pathOf } from "./things.js";
-import { failed, wrote, look, productField, closesOwn, problemsMark, IC, ISSUE_STATES, OPEN_STATES, MEANS, isOpen, pill, chip, dot, num, issueRow, empty, help, finder, dialog, toast, nameHint, formError, on, productWords } from "./ui.js";
-import { listBar, step } from "./listbar.js";
+import { rows, set, add, create, change, drawn, href, pathOf, idOf } from "./things.js";
+import { failed, wrote, commit, pending, inTurn, look, productField, closesOwn, problemsMark, IC, ISSUE_STATES, OPEN_STATES, MEANS, isOpen, pill, chip, dot, num, issueRow, empty, help, finder, dialog, toast, nameHint, formError, on, productWords } from "./ui.js";
+import { listBar, step, rowCheck, selectAll, toggleCheck, stateAction, labelAction, projectAction } from "./listbar.js";
 import { threadMarks } from "./comments.js";
 
 export { readBoard, boardQuery, setBoard, wireBoard, boardHtml, boardKey, onlyBlocked };
 
 const NO_STATE = "No state is chosen, so the board has no column. Choose Open, All or a state under State.";
-const HOW_ORDER = "The order is the project's <code>issues</code>, and under a parent that issue's <code>children</code>. A row that stands in the place of an issue says why: a name that leads nowhere, an issue shown above, or where a loop closes.";
-const HOW_STATE = "A card for each issue the project names, with its children as a count; In order shows them under it. The closed states share one column, a part for each.";
+const HOW_ORDER = "The order is the project's <code>issues</code>, and under a parent that issue's <code>children</code>. Drag a row by its grip at its right, or press Shift+J or Shift+K on it, to move it within its own list: that writes the project or the parent, never the issue itself. A row that stands in the place of an issue says why: a name that leads nowhere, an issue shown above, or where a loop closes.";
+const HOW_STATE = "A card for each issue the project names, with its children as a count; In order shows them under it. Drag a card to a column to give it that state, in the issue's file. The closed states share one column, a part for each.";
+
+const GRIP = '<svg class="ic" width="10" height="14" viewBox="0 0 10 16" fill="currentColor" aria-hidden="true"><circle cx="3" cy="4" r="1.3"/><circle cx="7" cy="4" r="1.3"/><circle cx="3" cy="8" r="1.3"/><circle cx="7" cy="8" r="1.3"/><circle cx="3" cy="12" r="1.3"/><circle cx="7" cy="12" r="1.3"/></svg>';
 
 let root = null;
 let redraw = () => {};
@@ -23,6 +27,7 @@ let project = null;
 let byName = new Map();
 let offered = new Map();
 let products = [];
+let projects = [];
 let talks = {};
 // readBoard fills it when a project mounts.
 const f = { layout: "order", states: [], blocked: false, labels: [] };
@@ -59,13 +64,14 @@ function boardQuery(q) {
   for (const l of f.labels) q.append("label", l);
 }
 
-// o: project (its view), issues (the issue rows), products (the product rows), marks (what GET /api/comments counts
-// for each issue, by name).
+// o: project (its view), issues (the issue rows), products (the product rows), projects (the project rows), marks
+// (what GET /api/comments counts for each issue, by name).
 function setBoard(o) {
   project = o.project;
   talks = o.marks || {};
   byName = new Map(o.issues.map((r) => [r.name, r]));
   products = o.products.filter((r) => !r.unreadable);
+  projects = o.projects || [];
   offered = new Map(products.map((r) => [r.name, r.labels]));
 }
 
@@ -111,8 +117,9 @@ function openOf(r, m) {
 }
 
 // The rows In order. A row that does not match still shows, dimmed, when an issue under it does, so that the
-// nesting stays readable; what stands in the place of an issue never makes its parent show.
-function layoutRows(list, depth, parent) {
+// nesting stays readable; what stands in the place of an issue never makes its parent show. unfolded gives the rows
+// under a folded one too, as the filters let them through.
+function layoutRows(list, depth, parent, unfolded) {
   const out = [];
   for (const r of list) {
     const kind = kindOf(r);
@@ -122,15 +129,44 @@ function layoutRows(list, depth, parent) {
     }
     const row = full(r);
     const kids = (r.children || []).length;
-    const inner = kids ? layoutRows(r.children, depth + 1, r.name) : [];
+    const inner = kids ? layoutRows(r.children, depth + 1, r.name, unfolded) : [];
     const self = passes(row);
     if (!self && !inner.some((e) => !e.stand)) continue;
     const shut = kids > 0 && folded.has(r.name);
     out.push({ r: row, kind, depth, parent, dim: !self, kids, folded: shut });
-    if (!shut) out.push(...inner);
+    if (!shut || unfolded) out.push(...inner);
   }
   return out;
 }
+
+// The cards By state in the order of their columns, the open states first and then the parts of Closed.
+function cardsOf(m) {
+  const cards = m.top.filter((r) => !r.missing && !r.unreadable).map(full).filter((r) => passes(r));
+  const states = [...OPEN_STATES, ...ISSUE_STATES.filter((s) => !isOpen(s))].filter((s) => f.states.includes(s));
+  return states.flatMap((s) => cards.filter((r) => r.state === s));
+}
+
+// What the boxes of the board check: every row that shows, a dimmed one too, and a row under a folded one, in their
+// order; Select all leaves the dimmed ones out, since they show only for a row under them.
+function selectOf(m) {
+  if (f.layout !== "order") {
+    const names = cardsOf(m).map((r) => r.name);
+    return { rows: names, all: names };
+  }
+  const shown = f.states.length ? layoutRows(m.top, 0, null, true).filter((e) => !e.stand) : [];
+  return { rows: shown.map((e) => e.r.name), all: shown.filter((e) => !e.dim).map((e) => e.r.name) };
+}
+
+// The actions on the issues checked: their state, their labels, and the projects that name them.
+function actions(names) {
+  const list = names.map((n) => byName.get(n)).filter((r) => r && !r.unreadable);
+  const offers = [...new Set(list.flatMap((r) => offeredOf(r) || []))];
+  const known = [...new Set([...byName.values()].flatMap((r) => r.labels || []))];
+  return [stateAction(list), labelAction(list, { offered: offers, known }), projectAction(list, { projects })];
+}
+
+// The proposed issues the board shows under its filters, whatever the layout, children included, in its order.
+const proposedOf = (m) => [...m.walked.values()].map(full).filter((r) => r.state === "proposed" && passes(r));
 
 const productName = (r) => (r.product ? r.product.name : null);
 const differs = (r) => productName(r) !== productName(project);
@@ -157,7 +193,9 @@ function orderRow(e, m) {
   const r = e.r;
   const fold = e.kids ? `<button type="button" class="board-fold" data-cd="board-fold" data-do="board-fold" data-name="${esc(r.name)}" aria-expanded="${!e.folded}" title="${e.folded ? "Unfold" : "Fold"} its ${plural(e.kids, "child", "children")} (Left and Right)">${e.folded ? IC.right : IC.down}</button>` : '<span class="board-fold-gap"></span>';
   const meta = `${inboxMark(r)}${threadMarks(talks[r.name])}${e.folded ? `<span class="ck-mark board-folded" data-cd="board-folded">${plural(e.kids, "child", "children")} folded</span>` : ""}`;
-  const shown = issueRow(r, { state: "menu", product: differs(r) ? undefined : false, partOf: false, time: false, offered: offeredOf(r), openChildren: openOf(r, m), lead: fold, side: acceptButton(r), meta, depth: e.depth, cls: "board-irow" });
+  const where = e.parent ? `the children of ${idOf(e.parent)}` : "the project's issues";
+  const grip = `<span class="board-grip" data-cd="board-grip" data-name="${esc(r.name)}" draggable="true" title="Drag to reorder within ${esc(where)}">${GRIP}</span>`;
+  const shown = issueRow(r, { state: "menu", product: differs(r) ? undefined : false, partOf: false, time: false, offered: offeredOf(r), openChildren: openOf(r, m), lead: `${rowCheck("board", r.name)}${fold}`, side: `${acceptButton(r)}${grip}`, meta, depth: e.depth, cls: "board-irow" });
   const dim = e.dim ? ' data-dim="1" title="Does not match the filters, and shows because a row under it does"' : "";
   return `<div class="board-node${e.dim ? " dim" : ""}" data-cd="board-row" data-do="board-open" data-name="${esc(r.name)}" data-depth="${e.depth}" data-parent="${esc(e.parent || "")}"${dim}${current(r.name)}>${shown}</div>`;
 }
@@ -178,9 +216,9 @@ function card(r, m) {
   const labels = r.labels.length ? `<div class="board-card-l">${chip.labels(r.labels, { max: 3, offered: offeredOf(r) })}</div>` : "";
   const foot = acceptButton(r);
   const cls = ["board-card", isOpen(r.state) ? "" : "closed", r.state === "proposed" ? "proposed" : ""].filter(Boolean).join(" ");
-  return `<div class="${cls}" data-cd="board-card" data-do="board-open" data-name="${esc(r.name)}" data-keep="card:${esc(r.name)}"${current(r.name)}>
-    <div class="board-card-top">${pill.issue(r.state, { menu: r.name })}${differs(r) ? chip.product(r.product, { link: false }) : ""}</div>
-    <div class="ck-tl board-card-tl"><a class="board-card-t" data-cd="row-title" href="${esc(href("issue", r.name))}" title="${esc(r.title)}">${esc(r.title)}</a>${num(r.name)}</div>
+  return `<div class="${cls}" data-cd="board-card" data-do="board-open" data-name="${esc(r.name)}" data-keep="card:${esc(r.name)}" draggable="true"${current(r.name)}>
+    <div class="board-card-top">${rowCheck("board", r.name)}${pill.issue(r.state, { menu: r.name })}${differs(r) ? chip.product(r.product, { link: false }) : ""}</div>
+    <div class="ck-tl board-card-tl"><a class="board-card-t" data-cd="row-title" href="${esc(href("issue", r.name))}" draggable="false" title="${esc(r.title)}">${esc(r.title)}</a>${num(r.name)}</div>
     ${marks.length ? `<div class="board-card-m">${marks.join("")}</div>` : ""}${labels}${foot ? `<div class="board-card-f">${foot}</div>` : ""}
   </div>`;
 }
@@ -219,6 +257,7 @@ function barHtml(m) {
   const stateText = view ? { text: "State", on: false } : f.states.length ? {} : { text: 'State <span class="ck-lmenu-n">0</span>', on: true };
   return listBar({
     id: "board",
+    select: { ...selectOf(m), actions, onSelect: () => redraw() },
     states: [
       { value: "open", label: "Open", n: n("state", (r) => isOpen(r.state)), icon: IC.issue },
       { value: "all", label: "All", n: n("state", () => true) },
@@ -261,13 +300,16 @@ function boardHtml() {
   const parents = [...m.walked.values()].filter((r) => r.children.length);
   const allFolded = parents.length > 0 && parents.every((r) => folded.has(r.name));
   const layout = (value, label, title) => `<button type="button" class="${f.layout === value ? "on" : ""}" data-cd="board-layout" data-do="board-layout" data-layout="${value}" aria-pressed="${f.layout === value}" title="${title}">${label}</button>`;
+  const proposed = proposedOf(m).length;
+  const acceptAll = proposed ? `<button type="button" class="btn sm" data-cd="accept-all" data-do="accept-all" data-n="${proposed}" title="Give each proposed issue on the board the state todo, in one commit">${IC.check}${proposed === 1 ? "Accept the proposed one" : `Accept all ${proposed} proposed`}</button>` : "";
   const tools = `<div class="board-tools">
-    <div class="seg" role="group" aria-label="Layout">${layout("order", "In order", "The project's issues in their order, children under their parent (v)")}${layout("state", "By state", "A column for each state (v)")}</div>${help(order ? HOW_ORDER : HOW_STATE, "About the board")}
+    <div class="seg" role="group" aria-label="Layout">${layout("order", "In order", "The project's issues in their order, children under their parent (v)")}${layout("state", "By state", "A column for each state; a card dropped on a column takes its state (v)")}</div>${help(order ? HOW_ORDER : HOW_STATE, "About the board")}
     ${order && parents.length ? `<button type="button" class="btn sm ghost" data-cd="board-fold-all" data-do="board-fold-all">${allFolded ? "Unfold all" : "Fold all"}</button>` : ""}
     <span class="grow"></span>
-    <button type="button" class="btn primary sm" data-cd="add-issue" data-do="add-issue" title="Add an issue of any product, or make a new one (n)">${IC.plus}Add issue</button>
+    ${acceptAll}<button type="button" class="btn primary sm" data-cd="add-issue" data-do="add-issue" title="Add an issue of any product, or make a new one (n)">${IC.plus}Add issue</button>
   </div>`;
   if (!m.top.length) {
+    selectAll("board", { rows: [], all: [], actions, onSelect: () => redraw() });
     return `${tools}<div class="board-empty">${empty("The project names no issues yet.", "Add an existing issue of any product, or make a new one: a new one is created as proposed, shows here marked so, and never in the inbox.")}<button type="button" class="btn primary sm" data-cd="add-issue" data-do="add-issue">${IC.plus}Add issue</button></div>`;
   }
   const filt = filtering() ? `<p class="board-filtered" data-cd="filtered">The board is filtered.${order && f.states.length ? " A dimmed row does not match, and shows because a row under it does." : ""}<button type="button" class="btn xs" data-cd="clear-filters" data-do="clear-filters">Clear the filters</button></p>` : "";
@@ -279,14 +321,156 @@ function boardHtml() {
 
 // ==== what the board does
 
+// Every proposed issue the board shows under its filters becomes todo, in the board's order, in one commit.
+function acceptAll() {
+  if (pending()) return null;
+  const list = proposedOf(model());
+  return inTurn(
+    commit(
+      list.map((r) => change.set("issue", r.name, "state", "todo", "proposed")),
+      { what: (done) => `state proposed becomes todo${done.length > 1 ? ` on ${plural(done.length, "issue")}` : ""}` },
+    ),
+  );
+}
 
+// The names of a list of the board as the files hold it: the project's issues, or the children of the parent.
+function listOf(parent) {
+  if (!parent) return (project.board || []).map((r) => r.name);
+  const w = model().walked.get(parent);
+  return w ? w.children.map((r) => r.name) : [];
+}
+
+// An item of a list moved next to another item of the same list, before it or after it; a move that leaves it
+// where it stands writes nothing. One move, drop or pick at a time, until the board shows what it wrote, so that
+// the next acts on the board as the one before left it.
+function moveTo(name, parent, to, after) {
+  if (pending()) return null;
+  const list = listOf(parent);
+  const rest = list.filter((x) => x !== name);
+  const at = rest.indexOf(to);
+  if (at < 0 || !list.includes(name)) return null;
+  const before = after ? rest[at + 1] : to;
+  const next = [...rest];
+  next.splice(after ? at + 1 : at, 0, name);
+  if (next.join("\n") === list.join("\n")) return null;
+  const one = parent ? change.move("issue", parent, "children", name, before) : change.move("project", project.name, "issues", name, before);
+  return inTurn(commit([one], { what: () => `${one.field} moves ${esc(name)} ${before == null ? "to the end" : `before ${esc(before)}`}` }));
+}
+
+// Shift+J and Shift+K: the row past the next or the previous item of its list that the board shows.
+function shift(at, by) {
+  if (pending()) return null;
+  const parent = at.dataset.parent || "";
+  const shown = [...root.querySelectorAll("[data-cd=board-row], [data-cd=board-stand]")].filter((x) => (x.dataset.parent || "") === parent).map((x) => x.dataset.name);
+  const next = shown[shown.indexOf(at.dataset.name) + by];
+  if (next == null) return toast(by > 0 ? "It is the last of its list already." : "It is the first of its list already.");
+  return moveTo(at.dataset.name, parent, next, by > 0);
+}
+
+// A card dropped on a column takes its state, over the state it had when its drag began, so that another writer's
+// change of it during the drag refuses the drop.
+function dropOn(name, state, from) {
+  if (pending() || !state || from == null || from === state) return null;
+  return inTurn(commit([change.set("issue", name, "state", state, from)], { what: () => `state ${esc(from)} becomes ${esc(state)}` }));
+}
+
+// What a drag is over: for a card, the column or the part of Closed that takes it (all of Closed when it has one
+// part); for a row, another row or what stands in the place of one of its own list, and whether it goes after it.
+function dropAt(e, drag) {
+  const t = e.target.closest ? e.target : e.target.parentElement;
+  if (!t) return null;
+  if (drag.card) {
+    const zone = t.closest("[data-cd=board-zone]");
+    if (zone) return { el: zone, state: zone.dataset.state };
+    const col = t.closest("[data-cd=board-col]");
+    if (!col) return null;
+    if (col.dataset.col !== "closed") return { el: col, state: col.dataset.col };
+    const zones = col.querySelectorAll("[data-cd=board-zone]");
+    return zones.length === 1 ? { el: col, state: zones[0].dataset.state } : null;
+  }
+  const row = t.closest("[data-cd=board-row], [data-cd=board-stand]");
+  if (!row || (row.dataset.parent || "") !== drag.parent || row.dataset.name === drag.name) return null;
+  const box = row.getBoundingClientRect();
+  return { el: row, name: row.dataset.name, after: e.clientY > box.top + box.height / 2 };
+}
+
+// The drags of the board: a row by its grip, a card anywhere but on its controls. A drag keeps what it took and
+// the state the card had when it began, through a redraw. It ends wherever it ends, and every drag the board starts
+// starts clean; a redraw can replace the node a drag took, whose own end then reaches nothing, so a drag counts as
+// the board's only while what it carries says so, and a drop the board did not start writes nothing. A drag ends
+// without a click, so that one that ends on the card or the row it took opens nothing.
+const DRAGGED = "application/x-coduck-board";
+let dragging = null;
+let pressed = null;
+let dragEnded = 0;
+const ours = (e) => !!dragging && !!e.dataTransfer && [...e.dataTransfer.types].includes(DRAGGED);
+function wireDrags(el) {
+  if (el.dataset.drags) return;
+  el.dataset.drags = "1";
+  const unmark = () => {
+    for (const x of el.querySelectorAll(".drop-before, .drop-after, .drop-on, .dragging")) x.classList.remove("drop-before", "drop-after", "drop-on", "dragging");
+  };
+  const end = () => {
+    if (dragging) dragEnded = Date.now();
+    dragging = null;
+    unmark();
+  };
+  el.addEventListener("mousedown", (e) => (pressed = e.target), true);
+  el.addEventListener("dragstart", (e) => {
+    end();
+    const grip = e.target.closest && e.target.closest("[data-cd=board-grip]");
+    const node = grip ? grip.closest("[data-cd=board-row]") : e.target.closest && e.target.closest("[data-cd=board-card]");
+    if (!node) return;
+    if (!grip && pressed && pressed.closest && pressed.closest("a, button, input, select, textarea, [role=link]")) {
+      e.preventDefault();
+      return;
+    }
+    const r = byName.get(node.dataset.name);
+    dragging = { name: node.dataset.name, parent: node.dataset.parent || "", card: !grip, state: r ? r.state : null };
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData(DRAGGED, node.dataset.name);
+    e.dataTransfer.setData("text/plain", node.dataset.name);
+    if (grip) e.dataTransfer.setDragImage(node, 24, 18);
+    node.classList.add("dragging");
+  });
+  el.addEventListener("dragover", (e) => {
+    if (!ours(e)) return;
+    for (const x of el.querySelectorAll(".drop-before, .drop-after, .drop-on")) x.classList.remove("drop-before", "drop-after", "drop-on");
+    const at = dropAt(e, dragging);
+    if (!at) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    at.el.classList.add(dragging.card ? "drop-on" : at.after ? "drop-after" : "drop-before");
+  });
+  el.addEventListener("drop", (e) => {
+    if (!ours(e)) return;
+    const d = dragging;
+    const at = dropAt(e, d);
+    end();
+    if (!at) return;
+    e.preventDefault();
+    if (d.card) dropOn(d.name, at.state, d.state);
+    else moveTo(d.name, d.parent, at.name, at.after);
+  });
+  document.addEventListener("dragend", end);
+  document.addEventListener("drop", end);
+}
+
+// Accept, by its button or by a, takes the one turn of the board's writes until the board shows it, as a move does,
+// so that a pick meanwhile acts on nothing it has not drawn.
 function accept(name) {
+  if (pending()) return null;
   const r = byName.get(name);
   if (!r || r.state !== "proposed") {
     toast(`Only a proposed issue is accepted; this one is ${esc(r ? r.state || "a file CoDuck cannot read" : "gone")}.`);
-    return;
+    return null;
   }
-  return set("issue", name, "state", "todo").then(() => wrote("issue", name, "state proposed becomes todo"), failed);
+  return inTurn(
+    set("issue", name, "state", "todo").then(
+      () => drawn().then(() => wrote("issue", name, "state proposed becomes todo")),
+      failed,
+    ),
+  );
 }
 
 async function addIssue(anchor) {
@@ -414,13 +598,19 @@ function wireBoard(el, again) {
     click((b) => accept(b.dataset.name)),
   );
   on(
+    "accept-all",
+    click(() => acceptAll()),
+  );
+  on(
     "add-issue",
     click((b) => addIssue(b)),
   );
+  // The click that may come at the end of a drag opens nothing, and neither does one on a grip.
   on("board-open", (b, e) => {
-    if (e.type !== "click" || e.target.closest("a, button, input, select, textarea, [role=link]")) return;
+    if (e.type !== "click" || e.target.closest("a, button, input, select, textarea, [role=link], [data-cd=board-grip]") || Date.now() - dragEnded < 500) return;
     location.href = href("issue", b.dataset.name);
   });
+  wireDrags(el);
 }
 
 function boardKey(e) {
@@ -444,6 +634,14 @@ function boardKey(e) {
   }
   if (k === "a" && at) {
     accept(at.dataset.name);
+    return true;
+  }
+  if (k === "x" && at) {
+    toggleCheck("board", at.dataset.name);
+    return true;
+  }
+  if ((k === "J" || k === "K") && at && order) {
+    shift(at, k === "J" ? 1 : -1);
     return true;
   }
   if ((k === "ArrowLeft" || k === "ArrowRight") && at && order) {

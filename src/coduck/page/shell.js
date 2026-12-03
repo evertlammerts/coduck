@@ -311,6 +311,9 @@ function openShortcuts() {
 }
 
 const typing = (e) => !!(e.target.closest && e.target.closest("input, textarea, select, [contenteditable]"));
+// A checkbox takes no typing: `?` and the keys of a page of products, projects and issues act from it, and Enter
+// on it is its own.
+const box = (e) => !!(e.target.matches && e.target.matches("input[type=checkbox]"));
 const control = (e) => !!(e.target.closest && e.target.closest("a[href], button, [role=link], [role=button], [role=menuitem], [role=tab]"));
 
 // What stands over the page, so that no key of the page or of a review acts under it: "dialog" for a dialog, one of
@@ -344,7 +347,7 @@ window.addEventListener(
       }
       return;
     }
-    if (e.key === "?" && !e.ctrlKey && !e.metaKey && !e.altKey && !typing(e) && overPage() !== "dialog") {
+    if (e.key === "?" && !e.ctrlKey && !e.metaKey && !e.altKey && !(typing(e) && !box(e)) && overPage() !== "dialog") {
       e.preventDefault();
       e.stopPropagation();
       closeSettings();
@@ -362,6 +365,7 @@ document.addEventListener("keydown", (e) => {
   const ours = page !== "reviews";
   if (ours && e.repeat && !MOVES.has(e.key)) return;
   const handler = keyHandlers.get(page);
-  if (!handler || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || typing(e) || overPage() || (ours && e.key === "Enter" && control(e))) return;
+  const field = typing(e) && !(ours && box(e));
+  if (!handler || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || field || overPage() || (ours && e.key === "Enter" && (control(e) || box(e)))) return;
   if (handler(e)) e.preventDefault();
 });

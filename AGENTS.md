@@ -70,14 +70,17 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   that is no project stays until it is unpinned. A pin commits nothing and moves no version. The pins stop nothing
   else: the routes of pins refuse such a file, but the feed answers its refusal as `pinsProblem` with no pins, the
   watch gives it a fixed digest, and Projects and a project's page draw without the pins.
-- A change of a title, a text or a state may name the value it was made over (`over`), and is refused when the
-  thing holds another by then. The compare runs inside the change that `state.write` makes, so that the compare and
-  the commit are one step under its compare and swap, and a retry after another writer compares again. A change
-  without `over`, as every command makes, is made over whatever is there.
+- A change of a title, a text, a state or a list may name the value or the list it was made over (`over`), and is
+  refused when the thing holds another by then, for a list another sequence of items where the change would change
+  it. The compare runs inside the change that `state.write` or `state.write_many` makes, so that the compare and the
+  commit are one step under its compare and swap, and a retry after another writer compares again; in a batch a
+  change is compared with what the changes before it made. A change without `over`, as every command makes, is made
+  over whatever is there.
 - The server holds the catalog of the state repository, with the stamps of its history, for the last commit of
   `main` it read (`issues.current()`, under a lock). It is a cache of a pure function of that commit, not state: it
-  is keyed by the state folder and the commit, nothing writes into it, and the first read after a commit on `main`,
-  by anyone, builds it anew. Hang nothing on it that the commit does not decide.
+  is keyed by the state folder and the commit, and the first read after a commit on `main`, by anyone, builds it
+  anew. What is derived from it when first asked for, as its problems and who names whom, is part of it, and nothing
+  else writes into it. Hang nothing on it that the commit does not decide.
 - A thread's log only grows, and no write is lost: every write is a ref update on the condition of the ref's old
   value, tried again on a clash.
 - The server listens on 127.0.0.1 only. It runs code from a review in one case alone: a run that a person asked
@@ -135,11 +138,15 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
 - `src/coduck/tasks.py`: the header of a Markdown file, read and written, the fields of epic and task files, and
   `coduck check`.
 - `src/coduck/state.py`: the state repository: where it is, making it, its format, reading the commit on `main`,
-  writing one commit by compare and swap, and the history of each file.
+  writing one commit by compare and swap, and the history of each file. `write_many` makes many changes into one
+  commit, each in its order on what the ones before it made, by the same compare and swap, and `write` is a batch of
+  one. A batch changes files that `main` holds and no other: creating a thing is a write of its own.
 - `src/coduck/issues.py`: products, projects and issues: names, ids and words, titles and texts, the fields of each
   kind, references, the board, what blocks an issue, the problems, the views the command and the server show, and
-  every change; also what only the page asks for: the search, the feed, the watch, the loops, and the memo of the
-  catalog (`current()`).
+  every change, each made by a maker (`set_value_change`, `add_items_change` and the like) that the command, the
+  single routes and `POST /api/changes` all run, with the catalog a change reads, which a batch keeps up to date
+  between its changes by reading again only the files written (`change_catalog`); also what only the page asks
+  for: the search, the feed, the watch, the loops, and the memo of the catalog (`current()`).
 - `src/coduck/comments.py`: the comments on issues and projects: their refs in the state repository, reading one and
   the refusal of one this version cannot read, the view the command and the server show, the actions and the one
   commit each writes, the summary that the page's rows count from, and what the `wait` of issues and projects reads.
@@ -178,22 +185,27 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
     and its dialogs), `actions.js` (what each control does), `app.js` (the events, moving through the review, the
     poll, the start, and which view an address starts).
   - The top bar and the pages of products, projects and issues: `things.js` (the requests to the routes of the
-    state repository, their answers kept until `main`, the comments or the pins move, the writes, the watch that
-    polls `/api/state/watch`, and the addresses of things), `router.js` (the table of addresses, and a name given by
-    its id or its words turned into the full name, or the notice that none or several fit), `shell.js` (the top bar,
+    state repository, their answers kept until `main`, the comments or the pins move, the writes, `changes`, many
+    changes as one commit, the watch that polls `/api/state/watch`, `drawn`, which resolves once every view has
+    drawn what the page read after the last write, and the addresses of things), `router.js` (the table of
+    addresses, and a name given by its id or its words turned into the full name, or the notice that none or several
+    fit), `shell.js` (the top bar,
     the feed, the settings menu, the search, the keyboard shortcuts dialog with `?`, the keys of the page shown, and
     Escape, which closes the shell's own popovers first), `ui.js` (every piece the views share, as pills, chips,
     heads, rows, the problem box and the labels editor, and every shared behaviour: menus, finders and pickers,
     dialogs, toasts, the editors of a title and of a text, `keepPlace`, which keeps the reader's place through a
-    redraw, and the `data-do` dispatcher), `listbar.js` (the list pattern: the search field, the bar with its
-    states, toggles, filter menus and sort, groups that fold, the filters read from and written to the address,
-    the counts, the cursor of `j` and `k`), `board.js` (a project's board in its two layouts, its filters, Accept
-    and Add issue), `comments.js` (the comments on an issue or a project wherever a view shows that thing, on the
-    page of an issue, on the tab Brief of a project and in the preview of the inbox: the section of the comments,
-    the threads and composers under the blocks of the text, the fold of a long text, the thread an address names,
-    the words not sent, and the marks of open and waiting threads on rows and cards), and one module per view:
-    `issues.js`, `issue.js`, `inbox.js`, `projects.js` (with the pins), `project.js`, `products.js` (the list and one
-    product) and `problems.js`.
+    redraw, the `data-do` dispatcher, `commit`, the one writer of many changes as one commit with its message and
+    its Undo, and `inTurn`, the one turn such writes share, which ends when the page has drawn the write),
+    `listbar.js` (the list pattern: the search field, the bar with its states, toggles, filter menus and sort, groups
+    that fold, the filters read from and written to the address, the counts, the cursor of `j` and `k`, the rows
+    checked of each bar, Select all and the action menus, and `selectAll`, the one place that draws an open action
+    panel again from the rows checked now, or closes it), `board.js` (a project's board in its two layouts, its
+    filters, Accept, Accept all, Add issue, the drags of rows and cards, and Shift+J and Shift+K), `comments.js` (the
+    comments on an issue or a project wherever a view shows that thing, on the page of an issue, on the tab Brief of a
+    project and in the preview of the inbox: the section of the comments, the threads and composers under the blocks
+    of the text, the fold of a long text, the thread an address names, the words not sent, and the marks of open and
+    waiting threads on rows and cards), and one module per view: `issues.js`, `issue.js`, `inbox.js`, `projects.js`
+    (with the pins), `project.js`, `products.js` (the list and one product) and `problems.js`.
   - A view offers `mount(root, params)`, `refresh(change)` and `keys`, the literal table of its keys for the
     shortcuts dialog, and may offer `key(event)`, which gets the keys no field, menu or dialog took. `app.js`
     mounts the one view of the address and calls its `refresh` after every change the watch hears of, by anyone,
@@ -345,7 +357,8 @@ Tests enforce these, except where a line says otherwise.
 - Build a state tree with `git.tree_with`, never `write_tree`, which writes every file with one mode and would turn
   a link or a submodule that a hand commit added into a plain file.
 - The first word of the subject of every commit CoDuck writes on `main` of the state repository names its action,
-  one of `state.ACTIONS`; a commit made by hand may say anything. The first word of a commit on a comments ref is
+  one of `state.ACTIONS`; a commit made by hand may say anything. A change of many things has one action, so the
+  joined subjects of its changes start with that word too. The first word of a commit on a comments ref is
   `comment`, `reply`, `resolve` or `reopen`, and no such commit is ever made on `main`.
 - The page writes no header of a state file: the server does, through `tasks.with_field`.
 - The commands of the state repository read the screen names in the state repository, never in the repo they run
@@ -385,6 +398,13 @@ Tests enforce these, except where a line says otherwise.
 - A thread of comments has the same form as one of a review: the shell of a message and its time, the line of a
   resolve or a reopen and the lines an outdated thread was written on are those of `threads.js`, which both draw
   with. Change them there, once, and keep no second copy in `comments.js`.
+- A new action on many things goes through `commit` in `ui.js` and `POST /api/changes`, one change per row: one
+  commit, its message, its Undo and its turn. Never write many things by a loop of single writes.
+- An Undo, and every inverse change, is built from the answer of the write, the results' `wrote`, `was` and `items`
+  and the `over` the forward change carried, never from a read: a read can be of another commit than the one the
+  write made. It inverts only the changes that wrote, in the reverse order, each over what the write left.
+- A lock on a control, and the turn of a pick or a move, ends when the page shows the result (`drawn()`), not when
+  the server answers: a second pick before the rows are drawn again would act on rows as they were.
 - A page test waits for what a request brings before it reads the page: a view draws once its reads have come
   back, and the counts of the top bar once the feed has. Read a row, a count or a notice through `expect`, which
   waits, never at once after `goto` or a click.

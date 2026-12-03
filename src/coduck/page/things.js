@@ -1,11 +1,11 @@
 // The state repository as the page reads and writes it: the requests to its routes, what they answered for the
 // commit main points at, the watch that follows a change made anywhere, and the addresses of things.
 // Takes POLL_MS from state.js. Offers rows, view, viewAt, feed, pins, search, lookup, problems, loops, comments,
-// summary, readAgain, write, set, text, add, remove, move, create, pin, comment, watch, newest, href, pathOf, idOf,
-// words, nextId, nameFor, issuesOutside, above, below, FOLDER.
+// summary, readAgain, write, set, text, add, remove, move, create, pin, comment, change, changes, watch, drawn,
+// newest, href, pathOf, idOf, words, nextId, nameFor, issuesOutside, above, below, FOLDER.
 import { POLL_MS } from "./state.js";
 
-export { rows, view, viewAt, feed, pins, search, lookup, problems, loops, comments, summary, readAgain, write, set, text, add, remove, move, create, pin, comment, watch, newest, href, pathOf, idOf, words, nextId, nameFor, issuesOutside, above, below, FOLDER };
+export { rows, view, viewAt, feed, pins, search, lookup, problems, loops, comments, summary, readAgain, write, set, text, add, remove, move, create, pin, comment, change, changes, watch, drawn, newest, href, pathOf, idOf, words, nextId, nameFor, issuesOutside, above, below, FOLDER };
 
 const FOLDER = { issue: "issues", project: "projects", product: "products" };
 const LEADING_ID = /^([a-z]*(?:0|[1-9][0-9]*))(?=-|$)/;
@@ -287,6 +287,21 @@ const pin = (name, on) => write(on ? "PUT" : "DELETE", `/api/pins/${encodeURICom
 // One action on the comments of a thing: a thread, a reply, resolve or reopen, as the route takes it.
 const comment = (kind, name, action) => write("POST", `${thing(kind, name)}/comments`, action);
 
+// One change of a change of many things, as POST /api/changes takes it: a set, or an add, a remove or a move of a
+// list of a thing; a before or an over of null is left out. The over of a set is the value it is made over, that of
+// a change of a list the list, in its order.
+const opt = (key, value) => (value == null ? {} : { [key]: value });
+const change = {
+  set: (kind, name, field, value, over) => ({ kind, name, set: field, value, ...opt("over", over) }),
+  add: (kind, name, field, items, before, over) => ({ kind, name, field, add: items, ...opt("before", before), ...opt("over", over) }),
+  remove: (kind, name, field, items, over) => ({ kind, name, field, remove: items, ...opt("over", over) }),
+  move: (kind, name, field, item, before, over) => ({ kind, name, field, move: item, ...opt("before", before), ...opt("over", over) }),
+};
+// The changes, all of one action word, made in their order as one commit: {version, results}, a result per change
+// with wrote, whether it changed its thing's file, and for a change of a list was and items, the list it found and
+// the list it left.
+const changes = (list) => write("POST", "/api/changes", { changes: list });
+
 // The watch asks what main, the comments and the pins are now, at the pace of the review's poll and only while
 // the page is seen; a watcher hears {version, comments, pins, own}, each true when that moved.
 const watchers = new Set();
@@ -334,8 +349,36 @@ async function poll() {
   }
 }
 
-// Each watcher runs in a turn of its own, so that one that fails keeps none of the others from hearing.
+// Each watcher runs in a turn of its own, so that one that fails keeps none of the others from hearing; what it
+// throws or rejects with still reaches the page's errors. A watcher counts as running until the promise it gives
+// settles, as a view's refresh does once it has drawn or its read has failed.
+let running = 0;
+let idle = [];
+function done() {
+  running -= 1;
+  if (running) return;
+  for (const resolve of idle) resolve();
+  idle = [];
+}
 function changed(change) {
   cache.clear();
-  for (const fn of watchers) setTimeout(() => fn(change));
+  for (const fn of watchers) {
+    running += 1;
+    setTimeout(() => {
+      let got;
+      try {
+        got = fn(change);
+      } catch (err) {
+        done();
+        throw err;
+      }
+      Promise.resolve(got).then(done, (err) => {
+        done();
+        throw err;
+      });
+    });
+  }
 }
+// Resolves once every watcher has dealt with every change told so far: the page shows the last write, or the read
+// after it failed.
+const drawn = () => (running ? new Promise((resolve) => idle.push(resolve)) : Promise.resolve());

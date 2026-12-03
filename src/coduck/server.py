@@ -8,6 +8,8 @@ import logging
 import re
 import signal
 import sys
+from collections.abc import Callable
+from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -22,6 +24,9 @@ SEARCH_LENGTH = 200
 STATE_PAGES = ("projects", "issues", "products", "inbox", "problems")
 ONE_THING_PAGES = ("projects", "issues", "products")
 IDLE_SECONDS = 30
+MOST_CHANGES = 500
+LIMITS = f"a change of many things takes changes, a list of 1 to {MOST_CHANGES} changes"
+UNKNOWN_CHANGE = "a change is an object that names its thing by kind, issue, project or product, and name, in full, and holds set, with value, or field, with add, remove or move"
 COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml"}
 
@@ -77,14 +82,8 @@ class Handler(BaseHTTPRequestHandler):
             raise
         except Failure as failure:
             status, kind, body = failure.status, "application/json", error(failure)
-        except runs.Locked as failure:
-            status, kind, body = 403, "application/json", error(failure)
-        except review.NotFound as failure:
-            status, kind, body = 404, "application/json", error(failure)
-        except review.Malformed as failure:
-            status, kind, body = 400, "application/json", error(failure)
         except review.Refused as failure:
-            status, kind, body = 409, "application/json", error(failure)
+            status, kind, body = status_of(failure), "application/json", error(failure)
         except Exception as failure:
             LOG.exception("%s %s failed", method, self.path)
             status, kind, body = 500, "application/json", error(failure)
@@ -269,6 +268,8 @@ class Handler(BaseHTTPRequestHandler):
                 return reply({"pins": pins.pin(name)})
             case "DELETE", ["api", "pins", name]:
                 return reply({"pins": pins.unpin(name)})
+            case "POST", ["api", "changes"]:
+                return reply(changed_many(json_object(data)))
             case "GET", ["api", "comments"]:
                 return reply(comments.summary(issues.current()))
             case "GET", ["api", folder, name, "comments"] if folder in comments.FOLDERS:
@@ -285,7 +286,7 @@ class Handler(BaseHTTPRequestHandler):
                 return view_reply(issues.KIND_OF[folder], name)
             case "POST", ["api", folder] if folder in issues.KIND_OF:
                 return reply(created(issues.KIND_OF[folder], json_object(data)))
-            case "PUT", ["api", folder, name, field] if folder in issues.KIND_OF and field in (*issues.SET[issues.KIND_OF[folder]], "text"):
+            case "PUT", ["api", folder, name, field] if folder in issues.KIND_OF and field in issues.SETS[issues.KIND_OF[folder]]:
                 return reply(changed_value(issues.KIND_OF[folder], name, field, json_object(data)))
             case "POST", ["api", folder, name, field] if folder in issues.KIND_OF and field in issues.LISTS[issues.KIND_OF[folder]]:
                 return reply(changed_list(issues.KIND_OF[folder], name, field, json_object(data)))
@@ -418,6 +419,14 @@ def changed_value(kind: str, name: str, field: str, fields: dict) -> dict:
     """Rule 96: one value of a thing set, its title, state, product, origin or text, as the reviewer; only the origin
     is taken away, with null. A title, a text and a state may name the value they were made over, as the view gave it,
     and are refused when the thing holds another by then."""
+    value, over = value_of(kind, field, fields)
+    by = state.reviewer()
+    return state.write(by, value_change(kind, name, field, value, over))
+
+
+def value_of(kind: str, field: str, fields: dict) -> tuple[str | None, str | None]:
+    """Rule 96: what a change of one value of a thing takes from the fields of its request: the value, text, or null
+    for the origin alone, and for a title, a text or a state the value it was made over, None where it names none."""
     overs = "over" in fields and field in issues.SINCE
     over = fields.pop("over") if overs else None
     value = fields.get("value")
@@ -425,15 +434,30 @@ def changed_value(kind: str, name: str, field: str, fields: dict) -> dict:
         raise review.Malformed(f"a change of the {field} of {issues.ARTICLE[kind]} takes its value, text" + (", or null to take it away" if field == "origin" else ""))
     if overs and not isinstance(over, str):
         raise review.Malformed(f"over is the {field} the change was made over, as text")
-    by = state.reviewer()
+    return value, over
+
+
+def value_change(kind: str, name: str, field: str, value: str | None, over: str | None) -> state.Change:
+    """Rule 92: the change of one value of a thing, or of its text, refused before it is made when the value is none
+    the field takes."""
     if field == "text":
-        return issues.set_text(by, kind, name, value or "", over=over)
-    return issues.set_value(by, kind, name, field, value, over)
+        return issues.set_text_change(kind, name, value or "", over=over)
+    return issues.set_value_change(kind, name, field, value, over)
 
 
 def changed_list(kind: str, name: str, field: str, fields: dict) -> dict:
     """Rule 96: items added to a list of a thing, taken out or moved, as the reviewer; before places an item of an
-    ordered list, and every name is taken in full."""
+    ordered list, and every name is taken in full. A change may name the list it was made over, as the view gave
+    it, and is refused when the thing holds another by then. Answers the list before and after."""
+    action, given, before, over = list_of(kind, field, fields)
+    by = state.reviewer()
+    return state.write(by, list_change(kind, name, field, action, given, before, over))
+
+
+def list_of(kind: str, field: str, fields: dict) -> tuple[str, list[str] | str, str | None, list[str] | None]:
+    """Rule 96: what a change of a list of a thing takes from the fields of its request: its action, add, remove or
+    move, the items it adds or takes out or the item it moves, the item before which it places them in an ordered
+    list, and the list it was made over, as the view gave it, each None where it names none."""
     ordered = field in issues.ORDERED
     how = "add, a list of items, or move, an item, either with before, an item it holds; or remove, a list of items" if ordered else "add or remove, a list of items"
     refused = review.Malformed(f"a change of the {field} of {issues.ARTICLE[kind]} takes {how}")
@@ -441,18 +465,107 @@ def changed_list(kind: str, name: str, field: str, fields: dict) -> dict:
     if len(actions) != 1:
         raise refused
     action = actions[0]
-    given, before = fields[action], fields.get("before")
+    given, before, over = fields[action], fields.get("before"), fields.get("over")
     placed = action != "remove" and ordered
-    if set(fields) - {action, *(["before"] if placed else [])} or (action == "move" and not ordered):
+    if set(fields) - {action, "over", *(["before"] if placed else [])} or (action == "move" and not ordered):
         raise refused
     if not (isinstance(given, str) if action == "move" else texts(given)) or ("before" in fields and not isinstance(before, str)):
         raise refused
-    by = state.reviewer()
+    if "over" in fields and not texts(over):
+        raise review.Malformed(f"over is the {field} the change was made over, as a list of items")
+    return action, given, before, over
+
+
+def list_change(kind: str, name: str, field: str, action: str, given: list[str] | str, before: str | None, over: list[str] | None) -> state.Change:
+    """Rule 92: the change of a list of a thing, refused before it is made when an item is none the list takes."""
     if action == "add":
-        return issues.add_items(by, kind, name, field, given, before)
+        return issues.add_items_change(kind, name, field, given, before, over)
     if action == "remove":
-        return issues.remove_items(by, kind, name, field, given)
-    return issues.move_item(by, kind, name, field, given, before)
+        return issues.remove_items_change(kind, name, field, given, over)
+    assert isinstance(given, str)
+    return issues.move_item_change(kind, name, field, given, before, over)
+
+
+def changed_many(fields: dict) -> dict:
+    """Rule 96: a change of many things, as the reviewer: one commit on main of the changes in their order, each made
+    of what the ones before it made, or none at all when one of them is refused. A change is what a single write of a
+    value or a list takes, with its thing named by kind and name: set and the value as PUT takes them at the address
+    of the field, or field and what POST takes there; all of them of one action, set, add, remove or move. The shape
+    of every change is checked first, then that they are of one action, then the name the server writes under, then
+    the values of every change, and only then is main read. A refusal that one change causes names its place among
+    them, counted from 0, and its thing.
+    Answers the version and the result of each change as its single write answers it, with whether it wrote."""
+    changes = fields.get("changes")
+    if set(fields) != {"changes"} or not isinstance(changes, list) or not 1 <= len(changes) <= MOST_CHANGES:
+        raise Failure(400, LIMITS)
+    shaped = [change_of(at, change) for at, change in enumerate(changes)]
+    if len({action for action, *_ in shaped}) > 1:
+        raise Failure(400, "a change of many things is one action")
+    by = state.reviewer()
+    made = []
+    for at, (_, kind, name, change) in enumerate(shaped):
+        try:
+            made.append(placed(at, kind, name, change()))
+        except review.Refused as refusal:
+            raise refused_in(at, kind, name, refusal) from refusal
+    return state.write_many(by, made)
+
+
+def change_of(at: int, change: object) -> tuple[str, str, str, Callable[[], state.Change]]:
+    """Rule 96: the change at a place among many, its shape checked: its action, the kind and the name of its thing,
+    and what makes the change, which checks its values when it is called."""
+    if not isinstance(change, dict) or change.get("kind") not in issues.KINDS or not isinstance(change.get("name"), str):
+        raise Failure(400, UNKNOWN_CHANGE, {"change": at})
+    kind, name = change["kind"], change["name"]
+    try:
+        if "set" in change:
+            field = change["set"]
+            if field not in issues.SETS[kind]:
+                raise review.Malformed(f"set names a value of {issues.ARTICLE[kind]}: its {issues.joined(issues.SETS[kind], 'or')}")
+            value, over = value_of(kind, field, rest_of(change, "set"))
+            return "set", kind, name, partial(value_change, kind, name, field, value, over)
+        if "field" not in change:
+            raise review.Malformed(UNKNOWN_CHANGE)
+        field = change["field"]
+        if field not in issues.LISTS[kind]:
+            raise review.Malformed(f"field names a list of {issues.ARTICLE[kind]}: its {issues.joined(issues.LISTS[kind], 'or')}")
+        action, given, before, over = list_of(kind, field, rest_of(change, "field"))
+        return action, kind, name, partial(list_change, kind, name, field, action, given, before, over)
+    except review.Refused as refusal:
+        raise refused_in(at, kind, name, refusal) from refusal
+
+
+def rest_of(change: dict, key: str) -> dict:
+    """The fields of a change that its single write takes in its request: all but its thing and its field."""
+    return {field: value for field, value in change.items() if field not in ("kind", "name", key)}
+
+
+def placed(at: int, kind: str, name: str, change: state.Change) -> state.Change:
+    """The change at a place among many, whose refusal names that place and its thing."""
+
+    def made(snapshot: state.Snapshot) -> state.Made | None:
+        try:
+            return change(snapshot)
+        except review.Refused as refusal:
+            raise refused_in(at, kind, name, refusal) from refusal
+
+    return made
+
+
+def refused_in(at: int, kind: str, name: str, refusal: review.Refused) -> Failure:
+    """Rule 96: the refusal of the change at a place among many, with the status and all the refusal holds, and its
+    words after the kind and the name of the change's thing."""
+    return Failure(status_of(refusal), f"{kind} {name}: {refusal}", told(refusal) | {"change": at})
+
+
+def status_of(refusal: review.Refused) -> int:
+    """The status a refusal answers: 403 for a request about runs without the key, 404 where there is nothing, 400
+    for a request that is malformed, and 409 for every other."""
+    if isinstance(refusal, runs.Locked):
+        return 403
+    if isinstance(refusal, review.NotFound):
+        return 404
+    return 400 if isinstance(refusal, review.Malformed) else 409
 
 
 def json_object(data: bytes) -> dict:
@@ -466,16 +579,21 @@ def json_object(data: bytes) -> dict:
 
 
 def error(failure: Exception) -> bytes:
-    """A refusal in its words, with what a Failure holds besides, the names a short form fits when it fits several,
-    and the value a thing holds when a save was made over another."""
-    found: dict[str, object] = {"error": str(failure)}
+    """A refusal in its words, with what it holds besides."""
+    return json.dumps({"error": str(failure)} | told(failure)).encode()
+
+
+def told(failure: Exception) -> dict[str, object]:
+    """What a refusal holds besides its words: what a Failure holds, the names a short form fits when it fits
+    several, and the value a thing holds when a save was made over another."""
+    found: dict[str, object] = {}
     if isinstance(failure, Failure):
         found |= failure.fields
     if isinstance(failure, issues.Ambiguous):
         found["names"] = failure.names
     if isinstance(failure, issues.Stale):
         found["value"] = failure.value
-    return json.dumps(found).encode()
+    return found
 
 
 def named(kind: str, given: str) -> dict:

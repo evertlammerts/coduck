@@ -615,6 +615,38 @@ Issues, Projects and the board of a project list their things in one way, and th
 - **Groups** of rows, as the states on Issues, fold at their heads, until the page is loaded again.
 - **The state of a row** is a button that opens the state menu, the states with what each means; a pick writes the
   new state at once.
+- **Rows can be checked**, on Issues, in the inbox and on a board: a checkbox at the left of each row and on each
+  card, and one at the left of the bar that checks every row the filters show, those of a folded group too, or lets
+  them all go; it shows a dash while only some are checked, and is off while no row shows. A click with Shift on a
+  checkbox gives every row from the one clicked last to this one the state this one takes, and `x` checks or
+  unchecks the row marked. A click on a checkbox opens no issue. A row that the search or a filter hides is no
+  longer checked. While a row is checked, the bar says "2 of 9 selected" in the place of its states, the second
+  number counting every row that shows a checkbox, and offers its actions in the place of its menus: State, Labels
+  and Projects, and in the inbox Add to an issue too. When none is checked, the states and the menus come back as
+  they were. A redraw keeps the rows checked, an open panel, what is typed in its field and the focus.
+- **An action** opens a panel of choices with a field that narrows them. A choice is checked when every row checked
+  has it and shows a dash when some do. A pick of a label or a project that every row has takes it away from all of
+  them; a pick of one that some have, or none, gives it to those that lack it, and the field offers "Add the label"
+  for a new one. A state goes to every row whose state differs, and a pick of the state they all have writes
+  nothing. Labels and Projects stay open after a pick and show what it changed. A choice acts once for each press:
+  the second click of a double click and a held Enter do nothing. A panel closes when no row stays checked, as when
+  the issues checked leave the inbox. On a board, a project names only the issues of its own list, so a child shown
+  under its parent does not count as named by it, and taking the project away leaves the child where it is.
+- **One action is one commit**, of one change for each row, in the order the rows stand on the page. More than 500
+  rows checked are not acted on: the message says so and nothing is written. A state is given over the state the row
+  shows, and a row whose state another writer changed since refuses the whole action, as a label or an issue to take
+  out that is no longer there does: nothing is written, the message names the file and who changed it, the page reads
+  the rows again, and the rows stay checked, as they do when a write fails. An action lasts until the page has drawn
+  its rows again after the write: a pick or a move made before then does nothing, and is not kept for later. On
+  Issues and a board a read after the write that fails ends the action too; on the inbox, where each write waits
+  for the one before it, an action lasts until a read of its rows comes back and is drawn, and the Undo of a
+  change of labels or projects ends as on Issues.
+- **Undo**, in the message after an action, writes one commit that puts back what the action changed, and only
+  what it changed: a state the state it was, an added label or issue taken out again, one taken out back in, at the
+  place it had in an ordered list, and an issue moved back where it stood. The Undo of a message undoes the commit
+  that message is about, whatever was done since. The message with Undo stays while the pointer is on it. When
+  another writer changed one of those things since, a state, or the items or the order of a list, the Undo writes
+  nothing and says which file and who.
 
 A list follows every change of the state repository, by the page or by a command, without a reload: it draws itself
 again in place, and keeps the row at the top of the window, the field or the control that had the focus, the caret
@@ -628,12 +660,13 @@ the same, which the page shows once it reads again.
 
 Every change the page makes to a product, a project or an issue is one commit on `main` of the state repository,
 made at once, one change at a time, on the reviewer's side, and it changes only the field, the title or the text it
-names, as a command does (see [The state repository](#the-state-repository)). A message at the foot of the window
-then names the file and the change, as `issues/448-keep-the-anchor.md: state todo becomes in progress`; a change
-refused shows the reason there, in the command's words. A button or a link acts once for each press, those of
-comments included: while its change is still being written, another click on it, or Enter, does nothing. A comment
-is not written on `main`: it is a commit on the comments ref of its issue or project, and `main` stays as it was
-(see [Comments on issues and projects](#comments-on-issues-and-projects)).
+names, as a command does (see [The state repository](#the-state-repository)); an action on the rows checked, a move on
+a board and Accept all are one commit of all their changes. A message at the foot of the window then names the file
+and the change, as `issues/448-keep-the-anchor.md: state todo becomes in progress`, or how many files one commit
+changed; a change refused shows the reason there, in the command's words. A button or a link acts once for each press,
+those of comments included: while its change is still being written, another click on it, or Enter, does nothing. A
+comment is not written on `main`: it is a commit on the comments ref of its issue or project, and `main` stays as it
+was (see [Comments on issues and projects](#comments-on-issues-and-projects)).
 
 ### Issues
 
@@ -747,6 +780,18 @@ someone changed its state since, it writes nothing and says which state the issu
 label, a project or a parent given from the preview leaves the issue in the inbox. Each write waits for the one
 before it, so that `a` pressed twice accepts two issues in turn, while `a` held down accepts one.
 
+Issues of the list can be checked, as on every list (see [Lists](#lists)); a click on a checkbox leaves the issue
+shown as it is. While one is checked, the head of the list offers State, with Accept and Cancel, Labels, Projects and
+Add to an issue, which makes each checked issue a child of the open issue picked, and the keys of triage act on the
+issues checked: `a` accepts them all in one commit, `c` opens the dialog "Cancel N issues", which cancels them in one
+commit and posts a why on each, and `l`, `p` and `m` open the panels Labels, Projects and Add to an issue. An issue
+that left the inbox while the dialog was open is left out. When the write fails or is refused, the dialog stays open
+with its why; a why that is refused on some issues is said in the message, also when no state was written. The count
+of issues triaged, and what Undo the last and `u` put back as one commit, hold only the issues whose state the triage
+changed. The Undo of a message puts back the triage that message is about, whatever was done since; Undo the last and
+`u` put back the last. An Undo that another writer's change refused writes nothing, says who, and is gone. The buttons
+of the preview still act on the issue shown. Escape, while no menu or dialog is open, lets every checked issue go.
+
 The address keeps the facets, the words, the grouping, the order and the issue shown, as
 `/inbox?label=defect&sort=oldest`.
 
@@ -810,6 +855,21 @@ nothing and says to choose. Only blocked keeps the open issues that an open issu
 every label chosen. Every count is of distinct issues, children included, through the other filters. In order, a
 row that does not match still shows, dimmed, while a row under it does. While the board is filtered a line says so,
 with Clear the filters, which goes back to Open.
+
+Rows and cards can be checked, as on every list (see [Lists](#lists)); Select all leaves out a dimmed row, which shows
+only for a row under it and can still be checked by hand, and takes the rows under a folded parent. In order, a row
+has a grip at its right: dragged by it, the row moves within its own list, the project's `issues` or the `children` of
+its parent, before or after the row it is dropped on, and a drop on a row of another list writes nothing. `Shift+J`
+and `Shift+K` move the row marked past the next or the previous item of its list that the board shows, stepping over
+those the filters hide, and say so when it is the last or the first already. By state, a card dragged anywhere but by
+its controls and dropped on a column, or on a part of Closed, takes that state, over the state it had when the drag
+began, so that a card another writer changed meanwhile is refused and the message says who; dropped on its own column
+it writes nothing. A drop the board did not start, as of a file from another program, writes nothing, also after a
+drag that a redraw cut short, and a click at the end of a drag opens nothing. Accept all, while an issue the board
+shows is proposed, gives every proposed issue that the board shows under its filters `todo`, and its words count
+those. Each of these is one commit, and its message offers Undo, which moves an item back before the item that
+followed it, or gives a card back its state. A move or a drop made while the last one is written, or before the board
+is drawn again, does nothing. Moving an issue to another parent is not offered.
 
 Accept gives a proposed issue `todo`. Add issue finds any issue, of any product, by the words of its title or name,
 and adds it at the end of the board; or it takes the title of a new issue, which a dialog then makes, proposed, of
@@ -968,10 +1028,11 @@ it or the keyboard's focus is on it, and a click keeps them until a second click
 settings menu open the dialog "Keyboard shortcuts": the keys of the page shown first, then those of every page,
 then those of the other pages. In a field, `?` is typed as it is.
 
-A key of a page acts while no field has the keyboard's focus and no menu, panel or dialog is open. On the pages of
-products, projects and issues, a key held down repeats only to move, `j`, `k` and the arrows, and every other key
-acts once for each press; `Enter` on a focused button, link or field is that control's own, so that the row of the
-mark opens only while no control has the focus. On a review and on the review list the keys act as they always did.
+A key of a page acts while no field has the keyboard's focus and no menu, panel or dialog is open; on the pages of
+products, projects and issues the checkbox of a row is no field, and `?` opens the shortcuts from it too. There, a
+key held down repeats only to move, `j`, `k` and the arrows, and every other key acts once for each press; `Enter`
+on a focused button, link, checkbox or field is that control's own, so that the row of the mark opens only while no
+control has the focus. On a review and on the review list the keys act as they always did.
 
 - **Every page**: `?`, the keyboard shortcuts; `Escape` closes what is on top, one at a time: the words of a question
   mark, a menu, the search's list, a dialog, the settings menu, the feed. A menu closed so gives the focus back to
@@ -987,18 +1048,19 @@ mark opens only while no control has the focus. On a review and on the review li
   - `Shift` with `Enter` in the text of a comment being written: run the runnable block the caret is in; elsewhere
     in the text it makes a line break, as it always did. See [Running a block in the
     page](#running-a-block-in-the-page).
-- **Issues**: `j` and `k`, the next and the previous row; `Enter`, open the issue marked; `/`, the search field;
-  `n`, New issue.
-- **The inbox**: `j` and `k`, or the arrows down and up, the next and the previous issue; `a`, accept; `c`, cancel;
-  `l`, add a label; `L`, with Shift, take one of its labels away; `p`, add it to a project; `m`, add it to an issue,
-  as a child; `o`, open the issue; `u`, undo the last triage; `/`, the filter field, which Enter or Escape leaves;
-  `n`, report an issue.
+- **Issues**: `j` and `k`, the next and the previous row; `x`, check or uncheck the row marked; `Enter`, open the
+  issue marked; `/`, the search field; `n`, New issue.
+- **The inbox**: `j` and `k`, or the arrows down and up, the next and the previous issue; `x`, check or uncheck the
+  issue shown; `a`, accept; `c`, cancel; `l`, add a label; `L`, with Shift, take one of its labels away; `p`, add it
+  to a project; `m`, add it to an issue, as a child; `o`, open the issue; `u`, undo the last triage; `/`, the filter
+  field, which Enter or Escape leaves; `n`, report an issue. While issues are checked, `a`, `c`, `l`, `L`, `p` and
+  `m` act on them, and `Escape` lets them go.
 - **Projects**: `j` and `k`, the next and the previous row; `Enter`, open the project marked; `p`, pin it or take
   its pin away; `/`, the search field; `n`, New project.
 - **A project**: `1`, `2` and `3`, the tabs Board, Brief and Reviews; on the board `j` and `k`, the next and the
-  previous row or card; `Enter`, open the issue marked; `s`, its state menu; `a`, accept it when it is proposed; Left
-  and Right, fold and unfold its children, Left on a child going to its parent; `n`, Add issue; `v`, the other
-  layout.
+  previous row or card; `x`, check or uncheck it; `Enter`, open the issue marked; `s`, its state menu; `a`, accept it
+  when it is proposed; Left and Right, fold and unfold its children, Left on a child going to its parent; `Shift+J`
+  and `Shift+K`, In order, move it down or up in its list; `n`, Add issue; `v`, the other layout.
 - An issue, Products, a product and Problems have no keys of their own.
 
 ## The command
@@ -1469,7 +1531,11 @@ projects](#comments-on-issues-and-projects).
   or the text it names: every other byte stays, a field it does not know among them. CoDuck never deletes, renames
   or moves a file there. Its message is one line that names the action, whose first word is one of `make`,
   `create`, `set`, `add`, `remove` and `move`, as `create issue 1-wait-never-returns in project 2-p` or
-  `set state of issue 1-wait-never-returns to todo`, then the trailers `Role`, `agent` for a command and `reviewer`
+  `set state of issue 1-wait-never-returns to todo`. A change of many things that the page makes as one commit (see
+  `POST /api/changes` in [the HTTP API](#the-http-api)) joins the lines of the first ten of its changes that wrote,
+  each with a semicolon and a space before the next, and then `; and N more`, as `set state of issue
+  448-keep-the-anchor to todo; set state of issue 449-a-test to todo`. Then come the trailers `Role`, `agent` for a
+  command and `reviewer`
   for the server, and `Coduck`, the version. Its author and committer are the name of whoever acted, with an empty
   email: for a command the name `-n` gives or else `coduck.cliuser`, for the server `coduck.webuser` or else
   `user.name`, each read in the state repository (see [Names](#names)).
@@ -2376,7 +2442,40 @@ names no web user, 409.
 - `POST /api/KIND/NAME/FIELD` changes a list, the `labels` of any kind, the `issues` of a project and the
   `children`, `blocked-by` and `pull-requests` of an issue, with `{"add": [ITEM, ...]}`, `{"remove": [ITEM, ...]}`
   or `{"move": ITEM}`; `"before": ITEM` places what `add` or `move` gives before an item of `issues` or `children`,
-  and `move` is for those two alone. It answers `{"version", "items"}`, the whole list.
+  and `move` is for those two alone. It may also carry `"over"`, the list it was made over, its items in their
+  order, as the view gave it: when the change would change the list and the list holds another sequence by then,
+  another order of the same items included, it writes nothing and answers 409, as "issue NAME has other labels
+  since they were read", with `value`, the list it holds. It answers `{"version", "was", "items"}`: the list as the
+  change found it, and the whole list after it.
+- `POST /api/changes` with `{"changes": [CHANGE, ...]}`, 1 to 500 of them, makes them in their order, each on what
+  the ones before it made, as one commit on `main`, and answers `{"version", "results"}`, one result for each change
+  in the order of the request. The page sends it for an action on the rows checked, a move or a drop on a board,
+  Accept all and Undo.
+  - A change names its thing by `kind`, `issue`, `project` or `product`, and `name`, in full, and then holds what
+    the route of its field takes: `{"kind", "name", "set": FIELD, "value", "over"}`, `over` optional, sets a value
+    as `PUT /api/KIND/NAME/FIELD` does, and `{"kind", "name", "field": FIELD, "add": [ITEM, ...]}`, the same with
+    `"remove": [ITEM, ...]` or `"move": ITEM`, with `before` and `over` where `POST /api/KIND/NAME/FIELD` takes
+    them, changes a list. All the changes of one request have one action, `set`, `add`, `remove` or `move`.
+  - A result is `{"value", "wrote"}` for a set and `{"was", "items", "wrote"}` for a change of a list. `wrote` says
+    whether that change gave its thing's file other bytes than the changes before it left there, and `was` is the
+    list as those changes left it, which `main` may never have held. `version` is the new commit, or the one `main`
+    already pointed at when the files end as `main` holds them, as when no change wrote.
+  - A change that finds its thing holding what it gives writes nothing, `"wrote": false`, whatever its `over` says:
+    an add of items the list holds already, a set of the value it holds, a move to where the item stands. A set over
+    another value than the thing holds and than the new one, a remove or a move of an item, or a `before`, that the
+    list no longer holds, and a change of a list over another sequence than the list holds, where it would change
+    the list, refuse the request.
+  - One refusal refuses every change, and nothing is written. The checks come in this order: the body, the shape of
+    each change, that they have one action, the name the server writes under, the values, and last each change on
+    `main`. A refusal that one change causes carries `change`, its place counted from 0, `value` beside it where the
+    change was made over another value or list than the thing holds, and the words of the single route after the
+    kind and the name, as "issue 448-keep-the-anchor: issue 448-keep-the-anchor has another state since it was
+    read". A body with another key than `changes`, no changes or more than 500 answers 400 "a change of many things
+    takes changes, a list of 1 to 500 changes", and changes of more than one action 400 "a change of many things is
+    one action".
+  - The commit is written as the web user on the reviewer's side, as every write here, and changes exactly the files
+    whose bytes then differ from `main`; its subject is the subjects of the changes that wrote, joined as [The state
+    repository](#the-state-repository) says.
 
 The routes of comments read and write the comments refs (see [How comments are kept](#how-comments-are-kept)), with
 names in full, as the routes of things take them. Every write is one commit on the thing's comments ref, as

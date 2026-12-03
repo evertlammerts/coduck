@@ -3,13 +3,14 @@
 // box, the labels editor, an issue row, an empty state, the select of a product; menus, finders and pickers, the
 // state menu, dialogs, the toast, the editors of a title and of a text, keeping the reader's place across a redraw,
 // and the dispatcher of data-do controls. A piece returns HTML; a behaviour draws into #ck-layer.
-// Takes esc, plural, fmtDate and cssEsc from state.js, CoDuck from core.js, and rows, set, add, remove, href,
-// pathOf, idOf, nameFor, above, below and newest from things.js. Offers what its export line names.
+// Takes esc, plural, fmtDate and cssEsc from state.js, CoDuck from core.js, and rows, set, add, remove, change,
+// changes, drawn, readAgain, href, pathOf, idOf, nameFor, above, below and newest from things.js. Offers what its
+// export line names.
 import { CoDuck as R } from "./core.js";
 import { esc, plural, fmtDate, cssEsc } from "./state.js";
-import { rows, set, add, remove, href, pathOf, idOf, nameFor, above, below, newest } from "./things.js";
+import { rows, set, add, remove, change, changes, drawn, readAgain, href, pathOf, idOf, nameFor, above, below, newest } from "./things.js";
 
-export { wrote, unwritten, failed, failedLine, failedRead, readWorked, edited, problemsMark, look, productField, closesOwn, controlOf, keepFocus, IC, ISSUE_STATES, OPEN_STATES, PROJECT_STATES, MEANS, isOpen, words, matchesWords, ago, time, productWords, nameHint, formError, readFailed, labelsFieldHtml, labelsField, num, nameBox, help, pill, dot, chip, person, issueRow, empty, stub, head, fact, facts, sideHead, problemBox, labelsEditor, renderText, menu, closeMenu, menuOpen, finder, pick, stateMenu, dialog, closeDialog, dialogOpen, toast, editTitle, editText, keepPlace, copy, on, listen, escape };
+export { commit, MOST, pending, inTurn, wrote, unwritten, failed, failedLine, failedRead, readWorked, edited, problemsMark, look, productField, closesOwn, controlOf, keepFocus, IC, ISSUE_STATES, OPEN_STATES, PROJECT_STATES, MEANS, isOpen, words, matchesWords, ago, time, productWords, nameHint, formError, readFailed, labelsFieldHtml, labelsField, num, nameBox, help, pill, dot, chip, person, issueRow, empty, stub, head, fact, facts, sideHead, problemBox, labelsEditor, renderText, menu, closeMenu, menuOpen, finder, pick, stateMenu, dialog, closeDialog, dialogOpen, toast, editTitle, editText, keepPlace, copy, on, listen, escape };
 
 function svg(body, size) {
   const s = size || 14;
@@ -560,12 +561,25 @@ function closeDialog() {
 const dialogOpen = () => !!document.getElementById("ck-dialog");
 
 // What a write committed, or why it was refused. o.fail marks a refusal; o.undo, a function, puts an Undo button
-// on it.
+// on it. A toast that offers Undo stays while the pointer is on it, and goes a moment after the pointer leaves.
 let toastTimer = 0;
+let toastWired = false;
+function hideToast() {
+  const t = document.getElementById("ck-toast");
+  if (t && !t.matches(":hover")) t.classList.remove("show");
+}
 function toast(html, o) {
   const opts = o || {};
   const t = document.getElementById("ck-toast");
   if (!t) return;
+  if (!toastWired) {
+    toastWired = true;
+    t.addEventListener("mouseleave", () => {
+      if (!t.classList.contains("show")) return;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(hideToast, 2000);
+    });
+  }
   t.innerHTML = `<span class="ck-toast-t">${html}</span>${opts.undo ? '<button type="button" class="tbtn" data-cd="toast-undo">Undo</button>' : ""}`;
   t.classList.toggle("ck-fail", !!opts.fail);
   t.classList.toggle("act", !!opts.undo);
@@ -581,7 +595,7 @@ function toast(html, o) {
   }
   t.classList.add("show");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove("show"), opts.undo ? 8000 : 4200);
+  toastTimer = setTimeout(hideToast, opts.undo ? 8000 : 4200);
 }
 
 // The editors that are open, each with what it stands in for, so that keepPlace opens one again after a redraw
@@ -1125,6 +1139,122 @@ const failed = (err) => {
   toast(esc(err.message), { fail: true });
   return false;
 };
+
+// ==== an action on many things as one commit, and its Undo
+
+// The most changes one commit takes, as the route of a change of many things allows.
+const MOST = 500;
+// The lists whose order a file keeps, where the Undo of a removal puts an item back before the one that followed it.
+const ORDERED = { project: "issues", issue: "children" };
+
+// One action on many things at a time, from its pick until the page has drawn what it wrote, or the read after it
+// failed: a pick, a move or a drop meanwhile does nothing, and is not kept for later.
+let turn = null;
+const pending = () => turn !== null;
+function inTurn(write) {
+  if (!write || typeof write.then !== "function") return write;
+  turn = write;
+  const free = () => {
+    if (turn === write) turn = null;
+  };
+  write.then(free, free);
+  return write;
+}
+
+// The item that followed this one in the list as the change found it, of those the list holds after it.
+function follower(was, item, now) {
+  for (const x of was.slice(was.indexOf(item) + 1)) if (x !== item && now.includes(x)) return x;
+  return null;
+}
+
+// The changes that undo those of the commit that wrote, in the reverse order, from what the server answered alone:
+// a set goes back to the value it was made over, over the value it wrote; an add becomes a remove; a remove becomes
+// an add, in an ordered list before the item that followed it in was; a move becomes a move back before the item
+// that followed it in was, or to the end. Each change of a list is made over the list the change left, items, so
+// that another writer's change of it since refuses the Undo. A set without over, which no action of the page sends,
+// has no value to go back to and is not undone. The page sends one item to a change.
+function inverse(list, answer) {
+  const back = [];
+  list.forEach((c, i) => {
+    const r = answer.results[i] || {};
+    if (!r.wrote) return;
+    if ("set" in c) {
+      if ("over" in c) back.push(change.set(c.kind, c.name, c.set, c.over, c.value));
+      return;
+    }
+    const was = r.was || [];
+    const now = r.items || [];
+    if ("add" in c) back.push(change.remove(c.kind, c.name, c.field, c.add, now));
+    else if ("remove" in c) back.push(change.add(c.kind, c.name, c.field, c.remove, ORDERED[c.kind] === c.field ? follower(was, c.remove[0], now) : null, now));
+    else back.push(change.move(c.kind, c.name, c.field, c.move, follower(was, c.move, now), now));
+  });
+  return back.reverse();
+}
+
+// Who changed a thing last, as its row says, or null when it cannot be read.
+async function whoChanged(kind, name) {
+  try {
+    const r = (await rows(kind)).find((x) => x.name === name);
+    return r && r.changed ? r.changed.by : null;
+  } catch {
+    return null;
+  }
+}
+
+// What a commit refused by one of its changes, because of what its thing holds, says: the file of that change, who
+// changed it since the page showed it, and that nothing is written; the page reads every row again, as a refusal over
+// another value already makes it do. Any other refusal or failure says the server's words. Answers whether the
+// thing refused it.
+async function refusedBy(list, err, undoing) {
+  const at = err.body && typeof err.body.change === "number" ? list[err.body.change] : null;
+  if (!at || (err.status !== 409 && err.status !== 404)) return failed(err);
+  if (!("value" in err.body)) readAgain();
+  const path = `<code>${esc(pathOf(at.kind, at.name))}</code>`;
+  const what = undoing ? "so the Undo writes nothing" : "so nothing is written";
+  if (err.status === 404) {
+    toast(`${path} is gone, ${what}: ${esc(err.message)}`, { fail: true });
+    return true;
+  }
+  const by = await whoChanged(at.kind, at.name);
+  const now = "value" in err.body && at.set === "state" ? `, and its state is ${esc(err.body.value)} now` : "";
+  toast(`${path} was changed by ${esc(by || "someone else")} after ${undoing ? "the commit it undoes" : "the page showed it"}${now}, ${what}.`, { fail: true });
+  return true;
+}
+
+// The changes, in their order, as one commit, and the toast of what it did, which offers Undo; it ends once the page
+// has drawn what it wrote, or the read after it failed. o: what(done, files), the words of what it did, done being the
+// changes that wrote and files how many files they changed; nothing(), the words when no change wrote; landed(back,
+// done), what to wait for in place of every watcher, as the inbox waits for its rows; undo, false for none or a
+// function(back) that undoes in place of the commit of the changes back; undoing, true for the commit of an Undo.
+// More than MOST changes are not sent. Answers {answer, back} once written, {refused} when what a thing holds
+// refused a change, or null when nothing was sent or the write failed otherwise; it never rejects.
+async function commit(list, o) {
+  if (!list.length) return null;
+  if (list.length > MOST) {
+    toast(`That is ${list.length} changes, and one commit takes at most ${MOST}. Nothing is written.`, { fail: true });
+    return null;
+  }
+  let answer;
+  try {
+    answer = await changes(list);
+  } catch (err) {
+    const refused = await refusedBy(list, err, o.undoing);
+    await drawn();
+    return refused ? { refused: err } : null;
+  }
+  const back = inverse(list, answer);
+  const done = list.filter((_, i) => answer.results[i] && answer.results[i].wrote);
+  await (o.landed ? o.landed(back, done) : drawn());
+  const files = [...new Set(done.map((c) => pathOf(c.kind, c.name)))];
+  if (!files.length) {
+    toast(o.nothing ? o.nothing() : "Nothing is written: the files hold all of it already.");
+    return { answer, back };
+  }
+  const again = () => inTurn(commit(back, { what: (d, n) => (n === 1 ? "back as it was" : "back as they were"), undo: false, undoing: true }));
+  const undo = o.undo === false || !back.length ? null : typeof o.undo === "function" ? () => o.undo(back) : again;
+  toast(`${files.length === 1 ? `<code>${esc(files[0])}</code>:` : `${files.length} files in one commit:`} ${o.what(done, files.length)}`, { undo });
+  return { answer, back };
+}
 
 // The product of a thing a dialog makes, as a select of the products that can be read. o: chosen (a name), none
 // (the words of a first choice of no product, which the form then refuses), cls (of the field).

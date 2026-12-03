@@ -176,11 +176,12 @@ def test_items_already_there_stay_in_place_and_a_list_that_does_not_change_is_no
     removed = issues.remove_items(AGENT, "issue", "1-x", "labels", ["crash", "defect", "crash"])
 
     labels, children = ["defect", "crash"], ["2-b", "3-c"]
-    assert nothing == [{"version": before, "items": items} for items in (labels, labels, children, children, children, children)]
+    # A list read with an item twice is the list of its items once each, before a change as after it.
+    assert nothing == [{"version": before, "was": items, "items": items} for items in (labels, labels, children, children, children, children)]
     assert unchanged == before
-    assert added == {"version": sf.log(path)[1].sha, "items": ["2-b", "4-d", "3-c"]}
+    assert added == {"version": sf.log(path)[1].sha, "was": children, "items": ["2-b", "4-d", "3-c"]}
     assert after_adding == f"{F}\nproduct: 1-coduck\nstate: inbox\nlabels: [defect,  crash, defect]\nchildren:\n  - 2-b\n  - 4-d\n  - 3-c\n{F}\n# X\n"
-    assert removed == {"version": sf.main(path), "items": []}
+    assert removed == {"version": sf.main(path), "was": labels, "items": []}
     assert sf.file_at(path, "issues/1-x.md") == f"{F}\nproduct: 1-coduck\nstate: inbox\nchildren:\n  - 2-b\n  - 4-d\n  - 3-c\n{F}\n# X\n"
     assert sf.subjects(path)[:2] == ["remove crash, defect from labels of issue 1-x", "add 4-d to children of issue 1-x"]
 

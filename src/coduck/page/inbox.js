@@ -1,19 +1,20 @@
 // The view Inbox, at /inbox: the issues in the state inbox, of every product, worked through in a list beside the
-// issue chosen, with facets that narrow the list and a key for each step of triage.
+// issue chosen, with facets that narrow the list and a key for each step of triage. Issues can be checked, and then
+// the head of the list offers the actions on them, and the keys of triage act on them, each as one commit.
 // Takes esc and plural from state.js, the requests from things.js, the pieces and behaviours from ui.js, the
-// search, the address and the counts of the list pattern from listbar.js and the comments of the issue shown from
-// comments.js. Offers mount, refresh, keys, key.
+// search, the address, the counts of the list pattern and the actions on the rows checked from listbar.js and the
+// comments of the issue shown from comments.js. Offers mount, refresh, keys, key.
 import { esc, plural } from "./state.js";
-import { rows, view, viewAt, set, add, remove, create, comment, readAgain, href, newest } from "./things.js";
-import { IC, chip, person, num, nameBox, help, fact, time, problemBox, labelsEditor, renderText, empty, matchesWords, pick, finder, closesOwn, keepFocus, keepPlace, dialog, toast, wrote, unwritten, failed, productField, failedRead, readWorked, nameHint, formError, labelsFieldHtml, labelsField, on } from "./ui.js";
-import { listSearch, readParams, writeParams, passes, counts, NO_PRODUCT, productKey } from "./listbar.js";
+import { rows, view, viewAt, set, add, remove, create, comment, change, readAgain, href, newest } from "./things.js";
+import { IC, chip, person, num, nameBox, help, fact, time, problemBox, labelsEditor, renderText, empty, matchesWords, pick, finder, closesOwn, keepFocus, keepPlace, dialog, toast, wrote, unwritten, failed, commit, pending, inTurn, productField, failedRead, readWorked, nameHint, formError, labelsFieldHtml, labelsField, on } from "./ui.js";
+import { listSearch, listBar, readParams, writeParams, passes, counts, NO_PRODUCT, productKey, rowCheck, selectAll, checked, toggleCheck, clearChecks, openAction, stateAction, labelAction, projectAction, parentAction } from "./listbar.js";
 import { commentsFor, wireComments, threadMarks, readMarks } from "./comments.js";
 
 export { mount, refresh, keys, key };
 
 const keys = {
   title: "Inbox",
-  rows: [["j k", "move"], ["a", "accept"], ["c", "cancel"], ["l", "labels"], ["L", "labels, to remove one"], ["p", "add to a project"], ["m", "add to an issue"], ["o", "open the issue"], ["u", "undo"], ["/", "filter"], ["n", "report an issue"]],
+  rows: [["j k", "move"], ["x", "select the row"], ["a", "accept"], ["c", "cancel"], ["l", "labels"], ["L", "labels, to remove one"], ["p", "add to a project"], ["m", "add to an issue"], ["o", "open the issue"], ["u", "undo"], ["/", "filter"], ["n", "report an issue"]],
 };
 const DEFAULTS = { product: "", label: [], by: "", inproject: "", q: "", sort: "newest", group: "on", issue: "" };
 const WHYS = ["A duplicate", "Not a defect", "Cannot reproduce", "Not for this product"];
@@ -139,7 +140,7 @@ function take([issues, prods, projs, said]) {
 function skeleton() {
   return `<div class="ck-wrap inbox-wrap">
     <div class="ck-head inbox-head"><h1 data-cd="page-title">Inbox</h1>${help("Accept gives an issue <b>todo</b>, cancel gives it <b>cancelled</b>; either way it leaves the inbox. An issue can be in a project and still be in the inbox.", "About inbox")}<span class="muted" data-cd="page-count" data-f="count"></span><span class="grow"></span><span class="inbox-done" data-cd="triaged" data-f="done"></span><button type="button" class="btn primary sm" data-cd="report" data-do="inbox-report" title="Report an issue: it lands in the inbox">${IC.plus}Report an issue<kbd>n</kbd></button></div>
-    <div class="inbox-bar">${listSearch("inbox", f.q, "Filter by title or name", { cls: "inbox-q", label: "Filter by words in the title or the name", onSearch: (q) => change({ q: q.trim() }) })}<div class="inbox-active" data-cd="active-filters" data-f="active"></div></div>
+    <div class="inbox-bar">${listSearch("inbox", f.q, "Filter by title or name", { cls: "inbox-q", label: "Filter by words in the title or the name", onSearch: (q) => narrow({ q: q.trim() }) })}<div class="inbox-active" data-cd="active-filters" data-f="active"></div></div>
     <div class="inbox-empty" data-f="empty" hidden></div>
     <div class="inbox-layout" data-f="layout">
       <aside class="inbox-facets" data-f="facets" aria-label="Narrow the inbox"></aside>
@@ -193,20 +194,23 @@ function draw() {
   if (!order.includes(f.issue)) f.issue = neighbour(f.issue) || order[0] || "";
   before = order.slice();
   const p = productRow(f.product);
+  const triaged = undos.reduce((n, u) => n + (u.names ? u.names.length : 1), 0);
   keepFocus(root, () => {
     el.count.textContent = `${scope.length ? `${plural(scope.length, "issue")} that nobody has triaged yet` : "nothing waits for triage"}${p ? `, in ${p.title}` : f.product === NO_PRODUCT ? ", under no product" : ", across all products"}`;
-    el.done.innerHTML = undos.length ? `${plural(undos.length, "issue")} triaged since you opened the inbox <button type="button" class="link" data-cd="undo" data-do="inbox-undo" title="Put the last one you accepted or cancelled back in the inbox">Undo the last<kbd>u</kbd></button>` : "";
+    el.done.innerHTML = triaged ? `${plural(triaged, "issue")} triaged since you opened the inbox <button type="button" class="link" data-cd="undo" data-do="inbox-undo" title="Put the last you accepted or cancelled back in the inbox">Undo the last<kbd>u</kbd></button>` : "";
     el.active.innerHTML = activeHtml(p);
     el.layout.hidden = !scope.length;
     el.empty.hidden = !!scope.length;
     if (scope.length) {
       el.empty.innerHTML = "";
       kept(el.facets, () => (el.facets.innerHTML = facetsHtml()));
-      el.lhead.innerHTML = lheadHtml(list, scope);
+      el.lhead.innerHTML = lheadHtml(list, scope, groups);
+      el.lhead.classList.toggle("selecting", checked("inbox").length > 0);
       kept(el.rows, () => (el.rows.innerHTML = rowsHtml(groups, list)));
       drawPreview();
       if (follow) scrollToChosen();
     } else {
+      selectAll("inbox", { rows: [], all: [], actions, onSelect: () => draw() });
       el.empty.innerHTML = emptyHtml(p);
       for (const pane of [el.facets, el.lhead, el.rows, el.detail]) pane.innerHTML = "";
       el.detail.dataset.name = "";
@@ -284,17 +288,43 @@ function facetsHtml() {
   ].join("");
 }
 
-function lheadHtml(list, scope) {
+// The head of the list: Select all, the count, the grouping and the sort; while an issue is checked, the bar of the
+// actions on the issues checked in their place. The boxes take every issue the facets let through, those of a
+// folded group too, in the order of the list.
+function lheadHtml(list, scope, groups) {
+  const names = groups.flatMap((g) => g.items.map((r) => r.name));
+  const sel = { rows: names, all: names, actions, onSelect: () => draw() };
+  const box = selectAll("inbox", sel);
+  if (checked("inbox").length) return listBar({ id: "inbox", select: sel });
   const seg = (hook, act, v, on, words, title) => `<button type="button" class="${on ? "on" : ""}" data-cd="${hook}" data-do="${act}" data-value="${v}" aria-pressed="${on}" title="${esc(title)}">${words}</button>`;
   const group = f.product ? "" : `<span class="seg" role="group" aria-label="Group">${seg("group-by", "inbox-group", "on", grouped(), "By product", "Group the list by product")}${seg("group-by", "inbox-group", "off", !grouped(), "One list", "One list, with the product on each row")}</span>`;
   const old = f.sort === "oldest";
   const sort = `<span class="seg" role="group" aria-label="Sort">${seg("sort-by", "inbox-sort", "newest", !old, "Newest", "Newest reported first")}${seg("sort-by", "inbox-sort", "oldest", old, "Oldest", "Oldest reported first")}</span>`;
   const inside = list.filter(inProject).length;
-  return `<span class="inbox-lcount" data-cd="list-count" data-n="${list.length}"><b>${list.length}</b> ${list.length === 1 ? "issue" : "issues"}${list.length !== scope.length ? ` of ${scope.length}` : ""}${inside && !f.inproject ? `<span class="muted-sm">, ${inside} in a project</span>` : ""}</span><span class="grow"></span>${group}${sort}`;
+  return `${box}<span class="inbox-lcount" data-cd="list-count" data-n="${list.length}"><b>${list.length}</b> ${list.length === 1 ? "issue" : "issues"}${list.length !== scope.length ? ` of ${scope.length}` : ""}${inside && !f.inproject ? `<span class="muted-sm">, ${inside} in a project</span>` : ""}</span><span class="grow"></span>${group}${sort}`;
+}
+
+const checkedRows = () => checked("inbox").map((name) => inbox.get(name)).filter(Boolean);
+
+// The actions on the issues checked: Accept and Cancel, their labels, the projects that name them, and a parent.
+function actions(names) {
+  const list = names.map((name) => inbox.get(name)).filter(Boolean);
+  const offers = [...new Set(list.flatMap(offeredOf))];
+  const known = [...new Set([...every.values()].flatMap((r) => r.labels || []))];
+  // A pick runs in the inbox's turn of writes, so it writes at once and waits for nothing of the queue itself.
+  const turn = { run: (begin) => one(begin), landed: () => landed() };
+  const choice = (value, label, words) => ({ value, label, html: `${esc(label)}<span class="muted-sm ck-mi-note">${esc(words)}</span>` });
+  const state = stateAction(list, {
+    ...turn,
+    choices: [choice("todo", "Accept", "todo: accepted, and work has not started"), choice("cancelled", "Cancel", "cancelled, with a word why if you like")],
+    pick: (s) => (s === "todo" ? triageMany(list, "todo") : cancelIssue(list)),
+  });
+  return [state, labelAction(list, { ...turn, offered: offers, known }), projectAction(list, { ...turn, projects: [...projects.values()] }), parentAction(list, { ...turn, issues: [...every.values()] })];
 }
 
 function rowsHtml(groups, list) {
   if (!list.length) return `<div class="inbox-none">${empty("No issue in the inbox matches these filters.")}<button type="button" class="btn sm" data-cd="clear-filters" data-do="inbox-clear">Clear all filters</button></div>`;
+  const mine = new Set(checked("inbox"));
   return groups
     .map((g) => {
       if (g.key === null) return g.items.map(rowHtml).join("");
@@ -302,7 +332,8 @@ function rowsHtml(groups, list) {
       const p = productRow(g.key);
       const title = p ? p.title : "Under no product";
       const none = g.key === NO_PRODUCT;
-      const head = `<div class="inbox-group${none ? " bad" : ""}" data-cd="group-head" data-do="inbox-fold" data-group="${esc(groupHook(g.key))}" title="${shut ? "Unfold" : "Fold"} the issues of ${esc(title)}"><button type="button" class="inbox-gfold" data-cd="group-fold" aria-expanded="${!shut}" aria-label="${shut ? "Unfold" : "Fold"} them">${shut ? IC.right : IC.down}</button>${none ? IC.alert : IC.product}<span>${esc(title)}</span><span class="inbox-gn">${g.items.length}</span></div>`;
+      const ticked = g.items.filter((r) => mine.has(r.name)).length;
+      const head = `<div class="inbox-group${none ? " bad" : ""}" data-cd="group-head" data-do="inbox-fold" data-group="${esc(groupHook(g.key))}" title="${shut ? "Unfold" : "Fold"} the issues of ${esc(title)}"><button type="button" class="inbox-gfold" data-cd="group-fold" aria-expanded="${!shut}" aria-label="${shut ? "Unfold" : "Fold"} them">${shut ? IC.right : IC.down}</button>${none ? IC.alert : IC.product}<span>${esc(title)}</span><span class="inbox-gn">${g.items.length}</span>${ticked ? `<span class="muted-sm">${ticked} checked</span>` : ""}</div>`;
       return `<div class="inbox-g" data-cd="list-group" data-group="${esc(groupHook(g.key))}" data-n="${g.items.length}">${head}${shut ? "" : g.items.map(rowHtml).join("")}</div>`;
     })
     .join("");
@@ -318,7 +349,7 @@ function rowHtml(r) {
   if (r.labels.length) meta.push(`<span class="ck-labels">${chip.labels(r.labels, { max: 3, offered: offeredOf(r) })}</span>`);
   meta.push(threadMarks(talks[r.name]));
   const at = createdAt(r);
-  return `<div class="inbox-row" data-cd="inbox-row" data-do="inbox-pick" data-name="${esc(r.name)}" data-keep="inbox:${esc(r.name)}"${r.name === f.issue ? ' aria-current="true"' : ""}><div class="inbox-l1"><span class="inbox-t" title="${esc(r.title)}">${esc(r.title)}</span>${num(r.name)}<span class="inbox-when">${at ? time(at) : ""}</span></div><div class="inbox-m">${meta.join("")}</div></div>`;
+  return `<div class="inbox-row" data-cd="inbox-row" data-do="inbox-pick" data-name="${esc(r.name)}" data-keep="inbox:${esc(r.name)}"${r.name === f.issue ? ' aria-current="true"' : ""}>${rowCheck("inbox", r.name, "Check it, to act on many at once; Shift checks a run (x)")}<div class="inbox-rb"><div class="inbox-l1"><span class="inbox-t" title="${esc(r.title)}">${esc(r.title)}</span>${num(r.name)}<span class="inbox-when">${at ? time(at) : ""}</span></div><div class="inbox-m">${meta.join("")}</div></div></div>`;
 }
 
 // ==== the issue shown
@@ -442,7 +473,9 @@ function wantViews() {
 
 function previewHtml(r, v) {
   if (!r) return `<div class="inbox-dnone"><p class="lsec-empty ck-empty">${order.length ? "Choose an issue on the left." : "No issue to show."}</p></div>`;
-  const k = (key) => `<kbd>${key}</kbd>`;
+  // While issues are checked the keys act on them, and the buttons on this issue alone.
+  const many = checked("inbox").length > 0;
+  const k = (key) => (many ? "" : `<kbd>${key}</kbd>`);
   const parts = [...r.partOf.projects.map((n) => chip.project(projectRef(n))), ...r.partOf.issues.map((n) => chip.issue(issueRef(n), { max: 48 }))];
   const partOf = parts.length ? `${parts.join("")}${help("Read from the files that name it; its own file does not say.", "About Part of")}` : '<span class="muted-sm">No project includes it, and no issue names it as a child.</span>';
   const blocking = v ? v.blockedBy.filter((b) => b.open) : [];
@@ -457,6 +490,7 @@ function previewHtml(r, v) {
       <button type="button" class="btn sm" data-cd="preview-label" data-do="inbox-label" title="Add a label: the labels its product offers come first, and any text is a label">${IC.plus}Add label${k("l")}</button>
       <button type="button" class="btn sm" data-cd="preview-project" data-do="inbox-project" title="Add it to an open project: the project's file changes, this issue's does not">${IC.plus}Add to a project${k("p")}</button>
       <button type="button" class="btn sm" data-cd="preview-child" data-do="inbox-child" title="Make it a child of another issue: that issue's file changes, this one's does not">${IC.plus}Add to an issue${k("m")}</button>
+      ${many ? '<span class="inbox-bnote">These buttons act on this issue; the keys act on the issues checked.</span>' : ""}
     </div>
     <div class="inbox-dbody">
       ${v ? problemBox(v) : ""}
@@ -505,7 +539,7 @@ function move(by) {
   if (next && next !== f.issue) select(next, true);
 }
 
-function change(to, scroll) {
+function narrow(to, scroll) {
   Object.assign(f, to);
   follow = !!scroll;
   draw();
@@ -537,7 +571,7 @@ function settle(mine) {
 
 // The toast of a write comes once the page shows what it committed, so that what it offers, as its Undo, acts on
 // what the reader sees.
-const commit = (write, kind, name, what) =>
+const commitOne = (write, kind, name, what) =>
   one(async () => {
     await write();
     await landed();
@@ -552,7 +586,7 @@ function accept(x, e) {
   const clicked = e ? el.detail.dataset.name : null;
   return one(() => triage(clicked && clicked !== f.issue ? null : chosen(), "todo")).catch(failed);
 }
-const undo = () => one(undoLast).catch(failed);
+const undo = () => one(() => undoTriage(undos[undos.length - 1])).catch(failed);
 
 // Answers true when it wrote, null when the issue had left the inbox, and throws what refused the write. A why
 // becomes a thread on the whole issue, after the state is written: a refusal of it leaves the state as written.
@@ -583,16 +617,97 @@ async function triage(r, to, why) {
   }
   await back;
   const missed = lost ? `; the comment why is not written: ${esc(lost.message)}` : "";
-  wrote("issue", r.name, `state inbox becomes ${esc(to)}, so it leaves the inbox${said}${missed}.`, { undo, fail: !!lost });
+  wrote("issue", r.name, `state inbox becomes ${esc(to)}, so it leaves the inbox${said}${missed}.`, { undo: () => undoOf(done), fail: !!lost });
   return true;
 }
 
-async function undoLast() {
-  const u = undos[undos.length - 1];
-  if (!u) {
-    toast("Nothing to undo: you accepted or cancelled nothing in this visit to the inbox.");
+// The issues checked given todo or cancelled as one commit, over inbox, those no longer in the inbox left out; a why
+// becomes a thread on each of them, after the states are written, also on one whose state another writer set
+// already. Only the issues whose change wrote count as triaged and go back with the Undo. Answers true when the
+// commit was made, false when it was refused or failed, so that a dialog stays open with its why, and null when no
+// issue of the list is in the inbox still.
+async function triageMany(list, to, why) {
+  const now = list.filter((r) => inbox.has(r.name));
+  if (!now.length) return null;
+  const entry = { names: [], state: to, back: null, why: false };
+  let said = "";
+  const got = await commit(
+    now.map((r) => change.set("issue", r.name, "state", to, "inbox")),
+    {
+      what: (done) => `state inbox becomes ${esc(to)}${done.length > 1 ? ` on ${plural(done.length, "issue")}, so they leave` : ", so it leaves"} the inbox${said}.`,
+      nothing: () => `Nothing is written: ${now.length > 1 ? "the issues have" : "the issue has"} the state ${esc(to)} already${said}.`,
+      // The triage has landed once the states are set, whatever comes of the why after it.
+      landed: async (back, done) => {
+        const drawn = landed();
+        named = true;
+        entry.back = back;
+        entry.names = done.map((c) => c.name);
+        if (back.length) undos.push(entry);
+        if (why) {
+          const lost = await whyOn(now.map((r) => r.name), why);
+          entry.why = lost.length < now.length;
+          said = lost.length ? `; the comment why is not written on ${plural(lost.length, "issue")}: ${esc(lost[0].message)}` : ", and the comment why goes to their comments refs";
+        }
+        await drawn;
+      },
+      undo: () => undoOf(entry),
+    },
+  );
+  return got ? !!got.answer : false;
+}
+
+// A why as a thread on each issue; one refused stays as the text of a comment on that issue, to be posted from its
+// page. Answers what refused them.
+async function whyOn(names, why) {
+  const lost = [];
+  for (const name of names) {
+    try {
+      await comment("issue", name, { kind: "thread", body: why });
+    } catch (err) {
+      lost.push(err);
+      commentsFor("issue", name).hold(why);
+    }
+  }
+  return lost;
+}
+
+// What Undo the last and u undo is the last triage; the Undo of a toast is that of the triage the toast is about,
+// whatever came after it.
+const drop = (u) => {
+  const at = undos.indexOf(u);
+  if (at >= 0) undos.splice(at, 1);
+};
+const undoOf = (u) => one(() => undoTriage(u)).catch(failed);
+
+// The Undo of a triage of many: one commit over the states it wrote, refused as a whole when another writer changed
+// one of them since, which leaves the triage done and its Undo gone; a failure, or a refusal of another kind, keeps it.
+async function undoMany(u) {
+  const got = await commit(u.back, {
+    what: (done) => `state ${esc(u.state)} becomes inbox${done.length > 1 ? ` on ${plural(done.length, "issue")}, so they are` : ", so it is"} back in the inbox.${u.why ? " The comments why stay; resolve them if they no longer hold." : ""}`,
+    undo: false,
+    undoing: true,
+    landed: () => {
+      const drawn = landed();
+      drop(u);
+      f.issue = u.names[0];
+      named = true;
+      follow = true;
+      return drawn;
+    },
+  });
+  if (got && got.refused) {
+    drop(u);
+    draw();
+  }
+  return !!(got && got.answer);
+}
+
+async function undoTriage(u) {
+  if (!u || !undos.includes(u)) {
+    toast(u ? "That triage is undone already." : "Nothing to undo: you accepted or cancelled nothing in this visit to the inbox.");
     return false;
   }
+  if (u.back) return undoMany(u);
   // The undo is made over the state the triage wrote, and the server, which compares in the same write, refuses it
   // when the issue has another by then.
   let back;
@@ -601,7 +716,7 @@ async function undoLast() {
     back = landed();
   } catch (err) {
     if (err.status !== 409 || !err.body || typeof err.body.value !== "string") throw err;
-    undos.pop();
+    drop(u);
     draw();
     let by = "someone else";
     try {
@@ -613,7 +728,7 @@ async function undoLast() {
     unwritten("issue", u.name, `has the state ${esc(err.body.value)} now: ${esc(by)} changed it after the triage, so nothing is written.`);
     return false;
   }
-  undos.pop();
+  drop(u);
   f.issue = u.name;
   named = true;
   follow = true;
@@ -622,16 +737,19 @@ async function undoLast() {
   return true;
 }
 
-function cancelIssue() {
+// The cancel dialog of the issue shown, or of the issues checked, list, which are cancelled as one commit.
+function cancelIssue(list) {
   const r = chosen();
-  if (!r) return;
+  if (!list && !r) return;
+  const many = !!list && list.length > 1;
+  const titles = list ? list.map((x) => `<li>${esc(x.title)} ${num(x.name)}</li>`).join("") : "";
   dialog({
     id: "cancel",
-    title: "Cancel this issue",
-    ok: "Cancel the issue",
-    cancel: "Keep it",
-    hint: "The state becomes cancelled: not done, and not to be done. No file is deleted.",
-    body: `<p class="inbox-dlg-t">${esc(r.title)} ${num(r.name)}</p><label class="ck-field"><span>Why <span class="muted">optional</span></span><input class="ck-input" data-cd="field" data-field="why" placeholder="A word why, as a duplicate of 12" autocomplete="off"></label><div class="inbox-whys">${WHYS.map((w) => `<button type="button" class="btn xs" data-cd="cancel-why" data-why="${esc(w)}">${esc(w)}</button>`).join("")}</div><p class="ck-hint">A why becomes a comment on the issue, in its comments ref and not in its file. Enter cancels it.</p>`,
+    title: many ? `Cancel ${list.length} issues` : "Cancel this issue",
+    ok: many ? `Cancel ${list.length} issues` : "Cancel the issue",
+    cancel: many ? "Keep them" : "Keep it",
+    hint: `The state becomes cancelled: not done, and not to be done.${many ? " One commit for all of them." : ""} No file is deleted.`,
+    body: `${list ? `<ul class="inbox-dlg-list">${titles}</ul>` : `<p class="inbox-dlg-t">${esc(r.title)} ${num(r.name)}</p>`}<label class="ck-field"><span>Why <span class="muted">optional</span></span><input class="ck-input" data-cd="field" data-field="why" placeholder="A word why, as a duplicate of 12" autocomplete="off"></label><div class="inbox-whys">${WHYS.map((w) => `<button type="button" class="btn xs" data-cd="cancel-why" data-why="${esc(w)}">${esc(w)}</button>`).join("")}</div><p class="ck-hint">${many ? "A why becomes a comment on each of them, in its comments ref and not in its file. Enter cancels them." : "A why becomes a comment on the issue, in its comments ref and not in its file. Enter cancels it."}</p>`,
     onOpen(box) {
       const why = box.querySelector("[data-field=why]");
       box.addEventListener("click", (e) => {
@@ -641,9 +759,13 @@ function cancelIssue() {
         why.focus();
       });
     },
+    // Cancelling the issues checked is an action on them, which takes the one turn; one while another is written
+    // keeps the dialog.
     onOk: (box) => {
       const why = box.querySelector("[data-field=why]").value.trim();
-      return one(() => triage(r, "cancelled", why)).catch(failed);
+      if (!list) return one(() => triage(r, "cancelled", why)).catch(failed);
+      if (pending()) return false;
+      return inTurn(one(() => triageMany(list, "cancelled", why)).catch(failed));
     },
   });
 }
@@ -658,7 +780,7 @@ function addLabel(from) {
     exclude: r.labels,
     offered: offeredOf(r),
     caption: "The labels its product offers come first; any text is a label.",
-    onPick: (l) => commit(() => add("issue", r.name, "labels", [l]), "issue", r.name, `labels gains ${esc(l)}`),
+    onPick: (l) => commitOne(() => add("issue", r.name, "labels", [l]), "issue", r.name, `labels gains ${esc(l)}`),
   });
 }
 
@@ -671,7 +793,7 @@ function removeLabel() {
     caption: "Remove one of its labels",
     placeholder: "Find a label",
     items: r.labels.map((l) => ({ value: l, words: l, html: `${IC.tag}<span class="t">${esc(l)}</span>` })),
-    onPick: (l) => commit(() => remove("issue", r.name, "labels", [l]), "issue", r.name, `labels loses ${esc(l)}`),
+    onPick: (l) => commitOne(() => remove("issue", r.name, "labels", [l]), "issue", r.name, `labels loses ${esc(l)}`),
   });
 }
 
@@ -682,7 +804,7 @@ function toProject() {
   pick.project(anchor("preview-project"), {
     exclude: [...closed, ...r.partOf.projects],
     caption: "Open projects, of any product. The project names the issue; its own file does not change.",
-    onPick: (p) => commit(() => add("project", p, "issues", [r.name]), "project", p, `issues gains ${esc(r.name)}; the issue's own file does not change`),
+    onPick: (p) => commitOne(() => add("project", p, "issues", [r.name]), "project", p, `issues gains ${esc(r.name)}; the issue's own file does not change`),
   });
 }
 
@@ -694,7 +816,7 @@ function toParent() {
     parentOf: r.name,
     open: true,
     caption: "Open issues, of any product. The one you pick names this issue in its children; this issue's file does not change.",
-    onPick: (p) => commit(() => add("issue", p, "children", [r.name]), "issue", p, `children gains ${esc(r.name)}`),
+    onPick: (p) => commitOne(() => add("issue", p, "children", [r.name]), "issue", p, `children gains ${esc(r.name)}`),
   });
 }
 
@@ -751,20 +873,20 @@ function report() {
 function wire() {
   const click = (fn) => (x, e) => e.type === "click" && fn(x, e);
   const toggle = (list, v) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
-  on("inbox-facet", click(({ dataset: d }) => change(d.facet === "label" ? { label: toggle(f.label, d.value) } : { [d.facet]: f[d.facet] === d.value ? "" : d.value })));
+  on("inbox-facet", click(({ dataset: d }) => narrow(d.facet === "label" ? { label: toggle(f.label, d.value) } : { [d.facet]: f[d.facet] === d.value ? "" : d.value })));
   on(
     "inbox-drop",
     click(({ dataset: d }) => {
-      if (d.facet === "label") return change({ label: d.value == null ? [] : f.label.filter((l) => l !== d.value) });
+      if (d.facet === "label") return narrow({ label: d.value == null ? [] : f.label.filter((l) => l !== d.value) });
       if (d.facet === "q") el.q.value = "";
-      change({ [d.facet]: "" });
+      narrow({ [d.facet]: "" });
     }),
   );
   on(
     "inbox-clear",
     click(() => {
       el.q.value = "";
-      change({ product: "", label: [], by: "", inproject: "", q: "" });
+      narrow({ product: "", label: [], by: "", inproject: "", q: "" });
     }),
   );
   on(
@@ -774,8 +896,8 @@ function wire() {
       draw();
     }),
   );
-  on("inbox-group", click((x) => change({ group: x.dataset.value }, true)));
-  on("inbox-sort", click((x) => change({ sort: x.dataset.value }, true)));
+  on("inbox-group", click((x) => narrow({ group: x.dataset.value }, true)));
+  on("inbox-sort", click((x) => narrow({ sort: x.dataset.value }, true)));
   on(
     "inbox-fold",
     click((x) => {
@@ -799,7 +921,7 @@ function wire() {
   on("label-add", click(() => after(() => addLabel("label-add"))));
   on(
     "label-remove",
-    click(({ dataset: d }) => commit(() => remove(d.kind, d.name, "labels", [d.label]), d.kind, d.name, `labels loses ${esc(d.label)}`)),
+    click(({ dataset: d }) => commitOne(() => remove(d.kind, d.name, "labels", [d.label]), d.kind, d.name, `labels loses ${esc(d.label)}`)),
   );
 }
 
@@ -815,11 +937,34 @@ const ACTS = {
   report: () => after(report),
 };
 const KEYS = { a: "accept", c: "cancel", l: "label", L: "unlabel", p: "project", m: "child", u: "undo", n: "report" };
+// The keys of triage while issues are checked: on them, as one commit, or the panel of the action on them.
+// a takes the one turn, as a pick does, and reads the issues checked when its turn comes, not when it was pressed.
+const MANY = {
+  a: () => (pending() ? null : inTurn(one(() => triageMany(checkedRows(), "todo")).catch(failed))),
+  c: () => (pending() ? null : after(() => cancelIssue(checkedRows()))),
+  l: () => openAction("inbox", "labels"),
+  L: () => openAction("inbox", "labels"),
+  p: () => openAction("inbox", "projects"),
+  m: () => openAction("inbox", "issue"),
+};
 
 function key(e) {
   if (!el || !f) return false;
   const k = e.key;
-  if (KEYS[k]) ACTS[KEYS[k]]();
+  const many = checkedRows();
+  // Escape, once no menu or dialog took it, lets every issue checked go.
+  if (k === "Escape") {
+    if (!many.length) return false;
+    clearChecks("inbox");
+    return true;
+  }
+  if (k === "x") {
+    if (!chosen()) return false;
+    toggleCheck("inbox", f.issue);
+    return true;
+  }
+  if (many.length && MANY[k]) MANY[k](many);
+  else if (KEYS[k]) ACTS[KEYS[k]]();
   else if (k === "/") {
     el.q.focus();
     el.q.select();

@@ -2,9 +2,9 @@
 and words, titles and texts, the fields of each kind and the references between them, the board, what blocks an
 issue and what it is a part of, the problems of what does not fit, the loops, the views the command and the server
 show, the search and the feed of the page and what its poll watches, and every change, each a function of the
-snapshot of main that `state.write` turns into one commit and makes again from the new main when another writer
-moved it first. Every change takes names in full; the command finds them with lookup first. The server reads the
-catalog of main's commit once and keeps it until main moves."""
+snapshot of main that `state.write` turns into one commit, or `state.write_many` into one commit with others, and
+makes again from the new main when another writer moved it first. Every change takes names in full; the command
+finds them with lookup first. The server reads the catalog of main's commit once and keeps it until main moves."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ import threading
 import unicodedata
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
 
 from coduck import git, pins, review, tasks
@@ -37,6 +38,7 @@ REFERENCES = {
     "issue": {"product": "product", "children": "issue", "blocked-by": "issue", "reviews": "review"},
 }
 SET = {"product": ("title", "origin"), "project": ("title", "state", "product"), "issue": ("title", "state", "product")}
+SETS = {kind: (*fields, "text") for kind, fields in SET.items()}
 LISTS = {"product": ("labels",), "project": ("issues", "labels"), "issue": ("labels", "children", "blocked-by", "pull-requests")}
 ORDERED = ("issues", "children")
 # The fields each kind gives a meaning; show lists any other as it is written.
@@ -360,19 +362,46 @@ class Thing:
 
 @dataclass
 class Catalog:
-    """Rule 93: what main holds, read: the commit, the things by kind and name, every problem in the order the
-    command shows them, when and by whom each file was created and changed, the names each kind's folder holds,
-    which a new name passes over, the refusal of a write into a kind whose folder is no folder, and who names whom."""
+    """Rule 93: what main holds, read: the commit, the things by kind and name, when and by whom each file was
+    created and changed, the names each kind's folder holds, which a new name passes over, the refusal of a write
+    into a kind whose folder is no folder, and the problems of what is no thing: a file or a folder in a kind's
+    folder, and a kind's folder that is no folder. Every problem and who names whom are derived from those when they
+    are first asked for, so that the catalog a change reads, which asks for neither, derives neither."""
 
     version: str | None
     things: dict[str, dict[str, Thing]]
-    problems: list[Problem]
     stamps: dict[str, tuple[store.Stamp, store.Stamp]]
     taken: dict[str, set[str]] = field(default_factory=dict)
     unwritable: dict[str, str] = field(default_factory=dict)
-    projects_of: dict[str, list[str]] = field(default_factory=dict)
-    parents_of: dict[str, list[str]] = field(default_factory=dict)
-    blocking: dict[str, list[str]] = field(default_factory=dict)
+    strays: list[Problem] = field(default_factory=list)
+
+    # Two readers of the server's catalog may each derive a part at once; both derive the same, so either one stays.
+    @cached_property
+    def problems(self) -> list[Problem]:
+        """Every problem, in the order the command shows them: by path, then by line, those of no line first."""
+        found = self.strays + [problem for kind in KINDS for thing in self.things[kind].values() for problem in thing.problems]
+        return sorted(found, key=lambda p: (p.path, -1 if p.line is None else p.line))
+
+    @cached_property
+    def projects_of(self) -> dict[str, list[str]]:
+        return named_by(self.things["project"], "issues")
+
+    @cached_property
+    def parents_of(self) -> dict[str, list[str]]:
+        return named_by(self.things["issue"], "children")
+
+    @cached_property
+    def blocking(self) -> dict[str, list[str]]:
+        return named_by(self.things["issue"], "blocked-by")
+
+
+def named_by(things: dict[str, Thing], key: str) -> dict[str, list[str]]:
+    """Each item of the list key of the usable things, with the names of the things that hold it, by name."""
+    found: dict[str, list[str]] = {}
+    for name in sorted(things, key=order):
+        for item in things[name].items(key):
+            found.setdefault(item, []).append(name)
+    return found
 
 
 def file_problems(kind: str, header: tasks.Header) -> list[tuple[int | None, str, str, str | None]]:
@@ -462,55 +491,95 @@ def catalog(snapshot: store.Snapshot, stamps: bool = True) -> Catalog:
     read stops nothing else, with every problem it can have. Only the three folders are read; anything else at the top
     is left alone. With stamps, the history of main says when and by whom each file was created and changed."""
     things: dict[str, dict[str, Thing]] = {kind: {} for kind in KINDS}
-    problems: list[Problem] = []
+    strays: list[Problem] = []
     taken: dict[str, set[str]] = {kind: set() for kind in KINDS}
     unwritable: dict[str, str] = {}
     # A folder one level down, known by what it holds or, empty, by the snapshot's folders.
     inside = {folder for folder in snapshot.folders if folder.count("/") == 1}
     for path in sorted(snapshot.entries):
+        found = thing_of(path)
+        if found is not None:
+            kind, name = found
+            taken[kind].add(name)
+            things[kind][name] = read_thing(kind, name, path, snapshot.entries[path], snapshot.files.get(path, b""))
+            continue
         top, _, rest = path.partition("/")
         kind = KIND_OF.get(top)
         if kind is None:
             continue
         if not rest:
             unwritable[kind] = f"{top} is no folder, so CoDuck writes no {top}"
-            problems.append(Problem(top, None, f"{top} is no folder, so CoDuck reads no {top}", "repository"))
+            strays.append(Problem(top, None, f"{top} is no folder, so CoDuck reads no {top}", "repository"))
             continue
         part, _, deeper = rest.partition("/")
-        name = part.removesuffix(".md")
         if deeper:
             inside.add(f"{top}/{part}")
-        elif not part.endswith(".md") or NAME.fullmatch(name) is None:
-            problems.append(Problem(path, None, NO_RULE, "stray"))
         else:
-            taken[kind].add(name)
-            things[kind][name] = read_thing(kind, name, path, snapshot.entries[path], snapshot.files.get(path, b""))
+            strays.append(Problem(path, None, NO_RULE, "stray"))
     for folder in sorted(inside):
         top, _, part = folder.partition("/")
         kind = KIND_OF.get(top)
         if kind is None:
             continue
-        problems.append(Problem(f"{folder}/", None, f"a folder inside {top}/, which holds files alone; CoDuck reads nothing in it", "stray"))
+        strays.append(Problem(f"{folder}/", None, f"a folder inside {top}/, which holds files alone; CoDuck reads nothing in it", "stray"))
         if part.endswith(".md") and NAME.fullmatch(part.removesuffix(".md")):
             taken[kind].add(part.removesuffix(".md"))
     for kind in KINDS:
         for thing in things[kind].values():
-            if thing.usable:
-                extra = reference_problems(things, thing)
-                thing.problems = sorted(thing.problems + [Problem(thing.path, line, words, group, kind, thing.name, key, ref) for line, words, group, key, ref in extra], key=lambda p: p.line or 0)
-            problems += thing.problems
-    problems.sort(key=lambda p: (p.path, -1 if p.line is None else p.line))
-    found = Catalog(snapshot.commit, things, problems, store.history(snapshot) if stamps else {}, taken, unwritable)
-    for name in sorted(things["project"], key=order):
-        for item in things["project"][name].items("issues"):
-            found.projects_of.setdefault(item, []).append(name)
-    for name in sorted(things["issue"], key=order):
-        issue = things["issue"][name]
-        for item in issue.items("children"):
-            found.parents_of.setdefault(item, []).append(name)
-        for item in issue.items("blocked-by"):
-            found.blocking.setdefault(item, []).append(name)
+            with_references(things, thing)
+    return Catalog(snapshot.commit, things, store.history(snapshot) if stamps else {}, taken, unwritable, strays)
+
+
+def thing_of(path: str) -> tuple[str, str] | None:
+    """Rule 91: the kind and the name of the thing whose file the path is, a file directly in a kind's folder named
+    by a name that follows the rule and .md; None for any other path."""
+    top, _, part = path.partition("/")
+    kind = KIND_OF.get(top)
+    name = part.removesuffix(".md")
+    if kind is None or "/" in part or not part.endswith(".md") or NAME.fullmatch(name) is None:
+        return None
+    return kind, name
+
+
+def with_references(things: dict[str, dict[str, Thing]], thing: Thing) -> None:
+    """Rule 93: the problems of a usable thing completed by those of its references, in the order of their lines."""
+    if thing.usable:
+        extra = reference_problems(things, thing)
+        thing.problems = sorted(thing.problems + [Problem(thing.path, line, words, group, thing.kind, thing.name, key, ref) for line, words, group, key, ref in extra], key=lambda p: p.line or 0)
+
+
+CHANGE_CATALOG = "catalog"
+
+
+def change_catalog(snapshot: store.Snapshot) -> Catalog:
+    """Rule 93: the catalog without stamps that a change reads, derived once for each snapshot and kept with it. Of a
+    snapshot that a change of many things made of an earlier one, it is the earlier one's with the things of the
+    files written read again, so that a change of many things reads each file once and then those it writes."""
+    found = snapshot.derived.get(CHANGE_CATALOG)
+    if not isinstance(found, Catalog):
+        earlier = None if snapshot.earlier is None else snapshot.earlier.get(CHANGE_CATALOG)
+        found = reread(earlier, snapshot) if isinstance(earlier, Catalog) else catalog(snapshot, stamps=False)
+        snapshot.derived[CHANGE_CATALOG] = found
     return found
+
+
+def reread(cat: Catalog, snapshot: store.Snapshot) -> Catalog:
+    """Rule 93: the catalog of a snapshot that holds what cat was read from with other bytes in the files it names as
+    written, which are files that main holds, since a change of many things changes no other and a new thing is a
+    write of its own: the things of those files read again, with their problems, and the rest as cat holds it. What a
+    thing's problems say of another thing is only whether it exists, which such a write does not change, and a file
+    that is no thing's holds nothing a catalog reads."""
+    things = {kind: dict(held) for kind, held in cat.things.items()}
+    again: list[Thing] = []
+    for path in sorted(snapshot.written):
+        found = thing_of(path)
+        if found is not None:
+            kind, name = found
+            things[kind][name] = read_thing(kind, name, path, snapshot.entries[path], snapshot.files[path])
+            again.append(things[kind][name])
+    for thing in again:
+        with_references(things, thing)
+    return Catalog(snapshot.commit, things, {}, cat.taken, cat.unwritable, cat.strays)
 
 
 class Ambiguous(review.Refused):
@@ -1108,7 +1177,7 @@ def create_product(by: review.Writer, title: str | None, text: str, origin: str 
     fields = [("origin", None if origin is None else origin_value(origin)), ("labels", unique(map(label_value, labels)))]
 
     def change(snapshot: store.Snapshot) -> store.Made:
-        cat = catalog(snapshot, stamps=False)
+        cat = change_catalog(snapshot)
         writable(cat, "product")
         name = name_for(next_id(cat.taken["product"]), named)
         return store.Made(f"create product {name}", {f"products/{name}.md": new_file(fields, given, text)}, {"name": name})
@@ -1124,7 +1193,7 @@ def create_project(by: review.Writer, product: str, title: str | None, text: str
     fields = [("product", product), ("state", "open"), ("labels", unique(map(label_value, labels)))]
 
     def change(snapshot: store.Snapshot) -> store.Made:
-        cat = catalog(snapshot, stamps=False)
+        cat = change_catalog(snapshot)
         writable(cat, "project")
         found_thing(cat, "product", product)
         name = name_for(next_id(cat.taken["project"]), named)
@@ -1157,7 +1226,7 @@ def create_issue(
     made_state = state_value("issue", state) if state is not None else "proposed" if projects or parents else "inbox"
 
     def change(snapshot: store.Snapshot) -> store.Made:
-        cat = catalog(snapshot, stamps=False)
+        cat = change_catalog(snapshot)
         writable(cat, "issue")
         holders = [changeable(cat, "project", name) for name in projects] + [changeable(cat, "issue", name) for name in parents]
         if product is not None:
@@ -1179,29 +1248,36 @@ def create_issue(
 
 
 class Stale(review.Refused):
-    """A change of a title, a text or a state made over a value the thing no longer holds, in words, with the value
-    it holds."""
+    """A change of a title, a text, a state or a list made over a value the thing no longer holds, in words, with
+    the value it holds."""
 
-    def __init__(self, words: str, value: str) -> None:
+    def __init__(self, words: str, value: str | list[str]) -> None:
         super().__init__(words)
         self.value = value
 
 
-# A title and a text are changed in an editor opened over them; a state is changed over the state a page read.
+# A title and a text are changed in an editor opened over them; a state and a list over what a page read.
 SINCE = {"title": "it was opened", "text": "it was opened", "state": "it was read"}
 
 
-def still(thing: Thing, field: str, held_now: str, over: str | None) -> None:
-    """Refuses a change made over another title, text or state than the one the thing holds, as the views show it;
-    a change that names none is made over whatever it holds."""
+def still(thing: Thing, field: str, held_now: str | list[str], over: str | list[str] | None) -> None:
+    """Refuses a change made over another title, text or state than the one the thing holds, or over another list,
+    its items in their order, as the views show it; a change that names none is made over whatever it holds."""
     if over is not None and over != held_now:
-        raise Stale(f"{thing.kind} {thing.name} has another {field} since {SINCE[field]}", held_now)
+        since = f"other {field} since they were read" if isinstance(held_now, list) else f"another {field} since {SINCE[field]}"
+        raise Stale(f"{thing.kind} {thing.name} has {since}", held_now)
 
 
 def set_value(by: review.Writer, kind: str, name: str, field: str, value: str | None, over: str | None = None) -> dict:
-    """Rule 92: one value of a thing set: its title, state, product or origin, None taking the origin away. A value
-    the thing holds already writes nothing. A title or a state may be set over the value it was read with, and is
-    refused when the thing holds another by then, compared in the same write. Answers the value."""
+    """Rule 92: the change of set_value_change in a commit of its own, by the writer. Answers the value."""
+    return store.write(by, set_value_change(kind, name, field, value, over))
+
+
+def set_value_change(kind: str, name: str, field: str, value: str | None, over: str | None = None) -> store.Change:
+    """Rule 92: the change that sets one value of a thing: its title, state, product or origin, None taking the
+    origin away, refused before it is made when the value is none it takes. A value the thing holds already writes
+    nothing. A title or a state may be set over the value it was read with, and is refused when the thing holds
+    another by then, compared in the same write. Its result is the value."""
     if field not in SET[kind]:
         raise review.Malformed(f"the values of {ARTICLE[kind]} are {joined([f'its {key}' for key in SET[kind]])}, and {field} is none of them")
     if value is None and field != "origin":
@@ -1216,7 +1292,7 @@ def set_value(by: review.Writer, kind: str, name: str, field: str, value: str | 
         subject = f"remove origin of product {name}" if new is None else f"set {field} of {kind} {name} to {new}"
 
     def change(snapshot: store.Snapshot) -> store.Made:
-        cat = catalog(snapshot, stamps=False)
+        cat = change_catalog(snapshot)
         thing = changeable(cat, kind, name)
         if field == "product" and new is not None:
             found_thing(cat, "product", new)
@@ -1227,21 +1303,28 @@ def set_value(by: review.Writer, kind: str, name: str, field: str, value: str | 
         raw = with_title(thing.raw or "", new) if field == "title" and new is not None else tasks.with_field(thing.raw or "", field, new)
         return store.Made(subject, written(thing, raw), {"value": new})
 
-    return store.write(by, change)
+    return change
 
 
 def set_text(by: review.Writer, kind: str, name: str, text: str, source: str = DEFAULT_SOURCE, over: str | None = None) -> dict:
-    """Rule 92: everything below a thing's title replaced by the text, which may not open with a heading of level
-    one, and in a file without a title line holds none at all, an empty one too, since it would become the title
-    line. The same text writes nothing. A text may be set over the text it was read with, and is refused when the
-    thing holds another by then, compared in the same write. Answers the text as it reads back."""
+    """Rule 92: the change of set_text_change in a commit of its own, by the writer. Answers the text as it reads
+    back."""
+    return store.write(by, set_text_change(kind, name, text, source, over))
+
+
+def set_text_change(kind: str, name: str, text: str, source: str = DEFAULT_SOURCE, over: str | None = None) -> store.Change:
+    """Rule 92: the change that replaces everything below a thing's title by the text, which may not open with a
+    heading of level one, and in a file without a title line holds none at all, an empty one too, since it would
+    become the title line. The same text writes nothing. A text may be set over the text it was read with, and is
+    refused when the thing holds another by then, compared in the same write. Its result is the text as it reads
+    back."""
     text = text_value(text, source)
     if opens_with_heading(text):
         raise Unfit(f"{source} opens with a heading of level one, and the text goes below the title", "title in text", source)
     new = text.strip("\n") if text.strip() else ""
 
     def change(snapshot: store.Snapshot) -> store.Made:
-        cat = catalog(snapshot, stamps=False)
+        cat = change_catalog(snapshot)
         thing = changeable(cat, kind, name)
         if thing.text == new:
             return store.Made(f"set text of {kind} {name}", {}, {"value": new})
@@ -1251,7 +1334,7 @@ def set_text(by: review.Writer, kind: str, name: str, text: str, source: str = D
             raise Unfit(f"{source} holds a heading of level one, and {kind} {name} has no title, so it would become its title", "title in text", source)
         return store.Made(f"set text of {kind} {name}", written(thing, raw), {"value": new})
 
-    return store.write(by, change)
+    return change
 
 
 def list_field(kind: str, field: str, ordered: bool) -> None:
@@ -1266,16 +1349,31 @@ def not_among(item: str, field: str, kind: str, name: str) -> review.Refused:
 
 
 def add_items(by: review.Writer, kind: str, name: str, field: str, items: Iterable[str], before: str | None = None) -> dict:
-    """Rule 92: items added to a list of a thing, at its end or before an item it holds. Items it holds already stay
-    where they are, and the subject names only those added. A reference must name an issue that exists. Answers the
-    whole list."""
+    """Rule 92: the change of add_items_change in a commit of its own, by the writer. Answers the list before and after."""
+    return store.write(by, add_items_change(kind, name, field, items, before))
+
+
+def listed(thing: Thing, field: str, current: list[str], after: list[str], over: Sequence[str] | None, subject: str) -> store.Made:
+    """Rule 92: what a change of a list makes, from the list the thing holds to the one after: nothing to write when
+    the two are the same, whatever over says, and otherwise the file with the new list, refused when over names
+    another list than the thing holds, compared in the same write. Its result is the list before and the list after."""
+    if after == current:
+        return store.Made(subject, {}, {"was": current, "items": after})
+    still(thing, field, current, None if over is None else list(over))
+    return store.Made(subject, rewritten(thing, field, after), {"was": current, "items": after})
+
+
+def add_items_change(kind: str, name: str, field: str, items: Iterable[str], before: str | None = None, over: Sequence[str] | None = None) -> store.Change:
+    """Rule 92: the change that adds items to a list of a thing, at its end or before an item it holds, made over the
+    list over names when it names one. Items it holds already stay where they are, and the subject names only those
+    added. A reference must name an issue that exists. Its result is the list before and the whole list after."""
     list_field(kind, field, before is not None)
     checks: dict[str, Callable[[object], str]] = {"labels": label_value, "pull-requests": pull_request_value}
     given = unique(map(checks.get(field, name_value), items))
     before = None if before is None else name_value(before)
 
     def change(snapshot: store.Snapshot) -> store.Made:
-        cat = catalog(snapshot, stamps=False)
+        cat = change_catalog(snapshot)
         thing = changeable(cat, kind, name)
         if field not in checks:
             for item in given:
@@ -1286,40 +1384,51 @@ def add_items(by: review.Writer, kind: str, name: str, field: str, items: Iterab
         new = [item for item in given if item not in current]
         at = len(current) if before is None else current.index(before)
         after = [*current[:at], *new, *current[at:]]
-        subject = f"add {', '.join(map(visible, new))} to {field} of {kind} {name}"
-        return store.Made(subject, rewritten(thing, field, after) if new else {}, {"items": after})
+        return listed(thing, field, current, after, over, f"add {', '.join(map(visible, new))} to {field} of {kind} {name}")
 
-    return store.write(by, change)
+    return change
 
 
 def remove_items(by: review.Writer, kind: str, name: str, field: str, items: Iterable[str]) -> dict:
-    """Rule 92: items taken out of a list of a thing as they are written there, a name that leads nowhere among
-    them; each must be in the list. Answers the whole list."""
+    """Rule 92: the change of remove_items_change in a commit of its own, by the writer. Answers the list before and after."""
+    return store.write(by, remove_items_change(kind, name, field, items))
+
+
+def remove_items_change(kind: str, name: str, field: str, items: Iterable[str], over: Sequence[str] | None = None) -> store.Change:
+    """Rule 92: the change that takes items out of a list of a thing as they are written there, a name that leads
+    nowhere among them, made over the list over names when it names one; each must be in the list, which is checked
+    before the list is compared. Its result is the list before and the whole list after."""
     list_field(kind, field, False)
     given = unique(map(name_value, items))
 
     def change(snapshot: store.Snapshot) -> store.Made:
-        cat = catalog(snapshot, stamps=False)
+        cat = change_catalog(snapshot)
         thing = changeable(cat, kind, name)
         current = thing.items(field)
         for item in given:
             if item not in current:
                 raise not_among(item, field, kind, name)
         after = [item for item in current if item not in given]
-        subject = f"remove {', '.join(map(visible, given))} from {field} of {kind} {name}"
-        return store.Made(subject, rewritten(thing, field, after) if given else {}, {"items": after})
+        return listed(thing, field, current, after, over, f"remove {', '.join(map(visible, given))} from {field} of {kind} {name}")
 
-    return store.write(by, change)
+    return change
 
 
 def move_item(by: review.Writer, kind: str, name: str, field: str, item: str, before: str | None = None) -> dict:
-    """Rule 92: an item of an ordered list moved to its end or before another item of it. Answers the whole list."""
+    """Rule 92: the change of move_item_change in a commit of its own, by the writer. Answers the list before and after."""
+    return store.write(by, move_item_change(kind, name, field, item, before))
+
+
+def move_item_change(kind: str, name: str, field: str, item: str, before: str | None = None, over: Sequence[str] | None = None) -> store.Change:
+    """Rule 92: the change that moves an item of an ordered list to its end or before another item of it, made over
+    the list over names when it names one; both must be in the list, which is checked before the list is compared.
+    Its result is the list before and the whole list after."""
     list_field(kind, field, True)
     item = name_value(item)
     before = None if before is None else name_value(before)
 
     def change(snapshot: store.Snapshot) -> store.Made:
-        cat = catalog(snapshot, stamps=False)
+        cat = change_catalog(snapshot)
         thing = changeable(cat, kind, name)
         current = thing.items(field)
         for needed in (item, before):
@@ -1328,7 +1437,6 @@ def move_item(by: review.Writer, kind: str, name: str, field: str, item: str, be
         rest = [other for other in current if other != item]
         at = len(rest) if before is None or before == item else rest.index(before)
         after = current if before == item else [*rest[:at], item, *rest[at:]]
-        subject = f"move {visible(item)} in {field} of {kind} {name}"
-        return store.Made(subject, rewritten(thing, field, after) if after != current else {}, {"items": after})
+        return listed(thing, field, current, after, over, f"move {visible(item)} in {field} of {kind} {name}")
 
-    return store.write(by, change)
+    return change

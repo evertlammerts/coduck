@@ -1,14 +1,15 @@
 """The browser and the state repositories of the tests of the page for products, projects and issues: a Chromium of
 each test's own and a page that fails the test on any error it raises, the example state, the state of 500 issues,
-and helpers that find the page's data-cd hooks."""
+helpers that find the page's data-cd hooks, and those that check rows, pick their actions, drag, and read what the
+page sends."""
 
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 import pytest
 from playwright.sync_api import (
@@ -505,3 +506,136 @@ def file_at(state: State, name: str) -> str:
 def subjects_since(state: State, commit: str) -> list[str]:
     """The subjects of the commits on main after the commit given, newest first."""
     return [subject for subject in sf.subjects(state.path, f"{commit}..{sf.MAIN}")]
+
+
+# ==== selection, the actions on many rows, Undo, and what the page sends
+
+KINDS = {"issues": "issue", "projects": "project", "products": "product"}
+# A commit of many changes names this many in its subject and counts the rest.
+NAMED = 10
+
+
+def sent_changes(page: Page) -> list[list[dict]]:
+    """Every write the page sends from now on, in the order it sends them, each as the changes it asks for: the
+    changes of a POST /api/changes, or the one change of a single write to /api/KINDS/NAME/FIELD in the form a change
+    of many things takes it, so that either way of writing one change reads the same; any other write as its method
+    and path."""
+    found: list[list[dict]] = []
+
+    def seen(request) -> None:
+        if request.method == "GET":
+            return
+        path = urlsplit(request.url).path
+        parts = path.split("/")
+        if path == "/api/changes":
+            found.append(request.post_data_json["changes"])
+        elif len(parts) == 5 and parts[1] == "api" and parts[2] in KINDS:
+            thing = {"kind": KINDS[parts[2]], "name": unquote(parts[3])}
+            found.append([thing | ({"set": parts[4]} if request.method == "PUT" else {"field": parts[4]}) | request.post_data_json])
+        else:
+            found.append([{"method": request.method, "path": path}])
+
+    page.on("request", seen)
+    return found
+
+
+def said(change: Mapping) -> str:
+    """The subject of the commit that the single write of one change makes, as the server writes it."""
+    thing = f"{change['kind']} {change['name']}"
+    if "set" in change:
+        field_ = change["set"]
+        return f"set {field_} of {thing}" if field_ in ("title", "text") else f"set {field_} of {thing} to {change['value']}"
+    field_ = change["field"]
+    if "add" in change:
+        return f"add {', '.join(change['add'])} to {field_} of {thing}"
+    if "remove" in change:
+        return f"remove {', '.join(change['remove'])} from {field_} of {thing}"
+    return f"move {change['move']} in {field_} of {thing}"
+
+
+def subject(changes: Sequence[Mapping]) -> str:
+    """The subject of the one commit of changes that all wrote."""
+    rest = len(changes) - NAMED
+    return "; ".join(said(change) for change in changes[:NAMED]) + (f"; and {rest} more" if rest > 0 else "")
+
+
+def landed(page: Page, path: Path, before: str | None) -> str:
+    """Waits until main of the state repository at path has moved from before, the page's events heard meanwhile;
+    answers the commit main points at."""
+    until(lambda: page.evaluate("true") and sf.main(path) != before, what="a commit on main")
+    made = sf.main(path)
+    assert made is not None
+    return made
+
+
+def row_check(page: Page, name: str) -> Locator:
+    """The select box of the row or the card of that name."""
+    return page.locator(cd("row-check", name=name))
+
+
+def click_box(page: Page, name: str, shift: bool = False) -> None:
+    """Clicks the select box of the row or the card of that name once it shows; with shift, as a click that holds
+    Shift."""
+    box = row_check(page, name)
+    expect(box).to_be_visible()
+    box.click(modifiers=["Shift"] if shift else None)
+
+
+def expect_checked(page: Page, checked: Sequence[str], unchecked: Sequence[str] = ()) -> None:
+    """Waits until the select boxes of these rows are checked and those of the others are not."""
+    for name in checked:
+        expect(row_check(page, name)).to_be_checked()
+    for name in unchecked:
+        expect(row_check(page, name)).not_to_be_checked()
+
+
+def select_all(page: Page, which: str) -> Locator:
+    """The box of a bar that checks every row the filters show."""
+    return page.locator(cd("select-all", bar=which))
+
+
+def selected(page: Page, which: str) -> Locator:
+    """The words "N of M selected" of a bar while a row is checked."""
+    return bar(page, which).locator(cd("bar-selected"))
+
+
+def action(page: Page, which: str, name: str) -> Locator:
+    """The button of an action menu of a bar, shown while a row is checked: state, labels, projects or issue."""
+    return bar(page, which).locator(cd("bar-action", action=name))
+
+
+def open_action(page: Page, which: str, name: str) -> Locator:
+    """Opens the action menu of the bar, unless it is open already; answers its panel."""
+    panel = menu(page, f"action-{name}")
+    if not panel.is_visible():
+        button = action(page, which, name)
+        expect(button).to_be_visible()
+        button.click()
+    expect(panel).to_be_visible()
+    return panel
+
+
+def expect_committed(page: Page, files: Collection[str]) -> None:
+    """Waits until the toast says what the commit wrote, the path of its one file or how many files it changed, and
+    offers Undo."""
+    told = toast(page)
+    if len(files) == 1:
+        expect(told).to_contain_text(next(iter(files)))
+    else:
+        expect(told).to_contain_text(f"{len(files)} files")
+    expect(told.locator(cd("toast-undo"))).to_be_visible()
+
+
+def drag(page: Page, source: Locator, target: Locator, at: float = 0.5) -> None:
+    """Drags as a person does with a mouse: presses on the middle of source, moves in steps to the middle of target at
+    the fraction at of its height from its top, and lets go there."""
+    expect(source).to_be_visible()
+    expect(target).to_be_visible()
+    source.scroll_into_view_if_needed()
+    start = source.bounding_box()
+    end = target.bounding_box()
+    assert start is not None and end is not None
+    page.mouse.move(start["x"] + start["width"] / 2, start["y"] + start["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(end["x"] + end["width"] / 2, end["y"] + end["height"] * at, steps=12)
+    page.mouse.up()

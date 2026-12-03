@@ -1,8 +1,9 @@
 """The state repository, rules 90, 92, 93 and 97: one bare git repository, state.git in the state folder, whose
 branch main holds every product, project and issue as a Markdown file. Where it is, making it at the first write,
 the repositories and formats it refuses, reading the commit main points at, writing one commit on main by compare
-and swap, the names writes go under, and the history of each file. The subjects of the commits CoDuck writes name
-their action; a commit made by hand may say anything. What the files say is no business of this module."""
+and swap, of one change or of many, the names writes go under, and the history of each file. The subjects of the
+commits CoDuck writes name their action; a commit made by hand may say anything. What the files say is no business
+of this module."""
 
 from __future__ import annotations
 
@@ -10,7 +11,7 @@ import os
 import re
 import shutil
 import tempfile
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -25,6 +26,9 @@ MAKER = review.Writer("coduck", None)
 # The first word of the subject of every commit CoDuck writes on main names its action, as on review refs, so that a
 # reader of the history can tell the actions apart by it; a commit made by hand may say anything.
 ACTIONS = ("make", "create", "set", "add", "remove", "move")
+# A commit of many changes names this many of them in its subject and counts the rest, so that its subject stays a
+# line that a log can show; its diff names every file.
+NAMED = 10
 MADE = "make the state repository"
 # No push may move main back or delete it, so that none drops a write, and a reflog keeps what main held.
 SETTINGS = {"receive.denyNonFastForwards": "true", "receive.denyDeletes": "true", "core.logAllRefUpdates": "true"}
@@ -55,12 +59,18 @@ class Entry:
 class Snapshot:
     """What main holds at one commit: every entry of its tree at every depth but its folders, by path, the bytes of
     every plain file at the top and directly in the three folders, and the path of every folder at every depth, an
-    empty one too. Before the first write there is no commit and nothing is held."""
+    empty one too. Before the first write there is no commit and nothing is held. What a reader derives from a
+    snapshot is kept with it, in derived. A snapshot that a change of many things made of an earlier one holds the
+    same entries with other bytes in the files written, and names what was derived from the earlier one and those
+    files, so that a reader derives again only what they change."""
 
     commit: str | None
     entries: dict[str, Entry]
     files: dict[str, bytes]
     folders: frozenset[str] = frozenset()
+    derived: dict[str, object] = field(default_factory=dict, compare=False, repr=False)
+    earlier: dict[str, object] | None = field(default=None, compare=False, repr=False)
+    written: frozenset[str] = field(default=frozenset(), compare=False)
 
 
 @dataclass(frozen=True)
@@ -71,6 +81,9 @@ class Made:
     subject: str
     files: dict[str, bytes]
     result: dict = field(default_factory=dict)
+
+
+type Change = Callable[[Snapshot], Made | None]
 
 
 @dataclass(frozen=True)
@@ -237,30 +250,57 @@ def written_tree(where: Path, commit: str, files: Mapping[str, bytes]) -> str:
         raise review.Refused(str(error)) from error
 
 
-def write(by: review.Writer, change: Callable[[Snapshot], Made | None]) -> dict:
-    """Rules 92 and 97: one commit on main of what change makes of the snapshot of main, by the writer, whose parent
-    is the commit it was made from, set by compare and swap and made again from the new main whenever another
-    writer moved main first, so that no write is lost and every entry the change does not name stays as it was.
-    A change of nothing, None or files that hold what main holds already, writes nothing, and the first write of
-    something makes the repository and is made again on its first commit. Answers the version main holds after the
-    write, with the change's result."""
+def write(by: review.Writer, change: Change) -> dict:
+    """Rules 92 and 97: one commit on main of what one change makes of the snapshot of main, by the writer, as
+    write_many makes it. A change of nothing, None or files that hold what main holds already, writes nothing.
+    Answers the version main holds after the write, with the change's result."""
+    found = write_many(by, [change])
+    return {"version": found["version"]} | {key: value for key, value in found["results"][0].items() if key != "wrote"}
+
+
+def write_many(by: review.Writer, changes: Sequence[Change]) -> dict:
+    """Rules 92 and 97: one commit on main of what the changes make, by the writer, each made in its order of the
+    snapshot of main with the files the changes before it wrote, so that it sees what they made: after a change that
+    wrote, a snapshot made of the one before, and after one that wrote nothing, the same snapshot. Its parent is the
+    commit they were made from, and it is set by compare and swap, every change made again from the new main
+    whenever another writer moved main first, so that no write is lost and every entry no change names stays as it
+    was. A change wrote when it gave a file other bytes than it held before that change; the subject names the
+    changes that wrote, in their order, joined by "; ", the first NAMED of them and then how many more. When the
+    files hold what main holds already, the changes write nothing, and the first write of something makes the
+    repository and is made again on its first commit. A change of many things changes files that main holds alone,
+    and is refused as a fault of its caller when one of them writes another: a new thing is made by a write of its
+    own, a change of one, which may make files. Answers the version main holds after the write and the result of
+    each change, with whether it wrote."""
     failure = None
     for _ in range(review.ATTEMPTS):
         current = read()
-        made = change(current)
-        if made is None:
-            return {"version": current.commit}
-        if all(current.files.get(name) == data for name, data in made.files.items()):
-            return {"version": current.commit} | made.result
-        said = subject_of(made)
+        seen = current
+        files: dict[str, bytes] = {}
+        said: list[str] = []
+        results: list[dict] = []
+        for change in changes:
+            made = change(seen)
+            new = [] if made is None or len(changes) == 1 else [name for name in made.files if name not in current.entries]
+            if new:
+                raise ValueError(f"a change of many things changes files that main holds, and {', '.join(new)} is none of them: a new thing is made by a write of its own")
+            written = frozenset() if made is None else frozenset(name for name, data in made.files.items() if seen.files.get(name) != data)
+            if made is not None and written:
+                said.append(subject_of(made))
+                files |= made.files
+                seen = Snapshot(current.commit, current.entries, current.files | files, current.folders, earlier=seen.derived, written=written)
+            results.append(({} if made is None else made.result) | {"wrote": bool(written)})
+        if all(current.files.get(name) == data for name, data in files.items()):
+            return {"version": current.commit, "results": results}
         if current.commit is None:
             make()
             continue
         where = path()
-        commit = git.commit_tree(where, written_tree(where, current.commit, made.files), [current.commit], message(said, by), by.name)
+        rest = len(said) - NAMED
+        subject = "; ".join(said[:NAMED]) + (f"; and {rest} more" if rest > 0 else "")
+        commit = git.commit_tree(where, written_tree(where, current.commit, files), [current.commit], message(subject, by), by.name)
         try:
             git.update_ref(where, MAIN, commit, current.commit)
-            return {"version": commit} | made.result
+            return {"version": commit, "results": results}
         except git.GitError as error:
             failure = error
         review.pause()

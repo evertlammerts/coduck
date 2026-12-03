@@ -1,17 +1,18 @@
 // The view Issues, at /issues: the issues that are not in the inbox and that no project includes, directly or through
 // a parent, grouped by state with the closed ones behind Closed; the list bar, a state menu on each row, the way to
-// the inbox and New issue.
+// the inbox and New issue; rows checked, and the actions on them.
 // Takes esc and plural from state.js, the requests and names from things.js, the pieces from ui.js, the list
-// pattern from listbar.js and the marks of open threads from comments.js. Offers mount, refresh, keys and key.
+// pattern and the actions on the rows checked from listbar.js and the marks of open threads from comments.js.
+// Offers mount, refresh, keys and key.
 import { esc, plural } from "./state.js";
 import { rows, create, href, issuesOutside, newest } from "./things.js";
 import { IC, ISSUE_STATES, MEANS, isOpen, issueRow, empty, help, keepPlace, failedRead, readWorked, nameHint, formError, labelsFieldHtml, labelsField, productField, matchesWords, on, dialog, wrote, failed, pill } from "./ui.js";
-import { listSearch, listBar, groupHtml, foldsOf, readParams, writeParams, passes, counts, step, NO_PRODUCT, productKey, productChoices } from "./listbar.js";
+import { listSearch, listBar, groupHtml, foldsOf, readParams, writeParams, passes, counts, step, NO_PRODUCT, productKey, productChoices, rowCheck, toggleCheck, stateAction, labelAction, projectAction } from "./listbar.js";
 import { threadMarks, readMarks } from "./comments.js";
 
 export { mount, refresh, keys, key };
 
-const keys = { title: "Issues", rows: [["j k", "move"], ["Enter", "open the issue"], ["/", "search"], ["n", "new issue"]] };
+const keys = { title: "Issues", rows: [["j k", "move"], ["x", "select the row"], ["Enter", "open the issue"], ["/", "search"], ["n", "new issue"]] };
 const DEFAULTS = { q: "", state: "open", product: "", label: [], sort: "activity" };
 const GROUPS = { open: ["in progress", "todo", "paused", "proposed"], closed: ["complete", "cancelled"] };
 const SORTS = [
@@ -30,6 +31,8 @@ let f = null;
 let outside = [];
 let inbox = 0;
 let products = [];
+let projects = [];
+let known = [];
 let offered = new Map();
 let talks = {};
 let cursor = null;
@@ -46,7 +49,7 @@ let fetchRows = null;
 async function load() {
   const got = await fetchRows();
   if (!got) return false;
-  const [issues, things, said] = got;
+  const [issues, things, plans, said] = got;
   // A refresh of the counts of comments that failed keeps the marks drawn, and says so as a failed read does.
   if (said.marks) talks = said.marks.issues;
   if (!said.failure) readWorked();
@@ -54,6 +57,8 @@ async function load() {
   reads += 1;
   outside = issuesOutside(issues).filter((r) => !r.unreadable);
   inbox = issues.filter((r) => r.state === "inbox").length;
+  known = [...new Set(issues.flatMap((r) => r.labels || []))];
+  projects = plans;
   products = things.filter((p) => !p.unreadable);
   offered = new Map(products.map((p) => [p.name, p.labels || []]));
   return true;
@@ -61,7 +66,7 @@ async function load() {
 
 async function mount(el) {
   root = el;
-  fetchRows = newest(() => Promise.all([rows("issue"), rows("product"), readMarks()]));
+  fetchRows = newest(() => Promise.all([rows("issue"), rows("product"), rows("project"), readMarks()]));
   f = readParams(DEFAULTS);
   f.state = f.state === "closed" ? "closed" : "open";
   f.sort = f.sort === "created" ? "created" : "activity";
@@ -125,23 +130,33 @@ function draw() {
   const narrowed = !!(f.q || f.product || f.label.length);
   const card = root.querySelector("[data-f=card]");
   const bar = card.querySelector("[data-cd=list-bar]");
+  // The rows of a folded group are shown too, for Select all, in the order of the groups.
+  const order = groups.flatMap((g) => g.list.map((r) => r.name));
   const of = [reads, f.state, !!f.product, narrowed && !groups.length, [...foldsOf("issues")].join(" "), ...groups.map((g) => `${g.s}:${g.list.map((r) => r.name).join(" ")}`)].join("\n");
-  if (bar && of === rowsOf) bar.outerHTML = barHtml();
+  if (bar && of === rowsOf) bar.outerHTML = barHtml(order);
   else {
     rowsOf = of;
     const body = groups.length
       ? groups.map((g) => groupHtml({ bar: "issues", value: g.s, label: pill.plain(g.s), n: g.list.length, noun: "issue", body: g.list.map(rowHtml).join("") })).join("")
       : empty(narrowed ? "No issue outside a project matches the filters." : f.state === "open" ? "Every open issue is in a project or in the inbox." : "No issue outside a project is complete or cancelled.");
-    card.innerHTML = barHtml() + body;
+    card.innerHTML = barHtml(order) + body;
   }
   writeParams(f, DEFAULTS);
 }
 
 function rowHtml(r) {
-  return issueRow(r, { state: "menu", product: f.product ? false : undefined, offered: r.product ? offered.get(r.product.name) || [] : [], current: r.name === cursor, cls: "issues-row", meta: threadMarks(talks[r.name]) });
+  return issueRow(r, { state: "menu", product: f.product ? false : undefined, offered: r.product ? offered.get(r.product.name) || [] : [], current: r.name === cursor, cls: "issues-row", lead: rowCheck("issues", r.name), meta: threadMarks(talks[r.name]) });
 }
 
-function barHtml() {
+// The actions on the issues checked: their state, their labels and the projects that name them.
+function actions(names) {
+  const byName = new Map(outside.map((r) => [r.name, r]));
+  const list = names.map((n) => byName.get(n)).filter(Boolean);
+  const offers = [...new Set(list.flatMap((r) => (r.product ? offered.get(r.product.name) || [] : [])))];
+  return [stateAction(list), labelAction(list, { offered: offers, known }), projectAction(list, { projects })];
+}
+
+function barHtml(order) {
   const byState = counts(outside, f, TESTS, "state", (r) => (isOpen(r.state) ? "open" : "closed"));
   const byProduct = counts(outside, f, TESTS, "product", productKey);
   const byLabel = counts(outside, f, TESTS, "label", (r) => r.labels);
@@ -158,6 +173,7 @@ function barHtml() {
       { id: "labels", label: "Labels", multi: true, placeholder: "Filter labels", choices: [...byLabel.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([l, n]) => ({ value: l, label: l, n })), chosen: f.label },
     ],
     sort: { id: "sort", label: "Sort", choices: SORTS, chosen: [f.sort], def: "activity" },
+    select: { rows: order, all: order, actions, onSelect: () => keepPlace(root, draw) },
     onState: (v) => change({ state: v }),
     onMenu: (id, values) => change(id === "product" ? { product: values[0] || "" } : id === "labels" ? { label: values } : { sort: values[0] || "activity" }),
     onSearch: (q) => change({ q: q.trim() }),
@@ -177,10 +193,11 @@ function key(e) {
     if (now) cursor = now.dataset.name;
     return true;
   }
-  if (e.key === "Enter") {
+  if (e.key === "Enter" || e.key === "x") {
     const now = list.find((r) => r.getAttribute("aria-current") === "true");
     if (!now) return false;
-    location.href = href("issue", now.dataset.name);
+    if (e.key === "x") toggleCheck("issues", now.dataset.name);
+    else location.href = href("issue", now.dataset.name);
     return true;
   }
   if (e.key === "/") {

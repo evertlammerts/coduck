@@ -1,13 +1,18 @@
 // The list pattern: a search field above a card whose top row is a quiet bar, with the states of the list and their
 // counts at the left and text buttons at the right that each open a small panel, a filter menu with its own search
 // and counts or the sort; groups of rows that fold; the filters kept in the address; the counts of each choice
-// taken through the other filters; the line of key hints and the cursor of j and k.
-// Takes esc from state.js and the pieces and the dispatcher from ui.js. Offers listSearch, listBar, groupHtml,
-// foldsOf, keysLine, readParams, writeParams, passes, counts, step, NO_PRODUCT, productKey, productChoices.
-import { esc } from "./state.js";
-import { IC, menu, closeMenu, closesOwn, matchesWords, on } from "./ui.js";
+// taken through the other filters; the line of key hints and the cursor of j and k. Rows can be checked: a box on
+// each row and one for every row the filters show, and while a row is checked the bar says how many and offers the
+// actions on them in the place of its filters, each pick one commit with its Undo.
+// Takes esc and plural from state.js, the pieces, the dispatcher, the commit of many changes and its turn from
+// ui.js, and change and below from things.js. Offers listSearch, listBar, groupHtml, foldsOf, keysLine, readParams,
+// writeParams, passes, counts, step, NO_PRODUCT, productKey, productChoices, rowCheck, selectAll, checked,
+// toggleCheck, clearChecks, openAction, stateAction, labelAction, projectAction, parentAction.
+import { esc, plural } from "./state.js";
+import { IC, MOST, ISSUE_STATES, MEANS, look, dot, num, isOpen, productWords, menu, closeMenu, closesOwn, matchesWords, on, toast, commit, pending, inTurn } from "./ui.js";
+import { change, below } from "./things.js";
 
-export { listSearch, listBar, groupHtml, foldsOf, keysLine, readParams, writeParams, passes, counts, step, NO_PRODUCT, productKey, productChoices };
+export { listSearch, listBar, groupHtml, foldsOf, keysLine, readParams, writeParams, passes, counts, step, NO_PRODUCT, productKey, productChoices, rowCheck, selectAll, checked, toggleCheck, clearChecks, openAction, stateAction, labelAction, projectAction, parentAction };
 
 // The product a row is under, as the Product facet and menus count it: its name, or NO_PRODUCT, the value "none" of
 // the address, for a row whose product field is empty or names no product. No name of a thing can be "none".
@@ -27,6 +32,86 @@ function productChoices(products, byProduct, chosen) {
 const bars = new Map();
 const folds = new Map();
 let wired = false;
+
+// ==== the rows checked
+
+// The names checked on each bar since the page loaded, and the box clicked last, where a run checked with Shift
+// starts.
+const picks = new Map();
+// What each bar selects from, as drawn last: rows, the names of the rows the filters show, each with a box, in the
+// order they stand on the page; all, those that Select all takes; actions(names), the actions on the names checked;
+// onSelect(), which draws the view again. And the actions on the rows checked now, none while none is.
+const selects = new Map();
+const acts = new Map();
+function picked(barId) {
+  if (!picks.has(barId)) picks.set(barId, { names: new Set(), last: null });
+  return picks.get(barId);
+}
+
+// Every draw of a list whose rows can be checked comes here, through selectAll, whether a row is checked or not: a
+// row that the filters no longer show is no longer checked, the actions are those on the rows checked now, and an
+// open panel of the bar draws its choices again from them, or closes when no row is checked.
+function selecting(barId, sel) {
+  selects.set(barId, sel);
+  const shown = new Set(sel.rows);
+  const p = picked(barId);
+  for (const name of [...p.names]) if (!shown.has(name)) p.names.delete(name);
+  acts.set(barId, p.names.size ? sel.actions(checked(barId)) : []);
+  refreshPanel(barId);
+  queueMicrotask(() => paintChecks(barId));
+}
+
+// The boxes of a bar as the names checked say, the rows they stand in marked, and Select all mixed where some are.
+function paintChecks(barId) {
+  const p = picked(barId);
+  const of = `[data-bar="${CSS.escape(barId)}"]`;
+  for (const box of document.querySelectorAll(`[data-cd=row-check]${of}`)) {
+    const on = p.names.has(box.dataset.name);
+    if (box.checked !== on) box.checked = on;
+    const row = box.closest(".ck-row, .board-card, .inbox-row");
+    if (row) row.classList.toggle("ck-checked", on);
+  }
+  for (const all of document.querySelectorAll(`[data-cd=select-all]${of}`)) all.indeterminate = all.classList.contains("mixed");
+}
+
+// The names checked on a bar, in the order their rows stand on the page.
+function checked(barId) {
+  const sel = selects.get(barId);
+  const p = picked(barId);
+  return sel ? sel.rows.filter((name) => p.names.has(name)) : [...p.names];
+}
+
+function toggleCheck(barId, name) {
+  const p = picked(barId);
+  if (!p.names.delete(name)) p.names.add(name);
+  p.last = name;
+  const sel = selects.get(barId);
+  if (sel) sel.onSelect();
+}
+
+function clearChecks(barId) {
+  const p = picked(barId);
+  p.names.clear();
+  p.last = null;
+  const sel = selects.get(barId);
+  if (sel) sel.onSelect();
+}
+
+// The box of a row, which checks it; title is what it says on hover.
+const rowCheck = (barId, name, title) =>
+  `<input type="checkbox" class="ck-check" data-cd="row-check" data-do="row-check" data-bar="${esc(barId)}" data-name="${esc(name)}"${picked(barId).names.has(name) ? " checked" : ""} aria-label="Select ${esc(name)}" title="${esc(title || "Select it, to act on several at once (x)")}">`;
+
+// The box that checks every row the filters show, for a list whose rows are sel (as selects holds it): checked when
+// every one is, mixed when some row is, and disabled when none shows. A view whose list draws no box, as an empty
+// board, still calls it, with no rows, so that what was checked and an open panel of its actions go.
+function selectAll(barId, sel) {
+  wire();
+  selecting(barId, sel);
+  const p = picked(barId);
+  const every = sel.all.length > 0 && sel.all.every((name) => p.names.has(name));
+  const mixed = !every && p.names.size > 0;
+  return `<input type="checkbox" class="ck-check ck-all${mixed ? " mixed" : ""}" data-cd="select-all" data-do="select-all" data-bar="${esc(barId)}"${every ? " checked" : ""}${sel.all.length ? "" : " disabled"} aria-label="Select every row the filters show" title="Select every row the filters show">`;
+}
 
 // The field above a list: what is typed goes to the onSearch of the bar of that id, or to o.onSearch for a list
 // with no bar; o.cls replaces the class of the field's label, o.label its words for a reader.
@@ -59,36 +144,63 @@ function menuButton(barId, m, sort) {
 
 // spec: id; states [{value, label, n, icon}] with state the one chosen, or count (HTML) where a list has no states;
 // toggles [{id, label, n, on, icon, title}]; menus [menu]; sort (a menu with def, the sort Clear has no part in);
+// select, for a list whose rows can be checked: {rows, all, onSelect} as selects holds them, and actions(names), the
+// actions on the names checked, in the order they stand;
 // onState(value), onToggle(id, on), onMenu(id, values), onSearch(text), onFold(group).
 // A menu: id, label, title, head, placeholder, multi (stays open, several may be chosen), choices [{value, label,
 // n, html, words}], chosen [values], def (the values Clear goes back to), text and on (the button's own words, as
 // HTML, and whether it reads as chosen), add (the words of a row that adds what was typed).
+// An action, a menu while rows are checked: id, label, head, placeholder, n (how many rows it acts on), choices
+// [{value, label, html, words, has}], has being how many of the rows have the choice, keep (stays open after a pick),
+// add, run(begin) (where the view runs its writes in turn, or none), and pick(value, state, made), state being
+// "true", "mixed" or "false" as the choice shows, which writes and gives the promise of its write.
 function listBar(spec) {
   wire();
   bars.set(spec.id, spec);
-  const left = spec.states
+  const sel = spec.select || null;
+  const all = sel ? selectAll(spec.id, sel) : "";
+  const n = sel ? picked(spec.id).names.size : 0;
+  let left = spec.states
     ? spec.states.map((x) => `<button type="button" class="ck-lstate${x.value === spec.state ? " on" : ""}" data-cd="bar-state" data-do="bar-state" data-bar="${esc(spec.id)}" data-value="${esc(x.value)}" data-n="${x.n}" aria-pressed="${x.value === spec.state}">${x.icon || ""}${esc(x.label)}<span class="ck-lstate-n">${x.n}</span></button>`).join("")
     : `<span class="ck-lcount" data-cd="bar-count">${spec.count || ""}</span>`;
   const toggles = (spec.toggles || []).map((t) => `<button type="button" class="ck-ltoggle${t.on ? " on" : ""}" data-cd="bar-toggle" data-do="bar-toggle" data-bar="${esc(spec.id)}" data-toggle="${esc(t.id)}" data-n="${t.n}" aria-pressed="${!!t.on}" title="${esc(t.title || t.label)}">${t.icon || ""}${esc(t.label)}<span class="ck-ltoggle-n">${t.n}</span></button>`);
-  const right = [...toggles, ...(spec.menus || []).map((m) => menuButton(spec.id, m, false)), spec.sort ? menuButton(spec.id, spec.sort, true) : ""].join("");
-  return `<div class="ck-lbar" data-cd="list-bar" data-bar="${esc(spec.id)}"><div class="ck-lbar-l">${left}</div><span class="grow"></span><div class="ck-lbar-r">${right}</div></div>`;
+  let right = [...toggles, ...(spec.menus || []).map((m) => menuButton(spec.id, m, false)), spec.sort ? menuButton(spec.id, spec.sort, true) : ""].join("");
+  // M is every row that shows a box, a dimmed one too, so that N, which counts only those, never passes it.
+  if (n) {
+    left = `<span class="ck-lsel" data-cd="bar-selected" data-n="${n}" data-total="${sel.rows.length}"><b>${n}</b> of ${sel.rows.length} selected</span>`;
+    right = acts.get(spec.id).map((a) => `<button type="button" class="ck-lmenu" data-cd="bar-action" data-do="bar-action" data-bar="${esc(spec.id)}" data-action="${esc(a.id)}" aria-haspopup="true" title="${esc(a.head || a.label)}">${esc(a.label)}${IC.down}</button>`).join("");
+  }
+  if (!sel) refreshPanel(spec.id);
+  return `<div class="ck-lbar${n ? " selecting" : ""}" data-cd="list-bar" data-bar="${esc(spec.id)}">${all}<div class="ck-lbar-l">${left}</div><span class="grow"></span><div class="ck-lbar-r">${right}</div></div>`;
 }
 
+// The menu of a bar by the id of its panel; an action's panel, action-ID, only while a row is checked.
 function menuOf(barId, id) {
   const spec = bars.get(barId);
   if (!spec) return null;
+  if (id.startsWith("action-")) {
+    const a = (acts.get(barId) || []).find((x) => `action-${x.id}` === id);
+    return a ? { spec, m: a, sort: false, action: true } : null;
+  }
   if (spec.sort && spec.sort.id === id) return { spec, m: spec.sort, sort: true };
   const m = (spec.menus || []).find((x) => x.id === id);
   return m ? { spec, m, sort: false } : null;
+}
+
+// A choice of an action is on when every row it acts on has it, mixed when some do; one of a filter when chosen.
+function stateOf(found, c) {
+  if (!found.action) return (found.m.chosen || []).includes(c.value) ? "true" : "false";
+  return c.has && c.has >= found.m.n ? "true" : c.has ? "mixed" : "false";
 }
 
 function panelRows(found, q) {
   const { m } = found;
   const shown = (m.choices || []).filter((c) => matchesWords(`${c.value} ${c.label} ${c.words || ""}`, q)).slice(0, 80);
   const rows = shown.map((c, i) => {
-    const on = (m.chosen || []).includes(c.value);
-    const mark = on ? IC.check : '<span class="pm-gap"></span>';
-    return `<button type="button" class="tk-mi ck-bp-row${i === 0 ? " on" : ""}${on ? " is-on" : ""}" data-cd="ck-choice" data-value="${esc(c.value)}"${c.n != null ? ` data-n="${c.n}"` : ""} role="menuitemcheckbox" aria-checked="${on}">${mark}<span class="t">${c.html || esc(c.label)}</span>${c.n != null ? `<span class="ck-bp-n">${c.n}</span>` : ""}</button>`;
+    const st = stateOf(found, c);
+    const mark = st === "true" ? IC.check : st === "mixed" ? '<span class="ck-bp-mixed"></span>' : '<span class="pm-gap"></span>';
+    const n = found.action ? c.has || null : c.n;
+    return `<button type="button" class="tk-mi ck-bp-row${i === 0 ? " on" : ""}${st !== "false" ? ` is-${st === "true" ? "on" : "mixed"}` : ""}" data-cd="ck-choice" data-value="${esc(c.value)}"${n != null ? ` data-n="${n}"` : ""} role="menuitemcheckbox" aria-checked="${st}">${mark}<span class="t">${c.html || esc(c.label)}</span>${n != null ? `<span class="ck-bp-n">${n}</span>` : ""}</button>`;
   });
   const exact = (m.choices || []).some((c) => c.value === q || c.label === q);
   if (m.add && q && !exact) rows.push(`<button type="button" class="tk-mi ck-bp-row${shown.length ? "" : " on"}" data-cd="ck-new">${IC.plus}<span class="t">${esc(m.add)} <b>${esc(q)}</b></span></button>`);
@@ -96,10 +208,17 @@ function panelRows(found, q) {
   return rows.join("");
 }
 
-const clearHtml = (found) => (!found.sort && !atDefault(found.m, false) ? '<button type="button" class="link" data-cd="ck-clear">Clear</button>' : "");
+const clearHtml = (found) => (!found.sort && !found.action && !atDefault(found.m, false) ? '<button type="button" class="link" data-cd="ck-clear">Clear</button>' : "");
+
+// The panel of a bar that is open, so that a bar drawn again draws its choices again from the newest spec.
+let panelOpen = null;
+function refreshPanel(barId) {
+  if (panelOpen && panelOpen.bar === barId) panelOpen.redraw();
+}
 
 function openBarMenu(btn) {
-  const { bar, menu: id } = btn.dataset;
+  const bar = btn.dataset.bar;
+  const id = btn.dataset.action ? `action-${btn.dataset.action}` : btn.dataset.menu;
   if (closesOwn(btn, id)) return;
   const found = menuOf(bar, id);
   if (!found) return;
@@ -111,17 +230,51 @@ function openBarMenu(btn) {
   panel.dataset.bar = bar;
   const input = panel.querySelector("input");
   const list = panel.querySelector(".ck-bp-list");
+  // The choice the arrows are on stays where it is, and an action whose rows are no longer checked closes.
   const redraw = () => {
+    if (!panel.isConnected) return;
     const now = menuOf(bar, id);
-    if (!now || !panel.isConnected) return;
+    if (!now) return closeMenu();
+    const at = list.querySelector(".ck-bp-row.on");
+    const value = at ? at.dataset.value : null;
     list.innerHTML = panelRows(now, input ? input.value.trim() : "");
+    const again = value == null ? null : [...list.querySelectorAll(".ck-bp-row")].find((x) => x.dataset.value === value);
+    if (again) for (const x of list.querySelectorAll(".ck-bp-row")) x.classList.toggle("on", x === again);
     const f = panel.querySelector(".ck-bp-foot");
     f.innerHTML = clearHtml(now);
     f.hidden = !f.innerHTML;
   };
+  panelOpen = { bar, redraw };
+  // A pick of an action writes once at a time, until the page shows what it wrote; more rows than one commit takes
+  // are not acted on.
+  const act = (now, b) => {
+    if (pending()) return;
+    const made = b.dataset.cd === "ck-new";
+    if (now.m.n > MOST) {
+      toast(`${plural(now.m.n, "row")} are checked, and CoDuck acts on at most ${MOST} at once, in one commit. Uncheck some and pick again; nothing is written.`, { fail: true });
+      return;
+    }
+    const value = made ? input.value.trim() : b.dataset.value;
+    if (!value) return;
+    if (!now.m.keep) closeMenu();
+    // The pick takes the turn now, and its changes are made when it runs, from the actions on the rows checked then,
+    // which a view that runs its writes in turn (run) may have drawn again meanwhile.
+    const begin = () => {
+      const then = (acts.get(bar) || []).find((x) => `action-${x.id}` === id);
+      const c = then && (made ? {} : (then.choices || []).find((x) => x.value === value));
+      return c ? then.pick(value, made ? "false" : stateOf({ m: then, action: true }, c), made) : null;
+    };
+    inTurn(now.m.run ? now.m.run(begin) : begin());
+    if (now.m.keep && panel.isConnected) {
+      if (input && made) input.value = "";
+      redraw();
+      if (input) input.focus();
+    }
+  };
   const choose = (b) => {
     const now = menuOf(bar, id);
     if (!b || !now) return;
+    if (now.action) return act(now, b);
     const v = b.dataset.cd === "ck-new" ? input.value.trim() : b.dataset.value;
     const chosen = now.m.chosen || [];
     const next = now.m.multi ? (chosen.includes(v) ? chosen.filter((x) => x !== v) : [...chosen, v]) : now.sort ? [v] : chosen.includes(v) ? clearTo(now.m) : [v];
@@ -133,7 +286,9 @@ function openBarMenu(btn) {
       if (input) input.focus();
     }
   };
+  // A choice acts once for each press: the second click of a double click and a held Enter do nothing.
   panel.addEventListener("click", (e) => {
+    if (e.detail > 1) return;
     if (e.target.closest("[data-cd=ck-clear]")) {
       const now = menuOf(bar, id);
       closeMenu();
@@ -154,7 +309,7 @@ function openBarMenu(btn) {
         if (next) next.scrollIntoView({ block: "nearest" });
       } else if (e.key === "Enter") {
         e.preventDefault();
-        choose(all[at]);
+        if (!e.repeat) choose(all[at]);
       }
     });
   }
@@ -231,6 +386,127 @@ function step(list, by) {
   return next;
 }
 
+// Opens the panel of an action of a bar from a key, as a click on its button does; says whether the button is there.
+function openAction(barId, id) {
+  const btn = document.querySelector(`[data-cd=bar-action][data-bar="${CSS.escape(barId)}"][data-action="${CSS.escape(id)}"]`);
+  if (btn) openBarMenu(btn);
+  return !!btn;
+}
+
+// ==== the actions on the issues checked, each one commit of one change per issue, in the order the issues stand
+// on the page. rows are the issue rows checked, in that order; o.run(begin), where a view runs its writes in turn,
+// is kept as the action's run, which the bar gives the pick to, and o.landed(), what the toast waits for, goes to
+// each write. A pick writes at once: it runs inside the run, so it must not wait for the run itself.
+
+function writeOf(o, list, what) {
+  return list.length ? commit(list, { what, landed: o.landed }) : null;
+}
+// The names a list of changes adds or removes, or how many issues they are when they are more than three.
+function namesOf(done) {
+  const names = done.flatMap((c) => c.add || c.remove || []);
+  return names.length > 3 ? plural(names.length, "issue") : names.map(esc).join(", ");
+}
+const onMany = (done) => (done.length > 1 ? ` on ${plural(done.length, "issue")}` : "");
+// The choices every row has first, then those more rows have, the order given after that.
+const byHas = (n) => (a, b) => Number(b.has === n) - Number(a.has === n) || b.has - a.has;
+
+// A state goes to each row whose state differs, over the state the row shows. o.choices replace the states, and
+// o.pick(state) what a pick does, as on the inbox.
+function stateAction(rows, o) {
+  const opts = o || {};
+  const has = (s) => rows.filter((r) => r.state === s).length;
+  const choices = opts.choices || ISSUE_STATES.map((s) => ({ value: s, label: s, html: `<i class="ck-dot ${look(s)}"></i>${esc(s)}<span class="muted-sm ck-mi-note">${esc(MEANS[s])}</span>` }));
+  return {
+    id: "state",
+    label: "State",
+    head: "Give the issues checked a state",
+    placeholder: "Filter states",
+    n: rows.length,
+    run: opts.run,
+    choices: choices.map((c) => ({ ...c, has: has(c.value) })),
+    pick(state) {
+      if (opts.pick) return opts.pick(state);
+      const to = rows.filter((r) => r.state !== state);
+      return writeOf(opts, to.map((r) => change.set("issue", r.name, "state", state, r.state)), (done) => (done.length === 1 ? `state ${esc(done[0].over)} becomes ${esc(state)}` : `state becomes ${esc(state)}${onMany(done)}`));
+    },
+  };
+}
+
+// A label every row carries is taken away from all; one some carry, or none, or a new one, goes to those that lack
+// it. The choices are the labels of the rows, then o.offered (those their products offer) and o.known (those in use
+// elsewhere).
+function labelAction(rows, o) {
+  const opts = o || {};
+  const n = rows.length;
+  const has = (l) => rows.filter((r) => r.labels.includes(l)).length;
+  const labels = [...new Set([...rows.flatMap((r) => r.labels), ...(opts.offered || []), ...(opts.known || [])])].sort((a, b) => a.localeCompare(b));
+  const choices = labels.map((l) => ({ value: l, label: l, html: `${IC.tag}${esc(l)}`, has: has(l) })).sort(byHas(n));
+  return {
+    id: "labels",
+    label: "Labels",
+    head: "Labels of the issues checked",
+    placeholder: "Find or type a label",
+    keep: true,
+    add: "Add the label",
+    n,
+    run: opts.run,
+    choices,
+    pick(label, state) {
+      const take = state === "true";
+      const to = rows.filter((r) => r.labels.includes(label) === take);
+      const made = to.map((r) => (take ? change.remove("issue", r.name, "labels", [label]) : change.add("issue", r.name, "labels", [label])));
+      return writeOf(opts, made, (done) => `labels ${take ? "loses" : "gains"} ${esc(label)}${onMany(done)}`);
+    },
+  };
+}
+
+// A project that names every row loses them all; one that names some, or none, gains those it lacks, at the end of
+// its issues. Only what a project names itself counts, not an issue under one it names. o.projects are the project
+// rows: the open ones are offered, and a closed one that names a row.
+function projectAction(rows, o) {
+  const n = rows.length;
+  const has = (p) => rows.filter((r) => r.partOf.projects.includes(p.name)).length;
+  const list = o.projects.filter((p) => !p.unreadable && (p.state === "open" || has(p)));
+  const choices = list.map((p) => ({ value: p.name, label: p.title, words: p.name, has: has(p), html: `${IC.project}${esc(p.title)}<span class="muted-sm">${esc(productWords(p.product))}</span>` })).sort(byHas(n));
+  return {
+    id: "projects",
+    label: "Projects",
+    head: "Projects that name the issues checked",
+    placeholder: "Find a project",
+    keep: true,
+    n,
+    run: o.run,
+    choices,
+    pick(name, state) {
+      const take = state === "true";
+      const to = rows.filter((r) => r.partOf.projects.includes(name) === take);
+      const made = to.map((r) => (take ? change.remove("project", name, "issues", [r.name]) : change.add("project", name, "issues", [r.name])));
+      return writeOf(o, made, (done) => `issues ${take ? "loses" : "gains"} ${namesOf(done)}; ${take ? "the issues stay issues" : "their own files do not change"}`);
+    },
+  };
+}
+
+// Each row becomes a child of the open issue picked, at the end of its children; o.issues are the issue rows. No
+// row, and nothing under one, is offered, so that no pick makes a loop of children.
+function parentAction(rows, o) {
+  const skip = new Set(rows.map((r) => r.name));
+  for (const r of rows) for (const name of below(r.name, o.issues)) skip.add(name);
+  const list = o.issues.filter((r) => !r.unreadable && isOpen(r.state) && !skip.has(r.name));
+  return {
+    id: "issue",
+    label: "Add to an issue",
+    head: "Make each a child of another issue: that issue's file changes, theirs do not",
+    placeholder: "Find an open issue, of any product",
+    n: rows.length,
+    run: o.run,
+    choices: list.map((r) => ({ value: r.name, label: r.title, words: r.name, html: `${dot(r.state)}${esc(r.title)} ${num(r.name)}` })),
+    pick(parent) {
+      const to = rows.filter((r) => !r.partOf.issues.includes(parent));
+      return writeOf(o, to.map((r) => change.add("issue", parent, "children", [r.name])), (done) => `children gains ${namesOf(done)}; their own files do not change`);
+    },
+  };
+}
+
 function wire() {
   if (wired) return;
   wired = true;
@@ -244,6 +520,36 @@ function wire() {
   });
   on("bar-menu", (el, e) => {
     if (e.type === "click") openBarMenu(el);
+  });
+  on("bar-action", (el, e) => {
+    if (e.type === "click") openBarMenu(el);
+  });
+  // A click with Shift gives every box from the one clicked last to this one, in their order on the page, the state
+  // this one takes.
+  on("row-check", (el, e) => {
+    const sel = e.type === "click" && selects.get(el.dataset.bar);
+    if (!sel) return;
+    const p = picked(el.dataset.bar);
+    const boxes = Array.from(document.querySelectorAll(`[data-cd=row-check][data-bar="${CSS.escape(el.dataset.bar)}"]`), (b) => b.dataset.name);
+    const to = boxes.indexOf(el.dataset.name);
+    const from = e.shiftKey && p.last != null ? boxes.indexOf(p.last) : -1;
+    const run = from >= 0 && to >= 0 ? boxes.slice(Math.min(from, to), Math.max(from, to) + 1) : [el.dataset.name];
+    for (const name of run) {
+      if (el.checked) p.names.add(name);
+      else p.names.delete(name);
+    }
+    p.last = el.dataset.name;
+    sel.onSelect();
+  });
+  // The click has already turned the box: checked now, from unchecked or mixed, takes every row; unchecked lets all go.
+  on("select-all", (el, e) => {
+    const sel = e.type === "click" && selects.get(el.dataset.bar);
+    if (!sel) return;
+    const p = picked(el.dataset.bar);
+    if (el.checked) for (const name of sel.all) p.names.add(name);
+    else p.names.clear();
+    p.last = null;
+    sel.onSelect();
   });
   on("list-search", (el, e) => {
     if (e.type !== "input") return;

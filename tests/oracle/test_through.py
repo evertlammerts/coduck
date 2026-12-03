@@ -291,6 +291,7 @@ def test_only_messages_can_be_posted_for_the_reviewer(repo, coduck, server, note
         "projects": (repo.worktree, ("list",)),
         "issues": (repo.worktree, ("set", "1", "state", "todo")),
         "problems": (repo.worktree, ()),
+        "remote": (repo.worktree, ()),
     }
     (commands,) = [action.choices for action in cli.parser()._actions if isinstance(action, argparse._SubParsersAction)]
     refs_before = g.refs(repo.root)

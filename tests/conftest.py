@@ -230,7 +230,9 @@ def reviews_are_valid(request: pytest.FixtureRequest, tmp_path: Path, isolated: 
     yield
     if request.node.originalname in INVALID_ON_PURPOSE:
         return
-    problems = [problem for git_dir in git_dirs(tmp_path) for problem in review_problems(git_dir) + comments_problems(git_dir)]
+    # The seeded remote holds copies of the state repository's refs, among them one a test damaged by hand and removed.
+    checked = [git_dir for git_dir in git_dirs(tmp_path) if git_dir != tmp_path / statefixtures.SEEDED_REMOTE]
+    problems = [problem for git_dir in checked for problem in review_problems(git_dir) + comments_problems(git_dir)]
     assert problems == []
 
 
@@ -399,12 +401,17 @@ class Response:
 NO_HOST = object()
 
 
-class Server:
-    """A `coduck serve -p 0` process and a small JSON client for it."""
+SERVE = [sys.executable, "-m", "coduck", "serve", "-p", "0"]
 
-    def __init__(self, folder: Path, env: dict[str, str | None] | None = None) -> None:
+
+class Server:
+    """A `coduck serve -p 0` process, or another command line that serves as it does, and a small JSON client for
+    it."""
+
+    def __init__(self, folder: Path, env: dict[str, str | None] | None = None, argv: list[str] | None = None) -> None:
         self.folder = folder
         self.env = env
+        self.argv = SERVE if argv is None else argv
         self.proc: subprocess.Popen[bytes] | None = None
         self.port = 0
         self.first_line = ""
@@ -418,7 +425,7 @@ class Server:
         err_path = self.folder / f"serve-{self.starts}.err"
         with out_path.open("wb") as out, err_path.open("wb") as err:
             self.proc = subprocess.Popen(
-                [sys.executable, "-m", "coduck", "serve", "-p", "0"],
+                self.argv,
                 cwd=self.folder,
                 env=environment(self.env),
                 stdin=subprocess.DEVNULL,
@@ -615,11 +622,12 @@ def rival_git(tmp_path: Path, cwd: Path, *rival: object) -> tuple[dict[str, str]
 
 @pytest.fixture
 def start_server(tmp_path: Path):
-    """Starts a server with environment overrides; every server it starts is stopped after the test."""
+    """Starts a server with environment overrides, and the command line given in place of `coduck serve -p 0`;
+    every server it starts is stopped after the test."""
     servers: list[Server] = []
 
-    def start(env: dict[str, str | None] | None = None) -> Server:
-        server = Server(tmp_path / f"server-{len(servers) + 1}", env)
+    def start(env: dict[str, str | None] | None = None, argv: list[str] | None = None) -> Server:
+        server = Server(tmp_path / f"server-{len(servers) + 1}", env, argv)
         servers.append(server)
         server.start()
         return server

@@ -45,7 +45,7 @@ LAYOUT = [
     "src/coduck/page/list.css",
     "src/coduck/page/runs.css",
 ]
-COMMANDS = ["open", "base", "describe", "project", "show", "reply", "resolve", "reopen", "comment", "pull", "wait", "ready", "note", "done", "list", "serve", "bundle", "push", "register", "skill", "version", "migrate", "key", "products", "projects", "issues", "problems"]
+COMMANDS = ["open", "base", "describe", "project", "show", "reply", "resolve", "reopen", "comment", "pull", "wait", "ready", "note", "done", "list", "serve", "bundle", "push", "register", "skill", "version", "migrate", "key", "products", "projects", "issues", "problems", "remote"]
 # The verbs of the commands that keep products, projects and issues in the state repository.
 VERBS = {
     "products": ["list", "show", "new", "set", "add", "remove", "text"],

@@ -74,6 +74,7 @@ const matchesWords = (hay, q) => words(q).every((w) => String(hay || "").toLower
 
 // One formatter for each form, made once: formatting a date with options is the dearest part of drawing a row.
 const LONG_AGO = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
+const CLOCK = new Intl.DateTimeFormat(undefined, { timeStyle: "medium" });
 function ago(iso) {
   if (!iso) return "";
   const m = Math.floor(Math.max(0, Date.now() - Date.parse(iso)) / 60000);
@@ -88,7 +89,8 @@ function ago(iso) {
 }
 // The words of a product in a compact row: its title, or no product for none and for a name of none.
 const productWords = (p) => (p && p.title != null ? p.title : "no product");
-const time = (iso) => (iso ? `<time data-cd="time" datetime="${esc(iso)}" title="${esc(fmtDate(iso))}">${esc(ago(iso))}</time>` : "");
+// A time as ago words it, or with clock as the time of day, for what happened or happens within minutes.
+const time = (iso, clock) => (iso ? `<time data-cd="time" datetime="${esc(iso)}" title="${esc(fmtDate(iso))}">${esc(clock ? CLOCK.format(new Date(iso)) : ago(iso))}</time>` : "");
 
 const num = (name) => `<span class="ck-num" data-cd="num" title="Its name: ${esc(name)}">${esc(idOf(name))}</span>`;
 const nameBox = (name) => `<button type="button" class="ck-namecopy" data-do="copy" data-cd="name-copy" data-name="${esc(name)}" data-text="${esc(name)}" title="Copy the name"><code class="ck-namebox">${esc(name)}</code>${IC.copy}</button>`;

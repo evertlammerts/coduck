@@ -359,6 +359,8 @@ name.
   says where it went, and the review is marked done when the reviewer asks.
 - Mark the review done, unless the reviewer asks you to.
 - Run `coduck push`, which sends a repo's reviews to an archive, unless you are asked to.
+- Run `coduck remote`, which shows, sets or takes away the remote the server backs the state repository up to,
+  unless the user asks you to.
 - Run `coduck key`, or start, read or stop a run of a code block. The key it prints lets whoever holds it run code
   as the user, and it is the reviewer's, for the page alone. A run happens only when the reviewer presses Run in the
   page.

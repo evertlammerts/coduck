@@ -19,6 +19,8 @@ from statecases import EmptyFolder, F, Link, Submodule
 
 MAIN = "refs/heads/main"
 FOLDER = "state.git"
+# Where in the test's folder the remote of a seeded state repository is.
+SEEDED_REMOTE = Path("remotes") / "seeded-state.git"
 KINDS = ("products", "projects", "issues")
 HAND = "Hand Writer"
 # Times of commits made by hand, in seconds since the epoch: a day apart, in 2026.
@@ -144,15 +146,32 @@ def make_commit(git_dir: Path, tree: str, parents: list[str], message: str, auth
     return g.git(git_dir, *args, input=message, env=identity | ({} if when is None else g.dated(when))).strip()
 
 
-def seed(isolated: Isolated, files: Mapping[str, File], format: str | None = "1\n", author: str = HAND, when: int | None = T0, message: str = "Bring in the files\n") -> str:
+def seeded_remote(isolated: Isolated) -> Path:
+    """The bare repository in the test's folder that a seeded state repository has as its remote."""
+    return isolated.state.parent / SEEDED_REMOTE
+
+
+def seed(
+    isolated: Isolated,
+    files: Mapping[str, File],
+    format: str | None = "1\n",
+    author: str = HAND,
+    when: int | None = T0,
+    message: str = "Bring in the files\n",
+    remote: bool = True,
+) -> str:
     """Makes the state repository as another program would: bare, with HEAD on main, and main one commit, made by
-    plumbing, that holds the files and the file format given, none for None. Answers the commit."""
+    plumbing, that holds the files and the file format given, none for None; with remote, its remote is a bare
+    repository in the test's folder, so that no page shows the notice of a state repository without one. Answers the
+    commit."""
     path = state_path(isolated)
     g.init_bare(path)
     g.point_head(path, "main")
     every = dict(files) | ({} if format is None else {"format": format})
     commit = make_commit(path, tree_of(path, with_files(path, {}, every)), [], message, author, when)
     g.git(path, "update-ref", MAIN, commit, "")
+    if remote:
+        g.git(path, "config", "remote.origin.url", str(g.init_bare(seeded_remote(isolated))))
     return commit
 
 

@@ -1,14 +1,15 @@
 // The app bar above every page, outside #app: the three lines that open the feed, with the count of what is new
 // on them; the mark, which goes to the reviews; the tabs; the search with its popup; the inbox with its count; the
 // settings with the number of what needs attention and its menu. The feed itself: pinned projects, the reviews
-// that need the reader, the newest of the inbox. The keyboard shortcuts dialog, the key ?, the keys of the page
-// that is shown, and Escape, which closes the topmost menu, panel or dialog before the page sees the key.
+// that need the reader, the newest of the inbox. The notice under the bar when the state repository has no remote
+// or the last push to it failed, and the remote's dialog. The keyboard shortcuts dialog, the key ?, the keys of the
+// page that is shown, and Escape, which closes the topmost menu, panel or dialog before the page sees the key.
 // Takes S, esc, plural and LOGO from state.js, the reviews menu from list.js, the pieces from ui.js and the
 // requests from things.js. Offers mountShell, feedOpen, closeFeed, updateFeed, registerKeys, openShortcuts, overPage.
 import { S, esc, plural, LOGO } from "./state.js";
 import { reviewsMenuHtml, choiceOf } from "./list.js";
-import { IC, pill, num, ago, productWords, dialog, dialogOpen, menuOpen, escape, matchesWords, failedLine } from "./ui.js";
-import { feed, search, rows, href, watch, newest } from "./things.js";
+import { IC, pill, num, ago, time, productWords, dialog, closeDialog, dialogOpen, menuOpen, escape, matchesWords, failedLine, formError, toast, failed, on, listen } from "./ui.js";
+import { feed, search, rows, href, watch, watchRemote, newest, remote, setRemote, dropRemote, pushAgain, about } from "./things.js";
 
 export { mountShell, feedOpen, closeFeed, updateFeed, registerKeys, openShortcuts, overPage };
 
@@ -21,24 +22,42 @@ let feedFailed = null;
 let askFeed = null;
 let reviewsShown = null;
 let closeSearch = () => false;
+// The pusher's view of the remote, {url, last, pending}, as last read; null until then.
+let pushes = null;
+let askRemote = null;
+let statePath = null;
+let noticeShown = "";
 const keyTables = new Map();
 const keyHandlers = new Map();
+// The notices a reader closed, for the browser tab's session: the one of no remote, and the one of a failure, by the
+// URL it was about, until a push to it went through.
+const CLOSED_NONE = "coduck.notice.none";
+const CLOSED_FAILED = "coduck.notice.failed";
 
 const bar = () => document.getElementById("appbar");
+const notices = () => document.getElementById("ck-notices");
 const feedOpen = () => feedIs;
 
 // nav names the tab or icon that is on (reviews, projects, issues, inbox, settings, or none); this names the
 // page whose keys the shortcuts dialog shows first.
-function mountShell(on, thisPage) {
-  nav = on || "";
+function mountShell(onTab, thisPage) {
+  nav = onTab || "";
   page = thisPage || "";
   const el = bar();
   if (!el) return;
   el.innerHTML = barHtml();
+  el.insertAdjacentHTML("afterend", '<div id="ck-notices" class="ck-notices"></div>');
+  listen(notices());
+  on("remote-setup", () => openRemote());
+  on("notice-close", closeNotice);
+  on("remote-remove", takeAway);
+  on("remote-retry", tryAgain);
   askFeed = newest(feed);
+  askRemote = newest(remote);
   wireSearch(el.querySelector("[data-cd=search]"));
   el.addEventListener("click", clicked);
   watch(() => readFeed());
+  watchRemote(readRemote);
   readFeed();
 }
 
@@ -49,7 +68,7 @@ function barHtml() {
   const brand = `<a class="brand" href="/" data-cd="brand" title="Reviews">${LOGO}<span>CoDuck</span></a>`;
   const find = `<div class="ck-searchwrap"><label class="search ck-search">${IC.search}<input type="search" data-cd="search" placeholder="Search" aria-label="Search by title or name" title="Search by title or name" autocomplete="off" spellcheck="false"></label></div>`;
   const inbox = `<a class="icon-btn ck-ibtn${nav === "inbox" ? " on" : ""}" href="/inbox" data-cd="inbox" aria-label="Inbox" title="The inbox"${nav === "inbox" ? ' aria-current="page"' : ""}>${IC.inbox}<b class="ck-ib-n zero" data-cd="inbox-count" data-n="0">0</b></a>`;
-  const cog = `<span class="ck-setwrap"><button type="button" class="icon-btn ck-ibtn${nav === "settings" ? " on" : ""}" data-cd="settings" aria-label="Settings" aria-expanded="false" title="Settings: products and problems"${nav === "settings" ? ' aria-current="page"' : ""}>${IC.cog}<b class="ck-ib-n warn zero" data-cd="settings-count" data-n="0">0</b></button></span>`;
+  const cog = `<span class="ck-setwrap"><button type="button" class="icon-btn ck-ibtn${nav === "settings" ? " on" : ""}" data-cd="settings" aria-label="Settings" aria-expanded="false" title="Settings: products, the remote and problems"${nav === "settings" ? ' aria-current="page"' : ""}>${IC.cog}<b class="ck-ib-n warn zero" data-cd="settings-count" data-n="0">0</b></button></span>`;
   return `<div class="ck-bar">${feedBtn}${brand}${tabs}<span class="grow"></span>${find}${inbox}${cog}</div>`;
 }
 
@@ -66,8 +85,16 @@ async function readFeed() {
     if (feedIs && !told) drawFeedParts();
     return;
   }
+  drawCounts();
+  drawNotice();
+  if (feedIs) drawFeedParts();
+}
+
+// The settings count the problems as one, however many, a missing remote as one and a failing push as one; neither
+// of the last two counts while there is no state repository.
+function drawCounts() {
   const el = bar();
-  if (!el) return;
+  if (!el || !told) return;
   const count = (hook, n, title) => {
     const b = el.querySelector(`[data-cd=${hook}]`);
     b.textContent = String(n);
@@ -76,9 +103,123 @@ async function readFeed() {
     b.parentElement.title = title;
   };
   count("inbox-count", told.inbox, `The inbox: ${plural(told.inbox, "issue")} that nobody has triaged yet`);
-  const att = told.problems ? 1 : 0;
-  count("settings-count", att, `Settings: products and problems${told.problems ? `. Needs attention: ${plural(told.problems, "problem")}` : ""}`);
-  if (feedIs) drawFeedParts();
+  const remoteIs = remoteState();
+  const needs = [told.problems ? plural(told.problems, "problem") : "", remoteIs === "none" ? "no remote" : remoteIs === "failed" ? "a failed push" : ""].filter(Boolean);
+  count("settings-count", (told.problems ? 1 : 0) + (remoteIs === "none" || remoteIs === "failed" ? 1 : 0), `Settings: products, the remote and problems${needs.length ? `. Needs attention: ${needs.join(" and ")}` : ""}`);
+}
+
+// none, set or failed while the state repository exists and the remote has been read; null otherwise.
+function remoteState() {
+  if (!pushes || !told || told.version == null) return null;
+  if (pushes.url == null) return "none";
+  return pushes.last && !pushes.last.ok ? "failed" : "set";
+}
+
+// A move of the watch's digest of the remote reads the remote again, and nothing else; a read that fails keeps what
+// was shown.
+async function readRemote() {
+  let got;
+  try {
+    got = await askRemote();
+  } catch {
+    return;
+  }
+  if (got) showRemote(got);
+}
+
+function showRemote(got) {
+  pushes = got;
+  // A closed notice of a failure stays closed while the pushes to that URL fail, and comes back for a failure after a
+  // push that went through, or for another URL.
+  const closed = kept(CLOSED_FAILED);
+  if (closed !== null && (got.url !== closed || (got.last && got.last.ok))) keep(CLOSED_FAILED, null);
+  if (statePath == null) {
+    about().then(
+      (a) => {
+        statePath = a.path;
+        drawNotice();
+      },
+      () => {},
+    );
+  }
+  drawCounts();
+  drawNotice();
+  const row = settingsIs && bar().querySelector("[data-cd=settings-item][data-item=remote]");
+  if (row) {
+    row.dataset.state = remoteState() || "";
+    row.innerHTML = remoteRow();
+  }
+}
+
+function kept(key) {
+  try {
+    return sessionStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+function keep(key, value) {
+  try {
+    if (value === null) sessionStorage.removeItem(key);
+    else sessionStorage.setItem(key, value);
+  } catch {
+    // A storage that is full or switched off closes the notice for this load alone.
+  }
+}
+
+function noticeWhy() {
+  const remoteIs = remoteState();
+  if (remoteIs === "none") return statePath != null && kept(CLOSED_NONE) === null ? "none" : null;
+  if (remoteIs === "failed") return kept(CLOSED_FAILED) !== pushes.url ? "failed" : null;
+  return null;
+}
+
+// What a failed push said: git's words for one that failed as a whole, else the words of each ref refused.
+function failedWords(last) {
+  const words = last.error || last.refused.map(([ref, why]) => `${ref}: ${why}`).join("; ");
+  return words.replace(/\.$/, "");
+}
+
+function drawNotice() {
+  const slot = notices();
+  if (!slot) return;
+  const why = noticeWhy();
+  const close = `<button type="button" class="icon-btn ck-notice-x" data-do="notice-close" data-cd="notice-close" aria-label="Close the notice" title="Close the notice in this browser tab. The settings still count it.">${IC.x}</button>`;
+  let html = "";
+  if (why === "none") {
+    html = `<div class="ck-notice" role="note" data-cd="remote-notice" data-why="none">${IC.alert}<span><b>Nothing is backed up.</b> The state repository at <code>${esc(statePath)}</code> has no remote, so your products, projects, issues and reviews are on this machine alone.</span><button type="button" class="btn xs" data-do="remote-setup" data-cd="remote-setup">Set up a remote</button>${close}</div>`;
+  } else if (why === "failed") {
+    html = `<div class="ck-notice" role="note" data-cd="remote-notice" data-why="failed">${IC.alert}<span>The last push to <code>${esc(pushes.url)}</code> failed at ${time(pushes.last.at, true)}: ${esc(failedWords(pushes.last))}. The next change is pushed as ever.</span>${retryButton("xs")}${close}</div>`;
+  }
+  if (html === noticeShown) return;
+  noticeShown = html;
+  slot.innerHTML = html;
+}
+
+function closeNotice(el) {
+  const none = el.closest("[data-cd=remote-notice]").dataset.why === "none";
+  if (none) keep(CLOSED_NONE, "1");
+  else keep(CLOSED_FAILED, pushes.url);
+  drawNotice();
+  toast(none ? "The notice stays closed in this browser tab. The settings still count it, and set up a remote." : "The notice stays closed in this browser tab while the pushes fail. The settings still count it until a push goes through.");
+}
+
+const retryButton = (size) => `<button type="button" class="btn ${size}" data-do="remote-retry" data-cd="remote-retry">Try again</button>`;
+
+// Try again pushes now; the server answers at once, and the notice and the settings show the outcome when it ends.
+// Pressed in the dialog, it closes that dialog alone, whose words of the failure are then of the push before.
+async function tryAgain(el) {
+  const box = el.closest(".modal");
+  let got;
+  try {
+    got = await pushAgain();
+  } catch (err) {
+    return failed(err);
+  }
+  if (box && box.isConnected) closeDialog();
+  askRemote.drop();
+  showRemote(got);
+  toast(`Pushing to <code>${esc(got.url)}</code> again.`);
 }
 
 // One click handler for the bar: the icons carry their numbers inside them, so a click on a number is a click on
@@ -92,6 +233,10 @@ function clicked(e) {
   if (b.dataset.item === "keys") {
     closeSettings();
     openShortcuts();
+  }
+  if (b.dataset.item === "remote") {
+    closeSettings();
+    openRemote();
   }
 }
 
@@ -170,10 +315,11 @@ async function openSettings() {
   btn.setAttribute("aria-expanded", "true");
   const n = told ? told.problems : null;
   const state = n == null ? "" : n ? `<span class="ck-set-state warn">${n}</span>` : '<span class="ck-set-state ok">none</span>';
-  const item = (id, inner, to) => (to ? `<a class="sw-item ck-set-item" href="${to}" data-cd="settings-item" data-item="${id}" role="menuitem">${inner}</a>` : `<button type="button" class="sw-item ck-set-item" data-cd="settings-item" data-item="${id}" role="menuitem">${inner}</button>`);
+  const item = (id, inner, to, more = "") => (to ? `<a class="sw-item ck-set-item" href="${to}" data-cd="settings-item" data-item="${id}"${more} role="menuitem">${inner}</a>` : `<button type="button" class="sw-item ck-set-item" data-cd="settings-item" data-item="${id}"${more} role="menuitem">${inner}</button>`);
+  const remoteItem = item("remote", remoteRow(), null, ` data-state="${remoteState() || ""}"`);
   btn.insertAdjacentHTML(
     "afterend",
-    `<div class="menu ck-settings" data-cd="settings-menu" role="menu">${item("products", `<span class="sw-t">${IC.product}Products<span class="ck-set-n" data-cd="products-count"></span></span><span class="sw-m">Look at the products, set them up, and add one</span>`, "/products")}${item("problems", `<span class="sw-t">${IC.alert}Problems${state}</span><span class="sw-m">What CoDuck could not use as written in the state repository</span>`, "/problems")}${item("keys", `<span class="sw-t">${IC.keyboard}Keyboard shortcuts<kbd class="ck-set-kbd">?</kbd></span><span class="sw-m">The keys of this page, and of the others</span>`)}</div>`,
+    `<div class="menu ck-settings" data-cd="settings-menu" role="menu">${item("products", `<span class="sw-t">${IC.product}Products<span class="ck-set-n" data-cd="products-count"></span></span><span class="sw-m">Look at the products, set them up, and add one</span>`, "/products")}${remoteItem}${item("problems", `<span class="sw-t">${IC.alert}Problems${state}</span><span class="sw-m">What CoDuck could not use as written in the state repository</span>`, "/problems")}${item("keys", `<span class="sw-t">${IC.keyboard}Keyboard shortcuts<kbd class="ck-set-kbd">?</kbd></span><span class="sw-m">The keys of this page, and of the others</span>`)}</div>`,
   );
   try {
     const products = await rows("product");
@@ -191,6 +337,86 @@ function closeSettings() {
   const m = el.querySelector("[data-cd=settings-menu]");
   if (m) m.remove();
   el.querySelector("[data-cd=settings]").setAttribute("aria-expanded", "false");
+}
+
+// The row Remote of the settings: whether there is a remote, where it is and how the last push went.
+function remoteRow() {
+  const badge = (cls, words) => `<span class="ck-set-state ${cls}">${esc(words)}</span>`;
+  const row = (icon, state, line) => `<span class="sw-t">${icon}Remote${state}</span><span class="sw-m"><span>${line}</span></span>`;
+  const to = () => `<code class="ck-set-url">${esc(pushes.url)}</code>`;
+  const remoteIs = remoteState();
+  if (remoteIs === "none") return row(IC.alert, badge("warn", "not set up"), "Nothing is backed up: the state repository is on this machine alone.");
+  if (remoteIs === "failed") return row(IC.alert, badge("warn", "the last push failed"), `Pushes to ${to()}; the push at ${time(pushes.last.at, true)} failed, and the next change is pushed as ever`);
+  if (remoteIs === "set") return row(IC.check, badge("ok", "set up"), pushes.last ? `Pushes to ${to()} within seconds of every change; the last push went through ${time(pushes.last.at)}` : `Pushes to ${to()} within seconds of every change; the first push is under way`);
+  return row(IC.alert, "", "Where the state repository is backed up");
+}
+
+// The dialog of the remote, from the notice and the settings: it sets the remote, or changes it and takes it away, and
+// after a failed push says what git said and offers Try again. Setting it waits for the test push, whose refusal keeps
+// the dialog open with git's words.
+function openRemote() {
+  const there = pushes && pushes.url != null;
+  const where = statePath == null ? "in the state folder" : `<code>${esc(statePath)}</code>`;
+  const failing = remoteState() === "failed";
+  const how = failing ? `<p class="ck-remote-fail" data-cd="remote-failure">The push at ${time(pushes.last.at, true)} failed: ${esc(failedWords(pushes.last))}.</p>` : "";
+  const now = there
+    ? `<div class="ck-remote-now"><span>Pushes to <code data-cd="remote-url">${esc(pushes.url)}</code></span>${failing ? retryButton("sm") : ""}<button type="button" class="btn sm" data-do="remote-remove" data-cd="remote-remove">Take the remote away</button></div>${how}`
+    : "";
+  dialog({
+    id: "remote",
+    title: there ? "The remote of the state repository" : "Set up a remote for the state repository",
+    ok: there ? "Change the remote" : "Set up the remote",
+    hint: there ? "" : "Nothing leaves this machine until you do",
+    body: `<p class="ck-remote-p">A remote is a git repository elsewhere that the server pushes the state repository to, within seconds of every change. It is the backup: until there is one, everything CoDuck keeps there is on this machine alone, and a lost disk loses it.</p>
+      <ul class="ck-remote-list">
+        <li>The state repository is ${where}. It holds your products, projects and issues as Markdown files, and the comments on them.</li>
+        <li>It is an ordinary git remote, and git pushes there as your git configuration says: an ssh key or git's credential helper lets it in. CoDuck keeps no password.</li>
+        <li>The server never forces a push and fetches nothing from the remote. A push that fails is said here and under the bar, and the next change is pushed as ever.</li>
+        <li>None of it goes to the repository of a product. Keep the remote private: an empty private repository on any git host will do.</li>
+      </ul>
+      ${now}
+      <label class="ck-field"><span>${there ? "Another address" : "Address of the remote"}</span><input class="ck-input" data-cd="field" data-field="remote" placeholder="git@example.test:you/coduck-state.git" autocomplete="off" spellcheck="false"></label>
+      <p class="ck-hint">CoDuck first pushes what there is to the address, as a test, and sets the remote only when that went through.</p>
+      <p class="ck-hint" data-cd="remote-testing" hidden>Pushing to the address to test it</p>
+      <p class="ck-hint warn" data-cd="ck-error" hidden></p>`,
+    onOpen(box) {
+      listen(box);
+    },
+    async onOk(box) {
+      const value = box.querySelector("[data-field=remote]").value.trim();
+      if (!value) return formError(box, "Give the address of a git repository to push to.");
+      const testing = box.querySelector("[data-cd=remote-testing]");
+      box.querySelector("[data-cd=ck-error]").hidden = true;
+      testing.hidden = false;
+      let got;
+      try {
+        got = await setRemote(value);
+      } catch (err) {
+        testing.hidden = true;
+        return formError(box, err.message);
+      }
+      askRemote.drop();
+      showRemote(got);
+      toast(`The test push went through: the state repository pushes to <code>${esc(got.url)}</code> from now on.`);
+    },
+  });
+}
+
+// A removal closes its own dialog alone: one that answers after the reader closed it, and opened another, leaves that.
+async function takeAway(el) {
+  const box = el.closest(".modal");
+  let got;
+  try {
+    got = await dropRemote();
+  } catch (err) {
+    if (box.isConnected) formError(box, err.message);
+    else failed(err);
+    return;
+  }
+  if (box.isConnected) closeDialog();
+  askRemote.drop();
+  showRemote(got);
+  toast("The state repository has no remote now, and nothing of it is pushed anywhere.");
 }
 
 // The feed and the settings close as the page goes, so that a page the browser brings back shows them closed.

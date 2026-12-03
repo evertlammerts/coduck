@@ -1,11 +1,12 @@
 // The state repository as the page reads and writes it: the requests to its routes, what they answered for the
-// commit main points at, the watch that follows a change made anywhere, and the addresses of things.
+// commit main points at, the watch that follows a change made anywhere, its remote, and the addresses of things.
 // Takes POLL_MS from state.js. Offers rows, view, viewAt, feed, pins, search, lookup, problems, loops, comments,
-// summary, readAgain, write, set, text, add, remove, move, create, pin, comment, change, changes, watch, drawn,
-// newest, href, pathOf, idOf, words, nextId, nameFor, issuesOutside, above, below, FOLDER.
+// summary, about, readAgain, write, set, text, add, remove, move, create, pin, comment, change, changes, remote,
+// setRemote, dropRemote, pushAgain, watch, watchRemote, drawn, newest, href, pathOf, idOf, words, nextId, nameFor,
+// issuesOutside, above, below, FOLDER.
 import { POLL_MS } from "./state.js";
 
-export { rows, view, viewAt, feed, pins, search, lookup, problems, loops, comments, summary, readAgain, write, set, text, add, remove, move, create, pin, comment, change, changes, watch, drawn, newest, href, pathOf, idOf, words, nextId, nameFor, issuesOutside, above, below, FOLDER };
+export { rows, view, viewAt, feed, pins, search, lookup, problems, loops, comments, summary, about, readAgain, write, set, text, add, remove, move, create, pin, comment, change, changes, remote, setRemote, dropRemote, pushAgain, watch, watchRemote, drawn, newest, href, pathOf, idOf, words, nextId, nameFor, issuesOutside, above, below, FOLDER };
 
 const FOLDER = { issue: "issues", project: "projects", product: "products" };
 const LEADING_ID = /^([a-z]*(?:0|[1-9][0-9]*))(?=-|$)/;
@@ -231,6 +232,8 @@ const loops = () => read("/api/loops").then((a) => ({ loops: a.loops, more: a.mo
 // version cannot read is refused with 409, which is their answer: the watch tells when the ref changes.
 const comments = (kind, name) => read(`/api/${FOLDER[kind]}/${encodeURIComponent(name)}/comments`, [404, 409], "main");
 const summary = () => read("/api/comments");
+// The state repository as a whole: its version, where it is, its format and how many problems it holds.
+const about = () => read("/api/state");
 
 // The full name a short form names, or an error with status 404 (none fits) or 409 (several, in body.names). One
 // the server did not answer counts as a read it missed, so the next answered poll tells every watcher.
@@ -263,6 +266,7 @@ async function write(method, path, body) {
     const before = last;
     try {
       last = await request("GET", "/api/state/watch");
+      tellRemote(before, last);
     } catch {
       if (last && answer && "version" in answer) last = { ...last, version: answer.version };
     }
@@ -302,22 +306,51 @@ const change = {
 // the list it left.
 const changes = (list) => write("POST", "/api/changes", { changes: list });
 
-// The watch asks what main, the comments and the pins are now, at the pace of the review's poll and only while
-// the page is seen; a watcher hears {version, comments, pins, own}, each true when that moved.
+// The remote of the state repository, as the server's pusher tells it: {url, last, pending}. It moves apart from main,
+// with every push, so it is never kept with the reads of main: a read of it that fails is read again after the next
+// poll. Setting the remote, which answers once its test push went through, taking it away and Try again are no writes
+// of main, which the views would read again for.
+let remoteMissed = false;
+const remote = () =>
+  request("GET", "/api/remote").catch((err) => {
+    remoteMissed = true;
+    throw err;
+  });
+const setRemote = (url) => request("PUT", "/api/remote", { url });
+const dropRemote = () => request("DELETE", "/api/remote");
+const pushAgain = () => request("POST", "/api/remote/push", {});
+
+// The watch asks what main, the comments, the pins and the remote are now, at the pace of the review's poll and only
+// while the page is seen; a watcher hears {version, comments, pins, own}, each true when that moved, and a watcher
+// of the remote hears, with no change, that the remote's digest moved, and never makes a view read again.
 const watchers = new Set();
+const remoteWatchers = new Set();
 let last = null;
 let timer = 0;
 let asking = false;
 function watch(fn) {
   watchers.add(fn);
-  if (!timer) {
-    timer = setInterval(poll, POLL_MS);
-    document.addEventListener("visibilitychange", () => {
-      if (!document.hidden) poll();
-    });
-    poll();
-  }
+  start();
   return () => watchers.delete(fn);
+}
+function watchRemote(fn) {
+  remoteWatchers.add(fn);
+  start();
+  return () => remoteWatchers.delete(fn);
+}
+function start() {
+  if (timer) return;
+  timer = setInterval(poll, POLL_MS);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) poll();
+  });
+  poll();
+}
+// The first answer of the watch tells the watchers of the remote too, since they have read nothing yet.
+function tellRemote(before, now) {
+  if (before && !remoteMissed && now.remote === before.remote) return;
+  remoteMissed = false;
+  for (const fn of remoteWatchers) setTimeout(fn);
 }
 
 async function poll() {
@@ -330,6 +363,7 @@ async function poll() {
     if (writing || since !== writes) return;
     const before = last;
     last = now;
+    tellRemote(before, now);
     const behind = !before && [...answered].some((v) => v !== now.version);
     const older = !before && [...digests].some((d) => d !== now.comments);
     answered.clear();

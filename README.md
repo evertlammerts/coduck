@@ -164,14 +164,36 @@ Every page has the same bar at its top. From left to right:
 - **The inbox icon** goes to [the inbox](#the-inbox), and is marked there. Its number counts the issues in the
   inbox, and shows no number while the inbox is empty.
 - **The cog** opens the settings menu: Products, with how many there are, which goes to
-  [Products](#products); Problems, with how many there are, or "none", which goes to [Problems](#problems); and
-  Keyboard shortcuts, which opens the dialog of [Help and keys](#help-and-keys). Its number is 1 while the state
-  repository holds problems, and its tooltip says how many; while it holds none, it shows no number. The cog is
-  marked on Products and on Problems.
+  [Products](#products); Remote, which says "not set up", "set up" with the remote's URL and when the last push
+  went through, or "the last push failed" with when it failed, and opens the remote's dialog (see [The
+  remote of the state repository](#the-remote-of-the-state-repository)); Problems, with how many there are, or
+  "none", which goes to [Problems](#problems); and Keyboard shortcuts, which opens the dialog of [Help and
+  keys](#help-and-keys). Its number counts what needs attention: 1 while the state repository holds problems, 1
+  more while it has no remote, and 1 more while the last push to its remote failed, and its tooltip says what; while
+  nothing needs attention, it shows no number. While there is no state repository yet, the remote counts for
+  nothing. The cog is marked on Products and on Problems.
 
 A click on a number is a click on its icon. The numbers follow every change without a reload, also one a command
-made: while a page is in view it asks the server every three seconds whether the state repository or the pins
-changed.
+made: while a page is in view it asks the server every three seconds whether the state repository, the pins or its
+remote changed.
+
+Under the bar, every page shows a notice while the state repository exists and has no remote: "Nothing is backed
+up. The state repository at PATH has no remote, so your products, projects, issues and reviews are on this machine
+alone.", with Set up a remote, which opens the remote's dialog. While the last push to the remote failed, it shows
+"The last push to URL failed at TIME: WORDS. The next change is pushed as ever." instead, WORDS being what git said,
+or for each ref the remote refused, the ref and git's words for why, with Try again, which pushes at once. As soon as
+a push goes through, it goes. The cross closes the notice for the browser tab: it stays closed through a reload and
+on the other pages of the tab, another tab shows it, and the cog still counts it. Closing the notice of no remote
+leaves the notice of a failure to show, and a closed notice of a failure stays closed while the pushes to that URL
+fail, Try again among them, and shows again for a failure once the page has seen a push go through, or for another
+URL: a tab that was hidden while a push went through and the next failed sees the last outcome alone, and keeps
+the notice closed, while the cog still counts it.
+
+The remote's dialog says what a remote is and takes its URL: Set up the remote, or with a remote Change the remote,
+sends it to the server, which first pushes to it as a test; the dialog says so while the test goes, and closes once
+the remote is set. A URL the server refuses, the test's failure among them, keeps the dialog open with the words of
+the refusal. With a remote, the dialog shows its URL and Take the remote away, and after a failed push git's words
+and Try again.
 
 Typing in the search opens a list under the field with what has every word typed, in any case, in its title or its
 name: at most six issues, then four projects, four reviews and three products. Issues and projects come open first,
@@ -1097,7 +1119,7 @@ as the caller's own and what any other name wrote as news. Without `-n` the
 name is the setting `coduck.cliuser`. NAME follows the rule of every name (see
 [Settings](#settings)) and must differ from the reviewer's name, ignoring case; both refusals exit 1 before
 anything is written. Every command that reads names checks NAME, also one that writes nothing, such as `show`;
-`skill`, `version`, `list` and `migrate` leave it unread.
+`skill`, `version`, `list`, `migrate` and `remote` leave it unread.
 
 The commands of products, projects and issues read both names, `coduck.cliuser` and the reviewer's, from git's
 configuration in the state repository: the machine's, the user's and the state repository's own, never the repo
@@ -1267,8 +1289,9 @@ there; see [The commands of the state repository](#the-commands-of-the-state-rep
 
 - `coduck serve [-p PORT]` runs the server on 127.0.0.1, port 8090 unless given; `-p 0` picks a free port. The
   first line it prints is `listening on http://127.0.0.1:<port>/`. It runs a code block only when someone asks for
-  it in the page ([Running code blocks](#running-code-blocks)), and when it stops, on Ctrl-C or SIGTERM, it stops
-  the runs still going first.
+  it in the page ([Running code blocks](#running-code-blocks)), and pushes the state repository to its remote
+  ([The remote of the state repository](#the-remote-of-the-state-repository)). When it stops, on Ctrl-C or
+  SIGTERM, it stops a push and the runs still going first.
 - `coduck register` adds the current repo to the server's list without opening a review.
 - `coduck bundle FILE` writes every review ref of the current repo to a git bundle.
 - `coduck push REPOSITORY` pushes the reviews of the current repo to an archive repository.
@@ -1282,6 +1305,14 @@ there; see [The commands of the state repository](#the-commands-of-the-state-rep
   setting. It is yours alone: an agent never runs it.
 - `coduck migrate` brings every review of every registered repo to the format this version reads; see
   [How a review is stored](#how-a-review-is-stored).
+- `coduck remote` prints the remote of the state repository, as `remote: URL`, or `no remote`. `coduck remote URL`
+  first pushes what there is to URL as a test, within 15 seconds, then sets it, making the state repository when
+  there is none, and prints `the state repository pushes to URL`; when the test fails it sets nothing and exits 1
+  with `coduck: the remote was not set: WORDS`, git's words. `coduck remote -d` takes it away and prints `the state
+  repository has no remote`, also when there was none. A URL and `-d` together, or two URLs, are a usage error. It
+  changes the key `remote.origin.url` of the state repository and nothing else and reads no name; after the test,
+  the server pushes. What it refuses, and what the server pushes when, is under [The remote of the state
+  repository](#the-remote-of-the-state-repository).
 
 ## Runnable blocks and their outputs
 
@@ -1466,12 +1497,60 @@ projects](#comments-on-issues-and-projects).
   for the server, and `Coduck`, the version. Its author and committer are the name of whoever acted, with an empty
   email: for a command the name `-n` gives or else `coduck.cliuser`, for the server `coduck.webuser` or else
   `user.name`, each read in the state repository (see [Names](#names)).
-- It has no remote. The backup script bundles its `main` and its comments refs (see [Backup and
-  archive](#backup-and-archive)).
+- Its remote, when it has one, is a copy of it elsewhere that the server keeps up to date: see [The remote of the
+  state repository](#the-remote-of-the-state-repository). The backup script bundles its `main` and its comments refs
+  besides (see [Backup and archive](#backup-and-archive)).
 - A state repository that CoDuck cannot read as a whole is refused by every command and by the server, which say
   why: something at its path that is no git repository, a repository with a worktree, one without `main`, one
   without the file `format` or whose `format` holds no number, and one in another format than 1, as a newer CoDuck
   writes it. Move what is in the way, and the next change makes a new state repository.
+
+### The remote of the state repository
+
+A remote is a git repository elsewhere, private unless you decide otherwise, that the server pushes the state
+repository to: the backup, so that a lost disk does not lose your products, projects, issues and their comments.
+Until there is one, the page says so in a notice under the bar (see [The top bar](#the-top-bar)).
+
+- **It is an ordinary git remote.** The setting is git's own key `remote.origin.url` in the state repository's own
+  configuration. `coduck remote URL` and the page's dialog set it, `coduck remote -d` and Take the remote away take
+  it away, and they write that key and nothing else; `git -C ~/.local/state/coduck/state.git remote -v` shows it
+  too. CoDuck reads no other setting of the remote, and git pushes there as your git configuration says.
+- **Making the push work is yours.** CoDuck owns no credentials: it keeps no password and asks for none. Let git in
+  by git's own means, as an ssh key that ssh can use without asking, or git's credential helper for an https
+  address, and test it with a push by hand if you like. The test of `coduck remote URL` runs in the environment of
+  your shell, as with its ssh agent, and the server pushes in its own, which may have none: setting the remote in
+  the page tests it where the server pushes. The page and the command show the URL as git has it.
+- **What a URL must be.** One line without white space or control characters, and not the origin of a product,
+  compared by the host and the path, without regard to case and without a scheme, a user name, a closing `.git` or
+  a closing slash, or for a path of this machine, by the repository it names: nothing of CoDuck's state goes to a
+  product's repository. Whatever else git takes, CoDuck takes.
+- **Setting it runs a test.** Before the key is written, CoDuck pushes what there is to push to the URL, as the
+  server would, within 15 seconds; while there is no state repository yet, it asks the remote for its refs with
+  `git ls-remote` instead. Only when the test went through is the key written. When it fails, nothing changes, a
+  remote set before stays set, and the refusal says git's own words: `coduck: the remote was not set: WORDS`, or
+  the same words in the dialog. Setting the URL that is set already runs the test again.
+- **What is pushed.** `main` and every comments ref, each named by its commit and its full name, with `git push
+  origin`, never forced, deleting nothing and sending no tag; no other ref of the state repository is pushed, and
+  nothing else of the remote is touched.
+- **When.** Only the server pushes, besides the test of a setting: once when it starts, at once after a write of its
+  own, and within five seconds of a change a command made, all that changed in one push; the server makes one
+  push at a time, and the test of a new setting runs beside it, as two settings at once run two tests, which do
+  each other no harm, since none of them forces.
+  With no server running nothing is pushed, and the next server pushes what came meanwhile.
+- **A failed push** loses nothing: the state repository is the record, and a push only copies it. The server keeps
+  the outcome of the last push in memory, with git's words as git gave them, and the page shows them in its notice
+  and counts one on the cog. CoDuck does not try a failed push again by itself: the next change, by anyone, is
+  pushed as any change is, and takes along what the failed push did not bring, and Try again, in the notice or the
+  remote's dialog, pushes at once. As soon as a push goes through, the notice and the count go. A push that has not
+  ended after five minutes is stopped, with every process it started, and counts as failed. A ref the remote holds
+  commits of that the state repository lacks, as after a push there from somewhere else, is refused by git on
+  every push while the other refs go; settle it with git. While pushes fail, what was written since the last push
+  that went through is on this machine alone.
+- **Nothing is fetched**, ever: CoDuck never reads the remote's commits, so nothing there can change or delete what
+  the state repository holds. Two machines on one remote are not supported; see `deploy/install.md` for what then
+  happens.
+
+To restore the state repository from its remote, see `deploy/install.md`.
 
 ### The format, version 1
 
@@ -2112,12 +2191,16 @@ git config coduck.webuser Ada
 
 A name is one line that git stores as given: not empty, no `<` or `>`, and no white space, control character or
 one of `,:;"'\` at either end; a name that `-n` gives too. The two names must differ, ignoring case: the server and
-every command but `skill`, `version`, `key`, `list`, `migrate`, `problems`, the verbs `list`, `inbox`
+every command but `skill`, `version`, `key`, `list`, `migrate`, `problems`, `remote`, the verbs `list`, `inbox`
 and `show` of products, projects and issues, and `comments` without `-u`, which read no names (`migrate` reads
 them for a review in format 1 alone), refuse to run when they are equal, since one thread could then show the same
 name on both sides. For the
 same reason a command refuses a name from `-n` that is the reviewer's. The commands and the server read the names
 for the state repository in its own configuration (see [Names](#names)).
+
+The remote of the state repository is no setting of CoDuck's: it is git's own key `remote.origin.url` in the state
+repository's own configuration, read from that file alone; see [The remote of the state
+repository](#the-remote-of-the-state-repository).
 
 A review records the side of every write, so a change of `coduck.webuser` changes nothing in the reviews that
 exist: what the reviewer wrote under the old name stays the reviewer's, and what the page writes from then on
@@ -2200,7 +2283,10 @@ no server of the older version writes into a review of the new format.
 - **In the state repository**, `state.git` in the state folder: products, projects and issues, one Markdown file
   each on `main`, and beside `main` the comments on each issue and each project that has them, in a ref of its own,
   `refs/coduck/comments/issues/NAME` or `refs/coduck/comments/projects/NAME`; see [Products, projects and
-  issues](#products-projects-and-issues) and [How comments are kept](#how-comments-are-kept).
+  issues](#products-projects-and-issues) and [How comments are kept](#how-comments-are-kept). Its own
+  configuration holds the URL of its remote, when it has one.
+- **On its remote**, when it has one: a copy of `main` and of the comments refs as the last push that went through
+  sent them.
 - **On the server's disk**, under `~/.local/state/coduck/`, or `$XDG_STATE_HOME/coduck/` when that is set: the
   list of registered repos (`repos`), the reviewer's drafts (`drafts/`), the reviewer's pinned projects
   (`pins.json`), the key that running code needs (`key`), and the folders of runs (`runs/`), each server's in a
@@ -2216,26 +2302,30 @@ no server of the older version writes into a review of the new format.
 - **In the browser**: the comment mode, what the browser last showed of each review, the key, once the page asked
   for it, and for each review the authors whose code you said may run. The outputs of a run that are yours alone
   live in the page's memory and are gone when you reload it.
-- **In the server's memory**: the runs of code blocks that go, and the last twenty that ended, until it stops; a
-  restart forgets them.
+- **In the server's memory**: the runs of code blocks that go, and the last twenty that ended, until it stops, and
+  how the last push to the remote went; a restart forgets them.
 
 The server keeps no database, log or queue. The page and `coduck wait` read the review refs, and the server reads
 the products, projects and issues from `main` of the state repository and their comments from its comments refs,
-so a restart or an upgrade loses nothing but the runs: those that were going and what it kept of those that ended.
+so a restart or an upgrade loses nothing but the runs, those that were going and what it kept of those that ended,
+and the outcome of the last push, which the next server learns again with its first push.
 
 ## The server
 
 One server shows every registered repo, and the products, projects and issues of the state repository with their
-comments.
+comments, and pushes the state repository to its remote.
 `coduck open` registers its repo; `coduck register` does so without opening a review. The server listens on 127.0.0.1 only, refuses a request whose `Host` header does not name
 localhost or 127.0.0.1 with its own port, and refuses a write without the header `X-Coduck: 1`, so that a page
 of another site in the same browser cannot reach it. For that reason a port forward from another machine must use
 the same port number on both ends. Besides git, it starts programs only to run a code block that someone asked for
 in the page, with the key that `coduck key` prints, and to say what a block can run on: it asks uv, with the
 network off, which Pythons it has, and systemd once whether it can make a scope of the user's own; neither runs
-anything of a review. CoDuck itself reaches the network only through uv, which fetches what a run needs while it
-prepares; what a block's script does on the network, as a SQL block's `INSTALL` of an extension, is the script's
-own. See [Running code blocks](#running-code-blocks).
+anything of a review. CoDuck itself reaches the network only through git, which the server runs to push the state
+repository to its remote, and the server or `coduck remote URL` to test a new remote (see [The remote of the state
+repository](#the-remote-of-the-state-repository)), and
+through uv, which fetches what a run needs while it prepares; what a block's script does on the network, as a SQL
+block's `INSTALL` of an extension, is the script's own. See [Running code blocks](#running-code-blocks). When the
+server stops, it stops a push still going, with every process of it, as it stops the runs.
 
 [deploy/install.md](deploy/install.md) has the steps for running the server as a user service, upgrading it, and
 setting the names.
@@ -2439,11 +2529,26 @@ out.
 
 The page reads these besides, and keeps the pins with the last three:
 
-- `GET /api/state/watch` answers `{"version", "comments", "pins"}`: the commit `main` points at, sixteen hex digits
-  that change with every write to a comments ref of the state repository, and sixteen that change with the bytes of
-  the pins file, each null while there is none; for a pins file that
+- `GET /api/state/watch` answers `{"version", "comments", "pins", "remote"}`: the commit `main` points at, sixteen
+  hex digits that change with every write to a comments ref of the state repository, sixteen that change with the
+  bytes of the pins file, and sixteen that change with the remote's URL and the outcome of the last push, each null
+  while there is none; for a pins file that
   cannot be read at all, as a folder in its place, they are `0000000000000000`. Every page asks it every three
-  seconds while it is in view, to know when to read again.
+  seconds while it is in view, to know when to read again; a move of `remote` alone reads the remote again, and no
+  view.
+- `GET /api/remote` answers the server's view of the remote, `{"url", "last", "pending"}`: `url` as the
+  configuration holds it now, or null; `last` null before the first push for that setting, or `{"at", "ok", "sent",
+  "refused", "error"}`, when the push ended, whether every ref reached the remote, how many refs it sent that the
+  remote lacked, each ref the remote refused as `[REF, WORDS]` with git's words, and git's words for a push that
+  failed as a whole, or null; and `pending`, true while a push goes or is about to start. Without a remote it is
+  `{"url": null, "last": null, "pending": false}`, and a read makes no state repository.
+- `PUT /api/remote` with `{"url": URL}` and nothing else sets the remote as `coduck remote URL` does, its test
+  included: it answers 400 for white space or a control character, 409 for the origin of a product and for a test
+  that failed, `{"error": "the remote was not set: WORDS"}`, and otherwise the view, whose
+  `last` is the test. A push in flight for the setting before is stopped. `DELETE /api/remote` takes the remote away,
+  also when there is none, and answers the view without a remote.
+- `POST /api/remote/push` with `{}`, Try again, pushes now and answers the view at once; the outcome follows
+  through the watch. Without a remote it answers 409.
 - `GET /api/feed` answers `{"version", "inbox", "problems", "newest", "pins", "pinsProblem"}`: how many issues the
   inbox holds, how many problems there are, the rows of the five newest issues of the inbox, the newest made first
   and then by name, for each pinned name `{"name", "project"}`, with the project's row, or null for a name that is no
@@ -2523,9 +2628,10 @@ forward.
 Neither runs by itself: a scheduled script calls them. [deploy/install.md](deploy/install.md) describes
 `deploy/backup.sh`, a script that does both for every registered repo and that a timer can run, the archive, and
 how to restore. The script also writes a git bundle of `main` of the state repository and of its comments refs,
-`state/state.bundle` in the folder of the bundles, when there is one, since the state repository has no remote of
-its own, and says how many comments refs it holds, as `wrote main of the state repository and its 2 refs of
-comments to PATH`. It takes nothing of the state folder besides: neither the reviewer's drafts nor the pins file.
+`state/state.bundle` in the folder of the bundles, when there is one, beside the remote that the server pushes it
+to (see [The remote of the state repository](#the-remote-of-the-state-repository)), and says how many comments refs
+it holds, as `wrote main of the state repository and its 2 refs of comments to PATH`. It takes nothing of the state
+folder besides: neither the reviewer's drafts nor the pins file.
 
 Never configure a fetch that writes into `refs/coduck/` in a clone that opens reviews: with pruning on, such a
 fetch deletes every review the remote lacks.
@@ -2533,7 +2639,10 @@ fetch deletes every review the remote lacks.
 ## What CoDuck does not do
 
 - It does not merge, push or fetch branches, and it never writes to a branch or a worktree, except for
-  `coduck pull`, which writes the worktree it runs in, and for `main` of its own state repository.
+  `coduck pull`, which writes the worktree it runs in, and for `main` of its own state repository. The one push
+  besides `coduck push` is that of the state repository's `main` and comments refs to its remote: the server's, and
+  the test of a new remote.
+- It never fetches from the remote of the state repository, and does not bring the state of two machines together.
 - It has one reviewer and no accounts: whoever reaches the page writes as `coduck.webuser`.
 - It reviews branches of repos on the machine the server runs on.
 - It runs a code block only when someone asks for it in the page, never for a command and never on reading; it

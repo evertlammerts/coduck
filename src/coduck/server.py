@@ -1,5 +1,6 @@
 """The review server: a JSON API over the review refs of every registered repo, over the products, projects and
-issues of the state repository and the comments on issues and projects, and over the reviewer's pins, and the page."""
+issues of the state repository and the comments on issues and projects, over the reviewer's pins and over the remote
+of the state repository, which it pushes to, and the page."""
 
 from __future__ import annotations
 
@@ -14,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from coduck import comments, common, issues, pins, review, runs, state
+from coduck import comments, common, issues, pins, remote, review, runs, state
 
 LOG = logging.getLogger("coduck")
 PAGE = Path(__file__).resolve().parent / "page"
@@ -78,6 +79,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise Failure(400, "the request body is shorter than its Content-Length")
             kind, body = self.route(method, data)
             status = 200
+            if method != "GET":
+                remote.PUSHER.poke()
         except TimeoutError:
             raise
         except Failure as failure:
@@ -248,7 +251,20 @@ class Handler(BaseHTTPRequestHandler):
             case "GET", ["api", "state", "version"]:
                 return reply({"version": state.version()})
             case "GET", ["api", "state", "watch"]:
-                return reply(issues.watch())
+                return reply(issues.watch() | {"remote": remote.PUSHER.digest()})
+            case "GET", ["api", "remote"]:
+                return reply(remote.PUSHER.view())
+            case "PUT", ["api", "remote"]:
+                fields = json_object(data)
+                if set(fields) != {"url"} or not isinstance(fields["url"], str):
+                    raise Failure(400, "a remote is set with its URL alone, as text in the field url")
+                return reply(remote.PUSHER.set(fields["url"]))
+            case "DELETE", ["api", "remote"]:
+                return reply(remote.PUSHER.remove())
+            case "POST", ["api", "remote", "push"]:
+                if json_object(data):
+                    raise Failure(400, "Try again takes nothing")
+                return reply(remote.PUSHER.again())
             case "GET", ["api", "state"]:
                 return reply(state_view())
             case "GET", ["api", "problems"]:
@@ -635,8 +651,9 @@ def interrupted(number: int, frame: object) -> None:
 
 
 def serve(port: int) -> None:
-    """Serves until interrupted or asked to end; either way the runs still going are stopped first, rule 74, since a
-    run's processes may sit in a scope of their own that ending the server's own processes does not reach."""
+    """Serves until interrupted or asked to end, and pushes the state repository to its remote meanwhile, rule 112;
+    either way a push in flight and the runs still going are stopped first, rule 74, since a push and a run's
+    processes sit in groups or scopes of their own that ending the server's own processes does not reach."""
     runs.RUNS.begin()
     signal.signal(signal.SIGTERM, interrupted)
     try:
@@ -644,10 +661,12 @@ def serve(port: int) -> None:
         httpd.daemon_threads = True
         print(f"listening on http://127.0.0.1:{httpd.server_port}/", flush=True)
         try:
+            remote.PUSHER.begin()
             httpd.serve_forever()
         except KeyboardInterrupt:
             print("stopped", file=sys.stderr)
         finally:
             httpd.server_close()
     finally:
+        remote.PUSHER.end()
         runs.RUNS.end()

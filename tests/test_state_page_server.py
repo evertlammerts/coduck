@@ -491,8 +491,9 @@ def test_the_watch_digests_the_comments_refs_and_the_pins_bytes(isolated):
     for ref in ("refs/coduck/comments/issues/1-a", "refs/coduck/other"):
         g.git(path, "update-ref", "-d", ref)
 
-    assert before == {"version": None, "comments": None, "pins": None}
-    assert plain == {"version": seeded, "comments": None, "pins": None}
+    # The digest of the remote is the server's, whose pusher keeps the outcome of the last push.
+    assert {key: before[key] for key in ("version", "comments", "pins")} == {"version": None, "comments": None, "pins": None}
+    assert {key: plain[key] for key in ("version", "comments", "pins")} == {"version": seeded, "comments": None, "pins": None}
     assert (commented["version"], len(commented["comments"]), int(commented["comments"], 16) >= 0, commented["pins"]) == (seeded, 16, True, None)
     assert elsewhere == commented
     assert answered["version"] == moved

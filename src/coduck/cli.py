@@ -19,6 +19,7 @@ from coduck import (
     git,
     issues,
     migrations,
+    remote,
     review,
     runs,
     server,
@@ -171,6 +172,16 @@ def parser() -> argparse.ArgumentParser:
     command("version", "print the version", "Print the version of CoDuck that is installed.", numbered=False)
     command("key", "print the key that running code needs", "Print the key that the page asks for the first time someone runs a code block in a browser, and sends with every request about runs. The server makes it in the state folder when it first starts, readable by the user alone. It is the reviewer's: an agent never runs this command.", numbered=False)
     state_parsers(command)
+    remoting = command(
+        "remote",
+        "show, set or take away the remote of the state repository",
+        "Show the remote of the state repository, set it to URL, or take it away with -d. The remote is the key remote.origin.url of the state repository's own configuration, an ordinary git remote: git's own means, as an ssh key or a credential helper, let it push there. Setting it first pushes what there is to URL as a test, within 15 seconds, and sets nothing when the test fails, which says git's words. The origin of a product is refused. The server then pushes main and the comments refs there within seconds of every change, never forcing, and fetches nothing from it.",
+        numbered=False,
+    )
+    remoting.usage = "coduck remote [-h] [-d | URL]"
+    remoting.add_argument("-d", dest="drop", action="store_true", help="take the remote away")
+    remoting.add_argument("url", nargs="?", metavar="URL", help="the remote, as git takes it: an address, or the path of a bare repository on this machine")
+    remoting.set_defaults(usage=remoting)
     return top
 
 
@@ -409,6 +420,8 @@ def run(args: argparse.Namespace) -> int:
             raise common.Refused(f"cannot run in {args.directory}, which is no directory CoDuck can enter") from None
     if args.command in STATE_COMMANDS:
         return state_command(args)
+    if args.command == "remote":
+        return remote_command(args)
     if args.command == "comment" and (len(args.rest) > 2 or (len(args.rest) == 2 and args.rest[0] != "old")):
         args.usage.error("give the message FILE, after the word old for lines of the merge base")
     if args.command == "project" and args.drop == (args.name is not None):
@@ -778,6 +791,22 @@ def state_command(args: argparse.Namespace) -> int:
         return state_change(kind, args)
     except issues.Unfit as unfit:
         raise common.Malformed(f"{unfit}{ENDINGS[unfit.case].format(source=unfit.source)}") from None
+
+
+def remote_command(args: argparse.Namespace) -> int:
+    """Rule 112: shows the remote of the state repository, sets it once a test push to it went through, or takes it
+    away with -d; it reads no name."""
+    if args.drop and args.url is not None:
+        args.usage.error("give a URL to set the remote, or -d to take it away, not both")
+    if args.drop:
+        remote.set_url(None)
+        print("the state repository has no remote")
+    elif args.url is not None:
+        print(f"the state repository pushes to {remote.set_url(args.url)}")
+    else:
+        found = remote.url()
+        print("no remote" if found is None else f"remote: {found}")
+    return 0
 
 
 COMMENT_VERBS = ("comments", "comment", "reply", "resolve", "reopen", "wait")

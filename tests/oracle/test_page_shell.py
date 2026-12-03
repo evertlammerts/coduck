@@ -130,7 +130,7 @@ def test_the_settings_menu_holds_products_problems_and_shortcuts(server, example
 
     expect(settings).to_be_visible()
     expect(cog).to_have_attribute("aria-expanded", "true")
-    assert items.evaluate_all("(found) => found.map((el) => el.dataset.item)") == ["products", "problems", "keys"]
+    assert items.evaluate_all("(found) => found.map((el) => el.dataset.item)") == ["products", "remote", "problems", "keys"]
     products = settings.locator(cd("settings-item", item="products"))
     problems = settings.locator(cd("settings-item", item="problems"))
     keys = settings.locator(cd("settings-item", item="keys"))
@@ -144,7 +144,7 @@ def test_the_settings_menu_holds_products_problems_and_shortcuts(server, example
     expect(problems).to_contain_text("What CoDuck could not use as written in the state repository")
     expect(keys).to_contain_text("Keyboard shortcuts")
     expect(keys).to_contain_text("The keys of this page, and of the others")
-    expect(settings).not_to_contain_text("remote")
+    expect(settings.locator(cd("settings-item", item="remote"))).to_contain_text("Remote")
 
     keys.click()
 

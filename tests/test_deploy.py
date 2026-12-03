@@ -13,6 +13,8 @@ from pathlib import Path
 import pytest
 
 import gitfixtures as g
+import remotefixtures as rf
+import statefixtures as sf
 
 ROOT = Path(__file__).resolve().parents[1]
 DEPLOY = ROOT / "deploy"
@@ -313,6 +315,85 @@ def violations(path: Path) -> list[str]:
         if not (command and options_only and "long option" in reason):
             found.append(f"{path.relative_to(ROOT)}:{n + 1}")
     return found
+
+
+RESTORING = "## Restoring the state repository from"
+
+
+def restore_recipes() -> dict[str, str]:
+    """The commands of the first fenced block of each section of the install guide that restores the state
+    repository, by the word that stands in it for its source: BUNDLE for a bundle of the backup, REMOTE for the
+    remote."""
+    lines = (DEPLOY / "install.md").read_text().splitlines()
+    inside = fenced(lines)
+    blocks: dict[str, tuple[int, list[str]]] = {}
+    section = None
+    for n, line in enumerate(lines):
+        if line.startswith("## "):
+            section = line if line.startswith(RESTORING) else None
+        elif section is not None and n in inside:
+            opened, kept = blocks.setdefault(section, (inside[n], []))
+            if inside[n] == opened:
+                kept.append(line)
+    found = {}
+    for _, kept in blocks.values():
+        text = "\n".join(kept) + "\n"
+        found["BUNDLE" if "BUNDLE" in text else "REMOTE"] = text
+    return found
+
+
+def restored(isolated, tmp_path, word: str, source: Path) -> subprocess.CompletedProcess[str]:
+    """Runs the recipe of the source as a person pastes it into a shell, which runs every line whether the one before
+    failed or not, with this checkout's command as coduck and the state folder under the test's home."""
+    executable(tmp_path / "recipe-bin" / "coduck", f'#!/bin/sh\nexec {sys.executable} -m coduck "$@"\n')
+    env = {key: value for key, value in os.environ.items() if key != "XDG_STATE_HOME"}
+    env |= {"HOME": str(isolated.home), "PATH": f"{tmp_path / 'recipe-bin'}:{os.environ['PATH']}", "GIT_ALLOW_PROTOCOL": "file"}
+    script = restore_recipes()[word].replace(word, str(source))
+    return subprocess.run(["bash", "-c", script], cwd=tmp_path, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120, check=False)
+
+
+def restore_source(isolated, coduck, note, tmp_path, word: str) -> tuple[dict[str, str], Path]:
+    """A state repository with a comment, and its bundle or a remote that holds it: the refs a restore brings back,
+    and the source."""
+    store = rf.seeded(isolated)
+    coduck.ok(tmp_path, "issues", "comment", rf.ISSUE, note("Restored with main."))
+    refs = rf.pushable(store)
+    if word == "BUNDLE":
+        source = tmp_path / "backup" / "state.bundle"
+        source.parent.mkdir()
+        g.git(store, "bundle", "create", "-q", str(source), *refs)
+    else:
+        source = rf.bare(tmp_path)
+        g.git(store, "push", "-q", str(source), *(f"{ref}:{ref}" for ref in refs))
+    return refs, source
+
+
+@pytest.mark.parametrize("word", ["BUNDLE", "REMOTE"])
+def test_the_restore_of_the_state_repository_brings_back_main_and_the_comments(word, coduck, note, isolated, tmp_path):
+    refs, source = restore_source(isolated, coduck, note, tmp_path, word)
+    target = isolated.home / ".local" / "state" / "coduck" / "state.git"
+
+    ran = restored(isolated, tmp_path, word, source)
+
+    assert ran.returncode == 0, ran.stderr
+    assert rf.pushable(target) == refs
+    if word == "REMOTE":
+        assert rf.config_of(target)[rf.KEY] == str(source)
+
+
+@pytest.mark.parametrize("word", ["BUNDLE", "REMOTE"])
+def test_a_restore_replaces_no_newer_comment_without_saying_so(word, coduck, note, isolated, tmp_path):
+    refs, source = restore_source(isolated, coduck, note, tmp_path, word)
+    target = g.init_bare(isolated.home / ".local" / "state" / "coduck" / "state.git")
+    g.git(target, "fetch", "-q", str(sf.state_path(isolated)), *(f"+{ref}:{ref}" for ref in refs))
+    older = refs[rf.ISSUE_REF]
+    tree = g.git(target, "rev-parse", f"{older}^{{tree}}").strip()
+    newer = sf.make_commit(target, tree, [older], "comment written after the backup\n", sf.HAND, sf.T2)
+    g.git(target, "update-ref", rf.ISSUE_REF, newer, older)
+
+    ran = restored(isolated, tmp_path, word, source)
+
+    assert g.refs(target, rf.ISSUE_REF)[rf.ISSUE_REF] == newer or ran.returncode != 0, ran.stdout + ran.stderr
 
 
 def test_deploy_files_keep_double_hyphens_to_the_stated_exceptions():

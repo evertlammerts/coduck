@@ -10,11 +10,19 @@ from __future__ import annotations
 import functools
 import os
 import re
+import selectors
+import signal
 import subprocess
+import tempfile
+import threading
+import time
 from collections.abc import Mapping
 from pathlib import Path
 
 OBJECT_TYPES = {"blob", "tree", "commit", "tag"}
+# A command with a time limit is asked to end first, and killed with its whole group this many seconds later.
+GRACE = 5
+STEP = 0.05
 ATTRIBUTES = Path(__file__).with_name("gitattributes")
 # Every diff names git's default algorithm, because a rule set that the attributes assign may name another in the
 # user's settings, which only an algorithm given on the command line outranks; so no setting changes which lines a
@@ -24,6 +32,15 @@ MYERS = "--diff-algorithm=myers"
 
 class GitError(Exception):
     """A git command failed; the message is git's own error output."""
+
+
+class Stopped(GitError):
+    """A git command that was stopped with its process group before it ended: after its time limit, given in seconds,
+    or, with None, because its caller asked."""
+
+    def __init__(self, command: str, seconds: float | None) -> None:
+        super().__init__(f"git {command} was stopped" if seconds is None else f"git {command} did not end within {seconds:g} seconds, so it was stopped")
+        self.seconds = seconds
 
 
 @functools.cache
@@ -48,7 +65,11 @@ def run(
     input: bytes | None = None,
     env: Mapping[str, str] | None = None,
     check: bool = True,
+    timeout: float | None = None,
+    stop: threading.Event | None = None,
 ) -> subprocess.CompletedProcess[bytes]:
+    """Runs git and waits for it to end. With a timeout, or stop, git runs in a session of its own and is stopped with
+    its group, raising Stopped, once the timeout has passed or stop is set."""
     # Neither the repo's hooks, its replacement objects, its diff settings nor its encodings may steer what CoDuck
     # writes or reads; the authors of review ref commits are screen names, so they must come back as they were written.
     command = [
@@ -66,18 +87,103 @@ def run(
     ]
     if git_dir is not None:
         command.append(f"--git-dir={git_dir}")
-    proc = subprocess.run(
-        [*command, *args],
-        cwd=cwd,
-        input=input,
-        stdin=subprocess.DEVNULL if input is None else None,
-        capture_output=True,
-        env={**{name: value for name, value in os.environ.items() if name not in ignored_variables()}, **(env or {})},
-        check=False,
-    )
+    environment = {**{name: value for name, value in os.environ.items() if name not in ignored_variables()}, **(env or {})}
+    if timeout is None and stop is None:
+        proc = subprocess.run([*command, *args], cwd=cwd, input=input, stdin=subprocess.DEVNULL if input is None else None, capture_output=True, env=environment, check=False)
+    else:
+        proc = bounded([*command, *args], args[0], cwd, input, environment, timeout, stop)
     if check and proc.returncode != 0:
         raise GitError(proc.stderr.decode(errors="replace").strip() or f"git {args[0]} exited with {proc.returncode}")
     return proc
+
+
+def bounded(argv: list[str], name: str, cwd: Path | None, input: bytes | None, env: dict[str, str], timeout: float | None, stop: threading.Event | None) -> subprocess.CompletedProcess[bytes]:
+    """Runs the command in a session of its own until it ends, or stops it with its group and raises Stopped once the
+    timeout has passed or stop is set. Once the command has ended, what is left of its group is ended too, so that
+    nothing it started outlives it."""
+    with tempfile.TemporaryFile() as given:
+        if input is not None:
+            given.write(input)
+            given.seek(0)
+        proc = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL if input is None else given, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, start_new_session=True)
+    assert proc.stdout is not None and proc.stderr is not None
+    out, err = proc.stdout.fileno(), proc.stderr.fileno()
+    kept = {out: bytearray(), err: bytearray()}
+    deadline = None if timeout is None else time.monotonic() + timeout
+    ended: float | None = None
+    try:
+        with selectors.DefaultSelector() as chooser:
+            for stream in kept:
+                chooser.register(stream, selectors.EVENT_READ)
+            while True:
+                if ended is None and proc.poll() is not None:
+                    ended = time.monotonic()
+                    end_group(proc)
+                # A process outside the group, as one that made a session of its own, may hold a stream open.
+                if ended is not None and (not chooser.get_map() or time.monotonic() >= ended + GRACE):
+                    break
+                if ended is None and stop is not None and stop.is_set():
+                    raise Stopped(name, None)
+                if ended is None and deadline is not None and time.monotonic() >= deadline:
+                    raise Stopped(name, timeout)
+                if not chooser.get_map():
+                    time.sleep(STEP)
+                    continue
+                for key, _ in chooser.select(STEP):
+                    data = os.read(key.fd, 65536)
+                    if not data:
+                        chooser.unregister(key.fd)
+                        continue
+                    kept[key.fd] += data
+    except BaseException:
+        halt(proc)
+        raise
+    finally:
+        proc.stdout.close()
+        proc.stderr.close()
+    return subprocess.CompletedProcess(argv, proc.returncode, bytes(kept[out]), bytes(kept[err]))
+
+
+def end_group(proc: subprocess.Popen[bytes]) -> None:
+    """Ends what is left of the group of a process that has ended: asked first, killed after GRACE seconds."""
+    if group_gone(proc.pid):
+        return
+    signal_group(proc.pid, signal.SIGTERM)
+    deadline = time.monotonic() + GRACE
+    while time.monotonic() < deadline and not group_gone(proc.pid):
+        time.sleep(STEP)
+    if not group_gone(proc.pid):
+        signal_group(proc.pid, signal.SIGKILL)
+
+
+def halt(proc: subprocess.Popen[bytes]) -> None:
+    """Asks the process and its group to end, waits up to GRACE seconds for the whole group to be gone, kills what is
+    left of it, and reaps the process, waiting no longer than GRACE seconds more for a process the kernel holds."""
+    signal_group(proc.pid, signal.SIGTERM)
+    deadline = time.monotonic() + GRACE
+    while time.monotonic() < deadline and not (proc.poll() is not None and group_gone(proc.pid)):
+        time.sleep(STEP)
+    if not group_gone(proc.pid):
+        signal_group(proc.pid, signal.SIGKILL)
+    try:
+        proc.wait(GRACE)
+    except subprocess.TimeoutExpired:
+        pass
+
+
+def group_gone(group: int) -> bool:
+    try:
+        os.killpg(group, 0)
+    except (ProcessLookupError, PermissionError):
+        return True
+    return False
+
+
+def signal_group(group: int, number: int) -> None:
+    try:
+        os.killpg(group, number)
+    except (ProcessLookupError, PermissionError):
+        pass
 
 
 def text(proc: subprocess.CompletedProcess[bytes]) -> str:
@@ -127,6 +233,26 @@ def init_bare(path: Path) -> None:
 def set_config(git_dir: Path, key: str, value: str) -> None:
     """Sets the key to the value in the repo's own configuration, in place of every value it had there."""
     run(["config", "--local", "--replace-all", key, value], git_dir=git_dir)
+
+
+def own_config(git_dir: Path, key: str) -> str | None:
+    """The value the repo's own configuration gives the key, the last where it gives several, or None; no other layer
+    of the configuration is read."""
+    proc = run(["config", "--local", "--get", key], git_dir=git_dir, check=False)
+    if proc.returncode == 1:
+        return None
+    if proc.returncode != 0:
+        raise GitError(proc.stderr.decode(errors="replace").strip() or f"git config exited with {proc.returncode}")
+    return text(proc).removesuffix("\n")
+
+
+def unset_config(git_dir: Path, key: str) -> None:
+    """Takes every value of the key out of the repo's own configuration, and nothing else; a key that is not there
+    is no error."""
+    proc = run(["config", "--local", "--unset-all", key], git_dir=git_dir, check=False)
+    # git config ends with 5 when the key has no value to take out.
+    if proc.returncode not in (0, 5):
+        raise GitError(proc.stderr.decode(errors="replace").strip() or f"git config exited with {proc.returncode}")
 
 
 def configured(keys: list[str], *, cwd: Path | None = None, git_dir: Path | None = None) -> list[tuple[str, str]]:
@@ -421,17 +547,18 @@ def bundle(git_dir: Path, file: Path, refs: list[str]) -> None:
     run(["bundle", "create", "--quiet", str(file), "--stdin"], git_dir=git_dir, input="".join(f"{ref}\n" for ref in refs).encode(errors="surrogateescape"))
 
 
-def push(git_dir: Path, repository: str, updates: Mapping[str, str]) -> dict[str, tuple[str, str]]:
+def push(git_dir: Path, repository: str, updates: Mapping[str, str], *, timeout: float | None = None, stop: threading.Event | None = None) -> dict[str, tuple[str, str]]:
     """Pushes each commit to the full ref name given for it in the repository at the URL or path, and says what
     became of each ref by git's flag and summary: * new, a space fast forwarded, = up to date, ! refused. None of the
     refspecs forces or deletes, no tag follows the commits and no submodule is pushed, whatever the configuration
     says. Raises when git fails other than by refusing refs, as when the repository cannot be reached, and when it
-    reports nothing of a ref; refuses to run without refs, since git would then push what the configuration says."""
+    reports nothing of a ref; refuses to run without refs, since git would then push what the configuration says.
+    With a timeout or stop, the push runs as run runs a command with a time limit."""
     if not updates:
         raise ValueError("git push runs only with the refs to send named")
     refspecs = [f"{sha}:{name}" for name, sha in updates.items()]
     args = ["push", "--porcelain", "--no-follow-tags", "--recurse-submodules=no", "--", repository, *refspecs]
-    proc = run(args, git_dir=git_dir, check=False)
+    proc = run(args, git_dir=git_dir, check=False, timeout=timeout, stop=stop)
     found = {}
     for line in text(proc).split("\n"):
         fields = line.split("\t")
@@ -443,6 +570,12 @@ def push(git_dir: Path, repository: str, updates: Mapping[str, str]) -> dict[str
     if unreported:
         raise GitError(f"git push reported nothing of {', '.join(unreported)}")
     return found
+
+
+def ls_remote(repository: str, timeout: float, stop: threading.Event | None = None) -> None:
+    """Asks the repository at the URL or path for its refs, as a test that git can reach it, within the timeout and
+    until stop is set; raises git's words when it cannot."""
+    run(["ls-remote", "--", repository], timeout=timeout, stop=stop)
 
 
 def root_commit(git_dir: Path, commit: str) -> str:

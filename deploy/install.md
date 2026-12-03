@@ -3,8 +3,8 @@
 CoDuck runs on a Linux machine as one user service of systemd: the review server, which the reviewer reaches in a
 browser, beside the `coduck` command that the authors and agents run in their repos. These are the steps for the
 first install, for an upgrade, for the upgrade from the version named redline, and for the backup and restore of
-reviews and of the state repository of products, projects and issues and of the comments on them. `README.md`
-describes what CoDuck does.
+reviews and of the state repository of products, projects and issues and of the comments on them, with its
+remote. `README.md` describes what CoDuck does.
 
 ## What it needs
 
@@ -83,6 +83,10 @@ describes what CoDuck does.
 
 5. Write the skill for agents where they read it, as under "The skill for agents" below.
 
+6. Give the state repository a remote, as under "The remote of the state repository" below, so that what CoDuck
+   keeps there is not on this machine alone; making git able to push there, with an ssh key or a credential helper,
+   is yours. Until you do, every page says so under its bar.
+
 ## Reaching the page from another machine
 
 The server listens on 127.0.0.1 only. To read the reviews in a browser on another machine, forward a port of that
@@ -154,7 +158,7 @@ git clone ~/.local/state/coduck/state.git ~/coduck-state
 ```
 
 CoDuck writes products, projects and issues there only by commits on `main`, and the state repository refuses a push
-that does not fast forward or that deletes `main`. Back it up with the backup script, below: it has no remote.
+that does not fast forward or that deletes `main`. Back it up with a remote and with the backup script, below.
 
 The upgrade to 0.18 needs no step of its own either. 0.18 shows products, projects and issues in the page, and keeps
 the projects the reviewer pins there in `~/.local/state/coduck/pins.json`, a file outside git and readable by its
@@ -168,6 +172,11 @@ The upgrade to 0.19 has one step of its own: replace your copy of the backup scr
 one ref for each issue or project that has them, `refs/coduck/comments/issues/NAME` or
 `refs/coduck/comments/projects/NAME`, which the first comment makes. The script of 0.19 bundles them with `main`;
 that of an older version bundles `main` alone, and a restore from its bundle would lose every comment.
+
+The upgrade to 0.23 needs no step of its own. 0.23 lets the state repository have a remote, which the server pushes
+to within seconds of every change; until it has one, every page says so under its bar. Set one up after the upgrade,
+as under "The remote of the state repository" below. When you pushed the state repository somewhere by hand before,
+that repository can be the remote: the server's first push then sends only what came since.
 
 ## Upgrading from redline
 
@@ -226,8 +235,8 @@ when neither is set. `coduck.cliuser` is the name a `coduck` command writes as w
 defaults to `agent`, and the sessions that pass no name share it. A name is one line that git stores as a commit's
 author exactly as given: no `<` or `>`, and no white space, control character or one of `,:;"'\` at either end, the
 characters git trims from a name (it keeps a `.`). The server and every command but `skill`, `version`, `key`,
-`list`, `migrate`, `problems`, the verbs `list`, `inbox` and `show` of products, projects and issues, and `comments`
-without `-u`, which read no names (`migrate` reads them for a review in format 1 alone), refuse to run when the two
+`list`, `migrate`, `problems`, `remote`, the verbs `list`, `inbox` and `show` of products, projects and issues, and
+`comments` without `-u`, which read no names (`migrate` reads them for a review in format 1 alone), refuse to run when the two
 names are equal, ignoring case, so `agent` and `AGENT` clash; a command refuses the same way a name from `-n` that
 is the web user's. CoDuck reads no environment variables of its own.
 
@@ -322,6 +331,50 @@ mkdir -p SKILLS/coduck
 coduck skill > SKILLS/coduck/SKILL.md
 ```
 
+## The remote of the state repository
+
+The server pushes the state repository, its `main` and its comments refs, to a remote of its own within seconds of
+every change, never forcing, and never fetches from it. The remote is an ordinary git remote of yours elsewhere,
+private unless you decide otherwise: an empty private repository at a git host, or a bare repository on another
+disk. Never use the repository of a product's code, which CoDuck refuses. Set it with the command, an address of the
+example host in place of yours, or in the page, with the cog's Remote:
+
+```sh
+coduck remote git@example.test:you/coduck-state.git
+```
+
+The setting is the key `remote.origin.url` of the state repository's own configuration, which the command and the
+page write and nothing else; `coduck remote` prints it and `coduck remote -d` takes it away. Before it writes the
+key, the command, or the server for the page, pushes what there is to the address as a test, within 15 seconds,
+and sets nothing when that fails: it says git's words, as `coduck: the remote was not set: WORDS`. Once it is set,
+the server pushes with `git push origin`, and the page's settings and its notice say whether each push went
+through, and if not, git's words.
+
+Making the push work is yours, through git's own means: CoDuck owns no credentials, keeps no password and asks for
+none. The service pushes with git in its own environment, which names no ssh agent unless you gave it one, and with
+nobody there to answer a question: an ssh address needs a key that ssh can use without an agent and without a
+passphrase, and an https address a credential helper of git that answers by itself. A push that waits for an answer
+is stopped at its time limit. The test of `coduck remote URL` runs in the environment of your shell, which may hold
+an ssh agent that the service lacks; setting the remote in the page tests it in the service's own. Whatever your git
+configuration says of the remote, as a push address or a rewrite of addresses, git applies. A push by hand from the state repository
+shows that git can reach the remote, its URL in place of `URL`:
+
+```sh
+git -C ~/.local/state/coduck/state.git push URL main
+```
+
+A failed push loses nothing: the state repository is the record. CoDuck shows git's error and does not try the push
+again by itself: the next change, by anyone, is pushed as any change is and takes along what the failed push did not
+bring, and Try again, in the page's notice or the remote's dialog, pushes at once. While pushes fail, what was
+written since the last push that went through is on this machine alone, and the bundles of the backup script are
+the only other copy. A ref the remote holds commits of that the state repository lacks, as after a push there from
+somewhere else, is refused by git on every push while the other refs go; settle it with git.
+
+Two machines on one remote are not supported. Each pushes its own `main` and comments refs: once their histories
+part, git refuses every push of `main` from the one that pushes second, and of each comments ref that both changed,
+while comments refs that only one of them has land beside the other's. Nothing local changes, and that machine's
+page says on every failed push what git refused.
+
 ## Backing up reviews
 
 `deploy/backup.sh` in CoDuck's repository backs up the reviews of every registered repo, and the state repository,
@@ -338,7 +391,8 @@ coduck-backup FOLDER [ARCHIVE]
   `main` and of its refs of comments, under `refs/coduck/comments/`, and says so, as `wrote main of the state
   repository and its 2 refs of comments to FOLDER/state/state.bundle`, or `wrote main of the state repository to
   FOLDER/state/state.bundle` while there is no comment; a state repository it cannot bundle is a failure. The
-  bundle has a folder of its own, so that no bundle of a registered repo takes its place.
+  bundle has a folder of its own, so that no bundle of a registered repo takes its place. It is a copy beside the
+  remote, as the state repository was at the hour it ran, also of what a failing push has not sent.
 - For each registered repo it writes `FOLDER/<repo>.bundle` with `coduck bundle`, a git bundle of the repo's
   review refs. git replaces the file only once the new bundle is whole, so a bundle that fails leaves the one
   before it.
@@ -439,7 +493,10 @@ git fetch <the archive's URL> "refs/coduck/<repo>/<opened>-<number>-<title>:refs
 
 ## Restoring the state repository from the backup
 
-Stop the server, and move away what is at `~/.local/state/coduck/state.git`, if anything. Then make a bare
+Stop the server, and move away what is at `~/.local/state/coduck/state.git`, if anything: the lines below restore
+into an empty place alone, and their first `mkdir` stops them when something is there, since a fetch of the comments
+refs would put the bundle's older comments in the place of newer ones without a word: each line ends in `&&`, so
+that the lines are one command, which ends at the first that fails. Then they make a bare
 repository there, readable by its user alone with `main` as its branch, fetch `main` and the refs of comments from
 the bundle, which the backup script writes as `FOLDER/state/state.bundle`, its path in place of `BUNDLE`, and give it
 the three settings CoDuck gives a state repository it makes. Fetch both: a fetch of `main` alone leaves out every
@@ -447,13 +504,60 @@ comment. A bundle made before 0.19 holds no comments, and the same lines restore
 bare repository and its permissions with long options, which have no short form:
 
 ```sh
-git init -q --bare -b main --shared=0600 ~/.local/state/coduck/state.git
-cd ~/.local/state/coduck/state.git
-git fetch -q BUNDLE main:main "refs/coduck/comments/*:refs/coduck/comments/*"
-git config receive.denyNonFastForwards true
-git config receive.denyDeletes true
+mkdir -p ~/.local/state/coduck &&
+mkdir -m 700 ~/.local/state/coduck/state.git &&
+git init -q --bare -b main --shared=0600 ~/.local/state/coduck/state.git &&
+cd ~/.local/state/coduck/state.git &&
+git fetch -q BUNDLE main:main "refs/coduck/comments/*:refs/coduck/comments/*" &&
+git config receive.denyNonFastForwards true &&
+git config receive.denyDeletes true &&
 git config core.logAllRefUpdates true
 ```
 
 Start the server again; `coduck issues list -a`, `coduck problems` and `coduck issues comments ISSUE` show what came
 back. What was written after the bundle was made is lost.
+
+## Restoring the state repository from its remote
+
+The remote holds what the last push that went through sent, often newer than the last bundle. Stop the server, move
+away what is at `~/.local/state/coduck/state.git`, if anything, and restore from the remote as from a bundle, with
+its URL in place of `REMOTE`: into an empty place alone, as there, the first `mkdir` stopping the lines when
+something is in the way. Then give the state repository its remote again, whose test push finds the remote up to
+date. The fetch names its refs, so that it brings `main` and the comments refs and nothing else, and you run it
+once, by hand: CoDuck itself never fetches. `git init` names a bare repository and its permissions with long
+options, which have no short form:
+
+```sh
+mkdir -p ~/.local/state/coduck &&
+mkdir -m 700 ~/.local/state/coduck/state.git &&
+git init -q --bare -b main --shared=0600 ~/.local/state/coduck/state.git &&
+cd ~/.local/state/coduck/state.git &&
+git fetch -q REMOTE main:main "refs/coduck/comments/*:refs/coduck/comments/*" &&
+git config receive.denyNonFastForwards true &&
+git config receive.denyDeletes true &&
+git config core.logAllRefUpdates true &&
+coduck remote REMOTE
+```
+
+Then start the server again. What was written after the last push that went through is not on the remote. A bundle
+of the backup script made later may hold it, but never fetch the comments refs from it onto their own names: git
+moves a ref outside `refs/heads/` to what the bundle holds also when that is older, and a newer comment would be
+gone without a word. Take a bundle's refs in one by one instead, with the server stopped: fetch them beside the
+others, under `refs/bundle/`, and list them, the bundle's path in place of `BUNDLE`:
+
+```sh
+git fetch -q BUNDLE "main:refs/bundle/heads/main" "refs/coduck/comments/*:refs/bundle/coduck/comments/*"
+git for-each-ref refs/bundle/
+```
+
+For each ref the bundle holds, compare its commit, `NEW`, with the commit the ref of the same name holds, `OLD`, the
+ref's full name in place of `REF`. When `OLD` is an ancestor of `NEW`, the bundle's is newer: move the ref to it, on
+the condition that it still holds `OLD`. When neither is an ancestor of the other, each holds writes the other lacks:
+keep the restored one. `git merge-base` asks it with a long option, which has no short form:
+
+```sh
+git merge-base --is-ancestor OLD NEW && git update-ref REF NEW OLD
+```
+
+Then take the bundle's refs away again, each with `git update-ref -d` and its name under `refs/bundle/`, and start the
+server.

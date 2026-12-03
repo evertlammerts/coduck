@@ -22,8 +22,8 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
 ## What must stay true
 
 - A review lives only in git, under its own numbered ref, and changes only by a new commit on that ref. In git,
-  the server writes nothing but review refs, commits on `main` of the state repository and commits on its comments
-  refs: it never merges,
+  the server writes nothing but review refs, commits on `main` of the state repository, commits on its comments
+  refs and, in the state repository's own configuration, the one key `remote.origin.url`: it never merges,
   pushes, fetches or moves a branch of a repo it reviews. `coduck pull` writes the worktree it runs in and its
   index, and marks the edits taken in the review; it commits nothing.
 - Every function of `review.py` that took a git directory and a review's number works on the review's place,
@@ -64,12 +64,13 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   whole, by every read, every write and `wait` at each poll, and left out of the summary; nothing repairs it.
 - Git is the only record and the only signal. The server keeps no database, log, queue or change feed; the page
   and `coduck wait` read the review refs, the `wait` of issues and projects reads the comments refs, and the page
-  reads `main` of the state repository, its comments refs and the bytes of the pins file to know when a page of
-  products, projects and issues must read again. The only state the server keeps
+  reads `main` of the state repository, its comments refs, the bytes of the pins file and the server's digest of the
+  remote to know when a page of products, projects and issues must read again. The only state the server keeps
   outside git is the reviewer's drafts, the reviewer's pins, the list of registered repos, the key that guards runs,
   and the folders of runs while they go, under `~/.local/state/coduck/` (`XDG_STATE_HOME` moves it). A run lives in
   the server's memory: nothing of it is written to git, its folder is removed when it ends, and what the server
-  remembers of finished runs (the last twenty, for the page to read) is gone when the server stops. The browser
+  remembers of finished runs (the last twenty, for the page to read) is gone when the server stops. So is the
+  outcome of the last push to the remote, which a new server learns again with its first push. The browser
   keeps the key, the authors whose code the reader agreed to run, and the reader's private results, none of which
   the server stores.
 - The pins are the reviewer's and live outside git: `pins.json` in the state folder holds
@@ -100,7 +101,32 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   while the run prepares; what the script then does on the network is the script's own business. To say what a
   block can run on, the server asks `uv` which Pythons are installed, offline, and systemd whether it can make a
   scope: neither runs anything of a review. Reading a review runs none of its code and fetches nothing, and
-  neither does any command. Only `coduck push` pushes, and only review refs.
+  neither does any command. Besides a run, CoDuck reaches the network only through git: when the server pushes the
+  state repository to its remote, and when `coduck remote URL` or the server tests a new remote. `coduck push`
+  pushes review refs to an archive, the server pushes the state repository, and setting a remote pushes it once as
+  its test; nothing else pushes.
+- The state repository's remote is an ordinary git remote: the key `remote.origin.url` of its own configuration,
+  which `coduck remote` and the routes of the remote write and take away, changing no other key. CoDuck reads no
+  other setting of the remote and owns no credentials: what git's configuration and environment hold, credentials,
+  push addresses and rewrites of addresses among them, is the user's, used as it is, and git's words are shown as
+  git gave them. A URL is checked for two things alone: one line without white space or control characters, and not
+  the origin of a product, by host and path without regard to case (`remote.one_repository`). Setting a remote first
+  pushes what there is to the URL within `TEST` seconds, or runs `git ls-remote` while the state repository holds
+  nothing to push, and writes the key only when that went through; otherwise it is refused with git's words and
+  nothing changes.
+- Besides that test, only the server pushes, from the pusher in `src/coduck/remote.py`: `git push origin` with
+  `main` and each comments ref named as `SHA:REF`, never forcing, deleting or sending tags, once when it starts and
+  within `SOON` seconds of a change by anyone, all that changed in one push, one push at a time; a test of a new
+  setting runs beside it, and two settings at once run two tests, which harm nothing since none forces. Nothing ever
+  fetches from the remote. A failed push is said, with git's words, and no push is tried again for its own sake: the
+  next change, Try again, a new setting or a start pushes, and takes along what an earlier push did not bring. The
+  pusher reads the configuration and decides to push under its lock, so that no push starts for a remote taken away
+  meanwhile. A push is stopped with its process group after `TIMEOUT`, when the server ends and when the server sets
+  the remote anew, and a test of a new setting after `TEST` and when the server ends; nothing of their groups is
+  left running once they have ended, and no wait on their processes is without a bound. `SOON`, `TIMEOUT` and
+  `TEST` are read from the module each time they are used and copied nowhere while it loads, as a default argument
+  would copy them, and `remote.py` imports neither `server.py` nor `cli.py`: the tests set the three on the module
+  before a server starts.
 - A run has the permissions of the user the server runs as and is no sandbox against that user's own files. What
   must hold is narrower: only a program of the kinds rule 72 names can be started (an installed or built DuckDB,
   a released version by its number, the branch's `.venv`, a run specification), every request about runs carries
@@ -110,7 +136,8 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   files in `src/coduck/page/vendor/` are copied unchanged from their projects, each library with its licence
   beside it, which `pyproject.toml` names so that the package carries them.
 - CoDuck's settings are the git configuration keys `coduck.webuser`, `coduck.cliuser`, `coduck.runseconds`
-  and `coduck.runmemory`. It has no environment variables of its own.
+  and `coduck.runmemory`. It has no environment variables of its own. The remote of the state repository is git's
+  own key `remote.origin.url`, in the state repository's own configuration alone.
 - Every write records its side: the `role` of each event, the `Role` trailer of each review ref commit and the
   `Role` trailer of each commit on `main` of the state repository, `reviewer` for the server and for a message that
   a command posts for the reviewer with `-w`, and `agent` for every other write of a command; a migration, and the
@@ -140,7 +167,8 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   the state folder, times, the version of the package, the tries of a compare and swap and the trailers of a
   commit's message. It imports `git` alone, and the other modules take these names from it, never from `review.py`,
   so that `review.py` can import `state` without a circle: a module imports only those before it in the order
-  `git`, `common`, `tasks`, `state`, `pins`, `issues`, `review`, `comments`, `migrations`, `runs`, `server`, `cli`.
+  `git`, `common`, `tasks`, `state`, `pins`, `issues`, `review`, `comments`, `remote`, `migrations`, `runs`,
+  `server`, `cli`.
 - `src/coduck/review.py`: the place of a review, review refs, events, numbering, anchors and how they move, edits,
   notes, drafts, the listing, the state of a review and what is new for the reviewer, bundle and push.
 - `src/coduck/migrations.py`: one step per format, and what `coduck migrate` runs.
@@ -166,6 +194,9 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
 - `src/coduck/comments.py`: the comments on issues and projects: their refs in the state repository, reading one and
   the refusal of one this version cannot read, the view the command and the server show, the actions and the one
   commit each writes, the summary that the page's rows count from, and what the `wait` of issues and projects reads.
+- `src/coduck/remote.py`: the remote of the state repository: its URL, checked, tested, set and taken away, and the
+  pusher, the server's thread that pushes `main` and the comments refs there, with Try again, the view the page reads
+  and the digest of the watch.
 - `src/coduck/pins.py`: the reviewer's pins, the file `pins.json` in the state folder, read, written under its
   lock, pinned and unpinned.
 - `src/coduck/cli.py`: the command, also run as `python -m coduck`.
@@ -201,11 +232,13 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
     poll, the start, and which view an address starts).
   - The top bar and the pages of products, projects and issues: `things.js` (the requests to the routes of the
     state repository, their answers kept until `main`, the comments or the pins move, the writes, `changes`, many
-    changes as one commit, the watch that polls `/api/state/watch`, `drawn`, which resolves once every view has
+    changes as one commit, the watch that polls `/api/state/watch`, the reads and writes of the remote, which follow
+    the watch's `remote` alone and make no view read again, `drawn`, which resolves once every view has
     drawn what the page read after the last write, and the addresses of things), `router.js` (the table of
     addresses, and a name given by its id or its words turned into the full name, or the notice that none or several
     fit), `shell.js` (the top bar,
-    the feed, the settings menu, the search, the keyboard shortcuts dialog with `?`, the keys of the page shown, and
+    the feed, the settings menu with the row of the remote, the notice under the bar and the remote's dialog, the
+    search, the keyboard shortcuts dialog with `?`, the keys of the page shown, and
     Escape, which closes the shell's own popovers first), `ui.js` (every piece the views share, as pills, chips,
     heads, rows, the problem box and the labels editor, and every shared behaviour: menus, finders and pickers,
     dialogs, toasts, the editors of a title and of a text, `keepPlace`, which keeps the reader's place through a

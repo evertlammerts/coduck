@@ -219,6 +219,23 @@ def origin_value(value: object) -> str:
     return value
 
 
+WEB_ORIGIN = re.compile(r"[a-z][a-z0-9+.-]*://(?:[^@/]*@)?([^/]*)(.*)", re.IGNORECASE)
+SCP_ORIGIN = re.compile(r"(?:[^@/]+@)?([^:/]+):(?!/)(.*)")
+
+
+def origin_key(origin: str) -> str | None:
+    """Two origins name one repository when their keys are equal: their hosts, in any case, and their paths agree,
+    whatever the scheme, a user name, a port, a slash at the start of the path or a closing .git; an origin with no
+    host, as a path, by what it says less a closing slash and .git. originKey in the page's products.js compares
+    origins the same way, so the two must change together."""
+    text = origin.strip()
+    found = WEB_ORIGIN.fullmatch(text) or SCP_ORIGIN.fullmatch(text)
+    if found is None or not found[1]:
+        return text.rstrip("/").removesuffix(".git") or None
+    host = re.sub(r":[0-9]+\Z", "", found[1]).lower()
+    return f"{host}/{found[2].strip('/').removesuffix('.git')}"
+
+
 def state_value(kind: str, value: object) -> str:
     if value not in STATES[kind]:
         raise common.Malformed(f'"{value}" is no state of {ARTICLE[kind]}; a state is {WHICH[kind]}')

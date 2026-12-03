@@ -409,3 +409,109 @@
   color: #59636e;
   font-size: 12.5px;
 }
+
+/* The notice under the bar, when the state repository has no remote or the last push to it failed, and the dialog of
+   the remote. */
+.ck-notices {
+  flex: none;
+}
+
+.ck-notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 20px;
+  border-bottom: 1px solid #ecc99a;
+  background: #fbefe1;
+  color: #8a4b08;
+  font-size: 13.5px;
+}
+
+.ck-notice .ic {
+  flex: none;
+  color: #bc4c00;
+}
+
+.ck-notice > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ck-notice code {
+  padding: 0.1em 0.35em;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.6);
+  font-size: 0.9em;
+}
+
+.ck-notice .btn {
+  flex: none;
+}
+
+.ck-notice-x {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  color: #8a4b08;
+}
+
+.ck-notice-x:hover {
+  background: rgba(255, 255, 255, 0.6);
+}
+
+.ck-set-url {
+  overflow-wrap: anywhere;
+  font-size: 0.95em;
+}
+
+.ck-remote-p {
+  margin: 0 0 12px;
+  color: #46525f;
+  font-size: 13.5px;
+}
+
+.ck-remote-list {
+  margin: 0 0 14px;
+  padding-left: 18px;
+  color: #6a737d;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.ck-remote-list code,
+.ck-remote-now code {
+  padding: 0.05em 0.35em;
+  border-radius: 5px;
+  background: #eff2f5;
+  color: #1f2328;
+  overflow-wrap: anywhere;
+}
+
+.ck-remote-now {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 14px;
+  padding: 8px 10px;
+  border: 1px solid #e3e7ec;
+  border-radius: 8px;
+  background: #f6f8fa;
+  font-size: 13px;
+}
+
+.ck-remote-now > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.ck-remote-now .btn {
+  flex: none;
+}
+
+.ck-remote-fail {
+  margin: -6px 0 14px;
+  color: #8a4b08;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}

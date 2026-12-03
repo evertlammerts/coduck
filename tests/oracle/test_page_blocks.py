@@ -14,12 +14,9 @@ from outputcases import block
 
 expect.set_options(timeout=10_000)
 
-F = "-" * 3
 WIDTH, HEIGHT = 1500, 950
 V156 = "duckdb: 1.5.6 (069cc9f9b5)"
 V201 = "duckdb: 2.0.1 (8d78114e90)"
-EPIC_PATH = "plan/demo.epic.md"
-ONE = "plan/tasks/one.task.md"
 
 
 def output(text: str, *header: str, info: str = "output v1") -> str:
@@ -116,13 +113,11 @@ MARKED = "\n".join(
 
 @pytest.fixture
 def marked(repo, coduck, note):
-    """A review with the same blocks in its description, a comment, a note, a Markdown file it adds, an epic and a
-    task it adds, and a file it does not change."""
+    """A review with the same blocks in its description, a comment, a note, a Markdown file it adds, and a file it
+    does not change."""
     g.commit_on_main(repo, {"other.md": "# Other\n\n" + MARKED}, "Add a file the review does not change")
     g.merge_into_branch(repo.worktree, "main")
-    epic = f"{F}\nproject: demo\n{F}\n\n# Demo epic\n\n{MARKED}\n- [One](tasks/one.task.md)\n"
-    task = f"{F}\nstate: todo\n{F}\n\n# One\n\n{MARKED}"
-    g.commit_files(repo.worktree, {"guide.md": "# Guide\n\n" + MARKED, EPIC_PATH: epic, ONE: task}, "Add the guide and the plan")
+    g.commit_files(repo.worktree, {"guide.md": "# Guide\n\n" + MARKED}, "Add the guide")
     coduck.ok(repo.worktree, "open", note(g.DESCRIPTION + "\n" + MARKED))
     conversation(repo, coduck, note, MARKED)
     coduck.ok(repo.worktree, "note", note(MARKED))
@@ -164,11 +159,6 @@ def test_only_blocks_marked_run_are_runnable(marked, server, page):
 
     page.goto(server.url(f"/r/{marked.name}/1/blob/other.md"))
     holds_the_marked_blocks(page.locator('[data-cd=blob][data-path="other.md"]'))
-
-    review(page, server, marked, "tasks")
-    holds_the_marked_blocks(page.locator("[data-cd=epic]"))
-    page.locator(f'[data-cd=task-item][data-task="{ONE}"] > .tk-text a.tk-title').click()
-    holds_the_marked_blocks(page.locator(f'[data-cd=task-panel][data-path="{ONE}"]'))
 
 
 def test_a_file_name_is_a_plain_name(repo, coduck, server, note, page):

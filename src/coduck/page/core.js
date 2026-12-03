@@ -231,13 +231,12 @@ function whyUnreadable(line) {
 }
 
 // The header of a file, as the command reads it in tasks.py: rule 24. A file has one when its first line is three
-// hyphens and a later line is too; end is that later line and body the line after it, both counted from 0. A field
-// knows its line, counted from 1, and a problem is a line and a reason. A first line of three hyphens with no
-// later one is an unclosed header, and one that ends in a carriage return opens a file with Windows line endings:
-// neither is a header.
+// hyphens and a later line is too; end is that later line, counted from 0. A field knows its line, counted from 1,
+// and a problem is a line and a reason. A first line of three hyphens with no later one is an unclosed header, and
+// one that ends in a carriage return opens a file with Windows line endings: neither is a header.
 function parseHeader(text) {
   const lines = (text || "").split("\n");
-  const none = { present: false, unclosed: false, crlf: lines[0] === FENCE + "\r", ok: false, end: -1, body: 0, fields: [], problems: [] };
+  const none = { present: false, unclosed: false, crlf: lines[0] === FENCE + "\r", ok: false, end: -1, fields: [], problems: [] };
   if (lines[0] !== FENCE) return none;
   const end = lines.indexOf(FENCE, 1);
   if (end < 0) return Object.assign(none, { unclosed: true });
@@ -259,42 +258,39 @@ function parseHeader(text) {
     if (!rest) {
       const items = [];
       while (at + 1 + items.length < end && ITEM.test(lines[at + 1 + items.length])) items.push(unquoted(ITEM.exec(lines[at + 1 + items.length])[1]));
-      fields.push({ key, line: at + 1, items, block: true, lines: 1 + items.length });
+      fields.push({ key, line: at + 1, items });
       at += 1 + items.length;
     } else if (rest.startsWith("[")) {
       if (!rest.endsWith("]")) problems.push([at + 1, "a list that opens with [ and never closes"]);
       const inside = bare(rest.replace(/^\[/, "").replace(/\]$/, ""));
-      fields.push({ key, line: at + 1, items: inside ? inside.split(",").map(unquoted) : [], block: false, lines: 1 });
+      fields.push({ key, line: at + 1, items: inside ? inside.split(",").map(unquoted) : [] });
       at += 1;
     } else {
-      fields.push({ key, line: at + 1, value: unquoted(rest), lines: 1 });
+      fields.push({ key, line: at + 1, value: unquoted(rest) });
       at += 1;
     }
   }
-  return { present: true, unclosed: false, crlf: false, ok: !problems.length, end, body: end + 1, fields, problems };
+  return { present: true, unclosed: false, crlf: false, ok: !problems.length, end, fields, problems };
 }
 
-const isTaskFile = (path) => path.endsWith(".task.md") || path.endsWith(".epic.md");
-
-// A header is the first block of a file, and of nothing else: the description and comments have none. Lines that
-// look like a header and cannot be read are one only in an epic or a task file, which must have a readable one;
-// in any other file they are the Markdown they always were, a rule and what follows it. A file with Windows line
-// endings has no header, and one whose header's last line ends that way has an unclosed one.
+// A header is the first block of a file, and of nothing else: the description, comments and a part of a file below
+// its header, as the text of an issue, have none. Lines that look like a header and cannot be read are the Markdown
+// they always were, a rule and what follows it. A file with Windows line endings has no header, and one whose
+// header's last line ends that way has an unclosed one.
 function headerBlock(state, startLine, endLine, silent) {
   const env = state.env || {};
   if (startLine !== 0 || state.level !== 0 || !env.doc || env.comment || env.part) return false;
   // The header is read from the file's own text: Markdown has turned every line end into a line feed by now.
   const header = parseHeader(env.raw == null ? state.src : env.raw);
-  const strict = isTaskFile(env.doc);
-  if (!(header.ok || (strict && (header.present || header.unclosed || header.crlf)))) return false;
+  if (!header.ok) return false;
   if (silent) return true;
   // Markdown also ends a line at a carriage return, so the header's lines are counted as Markdown counts them.
   const raw = env.raw == null ? state.src : env.raw;
-  const end = header.present ? raw.split("\n").slice(0, header.end + 1).join("\n").split(/\r\n?|\n/).length : 1;
+  const end = raw.split("\n").slice(0, header.end + 1).join("\n").split(/\r\n?|\n/).length;
   const token = state.push("coduck_header", "", 0);
   token.block = true;
   token.map = [0, end];
-  token.meta = { header, lines: state.src.split("\n").slice(0, end) };
+  token.meta = { header };
   state.line = end;
   return true;
 }
@@ -305,35 +301,25 @@ const referenced = (text) => escapeHtml(text).replace(REFERENCE, (ref, repo, n) 
 
 function headerHtml(token, where) {
   const header = token.meta.header;
-  if (!header.ok) {
-    const problems = header.unclosed
-      ? [[1, "the header that opens here is never closed by a second line of three hyphens"]]
-      : header.crlf
-        ? [[1, "the file has Windows line endings, and a header needs lines that end in a line feed alone"]]
-        : header.problems;
-    const reasons = problems.map(([line, reason]) => `<li>Line ${line}: ${escapeHtml(reason)}.</li>`).join("");
-    return `<div class="cd-header-bad" data-cd="header-problem"${where}><p><b>This header cannot be read.</b></p><ul>${reasons}</ul><pre class="cd-code"><code class="hljs">${escapeHtml(token.meta.lines.join("\n"))}</code></pre></div>\n`;
-  }
   const value = (f) => (f.items ? f.items.map((item) => `<span class="cd-hv">${referenced(item)}</span>`).join("") || '<span class="cd-hnone">none</span>' : referenced(f.value));
   const rows = header.fields.map((f) => `<tr><th>${escapeHtml(f.key)}</th><td>${value(f)}</td></tr>`).join("");
   return `<table class="cd-header" data-cd="header"${where}><tbody>${rows}</tbody></table>\n`;
 }
 
-// A list item that starts with [ ] or [x] shows a checkbox, which can be ticked only where the env says so.
+// A list item that starts with [ ] or [x] shows a checkbox, which cannot be ticked.
 function boxes(state) {
   const tokens = state.tokens;
   for (let i = 2; i < tokens.length; i += 1) {
     if (tokens[i].type !== "inline" || tokens[i - 1].type !== "paragraph_open" || tokens[i - 2].type !== "list_item_open") continue;
-    // The box is read from the item's source, so that one written with an escape or an entity, which no tick
-    // could find in the file, is the text it always was.
+    // The box is read from the item's source, since an escape or an entity that Markdown turned into a bracket was
+    // written to be text.
     const first = tokens[i].children[0];
     const m = first && first.type === "text" && first.content.startsWith(tokens[i].content.slice(0, 4)) ? /^\[([ xX])\] /.exec(tokens[i].content) : null;
     if (!m) continue;
     first.content = first.content.slice(4);
     const box = new state.Token("html_inline", "", 0);
     const line = tokens[i].map ? tokens[i].map[0] + 1 : 0;
-    const ticks = state.env && state.env.boxes ? ` data-act="tick" data-path="${escapeHtml(state.env.doc)}"` : " disabled";
-    box.content = `<input type="checkbox" class="cd-box" data-cd="checkbox" data-line="${line}"${m[1] === " " ? "" : " checked"}${ticks}>`;
+    box.content = `<input type="checkbox" class="cd-box" data-cd="checkbox" data-line="${line}"${m[1] === " " ? "" : " checked"} disabled>`;
     tokens[i].children.unshift(box);
     tokens[i - 2].attrJoin("class", "cd-boxed");
   }
@@ -470,7 +456,7 @@ function makeMd(withLines) {
     const cls = lang ? ` language-${escapeHtml(lang)}` : "";
     return noted((at) => `<pre class="cd-code"${at}><code class="hljs${cls}">${codeFenceHtml(t.content, lang)}</code></pre>\n`);
   };
-  md.renderer.rules.coduck_header = (tokens, idx, options, env) => (env && env.noHeader ? "" : headerHtml(tokens[idx], where(tokens[idx])));
+  md.renderer.rules.coduck_header = (tokens, idx) => headerHtml(tokens[idx], where(tokens[idx]));
   md.renderer.rules.code_block = (tokens, idx) => {
     const t = tokens[idx];
     return `<pre class="cd-code"${where(t)}><code class="hljs">${escapeHtml(t.content)}</code></pre>\n`;
@@ -480,9 +466,9 @@ function makeMd(withLines) {
 const mdLines = makeMd(true);
 const mdPlain = makeMd(false);
 
-// doc is the path of the file the text is, whose folder its relative links start from; more says what else the
-// rendering does: boxes lets checkboxes be ticked, noHeader leaves the header out, and part says the text is a
-// part of that file, which has no header of its own.
+// doc is the path of the file the text is, whose folder its relative links start from; more is added to what the
+// rendering reads of the text, as the key its runnable blocks are known by, or part, that the text is the part of
+// that file below its header.
 function renderMarkdown(text, doc, more) {
   const el = document.createElement("div");
   el.className = "cd-md";
@@ -779,9 +765,75 @@ function syncScroll(diffPane, renderedPane, renderedRoot) {
   };
 }
 
+// The text the file editor opens on, for files that the reviewer's changes wait on, rules 22 and 23: the files at
+// the head, as a map from path to text, with those changes laid over them, on every file or on those that shows
+// names. Each shows a current draft's text; else the text of the last edit that coduck pull took in, while that edit
+// is current: the change is in the worktree and not on the branch yet; else its one pending edit's, when that edit
+// is current and the review holds its text. A draft built on an edit that pull took in counts as not current. A
+// pending edit that a draft withdraws is as good as gone. A file with several such edits, or one that is not current,
+// shows as the head has it. Each path a change waits on has a mark: draft, the edit draft, which the editor opens and
+// changes; builds, the pending edits the shown text holds, which the editor's edit replaces; taken, that the shown
+// text was pulled and is not committed yet, so that the editor takes no change of the file.
+function overlay(head, edits, drafts, shows) {
+  const wanted = shows || (() => true);
+  const files = new Map(head);
+  const marks = new Map();
+  const mark = (path) => {
+    if (!marks.has(path)) marks.set(path, { draft: null, builds: [], taken: false });
+    return marks.get(path);
+  };
+  const lay = (path, text) => {
+    if (text == null) files.delete(path);
+    else files.set(path, text);
+  };
+  const withdrawn = new Set(drafts.filter((d) => d.kind === "withdraw").map((d) => d.edit));
+  const known = new Map(edits.map((e) => [e.id, e]));
+  // Whether pull took in the edit or one of those that replaced it in turn.
+  const pulled = (id) => {
+    for (let e = known.get(id), n = 0; e && n <= edits.length; e = known.get(e.replacedBy), n += 1) if (e.state === "taken") return true;
+    return false;
+  };
+  const latest = new Map();
+  const waiting = new Map();
+  for (const e of edits) {
+    if (!wanted(e.path)) continue;
+    if (e.state === "taken" && (!latest.has(e.path) || (e.seq || 0) >= (latest.get(e.path).seq || 0))) latest.set(e.path, e);
+    if (e.state !== "pending") continue;
+    mark(e.path);
+    if (!withdrawn.has(e.id)) waiting.set(e.path, [...(waiting.get(e.path) || []), e]);
+  }
+  for (const [path, pending] of waiting) {
+    const m = mark(path);
+    const only = pending.length === 1 ? pending[0] : null;
+    if (only && only.current && "after" in only) {
+      lay(path, only.after);
+      m.builds = [only.id];
+    }
+  }
+  for (const [path, e] of latest) {
+    if (!e.current) continue;
+    const m = mark(path);
+    m.taken = true;
+    if ("after" in e) {
+      lay(path, e.after);
+      m.builds = [];
+    }
+  }
+  for (const d of drafts) {
+    if (d.kind !== "edit" || !wanted(d.path)) continue;
+    const m = mark(d.path);
+    m.draft = d.id;
+    // A draft built on an edit that pull took in meanwhile cannot be posted: rule 23.
+    if (d.current && !(d.replaces || []).some(pulled)) {
+      lay(d.path, d.text);
+      m.builds = d.replaces || [];
+    }
+  }
+  return { files, marks };
+}
+
 const CoDuck = {
   escapeHtml,
-  referenceUrl,
   splitLines,
   highlightLines,
   fileRows,
@@ -790,7 +842,6 @@ const CoDuck = {
   decoded,
   threadAddress,
   showReview,
-  repoPath,
   parseHeader,
   linkFiles,
   renderMarkdown,
@@ -808,6 +859,7 @@ const CoDuck = {
   renderBody,
   renderInline,
   suggestionBlock,
+  overlay,
   relTime,
   syncScroll,
   runLine,

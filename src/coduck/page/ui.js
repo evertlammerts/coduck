@@ -298,7 +298,7 @@ function labelsEditor(kind, r) {
 }
 
 // The text of a file of the state repository as Markdown, whose links to other files of it open their pages.
-const renderText = (text, path) => R.renderMarkdown(text || "", path, { things: true });
+const renderText = (text, path) => R.renderMarkdown(text || "", path, { things: true, part: true });
 
 // What a control is, so that the one drawn again after a redraw is the same control: its tag and every data
 // attribute it carries but those that say what it shows and not which it is, a count and a state. The pending

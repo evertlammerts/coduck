@@ -225,11 +225,11 @@ writes as, the name of whoever acts in the page; it defaults to git's `user.name
 when neither is set. `coduck.cliuser` is the name a `coduck` command writes as when its `-n NAME` gives none; it
 defaults to `agent`, and the sessions that pass no name share it. A name is one line that git stores as a commit's
 author exactly as given: no `<` or `>`, and no white space, control character or one of `,:;"'\` at either end, the
-characters git trims from a name (it keeps a `.`). The server and every command but `skill`, `check`, `version`,
-`key`, `list` and `migrate`, which read no names (`migrate` reads them for a review in format 1 alone), refuse to
-run when the two names are equal, ignoring case, so
-`agent` and `AGENT` clash; a command refuses the same way a name from `-n` that is the web user's. CoDuck reads no
-environment variables of its own.
+characters git trims from a name (it keeps a `.`). The server and every command but `skill`, `version`, `key`,
+`list`, `migrate`, `problems`, the verbs `list`, `inbox` and `show` of products, projects and issues, and `comments`
+without `-u`, which read no names (`migrate` reads them for a review in format 1 alone), refuse to run when the two
+names are equal, ignoring case, so `agent` and `AGENT` clash; a command refuses the same way a name from `-n` that
+is the web user's. CoDuck reads no environment variables of its own.
 
 Agents that pass their session's name with `-n` need no `coduck.cliuser`. To show the reviewer in the page as `Ada`
 rather than as their `user.name`, set `coduck.webuser`, for example for every user of the machine, for your own

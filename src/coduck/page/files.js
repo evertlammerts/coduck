@@ -1,5 +1,4 @@
 import { CoDuck as R } from "./core.js";
-import { CoDuckTasks as T } from "./tasks.js";
 import { esc, MINUS, BADGE_ROOM, HOVER_BAND, STATUS, S, I, plural, baseName, dirName, short, fileIndex, isMd, newKey, lineWords, finished, threadById, draftById } from "./state.js";
 import { missingSpanHtml, scroller, panePoints, keepPanes } from "./review.js";
 import { itemsFor, marked, itemHtml, looseHtml, threadHtml, draftThreadHtml } from "./threads.js";
@@ -517,7 +516,6 @@ function cardHeadHtml(f) {
     const editing = S.comp.get(`file:${f.path}`);
     ctr.push(`<button type="button" class="btn sm" data-act="edit-file" data-cd="edit-file" data-path="${p}" title="Edit the file; the change waits as a pending edit until the agent takes it in">${I.pencil}${editing && editing.text !== editing.base ? "Continue editing" : "Edit"}</button>`);
   }
-  if (!closed && (T.isTask(f.path) || T.isEpic(f.path)) && f.newText != null) ctr.push(`<button type="button" class="btn sm" data-act="task-open" data-cd="show-in-tasks" data-path="${p}" title="Show it on the Tasks tab">Tasks</button>`);
   const open = S.rv.threads.filter((t) => t.anchor && t.anchor.path === f.path && t.state === "open").length;
   const edits = editCount(f.path);
   const chip = (open ? `<span class="chip chip-th" title="${plural(open, "open thread")}">${I.comment}${open}</span>` : "") + (edits ? `<span class="chip chip-edit" title="${plural(edits, "edit")} waiting for the agent">${I.pencil}${plural(edits, "edit")}</span>` : "");

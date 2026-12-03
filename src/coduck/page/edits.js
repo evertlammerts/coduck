@@ -1,13 +1,14 @@
 import { CoDuck as R } from "./core.js";
-import { CoDuckTasks as T } from "./tasks.js";
 import { esc, S, I, short, fileOf, cssEsc, docOf, send, toast, finished, modeNow, threadById, draftById } from "./state.js";
 import { renderModal, rerender, focusComposer, write, act, syncFinish } from "./review.js";
 import { syncButtons } from "./threads.js";
-import { NO_MARK, takenNote } from "./tasktab.js";
 import { STOPPED_BY_SAVE, branchOwns, abandonRuns } from "./runs.js";
 import { switchTab } from "./app.js";
 
-export { editCount, patchHtml, editOf, editsHtml, editorHtml, editorFootHtml, canSave, fileModalHtml, saveEditor, editStart, fileMark, openFileEditor, openDescriptionEditor, syncEditor };
+export { editCount, patchHtml, editOf, editsHtml, editorHtml, editorFootHtml, canSave, fileModalHtml, saveEditor, editStart, fileMark, takenNote, heldHtml, openFileEditor, openDescriptionEditor, syncEditor };
+
+// What waits on a file that no change of the reviewer's waits on: the editor opens on the head and replaces nothing.
+const NO_MARK = { draft: null, builds: [], taken: false };
 
 // The edits that wait on a file for the agent: pending ones in the review, and drafted edits and applied
 // suggestions; on a finished review nothing waits.
@@ -32,6 +33,20 @@ function patchHtml(patch) {
 
 const editOf = (id) => S.rv.edits.find((e) => e.id === id) || { id, path: null, state: "gone" };
 
+// The edit under a drafted edit that Post all refuses it for, as the server does, rule 23: one the draft replaces
+// that coduck pull took in, while that edit waits for its commit and the head does not hold the file as it left it.
+function heldBy(d) {
+  if (d.kind !== "edit") return null;
+  const head = headText(d.path);
+  const under = S.rv.edits.find((e) => (d.replaces || []).includes(e.id) && e.state === "taken" && e.current && !("after" in e && e.after === head));
+  return under ? under.id : null;
+}
+
+function heldHtml(d) {
+  const id = heldBy(d);
+  return id ? `<p class="notice held-note" data-cd="draft-held">This draft was built on edit ${esc(id)}, which coduck pull took in and the branch does not hold yet; it can be posted once that edit is committed.</p>` : "";
+}
+
 function editsHtml(path) {
   const pending = S.rv.edits.filter((e) => e.path === path && e.state === "pending");
   const drafted = S.rv.drafts.filter((d) => d.kind === "edit" && d.path === path);
@@ -49,7 +64,7 @@ function editsHtml(path) {
   }
   for (const d of drafted) {
     const edit = `<button type="button" class="btn xs" data-act="edit-file" data-path="${esc(path)}">Edit</button>`;
-    boxes.push(`<div class="thread editcard draft" data-cd="edit-draft" data-draft="${esc(d.id)}"><div class="th-head static"><span class="lbl lbl-draft">Draft</span><span class="th-note">${d.text == null ? "A removal of the file" : "An edit of the whole file"} at <code>${esc(short(d.commit))}</code>, held until you post</span><span class="grow"></span>${d.text == null ? "" : edit}<button type="button" class="btn xs danger" data-act="draft-delete" data-id="${esc(d.id)}">Delete</button></div>${d.patch ? patchHtml(d.patch) : ""}</div>`);
+    boxes.push(`<div class="thread editcard draft" data-cd="edit-draft" data-draft="${esc(d.id)}"><div class="th-head static"><span class="lbl lbl-draft">Draft</span><span class="th-note">${d.text == null ? "A removal of the file" : "An edit of the whole file"} at <code>${esc(short(d.commit))}</code>, held until you post</span><span class="grow"></span>${d.text == null ? "" : edit}<button type="button" class="btn xs danger" data-act="draft-delete" data-id="${esc(d.id)}">Delete</button></div>${heldHtml(d)}${d.patch ? patchHtml(d.patch) : ""}</div>`);
   }
   return boxes.length ? `<div class="unplaced">${boxes.join("")}</div>` : "";
 }
@@ -149,20 +164,22 @@ function editStart(path) {
   const d = S.rv.drafts.find((x) => x.kind === "edit" && x.path === path);
   if (d) return { text: d.text, commit: d.commit, draft: d.id, replaces: d.replaces || [] };
   const head = headText(path);
-  const lay = T.overlay(new Map(head == null ? [] : [[path, head]]), S.rv.edits, S.rv.drafts, (p) => p === path);
+  const lay = R.overlay(new Map(head == null ? [] : [[path, head]]), S.rv.edits, S.rv.drafts, (p) => p === path);
   const m = lay.marks.get(path);
   return { text: lay.files.has(path) ? lay.files.get(path) : null, commit: S.rv.head, draft: null, replaces: m ? m.builds : [] };
 }
 
-// What waits on one file, as the Tasks tab reads it for its files: rule 29.
+// What waits on one file: rule 23.
 function fileMark(path) {
   const head = headText(path);
-  return T.overlay(new Map(head == null ? [] : [[path, head]]), S.rv.edits, S.rv.drafts, (p) => p === path).marks.get(path) || NO_MARK;
+  return R.overlay(new Map(head == null ? [] : [[path, head]]), S.rv.edits, S.rv.drafts, (p) => p === path).marks.get(path) || NO_MARK;
 }
+
+const takenNote = (path) => `coduck pull took your last change of ${path} into the worktree, and it is not committed yet; the page changes the file again once it is.`;
 
 function headText(path) {
   const f = fileOf(path);
-  return f ? f.newText : S.tasks && S.tasks.files.has(path) ? S.tasks.files.get(path) : null;
+  return f ? f.newText : null;
 }
 
 function openFileEditor(path) {

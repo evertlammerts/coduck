@@ -40,9 +40,6 @@ def test_dash_c_runs_a_command_as_if_started_in_the_directory(repo, coduck, serv
     version = g.rev_parse(repo.root, "refs/coduck/1")
     server.act_ok(repo.name, 1, "direct", "edit", path="notes.txt", commit=g.head(repo.worktree), text=g.NOTES_ON_BRANCH + "epsilon\n")
     pulled = coduck(outside, *in_worktree, "pull")
-    (repo.worktree / "loose.task.md").write_text("# A task without a header\n")
-    checked_here = coduck(outside, "check")
-    checked = coduck(outside, *in_worktree, "check")
     bundled = coduck(outside, *in_worktree, "bundle", tmp_path / "reviews.bundle")
     pushed = coduck(outside, *in_worktree, "push", archive)
     registered = coduck(outside, *in_worktree, "register")
@@ -53,9 +50,6 @@ def test_dash_c_runs_a_command_as_if_started_in_the_directory(repo, coduck, serv
     assert shown.out.endswith(f"\nversion: {version}\n")
     assert pulled.status == 0, pulled.err
     assert g.status(repo.worktree).startswith("M  notes.txt\n")
-    assert checked_here.status == 2
-    assert checked.status == 1, checked.err
-    assert checked.out.startswith("loose.task.md:1: ")
     assert bundled.status == 0, bundled.err
     assert g.bundle_heads(repo.root, tmp_path / "reviews.bundle") == ["refs/coduck/1"]
     assert pushed.status == 0, pushed.err

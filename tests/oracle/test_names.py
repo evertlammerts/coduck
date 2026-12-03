@@ -276,15 +276,14 @@ def test_a_malformed_given_name_is_refused(repo, coduck, server, note, tmp_path)
 def test_a_given_name_changes_nothing_for_a_command_that_writes_nothing(repo, coduck, note, tmp_path):
     coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     coduck.ok(repo.worktree, "reply", "conversation", note("Ready for review."))
-    (repo.worktree / "loose.task.md").write_text("# A task without a header\n")
     refs_before = g.refs(repo.root)
-    commands = [("show",), ("show", "-j"), ("list",), ("check",), ("skill",), ("version",), ("register",)]
+    commands = [("show",), ("show", "-j"), ("list",), ("skill",), ("version",), ("register",)]
 
     plain = [coduck(repo.worktree, *args) for args in commands]
     with_a_name = [coduck(repo.worktree, *AS_SESSION, *args) for args in commands]
 
     assert [(r.status, r.out, r.err) for r in with_a_name] == [(r.status, r.out, r.err) for r in plain]
-    assert [r.status for r in plain] == [0, 0, 0, 1, 0, 0, 0]
+    assert [r.status for r in plain] == [0, 0, 0, 0, 0, 0]
     assert g.refs(repo.root) == refs_before
 
 

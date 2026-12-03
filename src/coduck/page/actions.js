@@ -1,12 +1,10 @@
-import { CoDuckTasks as T } from "./tasks.js";
 import { S, threadUrl, fileIndex, docOf, newKey, send, toast, modeNow, threadById, draftById, firstEvent, toggle } from "./state.js";
 import { renderLists, setFilters, removeRepo } from "./list.js";
 import { setProject, openNoteEditor, saveNote, removeNote, renderNotes, renderModal, changeBase, focusBaseInput, markDone, focusDone, renderChrome, rerender, focusComposer, refreshPlace, write, act, syncFinish, hidePush, showPushed } from "./review.js";
 import { openDiagram, closeDiagram, fitDiagram, fillCard, renderTree, showFromBadge, setFile } from "./files.js";
 import { marked, draftContext, composer, seen, submitComposer, openNewComment, insertSuggestion, copyCode, replaceComposer, placeOfComposer, postAll } from "./threads.js";
 import { saveEditor, openFileEditor, openDescriptionEditor } from "./edits.js";
-import { tasksNow, taskOf, openTaskMenu, shownText, changeTaskFile, stepTask, openTaskDialog, sendDialog, confirmNewTask, confirmNewEpic, showTaskFile } from "./tasktab.js";
-import { copyOutput, chooseRun, RUN, RUN_DIALOGS, STOPPED_BY_SAVE, branchOwns, refreshScript, refreshBatch, runBlock, confirmRun, answeredYes, cancelRun, closeText, abandonRuns, postReply, keepAsEdit, cancelOther, insertBlock, showPart } from "./runs.js";
+import { copyOutput, chooseRun, RUN, RUN_DIALOGS, refreshScript, refreshBatch, runBlock, confirmRun, answeredYes, cancelRun, closeText, postReply, keepAsEdit, cancelOther, insertBlock, showPart } from "./runs.js";
 import { loadRuntimes, chosenFor, closeRunDialog, openPicker, pickedScript, addTyped, openSpec, saveSpec, saveKey, giveUpKey } from "./picker.js";
 import { navigate, switchTab, gotoFile, gotoThread, copyLink, gotoDraft } from "./app.js";
 import { closeFeed } from "./shell.js";
@@ -18,73 +16,6 @@ const RUNS_FROM = "[data-cd=runnable], [data-cd=run-at-caret]";
 
 const ACT = {
   tab: (el) => switchTab(el.dataset.tab),
-  "task-open": (el) => showTaskFile(el.dataset.path),
-  "task-close": () => {
-    S.task = null;
-    rerender();
-  },
-  "epic-choose": (el) => {
-    S.epic = el.dataset.path;
-    S.task = null;
-    rerender();
-  },
-  "task-state-menu": (el) => openTaskMenu("state", el),
-  "task-wait-menu": (el) => openTaskMenu("wait", el),
-  "task-set-state": (el) => changeTaskFile(el.dataset.path, (text) => T.setValue(text, "state", el.dataset.state)),
-  "task-wait-add": (el) => changeTaskFile(el.dataset.task, (text) => T.changeList(text, "waits-for", T.relPath(el.dataset.task, el.dataset.path), true)),
-  "task-wait-remove": (el) => changeTaskFile(el.dataset.task, (text) => T.changeList(text, "waits-for", el.dataset.raw, false)),
-  "task-pr-remove": (el) => changeTaskFile(el.dataset.path, (text) => T.changeList(text, "pull-requests", el.dataset.pr, false)),
-  tick: (el) => {
-    const line = Number(el.dataset.line);
-    const checked = el.checked;
-    const shown = shownText(tasksNow(), el.dataset.path);
-    changeTaskFile(el.dataset.path, (text) => {
-      const next = T.tick(text, line, checked, shown === undefined ? null : shown);
-      if (next == null) toast("The file changed before the box could be ticked; tick it again.");
-      return next;
-    });
-  },
-  "task-up": (el) => stepTask(el.dataset.path, -1),
-  "task-down": (el) => stepTask(el.dataset.path, 1),
-  "task-summary-open": (el) => {
-    const t = taskOf(tasksNow(), el.dataset.path);
-    const v = tasksNow();
-    const summary = t && t.item ? t.item.summary : "";
-    if (v.board) openTaskDialog({ kind: "task-summary", epic: v.board.epic.path, path: el.dataset.path, text: summary, opened: summary, by: branchOwns() }, "summary-text");
-  },
-  "task-summary-save": () => {
-    const d = S.tdialog;
-    if (!d || d.kind !== "task-summary") return;
-    const stopped = abandonRuns(JSON.stringify(["tdialog"]));
-    sendDialog((v) => {
-      if (!v.board || v.board.epic.path !== d.epic || !v.board.by.has(d.path)) throw new Error("The task is no longer a task of this epic, so the summary has no place to go.");
-      return [{ path: v.board.epic.path, text: T.setSummary(v.board.epic, d.path, d.text) }].filter((c) => c.text != null);
-    }, null, stopped ? STOPPED_BY_SAVE : null);
-  },
-  "task-new-confirm": () => confirmNewTask(),
-  "epic-new-open": () => openTaskDialog({ kind: "epic-new", path: "", title: "", project: S.rv.review.project || "" }, "new-path"),
-  "epic-new-confirm": () => confirmNewEpic(),
-  "task-delete-open": (el) => {
-    const v = tasksNow();
-    openTaskDialog({ kind: "task-delete", epic: v.board ? v.board.epic.path : null, path: el.dataset.path }, "delete-confirm");
-  },
-  "task-delete-confirm": () => {
-    const d = S.tdialog;
-    if (!d || d.kind !== "task-delete") return;
-    sendDialog(
-      (v) => {
-        if ((v.board ? v.board.epic.path : null) !== d.epic) throw new Error("The epic shown is no longer the one this was opened on; close this and delete the task from the epic shown now.");
-        const epic = v.board && v.board.by.has(d.path) ? [{ path: v.board.epic.path, text: T.removeItem(v.board.epic, d.path) }] : [];
-        if (!epic.length && !v.lay.files.has(d.path)) throw new Error(`${d.path} is gone from the branch already.`);
-        return [...epic, { path: d.path, text: null }];
-      },
-      () => {
-        if (S.task === d.path) S.task = null;
-      },
-    );
-  },
-  "task-edit-text": (el) => openFileEditor(el.dataset.path),
-
   "copy-thread-link": (el) => copyLink(threadUrl(el.dataset.thread)),
   "copy-link": (el, e) => {
     if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
@@ -427,10 +358,6 @@ const ACT = {
       RUN.spec = null;
       closeRunDialog();
       return;
-    }
-    if (S.modal === "tasks") {
-      closeText(JSON.stringify(["tdialog"]));
-      S.tdialog = null;
     }
     if (S.modal === "note") closeText(JSON.stringify(["note-edit"]));
     S.modal = null;

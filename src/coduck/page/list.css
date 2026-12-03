@@ -328,17 +328,9 @@
   color: #fff;
 }
 
-.r-top .state .ic,
-.tk-review .state .ic {
+.r-top .state .ic {
   width: 11px;
   height: 11px;
-}
-
-.tk-review .state {
-  margin-left: 6px;
-  padding: 0 8px;
-  font-size: 11.5px;
-  line-height: 19px;
 }
 
 .notice.ask {

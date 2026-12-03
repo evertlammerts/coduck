@@ -1,4 +1,4 @@
-"""Rule 9: the server is local only."""
+"""Rule 9: the server is local only; and rule 110: it has no route that reads epic and task files."""
 
 from pathlib import Path
 
@@ -7,6 +7,7 @@ from conftest import NO_HOST
 
 LISTEN = "0A"
 LOOPBACK = "0100007F"
+F = "-" * 3
 
 
 def listening(port: int) -> list[tuple[str, str]]:
@@ -95,3 +96,13 @@ def test_write_without_header_refused(repo, coduck, server, note, isolated):
 
     assert with_header.ok, with_header.body
     assert g.read_review(repo.root, 1).messages("conversation") == ["With the header."]
+
+
+def test_there_is_no_route_of_tasks(repo, coduck, server, note):
+    g.commit_files(repo.worktree, {"plan/coduck.epic.md": "# CoDuck\n\n- [One](tasks/one.task.md)\n", "plan/tasks/one.task.md": f"{F}\nstate: todo\n{F}\n\n# One\n"}, "Add an epic and a task")
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    paths = [f"/api/reviews/{repo.name}/1/tasks", f"/api/reviews/{repo.name}/9/tasks", f"/api/reviews/{repo.name}/1/nothing-here"]
+
+    answers = {path: server.get(path) for path in paths}
+
+    assert {path: (a.status, a.json) for path, a in answers.items()} == {path: (404, {"error": f"nothing at GET {path}"}) for path in paths}

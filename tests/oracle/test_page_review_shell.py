@@ -1,6 +1,7 @@
 """A review and the list of reviews under the app bar: the review keeps its own bar, head and tabs below it, its keys
 work and the shortcuts list them, drafted threads stand under Open threads, an agent shows as its icon alone, and
-the list of reviews takes j, k, Enter and /."""
+the list of reviews takes j, k, Enter and /; an entry of the history that names a tab the review does not have shows
+the Overview. Rule 110: a review has no Tasks tab, and its epic and task files are Markdown files as any other."""
 
 import re
 from urllib.parse import urlsplit
@@ -14,6 +15,23 @@ from pagefixtures import cd
 
 REVIEW_BAR = ["top-repo", "top-title", "base", "branch", "change-base", "mode", "post-all"]
 LINE = 21
+F = "-" * 3
+EPIC = "plan/coduck.epic.md"
+TASK = "plan/tasks/drop-the-tab.task.md"
+BROKEN = "plan/tasks/broken.task.md"
+PLAN = {
+    EPIC: f"{F}\nproject: coduck\n{F}\n\n# Drop the Tasks tab\n\n- [Drop the tab](tasks/drop-the-tab.task.md)\n\n  What the tab drew goes with it.\n",
+    TASK: f"{F}\nstate: in progress\nwaits-for:\n  - broken.task.md\npull-requests: [example/coduck#1]\n{F}\n\n# Drop the tab\n\n- [ ] take the module out\n",
+    BROKEN: f"{F}\nstate: todo\nreview:\n  number: 3\n{F}\n\n# A header no reader takes\n",
+}
+# Beside each, a file with the same bytes whose name ends in .md alone.
+TWINS = {path: path.replace(".epic.md", ".md").replace(".task.md", ".md") for path in PLAN}
+REMOVED = ("/static/tasks.js", "/static/tasktab.js", "/static/tasks.css")
+CARD_HOOKS = "(card) => [...card.querySelectorAll('.card-head [data-cd]')].map((el) => el.dataset.cd)"
+SHOWN = """() => ({
+  tabs: [...document.querySelectorAll('[data-cd=tab]')].map((el) => [el.dataset.tab, el.classList.contains('on')]),
+  cards: [...document.querySelectorAll('#body [data-cd=file]')].map((el) => el.dataset.path),
+})"""
 
 
 def opened(repo, coduck, note, count: int = 1) -> list[str]:
@@ -29,6 +47,30 @@ def opened(repo, coduck, note, count: int = 1) -> list[str]:
 def thread_on_doc(server, repo, mode: str, body: str) -> None:
     anchor = server.anchor("doc.md", "new", (LINE, LINE), g.head(repo.worktree))
     server.act_ok(repo.name, 1, mode, "thread", anchor=anchor, body=body)
+
+
+def planned(repo, coduck, note) -> None:
+    """A review whose branch adds an epic, a task, a task whose header cannot be read, and the twin of each."""
+    g.commit_files(repo.worktree, PLAN | {TWINS[path]: text for path, text in PLAN.items()}, "Add the plan")
+    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+
+
+def rendered(page, path: str):
+    card = page.locator(cd("file", path=path))
+    card.locator(cd("view", view="rendered")).click()
+    shown = card.locator(".ren-inner .cd-md").first
+    expect(shown).to_be_attached()
+    return shown
+
+
+def coming_back_to(page, view: str) -> dict:
+    """What a load shows that comes back to an entry of the history holding the view: the tabs, which of them is
+    on, and the cards of Files changed in the body."""
+    page.evaluate("(view) => history.replaceState({ tab: view, top: 0 }, '')", view)
+    page.reload()
+    expect(page.locator("#app .topbar").locator(cd("top-title"))).to_have_text(g.TITLE)
+    expect(page.locator("#body > *").first).to_be_attached()
+    return page.evaluate(SHOWN)
 
 
 def test_the_review_keeps_its_bar_head_and_tabs_below_the_app_bar(repo, coduck, note, server, tab):
@@ -52,6 +94,75 @@ def test_the_review_keeps_its_bar_head_and_tabs_below_the_app_bar(repo, coduck, 
     assert above is not None and below is not None
     assert above["y"] + above["height"] <= below["y"] + 0.5
     assert tab.evaluate("() => document.querySelectorAll('.topbar').length") == 1
+
+
+def test_a_review_has_no_tasks_tab(repo, coduck, note, server, tab):
+    planned(repo, coduck, note)
+    tab.goto(server.url(f"/r/{repo.name}/1"))
+
+    pf.expect_attrs(tab.locator(cd("tab")), "data-tab", ["overview", "files"])
+
+    tab.locator(cd("tab", tab="files")).click()
+    for path, twin in TWINS.items():
+        card, beside = tab.locator(cd("file", path=path)), tab.locator(cd("file", path=twin))
+        expect(card.locator(cd("edit-file"))).to_be_visible()
+        expect(beside.locator(cd("edit-file"))).to_be_visible()
+        assert card.evaluate(CARD_HOOKS) == beside.evaluate(CARD_HOOKS), path
+        assert rendered(tab, path).inner_html() == rendered(tab, twin).inner_html(), path
+    expect(rendered(tab, EPIC).locator(cd("header"))).to_contain_text("coduck")
+    expect(rendered(tab, BROKEN).locator("h1")).to_have_text("A header no reader takes")
+    expect(tab.locator(cd("header-problem"))).to_have_count(0)
+
+    # A browser tab opened under a version with the Tasks tab can come back to an entry of the history that names it.
+    former = coming_back_to(tab, "tasks")
+
+    assert former == {"tabs": [["overview", True], ["files", False]], "cards": []}
+
+
+def test_a_history_entry_of_a_tab_the_review_has_not_shows_the_overview(repo, coduck, note, server, tab):
+    opened(repo, coduck, note)
+    tab.goto(server.url(f"/r/{repo.name}/1"))
+    expect(tab.locator(cd("tab", tab="overview"))).to_have_class(re.compile(r"\bon\b"))
+    as_it_opens = tab.evaluate(SHOWN)
+
+    unknown = coming_back_to(tab, "nothing-here")
+
+    assert unknown == as_it_opens == {"tabs": [["overview", True], ["files", False]], "cards": []}
+
+
+def test_the_page_asks_for_nothing_of_the_tasks(repo, coduck, note, server, tab):
+    planned(repo, coduck, note)
+    asked: list[str] = []
+    tab.on("request", lambda request: asked.append(urlsplit(request.url).path))
+    tab.goto(server.url(f"/r/{repo.name}/1"))
+    tab.locator(cd("tab", tab="files")).click()
+    expect(tab.locator(cd("file", path=EPIC)).locator(cd("edit-file"))).to_be_visible()
+
+    assert [path for path in asked if path in REMOVED or path.endswith("/tasks")] == []
+    assert tab.evaluate("() => 'CoDuckTasks' in window") is False
+
+
+def test_an_epic_and_a_task_file_are_edited_and_pulled_as_any_markdown_file(repo, coduck, note, server, tab):
+    planned(repo, coduck, note)
+    changed = {EPIC: PLAN[EPIC] + "\nA line the reviewer adds.\n", TASK: PLAN[TASK].replace("state: in progress", "state: complete")}
+    tab.goto(server.url(f"/r/{repo.name}/1"))
+    tab.locator("[data-cd=mode] [data-mode=direct]").click()
+    tab.locator(cd("tab", tab="files")).click()
+
+    for path, text in changed.items():
+        card = tab.locator(cd("file", path=path))
+        card.locator(cd("edit-file")).click()
+        tab.locator("[data-cd=editor] textarea").fill(text)
+        tab.locator(cd("editor-save")).click()
+        expect(card.locator(cd("pending-edit"))).to_have_count(1)
+
+    assert {e["path"]: (e["state"], e["after"]) for e in server.review(repo.name)["edits"]} == {path: ("pending", text) for path, text in changed.items()}
+
+    pulled = coduck(repo.worktree, "pull")
+
+    assert pulled.status == 0, pulled.err
+    assert {path: (repo.worktree / path).read_text() for path in changed} == changed
+    assert g.staged_paths(repo.worktree) == sorted(changed)
 
 
 def test_review_keys_work_and_the_shortcuts_list_them(repo, coduck, note, server, tab):

@@ -87,12 +87,6 @@ const S = {
   mark: null,
   missing: null,
   link: null,
-  tasks: null,
-  epic: null,
-  task: null,
-  tmenu: null,
-  tdialog: null,
-  drag: null,
   diagram: null,
   runChoices: new Map(),
 };

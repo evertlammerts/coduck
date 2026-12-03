@@ -1,9 +1,14 @@
-"""Rule 14: double hyphens only where git needs them."""
+"""Rule 14: double hyphens only where git needs them; and the commands the command offers, `check` not among them
+(rule 110)."""
 
+import argparse
 import ast
 import io
 import tokenize
 from pathlib import Path
+
+import gitfixtures as g
+from coduck import cli
 
 ROOT = Path(__file__).resolve().parents[2]
 DOUBLE = "-" * 2
@@ -24,7 +29,6 @@ LAYOUT = [
     "src/coduck/tasks.py",
     "src/coduck/state.py",
     "src/coduck/issues.py",
-    "src/coduck/page/tasks.js",
     "src/coduck/page/blocks.js",
     "src/coduck/page/state.js",
     "src/coduck/page/list.js",
@@ -32,7 +36,6 @@ LAYOUT = [
     "src/coduck/page/files.js",
     "src/coduck/page/threads.js",
     "src/coduck/page/edits.js",
-    "src/coduck/page/tasktab.js",
     "src/coduck/page/runs.js",
     "src/coduck/page/picker.js",
     "src/coduck/page/actions.js",
@@ -40,10 +43,9 @@ LAYOUT = [
     "src/coduck/page/threads.css",
     "src/coduck/page/dialogs.css",
     "src/coduck/page/list.css",
-    "src/coduck/page/tasks.css",
     "src/coduck/page/runs.css",
 ]
-COMMANDS = ["open", "base", "describe", "project", "show", "reply", "resolve", "reopen", "comment", "pull", "wait", "ready", "note", "done", "list", "serve", "bundle", "push", "register", "skill", "check", "version", "migrate", "key", "products", "projects", "issues", "problems"]
+COMMANDS = ["open", "base", "describe", "project", "show", "reply", "resolve", "reopen", "comment", "pull", "wait", "ready", "note", "done", "list", "serve", "bundle", "push", "register", "skill", "version", "migrate", "key", "products", "projects", "issues", "problems"]
 # The verbs of the commands that keep products, projects and issues in the state repository.
 VERBS = {
     "products": ["list", "show", "new", "set", "add", "remove", "text"],
@@ -141,6 +143,23 @@ def test_command_has_no_long_options(coduck, tmp_path):
     assert {name: r.status for name, r in per_command.items() if r.status != 0} == {}
     assert [name for name, r in per_command.items() if DOUBLE in r.out + r.err] == []
     assert long_help.status == 2
+
+
+def test_the_command_offers_the_listed_commands_and_no_other():
+    (offered,) = [action.choices for action in cli.parser()._actions if isinstance(action, argparse._SubParsersAction)]
+
+    assert sorted(offered) == sorted(COMMANDS)
+
+
+def test_check_is_refused_as_any_unknown_command_is(repo, coduck):
+    g.write_files(repo.worktree, {"plan/coduck.epic.md": "# CoDuck\n\n- [One](tasks/one.task.md)\n", "plan/tasks/one.task.md": "# One, with no header\n"})
+    asked = [("check",), ("check", "plan"), ("check", "-h")]
+
+    checked = [coduck(repo.worktree, *args) for args in asked]
+    unknown = [coduck(repo.worktree, "nothing-here", *args[1:]) for args in asked]
+
+    assert [(r.status, r.out) for r in checked] == [(2, "")] * len(asked)
+    assert [r.err for r in checked] == [r.err.replace("'nothing-here'", "'check'") for r in unknown]
 
 
 def test_every_verb_has_help_without_long_options(coduck, tmp_path):

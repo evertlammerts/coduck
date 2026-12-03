@@ -23,7 +23,7 @@ from itertools import pairwise
 from pathlib import Path, PurePosixPath
 from typing import IO
 
-from coduck import git, tasks
+from coduck import git
 
 REF_PREFIX = "refs/coduck/"
 # Where reviews were kept through format 5, when CoDuck had another name. A review there is refused until migrated.
@@ -2543,7 +2543,7 @@ def edits_view(current: Snapshot, at_head: Mapping[str, bytes | bool | None], he
     """The review's edits for the page: each with the file as it leaves it, when the review holds that, and each
     pending one and each one that pull took in with whether it is current. A pending edit is current while the file
     at the branch head is still what it was made on. One that pull took in is current while that holds and the head
-    is still the commit pull ran on: it is in the worktree and waits for its commit. Rules 22 and 29."""
+    is still the commit pull ran on: it is in the worktree and waits for its commit. Rules 22 and 23."""
     edits = current.edits()
     for edit in edits:
         after = current.files.get(f"edits/{edit['id']}.text")
@@ -2555,17 +2555,6 @@ def edits_view(current: Snapshot, at_head: Mapping[str, bytes | bool | None], he
             file, base = at_head.get(edit["path"], False), current.files.get(f"edits/{edit['id']}.base")
             edit["current"] = is_current(file, base) if edit["state"] == "pending" else awaits_commit(edit, file, base, head)
     return edits
-
-
-def tasks_view(name: str, number: int) -> dict:
-    """Every epic and task file at the review's branch head, read whole: rule 28. Only plain files that are text."""
-    git_dir = find_repo(name)
-    head = span(git_dir, load(git_dir, number).review).head
-    if head is None:
-        return {"head": None, "files": []}
-    blobs = {path: blob for path, blob in sorted(git.plain_files(git_dir, head).items()) if path.endswith(tasks.SUFFIXES)}
-    contents = git.read_blobs(git_dir, list(blobs.values()))
-    return {"head": head, "files": [{"path": path, "text": data.decode()} for path, data in zip(blobs, contents, strict=True) if data is not None and is_text(data)]}
 
 
 def drafts_digest(drafts: list[dict]) -> str:

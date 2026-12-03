@@ -185,24 +185,6 @@ def test_row_shows_the_state_and_what_is_new(repo, coduck, server, note, page):
     expect(row(page, "demo/4").locator("[data-cd=status]")).to_have_attribute("data-status", "approved")
 
 
-def test_the_tasks_tab_shows_the_state_of_the_projects_other_reviews(repo, coduck, server, note, page):
-    fence = "-" * 3
-    g.commit_files(repo.worktree, {"plan/demo.epic.md": f"{fence}\nproject: demo\n{fence}\n\n# Demo epic\n"}, "Add the plan")
-    coduck.ok(repo.worktree, "open", "-p", "demo", note(g.DESCRIPTION))
-    for name in ("approved", "asked"):
-        path = g.branch_worktree(repo, name, {f"{name}.txt": f"{name}\n"}, f"Add {name}")
-        coduck.ok(path, "open", "-p", "demo", note(f"# Add {name}\n"))
-    server.post_all(repo.name, 2, "approve").expect_ok()
-    others = page.locator("[data-cd=project-review]")
-
-    page.goto(server.url(f"/r/{repo.name}/1"))
-    page.locator("[data-cd=tab][data-tab=tasks]").click()
-
-    expect(others).to_have_count(2)
-    expect_status(page.locator('[data-cd=project-review][data-review="demo/2"] [data-cd=status]'), "approved", "Approved")
-    expect(page.locator('[data-cd=project-review][data-review="demo/3"] [data-cd=status]')).to_have_attribute("data-status", "needs-input")
-
-
 def test_approve_names_the_unresolved_threads(repo, coduck, server, note, page):
     coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     head = g.head(repo.worktree)

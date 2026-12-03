@@ -795,6 +795,10 @@ a.rv-row:hover {
   font-weight: 400;
 }
 
+.side-h .btn.xs {
+  margin-left: 8px;
+}
+
 .side-list {
   margin: 0;
   padding: 0;

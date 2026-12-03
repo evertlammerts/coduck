@@ -1,6 +1,10 @@
-"""The cases that the command (`coduck/tasks.py`) and the page (`page/core.js`, `page/tasks.js`) read epic and task
-files by, so that the two cannot drift apart: rules 24 and 25. The cases of rule 26, the task items of an epic, are
-the page's alone, since only the page reads an epic as Markdown. Lines count from 1."""
+"""The forms of an epic and of a task file. CoDuck gives such files no meaning; they are kept for the migration of
+reviews into the state repository, which reads them once, at the head of the branch of every open review, to make
+issues of them. A task file's
+name ends in `.task.md`, an epic's in `.epic.md`. A task's header holds its `state`, one of the five, the task files
+it `waits-for`, each a path as written from the task's own folder or, with a leading slash, from the repo's root, and
+its `pull-requests`, each `owner/repo#N`; an epic's optional header holds a `project`. An epic's tasks are the items
+of its lists that open with a link to a task file. Data alone. Lines count from 1."""
 
 F = "-" * 3
 STATES = "todo, in progress, paused, complete, cancelled"
@@ -10,51 +14,6 @@ def header(*lines: str) -> str:
     return "\n".join([F, *lines, F, "", "# Title", ""])
 
 
-def scalar(key: str, line: int, value: str) -> dict:
-    return {"key": key, "line": line, "value": value}
-
-
-def listed(key: str, line: int, *items: str) -> dict:
-    return {"key": key, "line": line, "items": list(items)}
-
-
-def read(fields: list[dict], problems: list[list] | None = None) -> dict:
-    return {"present": True, "unclosed": False, "crlf": False, "ok": not problems, "fields": fields, "problems": problems or []}
-
-
-ABSENT = {"present": False, "unclosed": False, "crlf": False, "ok": False, "fields": [], "problems": []}
-UNCLOSED = ABSENT | {"unclosed": True}
-WINDOWS = ABSENT | {"crlf": True}
-
-# name, text, what the header reads as
-HEADERS = [
-    ("a value, a list on lines, a list in brackets", header("state: in progress", "waits-for:", "  - one.task.md", "  - two.task.md", "pull-requests: [a/b#1, c/d#2]"), read([scalar("state", 2, "in progress"), listed("waits-for", 3, "one.task.md", "two.task.md"), listed("pull-requests", 6, "a/b#1", "c/d#2")])),
-    ("an empty list in brackets and a key with nothing", header("waits-for: []", "pull-requests:"), read([listed("waits-for", 2), listed("pull-requests", 3)])),
-    ("quotes are removed, and every value is text", header('state: "paused"', "since: 2026-11-11", "done: no", "version: 9.3", "items: ['a', \"c\"]"), read([scalar("state", 2, "paused"), scalar("since", 3, "2026-11-11"), scalar("done", 4, "no"), scalar("version", 5, "9.3"), listed("items", 6, "a", "c")])),
-    ("a value keeps a colon and loses the space around it", header("title: one: two  "), read([scalar("title", 2, "one: two")])),
-    ("a header with no field", f"{F}\n{F}\ntext", read([])),
-    ("a header with no field, then three hyphens in the text", f"{F}\n{F}\n{F}\nstate: todo\n{F}\n", read([])),
-    ("no header", "# Title\n\nstate: todo\n", ABSENT),
-    ("an empty file", "", ABSENT),
-    ("a byte order mark first", "\ufeff" + header("state: todo"), ABSENT),
-    ("three hyphens with a space after", F + " \nstate: todo\n" + F + "\n", ABSENT),
-    ("a header that never closes", F + "\nstate: todo\n\n# Title\n", UNCLOSED),
-    ("an empty line", header("state: todo", "", "waits-for: []"), read([scalar("state", 2, "todo"), listed("waits-for", 4)], [[3, "an empty line inside the header"]])),
-    ("a comment", header("# the state", "state: todo"), read([scalar("state", 3, "todo")], [[2, "a comment, which the header does not take"]])),
-    ("a value inside a value", header("review:", "  repo: duckdb", "  number: 3"), read([listed("review", 2)], [[3, "an indented line that is no list item"], [4, "an indented line that is no list item"]])),
-    ("a list item under a value", header("state: todo", "  - stray"), read([scalar("state", 2, "todo")], [[3, "an indented line that is no list item"]])),
-    ("words that are no field", header("just some words"), read([], [[2, "not a field in the form key: value"]])),
-    ("a key without a space after its colon", header("state:todo"), read([], [[2, "not a field in the form key: value"]])),
-    ("a key twice", header("state: todo", "state: paused"), read([scalar("state", 2, "todo"), scalar("state", 3, "paused")], [[3, "the field state appears twice"]])),
-    ("a list that does not close", header("waits-for: [one.task.md"), read([listed("waits-for", 2, "one.task.md")], [[2, "a list that opens with [ and never closes"]])),
-    ("Windows line endings", header("state: todo").replace("\n", "\r\n"), WINDOWS),
-    ("a list in brackets splits at every comma, quoted or not", header('waits-for: ["a,b.task.md", c]'), read([listed("waits-for", 2, '"a', 'b.task.md"', "c")])),
-    ("only the space and the tab are space", header("state: todo\u0085", "since: \ufeff2026", "note: a\u2028b", "owner: \tx\t "), read([scalar("state", 2, "todo\u0085"), scalar("since", 3, "\ufeff2026"), scalar("note", 4, "a\u2028b"), scalar("owner", 5, "x")])),
-    ("a tab where the space after the colon goes", header("state:\ttodo"), read([], [[2, "not a field in the form key: value"]])),
-    ("a list item that starts with a tab", header("waits-for:", "  - \tone.task.md"), read([listed("waits-for", 2)], [[3, "an indented line that is no list item"]])),
-]
-
-
 def task(*lines: str, title: str = "A task") -> str:
     return "\n".join([F, *lines, F, "", f"# {title}", "", "Text.", ""])
 
@@ -62,8 +21,9 @@ def task(*lines: str, title: str = "A task") -> str:
 GOOD = task("state: todo")
 EPIC = "# The epic\n\n- [One](tasks/one.task.md)\n- [Two](tasks/two.task.md)\n"
 
-# name, the epic and task files of the repo by path, the file read, its problems
-PROBLEMS = [
+# name, the epic and task files of a branch by path, the file read, what is wrong with its form by line: nothing for
+# a file of the form.
+TASKS = [
     ("a task with a state", {"t/one.task.md": GOOD}, "t/one.task.md", []),
     ("every state is a state", {f"t/{n}.task.md": task(f"state: {state}") for n, state in enumerate(STATES.split(", "))}, "t/3.task.md", []),
     ("a task without a header", {"t/one.task.md": "# One\n\nText.\n"}, "t/one.task.md", [[1, "a task file opens with a header: its fields between two lines of three hyphens"]]),
@@ -95,9 +55,9 @@ PROBLEMS = [
     ("a task that waits for itself", {"t/one.task.md": task("state: todo", "waits-for: [one.task.md]")}, "t/one.task.md", [[3, "it waits for itself through the tasks it waits for"]]),
     (
         "pull requests in another form",
-        {"t/one.task.md": task("state: todo", "pull-requests:", "  - duckdb/duckdb#25257", "  - #136", "  - https://github.com/duckdb/duckdb/pull/1")},
+        {"t/one.task.md": task("state: todo", "pull-requests:", "  - example/coduck#25", "  - #136", "  - https://example.test/coduck/pull/1")},
         "t/one.task.md",
-        [[5, '"#136" is no pull request in the form owner/repo#N'], [6, '"https://github.com/duckdb/duckdb/pull/1" is no pull request in the form owner/repo#N']],
+        [[5, '"#136" is no pull request in the form owner/repo#N'], [6, '"https://example.test/coduck/pull/1" is no pull request in the form owner/repo#N']],
     ),
     ("a field CoDuck does not know", {"t/one.task.md": task("state: paused", "paused-since: 2026-11-11")}, "t/one.task.md", []),
     ("an epic without a header", {"e.epic.md": EPIC, "tasks/one.task.md": GOOD, "tasks/two.task.md": GOOD}, "e.epic.md", []),
@@ -122,8 +82,8 @@ PROBLEMS = [
     ("an epic that links to tasks on other sites", {"e.epic.md": "- [A](https://example.test/a.task.md)\n- [B](//example.test/b.task.md)\n- [C](mailto:c.task.md)\n"}, "e.epic.md", []),
 ]
 
-# The same, for what only the page reports: a task item whose file does not exist.
-PAGE_PROBLEMS = [
+# The same, for an item of an epic whose task file the branch does not hold.
+MISSING = [
     ("an epic whose task file is missing", {"e.epic.md": EPIC, "tasks/one.task.md": GOOD}, "e.epic.md", [[4, "the task file tasks/two.task.md does not exist"]]),
     ("an epic whose task file is missing and whose header is unreadable", {"e.epic.md": header("project: x", "", "owner: y") + "\n- [One](one.task.md)\n"}, "e.epic.md", [[3, "an empty line inside the header"], [9, "the task file one.task.md does not exist"]]),
 ]
@@ -161,8 +121,10 @@ SUMMARY_LINES = [
 ]
 SUMMARY_EPIC = "\n".join(SUMMARY_LINES)
 
-# name, the epic's path, its text, its task items as [line, path]: rule 26, read by the page
-ITEMS = [
+# name, the epic's path, its text, its task items as [line, path]. A task item is a list item that Markdown reads as
+# beginning with a link to a task file, at any nesting, whose first line is spaces, a list marker, one to four spaces
+# and that link; what the item holds after its first paragraph is the task's summary in the epic.
+EPICS = [
     ("no list", "e.epic.md", "# Epic\n\nA [mention](one.task.md) only.\n", []),
     (
         "items, mentions, nesting, code and link forms",

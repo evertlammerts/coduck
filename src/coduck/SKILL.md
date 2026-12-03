@@ -1,6 +1,6 @@
 ---
 name: coduck
-description: Work with local code reviews in CoDuck, which keeps each review of a branch in a git ref of its repo and shows it to the reviewer in a web page served on localhost. Use when you are asked for a review of a branch in CoDuck, or your instructions say an effort's work is reviewed there; covers the name you write under, opening the review and writing its description, the loop of reading what waits on you, answering and waiting, posting a message for the reviewer when they tell you to, taking in the reviewer's edits with coduck pull and committing them, changing the base and the project, writing and checking epic and task files, the states of a review, when a message carries the mark needs input, what an approval means and the ready signal you give after it, notes, how a review ends with Done, and what you never do. Also covers issues: reporting what you find to the inbox, reading the inbox and an issue, saying the state of your issue, scoping a project with issues, and the comments on an issue: reading what waits on you, replying, commenting and waiting.
+description: Work with local code reviews in CoDuck, which keeps each review of a branch in a git ref of its repo and shows it to the reviewer in a web page served on localhost. Use when you are asked for a review of a branch in CoDuck, or your instructions say an effort's work is reviewed there; covers the name you write under, opening the review and writing its description, the loop of reading what waits on you, answering and waiting, posting a message for the reviewer when they tell you to, taking in the reviewer's edits with coduck pull and committing them, changing the base and the project, the states of a review, when a message carries the mark needs input, what an approval means and the ready signal you give after it, notes, how a review ends with Done, and what you never do. Also covers issues: reporting what you find to the inbox, reading the inbox and an issue, saying the state of your issue, scoping a project with issues, and the comments on an issue: reading what waits on you, replying, commenting and waiting.
 ---
 
 # Work with a CoDuck review
@@ -153,8 +153,7 @@ page also takes no further change from the reviewer to a file whose edit you pul
 commit what pull applied, say so in the conversation, since the reviewer cannot change that file again until the
 change is committed.
 
-- An edit can add a file or remove one, and pull stages it as such. The reviewer's changes on the review's Tasks
-  tab arrive this way: a new task is a new file and a line more in its epic.
+- An edit can add a file or remove one, and pull stages it as such.
 - A later edit of a file that the reviewer made on top of an earlier pending one replaces it. An edit is the whole
   text of the file, so the later one holds the earlier one's change: the earlier one is withdrawn and never
   applied, and pull applies the later one. Its line ends with `; it replaces edit <id>`, or with
@@ -206,34 +205,6 @@ you, and the output block records what the code printed and what it ran on.
 - A text that holds a line of three backticks needs a longer fence around its output block, four or more.
 - An output belongs to the block right above it. When you change the code, run it again and replace its outputs,
   or remove them: CoDuck does not tell an output that is out of date from one that is not.
-
-## Epic and task files
-
-An epic is a Markdown file whose name ends in `.epic.md`, and a task one whose name ends in `.task.md`, in any
-folder of any repo. The reviewer reads and changes them on the Tasks tab of a review, where each change becomes a
-pending edit for you to take in, so write them in the form the page reads:
-
-- **The header.** A task file opens with a header: a line of three hyphens, its fields, and a second line of three
-  hyphens. A field is `key: value`, or `key:` followed by lines `  - item`, or `key: [item, item]`. Every value is
-  text. The header takes no comment, no empty line and no value inside a value.
-- **A task's fields.** `state`, which every task has: `todo`, `in progress`, `paused`, `complete` or `cancelled`.
-  `waits-for`, the task files it waits for, each as a plain path from the task's own folder. `pull-requests`, each as
-  `owner/repo#N`, never a bare `#N`. Any other field is kept and shown as written.
-- **A task's title** is its first level one heading.
-- **An epic's tasks.** A list item of the epic whose first line is a marker and then a link to a task file, as
-  `- [Title](tasks/name.task.md)`, is one of its tasks, in the order of the text. What the item holds after its first
-  paragraph, indented under it, is the task's summary in the epic. A link to a task file anywhere else is only a
-  mention.
-- **An epic's header** is optional. Its `project` field is the project name that reviews carry (the `-p` of
-  `coduck -n NAME open`), and the page lists the project's other open reviews beside the epic.
-
-Before you commit a change to an epic or a task file, run `coduck check` in the worktree. It reads every such file
-below the current folder that git tracks or would add, or the files and folders you name, and prints each problem as
-`path:line: problem`: a header it cannot read, a missing or unknown state, a path in `waits-for` that names no task
-file, tasks that wait for each other in a circle, a pull request in another form, a project that is no project name.
-It reads headers, not an epic's list: that every task item's file exists is for you to see to, and the Tasks tab
-shows where one does not. It exits 0 when there is no problem, 1 when there is one, and 2 for a path it cannot check;
-it needs no review and writes nothing.
 
 ## Changing the base
 
@@ -318,20 +289,21 @@ coduck -n NAME issues new -p PRODUCT -l LABEL report.md
 ```
 
 It prints `created issue 447-a-diff-of-1e5-lines-or-more-hangs-the-page, inbox`: the issue lands in the inbox, where
-the user triages it; the page shows it to them at once, in the inbox and under its own address, `/issues/447`. Do
-not give it another state with `-s`, unless the user decided its state. `-l` gives a label, once per
-label; `coduck products show PRODUCT` lists the labels the product offers. `coduck products list` lists the
-products; ask the user which product to report to when none fits. Report one thing per issue, and do not report
-again what an issue already says: look first with `coduck issues list -p PRODUCT -a`.
+the user triages it; the page shows it to them at once, in the inbox and under its own address, `/issues/447`. Give
+it a state with `-s` only when the user decided it. `-l` gives a label, once per label;
+`coduck products show PRODUCT` lists the labels the product offers. `coduck products list` lists the products; ask
+the user which product to report to when none fits. Report one thing per issue, and do not report again what an
+issue already says: look first with `coduck issues list -p PRODUCT -a`.
 
 **Read** the inbox with `coduck issues inbox`, the open issues of a product with `coduck issues list -p PRODUCT`,
 narrowed with `-s STATE` and `-l LABEL`, closed ones too with `-a`, and an issue with `coduck issues show 447`, which
 prints its fields, its children, what blocks it and its text. `-j` prints any of these as JSON. The word `blocked`
 after a state says that an issue it is blocked by is open.
 
-**Say the state of the issue you work on**: `coduck -n NAME issues set 447 state "in progress"` when you start, and
-`coduck -n NAME issues set 447 state complete` when the work has landed. Add a pull request to it with
-`coduck -n NAME issues add 447 pull-requests owner/repo#N`. Change the text below the title with
+**Say the state of the issue you work on**: run `coduck -n NAME issues set 447 state "in progress"` when you start.
+When the work has landed, say so in a comment on the issue, `coduck -n NAME issues comment 447 FILE`. `complete` and
+`cancelled` are the user's: set an issue `complete` or `cancelled` only when the user tells you to. Add a pull
+request to it with `coduck -n NAME issues add 447 pull-requests owner/repo#N`. Change the text below the title with
 `coduck -n NAME issues text 447 FILE`, and the title with `issues set 447 title The new title`.
 
 **Scope a project with issues** when the user asks you to divide work: make the project, then its issues, which are
@@ -392,8 +364,8 @@ name.
   page.
 - Edit, rename, move or delete a file of the state repository by hand, in a clone or anywhere else, or push to it:
   change products, projects and issues with the commands alone.
-- Give a reported issue a state other than `inbox`, close or cancel an issue that is not yours, or move an issue to
-  another product, unless the user asks.
+- Set an issue `complete` or `cancelled` unless the user tells you to, give a new issue a state with `-s` unless
+  the user decided it, or move an issue to another product unless the user asks.
 
 ## Other commands
 

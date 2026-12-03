@@ -282,7 +282,6 @@ def test_only_messages_can_be_posted_for_the_reviewer(repo, coduck, server, note
         "bundle": (repo.worktree, (bundle,)),
         "push": (repo.worktree, (archive,)),
         "register": (repo.worktree, ()),
-        "check": (repo.worktree, ()),
         "migrate": (repo.worktree, ()),
         "serve": (repo.worktree, ("-p", "0")),
         "skill": (repo.worktree, ()),

@@ -4,13 +4,12 @@ import { choiceOf, loadListing, stateHtml, statusHtml, projectsInUse, projectLin
 import { renderMermaid, mountMarkdown, release, fillCard, blobModalHtml, renderFiles } from "./files.js";
 import { knows, placeComposers, followLines, forgetOtherReads, placeTheRest, draftTools, whenHtml, numberAttrs, addressed, messageNumbers, copyLinkHtml, freshIn, newDot, newSince, composerHtml, composer, endedHtml, postModalHtml, forgetMark, reconcile } from "./threads.js";
 import { patchHtml, editorHtml, editorFootHtml, fileModalHtml } from "./edits.js";
-import { renderTasks, taskDialogHtml } from "./tasktab.js";
 import { RUN, STOPPED_BY_SAVE, readerOwns, noteOwner, sweepRuns, abandonRuns, othersHtml } from "./runs.js";
 import { pickerHtml, specHtml, trustHtml, keyHtml } from "./picker.js";
 import { ACT } from "./actions.js";
 import { flash, switchTab, taking } from "./app.js";
 
-export { projectChoicesHtml, setProject, syncNoteEditor, openNoteEditor, saveNote, removeNote, missingSpanHtml, renderOverview, renderNotes, canChangeBase, renderModal, changeBase, focusBaseInput, markDone, focusDone, renderChrome, fitTopbar, renderBody, renderReview, scroller, panePoints, keepPanes, rerender, focusComposer, refreshPlace, renderFailure, shownOf, reload, queued, HELD, write, act, syncFinish, hidePush, showPushed };
+export { TABS, projectChoicesHtml, setProject, syncNoteEditor, openNoteEditor, saveNote, removeNote, missingSpanHtml, renderOverview, renderNotes, canChangeBase, renderModal, changeBase, focusBaseInput, markDone, focusDone, renderChrome, fitTopbar, renderBody, renderReview, scroller, panePoints, keepPanes, rerender, focusComposer, refreshPlace, renderFailure, shownOf, reload, queued, HELD, write, act, syncFinish, hidePush, showPushed };
 
 // The review's own bar, a second row under the app bar; a page without a review has none.
 function topbarHtml() {
@@ -100,6 +99,8 @@ function setProject(name) {
   });
 }
 
+const TABS = ["overview", "files"];
+
 function tabsHtml() {
   const files = S.tab === "files";
   const tree = files && !S.treeOpen ? `<button type="button" class="btn sm" data-act="toggle-tree" title="Show the file tree">${I.sidebar}File tree</button>` : "";
@@ -107,9 +108,10 @@ function tabsHtml() {
     `<button type="button" class="icon-btn" data-act="nav" data-kind="${kind}" data-dir="${dir}" title="${dir > 0 ? "Next" : "Previous"} ${label.toLowerCase()} (${key})">${dir > 0 ? I.dn : I.up}</button><kbd>${key}</kbd>`;
   const group = (kind, label, keys) =>
     `<div class="navgrp" data-cd="nav-group" data-kind="${kind}"><span class="nav-l">${label}</span>${step(kind, label, 1, keys[1])}${step(kind, label, -1, keys[0])}</div>`;
-  const nav = S.tab === "tasks" ? "" : `<div class="nav">${tree}${files ? group("change", "Change", ["p", "n"]) : ""}${group("thread", "Thread", ["k", "j"])}<span id="navpos" class="navpos"></span></div>`;
+  const nav = `<div class="nav">${tree}${files ? group("change", "Change", ["p", "n"]) : ""}${group("thread", "Thread", ["k", "j"])}<span id="navpos" class="navpos"></span></div>`;
   const tab = (id, label) => `<button type="button" class="tab${S.tab === id ? " on" : ""}" data-act="tab" data-cd="tab" data-tab="${id}">${label}</button>`;
-  return `<nav class="tabs"><div class="tabs-l">${tab("overview", "Overview")}${tab("files", `Files changed<span class="cnt">${S.rv.files.length}</span>`)}${tab("tasks", "Tasks")}</div>${nav}</nav>`;
+  const labels = { overview: "Overview", files: `Files changed<span class="cnt">${S.rv.files.length}</span>` };
+  return `<nav class="tabs"><div class="tabs-l">${TABS.map((id) => tab(id, labels[id])).join("")}</div>${nav}</nav>`;
 }
 
 function descHtml() {
@@ -419,8 +421,6 @@ function renderModal() {
   sweepRuns();
   const ov = document.getElementById("overlay");
   if (!ov) return;
-  // A dialog of the Tasks tab goes with the review's end; while the task files are only being read again it stays.
-  if (S.modal === "tasks" && (!S.tdialog || ((finished() || !S.rv.head) && !S.tdialog.sending))) S.modal = null;
   if (S.modal === "note" && !S.noteEdit) S.modal = null;
   const c = S.modal && S.modal !== "post" && S.modal !== "base" && S.modal !== "done" && S.modal !== "note" && S.comp.get(S.modal);
   // The poll redraws the overlay, which would otherwise put the reader of a dialog back at its top.
@@ -428,7 +428,7 @@ function renderModal() {
   const top = kept ? kept.scrollTop : 0;
   const runs = { "run-pick": () => RUN.pick && pickerHtml(), "run-spec": () => RUN.spec && specHtml(), "run-trust": () => RUN.ask && trustHtml(), "run-key": () => RUN.keyAsk && keyHtml() };
   const run = runs[S.modal] ? runs[S.modal]() : null;
-  ov.innerHTML = run ? run : S.modal === "post" ? postModalHtml() : S.modal === "base" ? baseModalHtml() : S.modal === "done" ? doneModalHtml() : S.modal === "note" ? noteModalHtml() : S.modal === "blob" ? blobModalHtml() : S.modal === "link" ? linkModalHtml() : S.modal === "tasks" && S.tdialog ? taskDialogHtml() : c ? fileModalHtml(c) : "";
+  ov.innerHTML = run ? run : S.modal === "post" ? postModalHtml() : S.modal === "base" ? baseModalHtml() : S.modal === "done" ? doneModalHtml() : S.modal === "note" ? noteModalHtml() : S.modal === "blob" ? blobModalHtml() : S.modal === "link" ? linkModalHtml() : c ? fileModalHtml(c) : "";
   ov._modal = S.modal;
   ov._blob = S.blob;
   if (S.modal === "blob") renderMermaid(ov);
@@ -531,24 +531,17 @@ function focusDone() {
   if (button) button.focus();
 }
 
-// The Tasks tab's fields that hold what is typed only in the page, so a redraw gives it back to them.
-const TYPED = ["add-task", "pr-input", "wait-find"];
-const FIELDS = "[data-cd=link-field], [data-cd=project-input], [data-cd=base-input], [data-cd=note-text], [data-cd=new-title], [data-cd=new-path], [data-cd=new-project], [data-cd=summary-text], [data-cd=add-task], [data-cd=pr-input], [data-cd=wait-find], [data-cd=run-version], [data-cd=spec-name], [data-cd=spec-python], [data-cd=spec-requirements], [data-cd=key-input]";
+const FIELDS = "[data-cd=link-field], [data-cd=project-input], [data-cd=base-input], [data-cd=note-text], [data-cd=run-version], [data-cd=spec-name], [data-cd=spec-python], [data-cd=spec-requirements], [data-cd=key-input]";
 function keepField() {
   const el = document.activeElement;
   if (!el || !el.matches(FIELDS)) return () => {};
   const hook = el.dataset.cd;
-  const [start, end, direction, typed] = [el.selectionStart, el.selectionEnd, el.selectionDirection, el.value];
+  const [start, end, direction] = [el.selectionStart, el.selectionEnd, el.selectionDirection];
   return () => {
     const again = document.querySelector(`[data-cd=${hook}]`);
     if (!again || again.disabled) return;
     again.focus();
     again.setSelectionRange(start, end, direction);
-    if (!TYPED.includes(hook)) return;
-    // What was typed goes back with an input event, so that what follows the typing, as a filter, follows again.
-    again.value = typed;
-    again.setSelectionRange(start, end, direction);
-    again.dispatchEvent(new Event("input", { bubbles: true }));
   };
 }
 
@@ -603,7 +596,6 @@ function fitTopbar() {
 function renderBody() {
   release(document.getElementById("body"));
   if (S.tab === "overview") renderOverview();
-  else if (S.tab === "tasks") renderTasks();
   else renderFiles();
   renderModal();
 }
@@ -782,13 +774,6 @@ async function reload() {
   const kept = new Map(moved ? [] : S.files.filter((f) => !f.error).map((f) => [f.path, f]));
   const wanted = [...rv.files, ...rv.unchangedFiles].sort(byPath);
   const files = await Promise.all(wanted.map((f) => kept.get(f.path) || load(f)));
-  let tasks = S.tasks;
-  if (!shown || !tasks || tasks.error || rv.head !== shown.head) {
-    tasks = await getJson(`${base}/tasks`).then(
-      (got) => ({ head: got.head, files: new Map(got.files.map((f) => [f.path, f.text])), error: got.head === rv.head ? null : "the branch moved while they were read" }),
-      (err) => ({ head: rv.head, files: new Map(), error: err.message }),
-    );
-  }
   const asked = await placeComposers(rv);
   // A read waits for a drag over line numbers to end, so that the drag takes the lines the reader sees.
   while (taking) {
@@ -796,14 +781,13 @@ async function reload() {
     await placeComposers(rv, asked);
   }
   S.files = files;
-  S.tasks = tasks;
   S.opening = opening;
   S.seenBefore = before;
   S.rv = rv;
   forgetMark();
   S.seen = shownOf(rv, rv.draftsDigest);
   // A composer whose place request failed has the next poll read again, as a file that could not be read does.
-  S.stale = S.files.some((f) => f.error) || !!S.tasks.error || composersOf("comment", (c) => !knows(c, rv)).length > 0;
+  S.stale = S.files.some((f) => f.error) || composersOf("comment", (c) => !knows(c, rv)).length > 0;
   followLines();
   forgetOtherReads();
   reconcile();

@@ -1,4 +1,5 @@
-"""The page's core.js on files served by a real review: diff rows, highlighting, Markdown blocks and aligned scrolling."""
+"""The page's core.js on files served by a real review: diff rows, highlighting, Markdown blocks and aligned scrolling,
+headers and checkboxes as they render, and the reviewer's waiting changes laid over the head."""
 
 from dataclasses import dataclass
 
@@ -473,3 +474,87 @@ def test_a_file_that_fails_to_load_shows_its_error_and_the_rest_of_the_review(re
     expect(watched.page.locator('[data-cd=file][data-path="calc.py"]')).to_contain_text("file unavailable")
     expect(watched.page.locator('[data-cd=file][data-path="notes.txt"]')).to_contain_text("delta")
     assert watched.errors == []
+
+
+RULE = "-" * 3
+RENDERED = "const el = R.renderMarkdown(args[0], args[1]); return [el.querySelectorAll('[data-cd=header]').length, el.querySelectorAll('[data-cd=header-problem]').length];"
+
+
+def run(page, body: str, *args):
+    """Runs a function body on the page's CoDuck, as R, with args."""
+    return page.evaluate(f"(args) => {{ const R = window.CoDuck; {body} }}", list(args))
+
+
+def test_a_header_renders_as_the_readers_read_it(core):
+    closed_by_windows = f"{RULE}\nstate: todo\n{RULE}\r\n\n# T\n"
+    all_windows = f"{RULE}\r\nstate: todo\r\n{RULE}\r\n\r\n# T\r\n"
+    unclosed = f"{RULE}\nstate: todo\n\n# T\n"
+    unreadable = f"{RULE}\nstate: todo\nreview:\n  number: 3\n{RULE}\n\n# T\n"
+    unread = [closed_by_windows, all_windows, unclosed, unreadable]
+
+    assert run(core, RENDERED, f"{RULE}\nstate: todo\n{RULE}\n\n# T\n", "notes.md") == [1, 0]
+    assert [run(core, RENDERED, text, "notes.md") for text in unread] == [[0, 0]] * len(unread)
+    assert [[run(core, "return R.renderMarkdown(args[0], args[1]).innerHTML;", text, path) for path in ("t.task.md", "e.epic.md")] for text in unread] == [
+        [run(core, "return R.renderMarkdown(args[0], args[1]).innerHTML;", text, "notes.md")] * 2 for text in unread
+    ]
+    assert run(core, "return [R.parseHeader(args[0]).unclosed, R.parseHeader(args[1]).crlf];", closed_by_windows, all_windows) == [True, True]
+    a_return_inside = f"{RULE}\nstate: todo\nnote: a\r\r- [ ] in the header\n{RULE}\n\n- [ ] in the text\n"
+    assert run(core, "const el = R.renderMarkdown(args[0], 'notes.md'); return [el.querySelectorAll('[data-cd=header] tr').length, el.querySelectorAll('[data-cd=checkbox]').length];", a_return_inside) == [2, 1]
+
+
+def test_boxes_are_read_as_markdown_reads_them(core):
+    boxes = "const found = [...R.renderMarkdown(args[0], 'notes.md').querySelectorAll('[data-cd=checkbox]')]; return [found.length, found.filter((b) => b.checked).length, found.map((b) => b.dataset.line)];"
+    head = f"{RULE}\nstate: todo\n{RULE}\n\n"
+    marked = head + "```md\n# In code\n- [x] in code\n```\n\n# The `real` title\n\n- [x] one\n- [ ] two\n> - [x] quoted\n\n[ ] no list\n"
+    no_boxes = "- \\[ ] escaped\n- &#91; ] an entity\n- [x]no space\n- [x] a box\n"
+
+    assert run(core, boxes, marked) == [3, 2, ["12", "13", "14"]]
+    assert run(core, boxes, head + no_boxes) == [1, 1, ["8"]]
+
+
+def test_waiting_changes_lie_over_the_head(core):
+    def laid(body: str, *args):
+        return run(core, body, *args)
+
+    lay = "const [head, edits, drafts] = args; const o = R.overlay(new Map(Object.entries(head)), edits, drafts); return [Object.fromEntries(o.files), Object.fromEntries(o.marks)];"
+    head = {"a.md": "A", "b.md": "B", "e.md": "E", "notes.md": "N"}
+
+    def pending(eid, path, after, current=True, **more):
+        return {"id": eid, "path": path, "state": "pending", "after": after, "current": current} | more
+
+    def none(**marks):
+        return {"draft": None, "builds": [], "taken": False} | marks
+
+    assert laid(lay, head, [], []) == [{k: v for k, v in head.items()}, {}]
+    one = laid(lay, head, [pending("e1", "a.md", "A1"), {"id": "e0", "path": "a.md", "state": "taken", "after": "old"}, pending("e9", "notes.md", "N1")], [])
+    assert one == [head | {"a.md": "A1", "notes.md": "N1"}, {"a.md": none(builds=["e1"]), "notes.md": none(builds=["e9"])}]
+    assert laid(lay, head, [pending("e1", "a.md", "A1"), pending("e2", "a.md", "A2")], []) == [head, {"a.md": none()}]
+    assert laid(lay, head, [pending("e1", "a.md", "A1", current=False)], []) == [head, {"a.md": none()}]
+    assert laid(lay, head, [{"id": "e1", "path": "a.md", "state": "pending", "current": True}], []) == [head, {"a.md": none()}]
+    added = laid(lay, head, [pending("e1", "new.md", "NEW"), pending("e2", "b.md", None)], [])
+    assert added == [{"a.md": "A", "e.md": "E", "notes.md": "N", "new.md": "NEW"}, {"new.md": none(builds=["e1"]), "b.md": none(builds=["e2"])}]
+    drafted = laid(lay, head, [pending("e1", "a.md", "A1")], [{"id": "d1", "kind": "edit", "path": "a.md", "text": "A2", "current": True, "replaces": ["e1"]}, {"id": "d2", "kind": "reply", "thread": "t", "body": "x"}])
+    assert drafted == [head | {"a.md": "A2"}, {"a.md": none(draft="d1", builds=["e1"])}]
+    stale_draft = laid(lay, head, [], [{"id": "d1", "kind": "edit", "path": "e.md", "text": "E2", "current": False}])
+    assert stale_draft == [head, {"e.md": none(draft="d1")}]
+    withdrawn = laid(lay, head, [pending("e1", "a.md", "A1")], [{"id": "d1", "kind": "withdraw", "edit": "e1"}])
+    assert withdrawn == [head, {"a.md": none()}]
+    two = laid(lay, head, [pending("e1", "a.md", "A1"), pending("e2", "a.md", "A2")], [{"id": "d1", "kind": "withdraw", "edit": "e1"}])
+    assert two == [head | {"a.md": "A2"}, {"a.md": none(builds=["e2"])}]
+    pulled = {"id": "e1", "path": "a.md", "state": "taken", "after": "A1", "current": True, "seq": 2}
+    assert laid(lay, head, [pulled, pulled | {"id": "e0", "path": "b.md", "current": False}], []) == [head | {"a.md": "A1"}, {"a.md": none(taken=True)}]
+    assert laid(lay, head, [pulled | {"seq": 1}, pending("e2", "a.md", "A2", seq=2)], []) == [head | {"a.md": "A1"}, {"a.md": none(taken=True)}]
+    assert laid(lay, head, [pending("e0", "a.md", "A0", seq=1), pulled], []) == [head | {"a.md": "A1"}, {"a.md": none(taken=True)}]
+    replaced_then_pulled = [{"id": "e0", "path": "a.md", "state": "withdrawn", "replacedBy": "e1"}, pulled | {"current": False}]
+    assert laid(lay, head, replaced_then_pulled, [{"id": "d1", "kind": "edit", "path": "a.md", "text": "A3", "current": True, "replaces": ["e0"]}]) == [head, {"a.md": none(draft="d1")}]
+    on_a_pulled_edit = laid(lay, head, [pulled | {"current": False}], [{"id": "d1", "kind": "edit", "path": "a.md", "text": "A3", "current": True, "replaces": ["e1"]}])
+    assert on_a_pulled_edit == [head, {"a.md": none(draft="d1")}]
+    before_the_text_was_kept = {k: v for k, v in pulled.items() if k != "after"}
+    assert laid(lay, head, [before_the_text_was_kept], []) == [head, {"a.md": none(taken=True)}]
+    assert laid(lay, head, [pulled | {"id": "e0", "seq": 1}, pulled | {"after": "A2"}], []) == [head | {"a.md": "A2"}, {"a.md": none(taken=True)}]
+    over = laid(lay, head, [pulled], [{"id": "d1", "kind": "edit", "path": "a.md", "text": "A3", "current": True}])
+    assert over == [head | {"a.md": "A3"}, {"a.md": none(draft="d1", taken=True)}]
+    only_this = "const [head, edits] = args; const o = R.overlay(new Map(Object.entries(head)), edits, [], (path) => path === 'notes.md'); return [o.files.get('notes.md'), Array.from(o.marks.keys())];"
+    assert laid(only_this, head, [pending("e9", "notes.md", "N1"), pending("e1", "a.md", "A1")]) == ["N1", ["notes.md"]]
+    removed = laid(lay, head, [], [{"id": "d1", "kind": "edit", "path": "b.md", "text": None, "current": True}])
+    assert removed == [{k: v for k, v in head.items() if k != "b.md"}, {"b.md": none(draft="d1")}]

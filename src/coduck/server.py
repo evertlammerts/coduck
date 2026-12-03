@@ -140,8 +140,6 @@ class Handler(BaseHTTPRequestHandler):
                 return reply(review.news_view(repo, review_number(number), *seen_of(url.query)))
             case "GET", ["api", "reviews", repo, number, "version"]:
                 return reply(review.version_view(repo, review_number(number)))
-            case "GET", ["api", "reviews", repo, number, "tasks"]:
-                return reply(review.tasks_view(repo, review_number(number)))
             case "GET", ["api", "reviews", repo, number, "runtimes"]:
                 return reply(runs.runtimes(repo, review_number(number)))
             case "POST", ["api", "reviews", repo, number, "runs"]:

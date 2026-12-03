@@ -2,8 +2,7 @@ import { CoDuck as R } from "./core.js";
 import { esc, S, I, plural, apiUrl, fileOf, cssEsc, docOf, getJson, toast, toastToo, isReviewer, finished, modeNow, threadById, draftById, messagesOf, andList } from "./state.js";
 import { syncNoteEditor, renderChrome, rerender, focusComposer, write, act } from "./review.js";
 import { replaceComposer, syncSubmit } from "./threads.js";
-import { saveEditor, editStart, fileMark, syncEditor } from "./edits.js";
-import { tasksNow, takenNote, syncTaskDialog } from "./tasktab.js";
+import { saveEditor, editStart, fileMark, takenNote, syncEditor } from "./edits.js";
 import { loadRuntimes, chosenFor, nothingFor, onLabel, runLabel, outputWords, openRunDialog, closeRunDialog, openPicker, askKey } from "./picker.js";
 import { flash, reveal } from "./app.js";
 
@@ -155,7 +154,7 @@ function originOf(text) {
 // A rendered text by the key it was rendered under: its text, who wrote it and whether that is the reader, the text
 // it was opened on when it is someone else's open for editing, where it stands in words, and where a run's outputs
 // go: into the text, or to the reader alone, with the thread a reply can go to or the file an edit can keep them in.
-// The branch's own texts, its files, the description, the epic and tasks, are the review's author's.
+// The branch's own texts, its files and the description, are the review's author's.
 function textAt(textKey) {
   let k;
   try {
@@ -164,7 +163,6 @@ function textAt(textKey) {
     return null;
   }
   const rv = S.rv;
-  const reader = readerOwns();
   const theirs = (author) => ({ author, own: false });
   const branch = branchOwns();
   if (k[0] === "msg") {
@@ -193,7 +191,6 @@ function textAt(textKey) {
     const ed = S.noteEdit;
     return ed ? Object.assign({ text: ed.text, origin: ed.id ? ed.base : null, where: "a note", goes: "text" }, ed.by) : null;
   }
-  if (k[0] === "tdialog") return S.tdialog && S.tdialog.text != null ? Object.assign({ text: S.tdialog.text, origin: S.tdialog.opened == null ? null : S.tdialog.opened, where: "a task's summary in the epic", goes: "text" }, S.tdialog.opened == null ? reader : S.tdialog.by) : null;
   if (k[0] === "desc") return Object.assign({ text: rv.description, where: "the description", goes: "private" }, branch);
   if (k[0] === "desc-draft") {
     const d = draftById(k[1]);
@@ -207,10 +204,6 @@ function textAt(textKey) {
   if (k[0] === "note") {
     const n = rv.notes.find((x) => x.id === k[1]);
     return n ? Object.assign({ text: n.text, where: "a note", goes: "private" }, noteOwner(n)) : null;
-  }
-  if (k[0] === "epic" || k[0] === "task") {
-    const text = tasksNow().lay.files.get(k[1]);
-    return text == null ? null : Object.assign({ text, where: `the file ${k[1]} on the branch`, goes: "private" }, branch);
   }
   return null;
 }
@@ -861,7 +854,7 @@ function writeIntoText(batch, perPart) {
 // A text being written takes the new text where it is shown, with the caret and the scroll where they were.
 function setText(textKey, text) {
   const k = JSON.parse(textKey);
-  const field = k[0] === "comp" ? `textarea[data-key="${cssEsc(k[1])}"]` : k[0] === "note-edit" ? "[data-cd=note-text]" : "[data-cd=summary-text]";
+  const field = k[0] === "comp" ? `textarea[data-key="${cssEsc(k[1])}"]` : "[data-cd=note-text]";
   const ta = document.querySelector(field);
   const caret = ta && document.activeElement === ta ? [ta.selectionStart, ta.selectionEnd] : null;
   const scroll = ta ? ta.scrollTop : 0;
@@ -882,10 +875,6 @@ function setText(textKey, text) {
     S.noteEdit.text = text;
     if (ta) ta.value = text;
     syncNoteEditor();
-  } else if (k[0] === "tdialog" && S.tdialog) {
-    S.tdialog.text = text;
-    if (ta) ta.value = text;
-    syncTaskDialog();
   }
   const now = document.querySelector(field);
   if (!now) return;
@@ -1071,7 +1060,6 @@ function insertBlock(key, kind) {
 function fieldTextKey(el) {
   if (el.matches("textarea[data-key]") && S.comp.has(el.dataset.key)) return JSON.stringify(["comp", el.dataset.key]);
   if (el.matches("[data-cd=note-text]") && S.noteEdit) return JSON.stringify(["note-edit"]);
-  if (el.matches("[data-cd=summary-text]") && S.tdialog) return JSON.stringify(["tdialog"]);
   return null;
 }
 

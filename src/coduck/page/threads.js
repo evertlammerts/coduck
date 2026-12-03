@@ -1,7 +1,7 @@
 import { CoDuck as R } from "./core.js";
 import { esc, CONVERSATION, S, I, plural, baseName, short, threadUrl, apiUrl, fileOf, cssEsc, docOf, newKey, fmtDate, lineWords, locLabel, excerpt, getJson, send, toast, isReviewer, mine, avatar, agentTag, throughTag, finished, modeNow, threadById, draftById, draftsOn, firstEvent, messagesOf, textOf, composersOf } from "./state.js";
 import { rerender, focusComposer, refreshPlace, reload, HELD, write, act, syncFinish } from "./review.js";
-import { canSave, saveEditor } from "./edits.js";
+import { canSave, saveEditor, heldHtml } from "./edits.js";
 import { STOPPED_BY_SAVE, stripHtml, syncCaret, closeText, abandonRuns } from "./runs.js";
 
 export { itemsFor, knows, sitting, placeComposers, followLines, forgetOtherReads, placeTheRest, marked, itemHtml, looseHtml, draftTools, whenHtml, messageLink, numberAttrs, addressed, messageNumbers, messageShell, stateEventHtml, outdatedHtml, copyLinkHtml, freshIn, newDot, newSince, threadHtml, draftContext, draftThreadHtml, composerHtml, syncButtons, composer, endedHtml, postModalHtml, forgetMark, reconcile, seen, submitComposer, openNewComment, insertSuggestion, copyCode, replaceComposer, syncSubmit, placeOfComposer, postAll };
@@ -443,7 +443,7 @@ function postModalHtml() {
   const list = drafts
     .map((d) => {
       const kind = d.kind === "reply" ? (d.thread === CONVERSATION ? "Comment" : "Reply") : DRAFT_KIND[d.kind] || d.kind;
-      return `<li><span class="pl-kind">${esc(kind)}</span><span class="pl-where">${esc(draftWhere(d))}</span><span class="pl-ex">${esc(excerpt(d.body || d.text || "", 70))}</span></li>`;
+      return `<li><span class="pl-kind">${esc(kind)}</span><span class="pl-where">${esc(draftWhere(d))}</span><span class="pl-ex">${esc(excerpt(d.body || d.text || "", 70))}</span>${heldHtml(d)}</li>`;
     })
     .join("");
   const n = drafts.length;

@@ -306,16 +306,16 @@ def test_a_finished_review_starts_no_drag(repo, server, page):
 
 
 def watch_reads(page, repo) -> list[str]:
-    """The parts of a read of the review whose answers arrived, in order: the review, each file and the tasks."""
+    """The parts of a read of the review whose answers arrived, in order: the review and each file."""
     seen: list[str] = []
     base = f"/api/reviews/{repo.name}/1"
-    parts = {base: "review", f"{base}/file": "file", f"{base}/tasks": "tasks"}
+    parts = {base: "review", f"{base}/file": "file"}
     page.on("response", lambda response: seen.append(parts[urlsplit(response.url).path]) if urlsplit(response.url).path in parts else None)
     return seen
 
 
 def wait_for_a_read(page, seen: list[str], since: int, files: int = 3) -> None:
-    wait_for(page, lambda: {"review", "tasks"} <= set(seen[since:]) and seen[since:].count("file") >= files)
+    wait_for(page, lambda: "review" in seen[since:] and seen[since:].count("file") >= files)
     page.wait_for_timeout(300)
 
 

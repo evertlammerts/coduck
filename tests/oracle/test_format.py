@@ -124,7 +124,6 @@ def test_a_review_in_an_older_format_is_refused_until_migrated(repo, coduck, ser
         server.get(path),
         server.get(f"{path}/version"),
         server.get(f"{path}/news"),
-        server.get(f"{path}/tasks"),
         server.act(repo.name, 1, "direct", "reply", thread=tid, body="Still there?"),
         server.act(repo.name, 1, "scratch", "reply", thread=tid, body="A draft."),
         server.done(repo.name, 1),

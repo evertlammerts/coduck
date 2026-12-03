@@ -752,15 +752,9 @@ def test_the_question_runs_what_it_showed(repo, coduck, start_server, note, isol
     expect(described.locator("[data-cd=run-result] [data-cd=output-text]")).to_have_text("second")
 
 
-EPIC = "plan/demo.epic.md"
-TASK = "plan/tasks/one.task.md"
-
-
 def test_a_text_of_someone_elses_opened_for_editing_asks_for_their_blocks(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6")
-    rule = "-" * 3
-    epic = f"{rule}\nproject: demo\n{rule}\n\n# Demo epic\n\n- [One](tasks/one.task.md)\n\n  " + block("sql run", "echo summary").replace("\n", "\n  ").rstrip(" ")
-    g.commit_files(repo.worktree, {"guide.md": GUIDE, EPIC: epic, TASK: f"{rule}\nstate: todo\n{rule}\n\n# One\n"}, "Add the guide and the plan")
+    g.commit_files(repo.worktree, {"guide.md": GUIDE}, "Add the guide")
     coduck.ok(repo.worktree, "open", note(g.DESCRIPTION + "\n" + block("sql run", "echo theirs") + "\n" + block("sql run", "echo also theirs")))
     server = serve(start_server, tmp_path)
     knows_the_key(page)
@@ -792,9 +786,6 @@ def test_a_text_of_someone_elses_opened_for_editing_asks_for_their_blocks(repo, 
     asks(runnable(page.locator("[data-cd=editor] .de-preview")))
     page.locator("[data-act=modal-close]").first.click()
 
-    page.locator("[data-cd=tab][data-tab=tasks]").click()
-    page.locator(f'[data-cd=task-item][data-task="{TASK}"] [data-cd=edit-summary]').click()
-    asks(runnable(page.locator("[data-cd=summary-editor] #tk-preview")))
     assert server.drafts(repo.name, 1)[0]["kind"] == "describe"
 
 

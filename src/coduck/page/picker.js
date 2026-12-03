@@ -132,7 +132,7 @@ function closeRunDialog() {
   if (under) under.back();
 }
 
-const SCROLLED = ["#overlay .modal-body", "#overlay .de-preview", "#overlay .de-text", "#overlay [data-cd=note-text]", "#overlay [data-cd=note-preview]", "#overlay #tk-preview", "#overlay [data-cd=summary-text]"];
+const SCROLLED = ["#overlay .modal-body", "#overlay .de-preview", "#overlay .de-text", "#overlay [data-cd=note-text]", "#overlay [data-cd=note-preview]"];
 function fieldSelector(el) {
   if (!el || !el.isConnected || !el.matches("textarea, input")) return null;
   if (el.dataset.key) return `${el.tagName.toLowerCase()}[data-key="${cssEsc(el.dataset.key)}"]`;

@@ -275,17 +275,6 @@ def tree_entry(git_dir: Path, commit: str, path: str) -> tuple[str, str, str] | 
 PLAIN_MODES = ("100644", "100755")
 
 
-def plain_files(git_dir: Path, commit: str) -> dict[str, str]:
-    """Every plain file of the commit's tree, by path, as its blob id: no link and no submodule."""
-    out = text(run(["ls-tree", "-r", "-z", "--full-tree", commit], git_dir=git_dir))
-    files = {}
-    for entry in out.split("\0"):
-        meta, _, path = entry.partition("\t")
-        if entry and meta.split()[0] in PLAIN_MODES:
-            files[path] = meta.split()[2]
-    return files
-
-
 def files_at(git_dir: Path, commit: str | None, paths: list[str]) -> dict[str, bytes | bool | None]:
     """What the commit holds at each path: the bytes of a plain file; None where it holds nothing and a file could
     be added; False for anything else, which is a folder, a link, a submodule, a path below a file, or any path when
@@ -619,12 +608,6 @@ def worktree_of(git_dir: Path, branch: str) -> Path | None:
 def toplevel(cwd: Path) -> Path:
     """The top folder of the worktree that cwd is in."""
     return Path(text(run(["rev-parse", "--show-toplevel"], cwd=cwd)).removesuffix("\n"))
-
-
-def worktree_files(worktree: Path) -> list[str]:
-    """Every file below the folder that git tracks or would add, by its path from that folder."""
-    out = text(run(["ls-files", "-z", "-c", "-o", "--exclude-standard"], cwd=worktree))
-    return [path for path in out.split("\0") if path]
 
 
 def tracked(worktree: Path, path: str) -> bool:

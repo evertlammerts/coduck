@@ -135,8 +135,8 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   `stored/pins/1/pins.schema.json` for the pins file, and `stored/comments/1/`, with `comments.schema.json` and
   `event.schema.json`, for the `comments.json` of a comments ref and one event of a thread's log there. The package
   ships them as it ships the review formats, and again only the tests validate with them.
-- `src/coduck/tasks.py`: the header of a Markdown file, read and written, the fields of epic and task files, and
-  `coduck check`.
+- `src/coduck/tasks.py`: the header of a Markdown file, read and written, what is wrong with one, and why a file's
+  bytes are no text, which the files of the state repository are read and written with.
 - `src/coduck/state.py`: the state repository: where it is, making it, its format, reading the commit on `main`,
   writing one commit by compare and swap, and the history of each file. `write_many` makes many changes into one
   commit, each in its order on what the ones before it made, by the same compare and swap, and `write` is a batch of
@@ -170,19 +170,18 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
     and a review draw `#app` as they always did, and a review keeps its own bar, `.topbar` in `#chrome`, as a
     second row under the top bar; every other view draws into `main#ck-main` inside `#app`.
   - `core.js` holds logic without page state (diff rows, highlighting, Markdown and its links, headers and
-    checkboxes, aligned scrolling, copies of drawn diagrams) and offers it as one object, `CoDuck`, also
-    `window.CoDuck`. `blocks.js` holds runnable blocks and the `output v1` block, DuckDB's drawn table read into
-    cells and the comparison of outputs, reached through `CoDuck`. `tasks.js` holds what an epic and a task are
-    and the text each change on the Tasks tab writes, as `CoDuckTasks`, also `window.CoDuckTasks`.
+    checkboxes, aligned scrolling, copies of drawn diagrams, the reviewer's waiting changes laid over the files of
+    the head) and offers it as one object, `CoDuck`, also `window.CoDuck`. `blocks.js` holds runnable blocks and the
+    `output v1` block, DuckDB's drawn table read into cells and the comparison of outputs, reached through `CoDuck`.
   - The page itself: `state.js` (the state, icons, small helpers, requests, the toast), `list.js` (the review list,
     the reviews of the feed, the count of what is new on the feed button, and the keys of the list), `review.js`
     (reading and writing a review, the review bar and header, the Overview and notes, the dialogs, the redraw that
     keeps the reader's place), `files.js` (Files changed: cards, tree, diff, folds, rendered and split views,
     diagrams), `threads.js` (threads, composers, drafts, Post all, and the pieces that `comments.js` draws with too:
     the shell of a message and its time, the line of a resolve or a reopen, the lines an outdated thread was written
-    on and the numbers of a thread's messages), `edits.js` (edits and the editor of a whole
-    text), `tasktab.js` (the Tasks tab), `runs.js` and `picker.js` (running blocks: the runs; what a block runs on
-    and its dialogs), `actions.js` (what each control does), `app.js` (the events, moving through the review, the
+    on and the numbers of a thread's messages), `edits.js` (edits, what waits on a file
+    and the editor of a whole text), `runs.js` and `picker.js` (running blocks: the runs; what a block runs on and its
+    dialogs), `actions.js` (what each control does), `app.js` (the events, moving through the review, the
     poll, the start, and which view an address starts).
   - The top bar and the pages of products, projects and issues: `things.js` (the requests to the routes of the
     state repository, their answers kept until `main`, the comments or the pins move, the writes, `changes`, many
@@ -224,7 +223,7 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
     and Enter on a focused control is that control's.
   - A name a file imports is read only there, so a variable lives in the file whose code changes it.
   - The files load in one order, which follows from the imports starting at `app.js`: `blocks.js`, `core.js`,
-    `tasks.js`, `state.js`, then the rest, `app.js` last. Functions may call across files freely, since a call
+    `state.js`, then the rest, `app.js` last. Functions may call across files freely, since a call
     happens after everything has loaded. A value that is built while a file loads (a top level `const` that reads
     another file's name) may read only files that loaded before it: today such values in the files of the review
     page read `blocks.js`, `core.js` and `state.js` and nothing else, `app.js`, which loads last, holds the table
@@ -233,7 +232,7 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
     `blocks.js`'s functions into `CoDuck` while it loads, which works because `app.js` is the one way in. Load
     nothing of the page from another starting point, and add no such value that reads a file later in the order.
   - The stylesheets, joined in the order `index.html` links them, are one cascade: `style.css`, `files.css`,
-    `threads.css`, `dialogs.css`, `list.css`, `tasks.css`, `runs.css`, then those of the top bar and the other
+    `threads.css`, `dialogs.css`, `list.css`, `runs.css`, then those of the top bar and the other
     pages, which come last: `shell.css`, `ui.css`, `lists.css`, `board.css`, `issue.css`, `inbox.css`,
     `projects.css`, `products.css`, `problems.css`, `comments.css`. `style.css` makes `body` the column that holds
     the top bar above `#app`. A new stylesheet must be linked, and where it stands in that order decides which rule
@@ -241,9 +240,10 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
 - `src/coduck/SKILL.md`: the skill for agents, shipped in the package.
 - `deploy/`: the user service, the install and upgrade steps, and the backup script.
 - `tests/oracle/`: the tests that state the behavior CoDuck must have, one file per group of rules. `tests/`:
-  tests of the implementation. `tests/gitfixtures.py` builds the temporary repos. `tests/taskcases.py` is the
-  table of header and task cases. `tests/statecases.py` is the table of names, words, titles, header writes,
-  lookups, boards and the broken set; `tests/statefixtures.py` builds state repositories. `tests/pagefixtures.py`
+  tests of the implementation. `tests/gitfixtures.py` builds the temporary repos. `tests/statecases.py` is the table
+  of names, words, titles, headers as read, header writes, lookups, boards and the broken set;
+  `tests/statefixtures.py` builds state repositories. `tests/migrationcases.py` holds the forms of epic and task
+  files, data that no test reads yet, kept for the migration that will make issues of them. `tests/pagefixtures.py`
   holds what the tests of the pages of products, projects and issues share: a Chromium of each test's own and a tab
   that fails the test on any error the page raises, the example state, the state of 500 issues, and the helpers
   that find the `data-cd` hooks. `tests/listcases.py` is the table of the list bar on Issues, and
@@ -305,9 +305,8 @@ Tests enforce these, except where a line says otherwise.
 - **The command has no long options.** Options are single letters or plain words, and help is `-h` only.
 - **The page's test hooks** are `data-cd` attributes. Keep them when you change the page, and give a new control
   one.
-- **Headers and tasks are read twice**, by `tasks.py` for the command and by `core.js` and `tasks.js` for the
-  page, and both are tested on the table in `tests/taskcases.py`. Change the two readers together, with a case in
-  the table.
+- **Headers are read twice**, by `tasks.py` for the command and by `core.js` for the page, and both are tested on
+  the table `HEADERS` in `tests/statecases.py`. Change the two readers together, with a case in the table.
 
 ## Things that are easy to get wrong
 

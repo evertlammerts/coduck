@@ -1,6 +1,6 @@
-"""Rules 91, 93 and 94 on the tables of `tests/statecases.py`: names, ids and words, titles, the bytes the header
-writer and the title and text writers give, the short forms of the command line, boards, blocking, and the problems,
-read from a main built without git."""
+"""Rules 24, 91, 93 and 94 on the tables of `tests/statecases.py`: what a header reads as, names, ids and words,
+titles, the bytes the header writer and the title and text writers give, the short forms of the command line, boards,
+blocking, and the problems, read from a main built without git."""
 
 import pytest
 
@@ -19,10 +19,20 @@ def issues():
     return sf.coduck_module("issues")
 
 
+def as_read(header: tasks.Header) -> dict:
+    fields = [{"key": f.key, "line": f.line} | ({"value": f.value} if f.items is None else {"items": list(f.items)}) for f in header.fields]
+    return {"present": header.present, "unclosed": header.unclosed, "crlf": header.crlf, "ok": header.ok, "fields": fields, "problems": [list(p) for p in header.problems]}
+
+
 def draw(rows: list[dict]) -> str:
     """A board as the table of boards writes it: each row's name and marks, then its own rows in parentheses."""
     marks = ("loop", "repeat", "missing", "unreadable")
     return ", ".join(row["name"] + "".join(f" {mark}" for mark in marks if row[mark]) + (f"({draw(row['children'])})" if row["children"] else "") for row in rows)
+
+
+@pytest.mark.parametrize(("text", "expected"), [pytest.param(text, expected, id=name) for name, text, expected in cases.HEADERS])
+def test_header_cases(text, expected):
+    assert as_read(tasks.parse_header(text)) == expected
 
 
 @pytest.mark.parametrize(("title", "words"), cases.WORDS, ids=[f"words-{n}" for n in range(len(cases.WORDS))])

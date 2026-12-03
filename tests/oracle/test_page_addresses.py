@@ -433,15 +433,6 @@ def test_a_review_loaded_from_the_history_shows_the_view_its_entry_holds(threads
     expect(tab(page, "files")).to_have_class(ON)
     assert scrolled(page) == pytest.approx(before, abs=1)
 
-    tab(page, "tasks").click()
-    page.locator("[data-cd=menu]").click()
-    page.locator('[data-cd=menu-row][data-review="demo/2"]').click()
-    expect(heading).to_contain_text("Add second")
-    page.go_back()
-
-    expect(heading).to_contain_text(g.TITLE)
-    expect(tab(page, "tasks")).to_have_class(ON)
-
 
 def test_a_thread_link_in_the_dialog_of_a_file_the_review_does_not_change_opens_in_a_new_tab(threads, repo, server, page):
     g.commit_on_main(repo, {"other.md": f"# Other\n\nSee {server.url(path_of(threads['file']))}.\n"}, "Add a file the review does not change")

@@ -11,15 +11,10 @@ import gitfixtures as g
 expect.set_options(timeout=10_000)
 
 WIDTH, HEIGHT = 1400, 900
-F = "-" * 3
 DIAGRAM = "```mermaid\ngraph LR\n  A[Read the change] ==> B[Write a comment]\n  B -.-> C[Approve the branch]\n```\n"
 BROKEN = "```mermaid\ngraph LR\n  A ==>\n```\n"
 PLAN = "plan.md"
 PLAN_TEXT = f"# Plan\n\nIntro.\n\n{DIAGRAM}\nAfter the diagram.\n"
-EPIC_PATH = "plan/demo.epic.md"
-ONE = "plan/tasks/one.task.md"
-EPIC = f"{F}\nproject: demo\n{F}\n\n# Demo epic\n\n{DIAGRAM}\n- [One](tasks/one.task.md)\n"
-ONE_TEXT = f"{F}\nstate: todo\n{F}\n\n# One\n\n{DIAGRAM}"
 # The identifiers inside a drawing, and the identifiers its references name.
 IDS = """(svg) => ({
   ids: [svg, ...svg.querySelectorAll("[id]")].map((el) => el.id).filter(Boolean),
@@ -58,11 +53,10 @@ def page(new_page):
 
 @pytest.fixture
 def drawn(repo, coduck, note):
-    """A review with a diagram in its description, in a Markdown file it adds, in an epic and a task it adds, and in a
-    file it does not change."""
+    """A review with a diagram in its description, in a Markdown file it adds, and in a file it does not change."""
     g.commit_on_main(repo, {"other.md": f"# Other\n\n{DIAGRAM}"}, "Add a file the review does not change")
     g.merge_into_branch(repo.worktree, "main")
-    g.commit_files(repo.worktree, {PLAN: PLAN_TEXT, EPIC_PATH: EPIC, ONE: ONE_TEXT}, "Add the plan")
+    g.commit_files(repo.worktree, {PLAN: PLAN_TEXT}, "Add the plan")
     coduck.ok(repo.worktree, "open", note(g.DESCRIPTION + "\n" + DIAGRAM))
     return repo
 
@@ -158,11 +152,6 @@ def test_a_click_on_a_diagram_opens_it_large(drawn, server, page):
     page.goto(server.url(f"/r/{drawn.name}/1/blob/other.md"))
     opens_large(page.locator('[data-cd=blob][data-path="other.md"]'))
     expect(page.locator('[data-cd=blob][data-path="other.md"]')).to_be_visible()
-
-    review(page, server, drawn, "tasks")
-    opens_large(page.locator("[data-cd=epic]"))
-    page.locator(f'[data-cd=task-item][data-task="{ONE}"] > .tk-text a.tk-title').click()
-    opens_large(page.locator(f'[data-cd=task-panel][data-path="{ONE}"]'))
 
 
 def pinch(page, x: float, y: float, start: float, end: float) -> None:

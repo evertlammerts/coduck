@@ -555,6 +555,62 @@ table.diff tr.hunk td {
   background: #fff8e1;
 }
 
+.cd-md table.cd-header {
+  display: table;
+  width: auto;
+  min-width: 320px;
+  max-width: 100%;
+  margin: 0 0 16px;
+  border: 1px solid #dfe3e8;
+  border-radius: 8px;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+  overflow: hidden;
+}
+
+.cd-md table.cd-header th,
+.cd-md table.cd-header td {
+  padding: 6px 12px;
+  border: 0;
+  border-bottom: 1px solid #eef0f3;
+  text-align: left;
+  vertical-align: top;
+}
+
+.cd-md table.cd-header th {
+  width: 1%;
+  background: #f6f8fa;
+  color: #46525f;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.cd-md table.cd-header tr:last-child > * {
+  border-bottom: 0;
+}
+
+.cd-hv + .cd-hv::before {
+  content: ", ";
+}
+
+.cd-hnone {
+  color: #8a94a3;
+}
+
+.cd-md li.cd-boxed {
+  margin-left: -22px;
+  list-style: none;
+}
+
+.cd-box {
+  width: 15px;
+  height: 15px;
+  margin: 0 8px 0 0;
+  vertical-align: -2px;
+  accent-color: #1f883d;
+}
+
 .ren-inner {
   position: relative;
 }

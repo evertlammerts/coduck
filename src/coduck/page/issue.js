@@ -137,7 +137,7 @@ function textBody() {
 function fieldsHtml() {
   if (v.unreadable) return "";
   const unknown = v.fields.filter((x) => !KNOWN.has(x.key)).length;
-  const table = v.fields.length ? `<table class="tk-header issue-ftable">${v.fields.map(fieldRow).join("")}</table>` : '<p class="muted-sm">The file has no header.</p>';
+  const table = v.fields.length ? `<table class="issue-ftable">${v.fields.map(fieldRow).join("")}</table>` : '<p class="muted-sm">The file has no header.</p>';
   return `<details class="issue-fields" data-cd="fields"${fieldsOpen ? " open" : ""}><summary>The header of the file, as written <span class="muted-sm">${esc(plural(v.fields.length, "field"))}${unknown ? `, ${unknown} that the format does not name and CoDuck keeps as they are` : ""}</span></summary><div class="issue-fields-body">${table}</div></details>`;
 }
 

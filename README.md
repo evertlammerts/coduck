@@ -258,7 +258,7 @@ an ellipsis; its tooltip holds it whole. In a narrow window the review bar gives
 whole in their tooltips, and then the rest of the title. The mode switch and Post all stay whole, inside any window
 900 wide or wider. Below the review bar the header shows the title, the state as a chip ("Needs input", "Approved"
 or "Ready" for an open review, and how it finished for one that is not), the project, and the counts of commits,
-changed files, open threads and drafts, and the review has three tabs:
+changed files, open threads and drafts, and the review has two tabs:
 
 - **Overview**: the description, the general conversation and Done, with a side column that shows the notes, the
   mode, the number of drafts that wait with Post all, the open threads and under them the threads you drafted, each
@@ -268,7 +268,6 @@ changed files, open threads and drafts, and the review has three tabs:
   review does not change it (see [Threads](#threads)), in one list by path. A card shows the diff as Unified or Side
   by side, with the changes only or the full file. A binary file is named and not shown. In the tree, a balloon
   beside a file holds the number of its open and drafted threads.
-- **Tasks**: the epic and task files of the branch, see [Epic and task files](#epic-and-task-files).
 
 A message from the author's side shows a robot as its icon, whose tooltip says Agent, and one from the reviewer's
 side the initial of the reviewer's name in a circle. The description and the line that names who opened the review
@@ -414,8 +413,10 @@ In comments, notes and the description, an address of a thread or a comment on t
 names, `localhost` or `127.0.0.1`, or written as a path from `/r/`, is a link to it, and a bare one shows short, as
 `myrepo/1 thread 0f5f6ffc, comment 2`. A click on one of the review shown moves there without loading the page
 again, as a step in the browser's history: the address bar shows it, and Back returns to where you were, the tab and
-the place in it, also when Back comes from another page. One of another review opens in a new tab, and so does any
-of them in a preview or in the dialog of a file opened read only, so that what it holds stays.
+the place in it, also when Back comes from another page; an entry of the history that names a tab the review does
+not have, as one an earlier version of CoDuck left, shows the Overview, as a review opens. One of another review
+opens in a new tab, and so does any of them in a preview or in the dialog of a file opened read only, so that what
+it holds stays.
 
 A message that a session posted for you, with `-w` (see [Posting for the reviewer](#posting-for-the-reviewer)), is
 yours: it shows under your name and with your initial, not the robot, with "through NAME" in small type beside the
@@ -439,30 +440,37 @@ The Edit button on the card of a Markdown file opens the whole file in an editor
 pending edit: the branch does not change until the author runs `coduck pull` and commits the result. The file's card
 shows each pending edit, which waits for `coduck pull`, with a Withdraw button that takes it back before the author
 takes it in, and each drafted edit, held until you post. Once `coduck pull` has taken an edit into the worktree, the
-page takes no further change to that file until the result is committed, and says so when you try.
+page takes no further change to that file until the result is committed, and says so when you try. A draft built on
+such an edit says so on its card and in the Post all dialog, since Post all cannot post it until that edit is
+committed.
 
-An edit made on top of an earlier pending edit of the same file replaces it. Outside the Tasks tab the page edits
-Markdown files only; for other files, make a suggestion.
+An edit made on top of an earlier pending edit of the same file replaces it. The page edits Markdown files only; for
+other files, make a suggestion.
 
 The description has an Edit button too. A change to it takes effect as soon as it is posted, since the description
 is part of the review and not a file of the branch.
 
 ### Markdown views
 
-A Markdown file can be read three ways: **Diff**, the source lines; **Rendered**, the rendered text with changed blocks
-marked; and **Split**, the source and the rendered text side by side, scrolling together by source line. In the split
-view the threads sit in the source, and badges on the rendered side open them. Fenced blocks of code are highlighted and
-Mermaid diagrams are drawn: in the description, in a Markdown file's rendered and split views, in a file opened read
-only, and in the epic and a task on the Tasks tab, with the comments that stand inside the description or a rendered
-file. A comment under Conversation, a note and a preview show a Mermaid block as its source. A click on a drawn diagram,
-or on the control that shows in its corner on hover or keyboard focus, opens it large in a dialog, scaled to fit; a
-click that ends a selection of its text opens nothing. There the wheel or a pinch zooms around the pointer, from the
-whole diagram up to eight times that, a drag moves it, and Fit shows the whole diagram again. Tab stays among the
-dialog's controls. Esc, a click that begins and ends outside the diagram's frame, the close button and Back close the
-dialog, and the focus returns to the diagram's control. A click on a diagram starts no comment: the plus beside its
-block does, on its source lines. Blocks of Python and SQL marked to run, and their outputs, show as
-[Runnable blocks and their outputs](#runnable-blocks-and-their-outputs) says, wherever Markdown is rendered, and a
-comment on their lines sits after the block and its outputs.
+A Markdown file can be read three ways: **Diff**, the source lines; **Rendered**, the rendered text with changed
+blocks marked; and **Split**, the source and the rendered text side by side, scrolling together by source line. In
+the split view the threads sit in the source, and badges on the rendered side open them. Fenced blocks of code are
+highlighted and Mermaid diagrams are drawn: in the description, in a Markdown file's rendered and split views and in
+a file opened read only, with the comments that stand inside the description or a rendered file. A comment under
+Conversation, a note and a preview show a Mermaid block as its source. A click on a drawn diagram, or on the control
+that shows in its corner on hover or keyboard focus, opens it large in a dialog, scaled to fit; a click that ends a
+selection of its text opens nothing. There the wheel or a pinch zooms around the pointer, from the whole diagram up
+to eight times that, a drag moves it, and Fit shows the whole diagram again. Tab stays among the dialog's controls.
+Esc, a click that begins and ends outside the diagram's frame, the close button and Back close the dialog, and the
+focus returns to the diagram's control. A click on a diagram starts no comment: the plus beside its block does, on
+its source lines. Blocks of Python and SQL marked to run, and their outputs, show as [Runnable blocks and their
+outputs](#runnable-blocks-and-their-outputs) says, wherever Markdown is rendered, and a comment on their lines sits
+after the block and its outputs.
+
+In every Markdown file the page shows, a readable header renders as a table of its fields (see
+[The format, version 1](#the-format-version-1) for the form of a header), and a list item that starts with `[ ]` or
+`[x]` renders with a checkbox, which cannot be ticked. Lines that open like a header and cannot be read show as the
+Markdown they are.
 
 Links in rendered Markdown stay inside the review where they can. A relative link is resolved against the folder
 of its document, and against the root of the repo in the description and the conversation. A link to a file that has
@@ -702,10 +710,11 @@ field adding one. An issue made in the inbox goes there; any other shows in the 
   offers the labels of the product first and takes any text; the name, which a click copies; who made the issue and
   who changed it last, and when; and for an issue in the inbox, "Triage it in the inbox", which opens the inbox at
   the issue.
-- The text below the title, rendered as Markdown. Edit, or Write a text when there is none, opens the Markdown beside
-  its preview, under the captions Markdown and Preview: Save, or Ctrl or Cmd with Enter, commits it, and Cancel gives
-  it up. A link in the text to a file of `issues/`, `projects/` or `products/` opens its page, a link to any other
-  path is plain text marked "not in the state repository", and a web address stays a link.
+- The text below the title, rendered as Markdown, where lines at its top that read like a header are text: only the
+  file's own header is one. Edit, or Write a text when there is none, opens the Markdown beside its preview, under
+  the captions Markdown and Preview: Save, or Ctrl or Cmd with Enter, commits it, and Cancel gives it up. A link in
+  the text to a file of `issues/`, `projects/` or `products/` opens its page, a link to any other path is plain text
+  marked "not in the state repository", and a web address stays a link.
 - "The header of the file, as written", folded: every field, a field the format does not name too.
 - The comments on the issue, under its text and its header; see [Comments on issues and
   projects](#comments-on-issues-and-projects). A long text is folded above them.
@@ -1043,7 +1052,7 @@ control has the focus. On a review and on the review list the keys act as they a
   - `n` and `p`: the next and the previous change, on the Files changed tab.
   - `j` and `k`: the next and the previous thread that is not resolved, drafted threads included, on the Overview
     and Files changed tabs.
-  - `Esc`: close a dialog, a menu or the task panel.
+  - `Esc`: close a dialog or a menu.
   - Ctrl or Cmd with `Enter`: submit the comment being typed.
   - `Shift` with `Enter` in the text of a comment being written: run the runnable block the caret is in; elsewhere
     in the text it makes a line break, as it always did. See [Running a block in the
@@ -1088,7 +1097,7 @@ as the caller's own and what any other name wrote as news. Without `-n` the
 name is the setting `coduck.cliuser`. NAME follows the rule of every name (see
 [Settings](#settings)) and must differ from the reviewer's name, ignoring case; both refusals exit 1 before
 anything is written. Every command that reads names checks NAME, also one that writes nothing, such as `show`;
-`skill`, `check`, `version`, `list` and `migrate` leave it unread.
+`skill`, `version`, `list` and `migrate` leave it unread.
 
 The commands of products, projects and issues read both names, `coduck.cliuser` and the reviewer's, from git's
 configuration in the state repository: the machine's, the user's and the state repository's own, never the repo
@@ -1248,11 +1257,6 @@ under; each exits 1. Each write is one commit named `note`. See [Notes](#notes) 
 
 `coduck done [-r [REPO/]N]` ends the review. It does what the Done button does, and takes no note.
 
-### Checking epic and task files
-
-`coduck check [PATH ...]` checks the headers of epic and task files in the worktree; see
-[coduck check](#coduck-check).
-
 ### Products, projects, issues and problems
 
 `coduck products`, `coduck projects` and `coduck issues`, each with a verb, keep the products, projects and issues
@@ -1295,7 +1299,7 @@ that code that shows something never runs.
 A third word is the name of a file the block is a part of: `python run invoice.py`, `sql run prices.sql`. A name holds
 letters a to z in either case, digits, dots, hyphens and underscores, at most 64 characters, and names no folder:
 `.` and `..` are no names.
-Within one text (a comment, the description, a note, a Markdown file, a task) the blocks of one kind that carry one
+Within one text (a comment, the description, a note, a Markdown file) the blocks of one kind that carry one
 name are the parts of one script, in the order they stand: a later part sees what an earlier one made. A block
 without a name is a script of its own, and SQL and Python never share anything.
 
@@ -1376,10 +1380,10 @@ How the page reads an output block, so that one written by hand works:
 ### What the page shows
 
 Wherever the page renders Markdown (the description, comments, notes, previews, a Markdown file's rendered and split
-views, a file opened read only, the epic and the tasks), a runnable block has a head: its kind; its file name, with
-"part 2 of 3" and arrows to the part before and after when the script has several parts; what each of its outputs
-ran on, as the DuckDB version, as the Python version (`python 3.14.0`) for an output that names Python and no DuckDB,
-or as "not said"; and Run, with the control beside it that chooses what it runs on: see
+views, a file opened read only), a runnable block has a head: its kind; its file name, with "part 2 of 3" and arrows
+to the part before and after when the script has several parts; what each of its outputs ran on, as the DuckDB
+version, as the Python version (`python 3.14.0`) for an output that names Python and no DuckDB, or as "not said";
+and Run, with the control beside it that chooses what it runs on: see
 [Running a block in the page](#running-a-block-in-the-page).
 
 Its outputs follow it. One output shows its header as chips (the DuckDB version and source id, the Python version,
@@ -1407,83 +1411,6 @@ part of an output until Show all opens it. Choosing a view, Table or Text, or a 
 and nothing else. A comment on a block's lines, or on an output's, sits after the block and its outputs; the plus
 beside the code comments on the code, and the one beside an output on that output, or in the Diff view beside the
 diff on the outputs together. In the Split view the badge of a thread stands beside the code or the output it is on.
-
-## Epic and task files
-
-An epic is a Markdown file whose name ends in `.epic.md`, and a task one whose name ends in `.task.md`, in any
-folder of any repo. They are plain Markdown that reads well without CoDuck. The Tasks tab of a review shows them
-with controls, and every change made there is an edit of the review like any other: a draft in Scratch mode, a
-pending edit once posted, taken in with `coduck pull`.
-
-### The files
-
-A task file opens with a header: a line of exactly three hyphens, the fields, and a second line of three hyphens.
-Between them, a field is `key: value`, or `key:` followed by lines `  - item`, or `key: [item, item]`:
-
-```
-state: in progress
-waits-for:
-  - read-header.task.md
-pull-requests: [example/coduck#12]
-```
-
-Every value is text. The header takes no comment, no empty line and no value inside a value, and a file with
-Windows line endings has no header.
-
-- `state` is required: `todo`, `in progress`, `paused`, `complete` or `cancelled`.
-- `waits-for` lists the task files this task waits for, each as a path from the task's own folder, or from the
-  root of the repo with a leading slash.
-- `pull-requests` lists pull requests as `owner/repo#N`.
-- Any other field is kept and shown as written.
-
-A task's title is its first heading of level one, or without one its file name without the suffix.
-
-An epic lists its tasks in its text. A list item whose first line is the list marker and then a link to a task
-file is a task of the epic, in the order of the text, and what the item holds after its first paragraph is the
-task's summary. A link to a task file anywhere else is only a mention.
-
-```markdown
-# Task files in the page
-
-- [Read the header](tasks/read-header.task.md)
-
-  Both the page and the command read it, from one table of cases.
-- [Render the header as a table](tasks/render-header.task.md)
-```
-
-An epic's header is optional. Its `project` field names the project that reviews carry, and the Tasks tab lists
-the project's other open reviews beside the epic.
-
-In every Markdown file the page shows, a readable header renders as a table of its fields, and a list item that
-starts with `[ ]` or `[x]` renders with a checkbox.
-
-### The Tasks tab
-
-The tab shows an epic as its own rendered text, where each task item carries:
-
-- the task's state as a button that changes it;
-- a handle and arrows that move the item within its list;
-- the tasks it waits for, its pull requests and its ticked checkboxes;
-- a pencil that edits the summary;
-- a mark for what waits: a draft, an edit waiting for `coduck pull`, or an edit taken in and not committed yet.
-
-Below the last task a field adds a task: a title and a path. The new file starts with `state: todo` and the title,
-and the epic gains an item for it. A click on a task opens a panel with its state, the tasks it waits for, its
-pull requests, its other fields, its problems, and its text with checkboxes that can be ticked, and with Edit text
-and Delete task. Delete removes the file and its items in the epic, and names the tasks that wait for it.
-
-With no epic on the branch the tab offers New epic; with several it lists them. A side column shows the open
-reviews of the epic's project, the count of tasks per state, and the task files that are no task of the epic. A
-finished review shows the tab without controls.
-
-### coduck check
-
-`coduck check [PATH ...]` reads the epic and task files below the current folder that git tracks or would add,
-or the files and folders named, and prints each problem as `path:line: problem`: a header it cannot read, a
-missing or unknown state, a path in `waits-for` that names no task file, tasks that wait for each other in a
-circle, a pull request in another form, a project that is no project name. It exits 0 with no problem, 1 with
-problems and 2 for a path it cannot check. It needs no review and writes nothing. It reads headers, not an epic's
-list: a task item whose file does not exist shows on the Tasks tab only.
 
 ## Products, projects and issues
 
@@ -1568,8 +1495,8 @@ It never changes, and a file never moves.
   is longer than 60 characters, gives a name of the id alone. `A diff of 1e5 lines (or more) hangs the page` gives
   `a-diff-of-1e5-lines-or-more-hangs-the-page`, and `CoDuck's page` gives `coducks-page`.
 
-**The header** is that of a task file (see [The files](#the-files)). A file opens with a line of exactly three
-hyphens, the fields, and a second line of three hyphens, and a file that opens with anything else has no header:
+**The header.** A file opens with a line of exactly three hyphens, the fields, and a second line of three hyphens,
+and a file that opens with anything else has no header:
 
 - a field is `key: value`, or `key:` followed by one line per item of two spaces, a hyphen, a space and the item,
   or `key: [item, item]`;
@@ -1980,21 +1907,20 @@ prepared or one that failed to start, gives no output and says why. Where the ou
 stands:
 
 - In a text being written (a comment, a reply, the summary of Post all, the description or a file in its editor, a
-  note in its editor, a task's summary): into the text, after each part of the script, in place of every output that
-  stood there, in the line ends the text uses. They go to the block at the place the run started from, and only while
-  its code is what ran: when the code changed while it ran, the text stays as it is and the page says so. A part
-  that did not run gets an output whose header says why, as the server reports it. Saving, posting or closing the
-  text while its block runs, Post all included, stops the run, and the page says that its outputs were not written.
-- On a posted comment, a draft, the description, a note, an epic or a task: to you alone, under the block, with
-  Discard. An output of yours that ran on what a stored output of the block ran on, the same `duckdb` and `python`,
-  says whether it is the same as that one, the same text that ended the same way (`exit` and `stopped`). Otherwise
-  it says what differs in how the two ended, if anything, and stands compared with it: in the views the stored
-  outputs have where the texts differ, and one under the other where only the end does. Under a comment of a thread
-  or of the conversation, Post as a reply writes a reply, a draft in Scratch mode, that holds a line saying whose
-  block it ran, every part of the script as a runnable block, and your outputs after each, so that the reply stands
-  on its own. Post as a reply and Discard stand once for a run, under its first part. A run whose text leaves the
-  page while it goes, as a draft posted with Post all or deleted, or a note removed, here or in another tab, is
-  stopped, and the page says so.
+  note in its editor): into the text, after each part of the script, in place of every output that stood there, in
+  the line ends the text uses. They go to the block at the place the run started from, and only while its code is
+  what ran: when the code changed while it ran, the text stays as it is and the page says so. A part that did not
+  run gets an output whose header says why, as the server reports it. Saving, posting or closing the text while its
+  block runs, Post all included, stops the run, and the page says that its outputs were not written.
+- On a posted comment, a draft, the description or a note: to you alone, under the block, with Discard. An output of
+  yours that ran on what a stored output of the block ran on, the same `duckdb` and `python`, says whether it is the
+  same as that one, the same text that ended the same way (`exit` and `stopped`). Otherwise it says what differs in
+  how the two ended, if anything, and stands compared with it: in the views the stored outputs have where the texts
+  differ, and one under the other where only the end does. Under a comment of a thread or of the conversation, Post
+  as a reply writes a reply, a draft in Scratch mode, that holds a line saying whose block it ran, every part of the
+  script as a runnable block, and your outputs after each, so that the reply stands on its own. Post as a reply and
+  Discard stand once for a run, under its first part. A run whose text leaves the page while it goes, as a draft
+  posted with Post all or deleted, or a note removed, here or in another tab, is stopped, and the page says so.
 - In a rendered Markdown file: to you alone, with Keep as a suggested edit, which makes an edit of the file as the
   file editor would, from the text that editor would open on, with your outputs after the block in place of those
   that stood there, in the file's own line ends. The page never writes a file.
@@ -2033,19 +1959,18 @@ lines that change and not as Markdown; a comment that holds such a block in a su
 code where the comment offers it.
 
 Before the first run of a block that someone else wrote (an agent's comment or note, a file of the branch, the
-description, the epic or a task), the page asks, shows the code, and says that it runs on this machine as you, with
-your own permissions. Code in the branch's own texts, its files, the description, the epic and tasks, counts as the
-review's author's, whoever committed it, so the branch takes one question in a review. Such a text opened for
-editing, in the file editor, the description editor, the note editor or a task's summary, holds that author's code
-until you change it: a block whose code differs from every block of the text the editor was opened on is yours,
-and a block that is as one of them stays the code of whoever the text was by when the editor opened. Both hold
-whatever became of the text in the review since: changed by someone else, by you in another tab, or removed. A
-draft of the description, shown under it, holds that author's code where a block is as one of the description as
-it is now. The answer holds for that author in that review and is kept in the browser's storage, and it runs the
-code the question showed: when the block changed while the question was open, it is asked again for what is there
-now. The first run in a browser asks for the key that `coduck key` prints and keeps it in the browser's storage,
-in small letters however it was typed; a key the server refuses asks again. Until a run asks for it, nothing of the
-page needs the key.
+description), the page asks, shows the code, and says that it runs on this machine as you, with your own
+permissions. Code in the branch's own texts, its files and the description, counts as the review's author's, whoever
+committed it, so the branch takes one question in a review. Such a text opened for editing, in the file editor, the
+description editor or the note editor, holds that author's code until you change it: a block whose code differs from
+every block of the text the editor was opened on is yours, and a block that is as one of them stays the code of
+whoever the text was by when the editor opened. Both hold whatever became of the text in the review since: changed
+by someone else, by you in another tab, or removed. A draft of the description, shown under it, holds that author's
+code where a block is as one of the description as it is now. The answer holds for that author in that review and is
+kept in the browser's storage, and it runs the code the question showed: when the block changed while the question
+was open, it is asked again for what is there now. The first run in a browser asks for the key that `coduck key`
+prints and keeps it in the browser's storage, in small letters however it was typed; a key the server refuses asks
+again. Until a run asks for it, nothing of the page needs the key.
 
 ### What a block runs on
 
@@ -2187,7 +2112,7 @@ git config coduck.webuser Ada
 
 A name is one line that git stores as given: not empty, no `<` or `>`, and no white space, control character or
 one of `,:;"'\` at either end; a name that `-n` gives too. The two names must differ, ignoring case: the server and
-every command but `skill`, `check`, `version`, `key`, `list`, `migrate`, `problems`, the verbs `list`, `inbox`
+every command but `skill`, `version`, `key`, `list`, `migrate`, `problems`, the verbs `list`, `inbox`
 and `show` of products, projects and issues, and `comments` without `-u`, which read no names (`migrate` reads
 them for a review in format 1 alone), refuse to run when they are equal, since one thread could then show the same
 name on both sides. For the

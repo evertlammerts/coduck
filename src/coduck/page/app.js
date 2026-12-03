@@ -1,12 +1,10 @@
 import { CoDuck as R } from "./core.js";
-import { CoDuckTasks as T } from "./tasks.js";
 import { NAV_OFFSET, HEAD_ROOM, PANE_OFFSET, POLL_MS, CONVERSATION, S, F, threadUrl, apiUrl, blobUrl, fileIndex, fileOf, isMd, cssEsc, docOf, newKey, getJson, markSeen, toast, threadById, draftById, composersOf } from "./state.js";
 import { loadListing, pollListing, writeFilters, patchTitle, patchList, syncFilters, renderLists, renderList, setFilters, REVIEWS_KEYS, listKey } from "./list.js";
-import { setProject, syncNoteEditor, saveNote, renderOverview, canChangeBase, renderModal, changeBase, renderChrome, fitTopbar, renderBody, renderReview, scroller, rerender, renderFailure, shownOf, reload, queued } from "./review.js";
+import { TABS, setProject, syncNoteEditor, saveNote, renderOverview, canChangeBase, renderModal, changeBase, renderChrome, fitTopbar, renderBody, renderReview, scroller, rerender, renderFailure, shownOf, reload, queued } from "./review.js";
 import { closeDiagram, tabInDiagram, viewOf, fillCard, renderFiles } from "./files.js";
 import { sitting, marked, messageNumbers, submitComposer, openNewComment, syncSubmit } from "./threads.js";
 import { syncEditor } from "./edits.js";
-import { tasksNow, taskOf, renderTaskMenu, changeTaskFile, dropTask, openTaskDialog, syncTaskDialog, confirmNewTask, confirmNewEpic, showTaskFile } from "./tasktab.js";
 import { RUN, RUN_DIALOGS, runBlock, listRuns, refreshAllGo, fieldTextKey, followCaret } from "./runs.js";
 import { loadRuntimes, choose, addTyped, saveSpec, saveKey } from "./picker.js";
 import { ACT } from "./actions.js";
@@ -94,7 +92,6 @@ function switchTab(tab) {
   if (S.tab === tab) return;
   S.tab = tab;
   S.menu = null;
-  S.tmenu = null;
   S.navLast = null;
   renderChrome();
   renderBody();
@@ -201,7 +198,6 @@ function showHeading(root, anchor) {
 
 // A link to a heading of a changed Markdown file shows the file rendered, since its diff has no headings.
 function openPath(path, anchor) {
-  if (S.tab === "tasks" && (T.isTask(path) || T.isEpic(path)) && showTaskFile(path)) return;
   const f = fileOf(path);
   if (!f) return openBlob(path, anchor);
   S.modal = null;
@@ -395,10 +391,6 @@ document.addEventListener("click", (e) => {
     S.menu = null;
     renderChrome();
   }
-  if (S.tmenu && !["task-state-menu", "task-wait-menu"].includes(act) && !e.target.closest(".tk-menu")) {
-    S.tmenu = null;
-    renderTaskMenu();
-  }
   if (act && ACT[act]) {
     ACT[act](el, e);
     return;
@@ -502,28 +494,6 @@ document.addEventListener("input", (e) => {
     return;
   }
   const hook = e.target.dataset ? e.target.dataset.cd : null;
-  if (hook === "wait-find") {
-    const q = e.target.value.trim().toLowerCase();
-    for (const item of document.querySelectorAll("[data-cd=wait-choice]")) item.hidden = !!q && !item.dataset.find.includes(q);
-    return;
-  }
-  if (S.tdialog && ["new-title", "new-path", "new-project", "summary-text"].includes(hook)) {
-    const d = S.tdialog;
-    if (hook === "new-title") {
-      d.title = e.target.value;
-      const v = tasksNow();
-      if (d.kind === "task-new" && !d.pathTyped && v.board) {
-        d.path = T.taskPathFor(v.board.epic, d.title);
-        document.querySelector("#overlay [data-cd=new-path]").value = d.path;
-      }
-    } else if (hook === "new-path") {
-      d.path = e.target.value.trim();
-      d.pathTyped = true;
-    } else if (hook === "new-project") d.project = e.target.value;
-    else d.text = e.target.value;
-    syncTaskDialog();
-    return;
-  }
   if (hook === "note-text" && S.noteEdit) {
     S.noteEdit.text = e.target.value;
     syncNoteEditor();
@@ -576,10 +546,7 @@ document.addEventListener("keydown", (e) => {
     else if (S.menu) {
       S.menu = null;
       renderChrome();
-    } else if (S.tmenu) {
-      S.tmenu = null;
-      renderTaskMenu();
-    } else if (S.task && S.tab === "tasks") ACT["task-close"]();
+    }
     return;
   }
   if (!S.rv) return;
@@ -633,70 +600,13 @@ document.addEventListener("selectionchange", (e) => {
   if (at && at.matches("textarea[data-key]")) followCaret(at);
 });
 
-// What Enter does in a field of the Tasks tab.
+// What Enter does in a field of a dialog of runs.
 const ENTER = {
-  "add-task": (el) => {
-    const v = tasksNow();
-    const title = el.value.trim();
-    if (!title || !v.board) return;
-    el.value = "";
-    openTaskDialog({ kind: "task-new", epic: v.board.epic.path, title, path: T.taskPathFor(v.board.epic, title), pathTyped: false }, "new-title");
-  },
-  "new-title": () => (S.tdialog && S.tdialog.kind === "task-new" ? confirmNewTask() : confirmNewEpic()),
-  "new-path": () => (S.tdialog && S.tdialog.kind === "task-new" ? confirmNewTask() : confirmNewEpic()),
-  "new-project": () => confirmNewEpic(),
-  "pr-input": (el) => {
-    const ref = el.value.trim();
-    if (!T.PULL_REQUEST.test(ref)) {
-      toast("A pull request is written as owner/repo#N.");
-      return;
-    }
-    const t = taskOf(tasksNow(), el.dataset.path);
-    if (t && t.requests.some((r) => r.raw === ref)) {
-      toast(`${ref} is listed already.`);
-      return;
-    }
-    el.value = "";
-    changeTaskFile(el.dataset.path, (text) => T.changeList(text, "pull-requests", ref, true));
-  },
-  "wait-find": () => {
-    const first = Array.from(document.querySelectorAll("[data-cd=wait-choice]")).find((item) => !item.hidden);
-    if (first) first.click();
-  },
   "run-version": () => addTyped(),
   "key-input": () => saveKey(),
   "spec-name": () => saveSpec(false, false),
   "spec-python": () => saveSpec(false, false),
 };
-
-const taskItem = (target) => (target.closest ? target.closest("[data-cd=task-item]") : null);
-document.addEventListener("dragstart", (e) => {
-  const item = taskItem(e.target);
-  if (!item || !item.draggable) return;
-  S.drag = item.dataset.task;
-  e.dataTransfer.effectAllowed = "move";
-  e.dataTransfer.setData("text/plain", S.drag);
-  item.classList.add("dragging");
-});
-document.addEventListener("dragover", (e) => {
-  const item = S.drag && taskItem(e.target);
-  if (!item) return;
-  e.preventDefault();
-  for (const el of document.querySelectorAll(".tk-item.over")) if (el !== item) el.classList.remove("over");
-  item.classList.add("over");
-});
-document.addEventListener("dragend", () => {
-  S.drag = null;
-  for (const el of document.querySelectorAll(".tk-item.over, .tk-item.dragging")) el.classList.remove("over", "dragging");
-});
-document.addEventListener("drop", (e) => {
-  const item = S.drag && taskItem(e.target);
-  if (!item) return;
-  e.preventDefault();
-  const task = S.drag;
-  S.drag = null;
-  dropTask(task, item.dataset.task);
-});
 
 window.addEventListener("resize", fitTopbar);
 
@@ -726,7 +636,7 @@ async function poll() {
   }
 }
 
-const shownState = () => JSON.stringify([S.seen, S.files.map((f) => f.error || null), S.tasks && [S.tasks.head, S.tasks.error || null], composersOf("comment", () => true).map((c) => !!sitting(c))]);
+const shownState = () => JSON.stringify([S.seen, S.files.map((f) => f.error || null), composersOf("comment", () => true).map((c) => !!sitting(c))]);
 
 async function recover() {
   try {
@@ -744,8 +654,9 @@ function viewNow() {
   return { tab: S.tab, top: scroll ? scroll.scrollTop : 0 };
 }
 
+// An entry of the history may name a tab that an earlier version of the page had.
 function showView(view) {
-  switchTab(view.tab);
+  switchTab(TABS.includes(view.tab) ? view.tab : "overview");
   const scroll = scroller();
   if (scroll) scroll.scrollTop = view.top;
 }

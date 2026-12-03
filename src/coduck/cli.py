@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from importlib import metadata
 from pathlib import Path
 
-from coduck import comments, git, issues, migrations, review, runs, server, state, tasks
+from coduck import comments, git, issues, migrations, review, runs, server, state
 
 SKILL = Path(__file__).resolve().parent / "SKILL.md"
 POLL_SECONDS = 2
@@ -150,9 +150,6 @@ def parser() -> argparse.ArgumentParser:
     pushing.add_argument("repository", metavar="REPOSITORY", help="the archive's URL or path; the name of a remote is refused")
 
     command("register", "add the current repo to the server's list", "Add the current repo to the list the server shows, without opening a review, as after restoring its reviews from a bundle.", numbered=False)
-
-    checking = command("check", "check the epic and task files of the worktree", "Read epic and task files, whose names end in .epic.md and .task.md, from the worktree, and print what is wrong with the header of each as path:line: problem: exit 0 when nothing is, 1 when something is, 2 for a path it cannot check. It needs no review and writes nothing.", numbered=False)
-    checking.add_argument("paths", nargs="*", metavar="PATH", help="an epic or task file, or a folder, which stands for the files below it that git tracks or would add (default: the current folder)")
 
     command("list", "list the open reviews of every registered repo", "List the open reviews of every registered repo, each with its state: needs-input, approved or ready; and a line for each repo that is missing or holds reviews this version cannot read.", numbered=False)
     command("migrate", "bring every review to this version's format", "Bring every review of every registered repo that is present to the format this version of CoDuck reads, with one commit per step on each review that needs it, and print per repo how many reviews it migrated. A review that a version before format 6 kept under refs/redline/ is moved to refs/coduck/, and the repos and drafts of the state folder of those versions are taken over first, which a first line says, with a line for each repo or file of drafts left behind because the new folder holds one of its name. A repo it cannot migrate is named with the reason, and the others are migrated still: exit 1 when it refused one.", numbered=False)
@@ -423,8 +420,6 @@ def run(args: argparse.Namespace) -> int:
             raise review.Refused("CoDuck runs from its source here, not from an installed package, so it has no version to print") from None
         print(f"coduck {version}")
         return 0
-    if args.command == "check":
-        return check(args.paths)
     if args.command == "list":
         list_reviews()
         return 0
@@ -502,20 +497,6 @@ def run(args: argparse.Namespace) -> int:
     made = review.act(git_dir, number, writer, args.command, review.action_of(action), getattr(args, "needs_input", False))
     print(f"{args.command}: review {number}" + (f", thread {made['thread']}" if "thread" in made else ""))
     return 0
-
-
-def check(paths: list[str]) -> int:
-    """Rule 30: exits 1 when a file has a problem, and 2 for a path that names nothing to check."""
-    try:
-        read, problems = tasks.check(Path.cwd(), paths)
-    except tasks.Unknown as error:
-        print(f"coduck: {error}", file=sys.stderr)
-        return 2
-    for problem in problems:
-        print(problem)
-    if not problems:
-        print(f"{len(read)} epic and task {'file' if len(read) == 1 else 'files'}, no problems" if read else "no epic or task files here")
-    return 1 if problems else 0
 
 
 def note(git_dir: Path, number: int, writer: review.Writer, args: argparse.Namespace) -> int:

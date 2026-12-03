@@ -9,7 +9,7 @@ import { CoDuck as R } from "./core.js";
 import { esc, plural, fmtDate, cssEsc } from "./state.js";
 import { rows, set, add, remove, href, pathOf, idOf, nameFor, above, below, newest } from "./things.js";
 
-export { wrote, unwritten, failed, failedLine, failedRead, readWorked, problemsMark, look, productField, closesOwn, controlOf, keepFocus, IC, ISSUE_STATES, OPEN_STATES, PROJECT_STATES, MEANS, isOpen, words, matchesWords, ago, time, productWords, nameHint, formError, readFailed, labelsFieldHtml, labelsField, num, nameBox, help, pill, dot, chip, person, issueRow, empty, stub, head, fact, facts, sideHead, problemBox, labelsEditor, renderText, menu, closeMenu, menuOpen, finder, pick, stateMenu, dialog, closeDialog, dialogOpen, toast, editTitle, editText, keepPlace, copy, on, listen, escape };
+export { wrote, unwritten, failed, failedLine, failedRead, readWorked, edited, problemsMark, look, productField, closesOwn, controlOf, keepFocus, IC, ISSUE_STATES, OPEN_STATES, PROJECT_STATES, MEANS, isOpen, words, matchesWords, ago, time, productWords, nameHint, formError, readFailed, labelsFieldHtml, labelsField, num, nameBox, help, pill, dot, chip, person, issueRow, empty, stub, head, fact, facts, sideHead, problemBox, labelsEditor, renderText, menu, closeMenu, menuOpen, finder, pick, stateMenu, dialog, closeDialog, dialogOpen, toast, editTitle, editText, keepPlace, copy, on, listen, escape };
 
 function svg(body, size) {
   const s = size || 14;
@@ -587,6 +587,8 @@ function toast(html, o) {
 // The editors that are open, each with what it stands in for, so that keepPlace opens one again after a redraw
 // with what was typed, and the reader can write on while the page follows a change.
 const editors = new Set();
+// Whether an editor will stand over the element once the redraw under way ends, as keepPlace opens it again there.
+const edited = (el) => [...editors].some((e) => !e.box.isConnected && e.find(document) === el);
 
 // The saves of one editor run one after another, each made over the value the save before it left, so that the
 // value that stays is the one saved last. o.save(value, over) writes and throws what refused it, o.saved(value) says
@@ -767,9 +769,12 @@ function editText(el, o, focus = true) {
 // Redraws root with draw() so that what the reader looked at stays where it was: the element marked data-keep at
 // the top of what scrolls, the field written in with its caret, what was typed in fields marked data-keep, the
 // control that had the focus (keepFocus), and each editor that was open, opened again where its place is drawn
-// again, with what it held, and with the focus only if it had it.
-function keepPlace(root, draw) {
-  const scroller = root.closest(".ck-main") || root;
+// again, with what it held, and with the focus only if it had it. o.scroller names what scrolls inside root, found
+// again after the redraw, for a part of a page that scrolls on its own, as the preview of the inbox.
+function keepPlace(root, draw, o) {
+  const inside = o && o.scroller;
+  const scrollerOf = () => (inside && root.querySelector(inside)) || root.closest(".ck-main") || root;
+  const scroller = scrollerOf();
   const top = scroller.getBoundingClientRect().top;
   let point = null;
   for (const el of root.querySelectorAll("[data-keep]")) {
@@ -778,7 +783,7 @@ function keepPlace(root, draw) {
   }
   const pixels = scroller.scrollTop;
   const active = document.activeElement;
-  const field = active && root.contains(active) && active.dataset && active.dataset.keep && active.matches("input, textarea") ? { key: active.dataset.keep, start: active.selectionStart, end: active.selectionEnd } : null;
+  const field = active && root.contains(active) && active.dataset && active.dataset.keep && active.matches("input, textarea") ? { key: active.dataset.keep, start: active.selectionStart, end: active.selectionEnd, scroll: active.scrollTop } : null;
   const typed = new Map(Array.from(root.querySelectorAll("input[data-keep], textarea[data-keep]"), (f) => [f.dataset.keep, f.value]));
   const open = [...editors].filter((e) => root.contains(e.box)).map((e) => ({ e, value: e.field.value, start: e.field.selectionStart, end: e.field.selectionEnd, focused: active === e.field, scroll: e.field.scrollTop }));
   const back = focusKept(root);
@@ -807,13 +812,15 @@ function keepPlace(root, draw) {
       now.field.setSelectionRange(was.start, was.end);
     }
   }
-  scroller.scrollTop = pixels;
+  const scrolls = scrollerOf();
+  scrolls.scrollTop = pixels;
   const again = point && keyed(point.key);
-  if (again) scroller.scrollTop += again.getBoundingClientRect().top - scroller.getBoundingClientRect().top - point.at;
+  if (again) scrolls.scrollTop += again.getBoundingClientRect().top - scrolls.getBoundingClientRect().top - point.at;
   const f = field && keyed(field.key);
   if (f) {
     f.focus({ preventScroll: true });
     if (field.start != null && f.setSelectionRange) f.setSelectionRange(field.start, field.end);
+    f.scrollTop = field.scroll;
   }
   back();
 }

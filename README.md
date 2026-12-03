@@ -4,8 +4,8 @@ CoDuck is a code review tool for one machine. The author of a branch, usually an
 `coduck` command; the reviewer reads it in a web page served on localhost, comments on lines, edits Markdown
 files and approves. Every review lives in the repo of its branch as a git ref of its own, `refs/coduck/<number>`,
 and changes only by a new commit on that ref. CoDuck never merges, never fetches and never moves a branch of a repo
-it reviews. It also keeps products, projects and issues, as Markdown files in a git repository of its own; see
-[Products, projects and issues](#products-projects-and-issues).
+it reviews. It also keeps products, projects and issues, as Markdown files in a git repository of its own, and
+comments on issues and projects beside them; see [Products, projects and issues](#products-projects-and-issues).
 
 This file is the user documentation: a quickstart first, then every feature in detail. Every command also
 explains itself with `-h`, and `coduck skill` prints the instructions for agents that ship with the installed
@@ -138,6 +138,10 @@ Windows, which lacks the file locks and process groups it uses.
 - **Products, projects and issues.** A product is a piece of software, a project a unit of work on one with a
   board of issues, and an issue something to do or decide about a product. Each is a Markdown file in the state
   repository, a git repository of CoDuck's own; see [Products, projects and issues](#products-projects-and-issues).
+- **Comments on issues and projects.** Threads on an issue or a project, on the whole of it or on lines of its file,
+  which are posted at once and kept in a ref of the state repository beside `main`, never in the file; see
+  [Comments on issues and projects](#comments-on-issues-and-projects) and [How comments are
+  kept](#how-comments-are-kept).
 
 ## The page
 
@@ -616,18 +620,20 @@ A list follows every change of the state repository, by the page or by a command
 again in place, and keeps the row at the top of the window, the field or the control that had the focus, the caret
 and what you typed. The review list keeps its bar "The list changed. Show" instead. Every page of products,
 projects and issues follows changes so, and reads again whenever what it read is older than the commit `main`
-points at, so that it never stays behind. When its reads fail, as while the server is stopped, the page says so
-once in a message at the foot of the window, keeps showing what it read, and reads again on the next poll; a page
-that has shown nothing yet says what it could not read, with the server's words. A request with no answer within 20
-seconds counts as failed: a change that ran out of time may have been written all the same, which the page shows
-once it reads again.
+points at, or than the comments refs, so that it never stays behind. When its reads fail, as while the server is
+stopped, the page says so once in a message at the foot of the window, keeps showing what it read, and reads again
+on the next poll; a page that has shown nothing yet says what it could not read, with the server's words. A
+request with no answer within 20 seconds counts as failed: a change that ran out of time may have been written all
+the same, which the page shows once it reads again.
 
-Every change the page makes is one commit on `main` of the state repository, made at once, one change at a time, on
-the reviewer's side, and it changes only the field, the title or the text it names, as a command does (see [The
-state repository](#the-state-repository)). A message at the foot of the window then names the file and the change,
-as `issues/448-keep-the-anchor.md: state todo becomes in progress`; a change refused shows the reason there, in the
-command's words. A button or a link acts once for each press: while its change is still being written, another
-click on it, or Enter, does nothing.
+Every change the page makes to a product, a project or an issue is one commit on `main` of the state repository,
+made at once, one change at a time, on the reviewer's side, and it changes only the field, the title or the text it
+names, as a command does (see [The state repository](#the-state-repository)). A message at the foot of the window
+then names the file and the change, as `issues/448-keep-the-anchor.md: state todo becomes in progress`; a change
+refused shows the reason there, in the command's words. A button or a link acts once for each press, those of
+comments included: while its change is still being written, another click on it, or Enter, does nothing. A comment
+is not written on `main`: it is a commit on the comments ref of its issue or project, and `main` stays as it was
+(see [Comments on issues and projects](#comments-on-issues-and-projects)).
 
 ### Issues
 
@@ -640,7 +646,9 @@ The rows stand in groups by state: in progress, todo, paused and proposed under 
 under Closed. The bar has Open and Closed, Product, Labels, and Sort: Latest activity, by the last change of each
 file, or Created. A row shows the state menu, the title and the id, the product, the labels, with a label that its
 product does not offer drawn dashed, "Blocked by N" while open issues block it, its children with how many are open,
-the issue it is a part of, and when its file last changed. An issue CoDuck cannot read is in no list here;
+the issue it is a part of, when its file last changed, and while threads of comments on it are open, "N open
+threads" and "N waiting for you" (see [Comments on issues and
+projects](#comments-on-issues-and-projects)). An issue CoDuck cannot read is in no list here;
 [Problems](#problems) names it.
 
 New issue opens a dialog: the product, the title with the name it will get, the state, todo unless you choose
@@ -666,6 +674,8 @@ field adding one. An issue made in the inbox goes there; any other shows in the 
   it up. A link in the text to a file of `issues/`, `projects/` or `products/` opens its page, a link to any other
   path is plain text marked "not in the state repository", and a web address stays a link.
 - "The header of the file, as written", folded: every field, a field the format does not name too.
+- The comments on the issue, under its text and its header; see [Comments on issues and
+  projects](#comments-on-issues-and-projects). A long text is folded above them.
 
 An editor of a title or a text saves over what it opened with. When another writer changed it while the editor was
 open, Save writes nothing and the editor stays open with what you wrote: a line says that the file has another text,
@@ -716,15 +726,21 @@ title, the text and the labels, and makes the issue in the inbox. The page has t
   still be in the inbox. Each count is of the issues that the other facets keep. Above the list, a field filters by
   the words of the title or the name, and beside it each filter chosen shows with a cross, and Clear all.
 - **The list**: the issues the filters keep, by product or in one list, the newest or the oldest made first. A click
-  on one shows it.
+  on one shows it. A row shows the marks of its open threads and of those waiting for you, as on Issues.
 - **The preview** of the issue shown: Accept and Cancel; Add label, Add to a project and Add to an issue; its title,
   its name, Open the issue, its product, its labels with their crosses, what it is a part of, who reported it and
-  when, its problems and its text.
+  when, its problems, its text and its comments, as on the issue's page. A comment there leaves the issue in the
+  inbox.
 
 Accept gives the issue `todo`, and Cancel opens a dialog that gives it `cancelled`, not done and not to be done.
 Either way the issue leaves the inbox, and the next issue of the list is shown, or the one before it when there is
-no next. The dialog of Cancel offers a field and a few words for why, which are yours alone: CoDuck keeps no reason,
-in the file or anywhere else. A message names what was written and offers Undo, and the head counts the issues
+no next. The dialog of Cancel offers a field and a few words for why. A why becomes a comment of yours on the whole
+issue, a thread in its comments ref and not in its file: the state is set first, and the why is posted after it,
+and the message that names the change says so; a why of white space alone is none, and only the state is written.
+When the why is refused, the state stays set and the triage goes on, the message says that the comment why is not
+written and why, and the why waits as the text of a new comment on that issue, on its own page, for you to post or
+cancel. Undo leaves a posted why: resolve it if it no longer holds. A message names what was written and offers
+Undo, and the head counts the issues
 triaged since you opened the inbox, with Undo the last, which puts the last of them back in the inbox, one after the
 other, each with a commit of its own. An undo acts only while the issue still has the state the triage gave it: when
 someone changed its state since, it writes nothing and says which state the issue has now and who changed it. A
@@ -798,10 +814,12 @@ with Clear the filters, which goes back to Open.
 Accept gives a proposed issue `todo`. Add issue finds any issue, of any product, by the words of its title or name,
 and adds it at the end of the board; or it takes the title of a new issue, which a dialog then makes, proposed, of
 the project's product unless you choose another, and adds to the board in the same commit. Such an issue shows on the
-board marked as proposed, and never in the inbox.
+board marked as proposed, and never in the inbox. A row and a card show the marks of the issue's open threads and of
+those waiting for you, as on Issues.
 
 **The brief** is the text below the title of the project's file, rendered, with Edit, which opens the Markdown beside
-its preview, as on an issue.
+its preview, as on an issue. Under it are the comments on the project (see [Comments on issues and
+projects](#comments-on-issues-and-projects)), and the tab Brief counts the open threads.
 
 **Reviews** lists the reviews the project names in its `reviews` field, under "Named by the project", and those that
 the issues on its board name, children included, under "Through its issues", each with the issues that name it.
@@ -810,6 +828,72 @@ of this copy, and the name stays in the file as written. The page has no control
 
 A project CoDuck cannot read shows its problems, its file as written and its head, and no board and no control that
 would rewrite its file.
+
+### Comments on issues and projects
+
+An issue and a project take comments in threads, as a review does, but a comment is posted at once: there is no
+Scratch mode, no draft and no Post all. It is kept in the comments ref of the issue or the project, not in its file
+(see [How comments are kept](#how-comments-are-kept)), so it changes neither the file nor `main`, nor when the thing
+was last active.
+
+- **The comments section** stands under the text and the header of an issue, in the inbox's preview under the
+  issue's text, and on a project's tab Brief under the brief. Its head, "Comments", on a project "Conversation",
+  counts the threads, as "2 open threads, 1 resolved", or says "none yet". It holds the threads on the whole issue
+  or project and those on lines that no block of the text shows, as lines of the header or an outdated thread
+  without a place, the oldest first. Under them a field, "Comment on the issue" or "Comment on the brief", takes
+  Markdown, and Comment starts a thread on the whole thing.
+- **A comment on a passage.** Each block of the text shown, a paragraph, an item, a heading, a quote, a block of code
+  or a table, has a button that comments on the words you selected in it; with no selection, on the block's first
+  sentence, a code block's first line or a table's first row. The thread is on the lines of the file those words
+  stand on, counted over the whole file with its header. Where the text shown cannot tell those lines, because a
+  code span or a link's title runs across a line break of the file and shows as a space, it is on the lines of the
+  paragraph or the item that holds the words, up to the last line of its own words, without the blocks nested in
+  it. Either way it quotes the words on one line, cut
+  at 300 characters. It sits after the last block that holds one of its lines, and the words are marked in the
+  text. Opening the composer of a passage closes those of other passages that hold no words. The button shows only
+  while the text and the comments shown were read at one commit of `main`; when they were not, the page reads both
+  again. A commit that leaves the text as it was, as a change of another issue, takes no button away, in the
+  inbox's preview too.
+- **As `main` changes**, a thread on lines follows them as a review's thread follows its branch: while they are
+  unchanged it sits where they are, and once one of them changes it is outdated and sits at its place, where the
+  diff put them, or in the comments section when it has none. A comment on lines that changed since the page read
+  them is refused as outdated at once, and its composer keeps what you wrote and says to select the words again; on
+  lines that only moved it is taken, and sits where they are now. While you edit the text or the brief, the threads
+  on its lines stand in the comments section, and go back under their blocks after.
+- **Reply, Resolve and Open again.** Write a reply opens a field in the thread, Reply posts it, and Cancel closes it
+  and writes nothing. Resolve marks the thread "Resolved" and keeps its messages shown, with Open again in place of
+  Write a reply and Resolve; the thread shows each as a line, "NAME resolved the thread" or "NAME reopened the
+  thread". Ctrl or Cmd with Enter in a field posts it, and every one of these acts once for each press. A comment of
+  white space alone sends nothing. A reply whose thread is gone stays, with its words, in the comments section under
+  "Your reply in thread ID": its post is refused with the server's words, and Cancel takes it away.
+- **What you type and do not send** is kept for this tab, for each composer, until you post it or cancel it:
+  through a redraw, a reload, a link you follow and Back, a move to another issue of the inbox and back, and an
+  issue that leaves the inbox, whose words then show in its composer on the issue's own page. A composer belongs to
+  its one thing, so a post on one issue never empties or fills the composer of another, and the focus never moves
+  into another issue's composer.
+- **Waiting for you.** An open thread whose last word a command wrote, on the agent's side, says "waiting for you".
+  A message that a session posted for you with `-w` is yours, and leaves nothing waiting. The rows of Issues and of
+  the inbox, and the rows and cards of a board, show "N open threads" while any is open and "N waiting for you"
+  while any waits, and the tab Brief of a project counts the open threads on it.
+- **A long text** of an issue, of more than 2,400 characters, is folded, so that its comments stay in reach: "Show
+  the whole text, N lines" shows it, and "Fold the text" folds it again. A text that holds an open composer, of a
+  passage or of a reply to a thread under a block, is shown whole and offers no fold.
+- **Addresses.** Every thread has an address, `/issues/NAME/thread/ID` or `/projects/NAME/thread/ID`, and every
+  message in it one of its own, with `/K` after it for the k-th, counted from 1. The time of a message is a link to
+  its address: a plain click copies the address, and the page says "Copied" with it, as on a review; with Ctrl or
+  Cmd it opens as a link. Opening an address shows the issue, or the project on its tab Brief, at the thread or the
+  message, and marks it until your next click or key; a long text unfolds when the thread sits in it. When the thing
+  holds no such thread or message, the page says so, as "This issue holds no thread 5be07d21.", and shows the thing.
+
+A message at the foot of the window names each write, as "the comments ref of issue 448-keep-the-anchor: a new
+comment", "a reply", "thread resolved" or "thread opened again". A post that is refused says why in its composer
+and keeps what you wrote. The page follows comments written anywhere, by a command too, without a reload, and keeps
+what you are writing, the caret and the focus. When a first read of the comments fails, the section says so with
+the server's words; when a later one fails, the threads and the marks on rows stay as they were, a message at the
+foot of the window says so once for a run of failures, and the page reads again on the next poll. When the comments
+ref cannot be read, the section says why in the server's words and shows no thread, no button of a block and no
+empty composer; a composer that holds words stays, with them, and the threads come back without a reload once the
+ref can be read again.
 
 ### Products
 
@@ -858,7 +942,10 @@ These are the addresses of the page:
 - `/r/REPO/N`, a review; `/r/REPO/N/thread/ID` and `/r/REPO/N/thread/ID/K`, a thread and a comment in it (see
   [Threads](#threads)); `/r/REPO/N/blob/PATH`, a file of the review, at its card or read only;
 - `/issues`, `/inbox`, `/projects`, `/products` and `/problems`;
-- `/issues/NAME`, `/projects/NAME` and `/products/NAME`, one thing.
+- `/issues/NAME`, `/projects/NAME` and `/products/NAME`, one thing;
+- `/issues/NAME/thread/ID`, `/issues/NAME/thread/ID/K`, `/projects/NAME/thread/ID` and
+  `/projects/NAME/thread/ID/K`, a thread of comments and a message in it (see [Comments on issues and
+  projects](#comments-on-issues-and-projects)).
 
 Any other address answers `{"error": "nothing at GET PATH"}` with the status 404.
 
@@ -934,7 +1021,8 @@ repository](#the-commands-of-the-state-repository).
 it adds and of the commit on the review's ref, and the review's author when it opens one. With `-w`, `reply` and
 `comment` write under the reviewer's name instead and record NAME as the name they were posted through (see
 [Posting for the reviewer](#posting-for-the-reviewer)). NAME is also the caller's name, for `wait` and `show -u`,
-which count what NAME wrote or posted as the caller's own and what any other name wrote as news. Without `-n` the
+and for `wait` and `comments -u` on the comments of an issue or a project, which count what NAME wrote or posted
+as the caller's own and what any other name wrote as news. Without `-n` the
 name is the setting `coduck.cliuser`. NAME follows the rule of every name (see
 [Settings](#settings)) and must differ from the reviewer's name, ignoring case; both refusals exit 1 before
 anything is written. Every command that reads names checks NAME, also one that writes nothing, such as `show`;
@@ -943,8 +1031,9 @@ anything is written. Every command that reads names checks NAME, also one that w
 The commands of products, projects and issues read both names, `coduck.cliuser` and the reviewer's, from git's
 configuration in the state repository: the machine's, the user's and the state repository's own, never the repo
 they run in; before the state repository exists, from the machine's and the user's alone. A change writes under
-NAME and compares it with the reviewer's name there. A command that writes nothing, a `list`, `inbox` or `show`, and
-`problems`, leaves `-n` unread.
+NAME and compares it with the reviewer's name there. A command that writes nothing, a `list`, `inbox` or `show`,
+`comments` without `-u`, and `problems`, leaves `-n` unread; `comments -u` and `wait` read it as the caller's name,
+and refuse the reviewer's.
 
 Give each session its own name, the one under which the reviewer and other sessions find it, and use it on every
 command of a review:
@@ -1105,8 +1194,8 @@ under; each exits 1. Each write is one commit named `note`. See [Notes](#notes) 
 ### Products, projects, issues and problems
 
 `coduck products`, `coduck projects` and `coduck issues`, each with a verb, keep the products, projects and issues
-of the state repository, and `coduck problems` lists what does not fit there; see [The commands of the state
-repository](#the-commands-of-the-state-repository).
+of the state repository and the comments on issues and projects, and `coduck problems` lists what does not fit
+there; see [The commands of the state repository](#the-commands-of-the-state-repository).
 
 ### Server, backup, skill and version
 
@@ -1342,7 +1431,9 @@ own, the state repository, which any program can read and write by the format be
 `coduck products`, `coduck projects` and `coduck issues` keep them, `coduck problems` lists what does not fit, and
 the server answers for them in [the HTTP API](#the-http-api). The page shows them and changes them, one change at a
 time: see [Issues](#issues), [the inbox](#the-inbox), [Projects](#projects), [Products](#products) and
-[Problems](#problems).
+[Problems](#problems). Issues and projects take comments, kept in refs of the state repository beside `main`: see
+[How comments are kept](#how-comments-are-kept) and [Comments on issues and
+projects](#comments-on-issues-and-projects).
 
 - A **product** is a piece of software that projects and issues are about, such as CoDuck. It has a title and a
   text, and it may have an origin, the URL of the repository that holds its code, and labels it offers.
@@ -1355,20 +1446,23 @@ time: see [Issues](#issues), [the inbox](#the-inbox), [Projects](#projects), [Pr
 
 - It is the bare git repository `state.git` in the state folder: `~/.local/state/coduck/state.git`, or
   `$XDG_STATE_HOME/coduck/state.git` when that is set. Its branch `main` holds every product, project and issue, one
-  file each.
+  file each, and the comments on an issue or a project are a ref of their own beside it (see [How comments are
+  kept](#how-comments-are-kept)).
 - The first change that writes something makes it, readable by its user alone, with a first commit,
   `make the state repository`, written as `coduck` on neither side, that holds its `README.md` and the file
   `format`. Before that every read finds nothing and makes nothing.
-- CoDuck reads it only from the commit `main` points at, never from a worktree. Every change is one new commit on
-  `main`, made on the condition of the branch's old value and made again from the new `main` when another writer
-  moved it first, so that no change is lost when the server and several commands write at once.
+- CoDuck reads products, projects and issues only from the commit `main` points at, never from a worktree. Every
+  change of one is one new commit on `main`, made on the condition of the branch's old value and made again from the
+  new `main` when another writer moved it first, so that no change is lost when the server and several commands
+  write at once. A comment is a commit on its own ref instead, made in the same way.
 - To browse it, clone it, and pull in the clone for what came later:
 
   ```sh
   git clone ~/.local/state/coduck/state.git ~/coduck-state
   ```
 
-  To change a file by hand, change it in the clone, commit and push. The state repository refuses a push that does
+  A clone takes `main` alone, not the comments refs. To change a file by hand, change it in the clone, commit and
+  push. The state repository refuses a push that does
   not fast forward and one that deletes `main`: pull and push again. Change a field and leave the others as they
   are, and never rename, move or delete a file.
 - A commit that CoDuck makes changes only the files its action names, and in each file only the field, the title
@@ -1379,7 +1473,8 @@ time: see [Issues](#issues), [the inbox](#the-inbox), [Projects](#projects), [Pr
   for the server, and `Coduck`, the version. Its author and committer are the name of whoever acted, with an empty
   email: for a command the name `-n` gives or else `coduck.cliuser`, for the server `coduck.webuser` or else
   `user.name`, each read in the state repository (see [Names](#names)).
-- It has no remote. The backup script bundles its `main` (see [Backup and archive](#backup-and-archive)).
+- It has no remote. The backup script bundles its `main` and its comments refs (see [Backup and
+  archive](#backup-and-archive)).
 - A state repository that CoDuck cannot read as a whole is refused by every command and by the server, which say
   why: something at its path that is no git repository, a repository with a worktree, one without `main`, one
   without the file `format` or whose `format` holds no number, and one in another format than 1, as a newer CoDuck
@@ -1541,6 +1636,39 @@ These are problems of the repository, which have no line, and CoDuck leaves them
 No problem at all, only what shows on the thing: a review that is not here, a label its product does not offer, a
 loop, two files with one id, a product without a header, and a closed holder with open parts.
 
+### How comments are kept
+
+The comments on an issue are the ref `refs/coduck/comments/issues/NAME` of the state repository, and those on a
+project `refs/coduck/comments/projects/NAME`, NAME being the name of the thing's file without `.md`. Nothing of them
+is on `main`: a comment changes no file, moves no `version`, and is no change of the thing, neither in its history
+nor in when it was last active.
+
+- The tree of each commit of the ref holds `comments.json`, `{"format": 1, "kind": "issue", "name": NAME}`, with
+  `project` for a project, and one log per thread, `threads/ID.jsonl`, ID being eight hex digits, one event per line:
+  `open`, `message` with its `body`, `resolve` and `reopen`. Every event has `author`, `role`, `reviewer` or `agent`,
+  and `at`, and one that a command posted for the reviewer has `through`. The opening of a thread on lines also
+  holds its `anchor`, `{"path", "side": "new", "startLine", "endLine", "commit"}`, the lines it was written on,
+  `lines`, and, when it was opened on words the reader selected, `quote`. The package ships the JSON Schemas of both
+  files under `coduck/stored/comments/1/`.
+- Every write is one commit on the ref, the first with no parent, set on the condition of the ref's old value and
+  made again when another writer moved it first, so a thread's log only grows and no comment is lost. Its message
+  names the action, as `comment on issue 448-keep-the-anchor`, `reply to thread 5be07d21 of issue
+  448-keep-the-anchor`, `resolve thread ...` or `reopen thread ...`, with the trailers `Role`, `Through` for a
+  message posted for the reviewer, and `Coduck`. Its author is the name of whoever wrote, with an empty email, the
+  names being read as for a change on `main`.
+- A comment needs the thing's file on `main`, whether CoDuck can read that file or not. A thread is on the whole
+  thing or on lines of its file, counted from 1 over the whole file, the header included, as `coduck problems`
+  counts them. A thread on lines follows them through `main` as a review's thread follows its branch, by git's plain
+  line diff: it has a position while they are unchanged, and is outdated once one of them changes, with a place
+  where the diff put them, or none.
+- The comments of a thing whose file is gone from `main` show nowhere; the ref stays, and they show again when the
+  file comes back.
+- A comments ref that this version cannot read is refused as a whole and repaired by nothing: one whose newest commit
+  holds anything but `comments.json` and logs of threads, a file there that is no plain file, a `comments.json` that
+  is not exactly the record of its thing in format 1, or a line of a log that is no event of format 1. Every read of
+  its comments, every write to it and every command on it then refuse, with `the comments ref REF holds what this
+  version cannot read:` and the reason, and the counts of comments leave it out.
+
 ### The commands of the state repository
 
 They run in any folder, need no repo and take no `-r`. FILE is Markdown, or `-` for standard input. Their names are
@@ -1651,6 +1779,52 @@ their words; it is one of these:
 API](#the-http-api)); the JSON of a list holds the rows its filters keep. A board that nests deeper than the
 command prints as JSON, some hundreds of levels, is refused with the route to try instead. The server refuses in
 turn a board that nests deeper than it writes as JSON, some thousands of levels.
+
+**Comments.** These six verbs work under `coduck issues` with ISSUE, as below, and the same under `coduck projects`
+with PROJECT. THREAD is a thread's id, eight hex digits, and FILE the message, in Markdown. See [How comments are
+kept](#how-comments-are-kept) for what they write.
+
+- `coduck issues comments [-u] [-j] ISSUE` prints `issue NAME: TITLE`, then each thread in the order of the ids,
+  with no blank line between them, and last `version: <id>`, the newest commit of the comments ref, or
+  `version: none` before the first comment. A thread's first line says where it is and its state, as
+  `thread 5be07d21 on the issue, open`, `thread 0c9a4e17 on lines 7 to 8, open, now lines 9 to 10`, or for a thread
+  whose lines changed `..., outdated` and `..., outdated, placed at line 9`; its events follow as `show` prints a
+  review's. `-u` keeps the open threads whose last word is another name's, a message the caller posted for the
+  reviewer being the caller's own word. `-j` prints the JSON the server answers, with `-u` holding those threads
+  alone.
+- `coduck issues comment [-w] [-l N[-M]] ISSUE FILE` starts a thread and prints `thread 5be07d21 on issue NAME`: on
+  the whole issue, or with `-l` on line N or lines N to M of its file as `main` holds it then, the line ending in
+  `, line N` or `, lines N to M`. Lines that the file does not have are refused, as `issues/NAME.md has 8 lines;
+  lines 9 to 12 are not in it`, and so are lines that `main` changes before the command writes, as outdated at
+  once; `-l` in another form is a usage error.
+- `coduck issues reply [-w] ISSUE THREAD FILE` adds a message to a thread and prints
+  `reply in thread 5be07d21 of issue NAME`.
+- `coduck issues resolve ISSUE THREAD` and `coduck issues reopen ISSUE THREAD` print
+  `thread 5be07d21 of issue NAME: resolved`, or `: open`. Resolving a resolved thread, or reopening an open one,
+  writes its event again.
+- `coduck issues wait [-s VERSION] [-t SECONDS] ISSUE` returns as soon as a name other than the caller's has written
+  to the comments on the issue after VERSION, a version that `comments` printed: a thread, a reply, a resolve or a
+  reopen. It prints each new commit's subject with its events and then `version: <id>`, and exits 0. A change of the
+  issue's file is no news. Without `-s` it counts from the caller's own last write there, or else from the first
+  comment, and waits for one when there is none yet. Without `-t` it has no time limit; with `-t`, after SECONDS it
+  prints `no news on issue NAME since <id>`, without `since` when it counted from the first comment, and exits 1. It
+  never reads standard input.
+
+`-w` on `comment` and `reply` posts for the reviewer, as on a review (see [Posting for the
+reviewer](#posting-for-the-reviewer)): under the reviewer's name, `coduck.webuser` or else `user.name` as git gives
+it for the state repository, on the reviewer's side, through the caller's name, and it is refused where git gives
+neither. For `wait` and `comments -u` such a message is the posting session's own. A refusal says why on standard
+error and exits 1, nothing written: a name from `-n` that is the reviewer's, on every write, on `comments -u` and
+on `wait`; a message of white space alone, as `a message holds more than space`; a THREAD the thing does not have,
+as `issue NAME has no thread 5be07d21`; and a comments ref this version cannot read. A usage error exits 2.
+
+An agent reads what waits on it in the comments on issue 448, answers a thread and waits for the next word:
+
+```sh
+coduck -n docs-session issues comments -u 448
+coduck -n docs-session issues reply 448 5be07d21 answer.md
+coduck -n docs-session issues wait -s <version> 448
+```
 
 An agent reports a defect, and triage takes it into a project before issue 12:
 
@@ -1947,9 +2121,10 @@ git config coduck.webuser Ada
 
 A name is one line that git stores as given: not empty, no `<` or `>`, and no white space, control character or
 one of `,:;"'\` at either end; a name that `-n` gives too. The two names must differ, ignoring case: the server and
-every command but `skill`, `check`, `version`, `key`, `list`, `migrate`, `problems` and the verbs `list`, `inbox`
-and `show` of products, projects and issues, which read no names (`migrate` reads them for a review in format 1
-alone), refuse to run when they are equal, since one thread could then show the same name on both sides. For the
+every command but `skill`, `check`, `version`, `key`, `list`, `migrate`, `problems`, the verbs `list`, `inbox`
+and `show` of products, projects and issues, and `comments` without `-u`, which read no names (`migrate` reads
+them for a review in format 1 alone), refuse to run when they are equal, since one thread could then show the same
+name on both sides. For the
 same reason a command refuses a name from `-n` that is the reviewer's. The commands and the server read the names
 for the state repository in its own configuration (see [Names](#names)).
 
@@ -2032,7 +2207,9 @@ no server of the older version writes into a review of the new format.
   whoever acted as its author, and records the branch head and merge base it covered. Refs outside `refs/heads` are not pushed or fetched unless
   asked for, so reviews stay out of ordinary pushes.
 - **In the state repository**, `state.git` in the state folder: products, projects and issues, one Markdown file
-  each on `main`; see [Products, projects and issues](#products-projects-and-issues).
+  each on `main`, and beside `main` the comments on each issue and each project that has them, in a ref of its own,
+  `refs/coduck/comments/issues/NAME` or `refs/coduck/comments/projects/NAME`; see [Products, projects and
+  issues](#products-projects-and-issues) and [How comments are kept](#how-comments-are-kept).
 - **On the server's disk**, under `~/.local/state/coduck/`, or `$XDG_STATE_HOME/coduck/` when that is set: the
   list of registered repos (`repos`), the reviewer's drafts (`drafts/`), the reviewer's pinned projects
   (`pins.json`), the key that running code needs (`key`), and the folders of runs (`runs/`), each server's in a
@@ -2052,12 +2229,13 @@ no server of the older version writes into a review of the new format.
   restart forgets them.
 
 The server keeps no database, log or queue. The page and `coduck wait` read the review refs, and the server reads
-the products, projects and issues from `main` of the state repository, so a restart or an upgrade loses nothing but
-the runs: those that were going and what it kept of those that ended.
+the products, projects and issues from `main` of the state repository and their comments from its comments refs,
+so a restart or an upgrade loses nothing but the runs: those that were going and what it kept of those that ended.
 
 ## The server
 
-One server shows every registered repo, and the products, projects and issues of the state repository.
+One server shows every registered repo, and the products, projects and issues of the state repository with their
+comments.
 `coduck open` registers its repo; `coduck register` does so without opening a review. The server listens on 127.0.0.1 only, refuses a request whose `Host` header does not name
 localhost or 127.0.0.1 with its own port, and refuses a write without the header `X-Coduck: 1`, so that a page
 of another site in the same browser cannot reach it. For that reason a port forward from another machine must use
@@ -2200,11 +2378,46 @@ names no web user, 409.
   or `{"move": ITEM}`; `"before": ITEM` places what `add` or `move` gives before an item of `issues` or `children`,
   and `move` is for those two alone. It answers `{"version", "items"}`, the whole list.
 
+The routes of comments read and write the comments refs (see [How comments are kept](#how-comments-are-kept)), with
+names in full, as the routes of things take them. Every write is one commit on the thing's comments ref, as
+`coduck.webuser`, or else `user.name`, on the reviewer's side, and none moves `main`:
+
+- `GET /api/issues/NAME/comments` and `GET /api/projects/NAME/comments` answer `{"version", "main", "path",
+  "textLine", "digest", "threads"}`: the newest commit of the ref, null before the first comment; the commit of
+  `main` read; the path of the thing's file; the line of that file, counted from 1, where the text below the title
+  starts, null when there is none; the digest that the watch answers as `comments`, at the time of the read, null
+  while there is no comments ref at all, so that a page can tell an answer older than what the watch told; and each
+  thread, in the order of the ids, as `{"id", "anchor", "position", "place",
+  "outdated", "state", "waiting", "events"}`, with `quote` on a thread opened with one. On a thread on the whole
+  thing `anchor`, `position` and `place` are null; `state` is `open` or `resolved`, and `waiting` is true on an open
+  thread whose last word is the agent side's. Each event has `type`, `author`, `role` and `at`, and `through`,
+  `body`, `anchor`, `lines` and `quote` where they apply. A thing whose file is not on `main` answers 404, as
+  "there is no issue NAME".
+- `POST` to the same path writes one action and answers `{"version"}`, the new commit of the ref, and for a new
+  thread also `thread`, its id: `{"kind": "thread", "body"}` on the whole thing, with
+  `"anchor": {"startLine", "endLine", "commit"}` on lines of its file and with an anchor perhaps `"quote"`, the words
+  selected, one line of 1 to 300 characters; `{"kind": "reply", "thread", "body"}`; `{"kind": "resolve", "thread"}`;
+  and `{"kind": "reopen", "thread"}`. The anchor's `commit` is the full id of a commit of `main`, the `main` of the
+  view the page shows, and its lines are read there. When `main` changed one of them since, the thread is refused
+  with 400 as "a thread on lines 7 to 8 of issues/NAME.md at C would be outdated at once; its commit must be on main
+  of the state repository, and its lines unchanged from there to main"; lines that only moved are taken, and the
+  thread sits where they are now. Any other shape, a message of white space alone, a commit that is not on `main`
+  and lines the file does not have answer 400; no such thing and no such thread 404; a comments ref that was
+  replaced while the write was made, a write that clashed with others fifty times, and a state repository whose
+  configuration names no web user, 409.
+- `GET /api/comments` answers `{"digest", "issues", "projects"}`: the digest that the watch answers as `comments`,
+  and for each issue and project whose file is on `main` and that has a thread, `{"open", "resolved", "waiting"}`,
+  how many threads are open and resolved, and how many open ones wait on the reviewer.
+
+A comments ref this version cannot read answers 409 on the first two, in the words of [How comments are
+kept](#how-comments-are-kept), the refusal of a GET with `digest` beside `error`, and `GET /api/comments` leaves it
+out.
+
 The page reads these besides, and keeps the pins with the last three:
 
 - `GET /api/state/watch` answers `{"version", "comments", "pins"}`: the commit `main` points at, sixteen hex digits
-  that change with the refs under `refs/coduck/comments/` of the state repository, which this version writes none
-  of, and sixteen that change with the bytes of the pins file, each null while there is none; for a pins file that
+  that change with every write to a comments ref of the state repository, and sixteen that change with the bytes of
+  the pins file, each null while there is none; for a pins file that
   cannot be read at all, as a folder in its place, they are `0000000000000000`. Every page asks it every three
   seconds while it is in view, to know when to read again.
 - `GET /api/feed` answers `{"version", "inbox", "problems", "newest", "pins", "pinsProblem"}`: how many issues the
@@ -2285,9 +2498,10 @@ forward.
 
 Neither runs by itself: a scheduled script calls them. [deploy/install.md](deploy/install.md) describes
 `deploy/backup.sh`, a script that does both for every registered repo and that a timer can run, the archive, and
-how to restore. The script also writes a git bundle of `main` of the state repository, `state/state.bundle` in the
-folder of the bundles, when there is one, since the state repository has no remote of its own. It takes nothing of
-the state folder besides: neither the reviewer's drafts nor the pins file.
+how to restore. The script also writes a git bundle of `main` of the state repository and of its comments refs,
+`state/state.bundle` in the folder of the bundles, when there is one, since the state repository has no remote of
+its own, and says how many comments refs it holds, as `wrote main of the state repository and its 2 refs of
+comments to PATH`. It takes nothing of the state folder besides: neither the reviewer's drafts nor the pins file.
 
 Never configure a fetch that writes into `refs/coduck/` in a clone that opens reviews: with pruning on, such a
 fetch deletes every review the remote lacks.

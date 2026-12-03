@@ -47,8 +47,8 @@ COMMANDS = ["open", "base", "describe", "project", "show", "reply", "resolve", "
 # The verbs of the commands that keep products, projects and issues in the state repository.
 VERBS = {
     "products": ["list", "show", "new", "set", "add", "remove", "text"],
-    "projects": ["list", "show", "new", "set", "add", "remove", "move", "text"],
-    "issues": ["list", "inbox", "show", "new", "set", "add", "remove", "move", "text"],
+    "projects": ["list", "show", "new", "set", "add", "remove", "move", "text", "comments", "comment", "reply", "resolve", "reopen", "wait"],
+    "issues": ["list", "inbox", "show", "new", "set", "add", "remove", "move", "text", "comments", "comment", "reply", "resolve", "reopen", "wait"],
 }
 SKIPPED_DIRS = {"__pycache__", ".pytest_cache"}
 OLD_NAME = "red" + "line"

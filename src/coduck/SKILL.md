@@ -1,6 +1,6 @@
 ---
 name: coduck
-description: Work with local code reviews in CoDuck, which keeps each review of a branch in a git ref of its repo and shows it to the reviewer in a web page served on localhost. Use when you are asked for a review of a branch in CoDuck, or your instructions say an effort's work is reviewed there; covers the name you write under, opening the review and writing its description, the loop of reading what waits on you, answering and waiting, posting a message for the reviewer when they tell you to, taking in the reviewer's edits with coduck pull and committing them, changing the base and the project, writing and checking epic and task files, the states of a review, when a message carries the mark needs input, what an approval means and the ready signal you give after it, notes, how a review ends with Done, and what you never do. Also covers issues: reporting what you find to the inbox, reading the inbox and an issue, saying the state of your issue, and scoping a project with issues.
+description: Work with local code reviews in CoDuck, which keeps each review of a branch in a git ref of its repo and shows it to the reviewer in a web page served on localhost. Use when you are asked for a review of a branch in CoDuck, or your instructions say an effort's work is reviewed there; covers the name you write under, opening the review and writing its description, the loop of reading what waits on you, answering and waiting, posting a message for the reviewer when they tell you to, taking in the reviewer's edits with coduck pull and committing them, changing the base and the project, writing and checking epic and task files, the states of a review, when a message carries the mark needs input, what an approval means and the ready signal you give after it, notes, how a review ends with Done, and what you never do. Also covers issues: reporting what you find to the inbox, reading the inbox and an issue, saying the state of your issue, scoping a project with issues, and the comments on an issue: reading what waits on you, replying, commenting and waiting.
 ---
 
 # Work with a CoDuck review
@@ -355,6 +355,30 @@ what the thing holds after it.
 `coduck problems` lists what does not fit in the state repository, such as a name that leads nowhere; it changes
 nothing. A command that refuses a file that cannot be read names the problem: tell the user, and do not mend the
 file yourself.
+
+## Comments on issues
+
+An issue has threads of comments, as a review has, which the reviewer reads and answers on the issue's page; they
+are kept beside its file in the state repository, never in it. `projects` in place of `issues` works the same way
+on the comments on a project. Pass `-n NAME` on each of these commands, the reading ones too.
+
+1. `coduck -n NAME issues comments -u 447` prints what waits on you: the open threads whose last word is another
+   name's. Its last line is `version: <id>`, or `version: none` before the first comment; keep it. Without `-u` it
+   prints every thread.
+2. Answer each thread that waits on you with `coduck -n NAME issues reply 447 THREAD FILE`, also when the answer is
+   only what you changed. Start a thread with `coduck -n NAME issues comment 447 FILE` only for what no thread is
+   about, such as a question to the reviewer on the issue; `-l N` or `-l N-M` puts it on those lines of the issue's
+   file, counted over the whole file with its header. A new defect is a new issue, and what the issue holds for
+   good, as what was decided, goes into its text with `issues text`.
+3. Wait with that version, run so that you are told when it ends, as on a review:
+   `coduck -n NAME issues wait -s <id> 447`. It wakes on a comment, a reply, a resolve or a reopen under another
+   name, and never on a change of the issue's file: a new state or text is no news. Without `-s` it counts from
+   your own last write there, and before the first comment it waits for one. Then go back to step 1.
+
+`-w` on `comment` and `reply` posts for the reviewer, as on a review: only when the reviewer told you to, and only
+what they confirmed. Leave resolving to the reviewer unless you are asked (`coduck -n NAME issues resolve 447
+THREAD`, and `reopen`). The page's address of a thread is `/issues/NAME/thread/ID`, NAME being the issue's full
+name.
 
 ## What you never do
 

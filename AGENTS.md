@@ -22,7 +22,8 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
 ## What must stay true
 
 - A review lives only in git, under its own numbered ref, and changes only by a new commit on that ref. In git,
-  the server writes nothing but review refs and commits on `main` of the state repository: it never merges,
+  the server writes nothing but review refs, commits on `main` of the state repository and commits on its comments
+  refs: it never merges,
   pushes, fetches or moves a branch of a repo it reviews. `coduck pull` writes the worktree it runs in and its
   index, and marks the edits taken in the review; it commits nothing.
 - Products, projects and issues live only in the state repository, the bare git repository `state.git` in the state
@@ -39,9 +40,21 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
 - A file of the state repository that CoDuck cannot read is a problem of that file alone: CoDuck lists it, shows it
   as it is, offers no change of its header and goes on with the rest. What CoDuck writes is valid; it repairs
   nothing it did not set out to change and removes no name that leads nowhere.
+- The comments on an issue or a project live only in the state repository, in a ref of the thing's own,
+  `refs/coduck/comments/issues/NAME` or `refs/coduck/comments/projects/NAME`, and nothing of them is written on
+  `main`: a comment moves no version of `main` and no activity of its thing. The tree of a comments ref holds
+  `comments.json` and `threads/ID.jsonl` and nothing else, and a thread's log only grows. Every write is one commit
+  on the ref, made by compare and swap through `review.swapped`, the loop that `review.update` runs too: on a clash
+  the write reads the ref again and makes its commit again, and refuses a ref that another hand replaced meanwhile,
+  one that is gone or no longer holds the commit an earlier try read. A comment needs the thing's file in `main`,
+  whether it can be read or not; the ref of a thing whose file is gone stays and shows nowhere. A thread on lines
+  counts them over the whole file, its header included, and follows them through `main` as a review's thread
+  follows its branch. A comments ref this version cannot read, by what its newest commit holds, is refused as a
+  whole, by every read, every write and `wait` at each poll, and left out of the summary; nothing repairs it.
 - Git is the only record and the only signal. The server keeps no database, log, queue or change feed; the page
-  and `coduck wait` read the review refs, and the page reads `main` of the state repository and the bytes of the
-  pins file to know when a page of products, projects and issues must read again. The only state the server keeps
+  and `coduck wait` read the review refs, the `wait` of issues and projects reads the comments refs, and the page
+  reads `main` of the state repository, its comments refs and the bytes of the pins file to know when a page of
+  products, projects and issues must read again. The only state the server keeps
   outside git is the reviewer's drafts, the reviewer's pins, the list of registered repos, the key that guards runs,
   and the folders of runs while they go, under `~/.local/state/coduck/` (`XDG_STATE_HOME` moves it). A run lives in
   the server's memory: nothing of it is written to git, its folder is removed when it ends, and what the server
@@ -116,8 +129,9 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   edit's record and, from format 3, of a note, for each format. CoDuck itself validates nothing with them; the
   tests do. This folder holds the formats of a review and nothing else.
 - `src/coduck/stored/<what>/<format>/`: the JSON Schemas of what CoDuck stores besides reviews, as
-  `stored/pins/1/pins.schema.json` for the pins file. The package ships them as it ships the review formats, and
-  again only the tests validate with them.
+  `stored/pins/1/pins.schema.json` for the pins file, and `stored/comments/1/`, with `comments.schema.json` and
+  `event.schema.json`, for the `comments.json` of a comments ref and one event of a thread's log there. The package
+  ships them as it ships the review formats, and again only the tests validate with them.
 - `src/coduck/tasks.py`: the header of a Markdown file, read and written, the fields of epic and task files, and
   `coduck check`.
 - `src/coduck/state.py`: the state repository: where it is, making it, its format, reading the commit on `main`,
@@ -126,6 +140,9 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   kind, references, the board, what blocks an issue, the problems, the views the command and the server show, and
   every change; also what only the page asks for: the search, the feed, the watch, the loops, and the memo of the
   catalog (`current()`).
+- `src/coduck/comments.py`: the comments on issues and projects: their refs in the state repository, reading one and
+  the refusal of one this version cannot read, the view the command and the server show, the actions and the one
+  commit each writes, the summary that the page's rows count from, and what the `wait` of issues and projects reads.
 - `src/coduck/pins.py`: the reviewer's pins, the file `pins.json` in the state folder, read, written under its
   lock, pinned and unpinned.
 - `src/coduck/cli.py`: the command, also run as `python -m coduck`.
@@ -154,14 +171,16 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
     the reviews of the feed, the count of what is new on the feed button, and the keys of the list), `review.js`
     (reading and writing a review, the review bar and header, the Overview and notes, the dialogs, the redraw that
     keeps the reader's place), `files.js` (Files changed: cards, tree, diff, folds, rendered and split views,
-    diagrams), `threads.js` (threads, composers, drafts, Post all), `edits.js` (edits and the editor of a whole
+    diagrams), `threads.js` (threads, composers, drafts, Post all, and the pieces that `comments.js` draws with too:
+    the shell of a message and its time, the line of a resolve or a reopen, the lines an outdated thread was written
+    on and the numbers of a thread's messages), `edits.js` (edits and the editor of a whole
     text), `tasktab.js` (the Tasks tab), `runs.js` and `picker.js` (running blocks: the runs; what a block runs on
     and its dialogs), `actions.js` (what each control does), `app.js` (the events, moving through the review, the
     poll, the start, and which view an address starts).
   - The top bar and the pages of products, projects and issues: `things.js` (the requests to the routes of the
-    state repository, their answers kept until `main` or the pins move, the writes, the watch that polls
-    `/api/state/watch`, and the addresses of things), `router.js` (the table of addresses, and a name given by its
-    id or its words turned into the full name, or the notice that none or several fit), `shell.js` (the top bar,
+    state repository, their answers kept until `main`, the comments or the pins move, the writes, the watch that
+    polls `/api/state/watch`, and the addresses of things), `router.js` (the table of addresses, and a name given by
+    its id or its words turned into the full name, or the notice that none or several fit), `shell.js` (the top bar,
     the feed, the settings menu, the search, the keyboard shortcuts dialog with `?`, the keys of the page shown, and
     Escape, which closes the shell's own popovers first), `ui.js` (every piece the views share, as pills, chips,
     heads, rows, the problem box and the labels editor, and every shared behaviour: menus, finders and pickers,
@@ -169,8 +188,12 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
     redraw, and the `data-do` dispatcher), `listbar.js` (the list pattern: the search field, the bar with its
     states, toggles, filter menus and sort, groups that fold, the filters read from and written to the address,
     the counts, the cursor of `j` and `k`), `board.js` (a project's board in its two layouts, its filters, Accept
-    and Add issue), and one module per view: `issues.js`, `issue.js`, `inbox.js`, `projects.js` (with the pins),
-    `project.js`, `products.js` (the list and one product) and `problems.js`.
+    and Add issue), `comments.js` (the comments on an issue or a project wherever a view shows that thing, on the
+    page of an issue, on the tab Brief of a project and in the preview of the inbox: the section of the comments,
+    the threads and composers under the blocks of the text, the fold of a long text, the thread an address names,
+    the words not sent, and the marks of open and waiting threads on rows and cards), and one module per view:
+    `issues.js`, `issue.js`, `inbox.js`, `projects.js` (with the pins), `project.js`, `products.js` (the list and one
+    product) and `problems.js`.
   - A view offers `mount(root, params)`, `refresh(change)` and `keys`, the literal table of its keys for the
     shortcuts dialog, and may offer `key(event)`, which gets the keys no field, menu or dialog took. `app.js`
     mounts the one view of the address and calls its `refresh` after every change the watch hears of, by anyone,
@@ -200,8 +223,9 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   - The stylesheets, joined in the order `index.html` links them, are one cascade: `style.css`, `files.css`,
     `threads.css`, `dialogs.css`, `list.css`, `tasks.css`, `runs.css`, then those of the top bar and the other
     pages, which come last: `shell.css`, `ui.css`, `lists.css`, `board.css`, `issue.css`, `inbox.css`,
-    `projects.css`, `products.css`, `problems.css`. `style.css` makes `body` the column that holds the top bar
-    above `#app`. A new stylesheet must be linked, and where it stands in that order decides which rule wins.
+    `projects.css`, `products.css`, `problems.css`, `comments.css`. `style.css` makes `body` the column that holds
+    the top bar above `#app`. A new stylesheet must be linked, and where it stands in that order decides which rule
+    wins.
 - `src/coduck/SKILL.md`: the skill for agents, shipped in the package.
 - `deploy/`: the user service, the install and upgrade steps, and the backup script.
 - `tests/oracle/`: the tests that state the behavior CoDuck must have, one file per group of rules. `tests/`:
@@ -244,8 +268,9 @@ thing run when the machine has it and are skipped with a reason otherwise: DuckD
 `~/.duckdb/cli/` in the real home, and for a run specification what `uv` holds in its cache. No test fetches or
 builds anything, and after every test nothing of a run may be left: no process, no scope, no folder.
 
-After every test, every review ref the test left in a repo must be valid in the schemas of its format. A test that
-writes an invalid review on purpose opts out by name, in `INVALID_ON_PURPOSE` in `tests/conftest.py`.
+After every test, every review ref the test left in a repo must be valid in the schemas of its format, and every
+comments ref in the schemas of comments, under `src/coduck/stored/comments/`. A test that writes an invalid review
+or comments ref on purpose opts out by name, in `INVALID_ON_PURPOSE` in `tests/conftest.py`.
 
 The tests run in a home and a state folder of their own. When you try CoDuck by hand, do the same: set
 `XDG_STATE_HOME` to a scratch folder, work in a scratch repo, and run the checkout's own command there by its full
@@ -278,12 +303,14 @@ Tests enforce these, except where a line says otherwise.
   format, so that a repo's own configuration cannot change what a review reads or writes. Do not call git from
   another module.
 - A command writes under the name its `-n` gives, or else under `coduck.cliuser`, and the server as
-  `coduck.webuser`; with `-w`, `reply` and `comment` write as `coduck.webuser` through the command's name. News
-  for a waiting caller is every commit on the review ref by another name, a commit's name being its `Through`
-  trailer when it has one beside `Role: reviewer` and its author otherwise, plus a Done by anyone, and never a
-  migration or a note. The state of a review and what is new for the reviewer come from the side each write recorded
-  and from the word that names each commit's action in its message, so the names of the actions are part of the
-  behavior: `NO_WRITE`, `NO_NEWS` and `NO_ACTIVITY` in `review.py` list those words, and a new action
+  `coduck.webuser`; with `-w`, `reply` and `comment` write as `coduck.webuser` through the command's name, those of
+  issues and projects as the web user of the state repository. News for a waiting caller is every commit on the
+  review ref by another name, a commit's name being its `Through` trailer when it has one beside `Role: reviewer`
+  and its author otherwise, plus a Done by anyone, and never a migration or a note; for the `wait` of issues and
+  projects it is every commit on the comments ref by another name, read the same way, and never a change of the
+  thing's file on `main`. The state of a review and what is new for the reviewer come from the side each write
+  recorded and from the word that names each commit's action in its message, so the names of the actions are part
+  of the behavior: `NO_WRITE`, `NO_NEWS` and `NO_ACTIVITY` in `review.py` list those words, and a new action
   goes into them on purpose. A run specification (`spec`) is in the last three: it changes no state, is news for no
   one and does not move the review's last activity. A message the reviewer posted through a session answers the author's messages and is no look at the
   review: what else is new for the reviewer counts from their last write of their own.
@@ -318,7 +345,8 @@ Tests enforce these, except where a line says otherwise.
 - Build a state tree with `git.tree_with`, never `write_tree`, which writes every file with one mode and would turn
   a link or a submodule that a hand commit added into a plain file.
 - The first word of the subject of every commit CoDuck writes on `main` of the state repository names its action,
-  one of `state.ACTIONS`; a commit made by hand may say anything.
+  one of `state.ACTIONS`; a commit made by hand may say anything. The first word of a commit on a comments ref is
+  `comment`, `reply`, `resolve` or `reopen`, and no such commit is ever made on `main`.
 - The page writes no header of a state file: the server does, through `tasks.with_field`.
 - The commands of the state repository read the screen names in the state repository, never in the repo they run
   in, and those that write nothing leave `-n` unread.
@@ -335,6 +363,28 @@ Tests enforce these, except where a line says otherwise.
   goes to its `data-href`, as a row of the review list does. A row of the other pages has a hook of its own, as
   `issue-row` or `board-row`, and its controls use `data-do`, so that `ACT` and the document handlers of the
   review page stay as they are.
+- A composer of comments belongs to one thing, and in it to one place: a new comment, a reply to a thread, or the
+  lines of a passage. Its identity holds the thing: its element, field and buttons carry `data-thing` (`KIND NAME`)
+  and `data-key`, its field's `data-keep` is `cmp KIND NAME KEY`, and its field is looked up by that identity, so
+  that the press-once rule, `keepPlace` and a post on one issue never take the composer of another for its own,
+  also where the inbox's preview moves from one issue to the next.
+- What is typed in a composer and not sent is kept for the tab in session storage, one entry per composer,
+  `coduck.comment KIND NAME|KEY`, until it is posted or cancelled; a redraw, a reload, a link and the inbox moving
+  on all read it back from there. A refused why of the inbox's Cancel goes there too, as the text of a new comment.
+- The text and the comments a page shows are of one commit of `main`: `passage-comment` is offered only while the
+  comments' `main` is the version the text was read at, and when the two differ both are read again. A passage is
+  posted on the lines, the `main` and the `textLine` of the comments it was opened with.
+- A comment on a passage is judged on the innermost block that holds the selected words, by that block's own
+  words: its rendered text outside the blocks nested in it, and its own lines, from its first line to its last line
+  of own words before the first nested block. While the own words hold as many line breaks as the own lines hold
+  line endings, the comment is on the lines of the selected words, a word's line being the block's first line plus
+  the breaks before it. Where they hold fewer, as where a code span or a link's title crosses a line ending and
+  CommonMark makes a space of it, the comment is on the block's own lines, never on those of the blocks nested in
+  it. The quote is the selected words either way. `lineAt` in `comments.js` is the code. A change to the rendering
+  of Markdown that swallows or adds a line break moves a block from one case to the other.
+- A thread of comments has the same form as one of a review: the shell of a message and its time, the line of a
+  resolve or a reopen and the lines an outdated thread was written on are those of `threads.js`, which both draw
+  with. Change them there, once, and keep no second copy in `comments.js`.
 - A page test waits for what a request brings before it reads the page: a view draws once its reads have come
   back, and the counts of the top bar once the feed has. Read a row, a count or a notice through `expect`, which
   waits, never at once after `goto` or a click.

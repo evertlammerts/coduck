@@ -654,7 +654,7 @@ function parseBody(body) {
 // The parts of a script are counted over the whole text, which a suggestion splits into pieces rendered apart.
 function renderBody(body, lines, opts) {
   const o = opts || {};
-  const env = { doc: o.doc, comment: true, newTab: o.newTab, textKey: o.textKey, runTotals: countParts(readRunBlocks(body)) };
+  const env = { doc: o.doc, comment: true, newTab: o.newTab, textKey: o.textKey, things: o.things, runTotals: countParts(readRunBlocks(body)) };
   return parseBody(body)
     .map((s) => {
       if (s.kind === "md") return mdPlain.render(s.text, env);

@@ -218,7 +218,13 @@ def read_blobs(git_dir: Path, names: list[str]) -> list[bytes | None]:
 def tree_entries(git_dir: Path, names: list[str]) -> list[dict[str, str] | None]:
     """The entries of each named tree, as <commit>:<path> with the commit's full id, by name with their object ids;
     None for a name that is no tree. The commit id's length is the length of the ids inside the trees."""
-    found: list[dict[str, str] | None] = []
+    return [None if entries is None else {name: sha for name, (_, sha) in entries.items()} for entries in tree_modes(git_dir, names)]
+
+
+def tree_modes(git_dir: Path, names: list[str]) -> list[dict[str, tuple[str, str]] | None]:
+    """The entries of each named tree, as tree_entries names them, by name with their mode, six digits as ls-tree
+    writes it, and their object ids; None for a name that is no tree."""
+    found: list[dict[str, tuple[str, str]] | None] = []
     for name, tree in zip(names, read_objects(git_dir, names), strict=True):
         if tree is None or tree[0] != "tree":
             found.append(None)
@@ -226,7 +232,8 @@ def tree_entries(git_dir: Path, names: list[str]) -> list[dict[str, str] | None]
         size, data, entries, at = len(name.partition(":")[0]) // 2, tree[1], {}, 0
         while at < len(data):
             end = data.index(b"\0", at)
-            entries[data[at:end].partition(b" ")[2].decode(errors="surrogateescape")] = data[end + 1 : end + 1 + size].hex()
+            mode, _, entry = data[at:end].partition(b" ")
+            entries[entry.decode(errors="surrogateescape")] = (mode.decode().rjust(6, "0"), data[end + 1 : end + 1 + size].hex())
             at = end + 1 + size
         found.append(entries)
     return found
@@ -547,9 +554,11 @@ def pathspec(path: str | None) -> list[str]:
     return [] if path is None else ["--", path]
 
 
-def changed_paths(git_dir: Path, old: str, new: str, path: str | None = None) -> list[tuple[str, str]]:
-    """The paths that differ between two commits, as (status letter, path), with no rename detection."""
-    fields = text(run(["diff-tree", "-r", "-z", "--no-renames", MYERS, "--name-status", old, new, *pathspec(path)], git_dir=git_dir)).split("\0")
+def changed_paths(git_dir: Path, old: str | None, new: str, path: str | None = None) -> list[tuple[str, str]]:
+    """The paths that differ between two commits, or that new adds when old is None and new is a first commit, as
+    (status letter, path), with no rename detection."""
+    sides = [old, new] if old is not None else ["--root", "--no-commit-id", new]
+    fields = text(run(["diff-tree", "-r", "-z", "--no-renames", MYERS, "--name-status", *sides, *pathspec(path)], git_dir=git_dir)).split("\0")
     return [(fields[i], fields[i + 1]) for i in range(0, len(fields) - 1, 2)]
 
 

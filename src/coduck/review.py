@@ -216,11 +216,12 @@ def reviewer(git_dir: Path) -> Writer:
     return Writer(webuser(git_dir), REVIEWER)
 
 
-def for_reviewer(names: Names, caller: str) -> Writer:
+def for_reviewer(names: Names, caller: str, repo: str = "the review's repo") -> Writer:
     """A command that posts a message for the reviewer, rule 59: it writes as the web user on the reviewer's side,
-    through caller, the name it runs under. Refused, as the server is, where git names no web user."""
+    through caller, the name it runs under. Refused, as the server is, where git names no web user for the repo the
+    names were read in, which the refusal calls repo."""
     if names.web is None:
-        raise Refused(f"-w posts the message as the reviewer, under the name that {WEBUSER} or else user.name gives, and git sets neither for the review's repo")
+        raise Refused(f"-w posts the message as the reviewer, under the name that {WEBUSER} or else user.name gives, and git sets neither for {repo}")
     return Writer(names.web, REVIEWER, caller)
 
 
@@ -580,20 +581,32 @@ def update(git_dir: Path, number: int, by: Writer, action: str, change: Callable
     """Adds one commit to the review's ref, made by change from the ref's newest commit as read gives it, and makes
     it again from the new newest commit whenever another writer moved the ref first; a change of nothing adds no
     commit."""
-    failure = None
-    for _ in range(ATTEMPTS):
+
+    def make() -> tuple[str | None, str]:
         current = read(git_dir, number)
         changes = change(current)
-        if not changes:
-            return current.commit
-        commit = commit_change(git_dir, current, changes, action, by)
+        return current.commit, commit_change(git_dir, current, changes, action, by) if changes else current.commit
+
+    return swapped(git_dir, ref(number), make)
+
+
+def swapped(git_dir: Path, name: str, make: Callable[[], tuple[str | None, str]]) -> str:
+    """Sets the ref of the full name to the commit that make builds, on the condition that the ref still holds what
+    make built it on, and has make build it again whenever another writer moved the ref first. make answers what the
+    ref held when it read it, None for no ref, and the commit to set, or what the ref held for a change of nothing,
+    which writes nothing. Answers what the ref holds after."""
+    failure = None
+    for _ in range(ATTEMPTS):
+        old, new = make()
+        if new == old:
+            return new
         try:
-            git.update_ref(git_dir, ref(number), commit, current.commit)
-            return commit
+            git.update_ref(git_dir, name, new, old)
+            return new
         except git.GitError as error:
             failure = error
         pause()
-    raise Refused(f"could not update {ref(number)}: {failure}")
+    raise Refused(f"could not update {name}: {failure}")
 
 
 def title_of(description: str) -> str:
@@ -744,7 +757,8 @@ def thread_state(events: list[dict]) -> str:
 
 
 def anchor_of_thread(events: list[dict]) -> dict | None:
-    return events[0]["anchor"] if events and events[0]["type"] == "open" else None
+    """The anchor a thread was opened on, or None for the conversation and for a comment on a whole issue or project."""
+    return events[0].get("anchor") if events and events[0]["type"] == "open" else None
 
 
 def fresh_id(taken: set[str]) -> str:
@@ -897,8 +911,9 @@ class Positions:
         return {"position": position, "place": self.place(anchor, position)}
 
 
-def anchored_lines(git_dir: Path, review_commit: str, anchor: dict) -> list[str]:
-    """A copy of the lines an anchor names, which must be lines of the text it was written on."""
+def anchored_lines(git_dir: Path, review_commit: str, anchor: dict, outside: Callable[[int], str] | None = None) -> list[str]:
+    """A copy of the lines an anchor names, which must be lines of the text it was written on. Lines past its end are
+    refused in the words that outside gives from the number of lines the text has, or else in a review's words."""
     if "path" in anchor:
         known = git.object_type(git_dir, anchor["commit"]) == "commit"
         name, where = f"{anchor['commit']}:{anchor['path']}", f"{anchor['path']} at {anchor['commit']}"
@@ -908,7 +923,7 @@ def anchored_lines(git_dir: Path, review_commit: str, anchor: dict) -> list[str]
     (data,) = git.read_blobs(git_dir, [name]) if known else [None]
     lines = text_lines(data) if data is not None else []
     if anchor["endLine"] > len(lines):
-        raise Malformed(f"the anchor names lines {anchor['startLine']} to {anchor['endLine']}, which {where} does not have")
+        raise Malformed(f"the anchor names lines {anchor['startLine']} to {anchor['endLine']}, which {where} does not have" if outside is None else outside(len(lines)))
     return lines[anchor["startLine"] - 1 : anchor["endLine"]]
 
 
@@ -942,10 +957,11 @@ def text_of(value: object, name: str) -> str:
     return value
 
 
-def body_of(value: object) -> str:
+def body_of(value: object, empty: str = "the message is empty") -> str:
+    """The text of a message, refused in the words of empty when it holds nothing but space."""
     body = text_of(value, "body")
     if not body.strip():
-        raise Malformed("the message is empty")
+        raise Malformed(empty)
     return body
 
 
@@ -1330,8 +1346,7 @@ def admit(git_dir: Path, current: Snapshot, action: dict, known: dict | None = N
         between = span(git_dir, current.review)
         if "path" in anchor and anchor["side"] == "new" and (between.head is None or not git.is_ancestor(git_dir, anchor["commit"], between.head)):
             raise Malformed(f"a thread on the branch is written on its head or one of its ancestors, and {anchor['commit']} is neither")
-        if Positions(git_dir, current.commit, between).of(anchor) is None:
-            raise Malformed(f"a thread on {where_written(anchor)} would be outdated at once; {CURRENT[anchor['side'] if 'path' in anchor else 'description']}")
+        check_current(Positions(git_dir, current.commit, between), anchor, CURRENT[anchor["side"] if "path" in anchor else "description"])
     if kind == "edit":
         head = span(git_dir, current.review).head
         if head is None or not git.is_ancestor(git_dir, action["commit"], head):
@@ -1357,6 +1372,13 @@ CURRENT = {
     "old": "its commit must be the merge base, and the branch must remove its lines",
     "description": "its commit must be a version of the review, and its lines unchanged in the description since",
 }
+
+
+def check_current(positions: Positions, anchor: dict, needs: str) -> None:
+    """Refuses a new thread whose lines the positions find outdated at once, saying what its anchor needs in the
+    words of needs."""
+    if positions.of(anchor) is None:
+        raise Malformed(f"a thread on {where_written(anchor)} would be outdated at once; {needs}")
 
 
 def where_written(anchor: dict) -> str:
@@ -1927,19 +1949,32 @@ def poster(author: str, message: str) -> str:
 def own_last(git_dir: Path, number: int, caller: str) -> str:
     """The caller's newest commit on the review, or the review's first commit when the caller made none."""
     chain = git.authored(git_dir, head_of(git_dir, number))
+    return last_own(chain, caller) or chain[0][0]
+
+
+def last_own(chain: list[tuple[str, str, str]], caller: str) -> str | None:
+    """The newest commit that caller wrote, as poster reads it, of a chain as git.authored gives it, oldest first; a
+    migration is no one's. None when caller wrote none."""
     own = [sha for sha, author, message in chain if poster(author, message) == caller and message.partition(" ")[0] != MIGRATE]
-    return own[-1] if own else chain[0][0]
+    return own[-1] if own else None
 
 
 def check_version(git_dir: Path, number: int, version: str) -> None:
-    if not COMMIT.fullmatch(version) or not git.is_ancestor(git_dir, version, head_of(git_dir, number)):
+    if not in_chain(git_dir, version, head_of(git_dir, number)):
         raise Refused(f"{version} is no version of review {number}; show prints the current one")
 
 
-def arrived(git_dir: Path, before: str, after: str) -> dict:
-    """What a commit on a review ref added to the one before it: thread events, edits, a description and a state."""
+def in_chain(git_dir: Path, version: str, head: str | None) -> bool:
+    """Whether version names a commit of the chain that ends at head by its full id; no commit is when there is no
+    head."""
+    return head is not None and bool(COMMIT.fullmatch(version)) and git.is_ancestor(git_dir, version, head)
+
+
+def arrived(git_dir: Path, before: str | None, after: str) -> dict:
+    """What a commit on a review ref added to the one before it, or a first commit, before None, to nothing: thread
+    events, edits, a description and a state."""
     paths = [path for _, path in git.changed_paths(git_dir, before, after)]
-    old = dict(zip(paths, git.read_blobs(git_dir, [f"{before}:{p}" for p in paths]), strict=True))
+    old = dict.fromkeys(paths) if before is None else dict(zip(paths, git.read_blobs(git_dir, [f"{before}:{p}" for p in paths]), strict=True))
     new = dict(zip(paths, git.read_blobs(git_dir, [f"{after}:{p}" for p in paths]), strict=True))
     threads = []
     for tid in sorted(ids_under(new, "threads/", ".jsonl")):
@@ -1960,11 +1995,11 @@ def arrived(git_dir: Path, before: str, after: str) -> dict:
     }
 
 
-def news(git_dir: Path, number: int, since: str, caller: str) -> tuple[str, list[dict]]:
-    """The review's newest commit, and each commit after since that another name than caller wrote, as poster reads
-    it, with what it added, and a Done by anyone: two sessions can share a name, so the one that waits cannot always
-    be told from the one that ended the review. A migration and a note are no news."""
-    head = head_of(git_dir, number)
+def news(git_dir: Path, head: str, since: str | None, caller: str) -> list[dict]:
+    """Each commit of the chain that ends at head after since, or from its first without since, that another name
+    than caller wrote, as poster reads it, with what it added, and a Done by anyone: two sessions can share a name,
+    so the one that waits cannot always be told from the one that ended the review. A migration and a note are no
+    news."""
     found = []
     before = since
     for sha, author, message in git.authored(git_dir, head, since):
@@ -1973,7 +2008,7 @@ def news(git_dir: Path, number: int, since: str, caller: str) -> tuple[str, list
         if action not in NO_NEWS and (poster(author, message) != caller or action == "done"):
             found.append({"commit": sha, "subject": subject} | arrived(git_dir, before, sha))
         before = sha
-    return head, found
+    return found
 
 
 def bundle(git_dir: Path, file: Path) -> int:
@@ -2427,12 +2462,11 @@ def unchanged_entry(path: str, data: bytes) -> dict:
     return {"path": path, "status": None, "additions": 0, "deletions": 0, "binary": is_binary(data), "language": language_of(path)}
 
 
-def threads_view(positions: Positions, current: Snapshot) -> list[dict]:
-    """The threads of a review, each with where its lines are at the head and where it sits there, and each event
-    with the side that wrote it."""
-    reviewers = current.review["reviewers"]
+def threads_view(positions: Positions, threads: Mapping[str, list[dict]], reviewers: list[str]) -> list[dict]:
+    """The threads, each with where its lines are at the head and where it sits there, and each event with the side
+    that wrote it, read by the names reviewers holds for an event that recorded none."""
     found = []
-    for tid, events in current.threads().items():
+    for tid, events in threads.items():
         anchor = anchor_of_thread(events)
         sits = {"position": None, "place": None} if anchor is None else positions.where(anchor)
         found.append(
@@ -2461,7 +2495,7 @@ def state_view(git_dir: Path, number: int, current: Snapshot) -> dict:
         "mergeBase": between.start,
         "notes": notes_of(git_dir, number, current.files),
         "specs": specs_of(git_dir, number, current.files),
-        "threads": threads_view(Positions(git_dir, current.commit, between), current),
+        "threads": threads_view(Positions(git_dir, current.commit, between), current.threads(), current.review["reviewers"]),
         "edits": current.edits(),
     }
 
@@ -2476,7 +2510,7 @@ def review_view(name: str, number: int, seen_version: str | None = None, seen_he
     unseen = seen_commits(git_dir, between, seen_head)
     chain = changes(git_dir, {number: current.commit})[number]
     drafts = read_drafts(chain[0].sha)
-    threads = threads_view(positions, current)
+    threads = threads_view(positions, current.threads(), current.review["reviewers"])
     known = seen_version if seen_version in {c.sha for c in chain} else None
     before = git.read_blobs(git_dir, [f"{known}:{thread_file(t['id'])}" for t in threads]) if known else [None] * len(threads)
     for thread, data in zip(threads, before, strict=True):

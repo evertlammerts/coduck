@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib
+import json
 import subprocess
 import tempfile
 from collections.abc import Mapping, Sequence
@@ -371,3 +372,47 @@ def open_to_others(path: Path) -> list[str]:
     """Every file and folder at or below path that its group or anyone else may read, write or enter."""
     found = [path, *path.rglob("*")]
     return [str(item) for item in found if item.lstat().st_mode & 0o077]
+
+
+COMMENTS = "refs/coduck/comments/"
+
+
+def comments_ref(folder: str, name: str) -> str:
+    """The ref of the comments on the issue or the project of the name, folder issues or projects."""
+    return f"{COMMENTS}{folder}/{name}"
+
+
+def comment_tip(path: Path, folder: str, name: str) -> str | None:
+    """The commit the comments ref of a thing points at, None while it has none."""
+    return g.rev_parse(path, comments_ref(folder, name)) if path.is_dir() else None
+
+
+def comment_files(path: Path, folder: str, name: str, rev: str | None = None) -> dict[str, str]:
+    """The text of every file of the comments ref of a thing, or of rev, one of its commits, by path; none while the
+    ref is not there."""
+    commit = rev or comment_tip(path, folder, name)
+    if commit is None:
+        return {}
+    files = g.tree_files(path, commit)
+    return dict(zip(files, g.blobs(path, list(files.values())), strict=True))
+
+
+def comment_threads(path: Path, folder: str, name: str, rev: str | None = None) -> dict[str, list[dict]]:
+    """The events of each thread of the comments on a thing, or of rev, one commit of their ref, by thread id."""
+    return {
+        file.removeprefix("threads/").removesuffix(".jsonl"): [json.loads(line) for line in text.split("\n") if line.strip()]
+        for file, text in comment_files(path, folder, name, rev).items()
+        if file.startswith("threads/")
+    }
+
+
+def untimed(events: Sequence[dict]) -> list[dict]:
+    """The events without the time each was written at."""
+    return [{key: value for key, value in event.items() if key != "at"} for event in events]
+
+
+def thread_with(threads: Mapping[str, Sequence[dict]], body: str) -> str:
+    """The id of the one thread that holds a message with the body."""
+    found = [tid for tid, events in threads.items() if any(event["type"] == "message" and event["body"] == body for event in events)]
+    assert len(found) == 1, f"{body!r} is in threads {found}, not in exactly one"
+    return found[0]

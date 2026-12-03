@@ -8,11 +8,12 @@ import math
 import os
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from importlib import metadata
 from pathlib import Path
 
-from coduck import git, issues, migrations, review, runs, server, state, tasks
+from coduck import comments, git, issues, migrations, review, runs, server, state, tasks
 
 SKILL = Path(__file__).resolve().parent / "SKILL.md"
 POLL_SECONDS = 2
@@ -77,7 +78,7 @@ def project(value: str) -> str:
 def parser() -> argparse.ArgumentParser:
     top = Parser(prog="coduck", description="Code reviews kept in git refs, and products, projects and issues kept in a git repository of CoDuck's own.")
     top.add_argument("-C", dest="directory", metavar="DIR", help="run as if CoDuck was started in DIR")
-    top.add_argument("-n", dest="caller", metavar="NAME", help="write under NAME, or with -w on reply and comment as the reviewer through NAME, and count what NAME wrote or posted as the caller's own for wait and show -u (default: the git setting coduck.cliuser)")
+    top.add_argument("-n", dest="caller", metavar="NAME", help="write under NAME, or with -w on reply and comment as the reviewer through NAME, and count what NAME wrote or posted as the caller's own for wait, show -u and comments -u (default: the git setting coduck.cliuser)")
     commands = top.add_subparsers(dest="command", required=True, metavar="COMMAND", parser_class=Parser)
 
     def command(name: str, summary: str, description: str, *, numbered: bool = True) -> argparse.ArgumentParser:
@@ -273,9 +274,71 @@ def state_parsers(command) -> None:
         texting = verb(verbs, "text", f"replace the {below} below the title", f"Replace everything below the title of {issues.ARTICLE[kind]} with the Markdown of FILE, which opens with no heading of level one: the title changes with set.")
         texting.add_argument("name", metavar=thing, help=f"the {kind}")
         texting.add_argument("file", metavar="FILE", help=f"the new {below}, or - for standard input")
+        if kind != "product":
+            comment_parsers(verbs, kind, thing, prog)
 
     problems = command("problems", "list what does not fit in the state repository", "Print every file of the state repository that breaks the format, and every name that leads nowhere, one per line as path:line: problem, without the line where there is none: exit 0 when nothing is wrong, 1 when something is. It writes nothing.", numbered=False)
     problems.add_argument("-j", dest="json", action="store_true", help=AS_JSON)
+
+
+def comment_parsers(verbs: argparse._SubParsersAction, kind: str, thing: str, prog: str) -> None:
+    """The verbs of the comments on an issue or a project: its threads, each on the whole thing or on lines of its
+    file, kept in the state repository beside main."""
+    named = f"the {kind}, in full, by its id or by its words"
+    posted = f"Only a message can be posted for the reviewer, and only where git names the reviewer for the state repository, by {review.WEBUSER} or else user.name."
+    showing = verb(
+        verbs,
+        "comments",
+        "show the comments",
+        f"Show the threads on {issues.ARTICLE[kind]}, in the order of their ids, each with its messages: on the whole {kind}, or on the lines of its file it was written on, and then whether it is open or resolved and, for a thread on lines, where they are on main now, or that it is outdated, with the lines it sits on now when the diff that outdated it put them somewhere. The last line is the version of the comments, none before the first.",
+    )
+    showing.add_argument("-u", dest="unanswered", action="store_true", help="only what waits on the caller: the open threads whose last word is another name's, a message the caller posted for the reviewer being the caller's own word")
+    showing.add_argument("-j", dest="json", action="store_true", help="print JSON, as the server answers it, in which each thread carries position, its lines while it is current, and place, the lines it sits on")
+    showing.add_argument("name", metavar=thing, help=named)
+    lines_help = "Lines count the whole file, its header included, as coduck problems counts them."
+    commenting = verb(
+        verbs,
+        "comment",
+        "start a thread",
+        f"Start a thread with the message of FILE, and print its id: on the whole {kind}, or with -l on lines of its file as main holds it now, which the thread follows as main changes. {lines_help} With -w, start it for the reviewer: it is the reviewer's thread, under the reviewer's name and on their side, and it records the caller's name as the one it was posted through. {posted}",
+        f"{prog} comment [-h] [-w] [-l N[-M]] {thing} FILE",
+    )
+    commenting.add_argument("-w", dest="for_reviewer", action="store_true", help="start the thread for the reviewer, through the caller's name")
+    commenting.add_argument("-l", dest="lines", type=line_span, metavar="N[-M]", help="line N, or lines N to M, of the file")
+    commenting.add_argument("name", metavar=thing, help=named)
+    commenting.add_argument("file", metavar="FILE", help="the message, or - for standard input")
+    replying = verb(
+        verbs,
+        "reply",
+        "answer a thread",
+        f"Add the message of FILE to a thread. With -w, post it for the reviewer: it is the reviewer's message, under the reviewer's name and on their side, and it records the caller's name as the one it was posted through. {posted}",
+    )
+    replying.add_argument("-w", dest="for_reviewer", action="store_true", help="post the message for the reviewer, through the caller's name")
+    replying.add_argument("name", metavar=thing, help=named)
+    replying.add_argument("thread", metavar="THREAD", help="the thread's id")
+    replying.add_argument("file", metavar="FILE", help="the message, or - for standard input")
+    for name, word in (("resolve", "Resolve"), ("reopen", "Reopen")):
+        acting = verb(verbs, name, f"{name} a thread", f"{word} a thread.")
+        acting.add_argument("name", metavar=thing, help=named)
+        acting.add_argument("thread", metavar="THREAD", help="the thread's id")
+    waiting = verb(
+        verbs,
+        "wait",
+        "wait for a comment by another name",
+        f"Return once the comments on the {kind} hold news for the caller: what a name other than the caller's wrote, a message the caller posted for the reviewer counting as the caller's own. A change of the {kind}'s file is no news. Without -s it counts from the caller's own last write, or else from the first comment, which may be still to come. Exit 0 on news; exit 1 when the time that -t gives runs out.",
+    )
+    waiting.add_argument("-s", dest="since", metavar="VERSION", help="count news after this version, as comments printed it")
+    waiting.add_argument("-t", dest="timeout", type=seconds, metavar="SECONDS", help="give up after this many seconds (default: no limit)")
+    waiting.add_argument("name", metavar=thing, help=named)
+
+
+def line_span(value: str) -> tuple[int, int]:
+    """Line N or lines N to M, as -l gives them, counted from 1 with N at most M."""
+    first, dash, last = value.partition("-")
+    numbers = [first, last] if dash else [first]
+    if not all(n.isascii() and n.isdigit() and len(n) <= 9 and int(n) >= 1 for n in numbers) or int(numbers[0]) > int(numbers[-1]):
+        raise argparse.ArgumentTypeError(f"not line N or lines N-M, counted from 1 with N at most M: {value}")
+    return int(first), int(numbers[-1])
 
 
 def list_description(kind: str) -> str:
@@ -325,6 +388,12 @@ def target(git_dir: Path, named: Named | None) -> int:
     return review.open_review_of(git_dir, branch)
 
 
+def writer_of(names: review.Names, name: str, for_reviewer: bool, repo: str = "the review's repo") -> review.Writer:
+    """Who a command writes as: the caller's name on the agent's side, or with -w the reviewer through that name,
+    refused where git names no web user for the repo the names were read in, which the refusal calls repo."""
+    return review.for_reviewer(names, name, repo) if for_reviewer else review.Writer(name, review.AGENT)
+
+
 def run(args: argparse.Namespace) -> int:
     if args.directory is not None:
         try:
@@ -365,7 +434,7 @@ def run(args: argparse.Namespace) -> int:
     registered = None if named is None or named.repo is None else review.find_repo(named.repo)
     names = review.screen_names(cwd=Path.cwd(), git_dir=registered)
     name = review.caller_name(names, args.caller)
-    writer = review.for_reviewer(names, name) if getattr(args, "for_reviewer", False) else review.Writer(name, review.AGENT)
+    writer = writer_of(names, name, getattr(args, "for_reviewer", False))
     if args.command == "serve":
         if names.web is None:
             raise review.Refused(f"git has neither {review.WEBUSER} nor user.name set, and the server needs a name to write as")
@@ -526,7 +595,7 @@ def event_lines(item: dict) -> list[str]:
         said = "approved" if item["verdict"] == "approve" else "reviewed"
         return [f"  {who} {said} at {at}" + (":" if item.get("summary") else ""), *indented(item.get("summary", ""), "    ")]
     if kind == "open":
-        return [f"  on {where(item['anchor'])} at {item['anchor']['commit']}:", *indented("\n".join(item["lines"]), "  | ")]
+        return [f"  on {where(item['anchor'])} at {item['anchor']['commit']}:", *indented("\n".join(item["lines"]), "  | ")] if "anchor" in item else []
     if kind == "apply":
         return [f"  {who} applied the suggestion of message {item['message']} at {at}"]
     if kind == "base":
@@ -544,15 +613,27 @@ def heading(thread: dict) -> str:
     return "conversation" if thread["id"] == review.CONVERSATION else f"thread {thread['id']} on {where(thread['anchor'])}"
 
 
-def thread_lines(thread: dict) -> list[str]:
-    head = heading(thread)
+def comment_heading(kind: str) -> Callable[[dict], str]:
+    """How a thread on an issue or a project is headed: on the whole thing, or on the lines of its file it was
+    written on."""
+
+    def head(thread: dict) -> str:
+        anchor = thread["anchor"]
+        return f"thread {thread['id']} on " + (f"the {kind}" if anchor is None else lines_words(anchor["startLine"], anchor["endLine"]))
+
+    return head
+
+
+def thread_lines(thread: dict, head: Callable[[dict], str] = heading) -> list[str]:
+    said = head(thread)
     if thread["id"] != review.CONVERSATION:
+        said += f", {thread['state']}"
         position, place = thread["position"], thread["place"]
         if position is not None:
-            head += f", {thread['state']}, now {lines_words(position['startLine'], position['endLine'])}"
-        else:
-            head += f", {thread['state']}, outdated" + ("" if place is None else f", placed at {lines_words(place['startLine'], place['endLine'])}")
-    return [head, *[line for item in thread["events"] for line in event_lines(item)]]
+            said += f", now {lines_words(position['startLine'], position['endLine'])}"
+        elif thread["anchor"] is not None:
+            said += ", outdated" + ("" if place is None else f", placed at {lines_words(place['startLine'], place['endLine'])}")
+    return [said, *[line for item in thread["events"] for line in event_lines(item)]]
 
 
 def note_lines(note: dict) -> list[str]:
@@ -597,10 +678,10 @@ def show(view: dict, caller: str | None, as_json: bool) -> None:
     print("\n".join([*out, "", f"version: {view['version']}"] if out else [f"version: {view['version']}"]))
 
 
-def news_lines(item: dict) -> list[str]:
+def news_lines(item: dict, head: Callable[[dict], str] = heading) -> list[str]:
     out = [item["subject"]]
     for thread in item["threads"]:
-        out += [f"  {heading(thread)}", *[f"  {line}" for e in thread["events"] for line in event_lines(e)]]
+        out += [f"  {head(thread)}", *[f"  {line}" for e in thread["events"] for line in event_lines(e)]]
     for edit in item["edits"]:
         out += [f"  {line}" for line in edit_lines(edit)]
     if item["description"] is not None:
@@ -621,20 +702,34 @@ def wait(git_dir: Path, number: int, caller: str, since: str | None, timeout: in
             since = review.own_last(git_dir, number, caller)
         else:
             review.check_version(git_dir, number, since)
-        while True:
-            head, found = review.news(git_dir, number, since, caller)
-            if found:
-                print("\n".join([line for item in found for line in news_lines(item)] + [f"version: {head}"]))
-                return 0
-            left = deadline - time.monotonic()
-            if left <= 0:
-                print(f"no news on review {number} since {since}", file=sys.stderr)
-                return 1
-            time.sleep(min(POLL_SECONDS, left))
+        start = since
+
+        def news() -> tuple[str | None, list[dict]]:
+            head = review.head_of(git_dir, number)
+            return head, review.news(git_dir, head, start, caller)
+
+        if waited(news, deadline):
+            return 0
+        print(f"no news on review {number} since {since}", file=sys.stderr)
+        return 1
     except (review.Refused, git.GitError):
         if git_dir.exists():
             raise
         raise review.Refused(f"the repo of review {number} is gone from {git_dir}, as after its folder was moved: start the wait again where the repo is now") from None
+
+
+def waited(news: Callable[[], tuple[str | None, list[dict]]], deadline: float, head: Callable[[dict], str] = heading) -> bool:
+    """Prints the news that news finds with the version it answers, each thread headed by head, and answers True as
+    soon as there is any, checking every two seconds; answers False once the deadline, a time.monotonic(), passes."""
+    while True:
+        version, found = news()
+        if found:
+            print("\n".join([line for item in found for line in news_lines(item, head)] + [f"version: {version}"]))
+            return True
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return False
+        time.sleep(min(POLL_SECONDS, left))
 
 
 def list_reviews() -> None:
@@ -684,10 +779,77 @@ def state_command(args: argparse.Namespace) -> int:
         return state_list(kind, args)
     if args.verb == "show":
         return state_show(kind, args)
+    if args.verb in COMMENT_VERBS:
+        return comment_command(kind, args)
     try:
         return state_change(kind, args)
     except issues.Unfit as unfit:
         raise review.Malformed(f"{unfit}{ENDINGS[unfit.case].format(source=unfit.source)}") from None
+
+
+COMMENT_VERBS = ("comments", "comment", "reply", "resolve", "reopen", "wait")
+
+
+def comment_command(kind: str, args: argparse.Namespace) -> int:
+    """A verb of the comments on an issue or a project. The names it writes under are read in the state repository;
+    a write's name first, then the thing, named in full, by its id or by its words; comments without -u leaves -n
+    unread."""
+    if args.verb in ("comments", "wait"):
+        return comment_read(kind, args)
+    by = comment_writer(args)
+    cat = issues.catalog(state.read(), stamps=False)
+    name = issues.lookup(cat, kind, args.name)
+    if args.verb == "comment":
+        at = {} if args.lines is None else {"anchor": {"startLine": args.lines[0], "endLine": args.lines[1], "commit": cat.version}}
+        made = comments.act(by, kind, name, comments.action_of({"kind": "thread", "body": read_text(args.file)} | at), cat)
+        print(f"thread {made['thread']} on {kind} {name}" + ("" if args.lines is None else f", {lines_words(*args.lines)}"))
+        return 0
+    body = {"body": read_text(args.file)} if args.verb == "reply" else {}
+    comments.act(by, kind, name, comments.action_of({"kind": args.verb, "thread": args.thread} | body), cat)
+    said = {"reply": f"reply in thread {args.thread} of {kind} {name}", "resolve": f"thread {args.thread} of {kind} {name}: resolved", "reopen": f"thread {args.thread} of {kind} {name}: open"}
+    print(said[args.verb])
+    return 0
+
+
+def comment_read(kind: str, args: argparse.Namespace) -> int:
+    """comments, which prints the threads, those that wait on the caller with -u, or the server's view with -j, and
+    wait; the caller's name is read only where it counts."""
+    deadline = math.inf if getattr(args, "timeout", None) is None else time.monotonic() + args.timeout
+    caller = state.writer(args.caller).name if args.verb == "wait" or args.unanswered else None
+    cat = issues.catalog(state.read(), stamps=False)
+    name = issues.lookup(cat, kind, args.name)
+    if caller is not None and args.verb == "wait":
+        return comment_wait(kind, name, caller, args.since, deadline)
+    view = comments.view(kind, name, cat)
+    shown = view if caller is None else view | {"threads": [thread for thread in view["threads"] if waits_on(thread, caller)]}
+    if args.json:
+        print_json(shown)
+        return 0
+    threads = [line for thread in shown["threads"] for line in thread_lines(thread, comment_heading(kind))]
+    print("\n".join([f"{kind} {name}: {cat.things[kind][name].title}", *threads, f"version: {view['version'] or 'none'}"]))
+    return 0
+
+
+def comment_writer(args: argparse.Namespace) -> review.Writer:
+    """The writer of a comment: the caller on the agent's side, or with -w the reviewer through the caller, by the
+    names of the state repository."""
+    names = state.names()
+    return writer_of(names, review.caller_name(names, args.caller), getattr(args, "for_reviewer", False), "the state repository")
+
+
+def comment_wait(kind: str, name: str, caller: str, since: str | None, deadline: float) -> int:
+    """Returns 0 once the comments on the thing hold news for caller after since, or else after the caller's own last
+    write, or from the first comment when the caller made none, checking every two seconds; 1 once the deadline
+    passes."""
+    if since is None:
+        since = comments.own_last(kind, name, caller)
+    else:
+        comments.check_version(kind, name, since)
+    start = since
+    if waited(lambda: comments.news(kind, name, start, caller), deadline, comment_heading(kind)):
+        return 0
+    print(f"no news on {kind} {name}" + ("" if since is None else f" since {since}"), file=sys.stderr)
+    return 1
 
 
 def counted(number: int, word: str) -> str:

@@ -1,12 +1,13 @@
 // The view Issues, at /issues: the issues that are not in the inbox and that no project includes, directly or through
 // a parent, grouped by state with the closed ones behind Closed; the list bar, a state menu on each row, the way to
 // the inbox and New issue.
-// Takes esc and plural from state.js, the requests and names from things.js, the pieces from ui.js and the list
-// pattern from listbar.js. Offers mount, refresh, keys and key.
+// Takes esc and plural from state.js, the requests and names from things.js, the pieces from ui.js, the list
+// pattern from listbar.js and the marks of open threads from comments.js. Offers mount, refresh, keys and key.
 import { esc, plural } from "./state.js";
 import { rows, create, href, issuesOutside, newest } from "./things.js";
 import { IC, ISSUE_STATES, MEANS, isOpen, issueRow, empty, help, keepPlace, failedRead, readWorked, nameHint, formError, labelsFieldHtml, labelsField, productField, matchesWords, on, dialog, wrote, failed, pill } from "./ui.js";
 import { listSearch, listBar, groupHtml, foldsOf, readParams, writeParams, passes, counts, step, NO_PRODUCT, productKey, productChoices } from "./listbar.js";
+import { threadMarks, readMarks } from "./comments.js";
 
 export { mount, refresh, keys, key };
 
@@ -30,6 +31,7 @@ let outside = [];
 let inbox = 0;
 let products = [];
 let offered = new Map();
+let talks = {};
 let cursor = null;
 let reveal = null;
 let drawn = false;
@@ -44,8 +46,11 @@ let fetchRows = null;
 async function load() {
   const got = await fetchRows();
   if (!got) return false;
-  readWorked();
-  const [issues, things] = got;
+  const [issues, things, said] = got;
+  // A refresh of the counts of comments that failed keeps the marks drawn, and says so as a failed read does.
+  if (said.marks) talks = said.marks.issues;
+  if (!said.failure) readWorked();
+  else if (drawn) failedRead(root, said.failure, true);
   reads += 1;
   outside = issuesOutside(issues).filter((r) => !r.unreadable);
   inbox = issues.filter((r) => r.state === "inbox").length;
@@ -56,7 +61,7 @@ async function load() {
 
 async function mount(el) {
   root = el;
-  fetchRows = newest(() => Promise.all([rows("issue"), rows("product")]));
+  fetchRows = newest(() => Promise.all([rows("issue"), rows("product"), readMarks()]));
   f = readParams(DEFAULTS);
   f.state = f.state === "closed" ? "closed" : "open";
   f.sort = f.sort === "created" ? "created" : "activity";
@@ -133,7 +138,7 @@ function draw() {
 }
 
 function rowHtml(r) {
-  return issueRow(r, { state: "menu", product: f.product ? false : undefined, offered: r.product ? offered.get(r.product.name) || [] : [], current: r.name === cursor, cls: "issues-row" });
+  return issueRow(r, { state: "menu", product: f.product ? false : undefined, offered: r.product ? offered.get(r.product.name) || [] : [], current: r.name === cursor, cls: "issues-row", meta: threadMarks(talks[r.name]) });
 }
 
 function barHtml() {

@@ -1,0 +1,656 @@
+// The comments on an issue or a project, as the page of an issue, the Brief tab of a project and the preview of the
+// inbox show them: the section of the threads that no block of the text holds, with the composer of a new comment;
+// under each block of the text the threads on its lines, the composer of a comment on its words and the marks of
+// what they quote; replies, Resolve and Open again; the fold of a long text; the thread or comment an address names;
+// what is typed and not sent, kept for the tab; and the marks of open threads and of those waiting for the reviewer
+// on rows and cards.
+// Takes CoDuck from core.js, esc, plural, lineWords and messagesOf from state.js, the shell of a message, its time,
+// the line of a resolve or a reopen, the lines an outdated thread was written on and the numbers of a thread's
+// messages from threads.js, the requests from things.js and the pieces and behaviours from ui.js. Offers
+// commentsFor, wireComments, threadMarks, readMarks.
+import { CoDuck as R } from "./core.js";
+import { esc, plural, lineWords, messagesOf } from "./state.js";
+import { messageShell, messageLink, stateEventHtml, outdatedHtml, messageNumbers } from "./threads.js";
+import { comments as readComments, summary, comment, readAgain, href, newest } from "./things.js";
+import { IC, toast, copy, failed, failedLine, edited, on } from "./ui.js";
+
+export { commentsFor, wireComments, threadMarks, readMarks };
+
+// A text longer than this many characters is folded, so that the comments below it stay in reach.
+const LONG = 2400;
+// The server counts a quote in code points.
+const QUOTE = 300;
+const BLOCKS = /^(P|H[1-6]|BLOCKQUOTE|PRE|TABLE)$/;
+const WORDS = {
+  issue: { head: "Comments", placeholder: "Comment on the issue", text: "the text" },
+  project: { head: "Conversation", placeholder: "Comment on the brief", text: "the brief" },
+};
+// What a post says it committed, by the kind of action.
+const DONE = { thread: "a new comment", reply: "a reply", resolve: "thread resolved", reopen: "thread opened again" };
+// What the page added to a text it shows, taken out again before it is drawn anew and skipped when its words are read.
+const ADDED = ".comments-under, [data-cd=passage-comment], [data-cd=passage]";
+// The words not sent are kept for the tab under this prefix, the thing and the composer.
+const STORED = "coduck.comment ";
+
+// The comments of each thing the page showed, by kind and name, and what redraws the view that holds them.
+const things = new Map();
+let redrawHost = () => {};
+let wired = false;
+// The selection as it was when a passage's button was pressed, before the press could change it.
+let pressed = null;
+
+function commentsFor(kind, name) {
+  const id = `${kind} ${name}`;
+  if (!things.has(id)) things.set(id, made(kind, name, id));
+  return things.get(id);
+}
+
+// got is the comments as the server answered them, problem the refusal of a ref this version cannot read, failure a
+// read that failed while nothing was read before, textAt the version of main the text shown with them was read at.
+// A composer is known within its thing as "new", "reply ID" or "passage A-B", the lines of the text it is on counted
+// from the text's first line; it holds what is typed in it, the refusal of its last post, and for a passage its
+// quote, and the commit of main and the line of the file where the text began when it was opened.
+function made(kind, name, id) {
+  const c = { kind, name, id, got: null, problem: null, failure: null, textAt: undefined, source: null, composers: new Map([["new", { text: "", error: null }]]), whole: false, mark: null, scrolled: false };
+  restore(c);
+  const ask = newest(() => readComments(kind, name));
+  c.read = () =>
+    ask().then(
+      (got) => (got ? { view: got } : null),
+      (err) => (err.status === 409 ? { problem: err } : { failure: err }),
+    );
+  // Keeps what read() answered, with the version of main of the text read beside it, and gives the failure of a
+  // refresh, which keeps what was read before, for the view to say. Comments of another commit than the text are read
+  // again, with the text.
+  c.take = (a, at) => {
+    if (at !== undefined) c.textAt = at;
+    if (!a) return null;
+    if (a.view) Object.assign(c, { got: a.view, problem: null, failure: null });
+    else if (a.problem) Object.assign(c, { got: null, problem: a.problem, failure: null });
+    else if (c.got || c.problem) return a.failure;
+    else c.failure = a.failure;
+    if (a.view && at !== undefined && a.view.main !== at) readAgain();
+    return null;
+  };
+  c.open = () => (c.got ? c.got.threads.filter((t) => t.state === "open").length : null);
+  c.address = (thread, message) => {
+    c.mark = thread ? { thread, message: message == null ? null : message } : null;
+    c.scrolled = false;
+  };
+  c.paint = (scope, o) => paint(c, scope, o || {});
+  // Words that become the text of a comment on the thing, after what its composer holds.
+  c.hold = (words) => {
+    const s = c.composers.get("new");
+    s.text = s.text.trim() ? `${s.text}\n\n${words}` : words;
+    store(c, "new", s);
+  };
+  return c;
+}
+
+// ==== the words not sent, kept for the tab
+
+const storeKey = (c, key) => `${STORED}${c.id}|${key}`;
+function store(c, key, s) {
+  try {
+    if (s && s.text) sessionStorage.setItem(storeKey(c, key), JSON.stringify({ text: s.text, thread: s.thread, lines: s.lines, quote: s.quote, commit: s.commit, textLine: s.textLine }));
+    else sessionStorage.removeItem(storeKey(c, key));
+  } catch {
+    // A storage that is full or switched off keeps the words for this load alone.
+  }
+}
+function restore(c) {
+  const prefix = `${STORED}${c.id}|`;
+  try {
+    for (let i = 0; i < sessionStorage.length; i += 1) {
+      const name = sessionStorage.key(i);
+      if (!name || !name.startsWith(prefix)) continue;
+      const kept = JSON.parse(sessionStorage.getItem(name));
+      if (kept && typeof kept.text === "string") c.composers.set(name.slice(prefix.length), { ...kept, error: null });
+    }
+  } catch {
+    // Words that cannot be read back are left where they are.
+  }
+}
+const close = (c, key) => {
+  c.composers.delete(key);
+  store(c, key, null);
+};
+
+// ==== the controls, registered by each view that shows comments, in its mount
+
+// A control names its thing in data-thing and its composer in data-key, so that the controls of two things are never
+// one control, and a field is known by its thing and its composer.
+const keepOf = (c, key) => `cmp ${c.id} ${key}`;
+const fieldOf = (c, key) => document.querySelector(`textarea[data-keep="${CSS.escape(keepOf(c, key))}"]`);
+const owner = (c) => `data-thing="${esc(c.id)}"`;
+
+// redraw(c) draws the view again with the comments c, keeping the reader's place.
+function wireComments(redraw) {
+  redrawHost = redraw;
+  if (!wired) {
+    wired = true;
+    document.addEventListener(
+      "mousedown",
+      (e) => {
+        const b = e.target.closest && e.target.closest("[data-cd=passage-comment]");
+        pressed = b ? { button: b, range: selected() } : null;
+      },
+      true,
+    );
+    // What an address names stays marked until the reader's next click or key, as on a review.
+    const unmark = () => {
+      if (![...things.values()].some((c) => c.mark)) return;
+      for (const c of things.values()) c.mark = null;
+      for (const el of document.querySelectorAll("[data-cd=thread].addressed, [data-cd=message].addressed")) el.classList.remove("addressed");
+      for (const el of document.querySelectorAll("[data-cd=address-missing]")) el.remove();
+    };
+    window.addEventListener("click", unmark, true);
+    window.addEventListener("keydown", unmark, true);
+  }
+  const thingOf = (el) => things.get(el.dataset.thing);
+  const click = (fn) => (el, e) => e.type === "click" && !!thingOf(el) && fn(thingOf(el), el, e);
+  on("cmp-text", (el, e) => {
+    const c = e.type === "input" && thingOf(el);
+    const s = c && c.composers.get(el.dataset.key);
+    if (!s) return;
+    s.text = el.value;
+    store(c, el.dataset.key, s);
+  });
+  on("cmp-submit", click(post));
+  on(
+    "cmp-cancel",
+    click((c, el) => {
+      close(c, el.dataset.key);
+      redraw(c);
+    }),
+  );
+  on(
+    "thread-reply",
+    click((c, el) => {
+      const key = `reply ${el.dataset.thread}`;
+      if (!c.composers.has(key)) c.composers.set(key, { text: "", error: null, thread: el.dataset.thread });
+      if (el.closest(".comments-under")) c.whole = true;
+      redraw(c);
+      const field = fieldOf(c, key);
+      if (field) field.focus();
+    }),
+  );
+  on(
+    "thread-resolve",
+    click((c, el) => act(c, { kind: "resolve", thread: el.dataset.thread }).catch(failed)),
+  );
+  on(
+    "thread-reopen",
+    click((c, el) => act(c, { kind: "reopen", thread: el.dataset.thread }).catch(failed)),
+  );
+  on("passage-comment", click(openPassage));
+  on(
+    "text-fold",
+    click((c, el) => {
+      c.whole = !c.whole;
+      const card = el.closest("[data-cd=text]");
+      redraw(c);
+      if (!c.whole && card && card.isConnected) card.scrollIntoView({ block: "nearest" });
+    }),
+  );
+  on(
+    "message-link",
+    click((c, el, e) => {
+      if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      copy(location.origin + el.getAttribute("href"));
+    }),
+  );
+}
+
+// One action as one commit on the thing's comments ref; the page draws it when the watch tells every view.
+function act(c, action) {
+  return comment(c.kind, c.name, action).then(() => toast(`the comments ref of ${esc(c.kind)} <code>${esc(c.name)}</code>: ${DONE[action.kind]}`));
+}
+
+// A post of white space alone sends nothing. A composer whose field still holds what it posted is emptied, or closed
+// for a reply or a passage; one written in meanwhile keeps what it holds. A refusal keeps the text, with its words.
+function post(c, el) {
+  const key = el.dataset.key;
+  const s = c.composers.get(key);
+  if (!s) return;
+  const body = s.text;
+  if (!body.trim()) {
+    const field = fieldOf(c, key);
+    if (field) field.focus();
+    return;
+  }
+  let action = { kind: "reply", thread: s.thread, body };
+  if (key === "new") action = { kind: "thread", body };
+  else if (key.startsWith("passage ")) {
+    const at = (line) => line + s.textLine - 1;
+    action = { kind: "thread", body, anchor: { startLine: at(s.lines[0]), endLine: at(s.lines[1]), commit: s.commit } };
+    if (s.quote) action.quote = s.quote;
+  }
+  return act(c, action).then(
+    () => {
+      s.error = null;
+      if (c.composers.get(key) !== s || s.text !== body) return;
+      if (key === "new") {
+        s.text = "";
+        store(c, key, s);
+      } else close(c, key);
+      // The field drawn now, of this thing alone, is emptied too, so that the redraw to come keeps nothing of it.
+      const field = fieldOf(c, key);
+      if (field) field.value = "";
+    },
+    (err) => {
+      s.error = err.message;
+      s.status = err.status;
+      redrawHost(c);
+    },
+  );
+}
+
+// ==== a comment on a passage: the words selected in a block, or its first sentence
+
+function selected() {
+  const sel = getSelection();
+  return sel && sel.rangeCount && !sel.isCollapsed ? sel.getRangeAt(0).cloneRange() : null;
+}
+
+// A composer on other lines that holds no words gives way to the one opened; one that holds words stays.
+function openPassage(c, el, e) {
+  if (!c.got || c.got.textLine == null) return;
+  const block = el.parentElement;
+  const range = e.detail && pressed && pressed.button === el ? pressed.range : selected();
+  pressed = null;
+  const p = passageOf(block, range, c.source);
+  if (!p) return;
+  const key = `passage ${p.lines[0]}-${p.lines[1]}`;
+  for (const [other, s] of [...c.composers]) if (other.startsWith("passage ") && other !== key && !s.text) close(c, other);
+  const was = c.composers.get(key);
+  const s = { text: was ? was.text : "", error: null, lines: p.lines, quote: p.quote, commit: c.got.main, textLine: c.got.textLine };
+  c.composers.set(key, s);
+  store(c, key, s);
+  c.whole = true;
+  redrawHost(c);
+  const field = fieldOf(c, key);
+  if (field) field.focus();
+}
+
+// The pieces of text of the root inside the range, each a text node with the part of it that is inside, leaving out
+// what the page added.
+function pieces(root, range) {
+  const out = [];
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    if (n.parentElement.closest(ADDED) || !range.intersectsNode(n)) continue;
+    const from = n === range.startContainer ? range.startOffset : 0;
+    const to = n === range.endContainer ? range.endOffset : n.nodeValue.length;
+    if (to > from) out.push({ node: n, from, to });
+  }
+  return out;
+}
+const textOf = (parts) => parts.map((p) => p.node.nodeValue.slice(p.from, p.to)).join("");
+const normal = (words) => words.replace(/\s+/g, " ").trim();
+const cut = (words) => [...words].slice(0, QUOTE).join("").trim();
+const linesOf = (el) => [Number(el.dataset.ls), Number(el.dataset.le)];
+
+// The line of the text a point in a block is on, as [line, own lines]: the line its innermost block starts on, and
+// the line breaks before the point in that block's own words; a block of one line, as a row of a table, is that
+// line, and a fenced code block starts after its fence. The own words of a block are those outside the blocks nested
+// in it, which are their own, and its own lines run from its first line to its last line of own words, before the
+// first block nested in it; source is the text the blocks were rendered from, whose blank lines, as a list item keeps
+// at its end, hold no words. Own words whose rendered text holds fewer line breaks than their lines hold line
+// endings, as where a code span or a link's title crosses one, tell no line of a word: the line is null, and the
+// block's own lines stand for it.
+function ownLines(holder, source) {
+  const [ls, le] = linesOf(holder);
+  const nested = holder.querySelector("[data-ls]");
+  let last = nested ? Math.max(ls, Number(nested.dataset.ls) - 1) : le;
+  while (source && last > ls && !(source[last - 1] || "").trim()) last -= 1;
+  return [ls, last];
+}
+const ownText = (holder, range) =>
+  textOf(pieces(holder, range).filter((p) => p.node.parentElement.closest("[data-ls]") === holder));
+const breaks = (words) => (words.match(/\n/g) || []).length;
+function lineAt(block, node, offset, source) {
+  const near = (node.nodeType === 1 ? node : node.parentElement).closest("[data-ls]");
+  const holder = near && block.contains(near) ? near : block;
+  const [ls, le] = linesOf(holder);
+  if (ls === le) return [ls, [ls, ls]];
+  const own = ownLines(holder, source);
+  const all = document.createRange();
+  all.selectNodeContents(holder);
+  if (holder.tagName !== "PRE" && breaks(ownText(holder, all).trim()) < own[1] - own[0]) return [null, own];
+  const before = document.createRange();
+  before.selectNodeContents(holder);
+  before.setEnd(node, offset);
+  let fence = 0;
+  if (holder.tagName === "PRE") fence = le - ls + 1 > holder.textContent.replace(/\n$/, "").split("\n").length ? 1 : 0;
+  return [Math.min(le, ls + fence + breaks(ownText(holder, before))), own];
+}
+
+// The lines of the text and the quote of a comment on the block: of the words of the range inside it, or of its
+// first sentence (a table's first row, a code block's first line) when the range holds none of it.
+function passageOf(block, range, source) {
+  const all = document.createRange();
+  all.selectNodeContents(block);
+  let parts = [];
+  if (range && range.compareBoundaryPoints(Range.END_TO_START, all) < 0 && range.compareBoundaryPoints(Range.START_TO_END, all) > 0) {
+    const inside = range.cloneRange();
+    if (inside.compareBoundaryPoints(Range.START_TO_START, all) < 0) inside.setStart(all.startContainer, all.startOffset);
+    if (inside.compareBoundaryPoints(Range.END_TO_END, all) > 0) inside.setEnd(all.endContainer, all.endOffset);
+    parts = pieces(block, inside);
+  }
+  if (!normal(textOf(parts))) parts = firstSentence(block, all);
+  const text = textOf(parts);
+  if (!normal(text)) return null;
+  // The lines are those of the first and the last character that is not white space, or the own lines of the block
+  // that holds one when its words tell no line.
+  const start = parts.findIndex((p) => /\S/.test(p.node.nodeValue.slice(p.from, p.to)));
+  const end = parts.findLastIndex((p) => /\S/.test(p.node.nodeValue.slice(p.from, p.to)));
+  const first = parts[start];
+  const last = parts[end];
+  const [from, opens] = lineAt(block, first.node, first.from + first.node.nodeValue.slice(first.from, first.to).search(/\S/), source);
+  const tail = last.node.nodeValue.slice(last.from, last.to);
+  const [to, closes] = lineAt(block, last.node, last.from + tail.trimEnd().length, source);
+  const a = from == null ? opens[0] : from;
+  const b = to == null ? closes[1] : to;
+  return { lines: [Math.min(a, b), Math.max(a, b)], quote: cut(normal(text)) };
+}
+
+function firstSentence(block, all) {
+  const scope = block.tagName === "TABLE" ? block.querySelector("tr") || block : block;
+  const whole = document.createRange();
+  whole.selectNodeContents(scope);
+  const parts = pieces(scope, scope === block ? all : whole);
+  const text = textOf(parts);
+  const from = text.search(/\S/);
+  if (from < 0) return [];
+  let to = text.length;
+  if (block.tagName === "PRE") {
+    const end = text.indexOf("\n", from);
+    if (end >= 0) to = end;
+  } else if (scope === block) {
+    const m = /[.!?](?=\s|$)/.exec(text.slice(from));
+    if (m) to = from + m.index + 1;
+  }
+  // The parts again, cut to the characters from..to of their joined text.
+  const out = [];
+  let at = 0;
+  for (const p of parts) {
+    const size = p.to - p.from;
+    const lo = Math.max(from, at);
+    const hi = Math.min(to, at + size);
+    if (hi > lo) out.push({ node: p.node, from: p.from + lo - at, to: p.from + hi - at });
+    at += size;
+  }
+  return out;
+}
+
+// ==== where each thread sits, and the drawing
+
+const firstAt = (t) => Date.parse((t.events[0] || {}).at) || 0;
+const byTime = (a, b) => firstAt(a) - firstAt(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+const placeOf = (t) => (t.anchor ? (t.outdated ? t.place : t.position) : null);
+
+// The blocks of the shown text that take comments, each top level block and each item of a top level list.
+function blockList(md) {
+  const out = [];
+  for (const el of md.children) {
+    if (el.tagName === "UL" || el.tagName === "OL") out.push(...el.querySelectorAll(":scope > li"));
+    else if (BLOCKS.test(el.tagName) && !el.matches("[data-cd=header]")) out.push(el);
+  }
+  return out.filter((b) => b.dataset.ls);
+}
+
+// The last block that holds any of the lines of the text, counted from its first line.
+function blockOf(blocks, lines) {
+  let found = null;
+  for (const b of blocks) {
+    const [ls, le] = linesOf(b);
+    if (ls <= lines[1] && le >= lines[0]) found = b;
+  }
+  return found;
+}
+
+// What the page added to a text it drew before is taken out, so that a text is decorated once whoever drew it.
+function strip(md) {
+  for (const el of md.querySelectorAll(ADDED)) el.remove();
+  for (const mark of md.querySelectorAll("mark.comments-mark")) {
+    const holder = mark.parentNode;
+    mark.replaceWith(...mark.childNodes);
+    holder.normalize();
+  }
+}
+
+// What the address names, as the comments read: the thread, the message, and what is missing.
+function target(c) {
+  if (!c.mark || !c.got) return null;
+  const { thread, message } = c.mark;
+  const t = c.got.threads.find((x) => x.id === thread);
+  if (!t) return { missing: `This ${c.kind} holds no thread ${thread}.` };
+  if (message == null) return { thread: t };
+  if (message < 1 || message > messagesOf(t).length) return { thread: t, missing: `Thread ${thread} of this ${c.kind} holds no comment ${message}.` };
+  return { thread: t, message };
+}
+
+// Draws the comments into a scope a view has just drawn, or drew before: its .comments-slot gets the section, and its
+// text body the threads on lines under their blocks. o.text is the text the body was rendered from; o.fold the text
+// of an issue, which folds when it is long; o.at the version of main the text was read at, where the view reads the
+// text apart from the comments. A passage takes
+// comments only while the text and the comments are of one commit, and the threads of a text being edited stand in
+// the section.
+function paint(c, scope, o) {
+  if (o.at !== undefined) c.textAt = o.at;
+  if (o.text !== undefined) c.source = o.text == null ? null : o.text.split("\n");
+  const body = scope.querySelector("[data-cd=text-body]");
+  const md = body ? body.querySelector(":scope > .cd-md") || body : null;
+  if (md) strip(md);
+  const editing = !!body && edited(body);
+  const placed = !!c.got && c.got.textLine != null && !editing;
+  const blocks = md && placed ? blockList(md) : [];
+  const open = placed && c.got.main === c.textAt;
+  if (md) md.classList.toggle("comments-text", open && blocks.length > 0);
+  const toText = (place) => [place.startLine - c.got.textLine + 1, place.endLine - c.got.textLine + 1];
+  const under = new Map();
+  const loose = [];
+  for (const t of c.got ? [...c.got.threads].sort(byTime) : []) {
+    const at = placeOf(t);
+    const b = at && placed ? blockOf(blocks, toText(at)) : null;
+    if (!b) loose.push(t);
+    else under.set(b, [...(under.get(b) || []), t]);
+  }
+  const passages = new Map();
+  const astray = [];
+  for (const [key, s] of c.composers) {
+    if (!key.startsWith("passage ")) continue;
+    const b = c.got ? blockOf(blocks, s.lines) : null;
+    if (b) passages.set(b, [...(passages.get(b) || []), [key, s]]);
+    else astray.push([key, s]);
+  }
+  const aim = target(c);
+  const inText = passages.size > 0 || [...under.values()].some((list) => list.some((t) => c.composers.has(`reply ${t.id}`)));
+  if (aim && aim.thread && [...under.values()].some((list) => list.includes(aim.thread))) c.whole = true;
+
+  const slot = scope.querySelector(".comments-slot");
+  if (slot) slot.innerHTML = sectionHtml(c, loose, astray, aim);
+
+  for (const b of blocks) {
+    const list = under.get(b) || [];
+    const mine = passages.get(b) || [];
+    if (open) {
+      // Made as an element, since HTML parsed into a table would put a button outside it.
+      const button = Object.assign(document.createElement("button"), { type: "button", className: "comments-pbtn", title: "Comment on this passage: the words you selected in it, or its first sentence", innerHTML: IC.comment });
+      Object.assign(button.dataset, { cd: "passage-comment", do: "passage-comment", line: String(linesOf(b)[0]), thing: c.id });
+      button.setAttribute("aria-label", "Comment on this passage");
+      b.classList.add("comments-blk");
+      b.append(button);
+    }
+    for (const t of list) if (t.quote) markQuote(b, t.quote, t.id, t.state === "resolved");
+    if (!list.length && !mine.length) continue;
+    const html = `<div class="comments-under" data-keep="under:${linesOf(b)[0]}">${list.map((t) => threadHtml(c, t, aim)).join("")}${mine.map(([key, s]) => passageHtml(c, key, s)).join("")}</div>`;
+    b.insertAdjacentHTML(b.tagName === "LI" ? "beforeend" : "afterend", html);
+  }
+  if (body && o.fold != null) fold(c, body, o.fold, inText);
+  for (const field of scope.querySelectorAll("textarea[data-cd=cmp-text]")) field.addEventListener("keydown", submitOnKeys);
+  if (aim && !c.scrolled) {
+    c.scrolled = true;
+    const find = () => (aim.message ? document.querySelector(`[data-cd=thread][data-thread="${CSS.escape(aim.thread.id)}"] [data-cd=message][data-number="${aim.message}"]`) : aim.thread ? document.querySelector(`[data-cd=thread][data-thread="${CSS.escape(aim.thread.id)}"]`) : document.querySelector("[data-cd=address-missing]"));
+    // After the redraw that may hold this one has kept the reader's place.
+    requestAnimationFrame(() => {
+      const el = find();
+      if (el) el.scrollIntoView({ block: "center" });
+    });
+  }
+}
+
+// Ctrl or Cmd with Enter posts what the composer holds, as its button does.
+function submitOnKeys(e) {
+  if (!(e.ctrlKey || e.metaKey) || e.key !== "Enter") return;
+  e.preventDefault();
+  const button = e.target.closest("[data-cd=composer]").querySelector("[data-cd=cmp-submit]");
+  if (button) button.click();
+}
+
+// A text that holds a composer, or the thread an address names, is shown whole, and no fold is offered over a
+// composer.
+function fold(c, body, text, holds) {
+  const card = body.parentElement;
+  for (const old of card.querySelectorAll(":scope > .comments-fold")) old.remove();
+  body.classList.remove("comments-folded");
+  if (text.length <= LONG || holds) return;
+  if (!c.whole) body.classList.add("comments-folded");
+  const lines = text.replace(/\n+$/, "").split("\n").length;
+  body.insertAdjacentHTML("afterend", `<div class="comments-fold"><button type="button" class="btn sm" data-cd="text-fold" data-do="text-fold" ${owner(c)} aria-expanded="${c.whole}">${c.whole ? "Fold the text" : `Show the whole text, ${esc(plural(lines, "line"))}`}</button></div>`);
+}
+
+// The words a thread quotes, marked where the block holds them first, a piece in each text node they run through.
+function markQuote(block, quote, id, resolved) {
+  const all = document.createRange();
+  all.selectNodeContents(block);
+  const parts = pieces(block, all);
+  const text = textOf(parts);
+  const found = new RegExp(quote.split(" ").map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+"), "u").exec(text);
+  if (!found) return;
+  const from = found.index;
+  const to = from + found[0].length;
+  let at = 0;
+  for (const p of parts) {
+    const size = p.to - p.from;
+    const lo = Math.max(from, at) - at;
+    const hi = Math.min(to, at + size) - at;
+    at += size;
+    if (hi <= lo) continue;
+    let node = p.node;
+    if (lo > 0) node = node.splitText(lo);
+    if (hi - lo < node.nodeValue.length) node.splitText(hi - lo);
+    const mark = document.createElement("mark");
+    mark.className = `comments-mark${resolved ? " resolved" : ""}`;
+    mark.dataset.cd = "passage-mark";
+    mark.dataset.thread = id;
+    node.replaceWith(mark);
+    mark.append(node);
+  }
+}
+
+function sectionHtml(c, loose, astray, aim) {
+  const w = WORDS[c.kind];
+  const all = c.got ? c.got.threads : [];
+  const open = all.filter((t) => t.state === "open").length;
+  const inText = all.length - loose.length;
+  const counts = all.length ? [open ? plural(open, "open thread") : "", all.length > open ? `${all.length - open} resolved` : ""].filter(Boolean).join(", ") : "none yet";
+  const placed = inText ? `. ${plural(inText, "thread")} on ${w.text} ${inText === 1 ? "stands" : "stand"} above, under ${inText === 1 ? "its passage" : "their passages"}` : "";
+  const said = c.got ? `${counts}${placed}` : "";
+  const head = `<h3 class="comments-h" data-cd="comments-head">${IC.comment}${w.head}<span class="muted">${esc(said)}</span></h3>`;
+  const missing = aim && aim.missing ? `<p class="notice comments-missing" data-cd="address-missing">${esc(aim.missing)}</p>` : "";
+  const section = (inner) => `<section class="comments" data-cd="comments" data-kind="${esc(c.kind)}" data-name="${esc(c.name)}">${head}${inner}</section>`;
+  if (c.problem) {
+    // A composer that holds text stays, with it, while the comments cannot be read; no other control to comment shows.
+    const kept = [...c.composers].filter(([, s]) => s.text).map(([key, s]) => keptHtml(c, key, s)).join("");
+    return section(`<p class="notice fail comments-problem" data-cd="comments-problem">${esc(c.problem.message)}</p>${kept}`);
+  }
+  const failure = c.failure ? failedLine("the comments", c.failure) : "";
+  const ids = new Set(all.map((t) => t.id));
+  // A reply to a thread the comments no longer hold stays with what is typed in it, to be copied or cancelled.
+  const orphans = [...c.composers].filter(([key, s]) => key.startsWith("reply ") && c.got && !ids.has(s.thread)).map(([key, s]) => keptHtml(c, key, s)).join("");
+  const elsewhere = astray.map(([key, s]) => passageHtml(c, key, s)).join("");
+  const threads = loose.map((t) => threadHtml(c, t, aim)).join("");
+  return section(`${missing}${failure}${threads ? `<div class="comments-list">${threads}</div>` : ""}${orphans}${elsewhere}<div class="comments-new">${composerHtml(c, "new", c.composers.get("new"))}</div>`);
+}
+
+// A composer kept without its thread or its block, under the words of what it was for.
+function keptHtml(c, key, s) {
+  const what = key === "new" ? "" : key.startsWith("passage ") ? `Your comment on "${esc(s.quote)}"` : `Your reply in thread ${esc(s.thread)}`;
+  return `<div class="comments-kept">${what ? `<p class="comments-kept-cap">${what}</p>` : ""}${composerHtml(c, key, s)}</div>`;
+}
+
+function passageHtml(c, key, s) {
+  const quote = s.quote ? `<span class="comments-on" data-cd="thread-quote"><span class="th-loc">On</span><span class="th-quote" title="${esc(s.quote)}">"${esc(s.quote)}"</span></span>` : `<span class="th-loc">On ${esc(lineWords(s.lines[0] + s.textLine - 1, s.lines[1] + s.textLine - 1))}</span>`;
+  return `<div class="comments-passage" data-cd="passage"><div class="thread comments-thread comments-new-thread"><div class="th-head static">${IC.comment}${quote}<span class="grow"></span><span class="th-n">a new thread</span></div><div class="comments-pcmp">${composerHtml(c, key, s)}</div></div></div>`;
+}
+
+function composerHtml(c, key, s) {
+  const reply = key.startsWith("reply ");
+  const passage = key.startsWith("passage ");
+  const placeholder = key === "new" ? WORDS[c.kind].placeholder : passage ? "Comment on this passage" : "Write a reply";
+  const k = esc(key);
+  const mine = `${owner(c)} data-key="${k}"`;
+  const again = s.error && passage && s.status === 400 ? '<p class="ck-hint comments-again">To comment on the text as it is now, select the words again and press the button of their paragraph.</p>' : "";
+  const error = s.error ? `<p class="notice fail comments-err" data-cd="cmp-error">${esc(s.error)}</p>${again}` : "";
+  const cancel = key === "new" ? "" : `<button type="button" class="btn sm" data-cd="cmp-cancel" data-do="cmp-cancel" ${mine}>Cancel</button>`;
+  // The parser drops the first line break after the opening tag of a textarea, so one is given to it.
+  return `<div class="composer comments-cmp" data-cd="composer" data-thread="${reply ? esc(s.thread) : ""}" ${mine}>${error}<textarea class="cmp-text" data-cd="cmp-text" data-do="cmp-text" ${mine} data-keep="${esc(keepOf(c, key))}" rows="3" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}">\n${esc(s.text)}</textarea><div class="cmp-foot"><span class="cmp-hint">Markdown. Kept in the comments ref of the ${esc(c.kind)}, not in its file.</span><span class="grow"></span>${cancel}<button type="button" class="btn sm primary" data-cd="cmp-submit" data-do="cmp-submit" ${mine}>${reply ? "Reply" : "Comment"}</button></div></div>`;
+}
+
+function threadHtml(c, t, aim) {
+  const resolved = t.state === "resolved";
+  const at = placeOf(t) || (t.anchor ? t.anchor : null);
+  let where = '<span class="th-loc">A comment</span>';
+  if (t.anchor && t.quote) where = `<span class="comments-on" data-cd="thread-quote"><span class="th-loc">On</span><span class="th-quote" title="${esc(t.quote)}">"${esc(t.quote)}"</span></span>`;
+  else if (at) where = `<span class="th-loc">On ${esc(lineWords(at.startLine, at.endLine))}</span>`;
+  const labels = [];
+  if (t.outdated) labels.push(`<span class="lbl lbl-outdated" data-cd="thread-outdated" title="Its lines have changed since it was written">${t.place ? "outdated: its lines changed" : "outdated: its lines are gone"}</span>`);
+  if (resolved) labels.push(`<span class="lbl lbl-resolved" data-cd="thread-resolved">${IC.check}Resolved</span>`);
+  if (t.waiting) labels.push('<span class="lbl comments-waiting" data-cd="thread-waiting" title="Its last word is the agent\'s, so it waits on you">waiting for you</span>');
+  const head = `<div class="th-head static">${IC.comment}${where}${labels.join("")}<span class="grow"></span><span class="th-n">${esc(plural(messagesOf(t).length, "comment"))}</span></div>`;
+  const numbers = messageNumbers(t);
+  const events = t.events
+    .map((e, i) => {
+      if (e.type === "message") return messageHtml(c, t, e, numbers.get(i), aim);
+      return e.type === "resolve" || e.type === "reopen" ? stateEventHtml(e) : "";
+    })
+    .join("");
+  const key = `reply ${t.id}`;
+  const rc = c.composers.get(key);
+  const id = esc(t.id);
+  const toggle = resolved ? `<button type="button" class="btn sm" data-cd="thread-reopen" data-do="thread-reopen" ${owner(c)} data-thread="${id}">Open again</button>` : `<button type="button" class="btn sm" data-cd="thread-resolve" data-do="thread-resolve" ${owner(c)} data-thread="${id}">Resolve</button>`;
+  const reply = rc ? composerHtml(c, key, rc) : resolved ? '<span class="grow"></span>' : `<button type="button" class="reply-fake" data-cd="thread-reply" data-do="thread-reply" ${owner(c)} data-thread="${id}">Write a reply</button>`;
+  const marked = aim && aim.thread === t && !aim.message && !aim.missing ? " addressed" : "";
+  const attrs = `data-cd="thread" data-thread="${id}" data-state="${esc(t.state)}"${t.outdated ? ' data-outdated="true"' : ""} data-keep="thread:${id}"`;
+  return `<div class="thread comments-thread${resolved ? " resolved" : ""}${t.outdated ? " outdated" : ""}${marked}" ${attrs}>${head}${t.outdated ? outdatedHtml(t) : ""}<div class="th-msgs">${events}</div><div class="th-foot${rc ? " has-cmp" : resolved ? " end" : ""}">${reply}${toggle}</div></div>`;
+}
+
+// A message in the shell of a review's, its time a link to its address, whose click copies it.
+function messageHtml(c, t, e, number, aim) {
+  const address = `${href(c.kind, c.name)}/thread/${encodeURIComponent(t.id)}/${number}`;
+  const marked = aim && aim.thread === t && aim.message === number ? " addressed" : "";
+  const body = R.renderBody(e.body || "", [], { doc: c.got.path, things: true });
+  return messageShell(e, { cls: marked, attrs: ` data-number="${number}"`, when: messageLink(e.at, address, `data-do="message-link" ${owner(c)}`), body });
+}
+
+// ==== for the views
+
+// The counts of every thing's threads, as GET /api/comments gives them, or the failure of the read: a view keeps the
+// marks it drew while the read fails.
+const readMarks = () =>
+  summary().then(
+    (marks) => ({ marks }),
+    (failure) => ({ failure }),
+  );
+
+// The marks of a row or a card, from what GET /api/comments counts for its thing: its open threads and those whose
+// last word is the agent's, which wait on the reviewer; nothing while none is open.
+function threadMarks(n) {
+  if (!n || !n.open) return "";
+  const open = `<span class="ck-mark comments-rmark" data-cd="threads-mark" data-n="${n.open}" title="Open threads in its comments">${IC.comment}${esc(plural(n.open, "open thread"))}</span>`;
+  const waiting = n.waiting ? `<span class="ck-mark comments-rwait" data-cd="waiting-mark" data-n="${n.waiting}" title="Open threads whose last word is the agent's: they wait on you">${n.waiting} waiting for you</span>` : "";
+  return open + waiting;
+}

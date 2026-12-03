@@ -3,7 +3,8 @@
 CoDuck runs on a Linux machine as one user service of systemd: the review server, which the reviewer reaches in a
 browser, beside the `coduck` command that the authors and agents run in their repos. These are the steps for the
 first install, for an upgrade, for the upgrade from the version named redline, and for the backup and restore of
-reviews and of the state repository of products, projects and issues. `README.md` describes what CoDuck does.
+reviews and of the state repository of products, projects and issues and of the comments on them. `README.md`
+describes what CoDuck does.
 
 ## What it needs
 
@@ -152,8 +153,8 @@ what came later:
 git clone ~/.local/state/coduck/state.git ~/coduck-state
 ```
 
-CoDuck writes there only by commits on `main`, and the state repository refuses a push that does not fast forward
-or that deletes `main`. Back it up with the backup script, below: it has no remote.
+CoDuck writes products, projects and issues there only by commits on `main`, and the state repository refuses a push
+that does not fast forward or that deletes `main`. Back it up with the backup script, below: it has no remote.
 
 The upgrade to 0.18 needs no step of its own either. 0.18 shows products, projects and issues in the page, and keeps
 the projects the reviewer pins there in `~/.local/state/coduck/pins.json`, a file outside git and readable by its
@@ -161,6 +162,12 @@ user alone, which the first pin makes. The backup script does not take it, nor t
 own, and a lost pins file loses no more than the pins. A pins file CoDuck cannot read, as after a slip in a hand
 edit, stops only the pins: the page says why where the pinned projects would be, until the file is mended or moved
 away.
+
+The upgrade to 0.19 has one step of its own: replace your copy of the backup script with the one of 0.19, as under
+"Backing up reviews" below. 0.19 keeps the comments on issues and projects in the state repository, beside `main`,
+one ref for each issue or project that has them, `refs/coduck/comments/issues/NAME` or
+`refs/coduck/comments/projects/NAME`, which the first comment makes. The script of 0.19 bundles them with `main`;
+that of an older version bundles `main` alone, and a restore from its bundle would lose every comment.
 
 ## Upgrading from redline
 
@@ -328,8 +335,10 @@ coduck-backup FOLDER [ARCHIVE]
 ```
 
 - When the state repository exists, it first writes `FOLDER/state/state.bundle`, a git bundle of its branch
-  `main`, and says so; a state repository it cannot bundle is a failure. The bundle has a folder of its own, so
-  that no bundle of a registered repo takes its place.
+  `main` and of its refs of comments, under `refs/coduck/comments/`, and says so, as `wrote main of the state
+  repository and its 2 refs of comments to FOLDER/state/state.bundle`, or `wrote main of the state repository to
+  FOLDER/state/state.bundle` while there is no comment; a state repository it cannot bundle is a failure. The
+  bundle has a folder of its own, so that no bundle of a registered repo takes its place.
 - For each registered repo it writes `FOLDER/<repo>.bundle` with `coduck bundle`, a git bundle of the repo's
   review refs. git replaces the file only once the new bundle is whole, so a bundle that fails leaves the one
   before it.
@@ -431,19 +440,20 @@ git fetch <the archive's URL> "refs/coduck/<repo>/<opened>-<number>-<title>:refs
 ## Restoring the state repository from the backup
 
 Stop the server, and move away what is at `~/.local/state/coduck/state.git`, if anything. Then make a bare
-repository there, readable by its user alone with `main` as its branch, fetch `main` from the bundle, which the
-backup script writes as `FOLDER/state/state.bundle`, its path in place of `BUNDLE`, and give it the three settings
-CoDuck gives a state repository it makes. `git init` names a bare
-repository and its permissions with long options, which have no short form:
+repository there, readable by its user alone with `main` as its branch, fetch `main` and the refs of comments from
+the bundle, which the backup script writes as `FOLDER/state/state.bundle`, its path in place of `BUNDLE`, and give it
+the three settings CoDuck gives a state repository it makes. Fetch both: a fetch of `main` alone leaves out every
+comment. A bundle made before 0.19 holds no comments, and the same lines restore its `main`. `git init` names a
+bare repository and its permissions with long options, which have no short form:
 
 ```sh
 git init -q --bare -b main --shared=0600 ~/.local/state/coduck/state.git
 cd ~/.local/state/coduck/state.git
-git fetch -q BUNDLE main:main
+git fetch -q BUNDLE main:main "refs/coduck/comments/*:refs/coduck/comments/*"
 git config receive.denyNonFastForwards true
 git config receive.denyDeletes true
 git config core.logAllRefUpdates true
 ```
 
-Start the server again; `coduck issues list -a` and `coduck problems` show what came back. What was written after
-the bundle was made is lost.
+Start the server again; `coduck issues list -a`, `coduck problems` and `coduck issues comments ISSUE` show what came
+back. What was written after the bundle was made is lost.

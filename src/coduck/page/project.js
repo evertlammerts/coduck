@@ -2,12 +2,14 @@
 // and the bar of its issues by state; then the tabs Board, Brief and Reviews. A project CoDuck cannot read shows
 // what is wrong with its file and no board.
 // Takes esc and plural from state.js, the requests from things.js, the pieces from ui.js, the bar, the blocked
-// count, the pin and the pins from projects.js, and the board from board.js. Offers mount, refresh, keys, key.
+// count, the pin and the pins from projects.js, the board from board.js and the comments on the brief from
+// comments.js. Offers mount, refresh, keys, key.
 import { esc, plural } from "./state.js";
-import { view, rows, set, text, href, idOf, newest } from "./things.js";
+import { viewAt, rows, set, text, href, idOf, newest } from "./things.js";
 import { wrote, failed, IC, ISSUE_STATES, OPEN_STATES, pill, chip, head, facts, help, empty, problemBox, renderText, editText, keepPlace, readFailed, failedRead, readWorked, on } from "./ui.js";
 import { progressHtml, blockedHtml, pinButton, wirePins, pinsTold } from "./projects.js";
 import { readBoard, boardQuery, setBoard, wireBoard, boardHtml, boardKey, onlyBlocked } from "./board.js";
+import { commentsFor, wireComments, readMarks } from "./comments.js";
 
 export { mount, refresh, keys, key };
 
@@ -29,21 +31,27 @@ let draft = null;
 let brief = {};
 let reopening = false;
 let fetchAll = null;
+let talk = null;
+let counts = {};
 
 const said = (what) => wrote("project", name, what);
 
 async function load() {
-  const [found, issues, told, products] = await Promise.all([view("project", name), rows("issue"), pinsTold(), rows("product")]);
-  return { found, issues, names: told.names, products };
+  const [found, issues, told, products, said, marks] = await Promise.all([viewAt("project", name), rows("issue"), pinsTold(), rows("product"), talk.read(), readMarks()]);
+  return { found: found.view, version: found.version, issues, names: told.names, products, said, marks };
 }
 
-// The reviews the issues of the board name, each with those issues, as the project's view gives them.
+// The reviews the issues of the board name, each with those issues, as the project's view gives them. A refresh of
+// the comments or of their counts that failed keeps what was drawn, and is the failure the view says.
 function take(data) {
   v = data.found;
   pinned = data.names.includes(name);
   const byName = new Map(data.issues.map((r) => [r.name, r]));
   through = new Map((v.reviewsThrough || []).map((r) => [r.name, r.issues.map((n) => byName.get(n) || { name: n, missing: true })]));
-  setBoard({ project: v, issues: data.issues, products: data.products });
+  const failure = talk.take(data.said, data.version);
+  if (data.marks.marks) counts = data.marks.marks;
+  setBoard({ project: v, issues: data.issues, products: data.products, marks: counts.issues || {} });
+  return failure || data.marks.failure || null;
 }
 
 async function mount(el, params) {
@@ -52,9 +60,14 @@ async function mount(el, params) {
   fetchAll = newest(load);
   const p = new URLSearchParams(location.search);
   tab = TABS.includes(p.get("tab")) ? p.get("tab") : "board";
+  talk = commentsFor("project", name);
+  talk.address(params.thread, params.message);
+  // The address of a thread opens the brief, where the comments are.
+  if (params.thread) tab = "brief";
   readBoard(p);
   wirePins();
   wireBoard(root, redraw);
+  wireComments(redraw);
   const click = (fn) => (b, e) => e.type === "click" && fn(b, e);
   on(
     "project-tab",
@@ -110,8 +123,10 @@ async function reload(again) {
     return;
   }
   if (!data) return;
-  readWorked();
-  take(data);
+  const drawnBefore = !!v;
+  const failure = take(data);
+  if (failure && drawnBefore) failedRead(root, failure, true);
+  else readWorked();
   if (again) redraw();
   else draw();
 }
@@ -157,7 +172,10 @@ function draw() {
   reopening = !!typed;
   const body = tab === "board" ? boardHtml() : tab === "brief" ? briefHtml() : reviewsHtml();
   root.innerHTML = `<div class="ck-wrap project-page${v.state === "closed" ? " project-isclosed" : ""}">${headHtml()}${tabsHtml()}<div class="project-body project-${tab}">${body}</div></div>`;
-  if (tab === "brief") placeBrief();
+  if (tab === "brief") {
+    placeBrief();
+    talk.paint(root, { text: v.text || "" });
+  }
   syncUrl();
 }
 
@@ -179,10 +197,14 @@ function headHtml() {
   })}<div class="project-prog">${progressHtml(v.counts, { wide: true, lead: (k) => `${plural(k, "issue")} on the board:` })}${blockedHtml(v, { do: "blocked-link", cls: "project-link" })}${reviews}</div>`;
 }
 
+// The open threads on the project, from its comments, or from the counts of all comments while its own cannot be
+// read.
+const briefCount = () => (talk.open() != null ? talk.open() : (counts.projects && counts.projects[name] ? counts.projects[name].open : 0));
+
 function tabsHtml() {
   const tabs = [
     ["board", IC.tree, "Board", total(), "The issues of the project, in its order"],
-    ["brief", IC.file, "Brief", null, "The brief: what the project is for"],
+    ["brief", IC.file, "Brief", briefCount(), "The brief: what the project is for, and its open threads"],
     ["reviews", IC.review, "Reviews", reviewCount(), "The reviews the project names, and those its issues name"],
   ];
   const one = ([k, icon, label, n, title], i) =>
@@ -192,7 +214,7 @@ function tabsHtml() {
 
 function briefHtml() {
   const edit = draft === null ? `<button type="button" class="btn xs" data-cd="text-edit" data-do="brief-edit" title="Edit the brief as Markdown">${IC.pencil}Edit</button>` : "";
-  return `<section class="ck-card project-brief" data-cd="brief"><div class="ck-card-head">${IC.file}<code class="project-path">${esc(v.path)}</code>${help("The brief: the text below the title of the project's file, as Markdown. Its links to other files of the state repository open their pages.", "About the brief")}<span class="grow"></span>${edit}</div><div class="ck-card-body"><div class="project-md" data-cd="text-body"></div></div></section>`;
+  return `<section class="ck-card project-brief" data-cd="brief"><div class="ck-card-head">${IC.file}<code class="project-path">${esc(v.path)}</code>${help("The brief: the text below the title of the project's file, as Markdown. Its links to other files of the state repository open their pages. To comment on a passage, select its words and press the button beside its paragraph; without a selection the thread is on the paragraph's first sentence. A thread shows under its paragraph.", "About the brief")}<span class="grow"></span>${edit}</div><div class="ck-card-body"><div class="project-md" data-cd="text-body"></div></div></section><div class="project-comments comments-slot"></div>`;
 }
 
 // The brief is drawn as an element, and while it is edited the editor stands in its place.

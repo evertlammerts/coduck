@@ -4,7 +4,7 @@ import { rerender, focusComposer, refreshPlace, reload, HELD, write, act, syncFi
 import { canSave, saveEditor } from "./edits.js";
 import { STOPPED_BY_SAVE, stripHtml, syncCaret, closeText, abandonRuns } from "./runs.js";
 
-export { itemsFor, knows, sitting, placeComposers, followLines, forgetOtherReads, placeTheRest, marked, itemHtml, looseHtml, draftTools, whenHtml, numberAttrs, addressed, messageNumbers, copyLinkHtml, freshIn, newDot, newSince, threadHtml, draftContext, draftThreadHtml, composerHtml, syncButtons, composer, endedHtml, postModalHtml, forgetMark, reconcile, seen, submitComposer, openNewComment, insertSuggestion, copyCode, replaceComposer, syncSubmit, placeOfComposer, postAll };
+export { itemsFor, knows, sitting, placeComposers, followLines, forgetOtherReads, placeTheRest, marked, itemHtml, looseHtml, draftTools, whenHtml, messageLink, numberAttrs, addressed, messageNumbers, messageShell, stateEventHtml, outdatedHtml, copyLinkHtml, freshIn, newDot, newSince, threadHtml, draftContext, draftThreadHtml, composerHtml, syncButtons, composer, endedHtml, postModalHtml, forgetMark, reconcile, seen, submitComposer, openNewComment, insertSuggestion, copyCode, replaceComposer, syncSubmit, placeOfComposer, postAll };
 
 // An item's at is where it sits at the head the page shows, or null when it sits nowhere there.
 function itemsFor(doc) {
@@ -133,10 +133,12 @@ function draftTools(id) {
   return `<span class="grow"></span><button type="button" class="btn xs" data-act="draft-edit" data-id="${esc(id)}">Edit</button><button type="button" class="btn xs danger" data-act="draft-delete" data-id="${esc(id)}">Delete</button>`;
 }
 
+const timeOf = (at) => `<time datetime="${esc(at)}" title="${esc(fmtDate(at))}">${R.relTime(at)}</time>`;
+// The time of a message as a link to its address; act is the attribute that dispatches a click on it.
+const messageLink = (at, href, act) => `<a class="msg-link" href="${esc(href)}" ${act} data-cd="message-link">${timeOf(at)}</a>`;
 function whenHtml(m, o) {
   if (o.draft) return '<span class="lbl lbl-draft">Draft</span>';
-  const time = `<time datetime="${esc(m.at)}" title="${esc(fmtDate(m.at))}">${R.relTime(m.at)}</time>`;
-  return o.number ? `<a class="msg-link" href="${threadUrl(o.thread, o.number)}" data-act="copy-link" data-cd="message-link">${time}</a>` : time;
+  return o.number ? messageLink(m.at, threadUrl(o.thread, o.number), 'data-act="copy-link"') : timeOf(m.at);
 }
 const numberAttrs = (o) => (o.number ? ` data-number="${o.number}"` : "");
 const addressed = (thread, number) => (S.mark && S.mark.thread === thread && S.mark.message === number ? " addressed" : "");
@@ -157,7 +159,14 @@ function msgHtml(m, o) {
   const mi = o.index == null ? "" : ` data-mi="${o.index}"`;
   const mark = o.fresh ? '<span class="lbl lbl-new" data-cd="message-new">New</span>' : "";
   const marked = o.number ? addressed(o.thread, o.number) : "";
-  return `<div class="msg ${isReviewer(m) ? "human" : "agent"}${o.draft ? " pending" : ""}${o.fresh ? " fresh" : ""}${marked}" data-cd="message"${mi}${numberAttrs(o)}>${avatar(m)}<div class="msg-main"><div class="msg-head"><span class="who">${esc(m.author)}</span>${throughTag(m)}${agentTag(m)}${whenHtml(m, o)}${mark}${o.tools || ""}</div><div class="msg-body prose">${body}</div></div></div>`;
+  return messageShell(m, { cls: `${o.draft ? " pending" : ""}${o.fresh ? " fresh" : ""}${marked}`, attrs: `${mi}${numberAttrs(o)}`, when: whenHtml(m, o), after: `${mark}${o.tools || ""}`, body });
+}
+
+// The shell of a message, on a review and in the comments of an issue or a project: the author's avatar and name, the
+// session a message posted for the reviewer came through, its time, and its body. o: cls and attrs, added to the
+// message's element; when and after, HTML of its head; body, the HTML of its text.
+function messageShell(m, o) {
+  return `<div class="msg ${isReviewer(m) ? "human" : "agent"}${o.cls || ""}" data-cd="message"${o.attrs || ""}>${avatar(m)}<div class="msg-main"><div class="msg-head"><span class="who" data-cd="person" data-name="${esc(m.author)}">${esc(m.author)}</span>${throughTag(m)}${agentTag(m)}${o.when}${o.after || ""}</div><div class="msg-body prose">${o.body}</div></div></div>`;
 }
 
 function stateEventHtml(e) {

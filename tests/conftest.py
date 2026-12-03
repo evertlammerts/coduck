@@ -134,9 +134,56 @@ def kinds_of(form: int) -> tuple[str, ...]:
 
 def review_problems(git_dir: Path, ref_names: list[str] | None = None) -> list[str]:
     """What makes the review refs of the repo, or the ones named, invalid in their format's schemas, each read at its
-    tip."""
-    tips = gitfixtures.refs(git_dir, "refs/coduck/") | gitfixtures.refs(git_dir, gitfixtures.FORMER_REFS)
+    tip. A ref of comments on an issue or a project is no review, and is left to comments_problems."""
+    tips = {name: sha for name, sha in (gitfixtures.refs(git_dir, "refs/coduck/") | gitfixtures.refs(git_dir, gitfixtures.FORMER_REFS)).items() if not name.startswith(COMMENTS)}
     return [problem for name in (tips if ref_names is None else ref_names) for problem in commit_problems(git_dir, name, tips[name])]
+
+
+COMMENTS = "refs/coduck/comments/"
+STORED = Path(__file__).resolve().parents[1] / "src" / "coduck" / "stored"
+# The kind of thing that each folder of comments refs holds the comments of, as comments.json names it.
+COMMENTED = {"issues": "issue", "projects": "project"}
+THREAD_FILE = re.compile(r"threads/[0-9a-f]{8}\.jsonl")
+
+
+@functools.cache
+def comment_validators(form: int) -> dict[str, Validator] | None:
+    """The validators of the schemas of comments in a format, of comments.json and of one event of a thread's log,
+    or None for a format that has none."""
+    folder = STORED / "comments" / str(form)
+    if not folder.is_dir():
+        return None
+    return {kind: Draft202012Validator(json.loads((folder / f"{kind}.schema.json").read_text())) for kind in ("comments", "event")}
+
+
+def comments_problems(git_dir: Path) -> list[str]:
+    """What makes the comments refs of the repo invalid, each read at its tip."""
+    return [problem for name, tip in gitfixtures.refs(git_dir, COMMENTS).items() for problem in comment_problems(git_dir, name, tip)]
+
+
+def comment_problems(git_dir: Path, name: str, commit: str) -> list[str]:
+    """What makes one commit of the comments ref named name invalid: a file other than comments.json and the logs of
+    threads, a comments.json that names another thing than the ref does, and what the schemas of its format refuse
+    in comments.json and in every line of every thread's log."""
+    files = gitfixtures.tree_files(git_dir, commit)
+    if "comments.json" not in files:
+        return [f"{name} holds no comments.json"]
+    texts = dict(zip(files, gitfixtures.blobs(git_dir, list(files.values())), strict=True))
+    record = json.loads(texts["comments.json"])
+    form = record.get("format") if isinstance(record, dict) else None
+    found = comment_validators(form) if type(form) is int else None
+    if found is None:
+        return [f"{name} is in format {form}, which has no schemas of comments"]
+    folder, _, thing = name.removeprefix(COMMENTS).partition("/")
+    problems = [f"{name} holds {path}, which no comments ref holds" for path in files if path != "comments.json" and not THREAD_FILE.fullmatch(path)]
+    if (COMMENTED.get(folder), thing) != (record.get("kind"), record.get("name")):
+        problems.append(f"{name} holds the comments.json of {record.get('kind')} {record.get('name')}")
+    problems += [f"{name} comments.json: {error.message}" for error in found["comments"].iter_errors(record)]
+    for path, text in texts.items():
+        if THREAD_FILE.fullmatch(path):
+            events = [(n, json.loads(line)) for n, line in enumerate(text.split("\n"), start=1) if line.strip()]
+            problems += [f"{name} {path} line {n}: {error.message}" for n, event in events for error in found["event"].iter_errors(event)]
+    return problems
 
 
 def commit_problems(git_dir: Path, name: str, commit: str) -> list[str]:
@@ -178,11 +225,12 @@ def git_dirs(folder: Path) -> list[Path]:
 
 @pytest.fixture(autouse=True)
 def reviews_are_valid(request: pytest.FixtureRequest, tmp_path: Path, isolated: Isolation) -> Iterator[None]:
-    """After every test, every review ref left in a repo the test made is valid in its format's schemas."""
+    """After every test, every review ref left in a repo the test made is valid in its format's schemas, and every ref
+    of comments on an issue or a project in the schemas of comments."""
     yield
     if request.node.originalname in INVALID_ON_PURPOSE:
         return
-    problems = [problem for git_dir in git_dirs(tmp_path) for problem in review_problems(git_dir)]
+    problems = [problem for git_dir in git_dirs(tmp_path) for problem in review_problems(git_dir) + comments_problems(git_dir)]
     assert problems == []
 
 
@@ -474,6 +522,22 @@ class Server:
         ]
         assert len(found) == 1, f"no single thread holds {body!r}"
         return found[0]
+
+    def comments(self, folder: str, name: str) -> dict:
+        """The comments on the issue or the project of the name, folder issues or projects, as the server answers
+        them."""
+        resp = self.get(f"/api/{folder}/{name}/comments")
+        assert resp.status == 200, resp.body
+        return resp.json
+
+    def comment(self, folder: str, name: str, kind: str, **fields) -> Response:
+        """Posts one action on the comments of the issue or the project: a thread, a reply, resolve or reopen."""
+        return self.post(f"/api/{folder}/{name}/comments", {"kind": kind, **fields})
+
+    def new_comment(self, folder: str, name: str, body: str, **fields) -> str:
+        """Starts a thread on the issue or the project, on lines of its file when the fields hold an anchor, and
+        returns its id."""
+        return self.comment(folder, name, "thread", body=body, **fields).expect_ok().json["thread"]
 
     def post_all(self, repo: str, number: int, verdict: str, summary: str | None = None, *, needs_input: bool = False) -> Response:
         body: dict = {"verdict": verdict}

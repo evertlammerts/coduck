@@ -1,11 +1,13 @@
 // The view Inbox, at /inbox: the issues in the state inbox, of every product, worked through in a list beside the
 // issue chosen, with facets that narrow the list and a key for each step of triage.
-// Takes esc and plural from state.js, the requests from things.js, the pieces and behaviours from ui.js and the
-// search, the address and the counts of the list pattern from listbar.js. Offers mount, refresh, keys, key.
+// Takes esc and plural from state.js, the requests from things.js, the pieces and behaviours from ui.js, the
+// search, the address and the counts of the list pattern from listbar.js and the comments of the issue shown from
+// comments.js. Offers mount, refresh, keys, key.
 import { esc, plural } from "./state.js";
-import { rows, view, set, add, remove, create, href, newest } from "./things.js";
-import { IC, chip, person, num, nameBox, help, fact, time, problemBox, labelsEditor, renderText, empty, matchesWords, pick, finder, closesOwn, keepFocus, dialog, toast, wrote, unwritten, failed, productField, failedRead, readWorked, nameHint, formError, labelsFieldHtml, labelsField, on } from "./ui.js";
+import { rows, view, viewAt, set, add, remove, create, comment, readAgain, href, newest } from "./things.js";
+import { IC, chip, person, num, nameBox, help, fact, time, problemBox, labelsEditor, renderText, empty, matchesWords, pick, finder, closesOwn, keepFocus, keepPlace, dialog, toast, wrote, unwritten, failed, productField, failedRead, readWorked, nameHint, formError, labelsFieldHtml, labelsField, on } from "./ui.js";
 import { listSearch, readParams, writeParams, passes, counts, NO_PRODUCT, productKey } from "./listbar.js";
+import { commentsFor, wireComments, threadMarks, readMarks } from "./comments.js";
 
 export { mount, refresh, keys, key };
 
@@ -39,6 +41,7 @@ let inbox = new Map();
 let every = new Map();
 let products = [];
 let projects = new Map();
+let talks = {};
 let order = [];
 let before = [];
 let loads = 0;
@@ -57,6 +60,12 @@ const undos = [];
 const views = new Map();
 const asked = new Set();
 let viewGen = 0;
+// The read of views each issue's comments were last asked for in, and the one whose answer came.
+const talked = new Map();
+const told = new Map();
+let againAt = -1;
+// Whether the comments of the issue shown failed at their last read: a run of failures goes on until they answer.
+let talkFails = false;
 
 async function mount(r) {
   root = r;
@@ -64,8 +73,9 @@ async function mount(r) {
   if (!["yes", "no"].includes(f.inproject)) f.inproject = "";
   named = new URLSearchParams(location.search).has("issue");
   follow = true;
-  fetchRows = newest(() => Promise.all([rows("issue"), rows("product"), rows("project")]));
+  fetchRows = newest(() => Promise.all([rows("issue"), rows("product"), rows("project"), readMarks()]));
   wire();
+  wireComments(repaintComments);
   root.innerHTML = skeleton();
   const x = (k) => root.querySelector(`[data-f="${k}"]`);
   el = { count: x("count"), done: x("done"), q: root.querySelector("[data-cd=list-search]"), active: x("active"), empty: x("empty"), layout: x("layout"), facets: x("facets"), lhead: x("lhead"), rows: x("rows"), detail: x("detail") };
@@ -98,7 +108,10 @@ async function reread(again) {
     // again on the next poll.
     return;
   }
-  readWorked();
+  // A refresh of the counts of comments that failed keeps the marks drawn, and says so as a failed read does.
+  const marks = got[3];
+  if (marks.failure && drawn) failedRead(el.empty, marks.failure, true);
+  else if (!marks.failure && !talkFails) readWorked();
   try {
     take(got);
     if (again) {
@@ -114,7 +127,8 @@ async function reread(again) {
   }
 }
 
-function take([issues, prods, projs]) {
+function take([issues, prods, projs, said]) {
+  if (said.marks) talks = said.marks.issues;
   every = new Map(issues.map((r) => [r.name, r]));
   all = issues.filter((r) => !r.unreadable && r.state === "inbox");
   inbox = new Map(all.map((r) => [r.name, r]));
@@ -302,6 +316,7 @@ function rowHtml(r) {
   if (ps.length) meta.push(`${chip.project(projectRef(ps[0]))}${ps.length > 1 ? `<span class="ck-more" title="${esc(ps.slice(1).map((n) => projectRef(n).title || n).join(", "))}">+${ps.length - 1}</span>` : ""}`);
   if (r.problems) meta.push(`<span class="ck-mark bad" title="What does not fit in its file">${IC.alert}${plural(r.problems, "problem")}</span>`);
   if (r.labels.length) meta.push(`<span class="ck-labels">${chip.labels(r.labels, { max: 3, offered: offeredOf(r) })}</span>`);
+  meta.push(threadMarks(talks[r.name]));
   const at = createdAt(r);
   return `<div class="inbox-row" data-cd="inbox-row" data-do="inbox-pick" data-name="${esc(r.name)}" data-keep="inbox:${esc(r.name)}"${r.name === f.issue ? ' aria-current="true"' : ""}><div class="inbox-l1"><span class="inbox-t" title="${esc(r.title)}">${esc(r.title)}</span>${num(r.name)}<span class="inbox-when">${at ? time(at) : ""}</span></div><div class="inbox-m">${meta.join("")}</div></div>`;
 }
@@ -316,20 +331,76 @@ function drawPreview() {
   const html = previewHtml(r, had && had.v ? had.v : null);
   const key = `${r ? r.name : ""}\n${html}\n${had ? `${fromView(had.v)}\n${had.error || ""}` : ""}`;
   if (key !== shownKey) {
-    const body = el.detail.querySelector(".inbox-dbody");
-    const top = r && shownFor === r.name && body ? body.scrollTop : 0;
-    keepFocus(el.detail, () => {
+    const same = !!r && shownFor === r.name;
+    const draw = () => {
       el.detail.dataset.name = r ? r.name : "";
       el.detail.innerHTML = html;
       const text = el.detail.querySelector("[data-cd=text-body]");
       if (text && had) text.replaceChildren(textOf(had, r.path));
-    });
-    const again = el.detail.querySelector(".inbox-dbody");
-    if (again) again.scrollTop = top;
+      if (r) commentsFor("issue", r.name).paint(el.detail, { at: had && had.v ? had.version : null, text: had && had.v ? had.v.text : null });
+    };
+    // The same issue drawn again keeps where its preview was scrolled and what is typed in it; another starts at its
+    // top, and the focus goes into no field of it.
+    if (same) keepPlace(el.detail, draw, { scroller: ".inbox-dbody" });
+    else {
+      keepFocus(el.detail, draw);
+      const again = el.detail.querySelector(".inbox-dbody");
+      if (again) again.scrollTop = 0;
+    }
     shownKey = key;
     shownFor = r ? r.name : null;
   }
-  if (r) wantViews();
+  if (r) {
+    // The text shown is of the version its view was read at last, drawn again or not.
+    const c = commentsFor("issue", r.name);
+    const at = had && had.v ? had.version : null;
+    if (c.textAt !== at) {
+      c.textAt = at;
+      repaintComments();
+    }
+    wantViews();
+    wantComments(r.name);
+    oneCommit(r.name);
+  }
+}
+
+// The comments of the issue shown are read once for each read of the views, and drawn in the preview as they come,
+// in place, where it is scrolled.
+function wantComments(name) {
+  if (talked.get(name) === viewGen) return;
+  talked.set(name, viewGen);
+  const gen = viewGen;
+  const c = commentsFor("issue", name);
+  c.read().then((got) => {
+    if (!got || gen !== viewGen) return;
+    const failure = c.take(got);
+    // A read that failed is no answer to compare with the text: the next poll reads again.
+    talkFails = !!failure;
+    if (failure) {
+      failedRead(el.empty, failure, true);
+      return;
+    }
+    told.set(name, gen);
+    if (f.issue !== name) return;
+    repaintComments();
+    oneCommit(name);
+  });
+}
+
+function repaintComments() {
+  const r = chosen();
+  if (!r || el.detail.dataset.name !== r.name) return;
+  keepPlace(el.detail, () => commentsFor("issue", r.name).paint(el.detail), { scroller: ".inbox-dbody" });
+}
+
+// The text of the preview and its comments are read apart: once both of this read of the views have come, and they
+// are of other commits, both are read again.
+function oneCommit(name) {
+  const had = views.get(name);
+  const c = commentsFor("issue", name);
+  if (againAt === viewGen || !had || !had.v || had.gen !== viewGen || told.get(name) !== viewGen || !c.got || c.got.main === had.version) return;
+  againAt = viewGen;
+  readAgain();
 }
 
 function textOf(had, path) {
@@ -362,8 +433,8 @@ function wantViews() {
       views.set(name, now);
       if (name === f.issue) drawPreview();
     };
-    view("issue", name).then(
-      (v) => got({ v, gen }),
+    viewAt("issue", name).then(
+      (a) => got({ v: a.view, version: a.version, gen }),
       (err) => got({ v: null, error: err.message, gen }),
     );
   }
@@ -399,6 +470,7 @@ function previewHtml(r, v) {
       </div>
       ${blocked}
       <section class="ck-card inbox-text" data-cd="text"><div class="ck-card-head">${IC.file}<code class="inbox-path">${esc(r.path)}</code></div><div class="ck-card-body cd-md" data-cd="text-body"></div></section>
+      <div class="inbox-comments comments-slot"></div>
     </div>`;
 }
 
@@ -482,19 +554,36 @@ function accept(x, e) {
 }
 const undo = () => one(undoLast).catch(failed);
 
-// Answers true when it wrote, null when the issue had left the inbox, and throws what refused the write.
-async function triage(r, to) {
+// Answers true when it wrote, null when the issue had left the inbox, and throws what refused the write. A why
+// becomes a thread on the whole issue, after the state is written: a refusal of it leaves the state as written.
+async function triage(r, to, why) {
   if (!r) return null;
   if (!inbox.has(r.name)) {
     unwritten("issue", r.name, "is no longer in the inbox, so nothing is written.");
     return null;
   }
   await set("issue", r.name, "state", to);
+  // The triage has landed once the state is set, whatever comes of the why after it.
   const back = landed();
   named = true;
-  undos.push({ name: r.name, state: to });
+  const done = { name: r.name, state: to, why: false };
+  undos.push(done);
+  let said = "";
+  let lost = null;
+  if (why) {
+    try {
+      await comment("issue", r.name, { kind: "thread", body: why });
+      said = ", and the comment why goes to its comments ref";
+      done.why = true;
+    } catch (err) {
+      // The why refused stays as the text of a comment on the issue, to be posted from its page.
+      lost = err;
+      commentsFor("issue", r.name).hold(why);
+    }
+  }
   await back;
-  wrote("issue", r.name, `state inbox becomes ${esc(to)}, so it leaves the inbox.`, { undo });
+  const missed = lost ? `; the comment why is not written: ${esc(lost.message)}` : "";
+  wrote("issue", r.name, `state inbox becomes ${esc(to)}, so it leaves the inbox${said}${missed}.`, { undo, fail: !!lost });
   return true;
 }
 
@@ -529,7 +618,7 @@ async function undoLast() {
   named = true;
   follow = true;
   await back;
-  wrote("issue", u.name, `state ${esc(u.state)} becomes inbox, so it is back in the inbox.`);
+  wrote("issue", u.name, `state ${esc(u.state)} becomes inbox, so it is back in the inbox.${u.why ? " The comment why stays; resolve it if it no longer holds." : ""}`);
   return true;
 }
 
@@ -542,7 +631,7 @@ function cancelIssue() {
     ok: "Cancel the issue",
     cancel: "Keep it",
     hint: "The state becomes cancelled: not done, and not to be done. No file is deleted.",
-    body: `<p class="inbox-dlg-t">${esc(r.title)} ${num(r.name)}</p><label class="ck-field"><span>Why <span class="muted">optional</span></span><input class="ck-input" data-cd="field" data-field="why" placeholder="A word why, as a duplicate of 12" autocomplete="off"></label><div class="inbox-whys">${WHYS.map((w) => `<button type="button" class="btn xs" data-cd="cancel-why" data-why="${esc(w)}">${esc(w)}</button>`).join("")}</div><p class="ck-hint">Only the state is written: CoDuck keeps no reason, in the file or anywhere else. Enter cancels it.</p>`,
+    body: `<p class="inbox-dlg-t">${esc(r.title)} ${num(r.name)}</p><label class="ck-field"><span>Why <span class="muted">optional</span></span><input class="ck-input" data-cd="field" data-field="why" placeholder="A word why, as a duplicate of 12" autocomplete="off"></label><div class="inbox-whys">${WHYS.map((w) => `<button type="button" class="btn xs" data-cd="cancel-why" data-why="${esc(w)}">${esc(w)}</button>`).join("")}</div><p class="ck-hint">A why becomes a comment on the issue, in its comments ref and not in its file. Enter cancels it.</p>`,
     onOpen(box) {
       const why = box.querySelector("[data-field=why]");
       box.addEventListener("click", (e) => {
@@ -552,7 +641,10 @@ function cancelIssue() {
         why.focus();
       });
     },
-    onOk: () => one(() => triage(r, "cancelled")).catch(failed),
+    onOk: (box) => {
+      const why = box.querySelector("[data-field=why]").value.trim();
+      return one(() => triage(r, "cancelled", why)).catch(failed);
+    },
   });
 }
 

@@ -11,7 +11,8 @@ export { route, resolve, nothingHtml };
 
 // view: the module that draws the page (reviews and review are the review list and a review, as before); nav: the
 // tab or icon of the app bar that is on; page: whose keys the shortcuts dialog shows first; kind: what a name in
-// the path names; params: what the path says.
+// the path names; params: what the path says; tail: the part of the path after the name, kept when the name is
+// resolved.
 function route() {
   const path = location.pathname;
   if (path === "/") return { view: "reviews", nav: "reviews", page: "reviews", params: {} };
@@ -23,17 +24,24 @@ function route() {
   const one = { projects: ["project", "projects", "project"], issues: ["issue", "issues", "issue"], products: ["products", "settings", "product"] };
   if (lists[top] && name === undefined) return { view: lists[top][0], nav: lists[top][1], page: lists[top][0], params: {} };
   if (one[top] && name && !more.length) return { view: one[top][0], nav: one[top][1], page: one[top][2], kind: one[top][2], params: { name } };
+  // The address of a thread of an issue or a project, and of one comment in it, as the server serves them.
+  const [word, id, number, ...rest] = more;
+  const comment = number === undefined || /^\d{1,6}$/.test(number);
+  if ((top === "issues" || top === "projects") && name && word === "thread" && id && comment && !rest.length) {
+    const tail = `/thread/${encodeURIComponent(id)}${number === undefined ? "" : `/${number}`}`;
+    return { view: one[top][0], nav: one[top][1], page: one[top][2], kind: one[top][2], params: { name, thread: id, message: number === undefined ? null : Number(number) }, tail };
+  }
   return { view: "nothing", nav: "", page: "", params: {} };
 }
 
 const WORDS = { issue: ["issue", "issues", "All issues"], project: ["project", "projects", "All projects"], product: ["product", "products", "All products"] };
 
-// The full name the text names, after the address is made to say it; or null once root says that nothing, or
-// more than one thing, has that name. Only a 404, and a 409 that names the things that fit, answer about the name;
-// a lookup that failed otherwise, as for a state repository CoDuck cannot read, says so in root, and asks again on
-// Try again or once the watch hears from the server.
+// The full name the text names, after the address is made to say it, with the tail that followed the name; or null
+// once root says that nothing, or more than one thing, has that name. Only a 404, and a 409 that names the things
+// that fit, answer about the name; a lookup that failed otherwise, as for a state repository CoDuck cannot read,
+// says so in root, and asks again on Try again or once the watch hears from the server.
 const several = (err) => err.status === 409 && !!err.body && Array.isArray(err.body.names);
-async function resolve(kind, text, root) {
+async function resolve(kind, text, root, tail = "") {
   for (;;) {
     let name;
     try {
@@ -47,7 +55,7 @@ async function resolve(kind, text, root) {
       root.innerHTML = await unresolvedHtml(kind, text, err);
       return null;
     }
-    if (name !== text) history.replaceState(history.state, "", `${href(kind, name)}${location.search}${location.hash}`);
+    if (name !== text) history.replaceState(history.state, "", `${href(kind, name)}${tail}${location.search}${location.hash}`);
     return name;
   }
 }

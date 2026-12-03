@@ -2,12 +2,14 @@
 // children of each nested under it, and By state, a column for each state chosen with a card for each issue the
 // project names itself. Its filters (Open, All and the State menu as one, Only blocked, Labels) and its layout live
 // in the address; folds, Accept and Add issue act on it one write at a time.
-// Takes esc and plural from state.js, the requests from things.js, the pieces from ui.js and the bar from
-// listbar.js. Offers readBoard, boardQuery, setBoard, wireBoard, boardHtml, boardKey, onlyBlocked.
+// Takes esc and plural from state.js, the requests from things.js, the pieces from ui.js, the bar from listbar.js
+// and the marks of open threads from comments.js. Offers readBoard, boardQuery, setBoard, wireBoard, boardHtml,
+// boardKey, onlyBlocked.
 import { esc, plural } from "./state.js";
 import { rows, set, add, create, href, pathOf } from "./things.js";
 import { failed, wrote, look, productField, closesOwn, problemsMark, IC, ISSUE_STATES, OPEN_STATES, MEANS, isOpen, pill, chip, dot, num, issueRow, empty, help, finder, dialog, toast, nameHint, formError, on, productWords } from "./ui.js";
 import { listBar, step } from "./listbar.js";
+import { threadMarks } from "./comments.js";
 
 export { readBoard, boardQuery, setBoard, wireBoard, boardHtml, boardKey, onlyBlocked };
 
@@ -21,6 +23,7 @@ let project = null;
 let byName = new Map();
 let offered = new Map();
 let products = [];
+let talks = {};
 // readBoard fills it when a project mounts.
 const f = { layout: "order", states: [], blocked: false, labels: [] };
 const folded = new Set();
@@ -56,9 +59,11 @@ function boardQuery(q) {
   for (const l of f.labels) q.append("label", l);
 }
 
-// o: project (its view), issues (the issue rows), products (the product rows).
+// o: project (its view), issues (the issue rows), products (the product rows), marks (what GET /api/comments counts
+// for each issue, by name).
 function setBoard(o) {
   project = o.project;
+  talks = o.marks || {};
   byName = new Map(o.issues.map((r) => [r.name, r]));
   products = o.products.filter((r) => !r.unreadable);
   offered = new Map(products.map((r) => [r.name, r.labels]));
@@ -151,7 +156,7 @@ function orderRow(e, m) {
   if (e.stand) return stand(e.r, e.kind, e.depth, e.parent);
   const r = e.r;
   const fold = e.kids ? `<button type="button" class="board-fold" data-cd="board-fold" data-do="board-fold" data-name="${esc(r.name)}" aria-expanded="${!e.folded}" title="${e.folded ? "Unfold" : "Fold"} its ${plural(e.kids, "child", "children")} (Left and Right)">${e.folded ? IC.right : IC.down}</button>` : '<span class="board-fold-gap"></span>';
-  const meta = `${inboxMark(r)}${e.folded ? `<span class="ck-mark board-folded" data-cd="board-folded">${plural(e.kids, "child", "children")} folded</span>` : ""}`;
+  const meta = `${inboxMark(r)}${threadMarks(talks[r.name])}${e.folded ? `<span class="ck-mark board-folded" data-cd="board-folded">${plural(e.kids, "child", "children")} folded</span>` : ""}`;
   const shown = issueRow(r, { state: "menu", product: differs(r) ? undefined : false, partOf: false, time: false, offered: offeredOf(r), openChildren: openOf(r, m), lead: fold, side: acceptButton(r), meta, depth: e.depth, cls: "board-irow" });
   const dim = e.dim ? ' data-dim="1" title="Does not match the filters, and shows because a row under it does"' : "";
   return `<div class="board-node${e.dim ? " dim" : ""}" data-cd="board-row" data-do="board-open" data-name="${esc(r.name)}" data-depth="${e.depth}" data-parent="${esc(e.parent || "")}"${dim}${current(r.name)}>${shown}</div>`;
@@ -166,6 +171,8 @@ function card(r, m) {
   }
   const inbox = inboxMark(r);
   if (inbox) marks.push(inbox);
+  const talk = threadMarks(talks[r.name]);
+  if (talk) marks.push(talk);
   const problems = problemsMark(r);
   if (problems) marks.push(problems);
   const labels = r.labels.length ? `<div class="board-card-l">${chip.labels(r.labels, { max: 3, offered: offeredOf(r) })}</div>` : "";

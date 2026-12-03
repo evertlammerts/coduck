@@ -1,0 +1,194 @@
+/* The comments on an issue or a project: the section under the text, the threads under the blocks of the text with
+   the button that comments on a passage and the marks of what they quote, the fold of a long text, and the marks of
+   open and waiting threads on rows and cards. A thread, a message and a composer look as they do on a review. */
+
+.comments {
+  margin-top: 24px;
+}
+
+.comments-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.comments-h .ic {
+  color: #8a94a3;
+}
+
+.comments-h .muted {
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.comments-problem,
+.comments-missing {
+  margin: 0 0 10px;
+}
+
+.comments-new,
+.comments-kept {
+  margin-top: 12px;
+}
+
+.comments-kept-cap {
+  margin: 0 0 6px;
+  color: #59636e;
+  font-size: 12.5px;
+}
+
+/* A thread and its messages. */
+
+.comments-on {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.comments .th-quote,
+.comments-under .th-quote,
+.comments-passage .th-quote {
+  min-width: 0;
+  overflow: hidden;
+  color: #59636e;
+  font-style: italic;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.comments-thread .th-head .lbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+}
+
+.comments-waiting {
+  border: 1px solid #f5c08a;
+  background: #fff1e5;
+  color: #9a4b00;
+}
+
+.comments-err {
+  margin: 8px 8px 0;
+}
+
+.comments-again {
+  margin: 6px 10px 0;
+}
+
+/* The shown text: a button in each block that takes comments, and under a block the threads on its lines. */
+
+.cd-md.comments-text {
+  padding-right: 48px;
+}
+
+.comments-blk {
+  position: relative;
+}
+
+.comments-pbtn {
+  position: absolute;
+  top: 2px;
+  right: -40px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid #d0d7de;
+  border-radius: 7px;
+  background: #fff;
+  color: #59636e;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.1s;
+  user-select: none;
+}
+
+/* A code block and a table scroll on their own, so the button stands inside them. */
+pre.comments-blk > .comments-pbtn,
+table.comments-blk > .comments-pbtn {
+  top: 6px;
+  right: 6px;
+}
+
+table.comments-blk {
+  position: relative;
+}
+
+.comments-blk:hover > .comments-pbtn,
+.comments-pbtn:focus-visible {
+  opacity: 1;
+}
+
+.comments-pbtn:hover {
+  border-color: #0969da;
+  color: #0969da;
+}
+
+.comments-mark {
+  padding: 0 1px;
+  border-radius: 3px;
+  background: #fff3c4;
+  box-shadow: inset 0 -2px 0 #e9c46a;
+  color: inherit;
+}
+
+.comments-mark.resolved {
+  background: #f3f5f7;
+  box-shadow: inset 0 -2px 0 #d0d7de;
+}
+
+.comments-under {
+  margin: 10px 0 16px;
+  font-size: 14px;
+  line-height: 1.5;
+  white-space: normal;
+}
+
+.comments-under .thread + .thread,
+.comments-under .thread + .comments-passage {
+  margin-top: 10px;
+}
+
+.comments-pcmp {
+  padding: 8px;
+}
+
+.comments-new-thread {
+  border-color: #b6d4f8;
+}
+
+/* A long text folded above its comments. It is clipped, not hidden, so that nothing scrolls inside it: a folded text
+   always shows its beginning. */
+
+.comments-folded {
+  max-height: 460px;
+  overflow: clip;
+  -webkit-mask-image: linear-gradient(to bottom, #000 75%, transparent);
+  mask-image: linear-gradient(to bottom, #000 75%, transparent);
+}
+
+.comments-fold {
+  padding: 0 18px 14px;
+}
+
+.issue-text:has([data-cd=text-editor]) > .comments-fold {
+  display: none;
+}
+
+/* The marks of a row or a card. */
+
+.comments-rmark .ic {
+  color: #8a94a3;
+}
+
+.comments-rwait {
+  color: #9a4b00;
+  font-weight: 600;
+}

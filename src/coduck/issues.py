@@ -925,8 +925,14 @@ def watch() -> dict:
     with the bytes of the pins file, each None while there is none, from one listing of refs."""
     where = store.repository()
     heads = {} if where is None else git.refs(where, store.MAIN, COMMENTS)
+    return {"version": heads.get(store.MAIN), "comments": comments_digest(heads), "pins": pins.digest()}
+
+
+def comments_digest(heads: dict[str, str]) -> str | None:
+    """Sixteen hex digits that change with the comments refs among the refs given with their commits, None while
+    there is none, as the watch and the summary of comments both answer them."""
     comments = "".join(sorted(f"{name} {sha}\n" for name, sha in heads.items() if name.startswith(COMMENTS)))
-    return {"version": heads.get(store.MAIN), "comments": hashlib.sha256(comments.encode(errors="surrogateescape")).hexdigest()[:16] if comments else None, "pins": pins.digest()}
+    return hashlib.sha256(comments.encode(errors="surrogateescape")).hexdigest()[:16] if comments else None
 
 
 def loops(cat: Catalog) -> dict:

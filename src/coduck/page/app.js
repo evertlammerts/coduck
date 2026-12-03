@@ -796,7 +796,7 @@ async function startView(at) {
   const view = VIEWS[at.view];
   const params = { ...at.params };
   if (at.kind) {
-    params.name = await resolve(at.kind, params.name, root);
+    params.name = await resolve(at.kind, params.name, root, at.tail);
     if (!params.name) return;
   }
   registerKeys(at.page, view.keys, view.key);

@@ -3,9 +3,10 @@
 # repo gets one git bundle of its review refs, FOLDER/<repo>.bundle, from which a fetch restores its reviews; when
 # ARCHIVE names an archive repository by its URL or path, coduck push then sends the repo's reviews there, with git's
 # own credentials. A repo missing from its registered path is skipped, and its last bundle stays in FOLDER. The state
-# repository, where it exists, gets FOLDER/state/state.bundle, of its branch main. A failure is said on standard error and
-# the next repo goes on; the script exits 1 at the end when anything failed. With no repo registered yet and no state
-# repository there is nothing to back up, which is no failure.
+# repository, where it exists, gets FOLDER/state/state.bundle, of its branch main and the refs of the comments on its
+# issues and projects. A failure is said on standard error and the next repo goes on; the script exits 1 at the end
+# when anything failed. With no repo registered yet and no state repository there is nothing to back up, which is no
+# failure.
 #
 # Usage: backup.sh FOLDER [ARCHIVE]
 set -u -o pipefail
@@ -36,9 +37,18 @@ failed=0
 if [[ -e $state ]]; then
     # The bundle has a folder of its own, where no bundle of a registered repo, FOLDER/<repo>.bundle, can go. GIT_DIR
     # keeps git from taking a repo around the state folder for the state repository; git replaces the bundle only once
-    # it is whole.
-    if mkdir -p "$folder/state" && GIT_DIR=$state git bundle create -q "$folder/state/state.bundle" refs/heads/main < /dev/null; then
-        echo "wrote main of the state repository to $folder/state/state.bundle"
+    # it is whole. The comments on issues and projects go beside main by git's long option glob, the one form in which
+    # git bundle takes every ref under a prefix, none while there are no comments.
+    if mkdir -p "$folder/state" && GIT_DIR=$state git bundle create -q "$folder/state/state.bundle" refs/heads/main --glob=refs/coduck/comments < /dev/null; then
+        # The refs are counted in the bundle written, not in the repository, which another writer may move meanwhile.
+        comments=$(git bundle list-heads "$folder/state/state.bundle" < /dev/null | grep -c ' refs/coduck/comments/')
+        if ((comments == 0)); then
+            echo "wrote main of the state repository to $folder/state/state.bundle"
+        elif ((comments == 1)); then
+            echo "wrote main of the state repository and its 1 ref of comments to $folder/state/state.bundle"
+        else
+            echo "wrote main of the state repository and its $comments refs of comments to $folder/state/state.bundle"
+        fi
     else
         echo "FAILED bundle of the state repository $state" >&2
         failed=1

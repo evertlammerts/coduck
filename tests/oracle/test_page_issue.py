@@ -553,8 +553,13 @@ def test_the_page_follows_a_command_and_keeps_its_place(coduck, server, example_
     example_state.commit({f"issues/{COG}.md": sf.issue("Move the cog to the right", state="todo", pull_requests=["example/coduck#19"], text=long_text)})
     labels = head(tab).locator(cd("fact-labels"))
     reading = tab.locator(cd("text-body")).locator("p", has_text="Paragraph 30 of")
+    # The text is long enough to fold, and a place in it is one the reader sees only with the text shown whole.
+    fold = tab.locator(cd("text")).locator(cd("text-fold"))
     tab.set_viewport_size({"width": 1400, "height": 600})
     tab.goto(server.url(f"/issues/{COG}"))
+    expect(fold).to_have_attribute("aria-expanded", "false")
+    fold.click()
+    expect(fold).to_have_attribute("aria-expanded", "true")
     expect(reading).to_be_visible()
     reading.evaluate("(el) => el.scrollIntoView({block: 'start'})")
     tab.wait_for_timeout(200)
@@ -564,12 +569,14 @@ def test_the_page_follows_a_command_and_keeps_its_place(coduck, server, example_
     coduck.ok(tmp_path, "issues", "add", "19", "labels", "flaky")
 
     expect(labels.locator(cd("label", label="flaky"))).to_have_count(1)
+    expect(fold).to_have_attribute("aria-expanded", "true")
     assert abs(reading.evaluate("(el) => el.getBoundingClientRect().top") - top) < 2
     assert tab.evaluate("() => window.keptAcrossPolls === true")
 
     coduck.ok(tmp_path, "issues", "set", "19", "title", "Move the cog to the left")
 
     expect(head(tab).locator(cd("title"))).to_have_text("Move the cog to the left")
+    expect(fold).to_have_attribute("aria-expanded", "true")
     assert abs(reading.evaluate("(el) => el.getBoundingClientRect().top") - top) < 2
     assert tab.evaluate("() => window.keptAcrossPolls === true")
 

@@ -487,7 +487,7 @@ def test_the_watch_digests_the_comments_refs_and_the_pins_bytes(isolated):
     pins.unpin("1-p")
     pins.pin("1-p")
     again = issues.watch()
-    # The check after every test reads each ref under refs/coduck/ as a review.
+    # The check after every test reads each ref under refs/coduck/ as a review or as comments, and these are neither.
     for ref in ("refs/coduck/comments/issues/1-a", "refs/coduck/other"):
         g.git(path, "update-ref", "-d", ref)
 

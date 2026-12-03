@@ -1,11 +1,13 @@
-// The view of one issue, at /issues/NAME: what does not fit in its file and whether it is blocked, its head, its text
-// edited as Markdown beside a preview, the header as written, and beside them what it names and what names it.
-// Taking a name out of a section goes through a menu on its row, never one click.
-// Takes esc and plural from state.js, the requests and names from things.js and the pieces and behaviours from
-// ui.js. Offers mount, refresh and keys.
+// The view of one issue, at /issues/NAME and at the address of one of its threads: what does not fit in its file and
+// whether it is blocked, its head, its text edited as Markdown beside a preview, the header as written, the comments,
+// and beside them what it names and what names it. Taking a name out of a section goes through a menu on its row,
+// never one click.
+// Takes esc and plural from state.js, the requests and names from things.js, the pieces and behaviours from ui.js
+// and the comments from comments.js. Offers mount, refresh and keys.
 import { esc, plural } from "./state.js";
-import { view, rows, loops, text, add, remove, move, create, href, pathOf, idOf, newest } from "./things.js";
+import { viewAt, rows, loops, text, add, remove, move, create, href, pathOf, idOf, newest } from "./things.js";
 import { wrote, failed, IC, isOpen, pill, dot, chip, num, head, facts, sideHead, problemBox, renderText, keepPlace, failedRead, readWorked, nameHint, formError, productField, on, pick, dialog, editText, menu, closeMenu, closesOwn } from "./ui.js";
+import { commentsFor, wireComments } from "./comments.js";
 
 export { mount, refresh, keys };
 
@@ -22,15 +24,19 @@ let loop = null;
 let drawn = false;
 let fieldsOpen = false;
 let fetchView = null;
+let talk = null;
 
 // The view is read before the redraw, which is one step; only the newest read draws. Answers whether this read is
 // the one to draw.
 async function load() {
   const got = await fetchView();
   if (!got) return false;
-  readWorked();
-  const [one, issues, found] = got;
-  v = one;
+  const [one, issues, found, said] = got;
+  v = one.view;
+  // A refresh of the comments that failed keeps the threads drawn, and says so as every read of the view does.
+  const failure = talk.take(said, one.version);
+  if (failure && drawn) failedRead(root, failure, true);
+  else readWorked();
   byName = new Map(issues.map((r) => [r.name, r]));
   const ring = (found.loops || []).find((l) => l.field === "blocked-by" && l.names.includes(name));
   const at = ring ? ring.names.indexOf(name) : -1;
@@ -41,8 +47,11 @@ async function load() {
 async function mount(el, params) {
   root = el;
   name = params.name;
-  fetchView = newest(() => Promise.all([view("issue", name), rows("issue"), loops().catch(() => ({ loops: [] }))]));
+  talk = commentsFor("issue", name);
+  talk.address(params.thread, params.message);
+  fetchView = newest(() => Promise.all([viewAt("issue", name), rows("issue"), loops().catch(() => ({ loops: [] })), talk.read()]));
   wire();
+  wireComments(() => v && keepPlace(root, draw));
   try {
     if (!(await load())) return;
   } catch (err) {
@@ -80,9 +89,10 @@ const children = () => (v.board || []).map((c) => c.name);
 
 function draw() {
   document.title = `${idOf(v.name)}: ${v.title}: CoDuck`;
-  root.innerHTML = `<div class="ck-wrap issue-page">${problemBox(v)}${blockedHtml()}${headHtml()}<div class="issue-grid"><div class="issue-main">${textHtml()}${fieldsHtml()}<div class="issue-comments"></div></div><aside class="issue-side" aria-label="What it names and what names it">${sidesHtml()}</aside></div></div>`;
+  root.innerHTML = `<div class="ck-wrap issue-page">${problemBox(v)}${blockedHtml()}${headHtml()}<div class="issue-grid"><div class="issue-main">${textHtml()}${fieldsHtml()}<div class="issue-comments comments-slot"></div></div><aside class="issue-side" aria-label="What it names and what names it">${sidesHtml()}</aside></div></div>`;
   const slot = root.querySelector("[data-f=text-body]");
   if (slot) slot.replaceWith(textBody());
+  talk.paint(root, { fold: v.unreadable ? null : v.text, text: v.unreadable ? null : v.text });
   const details = root.querySelector("[data-cd=fields]");
   if (details) details.addEventListener("toggle", () => (fieldsOpen = details.open));
 }
@@ -242,7 +252,11 @@ function startText() {
 
 function wire() {
   const click = (hook, fn) => on(hook, (el, e) => e.type === "click" && fn(el));
-  click("text-edit", () => startText());
+  // The threads on the text stand in the comments while it is edited.
+  click("text-edit", () => {
+    startText();
+    keepPlace(root, draw);
+  });
   click("add-project", async (el) => {
     if (closesOwn(el, "project")) return;
     let projects;

@@ -193,6 +193,24 @@ def test_backup_script_bundles_main_of_the_state_repository_with_or_without_a_re
     assert g.commit_of(restored, "refs/heads/main") == g.commit_of(state, "refs/heads/main")
 
 
+def test_backup_script_bundles_the_comments_refs_beside_main(coduck, note, isolated, tmp_path):
+    coduck.ok(tmp_path, "products", "new", "-t", "CoDuck")
+    coduck.ok(tmp_path, "issues", "new", "-p", "1", "-t", "Reported")
+    coduck.ok(tmp_path, "projects", "new", "-p", "1", "-t", "Planned")
+    coduck.ok(tmp_path, "issues", "comment", "1", note("Is this reported twice?"))
+    coduck.ok(tmp_path, "projects", "comment", "1", note("Which issues does it take?"))
+    state = isolated.state / "coduck" / "state.git"
+    bundle = tmp_path / "bundles" / "state" / "state.bundle"
+
+    ran = backup(isolated, tmp_path / "bundles")
+    restored = g.init_bare(tmp_path / "restored.git")
+    g.git(restored, "fetch", "-q", str(bundle), "refs/heads/main:refs/heads/main", "refs/coduck/comments/*:refs/coduck/comments/*")
+
+    assert (ran.returncode, ran.stderr) == (0, "")
+    assert sorted(g.bundle_heads(restored, bundle)) == ["refs/coduck/comments/issues/1-reported", "refs/coduck/comments/projects/1-planned", "refs/heads/main"]
+    assert g.refs(restored) == g.refs(state)
+
+
 def test_backup_script_keeps_the_state_repository_apart_from_a_repo_named_state(coduck, note, isolated, tmp_path):
     named_state = g.make_repo(tmp_path / "others", "state")
     coduck.ok(named_state.worktree, "open", note(g.DESCRIPTION))

@@ -1,5 +1,5 @@
 """The review server: a JSON API over the review refs of every registered repo, over the products, projects and
-issues of the state repository and over the reviewer's pins, and the page."""
+issues of the state repository and the comments on issues and projects, and over the reviewer's pins, and the page."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from coduck import issues, pins, review, runs, state
+from coduck import comments, issues, pins, review, runs, state
 
 LOG = logging.getLogger("coduck")
 PAGE = Path(__file__).resolve().parent / "page"
@@ -126,6 +126,8 @@ class Handler(BaseHTTPRequestHandler):
             case "GET", [page] if page in STATE_PAGES:
                 return static(["index.html"])
             case "GET", [page, name] if page in ONE_THING_PAGES and name:
+                return static(["index.html"])
+            case "GET", [page, name, "thread", thread, *message] if page in comments.FOLDERS and name and thread and len(message) <= 1 and all(k.isascii() and k.isdigit() and len(k) <= 6 for k in message):
                 return static(["index.html"])
             case "GET", ["static", *rest]:
                 return static(rest)
@@ -267,6 +269,16 @@ class Handler(BaseHTTPRequestHandler):
                 return reply({"pins": pins.pin(name)})
             case "DELETE", ["api", "pins", name]:
                 return reply({"pins": pins.unpin(name)})
+            case "GET", ["api", "comments"]:
+                return reply(comments.summary(issues.current()))
+            case "GET", ["api", folder, name, "comments"] if folder in comments.FOLDERS:
+                try:
+                    return reply(comments.view(comments.FOLDERS[folder], name, issues.current()))
+                except comments.Unreadable as refused:
+                    raise Failure(409, str(refused), {"digest": refused.digest}) from None
+            case "POST", ["api", folder, name, "comments"] if folder in comments.FOLDERS:
+                action = comments.action_of(json_object(data))
+                return reply(comments.act(state.reviewer(), comments.FOLDERS[folder], name, action, issues.current()))
             case "GET", ["api", folder] if folder in issues.KIND_OF:
                 return reply(issues.listing(issues.KIND_OF[folder], issues.current()))
             case "GET", ["api", folder, name] if folder in issues.KIND_OF:

@@ -1,11 +1,11 @@
 // The state repository as the page reads and writes it: the requests to its routes, what they answered for the
 // commit main points at, the watch that follows a change made anywhere, and the addresses of things.
-// Takes POLL_MS from state.js. Offers rows, view, feed, pins, search, lookup, problems, loops, write, set, text,
-// add, remove, move, create, pin, watch, newest, href, pathOf, idOf, words, nextId, nameFor, issuesOutside, above,
-// below, FOLDER.
+// Takes POLL_MS from state.js. Offers rows, view, viewAt, feed, pins, search, lookup, problems, loops, comments,
+// summary, readAgain, write, set, text, add, remove, move, create, pin, comment, watch, newest, href, pathOf, idOf,
+// words, nextId, nameFor, issuesOutside, above, below, FOLDER.
 import { POLL_MS } from "./state.js";
 
-export { rows, view, feed, pins, search, lookup, problems, loops, write, set, text, add, remove, move, create, pin, watch, newest, href, pathOf, idOf, words, nextId, nameFor, issuesOutside, above, below, FOLDER };
+export { rows, view, viewAt, feed, pins, search, lookup, problems, loops, comments, summary, readAgain, write, set, text, add, remove, move, create, pin, comment, watch, newest, href, pathOf, idOf, words, nextId, nameFor, issuesOutside, above, below, FOLDER };
 
 const FOLDER = { issue: "issues", project: "projects", product: "products" };
 const LEADING_ID = /^([a-z]*(?:0|[1-9][0-9]*))(?=-|$)/;
@@ -168,8 +168,8 @@ async function request(method, path, body) {
   }
 }
 
-// What a read answered stays until main or the pins move, which empties it all: an answer read before a change
-// is never kept past it, since the change drops the entry the read was stored under.
+// What a read answered stays until main, the comments or the pins move, which empties it all: an answer read before
+// a change is never kept past it, since the change drops the entry the read was stored under.
 const cache = new Map();
 // A read that failed leaves the page short of what it shows, so the next poll that is answered, of those sent after
 // it, tells every watcher, and the page reads again, whatever the failure was but a 404, which says the thing is
@@ -180,22 +180,32 @@ const miss = () => {
   if (missedAt === null) missedAt = polls;
 };
 // A read answered on another version of main than the one the watch told last, null included, is a read missed,
-// read again after the next poll. The versions answered before the watch first answered wait for that answer.
+// read again after the next poll, and so is one answered on another digest of the comments than the watch told. The
+// versions and digests answered before the watch first answered wait for that answer.
 const answered = new Set();
-function heard(version) {
-  if (!last) answered.add(version);
-  else if (version !== last.version) miss();
+const digests = new Set();
+function heard(a, main) {
+  if (!a) return;
+  if (main in a) {
+    if (!last) answered.add(a[main]);
+    else if (a[main] !== last.version) miss();
+  }
+  if ("digest" in a) {
+    if (!last) digests.add(a.digest);
+    else if (a.digest !== last.comments) miss();
+  }
 }
-function read(path, answers = [404]) {
+// main names the field of the answer that holds the version of main it was read at. A refusal that is a route's
+// answer of its own, as a comments ref this version cannot read, may carry the digest of the comments too.
+function read(path, answers = [404], main = "version") {
   if (!cache.has(path)) {
     const answer = request("GET", path);
     cache.set(path, answer);
     answer.then(
-      (a) => {
-        if (a && "version" in a) heard(a.version);
-      },
+      (a) => heard(a, main),
       (err) => {
         if (!answers.includes(err.status)) miss();
+        else if (err.body && "digest" in err.body) heard({ digest: err.body.digest }, main);
         if (cache.get(path) === answer) cache.delete(path);
       },
     );
@@ -203,14 +213,24 @@ function read(path, answers = [404]) {
   return cache.get(path);
 }
 
+// What a view has read is read again at once, as after a change: for a view that holds two reads of one thing that
+// answered of other commits.
+const readAgain = () => changed({ version: true, comments: true, pins: false, own: false });
+
 const rows = (kind) => read(`/api/${FOLDER[kind]}`).then((a) => a[FOLDER[kind]]);
 const view = (kind, name) => read(`/api/${FOLDER[kind]}/${encodeURIComponent(name)}`).then((a) => a[kind]);
+// The view of one thing with the version of main it was read at.
+const viewAt = (kind, name) => read(`/api/${FOLDER[kind]}/${encodeURIComponent(name)}`).then((a) => ({ version: a.version, view: a[kind] }));
 const feed = () => read("/api/feed");
 // A refusal of the pins file is the pins' answer, and the watch tells when the file changes.
 const pins = () => read("/api/pins", [404, 409]).then((a) => a.pins);
 const search = (q) => read(`/api/search?q=${encodeURIComponent(q)}`);
 const problems = () => read("/api/problems").then((a) => a.problems);
 const loops = () => read("/api/loops").then((a) => ({ loops: a.loops, more: a.more }));
+// The version of the comments is the tip of their ref, and main the commit of main they were read at. A ref this
+// version cannot read is refused with 409, which is their answer: the watch tells when the ref changes.
+const comments = (kind, name) => read(`/api/${FOLDER[kind]}/${encodeURIComponent(name)}/comments`, [404, 409], "main");
+const summary = () => read("/api/comments");
 
 // The full name a short form names, or an error with status 404 (none fits) or 409 (several, in body.names). One
 // the server did not answer counts as a read it missed, so the next answered poll tells every watcher.
@@ -264,6 +284,8 @@ const remove = (kind, name, field, items) => write("POST", `${thing(kind, name)}
 const move = (kind, name, field, item, before) => write("POST", `${thing(kind, name)}/${field}`, before == null ? { move: item } : { move: item, before });
 const create = (kind, fields) => write("POST", `/api/${FOLDER[kind]}`, fields);
 const pin = (name, on) => write(on ? "PUT" : "DELETE", `/api/pins/${encodeURIComponent(name)}`, on ? {} : undefined).then((a) => a.pins);
+// One action on the comments of a thing: a thread, a reply, resolve or reopen, as the route takes it.
+const comment = (kind, name, action) => write("POST", `${thing(kind, name)}/comments`, action);
 
 // The watch asks what main, the comments and the pins are now, at the pace of the review's poll and only while
 // the page is seen; a watcher hears {version, comments, pins, own}, each true when that moved.
@@ -294,12 +316,14 @@ async function poll() {
     const before = last;
     last = now;
     const behind = !before && [...answered].some((v) => v !== now.version);
+    const older = !before && [...digests].some((d) => d !== now.comments);
     answered.clear();
+    digests.clear();
     if (missedAt !== null && mine > missedAt) {
       missedAt = null;
       changed({ version: true, comments: true, pins: true, own: false });
-    } else if (behind) {
-      changed({ version: true, comments: false, pins: false, own: false });
+    } else if (behind || older) {
+      changed({ version: behind, comments: older, pins: false, own: false });
     } else if (before && (now.version !== before.version || now.comments !== before.comments || now.pins !== before.pins)) {
       changed({ version: now.version !== before.version, comments: now.comments !== before.comments, pins: now.pins !== before.pins, own: false });
     }

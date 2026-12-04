@@ -5,15 +5,17 @@
 // actions on many; a row moves within its own list by its grip or by Shift+J and Shift+K, a card dropped on a column
 // takes its state, and Accept all accepts every proposed issue; each of these is one commit with its Undo.
 // Takes esc and plural from state.js, the requests from things.js, the pieces and the commit of many changes from
-// ui.js, the bar and the actions on the rows checked from listbar.js and the marks of open threads from comments.js.
-// Offers readBoard, boardQuery, setBoard, wireBoard, boardHtml, boardKey, onlyBlocked.
+// ui.js, the bar and the actions on the rows checked from listbar.js, the marks of open threads from comments.js and
+// record from way.js. Offers readBoard, boardQuery, setBoard, wireBoard, boardHtml, boardKey, onlyBlocked,
+// boardOrigin and landBoard.
 import { esc, plural } from "./state.js";
 import { rows, set, add, create, change, drawn, href, pathOf, idOf } from "./things.js";
 import { failed, wrote, commit, pending, inTurn, look, productField, closesOwn, problemsMark, IC, ISSUE_STATES, OPEN_STATES, MEANS, isOpen, pill, chip, dot, num, issueRow, empty, help, finder, dialog, toast, nameHint, formError, on, productWords } from "./ui.js";
 import { listBar, step, rowCheck, selectAll, toggleCheck, stateAction, labelAction, projectAction } from "./listbar.js";
 import { threadMarks } from "./comments.js";
+import { record } from "./way.js";
 
-export { readBoard, boardQuery, setBoard, wireBoard, boardHtml, boardKey, onlyBlocked };
+export { readBoard, boardQuery, setBoard, wireBoard, boardHtml, boardKey, onlyBlocked, boardOrigin, landBoard };
 
 const NO_STATE = "No state is chosen, so the board has no column. Choose Open, All or a state under State.";
 const HOW_ORDER = "The order is the project's <code>issues</code>, and under a parent that issue's <code>children</code>. Drag a row by its grip at its right, or press Shift+J or Shift+K on it, to move it within its own list: that writes the project or the parent, never the issue itself. A row that stands in the place of an issue says why: a name that leads nowhere, an issue shown above, or where a loop closes.";
@@ -77,6 +79,18 @@ function setBoard(o) {
 
 function onlyBlocked() {
   f.blocked = true;
+}
+
+// Rule 193: the issues as they stand in the layout shown, In order down the rows with folded children left out, By
+// state column by column.
+function boardOrigin() {
+  const hook = f.layout === "order" ? "board-row" : "board-card";
+  return { label: `${project.title}: board`, kind: "issue", rows: [...root.querySelectorAll(`[data-cd=${hook}]`)].map((x) => x.dataset.name) };
+}
+
+// Rule 197: the cursor on the issue the way back left, when the board shows it.
+function landBoard(name) {
+  cur = name;
 }
 
 // ==== what the board shows
@@ -608,6 +622,7 @@ function wireBoard(el, again) {
   // The click that may come at the end of a drag opens nothing, and neither does one on a grip.
   on("board-open", (b, e) => {
     if (e.type !== "click" || e.target.closest("a, button, input, select, textarea, [role=link], [data-cd=board-grip]") || Date.now() - dragEnded < 500) return;
+    record(boardOrigin());
     location.href = href("issue", b.dataset.name);
   });
   wireDrags(el);
@@ -624,6 +639,7 @@ function boardKey(e) {
     return !!now;
   }
   if (k === "Enter" && at) {
+    record(boardOrigin());
     location.href = href("issue", at.dataset.name);
     return true;
   }

@@ -1,5 +1,4 @@
 import { S, threadUrl, fileIndex, docOf, newKey, send, toast, modeNow, threadById, draftById, firstEvent, toggle } from "./state.js";
-import { setWindow } from "./list.js";
 import { openNoteEditor, saveNote, removeNote, renderNotes, renderModal, changeBase, focusBaseInput, markDone, focusDone, renderChrome, rerender, focusComposer, refreshPlace, write, act, syncFinish, hidePush, showPushed } from "./review.js";
 import { openDiagram, closeDiagram, fitDiagram, fillCard, renderTree, foldDir, setWholeTree, openFromTree, showFromBadge, setFile } from "./files.js";
 import { marked, draftContext, composer, seen, submitComposer, openNewComment, openWholeComment, insertSuggestion, copyCode, replaceComposer, placeOfComposer, postAll } from "./threads.js";
@@ -189,7 +188,6 @@ const ACT = {
     if (again && col) col.scrollTop += again.getBoundingClientRect().top - was;
   },
   nav: (el) => navigate(el.dataset.kind, Number(el.dataset.dir)),
-  "done-window": (el) => setWindow(el.dataset.window),
   "show-pushed": () => showPushed(),
   "toast-close": () => hidePush(),
   "set-mode": (el) => {

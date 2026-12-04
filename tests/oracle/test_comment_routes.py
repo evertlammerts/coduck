@@ -6,7 +6,7 @@ import re
 
 import gitfixtures as g
 import statefixtures as sf
-from conftest import REVIEWER, VERSION
+from conftest import AGENT, REVIEWER, VERSION
 
 HEX16 = re.compile(r"[0-9a-f]{16}")
 ISSUE = "19-wait-misses-a-comment"
@@ -318,16 +318,38 @@ def test_a_ref_whose_file_is_gone_is_kept_and_shown_nowhere(coduck, server, isol
     assert set(server.get("/api/comments").expect_ok().json["issues"]) == {ISSUE, OTHER}
 
 
-def test_a_comment_moves_no_latest_activity(coduck, server, isolated, note, tmp_path):
+def test_a_comment_moves_the_latest_activity_and_no_version(coduck, server, isolated, note, tmp_path):
+    """Rules 200 and 202: a comment, a reply, a resolve and a reopen are an issue's and its project's latest
+    activity, and move no version of main, no changed and no active of a project."""
     seeded(isolated)
     reads = ["/api/issues", "/api/projects", f"/api/issues/{ISSUE}", f"/api/projects/{PROJECT}", "/api/feed"]
     before = {route: server.get(route).expect_ok().json for route in reads}
 
     tid = server.new_comment("issues", ISSUE, "Does a comment move the project's activity?")
-    coduck.ok(tmp_path, "issues", "reply", "19", tid, note("It should not."))
+    coduck.ok(tmp_path, "issues", "reply", "19", tid, note("It does now."))
     server.comment("issues", ISSUE, "resolve", thread=tid).expect_ok()
-    coduck.ok(tmp_path, "projects", "comment", "1", note("Nor a comment on the project itself."))
+    on_the_issue = {route: server.get(route).expect_ok().json for route in reads}
+    coduck.ok(tmp_path, "projects", "comment", "1", note("And a comment on the project itself."))
     after = {route: server.get(route).expect_ok().json for route in reads}
 
-    assert after == before
-    assert [row["active"] for row in after["/api/projects"]["projects"] if row["name"] == PROJECT] == [sf.stamp(sf.T0)]
+    def rows(answer: dict, folder: str) -> dict:
+        return {row["name"]: row for row in answer[folder]}
+
+    def without(row: dict) -> dict:
+        return {key: value for key, value in row.items() if key != "activity"}
+
+    issue_before, issue_after = rows(before["/api/issues"], "issues")[ISSUE], rows(on_the_issue["/api/issues"], "issues")[ISSUE]
+    project_before, project_after = rows(before["/api/projects"], "projects")[PROJECT], rows(after["/api/projects"], "projects")[PROJECT]
+    latest = {row["name"]: row for row in on_the_issue["/api/feed"]["latest"]}
+
+    assert {route: answer["version"] for route, answer in after.items()} == {route: answer["version"] for route, answer in before.items()}
+    assert (issue_before["activity"], project_before["activity"]) == (sf.stamp(sf.T0), sf.stamp(sf.T0))
+    assert (without(issue_after), without(project_after)) == (without(issue_before), without(project_before))
+    assert (issue_after["changed"], project_after["changed"], project_after["active"]) == (sf.stamp(sf.T0), sf.stamp(sf.T0), sf.stamp(sf.T0))
+    # The last write on the issue's comments is the reviewer's resolve; on the project's, the agent's comment.
+    assert ({k: issue_after["activity"][k] for k in ("by", "role")}, issue_after["activity"]["at"] > sf.iso(sf.T0)) == ({"by": REVIEWER, "role": "reviewer"}, True)
+    assert {k: project_after["activity"][k] for k in ("by", "role")} == {"by": AGENT, "role": "agent"}
+    assert on_the_issue[f"/api/issues/{ISSUE}"]["issue"]["activity"] == issue_after["activity"]
+    assert on_the_issue[f"/api/projects/{PROJECT}"]["project"]["activity"] == issue_after["activity"]
+    assert (latest[ISSUE]["activity"], latest[OTHER]["activity"]) == (issue_after["activity"], sf.stamp(sf.T0))
+    assert after[f"/api/issues/{ISSUE}"]["issue"]["activity"] == issue_after["activity"]

@@ -21,9 +21,10 @@ const GROUPS = [
   { id: "reference", title: "A name that leads nowhere", rule: "A name in the children, the blocked-by or the issues of a file that is the name of no issue, or a name that a list holds twice. A name is matched exactly: an id alone, or an id with other words, names nothing. The rest of the file is used." },
   { id: "stray", title: "Files that are no product, project or issue", rule: "A file whose name follows no rule, or a folder inside one of the three folders. CoDuck reads nothing in it." },
   { id: "repository", title: "A folder that is no folder", rule: "One of the three folders, products, projects or issues, is a file. CoDuck reads nothing of that kind and writes none until it is a folder." },
+  { id: "review", title: "Reviews CoDuck cannot read", rule: "A review ref whose name follows no rule, whose newest commit holds no review.json, or whose review is in a format this version does not read. CoDuck shows the review nowhere else, and leaves its ref as it is." },
 ];
 const LOOPS_RULE = "Issues that block each other, or are each other's children. A loop is no problem of a file, and the count at the top leaves it out: every file in it is read as written. It is listed here so that one can be found. CoDuck does not prevent a loop and does not fail on one.";
-const ICONS = { issue: "file", project: "project", product: "product" };
+const ICONS = { issue: "file", project: "project", product: "product", review: "review" };
 
 let root = null;
 let got = null;
@@ -83,7 +84,8 @@ function toHash() {
 async function load() {
   const [list, looped, issues, projects, products] = await Promise.all([problems(), loops(), rows("issue"), rows("project"), rows("product")]);
   const byName = (all) => new Map(all.map((r) => [r.name, r]));
-  return { list, loops: looped.loops, more: looped.more, found: { issue: byName(issues), project: byName(projects), product: byName(products) } };
+  // A review that cannot be read is in no listing, so its problem names no thing to open.
+  return { list, loops: looped.loops, more: looped.more, found: { issue: byName(issues), project: byName(projects), product: byName(products), review: new Map() } };
 }
 
 function draw() {
@@ -95,7 +97,7 @@ function draw() {
     const by = GROUPS.map((g) => ({ g, items: list.filter((p) => p.group === g.id) })).filter((x) => x.items.length);
     const chips = by.map(({ g, items }) => `<a href="#${g.id}" data-cd="problems-chip" data-group="${g.id}" data-n="${items.length}">${esc(g.title)} <b>${items.length}</b></a>`).join("");
     const loopsChip = ls.length ? `<a href="#loops" class="loop" data-cd="loops-chip" data-n="${ls.length}">Loops <b>${ls.length}</b></a>` : "";
-    const groups = by.map(({ g, items }) => `<section class="lsec problems-sec" id="${g.id}" data-cd="problem-group" data-group="${g.id}" data-n="${items.length}"><h2 class="lsec-h"><span data-cd="group-title">${esc(g.title)}</span><span class="muted">${plural(items.length, "problem")}</span></h2><p class="problems-rule">${esc(g.rule)}</p>${items.map(row).join("")}</section>`).join("");
+    const groups = by.map(({ g, items }) => `<section class="lsec problems-sec" id="${g.id}" data-cd="problem-group" data-group="${g.id}"${g.id === "review" ? ' data-kind="review"' : ""} data-n="${items.length}"><h2 class="lsec-h"><span data-cd="group-title">${esc(g.title)}</span><span class="muted">${plural(items.length, "problem")}</span></h2><p class="problems-rule">${esc(g.rule)}</p>${items.map(row).join("")}</section>`).join("");
     body = `${tools(list)}<nav class="problems-index" data-cd="problems-index">${chips}${loopsChip}</nav>${groups}`;
   } else {
     body = `<div class="problems-none" data-cd="no-problems">${IC.check}<div><b>Nothing is wrong.</b> CoDuck read every file of the state repository and could use each one as written.</div></div>`;
@@ -142,6 +144,7 @@ function nowhere(p) {
 // other problems of the group make the file unusable.
 function meanwhile(p, thing) {
   if (p.group === "stray") return "It is in no view of the page; every other file is read as usual.";
+  if (p.group === "review") return "The review is on no list, in no feed and in no count, and its ref stays as it is; every other review is read as usual.";
   if (p.group === "repository") return "CoDuck reads nothing of that kind and writes none until it is a folder; the other folders are read as usual.";
   if (p.group === "product") return `The ${p.kind} shows under no product, with this problem: in the lists of all products, and in no product's own. Its other fields are used.`;
   if (p.group === "reference") {

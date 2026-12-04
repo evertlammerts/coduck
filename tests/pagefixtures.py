@@ -1,7 +1,8 @@
 """The browser and the state repositories of the tests of the page for products, projects and issues: a Chromium of
 each test's own and a page that fails the test on any error it raises, the example state, the state of 500 issues,
 helpers that find the page's data-cd hooks, and those that check rows, pick their actions, drag, and read what the
-page sends."""
+page sends; and from 1.2.0 the sections, pagers, facets and stars of the two lists, with a state of many issues to
+page through."""
 
 from __future__ import annotations
 
@@ -677,13 +678,127 @@ def open_feed(page: Page) -> Locator:
     """Opens the feed of the app bar and answers its panel once it has drawn what its read brought."""
     app_bar(page).locator(cd("menu")).click()
     panel = page.locator(cd("menu-panel"))
-    expect(panel.locator(cd("feed-inbox"))).to_be_visible()
+    expect(panel.locator(cd("feed-issues"))).to_be_visible()
     expect(panel).not_to_contain_text("Loading")
     return panel
 
 
 def feed_view(panel: Locator, name: str) -> Locator:
     return panel.locator(cd("feed-views")).locator(cd("feed-view", name=name))
+
+
+# ==== the two lists from 1.2.0: Starred and Everything else, their pagers, the facets and the stars
+
+STARRED = "starred"
+REST = "rest"
+# The labels of many_issues, each carried by three issues more than the one before it.
+TREES = ("ash", "birch", "cedar", "elm", "fir", "hazel", "larch", "maple", "oak", "pine", "rowan", "willow", "yew")
+MANY = 40
+FACET_VALUES = "(found) => found.map((el) => [el.dataset.value, Number(el.dataset.n)])"
+PRESSED = "(found) => found.filter((el) => el.getAttribute('aria-pressed') === 'true').map((el) => el.dataset.value)"
+
+
+def many_name(n: int) -> str:
+    return f"{n}-issue-number-{n}"
+
+
+def many_issues(isolated, count: int = MANY) -> State:
+    """A product and count open issues of it, issue n written by hand in a commit n hours after the product's, so that
+    the last is the newest; issue n carries TREES[k] for every k with n at most 3 * (k + 1), so that ash counts three
+    issues, birch six and yew thirty nine, and issue 40 none."""
+    state = State(sf.state_path(isolated), [sf.seed(isolated, {"products/1-coduck.md": sf.product("CoDuck", labels=list(TREES))})])
+    for n in range(1, count + 1):
+        labels = [tree for k, tree in enumerate(TREES) if n <= 3 * (k + 1)]
+        state.commit({f"issues/{many_name(n)}.md": sf.issue(f"Issue number {n}", state="todo", labels=labels or None)}, message=f"Write issue {many_name(n)}\n")
+    return state
+
+
+def star(server, kind: str, name: str) -> None:
+    """Stars the issue or the review of that name through the route, as another tab would; kind is issues or
+    reviews."""
+    server.put(f"/api/pins/stars/{kind}/{name}", {}).expect_ok()
+
+
+def unstar(server, kind: str, name: str) -> None:
+    server.delete(f"/api/pins/stars/{kind}/{name}").expect_ok()
+
+
+def stars_of(server) -> dict[str, list[str]]:
+    """The names starred, by kind, issues and reviews, as the server answers them, in the order starred."""
+    return server.get("/api/pins/stars").expect_ok().json["stars"]
+
+
+def section(page: Page, which: str) -> Locator:
+    """Starred or Everything else, by STARRED or REST, of Issues or of the Reviews list."""
+    return page.locator(cd("section", section=which))
+
+
+def expect_sections(page: Page, starred: Sequence[str], rest: Sequence[str], hook: str = "issue-row", timeout: float = 10) -> None:
+    """Waits until the page shown of Starred holds exactly these rows and that of Everything else these, each in its
+    order; hook is issue-row on Issues and row on the Reviews list."""
+    want = [list(starred), list(rest)]
+    last: list[list[str]] = []
+    deadline = time.monotonic() + timeout
+    while True:
+        last = [section(page, which).locator(cd(hook)).evaluate_all(NAMES) for which in (STARRED, REST)]
+        if last == want:
+            return
+        if time.monotonic() > deadline:
+            raise AssertionError(f"Starred shows {last[0]} and Everything else {last[1]}, not {want[0]} and {want[1]}")
+        time.sleep(0.05)
+
+
+def pager(page: Page, which: str) -> Locator:
+    return section(page, which).locator(cd("pager"))
+
+
+def expect_pager(page: Page, which: str, shown: int, pages: int, words: str) -> None:
+    """Waits until the pager of the section shows page shown of pages and says words, "F to T of N" or "none", with
+    the page before off on the first page and the next page off on the last."""
+    found = pager(page, which)
+    expect(found).to_have_attribute("data-page", str(shown))
+    expect(found).to_have_attribute("data-pages", str(pages))
+    expect(found).to_have_text(words)
+    for hook, off in (("page-prev", shown <= 1), ("page-next", shown >= pages)):
+        if off:
+            expect(found.locator(cd(hook))).to_be_disabled()
+        else:
+            expect(found.locator(cd(hook))).to_be_enabled()
+
+
+def turn(page: Page, which: str, hook: str) -> None:
+    """Clicks the page before, page-prev, or the next page, page-next, of the section."""
+    button = pager(page, which).locator(cd(hook))
+    expect(button).to_be_enabled()
+    button.click()
+
+
+def facets(page: Page) -> Locator:
+    """The panel of the facets at the left of Issues or of the Reviews list."""
+    return page.locator(cd("facets"))
+
+
+def facet_value(page: Page, facet: str, value: str) -> Locator:
+    """A value of the facet product, project or label; none is Under no product, or the rows in no project."""
+    return facets(page).locator(cd("facet-value", facet=facet, value=value))
+
+
+def expect_facet(page: Page, facet: str, expected: Sequence[tuple[str, int]], timeout: float = 10) -> None:
+    """Waits until the facet offers exactly these values, each with its count, in their order."""
+    last: list[tuple[str, int]] = []
+    deadline = time.monotonic() + timeout
+    while True:
+        last = [(value, n) for value, n in facets(page).locator(cd("facet-value", facet=facet)).evaluate_all(FACET_VALUES)]
+        if last == list(expected):
+            return
+        if time.monotonic() > deadline:
+            raise AssertionError(f"the facet {facet} offers {last}, not {list(expected)}")
+        time.sleep(0.05)
+
+
+def chosen(page: Page, facet: str) -> list[str]:
+    """The values of the facet that are chosen, in their order."""
+    return facets(page).locator(cd("facet-value", facet=facet)).evaluate_all(PRESSED)
 
 
 # ==== github.com, stubbed, from 1.1.0

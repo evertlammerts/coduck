@@ -89,10 +89,10 @@ def test_page_marks_a_review_done(repo, coduck, server, note, page, isolated):
     assert [e["state"] for e in review.edits.values()] == ["pending"]
 
 
-def test_list_shows_done_reviews_in_their_section(repo, coduck, server, note, page, isolated):
+def test_list_shows_done_reviews_under_the_state_done(repo, coduck, server, note, page, isolated):
     store = sf.state_path(isolated)
     now = int(time.time())
-    coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    first = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     names = {}
     for branch_name, title in [("second", "Add second"), ("third", "Add third"), ("fourth", "Add fourth"), ("fifth", "Add fifth"), ("sixth", "Add sixth")]:
         path = g.branch_worktree(repo, branch_name, {f"{branch_name}.txt": f"{branch_name}\n"}, title)
@@ -105,26 +105,29 @@ def test_list_shows_done_reviews_in_their_section(repo, coduck, server, note, pa
     server.done(names["sixth"]).expect_ok()
     for name, days in [(names["second"], 1), (names["third"], 2), (names["fourth"], 3), (names["fifth"], 4), (names["sixth"], 20)]:
         finished_at(isolated, name, now - days * DAY)
-    done = section(page, "done")
+    rows = section(page, "rest")
+    done = page.locator('[data-cd=list-bar][data-bar=reviews] [data-cd=bar-state][data-value="done"]')
 
     page.goto(server.url("/"))
 
-    expect_rows(done, [names["second"], names["third"], names["fourth"], names["fifth"]])
-    assert page.locator("[data-cd=section]").evaluate_all("(found) => found.map((s) => s.dataset.section)") == ["open", "ready", "done"]
-    expect(done.locator("h2")).to_contain_text("Done")
+    expect_rows(rows, [first])
+    assert page.locator("[data-cd=section]").evaluate_all("(found) => found.map((s) => s.dataset.section)") == ["starred", "rest"]
+    expect(done).to_contain_text("Done")
+    expect(done).to_have_attribute("data-n", "5")
+
+    done.click()
+
+    rp.expect_shown(rows, list(names.values()))
+    expect(done).to_have_attribute("aria-pressed", "true")
     expect(row(page, names["second"])).to_contain_text("Done")
     expect(row(page, names["third"])).to_contain_text("Done")
     expect(row(page, names["fourth"])).to_contain_text("Merged")
     expect(row(page, names["fifth"])).to_contain_text("Closed")
-
-    page.locator("[data-cd=done-window] [data-window='30']").click()
-
-    expect_rows(done, [names["second"], names["third"], names["fourth"], names["fifth"], names["sixth"]])
-    assert parse_qs(urlsplit(page.url).query)["done"] == ["30"]
+    assert parse_qs(urlsplit(page.url).query) == {"state": ["done"]}
 
     page.goto(server.url("/?done=30"))
 
-    expect_rows(done, [names["second"], names["third"], names["fourth"], names["fifth"], names["sixth"]])
+    expect_rows(rows, [first])
 
     page.goto(rp.address(server, names["fourth"]))
 

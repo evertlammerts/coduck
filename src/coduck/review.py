@@ -2185,6 +2185,21 @@ def status_of(record: dict, description: bytes | None, chain: list[Change], conv
     return READY if any(c.action == READY and c.side(reviewers) == common.AGENT for c in after) else APPROVED
 
 
+def recorded_status(where: Path, tip: str, record: dict) -> str | None:
+    """The state of an open review as its ref records it, read in the store alone, rule 111: status_of with the branch
+    head that the ref's newest commit names in the place of the head of the branch in the clone, so that it says where
+    the review stood after that commit. None for a finished review. It trusts the record and the conversation to hold
+    what format 8 holds, as every reader of a review does."""
+    if record["state"] != "open":
+        return None
+    chain = changes(where, {tip: tip})[tip]
+    description, conversation = git.read_blobs(where, [f"{tip}:{DESCRIPTION}", f"{tip}:{thread_file(CONVERSATION)}"])
+    events = parse_events(conversation)
+    approval = approval_of(record, chain, events)
+    held = {} if approval is None else held_at(where, [chain[approval.post].sha])
+    return status_of(record, description, chain, events, chain[-1].head, held)
+
+
 def new_of(record: dict, chain: list[Change], drafted: list[int], branch: list[int], head: str | None) -> dict[str, int]:
     """What is new for the reviewer in an open review since their last write on it, any commit of the reviewer's side
     that is no project change, no note, no migration and none of FACTS, rule 51: each reason with the time it is new

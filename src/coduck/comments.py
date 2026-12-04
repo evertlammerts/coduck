@@ -5,8 +5,9 @@ in the form of a review's threads. A thread is on the whole thing, or on lines o
 file, header included, which it follows through main as a review's thread follows the lines of its branch. Every
 write is one commit on the ref, the first a root commit, set by compare and swap, so that the ref only grows and no
 comment is lost. A comment needs the thing's file on main, whether it can be read or not; the ref of a thing whose
-file is gone is kept and shown nowhere. A comment is no activity of the thing it is on. A ref this version cannot
-read, by what its tree holds, is refused as a whole and repaired by nothing."""
+file is gone is kept and shown nowhere. A comment moves no version of main, but it is the latest activity of the
+thing it is on, rule 200, which issues.commented reads from the ref's newest commit. A ref this version cannot read,
+by what its tree holds, is refused as a whole and repaired by nothing."""
 
 from __future__ import annotations
 

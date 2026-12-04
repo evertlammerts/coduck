@@ -26,8 +26,10 @@ WATCH = "/api/state/watch"
 ISSUES = "/issues"
 INBOX = "/inbox?group=off"
 BOARD = f"/projects/{bc.P}"
-# The open rows of Issues in the table of listcases, in the order the page shows them.
-SHOWN = [lc.B, lc.A, lc.H]
+# The open rows of Issues in the table of listcases, in the order the page shows them, and the three of them with
+# labels, in that order.
+SHOWN = [lc.H, lc.G, lc.F_, lc.B, lc.A]
+LABELLED = [lc.H, lc.B, lc.A]
 LIST_FIELDS: dict[str, dict] = {
     lc.A: {"state": "todo", "labels": ["core"], "children": [lc.H]},
     lc.B: {"state": "in progress", "labels": ["core", "p1"]},
@@ -130,7 +132,7 @@ PICKS = [
         "list",
         ISSUES,
         "issues",
-        SHOWN,
+        LABELLED,
         "labels",
         "core",
         "mixed",
@@ -146,7 +148,7 @@ PICKS = [
         "labels",
         "p1",
         "true",
-        [label_out(lc.B, "p1"), label_out(lc.H, "p1")],
+        [label_out(lc.H, "p1"), label_out(lc.B, "p1")],
         listed(lc.B, labels=["core"]) | listed(lc.H, labels=[]),
     ),
     Pick(
@@ -158,7 +160,7 @@ PICKS = [
         "labels",
         "page",
         "false",
-        [label_in(lc.A, "page"), label_in(lc.H, "page")],
+        [label_in(lc.H, "page"), label_in(lc.A, "page")],
         listed(lc.A, labels=["core", "page"]) | listed(lc.H, labels=["p1", "page"]),
     ),
     Pick(
@@ -182,7 +184,7 @@ PICKS = [
         "state",
         "in progress",
         "false",
-        [state_of(lc.A, "in progress", "todo"), state_of(lc.H, "in progress", "paused")],
+        [state_of(lc.H, "in progress", "paused"), state_of(lc.A, "in progress", "todo")],
         listed(lc.A, state="in progress") | listed(lc.H, state="in progress"),
     ),
     Pick(
@@ -397,19 +399,15 @@ def test_select_all_takes_what_the_filters_show(server, isolated, tab):
     original = sf.files_at(path)
     every = pf.select_all(tab, "issues")
     shown = pf.selected(tab, "issues")
-    fold = tab.locator(cd("list-group", group="todo")).locator(cd("group-fold"))
     tab.goto(server.url(ISSUES))
     expect(every).to_be_visible()
     expect(every).not_to_be_checked()
-    fold.click()
-    expect(pf.row_check(tab, lc.A)).to_have_count(0)
 
     every.click()
 
-    expect(shown).to_have_text("3 of 3 selected")
-    expect(shown).to_have_attribute("data-total", "3")
+    expect(shown).to_have_text("5 of 5 selected")
+    expect(shown).to_have_attribute("data-total", "5")
     expect(every).to_be_checked()
-    fold.click()
     pf.expect_checked(tab, SHOWN)
 
     tab.locator(cd("list-search")).fill("fold")
@@ -430,7 +428,7 @@ def test_select_all_takes_what_the_filters_show(server, isolated, tab):
     pf.choice(pf.open_action(tab, "issues", "state"), "paused").click()
     pf.landed(tab, path, labelled)
 
-    assert sent == [[label_in(lc.A, "page")], [state_of(lc.B, "paused", "in progress"), state_of(lc.A, "paused", "todo")]]
+    assert sent == [[label_in(lc.A, "page")], [state_of(lc.A, "paused", "todo"), state_of(lc.B, "paused", "in progress")]]
     assert sf.files_at(path) == original | listed(lc.B, state="paused") | listed(lc.A, state="paused", labels=["core", "page"])
 
 
@@ -483,11 +481,14 @@ def test_more_than_500_rows_are_not_acted_on_at_once(server, isolated, tab):
     sf.seed(isolated, {"products/1-coduck.md": sf.product("CoDuck")} | {f"issues/{name}.md": sf.issue(f"A row of many, number {n}", state="todo") for n, name in enumerate(names, start=1)})
     path = sf.state_path(isolated)
     before = sf.main(path)
-    left = names[-1]
     every = pf.select_all(tab, "issues")
     shown = pf.selected(tab, "issues")
     tab.goto(server.url(ISSUES))
     expect(pf.bar(tab, "issues").locator(cd("bar-state", value="open"))).to_have_attribute("data-n", str(MANY))
+    # The row left out is one the first page shows, since a page shows 25 of the 501.
+    first = pf.section(tab, pf.REST).locator(cd("issue-row")).first
+    expect(first).to_be_visible()
+    left = first.get_attribute("data-name") or ""
     sent = pf.sent_changes(tab)
     expect(every).to_be_visible()
 
@@ -508,20 +509,20 @@ def test_more_than_500_rows_are_not_acted_on_at_once(server, isolated, tab):
 
     # One batch sent in all: the pick of 501 rows sent nothing.
     assert len(sent) == 1
-    assert sorted(change["name"] for change in sent[0]) == sorted(names[:-1])
+    assert sorted(change["name"] for change in sent[0]) == sorted(name for name in names if name != left)
     assert [change for change in sent[0] if change != state_of(change["name"], "paused", "todo")] == []
     assert len(sf.changes(path, made)) == 500
     assert sf.subjects(path, f"{before}..{sf.MAIN}")[0].endswith("; and 490 more")
-    assert sf.file_at(path, f"issues/{left}.md") == sf.issue(f"A row of many, number {MANY}", state="todo")
+    assert sf.file_at(path, f"issues/{left}.md") == sf.issue(f"A row of many, number {left.split('-', 1)[0]}", state="todo")
 
 
 def test_unchecking_all_brings_the_filters_back(server, isolated, tab):
     seeded(isolated, "list")
     bar = pf.bar(tab, "issues")
     every = pf.select_all(tab, "issues")
-    labels = bar.locator(cd("bar-menu", menu="labels"))
+    labels = pf.facet_value(tab, "label", "core")
     tab.goto(server.url(f"{ISSUES}?label=core&sort=created"))
-    expect(labels).to_have_text("core")
+    expect(labels).to_have_attribute("aria-pressed", "true")
     expect(bar.locator(cd("bar-selected"))).to_have_count(0)
     expect(bar.locator(cd("bar-action"))).to_have_count(0)
 
@@ -541,7 +542,7 @@ def test_unchecking_all_brings_the_filters_back(server, isolated, tab):
     expect(bar.locator(cd("bar-action"))).to_have_count(0)
     expect(every).not_to_be_checked()
     expect(bar.locator(cd("bar-state", value="open"))).to_have_attribute("aria-pressed", "true")
-    expect(labels).to_have_text("core")
+    expect(labels).to_have_attribute("aria-pressed", "true")
     expect(bar.locator(cd("bar-menu", menu="sort"))).to_have_text("Sort: Created")
     assert query(tab) == {"label": ["core"], "sort": ["created"]}
 
@@ -555,7 +556,7 @@ def test_unchecking_all_brings_the_filters_back(server, isolated, tab):
 
     pf.expect_checked(tab, [], [lc.B, lc.A])
     expect(bar.locator(cd("bar-selected"))).to_have_count(0)
-    expect(labels).to_have_text("core")
+    expect(labels).to_have_attribute("aria-pressed", "true")
     assert query(tab) == {"label": ["core"], "sort": ["created"]}
 
 
@@ -593,23 +594,23 @@ def test_the_inbox_shows_its_actions_in_the_head_of_the_list_while_an_issue_is_c
 def test_x_selects(server, isolated, tab):
     seeded(isolated, "list")
     tab.goto(server.url(ISSUES))
-    expect(pf.row_check(tab, lc.B)).to_be_visible()
+    expect(pf.row_check(tab, lc.H)).to_be_visible()
 
     tab.keyboard.press("j")
     tab.keyboard.press("x")
 
-    expect(tab.locator(cd("issue-row", name=lc.B))).to_have_attribute("aria-current", "true")
-    pf.expect_checked(tab, [lc.B], [lc.A, lc.H])
-    expect(pf.selected(tab, "issues")).to_have_text("1 of 3 selected")
+    expect(tab.locator(cd("issue-row", name=lc.H))).to_have_attribute("aria-current", "true")
+    pf.expect_checked(tab, [lc.H], SHOWN[1:])
+    expect(pf.selected(tab, "issues")).to_have_text("1 of 5 selected")
 
     tab.keyboard.press("j")
     tab.keyboard.press("x")
 
-    pf.expect_checked(tab, [lc.B, lc.A], [lc.H])
+    pf.expect_checked(tab, [lc.H, lc.G], SHOWN[2:])
 
     tab.keyboard.press("x")
 
-    pf.expect_checked(tab, [lc.B], [lc.A, lc.H])
+    pf.expect_checked(tab, [lc.H], SHOWN[1:])
 
     tab.keyboard.press("k")
     for _ in range(4):
@@ -633,19 +634,19 @@ def test_undo_reverts_the_commit(server, isolated, tab):
     original = sf.files_at(path)
     undo = pf.toast(tab).locator(cd("toast-undo"))
     tab.goto(server.url(ISSUES))
-    for name in SHOWN:
+    for name in LABELLED:
         pf.click_box(tab, name)
     sent = pf.sent_changes(tab)
     before = sf.main(path)
 
     pf.choice(pf.open_action(tab, "issues", "labels"), "page").click()
     given = pf.landed(tab, path, before)
-    pf.expect_committed(tab, [f"issues/{name}.md" for name in SHOWN])
+    pf.expect_committed(tab, [f"issues/{name}.md" for name in LABELLED])
     undo.click()
     undone = pf.landed(tab, path, given)
 
-    forward = [label_in(name, "page") for name in SHOWN]
-    inverse = [over(label_out(lc.H, "page"), ["p1", "page"]), over(label_out(lc.A, "page"), ["core", "page"]), over(label_out(lc.B, "page"), ["core", "p1", "page"])]
+    forward = [label_in(name, "page") for name in LABELLED]
+    inverse = [over(label_out(lc.A, "page"), ["core", "page"]), over(label_out(lc.B, "page"), ["core", "p1", "page"]), over(label_out(lc.H, "page"), ["p1", "page"])]
     assert sent == [forward, inverse]
     assert sf.subjects(path, f"{before}..{sf.MAIN}") == [pf.subject(inverse), pf.subject(forward)]
     assert sf.files_at(path) == original
@@ -688,7 +689,7 @@ def test_undo_after_another_change_writes_nothing_and_says_who(server, isolated,
     undo.click()
 
     pf.until(lambda: tab.evaluate("true") and len(sent) == 1, what="the undo sent")
-    assert sent == [[state_of(lc.H, "paused", "in progress"), state_of(lc.A, "todo", "in progress")]]
+    assert sent == [[state_of(lc.A, "todo", "in progress"), state_of(lc.H, "paused", "in progress")]]
     expect(pf.toast(tab)).to_contain_text(f"issues/{lc.H}.md")
     expect(pf.toast(tab)).to_contain_text(sf.HAND)
     assert sf.main(path) == theirs
@@ -764,11 +765,11 @@ def test_a_state_given_over_a_row_changed_since_writes_nothing_and_says_which(se
     pf.choice(pf.open_action(tab, "issues", "state"), "in progress").click()
 
     pf.until(lambda: tab.evaluate("true") and len(sent) == 1, what="the change sent")
-    assert sent == [[state_of(lc.A, "in progress", "todo"), state_of(lc.H, "in progress", "paused")]]
+    assert sent == [[state_of(lc.H, "in progress", "paused"), state_of(lc.A, "in progress", "todo")]]
     expect(pf.toast(tab)).to_contain_text(f"issues/{lc.A}.md")
     expect(tab.locator(cd("issue-row", name=lc.A))).to_have_attribute("data-state", "paused")
     pf.expect_checked(tab, [lc.A, lc.H], [lc.B])
-    expect(pf.selected(tab, "issues")).to_have_text("2 of 3 selected")
+    expect(pf.selected(tab, "issues")).to_have_text("2 of 5 selected")
     assert sf.main(path) == theirs
 
 
@@ -827,7 +828,7 @@ def test_a_failed_action_keeps_the_selection(server, isolated, tab):
 
     expect(pf.toast(tab)).to_contain_text("the state repository could not be read")
     pf.expect_checked(tab, [lc.B, lc.A], [lc.H])
-    expect(pf.selected(tab, "issues")).to_have_text("2 of 3 selected")
+    expect(pf.selected(tab, "issues")).to_have_text("2 of 5 selected")
     assert len(failed) == 1
     assert sf.main(path) == before
 
@@ -885,7 +886,7 @@ REDRAWS = [
         "issues",
         [lc.B, lc.A],
         [{f"issues/9-{FIRST}.md": sf.issue("Written while two were checked", state="todo")}, {f"issues/10-{SECOND}.md": sf.issue("Written while the labels were open", state="todo")}],
-        [3, 4, 5],
+        [5, 6, 7],
     ),
     Redrawn(
         "inbox",
@@ -1068,7 +1069,7 @@ def test_a_second_pick_before_the_rows_are_drawn_again_does_nothing(server, isol
     # A pick that writes, after which whatever the second click sent stands before its own.
     pf.choice(labels, "core").click()
     pf.landed(tab, path, given)
-    assert sent == [[label_in(lc.B, "page"), label_in(lc.A, "page")], [label_out(lc.B, "core"), label_out(lc.A, "core")]]
+    assert sent == [[label_in(lc.B, "page"), label_in(lc.A, "page")], [label_out(lc.A, "core"), label_out(lc.B, "core")]]
 
 
 def test_a_held_enter_on_a_choice_picks_it_once(server, isolated, tab):
@@ -1094,7 +1095,7 @@ def test_a_held_enter_on_a_choice_picks_it_once(server, isolated, tab):
     pf.choice(labels, "core").click()
     pf.landed(tab, path, given)
 
-    assert sent == [[label_in(lc.B, "page"), label_in(lc.A, "page")], [label_out(lc.B, "core"), label_out(lc.A, "core")]]
+    assert sent == [[label_in(lc.B, "page"), label_in(lc.A, "page")], [label_out(lc.A, "core"), label_out(lc.B, "core")]]
 
 
 def test_the_second_click_of_a_double_click_on_a_choice_does_nothing(server, isolated, tab):
@@ -1116,7 +1117,7 @@ def test_the_second_click_of_a_double_click_on_a_choice_does_nothing(server, iso
     pf.choice(labels, "core").click()
     pf.landed(tab, path, given)
 
-    assert sent == [[label_in(lc.B, "page"), label_in(lc.A, "page")], [label_out(lc.B, "core"), label_out(lc.A, "core")]]
+    assert sent == [[label_in(lc.B, "page"), label_in(lc.A, "page")], [label_out(lc.A, "core"), label_out(lc.B, "core")]]
 
 
 def test_the_undo_of_a_toast_undoes_the_batch_the_toast_is_about(server, example_state, tab):
@@ -1277,7 +1278,7 @@ def test_undo_inverts_only_the_changes_that_wrote(server, isolated, tab):
     pf.landed(tab, path, given)
 
     # H held in progress already when the pick came, so its change wrote nothing and its Undo is none.
-    assert sent == [[state_of(lc.A, "in progress", "todo"), state_of(lc.H, "in progress", "paused")], [state_of(lc.A, "todo", "in progress")]]
+    assert sent == [[state_of(lc.H, "in progress", "paused"), state_of(lc.A, "in progress", "todo")], [state_of(lc.A, "todo", "in progress")]]
     assert sf.file_at(path, f"issues/{lc.A}.md") == listed(lc.A)[f"issues/{lc.A}.md"]
     assert sf.file_at(path, f"issues/{lc.H}.md") == listed(lc.H, state="in progress")[f"issues/{lc.H}.md"]
 
@@ -1292,8 +1293,8 @@ def test_a_rows_box_is_no_field_and_enter_on_it_is_its_own(server, isolated, tab
     tab.keyboard.press("j")
     tab.keyboard.press("x")
 
-    expect(tab.locator(cd("issue-row", name=lc.B))).to_have_attribute("aria-current", "true")
-    pf.expect_checked(tab, [lc.A, lc.B], [lc.H])
+    expect(tab.locator(cd("issue-row", name=lc.H))).to_have_attribute("aria-current", "true")
+    pf.expect_checked(tab, [lc.A, lc.H], [lc.B])
 
     tab.keyboard.press("Enter")
     tab.keyboard.press("x")
@@ -1365,5 +1366,5 @@ def test_select_all_is_disabled_when_no_row_shows(server, isolated, tab):
     seeded(isolated, "list")
     tab.goto(server.url(f"{ISSUES}?q=nothing+by+these+words"))
 
-    expect(tab.locator(cd("empty"))).to_have_text(lc.NO_MATCH)
+    expect(pf.section(tab, pf.REST)).to_contain_text(lc.NO_MATCH)
     expect(pf.select_all(tab, "issues")).to_be_disabled()

@@ -1,18 +1,22 @@
-// The Reviews list at /, rule 125: the search field and the list bar with Product, Project and Labels and Pin this
-// view, then Open, Ready and Done, where the reviews whose first project is one stand together under it; and the
-// reviews of the feed, the count of what is new on the feed button, and the keys of the list.
+// The Reviews list at /, rules 173 to 185: the search field, the bar with Open, Done and All and Pin this view, the
+// facets at the left, then Starred and Everything else, each paged, a review's row with its star; a row that opens a
+// review records where it was opened from, and the way back lands on it again, rules 193 and 197. And the reviews of
+// the feed, Open and Ready with their groups, which serve the feed's issues too, the count of what is new on the feed
+// button, and the keys of the list.
 // Takes CoDuck from core.js, the state, the icons and the requests of the review page from state.js, the feed and the
-// search from shell.js, the list pattern from listbar.js, the rows of the state repository, the listing it shares and
-// its watch from things.js, and the pieces from ui.js. Offers choiceOf, loadListing, pollListing, reviewsMenuHtml, patchTitle, patchList, renderList,
-// setWindow, REVIEWS_KEYS and listKey.
+// search from shell.js, the list pattern from listbar.js, the rows of the state repository, the listing it shares,
+// the stars and its watch from things.js, the pieces from ui.js and the origin of the way back from way.js. Offers
+// choiceOf, loadListing, pollListing, reviewsMenuHtml, groupsOf, shortAge, patchTitle, patchList, renderList, REVIEWS_KEYS and
+// listKey.
 import { CoDuck as R } from "./core.js";
 import { esc, S, I, plural, baseRef, reviewUrl, apiUrl, cssEsc, fmtDate, getJson, readSeen, seenQuery } from "./state.js";
 import { updateFeed, searchAgain } from "./shell.js";
-import { keysLine, step, listSearch, listBar, readParams, queryOf, writeParams, pinnedViews, viewPin, viewPinClicked, passes, counts, NO_PRODUCT, productKey, productChoices } from "./listbar.js";
-import { rows, listed, watch, idOf } from "./things.js";
-import { IC, pill, chip, num, help, keepPlace, matchesWords, on, listen } from "./ui.js";
+import { keysLine, step, listSearch, listBar, listFacets, facetsFolded, listSections, pageOf, PER, readParams, queryOf, writeParams, pinnedViews, pinnedOf, viewPin, viewPinClicked, passes, counts, NO_PRODUCT, NO_PROJECT, productKey } from "./listbar.js";
+import { rows, stars, listed, watch, idOf, newest } from "./things.js";
+import { IC, pill, chip, num, help, star, starClicked, keepPlace, matchesWords, on, listen } from "./ui.js";
+import { record, opens, taken } from "./way.js";
 
-export { choiceOf, loadListing, pollListing, reviewsMenuHtml, patchTitle, patchList, renderList, setWindow, REVIEWS_KEYS, listKey };
+export { choiceOf, loadListing, pollListing, reviewsMenuHtml, groupsOf, shortAge, patchTitle, patchList, renderList, REVIEWS_KEYS, listKey };
 
 const newCount = () => (S.listing ? S.listing.reviews.filter((r) => !r.refused && r.new.length).length : 0);
 const badgeTitle = (n) => `${plural(n, "review")} ${n === 1 ? "has" : "have"} something new for you`;
@@ -125,7 +129,6 @@ function menuRowHtml(r) {
   return `<a ${attrs} href="${reviewUrl(r.name)}" data-act="follow-menu">${inner}</a>`;
 }
 
-const WINDOWS = [["14", "14 days"], ["30", "30 days"], ["90", "90 days"], ["all", "All"]];
 const MINUTE = 60000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
@@ -150,37 +153,57 @@ function span(ms) {
   if (t < DAY) return `${Math.floor(t / HOUR)}h`;
   return `${Math.floor(t / DAY)}d`;
 }
+// The age the feed gives its rows, as 4m, 3h or 2d.
+const shortAge = (iso) => (iso ? span(ago(iso)) : "");
 
-// The filters, as the address holds them: the words, a product, a project or none for the reviews nothing names,
-// labels a review must each hold, and how far back the finished ones go.
-const DEFAULTS = { q: "", product: "", project: "", label: [], done: "14" };
-const NO_ONE = "none";
+// The filters, as the address holds them: the words, the state, a product, a project or none for the reviews nothing
+// names, labels a review must each hold, and the page of each section.
+const DEFAULTS = { q: "", state: "open", product: "", project: "", label: [], spage: "1", page: "1" };
+const VIEW = { q: "", state: "open", product: "", project: "", label: [] };
+const STATES = ["open", "done", "all"];
 const PLACEHOLDER = "Filter by title, id, author, branch, product or project";
 let f = null;
 // The titles and labels of what the rows name, as main holds them.
 let things = { products: [], projects: new Map(), issues: new Map() };
-// The pinned views, as pinnedViews answers them; a read that failed keeps those read before.
+// The pinned views and the stars, as their reads answer them; a read that failed keeps those read before.
 let pinned = { views: [], problem: null };
+let starred = { names: new Set(), problem: null };
+let starsRead = false;
+let landing = null;
 
 const readable = () => (S.listing ? S.listing.reviews.filter((r) => !r.refused) : []);
 const titleOf = (project) => (things.projects.has(project) ? things.projects.get(project).title : project);
 const named = (r) => r.partOf.issues.length + r.projects.length > 0;
 const TESTS = {
+  state: (r, x) => x.state === "all" || (r.state === "open") === (x.state === "open"),
   product: (r, x) => !x.product || productKey(r) === x.product,
-  project: (r, x) => !x.project || (x.project === NO_ONE ? !named(r) : r.projects.includes(x.project)),
+  project: (r, x) => !x.project || (x.project === NO_PROJECT ? !named(r) : r.projects.includes(x.project)),
   label: (r, x) => x.label.every((l) => r.labels.includes(l)),
-  q: (r, x) => matchesWords([r.title, idOf(r.name), r.author, r.branch, r.product && r.product.title ? r.product.title : "", ...r.projects.map(titleOf)].join("\n"), x.q),
+  q: (r, x) => matchesWords([r.title, r.name, idOf(r.name), r.author, r.branch, r.product && r.product.title ? r.product.title : "", ...r.projects.map(titleOf)].join("\n"), x.q),
 };
+// Rule 183: a state the list does not know, ready among them, reads as open; done of 1.1.0 is no filter now.
+function fix(g) {
+  if (!STATES.includes(g.state)) g.state = "open";
+  return g;
+}
+const readView = (query) => fix(readParams(VIEW, query));
+const at = (iso) => new Date(iso).getTime();
+const latest = (a, b) => at(b.activity) - at(a.activity);
 
+// The feed's Open and Ready, rule 57.
 function sections(list) {
-  const reach = f && (f.q.trim() || f.done === "all") ? Infinity : Number(f ? f.done : "14") * DAY;
-  const at = (iso) => new Date(iso).getTime();
-  const latest = (a, b) => at(b.activity) - at(a.activity);
   return {
     open: list.filter((r) => r.state === "open" && r.status !== "ready").sort(latest),
     ready: list.filter((r) => r.state === "open" && r.status === "ready").sort(latest),
-    done: list.filter((r) => r.state !== "open" && ago(r.finished) <= reach).sort((a, b) => at(b.finished) - at(a.finished)),
   };
+}
+
+// The list's Starred and Everything else as the filters keep them, by latest activity; with the stars refused every
+// review is under Everything else, rule 190.
+function sectionsNow() {
+  const kept = readable().filter((r) => passes(r, f, TESTS)).sort(latest);
+  const on = (r) => !starred.problem && starred.names.has(r.name);
+  return { starred: kept.filter(on), rest: kept.filter((r) => !on(r)) };
 }
 
 // Rule 60: two or more reviews of a section's rows whose first project, by the order of names, is one stand together
@@ -206,8 +229,6 @@ function groupsOf(list, byProduct) {
   return items;
 }
 
-// The view of one project draws no groups, since every row there is of the project it names.
-const listItems = (list) => (f.project && f.project !== NO_ONE ? list.map((r) => ({ project: null, rows: [r] })) : groupsOf(list));
 const itemsHtml = (items, groupHtml, rowHtml) => items.map((item) => (item.rows.length > 1 ? groupHtml(item) : rowHtml(item.rows[0]))).join("");
 
 const news = new Map();
@@ -273,12 +294,12 @@ const offeredOf = (r) => {
   return p ? p.labels || [] : [];
 };
 
-// A review's row: its state, title and id; its product, author, the first two of its projects but the one of the
-// group it stands in and how many more, the branch into its base, what waits on it and its labels; the issues that
-// name it, or that nothing does; a clone that is missing; its newest note. inProject is the project left out.
-function listRowHtml(r, inProject) {
+// A review's row, rule 180: its star, its state, title and id; its product, author, the first two of its projects and
+// how many more, the branch into its base, what waits on it and its labels; the issues that name it, or that nothing
+// does; a clone that is missing; its newest note.
+function listRowHtml(r) {
   const meta = [chip.product(r.product), `<span class="r-by" data-cd="author" title="Opened by ${esc(r.author)}"><span class="r-bot" title="Agent">${I.bot}</span>${esc(r.author)}</span>`];
-  const projects = r.projects.filter((p) => p !== inProject);
+  const projects = r.projects;
   for (const p of projects.slice(0, 2)) meta.push(chip.project({ name: p, title: titleOf(p) }));
   if (projects.length > 2) meta.push(`<span class="ck-more" data-cd="project-more" title="${esc(projects.slice(2).map(titleOf).join(", "))}">+${projects.length - 2}</span>`);
   meta.push(`<code class="ref" data-cd="branch">${esc(r.branch)}</code><span>into</span>${baseRef(r.base)}`);
@@ -290,7 +311,7 @@ function listRowHtml(r, inProject) {
   if (r.labels.length) meta.push(`<span class="ck-labels">${r.labels.map((l) => chip.label(l, { offered: offeredOf(r) })).join("")}</span>`);
   const mark = r.state === "open" ? `<span class="wait" data-cd="new-mark" hidden>${I.clock}<span class="wait-t"></span></span>` : "";
   const href = reviewUrl(r.name);
-  return `<div class="cd-row" data-cd="row" data-name="${esc(r.name)}" data-review="${esc(r.name)}" data-keep="review:${esc(r.name)}" data-href="${href}"${r.name === cursor ? ' aria-current="true"' : ""}><span class="udot"></span><div class="r-top">${pill.review(r.state, r.status)}<a class="r-t" href="${href}">${esc(r.title)}</a>${num(r.name)}</div><div class="r-side">${mark}<span class="when"></span></div><div class="r-meta">${meta.join("")}</div>${partHtml(r)}${cloneHtml(r)}${rowNoteHtml(r)}</div>`;
+  return `<div class="cd-row" data-cd="row" data-name="${esc(r.name)}" data-review="${esc(r.name)}" data-keep="review:${esc(r.name)}" data-href="${href}"${r.name === cursor ? ' aria-current="true"' : ""}>${star("review", r.name, { on: starred.names.has(r.name), problem: starred.problem })}<div class="r-top">${pill.review(r.state, r.status)}<a class="r-t" href="${href}">${esc(r.title)}</a>${num(r.name)}</div><div class="r-side">${mark}<span class="when"></span></div><div class="r-meta">${meta.join("")}</div>${partHtml(r)}${cloneHtml(r)}${rowNoteHtml(r)}</div>`;
 }
 
 function partHtml(r) {
@@ -322,7 +343,6 @@ const IDLE_MARK = `<span class="lbl lbl-idle" data-cd="idle">${I.idle}<span clas
 // What does not move a row is patched in place, as it ages with no change to the listing: what is new, when it was
 // updated, the idle mark and the count of what is new since the reader last looked.
 function patchRow(el, r) {
-  const sec = el.closest("[data-cd=section]").dataset.section;
   const newMark = el.querySelector("[data-cd=new-mark]");
   if (newMark) newMark.hidden = !r.new.length;
   if (newMark && r.new.length) {
@@ -331,7 +351,7 @@ function patchRow(el, r) {
     newMark.querySelector(".wait-t").textContent = newText(r);
   }
   const when = el.querySelector(".when");
-  if (when && sec !== "done") {
+  if (when && r.state === "open") {
     when.title = `Latest activity ${fmtDate(r.activity)}`;
     when.textContent = `updated ${R.relTime(r.activity)}`;
   } else if (when && r.finished) {
@@ -379,29 +399,7 @@ function patchList() {
     const r = byName.get(row.dataset.name);
     if (r) patchRow(row, r);
   }
-  for (const group of el.querySelectorAll("[data-cd=project-group]")) {
-    const n = Array.from(group.querySelectorAll("[data-cd=row]"), (row) => byName.get(row.dataset.name)).filter((r) => r && r.new.length).length;
-    const mark = group.querySelector("[data-cd=group-new]");
-    mark.hidden = !n;
-    mark.title = badgeTitle(n);
-    mark.querySelector(".wait-t").textContent = `${n} new for you`;
-  }
   askNews();
-}
-
-function listGroupHtml(item) {
-  const heading = `<div class="lgroup-h" data-cd="group-heading">${chip.project({ name: item.project, title: titleOf(item.project) })}<span class="muted" data-cd="group-count">${plural(item.rows.length, "review")}</span><span class="wait" data-cd="group-new" hidden>${I.clock}<span class="wait-t"></span></span></div>`;
-  return `<div class="lgroup" data-cd="project-group" data-project="${esc(item.project)}" data-keep="group:${esc(item.project)}">${heading}${item.rows.map((r) => listRowHtml(r, item.project)).join("")}</div>`;
-}
-
-function sectionHtml(sec, title, hint, list, none, tools) {
-  const body = list.length ? itemsHtml(listItems(list), listGroupHtml, (r) => listRowHtml(r, null)) : `<p class="lsec-empty">${none}</p>`;
-  return `<section class="lsec" data-cd="section" data-section="${sec}"><h2 class="lsec-h">${title}<span class="muted">${plural(list.length, "review")}</span><span class="lsec-hint">${hint}</span><span class="grow"></span>${tools || ""}</h2>${body}</section>`;
-}
-
-function windowHtml() {
-  if (f.q.trim()) return '<span class="lsec-note">The text filter searches finished reviews of any age</span>';
-  return `<div class="seg" role="group" data-cd="done-window" title="How far back finished reviews go">${WINDOWS.map(([v, label]) => `<button type="button" class="${f.done === v ? "on" : ""}" data-act="done-window" data-window="${v}">${label}</button>`).join("")}</div>`;
 }
 
 function refusedHtml() {
@@ -411,29 +409,60 @@ function refusedHtml() {
     .join("");
 }
 
-// The bar: how many reviews the filters let through, and the menus Product, Project and Labels, each counting its
-// choices through the other filters.
-function barHtml(all) {
-  const byProduct = counts(all, f, TESTS, "product", productKey);
-  const byProject = counts(all, f, TESTS, "project", (r) => (named(r) ? r.projects : [NO_ONE]));
-  const byLabel = counts(all, f, TESTS, "label", (r) => r.labels);
-  for (const l of f.label) if (!byLabel.has(l)) byLabel.set(l, 0);
-  const inUse = new Set(all.flatMap((r) => r.projects));
-  if (f.project && f.project !== NO_ONE) inUse.add(f.project);
-  const projects = [...inUse].map((name) => ({ name, title: titleOf(name) })).sort((a, b) => a.title.localeCompare(b.title));
-  const products = things.products.filter((p) => !p.unreadable);
+// The bar: Open, Done and All with how many reviews each holds through the other filters, and Pin this view.
+function barHtml(all, view) {
+  const byState = counts(all, f, TESTS, "state", (r) => [r.state === "open" ? "open" : "done", "all"]);
   return listBar({
     id: "reviews",
-    count: plural(all.filter((r) => passes(r, f, TESTS)).length, "review"),
-    menus: [
-      { id: "product", label: "Product", placeholder: "Filter products", choices: productChoices(products, byProduct, f.product), chosen: f.product ? [f.product] : [] },
-      { id: "project", label: "Project", title: "The reviews a project names, directly or through its issues", placeholder: "Filter projects", choices: [{ value: NO_ONE, label: "Named by no issue or project", n: byProject.get(NO_ONE) || 0 }, ...projects.map((p) => ({ value: p.name, label: p.title, words: p.name, n: byProject.get(p.name) || 0 }))], chosen: f.project ? [f.project] : [] },
-      { id: "labels", label: "Labels", multi: true, placeholder: "Filter labels", choices: [...byLabel.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([l, n]) => ({ value: l, label: l, n })), chosen: f.label },
+    states: [
+      { value: "open", label: "Open", n: byState.get("open") || 0, icon: IC.review },
+      { value: "done", label: "Done", n: byState.get("done") || 0, icon: IC.check },
+      { value: "all", label: "All", n: byState.get("all") || 0, icon: IC.lines },
     ],
-    tail: viewPin("reviews", queryOf(f, DEFAULTS), pinned),
-    onMenu: (id, values) => change(id === "product" ? { product: values[0] || "" } : id === "project" ? { project: values[0] || "" } : { label: values }),
-    onSearch: (q) => change({ q }),
+    state: f.state,
+    tail: viewPin(pinned, view),
+    onState: (v) => change({ state: v, spage: "1", page: "1" }),
+    onSearch: (q) => change({ q, spage: "1", page: "1" }),
   });
+}
+
+// Rule 194: the words of the view a row opens a review from.
+function labelOf(section) {
+  const view = pinnedOf("reviews", pinned, f, readView);
+  const head = `${view ? view.name : "Reviews"}${section === "starred" ? ": starred" : ""}`;
+  if (view) return head;
+  const bits = [];
+  if (f.state !== "open") bits.push(f.state === "done" ? "done" : "of any state");
+  if (f.product) bits.push(f.product === NO_PRODUCT ? "under no product" : (things.products.find((p) => p.name === f.product) || { title: f.product }).title);
+  if (f.project) bits.push(f.project === NO_PROJECT ? "named by no issue or project" : titleOf(f.project));
+  for (const l of f.label) bits.push(`labelled ${l}`);
+  if (f.q.trim()) bits.push(`matching ${f.q.trim()}`);
+  return bits.length ? `${head} (${bits.join(", ")})` : head;
+}
+
+// Rule 193: the origin a row of a section records, every row of that section on every page.
+function originOf(sec) {
+  if (!sec || !f) return null;
+  const section = sec.dataset.section === "starred" ? "starred" : "rest";
+  return { label: labelOf(section), kind: "review", rows: sectionsNow()[section].map((r) => r.name), section };
+}
+
+// Rule 197: the way back shows the page that holds its row now, in the section it was opened from or else in the
+// other, with the row under the cursor; it waits for the listing and the stars, which decide where the row stands.
+function land() {
+  if (!landing || !S.listing || !starsRead) return null;
+  const back = landing;
+  landing = null;
+  if (back.kind !== "review") return null;
+  const now = sectionsNow();
+  for (const sec of back.section === "starred" ? ["starred", "rest"] : ["rest", "starred"]) {
+    const i = now[sec].findIndex((r) => r.name === back.name);
+    if (i < 0) continue;
+    f[sec === "starred" ? "spage" : "page"] = String(Math.floor(i / PER[sec]) + 1);
+    cursor = back.name;
+    return back.name;
+  }
+  return null;
 }
 
 function drawLists() {
@@ -447,24 +476,46 @@ function drawLists() {
     return;
   }
   const all = readable();
-  if (count) count.textContent = plural(all.length, "review");
-  bar.innerHTML = barHtml(all);
-  if (!S.listing.reviews.length) {
-    el.innerHTML = `${failed}<p class="notice" data-cd="no-reviews">No review is open yet. <code>coduck open</code> in a clone, on the branch to review, opens one.</p>`;
-    writeParams(f, DEFAULTS);
-    return;
+  const view = pinnedOf("reviews", pinned, f, readView);
+  if (count) count.textContent = view ? `the pinned view ${view.name}` : plural(all.length, "review");
+  const now = sectionsNow();
+  // Until the stars were read once no section knows its rows, so no page is clamped and the address stays as it is.
+  if (starsRead) {
+    f.spage = String(pageOf(now.starred.length, PER.starred, f.spage).page);
+    f.page = String(pageOf(now.rest.length, PER.rest, f.page).page);
   }
-  const found = sections(all.filter((r) => passes(r, f, TESTS)));
-  const narrowed = f.q.trim() || f.product || f.project || f.label.length ? "Nothing here matches the filters." : null;
-  const label = WINDOWS.find((w) => w[0] === f.done)[1].toLowerCase();
-  const anyAge = f.q.trim() || f.done === "all";
+  bar.innerHTML = barHtml(all, view);
+  document.querySelector("[data-f=layout]").classList.toggle("folded", facetsFolded());
+  const projects = [...new Set([...things.projects.keys(), ...all.flatMap((r) => r.projects)])].filter((name) => !(things.projects.get(name) || {}).unreadable).map((name) => ({ name, title: titleOf(name) }));
+  document.querySelector("[data-f=reviews-facets]").innerHTML = listFacets({
+    id: "reviews",
+    kind: "review",
+    rows: all,
+    f,
+    tests: TESTS,
+    products: things.products.filter((p) => !p.unreadable),
+    projects,
+    projectValues: (r) => (named(r) ? r.projects : [NO_PROJECT]),
+    noProject: "Named by no issue or project",
+    onMenu: (facet, values) => change({ [facet]: facet === "label" ? values : values[0] || "", spage: "1", page: "1" }),
+    redraw: () => renderLists(),
+  });
+  const none = S.listing.reviews.length ? "" : '<p class="notice" data-cd="no-reviews">No review is open yet. <code>coduck open</code> in a clone, on the branch to review, opens one.</p>';
   el.innerHTML =
     failed +
     refusedHtml() +
-    sectionHtml("open", "Open", "needs input or approved, latest activity first", found.open, narrowed || NONE.open) +
-    sectionHtml("ready", "Ready", "nothing more in flight, latest activity first", found.ready, narrowed || NONE.ready) +
-    sectionHtml("done", "Done", anyAge ? "any age, latest first" : `last ${label}, latest first`, found.done, narrowed || (anyAge ? "Nothing is done yet." : `Nothing was done in the last ${label}.`), windowHtml());
-  writeParams(f, DEFAULTS);
+    none +
+    listSections({
+      id: "reviews",
+      kind: "review",
+      rowHtml: listRowHtml,
+      onPage: (sec, page) => change({ [sec === "starred" ? "spage" : "page"]: String(page) }),
+      sections: [
+        { id: "starred", title: "Starred", rows: now.starred, page: f.spage, problem: starred.problem ? starred.problem.message : null, hint: `The reviews you starred that the filters keep, ${PER.starred} to a page. A star is yours alone, set and taken away on a row or on the review's page.`, none: "No starred review is kept by the filters. A star on a row, or s on the row under the cursor, puts it here." },
+        { id: "rest", title: "Everything else", rows: now.rest, page: f.page, hint: `Every other review the filters keep, ${PER.rest} to a page. A review's activity is the latest of its last write, its branch head's commit and your newest draft.`, none: "No other review is kept by the filters." },
+      ],
+    });
+  if (starsRead) writeParams(f, DEFAULTS);
 }
 
 // The list draws again in place whenever the listing, the filters or what the rows name change, keeping the reader's
@@ -472,8 +523,11 @@ function drawLists() {
 function renderLists() {
   const root = document.getElementById("body");
   if (!root || !document.getElementById("lists")) return;
+  const landed = land();
   keepPlace(root, drawLists, { scroller: ".ov" });
   patchList();
+  const row = landed && document.querySelector(`#lists [data-cd=row][data-name="${cssEsc(landed)}"]`);
+  if (row) row.scrollIntoView({ block: "center" });
 }
 
 function change(to) {
@@ -481,26 +535,41 @@ function change(to) {
   renderLists();
 }
 
-function setWindow(w) {
-  change({ done: WINDOWS.some((x) => x[0] === w) ? w : "14" });
-}
-
-// The products, projects and issues the rows name, and the pinned views, read again whenever main or the pins move.
+// The products, projects and issues the rows name, the pinned views and the stars, read again whenever main or the
+// pins move; only the newest read draws, so that an older answer never undoes a newer one. A read of one part that
+// failed keeps what that part read before.
+let askThings = null;
 async function readThings() {
-  const held = pinnedViews();
-  try {
-    const [products, projects, issues] = await Promise.all([rows("product"), rows("project"), rows("issue")]);
+  askThings =
+    askThings ||
+    newest(() =>
+      Promise.all([
+        Promise.all([rows("product"), rows("project"), rows("issue")]).catch(() => null),
+        pinnedViews(),
+        stars().then(
+          (x) => ({ names: new Set(x.reviews), problem: null }),
+          (err) => (err.status === 409 ? { names: new Set(), problem: err } : null),
+        ),
+      ]),
+    );
+  const got = await askThings();
+  if (!got) return;
+  const [found, held, marks] = got;
+  if (found) {
+    const [products, projects, issues] = found;
     things = { products, projects: new Map(projects.map((p) => [p.name, p])), issues: new Map(issues.map((i) => [i.name, i])) };
-  } catch {
-    // The rows keep the titles read before, or show the names.
   }
-  pinned = (await held) || pinned;
+  pinned = held || pinned;
+  if (marks) {
+    starred = marks;
+    starsRead = true;
+  }
   renderLists();
 }
 
-// The keys of the list: j and k move a cursor over the rows shown, Enter opens the row under it, and / goes to the
-// search field.
-const REVIEWS_KEYS = { title: "Reviews", rows: [["j k", "move"], ["Enter", "open the review"], ["/", "filter"]] };
+// The keys of the list: j and k move a cursor over the rows shown, Enter opens the row under it, s stars it or takes
+// its star away, and / goes to the search field.
+const REVIEWS_KEYS = { title: "Reviews", rows: [["j k", "move"], ["Enter", "open the review"], ["s", "star or unstar it"], ["/", "filter"]] };
 let cursor = null;
 function listKey(e) {
   if (e.key === "/") {
@@ -514,21 +583,34 @@ function listKey(e) {
     cursor = at ? at.dataset.name : null;
     return !!at;
   }
+  const now = list.find((r) => r.getAttribute("aria-current") === "true");
+  if (e.key === "s") {
+    // s acts once for each press, as on the other lists; the shell lets a held key of this list repeat.
+    if (e.repeat) return true;
+    const b = now && now.querySelector("[data-cd=star]");
+    if (b && !b.disabled) b.click();
+    return !!now;
+  }
   if (e.key !== "Enter" || (document.activeElement && document.activeElement.closest("a, button"))) return false;
-  const at = list.find((r) => r.getAttribute("aria-current") === "true");
-  if (at) location.href = at.dataset.href;
-  return !!at;
+  if (now) {
+    const origin = originOf(now.closest("[data-cd=section]"));
+    if (origin) record(origin);
+    location.href = now.dataset.href;
+  }
+  return !!now;
 }
 
 function renderList() {
-  f = readParams(DEFAULTS);
-  if (!WINDOWS.some((w) => w[0] === f.done)) f.done = "14";
-  const about = "Every review in the state repository, each of one product. A review is opened with the command, in its clone and on its branch: <code>coduck open</code>.";
-  const keys = keysLine([["j k", "move"], ["Enter", "opens the review"], ["/", "filter"]]);
+  f = fix(readParams(DEFAULTS));
+  landing = taken();
+  const about = "Every review in the state repository, each of one product. <b>Starred</b> holds those you starred, <b>Everything else</b> the others, both by latest activity. The search, the state and the filters at the left keep the same reviews in both. A review is opened with the command, in its clone and on its branch: <code>coduck open</code>.";
+  const keys = keysLine([["j k", "move"], ["Enter", "opens the review"], ["s", "stars or unstars it"], ["/", "filter"]]);
   const app = document.getElementById("app");
-  app.innerHTML = `<main id="body" class="body"><div class="ov"><div class="list rl-page"><div class="ck-head rl-head"><h1 data-cd="page-title">Reviews</h1>${help(about, "About reviews")}<span class="muted" data-cd="page-count"></span></div>${listSearch("reviews", f.q, PLACEHOLDER)}<div class="ck-lcard rl-bar" data-f="reviews-bar"></div>${keys}<div id="lists" tabindex="-1"></div></div></div></main>`;
+  app.innerHTML = `<main id="body" class="body"><div class="ov"><div class="list rl-page"><div class="ck-head rl-head"><h1 data-cd="page-title">Reviews</h1>${help(about, "About reviews")}<span class="muted" data-cd="page-count"></span></div><div class="ck-listing" data-f="layout"><div class="ck-listing-side" data-f="reviews-facets"></div><div class="ck-listing-main">${listSearch("reviews", f.q, PLACEHOLDER)}<div class="ck-lcard rl-bar" data-f="reviews-bar"></div>${keys}<div id="lists" tabindex="-1"></div></div></div></div></div></main>`;
   listen(app);
-  on("view-pin", (b, e) => (e.type === "click" ? viewPinClicked(b, "reviews", queryOf(f, DEFAULTS)) : undefined));
+  on("view-pin", (b, e) => (e.type === "click" ? viewPinClicked(b, "reviews", queryOf(f, VIEW)) : undefined));
+  on("star", starClicked);
+  opens(app, (a, t) => (t.kind === "review" ? originOf(a.closest("[data-cd=section]")) : null));
   renderLists();
   loadListing().catch((err) => {
     S.listNotice = err.message;

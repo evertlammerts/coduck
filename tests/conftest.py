@@ -117,6 +117,7 @@ INVALID_ON_PURPOSE = {
     "test_migrate_refuses_a_review_that_states_no_format_it_knows",
     "test_a_ref_whose_name_follows_no_rule_is_a_problem",
     "test_a_review_in_no_format_it_knows_refuses_before_anything_is_written",
+    "test_a_review_whose_conversation_holds_what_format_8_does_not_is_watched_with_a_null_status",
 }
 
 

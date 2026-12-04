@@ -198,38 +198,10 @@
   text-align: center;
 }
 
-/* A group inside a card, as the issues of one state. */
+/* A group inside a card, as the projects CoDuck cannot read. */
 .ck-lgroup-h {
   border-top: 1px solid #e6e9ed;
   background: #fbfcfd;
-}
-
-.ck-lgroup-fold {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 8px 14px;
-  border: 0;
-  background: none;
-  color: #46525f;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  text-align: left;
-  cursor: pointer;
-}
-
-.ck-lgroup-fold:hover {
-  background: #f3f6f9;
-}
-
-.ck-lgroup-fold .ic {
-  color: #8a94a3;
-}
-
-.ck-lgroup-fold .muted {
-  font-weight: 400;
 }
 
 /* A panel behind a text button of the bar: a search field, the choices with a check and a count, and Clear. */
@@ -337,4 +309,278 @@
 .ck-viewpin:disabled {
   opacity: 0.55;
   cursor: not-allowed;
+}
+
+/* Rules 174 to 177: the facets at the left of Issues and of the Reviews list, which fold to one button, and the two
+   sections Starred and Everything else with their pagers. */
+.ck-listing {
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr);
+  align-items: start;
+  gap: 24px;
+  margin-top: 14px;
+}
+
+.ck-listing.folded {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.ck-listing-main > .ck-lsearch {
+  margin-top: 0;
+}
+
+.ck-facets {
+  position: sticky;
+  top: 8px;
+  max-height: calc(100vh - 110px);
+  overflow: auto;
+  padding: 10px 6px 30px 4px;
+  border: 1px solid #e6e9ed;
+  border-radius: 10px;
+  background: #fbfcfd;
+}
+
+.ck-facets.folded {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.ck-facets-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 0 4px 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ck-facets-fold {
+  width: 26px;
+  height: 26px;
+}
+
+.ck-facets-open .cnt {
+  margin-left: 4px;
+}
+
+.ck-facet-find {
+  display: block;
+  width: calc(100% - 12px);
+  margin: 2px 6px 6px;
+}
+
+.ck-sec {
+  margin-top: 18px;
+}
+
+.ck-sec-h {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 8px;
+}
+
+.ck-sec-h .lsec-h {
+  margin: 0;
+}
+
+.ck-sec-star {
+  display: inline-flex;
+  color: #d4a72c;
+}
+
+.ck-pager {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #59636e;
+  font-size: 12.5px;
+}
+
+.ck-pager-n {
+  margin-right: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ck-pager-n b {
+  color: #1f2328;
+  font-weight: 600;
+}
+
+.ck-pg {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid #d0d7de;
+  border-radius: 6px;
+  background: #fff;
+  color: #1f2328;
+  cursor: pointer;
+}
+
+.ck-pg:hover:not(:disabled) {
+  border-color: #9ec5f5;
+  background: #f1f7ff;
+}
+
+.ck-pg:disabled {
+  border-color: #eef0f3;
+  color: #c4cad1;
+  cursor: default;
+}
+
+.ck-sec-card > .lsec-empty,
+.ck-sec-card > .ck-sec-problem {
+  margin: 0;
+  border: 0;
+}
+
+/* A review's row inside a section's card, divided by rules, its star in the place of the dot. */
+.ck-sec-card > .cd-row {
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid #eef0f3;
+  border-radius: 0;
+}
+
+.ck-sec-card > .cd-row:first-child {
+  border-top: 0;
+}
+
+.ck-sec-card > .cd-row + .cd-row {
+  margin-top: 0;
+}
+
+.ck-sec-card > .cd-row:hover {
+  background: #f8fafc;
+}
+
+.ck-sec-card > .cd-row[data-cd="row"][aria-current="true"] {
+  border-color: #eef0f3;
+  box-shadow: inset 3px 0 0 #0969da;
+}
+
+.ck-sec-card > .cd-row > .ck-star {
+  grid-row: 1 / span 2;
+  align-self: start;
+}
+
+/* Rule 180: an issue in one line. */
+.ck-line {
+  display: grid;
+  grid-template-columns: auto 24px auto minmax(0, 1fr) auto auto 92px;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  padding: 4px 14px 4px 10px;
+  border-top: 1px solid #eef0f3;
+  background: #fff;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.ck-sec-card > .ck-line:first-child {
+  border-top: 0;
+}
+
+.ck-line:hover {
+  background: #f8fafc;
+}
+
+.ck-line[aria-current="true"] {
+  box-shadow: inset 3px 0 0 #0969da;
+}
+
+.ck-line.ck-checked {
+  background: #f1f7ff;
+}
+
+.ck-line .tk-state {
+  min-width: 86px;
+  font-size: 11px;
+}
+
+.ck-line-t {
+  overflow: hidden;
+  color: #1f2328;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ck-line.closed .ck-line-t {
+  color: #59636e;
+}
+
+.ck-line-t:hover {
+  color: #0969da;
+  text-decoration: underline;
+}
+
+.ck-line-where {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.ck-line-when {
+  color: #6a737d;
+  font-size: 12px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* Rule 186: a star, the reviewer's own mark, on a row and after a title. */
+.ck-star {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: #a0a8b2;
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.ck-star:hover:not(:disabled) {
+  background: #f1f4f7;
+  color: #6a737d;
+}
+
+.ck-star.on {
+  color: #d4a72c;
+}
+
+.ck-star:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ck-star.worded {
+  flex: none;
+  padding: 3px 8px;
+  border: 1px solid #d0d7de;
+  background: #fff;
+  color: #59636e;
+}
+
+.ck-star.worded.on {
+  border-color: #e9c46a;
+  background: #fff8e1;
+  color: #9a6700;
+}
+
+/* Rule 171: the feed's latest issues, drawn as its reviews are. */
+.ck-feed-issue .ck-dot {
+  flex: none;
 }

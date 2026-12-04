@@ -1,4 +1,5 @@
-"""Rules 19, 20, 42, 43, 53 and 59: the list page, its sections by state and the author on its rows, which it draws
+"""Rules 19, 20, 42, 43, 53, 59 and 181: the list page, its rows under the states Open, Done and All of its bar, and the
+author on its rows, which it draws
 again in place on every change, the projects that name a review, what the page marks as new since the reviewer last
 looked, whoever of the agents wrote it, and the session that posted a message for the reviewer, driven through the
 page's data-cd test hooks."""
@@ -93,6 +94,10 @@ def section(page, name: str):
     return page.locator(f"[data-cd=section][data-section={name}]")
 
 
+def state_button(page, value: str):
+    return pf.bar(page, "reviews").locator(f'[data-cd=bar-state][data-value="{value}"]')
+
+
 def row(page, review: str):
     return page.locator(f'[data-cd=row][data-review="{review}"]')
 
@@ -151,7 +156,7 @@ def test_list_follows_changes_in_place_and_keeps_the_cursor(repo, coduck, server
     unread = row(page, name).locator("[data-cd=unread]")
     mark = row(page, name).locator("[data-cd=new-mark]")
     page.goto(server.url("/"))
-    expect_rows(section(page, "open"), [name])
+    expect_rows(section(page, "rest"), [name])
     expect(badge).to_have_attribute("data-count", "0")
     expect(unread).to_contain_text("2 new")
     expect(mark).to_be_hidden()
@@ -170,8 +175,8 @@ def test_list_follows_changes_in_place_and_keeps_the_cursor(repo, coduck, server
     server.post_all(name, "approve").expect_ok()
     coduck.ok(repo.worktree, "ready")
 
-    expect_rows(section(page, "ready"), [name])
-    expect_rows(section(page, "open"), [])
+    expect_rows(section(page, "rest"), [name])
+    expect(section(page, "ready")).to_have_count(0)
     expect(mark).to_have_attribute("data-reason", "ready")
     expect(row(page, name)).to_have_attribute("aria-current", "true")
     assert page.evaluate(REACHABLE, "[data-cd=list-search]")
@@ -180,7 +185,7 @@ def test_list_follows_changes_in_place_and_keeps_the_cursor(repo, coduck, server
     second = g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add second")
     added = coduck.opened(coduck(second, "open", note("# Add second\n")))
 
-    expect_rows(section(page, "open"), [added])
+    expect_rows(section(page, "rest"), {added, name})
     expect(badge).to_have_attribute("data-count", "2")
     expect(row(page, name)).to_have_attribute("aria-current", "true")
     assert page.evaluate("() => window.keptAcrossPolls") is True
@@ -189,12 +194,12 @@ def test_list_follows_changes_in_place_and_keeps_the_cursor(repo, coduck, server
     profile.add_init_script(HIDDEN)
     hidden = profile.new_page()
     hidden.goto(server.url("/"))
-    expect_rows(section(hidden, "ready"), [name])
+    expect_rows(section(hidden, "rest"), {name, added})
     expect(hidden).to_have_title("(2) Reviews: CoDuck")
 
     server.act_ok(name, "direct", "reply", thread="conversation", body="Thanks, one more question.", needsInput=True)
 
-    expect_rows(section(page, "open"), {name, added})
+    expect_rows(section(page, "rest"), {name, added})
     expect(mark).to_be_hidden()
     expect(row(page, added).locator("[data-cd=new-mark]")).to_be_visible()
     expect(page).to_have_title("(1) Reviews: CoDuck")
@@ -202,11 +207,11 @@ def test_list_follows_changes_in_place_and_keeps_the_cursor(repo, coduck, server
 
     hidden.evaluate(SHOWN)
 
-    expect_rows(section(hidden, "open"), {name, added})
-    expect_rows(section(hidden, "ready"), [])
+    expect_rows(section(hidden, "rest"), {name, added})
+    expect(section(hidden, "ready")).to_have_count(0)
 
 
-def test_list_sections_follow_the_state(repo, coduck, server, note, page, isolated, tmp_path):
+def test_open_holds_the_ready_reviews_and_done_shows_the_finished(repo, coduck, server, note, page, isolated, tmp_path):
     rp.seeded(isolated, PROJECTS)
     store = rp.store(isolated)
     now = int(time.time())
@@ -244,7 +249,9 @@ def test_list_sections_follow_the_state(repo, coduck, server, note, page, isolat
     server.act_ok(first, "scratch", "reply", thread="conversation", body="A drafted reply.")
     server.act_ok(second, "direct", "reply", thread="conversation", body="One more file, please.")
     g.commit_files(later, {"more.txt": "more\n"}, "Add more", when=g.committer_time(store, g.review_ref(second)) + 600)
-    # Ready, the latest activity first: the other repo's second was said ready a second after the sixth.
+    # Ready, the latest activity first, both after the first's draft: the other repo's second was said ready a second
+    # after the sixth.
+    g.wait_past(g.committer_time(store, g.review_ref(second)))
     server.post_all(sixth, "approve").expect_ok()
     coduck.ok(sixth_path, "ready")
     g.wait_past(g.committer_time(store, g.review_ref(sixth)))
@@ -253,10 +260,10 @@ def test_list_sections_follow_the_state(repo, coduck, server, note, page, isolat
 
     page.goto(server.url("/"))
 
-    expect_rows(section(page, "open"), [second, first, third, elsewhere])
-    expect_rows(section(page, "ready"), [other_second, sixth])
-    expect_rows(section(page, "done"), [other_third, done["fourth"]])
-    assert page.locator("[data-cd=section]").evaluate_all("(found) => found.map((s) => s.dataset.section)") == ["open", "ready", "done"]
+    expect_rows(section(page, "rest"), [second, other_second, sixth, first, third, elsewhere])
+    assert page.locator("[data-cd=section]").evaluate_all("(found) => found.map((s) => s.dataset.section)") == ["starred", "rest"]
+    for value, n in (("open", 6), ("done", 3), ("all", 9)):
+        expect(state_button(page, value)).to_have_attribute("data-n", str(n))
     first_row = row(page, first)
     for text in (g.TITLE, "feature", "main", "1 open thread", "1 draft", "1 pending edit"):
         expect(first_row).to_contain_text(text)
@@ -272,17 +279,21 @@ def test_list_sections_follow_the_state(repo, coduck, server, note, page, isolat
     for review, reason in marks.items():
         expect(row(page, review).locator("[data-cd=new-mark]")).to_have_attribute("data-reason", reason)
     expect(row(page, third).locator("[data-cd=new-mark]")).to_be_hidden()
-    for review in (done["fourth"], other_third):
-        expect(row(page, review)).to_contain_text("Done")
-        expect(row(page, review).locator("[data-cd=status], [data-cd=new-mark]")).to_have_count(0)
 
     coduck.ok(other.worktree, "reply", "conversation", note("Back at it."))
 
     expect(row(page, elsewhere).locator("[data-cd=idle]")).to_have_count(0)
-    expect_rows(section(page, "open"), [second, elsewhere, first, third])
+    expect_rows(section(page, "rest"), [second, elsewhere, other_second, sixth, first, third])
+
+    state_button(page, "done").click()
+
+    expect_rows(section(page, "rest"), {other_third, done["fourth"], done["fifth"]})
+    for review in (done["fourth"], other_third):
+        expect(row(page, review)).to_contain_text("Done")
+        expect(row(page, review).locator("[data-cd=status], [data-cd=new-mark]")).to_have_count(0)
 
 
-def test_done_window_and_its_switch(repo, coduck, server, note, page, isolated):
+def test_done_shows_every_finished_review_and_the_done_window_is_not_read(repo, coduck, server, note, page, isolated):
     now = int(time.time())
     first = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     n: dict[int, str] = {}
@@ -292,39 +303,28 @@ def test_done_window_and_its_switch(repo, coduck, server, note, page, isolated):
         n[number] = coduck.opened(coduck(path, "open", note(f"# Finish part {number}\n")))
         server.done(n[number]).expect_ok()
         finished_at(isolated, n[number], now - days * DAY)
-    done = section(page, "done")
-    window = page.locator("[data-cd=done-window]")
+    rows = section(page, "rest")
+    every = {n[3], n[2], n[5], n[6], n[4]}
 
     page.goto(server.url("/"))
 
-    expect_rows(done, [n[3], n[2]])
-    expect_rows(section(page, "open"), [first])
+    expect_rows(rows, [first])
+    expect(page.locator("[data-cd=done-window]")).to_have_count(0)
 
-    window.locator("[data-window='30']").click()
+    state_button(page, "done").click()
 
-    expect_rows(done, [n[3], n[2], n[5]])
-    assert query(page)["done"] == ["30"]
-
-    window.locator("[data-window='90']").click()
-
-    expect_rows(done, [n[3], n[2], n[5], n[6]])
-
-    window.locator("[data-window=all]").click()
-
-    expect_rows(done, [n[3], n[2], n[5], n[6], n[4]])
-    assert query(page)["done"] == ["all"]
+    expect_rows(rows, every)
+    assert query(page) == {"state": ["done"]}
 
     page.reload()
 
-    expect_rows(done, [n[3], n[2], n[5], n[6], n[4]])
+    expect_rows(rows, every)
 
-    window.locator("[data-window='14']").click()
+    for address in ("/?done=30", "/?done=all", "/?done=14"):
+        page.goto(server.url(address))
 
-    expect_rows(done, [n[3], n[2]])
-
-    page.goto(server.url("/?done=30"))
-
-    expect_rows(done, [n[3], n[2], n[5]])
+        expect_rows(rows, [first])
+        expect(state_button(page, "open")).to_have_attribute("aria-pressed", "true")
 
 
 def test_text_filter_finds_finished_reviews_and_survives_a_reload(repo, coduck, server, note, page, isolated, tmp_path):
@@ -340,24 +340,26 @@ def test_text_filter_finds_finished_reviews_and_survives_a_reload(repo, coduck, 
     tidied = coduck.opened(coduck(tidy, "open", note("# Tidy the calculator\n")))
     elsewhere = coduck.opened(coduck(other.worktree, "open", "-i", DOCS, note("# Change the other repo\n")))
     text = page.locator("[data-cd=list-search]")
-    window = page.locator("[data-cd=done-window]")
 
     page.goto(server.url("/"))
 
     expect_rows(page, {first, tidied, elsewhere})
-    expect(window).to_be_visible()
 
     text.fill("FIFTH")
 
-    expect_rows(section(page, "done"), [finished])
+    expect_rows(page, set())
+    expect(state_button(page, "done")).to_have_attribute("data-n", "1")
+
+    state_button(page, "done").click()
+
     expect_rows(page, {finished})
-    expect(window).to_be_hidden()
-    assert query(page)["q"] == ["FIFTH"]
+    assert query(page) == {"q": ["FIFTH"], "state": ["done"]}
 
     page.reload()
 
     expect(text).to_have_value("FIFTH")
     expect_rows(page, {finished})
+    state_button(page, "all").click()
 
     # The words find a project by its title, as the row shows it.
     for words, found in (
@@ -376,11 +378,14 @@ def test_text_filter_finds_finished_reviews_and_survives_a_reload(repo, coduck, 
 
     text.fill("")
 
+    expect_rows(page, {first, finished, tidied, elsewhere})
+
+    state_button(page, "open").click()
+
     expect_rows(page, {first, tidied, elsewhere})
-    expect(window).to_be_visible()
 
 
-def test_the_project_menu_offers_a_finished_reviews_project_and_keeps_its_choice(repo, coduck, server, note, page, isolated, tmp_path):
+def test_the_project_facet_offers_a_finished_reviews_project_and_keeps_its_choice(repo, coduck, server, note, page, isolated, tmp_path):
     rp.seeded(isolated, PROJECTS)
     other = g.make_repo(tmp_path / "elsewhere", name="other")
     first = coduck.opened(coduck(repo.worktree, "open", "-i", LIST, note(g.DESCRIPTION)))
@@ -392,17 +397,17 @@ def test_the_project_menu_offers_a_finished_reviews_project_and_keeps_its_choice
     ended_path = g.branch_worktree(other, "ended", {"ended.txt": "ended\n"}, "Add ended")
     ended = coduck.opened(coduck(ended_path, "open", "-i", ENDED, note("# An effort that ended\n")))
     server.done(ended).expect_ok()
-    projects = pf.menu(page, "project")
 
-    page.goto(server.url("/"))
+    page.goto(server.url("/?state=all"))
 
     expect_rows(page, {first, opened["docs"], opened["plain"], elsewhere, ended})
+    pf.expect_facet(page, "project", [(LIST, 2), (DOCS, 1), (ENDED, 1), ("none", 1)])
 
-    rp.bar_menu(page, "project").click()
+    state_button(page, "open").click()
 
-    rp.expect_choices(projects, [("none", 1), (DOCS, 1), (ENDED, 1), (LIST, 2)])
+    pf.expect_facet(page, "project", [(LIST, 2), (DOCS, 1), ("none", 1)])
 
-    pf.choice(projects, LIST).click()
+    pf.facet_value(page, "project", LIST).click()
 
     expect_rows(page, {first, elsewhere})
     assert query(page) == {"project": [LIST]}
@@ -410,12 +415,14 @@ def test_the_project_menu_offers_a_finished_reviews_project_and_keeps_its_choice
     page.reload()
 
     expect_rows(page, {first, elsewhere})
-    expect(rp.bar_menu(page, "project")).to_have_text("Review list")
+    assert pf.chosen(page, "project") == [LIST]
+    expect(pf.facet_value(page, "project", LIST)).to_contain_text("Review list")
 
     page.goto(server.url(f"/?project={DOCS}"))
 
     expect_rows(page, {opened["docs"]})
-    expect(rp.bar_menu(page, "project")).to_have_text("Duck docs")
+    assert pf.chosen(page, "project") == [DOCS]
+    expect(pf.facet_value(page, "project", DOCS)).to_contain_text("Duck docs")
 
 
 def test_a_project_link_opens_the_projects_page(repo, coduck, server, note, page, isolated, tmp_path):
@@ -432,9 +439,11 @@ def test_a_project_link_opens_the_projects_page(repo, coduck, server, note, page
 
     page.goto(server.url("/"))
 
+    expect_rows(page, {first, documented, elsewhere})
+
+    state_button(page, "all").click()
+
     expect_rows(page, {first, finished, documented, elsewhere})
-    # The open first and the other repo's form a group whose heading carries the project (rule 60); the finished one is
-    # a row of its own.
     link = row(page, finished).locator("[data-cd=project-ref]")
     expect(link).to_have_attribute("href", f"/projects/{LIST}")
 
@@ -733,11 +742,17 @@ def test_row_shows_the_author_and_the_filter_finds_it(repo, coduck, server, note
 
     for words, found in (
         (SESSION, {n[1]}),
-        (OTHER.upper(), {n[2], n[4]}),
-        ("worker add", {n[2], n[4]}),
+        (OTHER.upper(), {n[2]}),
+        ("worker add", {n[2]}),
         (AGENT, {n[3]}),
         (REVIEWER, set()),
     ):
+        text.fill(words)
+
+        expect_rows(page, found)
+
+    state_button(page, "all").click()
+    for words, found in ((OTHER.upper(), {n[2], n[4]}), ("worker add", {n[2], n[4]})):
         text.fill(words)
 
         expect_rows(page, found)
@@ -1006,33 +1021,23 @@ def test_list_page_shows_its_rows_after_a_failed_first_listing(repo, coduck, ser
     expect_rows(page, {first, second})
 
 
-CARET = "() => { const field = document.activeElement; return [field.dataset.cd, field.selectionStart, field.selectionEnd]; }"
 STORE = "([id, version, head]) => localStorage.setItem(`coduck.seen.${id}`, JSON.stringify({ version, head }))"
-# Projects whose names hold the letters typed below, as does none, the choice of the reviews nothing names.
 ALPHA = "3-alpha-one"
 BETA = "4-beta-one"
 
 
-def test_open_project_menu_follows_the_listing(repo, coduck, server, note, page, isolated):
+def test_the_project_facet_follows_the_listing(repo, coduck, server, note, page, isolated):
     rp.seeded(isolated, {f"projects/{ALPHA}.md": sf.project("Alpha"), f"projects/{BETA}.md": sf.project("Beta")})
     coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     alpha = g.branch_worktree(repo, "alpha", {"alpha.txt": "alpha\n"}, "Add alpha")
     coduck.opened(coduck(alpha, "open", "-i", ALPHA, note("# Add alpha\n")))
-    projects = pf.menu(page, "project")
-    field = projects.locator("[data-cd=ck-find]")
     page.goto(server.url("/"))
-    rp.bar_menu(page, "project").click()
-    rp.expect_choices(projects, [("none", 1), (ALPHA, 1)])
-    field.press_sequentially("ne")
-    field.press("ArrowLeft")
+    pf.expect_facet(page, "project", [(ALPHA, 1), ("none", 1)])
 
     beta = g.branch_worktree(repo, "beta", {"beta.txt": "beta\n"}, "Add beta")
     coduck.opened(coduck(beta, "open", "-i", BETA, note("# Add beta\n")))
 
-    rp.expect_choices(projects, [("none", 1), (ALPHA, 1), (BETA, 1)])
-    assert page.evaluate(CARET) == ["ck-find", 1, 1]
-    page.keyboard.type("w")
-    expect(field).to_have_value("nwe")
+    pf.expect_facet(page, "project", [(ALPHA, 1), (BETA, 1), ("none", 1)])
 
 
 def test_one_listing_read_at_a_time(repo, coduck, server, note, page):

@@ -156,7 +156,8 @@ function take(data) {
   said = data.words;
 }
 
-const atOf = (r) => ((f.sort === "created" ? r.created : r.active || r.changed) || {}).at || "";
+// Rule 201: Latest activity counts the comments too.
+const atOf = (r) => ((f.sort === "created" ? r.created : r.activity || r.active || r.changed) || {}).at || "";
 
 function draw() {
   const usable = all.filter((r) => !r.unreadable);
@@ -203,7 +204,7 @@ const current = (name) => (cur === name ? ' aria-current="true"' : "");
 function row(p) {
   const closed = p.state === "closed";
   const labels = p.labels.length ? `<span class="ck-labels">${chip.labels(p.labels, { max: 4 })}</span>` : "";
-  const act = p.active || p.changed;
+  const act = p.activity || p.active || p.changed;
   const when = act ? `<span>active ${time(act.at)}</span><span class="projects-by">by ${person(act.by, { role: act.role })}</span>` : "";
   return `<div class="projects-row${closed ? " closed" : ""}" data-cd="project-row" data-do="project-open" data-name="${esc(p.name)}" data-state="${esc(p.state)}" data-keep="project:${esc(p.name)}"${current(p.name)}>
     <div class="projects-main">

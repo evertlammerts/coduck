@@ -1,10 +1,16 @@
 """Problems: what CoDuck could not use as written in the state repository, grouped by the server's groups with a chip
 to each group, each problem linked to the thing it belongs to, the loops of children and blocked-by listed apart,
-the lines as `coduck problems` prints them, and the words when nothing is wrong; through the page's data-cd hooks."""
+the lines as `coduck problems` prints them, the words when nothing is wrong, and from 1.2.0 the reviews this version
+cannot read; through the page's data-cd hooks."""
+
+import re
 
 from playwright.sync_api import expect
 
+import gitfixtures as g
 import pagefixtures as pf
+import reviewcases as rc
+import reviewpage as rp
 import statefixtures as sf
 from pagefixtures import cd
 from statecases import F
@@ -179,3 +185,36 @@ def test_a_first_read_overtaken_by_a_refresh_that_fails_shows_the_failure(server
     expect(notice).to_be_visible()
     expect(notice).to_contain_text("the state repository could not be read")
     expect(tab.locator(cd("page-title"))).to_have_text("Problems")
+
+
+# ==== 1.2.0
+
+
+def test_a_review_that_cannot_be_read_has_its_group_and_row(repo, coduck, note, server, isolated, tab):
+    first = rp.opened(coduck, repo.worktree, note)
+    second, _ = rp.branch_review(repo, coduck, note, "second", "Add a second review")
+    kept, _ = rp.branch_review(repo, coduck, note, "kept", "Keep a review this version reads")
+    for name in (first, second):
+        record = rp.kept(isolated, name).review
+        g.rewrite_review(rp.store(isolated), name, {key: value for key, value in record.items() if key not in g.OF_THE_STORE} | {"format": 7, "repo": repo.name})
+    refs = [found["path"] for found in server.get("/api/problems").expect_ok().json["problems"] if found["group"] == "review"]
+    group = tab.locator(cd("problem-group", group="review"))
+    chip = tab.locator(cd("problems-index")).locator(cd("problems-chip", group="review"))
+
+    tab.goto(server.url("/problems"))
+
+    assert sorted(refs) == sorted(f"refs/coduck/reviews/{name}" for name in (first, second))
+    expect(group).to_have_attribute("data-kind", "review")
+    expect(group).to_have_attribute("data-n", "2")
+    expect(group).to_have_attribute("id", "review")
+    expect(group.locator(cd("group-title"))).not_to_be_empty()
+    pf.expect_attrs(group.locator(cd("problem")), "data-path", refs)
+    for name, ref in zip(sorted((first, second)), sorted(refs), strict=True):
+        expect(problem(tab, ref)).to_contain_text(name)
+        expect(problem(tab, ref)).to_contain_text(rc.stored_older(name, 7))
+    expect(problem(tab, f"refs/coduck/reviews/{kept}")).to_have_count(0)
+    expect(chip).to_have_attribute("data-n", "2")
+    expect(chip).to_have_attribute("href", "#review")
+    expect(tab.locator(cd("problem"))).to_have_count(2)
+    expect(tab.locator(cd("page-count"))).to_have_text(re.compile(r"^2 problems\b"))
+    expect(pf.app_bar(tab).locator(cd("settings-count"))).to_have_attribute("data-n", "1")

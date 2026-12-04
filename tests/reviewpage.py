@@ -276,12 +276,8 @@ def row(page: Page, name: str) -> Locator:
 
 
 def section(page: Page, which: str) -> Locator:
+    """Starred or Everything else of the list, by starred or rest."""
     return page.locator(f'[data-cd=section][data-section="{which}"]')
-
-
-def group(page: Page, which: str, project: str) -> Locator:
-    """The group of the reviews whose first project is the one named, in a section of the list."""
-    return section(page, which).locator(f'[data-cd=project-group][data-project="{project}"]')
 
 
 def shown(scope: Locator) -> list[str]:
@@ -298,10 +294,6 @@ def expect_shown(scope: Locator, expected: Sequence[str], timeout: float = 10) -
         if time.monotonic() > deadline:
             raise AssertionError(f"the rows are {last}, not {want}")
         time.sleep(0.05)
-
-
-def bar_menu(page: Page, which: str) -> Locator:
-    return pf.bar(page, "reviews").locator(cd("bar-menu", menu=which))
 
 
 # ==== what the page sends and what it draws

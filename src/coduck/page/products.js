@@ -4,7 +4,7 @@
 // Takes esc and plural from state.js, the requests from things.js and the pieces from ui.js. Offers mount, refresh
 // and keys.
 import { esc, plural } from "./state.js";
-import { rows, view, problems, create, set, text, add, remove, href, idOf, issuesOutside, newest } from "./things.js";
+import { rows, view, problems, create, set, text, add, remove, href, idOf, newest } from "./things.js";
 import { wrote, failed, closesOwn, IC, num, help, chip, head, facts, problemBox, renderText, empty, dialog, pick, keepPlace, editText, failedRead, readWorked, nameHint, formError, on } from "./ui.js";
 
 export { mount, refresh, keys };
@@ -74,7 +74,7 @@ function tally(issues) {
   const by = new Map();
   const of = (name) => by.get(name) || by.set(name, { inbox: 0, outside: 0 }).get(name);
   for (const r of issues) if (!r.unreadable && r.product && r.state === "inbox") of(r.product.name).inbox += 1;
-  for (const r of issuesOutside(issues)) if (!r.unreadable && r.open && r.product) of(r.product.name).outside += 1;
+  for (const r of issues) if (!r.unreadable && r.open && r.product && r.state !== "inbox" && !r.projects.length) of(r.product.name).outside += 1;
   return by;
 }
 const countsOf = (name) => got.tally.get(name) || { inbox: 0, outside: 0 };
@@ -149,7 +149,7 @@ function card(p) {
   const stats = [
     stat("inbox", c.inbox, "in the inbox", href("inbox", null, { product: p.name }), "Issues of this product that nobody has triaged yet"),
     stat("projects", open, open === 1 ? "open project" : "open projects", href("project", null, { product: p.name }), `${p.projects.closed} closed`),
-    stat("issues", c.outside, "in no project", href("issue", null, { product: p.name }), `Open issues that no project includes and that are not in the inbox, of ${plural(p.issues.open, "open issue")} in all`),
+    stat("issues", c.outside, "in no project", href("issue", null, { product: p.name, project: "none" }), `Open issues that no project includes and that are not in the inbox, of ${plural(p.issues.open, "open issue")} in all`),
   ];
   return `<div class="products-card" data-cd="product-card" data-name="${esc(p.name)}" data-keep="product:${esc(p.name)}"><span class="products-ic">${IC.product}</span><div class="products-top"><a class="products-t" href="${esc(href("product", p.name))}" data-cd="row-title">${esc(p.title)}</a>${num(p.name)}</div><div class="products-o">${parts.join("")}</div><div class="products-stats">${stats.join("")}</div></div>`;
 }
@@ -218,7 +218,8 @@ function originPart(v) {
 
 function tiles(v) {
   const c = countsOf(v.name);
-  const tile = (id, icon, label, n, words) => `<a class="products-view${id === "inbox" && n ? " inbox" : ""}" href="${esc(href(LIST_OF[id], null, { product: v.name }))}" data-cd="view-tile" data-view="${id}" data-n="${n}"><span class="products-view-l">${icon}${esc(label)}</span><span class="products-view-n">${n}</span><span class="products-view-h">${esc(words)}</span></a>`;
+  const to = (id) => href(LIST_OF[id], null, id === "issues" ? { product: v.name, project: "none" } : { product: v.name });
+  const tile = (id, icon, label, n, words) => `<a class="products-view${id === "inbox" && n ? " inbox" : ""}" href="${esc(to(id))}" data-cd="view-tile" data-view="${id}" data-n="${n}"><span class="products-view-l">${icon}${esc(label)}</span><span class="products-view-n">${n}</span><span class="products-view-h">${esc(words)}</span></a>`;
   const shown = [
     tile("inbox", IC.inbox, "Inbox", c.inbox, c.inbox === 1 ? "issue that nobody has triaged yet" : "issues that nobody has triaged yet"),
     tile("projects", IC.project, "Projects", v.projects.open, `open, and ${v.projects.closed} closed`),

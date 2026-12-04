@@ -21,6 +21,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
+from types import MappingProxyType
 from urllib.parse import unquote, urlsplit
 
 from coduck import common, git, pins, tasks
@@ -436,6 +437,21 @@ class Catalog:
     def blocking(self) -> dict[str, list[str]]:
         return named_by(self.things["issue"], "blocked-by")
 
+    @cached_property
+    def boards_of(self) -> dict[str, list[str]]:
+        """Rule 178: for each issue, the usable projects whose board holds it, directly or through the usable issues it
+        is a part of, a part of a part among them, in the order of names; those of an issue in no project none."""
+        found: dict[str, list[str]] = {}
+        for name in self.things["issue"]:
+            met, work, boards = {name}, [name], set()
+            while work:
+                at = work.pop()
+                boards.update(self.projects_of.get(at, ()))
+                work += [parent for parent in self.parents_of.get(at, ()) if parent not in met]
+                met.update(self.parents_of.get(at, ()))
+            found[name] = sorted(boards, key=order)
+        return found
+
 
 def named_by(things: dict[str, Thing], key: str) -> dict[str, list[str]]:
     """Each item of the list key of the usable things, with the names of the things that hold it, by name."""
@@ -800,6 +816,51 @@ def shown(found: store.Stamp) -> dict:
     return {"at": found.at, "by": found.by, "role": found.role}
 
 
+# The newest commit of each comments ref by the rest of its name, issues/NAME or projects/NAME, as commented reads it.
+type Said = Mapping[str, store.Stamp]
+# The stamps of a read that gives no comments refs, as one of a catalog without a state repository.
+UNSAID: Said = MappingProxyType({})
+
+
+def commented(where: Path | None) -> dict[str, store.Stamp]:
+    """Rules 200 and 202: by the rest of the name of each comments ref, issues/NAME or projects/NAME, when, by whom and
+    on which side its newest commit was written, a comment, a reply, a resolve or a reopen, by its author time, its
+    author and its Role trailer, as a change of a file is stamped; from one listing of the refs and one read of their
+    newest commits, which reads no file of them, so that a ref this version cannot read counts too. None while there
+    is no state repository. Read for each request and never kept in the catalog, since main and the review refs alone
+    decide that."""
+    heads = {} if where is None else git.refs(where, COMMENTS)
+    if where is None or not heads:
+        return {}
+    stamps = git.commit_stamps(where, sorted(set(heads.values())))
+    found = {}
+    for name, sha in heads.items():
+        author, at, message = stamps[sha]
+        found[name.removeprefix(COMMENTS)] = store.Stamp(common.iso(at), author, common.trailers(message).get("Role"))
+    return found
+
+
+def newest(stamps: Iterable[store.Stamp | None]) -> store.Stamp | None:
+    """The newest of the stamps by its time, the first of those of one time, None for none."""
+    return max((found for found in stamps if found is not None), key=lambda found: found.at, default=None)
+
+
+def at_of(found: store.Stamp | None) -> str:
+    """The time of a stamp, the empty text for none, so that a thing without a stamp sorts last among the newest."""
+    return "" if found is None else found.at
+
+
+def changed_of(cat: Catalog, thing: Thing) -> store.Stamp | None:
+    found = cat.stamps.get(thing.path)
+    return None if found is None else found[1]
+
+
+def issue_activity(cat: Catalog, thing: Thing, said: Said) -> store.Stamp | None:
+    """Rule 200: an issue's latest activity, the newest of the last commit on main that changed its file and the newest
+    commit on its comments ref."""
+    return newest([changed_of(cat, thing), said.get(f"issues/{thing.name}")])
+
+
 def stamp(cat: Catalog, path: str, which: int) -> dict | None:
     found = cat.stamps.get(path)
     return None if found is None else shown(found[which])
@@ -957,9 +1018,12 @@ def tally(cat: Catalog, rows: list[dict]) -> tuple[dict[str, int], list[str]]:
     return counts, [name for name in met if name in cat.things["issue"]]
 
 
-def issue_row(cat: Catalog, name: str) -> dict:
+def issue_row(cat: Catalog, name: str, said: Said = UNSAID) -> dict:
+    """An issue as the listing gives it, with its projects, rule 178, and its latest activity, rule 200, read from the
+    stamps of the comments refs given, none by default."""
     thing = found_thing(cat, "issue", name)
     state = thing.value("state")
+    active = issue_activity(cat, thing, said)
     return {
         "name": name,
         "path": thing.path,
@@ -973,8 +1037,10 @@ def issue_row(cat: Catalog, name: str) -> dict:
         "childCount": len(thing.items("children")),
         "openChildren": opened(cat, thing.items("children")),
         "partOf": part_of(cat, name),
+        "projects": list(cat.boards_of.get(name, [])),
         "created": stamp(cat, thing.path, 0),
         "changed": stamp(cat, thing.path, 1),
+        "activity": None if active is None else shown(active),
         "unreadable": not thing.usable,
         "problems": len(thing.problems),
     }
@@ -985,7 +1051,7 @@ def entry_of(cat: Catalog, kind: str, name: str) -> dict:
     return {"name": name, "title": thing.title, "state": thing.value("state")}
 
 
-def issue_view(cat: Catalog, name: str) -> dict:
+def issue_view(cat: Catalog, name: str, said: Said = UNSAID) -> dict:
     thing = found_thing(cat, "issue", name)
     issues = cat.things["issue"]
     blockers = []
@@ -994,7 +1060,7 @@ def issue_view(cat: Catalog, name: str) -> dict:
         state = None if blocker is None else blocker.value("state")
         blockers.append({"name": item, "title": None if blocker is None else blocker.title, "state": state, "open": state in OPEN, "missing": blocker is None, "unreadable": blocker is not None and not blocker.usable})
     holders = part_of(cat, name)
-    return issue_row(cat, name) | {
+    return issue_row(cat, name, said) | {
         "partOf": {"projects": [entry_of(cat, "project", n) for n in holders["projects"]], "issues": [entry_of(cat, "issue", n) for n in holders["issues"]]},
         "problems": [problem.as_dict() for problem in thing.problems],
         "fields": fields_of(thing),
@@ -1009,12 +1075,16 @@ def issue_view(cat: Catalog, name: str) -> dict:
     }
 
 
-def project_parts(cat: Catalog, name: str) -> tuple[Thing, dict, list[dict] | None]:
+def project_parts(cat: Catalog, name: str, said: Said = UNSAID) -> tuple[Thing, dict, list[dict] | None]:
+    """A project's row, its file and its board. Its active is the newest last change of its file and of the issues on
+    its board; its activity, rule 200, is the newest of those and of the newest commits on the comments refs of the
+    project and of those issues, read from the stamps of the comments refs given."""
     thing = found_thing(cat, "project", name)
     rows = board(cat, thing.items("issues")) if thing.usable else None
     counts, met = tally(cat, rows or [])
-    changes = [found[1] for path in [thing.path, *(cat.things["issue"][n].path for n in met)] if (found := cat.stamps.get(path))]
-    newest = max(changes, key=lambda found: found.at, default=None)
+    on_board = [cat.things["issue"][n] for n in met]
+    changed = newest(changed_of(cat, held) for held in [thing, *on_board])
+    active = newest([changed, said.get(f"projects/{name}"), *(said.get(f"issues/{held.name}") for held in on_board)])
     row = {
         "name": name,
         "path": thing.path,
@@ -1027,15 +1097,16 @@ def project_parts(cat: Catalog, name: str) -> tuple[Thing, dict, list[dict] | No
         "issueCount": len(thing.items("issues")),
         "created": stamp(cat, thing.path, 0),
         "changed": stamp(cat, thing.path, 1),
-        "active": None if newest is None else shown(newest),
+        "active": None if changed is None else shown(changed),
+        "activity": None if active is None else shown(active),
         "unreadable": not thing.usable,
         "problems": len(thing.problems),
     }
     return thing, row, rows
 
 
-def project_row(cat: Catalog, name: str) -> dict:
-    return project_parts(cat, name)[1]
+def project_row(cat: Catalog, name: str, said: Said = UNSAID) -> dict:
+    return project_parts(cat, name, said)[1]
 
 
 def reviews_through(cat: Catalog, thing: Thing, rows: list[dict] | None) -> list[dict]:
@@ -1057,8 +1128,8 @@ def reviews_through(cat: Catalog, thing: Thing, rows: list[dict] | None) -> list
     return [{"name": name, "issues": named} for name, named in found.items()]
 
 
-def project_view(cat: Catalog, name: str) -> dict:
-    thing, row, rows = project_parts(cat, name)
+def project_view(cat: Catalog, name: str, said: Said = UNSAID) -> dict:
+    thing, row, rows = project_parts(cat, name, said)
     return row | {
         "fields": fields_of(thing),
         "text": thing.text,
@@ -1093,13 +1164,14 @@ def product_parts(cat: Catalog, name: str) -> tuple[Thing, dict, list[Thing], li
     return thing, row, issues, projects
 
 
-def product_row(cat: Catalog, name: str) -> dict:
+def product_row(cat: Catalog, name: str, said: Said = UNSAID) -> dict:
+    """A product's row, which carries no activity: rule 200 gives one to issues and projects alone."""
     return product_parts(cat, name)[1]
 
 
-def product_view(cat: Catalog, name: str) -> dict:
+def product_view(cat: Catalog, name: str, said: Said = UNSAID) -> dict:
     """The product's row and file, and the labels its usable issues and projects carry: those it offers in the order
-    it offers them, then the others by name."""
+    it offers them, then the others by name. It carries no activity, as its row carries none."""
     thing, row, issues, projects = product_parts(cat, name)
     used: dict[str, list[int]] = {}
     for at, holders in enumerate((issues, projects)):
@@ -1117,9 +1189,15 @@ def product_view(cat: Catalog, name: str) -> dict:
     }
 
 
-ROWS: dict[str, Callable[[Catalog, str], dict]] = {"issue": issue_row, "project": project_row, "product": product_row}
-VIEWS: dict[str, Callable[[Catalog, str], dict]] = {"issue": issue_view, "project": project_view, "product": product_view}
+ROWS: dict[str, Callable[[Catalog, str, Said], dict]] = {"issue": issue_row, "project": project_row, "product": product_row}
+VIEWS: dict[str, Callable[[Catalog, str, Said], dict]] = {"issue": issue_view, "project": project_view, "product": product_view}
 GROUPS = {"issue": ISSUE_STATES, "project": PROJECT_STATES}
+
+
+def said_of(kinds: Iterable[str]) -> dict[str, store.Stamp]:
+    """The stamps of the comments refs, read once for a request whose rows or view are of the kinds, and none where
+    none of them has an activity, rule 200."""
+    return commented(store.repository()) if set(kinds) & set(GROUPS) else {}
 
 
 def listing(kind: str, cat: Catalog | None = None) -> dict:
@@ -1127,7 +1205,8 @@ def listing(kind: str, cat: Catalog | None = None) -> dict:
     those that cannot be read last, each state newest created first; then by name."""
     if cat is None:
         cat = catalog(store.read())
-    rows = [ROWS[kind](cat, name) for name in sorted(cat.things[kind], key=order)]
+    said = said_of([kind])
+    rows = [ROWS[kind](cat, name, said) for name in sorted(cat.things[kind], key=order)]
     if kind in GROUPS:
         groups = GROUPS[kind]
         rows.sort(key=lambda row: (row["created"] or {}).get("at", ""), reverse=True)
@@ -1139,7 +1218,7 @@ def one(kind: str, name: str, cat: Catalog | None = None) -> dict:
     """Rule 95: the view of one thing, named in full."""
     if cat is None:
         cat = catalog(store.read())
-    return {"version": cat.version, kind: VIEWS[kind](cat, name)}
+    return {"version": cat.version, kind: VIEWS[kind](cat, name, said_of([kind]))}
 
 
 def problems_view(cat: Catalog | None = None) -> dict:
@@ -1176,10 +1255,10 @@ def current() -> Catalog:
         return MEMO.held
 
 
-# At most this many things of each kind a search answers, this many issues of the inbox the feed holds, and this
-# many loops the loops answer.
+# At most this many things of each kind a search answers, this many open issues outside the inbox the feed holds, and
+# this many loops the loops answer.
 SEARCHED = {"issue": 6, "project": 4, "product": 3}
-NEWEST = 5
+LATEST = 10
 LOOPS = 100
 LOOPED = ("children", "blocked-by")
 COMMENTS = "refs/coduck/comments/"
@@ -1200,27 +1279,33 @@ def search(cat: Catalog, query: str) -> dict:
     first, then by name, and products by name; at most SEARCHED of each kind."""
     words = query.casefold().split()
     found: dict = {"version": cat.version}
+    said = said_of(KINDS)
     for kind in KINDS:
         things = [thing for thing in by_name(cat.things[kind]) if thing.usable and all(word in f"{thing.name} {thing.title}".casefold() for word in words)]
         if kind in STATES:
             things.sort(key=lambda thing: created_at(cat, thing), reverse=True)
             things.sort(key=lambda thing: thing.value("state") not in (OPEN if thing.kind == "issue" else ("open",)))
-        found[FOLDERS[kind]] = [ROWS[kind](cat, thing.name) for thing in things[: SEARCHED[kind]]]
+        found[FOLDERS[kind]] = [ROWS[kind](cat, thing.name, said) for thing in things[: SEARCHED[kind]]]
     return found
 
 
 def feed(cat: Catalog, pinned: Sequence[str], pins_problem: str | None = None) -> dict:
-    """What the feed shows besides the reviews: how many issues the inbox holds and how many problems there are, the
-    NEWEST issues of the inbox, newest created first and then by name, each pinned name with the row of its project,
-    or None where it names no project, and why the pins could not be read, None when they could."""
+    """What the feed shows besides the reviews: how many issues the inbox holds and how many problems there are, how
+    many issues are open outside the inbox and the LATEST of them, rule 169, by their latest activity, newest first
+    and those with none last, then by name, each pinned name with the row of its project, or None where it names no
+    project, and why the pins could not be read, None when they could. An issue that cannot be read has no state, so
+    it is not open."""
+    said = said_of(GROUPS)
     inbox = [thing for thing in by_name(cat.things["issue"]) if thing.value("state") == "inbox"]
-    newest = sorted(inbox, key=lambda thing: created_at(cat, thing), reverse=True)[:NEWEST]
+    outside = [thing for thing in by_name(cat.things["issue"]) if thing.value("state") in OPEN and thing.value("state") != "inbox"]
+    latest = sorted(outside, key=lambda thing: at_of(issue_activity(cat, thing, said)), reverse=True)[:LATEST]
     return {
         "version": cat.version,
         "inbox": len(inbox),
         "problems": len(cat.problems),
-        "newest": [issue_row(cat, thing.name) for thing in newest],
-        "pins": [{"name": name, "project": project_row(cat, name) if name in cat.things["project"] else None} for name in pinned],
+        "open": len(outside),
+        "latest": [issue_row(cat, thing.name, said) for thing in latest],
+        "pins": [{"name": name, "project": project_row(cat, name, said) if name in cat.things["project"] else None} for name in pinned],
         "pinsProblem": pins_problem,
     }
 

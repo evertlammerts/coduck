@@ -144,10 +144,11 @@ The upgrade to 1.0.0 from an earlier version has a section of its own below; fol
 
 4. Write the skill of the new version where agents read it, as under "The skill for agents".
 
-The reviews, products, projects and issues live in the state repository, and the drafts and the pins beside it in
-`~/.local/state/coduck/`, so an upgrade or a restart loses none of them. Going back from 1.1.0 to 1.0.0 after a
-view was pinned leaves a pins file 1.0.0 cannot read: it says so where the pinned projects would be, until the file
-is moved away or the views are unpinned with 1.1.0 first.
+The reviews, products, projects and issues live in the state repository, and the drafts, the pins and the stars
+beside it in `~/.local/state/coduck/`, so an upgrade or a restart loses none of them. Going back from 1.2.0 to 1.1.0
+after a star was set leaves a pins file 1.1.0 cannot read: it says so where the pinned projects would be, until the
+file is moved away or the stars are taken away with 1.2.0 first. Going back from 1.1.0 to 1.0.0 after a view was
+pinned does the same, until the views are unpinned with 1.1.0 first.
 
 ## Upgrading to 1.0.0
 

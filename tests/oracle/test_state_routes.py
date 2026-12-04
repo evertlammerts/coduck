@@ -86,6 +86,7 @@ def test_the_lists_and_their_rows(server, isolated):
             "created": sf.stamp(sf.T0),
             "changed": sf.stamp(sf.T0),
             "active": sf.stamp(sf.T1, "Other Hand"),
+            "activity": sf.stamp(sf.T1, "Other Hand"),
             "unreadable": False,
             "problems": 1,
         }
@@ -104,13 +105,17 @@ def test_the_lists_and_their_rows(server, isolated):
         "childCount": 0,
         "openChildren": 0,
         "partOf": {"projects": ["1-p"], "issues": ["3-c"]},
+        "projects": ["1-p"],
         "created": sf.stamp(sf.T0),
         "changed": sf.stamp(sf.T0),
+        "activity": sf.stamp(sf.T0),
         "unreadable": False,
         "problems": 0,
     }
     assert (rows["2-b"]["state"], rows["2-b"]["open"], rows["2-b"]["created"], rows["2-b"]["changed"]) == ("complete", False, sf.stamp(sf.T0), sf.stamp(sf.T1, "Other Hand"))
     assert (rows["3-c"]["state"], rows["3-c"]["blocked"], rows["3-c"]["childCount"], rows["3-c"]["partOf"]) == ("inbox", True, 2, NO_PARTS)
+    # 3-c holds the issues of the board as its children, and stands on no board itself.
+    assert (rows["2-b"]["projects"], rows["2-b"]["activity"], rows["3-c"]["projects"]) == (["1-p"], sf.stamp(sf.T1, "Other Hand"), [])
     assert rows["i1-bad"] == {
         "name": "i1-bad",
         "path": "issues/i1-bad.md",
@@ -124,8 +129,10 @@ def test_the_lists_and_their_rows(server, isolated):
         "childCount": 0,
         "openChildren": 0,
         "partOf": NO_PARTS,
+        "projects": [],
         "created": sf.stamp(sf.T0),
         "changed": sf.stamp(sf.T0),
+        "activity": sf.stamp(sf.T0),
         "unreadable": True,
         "problems": 1,
     }

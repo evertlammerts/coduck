@@ -2,13 +2,14 @@
 // issue chosen, with facets that narrow the list and a key for each step of triage. Issues can be checked, and then
 // the head of the list offers the actions on them, and the keys of triage act on them, each as one commit.
 // Takes esc and plural from state.js, the requests from things.js, the pieces and behaviours from ui.js, the
-// search, the address, the counts of the list pattern and the actions on the rows checked from listbar.js and the
-// comments of the issue shown from comments.js. Offers mount, refresh, keys, key.
+// search, the address, the counts of the list pattern and the actions on the rows checked from listbar.js, the
+// comments of the issue shown from comments.js and the way back from way.js. Offers mount, refresh, keys, key.
 import { esc, plural } from "./state.js";
 import { rows, view, viewAt, set, add, remove, create, comment, change, readAgain, href, newest } from "./things.js";
 import { IC, chip, person, num, nameBox, help, fact, time, problemBox, labelsEditor, renderText, empty, matchesWords, pick, finder, closesOwn, keepFocus, keepPlace, dialog, toast, wrote, unwritten, failed, commit, pending, inTurn, productField, failedRead, readWorked, nameHint, formError, labelsFieldHtml, labelsField, on } from "./ui.js";
 import { listSearch, listBar, readParams, writeParams, passes, counts, NO_PRODUCT, productKey, rowCheck, selectAll, checked, toggleCheck, clearChecks, openAction, stateAction, labelAction, projectAction, parentAction } from "./listbar.js";
 import { commentsFor, wireComments, threadMarks, readMarks } from "./comments.js";
+import { record, opens, taken } from "./way.js";
 
 export { mount, refresh, keys, key };
 
@@ -73,9 +74,16 @@ async function mount(r) {
   f = readParams(DEFAULTS);
   if (!["yes", "no"].includes(f.inproject)) f.inproject = "";
   named = new URLSearchParams(location.search).has("issue");
+  // Rule 197: the way back shows the issue it left, which the address then names.
+  const back = taken();
+  if (back && back.kind === "issue") {
+    f.issue = back.name;
+    named = true;
+  }
   follow = true;
   fetchRows = newest(() => Promise.all([rows("issue"), rows("product"), rows("project"), readMarks()]));
   wire();
+  opens(root, (link, thing) => (link.matches("[data-cd=open-issue]") && thing.name === f.issue ? origin() : null));
   wireComments(repaintComments);
   root.innerHTML = skeleton();
   const x = (k) => root.querySelector(`[data-f="${k}"]`);
@@ -230,6 +238,9 @@ function kept(pane, fn) {
 // The address names the issue shown once the reader chose one or the address named one; until then the first row
 // is shown without being named.
 const remember = () => writeParams(named ? f : { ...f, issue: "" }, DEFAULTS);
+
+// Rule 193: the issues of the list as they stand, those of a folded group left out.
+const origin = () => ({ label: "The inbox", kind: "issue", rows: order });
 
 function emptyHtml(p) {
   const others = f.product ? all.length : 0;
@@ -971,7 +982,9 @@ function key(e) {
   } else if (!chosen()) return false;
   else if (k === "j" || k === "ArrowDown") move(1);
   else if (k === "k" || k === "ArrowUp") move(-1);
-  else if (k === "o") location.href = href("issue", f.issue);
-  else return false;
+  else if (k === "o") {
+    record(origin());
+    location.href = href("issue", f.issue);
+  } else return false;
   return true;
 }

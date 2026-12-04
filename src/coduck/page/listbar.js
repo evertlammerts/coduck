@@ -1,25 +1,28 @@
 // The list pattern: a search field above a card whose top row is a quiet bar, with the states of the list and their
 // counts at the left and text buttons at the right that each open a small panel, a filter menu with its own search
-// and counts or the sort; groups of rows that fold; the filters kept in the address; the counts of each choice
-// taken through the other filters; the line of key hints and the cursor of j and k. Rows can be checked: a box on
-// each row and one for every row the filters show, and while a row is checked the bar says how many and offers the
-// actions on them in the place of its filters, each pick one commit with its Undo. The control at the end of a bar
-// pins the view of its page, rules 143 to 151d.
-// Takes esc and plural from state.js, the pieces, the dispatcher, the commit of many changes and its turn from
-// ui.js, and change, below and the pinned views from things.js. Offers listSearch, listBar, groupHtml, foldsOf,
-// keysLine, readParams, queryOf, writeParams, pinnedViews, viewPin, viewPinClicked, passes, counts, step, NO_PRODUCT,
-// productKey, productChoices, rowCheck, selectAll, checked, toggleCheck, clearChecks, openAction, stateAction,
-// labelAction, projectAction, parentAction.
-import { esc, plural } from "./state.js";
-import { IC, MOST, ISSUE_STATES, MEANS, look, dot, num, isOpen, productWords, menu, closeMenu, closesOwn, matchesWords, on, toast, dialog, formError, failed, commit, pending, inTurn } from "./ui.js";
+// and counts or the sort; the facets in a panel at the left that folds, rules 174 to 176; the two sections Starred
+// and Everything else with their pagers, rule 177; the filters kept in the address; the counts of each choice taken
+// through the other filters; the line of key hints and the cursor of j and k. Rows can be checked: a box on each row
+// and one for every row the filters keep, and while a row is checked the bar says how many and offers the actions on
+// them in the place of its filters, each pick one commit with its Undo. The control at the end of a bar pins the view
+// of its page, rules 143 to 151d and 184.
+// Takes esc and plural from state.js, the pieces, the dispatcher, the commit of many changes and its turn from ui.js,
+// and change, below and the pinned views from things.js. Offers listSearch, listBar, listFacets, facetsFolded,
+// listSections, pageOf, PER, keysLine, readParams, queryOf, writeParams, pinnedViews, pinnedOf, viewPin,
+// viewPinClicked, passes, counts, step, NO_PRODUCT, NO_PROJECT, productKey, productChoices, rowCheck, selectAll,
+// checked, toggleCheck, clearChecks, openAction, stateAction, labelAction, projectAction, parentAction.
+import { esc, plural, cssEsc } from "./state.js";
+import { IC, MOST, ISSUE_STATES, MEANS, look, dot, num, isOpen, productWords, help, empty, menu, closeMenu, closesOwn, matchesWords, on, toast, dialog, formError, failed, commit, pending, inTurn } from "./ui.js";
 import { change, below, views, viewHref, pinView, unpinView, drawn } from "./things.js";
 
-export { listSearch, listBar, groupHtml, foldsOf, keysLine, readParams, queryOf, writeParams, pinnedViews, viewPin, viewPinClicked, passes, counts, step, NO_PRODUCT, productKey, productChoices, rowCheck, selectAll, checked, toggleCheck, clearChecks, openAction, stateAction, labelAction, projectAction, parentAction };
+export { listSearch, listBar, listFacets, facetsFolded, listSections, pageOf, PER, keysLine, readParams, queryOf, writeParams, pinnedViews, pinnedOf, viewPin, viewPinClicked, passes, counts, step, NO_PRODUCT, NO_PROJECT, productKey, productChoices, rowCheck, selectAll, checked, toggleCheck, clearChecks, openAction, stateAction, labelAction, projectAction, parentAction };
 
 // The product a row is under, as the Product facet and menus count it: its name, or NO_PRODUCT, the value "none" of
 // the address, for a row whose product field is empty or names no product. No name of a thing can be "none".
 const NO_PRODUCT = "none";
 const productKey = (r) => (r.product && r.product.title != null ? r.product.name : NO_PRODUCT);
+// The value of the Project facet of the rows in no project, as the address writes it.
+const NO_PROJECT = "none";
 
 // The choices of a Product menu, from the counts by productKey: the products, then Under no product while a row is
 // under none or it is the one chosen.
@@ -32,7 +35,6 @@ function productChoices(products, byProduct, chosen) {
 
 // The specs of the bars drawn last, by id, so that a control reads the one its bar was drawn from.
 const bars = new Map();
-const folds = new Map();
 let wired = false;
 
 // ==== the rows checked
@@ -70,7 +72,7 @@ function paintChecks(barId) {
   for (const box of document.querySelectorAll(`[data-cd=row-check]${of}`)) {
     const on = p.names.has(box.dataset.name);
     if (box.checked !== on) box.checked = on;
-    const row = box.closest(".ck-row, .board-card, .inbox-row");
+    const row = box.closest(".ck-row, .ck-line, .board-card, .inbox-row");
     if (row) row.classList.toggle("ck-checked", on);
   }
   for (const all of document.querySelectorAll(`[data-cd=select-all]${of}`)) all.indeterminate = all.classList.contains("mixed");
@@ -149,7 +151,7 @@ function menuButton(barId, m, sort) {
 // select, for a list whose rows can be checked: {rows, all, onSelect} as selects holds them, and actions(names), the
 // actions on the names checked, in the order they stand;
 // tail, HTML at the right end while no row is checked;
-// onState(value), onToggle(id, on), onMenu(id, values), onSearch(text), onFold(group).
+// onState(value), onToggle(id, on), onMenu(id, values), onSearch(text).
 // A menu: id, label, title, head, placeholder, multi (stays open, several may be chosen), choices [{value, label,
 // n, html, words}], chosen [values], def (the values Clear goes back to), text and on (the button's own words, as
 // HTML, and whether it reads as chosen), add (the words of a row that adds what was typed).
@@ -175,6 +177,156 @@ function listBar(spec) {
   }
   if (!sel) refreshPanel(spec.id);
   return `<div class="ck-lbar${n ? " selecting" : ""}" data-cd="list-bar" data-bar="${esc(spec.id)}">${all}<div class="ck-lbar-l">${left}</div><span class="grow"></span><div class="ck-lbar-r">${right}</div></div>`;
+}
+
+// ==== the facets at the left, rules 174 to 176
+
+// The fold holds while the tab does, for both lists; a storage that is off keeps the panel open.
+const FOLD = "coduck.facets";
+function facetsFolded() {
+  try {
+    return sessionStorage.getItem(FOLD) === "folded";
+  } catch {
+    return false;
+  }
+}
+const SHOWN_LABELS = 10;
+const facetSpecs = new Map();
+// Of each panel, whether every label shows, and the words that find one.
+const finding = new Map();
+const findOf = (id) => finding.get(id) || finding.set(id, { all: false, words: "" }).get(id);
+const chosenOf = (f) => (f.product ? 1 : 0) + (f.project ? 1 : 0) + f.label.length;
+
+// spec: id (the bar's), kind (issue or review, for the words), rows (every row of the list), f and tests (the
+// filters and one test each, named product, project and label), products and projects (rows with a name and a
+// title), projectValues(r) (the values of the Project facet a row counts under, NO_PROJECT among them), noProject
+// (the words of that value), onMenu(facet, values), the change a choice makes, and redraw(), which draws the list
+// again.
+function listFacets(spec) {
+  wire();
+  facetSpecs.set(spec.id, spec);
+  const { f, kind } = spec;
+  const n = chosenOf(f);
+  const bar = ` data-bar="${esc(spec.id)}"`;
+  if (facetsFolded()) {
+    return `<aside class="ck-facets folded" data-cd="facets"${bar} aria-expanded="false" aria-label="Filters"><button type="button" class="btn sm ck-facets-open" data-cd="facets-fold" data-do="facets-fold"${bar} data-n="${n}" aria-expanded="false" title="Show the filters">${IC.tag}Filters${n ? `<span class="cnt">${n}</span>` : ""}</button></aside>`;
+  }
+  const value = (facet, v, count, on, inner, title) => `<button type="button" class="inbox-fv${on ? " on" : ""}" data-cd="facet-value" data-do="facet-value"${bar} data-facet="${facet}" data-value="${esc(v)}" data-n="${count}" aria-pressed="${on}" title="${esc(title)}">${inner}<span class="inbox-fn">${count}</span></button>`;
+  const section = (facet, title, body) => {
+    const any = facet === "label" ? f.label.length > 0 : !!f[facet];
+    return `<div class="inbox-facet" data-cd="facet" data-facet="${facet}"><div class="inbox-fh"><span>${esc(title)}</span>${any ? `<button type="button" class="link" data-cd="facet-clear" data-do="facet-clear"${bar} data-facet="${facet}" title="Clear this filter">clear</button>` : ""}</div>${body}</div>`;
+  };
+  const count = (facet, valuesOf) => counts(spec.rows, f, spec.tests, facet, valuesOf);
+
+  const pc = count("product", productKey);
+  const prods = spec.products.filter((p) => pc.get(p.name) || p.name === f.product).map((p) => value("product", p.name, pc.get(p.name) || 0, f.product === p.name, `${IC.product}<span class="inbox-fl">${esc(p.title)}</span>`, f.product === p.name ? "Show every product" : `Show only ${p.title}`));
+  if (pc.get(NO_PRODUCT) || f.product === NO_PRODUCT) prods.push(value("product", NO_PRODUCT, pc.get(NO_PRODUCT) || 0, f.product === NO_PRODUCT, `${IC.alert}<span class="inbox-fl">Under no product</span>`, `Only those whose product field names no product`));
+
+  const jc = count("project", spec.projectValues);
+  const projs = spec.projects
+    .filter((p) => jc.get(p.name) || p.name === f.project)
+    .sort((a, b) => (jc.get(b.name) || 0) - (jc.get(a.name) || 0) || a.title.localeCompare(b.title))
+    .map((p) => value("project", p.name, jc.get(p.name) || 0, f.project === p.name, `${IC.project}<span class="inbox-fl">${esc(p.title)}</span>`, f.project === p.name ? "Show every project" : `Only those of ${p.title}`));
+  projs.push(value("project", NO_PROJECT, jc.get(NO_PROJECT) || 0, f.project === NO_PROJECT, `${IC.project}<span class="inbox-fl">${esc(spec.noProject)}</span>`, `Only those ${spec.noProject.toLowerCase()}`));
+
+  const find = findOf(spec.id);
+  const lc = count("label", (r) => r.labels);
+  const rest = [...lc.entries()].filter(([l]) => !f.label.includes(l) && matchesWords(l, find.words)).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const label = (l, c, on) => value("label", l, c, on, `${IC.tag}<span class="inbox-fl">${esc(l)}</span>`, on ? "Drop this label from the filter" : "Only those that carry this label too");
+  const shown = find.all || find.words ? rest : rest.slice(0, SHOWN_LABELS);
+  const labels = [...f.label.map((l) => label(l, lc.get(l) || 0, true)), ...shown.map(([l, c]) => label(l, c, false))];
+  const more = rest.length > SHOWN_LABELS && !find.words ? `<button type="button" class="link inbox-fmore" data-cd="facet-more" data-do="facet-more"${bar}>${find.all ? "Show fewer" : `Show all ${rest.length} labels`}</button>` : "";
+  const field = `<input class="tk-find ck-facet-find" data-cd="facet-find" data-do="facet-find"${bar} data-keep="facet-find:${esc(spec.id)}" placeholder="Find a label" aria-label="Find a label" value="${esc(find.words)}" autocomplete="off" spellcheck="false">`;
+  const note = f.label.length > 1 ? `<p class="inbox-fnote">A ${kind} shows when it carries every one of them.</p>` : "";
+  const bare = !lc.size && !f.label.length;
+  const labelBody = bare ? `<p class="inbox-fnote">No ${kind} here carries a label.</p>` : `${field}${note}${labels.join("") || '<p class="inbox-fnote">No label matches.</p>'}${more}`;
+
+  const head = `<div class="ck-facets-h"><span>Filters</span><span class="grow"></span><button type="button" class="icon-btn ck-facets-fold" data-cd="facets-fold" data-do="facets-fold"${bar} data-n="${n}" aria-expanded="true" title="Fold the filters away">${IC.left}</button></div>`;
+  return `<aside class="ck-facets" data-cd="facets"${bar} aria-expanded="true" aria-label="Filters">${head}${section("product", "Product", prods.join(""))}${section("project", "Project", projs.join(""))}${section("label", "Labels", labelBody)}</aside>`;
+}
+
+function wireFacets() {
+  const specOf = (el, e, type = "click") => (e.type === type ? facetSpecs.get(el.dataset.bar) : null);
+  on("facet-value", (el, e) => {
+    const spec = specOf(el, e);
+    if (!spec) return;
+    const { facet, value } = el.dataset;
+    const now = spec.f[facet === "label" ? "label" : facet];
+    if (facet === "label") spec.onMenu("label", now.includes(value) ? now.filter((l) => l !== value) : [...now, value]);
+    else spec.onMenu(facet, now === value ? [] : [value]);
+  });
+  on("facet-clear", (el, e) => {
+    const spec = specOf(el, e);
+    if (spec) spec.onMenu(el.dataset.facet, []);
+  });
+  on("facet-more", (el, e) => {
+    const spec = specOf(el, e);
+    if (!spec) return;
+    const find = findOf(spec.id);
+    find.all = !find.all;
+    spec.redraw();
+  });
+  on("facet-find", (el, e) => {
+    const spec = specOf(el, e, "input");
+    if (!spec) return;
+    findOf(spec.id).words = el.value;
+    spec.redraw();
+  });
+  on("facets-fold", (el, e) => {
+    const spec = specOf(el, e);
+    if (!spec) return;
+    try {
+      sessionStorage.setItem(FOLD, facetsFolded() ? "open" : "folded");
+    } catch {
+      // A storage that is off cannot fold the panel.
+    }
+    spec.redraw();
+    const again = document.querySelector(`[data-cd=facets-fold][data-bar="${cssEsc(spec.id)}"]`);
+    if (again) again.focus();
+  });
+}
+
+// ==== the two sections and their pagers, rule 177
+
+// How many rows a page of each section shows.
+const PER = { starred: 10, rest: 25 };
+// The page of a section of total rows, clamped to those there are; from and to count from one.
+function pageOf(total, per, asked) {
+  const pages = Math.max(1, Math.ceil(total / per));
+  const page = Math.min(pages, Math.max(1, Math.floor(Number(asked)) || 1));
+  return { page, pages, from: total ? (page - 1) * per + 1 : 0, to: Math.min(total, page * per) };
+}
+
+const sectionSpecs = new Map();
+
+// spec: id (the bar's), kind (issue or review), sections [{id (starred or rest), title, rows (every row the section
+// holds, in order), page, hint, none (the words of an empty section), problem (words in the place of its rows)}],
+// rowHtml(r), and onPage(section, page).
+function listSections(spec) {
+  wire();
+  sectionSpecs.set(spec.id, spec);
+  return spec.sections
+    .map((sec) => {
+      const per = PER[sec.id];
+      const at = pageOf(sec.rows.length, per, sec.page);
+      const turn = (to, cd, icon, words, off) => `<button type="button" class="ck-pg" data-cd="${cd}" data-do="page-turn" data-bar="${esc(spec.id)}" data-section="${sec.id}" data-to="${to}"${off ? " disabled" : ""} title="${words}" aria-label="${words}">${icon}</button>`;
+      const pager = `<span class="ck-pager" data-cd="pager" data-section="${sec.id}" data-page="${at.page}" data-pages="${at.pages}"><span class="ck-pager-n">${sec.rows.length ? `<b>${at.from} to ${at.to}</b> of ${sec.rows.length}` : "none"}</span>${turn(at.page - 1, "page-prev", IC.left, "The page before", at.page <= 1)}${turn(at.page + 1, "page-next", IC.right, "The next page", at.page >= at.pages)}</span>`;
+      const head = `<div class="ck-sec-h"><h2 class="lsec-h">${sec.id === "starred" ? `<span class="ck-sec-star">${IC.starred}</span>` : ""}${esc(sec.title)}<span class="muted">${plural(sec.rows.length, spec.kind)}</span>${help(sec.hint, sec.title)}</h2><span class="grow"></span>${pager}</div>`;
+      const shown = sec.rows.slice(at.from ? at.from - 1 : 0, at.to);
+      const body = sec.problem ? `<p class="notice fail ck-sec-problem" data-cd="stars-problem">${esc(sec.problem)}</p>` : shown.length ? shown.map(spec.rowHtml).join("") : empty(sec.none);
+      return `<section class="ck-sec" data-cd="section" data-section="${sec.id}" data-n="${sec.rows.length}">${head}<div class="ck-lcard ck-sec-card">${body}</div></section>`;
+    })
+    .join("");
+}
+
+function wireSections() {
+  on("page-turn", (el, e) => {
+    const spec = e.type === "click" && sectionSpecs.get(el.dataset.bar);
+    if (!spec) return;
+    spec.onPage(el.dataset.section, Number(el.dataset.to));
+    const sec = document.querySelector(`[data-cd=section][data-section="${cssEsc(el.dataset.section)}"]`);
+    if (sec) sec.scrollIntoView({ block: "nearest" });
+  });
 }
 
 // The menu of a bar by the id of its panel; an action's panel, action-ID, only while a row is checked.
@@ -318,27 +470,13 @@ function openBarMenu(btn) {
   }
 }
 
-// A group of rows inside a card, as the issues of one state, whose head folds it. o: bar, value, label (HTML), n,
-// noun (the word for one row, as issue), body (HTML of its rows).
-function groupHtml(o) {
-  const folded = foldsOf(o.bar).has(o.value);
-  const count = `${o.n} ${o.n === 1 ? o.noun || "row" : `${o.noun || "row"}s`}`;
-  return `<div class="ck-lgroup" data-cd="list-group" data-group="${esc(o.value)}" data-n="${o.n}"><div class="ck-lgroup-h" data-cd="group-head"><button type="button" class="ck-lgroup-fold" data-cd="group-fold" data-do="group-fold" data-bar="${esc(o.bar)}" data-group="${esc(o.value)}" aria-expanded="${!folded}" title="${folded ? "Unfold" : "Fold"} them">${folded ? IC.right : IC.down}${o.label}<span class="muted">${esc(count)}</span></button></div>${folded ? "" : o.body}</div>`;
-}
-
-// The groups of a bar folded since the page loaded.
-function foldsOf(barId) {
-  if (!folds.has(barId)) folds.set(barId, new Set());
-  return folds.get(barId);
-}
-
 // The keys of a list, as [["j k", "move"], ["Enter", "opens the review"]], in one quiet line below its filters.
 const keysLine = (pairs) => `<p class="ck-keys" data-cd="key-hints">${pairs.map(([keys, what]) => `${keys.split(" ").map((k) => `<kbd>${esc(k)}</kbd>`).join(" ")} ${esc(what)}`).join(' <span aria-hidden="true">·</span> ')}</p>`;
 
-// The filters of this address, each named in defaults with the value it has when the address names none: a list
-// for a filter that repeats, true or false for a flag written 1, else text.
-function readParams(defaults) {
-  const p = new URLSearchParams(location.search);
+// The filters of this address, or of the query given, each named in defaults with the value it has when the query
+// names none: a list for a filter that repeats, true or false for a flag written 1, else text.
+function readParams(defaults, query = location.search) {
+  const p = new URLSearchParams(query);
   const f = {};
   for (const [key, def] of Object.entries(defaults)) {
     if (Array.isArray(def)) f[key] = p.has(key) ? [...new Set(p.getAll(key).filter(Boolean))] : [...def];
@@ -375,12 +513,22 @@ const pinnedViews = () => views().then(
   (err) => (err.status === 409 ? { views: [], problem: err } : null),
 );
 
-// The end of the bar of Issues and of the Reviews list. At the address of a view of its own page the control reads
-// Pinned, and a click unpins it; with a pins file CoDuck cannot read it is disabled, its title the refusal.
-function viewPin(page, query, held) {
+// Rule 184: the pinned view of a page whose filters equal those shown, f; read(query) reads a view's query as the
+// page reads an address, its pages no part of it.
+function pinnedOf(page, held, f, read) {
+  const same = (v) => {
+    const g = read(v.query);
+    return Object.keys(g).every((k) => (Array.isArray(g[k]) ? sameSet(g[k], f[k] || []) : g[k] === f[k]));
+  };
+  return held.views.find((v) => v.page === page && same(v)) || null;
+}
+
+// The end of the bar of Issues and of the Reviews list. While the filters are those of a view of its own page the
+// control reads Pinned, and a click unpins it; with a pins file CoDuck cannot read it is disabled, its title the
+// refusal. hit is that view, as pinnedOf gives it.
+function viewPin(held, hit) {
   const button = (on, attrs, title, words) => `<button type="button" class="ck-lmenu ck-viewpin${on ? " on" : ""}" data-do="view-pin" data-cd="view-pin" aria-pressed="${on}"${attrs} title="${esc(title)}">${IC.pin}${words}</button>`;
   if (held.problem) return button(false, " disabled", held.problem.message, "Pin this view");
-  const hit = held.views.find((v) => v.page === page && v.query === query);
   if (hit) return button(true, ` data-name="${esc(hit.name)}"`, `Pinned as ${hit.name}; a click unpins it`, "Pinned");
   return button(false, "", "Pin the view as the address holds it, to open it from the feed", "Pin this view");
 }
@@ -617,12 +765,6 @@ function wire() {
     const fn = searches.get(el.dataset.bar) || (spec && spec.onSearch);
     if (fn) fn(el.value);
   });
-  on("group-fold", (el, e) => {
-    if (e.type !== "click") return;
-    const set = foldsOf(el.dataset.bar);
-    if (set.has(el.dataset.group)) set.delete(el.dataset.group);
-    else set.add(el.dataset.group);
-    const spec = bars.get(el.dataset.bar);
-    if (spec && spec.onFold) spec.onFold(el.dataset.group);
-  });
+  wireFacets();
+  wireSections();
 }

@@ -9,6 +9,7 @@ import os
 import sys
 import time
 from collections.abc import Callable
+from datetime import datetime
 from importlib import metadata
 from pathlib import Path
 
@@ -24,6 +25,7 @@ from coduck import (
     runs,
     server,
     state,
+    watch,
 )
 
 SKILL = Path(__file__).resolve().parent / "SKILL.md"
@@ -64,10 +66,21 @@ def seconds(value: str) -> int:
     return int(value)
 
 
+def moment(value: str) -> int:
+    """Rule 209: a time as a line of the watch gives it, with its offset from UTC, in seconds since the epoch."""
+    try:
+        found = datetime.fromisoformat(value)
+    except ValueError:
+        found = None
+    if found is None or found.tzinfo is None:
+        raise argparse.ArgumentTypeError(f"not a time in the form of the at of a line of watch, with its offset from UTC, as 2026-12-04T09:12:00+00:00: {value}")
+    return int(found.timestamp())
+
+
 def parser() -> argparse.ArgumentParser:
     top = Parser(prog="coduck", description="Code reviews of branches, and products, projects and issues, all kept in a git repository of CoDuck's own, the state repository.")
     top.add_argument("-C", dest="directory", metavar="DIR", help="run as if CoDuck was started in DIR")
-    top.add_argument("-n", dest="caller", metavar="NAME", help="write under NAME, or with -w on reply and comment as the reviewer through NAME, and count what NAME wrote or posted as the caller's own for wait, show -u and comments -u (default: the git setting coduck.cliuser)")
+    top.add_argument("-n", dest="caller", metavar="NAME", help="write under NAME, or with -w on reply and comment as the reviewer through NAME, and count what NAME wrote or posted as the caller's own for wait, show -u, comments -u and watch (default: the git setting coduck.cliuser)")
     commands = top.add_subparsers(dest="command", required=True, metavar="COMMAND", parser_class=Parser)
 
     def command(name: str, summary: str, description: str, *, named: bool = True) -> argparse.ArgumentParser:
@@ -187,6 +200,18 @@ def parser() -> argparse.ArgumentParser:
     command("version", "print the version", "Print the version of CoDuck that is installed.", named=False)
     command("key", "print the key that running code needs", "Print the key that the page asks for the first time someone runs a code block in a browser, and sends with every request about runs. The server makes it in the state folder when it first starts, readable by the user alone. It is the reviewer's: an agent never runs this command.", named=False)
     state_parsers(command)
+    watching = command(
+        "watch",
+        "print each change of issues and reviews",
+        "Print one line of JSON for each change of an issue or a review that the filters keep, as it happens, and run until stopped: exit 130 on an interrupt, 0 once its output is closed, and 1 when it cannot read the state repository. It looks at main, the comments refs of issues and the review refs about once a second, reads the state repository alone and writes nothing. A line holds at, the time of the change's commit; kind, issue or review; name, the thing's full name; event; by, the name the change was made under, as wait reads it; role, reviewer, agent or null; commit, the commit's id; subject, the first line of its message; and for an issue its state, product and labels, for a review its status, as its ref records it, product and labels, as the thing is when the line is printed, also for a line -s prints of an older change, null where it cannot be read. The filters are judged on the thing as it is then too. The events of an issue are file, a commit on main that changed its file, one line for each issue it changed, all of them with its commit, so that a line is known by its commit and its name together, a merge by what it changed against its first parent and the commits it merged not at all, with action, the first word of a commit CoDuck made and null for one made by hand, and comment, reply, resolve and reopen, with thread. Those of a review are open and the word of each action that wait counts as news, with thread where the action is on one. Changes made under the caller's name are left out.",
+        named=False,
+    )
+    watching.add_argument("-k", dest="kinds", action="append", choices=tuple(watch.KINDS), metavar="KIND", help="watch issues or reviews alone, once per kind (default: both)")
+    watching.add_argument("-p", dest="products", action="append", metavar="PRODUCT", help="keep what is of PRODUCT, in full, by its id or by its words, once per product, any of them")
+    watching.add_argument("-i", dest="projects", action="append", metavar="PROJECT", help="keep what is in PROJECT, in full, by its id or by its words, once per project, any of them: an issue its board holds, also through the issues it is a part of, and a review it names or an issue on its board names")
+    watching.add_argument("-l", dest="labels", action="append", metavar="LABEL", help="keep what carries LABEL, once per label, every one of them")
+    watching.add_argument("-s", dest="since", type=moment, metavar="TIME", help="first print every change at TIME or later, oldest first, TIME as a line's at gives it; after a restart, give the at of the last line read and drop the lines whose commit and name were read")
+    watching.add_argument("-a", dest="all", action="store_true", help="print the changes made under the caller's name too")
     remoting = command(
         "remote",
         "show, set or take away the remote of the state repository",
@@ -484,6 +509,8 @@ def run(args: argparse.Namespace) -> int:
             raise common.Refused(f"git has neither {common.WEBUSER} nor user.name set, and the server needs a name to write as")
         server.serve(args.port)
         return 0
+    if args.command == "watch":
+        return watch_command(args, name)
     if args.command == "open":
         return open_review(args, writer)
     if args.command == "register":
@@ -501,6 +528,24 @@ def run(args: argparse.Namespace) -> int:
     if args.command == "wait":
         return wait(place, name, args.since, args.timeout)
     return review_change(place, writer, args)
+
+
+def watch_command(args: argparse.Namespace, caller: str) -> int:
+    """Rules 203, 204 and 208: the watch, with the products and the projects that -p and -i name looked up before it
+    starts, a name that fits none or several refused, and the caller's own changes left out unless -a."""
+    try:
+        cat = issues.current()
+        filters = watch.Filters(
+            kinds=frozenset(watch.KINDS[kind] for kind in args.kinds or watch.KINDS),
+            products=frozenset(issues.lookup(cat, "product", given) for given in args.products or ()),
+            projects=frozenset(issues.lookup(cat, "project", given) for given in args.projects or ()),
+            labels=frozenset(args.labels or ()),
+            caller=None if args.all else caller,
+            since=args.since,
+        )
+        return watch.run(filters, sys.stdout)
+    except KeyboardInterrupt:
+        return watch.INTERRUPTED
 
 
 def review_change(place: review.Place, writer: common.Writer, args: argparse.Namespace) -> int:

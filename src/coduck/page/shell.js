@@ -1,19 +1,20 @@
 // The app bar above every page, outside #app: the three lines that open the feed, with the count of what is new on
 // them; the mark, which goes to the reviews; the tabs; the search with its popup; the inbox with its count; the
 // settings with the number of what needs attention and its menu. The feed itself: pinned projects, pinned views of
-// Issues and of the Reviews list with their rename and unpin, the reviews that need the reader, the newest of the
-// inbox. The notice under the bar when the state repository has no remote or the last push to it failed, and the
+// Issues and of the Reviews list with their rename and unpin, the reviews that need the reader, the latest issues.
+// The notice under the bar when the state repository has no remote or the last push to it failed, and the
 // remote's dialog. The keyboard shortcuts dialog, the key ?, the keys of the page that is shown, and Escape, which
 // closes the topmost menu, panel or dialog before the page sees the key.
-// Takes S, esc, plural and LOGO from state.js, the reviews menu from list.js, the pieces from ui.js and the
-// requests from things.js. Offers mountShell, feedOpen, closeFeed, updateFeed, searchAgain, registerKeys, openShortcuts,
-// overPage.
+// Takes S, esc, plural and LOGO from state.js, the reviews menu from list.js, the pieces from ui.js, the
+// requests from things.js and the way back from way.js. Offers mountShell, feedOpen, showFeed, closeFeed, updateFeed,
+// searchAgain, registerKeys, openShortcuts, overPage.
 import { S, esc, plural, LOGO } from "./state.js";
-import { reviewsMenuHtml, choiceOf } from "./list.js";
-import { IC, pill, num, ago, time, productWords, dialog, closeDialog, dialogOpen, menuOpen, escape, matchesWords, failedLine, formError, toast, failed, on, listen } from "./ui.js";
-import { feed, views, viewHref, renameView, unpinView, drawn, search, rows, href, watch, watchRemote, newest, remote, setRemote, dropRemote, pushAgain, about } from "./things.js";
+import { reviewsMenuHtml, groupsOf, shortAge, choiceOf } from "./list.js";
+import { IC, pill, dot, num, ago, time, productWords, dialog, closeDialog, dialogOpen, menuOpen, escape, matchesWords, failedLine, formError, toast, failed, on, listen } from "./ui.js";
+import { feed, views, summary, viewHref, renameView, unpinView, drawn, search, rows, href, idOf, watch, watchRemote, newest, remote, setRemote, dropRemote, pushAgain, about } from "./things.js";
+import { opens, here } from "./way.js";
 
-export { mountShell, feedOpen, closeFeed, updateFeed, searchAgain, registerKeys, openShortcuts, overPage };
+export { mountShell, feedOpen, showFeed, closeFeed, updateFeed, searchAgain, registerKeys, openShortcuts, overPage };
 
 let nav = "";
 let page = "";
@@ -22,8 +23,12 @@ let settingsIs = false;
 let told = null;
 // Rule 144: the pinned views, as the feed read them last.
 let viewsTold = [];
+// Rule 171: the threads of each issue's comments that wait on the reviewer, as the summary told them last.
+let talksTold = {};
 let feedFailed = null;
 let askFeed = null;
+let askTalks = null;
+let askViews = null;
 let reviewsShown = null;
 let closeSearch = () => false;
 // The search's reviews come from the listing, so an open popup draws again when a listing lands.
@@ -58,10 +63,13 @@ function mountShell(onTab, thisPage) {
   on("notice-close", closeNotice);
   on("remote-remove", takeAway);
   on("remote-retry", tryAgain);
-  askFeed = newest(() => Promise.all([feed(), views().catch(() => null)]));
+  askFeed = newest(feed);
+  askTalks = newest(summary);
+  askViews = newest(views);
   askRemote = newest(remote);
   wireSearch(el.querySelector("[data-cd=search]"));
   el.addEventListener("click", clicked);
+  opens(el, feedOrigin);
   watch(() => readFeed());
   watchRemote(readRemote);
   readFeed();
@@ -70,7 +78,7 @@ function mountShell(onTab, thisPage) {
 function barHtml() {
   const tab = (id, label, to, icon) => `<a class="ck-tab${nav === id ? " on" : ""}" href="${to}" data-cd="app-tab" data-tab="${id}"${nav === id ? ' aria-current="page"' : ""}>${icon}${label}</a>`;
   const tabs = `<nav class="ck-nav" aria-label="Pages">${tab("reviews", "Reviews", "/", IC.review)}${tab("projects", "Projects", "/projects", IC.project)}${tab("issues", "Issues", "/issues", IC.issue)}</nav>`;
-  const feedBtn = `<button type="button" class="icon-btn menu-btn ck-feedbtn" data-cd="menu" aria-label="New for you" aria-expanded="false" title="New for you: your pinned projects, the reviews that need you, and the newest of the inbox">${IC.lines}<span class="badge-slot"></span></button>`;
+  const feedBtn = `<button type="button" class="icon-btn menu-btn ck-feedbtn" data-cd="menu" aria-label="New for you" aria-expanded="false" title="New for you: your pinned projects, the reviews that need you, and the latest issues">${IC.lines}<span class="badge-slot"></span></button>`;
   const brand = `<a class="brand" href="/" data-cd="brand" title="Reviews">${LOGO}<span>CoDuck</span></a>`;
   const find = `<div class="ck-searchwrap"><label class="search ck-search">${IC.search}<input type="search" data-cd="search" placeholder="Search" aria-label="Search by title or name" title="Search by title or name" autocomplete="off" spellcheck="false"></label></div>`;
   const inbox = `<a class="icon-btn ck-ibtn${nav === "inbox" ? " on" : ""}" href="/inbox" data-cd="inbox" aria-label="Inbox" title="The inbox"${nav === "inbox" ? ' aria-current="page"' : ""}>${IC.inbox}<b class="ck-ib-n zero" data-cd="inbox-count" data-n="0">0</b></a>`;
@@ -80,12 +88,15 @@ function barHtml() {
 
 // The counts follow every change of main; the open feed redraws its own parts with them, from its newest read only.
 // A read that fails keeps what the feed told before, and says so in the open feed while it has told nothing.
+// The summary of the comments, which only the latest issues show, and the pinned views are read beside the feed and
+// never hold it up: the counts show whenever the feed answered.
 async function readFeed() {
+  readTalks();
+  readViews();
   try {
     const got = await askFeed();
     if (!got) return;
-    [told] = got;
-    if (got[1]) viewsTold = got[1];
+    told = got;
     feedFailed = null;
   } catch (err) {
     feedFailed = err;
@@ -94,7 +105,38 @@ async function readFeed() {
   }
   drawCounts();
   drawNotice();
+  const shown = settingsIs && bar().querySelector("[data-f=problems-state]");
+  if (shown) shown.innerHTML = problemsState();
   if (feedIs) drawFeedParts();
+  seekRow();
+}
+
+// A read of the summary that fails keeps the marks drawn before.
+async function readTalks() {
+  let got;
+  try {
+    got = await askTalks();
+  } catch {
+    return;
+  }
+  if (!got) return;
+  talksTold = got.issues || {};
+  const part = feedIs && told && bar().querySelector("[data-cd=feed-issues]");
+  if (part) drawIssues(part);
+}
+
+// A read of the views that fails keeps those read before.
+async function readViews() {
+  let got;
+  try {
+    got = await askViews();
+  } catch {
+    return;
+  }
+  if (!got) return;
+  viewsTold = got;
+  const pins = feedIs && told && bar().querySelector("[data-cd=feed-pins]");
+  if (pins) drawViews(pins);
 }
 
 // The settings count the problems as one, however many, a missing remote as one and a failing push as one; neither
@@ -255,13 +297,48 @@ function openFeed() {
   const btn = bar().querySelector("[data-cd=menu]");
   btn.setAttribute("aria-expanded", "true");
   reviewsShown = reviewsMenuHtml();
-  btn.insertAdjacentHTML("afterend", `<aside class="menu reviews-menu ck-feed" data-cd="menu-panel"><section class="ck-feed-sec ck-feed-pinned" data-cd="feed-pins"></section><section class="ck-feed-sec ck-feed-reviews" data-cd="feed-reviews">${reviewsShown}</section><section class="ck-feed-sec ck-feed-inbox" data-cd="feed-inbox"></section></aside>`);
+  btn.insertAdjacentHTML("afterend", `<aside class="menu reviews-menu ck-feed" data-cd="menu-panel"><section class="ck-feed-sec ck-feed-pinned" data-cd="feed-pins"></section><section class="ck-feed-sec ck-feed-reviews" data-cd="feed-reviews">${reviewsShown}</section><section class="ck-feed-sec ck-feed-issues" data-cd="feed-issues"></section></aside>`);
   drawFeedParts();
+  seekRow();
   btn.focus();
   readFeed();
 }
 
+// Rule 193: a row of Latest issues, Open or Ready records the rows of its part as they stand.
+const FEED_PARTS = { issues: ["The feed: latest issues", "issue", "[data-cd=feed-issues]", "feed-issue"], open: ["The feed: open reviews", "review", "[data-cd=menu-group][data-group=open]", "menu-row"], ready: ["The feed: ready reviews", "review", "[data-cd=menu-group][data-group=ready]", "menu-row"] };
+function feedOrigin(link, thing) {
+  if (!link.closest("[data-cd=menu-panel]") || link.dataset.name !== thing.name) return null;
+  for (const [part, [label, kind, where, hook]] of Object.entries(FEED_PARTS)) {
+    const at = link.closest(where);
+    if (at && kind === thing.kind && link.dataset.cd === hook) return { label, kind, feed: part, rows: [...at.querySelectorAll(`[data-cd=${hook}]`)].map((x) => x.dataset.name) };
+  }
+  return null;
+}
+
+// Rule 198: the way back from the feed opens it over the page, with the row of the thing the page shows in sight
+// once the part that holds it is drawn.
+let seek = null;
+function showFeed(part) {
+  seek = FEED_PARTS[part] ? part : null;
+  if (feedIs) seekRow();
+  else openFeed();
+}
+
+function seekRow() {
+  const thing = here();
+  const panel = feedIs && bar().querySelector("[data-cd=menu-panel]");
+  if (!seek || !thing || !panel) return;
+  const [, , where, hook] = FEED_PARTS[seek];
+  const mine = `[data-cd=${hook}][data-name="${CSS.escape(thing.name)}"]`;
+  const part = panel.querySelector(where);
+  const row = (part && part.querySelector(mine)) || panel.querySelector(mine);
+  if (!row) return;
+  seek = null;
+  row.scrollIntoView({ block: "nearest" });
+}
+
 function closeFeed() {
+  seek = null;
   if (!feedIs) return;
   feedIs = false;
   const el = bar();
@@ -336,18 +413,18 @@ function renameDialog(name) {
 function drawFeedParts() {
   const el = bar();
   const pins = el.querySelector("[data-cd=feed-pins]");
-  const inbox = el.querySelector("[data-cd=feed-inbox]");
-  if (!pins || !inbox) return;
-  inbox.hidden = !told && !!feedFailed;
+  const issues = el.querySelector("[data-cd=feed-issues]");
+  if (!pins || !issues) return;
+  issues.hidden = !told && !!feedFailed;
   if (!told && feedFailed) {
     pins.innerHTML = failedLine("the feed", feedFailed, true);
     pins.querySelector("[data-cd=read-retry]").addEventListener("click", readFeed);
-    inbox.innerHTML = "";
+    issues.innerHTML = "";
     return;
   }
   if (!told) {
     pins.innerHTML = `${feedHead(IC.pin, "Pinned projects", "")}<p class="rv-note">Loading the pinned projects</p>`;
-    inbox.innerHTML = `${feedHead(IC.inbox, "Newest in the inbox", "")}<p class="rv-note">Loading the inbox</p>`;
+    issues.innerHTML = `${feedHead(IC.issue, "Latest issues", "")}<p class="rv-note">Loading the issues</p>`;
     return;
   }
   // A pin of a name that is no project, or of one CoDuck cannot read, stands on Projects alone, where it can be
@@ -361,9 +438,28 @@ function drawFeedParts() {
   const tiles = pinned.length ? `<div class="ck-feed-tiles">${pinned.map(tile).join("")}</div>` : '<p class="rv-note" data-cd="empty">No project is pinned. Pin one in Projects or on its page.</p>';
   pins.innerHTML = `${feedHead(IC.pin, "Pinned projects", told.pinsProblem ? "" : pinned.length)}${told.pinsProblem ? `<p class="rv-note ck-bad" data-cd="pins-problem">${esc(told.pinsProblem)}</p>` : tiles}`;
   drawViews(pins);
-  const row = (r) => `<a class="rv-row ck-feed-in" href="${esc(href("issue", r.name))}" data-cd="feed-issue" data-name="${esc(r.name)}"><span class="rv-t" title="${esc(r.title)}">${esc(r.title)}</span><span class="rv-where">${esc(productWords(r.product))}, ${esc(ago(r.created ? r.created.at : null))}</span></a>`;
-  inbox.dataset.n = String(told.inbox);
-  inbox.innerHTML = `${feedHead(IC.inbox, "Newest in the inbox", told.inbox)}${told.newest.length ? told.newest.map(row).join("") : '<p class="rv-note" data-cd="empty">Nothing waits for triage.</p>'}<a class="rv-all ck-feed-more" href="/inbox" data-cd="feed-inbox-all">Open the inbox, ${esc(plural(told.inbox, "issue"))}</a>`;
+  drawIssues(issues);
+}
+
+// Rules 169 to 172: the ten open issues outside the inbox with the newest latest activity, two or more of one first
+// project, or of no project and one product, standing together as the reviews do; the issue the page shows is marked.
+function drawIssues(part) {
+  const shown = here();
+  const row = (r) => {
+    const t = talksTold[r.name];
+    const waiting = t && t.waiting ? `<span class="wait" data-cd="waiting-mark" data-n="${t.waiting}" title="Threads of its comments whose last word is not yours">${IC.comment}<span class="wait-t">${t.waiting} waiting</span></span>` : "";
+    const current = shown && shown.kind === "issue" && shown.name === r.name ? ' aria-current="page"' : "";
+    const stamp = r.activity ? r.activity.at : null;
+    return `<a class="rv-row ck-feed-issue" href="${esc(href("issue", r.name))}" data-cd="feed-issue" data-name="${esc(r.name)}" data-state="${esc(r.state)}"${current}>${waiting}${dot(r.state)}<span class="rv-t" title="${esc(r.title)}">${esc(r.title)}</span><span class="rv-where" title="${esc(r.name)}">${esc(idOf(r.name))}, ${esc(shortAge(stamp))}</span></a>`;
+  };
+  const group = (g) => {
+    const [what, value, heading] = g.project ? ["project", g.project, g.project] : ["product", g.product.name, g.product.title];
+    return `<div class="rv-project" data-cd="feed-issue-group" data-${what}="${esc(value)}"><h3 class="rv-ph">${esc(heading)}</h3>${g.rows.map(row).join("")}</div>`;
+  };
+  const latest = told.latest || [];
+  const body = groupsOf(latest, true).map((g) => (g.rows.length > 1 ? group(g) : row(g.rows[0]))).join("");
+  part.dataset.n = String(told.open);
+  part.innerHTML = `${feedHead(IC.issue, "Latest issues", told.open, "open, not in the inbox")}${body || '<p class="rv-note" data-cd="empty">No open issue outside the inbox.</p>'}<a class="rv-all ck-feed-more" href="/issues" data-cd="feed-issues-all">All issues, ${told.open} open</a>`;
 }
 
 // The reviews of the open feed follow the listing; the keyboard's focus stays on the choice it was on.
@@ -377,6 +473,7 @@ function updateFeed() {
   reviewsShown = html;
   const again = same && part.querySelector(same);
   if (again) again.focus();
+  seekRow();
 }
 
 async function openSettings() {
@@ -384,13 +481,11 @@ async function openSettings() {
   settingsIs = true;
   const btn = bar().querySelector("[data-cd=settings]");
   btn.setAttribute("aria-expanded", "true");
-  const n = told ? told.problems : null;
-  const state = n == null ? "" : n ? `<span class="ck-set-state warn">${n}</span>` : '<span class="ck-set-state ok">none</span>';
   const item = (id, inner, to, more = "") => (to ? `<a class="sw-item ck-set-item" href="${to}" data-cd="settings-item" data-item="${id}"${more} role="menuitem">${inner}</a>` : `<button type="button" class="sw-item ck-set-item" data-cd="settings-item" data-item="${id}"${more} role="menuitem">${inner}</button>`);
   const remoteItem = item("remote", remoteRow(), null, ` data-state="${remoteState() || ""}"`);
   btn.insertAdjacentHTML(
     "afterend",
-    `<div class="menu ck-settings" data-cd="settings-menu" role="menu">${item("products", `<span class="sw-t">${IC.product}Products<span class="ck-set-n" data-cd="products-count"></span></span><span class="sw-m">Look at the products, set them up, and add one</span>`, "/products")}${remoteItem}${item("problems", `<span class="sw-t">${IC.alert}Problems${state}</span><span class="sw-m">What CoDuck could not use as written in the state repository</span>`, "/problems")}${item("keys", `<span class="sw-t">${IC.keyboard}Keyboard shortcuts<kbd class="ck-set-kbd">?</kbd></span><span class="sw-m">The keys of this page, and of the others</span>`)}</div>`,
+    `<div class="menu ck-settings" data-cd="settings-menu" role="menu">${item("products", `<span class="sw-t">${IC.product}Products<span class="ck-set-n" data-cd="products-count"></span></span><span class="sw-m">Look at the products, set them up, and add one</span>`, "/products")}${remoteItem}${item("problems", `<span class="sw-t">${IC.alert}Problems<span data-f="problems-state">${problemsState()}</span></span><span class="sw-m">What CoDuck could not use as written in the state repository</span>`, "/problems")}${item("keys", `<span class="sw-t">${IC.keyboard}Keyboard shortcuts<kbd class="ck-set-kbd">?</kbd></span><span class="sw-m">The keys of this page, and of the others</span>`)}</div>`,
   );
   try {
     const products = await rows("product");
@@ -399,6 +494,12 @@ async function openSettings() {
   } catch {
     // The menu works without the count.
   }
+}
+
+// The count of problems in the settings menu, from the feed; an open menu gets it when the feed answers.
+function problemsState() {
+  const n = told ? told.problems : null;
+  return n == null ? "" : n ? `<span class="ck-set-state warn">${n}</span>` : '<span class="ck-set-state ok">none</span>';
 }
 
 function closeSettings() {
@@ -496,10 +597,11 @@ window.addEventListener("pagehide", () => {
   closeSettings();
 });
 
-// A click outside the open feed or settings, and outside their buttons, closes them.
+// A click outside the open feed or settings, and outside their buttons, closes them; the way back to the feed is
+// one of its buttons.
 document.addEventListener("click", (e) => {
   if (!e.target.closest) return;
-  if (feedIs && !e.target.closest("[data-cd=menu-panel], [data-cd=menu]")) closeFeed();
+  if (feedIs && !e.target.closest("[data-cd=menu-panel], [data-cd=menu], [data-cd=back][data-feed]")) closeFeed();
   if (settingsIs && !e.target.closest("[data-cd=settings-menu], [data-cd=settings]")) closeSettings();
 });
 

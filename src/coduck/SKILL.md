@@ -382,6 +382,25 @@ what they confirmed. Leave resolving to the reviewer unless you are asked (`codu
 THREAD`, and `reopen`). The page's address of a thread is `/issues/NAME/thread/ID`, NAME being the issue's full
 name.
 
+## Looking after a product's issues
+
+When your task is to look after the issues of a product, as its backlog, rather than one issue, `issues wait` is
+too narrow: it waits on one issue. Start the watch instead, as a background command whose lines you are told of:
+
+```sh
+coduck -n NAME watch -p PRODUCT -k issues
+```
+
+It runs until it is stopped and prints one line of JSON for each change of an issue of the product made under
+another name than yours: `event` is `comment`, `reply`, `resolve` or `reopen` for a write in the issue's comments,
+with `thread`, and `file` for a change of its file, its header or its text, with `action`. Each line names the
+issue (`name`), who made the change (`by`), the commit (`commit`) and its time (`at`), and the issue's `state`,
+`product` and `labels`. On a `comment` or a `reply`, read the comments with `coduck -n NAME issues comments -u
+ISSUE` and answer them as above; on a `file` event, read the issue with `coduck issues show ISSUE`. `-l LABEL` and
+`-i PROJECT` narrow it further. When the watch was stopped and you start it again, pass `-s` with the `at` of the
+last line you read, and skip the lines whose `commit` and `name` you have seen: the lines of one commit that
+changed several issues share its `commit`.
+
 ## What you never do
 
 - CoDuck does not merge: merging a branch into its base or another branch is ordinary git work under your own

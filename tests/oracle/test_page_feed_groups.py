@@ -1,6 +1,6 @@
 """Rule 151e: in the feed of the top bar, reviews that belong to no project stand together in a group of their product,
 headed by the product's title, as reviews of one project do in the group of their first project, by the same rule:
-two or more of a section, the group where its first review would stand. The Reviews list itself is unchanged. A
+two or more of a section, the group where its first review would stand. The Reviews list has no groups, rule 181. A
 review put in a project moves from its product's group into the project's, in place. Driven through the data-cd
 hooks."""
 
@@ -64,7 +64,7 @@ def test_the_feed_groups_reviews_without_a_project_by_product(repo, coduck, note
         coduck.ok(worktree, "ready")
         ready[branch] = name
     tab.goto(server.url("/"))
-    rp.expect_shown(rp.section(tab, "open"), [coduck_one, coduck_two, lone, docs_one, docs_two])
+    rp.expect_shown(pf.section(tab, pf.REST), [coduck_one, coduck_two, lone, docs_one, docs_two, *ready.values()])
 
     panel = pf.open_feed(tab)
 
@@ -75,8 +75,7 @@ def test_the_feed_groups_reviews_without_a_project_by_product(repo, coduck, note
     assert by_product.evaluate("(el) => !el.hasAttribute('data-project')")
     expect(feed_section(panel, "open").locator(f'{GROUPS}[data-project="{DOCS}"] {cd("menu-project-heading")}')).to_have_text(DOCS)
     expect(feed_section(panel, "open").locator(cd("menu-count"))).to_have_text("5")
-    expect(rp.section(tab, "open").locator(cd("project-group"))).to_have_count(1)
-    expect(rp.group(tab, "open", DOCS)).to_have_count(1)
+    expect(tab.locator(cd("project-group"))).to_have_count(0)
 
 
 def test_a_review_put_in_a_project_moves_from_its_products_group_in_place(repo, coduck, note, server, isolated, tab):
@@ -84,7 +83,7 @@ def test_a_review_put_in_a_project_moves_from_its_products_group_in_place(repo, 
     first, second, third = (opened(repo, coduck, note, branch) for branch in ("first", "second", "third"))
     docs_one, docs_two = opened(repo, coduck, note, "docs-one", "-i", DOCS), opened(repo, coduck, note, "docs-two", "-i", DOCS)
     tab.goto(server.url("/"))
-    rp.expect_shown(rp.section(tab, "open"), [first, second, third, docs_one, docs_two])
+    rp.expect_shown(pf.section(tab, pf.REST), [first, second, third, docs_one, docs_two])
     panel = pf.open_feed(tab)
     expect_layout(feed_section(panel, "open"), [(f"product {rp.PRODUCT}", [first, second, third]), (DOCS, [docs_one, docs_two])])
     tab.evaluate("() => { window.feedBefore = document.querySelector('[data-cd=menu-panel]'); }")

@@ -1,16 +1,17 @@
 // The pieces that every page of products, projects and issues draws the same way, and the behaviours they share:
 // pills, chips, people, times, ids and names, the question mark help, the head of a thing, side heads, the problem
-// box, the labels editor, an issue row, an empty state, the select of a product; menus, finders and pickers, the
+// box, the labels editor, an issue row and an issue in one line, a star, an empty state, the select of a product;
+// menus, finders and pickers, the
 // state menu, dialogs, the toast, the editors of a title and of a text, keeping the reader's place across a redraw,
 // and the dispatcher of data-do controls. A piece returns HTML; a behaviour draws into #ck-layer.
-// Takes esc, plural, fmtDate, cssEsc, STATE and STATUSES from state.js, CoDuck from core.js, and rows, set, add, remove, change,
-// changes, drawn, readAgain, href, pathOf, idOf, nameFor, above, below and newest from things.js. Offers what its
-// export line names.
+// Takes esc, plural, fmtDate, cssEsc, STATE and STATUSES from state.js, CoDuck from core.js, and rows, set, add,
+// remove, change, changes, drawn, readAgain, href, pathOf, idOf, nameFor, above, below, newest and star from
+// things.js. Offers what its export line names.
 import { CoDuck as R } from "./core.js";
 import { esc, plural, fmtDate, cssEsc, STATE, STATUSES } from "./state.js";
-import { rows, set, add, remove, change, changes, drawn, readAgain, href, pathOf, idOf, nameFor, above, below, newest } from "./things.js";
+import { rows, set, add, remove, change, changes, drawn, readAgain, href, pathOf, idOf, nameFor, above, below, newest, star as starWrite } from "./things.js";
 
-export { commit, MOST, pending, inTurn, wrote, unwritten, failed, failedLine, failedRead, readWorked, edited, problemsMark, look, productField, closesOwn, controlOf, keepFocus, IC, ISSUE_STATES, OPEN_STATES, PROJECT_STATES, MEANS, isOpen, words, matchesWords, ago, time, productWords, nameHint, formError, readFailed, labelsFieldHtml, labelsField, num, nameBox, help, pill, dot, chip, person, issueRow, empty, stub, head, fact, facts, sideHead, problemBox, labelsEditor, renderText, menu, closeMenu, menuOpen, finder, pick, stateMenu, dialog, closeDialog, dialogOpen, toast, editTitle, editText, keepPlace, copy, on, listen, escape };
+export { commit, MOST, pending, inTurn, wrote, unwritten, failed, failedLine, failedRead, readWorked, edited, problemsMark, look, productField, closesOwn, controlOf, keepFocus, IC, ISSUE_STATES, OPEN_STATES, PROJECT_STATES, MEANS, isOpen, words, matchesWords, ago, time, productWords, nameHint, formError, readFailed, labelsFieldHtml, labelsField, num, nameBox, help, pill, dot, chip, person, issueRow, issueLine, star, starClicked, empty, stub, head, fact, facts, sideHead, problemBox, labelsEditor, renderText, menu, closeMenu, menuOpen, finder, pick, stateMenu, dialog, closeDialog, dialogOpen, toast, editTitle, editText, keepPlace, copy, on, listen, escape };
 
 function svg(body, size) {
   const s = size || 14;
@@ -19,6 +20,7 @@ function svg(body, size) {
 const IC = {
   down: svg('<path d="M4 6l4 4 4-4"/>', 12),
   right: svg('<path d="M6 4l4 4-4 4"/>', 12),
+  left: svg('<path d="M10 4L6 8l4 4"/>', 12),
   check: svg('<path d="M3 8.5l3 3 7-7"/>', 13),
   x: svg('<path d="M4 4l8 8M12 4l-8 8"/>', 14),
   plus: svg('<path d="M8 3.5v9M3.5 8h9"/>'),
@@ -47,6 +49,8 @@ const IC = {
   issue: svg('<circle cx="8" cy="8" r="5.75"/><circle cx="8" cy="8" r="1.4" fill="currentColor" stroke="none"/>', 14),
   pin: svg('<path d="M5.5 2.5h5M6.5 2.5v4L4 9.5h8L9.5 6.5v-4M8 9.5v4.5"/>', 13),
   keyboard: svg('<rect x="1.5" y="4" width="13" height="8.5" rx="1.5"/><path d="M4 7h.5M6.75 7h.5M9.5 7h.5M12 7h.01M4.5 10h7"/>', 14),
+  star: svg('<path d="M8 1.9l1.85 3.86 4.2.55-3.07 2.93.77 4.17L8 11.4l-3.75 2.01.77-4.17L1.95 6.31l4.2-.55z"/>', 15),
+  starred: svg('<path d="M8 1.9l1.85 3.86 4.2.55-3.07 2.93.77 4.17L8 11.4l-3.75 2.01.77-4.17L1.95 6.31l4.2-.55z" fill="currentColor"/>', 15),
   cog: svg('<path d="M12.84 6.38L14.55 6.61L14.55 9.39L12.84 9.62L12.56 10.28L13.62 11.65L11.65 13.62L10.28 12.56L9.62 12.84L9.39 14.55L6.61 14.55L6.38 12.84L5.72 12.56L4.35 13.62L2.38 11.65L3.44 10.28L3.16 9.62L1.45 9.39L1.45 6.61L3.16 6.38L3.44 5.72L2.38 4.35L4.35 2.38L5.72 3.44L6.38 3.16L6.61 1.45L9.39 1.45L9.62 3.16L10.28 3.44L11.65 2.38L13.62 4.35L12.56 5.72Z"/><circle cx="8" cy="8" r="2.1"/>', 15),
 };
 
@@ -235,6 +239,37 @@ function issueRow(r, o) {
   return `<div class="${cls}" ${attrs}>${lead}${state}<div class="ck-row-body"><div class="ck-row-top ck-tl">${title}${num(r.name)}</div><div class="ck-row-meta">${meta.join("")}</div></div>${side}</div>`;
 }
 
+// Rule 180: an issue in one line, as Issues lists it: o.lead (its box), its star (o.star), its state with its menu,
+// its title cut to the line, its id, its product, its first project (o.titles names the projects), at most two
+// labels and how many more, the threads that wait on the reviewer (o.waiting), and the age of its latest activity.
+function issueLine(r, o) {
+  const opts = o || {};
+  const to = href("issue", r.name);
+  const titles = opts.titles || new Map();
+  const where = [chip.product(r.product)];
+  const first = (r.projects || [])[0];
+  if (first) where.push(chip.project({ name: first, title: titles.has(first) ? titles.get(first) : first }));
+  if (r.labels.length) where.push(`<span class="ck-labels">${chip.labels(r.labels, { max: 2, offered: opts.offered })}</span>`);
+  if (opts.waiting) where.push(`<span class="ck-mark blocked" data-cd="waiting-mark" data-n="${opts.waiting}" title="Threads of its comments whose last word is not yours">${IC.comment}${plural(opts.waiting, "thread")} waiting</span>`);
+  where.push(problemsMark(r));
+  const stamp = r.activity ? r.activity.at : null;
+  const cls = ["ck-line", isOpen(r.state) ? "" : "closed", opts.cls || ""].filter(Boolean).join(" ");
+  return `<div class="${cls}" data-cd="issue-row" data-name="${esc(r.name)}" data-state="${esc(r.state || "")}" data-keep="issue:${esc(r.name)}" data-href="${esc(to)}"${opts.current ? ' aria-current="true"' : ""}>${opts.lead || ""}${opts.star || ""}${pill.issue(r.state, { menu: r.name })}<a class="ck-line-t" href="${esc(to)}" data-cd="row-title" title="${esc(r.title)}">${esc(r.title)}</a>${num(r.name)}<span class="ck-line-where">${where.join("")}</span><span class="ck-line-when" data-cd="when" title="${stamp ? `Latest activity ${esc(fmtDate(stamp))}` : "No activity recorded"}">${time(stamp)}</span></div>`;
+}
+
+// Rule 186: the reviewer's star on an issue or a review, kind issue or review. o.on says it is set, o.words adds
+// Star or Starred as on a head, and o.problem, the refusal of a pins file CoDuck cannot read, disables it, rule 190.
+function star(kind, name, o) {
+  const opts = o || {};
+  const on = !!opts.on;
+  const title = opts.problem ? opts.problem.message : on ? "Starred: a click takes the star away" : "Star it: it stands under Starred, at the top of its list";
+  return `<button type="button" class="ck-star${on ? " on" : ""}${opts.words ? " worded" : ""}" data-cd="star" data-do="star" data-kind="${esc(kind)}" data-name="${esc(name)}" aria-pressed="${on}"${opts.problem ? " disabled" : ""} title="${esc(title)}">${on ? IC.starred : IC.star}${opts.words ? `<span>${on ? "Starred" : "Star"}</span>` : ""}</button>`;
+}
+
+// The handler of on("star"), which each view that draws a star registers in its mount. A star makes no toast, rule
+// 187; its promise ends once the page shows it, so that a second click meanwhile writes nothing.
+const starClicked = (b, e) => (e.type === "click" ? starWrite(b.dataset.kind, b.dataset.name, b.getAttribute("aria-pressed") !== "true").then(drawn, failed) : undefined);
+
 // The mark of what does not fit in a thing's file, on its row and on its card; none for a file that fits.
 function problemsMark(r) {
   const n = Array.isArray(r.problems) ? r.problems.length : r.problems || 0;
@@ -253,7 +288,7 @@ function stub(root, title, line, params) {
 // The head of a product, a project or an issue, one element that holds both rows: its state before its title and
 // id, then one line of what a reader looks for first, what the page adds, and one muted line of what is rarely
 // needed. r is the thing's view or row; o: state (HTML of a pill), side (HTML at the right of the title), line,
-// more, quiet (lists of pieces, as facts give them, or HTML).
+// more, quiet (lists of pieces, as facts give them, or HTML), star (HTML after the title).
 function head(kind, r, o) {
   const opts = o || {};
   const pen = r.unreadable ? "" : `<button type="button" class="icon-btn" data-do="title-edit" data-cd="title-edit" title="Change the title; the name stays">${IC.pencil}</button>`;
@@ -261,7 +296,7 @@ function head(kind, r, o) {
   const join = (list) => (list || []).filter(Boolean).join('<span class="ck-hsep" aria-hidden="true"></span>');
   const line = join(opts.line);
   const quiet = join(opts.quiet);
-  return `<div class="ck-thing" data-cd="head" data-kind="${esc(kind)}" data-name="${esc(r.name)}" data-path="${esc(r.path || pathOf(kind, r.name))}"><div class="ck-head ck-thead">${opts.state || ""}<h1 class="ck-title"><span class="ck-title-t" data-cd="title">${esc(r.title)}</span> ${num(r.name)}</h1>${pen}${side}</div><div class="ck-facts ck-hmeta">${line ? `<div class="ck-hline">${line}</div>` : ""}${opts.more || ""}${quiet ? `<div class="ck-hquiet">${quiet}</div>` : ""}</div></div>`;
+  return `<div class="ck-thing" data-cd="head" data-kind="${esc(kind)}" data-name="${esc(r.name)}" data-path="${esc(r.path || pathOf(kind, r.name))}"><div class="ck-head ck-thead">${opts.state || ""}<h1 class="ck-title"><span class="ck-title-t" data-cd="title">${esc(r.title)}</span> ${num(r.name)}</h1>${opts.star || ""}${pen}${side}</div><div class="ck-facts ck-hmeta">${line ? `<div class="ck-hline">${line}</div>` : ""}${opts.more || ""}${quiet ? `<div class="ck-hquiet">${quiet}</div>` : ""}</div></div>`;
 }
 const fact = (label, html, title) => `<div class="ck-fact"><span class="ck-fact-k"${title ? ` title="${esc(title)}"` : ""}>${esc(label)}</span><div class="ck-fact-v">${html}</div></div>`;
 const facts = {
@@ -398,9 +433,11 @@ function closesOwn(anchor, id) {
 const layer = () => document.getElementById("ck-layer") || document.body;
 
 // A list to choose from with a field that narrows it by words. o: id, caption, placeholder, items [{value, html,
-// words, checked}], create(q) giving the HTML of a last row that makes something new of what was typed, or null,
-// max, typed (what the field holds when it opens), onPick(value, made), and again: when onPick gives a promise
-// that answers false, as failed does, the finder opens again at its control with the words that were typed.
+// words, checked, part}], create(q) giving the HTML of a last row that makes something new of what was typed, or
+// null, max, typed (what the field holds when it opens), onPick(value, made), and again: when onPick gives a promise
+// that answers false, as failed does, the finder opens again at its control with the words that were typed. An
+// item's part is the words of a line that stands before the first item of that part shown; o.ordered keeps the
+// items in their order while words are typed, where else those whose name the words begin come first.
 function finder(anchor, o) {
   const m = menu(anchor, `${o.caption ? `<div class="tk-cap">${o.caption}</div>` : ""}<input class="tk-find" data-cd="ck-find" placeholder="${esc(o.placeholder || "Filter")}" autocomplete="off" spellcheck="false"><div class="tk-mlist"></div>`, { id: o.id, cls: `wide ck-finder ${o.cls || ""}` });
   const input = m.querySelector("input");
@@ -416,11 +453,12 @@ function finder(anchor, o) {
     const shown = o.items
       .map((it, i) => ({ it, i }))
       .filter((x) => matchesWords(x.it.words || x.it.value, q))
-      .sort((a, b) => (q ? rank(a.it) - rank(b.it) : 0) || a.i - b.i)
+      .sort((a, b) => (q && !o.ordered ? rank(a.it) - rank(b.it) : 0) || a.i - b.i)
       .slice(0, o.max || 60);
     const extra = o.create && q ? o.create(q) : null;
+    const line = (x, k) => (x.it.part && (k === 0 || shown[k - 1].it.part !== x.it.part) ? `<div class="tk-cap grp" data-cd="pick-part" data-part="${esc(x.it.part.toLowerCase())}">${esc(x.it.part)}</div>` : "");
     list.innerHTML =
-      shown.map((x, k) => `<button type="button" class="tk-mi${k === 0 ? " on" : ""}" data-cd="ck-choice" data-value="${esc(x.it.value)}" data-i="${x.i}"${x.it.checked == null ? "" : ` aria-checked="${!!x.it.checked}"`}>${x.it.html}</button>`).join("") +
+      shown.map((x, k) => `${line(x, k)}<button type="button" class="tk-mi${k === 0 ? " on" : ""}" data-cd="ck-choice" data-value="${esc(x.it.value)}" data-i="${x.i}"${x.it.checked == null ? "" : ` aria-checked="${!!x.it.checked}"`}>${x.it.html}</button>`).join("") +
       (extra ? `<button type="button" class="tk-mi${shown.length ? "" : " on"}" data-cd="ck-new">${IC.plus}${extra}</button>` : "") +
       (!shown.length && !extra ? '<div class="tk-cap" data-cd="ck-none">Nothing matches.</div>' : "");
   };
@@ -460,7 +498,8 @@ function finder(anchor, o) {
 // o.open (open ones only) and, so that no pick writes a loop of children, o.parentOf (a parent for that issue: it
 // and what is under it are left out) or o.childOf (a child of that issue: it and what it is under are left out);
 // pick.product o.current; pick.label o.offered, the labels the thing's product offers, which come first, and o.used,
-// false to offer only those and what is typed; pick.review the reviews of the listing, refused ones left out. o.typed
+// false to offer only those and what is typed; pick.review the reviews of the listing, refused ones left out, rule
+// 212: the open ones, then after a line Finished the finished ones, each part the newest latest activity first. o.typed
 // is what the field holds when it opens, and o.again opens the picker again with them when the write fails, as
 // finder says. Each gives the popover, or null when it did not open.
 let picking = null;
@@ -516,9 +555,11 @@ const pick = {
     const skip = new Set(o.exclude || []);
     const found = await rowsFor("review");
     if (!found) return null;
-    const list = found[0].filter((r) => !r.refused && !skip.has(r.name));
-    const items = list.map((r) => ({ value: r.name, words: `${r.name} ${r.title} ${r.branch}`, html: `${pill.review(r.state, r.status)}<span class="t">${esc(r.title)}</span>${num(r.name)}<span class="muted-sm">${esc(productWords(r.product))}</span>` }));
-    return finder(anchor, { id: "review", caption: o.caption, placeholder: o.placeholder || "Find a review", items, typed: o.typed, again: o.again, onPick: o.onPick, cls: "ck-pick-review" });
+    const at = (r) => Date.parse(r.activity || "") || 0;
+    const list = found[0].filter((r) => !r.refused && !skip.has(r.name)).sort((a, b) => at(b) - at(a));
+    const item = (r) => ({ value: r.name, part: r.state === "open" ? null : "Finished", words: `${r.name} ${r.title} ${productWords(r.product)} ${r.branch}`, html: `${pill.review(r.state, r.status)}<span class="t" title="${esc(r.title)}">${esc(r.title)}</span>${num(r.name)}<span class="muted-sm">${esc(productWords(r.product))}</span>` });
+    const items = [...list.filter((r) => r.state === "open"), ...list.filter((r) => r.state !== "open")].map(item);
+    return finder(anchor, { id: "review", caption: o.caption, placeholder: o.placeholder || "Find a review", items, ordered: true, typed: o.typed, again: o.again, onPick: o.onPick, cls: "ck-pick-review" });
   },
 };
 

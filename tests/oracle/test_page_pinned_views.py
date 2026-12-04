@@ -22,7 +22,7 @@ CORE = "Core issues"
 CORE_QUERY = "label=core&sort=created"
 PAUSED = "Paused work"
 PAUSED_QUERY = "q=pause"
-EVERY = [cases.B, cases.A, cases.H]
+EVERY = [cases.H, cases.G, cases.F_, cases.B, cases.A]
 REVIEWS_VIEW = "Page reviews"
 REVIEWS_QUERY = f"product={rp.PRODUCT}&label=page"
 ICON = "(el) => { const icon = el.querySelector('svg'); return icon ? icon.innerHTML : null; }"
@@ -41,6 +41,10 @@ def rows(page):
 
 def bar_menu(page, which: str):
     return pf.bar(page, "issues").locator(cd("bar-menu", menu=which))
+
+
+def label_value(page, label: str):
+    return pf.facet_value(page, "label", label)
 
 
 def pin_dialog(page, name: str, which: str = "issues"):
@@ -108,8 +112,8 @@ def test_a_pinned_view_shows_in_the_feed_and_opens_its_address(server, isolated,
     views = panel.locator(cd("feed-views"))
     expect(views).to_have_attribute("data-n", "1")
     expect(views).to_contain_text("Pinned views")
-    sections = panel.locator(f"{cd('feed-pins')}, {cd('feed-views')}, {cd('feed-reviews')}, {cd('feed-inbox')}")
-    assert sections.evaluate_all("(found) => found.map((el) => el.dataset.cd)") == ["feed-pins", "feed-views", "feed-reviews", "feed-inbox"]
+    sections = panel.locator(f"{cd('feed-pins')}, {cd('feed-views')}, {cd('feed-reviews')}, {cd('feed-issues')}")
+    assert sections.evaluate_all("(found) => found.map((el) => el.dataset.cd)") == ["feed-pins", "feed-views", "feed-reviews", "feed-issues"]
     row = pf.feed_view(panel, CORE)
     link = row.locator(f'a[href="/issues?{CORE_QUERY}"]')
     expect(link).to_contain_text(CORE)
@@ -120,7 +124,7 @@ def test_a_pinned_view_shows_in_the_feed_and_opens_its_address(server, isolated,
 
     tab.wait_for_url(server.url(f"/issues?{CORE_QUERY}"))
     pf.expect_names(rows(tab), [cases.B, cases.A])
-    expect(bar_menu(tab, "labels")).to_have_text("core")
+    expect(label_value(tab, "core")).to_have_attribute("aria-pressed", "true")
     expect(bar_menu(tab, "sort")).to_have_text("Sort: Created")
     expect(pf.view_pin(tab)).to_have_text("Pinned")
 
@@ -171,24 +175,21 @@ def test_the_bar_reads_pinned_at_a_views_address_and_unpins(server, isolated, ta
     cases.seed(isolated)
     pf.pin_view(server, "issues", CORE, CORE_QUERY)
     pin = pf.view_pin(tab)
-    labels = pf.menu(tab, "labels")
     tab.goto(server.url(f"/issues?{CORE_QUERY}"))
     expect(pin).to_have_text("Pinned")
     expect(pin).to_have_attribute("data-name", CORE)
     expect(pin).to_have_attribute("aria-pressed", "true")
 
-    bar_menu(tab, "labels").click()
-    pf.choice(labels, "p1").click()
+    label_value(tab, "p1").click()
 
     pf.expect_names(rows(tab), [cases.B])
     expect(pin).to_have_text("Pin this view")
     expect(pin).to_have_attribute("aria-pressed", "false")
 
-    pf.choice(labels, "p1").click()
+    label_value(tab, "p1").click()
 
     pf.expect_names(rows(tab), [cases.B, cases.A])
     expect(pin).to_have_text("Pinned")
-    tab.keyboard.press("Escape")
 
     pin.click()
 
@@ -205,7 +206,7 @@ def test_a_second_name_is_refused_and_the_name_typed_kept(server, isolated, tab)
     pf.pin_view(server, "issues", CORE, CORE_QUERY)
     pf.pin_view(server, "issues", PAUSED, PAUSED_QUERY)
     tab.goto(server.url("/issues?label=p1"))
-    pf.expect_names(rows(tab), [cases.B, cases.H])
+    pf.expect_names(rows(tab), [cases.H, cases.B])
 
     dialog = pin_dialog(tab, f" {CORE} ")
 
@@ -242,10 +243,12 @@ def test_a_view_whose_product_is_gone_opens_as_its_address_does(server, isolated
         pf.pin_view(server, view["page"], view["name"], view["query"])
     sf.hand_commit(sf.state_path(isolated), {f"products/{cases.P2}.md": None})
 
+    # Rule 184: the odd state and sort of the third view read as the page reads them in an address, open and the
+    # latest activity, which are the filters of /issues.
     for name, address, shown, pin in (
-        ("Server issues", "/issues?state=closed", [cases.C, cases.D], "Pin this view"),
+        ("Server issues", "/issues?state=closed", [cases.D, cases.C], "Pin this view"),
         ("A label nobody holds", "/issues?label=nothing-holds-it", [], "Pinned"),
-        ("An odd state", "/issues", EVERY, "Pin this view"),
+        ("An odd state", "/issues", EVERY, "Pinned"),
     ):
         tab.goto(server.url("/issues"))
         pf.feed_view(pf.open_feed(tab), name).locator("a").click()
@@ -298,7 +301,7 @@ def test_an_unreadable_pins_file_leaves_issues_and_the_feed_drawn(server, isolat
     expect(panel.locator(cd("feed-pins")).locator(cd("pins-problem"))).to_have_text(words)
     expect(panel.locator(cd("pins-problem"))).to_have_count(1)
     expect(panel.locator(cd("feed-views"))).to_have_count(0)
-    expect(panel.locator(cd("feed-inbox")).locator(cd("feed-issue"))).to_have_count(1)
+    expect(panel.locator(cd("feed-issues")).locator(cd("feed-issue"))).to_have_count(len(EVERY))
     assert path.read_text() == BROKEN
 
 
@@ -318,7 +321,7 @@ def test_the_reviews_bar_pins_the_view_as_the_address_holds_it(repo, coduck, not
     pf.pin_view(server, "issues", CORE, CORE_QUERY)
     pin = pf.view_pin(tab, "reviews")
     tab.goto(server.url(f"/?{REVIEWS_QUERY}"))
-    rp.expect_shown(rp.section(tab, "open"), [first])
+    rp.expect_shown(pf.section(tab, pf.REST), [first])
     expect(pin).to_have_text("Pin this view")
     expect(pin).to_have_attribute("aria-pressed", "false")
 
@@ -339,7 +342,7 @@ def test_the_reviews_bar_pins_the_view_as_the_address_holds_it(repo, coduck, not
     assert pf.views_of(server) == views
     assert pf.pins_held(isolated) == {"format": 2, "projects": [], "views": views}
     assert path_and_query(tab.url) == f"/?{REVIEWS_QUERY}"
-    rp.expect_shown(rp.section(tab, "open"), [first])
+    rp.expect_shown(pf.section(tab, pf.REST), [first])
 
 
 def test_the_feed_lists_views_of_both_pages_and_opens_each_on_its_page(repo, coduck, note, server, isolated, tab):
@@ -364,13 +367,13 @@ def test_the_feed_lists_views_of_both_pages_and_opens_each_on_its_page(repo, cod
     pf.feed_view(panel, REVIEWS_VIEW).locator("a").click()
 
     tab.wait_for_url(server.url(f"/?{REVIEWS_QUERY}"))
-    rp.expect_shown(rp.section(tab, "open"), [first])
+    rp.expect_shown(pf.section(tab, pf.REST), [first])
     expect(pf.view_pin(tab, "reviews")).to_have_text("Pinned")
 
     pf.feed_view(pf.open_feed(tab), CORE).locator("a").click()
 
     tab.wait_for_url(server.url(f"/issues?{CORE_QUERY}"))
-    expect(bar_menu(tab, "labels")).to_have_text("core")
+    expect(label_value(tab, "core")).to_have_attribute("aria-pressed", "true")
     expect(pf.view_pin(tab)).to_have_text("Pinned")
 
 
@@ -379,9 +382,8 @@ def test_the_reviews_bar_reads_pinned_at_a_views_address_and_unpins(repo, coduck
     pf.pin_view(server, "reviews", REVIEWS_VIEW, REVIEWS_QUERY)
     pf.pin_view(server, "issues", "Page issues", "label=page")
     pin = pf.view_pin(tab, "reviews")
-    products = pf.menu(tab, "product")
     tab.goto(server.url("/?label=page"))
-    rp.expect_shown(rp.section(tab, "open"), [first, second])
+    rp.expect_shown(pf.section(tab, pf.REST), [first, second])
 
     expect(pin).to_have_text("Pin this view")
 
@@ -390,16 +392,14 @@ def test_the_reviews_bar_reads_pinned_at_a_views_address_and_unpins(repo, coduck
     expect(pin).to_have_text("Pinned")
     expect(pin).to_have_attribute("data-name", REVIEWS_VIEW)
 
-    rp.bar_menu(tab, "product").click()
-    pf.choice(products, rp.SERVER_PRODUCT).click()
+    pf.facet_value(tab, "product", rp.SERVER_PRODUCT).click()
 
-    rp.expect_shown(rp.section(tab, "open"), [second])
+    rp.expect_shown(pf.section(tab, pf.REST), [second])
     expect(pin).to_have_text("Pin this view")
 
-    rp.bar_menu(tab, "product").click()
-    pf.choice(products, rp.PRODUCT).click()
+    pf.facet_value(tab, "product", rp.PRODUCT).click()
 
-    rp.expect_shown(rp.section(tab, "open"), [first])
+    rp.expect_shown(pf.section(tab, pf.REST), [first])
     expect(pin).to_have_text("Pinned")
 
     pin.click()

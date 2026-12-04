@@ -247,6 +247,11 @@ def committer_time(cwd: Path, rev: str) -> int:
     return int(git(cwd, "log", "-1", "--format=%ct", rev).strip())
 
 
+def author_time(cwd: Path, rev: str) -> int:
+    """The author time of rev, in seconds since the epoch."""
+    return int(git(cwd, "log", "-1", "--format=%at", rev).strip())
+
+
 def wait_past(second: int) -> None:
     """Sleeps until the clock is past the second given in seconds since the epoch, so that what git writes next
     carries a later time at git's one second resolution."""

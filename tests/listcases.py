@@ -1,5 +1,6 @@
-"""The table of the list bar on Issues: the issues a to h of two products, and what each address of the Issues page
-shows of them: the counts of its states, its rows by group, and the counts or the words of its Labels menu."""
+"""The table of the list pattern on Issues: the issues a to h of two products, and what each address of the Issues page
+shows of them: the counts of its states, the rows of Everything else in their one order, or the words of an empty
+section, and the counts of its Labels facet."""
 
 from __future__ import annotations
 
@@ -46,36 +47,43 @@ ISSUE_FILES = {
     H: sf.issue(TITLES[H], state="paused", labels=["p1"]),
 }
 
-OPEN_GROUPS = ("in progress", "todo", "paused", "proposed")
-CLOSED_GROUPS = ("complete", "cancelled")
-NO_MATCH = "No issue outside a project matches the filters."
+# The words of an empty section, rule 185.
+NO_MATCH = "No other issue is kept by the filters."
+NO_STAR = "No starred issue is kept by the filters. A star on a row, or s on the row under the cursor, puts it here."
 
 
 @dataclass(frozen=True)
 class Case:
-    """An address of the Issues page and what it shows: the counts of Open and Closed, the rows by group in their
-    order, or the words in place of rows; the counts of the Labels menu's choices; and the words of the Labels
-    button."""
+    """An address of the Issues page and what it shows with no star set: the counts of Open and Closed, the rows of
+    Everything else in their order, latest activity first, or the words in place of rows; the values of the Labels
+    facet with the count of the rows each would keep through every other filter; and how many values are chosen, the
+    number on Filters when the panel is folded."""
 
     query: str
     open: int
     closed: int
-    groups: list[tuple[str, list[str]]] = field(default_factory=list)
+    rows: list[str] = field(default_factory=list)
     empty: str | None = None
     labels: dict[str, int] | None = None
-    labels_button: str = "Labels"
+    chosen: int = 0
 
 
+# Issues lists every readable issue outside the inbox, those of projects too: F_ on the board of P, G through F_, and
+# H, whose parent A stands on no board, in no project. The issues were written an hour apart, so their latest activity
+# is the order of ISSUE_FILES, newest last.
 ISSUES = [
-    Case("", 3, 2, [("in progress", [B]), ("todo", [A]), ("paused", [H])], labels={"core": 2, "p1": 2}),
-    Case("?state=closed", 3, 2, [("complete", [C]), ("cancelled", [D])], labels={"page": 1}),
-    Case("?label=core", 2, 0, [("in progress", [B]), ("todo", [A])], labels_button="core"),
-    Case("?label=core&label=p1", 1, 0, [("in progress", [B])], labels_button="Labels 2"),
-    Case(f"?product={P2}", 0, 2, empty=NO_MATCH),
-    Case("?q=label", 2, 1, [("in progress", [B]), ("paused", [H])]),
-    Case("?q=label+menu", 1, 0, [("in progress", [B])]),
-    Case("?q=8+pause", 1, 0, [("paused", [H])]),
-    Case("?state=closed&q=label", 2, 1, [("cancelled", [D])]),
+    Case("", 5, 2, [H, G, F_, B, A], labels={"core": 2, "p1": 2}),
+    Case("?state=closed", 5, 2, [D, C], labels={"page": 1}),
+    Case("?state=all", 5, 2, [H, G, F_, D, C, B, A], labels={"core": 2, "p1": 2, "page": 1}),
+    Case("?label=core", 2, 0, [B, A], chosen=1),
+    Case("?label=core&label=p1", 1, 0, [B], chosen=2),
+    Case(f"?product={P2}", 0, 2, empty=NO_MATCH, chosen=1),
+    Case(f"?project={PROJECT}", 2, 0, [G, F_], chosen=1),
+    Case("?project=none", 3, 2, [H, B, A], labels={"core": 2, "p1": 2}, chosen=1),
+    Case("?q=label", 2, 1, [H, B]),
+    Case("?q=label+menu", 1, 0, [B]),
+    Case("?q=8+pause", 1, 0, [H]),
+    Case("?state=closed&q=label", 2, 1, [D]),
 ]
 
 

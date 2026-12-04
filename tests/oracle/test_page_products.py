@@ -131,7 +131,7 @@ def test_counts_link_to_narrowed_lists(server, example_state, tab):
 
     expect(stats["inbox"]).to_have_attribute("href", "/inbox?product=1-coduck")
     expect(stats["projects"]).to_have_attribute("href", "/projects?product=1-coduck")
-    expect(stats["issues"]).to_have_attribute("href", "/issues?product=1-coduck")
+    expect(stats["issues"]).to_have_attribute("href", "/issues?product=1-coduck&project=none")
 
     stats["inbox"].click()
 
@@ -141,9 +141,11 @@ def test_counts_link_to_narrowed_lists(server, example_state, tab):
     tab.go_back()
     stats["issues"].click()
 
-    tab.wait_for_url(server.url("/issues?product=1-coduck"))
+    tab.wait_for_url(server.url("/issues?product=1-coduck&project=none"))
     expect(tab.locator(cd("issue-row"))).to_have_count(9)
-    expect(pf.bar(tab, "issues").locator(cd("bar-menu", menu="product"))).to_have_text("CoDuck")
+    expect(pf.facet_value(tab, "product", "1-coduck")).to_have_attribute("aria-pressed", "true")
+    expect(pf.facet_value(tab, "product", "1-coduck")).to_contain_text("CoDuck")
+    expect(pf.facet_value(tab, "project", "none")).to_have_attribute("aria-pressed", "true")
 
     tab.go_back()
     stats["projects"].click()
@@ -156,11 +158,11 @@ def test_counts_link_to_narrowed_lists(server, example_state, tab):
 
     expect(tiles["inbox"]).to_have_attribute("href", "/inbox?product=2-coduck")
     expect(tiles["projects"]).to_have_attribute("href", "/projects?product=2-coduck")
-    expect(tiles["issues"]).to_have_attribute("href", "/issues?product=2-coduck")
+    expect(tiles["issues"]).to_have_attribute("href", "/issues?product=2-coduck&project=none")
 
     tiles["issues"].click()
 
-    tab.wait_for_url(server.url("/issues?product=2-coduck"))
+    tab.wait_for_url(server.url("/issues?product=2-coduck&project=none"))
     pf.expect_names(tab.locator(cd("issue-row")), ["23-the-server-answers-the-feed"])
 
 

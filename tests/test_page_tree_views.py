@@ -90,7 +90,7 @@ def test_the_reviews_bar_follows_a_pin_made_elsewhere_and_a_pins_file_it_cannot_
     first = rp.opened(coduck, repo.worktree, note, g.DESCRIPTION, "-l", "page")
     pin = pf.view_pin(tab, "reviews")
     tab.goto(server.url("/?label=page"))
-    rp.expect_shown(rp.section(tab, "open"), [first])
+    rp.expect_shown(rp.section(tab, "rest"), [first])
     expect(pin).to_have_text("Pin this view")
 
     pf.pin_view(server, "reviews", "Page reviews", "label=page")
@@ -104,7 +104,7 @@ def test_the_reviews_bar_follows_a_pin_made_elsewhere_and_a_pins_file_it_cannot_
     expect(pin).to_be_disabled()
     expect(pin).to_have_text("Pin this view")
     expect(pin).to_have_attribute("title", f"the pins file {path} holds what this version cannot read; move it away")
-    rp.expect_shown(rp.section(tab, "open"), [first])
+    rp.expect_shown(rp.section(tab, "rest"), [first])
 
 
 def test_a_review_whose_product_is_gone_stays_a_row_of_the_feed(repo, coduck, note, server, isolated, tab):
@@ -113,7 +113,7 @@ def test_a_review_whose_product_is_gone_stays_a_row_of_the_feed(repo, coduck, no
     kept = [rp.branch_review(repo, coduck, note, branch, f"Add {branch}", "-p", rp.SERVER_PRODUCT)[0] for branch in ("server-one", "server-two")]
     sf.hand_commit(sf.state_path(isolated), {f"products/{rp.PRODUCT}.md": None})
     tab.goto(server.url("/"))
-    rp.expect_shown(rp.section(tab, "open"), [*gone, *kept])
+    rp.expect_shown(rp.section(tab, "rest"), [*gone, *kept])
 
     panel = pf.open_feed(tab)
 

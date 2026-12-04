@@ -12,6 +12,7 @@ import { route, resolve, nothingHtml } from "./router.js";
 import { mountShell, registerKeys, overPage } from "./shell.js";
 import { listen } from "./ui.js";
 import { watch, href } from "./things.js";
+import { drawWay } from "./way.js";
 import * as Issues from "./issues.js";
 import * as Issue from "./issue.js";
 import * as Inbox from "./inbox.js";
@@ -699,6 +700,7 @@ async function startView(at) {
     params.name = await resolve(at.kind, params.name, root, at.tail);
     if (!params.name) return;
   }
+  if (at.view === "issue") drawWay("issue", params.name);
   registerKeys(at.page, view.keys, view.key);
   view.mount(root, params);
   watch((change) => view.refresh(change));
@@ -718,6 +720,7 @@ async function startReview(at) {
   const name = await resolve("review", at.params.name, app, at.tail);
   if (!name) return;
   S.name = name;
+  drawWay("review", name);
   S.address = at.params.blob ? [at.params.blob, R.decoded(location.hash.slice(1))] : null;
   S.target = at.params.thread ? { name, ...at.params.thread } : null;
   R.showReview({ name });

@@ -41,8 +41,16 @@ def test_page_addresses_serve_the_page(server, example_state):
     assert server.get("/").body == page
 
 
-def test_feed_counts_the_inbox_and_problems_and_holds_the_newest_and_pins(server, isolated, example_state):
+# The states of an open issue outside the inbox, which the feed's latest issues hold, rule 169.
+OUTSIDE = ("proposed", "todo", "in progress", "paused")
+
+
+def test_feed_counts_the_inbox_and_problems_and_holds_the_latest_and_pins(server, isolated, example_state):
     issues = rows(server, "issues")
+    changed_later = [name for name, _, _ in reversed(pf.LATER)]
+    # The example's issues were written an hour apart and three changed later, so their latest activity is that order.
+    by_activity = [*changed_later, *(name for name in reversed(pf.ISSUE_NAMES) if name not in changed_later)]
+    latest = [name for name in by_activity if issues[name]["state"] in OUTSIDE]
 
     before = server.get("/api/feed").expect_ok().json
     server.put("/api/pins/2-pins-on-the-box", {}).expect_ok()
@@ -52,18 +60,31 @@ def test_feed_counts_the_inbox_and_problems_and_holds_the_newest_and_pins(server
     gone = server.get("/api/feed").expect_ok().json["pins"]
     projects = rows(server, "projects")
 
-    assert before == {"version": example_state.version, "inbox": 8, "problems": 4, "newest": [issues[name] for name in pf.INBOX_NEWEST[:5]], "pins": [], "pinsProblem": None}
-    assert [row["name"] for row in before["newest"]] == ["8-names-in-addresses-ignore-case", "7-the-toast-hides-the-undo", "6-an-issue-of-a-product-that-is-gone", "5-duckling-needs-a-readme", "4-the-cog-counts-twice"]
+    assert before == {"version": example_state.version, "inbox": 8, "problems": 4, "open": 21, "latest": [issues[name] for name in latest[:10]], "pins": [], "pinsProblem": None}
+    assert [row["name"] for row in before["latest"]] == [
+        "22-draw-the-board",
+        "17-write-the-readme-of-duckling",
+        "39-links-in-the-text",
+        "28-children-loop-b",
+        "27-children-loop-a",
+        "26-keys-for-the-board",
+        "25-a-dark-theme",
+        "24-show-the-names-of-reviews",
+        "23-the-server-answers-the-feed",
+        "21-loop-b",
+    ]
+    assert [row["projects"] for row in before["latest"][:3]] == [["1-the-feed"], [], []]
     assert pinned["pins"] == [{"name": "2-pins-on-the-box", "project": projects["2-pins-on-the-box"]}, {"name": "1-the-feed", "project": projects["1-the-feed"]}]
     assert gone == [{"name": "77-gone", "project": None}, {"name": "1-the-feed", "project": projects["1-the-feed"]}]
 
 
-def test_the_feed_takes_the_newest_by_name_when_they_were_reported_at_once(server, isolated):
-    sf.seed(isolated, sf.PRODUCTS | {f"issues/{n}-reported-{n}.md": sf.issue(f"Reported {n}") for n in range(1, 8)})
+def test_the_feed_takes_the_latest_by_name_when_they_changed_at_once(server, isolated):
+    written = {f"issues/{n}-planned-{n}.md": sf.issue(f"Planned {n}", state="todo") for n in range(1, 13)}
+    sf.seed(isolated, sf.PRODUCTS | written | {f"issues/{n}-reported-{n}.md": sf.issue(f"Reported {n}") for n in range(13, 16)})
 
     feed = server.get("/api/feed").expect_ok().json
 
-    assert (feed["inbox"], [row["name"] for row in feed["newest"]]) == (7, [f"{n}-reported-{n}" for n in range(1, 6)])
+    assert (feed["inbox"], feed["open"], [row["name"] for row in feed["latest"]]) == (3, 12, [f"{n}-planned-{n}" for n in range(1, 11)])
 
 
 def test_watch_moves_with_main_and_pins(server, isolated, example_state):

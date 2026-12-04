@@ -1,7 +1,9 @@
 """The feed behind the three lines at the left of the app bar: the pinned projects as tiles, then the open and the
-ready reviews as today's menu shows them, then the newest of the inbox, and the count of what is new on its button."""
+ready reviews as today's menu shows them, then the latest issues outside the inbox, and the count of what is new on its
+button."""
 
 import json
+import re
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect
@@ -13,6 +15,9 @@ import statefixtures as sf
 from pagefixtures import cd
 
 PINNED = ["2-pins-on-the-box", "1-the-feed"]
+# The open issues of the example state outside the inbox, in a project or in none.
+OPEN = 21
+OPEN_STATE = re.compile(r"^state: (inbox|proposed|todo|in progress|paused)$", re.MULTILINE)
 
 
 def open_feed(tab, server, address: str = "/issues"):
@@ -24,7 +29,7 @@ def open_feed(tab, server, address: str = "/issues"):
     return panel
 
 
-def test_the_feed_holds_pins_then_open_and_ready_then_the_inbox(repo, coduck, note, server, isolated, example_state, tab):
+def test_the_feed_holds_pins_then_open_and_ready_then_the_latest_issues(repo, coduck, note, server, isolated, example_state, tab):
     unreviewed = rp.opened(coduck, repo.worktree, note)
     ready = g.branch_worktree(repo, "ready", {"ready.txt": "ready\n"}, "Add ready")
     readied = rp.opened(coduck, ready, note, "# Add ready\n")
@@ -36,10 +41,10 @@ def test_the_feed_holds_pins_then_open_and_ready_then_the_inbox(repo, coduck, no
 
     panel = open_feed(tab, server)
 
-    expect(panel.locator(cd("feed-inbox"))).to_have_attribute("data-n", "8")
+    expect(panel.locator(cd("feed-issues"))).to_have_attribute("data-n", str(OPEN))
     expect(panel.locator(cd("menu-group"))).to_have_count(2)
-    sections = panel.locator(f"{cd('feed-pins')}, {cd('feed-reviews')}, {cd('feed-inbox')}")
-    assert sections.evaluate_all("(found) => found.map((el) => el.dataset.cd)") == ["feed-pins", "feed-reviews", "feed-inbox"]
+    sections = panel.locator(f"{cd('feed-pins')}, {cd('feed-reviews')}, {cd('feed-issues')}")
+    assert sections.evaluate_all("(found) => found.map((el) => el.dataset.cd)") == ["feed-pins", "feed-reviews", "feed-issues"]
     pins = panel.locator(cd("feed-pins"))
     expect(pins).to_contain_text("Pinned projects")
     expect(pins).to_have_attribute("data-n", "2")
@@ -54,16 +59,17 @@ def test_the_feed_holds_pins_then_open_and_ready_then_the_inbox(repo, coduck, no
     expect(reviews.locator(cd("menu-group", group="open")).locator(cd("menu-row", review=unreviewed))).to_have_count(1)
     expect(reviews.locator(cd("menu-group", group="ready")).locator(cd("menu-row", review=readied))).to_have_count(1)
     expect(reviews.locator(cd("menu-all"))).to_be_visible()
-    inbox = panel.locator(cd("feed-inbox"))
-    expect(inbox).to_contain_text("Newest in the inbox")
-    expect(inbox).to_have_attribute("data-n", "8")
-    expect(inbox.locator(cd("feed-issue"))).to_have_count(5)
-    expect(inbox.locator(cd("feed-inbox-all"))).to_have_text("Open the inbox, 8 issues")
-    expect(inbox.locator(cd("feed-inbox-all"))).to_have_attribute("href", "/inbox")
+    latest = panel.locator(cd("feed-issues"))
+    expect(latest).to_contain_text("Latest issues")
+    expect(latest).to_have_attribute("data-n", str(OPEN))
+    expect(latest.locator(cd("feed-issue"))).to_have_count(10)
+    expect(latest.locator(cd("feed-issues-all"))).to_have_text(f"All issues, {OPEN} open")
+    expect(latest.locator(cd("feed-issues-all"))).to_have_attribute("href", "/issues")
 
 
-def test_the_feed_says_when_nothing_is_pinned_open_ready_or_in_the_inbox(server, example_state, tab):
-    example_state.commit({f"issues/{issue.name}.md": issue.file.replace("state: inbox\n", "state: todo\n") for issue in pf.ISSUES if issue.name in pf.INBOX})
+def test_the_feed_says_when_nothing_is_pinned_open_ready_or_among_the_latest_issues(server, example_state, tab):
+    issues = {path: text for path, text in sf.files_at(example_state.path).items() if path.startswith("issues/")}
+    example_state.commit({path: OPEN_STATE.sub("state: complete", text) for path, text in issues.items() if OPEN_STATE.search(text)})
     tab.goto(server.url("/projects"))
     expect(pf.app_bar(tab).locator(cd("inbox-count"))).to_have_attribute("data-n", "0")
 
@@ -74,29 +80,10 @@ def test_the_feed_says_when_nothing_is_pinned_open_ready_or_in_the_inbox(server,
     expect(panel.locator(cd("feed-pins"))).to_have_attribute("data-n", "0")
     expect(panel.locator(cd("menu-group", group="open")).locator(cd("menu-empty"))).to_have_text("No review is open.")
     expect(panel.locator(cd("menu-group", group="ready")).locator(cd("menu-empty"))).to_have_text("No review is ready.")
-    expect(panel.locator(cd("feed-inbox")).locator(cd("empty"))).to_have_text("Nothing waits for triage.")
-    expect(panel.locator(cd("feed-inbox-all"))).to_have_text("Open the inbox, 0 issues")
-
-
-def test_the_feed_shows_at_most_five_inbox_issues_newest_first(server, example_state, tab):
-    panel = open_feed(tab, server, "/projects")
-    rows = panel.locator(cd("feed-inbox")).locator(cd("feed-issue"))
-
-    pf.expect_names(rows, pf.INBOX_NEWEST[:5])
-    newest = rows.first
-    expect(newest).to_have_attribute("href", "/issues/8-names-in-addresses-ignore-case")
-    expect(newest).to_contain_text("Names in addresses ignore case")
-    expect(newest).to_contain_text("CoDuck's server")
-    expect(rows.nth(2)).to_contain_text("An issue of a product that is gone")
-    expect(rows.nth(2)).to_contain_text("no product")
-
-    server.put("/api/issues/8-names-in-addresses-ignore-case/state", {"value": "todo"}).expect_ok()
-    tab.reload()
-    expect(pf.app_bar(tab).locator(cd("inbox-count"))).to_have_attribute("data-n", "7")
-    pf.app_bar(tab).locator(cd("menu")).click()
-
-    pf.expect_names(tab.locator(cd("menu-panel")).locator(cd("feed-issue")), pf.INBOX_NEWEST[1:6])
-    expect(tab.locator(cd("feed-inbox-all"))).to_have_text("Open the inbox, 7 issues")
+    expect(panel.locator(cd("feed-issues")).locator(cd("empty"))).to_have_text("No open issue outside the inbox.")
+    expect(panel.locator(cd("feed-issues"))).to_have_attribute("data-n", "0")
+    expect(panel.locator(cd("feed-issues-all"))).to_have_text("All issues, 0 open")
+    expect(panel.locator(cd("feed-issues-all"))).to_have_attribute("href", "/issues")
 
 
 def test_a_pinned_tile_opens_its_project(server, example_state, tab):
@@ -155,8 +142,8 @@ def test_an_unreadable_pins_file_shows_its_refusal_and_leaves_the_counts(server,
 
     expect(pins.locator(cd("pins-problem"))).to_have_text(f"the pins file {path} holds what this version cannot read; move it away")
     expect(pins.locator(cd("feed-pin"))).to_have_count(0)
-    expect(panel.locator(cd("feed-inbox")).locator(cd("feed-issue"))).to_have_count(5)
-    expect(panel.locator(cd("feed-inbox"))).to_have_attribute("data-n", "8")
+    expect(panel.locator(cd("feed-issues")).locator(cd("feed-issue"))).to_have_count(10)
+    expect(panel.locator(cd("feed-issues"))).to_have_attribute("data-n", str(OPEN))
     expect(panel).not_to_contain_text("Loading")
     assert path.read_text() == TYPO
 

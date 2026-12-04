@@ -533,3 +533,88 @@
   width: 26px;
   height: 26px;
 }
+
+/* Rules 192 to 198: the way back, the line between the notices and #app on an issue's and a review's page. It has one
+   height, empty or filled, so that its words arriving after the page drew move nothing on it. */
+.ck-way {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 14px;
+  height: 38px;
+  overflow: hidden;
+  padding: 3px 20px;
+  border-bottom: 1px solid #e6e9ed;
+  background: #f6f8fa;
+  font-size: 13px;
+}
+
+.ck-way-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #0969da;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ck-way-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ck-way-back:hover .ck-way-label {
+  text-decoration: underline;
+}
+
+.ck-walk {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  color: #46525f;
+  white-space: nowrap;
+}
+
+.ck-walk-b {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid #d0d7de;
+  border-radius: 6px;
+  background: #fff;
+  color: #1f2328;
+}
+
+a.ck-walk-b:hover {
+  border-color: #9ec5f5;
+  background: #f1f7ff;
+}
+
+.ck-walk-b.off {
+  border-color: #eef0f3;
+  background: none;
+  color: #c4cad1;
+}
+
+.ck-walk-n {
+  padding: 0 4px;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ck-way-note {
+  overflow: hidden;
+  color: #6a737d;
+  font-size: 12px;
+  font-style: italic;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

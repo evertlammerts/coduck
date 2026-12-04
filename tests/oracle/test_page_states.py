@@ -139,7 +139,9 @@ def test_row_shows_the_state_and_what_is_new(repo, coduck, server, note, page, i
         names[n] = rp.opened(coduck, path, note, f"# Add {path.name}\n")
     server.post_all(names[2], "approve").expect_ok()
     coduck.ok(worktrees[2], "ready")
-    # Open, the latest activity first: review 3 was answered after review 4 was approved, review 1 has only a draft.
+    # Open, the latest activity first: review 3 was answered after review 4 was approved, which was after review 2 was
+    # said ready, and review 1 has only a draft.
+    g.wait_past(g.committer_time(store, g.review_ref(names[2])))
     server.post_all(names[4], "approve").expect_ok()
     g.wait_past(g.committer_time(store, g.review_ref(names[4])))
     server.act_ok(names[3], "direct", "reply", thread="conversation", body="Add a test, please.")
@@ -150,8 +152,7 @@ def test_row_shows_the_state_and_what_is_new(repo, coduck, server, note, page, i
 
     page.goto(server.url("/"))
 
-    expect_rows(section(page, "ready"), [names[2]])
-    expect_rows(section(page, "open"), [names[3], names[4], names[1]])
+    expect_rows(section(page, "rest"), [names[3], names[4], names[2], names[1]])
     for n, status, text in ((1, "needs-input", "Needs input"), (2, "ready", "Ready"), (3, "needs-input", "Needs input"), (4, "approved", "Approved")):
         expect_status(row(page, names[n]).locator("[data-cd=status]"), status, text)
     expect(marks[1]).to_have_attribute("data-reason", "unreviewed")
@@ -172,13 +173,13 @@ def test_row_shows_the_state_and_what_is_new(repo, coduck, server, note, page, i
 
     expect(marks[3]).to_be_hidden()
     expect(badge).to_have_attribute("data-count", "2")
-    expect_rows(section(page, "open"), [names[3], names[4], names[1]])
+    expect_rows(section(page, "rest"), [names[3], names[4], names[2], names[1]])
     page.keyboard.press("j")
     expect(row(page, names[3])).to_have_attribute("aria-current", "true")
 
     coduck.ok(worktrees[4], "reply", "conversation", note("Pushed upstream as owner/demo#7."))
 
-    expect_rows(section(page, "open"), [names[4], names[3], names[1]])
+    expect_rows(section(page, "rest"), [names[4], names[3], names[2], names[1]])
     expect(marks[4]).to_be_visible()
     expect(marks[4]).to_have_attribute("data-reason", "messages")
     expect(row(page, names[4]).locator("[data-cd=status]")).to_have_attribute("data-status", "approved")
@@ -537,10 +538,11 @@ def test_a_plain_message_leaves_a_ready_review_in_ready(repo, coduck, server, no
     server.post_all(name, "approve").expect_ok()
     coduck.ok(repo.worktree, "ready")
     mark = row(page, name).locator("[data-cd=new-mark]")
+    status = row(page, name).locator("[data-cd=status]")
     page.goto(server.url("/"))
 
-    expect_rows(section(page, "ready"), [name])
-    expect_rows(section(page, "open"), [])
+    expect_rows(section(page, "rest"), [name])
+    expect_status(status, "ready", "Ready")
 
     coduck.ok(repo.worktree, "reply", "conversation", note("Pushed upstream as owner/demo#7."))
 
@@ -549,20 +551,19 @@ def test_a_plain_message_leaves_a_ready_review_in_ready(repo, coduck, server, no
     server.act_ok(name, "direct", "reply", thread="conversation", body="I merged it.")
 
     expect(mark).to_be_hidden()
-    expect_rows(section(page, "ready"), [name])
-    expect_rows(section(page, "open"), [])
+    expect_rows(section(page, "rest"), [name])
+    expect_status(status, "ready", "Ready")
 
     page.reload()
 
-    expect_rows(section(page, "ready"), [name])
-    expect_rows(section(page, "open"), [])
-    expect_status(row(page, name).locator("[data-cd=status]"), "ready", "Ready")
+    expect_rows(section(page, "rest"), [name])
+    expect_status(status, "ready", "Ready")
+    expect(section(page, "ready")).to_have_count(0)
 
     coduck.ok(repo.worktree, "reply", "-i", "conversation", note("A check failed upstream: the fix is the next commit."))
 
-    expect_rows(section(page, "open"), [name])
-    expect_rows(section(page, "ready"), [])
-    expect_status(row(page, name).locator("[data-cd=status]"), "needs-input", "Needs input")
+    expect_rows(section(page, "rest"), [name])
+    expect_status(status, "needs-input", "Needs input")
 
 
 def test_post_all_forgets_the_marked_choice_once_the_review_no_longer_offers_it(repo, coduck, server, note, page, isolated):

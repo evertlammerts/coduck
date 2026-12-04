@@ -1,6 +1,6 @@
 """The list pattern, on the Issues page of the table in listcases: the bar's states and their counts through the other
-filters, its menus with their search, their counts and their Clear, the search field, the filters in the address,
-and the keys of a list; through the page's data-cd hooks."""
+filters, the facets with their counts, their find and their clear, the sort menu, the search field, the filters in the
+address, and the keys of a list; through the page's data-cd hooks."""
 
 import time
 from urllib.parse import parse_qs, urlsplit
@@ -12,23 +12,13 @@ import listcases as cases
 import pagefixtures as pf
 from pagefixtures import cd
 
-GROUPS = "(found) => found.map((g) => [g.dataset.group, Array.from(g.querySelectorAll('[data-cd=issue-row]'), (r) => r.dataset.name)])"
 CHOICES = "(found) => found.map((el) => [el.dataset.value, el.dataset.n == null ? null : Number(el.dataset.n)])"
-DEFAULT = [("in progress", [cases.B]), ("todo", [cases.A]), ("paused", [cases.H])]
+DEFAULT = [cases.H, cases.G, cases.F_, cases.B, cases.A]
 
 
-def expect_groups(page, expected: list[tuple[str, list[str]]], timeout: float = 10) -> None:
-    """Waits until the page shows exactly these groups, each with exactly these rows, in their order."""
-    want = [(group, list(names)) for group, names in expected]
-    last: list = []
-    deadline = time.monotonic() + timeout
-    while True:
-        last = [(group, names) for group, names in page.locator(cd("list-group")).evaluate_all(GROUPS)]
-        if last == want:
-            return
-        if time.monotonic() > deadline:
-            raise AssertionError(f"the groups are {last}, not {want}")
-        time.sleep(0.05)
+def expect_rows(page, expected: list[str]) -> None:
+    """Waits until Everything else shows exactly these rows, in their order, and Starred none."""
+    pf.expect_sections(page, [], expected)
 
 
 def expect_choices(menu, expected: list[tuple[str, int | None]], timeout: float = 10) -> None:
@@ -56,70 +46,59 @@ def state_button(page, which: str):
     return pf.bar(page, "issues").locator(cd("bar-state", value=which))
 
 
+def clear(page, facet: str):
+    return pf.facets(page).locator(cd("facet-clear", facet=facet))
+
+
 @pytest.mark.parametrize("case", cases.ISSUES, ids=lambda case: case.query or "default")
 def test_the_bar_counts_through_the_other_filters(case, server, isolated, tab):
     cases.seed(isolated)
-    chosen = "closed" if "state=closed" in case.query else "open"
-    other = "open" if chosen == "closed" else "closed"
+    chosen = "closed" if "state=closed" in case.query else "all" if "state=all" in case.query else "open"
 
     tab.goto(server.url(f"/issues{case.query}"))
 
     expect(state_button(tab, "open")).to_have_attribute("data-n", str(case.open))
     expect(state_button(tab, "closed")).to_have_attribute("data-n", str(case.closed))
+    expect(state_button(tab, "all")).to_have_attribute("data-n", str(case.open + case.closed))
     expect(state_button(tab, "open")).to_contain_text("Open")
     expect(state_button(tab, "closed")).to_contain_text("Closed")
-    expect(state_button(tab, chosen)).to_have_attribute("aria-pressed", "true")
-    expect(state_button(tab, other)).to_have_attribute("aria-pressed", "false")
-    expect_groups(tab, case.groups)
-    for group, names in case.groups:
-        expect(tab.locator(cd("list-group", group=group))).to_have_attribute("data-n", str(len(names)))
+    expect(state_button(tab, "all")).to_contain_text("All")
+    for value in ("open", "closed", "all"):
+        expect(state_button(tab, value)).to_have_attribute("aria-pressed", "true" if value == chosen else "false")
+    expect_rows(tab, case.rows)
+    expect(pf.section(tab, pf.REST)).to_have_attribute("data-n", str(len(case.rows)))
     if case.empty is not None:
-        expect(tab.locator(cd("empty"))).to_have_text(case.empty)
-    expect(menu_button(tab, "labels")).to_have_text(case.labels_button)
+        expect(pf.section(tab, pf.REST)).to_contain_text(case.empty)
+    expect(pf.section(tab, pf.STARRED)).to_contain_text(cases.NO_STAR)
+    expect(pf.facets(tab).locator(cd("facets-fold"))).to_have_attribute("data-n", str(case.chosen))
     if case.labels is not None:
-        menu_button(tab, "labels").click()
-        expect_choices(pf.menu(tab, "labels"), list(case.labels.items()))
+        pf.expect_facet(tab, "label", list(case.labels.items()))
 
 
 def test_a_menu_searches_and_counts_its_choices(server, isolated, tab):
     cases.seed(isolated)
-    labels = pf.menu(tab, "labels")
-    product = pf.menu(tab, "product")
+    find = pf.facets(tab).locator(cd("facet-find"))
     sort = pf.menu(tab, "sort")
     tab.goto(server.url("/issues"))
-    expect_groups(tab, DEFAULT)
+    expect_rows(tab, DEFAULT)
 
-    menu_button(tab, "labels").click()
+    expect(find).to_be_visible()
+    expect(find).to_have_attribute("placeholder", "Find a label")
+    pf.expect_facet(tab, "label", [("core", 2), ("p1", 2)])
 
-    expect(labels).to_be_visible()
-    expect(labels).to_contain_text("Filter by label")
-    expect(labels.locator(cd("ck-find"))).to_be_focused()
-    expect(labels.locator(cd("ck-find"))).to_have_attribute("placeholder", "Filter labels")
-    expect_choices(labels, [("core", 2), ("p1", 2)])
+    find.fill("p")
 
-    labels.locator(cd("ck-find")).fill("p")
+    pf.expect_facet(tab, "label", [("p1", 2)])
 
-    expect_choices(labels, [("p1", 2)])
+    find.fill("zz")
 
-    labels.locator(cd("ck-find")).fill("zz")
+    pf.expect_facet(tab, "label", [])
 
-    expect(labels.locator(cd("ck-choice"))).to_have_count(0)
-    expect(labels.locator(cd("ck-none"))).to_have_text("Nothing matches.")
+    find.fill("")
+    pf.expect_facet(tab, "product", [(cases.P1, 5)])
+    expect(pf.facet_value(tab, "product", cases.P1)).to_contain_text("CoDuck")
+    expect(pf.facets(tab).locator(cd("facet", facet="product"))).to_contain_text("Product")
 
-    tab.keyboard.press("Escape")
-    expect(labels).to_have_count(0)
-    menu_button(tab, "product").click()
-
-    expect(product).to_contain_text("Filter by product")
-    expect_choices(product, [(cases.P1, 3), (cases.P2, 0)])
-    expect(pf.choice(product, cases.P1)).to_contain_text("CoDuck")
-    expect(pf.choice(product, cases.P2)).to_contain_text("CoDuck's server")
-
-    product.locator(cd("ck-find")).fill("server")
-
-    expect_choices(product, [(cases.P2, 0)])
-
-    tab.keyboard.press("Escape")
     menu_button(tab, "sort").click()
 
     expect(sort).to_contain_text("Sort by")
@@ -133,40 +112,29 @@ def test_a_menu_searches_and_counts_its_choices(server, isolated, tab):
 
 def test_a_multi_menu_stays_open_and_its_button_says_the_choice(server, isolated, tab):
     cases.seed(isolated)
-    labels = pf.menu(tab, "labels")
-    button = menu_button(tab, "labels")
+    fold = pf.facets(tab).locator(cd("facets-fold"))
     tab.goto(server.url("/issues"))
-    expect_groups(tab, DEFAULT)
-    expect(button).to_have_text("Labels")
-    expect(button).to_have_attribute("aria-pressed", "false")
+    expect_rows(tab, DEFAULT)
+    expect(fold).to_have_attribute("data-n", "0")
+    assert pf.chosen(tab, "label") == []
 
-    button.click()
-    pf.choice(labels, "core").click()
+    pf.facet_value(tab, "label", "core").click()
 
-    expect(labels).to_be_visible()
-    expect(button).to_have_text("core")
-    expect(button).to_have_attribute("aria-pressed", "true")
-    expect(pf.choice(labels, "core")).to_have_attribute("aria-checked", "true")
-    expect_groups(tab, [("in progress", [cases.B]), ("todo", [cases.A])])
+    expect(pf.facet_value(tab, "label", "core")).to_have_attribute("aria-pressed", "true")
+    expect(fold).to_have_attribute("data-n", "1")
+    expect_rows(tab, [cases.B, cases.A])
 
-    pf.choice(labels, "p1").click()
+    pf.facet_value(tab, "label", "p1").click()
 
-    expect(labels).to_be_visible()
-    expect(button).to_have_text("Labels 2")
-    expect(pf.choice(labels, "p1")).to_have_attribute("aria-checked", "true")
-    expect_groups(tab, [("in progress", [cases.B])])
+    expect(pf.facet_value(tab, "label", "p1")).to_have_attribute("aria-pressed", "true")
+    expect(fold).to_have_attribute("data-n", "2")
+    expect_rows(tab, [cases.B])
+    assert pf.chosen(tab, "label") == ["core", "p1"]
 
-    tab.keyboard.press("Escape")
+    pf.facet_value(tab, "product", cases.P1).click()
 
-    expect(labels).to_have_count(0)
-    expect(button).to_have_text("Labels 2")
-
-    menu_button(tab, "product").click()
-    pf.choice(pf.menu(tab, "product"), cases.P1).click()
-
-    expect(pf.menu(tab, "product")).to_have_count(0)
-    expect(menu_button(tab, "product")).to_have_text("CoDuck")
-    expect(menu_button(tab, "product")).to_have_attribute("aria-pressed", "true")
+    expect(pf.facet_value(tab, "product", cases.P1)).to_have_attribute("aria-pressed", "true")
+    expect(fold).to_have_attribute("data-n", "3")
     expect(menu_button(tab, "sort")).to_have_text("Sort: Latest activity")
     expect(menu_button(tab, "sort")).to_have_attribute("aria-pressed", "false")
 
@@ -181,35 +149,23 @@ def test_a_multi_menu_stays_open_and_its_button_says_the_choice(server, isolated
 
 def test_clear_goes_back_to_the_default(server, isolated, tab):
     cases.seed(isolated)
-    labels = pf.menu(tab, "labels")
-    product = pf.menu(tab, "product")
     tab.goto(server.url(f"/issues?label=core&product={cases.P1}&sort=created"))
-    expect_groups(tab, [("in progress", [cases.B]), ("todo", [cases.A])])
+    expect_rows(tab, [cases.B, cases.A])
 
-    menu_button(tab, "labels").click()
+    expect(clear(tab, "label")).to_have_text("clear")
 
-    expect(labels.locator(cd("ck-clear"))).to_have_text("Clear")
+    clear(tab, "label").click()
 
-    labels.locator(cd("ck-clear")).click()
+    assert pf.chosen(tab, "label") == []
+    expect(clear(tab, "label")).to_have_count(0)
+    expect_rows(tab, DEFAULT)
 
-    expect(labels).to_have_count(0)
-    expect(menu_button(tab, "labels")).to_have_text("Labels")
-    expect(menu_button(tab, "labels")).to_have_attribute("aria-pressed", "false")
-    expect_groups(tab, DEFAULT)
+    clear(tab, "product").click()
 
-    menu_button(tab, "product").click()
-    product.locator(cd("ck-clear")).click()
+    expect(clear(tab, "product")).to_have_count(0)
+    assert pf.chosen(tab, "product") == []
+    expect(pf.facets(tab).locator(cd("facet-clear"))).to_have_count(0)
 
-    expect(product).to_have_count(0)
-    expect(menu_button(tab, "product")).to_have_text("Product")
-    expect(menu_button(tab, "product")).to_have_attribute("aria-pressed", "false")
-
-    menu_button(tab, "labels").click()
-
-    expect(labels).to_be_visible()
-    expect(labels.locator(cd("ck-clear"))).to_be_hidden()
-
-    tab.keyboard.press("Escape")
     menu_button(tab, "sort").click()
 
     expect(pf.menu(tab, "sort")).to_be_visible()
@@ -221,91 +177,84 @@ def test_the_search_field_matches_words(server, isolated, tab):
     cases.seed(isolated)
     search = tab.locator(cd("list-search"))
     tab.goto(server.url("/issues"))
-    expect_groups(tab, DEFAULT)
-    expect(search).to_have_attribute("placeholder", "Search the issues in no project by title or name")
+    expect_rows(tab, DEFAULT)
+    expect(search).to_have_attribute("placeholder", "Search the issues by title or name")
 
     search.fill("label")
 
-    expect_groups(tab, [("in progress", [cases.B]), ("paused", [cases.H])])
+    expect_rows(tab, [cases.H, cases.B])
     expect(state_button(tab, "open")).to_have_attribute("data-n", "2")
     expect(state_button(tab, "closed")).to_have_attribute("data-n", "1")
     pf.until(lambda: query(tab) == {"q": ["label"]}, what="the address holding the words")
 
     search.fill("LABEL menu")
 
-    expect_groups(tab, [("in progress", [cases.B])])
+    expect_rows(tab, [cases.B])
 
     search.fill("8 pause")
 
-    expect_groups(tab, [("paused", [cases.H])])
+    expect_rows(tab, [cases.H])
 
     search.fill("")
 
-    expect_groups(tab, DEFAULT)
+    expect_rows(tab, DEFAULT)
     pf.until(lambda: query(tab) == {}, what="the address without words")
 
 
 def test_filters_live_in_the_address_across_a_reload(server, isolated, tab):
     cases.seed(isolated)
-    labels = pf.menu(tab, "labels")
     search = tab.locator(cd("list-search"))
     tab.goto(server.url("/issues"))
-    expect_groups(tab, DEFAULT)
+    expect_rows(tab, DEFAULT)
 
     state_button(tab, "closed").click()
 
-    expect_groups(tab, [("complete", [cases.C]), ("cancelled", [cases.D])])
+    expect_rows(tab, [cases.D, cases.C])
     pf.until(lambda: query(tab) == {"state": ["closed"]}, what="the address holding the state")
 
-    menu_button(tab, "labels").click()
-    pf.choice(labels, "page").click()
-    tab.keyboard.press("Escape")
+    pf.facet_value(tab, "label", "page").click()
     search.fill("draw")
 
-    expect_groups(tab, [("complete", [cases.C])])
+    expect_rows(tab, [cases.C])
     pf.until(lambda: query(tab) == {"state": ["closed"], "label": ["page"], "q": ["draw"]}, what="the address holding every filter")
 
     tab.reload()
 
     expect(state_button(tab, "closed")).to_have_attribute("aria-pressed", "true")
-    expect(menu_button(tab, "labels")).to_have_text("page")
+    expect(pf.facet_value(tab, "label", "page")).to_have_attribute("aria-pressed", "true")
     expect(search).to_have_value("draw")
-    expect_groups(tab, [("complete", [cases.C])])
+    expect_rows(tab, [cases.C])
 
     tab.goto(server.url("/issues?sort=created"))
 
     expect(menu_button(tab, "sort")).to_have_text("Sort: Created")
-    expect_groups(tab, DEFAULT)
+    expect_rows(tab, DEFAULT)
 
 
 def test_a_label_menu_keeps_what_carries_every_label(server, isolated, tab):
     cases.seed(isolated)
-    labels = pf.menu(tab, "labels")
     tab.goto(server.url("/issues?label=core&label=p1"))
 
-    expect_groups(tab, [("in progress", [cases.B])])
+    expect_rows(tab, [cases.B])
     expect(tab.locator(cd("issue-row", name=cases.A))).to_have_count(0)
     expect(tab.locator(cd("issue-row", name=cases.H))).to_have_count(0)
+    expect(pf.facet_value(tab, "label", "core")).to_have_attribute("aria-pressed", "true")
+    expect(pf.facet_value(tab, "label", "p1")).to_have_attribute("aria-pressed", "true")
+    pf.expect_facet(tab, "label", [("core", 2), ("p1", 2)])
 
-    menu_button(tab, "labels").click()
+    pf.facet_value(tab, "label", "core").click()
 
-    expect(pf.choice(labels, "core")).to_have_attribute("aria-checked", "true")
-    expect(pf.choice(labels, "p1")).to_have_attribute("aria-checked", "true")
-    expect_choices(labels, [("core", 2), ("p1", 2)])
-
-    pf.choice(labels, "core").click()
-
-    expect_groups(tab, [("in progress", [cases.B]), ("paused", [cases.H])])
-    expect(menu_button(tab, "labels")).to_have_text("p1")
+    expect_rows(tab, [cases.H, cases.B])
+    assert pf.chosen(tab, "label") == ["p1"]
 
 
 def test_j_k_enter_slash_and_n(server, isolated, tab):
     cases.seed(isolated)
     search = tab.locator(cd("list-search"))
-    first = tab.locator(cd("issue-row", name=cases.B))
-    second = tab.locator(cd("issue-row", name=cases.A))
+    first = tab.locator(cd("issue-row", name=cases.H))
+    second = tab.locator(cd("issue-row", name=cases.G))
     tab.goto(server.url("/issues"))
-    expect_groups(tab, DEFAULT)
+    expect_rows(tab, DEFAULT)
 
     tab.keyboard.press("j")
 
@@ -322,10 +271,10 @@ def test_j_k_enter_slash_and_n(server, isolated, tab):
 
     tab.keyboard.press("Enter")
 
-    tab.wait_for_url(server.url(f"/issues/{cases.B}"))
+    tab.wait_for_url(server.url(f"/issues/{cases.H}"))
 
     tab.go_back()
-    expect_groups(tab, DEFAULT)
+    expect_rows(tab, DEFAULT)
     tab.keyboard.press("/")
 
     expect(search).to_be_focused()

@@ -323,8 +323,10 @@ def test_the_views_of_an_issue_a_project_and_a_product(isolated):
             "childCount": 2,
             "openChildren": 0,
             "partOf": {"projects": [{"name": "1-p", "title": "P", "state": "open"}], "issues": [{"name": "2-b", "title": "B", "state": "complete"}]},
+            "projects": ["1-p"],
             "created": sf.stamp(sf.T0),
             "changed": sf.stamp(sf.T0),
+            "activity": sf.stamp(sf.T0),
             "unreadable": False,
             "problems": [{"path": "issues/1-a.md", "line": 9, "words": "children names 9-gone, which is no issue", "group": "reference", "kind": "issue", "name": "1-a", "field": "children", "ref": "9-gone"}],
             "fields": [
@@ -350,9 +352,10 @@ def test_the_views_of_an_issue_a_project_and_a_product(isolated):
             "offered": ["defect", "feature"],
         },
     }
-    assert (project["counts"], project["issueCount"], project["active"], project["changed"]) == (
+    assert (project["counts"], project["issueCount"], project["active"], project["activity"], project["changed"]) == (
         dict.fromkeys([*issues.ISSUE_STATES, "unreadable", "missing"], 0) | {"todo": 1, "complete": 1, "inbox": 1, "missing": 1},
         2,
+        sf.stamp(sf.T1, "Other Hand"),
         sf.stamp(sf.T1, "Other Hand"),
         sf.stamp(sf.T0),
     )

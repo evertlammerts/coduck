@@ -453,12 +453,15 @@ def pins_file(isolated: Isolated) -> Path:
     return isolated.state / "coduck" / "pins.json"
 
 
-def pins_of(projects: Sequence[str], views: Sequence[tuple[str, str, str]] | None = None) -> dict:
-    """A pins file as it reads: format 1 with the projects alone, or format 2 with the views, each (name, page,
-    query)."""
-    if views is None:
+def pins_of(projects: Sequence[str], views: Sequence[tuple[str, str, str]] | None = None, stars: tuple[Sequence[str], Sequence[str]] | None = None) -> dict:
+    """A pins file as it reads: format 1 with the projects alone, format 2 with the views, each (name, page, query),
+    or format 3 with the stars too, the issues starred and the reviews starred, and the views, maybe none."""
+    if views is None and stars is None:
         return {"format": 1, "projects": list(projects)}
-    return {"format": 2, "projects": list(projects), "views": [{"name": name, "page": page, "query": query} for name, page, query in views]}
+    listed = [{"name": name, "page": page, "query": query} for name, page, query in views or ()]
+    if stars is None:
+        return {"format": 2, "projects": list(projects), "views": listed}
+    return {"format": 3, "projects": list(projects), "views": listed, "stars": {"issues": list(stars[0]), "reviews": list(stars[1])}}
 
 
 def broken_views(*views: object, projects: Sequence[str] = ()) -> str:
@@ -495,6 +498,30 @@ BROKEN_PINS = [
     ("two views of one name on two pages", broken_views(view(query="label=page"), view(query="label=page", page="reviews")), False),
     ("two views of one page and one query", broken_views(view(name="A", query="label=page"), view(name="B", query="label=page")), False),
     ("no JSON", '{"format": 2, "projects": [], "views": [', None),
+]
+
+def broken_stars(stars: object, **fields: object) -> str:
+    return json.dumps({"format": 3, "projects": [], "views": [], "stars": stars} | fields)
+
+
+# name, the text of a pins file of format 3 this version cannot read, whether the schema of format 3 refuses it too,
+# None for a text that is no JSON.
+BROKEN_STARS = [
+    ("format 3 without stars", json.dumps({"format": 3, "projects": [], "views": []}), True),
+    ("format 3 without views", json.dumps({"format": 3, "projects": [], "stars": {"issues": [], "reviews": []}}), True),
+    ("format 3 without projects", json.dumps({"format": 3, "views": [], "stars": {"issues": [], "reviews": []}}), True),
+    ("stars in format 2", json.dumps({"format": 2, "projects": [], "views": [], "stars": {"issues": [], "reviews": []}}), True),
+    ("format 4", json.dumps({"format": 4, "projects": [], "views": [], "stars": {"issues": [], "reviews": []}}), True),
+    ("stars that are no object", broken_stars([]), True),
+    ("stars without reviews", broken_stars({"issues": []}), True),
+    ("stars of a kind more", broken_stars({"issues": [], "reviews": [], "projects": []}), True),
+    ("starred issues that are no list", broken_stars({"issues": "1-a", "reviews": []}), True),
+    ("a starred name that is no text", broken_stars({"issues": [7], "reviews": []}), True),
+    ("an empty starred name", broken_stars({"issues": [], "reviews": [""]}), True),
+    ("an issue starred twice", broken_stars({"issues": ["1-a", "1-a"], "reviews": []}), True),
+    ("a review starred twice", broken_stars({"issues": [], "reviews": ["1-x", "1-x"]}), True),
+    ("a view that format 2 refuses", broken_stars({"issues": [], "reviews": []}, views=[view(page="inbox")]), True),
+    ("no JSON", '{"format": 3, "projects": [], "views": [], "stars": {', None),
 ]
 
 COMMENTS = "refs/coduck/comments/"

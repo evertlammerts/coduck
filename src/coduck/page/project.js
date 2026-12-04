@@ -2,14 +2,15 @@
 // and the bar of its issues by state; then the tabs Board, Brief and Reviews. A project CoDuck cannot read shows
 // what is wrong with its file and no board.
 // Takes esc and plural from state.js, the requests from things.js, the pieces from ui.js, the bar, the blocked
-// count, the pin and the pins from projects.js, the board from board.js and the comments on the brief from
-// comments.js. Offers mount, refresh, keys, key.
+// count, the pin and the pins from projects.js, the board from board.js, the comments on the brief from comments.js
+// and the way back from way.js. Offers mount, refresh, keys, key.
 import { esc, plural } from "./state.js";
 import { viewAt, rows, set, text, add, remove, href, idOf, newest } from "./things.js";
 import { wrote, failed, IC, ISSUE_STATES, OPEN_STATES, pill, chip, num, head, facts, help, empty, problemBox, renderText, editText, keepPlace, readFailed, failedRead, readWorked, on, pick, closesOwn } from "./ui.js";
 import { progressHtml, blockedHtml, pinButton, wirePins, pinsTold } from "./projects.js";
-import { readBoard, boardQuery, setBoard, wireBoard, boardHtml, boardKey, onlyBlocked } from "./board.js";
+import { readBoard, boardQuery, setBoard, wireBoard, boardHtml, boardKey, onlyBlocked, boardOrigin, landBoard } from "./board.js";
 import { commentsFor, wireComments, readMarks } from "./comments.js";
+import { opens, taken } from "./way.js";
 
 export { mount, refresh, keys, key };
 
@@ -35,6 +36,9 @@ let reopening = false;
 let fetchAll = null;
 let talk = null;
 let counts = {};
+// Rule 197: the row the way back left, brought into sight on the first draw; the review it left stays marked.
+let landing = null;
+let marked = null;
 
 const said = (what) => wrote("project", name, what);
 
@@ -68,6 +72,13 @@ async function mount(el, params) {
   // The address of a thread opens the brief, where the comments are.
   if (params.thread) tab = "brief";
   readBoard(p);
+  const back = taken();
+  if (back && back.kind === "issue" && tab === "board") {
+    landBoard(back.name);
+    landing = back.name;
+  }
+  if (back && back.kind === "review" && tab === "reviews") marked = landing = back.name;
+  opens(root, origin);
   wirePins();
   wireBoard(root, redraw);
   wireComments(redraw);
@@ -148,6 +159,27 @@ async function reload(again) {
   else readWorked();
   if (again) redraw();
   else draw();
+  land();
+}
+
+// The first draw may be the watch's, whose read overtook the one of mount.
+function land() {
+  if (!landing || !v || v.unreadable) return;
+  const hooks = tab === "board" ? "[data-cd=board-row], [data-cd=board-card]" : "[data-cd=review-row]";
+  const at = [...root.querySelectorAll(hooks)].find((x) => x.dataset.name === landing);
+  landing = null;
+  if (at) at.scrollIntoView({ block: "center" });
+  else if (tab === "board") landBoard(null);
+  else marked = null;
+}
+
+// Rule 193: a row of the board or of the tab Reviews that opens its own thing records the tab's rows.
+function origin(el, thing) {
+  const row = el.closest("[data-cd=board-row], [data-cd=board-card], [data-cd=review-row]");
+  if (!v || !row || row.dataset.name !== thing.name) return null;
+  if (tab === "board" && thing.kind === "issue") return boardOrigin();
+  if (tab === "reviews" && thing.kind === "review") return { label: `${v.title}: reviews`, kind: "review", rows: tabReviews().filter((r) => r.here).map((r) => r.name) };
+  return null;
 }
 
 function gone(err) {
@@ -268,11 +300,15 @@ function reviewRow(r, by, tools) {
   if (!r.here) return `<div class="ck-row project-rrow bad" data-cd="review-row" data-name="${esc(r.name)}" data-keep="review:${esc(r.name)}"><div class="ck-row-body"><div class="ck-row-meta">${chip.review(r.name)}<span>${NOT_HERE}</span>${by}</div></div>${right}</div>`;
   const state = pill.review(r.state, listed.has(r.name) ? listed.get(r.name).status : null);
   const title = `<a class="ck-row-t" href="${esc(href("review", r.name))}" title="${esc(r.title)}">${esc(r.title)}</a>${num(r.name)}`;
-  return `<div class="ck-row project-rrow${r.state === "open" ? "" : " closed"}" data-cd="review-row" data-name="${esc(r.name)}" data-keep="review:${esc(r.name)}"><div class="ck-row-state">${state}</div><div class="ck-row-body"><div class="ck-row-top ck-tl">${title}</div><div class="ck-row-meta">${chip.product(r.product)}${by}</div></div>${right}</div>`;
+  return `<div class="ck-row project-rrow${r.state === "open" ? "" : " closed"}" data-cd="review-row" data-name="${esc(r.name)}" data-keep="review:${esc(r.name)}"${r.name === marked ? ' aria-current="true"' : ""}><div class="ck-row-state">${state}</div><div class="ck-row-body"><div class="ck-row-top ck-tl">${title}</div><div class="ck-row-meta">${chip.product(r.product)}${by}</div></div>${right}</div>`;
 }
 
+// The reviews of the tab Reviews in the order they stand: those the project names, then those its issues name.
+const ownReviews = () => [...new Map(v.reviews.map((r) => [r.name, r])).values()];
+const tabReviews = () => [...ownReviews(), ...[...through.values()].map((x) => x.review)];
+
 function reviewsHtml() {
-  const own = [...new Map(v.reviews.map((r) => [r.name, r])).values()];
+  const own = ownReviews();
   const cross = (n) => `<button type="button" class="icon-btn project-rm" data-do="review-remove" data-cd="review-remove" data-name="${esc(n)}" title="Take it out of the reviews of ${esc(v.path)}; the review itself does not change">${IC.x}</button>`;
   const ownRows = own.map((r) => reviewRow(r, "", cross(r.name))).join("");
   const byRows = [...through].map(([, x]) => reviewRow(x.review, `<span class="project-by">named by</span>${x.issues.map((i) => chip.issue(i, { max: 44 })).join("")}`, "")).join("");

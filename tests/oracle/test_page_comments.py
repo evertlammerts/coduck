@@ -7,6 +7,7 @@ command and keeping what is being written; and what a refusal keeps; through the
 import json
 import re
 import time
+from datetime import datetime
 from urllib.parse import urlsplit
 
 import pytest
@@ -584,24 +585,28 @@ def test_rows_and_board_show_open_and_waiting(coduck, server, state, tab, note, 
         QUIET: {"open": 0, "resolved": 1, "waiting": 0},
     }
     row = tab.locator(cd("issue-row", name=ISSUE))
+    shown = row.locator(cd("when")).locator(cd("time"))
     tab.goto(server.url("/issues"))
 
-    expect(row.locator(cd("threads-mark"))).to_have_attribute("data-n", "2")
-    expect(row.locator(cd("threads-mark"))).to_have_text("2 open threads")
     expect(row.locator(cd("waiting-mark"))).to_have_attribute("data-n", "1")
-    expect(row.locator(cd("waiting-mark"))).to_have_text("1 waiting for you")
+    expect(row.locator(cd("waiting-mark"))).to_have_text("1 thread waiting")
+    expect(row.locator(cd("threads-mark"))).to_have_count(0)
     for name in (QUIET, LONG):
         expect(tab.locator(cd("issue-row", name=name))).to_be_visible()
         expect(tab.locator(cd("issue-row", name=name)).locator(cd("threads-mark"))).to_have_count(0)
         expect(tab.locator(cd("issue-row", name=name)).locator(cd("waiting-mark"))).to_have_count(0)
-    updated = row.locator(cd("when")).locator(cd("time")).get_attribute("datetime")
+    updated = shown.get_attribute("datetime")
+    assert updated is not None
+    # A time is shown to the second, so the reply comes a second after the last comment to move it.
+    g.wait_past(int(datetime.fromisoformat(updated).timestamp()))
 
     coduck.ok(tmp_path, "issues", "reply", ISSUE, asked, note("It does not yet."))
 
     expect(row.locator(cd("waiting-mark"))).to_have_attribute("data-n", "2")
-    expect(row.locator(cd("waiting-mark"))).to_have_text("2 waiting for you")
-    expect(row.locator(cd("threads-mark"))).to_have_attribute("data-n", "2")
-    assert row.locator(cd("when")).locator(cd("time")).get_attribute("datetime") == updated
+    expect(row.locator(cd("waiting-mark"))).to_have_text("2 threads waiting")
+    expect(row.locator(cd("threads-mark"))).to_have_count(0)
+    expect(shown).not_to_have_attribute("datetime", updated)
+    assert (shown.get_attribute("datetime") or "") > updated
 
     tab.goto(server.url("/inbox?group=off"))
 
@@ -1476,20 +1481,21 @@ def test_a_view_of_the_comments_older_than_the_watch_is_read_again(server, state
     expect(comments(tab).locator(cd("thread"), has_text="Posted after the page read the comments.")).to_have_count(1)
 
 
-def test_a_summary_older_than_the_watch_is_read_again(server, state, tab):
+def test_a_summary_older_than_the_watch_is_read_again(coduck, server, state, tab, note, tmp_path):
     polls = blind(tab)
     late = pf.late(tab, reads_of("/api/comments"), count=1)
     row = tab.locator(cd("issue-row", name=ISSUE))
     tab.goto(server.url("/issues"))
     pumped(tab, lambda: len(late.held) == 1, "the first read of the summary answered by the server")
-    server.new_comment("issues", ISSUE, "Posted after the page read the summary.")
+    # By an agent, since a line of Issues marks only the threads that wait on the reviewer, rule 180.
+    coduck.ok(tmp_path, "issues", "comment", ISSUE, note("Posted after the page read the summary."))
     answers = watch_answers(tab)
     polls.release()
     pumped(tab, lambda: len(answers) >= 1, "the first answer of the watch")
 
     late.deliver()
 
-    expect(row.locator(cd("threads-mark"))).to_have_attribute("data-n", "1")
+    expect(row.locator(cd("waiting-mark"))).to_have_attribute("data-n", "1")
 
 
 def test_a_refresh_of_the_comments_that_fails_keeps_the_threads_and_says_so_once(coduck, server, state, tab, note, tmp_path):
@@ -1531,25 +1537,34 @@ def test_a_first_read_of_the_comments_that_fails_says_so_in_the_shared_line(serv
     expect(comments(tab).locator(cd("read-failed"))).to_have_count(0)
 
 
+# Each page with its row of the issue and the mark that counts its threads: a line of Issues marks only the threads that
+# wait on the reviewer, rule 180, so an agent writes the comments there.
 MARKED = {
-    "/issues": (cd("issue-row", name=ISSUE), ISSUE),
-    "/inbox?group=off": (cd("inbox-row", name=INBOXED), INBOXED),
-    f"/projects/{PROJECT}?layout=state": (cd("board-card", name=BOARDED), BOARDED),
+    "/issues": (cd("issue-row", name=ISSUE), ISSUE, "waiting-mark"),
+    "/inbox?group=off": (cd("inbox-row", name=INBOXED), INBOXED, "threads-mark"),
+    f"/projects/{PROJECT}?layout=state": (cd("board-card", name=BOARDED), BOARDED, "threads-mark"),
 }
 
 
 @pytest.mark.parametrize("address", MARKED)
-def test_a_refresh_of_the_summary_that_fails_keeps_the_marks_and_says_so_once(address, server, state, tab):
-    holder, name = MARKED[address]
-    server.new_comment("issues", name, "The first open thread.")
-    mark = tab.locator(holder).locator(cd("threads-mark"))
+def test_a_refresh_of_the_summary_that_fails_keeps_the_marks_and_says_so_once(address, coduck, server, state, tab, note, tmp_path):
+    holder, name, hook = MARKED[address]
+
+    def comment(words: str) -> None:
+        if hook == "waiting-mark":
+            coduck.ok(tmp_path, "issues", "comment", name, note(words))
+        else:
+            server.new_comment("issues", name, words)
+
+    comment("The first open thread.")
+    mark = tab.locator(holder).locator(cd(hook))
     tab.goto(server.url(address))
     expect(mark).to_have_attribute("data-n", "1")
     tab.evaluate(TOASTS)
     answers = watch_answers(tab)
     reads = pf.failing(tab, reads_of("/api/comments"), error=FAILED)
 
-    server.new_comment("issues", name, "The second open thread.")
+    comment("The second open thread.")
     pumped(tab, lambda: len(reads.failed) > 0, "the refresh after the comment")
     seen = len(answers)
     pumped(tab, lambda: len(answers) >= seen + 3, "three more polls")

@@ -300,6 +300,15 @@ class Handler(BaseHTTPRequestHandler):
                 return reply({"views": pins.rename_view(name, fields["name"])})
             case "DELETE", ["api", "pins", "views", name]:
                 return reply({"views": pins.unpin_view(name)})
+            case "GET", ["api", "pins", "stars"]:
+                return reply({"stars": pins.stars()})
+            case "PUT", ["api", "pins", "stars", folder, name] if folder in pins.STARRED:
+                if json_object(data):
+                    raise Failure(400, "a star takes nothing but the kind and the name of what it marks, in its address")
+                issues.found_reference(issues.current(), pins.STARRED[folder], name)
+                return reply({"stars": pins.star(folder, name)})
+            case "DELETE", ["api", "pins", "stars", folder, name] if folder in pins.STARRED:
+                return reply({"stars": pins.unstar(folder, name)})
             case "PUT", ["api", "pins", name]:
                 if json_object(data):
                     raise Failure(400, "a pin takes nothing but the name of its project, in its address")

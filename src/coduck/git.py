@@ -656,6 +656,20 @@ def chains(git_dir: Path, tips: list[str]) -> dict[str, tuple[str | None, str, i
     return found
 
 
+def commit_stamps(git_dir: Path, tips: list[str]) -> dict[str, tuple[str, int, str]]:
+    """Each of the commits given, and none of their parents: its author's name, its author time in seconds since the
+    epoch, and its whole message."""
+    if not tips:
+        return {}
+    # A message holds no NUL, so two of them end each commit's entry, whatever lines the message has.
+    out = text(run(["rev-list", "--no-walk", "--no-commit-header", "--format=%H%x00%an%x00%at%x00%B%x00%x00", *tips], git_dir=git_dir))
+    found = {}
+    for entry in out.split("\0\0\n")[:-1]:
+        sha, author, at, message = entry.split("\0", 3)
+        found[sha] = (author, int(at), message)
+    return found
+
+
 STATUS = re.compile("[A-Z]")
 
 
@@ -664,9 +678,23 @@ def file_log(git_dir: Path, commit: str, folders: list[str]) -> list[tuple[str, 
     and never a parent before its children: its id, its author's name, its author time in seconds since the epoch,
     its whole message as it was written, and each path it changes there as (status letter, path) against its parent,
     with no rename detection; a first commit adds every path it holds."""
+    return name_status_log(git_dir, ["--no-merges", "--full-history", "--date-order"], commit, folders)
+
+
+def line_log(git_dir: Path, commit: str, folders: list[str], start: str | None = None) -> list[tuple[str, str, int, str, list[tuple[str, str]]]]:
+    """Each commit of the commit's line of first parents, or of the part of it that start does not reach, that changes
+    a path in the folders, or any path without folders, newest first, in the form of file_log: a merge among them by
+    what it changes against its first parent, so that what it brought in shows once, as its own change, and the
+    commits of the line it merged show not at all."""
+    return name_status_log(git_dir, ["--first-parent", "--diff-merges=first-parent"], commit if start is None else f"{start}..{commit}", folders)
+
+
+def name_status_log(git_dir: Path, walk: list[str], span: str, folders: list[str]) -> list[tuple[str, str, int, str, list[tuple[str, str]]]]:
+    """The commits of the span that git log walks with the options of walk, each with the paths in the folders it
+    changes, as file_log gives them."""
     # A user's own settings could hide what a first commit adds, or put the check of a signed commit into the output.
     pinned = ["-c", "log.showRoot=true", "-c", "log.showSignature=false"]
-    args = [*pinned, "log", "-z", "--no-merges", "--full-history", "--date-order", "--no-renames", "--name-status", "--format=%H%x00%an%x00%at%x00%B", commit, "--", *folders]
+    args = [*pinned, "log", "-z", *walk, "--no-renames", "--name-status", "--format=%H%x00%an%x00%at%x00%B", span, "--", *folders]
     fields = text(run(args, git_dir=git_dir)).split("\0")
     found = []
     at = 0

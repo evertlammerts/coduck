@@ -154,8 +154,8 @@ def test_the_menu_lists_open_and_ready_reviews(repo, coduck, server, note, page,
     server.done(finished_review).expect_ok()
 
     page.goto(server.url("/"))
-    expect(section(page, "ready").locator("[data-cd=row]")).to_have_count(1)
-    in_the_list = section(page, "open").locator("[data-cd=row]").evaluate_all(REVIEWS)
+    expect(section(page, "rest").locator("[data-cd=row]")).to_have_count(4)
+    in_the_list = [name for name in section(page, "rest").locator("[data-cd=row]").evaluate_all(REVIEWS) if name != ready_review]
     assert sorted(in_the_list) == sorted([unreviewed, approved_review, other_review])
 
     page.locator("[data-cd=menu]").click()
@@ -187,8 +187,8 @@ def test_the_menu_lists_open_and_ready_reviews(repo, coduck, server, note, page,
 
     for name in (unreviewed, approved_review, ready_review, other_review):
         server.done(name).expect_ok()
-    page.goto(server.url("/"))
-    expect(section(page, "done").locator("[data-cd=row]")).to_have_count(5)
+    page.goto(server.url("/?state=done"))
+    expect(section(page, "rest").locator("[data-cd=row]")).to_have_count(5)
     page.locator("[data-cd=menu]").click()
 
     expect_groups(page, [], [])
@@ -242,7 +242,7 @@ def test_a_menu_row_opens_its_review_and_marks_the_one_shown(repo, coduck, serve
     expect(menu_row(page, other)).to_have_attribute("aria-current", "page")
     page.locator("[data-cd=menu-all]").click()
 
-    expect(section(page, "open").locator("[data-cd=row]")).to_have_count(2)
+    expect(section(page, "rest").locator("[data-cd=row]")).to_have_count(2)
     assert urlsplit(page.url).path == "/"
 
     page.locator("[data-cd=menu]").click()
@@ -256,11 +256,11 @@ def test_a_menu_row_opens_its_review_and_marks_the_one_shown(repo, coduck, serve
 def test_the_menu_closes(repo, coduck, server, note, page):
     name = rp.opened(coduck, repo.worktree, note)
     button = page.locator("[data-cd=menu]")
-    for address, outside in ((f"/reviews/{name}", "[data-cd=review-facts]"), ("/", "[data-cd=section][data-section=open] .lsec-h")):
+    for address, outside in ((f"/reviews/{name}", "[data-cd=review-facts]"), ("/", "[data-cd=section][data-section=starred] [data-cd=empty]")):
         page.goto(server.url(address))
         expect(page.locator(outside)).to_be_visible()
         expect(button).to_have_attribute("aria-label", "New for you")
-        expect(button).to_have_attribute("title", "New for you: your pinned projects, the reviews that need you, and the newest of the inbox")
+        expect(button).to_have_attribute("title", "New for you: your pinned projects, the reviews that need you, and the latest issues")
         assert follows(page, button, page.locator("#appbar [data-cd=brand]"))
         expect(panel(page)).to_have_count(0)
 
@@ -294,7 +294,7 @@ def test_the_menu_closes(repo, coduck, server, note, page):
         expect(button).to_have_attribute("aria-expanded", "false")
 
 
-def test_the_menu_follows_a_changed_listing_while_open(repo, coduck, server, note, page):
+def test_the_menu_follows_a_changed_listing_while_open(repo, coduck, server, note, page, isolated):
     first = rp.opened(coduck, repo.worktree, note)
     held: list = []
     hold = {"now": True}
@@ -352,18 +352,19 @@ def test_the_menu_follows_a_changed_listing_while_open(repo, coduck, server, not
         route.continue_()
 
     expect_groups(page, [first], [other])
-    expect_rows(section(page, "open"), [first])
+    expect_rows(section(page, "rest"), [other, first])
     page.evaluate("() => { window.panelBefore = document.querySelector('[data-cd=menu-panel]'); }")
 
+    g.wait_past(g.committer_time(rp.store(isolated), g.review_ref(other)))
     third = g.branch_worktree(repo, "third", {"third.txt": "third\n"}, "Add third")
     last = rp.opened(coduck, third, note, "# Add third\n")
 
     expect(menu_row(page, last)).to_have_count(1)
-    expect_rows(section(page, "open"), [last, first])
+    expect_rows(section(page, "rest"), [last, other, first])
     assert page.evaluate("() => document.querySelector('[data-cd=menu-panel]') === window.panelBefore")
 
     page.set_viewport_size({"width": 760, "height": 900})
-    changed = box(section(page, "open").locator(f'[data-cd=row][data-name="{last}"]'))
+    changed = box(section(page, "rest").locator(f'[data-cd=row][data-name="{last}"]'))
     edge = min(right(panel(page)), changed["x"] + changed["width"])
     assert changed["x"] < edge
     point = [(changed["x"] + edge) / 2, changed["y"] + changed["height"] / 2]

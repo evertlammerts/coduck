@@ -982,6 +982,16 @@ a.ck-ref:hover {
   -webkit-line-clamp: 2;
 }
 
+/* Rule 213: the list behind Add review shows a title of sixty characters whole at a window of 1400 pixels and is
+   never wider than the window; the title takes the room left after the state, the id and the product. */
+.ck-menu.ck-pick-review {
+  width: min(780px, calc(100vw - 16px));
+}
+
+.ck-pick-review .tk-mi > :not(.t) {
+  flex: none;
+}
+
 .ck-mi-note {
   margin-left: auto;
   padding-left: 10px;

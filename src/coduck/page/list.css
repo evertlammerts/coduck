@@ -83,36 +83,11 @@
   margin-top: 8px;
 }
 
-.lgroup + .cd-row,
-.cd-row + .lgroup,
-.lgroup + .lgroup {
-  margin-top: 14px;
-}
-
-.lgroup-h {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 0 0 8px;
-  font-size: 12.5px;
-}
-
-.lgroup > .cd-row {
-  margin-left: 22px;
-}
-
 .cd-row:hover {
   border-color: #9ec5f5;
   background: #f8fbff;
 }
 
-.udot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-}
-
-.cd-row.unread .udot,
 .tdot {
   background: #0969da;
 }

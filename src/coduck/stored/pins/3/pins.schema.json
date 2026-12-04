@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "pins.json in format 3",
+  "description": "The projects and the views the reviewer pinned and the issues and reviews the reviewer starred, kept in the state folder on this machine and outside git, each in the order it was pinned or starred. CoDuck writes this format while at least one star is set, format 2 while none is and a view is pinned, and format 1 while neither is. The projects and the views are those of format 2, the views maybe none. The stars are the full names of the issues and of the reviews starred, each once; a name that names no issue or review stays until its star is taken away.",
+  "type": "object",
+  "properties": {
+    "format": {
+      "const": 3
+    },
+    "projects": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    },
+    "views": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "not": {
+              "pattern": "[\\u0000-\\u001f\\u007f]"
+            }
+          },
+          "page": {
+            "enum": [
+              "issues",
+              "reviews"
+            ]
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 2000,
+            "not": {
+              "pattern": "[#\\u0000-\\u001f\\u007f]"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "page",
+          "query"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "stars": {
+      "type": "object",
+      "properties": {
+        "issues": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "reviews": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "issues",
+        "reviews"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "format",
+    "projects",
+    "views",
+    "stars"
+  ],
+  "additionalProperties": false
+}

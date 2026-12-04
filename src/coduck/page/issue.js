@@ -1,12 +1,12 @@
 // The view of one issue, at /issues/NAME and at the address of one of its threads: what does not fit in its file and
-// whether it is blocked, its head, its text edited as Markdown beside a preview, the header as written, the comments,
-// and beside them what it names and what names it. Taking a name out of a section goes through a menu on its row,
+// whether it is blocked, its head with its star, its text edited as Markdown beside a preview, the header as written,
+// the comments, and beside them what it names and what names it. Taking a name out of a section goes through a menu on its row,
 // never one click.
 // Takes esc and plural from state.js, the requests and names from things.js, the pieces and behaviours from ui.js
 // and the comments from comments.js. Offers mount, refresh and keys.
 import { esc, plural } from "./state.js";
-import { viewAt, rows, loops, text, add, remove, move, create, href, pathOf, idOf, newest } from "./things.js";
-import { wrote, failed, IC, isOpen, pill, dot, chip, num, head, facts, sideHead, problemBox, renderText, keepPlace, failedRead, readWorked, nameHint, formError, productField, on, pick, dialog, editText, menu, closeMenu, closesOwn } from "./ui.js";
+import { viewAt, rows, stars, loops, text, add, remove, move, create, href, pathOf, idOf, newest } from "./things.js";
+import { wrote, failed, IC, isOpen, pill, dot, chip, num, head, star, starClicked, facts, sideHead, problemBox, renderText, keepPlace, failedRead, readWorked, nameHint, formError, productField, on, pick, dialog, editText, menu, closeMenu, closesOwn } from "./ui.js";
 import { commentsFor, wireComments } from "./comments.js";
 
 export { mount, refresh, keys };
@@ -27,14 +27,18 @@ let fetchView = null;
 let talk = null;
 // The listing's entries of the reviews by name: how far an open review is, which the issue's view does not say.
 let listed = new Map();
+// Rule 186: whether the reviewer starred the issue, or the refusal of a pins file CoDuck cannot read; a read that
+// failed otherwise keeps what was read before.
+let starred = { on: false, problem: null };
 
 // The view is read before the redraw, which is one step; only the newest read draws. Answers whether this read is
 // the one to draw.
 async function load() {
   const got = await fetchView();
   if (!got) return false;
-  const [one, issues, found, said, entries] = got;
+  const [one, issues, found, said, entries, marks] = got;
   listed = new Map(entries.map((r) => [r.name, r]));
+  if (marks) starred = marks;
   v = one.view;
   // A refresh of the comments that failed keeps the threads drawn, and says so as every read of the view does.
   const failure = talk.take(said, one.version);
@@ -52,7 +56,13 @@ async function mount(el, params) {
   name = params.name;
   talk = commentsFor("issue", name);
   talk.address(params.thread, params.message);
-  fetchView = newest(() => Promise.all([viewAt("issue", name), rows("issue"), loops().catch(() => ({ loops: [] })), talk.read(), rows("review").catch(() => [])]));
+  const marks = () =>
+    stars().then(
+      (s) => ({ on: s.issues.includes(name), problem: null }),
+      (err) => (err.status === 409 ? { on: false, problem: err } : null),
+    );
+  fetchView = newest(() => Promise.all([viewAt("issue", name), rows("issue"), loops().catch(() => ({ loops: [] })), talk.read(), rows("review").catch(() => []), marks()]));
+  on("star", starClicked);
   wire();
   wireComments(() => v && keepPlace(root, draw));
   try {
@@ -106,6 +116,7 @@ function headHtml() {
   const triage = !v.unreadable && v.state === "inbox" ? `<a class="issue-triage" data-cd="triage-link" href="${esc(href("inbox", null, { issue: v.name }))}" title="Open the inbox with this issue shown">${IC.inbox}Triage it in the inbox</a>` : "";
   return head("issue", v, {
     state: v.unreadable ? pill.issue(null, { name: v.name }) : pill.issue(v.state, { menu: v.name }),
+    star: star("issue", v.name, { on: starred.on, problem: starred.problem, words: true }),
     side: triage,
     line: [facts.product("issue", v, v.unreadable ? "" : PRODUCT_NOTE), facts.labels("issue", v)],
     quiet: [facts.name("issue", v), facts.history(v)],

@@ -8,17 +8,35 @@ import { RUN, STOPPED_BY_SAVE, readerOwns, noteOwner, sweepRuns, abandonRuns, ot
 import { pickerHtml, specHtml, trustHtml, keyHtml } from "./picker.js";
 import { ACT } from "./actions.js";
 import { flash, switchTab, taking } from "./app.js";
-import { rows, set, add, remove, watch, idOf } from "./things.js";
-import { IC, pill, chip, num, help, time, sideHead, facts, labelsEditor, on, pick, closesOwn, wrote, failed, toast as tell } from "./ui.js";
+import { rows, stars, set, add, remove, watch, idOf, newest } from "./things.js";
+import { IC, pill, chip, num, help, time, star, starClicked, sideHead, facts, labelsEditor, on, pick, closesOwn, wrote, failed, toast as tell } from "./ui.js";
 
 export { TABS, wireReview, topHtml, cloneMissing, syncNoteEditor, openNoteEditor, saveNote, removeNote, missingSpanHtml, renderOverview, renderNotes, canChangeBase, renderModal, changeBase, focusBaseInput, markDone, focusDone, renderChrome, fitTopbar, renderBody, renderReview, scroller, panePoints, keepPanes, rerender, focusComposer, refreshPlace, renderFailure, shownOf, reload, queued, HELD, write, act, syncFinish, hidePush, showPushed };
 
+// Rule 186: whether the reviewer starred the review, or the refusal of a pins file CoDuck cannot read; a read that
+// failed otherwise keeps what was read before. The reads of a reload and of the watch's pins share one reader, which
+// takes its answer at once when it is the newest, so that a reload that lands later applies nothing of the stars and
+// an older answer never undoes a newer one.
+let starred = { on: false, problem: null };
+const askStar = newest(() =>
+  stars().then(
+    (x) => ({ on: x.reviews.includes(S.name), problem: null }),
+    (err) => (err.status === 409 ? { on: false, problem: err } : null),
+  ),
+);
+async function readStar() {
+  const got = await askStar();
+  if (got) starred = got;
+  return got;
+}
+
 // Rule 124: the first line of a review, which stays under the app bar while the body scrolls: its state, title and
-// id, and the comment mode with Post all; a page without a review has none. It is the review's bar, .topbar.
+// id, its star, and the comment mode with Post all; a page without a review has none. It is the review's bar,
+// .topbar.
 function topbarHtml() {
   const rv = S.rv;
   if (!rv) return "";
-  const title = `<h1 class="rv-title"><span class="top-t" data-cd="top-title" title="${esc(rv.review.title)}">${esc(rv.review.title)}</span>${num(S.name)}</h1>`;
+  const title = `<h1 class="rv-title"><span class="top-t" data-cd="top-title" title="${esc(rv.review.title)}">${esc(rv.review.title)}</span>${num(S.name)}</h1>${star("review", S.name, { on: starred.on, problem: starred.problem, words: true })}`;
   const modeBtn = (m, label, title) => `<button type="button" class="${S.mode === m ? "on" : ""}" data-act="set-mode" data-val="${m}" data-mode="${m}" title="${title}">${label}</button>`;
   const mode = `<div class="mode" data-cd="mode"><span class="mode-l">Comments</span><div class="seg">${modeBtn("scratch", "Scratch", "Comments and edits are drafts until Post all")}${modeBtn("direct", "Direct", "Everything you do posts at once")}</div></div>`;
   const n = rv.drafts.length;
@@ -155,6 +173,13 @@ function wireReview() {
   // Rule 121: the issues and projects that name the review are read from main, so a change of main draws them again,
   // as does every write of this page; the review's own changes come with its poll.
   watch((change) => (S.shown && (change.version || change.own) ? fresh() : undefined));
+  // The star follows the pins file, which no poll of the review reads.
+  on("star", starClicked);
+  watch((change) => (S.shown && change.pins ? starAgain() : undefined));
+}
+
+async function starAgain() {
+  if (await readStar()) renderChrome();
 }
 
 // A read of the review begun now, drawn when no read begun later was drawn first.
@@ -874,7 +899,7 @@ async function reload() {
     const query = seenQuery(before);
     return { opening, before, rv: await getJson(query ? `${base}?${query}` : base) };
   };
-  const [first, things] = await Promise.all([read(seen.opening), thingsNow()]);
+  const [first, things] = await Promise.all([read(seen.opening), thingsNow(), readStar()]);
   let got = first;
   if (got.rv.opening !== got.opening) got = await read(got.rv.opening);
   if (got.rv.opening !== got.opening) throw new Error("the review changed while it was read");

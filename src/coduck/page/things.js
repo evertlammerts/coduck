@@ -2,14 +2,14 @@
 // commit main points at and the review refs it holds, the watch that follows a change made anywhere, its remote, and
 // the addresses of things. A review is a kind beside the others: rows("review") are the entries of the listing, and
 // set, add and remove change its product and labels.
-// Takes CoDuck from core.js and POLL_MS from state.js. Offers rows, view, viewAt, feed, pins, views, viewHref,
-// pinView, renameView, unpinView, search, lookup, problems, loops, comments, summary, about, readAgain, listed, write,
-// set, text, add, remove, move, create, pin, comment, change, changes, remote, setRemote, dropRemote, pushAgain,
-// watch, watchRemote, drawn, newest, href, pathOf, idOf, words, nextId, nameFor, issuesOutside, above, below, FOLDER.
+// Takes CoDuck from core.js and POLL_MS from state.js. Offers rows, view, viewAt, feed, pins, views, viewHref, stars,
+// star, pinView, renameView, unpinView, search, lookup, problems, loops, comments, summary, about, readAgain, listed,
+// write, set, text, add, remove, move, create, pin, comment, change, changes, remote, setRemote, dropRemote,
+// pushAgain, watch, watchRemote, drawn, newest, href, pathOf, idOf, words, nextId, nameFor, above, below, FOLDER.
 import { CoDuck as R } from "./core.js";
 import { POLL_MS } from "./state.js";
 
-export { rows, view, viewAt, feed, pins, views, viewHref, pinView, renameView, unpinView, search, lookup, problems, loops, comments, summary, about, readAgain, listed, write, set, text, add, remove, move, create, pin, comment, change, changes, remote, setRemote, dropRemote, pushAgain, watch, watchRemote, drawn, newest, href, pathOf, idOf, words, nextId, nameFor, issuesOutside, above, below, FOLDER };
+export { rows, view, viewAt, feed, pins, views, viewHref, stars, star, pinView, renameView, unpinView, search, lookup, problems, loops, comments, summary, about, readAgain, listed, write, set, text, add, remove, move, create, pin, comment, change, changes, remote, setRemote, dropRemote, pushAgain, watch, watchRemote, drawn, newest, href, pathOf, idOf, words, nextId, nameFor, above, below, FOLDER };
 
 const FOLDER = { issue: "issues", project: "projects", product: "products", review: "reviews" };
 
@@ -71,30 +71,6 @@ function nameFor(title, list) {
   const found = words(title);
   const id = nextId(list.map((r) => (typeof r === "string" ? r : r.name)));
   return found ? `${id}-${found}` : id;
-}
-
-// The issues outside every project: not in the inbox, and on no project's board, directly or through the issues
-// they are a part of, from the issue rows.
-function issuesOutside(list) {
-  const byName = new Map(list.map((r) => [r.name, r]));
-  const onBoard = (r) => {
-    const seen = new Set([r.name]);
-    const todo = [r];
-    while (todo.length) {
-      const at = todo.pop();
-      const part = at.partOf || { projects: [], issues: [] };
-      if (part.projects.length) return true;
-      for (const name of part.issues) {
-        const up = byName.get(name);
-        if (up && !seen.has(name)) {
-          seen.add(name);
-          todo.push(up);
-        }
-      }
-    }
-    return false;
-  };
-  return list.filter((r) => r.state !== "inbox" && !onBoard(r));
 }
 
 // The names of the issues an issue is a part of, at any depth, and of those that are a part of it, from the issue
@@ -236,6 +212,8 @@ const pins = () => read("/api/pins", [404, 409]).then((a) => a.pins);
 const views = () => read("/api/pins/views", [404, 409]).then((a) => a.views);
 // The address a view opens: its page, issues or reviews, at its query.
 const viewHref = (v) => `${href(v.page)}${v.query ? `?${v.query}` : ""}`;
+// Rules 186 to 190: the issues and reviews the reviewer starred, {issues, reviews}, read and refused as the views are.
+const stars = () => read("/api/pins/stars", [404, 409]).then((a) => a.stars);
 const search = (q) => read(`/api/search?q=${encodeURIComponent(q)}`);
 const problems = () => read("/api/problems").then((a) => a.problems);
 const loops = () => read("/api/loops").then((a) => ({ loops: a.loops, more: a.more }));
@@ -303,6 +281,8 @@ const pinnedView = (name) => `/api/pins/views/${encodeURIComponent(name)}`;
 const pinView = (name, page, query) => write("POST", "/api/pins/views", { name, page, query }).then((a) => a.views);
 const renameView = (name, to) => write("PUT", pinnedView(name), { name: to }).then((a) => a.views);
 const unpinView = (name) => write("DELETE", pinnedView(name)).then((a) => a.views);
+// kind is issue or review; on sets the star, else takes it away.
+const star = (kind, name, on) => write(on ? "PUT" : "DELETE", `/api/pins/stars/${FOLDER[kind]}/${encodeURIComponent(name)}`, on ? {} : undefined).then((a) => a.stars);
 // One action on the comments of a thing: a thread, a reply, resolve or reopen, as the route takes it.
 const comment = (kind, name, action) => write("POST", `${thing(kind, name)}/comments`, action);
 

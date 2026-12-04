@@ -237,7 +237,7 @@ def test_the_reviews_list_keys(repo, coduck, note, server, tab):
     order = rows.evaluate_all("(found) => found.map((el) => el.dataset.review)")
     assert sorted(order) == sorted(names)
 
-    expect(tab.locator(cd("key-hints"))).to_have_text("j k move · Enter opens the review · / filter")
+    expect(tab.locator(cd("key-hints"))).to_have_text("j k move · Enter opens the review · s stars or unstars it · / filter")
     expect(tab.locator(f'{cd("row")}[aria-current="true"]')).to_have_count(0)
 
     tab.keyboard.press("j")

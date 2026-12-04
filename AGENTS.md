@@ -66,7 +66,9 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   nothing it did not set out to change and removes no name that leads nowhere.
 - The comments on an issue or a project live only in the state repository, in a ref of the thing's own,
   `refs/coduck/comments/issues/NAME` or `refs/coduck/comments/projects/NAME`, and nothing of them is written on
-  `main`: a comment moves no version of `main` and no activity of its thing. The tree of a comments ref holds
+  `main`: a comment moves no version of `main` and changes no review. It is its thing's latest activity, by the
+  newest commit of its ref, which `issues.commented` reads for each request and never keeps in the catalog, so a
+  ref this version cannot read counts by its newest commit too. The tree of a comments ref holds
   `comments.json` and `threads/ID.jsonl` and nothing else, and a thread's log only grows. Every write is one commit
   on the ref, made by compare and swap through `review.swapped`, the loop that `review.update` runs too: on a clash
   the write reads the ref again and makes its commit again, and refuses a ref that another hand replaced meanwhile,
@@ -76,10 +78,11 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   follows its branch. A comments ref this version cannot read, by what its newest commit holds, is refused as a
   whole, by every read, every write and `wait` at each poll, and left out of the summary; nothing repairs it.
 - Git is the only record and the only signal. The server keeps no database, log, queue or change feed; the page
-  and `coduck wait` read the review refs, the `wait` of issues and projects reads the comments refs, and the page
-  reads `main` of the state repository, its review refs, its comments refs, the bytes of the pins file and the
-  server's digest of the remote to know when a page must read again. The only state the server keeps outside git is
-  the reviewer's drafts, keyed by a review's opening commit, the reviewer's pins, the key that guards runs, and the
+  and `coduck wait` read the review refs, the `wait` of issues and projects reads the comments refs, `coduck watch`
+  reads `main`, the comments refs of issues and the review refs that moved, and the page reads `main` of the state
+  repository, its review refs, its comments refs, the bytes of the pins file and the server's digest of the remote
+  to know when a page must read again. The only state the server keeps outside git is
+  the reviewer's drafts, keyed by a review's opening commit, the reviewer's pins and stars, the key that guards runs, and the
   folders of runs while they go, under `~/.local/state/coduck/` (`XDG_STATE_HOME` moves it), beside `reviews.lock`,
   which holds nothing, and `repos`, the list of registered repos of the versions before 1.0.0, which nothing writes
   and only the migration reads. A run lives in
@@ -89,19 +92,29 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   keeps the key, the authors whose code the reader agreed to run, and the reader's private results, none of which
   the server stores.
 - The pins are the reviewer's and live outside git: `pins.json` in the state folder holds
-  `{"format": 1, "projects": [...]}`, the names in the order they were pinned, readable by the user alone, and, while
+  `{"format": 1, "projects": [...]}`, the names in the order they were pinned, readable by the user alone; while
   a view is pinned, `{"format": 2, "projects": [...], "views": [{"name", "page", "query"}, ...]}`, the views of
   Issues and of the Reviews list in the order they were pinned, no two of one name and no two of one page of one
-  query. It is written in format 1 whenever no view is pinned, so a file no view touched stays one that 1.0.0 reads,
-  and `pins_in` reads both formats and nothing else. A view's query is the text after the `?` of its page's address,
-  which the server keeps without reading it.
+  query; and while a star is set, `{"format": 3, "projects": [...], "views": [...], "stars": {"issues": [...],
+  "reviews": [...]}}`, the full names starred of each kind, each once, in the order starred. It is written in format
+  3 while a star is set, else in format 2 while a view is pinned, else in format 1, so a file no star touched stays
+  one that 1.1.0 reads and one no view touched one that 1.0.0 reads, and `pins_in` reads the three formats and
+  nothing else. A view's query is the text after the `?` of its page's address, which the server keeps without
+  reading it.
   `src/coduck/pins.py` changes it only under an `fcntl` lock on `pins.lock` beside it, and replaces it at once, by a
   temporary file, `fsync` and a rename, so that a reader finds the old pins or the new ones and two writes at once
-  lose no pin. It reads exactly what the schema of the file allows and refuses anything else as a whole, whatever
+  lose no pin. It reads only what the schema of the file allows, and of that not a file with two views of one name or
+  two views of one page with one query, which the schema cannot say, and refuses anything else as a whole, whatever
   keeps it from being read (a slip in a hand edit, a folder in its place, no permission), repairing nothing; a name
-  that is no project stays until it is unpinned. A pin commits nothing and moves no version. The pins stop nothing
-  else: the routes of pins refuse such a file, but the feed answers its refusal as `pinsProblem` with no pins, the
-  watch gives it a fixed digest, and Projects and a project's page draw without the pins.
+  that is no project stays until it is unpinned, and a star on a name the listing lacks until its star is taken
+  away. A pin or a star commits nothing and moves no version. The pins stop nothing else: the routes of pins, views
+  and stars refuse such a file, but the feed answers its refusal as `pinsProblem` with no pins, the watch gives it a
+  fixed digest, and Projects and a project's page draw without the pins.
+- `coduck watch` writes nothing and reads the state repository alone: it lists the refs it watches about once a
+  second, reads the new commits of those that moved with git, and builds its lines from the catalog. It names a
+  change's author as `wait` does (`review.poster`) and leaves out the actions of `review.NO_NEWS`, as `wait` does;
+  no other reader of those exists. It ends on an interrupt with 130 and on a closed output with 0, and leaves no
+  process behind: it runs one git at a time, and an interrupt ends the one that runs.
 - A change of a title, a text, a state or a list may name the value or the list it was made over (`over`), and is
   refused when the thing holds another by then, for a list another sequence of items where the change would change
   it. The compare runs inside the change that `state.write` or `state.write_many` makes, so that the compare and the
@@ -113,7 +126,9 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   cannot read. It is a cache of a pure function of that commit and of the review refs, not state: it is keyed by the
   state folder, the commit and the digest of the review refs, and the first read after a commit on `main` or a write
   to a review, by anyone, builds it anew. What is derived from it when first asked for, as its problems and who names
-  whom, is part of it, and nothing else writes into it. Hang nothing on it that those do not decide.
+  whom, is part of it, and nothing else writes into it. Hang nothing on it that those do not decide: the latest
+  activity, which the comments refs move, is read for each request (`issues.commented`), while the projects of an
+  issue through its parents (`boards_of`) are part of it.
 - A thread's log only grows, and no write is lost: every write is a ref update on the condition of the ref's old
   value, tried again on a clash.
 - The server listens on 127.0.0.1 only. It runs code from a review in one case alone: a run that a person asked
@@ -122,7 +137,8 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   while the run prepares; what the script then does on the network is the script's own business. To say what a
   block can run on, the server asks `uv` which Pythons are installed, offline, and systemd whether it can make a
   scope: neither runs anything of a review. Reading a review runs none of its code and fetches nothing, and
-  neither does any command. The view of a file that a text links on github.com (`links.linked_view`) reads only the
+  neither does any command; in a partial clone, one made with a filter, git itself fetches what the clone lacks when
+  it is read, which is the user's choice of clone and not CoDuck's doing. The view of a file that a text links on github.com (`links.linked_view`) reads only the
   objects and the configuration of clones that reviews name, writes nothing, and names a remote by its name: no
   answer or refusal holds a remote's URL or repeats the address (rule 165). Besides a run, CoDuck reaches the network only through git: when the server pushes the
   state repository to its remote, and when `coduck remote URL` or the server tests a new remote. The server pushes
@@ -209,16 +225,16 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   times, the version of the package, the tries of a compare and swap and the trailers of a commit's message. It
   imports `git` alone, and the other modules take these names from it, never from `review.py`, so that `review.py`
   can import `state` without a circle: a module imports only those before it in the order
-  `git`, `common`, `tasks`, `state`, `pins`, `issues`, `review`, `links`, `comments`, `remote`, `migrations`,
+  `git`, `common`, `tasks`, `state`, `pins`, `issues`, `review`, `links`, `comments`, `watch`, `remote`, `migrations`,
   `runs`, `server`, `cli`.
 - `src/coduck/review.py`: a review in the state repository: its place, its ref, finding it by a name, an id or
   words (`found`), as the open review of a branch in a clone (`here`) or as one whose clone moved (`moved`);
   opening one under the lock, with its product found from the clone's remotes (`product_found`); its product, its
   labels and its clone (`change_product`, `change_labels`, `register`); events, anchors in their three forms and
   how they move, threads in the order they were opened (`opened_threads`), edits, notes, drafts, the listing and its
-  version, the state of a review and what is new for the reviewer, the resolved threads answered after a caller's
-  last write (`answered`), and the views the command and the server show, one level of the tree of a head
-  (`tree_view`) among them.
+  version, the state of a review and what is new for the reviewer, the state as the ref records it, which the
+  watch reads (`recorded_status`), the resolved threads answered after a caller's last write (`answered`), and the
+  views the command and the server show, one level of the tree of a head (`tree_view`) among them.
 - `src/coduck/links.py`: links to files of other repositories on github.com: the shape of such an address
   (`github_file`), the clones that reviews name whose remotes name its repository (`known`), the ref and the path a
   clone reads it as (`resolved`), the view of the file the page shows (`linked_view`), and the address that
@@ -231,7 +247,8 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   edit's record and, from format 3, of a note, for each format, 8 the current one. CoDuck itself validates nothing
   with them; the tests do. This folder holds the formats of a review and nothing else.
 - `src/coduck/stored/<what>/<format>/`: the JSON Schemas of what CoDuck stores besides reviews, as
-  `stored/pins/1/pins.schema.json` and `stored/pins/2/pins.schema.json` for the two formats of the pins file, and
+  `stored/pins/1/pins.schema.json`, `stored/pins/2/pins.schema.json` and `stored/pins/3/pins.schema.json` for the
+  three formats of the pins file, and
   `stored/comments/1/`, with `comments.schema.json` and
   `event.schema.json`, for the `comments.json` of a comments ref and one event of a thread's log there. The package
   ships them as it ships the review formats, and again only the tests validate with them.
@@ -252,7 +269,9 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   and the projects it belongs to, and `lookup` names a review as it names a thing. It holds the one comparison of
   addresses (`origin_key`, `one_repository`, `products_for`), `REVIEW_FORMAT`, and the reading of a review's record
   that the catalog and `review.py` share, since `issues.py` comes before `review.py`; also what only the page asks
-  for: the search, the feed, the watch, the loops, and the memo of the catalog (`current()`).
+  for: the search, the feed, the watch, the loops, and the memo of the catalog (`current()`). The rows and views of
+  issues and projects carry their latest activity, from the stamps of the comments refs that `commented` reads for
+  each request, and an issue's row its projects, those whose board holds it, also through its parents.
 - `src/coduck/comments.py`: the comments on issues and projects: their refs in the state repository, reading one and
   the refusal of one this version cannot read, the view the command and the server show, the actions and the one
   commit each writes, the summary that the page's rows count from, and what the `wait` of issues and projects reads.
@@ -260,7 +279,11 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   pusher, the server's thread that pushes `main`, the comments refs and the review refs there, with Try again, the
   view the page reads and the digest of the watch.
 - `src/coduck/pins.py`: the reviewer's pins, the file `pins.json` in the state folder: the projects and the views
-  pinned, read, written under its lock, pinned, renamed and unpinned.
+  pinned and the issues and reviews starred, read, written under its lock, pinned, renamed, unpinned, starred and
+  their stars taken away.
+- `src/coduck/watch.py`: `coduck watch`: the refs it watches (`tips`), the commits of those that moved (`changes`)
+  or since a time (`since`), the line of a change (`line`) with the fields of its issue or review, the filters, and
+  the loop (`run`), whose pause, `PAUSE`, is read from the module at each turn.
 - `src/coduck/cli.py`: the command, also run as `python -m coduck`.
 - `src/coduck/server.py`: the HTTP server and its routes.
 - `src/coduck/runs.py`: what a block can run on, the key, the limits, read from the settings, the folders of runs,
@@ -278,7 +301,9 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
     `header#appbar.appbar` in `index.html`, outside `#app`, and `shell.js` draws it on every page. The Reviews list
     and a review draw `#app`. A review keeps its own first line, `.topbar` in `#chrome`, under the top bar, and
     `#chrome` holds that line alone: the facts and the tabs scroll with the body, in `#rv-top` at the top of `#ov`
-    on Overview and of `#col` on Files changed. Every other view draws into `main#ck-main` inside `#app`.
+    on Overview and of `#col` on Files changed. Every other view draws into `main#ck-main` inside `#app`. On the
+    page of an issue and of a review, `way.js` puts the line of the way back, `nav#ck-way`, between the notices
+    under the top bar and `#app`, outside both.
   - `core.js` holds logic without page state (diff rows, highlighting, Markdown and its links, those to a file of
     github.com among them, read by `githubFile` and marked `gh-link`, with the env field `hosted` for the relative
     links of a linked file, headers and checkboxes, aligned scrolling, copies of drawn diagrams, the reviewer's
@@ -287,11 +312,12 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
     comparison of outputs, reached through `CoDuck`.
   - The page itself: `state.js` (the state, icons, small helpers, requests, the toast, and the addresses of a
     review by its name, `reviewUrl`, `apiUrl`, `threadUrl` and `blobUrl`, and `linkedUrl`, the view of a file of
-    github.com), `list.js` (the Reviews list, on the list
-    pattern of `listbar.js` with Product, Project and Labels, Pin this view and the groups by a review's first
-    project, the reviews of the feed, grouped by first project and, for a review in no project, by product, the count
-    of what is new on the feed button, and the keys of the list), `review.js` (reading and
-    writing a review, its first line, its facts with the product, the labels and the name, the line of a missing
+    github.com), `list.js` (the Reviews list, on the list pattern of `listbar.js` with the states Open, Done and
+    All, the facets Product, Project and Labels, Pin this view, and the sections Starred and Everything else with
+    the stars of their rows; the reviews of the feed, grouped by first project and, for a review in no project, by
+    product, by `groupsOf`, which groups the feed's latest issues in `shell.js` too; the count of what is new on the
+    feed button, and the keys of the list), `review.js` (reading and writing a review, its first line with its star,
+    its facts with the product, the labels and the name, the line of a missing
     clone, Part of, the Overview and notes, the dialogs, the redraw that keeps the reader's place), `files.js` (Files
     changed: cards, tree, diff, folds, rendered and split views, diagrams, and Comment on the file; and All files,
     the tree over the head's listings, read one folder at a time and kept by head in the page's memory alone, whose
@@ -308,8 +334,8 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
     state repository, their answers kept until `main`, the reviews, the comments or the pins move, the writes,
     `changes`, many changes as one commit, the watch that polls `/api/state/watch`, the reads and writes of the
     remote, which follow the watch's `remote` alone and make no view read again, the pinned views of Issues and of
-    the Reviews list, which follow the pins, and `viewHref`, the address a view opens, `drawn`, which resolves once
-    every
+    the Reviews list and the stars of issues and reviews (`stars` and `star`), which follow the pins, and
+    `viewHref`, the address a view opens, `drawn`, which resolves once every
     view has drawn what the page read after the last write, and the addresses of things; a review is a kind there,
     whose rows are the listing and whose product and labels are written as a thing's fields are), `router.js` (the
     table of addresses, `/reviews/NAME` and its threads and files and `/linked` among them, and a name given by its
@@ -317,27 +343,34 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
     the feed with the pinned views of both pages and their rename and unpin, the settings menu with the row of the
     remote, the notice under the bar and the remote's dialog, the search, the keyboard shortcuts dialog with `?`, the
     keys of the page shown, and
-    Escape, which closes the shell's own popovers first), `ui.js` (every piece the views share, as pills, chips,
-    heads, rows, the problem box and the labels editor, the pill of a review's state, and every shared behaviour:
-    menus, finders and pickers, the picker of reviews among them,
+    Escape, which closes the shell's own popovers first, and `showFeed`, the way back that opens the feed at the row
+    of the page), `way.js` (the way back: `record` and `opens`, the origin a view keeps when one of its rows opens a
+    thing, `drawWay`, the line of an issue's and a review's page with N of M, `taken`, the return that the view at its
+    address takes once to bring its row back, and `here`, the thing the page shows), `ui.js` (every piece the views
+    share, as pills, chips, heads, rows, the problem box and the labels editor, the pill of a review's state, and
+    every shared behaviour: menus, finders and pickers, the picker of reviews among them,
     dialogs, toasts, the editors of a title and of a text, `keepPlace`, which keeps the reader's place through a
     redraw, the `data-do` dispatcher, `commit`, the one writer of many changes as one commit with its message and
     its Undo, and `inTurn`, the one turn such writes share, which ends when the page has drawn the write),
-    `listbar.js` (the list pattern: the search field, the bar with its states, toggles, filter menus and sort, groups
-    that fold, the filters read from and written to the address, `queryOf`, the query of the address that a pinned
-    view keeps, the bar's `tail`, Pin this view at its end for Issues and the Reviews list (`pinnedViews`, `viewPin`
-    and `viewPinClicked`), the counts, the cursor of `j` and `k`, the rows
+    `listbar.js` (the list pattern: the search field, the bar with its states, toggles, filter menus and sort, the
+    facets in a panel at the left that folds (`listFacets`), the sections Starred and Everything else with their
+    pagers (`listSections` and `pageOf`), the filters read from the address or from a view's query and written to
+    the address, `queryOf`, the query of the address that a pinned view keeps, the bar's `tail`, Pin this view at
+    its end for Issues and the Reviews list (`pinnedViews`, `pinnedOf`, which finds the view whose filters are those
+    shown, `viewPin` and `viewPinClicked`), the counts, the cursor of `j` and `k`, the rows
     checked of each bar, Select all and the action menus, and `selectAll`, the one place that draws an open action
     panel again from the rows checked now, or closes it), `board.js` (a project's board in its two layouts, its
     filters, Accept, Accept all, Add issue, the drags of rows and cards, and Shift+J and Shift+K), `comments.js` (the
     comments on an issue or a project wherever a view shows that thing, on the page of an issue, on the tab Brief of a
     project and in the preview of the inbox: the section of the comments, the threads and composers under the blocks
     of the text, the fold of a long text, the thread an address names, the words not sent, and the marks of open and
-    waiting threads on rows and cards), and one module per view: `issues.js` (with Pin this view), `issue.js` (with
-    its Reviews), `inbox.js`, `projects.js` (with the pins), `project.js` (with its tab Reviews), `products.js` (the
-    list and one
-    product), `problems.js` and `linked.js` (the view of a linked file at `/linked`, which reads once, when it
-    opens, and goes on to a review's file or to github.com in its own place in the history).
+    waiting threads on rows and cards), and one module per view: `issues.js` (every issue outside the inbox, on the
+    list pattern as the Reviews list is, each in one line by `issueLine` of `ui.js` with its star, `star` of `ui.js`,
+    whose clicks every view that draws one hands to `starClicked`), `issue.js` (with its Reviews and its star),
+    `inbox.js`, `projects.js` (with the pins), `project.js` (with its tab Reviews), `products.js` (the list and one
+    product), `problems.js` (with the reviews CoDuck cannot read) and `linked.js` (the view of a linked file at
+    `/linked`, which reads once, when it opens, and goes on to a review's file or to github.com in its own place in
+    the history).
   - A view offers `mount(root, params)`, `refresh(change)` and `keys`, the literal table of its keys for the
     shortcuts dialog, and may offer `key(event)`, which gets the keys no field, menu or dialog took. `app.js`
     mounts the one view of the address and calls its `refresh` after every change the watch hears of, by anyone,
@@ -588,6 +621,12 @@ Tests enforce these, except where a line says otherwise.
   again on a change of the review refs too, since they show the titles and states of reviews.
 - A message of a thread on a file as a whole shows a suggestion block as code (`renderBody` with `asCode`), with no
   Apply, and the server refuses to apply one: the thread has no lines to replace.
+- The way back keeps nothing on the server: the origin and the return live in the tab's session storage as
+  `coduck.origin` and `coduck.return`, which only `way.js` reads and writes. A view records only when one of its rows
+  opens a thing, through `opens` on its root, which sees the click before the browser follows the link, or by
+  `record` just before it sets `location.href`; it records the names of every row of that row's section, all its
+  pages, from its own state, never the rows of one page. A view that lands calls `taken()` before its first draw: the
+  return is the next load's alone, whatever its page, so a redraw, the watch and a reload never land again.
 
 ## Releasing
 

@@ -27,7 +27,9 @@ def page(review):
     with sync_playwright() as p:
         browser = p.chromium.launch()
         try:
-            page = browser.new_page(viewport={"width": 1400, "height": 900})
+            # The way back takes a line above a review, rule 192: forty pixels more keep the rows where the drags of 1.1.0
+            # found them, clear of the lower edge where a drag scrolls on.
+            page = browser.new_page(viewport={"width": 1400, "height": 940})
             errors: list[str] = []
             page.on("pageerror", lambda error: errors.append(str(error)))
             yield page

@@ -24,7 +24,7 @@ PAGES = {
     "/problems": None,
 }
 TABS = [("reviews", "Reviews", "/"), ("projects", "Projects", "/projects"), ("issues", "Issues", "/issues")]
-ISSUES_KEYS = ["j k", "x", "Enter", "/", "n"]
+ISSUES_KEYS = ["j k", "x", "Enter", "s", "/", "n"]
 EVERYWHERE_KEYS = ["?", "Escape"]
 OTHER_PAGES = ["reviews", "projects", "project", "inbox"]
 
@@ -196,6 +196,7 @@ def test_question_mark_opens_the_shortcuts_with_this_page_first(server, example_
     assert shortcut_keys(sections.nth(0)) == ISSUES_KEYS
     assert shortcut_keys(sections.nth(1)) == EVERYWHERE_KEYS
     expect(sections.nth(0).locator(cd("shortcut", keys="Enter"))).to_contain_text("open the issue")
+    expect(sections.nth(0).locator(cd("shortcut", keys="s"))).to_contain_text("star or unstar")
     expect(sections.nth(0).locator(cd("shortcut", keys="n"))).to_contain_text("new issue")
     expect(sections.nth(1).locator(cd("shortcut", keys="Escape"))).to_contain_text("close a menu, a panel or a dialog")
 
@@ -225,7 +226,7 @@ def test_escape_closes_the_topmost_menu_panel_or_dialog(server, example_state, t
     bar = pf.app_bar(tab)
     panel = tab.locator(cd("menu-panel"))
     shortcuts = pf.dialog(tab, "shortcuts")
-    labels = pf.menu(tab, "labels")
+    sort = pf.menu(tab, "sort")
     tab.goto(server.url("/issues"))
 
     bar.locator(cd("menu")).click()
@@ -249,12 +250,12 @@ def test_escape_closes_the_topmost_menu_panel_or_dialog(server, example_state, t
 
     expect(tab.locator(cd("settings-menu"))).to_have_count(0)
 
-    pf.bar(tab, "issues").locator(cd("bar-menu", menu="labels")).click()
-    expect(labels).to_be_visible()
+    pf.bar(tab, "issues").locator(cd("bar-menu", menu="sort")).click()
+    expect(sort).to_be_visible()
 
     tab.keyboard.press("Escape")
 
-    expect(labels).to_have_count(0)
+    expect(sort).to_have_count(0)
     assert urlsplit(tab.url).path == "/issues"
 
 
@@ -267,7 +268,7 @@ def test_help_opens_on_hover_click_and_key(server, example_state, tab):
     help_button.hover()
 
     expect(tip).to_be_visible()
-    expect(tip).to_contain_text("The issues that are not in the inbox and that no project includes, directly or through a parent.")
+    expect(tip).to_contain_text("in a project or in none")
 
     tab.locator(cd("page-title")).hover()
 
@@ -467,7 +468,7 @@ def test_a_store_made_after_the_first_reads_of_none_is_read(server, isolated, ta
     held = pf.hold(tab, watching)
     new = tab.locator(cd("issue-row", name=NEW_ISSUE))
     tab.goto(server.url("/issues"))
-    expect(tab.locator(cd("empty"))).to_be_visible()
+    expect(pf.section(tab, pf.REST).locator(cd("empty"))).to_be_visible()
     pumped(tab, lambda: held.seen == 1, "the first watch")
 
     sf.seed(isolated, {"products/1-coduck.md": sf.product("CoDuck"), f"issues/{NEW_ISSUE}.md": sf.issue("Written while the page looked away", state="todo")})

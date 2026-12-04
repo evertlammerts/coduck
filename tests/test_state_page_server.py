@@ -24,7 +24,7 @@ from jsonschema import Draft202012Validator
 import gitfixtures as g
 import statecases as cases
 import statefixtures as sf
-from coduck import common, issues, pins
+from coduck import comments, common, issues, pins
 from coduck import git as coduck_git
 
 F = cases.F
@@ -148,7 +148,7 @@ def test_a_pins_file_edited_by_hand_is_read_as_written_and_rewritten_only_by_a_c
 
 
 def test_a_pins_file_this_version_cannot_read_is_refused_by_the_pins_alone_and_left_as_it_is(server, isolated):
-    sf.seed(isolated, PRODUCTS | {"projects/1-p.md": sf.project("P"), "issues/1-a.md": sf.issue("A")})
+    sf.seed(isolated, PRODUCTS | {"projects/1-p.md": sf.project("P"), "issues/1-a.md": sf.issue("A"), "issues/2-b.md": sf.issue("B", state="todo")})
     path = pins_file(isolated)
     path.parent.mkdir(parents=True, exist_ok=True)
     refused = (409, {"error": unreadable(isolated)})
@@ -173,7 +173,7 @@ def test_a_pins_file_this_version_cannot_read_is_refused_by_the_pins_alone_and_l
     path.mkdir()
     folder = asked()
 
-    assert (fine["inbox"], [row["name"] for row in fine["newest"]], fine["pins"], fine["pinsProblem"]) == (1, ["1-a"], [], None)
+    assert (fine["inbox"], fine["open"], [row["name"] for row in fine["latest"]], fine["pins"], fine["pinsProblem"]) == (1, 1, ["2-b"], [], None)
     assert {case: (pinned, feed, kept) for case, ((pinned, feed, _), kept) in found.items()} == dict.fromkeys(UNREADABLE_PINS, ([refused] * 3, told, True))
     assert [watch for (_, _, watch), _ in found.values()] == [(200, digest16(data)) for data in UNREADABLE_PINS.values()]
     assert locked == folder == ([refused] * 3, told, (200, "0" * 16))
@@ -203,11 +203,12 @@ def test_the_pins_schema_is_valid_shipped_and_holds_what_coduck_writes_and_reads
     assert written == {"format": 1, "projects": ["2-q", "1-p"]}
     assert list(validator.iter_errors(written)) == []
     assert invalid == set(UNREADABLE_PINS) - NO_JSON
-    assert (pins.pins_in(b'{"format": 1.0, "projects": []}'), list(validator.iter_errors({"format": 1.0, "projects": []}))) == (([], []), [])
+    assert (pins.pins_in(b'{"format": 1.0, "projects": []}'), list(validator.iter_errors({"format": 1.0, "projects": []}))) == (pins.Pins(), [])
     assert built.returncode == 0, built.stderr
     (wheel,) = (tmp_path / "dist").glob("*.whl")
     with zipfile.ZipFile(wheel) as package:
         assert package.read("coduck/stored/pins/1/pins.schema.json") == SCHEMA.read_bytes()
+        assert package.read("coduck/stored/pins/3/pins.schema.json") == STARS_SCHEMA.read_bytes()
 
 
 def test_the_catalog_is_read_once_per_version_and_anew_after_a_commit(isolated, monkeypatch):
@@ -455,17 +456,23 @@ def test_a_project_row_counts_the_distinct_open_blocked_issues_of_its_board():
     assert found == {"1-p": 2, "2-q": 0, "3-r": 0}
 
 
-def test_the_feed_holds_the_five_newest_of_the_inbox_by_name_where_they_were_created_at_once(isolated):
-    sf.seed(isolated, PRODUCTS | {f"issues/{n}-old.md": sf.issue(f"Old {n}") for n in (1, 2, 10)} | {"issues/3-todo.md": sf.issue("Todo", state="todo"), "issues/i1-bad.md": sf.issue("Bad", state=None)})
-    sf.hand_commit(sf.state_path(isolated), {"issues/4-new.md": sf.issue("New"), "issues/5-new.md": sf.issue("New"), "issues/9-new.md": sf.issue("New")}, when=sf.T1)
-    sf.hand_commit(sf.state_path(isolated), {"issues/6-newest.md": sf.issue("Newest")}, when=sf.T2)
+def test_the_feed_holds_the_ten_latest_open_issues_outside_the_inbox_by_name_where_they_were_active_at_once(isolated):
+    others = {"issues/13-reported.md": sf.issue("Reported"), "issues/14-done.md": sf.issue("Done", state="complete"), "issues/i1-bad.md": sf.issue("Bad", state=None)}
+    states = {"issues/15-paused.md": sf.issue("Paused", state="paused"), "issues/16-proposed.md": sf.issue("Proposed", state="proposed"), "issues/17-going.md": sf.issue("Going", state="in progress")}
+    sf.seed(isolated, PRODUCTS | {f"issues/{n}-open.md": sf.issue(f"Open {n}", state="todo") for n in range(1, 13)} | others | states)
+    path = sf.state_path(isolated)
+    sf.hand_commit(path, {"issues/3-open.md": sf.issue("Open 3, changed", state="todo")}, when=sf.T1)
+    sf.hand_commit(path, {"issues/5-open.md": sf.issue("Open 5, changed", state="todo")}, when=sf.T2)
+    sf.hand_commit(path, {"issues/13-reported.md": sf.issue("Reported, changed")}, when=sf.T2)
     cat = issues.current()
+    comments.act(common.Writer("ada", common.REVIEWER), "issue", "7-open", {"kind": "thread", "body": "Is this still open?"}, cat)
 
     found = issues.feed(cat, [])
 
-    assert (found["version"], found["inbox"], found["problems"], found["pins"]) == (cat.version, 7, 1, [])
-    assert [row["name"] for row in found["newest"]] == ["6-newest", "4-new", "5-new", "9-new", "1-old"]
-    assert found["newest"][0] == issues.issue_row(cat, "6-newest")
+    assert (found["version"], found["inbox"], found["problems"], found["open"], found["pins"]) == (cat.version, 1, 1, 15, [])
+    assert [row["name"] for row in found["latest"]] == ["7-open", "5-open", "3-open", "1-open", "2-open", "4-open", "6-open", "8-open", "9-open", "10-open"]
+    assert found["latest"][0] == issues.issue_row(cat, "7-open", issues.commented(path))
+    assert (found["latest"][0]["activity"]["by"], found["latest"][0]["activity"]["role"], found["latest"][1]["activity"]) == ("ada", common.REVIEWER, sf.stamp(sf.T2))
 
 
 def test_the_watch_digests_the_comments_refs_and_the_pins_bytes(isolated):
@@ -825,6 +832,7 @@ def test_the_list_routes_read_no_query_so_a_state_in_the_address_is_the_pages_al
 
 
 VIEWS_SCHEMA = ROOT / "src" / "coduck" / "stored" / "pins" / "2" / "pins.schema.json"
+STARS_SCHEMA = ROOT / "src" / "coduck" / "stored" / "pins" / "3" / "pins.schema.json"
 
 
 def test_views_are_pinned_renamed_and_unpinned_beside_the_projects_in_formats_1_and_2(server, isolated):

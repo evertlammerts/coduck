@@ -1,9 +1,8 @@
-"""The Issues page on the example state: the issues in no project and not in the inbox, grouped by state with the closed
-ones behind Closed, a group that folds, a row's state menu, New issue and its states, the inbox button, and an issue
-CoDuck cannot read in no list; through the page's data-cd hooks."""
+"""The Issues page on the example state: every readable issue outside the inbox, in a project or in none, in one order
+by latest activity with the closed ones behind Closed, a row's state menu, New issue and its states, the inbox
+button, and an issue CoDuck cannot read in no list; through the page's data-cd hooks."""
 
 import re
-import time
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -15,49 +14,58 @@ import statefixtures as sf
 from conftest import REVIEWER
 from pagefixtures import cd
 
-GROUPS = "(found) => found.map((g) => [g.dataset.group, Array.from(g.querySelectorAll('[data-cd=issue-row]'), (r) => r.dataset.name)])"
 STATES = ["inbox", "proposed", "todo", "in progress", "paused", "complete", "cancelled"]
-IN_PROGRESS = ["24-show-the-names-of-reviews", "23-the-server-answers-the-feed", "21-loop-b", "20-loop-a"]
-TODO = ["17-write-the-readme-of-duckling", "39-links-in-the-text", "28-children-loop-b", "19-move-the-cog", "18-a-label-nobody-offers"]
-TODO_BY_CREATED = ["39-links-in-the-text", "28-children-loop-b", "19-move-the-cog", "18-a-label-nobody-offers", "17-write-the-readme-of-duckling"]
-PAUSED = ["27-children-loop-a", "25-a-dark-theme"]
-OPEN = [("in progress", IN_PROGRESS), ("todo", TODO), ("paused", PAUSED)]
-CLOSED = [("complete", ["32-a-readme-for-coduck"]), ("cancelled", ["37-a-second-cog", "35-keep-a-database"])]
-ON_A_BOARD = [
-    "9-pin-from-the-keyboard",
-    "10-a-tile-for-a-pin-of-no-project",
-    "11-split-the-search-route",
-    "12-fold-the-feed-sections",
-    "13-count-the-folded-rows",
-    "14-keep-the-pins-in-a-file",
-    "15-search-titles-and-names",
-    "16-a-lock-for-the-pins-file",
+# The open issues outside the inbox, the latest activity first: the three changed later, then the others newest first.
+OPEN = [
     "22-draw-the-board",
+    "17-write-the-readme-of-duckling",
+    "39-links-in-the-text",
+    "28-children-loop-b",
+    "27-children-loop-a",
     "26-keys-for-the-board",
-    "29-the-first-page",
-    "30-the-review-list",
-    "31-the-command",
-    "33-the-feed-button",
-    "34-a-search-index",
-    "36-drag-the-pins",
-    "38-the-old-badge",
+    "25-a-dark-theme",
+    "24-show-the-names-of-reviews",
+    "23-the-server-answers-the-feed",
+    "21-loop-b",
+    "20-loop-a",
+    "19-move-the-cog",
+    "18-a-label-nobody-offers",
+    "16-a-lock-for-the-pins-file",
+    "15-search-titles-and-names",
+    "14-keep-the-pins-in-a-file",
+    "13-count-the-folded-rows",
+    "12-fold-the-feed-sections",
+    "11-split-the-search-route",
+    "10-a-tile-for-a-pin-of-no-project",
+    "9-pin-from-the-keyboard",
 ]
-COUNT = "11 open issues in no project, 14 in all"
+# Each issue was written an hour after the one before it, in the order of its id.
+OPEN_BY_CREATED = sorted(OPEN, key=lambda name: int(name.split("-", 1)[0]), reverse=True)
+CLOSED = [
+    "38-the-old-badge",
+    "37-a-second-cog",
+    "36-drag-the-pins",
+    "35-keep-a-database",
+    "34-a-search-index",
+    "33-the-feed-button",
+    "32-a-readme-for-coduck",
+    "31-the-command",
+    "30-the-review-list",
+    "29-the-first-page",
+]
+COUNT = "31 issues"
 LABEL_ISSUE = "18-a-label-nobody-offers"
+# The commit of the example state that changed 17-write-the-readme-of-duckling last: the second of LATER.
+CHANGED_17 = pf.FIRST_ISSUE + len(pf.ISSUES) + 1
 
 
-def expect_groups(page, expected: list[tuple[str, list[str]]], timeout: float = 10) -> None:
-    """Waits until the page shows exactly these groups, each with exactly these rows, in their order."""
-    want = [(group, list(names)) for group, names in expected]
-    last: list = []
-    deadline = time.monotonic() + timeout
-    while True:
-        last = [(group, names) for group, names in page.locator(cd("list-group")).evaluate_all(GROUPS)]
-        if last == want:
-            return
-        if time.monotonic() > deadline:
-            raise AssertionError(f"the groups are {last}, not {want}")
-        time.sleep(0.05)
+def expect_rows(page, expected: list[str]) -> None:
+    """Waits until Everything else shows exactly these rows, in their order, and Starred none."""
+    pf.expect_sections(page, [], expected)
+
+
+def first_row(page):
+    return pf.section(page, pf.REST).locator(cd("issue-row")).first
 
 
 def state_button(page, which: str):
@@ -68,14 +76,16 @@ def row(page, name: str):
     return page.locator(cd("issue-row", name=name))
 
 
-def test_issues_lists_those_in_no_project_and_not_in_the_inbox(server, example_state, tab):
+def test_issues_lists_every_readable_issue_outside_the_inbox(server, example_state, tab):
     tab.goto(server.url("/issues"))
 
     expect(tab.locator(cd("page-title"))).to_have_text("Issues")
     expect(tab.locator(cd("page-count"))).to_have_text(COUNT)
-    expect_groups(tab, OPEN)
-    for name in [*pf.INBOX, *ON_A_BOARD]:
+    expect_rows(tab, OPEN)
+    for name in pf.INBOX:
         expect(row(tab, name)).to_have_count(0)
+    pf.expect_names(row(tab, "13-count-the-folded-rows").locator(cd("project-ref")), ["1-the-feed"])
+    expect(row(tab, "13-count-the-folded-rows").locator(cd("project-ref"))).to_have_text("The feed")
     cog = row(tab, "19-move-the-cog")
     expect(cog.locator(cd("row-title"))).to_have_text("Move the cog to the right")
     expect(cog.locator(cd("row-title"))).to_have_attribute("href", "/issues/19-move-the-cog")
@@ -84,68 +94,44 @@ def test_issues_lists_those_in_no_project_and_not_in_the_inbox(server, example_s
     expect(cog.locator(cd("product-pill"))).to_have_attribute("href", "/products/1-coduck")
     expect(cog.locator(cd("issue-state"))).to_have_attribute("data-state", "todo")
     expect(row(tab, LABEL_ISSUE).locator(cd("label", label="p1"))).to_have_attribute("data-stray", "1")
-    expect(row(tab, "20-loop-a").locator(cd("blocked-mark"))).to_have_text("Blocked by 1")
-    expect(row(tab, "27-children-loop-a").locator(cd("children-mark"))).to_have_text("1 child, 1 open")
-    expect(row(tab, "17-write-the-readme-of-duckling").locator(cd("when"))).to_contain_text("updated")
+    expect(row(tab, "20-loop-a").locator(cd("blocked-mark"))).to_have_count(0)
+    expect(row(tab, "27-children-loop-a").locator(cd("children-mark"))).to_have_count(0)
+    expect(row(tab, "17-write-the-readme-of-duckling").locator(cd("when")).locator(cd("time"))).to_have_attribute("datetime", pf.at(CHANGED_17))
 
     state_button(tab, "closed").click()
 
-    expect_groups(tab, CLOSED)
-    for name in ON_A_BOARD:
-        expect(row(tab, name)).to_have_count(0)
+    expect_rows(tab, CLOSED)
 
 
-def test_groups_by_state_closed_hidden(server, example_state, tab):
+def test_the_states_count_and_the_closed_are_hidden(server, example_state, tab):
+    rest = pf.section(tab, pf.REST)
     tab.goto(server.url("/issues"))
 
-    expect_groups(tab, OPEN)
-    expect(state_button(tab, "open")).to_have_attribute("data-n", "11")
-    expect(state_button(tab, "closed")).to_have_attribute("data-n", "3")
-    for group, names in OPEN:
-        expect(tab.locator(cd("list-group", group=group))).to_have_attribute("data-n", str(len(names)))
-    todo = tab.locator(cd("list-group", group="todo")).locator(cd("group-head"))
-    expect(todo).to_contain_text("todo")
-    expect(todo).to_contain_text("5 issues")
+    expect_rows(tab, OPEN)
+    expect(state_button(tab, "open")).to_have_attribute("data-n", "21")
+    expect(state_button(tab, "closed")).to_have_attribute("data-n", "10")
+    expect(state_button(tab, "all")).to_have_attribute("data-n", "31")
+    expect(rest).to_have_attribute("data-n", "21")
+    expect(rest).to_contain_text("21 issues")
+    expect(tab.locator(cd("list-group"))).to_have_count(0)
     for closed in ("complete", "cancelled"):
         expect(tab.locator(cd("issue-row", state=closed))).to_have_count(0)
-        expect(tab.locator(cd("list-group", group=closed))).to_have_count(0)
 
     state_button(tab, "closed").click()
 
-    expect_groups(tab, CLOSED)
-    expect(tab.locator(cd("list-group", group="complete")).locator(cd("group-head"))).to_contain_text("1 issue")
-    expect(tab.locator(cd("list-group", group="cancelled")).locator(cd("group-head"))).to_contain_text("2 issues")
+    expect_rows(tab, CLOSED)
+    expect(rest).to_contain_text("10 issues")
     expect(state_button(tab, "closed")).to_have_attribute("aria-pressed", "true")
 
     tab.goto(server.url("/issues?sort=created"))
 
-    expect_groups(tab, [("in progress", IN_PROGRESS), ("todo", TODO_BY_CREATED), ("paused", PAUSED)])
-
-
-def test_a_group_folds(server, example_state, tab):
-    group = tab.locator(cd("list-group", group="todo"))
-    fold = group.locator(cd("group-fold"))
-    tab.goto(server.url("/issues"))
-    expect_groups(tab, OPEN)
-    expect(fold).to_have_attribute("aria-expanded", "true")
-
-    fold.click()
-
-    expect(fold).to_have_attribute("aria-expanded", "false")
-    expect(group.locator(cd("issue-row"))).to_have_count(0)
-    expect(group.locator(cd("group-head"))).to_contain_text("5 issues")
-    expect_groups(tab, [("in progress", IN_PROGRESS), ("todo", []), ("paused", PAUSED)])
-
-    fold.click()
-
-    expect(fold).to_have_attribute("aria-expanded", "true")
-    expect_groups(tab, OPEN)
+    expect_rows(tab, OPEN_BY_CREATED)
 
 
 def test_a_rows_state_menu_sets_the_state(server, example_state, tab):
     menu = pf.menu(tab, "issue-state")
     tab.goto(server.url("/issues"))
-    expect_groups(tab, OPEN)
+    expect_rows(tab, OPEN)
     before = example_state.version
 
     row(tab, LABEL_ISSUE).locator(cd("issue-state")).click()
@@ -162,7 +148,7 @@ def test_a_rows_state_menu_sets_the_state(server, example_state, tab):
     expect(pf.toast(tab)).to_have_text(f"issues/{LABEL_ISSUE}.md: state todo becomes in progress")
     expect(menu).to_have_count(0)
     expect(row(tab, LABEL_ISSUE)).to_have_attribute("data-state", "in progress")
-    expect(tab.locator(cd("list-group", group="in progress")).locator(cd("issue-row", name=LABEL_ISSUE))).to_have_count(1)
+    expect(first_row(tab)).to_have_attribute("data-name", LABEL_ISSUE)
     assert pf.file_at(example_state, f"issues/{LABEL_ISSUE}.md") == sf.issue("A label that nobody offers", state="in progress", labels=["p1"])
     assert pf.subjects_since(example_state, before) == [f"set state of issue {LABEL_ISSUE} to in progress"]
     newest = sf.log(example_state.path)[0]
@@ -173,8 +159,8 @@ def test_a_rows_state_menu_sets_the_state(server, example_state, tab):
 
     expect(pf.toast(tab)).to_have_text("issues/19-move-the-cog.md: state todo becomes complete")
     expect(row(tab, "19-move-the-cog")).to_have_count(0)
-    expect(state_button(tab, "closed")).to_have_attribute("data-n", "4")
-    expect(state_button(tab, "open")).to_have_attribute("data-n", "10")
+    expect(state_button(tab, "closed")).to_have_attribute("data-n", "11")
+    expect(state_button(tab, "open")).to_have_attribute("data-n", "20")
 
 
 def test_new_issue_is_todo_unless_chosen_and_inbox_goes_to_the_inbox(server, example_state, tab):
@@ -184,7 +170,7 @@ def test_new_issue_is_todo_unless_chosen_and_inbox_goes_to_the_inbox(server, exa
         return form.locator(cd("field", field=name))
 
     tab.goto(server.url("/issues"))
-    expect_groups(tab, OPEN)
+    expect_rows(tab, OPEN)
     before = example_state.version
 
     tab.locator(cd("new-issue")).click()
@@ -212,7 +198,7 @@ def test_new_issue_is_todo_unless_chosen_and_inbox_goes_to_the_inbox(server, exa
 
     expect(form).to_have_count(0)
     expect(pf.toast(tab)).to_have_text("issues/40-sort-the-groups-by-hand.md: a new issue in the state todo")
-    expect(tab.locator(cd("list-group", group="todo")).locator(cd("issue-row", name="40-sort-the-groups-by-hand"))).to_have_count(1)
+    expect(first_row(tab)).to_have_attribute("data-name", "40-sort-the-groups-by-hand")
     assert pf.file_at(example_state, "issues/40-sort-the-groups-by-hand.md") == sf.issue("Sort the groups by hand", state="todo", text="Drag a group to its place.")
     assert pf.subjects_since(example_state, before) == ["create issue 40-sort-the-groups-by-hand"]
 
@@ -260,40 +246,36 @@ def query(page) -> dict[str, list[str]]:
     return parse_qs(urlsplit(page.url).query)
 
 
-def test_under_no_product_is_a_choice_of_the_product_menu(server, example_state, tab):
+def test_under_no_product_is_a_value_of_the_product_facet(server, example_state, tab):
     example_state.commit({"issues/40-an-issue-of-no-product.md": sf.issue("An issue of no product", product="9-gone", state="todo")})
-    product = pf.bar(tab, "issues").locator(cd("bar-menu", menu="product"))
-    menu = pf.menu(tab, "product")
     tab.goto(server.url("/issues"))
     expect(row(tab, "40-an-issue-of-no-product")).to_be_visible()
 
-    product.click()
-
-    none = pf.choice(menu, "none")
+    none = pf.facet_value(tab, "product", "none")
     expect(none).to_contain_text("Under no product")
     expect(none).to_have_attribute("data-n", "1")
     none.click()
 
-    expect_groups(tab, [("todo", ["40-an-issue-of-no-product"])])
+    expect_rows(tab, ["40-an-issue-of-no-product"])
     pf.until(lambda: query(tab).get("product") == ["none"], what="product=none in the address")
-    expect(product).to_have_text("Under no product")
+    assert pf.chosen(tab, "product") == ["none"]
 
     tab.reload()
 
-    expect_groups(tab, [("todo", ["40-an-issue-of-no-product"])])
+    expect_rows(tab, ["40-an-issue-of-no-product"])
 
 
 def test_an_unknown_state_in_the_address_falls_back_to_open(server, example_state, tab):
     tab.goto(server.url("/issues?state=bogus&label=page"))
 
     expect(state_button(tab, "open")).to_have_attribute("aria-pressed", "true")
-    expect_groups(tab, [("paused", ["25-a-dark-theme"])])
+    expect_rows(tab, ["22-draw-the-board", "25-a-dark-theme", "13-count-the-folded-rows", "12-fold-the-feed-sections", "9-pin-from-the-keyboard"])
     pf.until(lambda: query(tab) == {"label": ["page"]}, what="the address without the unknown state")
 
 
 def test_new_issue_after_a_failed_read_says_so_and_leaves_the_page(server, example_state, tab):
     tab.goto(server.url("/issues"))
-    expect_groups(tab, OPEN)
+    expect_rows(tab, OPEN)
     failed = pf.fail(tab, lambda method, url: method == "GET" and urlsplit(url).path == "/api/issues", count=50)
 
     example_state.commit({"issues/40-a-later-one.md": sf.issue("A later one", state="todo")})
@@ -302,35 +284,22 @@ def test_new_issue_after_a_failed_read_says_so_and_leaves_the_page(server, examp
 
     expect(pf.toast(tab)).to_contain_text("the state repository could not be read")
     expect(pf.dialog(tab, "new-issue")).to_have_count(0)
-    expect_groups(tab, OPEN)
+    expect_rows(tab, OPEN)
 
 
 # ==== the second round of fixes
 
 
-def test_a_redraw_keeps_the_focus_on_the_fold_of_its_group(server, example_state, tab):
-    made = "40-written-while-a-fold-had-the-focus"
-    fold = tab.locator(cd("list-group", group="todo")).locator(cd("group-fold"))
-    tab.goto(server.url("/issues"))
-    expect_groups(tab, OPEN)
-
-    fold.focus()
-    example_state.commit({f"issues/{made}.md": sf.issue("Written while a fold had the focus", state="todo")})
-
-    expect(row(tab, made)).to_be_visible()
-    expect(fold).to_be_focused()
-
-
 def test_a_held_j_moves_the_cursor_on(server, example_state, tab):
     current = tab.locator(f'{cd("issue-row")}[aria-current="true"]')
     tab.goto(server.url("/issues"))
-    expect_groups(tab, OPEN)
+    expect_rows(tab, OPEN)
 
     for _ in range(4):
         tab.keyboard.down("j")
     tab.keyboard.up("j")
 
-    expect(row(tab, IN_PROGRESS[3])).to_have_attribute("aria-current", "true")
+    expect(row(tab, OPEN[3])).to_have_attribute("aria-current", "true")
     expect(current).to_have_count(1)
 
 
@@ -342,11 +311,11 @@ def no_focus_on_press(control) -> None:
 
 def test_escape_gives_the_focus_to_the_button_whose_press_opened_the_menu(server, example_state, tab):
     tab.goto(server.url("/issues"))
-    expect_groups(tab, OPEN)
+    expect_rows(tab, OPEN)
     state = row(tab, LABEL_ISSUE).locator(cd("issue-state"))
-    labels = pf.bar(tab, "issues").locator(cd("bar-menu", menu="labels"))
+    sort = pf.bar(tab, "issues").locator(cd("bar-menu", menu="sort"))
 
-    for control, which in ((state, "issue-state"), (labels, "labels")):
+    for control, which in ((state, "issue-state"), (sort, "sort")):
         no_focus_on_press(control)
         control.click()
         expect(pf.menu(tab, which)).to_be_visible()
@@ -363,7 +332,7 @@ def test_escape_gives_the_focus_to_the_button_whose_press_opened_the_menu(server
 def test_the_state_pill_of_a_row_keeps_the_focus_when_another_writer_changes_the_state(server, example_state, tab):
     state = row(tab, LABEL_ISSUE).locator(cd("issue-state"))
     tab.goto(server.url("/issues"))
-    expect_groups(tab, OPEN)
+    expect_rows(tab, OPEN)
 
     state.focus()
     server.put(f"/api/issues/{LABEL_ISSUE}/state", {"value": "in progress"}).expect_ok()
@@ -376,7 +345,7 @@ def test_a_press_on_the_pill_redrawn_with_another_state_closes_its_menu(server, 
     state = row(tab, LABEL_ISSUE).locator(cd("issue-state"))
     states = pf.menu(tab, "issue-state")
     tab.goto(server.url("/issues"))
-    expect_groups(tab, OPEN)
+    expect_rows(tab, OPEN)
 
     state.click()
     expect(states).to_be_visible()
@@ -389,19 +358,19 @@ def test_a_press_on_the_pill_redrawn_with_another_state_closes_its_menu(server, 
 
 
 def test_escape_after_a_redraw_gives_the_focus_to_the_menus_button_as_drawn_now(server, example_state, tab):
-    made = "40-written-while-the-labels-were-open"
-    labels = pf.bar(tab, "issues").locator(cd("bar-menu", menu="labels"))
+    made = "40-written-while-the-sort-was-open"
+    sort = pf.bar(tab, "issues").locator(cd("bar-menu", menu="sort"))
     tab.goto(server.url("/issues"))
-    expect_groups(tab, OPEN)
-    labels.click()
-    expect(pf.menu(tab, "labels")).to_be_visible()
-    drawn = labels.element_handle()
+    expect_rows(tab, OPEN)
+    sort.click()
+    expect(pf.menu(tab, "sort")).to_be_visible()
+    drawn = sort.element_handle()
 
-    example_state.commit({f"issues/{made}.md": sf.issue("Written while the labels were open", state="todo", labels=["page"])})
+    example_state.commit({f"issues/{made}.md": sf.issue("Written while the sort was open", state="todo", labels=["page"])})
     expect(row(tab, made)).to_be_visible()
     assert drawn.evaluate("(el) => !el.isConnected")
 
     tab.keyboard.press("Escape")
 
-    expect(pf.menu(tab, "labels")).to_have_count(0)
-    expect(labels).to_be_focused()
+    expect(pf.menu(tab, "sort")).to_have_count(0)
+    expect(sort).to_be_focused()

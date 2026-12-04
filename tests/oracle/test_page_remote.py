@@ -157,7 +157,9 @@ def test_the_notice_takes_no_room_while_there_is_a_remote(repo, coduck, note, se
         tab.wait_for_timeout(2_000)
 
         expect(notice(tab)).to_have_count(0)
-        bar, app = pf.app_bar(tab).bounding_box(), tab.locator("#app").bounding_box()
+        # On a review's page the way back stands between the bar and the page, rule 192.
+        below = tab.locator(cd("way-back")) if address.startswith("/reviews/") else tab.locator("#app")
+        bar, app = pf.app_bar(tab).bounding_box(), below.bounding_box()
         assert bar is not None and app is not None, address
         assert abs(app["y"] - (bar["y"] + bar["height"])) <= 0.5, address
 

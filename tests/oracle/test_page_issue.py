@@ -754,16 +754,20 @@ def test_a_save_over_a_title_that_changed_is_refused_and_loses_nothing(server, e
 
 def test_a_failed_read_behind_add_to_a_project_says_so_and_changes_nothing(server, example_state, tab):
     part = side(tab, "part")
+    # The way back reads the projects as the page loads, rule 196, and the picker takes the rows that read kept, so
+    # every read fails from the first.
+    failed = pf.fail(tab, lambda method, url: method == "GET" and url.endswith("/api/projects"), count=1_000, error="the state repository could not be read")
     tab.goto(server.url(f"/issues/{LABELLED}"))
     expect(part).to_have_attribute("data-n", "0")
-    failed = pf.fail(tab, lambda method, url: method == "GET" and url.endswith("/api/projects"), error="the state repository could not be read")
+    pf.until(lambda: tab.evaluate("true") and len(failed) > 0, what="the way back's read of the projects failing")
+    before = len(failed)
 
     part.locator(cd("add-project")).click()
 
     expect(pf.toast(tab)).to_contain_text("the state repository could not be read")
     expect(pf.menu(tab, "project")).to_have_count(0)
     expect(head(tab).locator(cd("title"))).to_have_text(LABELLED_TITLE)
-    assert len(failed) == 1
+    assert len(failed) > before
 
 
 def test_a_failed_read_behind_new_child_says_so_and_changes_nothing(server, example_state, tab):
@@ -971,10 +975,13 @@ def test_a_control_whose_action_throws_reports_it_and_acts_again(server, example
     page, errors = pf.other_tab(chromium)
     try:
         part = side(page, "part")
+        # An answer without its rows makes the action fail as a defect of its own would. The way back reads the
+        # projects as the page loads, rule 196, and the picker takes the rows that read kept, so it is broken from the
+        # first.
+        broken = pf.failing(page, lambda method, url: method == "GET" and url.endswith("/api/projects"), status=200, error="no rows in this answer")
         page.goto(server.url(f"/issues/{LABELLED}"))
         expect(part).to_have_attribute("data-n", "0")
-        # An answer without its rows makes the action fail as a defect of its own would.
-        pf.fail(page, lambda method, url: method == "GET" and url.endswith("/api/projects"), status=200, error="no rows in this answer")
+        pf.until(lambda: page.evaluate("true") and len(broken.failed) > 0, what="the way back's read of the projects answered without rows")
 
         part.locator(cd("add-project")).click()
 
@@ -982,6 +989,7 @@ def test_a_control_whose_action_throws_reports_it_and_acts_again(server, example
         assert len(errors) == 1
         expect(pf.menu(page, "project")).to_have_count(0)
 
+        broken.on = False
         server.post(f"/api/issues/{LABELLED}/labels", {"add": ["read-again"]}).expect_ok()
         expect(head(page).locator(cd("fact-labels")).locator(cd("label", label="read-again"))).to_have_count(1)
         part.locator(cd("add-project")).click()

@@ -5,7 +5,8 @@
 // lands on it again, rules 193 and 197.
 // Takes esc and plural from state.js, the requests, names and stars from things.js, the pieces from ui.js, the list
 // pattern, the actions on the rows checked and the pinned views from listbar.js, the marks of open threads from
-// comments.js and the origin of the way back from way.js. Offers mount, refresh, keys and key.
+// comments.js and the origin of the way back from way.js. Offers mount, refresh, keys, key and keptBy, which Home's
+// segments of the views of Issues read.
 import { esc, plural } from "./state.js";
 import { rows, stars, create, href, newest } from "./things.js";
 import { IC, ISSUE_STATES, MEANS, isOpen, issueLine, star, starClicked, help, keepPlace, failedRead, readWorked, nameHint, formError, labelsFieldHtml, labelsField, productField, matchesWords, on, dialog, wrote, failed } from "./ui.js";
@@ -13,7 +14,7 @@ import { listSearch, listBar, listFacets, facetsFolded, listSections, pageOf, PE
 import { readMarks } from "./comments.js";
 import { record, opens, taken } from "./way.js";
 
-export { mount, refresh, keys, key };
+export { mount, refresh, keys, key, keptBy };
 
 const keys = { title: "Issues", rows: [["j k", "move"], ["x", "select the row"], ["Enter", "open the issue"], ["s", "star or unstar it"], ["/", "search"], ["n", "new issue"]] };
 // The keys of 1.1.0 keep their order, so that a query written by 1.1.0 and one written now name the filters alike.
@@ -38,6 +39,19 @@ function fix(g) {
   return g;
 }
 const readView = (query) => fix(readParams(VIEW, query));
+// A product that is no product readable here is left out, rule 148.
+function dropGone(g, things) {
+  if (g.product && g.product !== NO_PRODUCT && !things.some((p) => p.name === g.product)) g.product = "";
+  return g;
+}
+
+// Rule 219: what a view of Issues keeps, by the code that keeps the list's own rows, so that a segment of Home and the
+// list at the view's address cannot differ: the query read as Issues reads its address, and the issue rows outside
+// the inbox that pass its tests. products are the readable products. Answers {f, rows}.
+function keptBy(query, issues, things) {
+  const g = dropGone(readView(query), things);
+  return { f: g, rows: issues.filter((r) => !r.unreadable && r.state !== "inbox" && passes(r, g, TESTS)) };
+}
 
 let root = null;
 let f = null;
@@ -100,6 +114,7 @@ async function mount(el) {
   on("new-issue", (b, e) => e.type === "click" && newIssue());
   on("view-pin", (b, e) => (e.type === "click" ? viewPinClicked(b, "issues", queryOf(f, VIEW)) : undefined));
   on("star", starClicked);
+  on("label-filter", labelFilter);
   opens(root, (a, t) => (t.kind === "issue" ? originOf(a.closest("[data-cd=section]")) : null));
   root.addEventListener("click", openRow);
   try {
@@ -112,7 +127,7 @@ async function mount(el) {
 }
 
 function build() {
-  if (f.product && f.product !== NO_PRODUCT && !products.some((p) => p.name === f.product)) f.product = "";
+  dropGone(f, products);
   root.innerHTML = `<div class="ck-wrap issues-page"><div class="ck-head issues-head" data-f="head"></div><div class="ck-listing" data-f="layout"><div class="ck-listing-side" data-f="facets"></div><div class="ck-listing-main">${listSearch("issues", f.q, "Search the issues by title or name")}<div class="ck-lcard issues-card" data-f="bar"></div><div data-f="sections"></div></div></div></div>`;
   draw();
   drawn = true;
@@ -260,7 +275,18 @@ function rowHtml(r) {
     titles,
     waiting: t ? t.waiting : 0,
     current: r.name === cursor,
+    labelHref,
   });
+}
+
+// Rule 239: a label of a row is the list's address with it added to the filters shown, at the first page of each
+// section; one among the filters already is no link.
+const labelHref = (l) => (f.label.includes(l) ? null : `${href("issues")}?${queryOf({ ...f, label: [...f.label, l], spage: "1", page: "1" }, DEFAULTS)}`);
+// A plain click adds the label in place, as a facet's choice does; one with a modifier is the browser's.
+function labelFilter(el, e) {
+  if (e.type !== "click" || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  change({ label: [...f.label, el.dataset.label], spage: "1", page: "1" });
 }
 
 // The actions on the issues checked: their state, their labels and the projects that name them.

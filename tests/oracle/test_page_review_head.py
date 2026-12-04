@@ -1,11 +1,13 @@
 """Rule 124: the page of a review from 1.0.0, as the mockup draws it. Its first line holds the state, the title, the
 id, Scratch and Direct and Post all, and stays while the body scrolls; the facts under it hold the product with Change
-and a help that says how it was found, the author, the counts, the branch into its base with the labels and Add label,
-the name with its copy control and its help, and the line of a missing clone; the sidebar's Part of adds the review to
-issues and projects and takes it out, writing their files, and shows a project reached through an issue without a
-cross; there are two tabs. A change of product or labels is an event of the conversation and ends no approval. Each
-control writes once per activation, keeps an open menu and what is typed through a redraw, says when its write fails
-and keeps what was typed, and a read answered late never replaces a newer one. Driven through the data-cd hooks."""
+and a help that says how it was found, the author, the counts, the branch into its base, the name with its copy
+control and its help, and the line of a missing clone; from 1.3.0 the labels with Add label stand in the column of
+Overview, in its order of rule 235: Notes, Your review, Labels, Part of, Files changed, Open threads, Commits. The
+column's Part of adds the review to issues and projects and takes it out, writing their files, and shows a project
+reached through an issue without a cross; there are two tabs. A change of product or labels is an event of the
+conversation and ends no approval. Each control writes once per activation, keeps an open menu and what is typed
+through a redraw, says when its write fails and keeps what was typed, and a read answered late never replaces a newer
+one. Driven through the data-cd hooks."""
 
 import re
 
@@ -561,3 +563,68 @@ def test_a_late_read_never_replaces_a_newer_one(repo, coduck, note, server, isol
     seen = [sorted(labels) for labels in rp.drawn(tab)]
     newest = seen.index(["docs", "page"])
     assert ["page"] not in seen[newest:], seen
+
+
+# ==== 1.3.0
+
+COLUMN = ["notes", "yours", "labels", "part", "files", "threads", "commits"]
+
+
+def column(page):
+    """The sections of a review's column, each by its data-sec, in the order they stand."""
+    return page.locator("[data-sec]").evaluate_all("(found) => found.map((el) => el.dataset.sec)")
+
+
+def test_the_overview_column_holds_notes_yours_labels_part_of_files_threads_commits(repo, coduck, note, server, isolated, tab):
+    rp.seeded(isolated, HOLDERS)
+    name = rp.opened(coduck, repo.worktree, note, g.DESCRIPTION, "-l", "page", "-c", ISSUE)
+    server.new_thread(name, path="doc.md", side="new", lines=(21, 21), commit=g.head(repo.worktree), body="Say which status.")
+    tab.goto(rp.address(server, name))
+    expect(rp.labels(tab).locator(cd("label", label="page"))).to_be_visible()
+    expect(rp.holder(tab, "issue", ISSUE)).to_be_visible()
+
+    pf.until(lambda: column(tab) == COLUMN, what=f"the column in the order {COLUMN}")
+
+    labels = tab.locator('[data-sec="labels"]')
+    expect(labels.locator(cd("review-labels"))).to_have_count(1)
+    expect(tab.locator('[data-sec="part"]').locator(cd("part-of"))).to_have_count(1)
+    expect(tab.locator('[data-sec="files"]')).to_contain_text("Files changed")
+    expect(tab.locator('[data-sec="threads"]')).to_contain_text("doc.md")
+    expect(tab.locator('[data-sec="notes"]')).to_contain_text("Notes")
+    expect(tab.locator('[data-sec="yours"]')).to_contain_text("Your review")
+
+
+def test_the_labels_stand_in_the_column_and_on_no_other_tab(repo, coduck, note, server, isolated, tab):
+    rp.seeded(isolated)
+    name = rp.opened(coduck, repo.worktree, note, g.DESCRIPTION, "-l", "page", "-l", "flaky")
+    section = tab.locator('[data-sec="labels"]')
+    shown = rp.labels(tab)
+    tab.goto(rp.address(server, name))
+
+    expect(section.locator(cd("review-labels"))).to_have_count(1)
+    expect(shown).to_have_attribute("data-n", "2")
+    pf.expect_attrs(shown.locator(cd("label")), "data-label", ["page", "flaky"])
+    for value in ("page", "flaky"):
+        expect(rp.label(tab, value).locator(cd("label-remove"))).to_have_count(1)
+    expect(shown.locator(cd("label-add"))).to_have_text("Add label")
+    expect(section).to_contain_text("Labels")
+    expect(section).to_contain_text("2")
+    expect(section.locator(cd("help"))).to_have_count(1)
+    expect(rp.facts(tab)).to_be_visible()
+    expect(rp.facts(tab).locator(cd("label"))).to_have_count(0)
+    expect(rp.facts(tab).locator(cd("review-labels"))).to_have_count(0)
+    expect(rp.facts(tab).locator(cd("review-branch"))).not_to_contain_text("flaky")
+
+    rp.tab_button(tab, "files").click()
+
+    expect(rp.tab_button(tab, "files")).to_have_class(ON)
+    expect(rp.card(tab, "doc.md")).to_be_visible()
+    expect(tab.locator(f"{cd('label')}:visible")).to_have_count(0)
+    expect(shown).to_be_hidden()
+
+    rp.tab_button(tab, "overview").click()
+    rp.label(tab, "flaky").locator(cd("label-remove")).click()
+
+    expect(rp.label(tab, "flaky")).to_have_count(0)
+    expect(shown).to_have_attribute("data-n", "1")
+    rp.pumped(tab, lambda: rp.labels_of(isolated, name) == ["page"], what="the record without flaky")

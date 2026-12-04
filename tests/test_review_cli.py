@@ -247,8 +247,8 @@ def test_the_help_of_b_and_move_names_the_reviews_beside_the_issues_and_the_chil
 
 
 def test_the_page_answers_the_addresses_of_a_review_and_no_other(server):
-    pages = ["/reviews/1-split", "/reviews/12", "/reviews/split", "/reviews/1-split/thread/1a2b3c4d", "/reviews/1-split/thread/1a2b3c4d/2", "/reviews/1-split/blob/src/split.py"]
-    others = ["/reviews", "/reviews/1-split/thread/1a2b3c4d/two", "/reviews/1-split/thread/1a2b3c4d/1/2", "/reviews/1-split/blob", "/reviews/1-split/files", "/r/demo/1"]
+    pages = ["/reviews", "/reviews/1-split", "/reviews/12", "/reviews/split", "/reviews/1-split/thread/1a2b3c4d", "/reviews/1-split/thread/1a2b3c4d/2", "/reviews/1-split/blob/src/split.py"]
+    others = ["/reviews/", "/reviews/1-split/thread/1a2b3c4d/two", "/reviews/1-split/thread/1a2b3c4d/1/2", "/reviews/1-split/blob", "/reviews/1-split/files", "/r/demo/1"]
 
     served = [server.get(page) for page in pages]
     refused = [server.get(page) for page in others]

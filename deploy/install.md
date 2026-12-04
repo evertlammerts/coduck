@@ -79,7 +79,7 @@ issues and the comments on them, with its remote. `README.md` describes what CoD
    ```
 
    The server's journal starts with `listening on http://127.0.0.1:8090/`, and the server restarts by itself when
-   it fails. `http://localhost:8090/` then lists the reviews in a browser on the same machine.
+   it fails. `http://localhost:8090/` then opens Home in a browser on the same machine.
 
 5. Write the skill for agents where they read it, as under "The skill for agents" below.
 
@@ -107,8 +107,8 @@ ssh -L 8090:localhost:8090 HOST
 ```
 
 or add `LocalForward 8090 localhost:8090` to the block of that machine in the other machine's `~/.ssh/config`, so
-that every connection forwards it. While the connection is open, `http://localhost:8090/` on the other machine lists
-the reviews.
+that every connection forwards it. While the connection is open, `http://localhost:8090/` on the other machine opens
+Home.
 
 ## Upgrading
 
@@ -388,8 +388,9 @@ The setting is the key `remote.origin.url` of the state repository's own configu
 page write and nothing else; `coduck remote` prints it and `coduck remote -d` takes it away. Before it writes the
 key, the command, or the server for the page, pushes what there is to the address as a test, within 15 seconds,
 and sets nothing when that fails: it says git's words, as `coduck: the remote was not set: WORDS`. The test sends
-everything the remote lacks, every review among it; where that takes longer than 15 seconds, as with many reviews
-over a slow link, push once by hand, below, and set the remote after. Once it is set, the server pushes with
+everything the remote lacks, every review and every attached file among it; where that takes longer than 15
+seconds, as with many reviews or many attached files over a slow link, push once by hand, below, and set the remote
+after: git then sends only what the remote lacks, and the test passes. Once it is set, the server pushes with
 `git push origin`, and the page's settings and its notice say whether each push went through, and if not, git's
 words.
 
@@ -433,7 +434,9 @@ coduck-backup FOLDER
   of every ref under `refs/coduck/`, its reviews and its comments refs, and says so, as `wrote main of the state
   repository, its 12 reviews and its 2 refs of comments to FOLDER/state/state.bundle`. git replaces the file only
   once the new bundle is whole, so a bundle that fails leaves the one before it. It is a copy beside the remote, as
-  the state repository was at the hour it ran, also of what a failing push has not sent.
+  the state repository was at the hour it ran, also of what a failing push has not sent. It holds the files attached
+  to things, which are on `main`, and is written whole each run, so it grows with every file attached: nothing
+  attached is ever deleted, and nothing shrinks the history of `main` (see "Attached files" in CoDuck's README).
 - A state repository it cannot bundle is a failure: it says so on standard error and exits 1. While there is no
   state repository, as before the first change, it says that there is nothing to back up and exits 0.
 - A relative path for the folder is read from the folder it starts in.

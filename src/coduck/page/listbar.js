@@ -527,7 +527,7 @@ function pinnedOf(page, held, f, read) {
 // control reads Pinned, and a click unpins it; with a pins file CoDuck cannot read it is disabled, its title the
 // refusal. hit is that view, as pinnedOf gives it.
 function viewPin(held, hit) {
-  const button = (on, attrs, title, words) => `<button type="button" class="ck-lmenu ck-viewpin${on ? " on" : ""}" data-do="view-pin" data-cd="view-pin" aria-pressed="${on}"${attrs} title="${esc(title)}">${IC.pin}${words}</button>`;
+  const button = (on, attrs, title, words) => `<button type="button" class="ck-lmenu ck-viewpin${on ? " on" : ""}" data-do="view-pin" data-cd="view-pin" aria-pressed="${on}"${attrs} title="${esc(title)}">${IC.viewPin}${words}</button>`;
   if (held.problem) return button(false, " disabled", held.problem.message, "Pin this view");
   if (hit) return button(true, ` data-name="${esc(hit.name)}"`, `Pinned as ${hit.name}; a click unpins it`, "Pinned");
   return button(false, "", "Pin the view as the address holds it, to open it from the feed", "Pin this view");

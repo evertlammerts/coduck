@@ -63,7 +63,7 @@ def test_the_feed_groups_reviews_without_a_project_by_product(repo, coduck, note
         server.post_all(name, "approve").expect_ok()
         coduck.ok(worktree, "ready")
         ready[branch] = name
-    tab.goto(server.url("/"))
+    tab.goto(server.url("/reviews"))
     rp.expect_shown(pf.section(tab, pf.REST), [coduck_one, coduck_two, lone, docs_one, docs_two, *ready.values()])
 
     panel = pf.open_feed(tab)
@@ -82,7 +82,7 @@ def test_a_review_put_in_a_project_moves_from_its_products_group_in_place(repo, 
     rp.seeded(isolated, {f"projects/{DOCS}.md": sf.project("Duck docs")})
     first, second, third = (opened(repo, coduck, note, branch) for branch in ("first", "second", "third"))
     docs_one, docs_two = opened(repo, coduck, note, "docs-one", "-i", DOCS), opened(repo, coduck, note, "docs-two", "-i", DOCS)
-    tab.goto(server.url("/"))
+    tab.goto(server.url("/reviews"))
     rp.expect_shown(pf.section(tab, pf.REST), [first, second, third, docs_one, docs_two])
     panel = pf.open_feed(tab)
     expect_layout(feed_section(panel, "open"), [(f"product {rp.PRODUCT}", [first, second, third]), (DOCS, [docs_one, docs_two])])

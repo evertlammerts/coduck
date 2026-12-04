@@ -3,15 +3,16 @@
 // box, the labels editor, an issue row and an issue in one line, a star, an empty state, the select of a product;
 // menus, finders and pickers, the
 // state menu, dialogs, the toast, the editors of a title and of a text, keeping the reader's place across a redraw,
-// and the dispatcher of data-do controls. A piece returns HTML; a behaviour draws into #ck-layer.
+// the button Attach and the files attached from every box of a text, on the review too, and the dispatcher of data-do
+// controls. A piece returns HTML; a behaviour draws into #ck-layer.
 // Takes esc, plural, fmtDate, cssEsc, STATE and STATUSES from state.js, CoDuck from core.js, and rows, set, add,
-// remove, change, changes, drawn, readAgain, href, pathOf, idOf, nameFor, above, below, newest and star from
+// remove, change, changes, drawn, readAgain, href, pathOf, idOf, nameFor, above, below, newest, star and attach from
 // things.js. Offers what its export line names.
 import { CoDuck as R } from "./core.js";
 import { esc, plural, fmtDate, cssEsc, STATE, STATUSES } from "./state.js";
-import { rows, set, add, remove, change, changes, drawn, readAgain, href, pathOf, idOf, nameFor, above, below, newest, star as starWrite } from "./things.js";
+import { rows, set, add, remove, change, changes, drawn, readAgain, href, pathOf, idOf, nameFor, above, below, newest, star as starWrite, attach as attachTo } from "./things.js";
 
-export { commit, MOST, pending, inTurn, wrote, unwritten, failed, failedLine, failedRead, readWorked, edited, problemsMark, look, productField, closesOwn, controlOf, keepFocus, IC, ISSUE_STATES, OPEN_STATES, PROJECT_STATES, MEANS, isOpen, words, matchesWords, ago, time, productWords, nameHint, formError, readFailed, labelsFieldHtml, labelsField, num, nameBox, help, pill, dot, chip, person, issueRow, issueLine, star, starClicked, empty, stub, head, fact, facts, sideHead, problemBox, labelsEditor, renderText, menu, closeMenu, menuOpen, finder, pick, stateMenu, dialog, closeDialog, dialogOpen, toast, editTitle, editText, keepPlace, copy, on, listen, escape };
+export { commit, MOST, pending, inTurn, wrote, unwritten, failed, failedLine, failedRead, readWorked, edited, problemsMark, look, productField, closesOwn, controlOf, keepFocus, IC, ISSUE_STATES, OPEN_STATES, PROJECT_STATES, MEANS, isOpen, words, matchesWords, ago, time, productWords, nameHint, formError, readFailed, labelsFieldHtml, labelsField, num, nameBox, help, pill, dot, chip, person, issueRow, issueLine, star, starClicked, empty, stub, head, fact, facts, sideHead, problemBox, labelsEditor, renderText, menu, closeMenu, menuOpen, finder, pick, stateMenu, dialog, closeDialog, dialogOpen, toast, editTitle, editText, keepPlace, copy, attachButton, attachFiles, pickFiles, uploadingIn, on, listen, escape };
 
 function svg(body, size) {
   const s = size || 14;
@@ -47,7 +48,9 @@ const IC = {
   lines: svg('<path d="M2.5 4h11M2.5 8h11M2.5 12h11"/>', 18),
   clock: svg('<circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/>', 13),
   issue: svg('<circle cx="8" cy="8" r="5.75"/><circle cx="8" cy="8" r="1.4" fill="currentColor" stroke="none"/>', 14),
-  pin: svg('<path d="M5.5 2.5h5M6.5 2.5v4L4 9.5h8L9.5 6.5v-4M8 9.5v4.5"/>', 13),
+  // Rule 234: a push pin drawn tilted, for a pinned project, and the same pin with a list at its foot for a view.
+  pin: svg('<g transform="rotate(45 8 8)"><path d="M6.25 2h3.5l-.5.75v3.75L11.5 9h-7l2.25-2.5V2.75z" fill="currentColor"/><path d="M8 9v5"/></g>', 13),
+  viewPin: svg('<g transform="rotate(45 8 8)"><path d="M6.25 2h3.5l-.5.75v3.75L11.5 9h-7l2.25-2.5V2.75z" fill="currentColor"/><path d="M8 9v5"/></g><path d="M11.5 10.5h3M11.5 12.75h3M11.5 15h3"/>', 13),
   keyboard: svg('<rect x="1.5" y="4" width="13" height="8.5" rx="1.5"/><path d="M4 7h.5M6.75 7h.5M9.5 7h.5M12 7h.01M4.5 10h7"/>', 14),
   star: svg('<path d="M8 1.9l1.85 3.86 4.2.55-3.07 2.93.77 4.17L8 11.4l-3.75 2.01.77-4.17L1.95 6.31l4.2-.55z"/>', 15),
   starred: svg('<path d="M8 1.9l1.85 3.86 4.2.55-3.07 2.93.77 4.17L8 11.4l-3.75 2.01.77-4.17L1.95 6.31l4.2-.55z" fill="currentColor"/>', 15),
@@ -144,22 +147,25 @@ const trim = (s, n) => (s.length > n ? s.slice(0, n - 1).replace(/\s+\S*$/, "") 
 
 const chip = {
   // o.offered: the labels of the product, where a label it does not offer is stray; o.remove: {kind, name} puts a
-  // cross on it that takes it off that thing; o.count, o.href.
+  // cross on it that takes it off that thing; o.count; o.href makes its words a link, rule 238, and o.filter makes
+  // that link a filter of the list the row stands in, rule 239.
   label(label, o) {
     const opts = o || {};
     const stray = Array.isArray(opts.offered) && !opts.offered.includes(label);
     const title = stray ? "Its product does not offer this label; it is kept and shown as written" : "A label: free text, used for filtering";
     const x = opts.remove ? `<button type="button" data-do="label-remove" data-cd="label-remove" data-kind="${esc(opts.remove.kind)}" data-name="${esc(opts.remove.name)}" data-label="${esc(label)}" title="Remove the label ${esc(label)}">${IC.x}</button>` : "";
     const n = opts.count != null ? `<span class="ck-label-n">${opts.count}</span>` : "";
-    const body = opts.href ? `<a href="${esc(opts.href)}">${esc(label)}${n}</a>` : `${esc(label)}${n}`;
+    const filter = opts.filter ? ` data-do="label-filter" data-label="${esc(label)}"` : "";
+    const body = opts.href ? `<a href="${esc(opts.href)}" data-cd="label-link"${filter}>${esc(label)}${n}</a>` : `${esc(label)}${n}`;
     const counted = opts.count != null ? ` data-n="${opts.count}"` : "";
     return `<span class="ck-label${stray ? " stray" : ""}${x ? " rm" : ""}" data-cd="label" data-label="${esc(label)}"${stray ? ' data-stray="1"' : ""}${counted} title="${esc(title)}">${body}${x}</span>`;
   },
+  // o.hrefOf(label), for labels that are links each to its own address, none for a label that is no link.
   labels(list, o) {
     const opts = o || {};
     const max = opts.max == null ? Infinity : opts.max;
     const more = list.length > max ? `<span class="ck-more" title="${esc(list.slice(max).join(", "))}">+${list.length - max}</span>` : "";
-    return list.slice(0, max).map((l) => chip.label(l, opts)).join("") + more;
+    return list.slice(0, max).map((l) => chip.label(l, opts.hrefOf ? { ...opts, href: opts.hrefOf(l) } : opts)).join("") + more;
   },
   // p is a product as rows give it, {name, title}, or null where the thing names none; a title of null is a name
   // that leads to no product, which a row shows as no product and only the page of the thing itself, with o.full,
@@ -189,6 +195,11 @@ const chip = {
   // A name a file gives that is no review of this copy of the state repository.
   review(name) {
     return `<span class="ck-ref bad" data-cd="review-ref" data-name="${esc(name)}" title="No review of this name is in this copy; it may be in another copy whose refs have not arrived. It stays in the file as written.">${IC.review}<code>${esc(name)}</code> not here</span>`;
+  },
+  // Rule 240: an open review as a small link, from its listing entry: the word of how far it is, and its id.
+  reviewLink(r) {
+    const is = STATUSES[r.status] ? r.status : "needs-input";
+    return `<a class="ck-rlink ${esc(is)}" data-cd="review-link" data-name="${esc(r.name)}" data-status="${esc(is)}" href="${esc(href("review", r.name))}" title="${esc(r.title)}">${IC.review}<span>${esc(STATUSES[is][0])}</span><code>${esc(idOf(r.name))}</code></a>`;
   },
 };
 
@@ -242,19 +253,23 @@ function issueRow(r, o) {
 // Rule 180: an issue in one line, as Issues lists it: o.lead (its box), its star (o.star), its state with its menu,
 // its title cut to the line, its id, its product, its first project (o.titles names the projects), at most two
 // labels and how many more, the threads that wait on the reviewer (o.waiting), and the age of its latest activity.
+// o.labelHref(label) makes a label a filter of the list, rule 239; on Home, rule 224, o.menu false makes the state a
+// plain pill, o.labels false leaves the labels out, o.where false leaves out its product and its project, which a
+// project's card says, and o.keep names the row among the lists that hold its issue.
 function issueLine(r, o) {
   const opts = o || {};
   const to = href("issue", r.name);
   const titles = opts.titles || new Map();
-  const where = [chip.product(r.product)];
+  const where = [];
   const first = (r.projects || [])[0];
-  if (first) where.push(chip.project({ name: first, title: titles.has(first) ? titles.get(first) : first }));
-  if (r.labels.length) where.push(`<span class="ck-labels">${chip.labels(r.labels, { max: 2, offered: opts.offered })}</span>`);
+  if (opts.where !== false) where.push(chip.product(r.product));
+  if (opts.where !== false && first) where.push(chip.project({ name: first, title: titles.has(first) ? titles.get(first) : first }));
+  if (opts.labels !== false && r.labels.length) where.push(`<span class="ck-labels">${chip.labels(r.labels, { max: 2, offered: opts.offered, hrefOf: opts.labelHref, filter: !!opts.labelHref })}</span>`);
   if (opts.waiting) where.push(`<span class="ck-mark blocked" data-cd="waiting-mark" data-n="${opts.waiting}" title="Threads of its comments whose last word is not yours">${IC.comment}${plural(opts.waiting, "thread")} waiting</span>`);
   where.push(problemsMark(r));
   const stamp = r.activity ? r.activity.at : null;
   const cls = ["ck-line", isOpen(r.state) ? "" : "closed", opts.cls || ""].filter(Boolean).join(" ");
-  return `<div class="${cls}" data-cd="issue-row" data-name="${esc(r.name)}" data-state="${esc(r.state || "")}" data-keep="issue:${esc(r.name)}" data-href="${esc(to)}"${opts.current ? ' aria-current="true"' : ""}>${opts.lead || ""}${opts.star || ""}${pill.issue(r.state, { menu: r.name })}<a class="ck-line-t" href="${esc(to)}" data-cd="row-title" title="${esc(r.title)}">${esc(r.title)}</a>${num(r.name)}<span class="ck-line-where">${where.join("")}</span><span class="ck-line-when" data-cd="when" title="${stamp ? `Latest activity ${esc(fmtDate(stamp))}` : "No activity recorded"}">${time(stamp)}</span></div>`;
+  return `<div class="${cls}" data-cd="issue-row" data-name="${esc(r.name)}" data-state="${esc(r.state || "")}" data-keep="${esc(opts.keep || `issue:${r.name}`)}" data-href="${esc(to)}"${opts.current ? ' aria-current="true"' : ""}>${opts.lead || ""}${opts.star || ""}${pill.issue(r.state, opts.menu === false ? { name: r.name } : { menu: r.name })}<a class="ck-line-t" href="${esc(to)}" data-cd="row-title" title="${esc(r.title)}">${esc(r.title)}</a>${num(r.name)}<span class="ck-line-where">${where.join("")}</span><span class="ck-line-when" data-cd="when" title="${stamp ? `Latest activity ${esc(fmtDate(stamp))}` : "No activity recorded"}">${time(stamp)}</span></div>`;
 }
 
 // Rule 186: the reviewer's star on an issue or a review, kind issue or review. o.on says it is set, o.words adds
@@ -335,16 +350,20 @@ function problemBox(r) {
 }
 
 // The labels of a thing from its view, each with its cross, and Add label; r.offered are those its product offers.
-function labelsEditor(kind, r) {
+// Rule 238: the labels of an issue and of a review are links to their list filtered by that label alone, but where
+// o.links is false, as in the inbox.
+function labelsEditor(kind, r, o) {
   const can = !r.unreadable;
-  const chips = r.labels.map((l) => chip.label(l, { offered: kind === "product" ? undefined : r.offered, remove: can ? { kind, name: r.name } : null })).join("");
+  const list = { issue: "issues", review: "reviews" }[kind];
+  const to = (l) => (list && !(o && o.links === false) ? href(list, null, { label: l }) : undefined);
+  const chips = r.labels.map((l) => chip.label(l, { offered: kind === "product" ? undefined : r.offered, remove: can ? { kind, name: r.name } : null, href: to(l) })).join("");
   const offered = kind === "product" ? [] : r.offered || [];
   const addBtn = can ? `<button type="button" class="btn xs" data-do="label-add" data-cd="label-add" data-kind="${esc(kind)}" data-name="${esc(r.name)}" data-offered="${esc(JSON.stringify(offered))}">${IC.plus}Add label</button>` : "";
   return `<div class="ck-chips ck-labels-edit">${chips || '<span class="muted-sm">No labels.</span>'}${addBtn}</div>`;
 }
 
 // The text of a file of the state repository as Markdown, whose links to other files of it open their pages.
-const renderText = (text, path) => R.renderMarkdown(text || "", path, { things: true, part: true });
+const renderText = (text, path) => R.renderMarkdown(text || "", path, { things: true, part: true, assets: true });
 
 // What a control is, so that the one drawn again after a redraw is the same control: its tag and every data
 // attribute it carries but those that say what it shows and not which it is, a count and a state. The pending
@@ -488,9 +507,31 @@ function finder(anchor, o) {
       choose(all[at]);
     }
   });
-  list.addEventListener("click", (e) => choose(e.target.closest(".tk-mi")));
+  list.addEventListener("click", (e) => {
+    const b = e.target.closest(".tk-mi");
+    if (b && e.detail === 1) swallowSecond();
+    choose(b);
+  });
   draw();
   return m;
+}
+
+// The second press of a double click on a choice comes after the picker closed, on what stood beneath it: its events
+// (a count above 1) are swallowed, until a single press, a key or the double click time ends the watch.
+function swallowSecond() {
+  const kinds = ["mousedown", "mouseup", "click", "dblclick", "keydown"];
+  const end = () => {
+    clearTimeout(timer);
+    for (const k of kinds) document.removeEventListener(k, seen, true);
+  };
+  const seen = (e) => {
+    if (e.type === "keydown" || e.detail < 2) return end();
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.type === "dblclick") end();
+  };
+  for (const k of kinds) document.addEventListener(k, seen, true);
+  const timer = setTimeout(end, 500);
 }
 
 // The pickers read the rows they offer, and one whose rows come after an Escape or a click elsewhere does not
@@ -784,10 +825,13 @@ function editTitle(headEl, o, focus = true) {
 // redraw, keeps the text it opened over, its saves and a refusal with the stored text. A redraw finds el again by
 // its data-keep, or else its data-cd.
 function editText(el, o, focus = true) {
+  const of = /^(products|projects|issues)\/([^/]+)\.md$/.exec(o.path || "");
+  const thing = of ? `${of[1]}/${of[2]}` : null;
+  const attaching = thing ? ` data-attach="${esc(thing)}"` : "";
   const box = document.createElement("div");
   box.className = "ck-texted";
   box.dataset.cd = "text-editor";
-  box.innerHTML = `<div class="ck-texted-conflict" data-cd="text-conflict" hidden></div><div class="ck-texted-panes"><div class="ck-texted-cap">Markdown</div><div class="ck-texted-cap">Preview</div><textarea class="ck-texted-src" data-cd="text-input" spellcheck="false" aria-label="The text, as Markdown"></textarea><div class="ck-texted-preview prose" data-cd="text-preview"></div></div><div class="ck-texted-foot"><span class="cmp-hint">Markdown. Saving commits ${esc(o.path)}.</span><span class="grow"></span><button type="button" class="btn sm" data-cd="text-cancel">Cancel</button><button type="button" class="btn sm primary" data-cd="text-save">Save</button></div>`;
+  box.innerHTML = `<div class="ck-texted-conflict" data-cd="text-conflict" hidden></div><div class="ck-texted-panes"><div class="ck-texted-cap">Markdown</div><div class="ck-texted-cap">Preview</div><textarea class="ck-texted-src" data-cd="text-input"${attaching} spellcheck="false" aria-label="The text, as Markdown"></textarea><div class="ck-texted-preview prose" data-cd="text-preview"></div></div><div class="ck-texted-foot">${thing ? attachButton(thing, 'data-do="attach"') : ""}<span class="cmp-hint">Markdown. Saving commits ${esc(o.path)}.</span><span class="grow"></span><button type="button" class="btn sm" data-cd="text-cancel">Cancel</button><button type="button" class="btn sm primary" data-cd="text-save">Save</button></div>`;
   const ta = box.querySelector("textarea");
   const preview = box.querySelector("[data-cd=text-preview]");
   const conflict = box.querySelector("[data-cd=text-conflict]");
@@ -834,20 +878,26 @@ function editText(el, o, focus = true) {
   const live = { close, unchanged, refused, value: () => ta.value };
   o.live = live;
   refused();
-  const save = () => saveInTurn(o, ta.value);
+  const saving = box.querySelector("[data-cd=text-save]");
+  const save = () => (uploadingIn(ta.value) ? undefined : saveInTurn(o, ta.value));
+  const waits = () => {
+    saving.disabled = uploadingIn(ta.value);
+  };
   const button = edit(el);
   if (button) button.hidden = true;
   ta.addEventListener("input", show);
+  ta.addEventListener("input", waits);
   ta.addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
       e.preventDefault();
       save();
     }
   });
-  box.querySelector("[data-cd=text-save]").addEventListener("click", save);
+  saving.addEventListener("click", save);
   box.querySelector("[data-cd=text-cancel]").addEventListener("click", cancel);
   el.replaceWith(box);
   show();
+  waits();
   if (focus) ta.focus();
   return box;
 }
@@ -1042,6 +1092,136 @@ async function copy(text) {
     t.remove();
   }
   toast(`Copied <b>${esc(text)}</b>`);
+}
+
+// ==== files attached to things, rules 298 to 302
+
+// The button Attach in the foot of a box of a text of the state repository, whose field carries the same thing,
+// FOLDER/NAME; attrs are what its page dispatches it by.
+const attachButton = (thing, attrs, cls = "btn sm") => `<button type="button" class="${cls}" data-cd="attach" ${attrs} data-attach="${esc(thing)}" title="Attach a file; or paste or drop it into the text">Attach</button>`;
+
+// The placeholders of the uploads under way, so that two of one name at once never stand for each other.
+const uploading = new Set();
+const holding = (text) => Array.from(document.querySelectorAll("textarea[data-attach]")).find((f) => f.value.includes(text));
+// No text is saved or posted while it holds the placeholder of an upload under way: its Save, Comment or Post is off
+// until the upload answers, which puts the link in its place or takes the placeholder out.
+const uploadingIn = (text) => Array.from(uploading).some((placeholder) => text.includes(placeholder));
+function placeholderOf(file) {
+  const shown = (file.name || "pasted").replace(/\s+/g, " ").replace(/[\\[\]]/g, "\\$&");
+  for (let n = 1; ; n += 1) {
+    const text = `![Uploading ${shown}${n > 1 ? ` (${n})` : ""}…]()`;
+    if (!uploading.has(text) && !holding(text)) return text;
+  }
+}
+
+// Puts by in the place of from to to in the field, the caret at caret or else kept where it was among the words
+// around them, and tells the box, whose state, kept words and preview follow.
+function swap(field, from, to, by, caret) {
+  const [start, end] = [field.selectionStart, field.selectionEnd];
+  const moved = (at) => (at >= to ? at + by.length - (to - from) : at > from ? from + by.length : at);
+  field.setRangeText(by, from, to);
+  if (caret == null) field.setSelectionRange(moved(start), moved(end));
+  else field.setSelectionRange(caret, caret);
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+// Each file is an upload of its own, which a placeholder stands for at the caret, one per line, until the server
+// answers; the answer's Markdown then goes where a box holds the placeholder now, and a refusal takes it out with the
+// line breaks it came with. lead and trail are the breaks put before and after a placeholder. A placeholder at the
+// start of its line that goes takes the break after it, which was the next one's lead, and the last one's trail
+// passes to the one before it that is still there.
+function attachFiles(field, files) {
+  if (!files.length) return;
+  const thing = field.dataset.attach;
+  const [folder, name] = [thing.slice(0, thing.indexOf("/")), thing.slice(thing.indexOf("/") + 1)];
+  const v = field.value;
+  const [start, end] = [field.selectionStart, field.selectionEnd];
+  const lead = start > 0 && v[start - 1] !== "\n";
+  const trail = end < v.length && v[end] !== "\n";
+  const group = [];
+  for (const file of files) {
+    const text = placeholderOf(file);
+    uploading.add(text);
+    group.push({ file, text, lead: lead || group.length > 0, trail: false, gone: false });
+  }
+  group[group.length - 1].trail = trail;
+  const lines = group.map((r) => r.text).join("\n");
+  swap(field, start, end, `${lead ? "\n" : ""}${lines}${trail ? "\n" : ""}`, start + (lead ? 1 : 0) + lines.length);
+  // Puts by in the place of the placeholder, from and to of a text being what ends gives, in the box that holds it now,
+  // or else in the text of a box whose field is not drawn, as a composer in its Preview tab, which the page takes in
+  // on the event coduck-attach (rule 303); answers whether one held it.
+  const place = (r, by, ends) => {
+    const there = holding(r.text);
+    if (there) {
+      swap(there, ...ends(there.value), by);
+      return true;
+    }
+    const put = (text) => {
+      const [from, to] = ends(text);
+      return text.slice(0, from) + by + text.slice(to);
+    };
+    return !document.dispatchEvent(new CustomEvent("coduck-attach", { cancelable: true, detail: { text: r.text, put } }));
+  };
+  const own = (r) => (text) => [text.indexOf(r.text), text.indexOf(r.text) + r.text.length];
+  const takeOut = (r) => {
+    const at = group.indexOf(r);
+    const kept = r.trail ? group.slice(0, at).reverse().find((x) => !x.gone) : null;
+    const after = group.slice(at + 1).find((x) => !x.gone);
+    const next = !r.lead && after && after.lead ? after : null;
+    r.gone = true;
+    if (kept) kept.trail = true;
+    if (next) next.lead = false;
+    place(r, "", (text) => {
+      let [from, to] = own(r)(text);
+      if (r.lead && text[from - 1] === "\n") from -= 1;
+      if (((r.trail && !kept) || next) && text[to] === "\n") to += 1;
+      return [from, to];
+    });
+  };
+  for (const r of group) {
+    attachTo(folder, name, r.file)
+      .then(
+        (a) => {
+          if (!place(r, a.markdown, own(r))) toast(`Attached ${esc(a.name)}; its place is gone from the text, so no link was put in`);
+        },
+        (err) => {
+          takeOut(r);
+          toast(`Not attached: ${esc(err.message)}`, { fail: true });
+        },
+      )
+      .finally(() => uploading.delete(r.text));
+  }
+}
+
+// The field of the box a button Attach stands in.
+function boxField(button) {
+  for (let at = button.parentElement; at; at = at.parentElement) {
+    const field = at.querySelector("textarea[data-attach]");
+    if (field) return field;
+  }
+  return null;
+}
+
+// The files picked go in at the caret the field had when the button was pressed, also into the field a redraw drew in
+// its place meanwhile, known as keepPlace knows it.
+function pickFiles(button) {
+  const was = boxField(button);
+  if (!was) return;
+  const kept = { value: was.value, start: was.selectionStart, end: was.selectionEnd };
+  const input = Object.assign(document.createElement("input"), { type: "file", multiple: true, hidden: true });
+  input.addEventListener("cancel", () => input.remove());
+  input.addEventListener("change", () => {
+    const files = Array.from(input.files);
+    input.remove();
+    const d = was.dataset;
+    const same = d.keep ? `[data-keep="${cssEsc(d.keep)}"]` : d.key ? `[data-key="${cssEsc(d.key)}"]` : `[data-cd="${cssEsc(d.cd)}"]`;
+    const field = was.isConnected ? was : document.querySelector(`textarea[data-attach="${cssEsc(d.attach)}"]${same}`);
+    if (!field) return;
+    if (field !== was && field.value === kept.value) field.setSelectionRange(kept.start, kept.end);
+    attachFiles(field, files);
+  });
+  document.body.append(input);
+  input.click();
 }
 
 // The data-do dispatcher: on(name, fn) gives the control of that name its action, fn(el, event); a later on() of
@@ -1337,6 +1517,9 @@ function productField(products, o) {
   return `<label class="ck-field${opts.cls ? ` ${opts.cls}` : ""}"><span>Product</span><select class="ck-input" data-cd="field" data-field="product">${none}${choices.join("")}</select></label>`;
 }
 on("copy", (el, e) => e.type === "click" && copy(el.dataset.text));
+on("attach", (el, e) => {
+  if (e.type === "click") pickFiles(el);
+});
 on("product-open", (el, e) => {
   if (e.type === "click" || e.type === "keydown") location.href = el.dataset.href;
 });

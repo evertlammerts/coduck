@@ -404,3 +404,10 @@ a.board-card-t:hover {
   line-height: 1.5;
   resize: vertical;
 }
+
+/* Rule 240: the open reviews on a line of the board, at most two links and the count of the others. */
+.board-reviews {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}

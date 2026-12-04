@@ -123,3 +123,25 @@ def test_no_clone_is_bundled_not_even_one_that_still_keeps_reviews(repo, coduck,
     assert sorted(path.relative_to(bundles).as_posix() for path in bundles.rglob("*")) == ["state", "state/state.bundle"]
     assert sorted(g.bundle_heads(fetched, bundle)) == sorted(["refs/heads/main", g.review_ref(name)])
     assert isolated.repos_file.read_bytes() == listed
+
+
+def test_the_bundle_brings_back_the_attached_files(coduck, start_server, isolated, tmp_path):
+    """Rule 288: the files attached are on main, so the bundle holds them and a restore serves them again."""
+    issue = "12-the-board-forgets-its-filter"
+    sf.seed(isolated, {"products/1-coduck.md": "# CoDuck\n", f"issues/{issue}.md": sf.issue("The board forgets its filter", state="todo")})
+    store = sf.state_path(isolated)
+    files = {"crash.png": b"\x89PNG\r\n\x1a\n\x00an invented picture of the board\r\n", "plan.pdf": b"%PDF an invented plan\n"}
+    for file, data in files.items():
+        (tmp_path / file).write_bytes(data)
+        coduck.ok(tmp_path, "attach", "issue", "12", file)
+    bundles = tmp_path / "bundles"
+
+    ran = backup(isolated, bundles)
+    home = tmp_path / "restoring"
+    restored = restored_as_install_says(bundles / "state" / "state.bundle", home)
+    there = start_server({"XDG_STATE_HOME": str(home / ".local" / "state")})
+    served = {file: there.get(f"/assets/issues/{issue}/{file}") for file in files}
+
+    assert (ran.returncode, ran.stderr, ran.stdout) == (0, "", f"wrote main of the state repository to {bundles / 'state' / 'state.bundle'}\n")
+    assert sf.entries_at(restored) == sf.entries_at(store)
+    assert {file: (found.status, found.body) for file, found in served.items()} == {file: (200, data) for file, data in files.items()}

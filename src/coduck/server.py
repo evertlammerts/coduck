@@ -8,6 +8,7 @@ import json
 import logging
 import re
 import signal
+import socket
 import sys
 from collections.abc import Callable
 from functools import partial
@@ -15,7 +16,18 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from coduck import comments, common, issues, links, pins, remote, review, runs, state
+from coduck import (
+    assets,
+    comments,
+    common,
+    issues,
+    links,
+    pins,
+    remote,
+    review,
+    runs,
+    state,
+)
 
 LOG = logging.getLogger("coduck")
 PAGE = Path(__file__).resolve().parent / "page"
@@ -31,6 +43,8 @@ LIMITS = f"a change of many things takes changes, a list of 1 to {MOST_CHANGES} 
 UNKNOWN_CHANGE = "a change is an object that names its thing by kind, issue, project or product, and name, in full, and holds set, with value, or field, with add, remove or move"
 COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml"}
+# The pieces in which a body that is refused unread is taken off the connection, so that none is held whole.
+PIECE = 64 * 1024
 
 
 class Failure(Exception):
@@ -62,6 +76,11 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def respond(self, method: str) -> None:
+        headers: dict[str, str] = {}
+        unread = 0
+        parts = path_parts(urlsplit(self.path).path)
+        upload = method == "POST" and is_upload(parts)
+        guarded = method == "GET" and is_download(parts)
         try:
             length = self.content_length()
             try:
@@ -69,16 +88,22 @@ class Handler(BaseHTTPRequestHandler):
             except Failure:
                 # A body left unread makes closing the connection reset it under the client, before it reads the refusal.
                 if length is not None and length <= MAX_BODY:
-                    self.rfile.read(length)
+                    self.discard(length)
                 raise
             if length is None:
                 raise Failure(400, "a request carries at most one Content-Length, and it is a number")
+            if upload and not self.headers.get_all("Content-Length"):
+                raise Failure(411, "an upload carries its length in Content-Length")
+            if upload and length > assets.LIMIT:
+                unread = length if length <= MAX_BODY else 0
+                raise Failure(413, assets.too_large(length))
             if length > MAX_BODY:
                 raise Failure(413, f"a request body may hold at most {MAX_BODY} bytes")
             data = self.rfile.read(length)
             if len(data) != length:
                 raise Failure(400, "the request body is shorter than its Content-Length")
-            kind, body = self.route(method, data)
+            kind, body, *more = self.route(method, data)
+            headers = more[0] if more else {}
             status = 200
             if method != "GET":
                 remote.PUSHER.poke()
@@ -92,11 +117,27 @@ class Handler(BaseHTTPRequestHandler):
             LOG.exception("%s %s failed", method, self.path)
             status, kind, body = 500, "application/json", error(failure)
         self.send_response(status)
-        self.send_header("Content-Type", kind)
+        self.send_header("Content-Type", headers.pop("Content-Type", kind))
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-cache")
+        for name, value in (headers | (dict(assets.GUARDS) if guarded else {})).items():
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(body)
+        if unread:
+            # The answer ends at once for the client, which reads to the end of the connection, while the body it may
+            # still send is taken off, so that closing resets nothing under a client that reads after it sent.
+            self.wfile.flush()
+            self.connection.shutdown(socket.SHUT_WR)
+            self.discard(unread)
+
+    def discard(self, length: int) -> None:
+        """Takes a body of the length off the connection in pieces, holding none of it, and stops where it ends early."""
+        while length > 0:
+            piece = self.rfile.read(min(PIECE, length))
+            if not piece:
+                return
+            length -= len(piece)
 
     def content_length(self) -> int | None:
         """The body's length, or None when the length fields are not one number."""
@@ -114,11 +155,13 @@ class Handler(BaseHTTPRequestHandler):
         if method != "GET" and self.headers.get("X-Coduck") != "1":
             raise Failure(403, "a write must carry the header X-Coduck: 1")
 
-    def route(self, method: str, data: bytes) -> tuple[str, bytes]:
+    def route(self, method: str, data: bytes) -> tuple[str, bytes] | tuple[str, bytes, dict[str, str]]:
         url = urlsplit(self.path)
-        parts = [unquote(part) for part in url.path.split("/")[1:]]
+        parts = path_parts(url.path)
         match method, parts:
             case "GET", [""]:
+                return static(["index.html"])
+            case "GET", ["reviews"]:
                 return static(["index.html"])
             case "GET", ["reviews", name] if name:
                 return static(["index.html"])
@@ -136,6 +179,8 @@ class Handler(BaseHTTPRequestHandler):
                 return static(["index.html"])
             case "GET", ["static", *rest]:
                 return static(rest)
+            case "GET", [_, *rest] if is_download(parts):
+                return attached_file(rest, url.path)
             case "GET", ["api", "reviews"]:
                 return reply(review.listing(issues.current()))
             case "GET", ["api", "version"]:
@@ -316,6 +361,11 @@ class Handler(BaseHTTPRequestHandler):
                 return reply({"pins": pins.pin(name)})
             case "DELETE", ["api", "pins", name]:
                 return reply({"pins": pins.unpin(name)})
+            case "POST", [_, folder, name, _] if is_upload(parts):
+                kind = assets.FOLDERS[folder]
+                given = upload_name(url.query)
+                issues.found_owner(issues.current(), kind, name)
+                return reply(assets.attach(state.reviewer(), kind, name, given, data, self.headers.get("Content-Type")))
             case "POST", ["api", "changes"]:
                 return reply(changed_many(json_object(data)))
             case "GET", ["api", "comments"]:
@@ -339,6 +389,46 @@ class Handler(BaseHTTPRequestHandler):
             case "POST", ["api", folder, name, field] if folder in issues.KIND_OF and field in issues.LISTS[issues.KIND_OF[folder]]:
                 return reply(changed_list(issues.KIND_OF[folder], name, field, json_object(data)))
         raise Failure(404, f"nothing at {method} {url.path}")
+
+
+def path_parts(path: str) -> list[str]:
+    """The segments of an address's path, each decoded after the path is split at its slashes, as every route reads
+    them, so that an encoded slash stays inside its segment."""
+    return [unquote(part) for part in path.split("/")[1:]]
+
+
+def is_upload(parts: list[str]) -> bool:
+    """Rule 290: whether a POST to the path of the decoded parts is an upload of a file to attach, which respond knows
+    before it reads the body, and the route by the same test."""
+    return len(parts) == 4 and parts[0] == "api" and parts[1] in assets.FOLDERS and parts[3] == "assets"
+
+
+def is_download(parts: list[str]) -> bool:
+    """Rules 293 and 294: whether a GET of the path of the decoded parts is the download of a file attached, whose
+    every answer carries assets.GUARDS, which respond adds and the route serves by the same test, however the
+    address is encoded."""
+    return parts[:1] == [assets.ROOT]
+
+
+def upload_name(query: str) -> str | None:
+    """Rule 289: the name an upload gives its file, name in its query at most once, None where it gives none."""
+    found = parse_qs(query, keep_blank_values=True)
+    if not set(found) <= {"name"} or len(found.get("name", [])) > 1 or any("\0" in value for value in found.get("name", [])):
+        raise Failure(400, "an upload names its file with name, at most once, and takes nothing else in its query")
+    return found.get("name", [None])[0]
+
+
+def attached_file(segments: list[str], asked: str) -> tuple[str, bytes, dict[str, str]]:
+    """Rules 293, 294 and 296: the plain file at exactly the path of main that the address names, with the headers of
+    its type; nothing at an address of another shape, and no file where main holds no plain file there."""
+    path = assets.served(segments)
+    if path is None:
+        raise Failure(404, f"nothing at GET {asked}")
+    data = assets.read_served(path)
+    if data is None:
+        raise Failure(404, f"no file {path} on main")
+    headers = assets.download_headers(segments[-1])
+    return headers.pop("Content-Type"), data, headers
 
 
 def product_of(fields: dict) -> str:

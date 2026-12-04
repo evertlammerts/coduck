@@ -4,8 +4,9 @@ opens Issues at its address, where the bar reads Pinned and unpins it; a view is
 second view of one name is refused and the dialog keeps what was typed; a view opens as its address does, whatever of
 it is gone; a pin in one tab shows in another without a reload; an unreadable pins file leaves Issues and the feed
 drawn. Rules 151a to 151d: the Reviews list pins its views as Issues does, a view names its page, one name serves one
-view of either page, and the feed lists the views of both pages in the order pinned, each opening on its page. Driven
-through the data-cd hooks, on the table of the list bar for Issues."""
+view of either page, and the feed lists the views of both pages in the order pinned, each opening on its page. Rule
+234: a pinned project and a pinned view each have a pin of their own, drawn alike at every place. Driven through the
+data-cd hooks, on the table of the list bar for Issues."""
 
 from urllib.parse import urlsplit
 
@@ -320,7 +321,7 @@ def test_the_reviews_bar_pins_the_view_as_the_address_holds_it(repo, coduck, not
     first, _ = two_reviews(repo, coduck, note, isolated)
     pf.pin_view(server, "issues", CORE, CORE_QUERY)
     pin = pf.view_pin(tab, "reviews")
-    tab.goto(server.url(f"/?{REVIEWS_QUERY}"))
+    tab.goto(server.url(f"/reviews?{REVIEWS_QUERY}"))
     rp.expect_shown(pf.section(tab, pf.REST), [first])
     expect(pin).to_have_text("Pin this view")
     expect(pin).to_have_attribute("aria-pressed", "false")
@@ -341,7 +342,7 @@ def test_the_reviews_bar_pins_the_view_as_the_address_holds_it(repo, coduck, not
     views = [{"name": CORE, "page": "issues", "query": CORE_QUERY}, {"name": REVIEWS_VIEW, "page": "reviews", "query": REVIEWS_QUERY}]
     assert pf.views_of(server) == views
     assert pf.pins_held(isolated) == {"format": 2, "projects": [], "views": views}
-    assert path_and_query(tab.url) == f"/?{REVIEWS_QUERY}"
+    assert path_and_query(tab.url) == f"/reviews?{REVIEWS_QUERY}"
     rp.expect_shown(pf.section(tab, pf.REST), [first])
 
 
@@ -350,7 +351,7 @@ def test_the_feed_lists_views_of_both_pages_and_opens_each_on_its_page(repo, cod
     pf.pin_view(server, "issues", CORE, CORE_QUERY)
     pf.pin_view(server, "reviews", REVIEWS_VIEW, REVIEWS_QUERY)
     pf.pin_view(server, "issues", PAUSED, PAUSED_QUERY)
-    tab.goto(server.url("/"))
+    tab.goto(server.url("/reviews"))
 
     panel = pf.open_feed(tab)
 
@@ -358,7 +359,7 @@ def test_the_feed_lists_views_of_both_pages_and_opens_each_on_its_page(repo, cod
     pf.expect_names(shown, [CORE, REVIEWS_VIEW, PAUSED])
     pf.expect_attrs(shown, "data-page", ["issues", "reviews", "issues"])
     expect(panel.locator(cd("feed-views"))).to_have_attribute("data-n", "3")
-    for name, page, address in ((CORE, "issues", f"/issues?{CORE_QUERY}"), (REVIEWS_VIEW, "reviews", f"/?{REVIEWS_QUERY}"), (PAUSED, "issues", f"/issues?{PAUSED_QUERY}")):
+    for name, page, address in ((CORE, "issues", f"/issues?{CORE_QUERY}"), (REVIEWS_VIEW, "reviews", f"/reviews?{REVIEWS_QUERY}"), (PAUSED, "issues", f"/issues?{PAUSED_QUERY}")):
         row = pf.feed_view(panel, name)
         expect(row.locator(f'a[href="{address}"]')).to_contain_text(name)
         icon = pf.app_bar(tab).locator(cd("app-tab", tab=page)).evaluate(ICON)
@@ -366,7 +367,7 @@ def test_the_feed_lists_views_of_both_pages_and_opens_each_on_its_page(repo, cod
 
     pf.feed_view(panel, REVIEWS_VIEW).locator("a").click()
 
-    tab.wait_for_url(server.url(f"/?{REVIEWS_QUERY}"))
+    tab.wait_for_url(server.url(f"/reviews?{REVIEWS_QUERY}"))
     rp.expect_shown(pf.section(tab, pf.REST), [first])
     expect(pf.view_pin(tab, "reviews")).to_have_text("Pinned")
 
@@ -382,12 +383,12 @@ def test_the_reviews_bar_reads_pinned_at_a_views_address_and_unpins(repo, coduck
     pf.pin_view(server, "reviews", REVIEWS_VIEW, REVIEWS_QUERY)
     pf.pin_view(server, "issues", "Page issues", "label=page")
     pin = pf.view_pin(tab, "reviews")
-    tab.goto(server.url("/?label=page"))
+    tab.goto(server.url("/reviews?label=page"))
     rp.expect_shown(pf.section(tab, pf.REST), [first, second])
 
     expect(pin).to_have_text("Pin this view")
 
-    tab.goto(server.url(f"/?{REVIEWS_QUERY}"))
+    tab.goto(server.url(f"/reviews?{REVIEWS_QUERY}"))
 
     expect(pin).to_have_text("Pinned")
     expect(pin).to_have_attribute("data-name", REVIEWS_VIEW)
@@ -407,3 +408,81 @@ def test_the_reviews_bar_reads_pinned_at_a_views_address_and_unpins(repo, coduck
     expect(pf.toast(tab)).to_have_text(f"Unpinned the view {REVIEWS_VIEW}.")
     expect(pin).to_have_text("Pin this view")
     assert pf.views_of(server) == [{"name": "Page issues", "page": "issues", "query": "label=page"}]
+
+
+# ==== 1.3.0
+
+
+# Each drawing as its size and the parts it holds, in their order: the tag, then a rotation, a path and a fill.
+DRAWINGS = """(scope) => [...scope.querySelectorAll("svg")].map((svg) => [
+  `${svg.getAttribute("width")}x${svg.getAttribute("height")}`,
+  ...[...svg.querySelectorAll("*")].map((el) => [el.tagName.toLowerCase(), el.getAttribute("transform"), el.getAttribute("d"), el.getAttribute("fill")].filter(Boolean).join(" ")),
+])"""
+PIN = ["13x13", "g rotate(45 8 8)", "path M6.25 2h3.5l-.5.75v3.75L11.5 9h-7l2.25-2.5V2.75z currentColor", "path M8 9v5"]
+VIEW_PIN = [*PIN, "path M11.5 10.5h3M11.5 12.75h3M11.5 15h3"]
+PIN_QUERY = "label=page"
+
+
+def drawings(scope) -> list[list[str]]:
+    """The drawing of each icon inside the scope, in their order, once the scope shows."""
+    expect(scope).to_be_visible()
+    return scope.evaluate(DRAWINGS)
+
+
+def test_a_pinned_project_and_a_pinned_view_each_have_their_own_pin(repo, coduck, note, server, isolated, tab):
+    cases.seed(isolated)
+    rp.opened(coduck, repo.worktree, note, g.DESCRIPTION, "-p", cases.P1, "-l", "page")
+    row_pin = tab.locator(cd("project-row", name=cases.PROJECT)).locator(cd("pin"))
+    tab.goto(server.url("/projects"))
+
+    expect(tab.locator(cd("pins"))).to_contain_text("No project is pinned")
+    assert drawings(tab.locator(cd("pins"))) == [PIN]
+    assert drawings(row_pin) == [PIN]
+    for address, which in (("/issues", "issues"), ("/reviews", "reviews")):
+        tab.goto(server.url(address))
+
+        expect(pf.view_pin(tab, which)).to_have_text("Pin this view")
+        assert drawings(pf.view_pin(tab, which)) == [VIEW_PIN]
+
+    server.put(f"/api/pins/{cases.PROJECT}", {}).expect_ok()
+    pf.pin_view(server, "issues", CORE, CORE_QUERY)
+    pf.pin_view(server, "reviews", REVIEWS_VIEW, PIN_QUERY)
+    tab.goto(server.url("/projects"))
+    tile_pin = tab.locator(cd("project-tile", name=cases.PROJECT)).locator(cd("pin"))
+
+    expect(tile_pin).to_have_attribute("aria-pressed", "true")
+    assert drawings(tile_pin) == [PIN]
+    assert drawings(row_pin) == [PIN]
+
+    tab.goto(server.url(f"/projects/{cases.PROJECT}"))
+    head_pin = tab.locator(cd("head", kind="project")).locator(cd("pin"))
+
+    expect(head_pin).to_contain_text("Pinned")
+    assert drawings(head_pin) == [PIN]
+
+    for address, which in ((f"/issues?{CORE_QUERY}", "issues"), (f"/reviews?{PIN_QUERY}", "reviews")):
+        tab.goto(server.url(address))
+
+        expect(pf.view_pin(tab, which)).to_have_text("Pinned")
+        assert drawings(pf.view_pin(tab, which)) == [VIEW_PIN]
+
+    panel = pf.open_feed(tab)
+
+    assert drawings(panel.locator(cd("feed-pins")).locator("h2")) == [PIN]
+    assert drawings(panel.locator(cd("feed-views")).locator("h2")) == [VIEW_PIN]
+    # A view's row keeps the icon of its page, which tells Issues from the Reviews list.
+    of_issues, of_reviews = (drawings(pf.feed_view(panel, name)) for name in (CORE, REVIEWS_VIEW))
+    assert of_issues != of_reviews
+    assert [found for found in of_issues + of_reviews if found in (PIN, VIEW_PIN)] == []
+
+    tab.keyboard.press("Escape")
+    tab.goto(server.url("/"))
+    projects = tab.locator(cd("home-section", section="projects"))
+
+    expect(projects.locator(cd("home-project", name=cases.PROJECT))).to_be_visible()
+    assert PIN in drawings(projects)
+    assert VIEW_PIN not in drawings(projects)
+    for name in (CORE, REVIEWS_VIEW):
+        found = drawings(tab.locator(cd("home-list", list="view", name=name)).locator(cd("list-head")))
+        assert VIEW_PIN in found, f"the head of the segment of {name} draws {found}"
+        assert PIN not in found

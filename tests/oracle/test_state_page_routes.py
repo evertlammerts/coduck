@@ -17,8 +17,8 @@ ROOT = Path(__file__).resolve().parents[2]
 INDEX = ROOT / "src" / "coduck" / "page" / "index.html"
 # Not under schema/, which holds the formats of a review alone.
 PINS_SCHEMA = ROOT / "src" / "coduck" / "stored" / "pins" / "1" / "pins.schema.json"
-SERVED = ["/projects", "/projects/1-the-feed", "/projects/no-such", "/issues", "/issues/14", "/issues/no-such-issue", "/inbox", "/products", "/products/coduck", "/problems", "/issues/%E2%9C%93"]
-NOT_SERVED = ["/issues/", "/projects/", "/products/", "/issues/14/x", "/inbox/x", "/problems/x", "/product", "/project/1-the-feed", "/issue/14", "/products/1-coduck/x"]
+SERVED = ["/reviews", "/projects", "/projects/1-the-feed", "/projects/no-such", "/issues", "/issues/14", "/issues/no-such-issue", "/inbox", "/products", "/products/coduck", "/problems", "/issues/%E2%9C%93"]
+NOT_SERVED = ["/reviews/", "/issues/", "/projects/", "/products/", "/issues/14/x", "/inbox/x", "/problems/x", "/product", "/project/1-the-feed", "/issue/14", "/products/1-coduck/x"]
 HEX16 = re.compile(r"[0-9a-f]{16}")
 
 

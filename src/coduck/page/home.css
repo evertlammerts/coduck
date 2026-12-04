@@ -1,0 +1,263 @@
+/* Home, rules 214 to 233: three sections across the page that fold, the pinned projects as cards with their two
+   lists, and the segments of the pinned views and of the other open items, every row one line. */
+.home-page {
+  max-width: 1340px;
+}
+
+.home-sec {
+  margin-top: 18px;
+}
+
+.home-sec-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+
+.home-fold {
+  width: 24px;
+  height: 24px;
+}
+
+.home-sec-ic {
+  display: inline-flex;
+  color: #59636e;
+}
+
+.home-sec-t {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.home-sec-h .muted {
+  font-size: 13px;
+}
+
+.home-sec.folded .home-sec-h {
+  margin-bottom: 0;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #e6e9ed;
+}
+
+.home-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.home-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid #d0d7de;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.home-card-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.home-card-t {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  overflow: hidden;
+  color: #1f2328;
+  font-size: 14.5px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+a.home-card-t:hover span {
+  color: #0969da;
+  text-decoration: underline;
+}
+
+.home-card-t .ic {
+  flex: none;
+  color: #8250df;
+}
+
+.home-card-m {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  color: #46525f;
+  font-size: 12.5px;
+}
+
+.home-active {
+  color: #6a737d;
+  font-size: 12.5px;
+}
+
+.home-dot {
+  color: #c4cad1;
+}
+
+/* A card's two lists stand side by side, and one under the other in a narrow window, rule 230. */
+.home-two {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 14px;
+}
+
+@media (max-width: 1099px) {
+  .home-two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.home-sub-h {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 2px;
+  color: #46525f;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.home-sub-h .muted-sm {
+  font-weight: 400;
+}
+
+.home-sub .home-rows {
+  margin-top: 4px;
+  border: 1px solid #eef0f3;
+  border-radius: 8px;
+}
+
+.home-seg-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 6px 14px;
+  border-bottom: 1px solid #eef0f3;
+  background: #f6f8fa;
+  font-size: 13px;
+}
+
+.home-segs > .home-list + .home-list {
+  border-top: 1px solid #d8dee4;
+}
+
+.home-segs > .home-list:first-child > .home-seg-h {
+  border-radius: 10px 10px 0 0;
+}
+
+.home-seg-h .ic {
+  flex: none;
+  color: #59636e;
+}
+
+.home-seg-n {
+  color: #46525f;
+}
+
+.home-seg-h > a {
+  font-size: 12.5px;
+}
+
+.home-others {
+  background: #fbfcfd;
+}
+
+.home-empty {
+  margin: 0;
+  padding: 10px 14px;
+  color: #6a737d;
+  font-size: 13px;
+}
+
+.home-sec-b > .home-empty {
+  border: 1px dashed #d8dee4;
+  border-radius: 10px;
+}
+
+.home-more {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 14px 8px 46px;
+  border-top: 1px solid #eef0f3;
+  font-size: 12.5px;
+}
+
+.home-sub .home-more {
+  padding-left: 34px;
+}
+
+.home-more .link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #0969da;
+  font: inherit;
+  cursor: pointer;
+}
+
+.home-starline {
+  height: 0;
+  margin: 0 14px 0 46px;
+  border-top: 2px solid #f0d88a;
+}
+
+.home-sub .home-starline {
+  margin-left: 34px;
+}
+
+/* Every row one line, its title cut, rule 230; a card's rows set closer, its review's id left out. */
+.home-rows > .ck-line {
+  grid-template-columns: 24px auto minmax(80px, 1fr) auto auto 92px;
+}
+
+.home-rows > .ck-line:first-child,
+.home-starline + .ck-line {
+  border-top: 0;
+}
+
+.home-rows .ck-rstate,
+.home-rows .ck-rstate .state {
+  white-space: nowrap;
+}
+
+.home-sub .home-rows > .ck-line {
+  grid-template-columns: 22px auto minmax(70px, 1fr) auto auto auto;
+  gap: 6px;
+  padding: 4px 10px 4px 8px;
+}
+
+.home-sub .wait {
+  font-size: 12px;
+}
+
+.home-sub .ck-line-when {
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.home-quiet {
+  color: #8a94a3;
+  font-size: 12px;
+  font-style: italic;
+  white-space: nowrap;
+}
+
+.home-sub .ck-line-where {
+  white-space: nowrap;
+}

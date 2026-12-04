@@ -1,5 +1,5 @@
-"""The page of one issue on the example state: its head, the state menu, the title in place, its product and labels,
-the text edited as Markdown, what it is a part of, its children, what blocks it and what it blocks, the names of
+"""The page of one issue on the example state: its head, the state menu, the title in place, its product, its labels,
+first in its column from 1.3.0 (rule 237), the text edited as Markdown, what it is a part of, its children, what blocks it and what it blocks, the names of
 reviews, a name that leads nowhere, a file CoDuck cannot read, links in the text, and the page following a command;
 through the page's data-cd hooks."""
 
@@ -78,7 +78,8 @@ def test_the_head_shows_state_title_id_product_labels_name_history(server, examp
     expect(product.locator(cd("product-pill"))).to_have_text("Duckling")
     expect(product.locator(cd("product-pill"))).to_have_attribute("href", "/products/3-duckling")
     expect(product.locator(cd("product-change"))).to_have_text("Change")
-    labels = top.locator(cd("fact-labels"))
+    expect(top.locator(cd("fact-labels"))).to_have_count(0)
+    labels = side(tab, "labels").locator(cd("fact-labels"))
     expect(labels.locator(cd("label"))).to_have_count(1)
     expect(labels.locator(cd("label", label="docs"))).to_have_attribute("data-stray", "1")
     expect(labels.locator(cd("label-add"))).to_have_text("Add label")
@@ -98,7 +99,7 @@ def test_the_head_shows_state_title_id_product_labels_name_history(server, examp
     expect(top.locator(cd("issue-state"))).to_have_attribute("data-state", "inbox")
     expect(tab.locator(cd("triage-link"))).to_have_text("Triage it in the inbox")
     expect(tab.locator(cd("triage-link"))).to_have_attribute("href", "/inbox?issue=1-the-feed-forgets-its-scroll")
-    expect(top.locator(cd("fact-labels")).locator(cd("label", label="page"))).not_to_have_attribute("data-stray", "1")
+    expect(side(tab, "labels").locator(cd("fact-labels")).locator(cd("label", label="page"))).not_to_have_attribute("data-stray", "1")
 
 
 def test_the_state_menu(server, example_state, tab):
@@ -198,14 +199,14 @@ def test_change_product_keeps_labels(server, example_state, tab):
 
     expect(pf.toast(tab)).to_have_text(f"issues/{LABELLED}.md: product 1-coduck becomes 2-coduck; the issue keeps its labels and no file moves")
     expect(product.locator(cd("product-pill"))).to_have_text("CoDuck's server")
-    expect(head(tab).locator(cd("fact-labels")).locator(cd("label", label="p1"))).to_have_count(1)
+    expect(side(tab, "labels").locator(cd("fact-labels")).locator(cd("label", label="p1"))).to_have_count(1)
     assert pf.file_at(example_state, f"issues/{LABELLED}.md") == sf.issue(LABELLED_TITLE, product="2-coduck", state="todo", labels=["p1"])
     assert pf.subjects_since(example_state, before) == [f"set product of issue {LABELLED} to 2-coduck"]
     assert tab.url == server.url(f"/issues/{LABELLED}")
 
 
 def test_labels_added_removed_offered_dashed(server, example_state, tab):
-    labels = head(tab).locator(cd("fact-labels"))
+    labels = side(tab, "labels").locator(cd("fact-labels"))
     menu = pf.menu(tab, "label")
     path = f"issues/{LABELLED}.md"
     tab.goto(server.url(f"/issues/{LABELLED}"))
@@ -520,7 +521,7 @@ def test_an_unreadable_issue_shows_problems_raw_text_no_control(server, example_
     expect(state).to_have_text("cannot be read")
     assert state.evaluate("(el) => el.tagName !== 'BUTTON' && !el.closest('button')")
     expect(top.locator(cd("fact-product"))).to_contain_text("no product")
-    expect(top.locator(cd("fact-labels"))).to_contain_text("CoDuck cannot read its labels.")
+    expect(side(tab, "labels").locator(cd("fact-labels"))).to_contain_text("CoDuck cannot read its labels.")
     for control in ("title-edit", "product-change", "label-add", "label-remove", "text-edit", "add-child", "add-blocker"):
         expect(tab.locator(cd(control))).to_have_count(0)
     expect(tab.locator("#app")).to_contain_text("CoDuck cannot read the file, so it uses none of its fields: no children, reviews, blocked-by or pull requests.")
@@ -555,7 +556,7 @@ def test_links_open_files_of_the_state_repository(server, example_state, tab):
 def test_the_page_follows_a_command_and_keeps_its_place(coduck, server, example_state, tab, tmp_path):
     long_text = "\n\n".join(f"Paragraph {n} of a text long enough to scroll the page." for n in range(1, 61))
     example_state.commit({f"issues/{COG}.md": sf.issue("Move the cog to the right", state="todo", pull_requests=["example/coduck#19"], text=long_text)})
-    labels = head(tab).locator(cd("fact-labels"))
+    labels = side(tab, "labels").locator(cd("fact-labels"))
     reading = tab.locator(cd("text-body")).locator("p", has_text="Paragraph 30 of")
     # The text is long enough to fold, and a place in it is one the reader sees only with the text shown whole.
     fold = tab.locator(cd("text")).locator(cd("text-fold"))
@@ -632,7 +633,7 @@ def test_a_double_click_on_child_up_moves_once(server, example_state, tab):
 
 
 def test_a_double_click_on_the_cross_of_a_label_removes_it_once(server, example_state, tab):
-    labels = head(tab).locator(cd("fact-labels"))
+    labels = side(tab, "labels").locator(cd("fact-labels"))
     removals = requests_to(tab, "POST", f"/api/issues/{LABELLED}/labels")
     tab.goto(server.url(f"/issues/{LABELLED}"))
     expect(labels.locator(cd("label", label="p1"))).to_have_count(1)
@@ -793,7 +794,7 @@ def test_add_to_a_project_closes_its_picker_after_a_redraw(server, example_state
     part.locator(cd("add-project")).click()
     expect(picker).to_be_visible()
     server.post(f"/api/issues/{LABELLED}/labels", {"add": ["redrawn"]}).expect_ok()
-    expect(head(tab).locator(cd("fact-labels")).locator(cd("label", label="redrawn"))).to_have_count(1)
+    expect(side(tab, "labels").locator(cd("fact-labels")).locator(cd("label", label="redrawn"))).to_have_count(1)
 
     part.locator(cd("add-project")).click()
 
@@ -928,7 +929,7 @@ def test_a_press_on_the_redrawn_button_of_an_open_menu_closes_it(server, example
     button.click()
     expect(states).to_be_visible()
     server.post(f"/api/issues/{LABELLED}/labels", {"add": ["redrawn"]}).expect_ok()
-    expect(head(tab).locator(cd("fact-labels")).locator(cd("label", label="redrawn"))).to_have_count(1)
+    expect(side(tab, "labels").locator(cd("fact-labels")).locator(cd("label", label="redrawn"))).to_have_count(1)
 
     button.click()
 
@@ -963,7 +964,7 @@ def test_typing_in_the_search_while_an_open_editor_is_drawn_again_stays_in_the_s
     tab.keyboard.type("pins")
 
     server.post(f"/api/issues/{PINS}/labels", {"add": ["redrawn"]}).expect_ok()
-    expect(head(tab).locator(cd("fact-labels")).locator(cd("label", label="redrawn"))).to_have_count(1)
+    expect(side(tab, "labels").locator(cd("fact-labels")).locator(cd("label", label="redrawn"))).to_have_count(1)
     tab.keyboard.type(" file")
 
     expect(search).to_be_focused()
@@ -991,7 +992,7 @@ def test_a_control_whose_action_throws_reports_it_and_acts_again(server, example
 
         broken.on = False
         server.post(f"/api/issues/{LABELLED}/labels", {"add": ["read-again"]}).expect_ok()
-        expect(head(page).locator(cd("fact-labels")).locator(cd("label", label="read-again"))).to_have_count(1)
+        expect(side(page, "labels").locator(cd("fact-labels")).locator(cd("label", label="read-again"))).to_have_count(1)
         part.locator(cd("add-project")).click()
 
         expect(pf.menu(page, "project")).to_be_visible()
@@ -1014,7 +1015,7 @@ def test_save_of_an_open_editor_keeps_the_focus_through_a_redraw(server, example
     save.focus()
     server.post(f"/api/issues/{PINS}/labels", {"add": ["redrawn"]}).expect_ok()
 
-    expect(head(tab).locator(cd("fact-labels")).locator(cd("label", label="redrawn"))).to_have_count(1)
+    expect(side(tab, "labels").locator(cd("fact-labels")).locator(cd("label", label="redrawn"))).to_have_count(1)
     expect(save).to_be_focused()
     expect(field).to_have_value("Mine, still being written.")
 
@@ -1078,3 +1079,38 @@ def test_what_is_typed_while_the_title_is_saved_stays_in_the_open_field(server, 
     expect(top.locator(cd("title"))).to_have_text(typed)
     assert pf.subjects_since(example_state, before) == [f"set title of issue {LABELLED}", f"set title of issue {LABELLED}"]
     assert f"# {typed}\n" in pf.file_at(example_state, f"issues/{LABELLED}.md")
+
+
+# ==== 1.3.0
+
+SIDES = "(found) => found.map((el) => el.dataset.side)"
+
+
+def test_the_labels_stand_first_in_the_column(server, example_state, tab):
+    top = head(tab)
+    sides = tab.locator(cd("side"))
+    labels = side(tab, "labels")
+    for name, shown in ((README, ["docs"]), (LABELLED, ["p1"]), (FOLDING, ["page"])):
+        tab.goto(server.url(f"/issues/{name}"))
+
+        expect(labels.locator(cd("fact-labels"))).to_be_visible()
+        assert sides.evaluate_all(SIDES)[:2] == ["labels", "part"]
+        expect(labels).to_have_attribute("data-n", str(len(shown)))
+        expect(labels).to_contain_text("Labels")
+        pf.expect_attrs(labels.locator(cd("label")), "data-label", shown)
+        expect(labels.locator(cd("label-add"))).to_have_text("Add label")
+        expect(labels.locator(cd("label-remove"))).to_have_count(len(shown))
+        expect(top.locator(cd("fact-product"))).to_be_visible()
+        expect(top.locator(cd("fact-labels"))).to_have_count(0)
+        expect(top.locator(cd("label"))).to_have_count(0)
+
+    tab.goto(server.url("/issues/i1-no-state"))
+
+    expect(labels).to_contain_text("CoDuck cannot read its labels.")
+    assert sides.evaluate_all(SIDES)[0] == "labels"
+    expect(labels.locator(cd("label-add"))).to_have_count(0)
+    expect(top.locator(cd("fact-labels"))).to_have_count(0)
+
+    tab.goto(server.url("/projects/1-the-feed"))
+
+    expect(tab.locator(cd("head", kind="project")).locator(cd("fact-labels")).locator(cd("label", label="page"))).to_have_count(1)

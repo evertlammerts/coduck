@@ -509,7 +509,7 @@ function previewHtml(r, v) {
       <div class="ck-facts inbox-facts">
         ${fact("Name", `${nameBox(r.name)}<span class="grow"></span><a class="inbox-open" data-cd="open-issue" href="${esc(href("issue", r.name))}" title="Open the page of the issue, with its relations">Open the issue${k("o")}</a>`)}
         ${fact("Product", chip.product(r.product))}
-        ${fact("Labels", labelsEditor("issue", { name: r.name, labels: r.labels, offered: offeredOf(r) }))}
+        ${fact("Labels", labelsEditor("issue", { name: r.name, labels: r.labels, offered: offeredOf(r) }, { links: false }))}
         ${fact("Part of", partOf)}
         ${fact("Reported", by ? `<span>by</span>${person(by, { role: r.created.role, at: r.created.at })}${help("From the history of the state repository; the file does not say.", "About who reported it")}` : '<span class="muted-sm">The history of the state repository does not say.</span>')}
       </div>

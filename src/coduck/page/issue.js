@@ -118,7 +118,7 @@ function headHtml() {
     state: v.unreadable ? pill.issue(null, { name: v.name }) : pill.issue(v.state, { menu: v.name }),
     star: star("issue", v.name, { on: starred.on, problem: starred.problem, words: true }),
     side: triage,
-    line: [facts.product("issue", v, v.unreadable ? "" : PRODUCT_NOTE), facts.labels("issue", v)],
+    line: [facts.product("issue", v, v.unreadable ? "" : PRODUCT_NOTE)],
     quiet: [facts.name("issue", v), facts.history(v)],
   });
 }
@@ -195,8 +195,15 @@ function issueLine(side, r, o) {
   return sideRow(side, r.name, lead, titled(href("issue", r.name), r, `${other}${opts.extra || ""}`), opts.tools);
 }
 
+// Rule 237: the labels open the column, before Part of.
+const LABELS_NOTE = "The <code>labels</code> field of its file. Add label offers those its product offers first; any other words are a label too.";
+function labelsHtml() {
+  const n = v.unreadable ? 0 : v.labels.length;
+  return `<section class="issue-sec" data-cd="side" data-side="labels" data-n="${n}" data-keep="side:labels">${sideHead("Labels", v.unreadable ? "" : n, LABELS_NOTE)}${facts.labels("issue", v)}</section>`;
+}
+
 function sidesHtml() {
-  const out = [];
+  const out = [labelsHtml()];
   const parts = [
     ...v.partOf.projects.map((p) => sideRow("part", p.name, pill.project(p.state, { name: p.name }), titled(href("project", p.name), p, `${IC.project}<span>project</span>`), remover("unpart-project", p.name))),
     ...v.partOf.issues.map((i) => issueLine("part", i, { extra: "<span>has it as a child</span>", tools: remover("unpart-issue", i.name) })),

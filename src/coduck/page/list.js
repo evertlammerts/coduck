@@ -1,4 +1,4 @@
-// The Reviews list at /, rules 173 to 185: the search field, the bar with Open, Done and All and Pin this view, the
+// The Reviews list at /reviews, rules 173 to 185 and 232: the search field, the bar with Open, Done and All and Pin this view, the
 // facets at the left, then Starred and Everything else, each paged, a review's row with its star; a row that opens a
 // review records where it was opened from, and the way back lands on it again, rules 193 and 197. And the reviews of
 // the feed, Open and Ready with their groups, which serve the feed's issues too, the count of what is new on the feed
@@ -6,8 +6,8 @@
 // Takes CoDuck from core.js, the state, the icons and the requests of the review page from state.js, the feed and the
 // search from shell.js, the list pattern from listbar.js, the rows of the state repository, the listing it shares,
 // the stars and its watch from things.js, the pieces from ui.js and the origin of the way back from way.js. Offers
-// choiceOf, loadListing, pollListing, reviewsMenuHtml, groupsOf, shortAge, patchTitle, patchList, renderList, REVIEWS_KEYS and
-// listKey.
+// choiceOf, loadListing, pollListing, reviewsMenuHtml, groupsOf, shortAge, patchTitle, patchList, renderList,
+// REVIEWS_KEYS, listKey and keptBy, which Home's segments of the views of the Reviews list read.
 import { CoDuck as R } from "./core.js";
 import { esc, S, I, plural, baseRef, reviewUrl, apiUrl, cssEsc, fmtDate, getJson, readSeen, seenQuery } from "./state.js";
 import { updateFeed, searchAgain } from "./shell.js";
@@ -16,7 +16,7 @@ import { rows, stars, listed, watch, idOf, newest } from "./things.js";
 import { IC, pill, chip, num, help, star, starClicked, keepPlace, matchesWords, on, listen } from "./ui.js";
 import { record, opens, taken } from "./way.js";
 
-export { choiceOf, loadListing, pollListing, reviewsMenuHtml, groupsOf, shortAge, patchTitle, patchList, renderList, REVIEWS_KEYS, listKey };
+export { choiceOf, loadListing, pollListing, reviewsMenuHtml, groupsOf, shortAge, patchTitle, patchList, renderList, REVIEWS_KEYS, listKey, keptBy };
 
 const newCount = () => (S.listing ? S.listing.reviews.filter((r) => !r.refused && r.new.length).length : 0);
 const badgeTitle = (n) => `${plural(n, "review")} ${n === 1 ? "has" : "have"} something new for you`;
@@ -103,7 +103,7 @@ async function pollListing() {
 
 // The open and the ready reviews in the groups and the order of the list page, rule 57.
 function reviewsMenuHtml() {
-  const all = '<a class="rv-all" href="/" data-act="follow-menu" data-cd="menu-all">All reviews</a>';
+  const all = '<a class="rv-all" href="/reviews" data-act="follow-menu" data-cd="menu-all">All reviews</a>';
   if (!S.listing) return `<p class="rv-note" data-cd="menu-loading">Loading the reviews</p>${all}`;
   const found = sections(readable());
   const group = (sec, title) => {
@@ -174,19 +174,30 @@ let landing = null;
 const readable = () => (S.listing ? S.listing.reviews.filter((r) => !r.refused) : []);
 const titleOf = (project) => (things.projects.has(project) ? things.projects.get(project).title : project);
 const named = (r) => r.partOf.issues.length + r.projects.length > 0;
-const TESTS = {
+// The words match the titles of a review's projects, as titleOf names them.
+const testsOf = (titled) => ({
   state: (r, x) => x.state === "all" || (r.state === "open") === (x.state === "open"),
   product: (r, x) => !x.product || productKey(r) === x.product,
   project: (r, x) => !x.project || (x.project === NO_PROJECT ? !named(r) : r.projects.includes(x.project)),
   label: (r, x) => x.label.every((l) => r.labels.includes(l)),
-  q: (r, x) => matchesWords([r.title, r.name, idOf(r.name), r.author, r.branch, r.product && r.product.title ? r.product.title : "", ...r.projects.map(titleOf)].join("\n"), x.q),
-};
+  q: (r, x) => matchesWords([r.title, r.name, idOf(r.name), r.author, r.branch, r.product && r.product.title ? r.product.title : "", ...r.projects.map(titled)].join("\n"), x.q),
+});
+const TESTS = testsOf((project) => titleOf(project));
 // Rule 183: a state the list does not know, ready among them, reads as open; done of 1.1.0 is no filter now.
 function fix(g) {
   if (!STATES.includes(g.state)) g.state = "open";
   return g;
 }
 const readView = (query) => fix(readParams(VIEW, query));
+
+// Rule 219: what a view of the Reviews list keeps, by the code that keeps the list's own rows, so that a segment of
+// Home and the list at the view's address cannot differ: the query read as the list reads its address, and the
+// readable reviews that pass its tests, the words matching project titles by titled. Answers {f, rows}.
+function keptBy(query, reviews, titled) {
+  const g = readView(query);
+  const tests = testsOf(titled);
+  return { f: g, rows: reviews.filter((r) => !r.refused && passes(r, g, tests)) };
+}
 const at = (iso) => new Date(iso).getTime();
 const latest = (a, b) => at(b.activity) - at(a.activity);
 
@@ -308,7 +319,7 @@ function listRowHtml(r) {
   const left = r.state === "open" ? "Your edits, waiting for the agent to take them in" : "Your edits that were pending when the review finished, never taken in";
   if (r.pendingEdits) meta.push(`<span class="chip chip-edit" title="${left}">${I.pencil}${plural(r.pendingEdits, "pending edit")}</span>`);
   if (isIdle(r)) meta.push(IDLE_MARK);
-  if (r.labels.length) meta.push(`<span class="ck-labels">${r.labels.map((l) => chip.label(l, { offered: offeredOf(r) })).join("")}</span>`);
+  if (r.labels.length) meta.push(`<span class="ck-labels">${r.labels.map((l) => chip.label(l, { offered: offeredOf(r), href: labelHref(l), filter: true })).join("")}</span>`);
   const mark = r.state === "open" ? `<span class="wait" data-cd="new-mark" hidden>${I.clock}<span class="wait-t"></span></span>` : "";
   const href = reviewUrl(r.name);
   return `<div class="cd-row" data-cd="row" data-name="${esc(r.name)}" data-review="${esc(r.name)}" data-keep="review:${esc(r.name)}" data-href="${href}"${r.name === cursor ? ' aria-current="true"' : ""}>${star("review", r.name, { on: starred.names.has(r.name), problem: starred.problem })}<div class="r-top">${pill.review(r.state, r.status)}<a class="r-t" href="${href}">${esc(r.title)}</a>${num(r.name)}</div><div class="r-side">${mark}<span class="when"></span></div><div class="r-meta">${meta.join("")}</div>${partHtml(r)}${cloneHtml(r)}${rowNoteHtml(r)}</div>`;
@@ -424,6 +435,16 @@ function barHtml(all, view) {
     onState: (v) => change({ state: v, spage: "1", page: "1" }),
     onSearch: (q) => change({ q, spage: "1", page: "1" }),
   });
+}
+
+// Rule 239: a label of a row is the list's address with it added to the filters shown, at the first page of each
+// section; one among the filters already is no link. A plain click adds it in place, one with a modifier is the
+// browser's.
+const labelHref = (l) => (f.label.includes(l) ? undefined : `/reviews?${queryOf({ ...f, label: [...f.label, l], spage: "1", page: "1" }, DEFAULTS)}`);
+function labelFilter(el, e) {
+  if (e.type !== "click" || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  change({ label: [...f.label, el.dataset.label], spage: "1", page: "1" });
 }
 
 // Rule 194: the words of the view a row opens a review from.
@@ -610,6 +631,7 @@ function renderList() {
   listen(app);
   on("view-pin", (b, e) => (e.type === "click" ? viewPinClicked(b, "reviews", queryOf(f, VIEW)) : undefined));
   on("star", starClicked);
+  on("label-filter", labelFilter);
   opens(app, (a, t) => (t.kind === "review" ? originOf(a.closest("[data-cd=section]")) : null));
   renderLists();
   loadListing().catch((err) => {

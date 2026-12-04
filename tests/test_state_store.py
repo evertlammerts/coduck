@@ -340,8 +340,51 @@ def test_tree_with_refuses_to_write_where_no_plain_file_can_go(tmp_path):
         "issues/3-link.md": "issues/3-link.md is not written: it is a link, not a plain file",
         "issues/4-sub.md": "issues/4-sub.md is not written: it is a submodule, not a plain file",
         "issues/2025": "issues/2025 is not written: it is a folder, not a plain file",
-        "issues/2025/7.md": "issues/2025/7.md is not written: a file is written at the top or in a folder at the top alone",
-        "a/b/c.md": "a/b/c.md is not written: a file is written at the top or in a folder at the top alone",
+        "issues/2025/7.md": "written",
+        "a/b/c.md": "written",
+    }
+
+
+def test_tree_with_writes_at_every_depth_and_keeps_every_other_entry(tmp_path):
+    where = g.init_bare(tmp_path / "trees.git")
+    items = planted(
+        {
+            "issues/1-a.md": ("100644", "# A\n"),
+            "assets/issues/1-a/shot.png": ("100644", b"\x89PNG"),
+            "assets/issues/1-a/run.sh": ("100755", "#!/bin/sh\n"),
+            "assets/issues/1-a/link": ("120000", "shot.png"),
+            "assets/reviews/7-r/sub": ("160000", SUBMODULE),
+            "assets/notes.txt": ("100644", "by hand\n"),
+            "assets/products": ("100644", "a file where a folder would go\n"),
+        },
+        where,
+    )
+    commit = g.git(where, "commit-tree", tree(items, where), "-m", "by hand").strip()
+    before = entries(commit, where)
+    files = {"assets/issues/1-a/crash.png": blob(b"\x89PNG crash", where), "assets/issues/1-a/run.sh": blob("#!/bin/sh\nexit 0\n", where), "assets/issues/2-b/a/b/c.txt": blob("deep\n", where), "assets/projects/3-p/plan.pdf": blob(b"%PDF", where)}
+    built = coduck_git.tree_with(where, commit, files)
+    after = entries(built, where)
+    folders = {"assets", "assets/issues", "assets/issues/1-a", "assets/issues/2-b", "assets/issues/2-b/a", "assets/issues/2-b/a/b", "assets/projects", "assets/projects/3-p"}
+
+    def refusal(path: str) -> str:
+        try:
+            coduck_git.tree_with(where, commit, {path: files["assets/issues/1-a/crash.png"]})
+        except ValueError as error:
+            return str(error)
+        return "written"
+
+    objects = g.git(where, "count-objects")
+    refused = {path: refusal(path) for path in ("assets/products/1-p/logo.png", "assets/issues/1-a/link", "assets/reviews/7-r/sub/x.png", "assets/issues/1-a")}
+
+    assert {path: after[path] for path in files} == {path: ("100755" if path.endswith("run.sh") else "100644", "blob", sha) for path, sha in files.items()}
+    assert {path: item for path, item in after.items() if path not in {*files, *folders}} == {path: item for path, item in before.items() if path not in {*files, *folders}}
+    assert {path for path, item in after.items() if item[1] == "tree"} == folders | {"issues", "assets/reviews", "assets/reviews/7-r"}
+    assert g.git(where, "count-objects") == objects
+    assert refused == {
+        "assets/products/1-p/logo.png": "assets/products/1-p/logo.png is not written: assets/products is no folder",
+        "assets/issues/1-a/link": "assets/issues/1-a/link is not written: it is a link, not a plain file",
+        "assets/reviews/7-r/sub/x.png": "assets/reviews/7-r/sub/x.png is not written: assets/reviews/7-r/sub is no folder",
+        "assets/issues/1-a": "assets/issues/1-a is not written: it is a folder, not a plain file",
     }
 
 

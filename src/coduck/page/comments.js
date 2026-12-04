@@ -6,15 +6,15 @@
 // on rows and cards.
 // Takes CoDuck from core.js, esc, plural, lineWords and messagesOf from state.js, the shell of a message, its time,
 // the line of a resolve or a reopen, the lines an outdated thread was written on and the numbers of a thread's
-// messages from threads.js, the requests from things.js and the pieces and behaviours from ui.js. Offers
-// commentsFor, wireComments, threadMarks, readMarks.
+// messages from threads.js, the requests and FOLDER from things.js and the pieces and behaviours from ui.js. Offers
+// commentsFor, wireComments, threadMarks, readMarks, keptUpload.
 import { CoDuck as R } from "./core.js";
 import { esc, plural, lineWords, messagesOf } from "./state.js";
 import { messageShell, messageLink, stateEventHtml, outdatedHtml, messageNumbers } from "./threads.js";
-import { comments as readComments, summary, comment, readAgain, href, newest } from "./things.js";
-import { IC, toast, copy, failed, failedLine, edited, on } from "./ui.js";
+import { comments as readComments, summary, comment, readAgain, href, newest, FOLDER } from "./things.js";
+import { IC, toast, copy, failed, failedLine, edited, on, attachButton, uploadingIn } from "./ui.js";
 
-export { commentsFor, wireComments, threadMarks, readMarks };
+export { commentsFor, wireComments, threadMarks, readMarks, keptUpload };
 
 // A text longer than this many characters is folded, so that the comments below it stay in reach.
 const LONG = 2400;
@@ -155,6 +155,8 @@ function wireComments(redraw) {
     if (!s) return;
     s.text = el.value;
     store(c, el.dataset.key, s);
+    const submit = el.closest("[data-cd=composer]").querySelector("[data-cd=cmp-submit]");
+    if (submit) submit.disabled = uploadingIn(s.text);
   });
   on("cmp-submit", click(post));
   on(
@@ -201,6 +203,20 @@ function wireComments(redraw) {
       copy(location.origin + el.getAttribute("href"));
     }),
   );
+}
+
+// Rule 303: the composer whose kept words hold an upload's placeholder while its field is not drawn, as after the
+// inbox's preview moved on, takes put's words, also in session storage; answers whether one held it.
+function keptUpload(placeholder, put) {
+  for (const c of things.values()) {
+    for (const [key, s] of c.composers) {
+      if (!s.text.includes(placeholder)) continue;
+      s.text = put(s.text);
+      store(c, key, s);
+      return true;
+    }
+  }
+  return false;
 }
 
 // One action as one commit on the thing's comments ref; the page draws it when the watch tells every view.
@@ -593,11 +609,12 @@ function composerHtml(c, key, s) {
   const placeholder = key === "new" ? WORDS[c.kind].placeholder : passage ? "Comment on this passage" : "Write a reply";
   const k = esc(key);
   const mine = `${owner(c)} data-key="${k}"`;
+  const thing = `${FOLDER[c.kind]}/${c.name}`;
   const again = s.error && passage && s.status === 400 ? '<p class="ck-hint comments-again">To comment on the text as it is now, select the words again and press the button of their paragraph.</p>' : "";
   const error = s.error ? `<p class="notice fail comments-err" data-cd="cmp-error">${esc(s.error)}</p>${again}` : "";
   const cancel = key === "new" ? "" : `<button type="button" class="btn sm" data-cd="cmp-cancel" data-do="cmp-cancel" ${mine}>Cancel</button>`;
   // The parser drops the first line break after the opening tag of a textarea, so one is given to it.
-  return `<div class="composer comments-cmp" data-cd="composer" data-thread="${reply ? esc(s.thread) : ""}" ${mine}>${error}<textarea class="cmp-text" data-cd="cmp-text" data-do="cmp-text" ${mine} data-keep="${esc(keepOf(c, key))}" rows="3" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}">\n${esc(s.text)}</textarea><div class="cmp-foot"><span class="cmp-hint">Markdown. Kept in the comments ref of the ${esc(c.kind)}, not in its file.</span><span class="grow"></span>${cancel}<button type="button" class="btn sm primary" data-cd="cmp-submit" data-do="cmp-submit" ${mine}>${reply ? "Reply" : "Comment"}</button></div></div>`;
+  return `<div class="composer comments-cmp" data-cd="composer" data-thread="${reply ? esc(s.thread) : ""}" ${mine}>${error}<textarea class="cmp-text" data-cd="cmp-text" data-do="cmp-text" ${mine} data-keep="${esc(keepOf(c, key))}" data-attach="${esc(thing)}" rows="3" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}">\n${esc(s.text)}</textarea><div class="cmp-foot">${attachButton(thing, `data-do="attach" ${mine}`)}<span class="cmp-hint">Markdown. Kept in the comments ref of the ${esc(c.kind)}, not in its file.</span><span class="grow"></span>${cancel}<button type="button" class="btn sm primary" data-cd="cmp-submit" data-do="cmp-submit" ${mine}${uploadingIn(s.text) ? " disabled" : ""}>${reply ? "Reply" : "Comment"}</button></div></div>`;
 }
 
 function threadHtml(c, t, aim) {
@@ -632,7 +649,7 @@ function threadHtml(c, t, aim) {
 function messageHtml(c, t, e, number, aim) {
   const address = `${href(c.kind, c.name)}/thread/${encodeURIComponent(t.id)}/${number}`;
   const marked = aim && aim.thread === t && aim.message === number ? " addressed" : "";
-  const body = R.renderBody(e.body || "", [], { doc: c.got.path, things: true });
+  const body = R.renderBody(e.body || "", [], { doc: c.got.path, things: true, assets: true });
   return messageShell(e, { cls: marked, attrs: ` data-number="${number}"`, when: messageLink(e.at, address, `data-do="message-link" ${owner(c)}`), body });
 }
 

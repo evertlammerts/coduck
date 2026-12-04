@@ -108,7 +108,7 @@ def test_list_shows_done_reviews_under_the_state_done(repo, coduck, server, note
     rows = section(page, "rest")
     done = page.locator('[data-cd=list-bar][data-bar=reviews] [data-cd=bar-state][data-value="done"]')
 
-    page.goto(server.url("/"))
+    page.goto(server.url("/reviews"))
 
     expect_rows(rows, [first])
     assert page.locator("[data-cd=section]").evaluate_all("(found) => found.map((s) => s.dataset.section)") == ["starred", "rest"]
@@ -125,7 +125,7 @@ def test_list_shows_done_reviews_under_the_state_done(repo, coduck, server, note
     expect(row(page, names["fifth"])).to_contain_text("Closed")
     assert parse_qs(urlsplit(page.url).query) == {"state": ["done"]}
 
-    page.goto(server.url("/?done=30"))
+    page.goto(server.url("/reviews?done=30"))
 
     expect_rows(rows, [first])
 

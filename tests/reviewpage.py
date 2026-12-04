@@ -135,7 +135,7 @@ def head(page: Page) -> Locator:
 
 
 def facts(page: Page) -> Locator:
-    """The facts under the first line: the product, the author, the counts, the branch and labels, the name."""
+    """The facts under the first line: the product, the author, the counts, the branch, the name."""
     return page.locator(cd("review-facts"))
 
 
@@ -148,6 +148,7 @@ def product(page: Page) -> Locator:
 
 
 def labels(page: Page) -> Locator:
+    """The labels editor, in the section Labels of Overview's column from 1.3.0."""
     return page.locator(cd("review-labels"))
 
 

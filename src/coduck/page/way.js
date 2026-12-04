@@ -125,7 +125,7 @@ function arrived() {
 
 function taken(path = location.pathname) {
   arrived();
-  const got = back && back.path === path ? { path: back.path, kind: back.kind, name: back.name, section: SECTIONS.includes(back.section) ? back.section : null } : null;
+  const got = back && back.path === path ? { path: back.path, kind: back.kind, name: back.name, section: SECTIONS.includes(back.section) ? back.section : null, label: text(back.label) ? back.label : null } : null;
   back = null;
   return got;
 }
@@ -215,7 +215,11 @@ async function drawWay(kind, name) {
   back = null;
   const nav = line(kind, name);
   const origin = kept(ORIGIN);
+  // Rule 228: the label the back link shows goes with the return, so that a view of several lists, as Home, brings
+  // the row back in the list it was opened from.
+  let label = null;
   const draw = (way, titles) => {
+    label = way.label;
     nav.innerHTML = lineHtml(kind, name, way, titles);
   };
   nav.onclick = (e) => {
@@ -226,7 +230,7 @@ async function drawWay(kind, name) {
       return;
     }
     if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-    keep(RETURN, { path: new URL(b.href).pathname, kind, name, section: valid(origin) ? origin.section : null });
+    keep(RETURN, { path: new URL(b.href).pathname, kind, name, section: valid(origin) ? origin.section : null, label });
   };
   if (valid(origin)) {
     draw(origin, new Map());

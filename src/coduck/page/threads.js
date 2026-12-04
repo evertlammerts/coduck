@@ -3,8 +3,9 @@ import { esc, CONVERSATION, S, I, plural, baseName, short, threadUrl, apiUrl, fi
 import { rerender, focusComposer, refreshPlace, reload, HELD, write, act, syncFinish } from "./review.js";
 import { canSave, saveEditor, heldHtml } from "./edits.js";
 import { STOPPED_BY_SAVE, stripHtml, syncCaret, closeText, abandonRuns } from "./runs.js";
+import { attachButton, uploadingIn } from "./ui.js";
 
-export { itemsFor, wholeHtml, knows, sitting, placeComposers, followLines, forgetOtherReads, placeTheRest, marked, itemHtml, looseHtml, draftTools, whenHtml, messageLink, numberAttrs, addressed, messageNumbers, messageShell, stateEventHtml, outdatedHtml, copyLinkHtml, freshIn, newDot, newSince, threadHtml, draftContext, draftThreadHtml, composerHtml, syncButtons, composer, endedHtml, postModalHtml, forgetMark, reconcile, seen, submitComposer, openNewComment, openWholeComment, insertSuggestion, copyCode, replaceComposer, syncSubmit, placeOfComposer, postAll };
+export { itemsFor, wholeHtml, knows, sitting, placeComposers, followLines, forgetOtherReads, placeTheRest, marked, itemHtml, looseHtml, draftTools, whenHtml, messageLink, numberAttrs, addressed, messageNumbers, messageShell, stateEventHtml, outdatedHtml, copyLinkHtml, freshIn, newDot, newSince, threadHtml, draftContext, draftThreadHtml, composerHtml, syncButtons, composer, endedHtml, postModalHtml, forgetMark, reconcile, seen, submitComposer, openNewComment, openWholeComment, insertSuggestion, copyCode, replaceComposer, syncSubmit, placeOfComposer, postAll, tookUpload };
 
 // An item's at is where it sits at the head the page shows, or null when it sits nowhere there. A thread on a file
 // as a whole sits on no lines, and stands apart, at the top of its file (wholeHtml).
@@ -176,7 +177,7 @@ function messageNumbers(t) {
 const copyLinkHtml = (id) => `<button type="button" class="th-copy" data-act="copy-thread-link" data-cd="copy-thread-link" data-thread="${esc(id)}" title="Copy the address of this thread">${I.link}Copy link</button>`;
 
 function msgHtml(m, o) {
-  const body = R.renderBody(m.body, o.lines || [], { canApply: o.canApply, applied: o.applied, doc: o.doc, textKey: o.textKey, asCode: o.asCode });
+  const body = R.renderBody(m.body, o.lines || [], { canApply: o.canApply, applied: o.applied, doc: o.doc, textKey: o.textKey, asCode: o.asCode, assets: true });
   const mi = o.index == null ? "" : ` data-mi="${o.index}"`;
   const mark = o.fresh ? '<span class="lbl lbl-new" data-cd="message-new">New</span>' : "";
   const marked = o.number ? addressed(o.thread, o.number) : "";
@@ -388,15 +389,19 @@ function composerHtml(c) {
   const copy = code ? `<button type="button" class="btn xs ghost" data-act="cmp-copy-code" data-cd="run-this-code" data-key="${k}" title="Put a copy of the block's code into the comment as a block that runs, with the caret in it, for Shift Enter; what you comment on does not change">${I.play}Run this code</button>` : "";
   const ctx = starts(c) ? quoteHtml(c) : "";
   const rows = Math.min(Math.max(c.text.split("\n").length + 1, c.kind === "summary" ? 4 : 5), 16);
-  const preview = c.text.trim() ? R.renderBody(c.text, suggestLines(c) || [], { doc: commentDoc(c), newTab: true, textKey: ["comp", c.key] }) : '<p class="muted">Nothing to preview.</p>';
-  const area = c.tab === "preview" ? `<div class="cmp-preview prose">${preview}</div>` : `<textarea class="cmp-text" data-key="${k}" rows="${rows}" placeholder="${placeholderFor(c)}">${esc(c.text)}</textarea>`;
+  const preview = c.text.trim() ? R.renderBody(c.text, suggestLines(c) || [], { doc: commentDoc(c), newTab: true, textKey: ["comp", c.key], assets: true }) : '<p class="muted">Nothing to preview.</p>';
+  const attaching = c.tab === "write" && attachable(c);
+  const area = c.tab === "preview" ? `<div class="cmp-preview prose">${preview}</div>` : `<textarea class="cmp-text" data-key="${k}"${attaching ? ` data-attach="reviews/${esc(S.name)}"` : ""} rows="${rows}" placeholder="${placeholderFor(c)}">${esc(c.text)}</textarea>`;
+  const attach = attaching ? attachButton(`reviews/${S.name}`, `data-act="attach" data-key="${k}"`, "btn") : "";
   const runsNot = `<p class="cmp-note" data-cd="suggestion-runs-not"${suggestsRun(c.text) ? "" : " hidden"}>A suggestion is a change of lines and never runs, also when a block in it is marked run. ${code ? "Run this code puts a copy of the code into the comment, where Shift Enter runs it." : "To run code, write it in a block of its own outside the suggestion."}</p>`;
   const cancel = `<button type="button" class="btn" data-act="cmp-cancel" data-key="${k}"${c.key === "conv" && !c.text ? " hidden" : ""}>${c.key === "conv" ? "Clear" : "Cancel"}</button>`;
   const hidden = holdsRuns(c.text) ? "" : " hidden";
   const foot =
     c.kind === "summary"
-      ? `<div class="cmp-foot cmp-run-hint" data-cd="run-hint"${hidden}>${RUN_HINT}</div>`
-      : `<div class="cmp-foot"><span class="cmp-hints"><span class="cmp-hint">${hintFor(c)}</span><span class="cmp-run-hint" data-cd="run-hint"${hidden}>${RUN_HINT}</span></span><span class="grow"></span>${cancel}${markHtml(c)}<button type="button" class="btn primary" data-act="cmp-submit" data-cd="composer-submit" data-key="${k}"${canSubmit(c) ? "" : " disabled"}>${submitLabel(c)}</button></div>`;
+      ? attach
+        ? `<div class="cmp-foot">${attach}<span class="cmp-run-hint" data-cd="run-hint"${hidden}>${RUN_HINT}</span></div>`
+        : `<div class="cmp-foot cmp-run-hint" data-cd="run-hint"${hidden}>${RUN_HINT}</div>`
+      : `<div class="cmp-foot">${attach}<span class="cmp-hints"><span class="cmp-hint">${hintFor(c)}</span><span class="cmp-run-hint" data-cd="run-hint"${hidden}>${RUN_HINT}</span></span><span class="grow"></span>${cancel}${markHtml(c)}<button type="button" class="btn primary" data-act="cmp-submit" data-cd="composer-submit" data-key="${k}"${canSubmit(c) ? "" : " disabled"}>${submitLabel(c)}</button></div>`;
   const scratch = modeNow() === "scratch" || c.kind === "draft" ? " scratch" : "";
   const block = (kind, label) => `<button type="button" class="btn xs ghost" data-act="cmp-block" data-kind="${kind}" data-key="${k}" data-cd="insert-${kind}" title="Put an empty ${label} block that runs into the text; Shift Enter in it runs it">${I.plus}${label}</button>`;
   const blocks = `<span class="cmp-blocks"><span class="muted">Code that runs:</span>${block("sql", "SQL")}${block("python", "Python")}</span>`;
@@ -404,7 +409,9 @@ function composerHtml(c) {
   return `<div class="composer kind-${c.kind}${scratch}" data-cd="composer" data-key="${k}"><div class="cmp-tabs">${tab("write", "Write")}${tab("preview", "Preview")}<span class="grow"></span><span class="cmp-tools">${blocks}${copy}${suggest}</span></div>${ctx}${area}${runsNot}${strip}${foot}</div>`;
 }
 
-const canSubmit = (c) => !c.sending && !!c.text.trim() && !(finished() && starts(c));
+const canSubmit = (c) => !c.sending && !!c.text.trim() && !(finished() && starts(c)) && !uploadingIn(c.text);
+// Rule 304: a box offers Attach while what it holds can still be posted, as canSubmit and Post all say.
+const attachable = (c) => !(finished() && (starts(c) || c.kind === "summary"));
 
 function markHtml(c) {
   if (!offersMark(c)) return "";
@@ -465,7 +472,7 @@ function forgetMark() {
 
 function canPost() {
   const c = S.comp.get("summary");
-  return !finished() && !unsavedDrafts().length && (S.rv.drafts.length > 0 || S.verdict === "approve" || !!(c && c.text.trim()));
+  return !finished() && !unsavedDrafts().length && !(c && uploadingIn(c.text)) && (S.rv.drafts.length > 0 || S.verdict === "approve" || !!(c && c.text.trim()));
 }
 
 // A dialog left open while the review was finished elsewhere keeps what was typed in it, to be copied.
@@ -662,6 +669,20 @@ function replaceComposer(key) {
   const c = S.comp.get(key);
   const el = document.querySelector(`.composer[data-key="${cssEsc(key)}"]`);
   if (c && el) el.outerHTML = composerHtml(c);
+}
+
+// Rule 303: the composer or editor whose text holds an upload's placeholder while its field is not drawn, as in the
+// Preview tab or a dialog closed, takes put's text and is drawn again; answers whether one held it.
+function tookUpload(placeholder, put) {
+  const c = Array.from(S.comp.values()).find((x) => typeof x.text === "string" && x.text.includes(placeholder));
+  if (!c) return false;
+  c.text = put(c.text);
+  replaceComposer(c.key);
+  syncButtons(c);
+  const post = document.querySelector('[data-act="post-submit"]');
+  if (post) post.disabled = !canPost();
+  syncFinish();
+  return true;
 }
 
 function syncSubmit(ta, c) {

@@ -4,6 +4,7 @@ import { renderModal, rerender, focusComposer, write, act, syncFinish } from "./
 import { syncButtons } from "./threads.js";
 import { STOPPED_BY_SAVE, branchOwns, abandonRuns } from "./runs.js";
 import { switchTab } from "./app.js";
+import { attachButton, uploadingIn } from "./ui.js";
 
 export { editCount, patchHtml, editOf, editsHtml, editorHtml, editorFootHtml, canSave, fileModalHtml, saveEditor, editStart, fileMark, takenNote, heldHtml, openFileEditor, openDescriptionEditor, syncEditor };
 
@@ -69,13 +70,15 @@ function editsHtml(path) {
   return boxes.length ? `<div class="unplaced">${boxes.join("")}</div>` : "";
 }
 
-const editorPreview = (c) => (c.text.trim() ? `<div class="cd-md">${R.renderMarkdownPlain(c.text, c.path, { newTab: true, textKey: ["comp", c.key] })}</div>` : '<p class="muted">Nothing to preview.</p>');
+const editorPreview = (c) => (c.text.trim() ? `<div class="cd-md">${R.renderMarkdownPlain(c.text, c.path, { newTab: true, textKey: ["comp", c.key], assets: c.kind === "desc" })}</div>` : '<p class="muted">Nothing to preview.</p>');
+// Rule 304: the description takes files while it can be saved; a file of the branch never does.
+const attachable = (c) => c.kind === "desc" && !finished();
 
 // An editor replaces a whole text: a file of the branch, at the commit it was opened on, or the description.
 function editorHtml(c) {
   const k = esc(c.key);
   const preview = editorPreview(c);
-  return `<div class="editor" data-cd="editor" data-key="${k}"><div class="de-col"><div class="de-cap">Markdown</div><textarea class="cmp-text mono de-text" data-key="${k}" spellcheck="false"${c.locked ? " readonly" : ""}>${esc(c.text)}</textarea></div><div class="de-col"><div class="de-cap">Preview</div><div class="de-preview prose">${preview}</div></div></div>`;
+  return `<div class="editor" data-cd="editor" data-key="${k}"><div class="de-col"><div class="de-cap">Markdown</div><textarea class="cmp-text mono de-text" data-key="${k}"${attachable(c) ? ` data-attach="reviews/${esc(S.name)}"` : ""} spellcheck="false"${c.locked ? " readonly" : ""}>${esc(c.text)}</textarea></div><div class="de-col"><div class="de-cap">Preview</div><div class="de-preview prose">${preview}</div></div></div>`;
 }
 
 const editsDraft = (c) => !!c.draft && !!draftById(c.draft);
@@ -90,10 +93,11 @@ function editorHint(c) {
 function editorFootHtml(c, place) {
   const k = esc(c.key);
   const label = editsDraft(c) ? "Update draft" : modeNow() === "scratch" ? "Save draft" : c.kind === "file" ? "Save edit" : "Save description";
-  return `<div class="${place || "cmp-foot"}${modeNow() === "scratch" || editsDraft(c) ? " scratch" : ""}"><span class="cmp-hint">${editorHint(c)}</span><span class="grow"></span><button type="button" class="btn" data-act="editor-cancel" data-key="${k}">Cancel</button><button type="button" class="btn primary" data-act="editor-save" data-cd="editor-save" data-key="${k}"${canSave(c) ? "" : " disabled"}>${label}</button></div>`;
+  const attach = attachable(c) ? attachButton(`reviews/${S.name}`, `data-act="attach" data-key="${k}"`, "btn") : "";
+  return `<div class="${place || "cmp-foot"}${modeNow() === "scratch" || editsDraft(c) ? " scratch" : ""}">${attach}<span class="cmp-hint">${editorHint(c)}</span><span class="grow"></span><button type="button" class="btn" data-act="editor-cancel" data-key="${k}">Cancel</button><button type="button" class="btn primary" data-act="editor-save" data-cd="editor-save" data-key="${k}"${canSave(c) ? "" : " disabled"}>${label}</button></div>`;
 }
 
-const canSave = (c) => !finished() && !c.sending && c.text !== c.base && (c.kind !== "desc" || !!c.text.trim());
+const canSave = (c) => !finished() && !c.sending && c.text !== c.base && (c.kind !== "desc" || !!c.text.trim()) && !uploadingIn(c.text);
 
 function fileModalHtml(c) {
   return `<div class="modal-back" data-act="modal-bg"><div class="modal wide" role="dialog" aria-modal="true" aria-label="Edit ${esc(c.path)}"><header class="modal-head"><h2>Edit <code>${esc(c.path)}</code></h2><span class="muted">at <code>${esc(short(c.commit))}</code></span><button type="button" class="icon-btn" data-act="modal-close" title="Close; the text stays until you cancel it">${I.x}</button></header><div class="modal-body fill">${editorHtml(c)}</div>${editorFootHtml(c, "modal-foot")}</div></div>`;

@@ -420,7 +420,7 @@ def test_the_panel_folds_and_stays_folded_in_the_tab(repo, coduck, note, server,
     expect(panel).to_have_attribute("aria-expanded", "false")
     pf.expect_sections(tab, [], [B, A])
 
-    tab.goto(server.url("/"))
+    tab.goto(server.url("/reviews"))
 
     expect(panel).to_have_attribute("data-bar", "reviews")
     expect(panel).to_have_attribute("aria-expanded", "false")
@@ -445,7 +445,7 @@ def test_the_panel_folds_and_stays_folded_in_the_tab(repo, coduck, note, server,
 def test_the_reviews_list_has_states_and_no_sections_window_or_groups(repo, coduck, note, server, isolated, tab):
     first, ready, done, old = four_reviews(repo, coduck, note, server, isolated)
     starred, rest = pf.section(tab, STARRED), pf.section(tab, REST)
-    tab.goto(server.url("/"))
+    tab.goto(server.url("/reviews"))
 
     rp.expect_shown(rest, [first, ready])
     assert tab.locator(cd("section")).evaluate_all(SECTIONS) == [STARRED, REST]
@@ -600,7 +600,7 @@ def test_j_and_k_cross_the_sections_and_s_stars(repo, coduck, note, server, isol
 
     expect(search(tab)).to_be_focused()
 
-    tab.goto(server.url("/"))
+    tab.goto(server.url("/reviews"))
     pf.expect_sections(tab, [first], [second], hook="row")
     for name in (first, second):
         tab.keyboard.press("j")
@@ -696,15 +696,15 @@ def test_the_address_keeps_the_filters_and_the_pages(repo, coduck, note, server,
 
     expect(tab).to_have_url(server.url("/issues?q=number&sort=created&spage=2"))
 
-    tab.goto(server.url("/?label=ash&project=none&state=all&q=fold&product=1-coduck"))
+    tab.goto(server.url("/reviews?label=ash&project=none&state=all&q=fold&product=1-coduck"))
     search(tab).fill("folds")
     search(tab).fill("fold")
 
-    expect(tab).to_have_url(server.url("/?q=fold&state=all&product=1-coduck&project=none&label=ash"))
+    expect(tab).to_have_url(server.url("/reviews?q=fold&state=all&product=1-coduck&project=none&label=ash"))
 
     state_button(tab, "reviews", "open").click()
 
-    expect(tab).to_have_url(server.url("/?q=fold&product=1-coduck&project=none&label=ash"))
+    expect(tab).to_have_url(server.url("/reviews?q=fold&product=1-coduck&project=none&label=ash"))
 
     tab.reload()
 
@@ -729,13 +729,13 @@ def test_an_unknown_state_and_done_read_as_open(repo, coduck, note, server, isol
         pf.expect_sections(tab, [], [H, G, F_, B, A])
         expect(state_button(tab, "issues", "open")).to_have_attribute("aria-pressed", "true")
 
-    for address in ("/?state=bogus", "/?state=ready", "/?done=all", "/?done=7"):
+    for address in ("/reviews?state=bogus", "/reviews?state=ready", "/reviews?done=all", "/reviews?done=7"):
         tab.goto(server.url(address))
 
         rp.expect_shown(pf.section(tab, REST), [first, ready])
         expect(state_button(tab, "reviews", "open")).to_have_attribute("aria-pressed", "true")
 
-    tab.goto(server.url("/?done=all&state=all"))
+    tab.goto(server.url("/reviews?done=all&state=all"))
 
     rp.expect_shown(pf.section(tab, REST), [first, ready, done])
     expect(state_button(tab, "reviews", "all")).to_have_attribute("aria-pressed", "true")
@@ -766,7 +766,7 @@ def test_a_view_of_1_1_0_opens_as_pinned_and_no_page_is_part_of_a_view(repo, cod
         expect(issues_pin).to_have_attribute("aria-pressed", "true")
         expect(count).to_have_text("the pinned view Core work")
 
-    for address in ("/?label=page&done=all", "/?label=page", "/?done=all&label=page&spage=2"):
+    for address in ("/reviews?label=page&done=all", "/reviews?label=page", "/reviews?done=all&label=page&spage=2"):
         tab.goto(server.url(address))
 
         rp.expect_shown(pf.section(tab, REST), [first])
@@ -774,14 +774,14 @@ def test_a_view_of_1_1_0_opens_as_pinned_and_no_page_is_part_of_a_view(repo, cod
         expect(reviews_pin).to_have_attribute("data-name", "Old page reviews")
         expect(count).to_have_text("the pinned view Old page reviews")
 
-    tab.goto(server.url("/?label=page&state=all"))
+    tab.goto(server.url("/reviews?label=page&state=all"))
 
     expect(reviews_pin).to_have_text("Pin this view")
     expect(count).to_have_text("1 review")
 
     pf.feed_view(pf.open_feed(tab), "Old page reviews").click()
 
-    tab.wait_for_url(lambda url: urlsplit(url).path == "/" and label_query(url) == ["page"] and "state" not in url)
+    tab.wait_for_url(lambda url: urlsplit(url).path == "/reviews" and label_query(url) == ["page"] and "state" not in url)
     expect(reviews_pin).to_have_text("Pinned")
 
     tab.goto(server.url("/issues?q=keep&page=2&spage=2"))
@@ -831,7 +831,7 @@ def test_the_counts_and_the_empty_words(repo, coduck, note, server, isolated, ta
     expect(rest).to_contain_text(cases.NO_MATCH)
     expect(count).to_have_text("7 issues")
 
-    tab.goto(server.url("/"))
+    tab.goto(server.url("/reviews"))
 
     rp.expect_shown(rest, [review])
     expect(count).to_have_text("1 review")

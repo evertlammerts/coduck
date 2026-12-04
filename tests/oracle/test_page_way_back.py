@@ -288,7 +288,7 @@ def test_the_tabs_files_and_threads_of_a_review_keep_the_line(repo, coduck, note
     tid = server.new_thread(name, path="calc.py", side="new", lines=(13, 13), commit=g.head(repo.worktree), body="Refuse an empty list?")
     for branch, title in (("notes-tidy", "Tidy the notes"), ("guide-links", "Link the guide")):
         rp.branch_review(repo, coduck, note, branch, title)
-    tab.goto(server.url("/"))
+    tab.goto(server.url("/reviews"))
     listed_rows = rp.section(tab, "rest").locator(cd("row"))
     expect(listed_rows).to_have_count(3)
     order = listed_rows.evaluate_all(pf.NAMES)
@@ -298,7 +298,7 @@ def test_the_tabs_files_and_threads_of_a_review_keep_the_line(repo, coduck, note
 
     tab.wait_for_url(rp.address(server, name))
     expect_way(tab, "review", name, "Reviews", at, 3)
-    expect(back(tab)).to_have_attribute("href", "/")
+    expect(back(tab)).to_have_attribute("href", "/reviews")
     assert tab.evaluate(PLACED)
     expect(tab.locator("#chrome").locator(cd("way-back"))).to_have_count(0)
 
@@ -319,7 +319,7 @@ def test_the_tabs_files_and_threads_of_a_review_keep_the_line(repo, coduck, note
 
     back(tab).click()
 
-    tab.wait_for_url(server.url("/"))
+    tab.wait_for_url(server.url("/reviews"))
     expect_landed(rp.row(tab, neighbour))
 
 
@@ -366,7 +366,7 @@ def test_a_pinned_views_name_and_the_filters_words_are_the_label(repo, coduck, n
 
         expect_way(tab, "issue", name, label)
 
-    tab.goto(server.url("/?state=done&project=none"))
+    tab.goto(server.url("/reviews?state=done&project=none"))
     rp.expect_shown(rp.section(tab, "rest"), [done])
 
     follow(tab, title_link(rp.row(tab, done), done), rp.address(server, done))
@@ -616,7 +616,7 @@ def test_with_no_origin_the_line_leads_to_the_own_place(repo, coduck, note, serv
         (f"/issues/{INBOX_ALONE}", "issue", INBOX_ALONE, "The inbox", None),
         (f"/issues/{LOOSE}", "issue", LOOSE, "Issues", "/issues"),
         (f"/reviews/{in_docs}", "review", in_docs, "Docs work: reviews", f"/projects/{DOCS}?tab=reviews"),
-        (f"/reviews/{alone}", "review", alone, "Reviews", "/"),
+        (f"/reviews/{alone}", "review", alone, "Reviews", "/reviews"),
     ):
         tab.goto(server.url(address))
 

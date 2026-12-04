@@ -15,7 +15,10 @@ export { route, resolve, nothingHtml };
 // resolved.
 function route() {
   const path = location.pathname;
-  if (path === "/") return { view: "reviews", nav: "reviews", page: "reviews", params: {} };
+  // Rule 232: the list's addresses of 1.2.0, the root with a query, go on to the list at /reviews.
+  if (path === "/" && location.search) history.replaceState(history.state, "", `/reviews${location.search}${location.hash}`);
+  else if (path === "/") return { view: "home", nav: "", page: "home", params: {} };
+  if (location.pathname === "/reviews") return { view: "reviews", nav: "reviews", page: "reviews", params: {} };
   const raw = path.split("/");
   const [, top, name, ...more] = raw.map(R.decoded);
   // A review, one of its threads with one comment in it, or a file of its head, as the server serves them.
@@ -42,7 +45,7 @@ function route() {
 }
 
 // What a name names, the address of its list and the words of the link there.
-const WORDS = { issue: ["issue", "/issues", "All issues"], project: ["project", "/projects", "All projects"], product: ["product", "/products", "All products"], review: ["review", "/", "All reviews"] };
+const WORDS = { issue: ["issue", "/issues", "All issues"], project: ["project", "/projects", "All projects"], product: ["product", "/products", "All products"], review: ["review", "/reviews", "All reviews"] };
 
 // The full name the text names, after the address is made to say it, with the tail that followed the name; or null
 // once root says that nothing, or more than one thing, has that name. Only a 404, and a 409 that names the things
@@ -100,4 +103,4 @@ async function unresolvedHtml(kind, text, err) {
   return `<div class="ck-wrap"><div class="ck-nothing" data-cd="name-notice" data-name="${esc(text)}"><h1>More than one ${esc(word)} fits ${esc(text)}</h1><p>${esc(err.message)}</p><ul class="ck-choices">${names.map((n) => `<li>${choice(n)}</li>`).join("")}</ul>${back}</div></div>`;
 }
 
-const nothingHtml = () => `<div class="ck-wrap"><div class="ck-nothing" data-cd="nothing"><h1>Nothing is here</h1><p>CoDuck has no page at <code>${esc(location.pathname)}</code>.</p><p><a href="/">The reviews</a></p></div></div>`;
+const nothingHtml = () => `<div class="ck-wrap"><div class="ck-nothing" data-cd="nothing"><h1>Nothing is here</h1><p>CoDuck has no page at <code>${esc(location.pathname)}</code>.</p><p><a href="/">Home</a></p></div></div>`;

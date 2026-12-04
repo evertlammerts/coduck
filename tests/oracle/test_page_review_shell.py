@@ -232,7 +232,7 @@ def test_no_agent_pill_the_icon_says_agent(repo, coduck, note, server, tab):
 def test_the_reviews_list_keys(repo, coduck, note, server, tab):
     names = opened(repo, coduck, note, 3)
     rows = tab.locator(cd("row"))
-    tab.goto(server.url("/"))
+    tab.goto(server.url("/reviews"))
     expect(rows).to_have_count(3)
     order = rows.evaluate_all("(found) => found.map((el) => el.dataset.review)")
     assert sorted(order) == sorted(names)
@@ -256,7 +256,7 @@ def test_the_reviews_list_keys(repo, coduck, note, server, tab):
     tab.wait_for_url(rp.address(server, order[1]))
     assert urlsplit(tab.url).path == f"/reviews/{order[1]}"
 
-    tab.goto(server.url("/"))
+    tab.goto(server.url("/reviews"))
     expect(rows).to_have_count(3)
     tab.keyboard.press("/")
 
@@ -384,7 +384,7 @@ def test_a_held_tab_stays_inside_an_open_diagram(repo, coduck, note, server, tab
 def test_a_held_j_moves_on_through_the_reviews(repo, coduck, note, server, tab):
     opened(repo, coduck, note, 3)
     rows = tab.locator(cd("row"))
-    tab.goto(server.url("/"))
+    tab.goto(server.url("/reviews"))
     expect(rows).to_have_count(3)
 
     for _ in range(3):

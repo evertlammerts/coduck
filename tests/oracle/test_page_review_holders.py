@@ -2,8 +2,11 @@
 names, in its order, a review that is here as a row of its state, title, id and product, and a name that is no review
 here as not here; Add review picks a review of any product and adds it at the end, and Remove takes a name out, here
 or not, each one commit of that file alone. A project's tab also lists the reviews its issues name, which are removed
-on the issue. Remove writes once per activation. Driven through the data-cd hooks."""
+on the issue. Remove writes once per activation. Rules 240 and 241, from 1.3.0: on a project's board each issue's line
+shows its open reviews, a card By state counts them, and a row of the tab Reviews shows the issues on the board that
+name it. Driven through the data-cd hooks."""
 
+import re
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect
@@ -210,3 +213,126 @@ def test_a_double_click_on_remove_writes_once(repo, coduck, note, server, isolat
     rp.pumped(tab, lambda: rp.main_of(state) != before, what="a commit on main")
     assert held.seen == 1
     assert pf.subjects_since(state, before) == [f"remove {first} from reviews of project {PROJECT}"]
+
+
+# ==== 1.3.0: rules 240 and 241
+
+BOARD = "7-the-board-of-reviews"
+FIRST, SECOND, THIRD = "11-list-the-rows", "12-keep-the-old-rows", "13-count-the-cards"
+TITLES = {FIRST: "List the rows", SECOND: "Keep the old rows", THIRD: "Count the cards"}
+BOARD_FILES = {f"issues/{name}.md": sf.issue(title, state="todo") for name, title in TITLES.items()} | {
+    f"projects/{BOARD}.md": sf.project("The board of reviews", issues=[FIRST, SECOND, THIRD]),
+}
+APPROVE_TITLE = "Approve the rows of the board"
+READY_TITLE = "Say the rows are ready"
+DONE_TITLE = "Finish the old rows"
+NAMED_TITLE = "Name a review on the project"
+
+
+def board_reviews(repo, coduck, note, server, isolated) -> dict[str, str]:
+    """The board of three issues and five reviews, each named through the issues and the project as the comment says,
+    one after another a second apart so that their latest activity has one order: newest the ready one, then the
+    approved one, the one the project names, and the first, which needs input. Answers the reviews by their state."""
+    state = rp.seeded(isolated, BOARD_FILES)
+    store = rp.store(isolated)
+    # FIRST names the three open ones, SECOND the ready one, the done one and a name that is no review here, THIRD
+    # the ready one and the one the project names, which names a name that is no review here too.
+    needs = rp.opened(coduck, repo.worktree, note, g.DESCRIPTION, "-c", FIRST)
+    approved, _ = rp.branch_review(repo, coduck, note, "approve-rows", APPROVE_TITLE, "-c", FIRST)
+    ready, ready_tree = rp.branch_review(repo, coduck, note, "ready-rows", READY_TITLE, "-c", FIRST, "-c", SECOND, "-c", THIRD)
+    done, _ = rp.branch_review(repo, coduck, note, "old-rows", DONE_TITLE, "-c", SECOND)
+    named, _ = rp.branch_review(repo, coduck, note, "named-rows", NAMED_TITLE, "-i", BOARD, "-c", THIRD)
+    server.done(done).expect_ok()
+    second = sf.file_at(state.path, f"issues/{SECOND}.md")
+    board = sf.file_at(state.path, f"projects/{BOARD}.md")
+    state.commit(
+        {
+            f"issues/{SECOND}.md": second.replace(f"  - {done}\n", f"  - {done}\n  - {ELSEWHERE}\n"),
+            f"projects/{BOARD}.md": board.replace(f"  - {named}\n", f"  - {named}\n  - {ELSEWHERE}\n"),
+        }
+    )
+    g.wait_past(g.committer_time(store, g.review_ref(named)))
+    server.post_all(approved, "approve").expect_ok()
+    g.wait_past(g.committer_time(store, g.review_ref(approved)))
+    server.post_all(ready, "approve").expect_ok()
+    coduck.ok(ready_tree, "ready")
+    return {"needs-input": needs, "approved": approved, "ready": ready, "done": done, "named": named}
+
+
+def id_of(name: str) -> str:
+    return name.split("-", 1)[0]
+
+
+def test_a_board_line_shows_its_issues_open_reviews_two_and_more(repo, coduck, note, server, isolated, tab):
+    r = board_reviews(repo, coduck, note, server, isolated)
+    line = {name: tab.locator(cd("board-row", name=name)).locator(cd("issue-reviews")) for name in TITLES}
+    tab.goto(server.url(f"/projects/{BOARD}"))
+
+    expect(line[FIRST]).to_have_attribute("data-n", "3")
+    pf.expect_names(line[FIRST].locator(cd("review-link")), [r["ready"], r["approved"]])
+    for status, words in (("ready", "Ready"), ("approved", "Approved")):
+        shown = line[FIRST].locator(cd("review-link", name=r[status]))
+        expect(shown).to_have_attribute("data-status", status)
+        expect(shown).to_have_attribute("href", f"/reviews/{r[status]}")
+        expect(shown).to_contain_text(words)
+        expect(shown).to_contain_text(id_of(r[status]))
+    more = line[FIRST].locator(cd("more"))
+    expect(more).to_have_attribute("data-n", "1")
+    expect(more).to_have_text("+1")
+    expect(more).to_have_attribute("title", re.compile(re.escape(g.TITLE)))
+    expect(line[SECOND]).to_have_attribute("data-n", "1")
+    pf.expect_names(line[SECOND].locator(cd("review-link")), [r["ready"]])
+    expect(line[SECOND].locator(cd("more"))).to_have_count(0)
+    expect(line[THIRD]).to_have_attribute("data-n", "2")
+    pf.expect_names(line[THIRD].locator(cd("review-link")), [r["ready"], r["named"]])
+    expect(line[THIRD].locator(cd("more"))).to_have_count(0)
+    expect(tab.locator(cd("review-link", name=r["done"]))).to_have_count(0)
+    expect(tab.locator(cd("review-link", name=ELSEWHERE))).to_have_count(0)
+
+    line[FIRST].locator(cd("review-link", name=r["approved"])).click()
+
+    tab.wait_for_url(rp.address(server, r["approved"]))
+    expect(rp.head(tab)).to_have_attribute("data-name", r["approved"])
+    assert tab.evaluate("() => sessionStorage.getItem('coduck.origin')") is None
+
+
+def test_a_card_by_state_counts_its_open_reviews(repo, coduck, note, server, isolated, tab):
+    r = board_reviews(repo, coduck, note, server, isolated)
+    mark = {name: tab.locator(cd("board-card", name=name)).locator(cd("reviews-mark")) for name in TITLES}
+    tab.goto(server.url(f"/projects/{BOARD}?layout=state"))
+
+    for name, n, words in ((FIRST, 3, "3 open reviews"), (SECOND, 1, "1 open review"), (THIRD, 2, "2 open reviews")):
+        expect(mark[name]).to_have_attribute("data-n", str(n))
+        expect(mark[name]).to_have_text(words)
+        assert mark[name].evaluate("(el) => !el.closest('a') && !el.querySelector('a')")
+    title = mark[FIRST].get_attribute("title") or ""
+    for name, words in ((r["needs-input"], g.TITLE), (r["approved"], APPROVE_TITLE), (r["ready"], READY_TITLE)):
+        assert words in title and id_of(name) in title, f"the title {title!r} does not name {name}"
+    assert DONE_TITLE not in title
+    assert NAMED_TITLE not in title
+
+
+def test_a_row_of_the_reviews_tab_shows_the_issues_on_the_board_that_name_it(repo, coduck, note, server, isolated, tab):
+    r = board_reviews(repo, coduck, note, server, isolated)
+    named = tab.locator(cd("reviews-section", section="named"))
+    through = tab.locator(cd("reviews-section", section="through"))
+    tab.goto(server.url(f"/projects/{BOARD}?tab=reviews"))
+
+    by = through.locator(cd("review-row", name=r["ready"])).locator(cd("review-issues"))
+    expect(by).to_have_attribute("data-n", "3")
+    expect(by).to_contain_text("named by")
+    pf.expect_names(by.locator(cd("issue-ref")), [FIRST, SECOND])
+    expect(by.locator(cd("more"))).to_have_text("+1")
+    expect(by.locator(cd("more"))).to_have_attribute("data-n", "1")
+    expect(by.locator(cd("more"))).to_have_attribute("title", re.compile(re.escape(TITLES[THIRD])))
+    for status, issues in (("needs-input", [FIRST]), ("approved", [FIRST]), ("done", [SECOND])):
+        shown = through.locator(cd("review-row", name=r[status])).locator(cd("review-issues"))
+        expect(shown).to_have_attribute("data-n", str(len(issues)))
+        pf.expect_names(shown.locator(cd("issue-ref")), issues)
+        expect(shown.locator(cd("more"))).to_have_count(0)
+    own = named.locator(cd("review-row", name=r["named"])).locator(cd("review-issues"))
+    expect(own).to_have_attribute("data-n", "1")
+    expect(own).to_contain_text("named by")
+    pf.expect_names(own.locator(cd("issue-ref")), [THIRD])
+    expect(named.locator(cd("review-row", name=ELSEWHERE))).to_be_visible()
+    expect(named.locator(cd("review-row", name=ELSEWHERE)).locator(cd("review-issues"))).to_have_count(0)

@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TextIO
 
-from coduck import common, git, issues, review
+from coduck import assets, common, git, issues, review
 from coduck import state as store
 
 # Seconds between two looks at the refs, read at each turn so that a test can set it.
@@ -72,7 +72,7 @@ def log_of(where: Path, ref: str, old: str | None, new: str) -> list[Commit]:
     oldest first, from one git log; those of main that changed a file of an issue, each with those files, a merge by
     what it changed against its first parent, so that a change a merge brought in is told once, as the merge's, and
     the commits of the line it merged are told not at all, rule 206."""
-    found = git.line_log(where, new, [issues.FOLDERS["issue"]] if ref == store.MAIN else [], old)
+    found = git.line_log(where, new, [issues.FOLDERS["issue"], assets.ROOT] if ref == store.MAIN else [], old)
     return [Commit(ref, sha, author, at, message, tuple(paths)) for sha, author, at, message, paths in reversed(found)]
 
 
@@ -169,22 +169,35 @@ def line(commit: Commit, kind: str, name: str, event: str | None, extra: dict, f
 
 
 def lines(where: Path, commits: list[Commit], filters: Filters) -> Iterator[dict]:
-    """Rules 204 to 208: the line of each change among the commits that the filters keep, in their order, those of
-    a commit on main for each issue it changed in the order of names, read against the catalog of the state
-    repository as it is now."""
+    """Rules 204 to 208 and 272: the line of each change among the commits that the filters keep, in their order, those
+    of a commit on main for each issue it changed in the order of names and then for each file it added to an issue
+    or a review in the order of paths, read against the catalog of the state repository as it is now."""
     cat = issues.current()
     reviews: dict[str, tuple[dict, list[str]]] = {}
+
+    def fields_of(kind: str, name: str) -> tuple[dict, list[str]]:
+        if kind == "issue":
+            return issue_fields(cat, name)
+        if name not in reviews:
+            reviews[name] = review_fields(where, cat, name)
+        return reviews[name]
+
     for commit in commits:
         if filters.caller is not None and review.poster(commit.author, commit.message) == filters.caller:
             continue
         if commit.ref == store.MAIN:
-            if "issue" not in filters.kinds:
-                continue
             changed = {found[1] for _, path in commit.paths if (found := issues.thing_of(path)) is not None and found[0] == "issue"}
-            for name in sorted(changed, key=issues.order):
+            for name in sorted(changed, key=issues.order) if "issue" in filters.kinds else []:
                 fields, projects = issue_fields(cat, name)
                 if kept(filters, fields, projects):
                     yield line(commit, "issue", name, "file", {"action": action_of(commit)}, fields)
+            for folder, name, file in attached_in(commit):
+                kind = assets.FOLDERS[folder]
+                if kind not in filters.kinds:
+                    continue
+                fields, projects = fields_of(kind, name)
+                if kept(filters, fields, projects):
+                    yield line(commit, kind, name, "attach", {"asset": assets.address(folder, name, file)}, fields)
         elif commit.ref.startswith(ISSUE_COMMENTS):
             if "issue" not in filters.kinds:
                 continue
@@ -198,11 +211,16 @@ def lines(where: Path, commits: list[Commit], filters: Filters) -> Iterator[dict
             if "review" not in filters.kinds or word in review.NO_NEWS:
                 continue
             name = commit.ref.removeprefix(store.REVIEWS)
-            if name not in reviews:
-                reviews[name] = review_fields(where, cat, name)
-            fields, projects = reviews[name]
+            fields, projects = fields_of("review", name)
             if kept(filters, fields, projects):
                 yield line(commit, "review", name, word, {"thread": thread_of(commit)} if word in THREADED else {}, fields)
+
+
+def attached_in(commit: Commit) -> list[tuple[str, str, str]]:
+    """Rule 272: each file the commit on main added to the folder of an issue or a review, as its folder, the thing's
+    name and the file, in the order of paths; a file it changed is none."""
+    added = [owner for status, path in sorted(commit.paths, key=lambda change: change[1]) if status == "A" and (owner := assets.owner_of(path)) is not None]
+    return [owner for owner in added if owner[0] in ("issues", "reviews")]
 
 
 def closed(out: TextIO) -> bool:

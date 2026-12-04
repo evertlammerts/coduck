@@ -14,6 +14,7 @@ from importlib import metadata
 from pathlib import Path
 
 from coduck import (
+    assets,
     comments,
     common,
     git,
@@ -200,17 +201,26 @@ def parser() -> argparse.ArgumentParser:
     command("version", "print the version", "Print the version of CoDuck that is installed.", named=False)
     command("key", "print the key that running code needs", "Print the key that the page asks for the first time someone runs a code block in a browser, and sends with every request about runs. The server makes it in the state folder when it first starts, readable by the user alone. It is the reviewer's: an agent never runs this command.", named=False)
     state_parsers(command)
+    attaching = command(
+        "attach",
+        "attach a file to a product, project, issue or review",
+        f"Attach FILE to the product, project, issue or review NAME, as a file on main of the state repository at assets/FOLDER/NAME/FILE, by one commit, and print the line of Markdown that puts it into a text: an image for a .png, .jpg, .jpeg, .gif or .webp file, a link otherwise. The name stored is made from the name of FILE in a to z, 0 to 9 and single dots and hyphens, with -2, -3 and on where the thing's folder holds that name already in any case; bytes that a file of the folder holds already under such a name attach nothing and print the line of that file. A file holds 1 to {assets.LIMIT:,} bytes (5 MB). Nothing attached is ever changed or deleted: it stays in the history of main, on the remote and in every backup for good, so attach no secret and no large data.",
+        named=False,
+    )
+    attaching.add_argument("kind", choices=tuple(assets.FOLDER_OF), metavar="KIND", help="product, project, issue or review")
+    attaching.add_argument("name", metavar="NAME", help="the thing, in full, by its id or by its words")
+    attaching.add_argument("file", metavar="FILE", help="the file to attach")
     watching = command(
         "watch",
         "print each change of issues and reviews",
-        "Print one line of JSON for each change of an issue or a review that the filters keep, as it happens, and run until stopped: exit 130 on an interrupt, 0 once its output is closed, and 1 when it cannot read the state repository. It looks at main, the comments refs of issues and the review refs about once a second, reads the state repository alone and writes nothing. A line holds at, the time of the change's commit; kind, issue or review; name, the thing's full name; event; by, the name the change was made under, as wait reads it; role, reviewer, agent or null; commit, the commit's id; subject, the first line of its message; and for an issue its state, product and labels, for a review its status, as its ref records it, product and labels, as the thing is when the line is printed, also for a line -s prints of an older change, null where it cannot be read. The filters are judged on the thing as it is then too. The events of an issue are file, a commit on main that changed its file, one line for each issue it changed, all of them with its commit, so that a line is known by its commit and its name together, a merge by what it changed against its first parent and the commits it merged not at all, with action, the first word of a commit CoDuck made and null for one made by hand, and comment, reply, resolve and reopen, with thread. Those of a review are open and the word of each action that wait counts as news, with thread where the action is on one. Changes made under the caller's name are left out.",
+        "Print one line of JSON for each change of an issue or a review that the filters keep, as it happens, and run until stopped: exit 130 on an interrupt, 0 once its output is closed, and 1 when it cannot read the state repository. It looks at main, the comments refs of issues and the review refs about once a second, reads the state repository alone and writes nothing. A line holds at, the time of the change's commit; kind, issue or review; name, the thing's full name; event; by, the name the change was made under, as wait reads it; role, reviewer, agent or null; commit, the commit's id; subject, the first line of its message; and for an issue its state, product and labels, for a review its status, as its ref records it, product and labels, as the thing is when the line is printed, also for a line -s prints of an older change, null where it cannot be read. The filters are judged on the thing as it is then too. The events of an issue are file, a commit on main that changed its file, one line for each issue it changed, a merge by what it changed against its first parent and the commits it merged not at all, with action, the first word of a commit CoDuck made and null for one made by hand; comment, reply, resolve and reopen, with thread; and attach, a file a commit on main added to its folder of attached files, one line for each file, with asset, its address. Those of a review are open and the word of each action that wait counts as news, with thread where the action is on one, and attach as for an issue. The lines of one commit share its commit, so a line is known by its commit, its name, its event and, for an attach, its asset together. Changes made under the caller's name are left out.",
         named=False,
     )
     watching.add_argument("-k", dest="kinds", action="append", choices=tuple(watch.KINDS), metavar="KIND", help="watch issues or reviews alone, once per kind (default: both)")
     watching.add_argument("-p", dest="products", action="append", metavar="PRODUCT", help="keep what is of PRODUCT, in full, by its id or by its words, once per product, any of them")
     watching.add_argument("-i", dest="projects", action="append", metavar="PROJECT", help="keep what is in PROJECT, in full, by its id or by its words, once per project, any of them: an issue its board holds, also through the issues it is a part of, and a review it names or an issue on its board names")
     watching.add_argument("-l", dest="labels", action="append", metavar="LABEL", help="keep what carries LABEL, once per label, every one of them")
-    watching.add_argument("-s", dest="since", type=moment, metavar="TIME", help="first print every change at TIME or later, oldest first, TIME as a line's at gives it; after a restart, give the at of the last line read and drop the lines whose commit and name were read")
+    watching.add_argument("-s", dest="since", type=moment, metavar="TIME", help="first print every change at TIME or later, oldest first, TIME as a line's at gives it; after a restart, give the at of the last line read and drop the lines whose commit, name, event and asset were read")
     watching.add_argument("-a", dest="all", action="store_true", help="print the changes made under the caller's name too")
     remoting = command(
         "remote",
@@ -473,6 +483,8 @@ def run(args: argparse.Namespace) -> int:
             raise common.Refused(f"cannot run in {args.directory}, which is no directory CoDuck can enter") from None
     if args.command in STATE_COMMANDS:
         return state_command(args)
+    if args.command == "attach":
+        return attach_command(args)
     if args.command == "remote":
         return remote_command(args)
     if args.command == "comment" and (len(args.rest) > 2 or (len(args.rest) == 2 and args.rest[0] != "old")):
@@ -528,6 +540,29 @@ def run(args: argparse.Namespace) -> int:
     if args.command == "wait":
         return wait(place, name, args.since, args.timeout)
     return review_change(place, writer, args)
+
+
+def attach_command(args: argparse.Namespace) -> int:
+    """Rules 268, 280 and 297: attaches FILE to the thing that KIND and NAME name, under the name -n gives or else
+    coduck.cliuser, on the agent's side, and prints the line of Markdown that puts it into a text."""
+    by = state.writer(args.caller)
+    cat = issues.catalog(state.read(), stamps=False)
+    name = issues.lookup(cat, args.kind, args.name)
+    print(assets.attach(by, args.kind, name, args.file, attached_bytes(args.file))["markdown"])
+    return 0
+
+
+def attached_bytes(file: str) -> bytes:
+    """Rule 297: the bytes of FILE, refused by its size before they are read where it holds more than a file attached
+    may, and read to one byte past that limit at most."""
+    with open(file, "rb") as found:
+        size = os.fstat(found.fileno()).st_size
+        if size > assets.LIMIT:
+            raise common.Refused(assets.too_large(size, file))
+        data = found.read(assets.LIMIT + 1)
+    if len(data) > assets.LIMIT:
+        raise common.Refused(assets.too_large(len(data), file))
+    return data
 
 
 def watch_command(args: argparse.Namespace, caller: str) -> int:

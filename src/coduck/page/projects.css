@@ -577,3 +577,11 @@ a.project-link:not(.blocked) {
 .project-by {
   color: #6a737d;
 }
+
+/* Rule 241: the issues on the board that name a review, at most two chips and the count of the others. */
+.project-by-list {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}

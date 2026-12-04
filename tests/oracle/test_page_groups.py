@@ -154,7 +154,7 @@ def test_a_projects_reviews_form_no_group_and_keep_its_chip(repo, coduck, server
         server.done(name).expect_ok()
     readied = list(ready)
 
-    page.goto(server.url("/"))
+    page.goto(server.url("/reviews"))
 
     expect_layout(section(page, "rest"), [first, approved, listed, elsewhere, loose, *readied], in_order=False)
     expect(section(page, "rest").locator(".lsec-h")).to_contain_text("8 reviews")
@@ -188,7 +188,7 @@ def test_a_projects_reviews_form_no_group_and_keep_its_chip(repo, coduck, server
 
     expect(page).to_have_url(server.url(f"/projects/{DOCS}"))
 
-    page.goto(server.url("/"))
+    page.goto(server.url("/reviews"))
     row(page, approved).locator("[data-cd=author]").click()
 
     expect(page).to_have_url(server.url(f"/reviews/{approved}"))
@@ -211,7 +211,7 @@ def test_the_reviews_of_a_project_stand_in_the_order_of_activity(repo, coduck, s
         server.done(n[number]).expect_ok()
         finished_at(isolated, n[number], now - ago, written=now - ago)
 
-    page.goto(server.url("/"))
+    page.goto(server.url("/reviews"))
 
     expect_layout(section(page, "rest"), [n[3], n[1], n[5], n[2], n[4], n[6], n[7]])
 
@@ -236,7 +236,7 @@ def test_one_review_of_a_project_is_no_group(repo, coduck, server, note, page, i
     for number in (4, 7):
         server.done(n[number]).expect_ok()
 
-    page.goto(server.url("/"))
+    page.goto(server.url("/reviews"))
 
     expect_layout(section(page, "rest"), [n[5], n[6], n[1], n[2], n[3], n[8], n[9]], in_order=False)
     expect(page.locator(GROUPS)).to_have_count(0)
@@ -271,7 +271,7 @@ def test_filters_keep_the_rows_with_their_projects_chips(repo, coduck, server, n
     search = page.locator("[data-cd=list-search]")
     rest = section(page, "rest")
 
-    page.goto(server.url("/"))
+    page.goto(server.url("/reviews"))
 
     expect_layout(rest, [install, upgrade, diagram, plain], in_order=False)
     for review in (install, upgrade, diagram):
@@ -298,7 +298,7 @@ def test_filters_keep_the_rows_with_their_projects_chips(repo, coduck, server, n
     expect(page.locator(GROUPS)).to_have_count(0)
     expect(chip(page, install)).to_have_count(1)
 
-    page.goto(server.url(f"/?project={DOCS}"))
+    page.goto(server.url(f"/reviews?project={DOCS}"))
 
     expect_layout(rest, [install, upgrade, diagram], in_order=False)
     expect(page.locator(GROUPS)).to_have_count(0)
@@ -322,7 +322,7 @@ def test_a_changed_project_changes_the_chips_of_the_rows_in_place(repo, coduck, 
     rest = section(page, "rest")
     cursor = row(page, n[3])
 
-    page.goto(server.url("/"))
+    page.goto(server.url("/reviews"))
 
     expect_layout(rest, [n[1], n[2], n[3]])
     for number in (1, 2):
@@ -372,7 +372,7 @@ def test_the_list_redraws_its_rows_in_the_order_of_activity(repo, coduck, server
         last_write_at(isolated, n[number], now - number * HOUR)
     unread = row(page, n[3]).locator("[data-cd=unread]")
 
-    page.goto(server.url("/"))
+    page.goto(server.url("/reviews"))
 
     expect_layout(section(page, "rest"), [n[1], n[2], n[3]])
     expect(unread).to_have_text(re.compile(r"^\d+ new$"))
@@ -409,7 +409,7 @@ def test_the_menu_groups_a_projects_reviews(repo, coduck, server, note, page, is
     opening = [(DOCS, [n[1], n[2]]), n[3], n[4]]
     readied = [(LIST, [n[5], elsewhere]), n[6]]
 
-    page.goto(server.url("/"))
+    page.goto(server.url("/reviews"))
     page.locator("[data-cd=menu]").click()
 
     expect_layout(menu_section(page, "open"), opening, menu=True, in_order=False)

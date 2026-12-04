@@ -7,7 +7,7 @@
 // Takes esc and plural from state.js, the requests from things.js, the pieces and the commit of many changes from
 // ui.js, the bar and the actions on the rows checked from listbar.js, the marks of open threads from comments.js and
 // record from way.js. Offers readBoard, boardQuery, setBoard, wireBoard, boardHtml, boardKey, onlyBlocked,
-// boardOrigin and landBoard.
+// boardOrigin, landBoard, boardNames and moreMark.
 import { esc, plural } from "./state.js";
 import { rows, set, add, create, change, drawn, href, pathOf, idOf } from "./things.js";
 import { failed, wrote, commit, pending, inTurn, look, productField, closesOwn, problemsMark, IC, ISSUE_STATES, OPEN_STATES, MEANS, isOpen, pill, chip, dot, num, issueRow, empty, help, finder, dialog, toast, nameHint, formError, on, productWords } from "./ui.js";
@@ -15,7 +15,7 @@ import { listBar, step, rowCheck, selectAll, toggleCheck, stateAction, labelActi
 import { threadMarks } from "./comments.js";
 import { record } from "./way.js";
 
-export { readBoard, boardQuery, setBoard, wireBoard, boardHtml, boardKey, onlyBlocked, boardOrigin, landBoard };
+export { readBoard, boardQuery, setBoard, wireBoard, boardHtml, boardKey, onlyBlocked, boardOrigin, landBoard, boardNames, moreMark };
 
 const NO_STATE = "No state is chosen, so the board has no column. Choose Open, All or a state under State.";
 const HOW_ORDER = "The order is the project's <code>issues</code>, and under a parent that issue's <code>children</code>. Drag a row by its grip at its right, or press Shift+J or Shift+K on it, to move it within its own list: that writes the project or the parent, never the issue itself. A row that stands in the place of an issue says why: a name that leads nowhere, an issue shown above, or where a loop closes.";
@@ -31,6 +31,8 @@ let offered = new Map();
 let products = [];
 let projects = [];
 let talks = {};
+// Rule 240: the open reviews each issue's name stands in, newest activity first.
+let reviewsOf = new Map();
 // readBoard fills it when a project mounts.
 const f = { layout: "order", states: [], blocked: false, labels: [] };
 const folded = new Set();
@@ -67,7 +69,7 @@ function boardQuery(q) {
 }
 
 // o: project (its view), issues (the issue rows), products (the product rows), projects (the project rows), marks
-// (what GET /api/comments counts for each issue, by name).
+// (what GET /api/comments counts for each issue, by name), reviews (the entries of the listing).
 function setBoard(o) {
   project = o.project;
   talks = o.marks || {};
@@ -75,6 +77,30 @@ function setBoard(o) {
   products = o.products.filter((r) => !r.unreadable);
   projects = o.projects || [];
   offered = new Map(products.map((r) => [r.name, r.labels]));
+  reviewsOf = new Map();
+  const at = (r) => new Date(r.activity).getTime();
+  for (const r of (o.reviews || []).filter((x) => !x.refused && x.state === "open").sort((a, b) => at(b) - at(a))) {
+    for (const issue of r.partOf.issues) reviewsOf.set(issue, [...(reviewsOf.get(issue) || []), r]);
+  }
+}
+
+// The names of the board's issues in its order, each once.
+const boardNames = () => [...model().walked.keys()];
+
+// "+N" after the two a line shows, the others named in its title.
+const moreMark = (others) => (others.length ? `<span class="ck-more" data-cd="more" data-n="${others.length}" title="${esc(others.join("; "))}">+${others.length}</span>` : "");
+const named = (r) => `${r.name}: ${r.title}`;
+
+function issueReviews(name) {
+  const list = reviewsOf.get(name) || [];
+  if (!list.length) return "";
+  return `<span class="board-reviews" data-cd="issue-reviews" data-n="${list.length}">${list.slice(0, 2).map(chip.reviewLink).join("")}${moreMark(list.slice(2).map(named))}</span>`;
+}
+
+function reviewsMark(name) {
+  const list = reviewsOf.get(name) || [];
+  if (!list.length) return "";
+  return `<span class="ck-mark" data-cd="reviews-mark" data-n="${list.length}" title="${esc(list.map(named).join("; "))}">${IC.review}${plural(list.length, "open review")}</span>`;
 }
 
 function onlyBlocked() {
@@ -206,7 +232,7 @@ function orderRow(e, m) {
   if (e.stand) return stand(e.r, e.kind, e.depth, e.parent);
   const r = e.r;
   const fold = e.kids ? `<button type="button" class="board-fold" data-cd="board-fold" data-do="board-fold" data-name="${esc(r.name)}" aria-expanded="${!e.folded}" title="${e.folded ? "Unfold" : "Fold"} its ${plural(e.kids, "child", "children")} (Left and Right)">${e.folded ? IC.right : IC.down}</button>` : '<span class="board-fold-gap"></span>';
-  const meta = `${inboxMark(r)}${threadMarks(talks[r.name])}${e.folded ? `<span class="ck-mark board-folded" data-cd="board-folded">${plural(e.kids, "child", "children")} folded</span>` : ""}`;
+  const meta = `${issueReviews(r.name)}${inboxMark(r)}${threadMarks(talks[r.name])}${e.folded ? `<span class="ck-mark board-folded" data-cd="board-folded">${plural(e.kids, "child", "children")} folded</span>` : ""}`;
   const where = e.parent ? `the children of ${idOf(e.parent)}` : "the project's issues";
   const grip = `<span class="board-grip" data-cd="board-grip" data-name="${esc(r.name)}" draggable="true" title="Drag to reorder within ${esc(where)}">${GRIP}</span>`;
   const shown = issueRow(r, { state: "menu", product: differs(r) ? undefined : false, partOf: false, time: false, offered: offeredOf(r), openChildren: openOf(r, m), lead: `${rowCheck("board", r.name)}${fold}`, side: `${acceptButton(r)}${grip}`, meta, depth: e.depth, cls: "board-irow" });
@@ -225,6 +251,8 @@ function card(r, m) {
   if (inbox) marks.push(inbox);
   const talk = threadMarks(talks[r.name]);
   if (talk) marks.push(talk);
+  const reviews = reviewsMark(r.name);
+  if (reviews) marks.push(reviews);
   const problems = problemsMark(r);
   if (problems) marks.push(problems);
   const labels = r.labels.length ? `<div class="board-card-l">${chip.labels(r.labels, { max: 3, offered: offeredOf(r) })}</div>` : "";

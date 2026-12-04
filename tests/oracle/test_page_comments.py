@@ -801,7 +801,7 @@ def test_a_comment_being_written_survives_a_refresh(coduck, server, state, tab, 
     whole = new_composer(tab).locator(cd("cmp-text"))
     reply = box.locator(cd("composer", thread=tid)).locator(cd("cmp-text"))
     passage = passage_composer(tab).locator(cd("cmp-text"))
-    labels = head(tab).locator(cd("fact-labels"))
+    labels = tab.locator(cd("side", side="labels")).locator(cd("fact-labels"))
     tab.goto(server.url(f"/issues/{ISSUE}"))
     expect(box.locator(cd("thread-reply"))).to_have_text("Write a reply")
     box.locator(cd("thread-reply")).click()

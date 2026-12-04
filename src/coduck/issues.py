@@ -24,7 +24,7 @@ from pathlib import Path
 from types import MappingProxyType
 from urllib.parse import unquote, urlsplit
 
-from coduck import common, git, pins, tasks
+from coduck import assets, common, git, pins, tasks
 from coduck import state as store
 
 ISSUE_STATES = ("inbox", "proposed", "todo", "in progress", "paused", "complete", "cancelled")
@@ -764,6 +764,13 @@ def found_reference(cat: Catalog, kind: str, name: str) -> None:
         found_thing(cat, kind, name)
 
 
+def found_owner(cat: Catalog, kind: str, name: str) -> None:
+    """Rule 261: refuses a name in full that names no thing that takes attached files: a product, a project or an
+    issue whose file is on main, read or not, or a review whose ref is there, read or not."""
+    if name not in names_of(cat, kind):
+        raise common.NotFound(f"there is no {kind} {name}")
+
+
 def review_row(cat: Catalog, name: str) -> dict:
     """Rule 121: a reference to a review as an issue or a project shows it: here, with its title, state and product,
     when it is a review this version reads, and otherwise not here."""
@@ -816,7 +823,8 @@ def shown(found: store.Stamp) -> dict:
     return {"at": found.at, "by": found.by, "role": found.role}
 
 
-# The newest commit of each comments ref by the rest of its name, issues/NAME or projects/NAME, as commented reads it.
+# The newest write of a thing's own besides its file, by FOLDER/NAME, as issues/NAME: the newest commit of its comments
+# ref, as commented reads it, or of an attach, as assets.attached reads it.
 type Said = Mapping[str, store.Stamp]
 # The stamps of a read that gives no comments refs, as one of a catalog without a state repository.
 UNSAID: Said = MappingProxyType({})
@@ -836,7 +844,7 @@ def commented(where: Path | None) -> dict[str, store.Stamp]:
     found = {}
     for name, sha in heads.items():
         author, at, message = stamps[sha]
-        found[name.removeprefix(COMMENTS)] = store.Stamp(common.iso(at), author, common.trailers(message).get("Role"))
+        found[name.removeprefix(COMMENTS)] = store.stamped(author, at, message)
     return found
 
 
@@ -856,8 +864,8 @@ def changed_of(cat: Catalog, thing: Thing) -> store.Stamp | None:
 
 
 def issue_activity(cat: Catalog, thing: Thing, said: Said) -> store.Stamp | None:
-    """Rule 200: an issue's latest activity, the newest of the last commit on main that changed its file and the newest
-    commit on its comments ref."""
+    """Rules 200 and 271: an issue's latest activity, the newest of the last commit on main that changed its file, the
+    newest commit on its comments ref and the newest attach of a file to it."""
     return newest([changed_of(cat, thing), said.get(f"issues/{thing.name}")])
 
 
@@ -1077,8 +1085,8 @@ def issue_view(cat: Catalog, name: str, said: Said = UNSAID) -> dict:
 
 def project_parts(cat: Catalog, name: str, said: Said = UNSAID) -> tuple[Thing, dict, list[dict] | None]:
     """A project's row, its file and its board. Its active is the newest last change of its file and of the issues on
-    its board; its activity, rule 200, is the newest of those and of the newest commits on the comments refs of the
-    project and of those issues, read from the stamps of the comments refs given."""
+    its board; its activity, rules 200 and 271, is the newest of those and of the newest comments and attaches of the
+    project and of those issues, read from the stamps given."""
     thing = found_thing(cat, "project", name)
     rows = board(cat, thing.items("issues")) if thing.usable else None
     counts, met = tally(cat, rows or [])
@@ -1195,9 +1203,23 @@ GROUPS = {"issue": ISSUE_STATES, "project": PROJECT_STATES}
 
 
 def said_of(kinds: Iterable[str]) -> dict[str, store.Stamp]:
-    """The stamps of the comments refs, read once for a request whose rows or view are of the kinds, and none where
-    none of them has an activity, rule 200."""
-    return commented(store.repository()) if set(kinds) & set(GROUPS) else {}
+    """Rules 200 and 271: by FOLDER/NAME, the newest of the stamp of a thing's comments ref and of the newest commit
+    that attached a file to it, read once for a request whose rows or view are of the kinds, and none where none of
+    them has an activity."""
+    if not set(kinds) & set(GROUPS):
+        return {}
+    where = store.repository()
+    return newest_by_thing(commented(where), assets.attached(where))
+
+
+def newest_by_thing(*stamps: Mapping[str, store.Stamp]) -> dict[str, store.Stamp]:
+    """By the key of each thing, the newest of the stamps given for it."""
+    found: dict[str, store.Stamp] = {}
+    for given in stamps:
+        for key, stamp in given.items():
+            held = found.get(key)
+            found[key] = stamp if held is None or stamp.at > held.at else held
+    return found
 
 
 def listing(kind: str, cat: Catalog | None = None) -> dict:

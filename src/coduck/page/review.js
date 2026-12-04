@@ -9,7 +9,7 @@ import { pickerHtml, specHtml, trustHtml, keyHtml } from "./picker.js";
 import { ACT } from "./actions.js";
 import { flash, switchTab, taking } from "./app.js";
 import { rows, stars, set, add, remove, watch, idOf, newest } from "./things.js";
-import { IC, pill, chip, num, help, time, star, starClicked, sideHead, facts, labelsEditor, on, pick, closesOwn, wrote, failed, toast as tell } from "./ui.js";
+import { IC, pill, chip, num, help, time, star, starClicked, sideHead, facts, labelsEditor, on, pick, closesOwn, wrote, failed, toast as tell, attachButton, uploadingIn } from "./ui.js";
 
 export { TABS, wireReview, topHtml, cloneMissing, syncNoteEditor, openNoteEditor, saveNote, removeNote, missingSpanHtml, renderOverview, renderNotes, canChangeBase, renderModal, changeBase, focusBaseInput, markDone, focusDone, renderChrome, fitTopbar, renderBody, renderReview, scroller, panePoints, keepPanes, rerender, focusComposer, refreshPlace, renderFailure, shownOf, reload, queued, HELD, write, act, syncFinish, hidePush, showPushed };
 
@@ -45,8 +45,8 @@ function topbarHtml() {
   return `<header class="topbar rv-head" data-cd="review-head" data-name="${esc(S.name)}">${pill.review(rv.review.state, rv.status)}${title}<span class="grow"></span>${finished() ? done : mode + post}</header>`;
 }
 
-// The facts under the first line, which scroll with the body: the product, the author, the counts, the branch with
-// its labels, the name, and what keeps the review from showing its changes.
+// The facts under the first line, which scroll with the body: the product, the author, the counts, the branch, the
+// name, and what keeps the review from showing its changes.
 function factsHtml() {
   const rv = S.rv;
   const menu =
@@ -86,13 +86,19 @@ function productNote() {
   return `Named when the review was opened, in the clone ${clonePath()}.`;
 }
 
-// The branch into its base with Change base, and the labels with Add label, which offers the product's labels.
+// The branch into its base with Change base.
 function branchHtml() {
   const rv = S.rv;
   const change = finished() || cloneMissing() ? "" : `<button type="button" class="btn xs" data-act="open-base" data-cd="change-base" title="Review the branch against another base">Change base</button>`;
   const about = help(`The branch under review and its base, in the clone ${clonePath()}, where CoDuck reads its commits.`, "About the branch");
-  const labels = labelsEditor("review", { name: S.name, labels: rv.labels, offered: rv.offered });
-  return `<div class="ck-hline rv-branch" data-cd="review-branch"><span class="ck-hpart">${I.branch}<code class="ref" data-cd="branch" title="${esc(rv.review.branch)}">${esc(rv.review.branch)}</code> <span>into</span> ${baseRef(rv.review.base)}${change}${about}</span> <span class="ck-hsep" aria-hidden="true"></span> <span class="ck-hpart" data-cd="review-labels">${labels}</span></div>`;
+  return `<div class="ck-hline rv-branch" data-cd="review-branch"><span class="ck-hpart">${I.branch}<code class="ref" data-cd="branch" title="${esc(rv.review.branch)}">${esc(rv.review.branch)}</code> <span>into</span> ${baseRef(rv.review.base)}${change}${about}</span></div>`;
+}
+
+// Rule 236: the labels stand in the column of Overview alone, with Add label, which offers the product's labels.
+const LABELS = "The review's own labels, kept in its record. Add label offers those its product offers first; any other words are a label too.";
+function labelsHtml() {
+  const rv = S.rv;
+  return `<section class="side-sec rv-labels" data-sec="labels">${sideHead("Labels", rv.labels.length, LABELS)}<div data-cd="review-labels" data-n="${rv.labels.length}">${labelsEditor("review", { name: S.name, labels: rv.labels, offered: rv.offered })}</div></section>`;
 }
 
 function nameHtml() {
@@ -125,7 +131,7 @@ function partOfHtml() {
   ];
   const counted = [rv.partOf.issues.length ? plural(rv.partOf.issues.length, "issue") : "", rv.partOf.projects.length ? plural(rv.partOf.projects.length, "project") : "", (rv.through || []).length ? `${plural(rv.through.length, "project")} through an issue` : ""].filter(Boolean).join(", ");
   const adds = `<button type="button" class="btn xs" data-do="hold-issue" data-cd="hold-issue" title="Name the review in the reviews of an issue">${IC.plus}Add to an issue</button><button type="button" class="btn xs" data-do="hold-project" data-cd="hold-project" title="Name the review in the reviews of a project">${IC.plus}Add to a project</button>`;
-  return `<section class="side-sec rv-part" data-cd="part-of">${sideHead("Part of", counted, PART_OF)}<div class="rv-adds">${adds}</div><div class="rv-holders">${list.join("") || '<span class="muted-sm">No issue or project names this review.</span>'}</div></section>`;
+  return `<section class="side-sec rv-part" data-sec="part"><div data-cd="part-of">${sideHead("Part of", counted, PART_OF)}<div class="rv-adds">${adds}</div><div class="rv-holders">${list.join("") || '<span class="muted-sm">No issue or project names this review.</span>'}</div></div></section>`;
 }
 
 // The controls of the head and of Part of, which write the review's product and labels and the files that name the
@@ -224,7 +230,7 @@ function descHtml() {
 
 // Rendered with its source lines and a place of its own, so that a refresh keeps the text read in it in place.
 function draftPreview(d) {
-  const md = R.renderMarkdown(d.text, undefined, { textKey: ["desc-draft", d.id] });
+  const md = R.renderMarkdown(d.text, undefined, { textKey: ["desc-draft", d.id], assets: true });
   md.dataset.place = `draft:${d.id}`;
   return md.outerHTML;
 }
@@ -257,7 +263,7 @@ function tlMsgHtml(m, o) {
   const keep = o.keep ? ` data-keep="${esc(o.keep)}"` : "";
   const mark = o.fresh ? '<span class="lbl lbl-new" data-cd="message-new">New</span>' : "";
   const marked = o.number ? addressed(CONVERSATION, o.number) : "";
-  return `<div class="tl-item ${isReviewer(m) ? "human" : "agent"}${o.draft ? " pending" : ""}${o.fresh ? " fresh" : ""}${marked}"${keep} data-cd="message"${numberAttrs(o)}>${avatar(m, "lg")}<div class="tl-card"><div class="tl-head"><span class="who">${esc(m.author)}</span>${throughTag(m)}${agentTag(m)}<span class="muted">commented</span>${whenHtml(m, Object.assign({ thread: CONVERSATION }, o))}${mark}${o.tools || ""}</div><div class="tl-body prose">${R.renderBody(m.body, [], { textKey: o.textKey })}</div></div></div>`;
+  return `<div class="tl-item ${isReviewer(m) ? "human" : "agent"}${o.draft ? " pending" : ""}${o.fresh ? " fresh" : ""}${marked}"${keep} data-cd="message"${numberAttrs(o)}>${avatar(m, "lg")}<div class="tl-card"><div class="tl-head"><span class="who">${esc(m.author)}</span>${throughTag(m)}${agentTag(m)}<span class="muted">commented</span>${whenHtml(m, Object.assign({ thread: CONVERSATION }, o))}${mark}${o.tools || ""}</div><div class="tl-body prose">${R.renderBody(m.body, [], { textKey: o.textKey, assets: true })}</div></div></div>`;
 }
 
 function verdictHtml(e, keep, number, i) {
@@ -359,7 +365,8 @@ function sideHtml() {
   const yours = finished()
     ? `<p class="side-p">The review is ${esc(rv.review.state)}: it takes only ${FINISHED_TAKES}, and they post at once.</p>`
     : `<p class="side-p">${modeText}</p><div class="side-row"><span class="mc${n ? " has" : ""}"><b>${n}</b> ${n === 1 ? "draft" : "drafts"} waiting</span><button type="button" class="btn sm" data-act="open-post">Post all</button></div>`;
-  return `${notesHtml()}<section class="side-sec"><h3 class="side-h">Your review</h3>${yours}</section>${partOfHtml()}<section class="side-sec"><h3 class="side-h">Open threads <span class="muted">${open.length} open${drafted.length ? `, ${drafted.length} ${drafted.length === 1 ? "draft" : "drafts"}` : ""}, ${resolved} resolved</span></h3><ul class="side-list">${threads + draftRows || '<li class="muted">None open.</li>'}</ul></section><section class="side-sec"><h3 class="side-h">Commits</h3><ul class="side-list" data-cd="commit-list">${commits || '<li class="muted">None.</li>'}</ul></section><section class="side-sec"><h3 class="side-h">Files changed</h3><ul class="side-list">${files || '<li class="muted">None.</li>'}</ul></section>`;
+  // Rule 235: the changed files stand under Part of, above the two parts that grow.
+  return `${notesHtml()}<section class="side-sec" data-sec="yours"><h3 class="side-h">Your review</h3>${yours}</section>${labelsHtml()}${partOfHtml()}<section class="side-sec" data-sec="files"><h3 class="side-h">Files changed</h3><ul class="side-list">${files || '<li class="muted">None.</li>'}</ul></section><section class="side-sec" data-sec="threads"><h3 class="side-h">Open threads <span class="muted">${open.length} open${drafted.length ? `, ${drafted.length} ${drafted.length === 1 ? "draft" : "drafts"}` : ""}, ${resolved} resolved</span></h3><ul class="side-list">${threads + draftRows || '<li class="muted">None open.</li>'}</ul></section><section class="side-sec" data-sec="commits"><h3 class="side-h">Commits</h3><ul class="side-list" data-cd="commit-list">${commits || '<li class="muted">None.</li>'}</ul></section>`;
 }
 
 function notesHtml() {
@@ -367,7 +374,7 @@ function notesHtml() {
   const count = notes.length ? ` <span class="muted">${notes.length}</span>` : "";
   const add = `<button type="button" class="btn xs" data-act="note-add" data-cd="note-add" title="Add a fact about this review that nobody needs to answer">${I.plus}Add</button>`;
   const lede = notes.length ? '<p class="nt-side-def">Facts about this review. Nobody answers a note, and a note wakes nobody.</p>' : '<p class="nt-none">None yet. A note keeps a fact about the review that nobody needs to answer, such as where its pull request is.</p>';
-  return `<section class="side-sec nt-side" data-cd="notes"><h3 class="side-h"><span class="nt-sh">${I.note}Notes${count}</span>${add}</h3>${lede}${notes.map(noteCardHtml).join("")}</section>`;
+  return `<section class="side-sec nt-side" data-sec="notes" data-cd="notes"><h3 class="side-h"><span class="nt-sh">${I.note}Notes${count}</span>${add}</h3>${lede}${notes.map(noteCardHtml).join("")}</section>`;
 }
 
 function noteCardHtml(n) {
@@ -382,7 +389,7 @@ function noteCardHtml(n) {
       : "";
   const open = S.noteOpen.has(n.id);
   const more = `<button type="button" class="link nt-more" data-act="note-more" data-cd="note-more" data-id="${esc(n.id)}"${open ? "" : " hidden"}>${open ? "Show less" : "Show all"}</button>`;
-  return `<article class="nt-card" data-cd="note" data-note="${esc(n.id)}"><div class="nt-body prose${open ? "" : " clamp"}">${R.renderBody(n.text, [], { textKey: ["note", n.id] })}</div>${more}<footer class="nt-foot">${by}<span class="grow"></span>${tools}</footer>${confirm}</article>`;
+  return `<article class="nt-card" data-cd="note" data-note="${esc(n.id)}"><div class="nt-body prose${open ? "" : " clamp"}">${R.renderBody(n.text, [], { textKey: ["note", n.id], assets: true })}</div>${more}<footer class="nt-foot">${by}<span class="grow"></span>${tools}</footer>${confirm}</article>`;
 }
 
 // A folded note shows Show all only when its text runs past the fold, measured again as its images load.
@@ -398,20 +405,20 @@ function measureNotes() {
 function noteModalHtml() {
   const ed = S.noteEdit;
   const title = ed.id ? "Change the note" : "New note";
-  const preview = ed.text.trim() ? R.renderBody(ed.text, [], { newTab: true, textKey: ["note-edit"] }) : '<p class="muted">Nothing to preview.</p>';
+  const preview = ed.text.trim() ? R.renderBody(ed.text, [], { newTab: true, textKey: ["note-edit"], assets: true }) : '<p class="muted">Nothing to preview.</p>';
   const error = ed.error ? `<p class="notice fail ne-error" data-cd="note-error">${esc(ed.error)}</p>` : "";
   const head = `<div class="ne-head"><span class="nt-ic">${I.note}</span><b>${title}</b><span class="muted">on review ${esc(S.name)}</span><span class="grow"></span><button type="button" class="icon-btn" data-act="modal-close" title="Close without saving">${I.x}</button></div>`;
-  const area = `<textarea class="cmp-text mono ne-text" data-cd="note-text" spellcheck="false" placeholder="A fact about the review: a link, where the work went, what it waits for."${ed.sending ? " disabled" : ""}>${esc(ed.text)}</textarea>`;
+  const area = `<textarea class="cmp-text mono ne-text" data-cd="note-text" data-attach="reviews/${esc(S.name)}" spellcheck="false" placeholder="A fact about the review: a link, where the work went, what it waits for."${ed.sending ? " disabled" : ""}>${esc(ed.text)}</textarea>`;
   const cols = `<div class="ne-cols"><div class="ne-col"><div class="de-cap">Markdown</div>${area}</div><div class="ne-col"><div class="de-cap">Preview</div><div class="ne-preview prose" data-cd="note-preview">${preview}</div></div></div>`;
-  const foot = `<div class="ne-foot"><span class="cmp-hint">Saves at once, also in Scratch mode. A note asks nobody for an answer and wakes nobody.</span><span class="grow"></span><button type="button" class="btn" data-act="modal-close">Cancel</button><button type="button" class="btn nt-save" data-act="note-save" data-cd="note-save"${canSaveNote() ? "" : " disabled"}>Save note</button></div>`;
+  const foot = `<div class="ne-foot">${attachButton(`reviews/${S.name}`, 'data-act="attach"', "btn")}<span class="cmp-hint">Saves at once, also in Scratch mode. A note asks nobody for an answer and wakes nobody.</span><span class="grow"></span><button type="button" class="btn" data-act="modal-close">Cancel</button><button type="button" class="btn nt-save" data-act="note-save" data-cd="note-save"${canSaveNote() ? "" : " disabled"}>Save note</button></div>`;
   return `<div class="modal-back" data-act="modal-bg"><div class="modal nt-modal" role="dialog" aria-modal="true" aria-label="${title}" data-cd="note-editor"><div class="nt-editor ne-split">${head}${cols}${error}${foot}</div></div></div>`;
 }
 
-const canSaveNote = () => !!S.noteEdit && !S.noteEdit.sending && !!S.noteEdit.text.trim() && S.noteEdit.text !== S.noteEdit.base;
+const canSaveNote = () => !!S.noteEdit && !S.noteEdit.sending && !!S.noteEdit.text.trim() && S.noteEdit.text !== S.noteEdit.base && !uploadingIn(S.noteEdit.text);
 
 function syncNoteEditor() {
   const preview = document.querySelector("[data-cd=note-preview]");
-  if (preview) preview.innerHTML = S.noteEdit.text.trim() ? R.renderBody(S.noteEdit.text, [], { newTab: true, textKey: ["note-edit"] }) : '<p class="muted">Nothing to preview.</p>';
+  if (preview) preview.innerHTML = S.noteEdit.text.trim() ? R.renderBody(S.noteEdit.text, [], { newTab: true, textKey: ["note-edit"], assets: true }) : '<p class="muted">Nothing to preview.</p>';
   const save = document.querySelector("[data-cd=note-save]");
   if (save) save.disabled = !canSaveNote();
 }

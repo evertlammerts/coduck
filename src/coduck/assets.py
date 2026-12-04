@@ -1,0 +1,222 @@
+"""Files attached to products, projects, issues and reviews, rules 260 to 297: a plain file on main of the state
+repository at assets/FOLDER/NAME/FILE, which its path alone ties to its thing. A product, a project and an issue take
+files while their file is on main, read or not, and a review while its ref is there, read or not. An attach is one
+commit on main that adds one file under a name made from the one given, and nothing else; CoDuck never changes,
+renames, moves or deletes such a file, and bytes the thing's folder holds already attach nothing."""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from collections.abc import Mapping
+from pathlib import Path
+from urllib.parse import quote
+
+from coduck import common, git
+from coduck import state as store
+
+ROOT = "assets"
+# The kind of thing each folder under ROOT holds the files of, rule 260.
+FOLDERS = {"products": "product", "projects": "project", "issues": "issue", "reviews": "review"}
+FOLDER_OF = {kind: folder for folder, kind in FOLDERS.items()}
+# The most bytes a file attached holds, rule 268.
+LIMIT = 5 * 2**20
+STORED = re.compile(r"[a-z0-9]+(?:[.-][a-z0-9]+)*")
+LONGEST = 100
+STEM = 80
+SUFFIX = 10
+# The suffixes of the files that the page shows as images and the server serves as one, by the type it serves,
+# rules 277 and 294; every other file is served to download, an SVG among them, rule 295.
+IMAGES = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "image/gif", "webp": "image/webp"}
+# The suffix a file given without a name takes from its type, rule 289.
+TYPED = {"image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp"}
+EMPTY = "the file is empty, so there is nothing to attach"
+
+
+def too_large(size: int, what: str = "this one") -> str:
+    """Rule 268: the words that refuse a file of more bytes than LIMIT, what being the file as its sender names it."""
+    return f"a file attached holds at most {LIMIT:,} bytes (5 MB), and {what} holds {size:,}"
+
+
+def checked(data: bytes, what: str = "this one") -> bytes:
+    """Rule 268: the bytes of a file to attach, refused when there are none or more than LIMIT."""
+    if not data:
+        raise common.Malformed(EMPTY)
+    if len(data) > LIMIT:
+        raise common.Refused(too_large(len(data), what))
+    return data
+
+
+def is_stored(name: str) -> bool:
+    """Rule 264: whether a name is one that an attach stores."""
+    return len(name) <= LONGEST and STORED.fullmatch(name) is not None
+
+
+def plain(text: str) -> str:
+    """Rule 265: the text in lower case without its accents, by its compatibility decomposition with the combining
+    marks dropped."""
+    return "".join(c for c in unicodedata.normalize("NFKD", text.lower()) if not unicodedata.combining(c))
+
+
+def made_name(given: str | None, kind_of: str | None = None) -> str:
+    """Rule 265: the name a given name is made into, a name of rule 264: what follows its last slash or backslash,
+    split at its last dot that has a character before it into a stem and a suffix, both in lower case without
+    accents; in the stem each run of other characters than a to z and 0 to 9 one hyphen, but a lone dot, its ends
+    trimmed of dots and hyphens, cut to STEM characters and trimmed again; the suffix of its a to z and 0 to 9 alone,
+    at most SUFFIX. An empty stem is file, or pasted for an empty name or none, which takes the suffix of kind_of,
+    its type, where that is an image type of TYPED."""
+    if not given:
+        suffix = TYPED.get((kind_of or "").partition(";")[0].strip().lower(), "")
+        return "pasted" + (f".{suffix}" if suffix else "")
+    base = re.split(r"[/\\]", given)[-1]
+    dot = base.rfind(".")
+    stem, suffix = (base[:dot], base[dot + 1 :]) if dot > 0 else (base, "")
+    stem = re.sub(r"[^a-z0-9]+", lambda run: "." if run.group() == "." else "-", plain(stem)).strip(".-")
+    stem = stem[:STEM].strip(".-") or "file"
+    suffix = re.sub(r"[^a-z0-9]", "", plain(suffix))[:SUFFIX]
+    return stem + (f".{suffix}" if suffix else "")
+
+
+def numbered(name: str, held: set[str]) -> str:
+    """Rule 266: the name, or where a name the folder holds is it in any case, STEM-2.SUFFIX, then 3 and on, the first
+    that the folder holds in no case."""
+    taken = {found.casefold() for found in held}
+    if name.casefold() not in taken:
+        return name
+    stem, dot, suffix = name.rpartition(".") if "." in name else (name, "", "")
+    count = 2
+    while f"{stem}-{count}{dot}{suffix}".casefold() in taken:
+        count += 1
+    return f"{stem}-{count}{dot}{suffix}"
+
+
+def image_type(name: str) -> str | None:
+    """Rules 277 and 294: the image type a file is served as and shown as, by its suffix in any case, None for a file
+    served to download."""
+    stem, dot, suffix = name.rpartition(".")
+    return IMAGES.get(suffix.lower()) if dot and stem else None
+
+
+def address(folder: str, name: str, file: str) -> str:
+    """Rule 275: the link to a file attached, from the root of the state repository."""
+    return f"/{ROOT}/{folder}/{name}/{file}"
+
+
+def markdown(folder: str, name: str, file: str) -> str:
+    """Rule 280: the line that puts a file attached into a text: an image for one of IMAGES, a link otherwise."""
+    link = f"[{file}]({address(folder, name, file)})"
+    return "!" + link if image_type(file) else link
+
+
+def held_in(snapshot: store.Snapshot, here: str) -> tuple[dict[str, store.Entry], set[str]]:
+    """The entries directly in the folder here of the snapshot by their names, and every name held there, a folder's
+    among them."""
+    entries = {path.removeprefix(here): entry for path, entry in snapshot.entries.items() if path.startswith(here) and "/" not in path.removeprefix(here)}
+    folders = {path.removeprefix(here) for path in snapshot.folders if path.startswith(here) and "/" not in path.removeprefix(here)}
+    return entries, set(entries) | folders
+
+
+def attach(by: common.Writer, kind: str, name: str, given: str | None, data: bytes, kind_of: str | None = None) -> dict:
+    """Rules 261 and 264 to 270: the file of the bytes attached to the thing of the kind named in full, under the name
+    made of the one given, numbered past every name its folder holds in any case, by one commit on main through
+    state.write_many that adds that file alone, made again with its name chosen again on a clash. Bytes that a file of
+    the folder holds already under a name of rule 264 attach nothing and answer that file. Refused where the thing is
+    not there at a try, as a file on main for a product, a project or an issue, read or not, and as a ref for a
+    review, read or not. Answers the version of main, the file's path, its link, its line of Markdown, its name,
+    whether it shows as an image, and whether the attach wrote."""
+    folder = FOLDER_OF[kind]
+    checked(data)
+    here = f"{ROOT}/{folder}/{name}/"
+    made = made_name(given, kind_of)
+    sha = git.blob_id(store.path(), data)
+
+    def answer(file: str) -> dict:
+        return {"path": here + file, "link": address(folder, name, file), "markdown": markdown(folder, name, file), "name": file, "image": image_type(file) is not None}
+
+    def change(snapshot: store.Snapshot) -> store.Made:
+        there = name in snapshot.reviews if kind == "review" else f"{folder}/{name}.md" in snapshot.entries
+        if not there:
+            raise common.NotFound(f"there is no {kind} {name}")
+        entries, held = held_in(snapshot, here)
+        same = sorted(file for file, entry in entries.items() if entry.mode in git.PLAIN_MODES and entry.sha == sha and is_stored(file))
+        if same:
+            return store.Made(f"attach {same[0]} to {kind} {name}", {}, answer(same[0]))
+        file = numbered(made, held)
+        return store.Made(f"attach {file} to {kind} {name}", {here + file: data}, answer(file))
+
+    found = store.write_many(by, [change])
+    return {"version": found["version"]} | found["results"][0]
+
+
+def attached(where: Path | None) -> dict[str, store.Stamp]:
+    """Rule 271: by FOLDER/NAME, the stamp of the newest commit on main that added a file to the folder of that thing,
+    from one log of main's history under ROOT, merges left out as the history of a thing's file leaves them out; a
+    file changed after it was added moves nothing. None while there is no state repository or no main. Read for each
+    request beside the comments, never kept in the catalog."""
+    main = None if where is None else git.ref_commit(where, store.MAIN)
+    if where is None or main is None:
+        return {}
+    found: dict[str, store.Stamp] = {}
+    for _, author, when, message, changes in git.file_log(where, main, [ROOT]):
+        for status, path in changes:
+            parts = path.split("/")
+            if status == "A" and len(parts) == 4 and parts[1] in FOLDERS:
+                found.setdefault(f"{parts[1]}/{parts[2]}", store.stamped(author, when, message))
+    return found
+
+
+def owner_of(path: str) -> tuple[str, str, str] | None:
+    """Rule 260: the folder, the thing's name and the file of a path that is a file attached, assets/FOLDER/NAME/FILE
+    with FOLDER one of FOLDERS, None for any other path."""
+    parts = path.split("/")
+    if len(parts) != 4 or parts[0] != ROOT or parts[1] not in FOLDERS or not all(parts[1:]):
+        return None
+    return parts[1], parts[2], parts[3]
+
+
+def served(segments: list[str]) -> str | None:
+    """Rule 296: the path on main that a download asks for by the decoded segments after assets in its address, or
+    None where they are not three, the first one of FOLDERS, each neither empty, . nor .., without a slash or a
+    control character; compared exactly, never as a pattern."""
+    if len(segments) != 3 or segments[0] not in FOLDERS:
+        return None
+    if any(not part or part in (".", "..") or "/" in part or common.CONTROL.search(part) for part in segments):
+        return None
+    return "/".join([ROOT, *segments])
+
+
+def read_served(path: str) -> bytes | None:
+    """Rules 293 and 296: the bytes of the plain file at exactly the path on main as it is now, None where main holds
+    no plain file there, a link, a submodule and a folder among them; refused as a read is for a state repository
+    CoDuck cannot read."""
+    where = store.repository()
+    if where is None:
+        return None
+    main = store.version()
+    if main is None:
+        return None
+    found = git.tree_entry(where, main, path)
+    if found is None or found[0] not in git.PLAIN_MODES or found[1] != "blob":
+        return None
+    (data,) = git.read_blobs(where, [found[2]])
+    return data
+
+
+def download_headers(file: str) -> dict[str, str]:
+    """Rule 294: how a file attached is served: as one of the four image types by its suffix, which a browser shows,
+    or as bytes to download under its name."""
+    shown = image_type(file)
+    if shown is not None:
+        return {"Content-Type": shown}
+    return {"Content-Type": "application/octet-stream", "Content-Disposition": f"attachment; filename*=UTF-8''{quoted(file)}"}
+
+
+def quoted(name: str) -> str:
+    """A name as the extended form of a header's parameter writes it, RFC 8187: UTF-8, each byte outside its
+    characters percent-encoded."""
+    return quote(name, safe="!#$&+^`|")
+
+
+# What every answer of a download carries, rule 294: no browser guesses another type, a file opened whole runs no
+# script with CoDuck's origin, and no page of another site shows or probes the files.
+GUARDS: Mapping[str, str] = {"X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox", "Cross-Origin-Resource-Policy": "same-origin"}

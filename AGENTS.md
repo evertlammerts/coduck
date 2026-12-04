@@ -57,7 +57,9 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   change makes the repository.
 - CoDuck never deletes, renames or moves a file of the state repository. A commit it makes changes only the files
   its action names, and in a file only the field, the title or the text it names: every other byte, a field it does
-  not know among them, stays as it was.
+  not know among them, stays as it was. Once a file is on `main` under `assets/`, CoDuck never changes, renames,
+  moves or deletes it either: every attach adds one new file in one commit, under a name no file of the thing's
+  folder holds in any case, and bytes that a file of the folder holds already under a stored name attach nothing.
 - The state repository has a format, the number in its file `format`, 1 today. A CoDuck that finds another number,
   or none, reads and writes nothing there. A change to what a valid state repository is makes a new format, with a
   step in `src/coduck/migrations.py`.
@@ -127,8 +129,9 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   state folder, the commit and the digest of the review refs, and the first read after a commit on `main` or a write
   to a review, by anyone, builds it anew. What is derived from it when first asked for, as its problems and who names
   whom, is part of it, and nothing else writes into it. Hang nothing on it that those do not decide: the latest
-  activity, which the comments refs move, is read for each request (`issues.commented`), while the projects of an
-  issue through its parents (`boards_of`) are part of it.
+  activity, which the comments refs and the files attached move, is read for each request (`issues.commented` and
+  `assets.attached`, joined by `issues.said_of`), while the projects of an issue through its parents (`boards_of`)
+  are part of it.
 - A thread's log only grows, and no write is lost: every write is a ref update on the condition of the ref's old
   value, tried again on a clash.
 - The server listens on 127.0.0.1 only. It runs code from a review in one case alone: a run that a person asked
@@ -166,6 +169,15 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   `TEST` are read from the module each time they are used and copied nowhere while it loads, as a default argument
   would copy them, and `remote.py` imports neither `server.py` nor `cli.py`: the tests set the three on the module
   before a server starts.
+- A file attached to a thing is a plain file on `main` at `assets/FOLDER/NAME/FILE`, which its path alone ties to its
+  thing, of 1 to 5,242,880 bytes; the state repository stays in format 1. The upload, `POST
+  /api/FOLDER/NAME/assets`, is known by `respond` before its body is read: one without `Content-Length` is refused
+  with 411 and one above the limit with 413 at once, its body then taken off the connection in pieces, never held
+  whole. The download, `GET /assets/FOLDER/NAME/FILE`, serves only the plain file at exactly that path of `main`,
+  refuses a segment that is empty, `.` or `..`, or holds a slash or a control character once decoded, follows no
+  link, never guesses a type, serves the four image types of `assets.IMAGES` alone as images and every other file,
+  an SVG among them, to download, and carries `assets.GUARDS` on every answer. An attach is no commit on a review's
+  ref and no news for `wait`.
 - A run has the permissions of the user the server runs as and is no sandbox against that user's own files. What
   must hold is narrower: only a program of the kinds rule 72 names can be started (an installed or built DuckDB,
   a released version by its number, the branch's `.venv`, a run specification), every request about runs carries
@@ -225,8 +237,8 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   times, the version of the package, the tries of a compare and swap and the trailers of a commit's message. It
   imports `git` alone, and the other modules take these names from it, never from `review.py`, so that `review.py`
   can import `state` without a circle: a module imports only those before it in the order
-  `git`, `common`, `tasks`, `state`, `pins`, `issues`, `review`, `links`, `comments`, `watch`, `remote`, `migrations`,
-  `runs`, `server`, `cli`.
+  `git`, `common`, `tasks`, `state`, `assets`, `pins`, `issues`, `review`, `links`, `comments`, `watch`, `remote`,
+  `migrations`, `runs`, `server`, `cli`.
 - `src/coduck/review.py`: a review in the state repository: its place, its ref, finding it by a name, an id or
   words (`found`), as the open review of a branch in a clone (`here`) or as one whose clone moved (`moved`);
   opening one under the lock, with its product found from the clone's remotes (`product_found`); its product, its
@@ -260,6 +272,9 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   on what the ones before it made, by the same compare and swap, and `write` is a batch of one; `applied` and
   `committed` build such a commit without setting `main`, for a transaction that sets it with other refs, as an
   open does. A batch changes files that `main` holds and no other: creating a thing is a write of its own.
+- `src/coduck/assets.py`: the files attached to things: the name made of a given one (`made_name`, `numbered`), the
+  limit, the one commit of an attach through `state.write_many` (`attach`), the stamps of the newest attach of each
+  thing (`attached`), and what the download serves (`served`, `read_served`, `download_headers`, `GUARDS`).
 - `src/coduck/issues.py`: products, projects and issues: names, ids and words, titles and texts, the fields of each
   kind, references, `reviews` among them, the board, what blocks an issue, the problems, the views the command and
   the server show, and every change, each made by a maker (`set_value_change`, `add_items_change` and the like) that
@@ -306,19 +321,22 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
     under the top bar and `#app`, outside both.
   - `core.js` holds logic without page state (diff rows, highlighting, Markdown and its links, those to a file of
     github.com among them, read by `githubFile` and marked `gh-link`, with the env field `hosted` for the relative
-    links of a linked file, headers and checkboxes, aligned scrolling, copies of drawn diagrams, the reviewer's
+    links of a linked file, and those to a file attached, read by `assetOf` under the env field `assets`, headers and
+    checkboxes, aligned scrolling, copies of drawn diagrams, the reviewer's
     waiting changes laid over the files of the head) and offers it as one object, `CoDuck`, also `window.CoDuck`.
     `blocks.js` holds runnable blocks and the `output v1` block, DuckDB's drawn table read into cells and the
     comparison of outputs, reached through `CoDuck`.
   - The page itself: `state.js` (the state, icons, small helpers, requests, the toast, and the addresses of a
     review by its name, `reviewUrl`, `apiUrl`, `threadUrl` and `blobUrl`, and `linkedUrl`, the view of a file of
-    github.com), `list.js` (the Reviews list, on the list pattern of `listbar.js` with the states Open, Done and
-    All, the facets Product, Project and Labels, Pin this view, and the sections Starred and Everything else with
-    the stars of their rows; the reviews of the feed, grouped by first project and, for a review in no project, by
+    github.com), `list.js` (the Reviews list at `/reviews`, on the list pattern of `listbar.js` with the states
+    Open, Done and All, the facets Product, Project and Labels, Pin this view, and the sections Starred and
+    Everything else with the stars of their rows and their labels that add themselves to the filters, and `keptBy`;
+    the reviews of the feed, grouped by first project and, for a review in no project, by
     product, by `groupsOf`, which groups the feed's latest issues in `shell.js` too; the count of what is new on the
     feed button, and the keys of the list), `review.js` (reading and writing a review, its first line with its star,
-    its facts with the product, the labels and the name, the line of a missing
-    clone, Part of, the Overview and notes, the dialogs, the redraw that keeps the reader's place), `files.js` (Files
+    its facts with the product and the name, the line of a missing clone, the Overview and its column, whose
+    sections each carry `data-sec` in the order notes, yours, labels, part, files, threads, commits, with the labels
+    there alone and Part of, the notes, the dialogs, the redraw that keeps the reader's place), `files.js` (Files
     changed: cards, tree, diff, folds, rendered and split views, diagrams, and Comment on the file; and All files,
     the tree over the head's listings, read one folder at a time and kept by head in the page's memory alone, whose
     files open as cards with every line; and `blobHtml`, the body of a file read only, which `linked.js` draws
@@ -329,28 +347,34 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
     on and the numbers of a thread's messages), `edits.js` (edits, what waits on a file
     and the editor of a whole text), `runs.js` and `picker.js` (running blocks: the runs; what a block runs on and its
     dialogs), `actions.js` (what each control does), `app.js` (the events, the one listener on every page that opens
-    the view of a linked file, moving through the review, the poll, the start, and which view an address starts).
+    the view of a linked file, those on every page of a paste, a dragover and a drop in a box of a text of the state
+    repository, moving through the review, the poll, the start, and which view an address starts).
   - The top bar and the pages of products, projects and issues: `things.js` (the requests to the routes of the
     state repository, their answers kept until `main`, the reviews, the comments or the pins move, the writes,
-    `changes`, many changes as one commit, the watch that polls `/api/state/watch`, the reads and writes of the
+    `changes`, many changes as one commit, `attach`, the upload of a file, which is no write, so that the watch goes
+    on while the file is sent, the watch that polls `/api/state/watch`, the reads and writes of the
     remote, which follow the watch's `remote` alone and make no view read again, the pinned views of Issues and of
     the Reviews list and the stars of issues and reviews (`stars` and `star`), which follow the pins, and
     `viewHref`, the address a view opens, `drawn`, which resolves once every
     view has drawn what the page read after the last write, and the addresses of things; a review is a kind there,
     whose rows are the listing and whose product and labels are written as a thing's fields are), `router.js` (the
-    table of addresses, `/reviews/NAME` and its threads and files and `/linked` among them, and a name given by its
-    id or its words turned into the full name, or the notice that none or several fit), `shell.js` (the top bar,
+    table of addresses, `/` Home, `/reviews` the Reviews list (and `/` with a query of 1.2.0, which it replaces with
+    `/reviews` and that query), `/reviews/NAME` and its threads and files and `/linked` among them, and a name given
+    by its id or its words turned into the full name, or the notice that none or several fit), `shell.js` (the top bar,
     the feed with the pinned views of both pages and their rename and unpin, the settings menu with the row of the
     remote, the notice under the bar and the remote's dialog, the search, the keyboard shortcuts dialog with `?`, the
     keys of the page shown, and
     Escape, which closes the shell's own popovers first, and `showFeed`, the way back that opens the feed at the row
     of the page), `way.js` (the way back: `record` and `opens`, the origin a view keeps when one of its rows opens a
     thing, `drawWay`, the line of an issue's and a review's page with N of M, `taken`, the return that the view at its
-    address takes once to bring its row back, and `here`, the thing the page shows), `ui.js` (every piece the views
-    share, as pills, chips, heads, rows, the problem box and the labels editor, the pill of a review's state, and
-    every shared behaviour: menus, finders and pickers, the picker of reviews among them,
-    dialogs, toasts, the editors of a title and of a text, `keepPlace`, which keeps the reader's place through a
-    redraw, the `data-do` dispatcher, `commit`, the one writer of many changes as one commit with its message and
+    address takes once, with the label of the line it left, to bring its row back in that list, and `here`, the
+    thing the page shows), `ui.js` (every piece the views share, as pills, chips, heads, rows, the problem box and
+    the labels editor, the pill of a review's state, an open review's small link `chip.reviewLink`, and every shared
+    behaviour: menus, finders and pickers, the picker of reviews among them, a finder that swallows the second press
+    of a double click on the choice it closed,
+    dialogs, toasts, the editors of a title and of a text, the button Attach of every box of a text of the state
+    repository, the review's among them, and the files it attaches (`attachButton`, `attachFiles`, `pickFiles`),
+    `keepPlace`, which keeps the reader's place through a redraw, the `data-do` dispatcher, `commit`, the one writer of many changes as one commit with its message and
     its Undo, and `inTurn`, the one turn such writes share, which ends when the page has drawn the write),
     `listbar.js` (the list pattern: the search field, the bar with its states, toggles, filter menus and sort, the
     facets in a panel at the left that folds (`listFacets`), the sections Starred and Everything else with their
@@ -360,14 +384,20 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
     shown, `viewPin` and `viewPinClicked`), the counts, the cursor of `j` and `k`, the rows
     checked of each bar, Select all and the action menus, and `selectAll`, the one place that draws an open action
     panel again from the rows checked now, or closes it), `board.js` (a project's board in its two layouts, its
-    filters, Accept, Accept all, Add issue, the drags of rows and cards, and Shift+J and Shift+K), `comments.js` (the
+    filters, Accept, Accept all, Add issue, the drags of rows and cards, Shift+J and Shift+K, and each issue's open
+    reviews from the listing, on its line and its card), `comments.js` (the
     comments on an issue or a project wherever a view shows that thing, on the page of an issue, on the tab Brief of a
     project and in the preview of the inbox: the section of the comments, the threads and composers under the blocks
     of the text, the fold of a long text, the thread an address names, the words not sent, and the marks of open and
-    waiting threads on rows and cards), and one module per view: `issues.js` (every issue outside the inbox, on the
-    list pattern as the Reviews list is, each in one line by `issueLine` of `ui.js` with its star, `star` of `ui.js`,
-    whose clicks every view that draws one hands to `starClicked`), `issue.js` (with its Reviews and its star),
-    `inbox.js`, `projects.js` (with the pins), `project.js` (with its tab Reviews), `products.js` (the list and one
+    waiting threads on rows and cards), and one module per view: `home.js` (Home at `/`, with `home.css`: the
+    pinned projects as cards, a list for each pinned view and the other open items, each starred first and five at
+    a time; a view's list is what `keptBy` of `issues.js` or of `list.js` keeps, the code by which each list keeps
+    its own rows, so that the two cannot differ), `issues.js` (every issue outside the inbox, on the list pattern as
+    the Reviews list is, each in one line by `issueLine` of `ui.js` with its star, `star` of `ui.js`, whose clicks
+    every view that draws one hands to `starClicked`, and its labels that add themselves to the filters),
+    `issue.js` (with its column, the labels first,
+    its Reviews and its star), `inbox.js`, `projects.js` (with the pins), `project.js` (with its tab Reviews and the
+    issues on the board that name each review), `products.js` (the list and one
     product), `problems.js` (with the reviews CoDuck cannot read) and `linked.js` (the view of a linked file at
     `/linked`, which reads once, when it opens, and goes on to a review's file or to github.com in its own place in
     the history).
@@ -403,9 +433,9 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   - The stylesheets, joined in the order `index.html` links them, are one cascade: `style.css`, `files.css`,
     `threads.css`, `dialogs.css`, `list.css`, `runs.css`, then those of the top bar and the other
     pages, which come last: `shell.css`, `ui.css`, `lists.css`, `board.css`, `issue.css`, `inbox.css`,
-    `projects.css`, `products.css`, `problems.css`, `comments.css`. `style.css` makes `body` the column that holds
-    the top bar above `#app`. A new stylesheet must be linked, and where it stands in that order decides which rule
-    wins.
+    `projects.css`, `home.css`, `products.css`, `problems.css`, `comments.css`. `style.css` makes `body` the column
+    that holds the top bar above `#app`. A new stylesheet must be linked, and where it stands in that order decides
+    which rule wins.
 - `src/coduck/SKILL.md`: the skill for agents, shipped in the package.
 - `deploy/`: the user service, the install and upgrade steps, and the backup script.
 - `tests/oracle/`: the tests that state the behavior CoDuck must have, one file per group of rules. `tests/`:
@@ -531,6 +561,26 @@ Tests enforce these, except where a line says otherwise.
   stays inside its segment, and which leading segments are the ref is the clone's to say, the longest ref it holds
   winning. A repository is known only through the remotes of clones that reviews name, read as their configuration
   holds them at each read; nothing caches them, and a remote that is a path of this machine names no repository there.
+- The address of a file attached is read in two places, `assets.served` behind the download and `assetOf` in the
+  page's `core.js`, and the suffixes shown as pictures are kept twice, `assets.IMAGES` and `IMAGE_SUFFIXES` in
+  `core.js`: change them together. `tests/test_page_assets_more.py` holds the two to every row of the tables of
+  `tests/assetcases.py`. The address is split at its slashes before each segment is decoded, as the server decodes
+  it, and its query and fragment are not read, since the server reads neither. A text of the state repository is
+  rendered with the env field `assets`, and a thing's text and its comments with `things` and the thing's file,
+  from whose folder a relative path resolves; a Markdown file of a branch, the linked view and the editor of a file
+  of the branch get neither.
+- A box of a text of the state repository is a `textarea` with `data-attach`, the FOLDER/NAME its files go to, and a
+  button Attach (`data-cd=attach`, `data-do` on the other pages and `data-act` on the review) in its foot, both drawn
+  only while what the box holds can still be saved or posted. The listeners of `app.js` know a box by that attribute
+  alone, and an upload finds its place again by its placeholder in any such box, wherever a redraw put it, or else in
+  the text of a review's composer whose field is not drawn, as in its Preview tab, which `tookUpload` of
+  `threads.js` takes it into on the event `coduck-attach`, or in the kept words of a composer of comments, which
+  `keptUpload` of `comments.js` takes it into; the box's own state follows the bubbling `input` event that
+  `attachFiles` sends, as it follows typing. A box's Save, Comment, Reply or Post is off, and its keys do nothing,
+  while `uploadingIn` of `ui.js` finds the placeholder of an upload under way in its text, so that no text is ever
+  saved or posted with a placeholder in it; a new way to save or post such a text asks it too. A new box of such a
+  text gives its field the attribute and the button, and a box of another text, as the dialogs that make a thing,
+  gives neither.
 - Threads are given in the order they were opened, by the commit that added each one's log (`review.opened_threads`,
   one `git log` of the review ref), those that one commit adds, as a Post all does, in the order of their ids, which
   are random. `show` and the page read that order and keep it; never sort threads by their ids or their times.
@@ -555,7 +605,9 @@ Tests enforce these, except where a line says otherwise.
   review and comments ref the remote lacks. CoDuck itself never fetches into it; the migration's one fetch, from a
   clone's path, stores no ref and turns pruning off by its option, since a user's `fetch.prune` would apply.
 - Build a state tree with `git.tree_with`, never `write_tree`, which writes every file with one mode and would turn
-  a link or a submodule that a hand commit added into a plain file.
+  a link or a submodule that a hand commit added into a plain file. `tree_with` writes a path at any depth, keeps
+  every other entry, and refuses, writing nothing, a folder on the way that is no folder and a path that holds
+  anything but a plain file.
 - The first word of the subject of every commit CoDuck writes on `main` of the state repository names its action,
   one of `state.ACTIONS`; a commit made by hand may say anything. A change of many things has one action, so the
   joined subjects of its changes start with that word too. The first word of a commit on a comments ref is

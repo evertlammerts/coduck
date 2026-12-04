@@ -256,3 +256,20 @@ def test_s_replays_by_the_time_of_each_change_so_that_starting_again_misses_none
 
     assert first == [("2-b", earlier), ("1-a", later)]
     assert again == first
+
+
+def test_a_line_is_known_by_its_commit_name_event_and_asset_among_the_lines_of_one_commit(isolated):
+    sf.seed(isolated, sf.PRODUCTS | {"issues/1-a.md": sf.issue("A", state="todo")})
+    path = sf.state_path(isolated)
+    where = store.repository()
+    assert where is not None
+    before = watch.tips(where)
+    sf.hand_commit(path, {"issues/1-a.md": sf.issue("A, changed", state="todo"), "assets/issues/1-a/one.png": b"one", "assets/issues/1-a/two.png": b"two"}, message="Change A and attach two files by hand\n")
+
+    found = lines_since(before)
+    pairs = [(line["commit"], line["name"]) for line in found]
+    known = [(line["commit"], line["name"], line["event"], line.get("asset")) for line in found]
+
+    assert [line["event"] for line in found] == ["file", "attach", "attach"]
+    assert len(set(pairs)) == 1
+    assert len(set(known)) == len(known) == 3

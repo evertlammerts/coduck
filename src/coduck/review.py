@@ -20,7 +20,7 @@ from dataclasses import dataclass, replace
 from itertools import pairwise
 from pathlib import Path, PurePosixPath
 
-from coduck import common, git, issues
+from coduck import assets, common, git, issues
 from coduck import state as store
 
 PREFIX = store.REVIEWS
@@ -2292,9 +2292,12 @@ def listed(where: Path, cat: issues.Catalog, tips: Mapping[str, str], records: M
     what names it in the catalog. Read with a few git calls for all of them, one of them for what the approving Post
     all of every open review holds, a few for each clone and two for each open review whose branch is there. A
     review whose clone is missing reads as one whose branch is gone. A review one of whose files cannot be read, as
-    listed_parts reads them, is the entry of its name and of that refusal, and the others are listed all the same."""
+    listed_parts reads them, is the entry of its name and of that refusal, and the others are listed all the same.
+    Its activity is the newest of its newest commit that moves it, its branch head, its drafts and, rule 271, the
+    newest attach of a file to it."""
     if not tips:
         return {}
+    attached = assets.attached(where)
     chains = changes(where, tips)
     folders = ("threads", "edits", "notes")
     trees = git.tree_entries(where, [f"{tip}:{folder}" for tip in tips.values() for folder in folders])
@@ -2329,6 +2332,7 @@ def listed(where: Path, cat: issues.Catalog, tips: Mapping[str, str], records: M
         if record["state"] == "open" and head is not None and record["base"] in branches[clone]:
             branch = branch_times(clone, Span(git.merge_base(clone, branches[clone][record["base"]], head), head))
         new = new_of(record, chain, drafted, branch, head)
+        added = attached.get(f"reviews/{name}")
         entries[name] = {
             "name": name,
             "opening": chain[0].sha,
@@ -2347,7 +2351,7 @@ def listed(where: Path, cat: issues.Catalog, tips: Mapping[str, str], records: M
             **({"formerly": record["formerly"]} if "formerly" in record else {}),
             "opened": record["opened"],
             "finished": None if record["state"] == "open" else record["finished"],
-            "activity": common.iso(max([acted_at(chain), *([times[clone][head]] if head else []), *drafted])),
+            "activity": common.iso(max([acted_at(chain), *([times[clone][head]] if head else []), *drafted, *([common.seconds(added.at)] if added else [])])),
             "openThreads": sum(1 for tid, events in threads.items() if tid != CONVERSATION and thread_state(events) == "open"),
             "drafts": len(drafted),
             "pendingEdits": sum(1 for edit in edits if edit["state"] == "pending"),

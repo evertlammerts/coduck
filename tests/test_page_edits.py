@@ -543,7 +543,7 @@ def test_a_remote_tracking_base_shows_as_one(repo, coduck, server, note, name, p
     expect(page.locator("[data-cd=review-branch] [data-cd=base]")).to_have_attribute("data-remote", "true")
     expect(page.locator("[data-cd=finish] [data-cd=done]")).to_be_enabled()
 
-    page.goto(server.url("/"))
+    page.goto(server.url("/reviews"))
     for review, base in ((name, "main"), (second_name, "origin/main")):
         expect(page.locator(f'[data-cd=row][data-review="{review}"] [data-cd=base]')).to_have_text(base)
 

@@ -225,7 +225,7 @@ def test_a_row_shows_the_newest_notes_first_line(repo, coduck, server, note, pag
     nowhere_else(page, server)
     line = row(page, name).locator("[data-cd=row-note]")
 
-    page.goto(server.url("/"))
+    page.goto(server.url("/reviews"))
 
     expect(line).to_contain_text(PULL_REQUEST)
     expect(line).not_to_contain_text("And a second line.")
@@ -234,7 +234,7 @@ def test_a_row_shows_the_newest_notes_first_line(repo, coduck, server, note, pag
     expect(row(page, second_name).locator("[data-cd=row-note]")).to_have_count(0)
     assert opened_by(page, line.locator("a").first) == "https://github.com/owner/demo/issues/7"
     page.wait_for_timeout(500)
-    assert page.url == server.url("/")
+    assert page.url == server.url("/reviews")
 
     g.wait_past(g.committer_time(store, g.review_ref(name)))
     server.put(f"/api/reviews/{name}/notes/{older}", {"text": f"# {WAITS} It landed.\n\nA second paragraph."}).expect_ok()
@@ -283,7 +283,7 @@ def test_a_rows_note_links_files_of_its_review_and_keeps_its_references(repo, co
     add_note(server, name, "The [guide](doc.md) and the [PR][pr].\n\n[pr]: https://example.invalid/7\n")
     line = row(page, name).locator("[data-cd=row-note]")
 
-    page.goto(server.url("/"))
+    page.goto(server.url("/reviews"))
 
     expect(line.locator("a")).to_have_count(2)
     assert line.locator("a").evaluate_all(LINKS) == [["guide", f"/reviews/{name}/blob/doc.md", ""], ["PR", "https://example.invalid/7", "_blank"]]

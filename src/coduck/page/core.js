@@ -182,6 +182,37 @@ function githubFile(href) {
   return { owner: parts[0], repo: parts[1], segments: parts.slice(3), raw };
 }
 
+// Rule 275, as the server reads the address of a download (assets.served): a path from the root of exactly four
+// segments, assets, one of the four folders, the thing's name and the file, each decoded as unquote decodes and none
+// empty, a dot or two dots, or holding a slash or a control character once decoded; the server reads no query and
+// no fragment. from is the file of a thing whose text or comments hold the address, from whose folder a relative
+// path resolves, rule 276; null in every other text, where a relative path names no file attached.
+const ASSET_FOLDERS = ["products", "projects", "issues", "reviews"];
+// Rule 277, as assets.IMAGES in the server.
+const IMAGE_SUFFIXES = ["png", "jpg", "jpeg", "gif", "webp"];
+function assetOf(href, from) {
+  const path = (href || "").split(/[?#]/)[0];
+  if (path.startsWith("/")) return path.startsWith("//") ? null : assetAt(path.slice(1).split("/"));
+  if (!from || SCHEME.test(path)) return null;
+  const parts = from.split("/").slice(0, -1);
+  for (const part of path.split("/")) {
+    if (part === "..") {
+      if (!parts.length) return null;
+      parts.pop();
+    } else if (part !== ".") parts.push(part);
+  }
+  return assetAt(parts);
+}
+function assetAt(raw) {
+  if (raw.length !== 4) return null;
+  const parts = raw.map(unquote);
+  const [top, folder, name, file] = parts;
+  if (top !== "assets" || !ASSET_FOLDERS.includes(folder) || parts.some((x) => x === "" || x === "." || x === ".." || x.includes("/") || CONTROL.test(x))) return null;
+  const dot = file.lastIndexOf(".");
+  return { folder, name, file, address: `/assets/${[folder, name, file].map(encodeURIComponent).join("/")}`, image: dot > 0 && IMAGE_SUFFIXES.includes(file.slice(dot + 1).toLowerCase()) };
+}
+const assetIn = (env, href) => (env.assets ? assetOf(href, env.things ? env.doc : null) : null);
+
 // Each run of escapes is read as UTF-8, a byte that is no part of a character as U+FFFD, as unquote does.
 // The byte order mark stays in what is decoded, as the server keeps it.
 const UTF8 = new TextDecoder("utf-8", { ignoreBOM: true });
@@ -387,6 +418,13 @@ function links(state) {
       if (t.type !== "link_open") continue;
       open = t;
       const href = t.attrGet("href");
+      const asset = assetIn(state.env, href);
+      if (asset) {
+        t.attrSet("href", asset.address);
+        t.attrSet("download", "");
+        t.attrSet("data-cd", "asset-file");
+        continue;
+      }
       const to = (SCHEME.test(href) || href.startsWith("/")) && threadAddress(href);
       if (to) {
         const text = kids[i + 1];
@@ -435,7 +473,29 @@ function links(state) {
         t.attrSet("data-path", path);
       }
     }
+    if (block.type === "inline" && state.env.assets) block.children = assetImages(state, block.children);
   }
+}
+
+// Rule 277: an image of a file attached whose suffix is one of IMAGE_SUFFIXES fits the text and opens whole in a new
+// tab, by a link of its own where it stands in none; any other is a link that downloads the file, its text the alt
+// text, and the alt text alone inside a link, which holds no second one.
+function assetImages(state, kids) {
+  let inLink = false;
+  const link = (attrs, inner) => [Object.assign(new state.Token("link_open", "a", 1), { attrs }), ...inner, new state.Token("link_close", "a", -1)];
+  return kids.flatMap((t) => {
+    if (t.type === "link_open") inLink = t.tag === "a";
+    if (t.type === "link_close") inLink = false;
+    const asset = t.type === "image" && assetIn(state.env, t.attrGet("src"));
+    if (!asset) return [t];
+    if (!asset.image) {
+      const alt = textToken(state, state.md.renderer.renderInlineAsText(t.children || [], state.md.options, state.env));
+      return inLink ? [alt] : link([["href", asset.address], ["download", ""], ["data-cd", "asset-file"]], [alt]);
+    }
+    t.attrSet("src", asset.address);
+    t.attrJoin("class", "cd-asset");
+    return inLink ? [t] : link([["href", asset.address], ["target", "_blank"], ["rel", "noopener noreferrer"], ["data-cd", "asset-image"]], [t]);
+  });
 }
 
 // Rule 162, in the view of a file of github.com whose folder is hosted, as https://github.com/OWNER/REPO/blob/REF: a
@@ -695,7 +755,7 @@ function parseBody(body) {
 // The parts of a script are counted over the whole text, which a suggestion splits into pieces rendered apart.
 function renderBody(body, lines, opts) {
   const o = opts || {};
-  const env = { doc: o.doc, comment: true, newTab: o.newTab, textKey: o.textKey, things: o.things, runTotals: countParts(readRunBlocks(body)) };
+  const env = { doc: o.doc, comment: true, newTab: o.newTab, textKey: o.textKey, things: o.things, assets: o.assets, runTotals: countParts(readRunBlocks(body)) };
   return parseBody(body)
     .map((s) => {
       if (s.kind === "md") return mdPlain.render(s.text, env);
@@ -900,6 +960,7 @@ const CoDuck = {
   idOf,
   threadAddress,
   githubFile,
+  assetOf,
   showReview,
   parseHeader,
   linkFiles,

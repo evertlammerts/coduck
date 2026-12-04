@@ -7,6 +7,7 @@ import { copyOutput, chooseRun, RUN, RUN_DIALOGS, refreshScript, refreshBatch, r
 import { loadRuntimes, chosenFor, closeRunDialog, openPicker, pickedScript, addTyped, openSpec, saveSpec, saveKey, giveUpKey } from "./picker.js";
 import { navigate, switchTab, gotoFile, gotoThread, copyLink, gotoDraft } from "./app.js";
 import { closeFeed } from "./shell.js";
+import { pickFiles } from "./ui.js";
 
 export { ACT };
 
@@ -268,6 +269,7 @@ const ACT = {
     if (c.tab === "write") focusComposer(c.key);
   },
   "cmp-suggest": (el) => insertSuggestion(el.dataset.key),
+  attach: (el) => pickFiles(el),
   "cmp-copy-code": (el) => copyCode(el.dataset.key),
   "cmp-cancel": (el) => {
     const c = S.comp.get(el.dataset.key);

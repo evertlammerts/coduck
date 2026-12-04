@@ -127,7 +127,7 @@ def test_a_github_file_is_a_gh_link_in_every_kind_of_text(repo, coduck, note, se
     tab.goto(rp.address(server, name, "/blob/docs/kept.md"))
     expect_gh_links(tab.locator(cd("blob", path="docs/kept.md")))
 
-    tab.goto(server.url("/"))
+    tab.goto(server.url("/reviews"))
     expect_gh_links(rp.row(tab, name).locator(cd("row-note")))
 
 

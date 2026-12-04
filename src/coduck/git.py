@@ -464,6 +464,11 @@ def hash_blob(git_dir: Path, data: bytes) -> str:
     return text(run(["hash-object", "-w", "--stdin"], git_dir=git_dir, input=data)).strip()
 
 
+def blob_id(git_dir: Path, data: bytes) -> str:
+    """The id the bytes would have as a blob of the repository, which writes nothing."""
+    return text(run(["hash-object", "--stdin"], git_dir=git_dir, input=data)).strip()
+
+
 def write_tree(git_dir: Path, files: Mapping[str, str], mode: str = "100644") -> str:
     """A tree holding each path's blob id with the given file mode, and the folders the paths need."""
     entries: list[str] = []
@@ -517,31 +522,61 @@ NOT_PLAIN = {"120000": "a link", "160000": "a submodule", "040000": "a folder"}
 
 
 def tree_with(git_dir: Path, commit: str | None, files: Mapping[str, str]) -> str:
-    """The commit's tree, or an empty one without a commit, in which each path holds the blob given for it, a path
-    at the top or in a folder at the top. Every other entry stays as it is, a link, a submodule or a folder with
-    all it holds, and so does the mode of a plain file that is replaced; a new file is a plain one, not executable.
-    Raises ValueError, writing nothing, for a path deeper down, one whose folder is no folder and one that holds
+    """The commit's tree, or an empty one without a commit, in which each path holds the blob given for it, at any
+    depth, with the folders it needs. Every other entry stays as it is, a link, a submodule or a folder with all it
+    holds, and so does the mode of a plain file that is replaced; a new file is a plain one, not executable. Raises
+    ValueError, writing nothing, for a path with a folder on the way that is no folder and for one that holds
     anything but a plain file."""
-    top = tree_listing(git_dir, commit) if commit else {}
-    by_folder: dict[str, dict[str, str]] = {}
+    both = sorted(path for path in files if any(other.startswith(f"{path}/") for other in files))
+    if both:
+        raise ValueError(f"{both[0]} is not written: it is given as a file and as a folder")
+    wanted: Wanted = {}
     for path, blob in files.items():
-        folder, _, name = path.rpartition("/")
-        if "/" in folder:
-            raise ValueError(f"{path} is not written: a file is written at the top or in a folder at the top alone")
-        if folder and folder in top and top[folder][1] != "tree":
-            raise ValueError(f"{path} is not written: {folder} is no folder")
-        by_folder.setdefault(folder, {})[name] = blob
-    inside = {folder: tree_listing(git_dir, top[folder][2]) if folder in top else {} for folder in by_folder if folder}
-    for folder, blobs in by_folder.items():
-        held = inside[folder] if folder else top
-        for name, blob in blobs.items():
+        *folders, name = path.split("/")
+        place = wanted
+        for folder in folders:
+            inner = place.setdefault(folder, {})
+            assert isinstance(inner, dict)
+            place = inner
+        place[name] = blob
+    return built_tree(git_dir, planned_level(git_dir, tree_listing(git_dir, commit) if commit else {}, wanted, ""))
+
+
+type Level = dict[str, tuple[str, str, str] | Level]
+type Wanted = dict[str, str | Wanted]
+
+
+def planned_level(git_dir: Path, held: Mapping[str, tuple[str, str, str]], wanted: Wanted, prefix: str) -> Level:
+    """One level of a tree as tree_with makes it, read and checked whole before anything is written: each entry held,
+    with the blobs wanted in their place and, for each folder wanted, its own level planned the same way."""
+    level: Level = dict(held)
+    for name, want in wanted.items():
+        here = prefix + name
+        if isinstance(want, dict):
+            if name in held and held[name][1] != "tree":
+                raise ValueError(f"{first_path(want, here)} is not written: {here} is no folder")
+            level[name] = planned_level(git_dir, tree_listing(git_dir, held[name][2]) if name in held else {}, want, here + "/")
+        else:
             mode = held[name][0] if name in held else "100644"
             if mode not in PLAIN_MODES:
-                raise ValueError(f"{folder + '/' if folder else ''}{name} is not written: it is {NOT_PLAIN.get(mode, f'an entry of mode {mode}')}, not a plain file")
-            held[name] = (mode, "blob", blob)
-    for folder, held in inside.items():
-        top[folder] = ("040000", "tree", make_tree(git_dir, held))
-    return make_tree(git_dir, top)
+                raise ValueError(f"{here} is not written: it is {NOT_PLAIN.get(mode, f'an entry of mode {mode}')}, not a plain file")
+            level[name] = (mode, "blob", want)
+    return level
+
+
+def first_path(wanted: Wanted, here: str) -> str:
+    """The first path in the order of names that the folders wanted below here lead to."""
+    name = min(wanted)
+    inside = wanted[name]
+    return first_path(inside, f"{here}/{name}") if isinstance(inside, dict) else f"{here}/{name}"
+
+
+def built_tree(git_dir: Path, level: Level) -> str:
+    """The tree of a planned level, each folder planned below it written first."""
+    entries: dict[str, tuple[str, str, str]] = {}
+    for name, entry in level.items():
+        entries[name] = entry if isinstance(entry, tuple) else ("040000", "tree", built_tree(git_dir, entry))
+    return make_tree(git_dir, entries)
 
 
 def commit_tree(git_dir: Path, tree: str, parents: list[str], message: str, name: str, author: str | None = None, when: int | None = None) -> str:

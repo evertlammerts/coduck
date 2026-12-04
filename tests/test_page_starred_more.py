@@ -153,7 +153,7 @@ def some_reviews(repo, coduck, note, isolated, n: int) -> list[str]:
 def test_an_older_read_of_the_stars_never_undoes_a_newer_one_on_the_reviews_list(repo, coduck, note, server, isolated, tab):
     first, *_ = some_reviews(repo, coduck, note, isolated, 2)
     old = Late(tab)
-    tab.goto(server.url("/"))
+    tab.goto(server.url("/reviews"))
     row = section(tab, REST).locator(cd("row", name=first))
     expect(row).to_be_visible()
     rp.pumped(tab, lambda: old.route is not None, what="the first read of the stars held")
@@ -191,7 +191,7 @@ def test_no_page_of_the_reviews_list_is_clamped_before_the_stars_were_read(repo,
     for name in names[:11]:
         pf.star(server, "reviews", name)
     held = pf.hold(tab, is_stars)
-    tab.goto(server.url("/?spage=2"))
+    tab.goto(server.url("/reviews?spage=2"))
     expect(section(tab, REST).locator(cd("row"))).to_have_count(12)
     rp.pumped(tab, lambda: held.seen >= 1, what="the first read of the stars held")
     settled(tab)
@@ -220,7 +220,7 @@ def test_a_held_s_stars_once_on_both_lists(repo, coduck, note, server, isolated,
     rp.branch_review(repo, coduck, note, "branch-1", "Change the part 1")
     writes: list[str] = []
     tab.on("request", lambda request: writes.append(request.method) if request.method in ("PUT", "DELETE") and urlsplit(request.url).path.startswith("/api/pins/stars/") else None)
-    for address, hook in (("/", "row"), ("/issues", "issue-row")):
+    for address, hook in (("/reviews", "row"), ("/issues", "issue-row")):
         tab.goto(server.url(address))
         row = section(tab, REST).locator(cd(hook)).first
         expect(row).to_be_visible()
@@ -264,7 +264,7 @@ def test_a_reload_that_lands_late_keeps_the_newest_star_of_a_reviews_head(repo, 
 
 def test_the_reviews_list_finds_a_review_by_its_full_name(repo, coduck, note, server, isolated, tab):
     _, second = some_reviews(repo, coduck, note, isolated, 2)
-    tab.goto(server.url("/"))
+    tab.goto(server.url("/reviews"))
     expect(section(tab, REST).locator(cd("row"))).to_have_count(2)
 
     tab.locator(cd("list-search")).fill(second)

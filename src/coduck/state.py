@@ -27,7 +27,7 @@ KINDS = ("products", "projects", "issues")
 MAKER = common.Writer("coduck", None)
 # The first word of the subject of every commit CoDuck writes on main names its action, as on review refs, so that a
 # reader of the history can tell the actions apart by it; a commit made by hand may say anything.
-ACTIONS = ("make", "create", "set", "add", "remove", "move")
+ACTIONS = ("make", "create", "set", "add", "remove", "move", "attach")
 # A commit of many changes names this many of them in its subject and counts the rest, so that its subject stays a
 # line that a log can show; its diff names every file.
 NAMED = 10
@@ -99,6 +99,11 @@ class Stamp:
     at: str
     by: str
     role: str | None = None
+
+
+def stamped(author: str, when: int, message: str) -> Stamp:
+    """The stamp of a commit by its author, its author time in seconds since the epoch and its whole message."""
+    return Stamp(common.iso(when), author, common.trailers(message).get("Role"))
 
 
 def path() -> Path:
@@ -359,7 +364,7 @@ def history(snapshot: Snapshot) -> dict[str, tuple[Stamp, Stamp]]:
     created: dict[str, Stamp] = {}
     changed: dict[str, Stamp] = {}
     for _, author, when, said, changes in git.file_log(path(), snapshot.commit, list(KINDS)):
-        stamp = Stamp(common.iso(when), author, common.trailers(said).get("Role"))
+        stamp = stamped(author, when, said)
         for status, name in changes:
             changed.setdefault(name, stamp)
             if status == "A":

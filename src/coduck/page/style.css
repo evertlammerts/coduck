@@ -34,6 +34,12 @@ button {
   display: none !important;
 }
 
+/* A picture attached to a thing fits the text it stands in, rule 277; any other image keeps its own width. */
+img.cd-asset {
+  max-width: 100%;
+  height: auto;
+}
+
 .grow {
   flex: 1;
 }

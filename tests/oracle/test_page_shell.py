@@ -13,7 +13,8 @@ import statefixtures as sf
 from pagefixtures import cd
 
 PAGES = {
-    "/": "reviews",
+    "/": None,
+    "/reviews": "reviews",
     "/projects": "projects",
     "/projects/1-the-feed": "projects",
     "/issues": "issues",
@@ -23,10 +24,10 @@ PAGES = {
     "/products/1-coduck": None,
     "/problems": None,
 }
-TABS = [("reviews", "Reviews", "/"), ("projects", "Projects", "/projects"), ("issues", "Issues", "/issues")]
+TABS = [("reviews", "Reviews", "/reviews"), ("projects", "Projects", "/projects"), ("issues", "Issues", "/issues")]
 ISSUES_KEYS = ["j k", "x", "Enter", "s", "/", "n"]
 EVERYWHERE_KEYS = ["?", "Escape"]
-OTHER_PAGES = ["reviews", "projects", "project", "inbox"]
+OTHER_PAGES = ["home", "reviews", "projects", "project", "inbox"]
 
 
 @pytest.mark.parametrize("address", sorted(PAGES))
@@ -59,19 +60,22 @@ def test_every_page_has_the_bar_with_its_tab_on(address, server, example_state, 
             expect(bar.locator(cd(hook))).not_to_have_attribute("aria-current", "page")
 
 
-def test_the_mark_goes_to_the_reviews(server, example_state, tab):
+def test_the_mark_goes_home(server, example_state, tab):
     brand = pf.app_bar(tab).locator(cd("brand"))
 
     tab.goto(server.url("/issues"))
 
     expect(brand).to_have_attribute("href", "/")
+    expect(brand).to_have_attribute("title", "Home")
     expect(brand.locator(cd("mark"))).to_have_count(1)
     expect(brand).to_contain_text("CoDuck")
 
     brand.click()
 
     tab.wait_for_url(server.url("/"))
-    expect(pf.app_bar(tab).locator(cd("app-tab", tab="reviews"))).to_have_attribute("aria-current", "page")
+    expect(tab.locator(cd("page-title"))).to_have_text("Home")
+    expect(pf.app_bar(tab).locator(cd("app-tab"))).to_have_count(3)
+    expect(pf.app_bar(tab).locator(f'{cd("app-tab")}[aria-current="page"]')).to_have_count(0)
 
 
 def test_the_inbox_icon_counts_the_inbox_and_hides_zero(server, example_state, tab):
@@ -346,6 +350,7 @@ def test_no_page_logs_an_error(server, example_state, tab):
     tab.on("console", lambda message: logged.append(message.text) if message.type == "error" else None)
     addresses = [
         "/",
+        "/reviews",
         "/issues",
         "/issues?state=closed",
         *(f"/issues/{name}" for name in pf.ISSUE_NAMES),

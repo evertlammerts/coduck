@@ -343,3 +343,28 @@ def test_an_origin_the_storage_refuses_takes_the_one_of_before_away(server, exam
 
     expect(tab).to_have_url(server.url("/issues/4-the-cog-counts-twice"))
     expect_line(tab, "The inbox", note=NO_LIST)
+
+
+# The return as the next document finds it, before any module of the page reads and takes it away.
+SEEN_RETURN = "window.seenReturn = JSON.parse(sessionStorage.getItem('coduck.return'));"
+
+
+def test_the_return_carries_the_label_of_the_line_it_left(server, example_state, tab):
+    open_board(tab, server)
+    tab.locator(cd("board-row", name=DRAW)).locator(".ck-row-meta").click()
+    expect_line(tab, "The feed: board", 4, 5)
+    tab.add_init_script(SEEN_RETURN)
+
+    way(tab).locator(cd("back")).click()
+
+    expect(tab.locator(cd("board-row", name=DRAW))).to_have_attribute("aria-current", "true")
+    assert tab.evaluate("window.seenReturn") == {"path": f"/projects/{FEED}", "kind": "issue", "name": DRAW, "section": None, "label": "The feed: board"}
+
+    page = tab.context.new_page()
+    page.add_init_script(SEEN_RETURN)
+    page.goto(server.url("/issues/4-the-cog-counts-twice"))
+    expect_line(page, "The inbox", note=NO_LIST)
+    way(page).locator(cd("back")).click()
+    expect(page.locator(cd("inbox-row", name="4-the-cog-counts-twice"))).to_have_attribute("aria-current", "true")
+    assert page.evaluate("window.seenReturn")["label"] == "The inbox"
+    page.close()

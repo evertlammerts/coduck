@@ -398,8 +398,24 @@ issue (`name`), who made the change (`by`), the commit (`commit`) and its time (
 `product` and `labels`. On a `comment` or a `reply`, read the comments with `coduck -n NAME issues comments -u
 ISSUE` and answer them as above; on a `file` event, read the issue with `coduck issues show ISSUE`. `-l LABEL` and
 `-i PROJECT` narrow it further. When the watch was stopped and you start it again, pass `-s` with the `at` of the
-last line you read, and skip the lines whose `commit` and `name` you have seen: the lines of one commit that
-changed several issues share its `commit`.
+last line you read, and skip the lines you have seen, a line being known by its `commit`, `name`, `event` and
+`asset` together: the lines of one commit that changed several issues, or attached several files, share its
+`commit`.
+
+## Attaching a picture or a file
+
+To show a screenshot, a plot or a small file in an issue, a project, a product or a review, attach it and put the
+line the command prints into the text, the description, a message or a comment:
+
+```sh
+coduck -n NAME attach issue 447 crash.png
+```
+
+It prints `![crash.png](/assets/issues/447-a-diff-of-1e5-lines-or-more-hangs-the-page/crash.png)`, a picture for a
+`.png`, `.jpg`, `.jpeg`, `.gif` or `.webp` file and a link otherwise; `review`, `project` or `product` in place of
+`issue` attach to those. Link a picture or a file only by that line, never by a path on this machine. A file holds
+at most 5 MB. Nothing attached can be taken back: it stays in the history of the state repository, on its remote and
+in every backup for good, also when the link leaves the text. So attach no secret, no credential and no large data.
 
 ## What you never do
 

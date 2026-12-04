@@ -3,16 +3,18 @@ import { NAV_OFFSET, HEAD_ROOM, PANE_OFFSET, POLL_MS, CONVERSATION, S, threadUrl
 import { loadListing, pollListing, patchTitle, patchList, renderList, REVIEWS_KEYS, listKey } from "./list.js";
 import { TABS, wireReview, syncNoteEditor, saveNote, renderOverview, canChangeBase, renderModal, changeBase, renderChrome, fitTopbar, renderBody, renderReview, scroller, rerender, renderFailure, shownOf, reload, queued } from "./review.js";
 import { closeDiagram, tabInDiagram, viewOf, fillCard, renderFiles } from "./files.js";
-import { sitting, marked, messageNumbers, submitComposer, openNewComment, syncSubmit } from "./threads.js";
+import { sitting, marked, messageNumbers, submitComposer, openNewComment, syncSubmit, tookUpload } from "./threads.js";
+import { keptUpload } from "./comments.js";
 import { syncEditor } from "./edits.js";
 import { RUN, RUN_DIALOGS, runBlock, listRuns, refreshAllGo, fieldTextKey, followCaret } from "./runs.js";
 import { loadRuntimes, choose, addTyped, saveSpec, saveKey } from "./picker.js";
 import { ACT } from "./actions.js";
 import { route, resolve, nothingHtml } from "./router.js";
 import { mountShell, registerKeys, overPage } from "./shell.js";
-import { listen } from "./ui.js";
+import { listen, attachFiles } from "./ui.js";
 import { watch, href } from "./things.js";
 import { drawWay } from "./way.js";
+import * as Home from "./home.js";
 import * as Issues from "./issues.js";
 import * as Issue from "./issue.js";
 import * as Inbox from "./inbox.js";
@@ -516,6 +518,33 @@ document.addEventListener("input", (e) => {
   else syncSubmit(ta, c);
 });
 
+// Rules 298 and 299, on every page: a box of a text of the state repository attaches the files a drop carries, and
+// those of a paste that carries no text, so that cells copied with a picture of themselves paste as their text. Any
+// other paste or drop is the browser's.
+const attachBox = (e) => e.target.closest && e.target.closest("textarea[data-attach]");
+document.addEventListener("paste", (e) => {
+  const field = attachBox(e);
+  const data = e.clipboardData;
+  if (!field || !data || !data.files.length || data.getData("text/plain")) return;
+  e.preventDefault();
+  attachFiles(field, Array.from(data.files));
+});
+document.addEventListener("dragover", (e) => {
+  if (!attachBox(e) || !e.dataTransfer || !e.dataTransfer.types.includes("Files")) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = "copy";
+});
+document.addEventListener("drop", (e) => {
+  const field = attachBox(e);
+  if (!field || !e.dataTransfer || !e.dataTransfer.files.length) return;
+  e.preventDefault();
+  attachFiles(field, Array.from(e.dataTransfer.files));
+});
+// Rule 303: an upload whose box shows no field takes its answer into the kept text of the composer that holds it.
+document.addEventListener("coduck-attach", (e) => {
+  if (tookUpload(e.detail.text, e.detail.put) || keptUpload(e.detail.text, e.detail.put)) e.preventDefault();
+});
+
 document.addEventListener("keydown", (e) => {
   if (taking && e.key === "Escape") {
     e.preventDefault();
@@ -664,9 +693,9 @@ function firstRender() {
 }
 
 // In the order the shortcuts dialog lists the keys of the other pages.
-const VIEWS = { projects: Projects, project: Project, issues: Issues, issue: Issue, inbox: Inbox, products: Products, problems: Problems, linked: Linked };
+const VIEWS = { home: Home, projects: Projects, project: Project, issues: Issues, issue: Issue, inbox: Inbox, products: Products, problems: Problems, linked: Linked };
 const REVIEW_KEYS = { title: "A review", rows: [["n p", "the next or the previous change"], ["j k", "the next or the previous thread"]] };
-const TITLES = { issues: "Issues", issue: "Issue", inbox: "Inbox", projects: "Projects", project: "Project", products: "Products", product: "Product", problems: "Problems", linked: "A linked file" };
+const TITLES = { home: "Home", issues: "Issues", issue: "Issue", inbox: "Inbox", projects: "Projects", project: "Project", products: "Products", product: "Product", problems: "Problems", linked: "A linked file" };
 
 // The address picks the one view this load shows, under the app bar of every page.
 async function start() {

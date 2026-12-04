@@ -376,7 +376,7 @@ function blockAtHeight(root, y, x) {
 function mountMarkdown(inner, text, place, rows, split) {
   if (inner._ro) inner._ro.disconnect();
   inner.innerHTML = '<div class="gutter"></div>';
-  const root = R.renderMarkdown(text, place, { textKey: place == null ? ["desc"] : ["file", place] });
+  const root = R.renderMarkdown(text, place, { textKey: place == null ? ["desc"] : ["file", place], assets: place == null });
   root.dataset.place = place == null ? "" : place;
   inner.appendChild(root);
   if (rows) {

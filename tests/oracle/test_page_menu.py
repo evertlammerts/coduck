@@ -153,7 +153,7 @@ def test_the_menu_lists_open_and_ready_reviews(repo, coduck, server, note, page,
     coduck.ok(ready, "ready")
     server.done(finished_review).expect_ok()
 
-    page.goto(server.url("/"))
+    page.goto(server.url("/reviews"))
     expect(section(page, "rest").locator("[data-cd=row]")).to_have_count(4)
     in_the_list = [name for name in section(page, "rest").locator("[data-cd=row]").evaluate_all(REVIEWS) if name != ready_review]
     assert sorted(in_the_list) == sorted([unreviewed, approved_review, other_review])
@@ -187,7 +187,7 @@ def test_the_menu_lists_open_and_ready_reviews(repo, coduck, server, note, page,
 
     for name in (unreviewed, approved_review, ready_review, other_review):
         server.done(name).expect_ok()
-    page.goto(server.url("/?state=done"))
+    page.goto(server.url("/reviews?state=done"))
     expect(section(page, "rest").locator("[data-cd=row]")).to_have_count(5)
     page.locator("[data-cd=menu]").click()
 
@@ -243,7 +243,7 @@ def test_a_menu_row_opens_its_review_and_marks_the_one_shown(repo, coduck, serve
     page.locator("[data-cd=menu-all]").click()
 
     expect(section(page, "rest").locator("[data-cd=row]")).to_have_count(2)
-    assert urlsplit(page.url).path == "/"
+    assert urlsplit(page.url).path == "/reviews"
 
     page.locator("[data-cd=menu]").click()
     expect(panel(page).locator("[aria-current]")).to_have_count(0)
@@ -256,7 +256,7 @@ def test_a_menu_row_opens_its_review_and_marks_the_one_shown(repo, coduck, serve
 def test_the_menu_closes(repo, coduck, server, note, page):
     name = rp.opened(coduck, repo.worktree, note)
     button = page.locator("[data-cd=menu]")
-    for address, outside in ((f"/reviews/{name}", "[data-cd=review-facts]"), ("/", "[data-cd=section][data-section=starred] [data-cd=empty]")):
+    for address, outside in ((f"/reviews/{name}", "[data-cd=review-facts]"), ("/reviews", "[data-cd=section][data-section=starred] [data-cd=empty]")):
         page.goto(server.url(address))
         expect(page.locator(outside)).to_be_visible()
         expect(button).to_have_attribute("aria-label", "New for you")
@@ -342,7 +342,7 @@ def test_the_menu_follows_a_changed_listing_while_open(repo, coduck, server, not
     assert page.evaluate("() => document.querySelector('#body').firstElementChild === window.bodyBefore")
 
     hold["now"] = True
-    page.goto(server.url("/"))
+    page.goto(server.url("/reviews"))
     page.locator("[data-cd=menu]").click()
 
     expect(loading).to_have_text("Loading the reviews")

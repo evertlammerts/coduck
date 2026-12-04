@@ -1,5 +1,5 @@
 // The app bar above every page, outside #app: the three lines that open the feed, with the count of what is new on
-// them; the mark, which goes to the reviews; the tabs; the search with its popup; the inbox with its count; the
+// them; the mark, which goes Home; the tabs; the search with its popup; the inbox with its count; the
 // settings with the number of what needs attention and its menu. The feed itself: pinned projects, pinned views of
 // Issues and of the Reviews list with their rename and unpin, the reviews that need the reader, the latest issues.
 // The notice under the bar when the state repository has no remote or the last push to it failed, and the
@@ -77,9 +77,9 @@ function mountShell(onTab, thisPage) {
 
 function barHtml() {
   const tab = (id, label, to, icon) => `<a class="ck-tab${nav === id ? " on" : ""}" href="${to}" data-cd="app-tab" data-tab="${id}"${nav === id ? ' aria-current="page"' : ""}>${icon}${label}</a>`;
-  const tabs = `<nav class="ck-nav" aria-label="Pages">${tab("reviews", "Reviews", "/", IC.review)}${tab("projects", "Projects", "/projects", IC.project)}${tab("issues", "Issues", "/issues", IC.issue)}</nav>`;
+  const tabs = `<nav class="ck-nav" aria-label="Pages">${tab("reviews", "Reviews", "/reviews", IC.review)}${tab("projects", "Projects", "/projects", IC.project)}${tab("issues", "Issues", "/issues", IC.issue)}</nav>`;
   const feedBtn = `<button type="button" class="icon-btn menu-btn ck-feedbtn" data-cd="menu" aria-label="New for you" aria-expanded="false" title="New for you: your pinned projects, the reviews that need you, and the latest issues">${IC.lines}<span class="badge-slot"></span></button>`;
-  const brand = `<a class="brand" href="/" data-cd="brand" title="Reviews">${LOGO}<span>CoDuck</span></a>`;
+  const brand = `<a class="brand" href="/" data-cd="brand" title="Home">${LOGO}<span>CoDuck</span></a>`;
   const find = `<div class="ck-searchwrap"><label class="search ck-search">${IC.search}<input type="search" data-cd="search" placeholder="Search" aria-label="Search by title or name" title="Search by title or name" autocomplete="off" spellcheck="false"></label></div>`;
   const inbox = `<a class="icon-btn ck-ibtn${nav === "inbox" ? " on" : ""}" href="/inbox" data-cd="inbox" aria-label="Inbox" title="The inbox"${nav === "inbox" ? ' aria-current="page"' : ""}>${IC.inbox}<b class="ck-ib-n zero" data-cd="inbox-count" data-n="0">0</b></a>`;
   const cog = `<span class="ck-setwrap"><button type="button" class="icon-btn ck-ibtn${nav === "settings" ? " on" : ""}" data-cd="settings" aria-label="Settings" aria-expanded="false" title="Settings: products, the remote and problems"${nav === "settings" ? ' aria-current="page"' : ""}>${IC.cog}<b class="ck-ib-n warn zero" data-cd="settings-count" data-n="0">0</b></button></span>`;
@@ -370,7 +370,7 @@ function drawViews(pins) {
     const to = viewHref(v);
     return `<div class="ck-feed-view" data-cd="feed-view" data-name="${esc(v.name)}" data-page="${esc(v.page)}"><a class="rv-row ck-feed-vlink" href="${esc(to)}" title="${esc(`${words} at ${to}`)}">${icon}<span class="rv-t">${esc(v.name)}</span></a><button type="button" class="icon-btn" data-cd="view-rename" data-name="${esc(v.name)}" title="Rename the view">${IC.pencil}</button><button type="button" class="icon-btn" data-cd="view-unpin" data-name="${esc(v.name)}" title="Unpin the view">${IC.x}</button></div>`;
   };
-  part.innerHTML = `${feedHead(IC.pin, "Pinned views", shown.length)}${shown.map(row).join("")}`;
+  part.innerHTML = `${feedHead(IC.viewPin, "Pinned views", shown.length)}${shown.map(row).join("")}`;
 }
 
 // A view's unpin runs once at a time for each view, until the page shows it.

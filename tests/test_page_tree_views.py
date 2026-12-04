@@ -89,7 +89,7 @@ def test_the_reviews_bar_follows_a_pin_made_elsewhere_and_a_pins_file_it_cannot_
     rp.seeded(isolated)
     first = rp.opened(coduck, repo.worktree, note, g.DESCRIPTION, "-l", "page")
     pin = pf.view_pin(tab, "reviews")
-    tab.goto(server.url("/?label=page"))
+    tab.goto(server.url("/reviews?label=page"))
     rp.expect_shown(rp.section(tab, "rest"), [first])
     expect(pin).to_have_text("Pin this view")
 
@@ -112,7 +112,7 @@ def test_a_review_whose_product_is_gone_stays_a_row_of_the_feed(repo, coduck, no
     gone = [rp.branch_review(repo, coduck, note, branch, f"Add {branch}")[0] for branch in ("first", "second")]
     kept = [rp.branch_review(repo, coduck, note, branch, f"Add {branch}", "-p", rp.SERVER_PRODUCT)[0] for branch in ("server-one", "server-two")]
     sf.hand_commit(sf.state_path(isolated), {f"products/{rp.PRODUCT}.md": None})
-    tab.goto(server.url("/"))
+    tab.goto(server.url("/reviews"))
     rp.expect_shown(rp.section(tab, "rest"), [*gone, *kept])
 
     panel = pf.open_feed(tab)

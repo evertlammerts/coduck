@@ -99,7 +99,7 @@ def test_a_star_on_a_row_moves_it_into_starred_and_back(repo, coduck, note, serv
     pf.until(lambda: tab.evaluate("true") and pf.pins_held(isolated) == {"format": 1, "projects": []}, what="the pins file back in format 1")
     assert told(tab) == []
 
-    tab.goto(server.url("/"))
+    tab.goto(server.url("/reviews"))
     rp.expect_shown(rp.section(tab, "rest"), [first, second])
     row = rp.section(tab, "rest").locator(cd("row", name=first))
     assert row.evaluate(HOOKS)[0] == "star"
@@ -144,7 +144,7 @@ def test_s_stars_the_row_under_the_cursor(repo, coduck, note, server, isolated, 
     expect(rows(tab, "starred")).to_have_count(0)
     pf.until(lambda: tab.evaluate("true") and pf.stars_of(server)["issues"] == [], what="the star taken away")
 
-    tab.goto(server.url("/"))
+    tab.goto(server.url("/reviews"))
     rp.expect_shown(rp.section(tab, "rest"), [first])
     tab.keyboard.press("j")
     expect(rp.row(tab, first)).to_have_attribute("aria-current", "true")
@@ -193,7 +193,7 @@ def test_a_star_on_the_page_of_an_issue_and_of_a_review(repo, coduck, note, serv
     expect(button).to_have_text("Starred")
     expect(button).to_have_attribute("aria-pressed", "true")
     assert pf.stars_of(server) == {"issues": [], "reviews": [first]}
-    tab.goto(server.url("/"))
+    tab.goto(server.url("/reviews"))
     rp.expect_shown(rp.section(tab, "starred"), [first])
 
 
@@ -255,13 +255,13 @@ def test_a_finished_review_and_a_closed_issue_keep_their_star(repo, coduck, note
         expect(rp.section(tab, "rest")).to_have_attribute("data-n", "0")
         expect(tab.locator(cd("issue-row", name=INBOXED))).to_have_count(0)
 
-    tab.goto(server.url("/"))
+    tab.goto(server.url("/reviews"))
 
     expect(rp.section(tab, "starred")).to_have_attribute("data-n", "0")
     expect(rp.section(tab, "rest")).to_have_attribute("data-n", "0")
     expect(rp.row(tab, done)).to_have_count(0)
 
-    tab.goto(server.url("/?state=done"))
+    tab.goto(server.url("/reviews?state=done"))
 
     rp.expect_shown(rp.section(tab, "starred"), [done])
     expect(star_of(rp.section(tab, "starred"), "review", done)).to_have_attribute("aria-pressed", "true")
@@ -295,7 +295,7 @@ def test_an_unreadable_pins_file_disables_every_star(repo, coduck, note, server,
     expect(star_of(issue_head(tab), "issue", newest[0])).to_be_disabled()
     expect(star_of(issue_head(tab), "issue", newest[0])).to_have_attribute("title", words)
 
-    tab.goto(server.url("/"))
+    tab.goto(server.url("/reviews"))
 
     rp.expect_shown(rp.section(tab, "rest"), [first])
     rp.expect_shown(rp.section(tab, "starred"), [])

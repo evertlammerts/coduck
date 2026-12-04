@@ -8,7 +8,7 @@ import { esc, plural } from "./state.js";
 import { viewAt, rows, set, text, add, remove, href, idOf, newest } from "./things.js";
 import { wrote, failed, IC, ISSUE_STATES, OPEN_STATES, pill, chip, num, head, facts, help, empty, problemBox, renderText, editText, keepPlace, readFailed, failedRead, readWorked, on, pick, closesOwn } from "./ui.js";
 import { progressHtml, blockedHtml, pinButton, wirePins, pinsTold } from "./projects.js";
-import { readBoard, boardQuery, setBoard, wireBoard, boardHtml, boardKey, onlyBlocked, boardOrigin, landBoard } from "./board.js";
+import { readBoard, boardQuery, setBoard, wireBoard, boardHtml, boardKey, onlyBlocked, boardOrigin, landBoard, boardNames, moreMark } from "./board.js";
 import { commentsFor, wireComments, readMarks } from "./comments.js";
 import { opens, taken } from "./way.js";
 
@@ -27,6 +27,8 @@ let pinned = false;
 let through = new Map();
 // The listing's entries of the reviews by name: how far an open review is, which the project's view does not say.
 let listed = new Map();
+// The issue rows by name, for the issues that name a review on the tab Reviews.
+let issueRows = new Map();
 let tab = "board";
 // The brief as the reader is writing it, or null while it is not being edited, and the options its editor is
 // opened with on each draw, which keep the text it opened over.
@@ -52,12 +54,12 @@ async function load() {
 function take(data) {
   v = data.found;
   pinned = data.names.includes(name);
-  const byName = new Map(data.issues.map((r) => [r.name, r]));
-  through = new Map((v.reviewsThrough || []).map((r) => [r.name, { review: r, issues: r.issues.map((n) => byName.get(n) || { name: n, missing: true }) }]));
+  issueRows = new Map(data.issues.map((r) => [r.name, r]));
+  through = new Map((v.reviewsThrough || []).map((r) => [r.name, { review: r, issues: r.issues.map((n) => issueRows.get(n) || { name: n, missing: true }) }]));
   listed = new Map(data.entries.map((r) => [r.name, r]));
   const failure = talk.take(data.said, data.version);
   if (data.marks.marks) counts = data.marks.marks;
-  setBoard({ project: v, issues: data.issues, products: data.products, projects: data.projects, marks: counts.issues || {} });
+  setBoard({ project: v, issues: data.issues, products: data.products, projects: data.projects, marks: counts.issues || {}, reviews: data.entries });
   return failure || data.marks.failure || null;
 }
 
@@ -307,11 +309,25 @@ function reviewRow(r, by, tools) {
 const ownReviews = () => [...new Map(v.reviews.map((r) => [r.name, r])).values()];
 const tabReviews = () => [...ownReviews(), ...[...through.values()].map((x) => x.review)];
 
+// Rule 241: the issues on the board that name a review, in the board's order, two of them and "+N".
+function namedByHtml(names) {
+  const order = boardNames();
+  const on = order.filter((n) => names.includes(n));
+  if (!on.length) return "";
+  const row = (n) => issueRows.get(n) || { name: n, missing: true };
+  const others = on.slice(2).map((n) => `${n}: ${row(n).title || n}`);
+  return `<span class="project-by-list" data-cd="review-issues" data-n="${on.length}"><span class="project-by">named by</span>${on.slice(0, 2).map((n) => chip.issue(row(n), { max: 44 })).join("")}${moreMark(others)}</span>`;
+}
+
 function reviewsHtml() {
   const own = ownReviews();
   const cross = (n) => `<button type="button" class="icon-btn project-rm" data-do="review-remove" data-cd="review-remove" data-name="${esc(n)}" title="Take it out of the reviews of ${esc(v.path)}; the review itself does not change">${IC.x}</button>`;
-  const ownRows = own.map((r) => reviewRow(r, "", cross(r.name))).join("");
-  const byRows = [...through].map(([, x]) => reviewRow(x.review, `<span class="project-by">named by</span>${x.issues.map((i) => chip.issue(i, { max: 44 })).join("")}`, "")).join("");
+  const naming = (r) => {
+    const entry = listed.get(r.name);
+    return entry && !entry.refused ? entry.partOf.issues : [];
+  };
+  const ownRows = own.map((r) => reviewRow(r, r.here ? namedByHtml(naming(r)) : "", cross(r.name))).join("");
+  const byRows = [...through].map(([, x]) => reviewRow(x.review, namedByHtml(x.issues.map((i) => i.name)), "")).join("");
   const add = `<span class="grow"></span><button type="button" class="btn sm" data-do="add-review" data-cd="add-review" title="Name a review of any product in the project's reviews, at the end">${IC.plus}Add review</button>`;
   const section = (which, title, n, note, rowsHtml, none, tools) =>
     `<section class="project-sec" data-cd="reviews-section" data-section="${which}" data-n="${n}"><h2 class="project-sec-h">${title}<span class="muted">${n}</span>${help(note, `About ${title.toLowerCase()}`)}${tools || ""}</h2>${rowsHtml || empty(none)}</section>`;

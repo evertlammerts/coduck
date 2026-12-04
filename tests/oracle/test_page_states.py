@@ -108,7 +108,7 @@ def test_page_shows_the_state_of_a_review(repo, coduck, server, note, page):
 
     expect_status(chip, "ready", "Ready")
 
-    page.goto(server.url("/"))
+    page.goto(server.url("/reviews"))
 
     expect_status(row(page, name).locator("[data-cd=status]"), "ready", "Ready")
 
@@ -150,7 +150,7 @@ def test_row_shows_the_state_and_what_is_new(repo, coduck, server, note, page, i
     marks = {n: row(page, names[n]).locator("[data-cd=new-mark]") for n in (1, 2, 3, 4)}
     badge = page.locator("[data-cd=menu] [data-cd=new-badge]")
 
-    page.goto(server.url("/"))
+    page.goto(server.url("/reviews"))
 
     expect_rows(section(page, "rest"), [names[3], names[4], names[2], names[1]])
     for n, status, text in ((1, "needs-input", "Needs input"), (2, "ready", "Ready"), (3, "needs-input", "Needs input"), (4, "approved", "Approved")):
@@ -539,7 +539,7 @@ def test_a_plain_message_leaves_a_ready_review_in_ready(repo, coduck, server, no
     coduck.ok(repo.worktree, "ready")
     mark = row(page, name).locator("[data-cd=new-mark]")
     status = row(page, name).locator("[data-cd=status]")
-    page.goto(server.url("/"))
+    page.goto(server.url("/reviews"))
 
     expect_rows(section(page, "rest"), [name])
     expect_status(status, "ready", "Ready")

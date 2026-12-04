@@ -4,12 +4,12 @@
 // set, add and remove change its product and labels.
 // Takes CoDuck from core.js and POLL_MS from state.js. Offers rows, view, viewAt, feed, pins, views, viewHref, stars,
 // star, pinView, renameView, unpinView, search, lookup, problems, loops, comments, summary, about, readAgain, listed,
-// write, set, text, add, remove, move, create, pin, comment, change, changes, remote, setRemote, dropRemote,
+// write, set, text, add, remove, move, create, pin, comment, attach, change, changes, remote, setRemote, dropRemote,
 // pushAgain, watch, watchRemote, drawn, newest, href, pathOf, idOf, words, nextId, nameFor, above, below, FOLDER.
 import { CoDuck as R } from "./core.js";
 import { POLL_MS } from "./state.js";
 
-export { rows, view, viewAt, feed, pins, views, viewHref, stars, star, pinView, renameView, unpinView, search, lookup, problems, loops, comments, summary, about, readAgain, listed, write, set, text, add, remove, move, create, pin, comment, change, changes, remote, setRemote, dropRemote, pushAgain, watch, watchRemote, drawn, newest, href, pathOf, idOf, words, nextId, nameFor, above, below, FOLDER };
+export { rows, view, viewAt, feed, pins, views, viewHref, stars, star, pinView, renameView, unpinView, search, lookup, problems, loops, comments, summary, about, readAgain, listed, write, set, text, add, remove, move, create, pin, comment, attach, change, changes, remote, setRemote, dropRemote, pushAgain, watch, watchRemote, drawn, newest, href, pathOf, idOf, words, nextId, nameFor, above, below, FOLDER };
 
 const FOLDER = { issue: "issues", project: "projects", product: "products", review: "reviews" };
 
@@ -101,7 +101,7 @@ function below(name, list) {
 // A list of a kind with name null, one thing with its name; the lists of the other pages by their own words. A
 // parameter given a list repeats, and one that is empty, null or false is left out.
 function href(kind, name, params) {
-  const pages = { reviews: "/", inbox: "/inbox", problems: "/problems", issues: "/issues", projects: "/projects", products: "/products" };
+  const pages = { home: "/", reviews: "/reviews", inbox: "/inbox", problems: "/problems", issues: "/issues", projects: "/projects", products: "/products" };
   let path = pages[kind];
   if (FOLDER[kind]) path = name == null ? `/${FOLDER[kind]}` : `/${FOLDER[kind]}/${encodeURIComponent(name)}`;
   const q = new URLSearchParams();
@@ -121,7 +121,9 @@ async function request(method, path, body) {
   const limit = setTimeout(() => stop.abort(), LIMIT_MS);
   const options = { method, headers: {}, signal: stop.signal };
   if (method !== "GET") options.headers["X-Coduck"] = "1";
-  if (body !== undefined) {
+  // A file goes as its bytes, with the type it carries.
+  if (body instanceof Blob) options.body = body;
+  else if (body !== undefined) {
     options.headers["Content-Type"] = "application/json";
     options.body = JSON.stringify(body);
   }
@@ -285,6 +287,9 @@ const unpinView = (name) => write("DELETE", pinnedView(name)).then((a) => a.view
 const star = (kind, name, on) => write(on ? "PUT" : "DELETE", `/api/pins/stars/${FOLDER[kind]}/${encodeURIComponent(name)}`, on ? {} : undefined).then((a) => a.stars);
 // One action on the comments of a thing: a thread, a reply, resolve or reopen, as the route takes it.
 const comment = (kind, name, action) => write("POST", `${thing(kind, name)}/comments`, action);
+// Rules 289 to 292. No write, which would hold the watch while the file is sent: the views go on following others'
+// changes meanwhile (rule 302), and the watch tells of the attach's commit as of any other.
+const attach = (folder, name, file) => request("POST", `/api/${folder}/${encodeURIComponent(name)}/assets${file.name ? `?name=${encodeURIComponent(file.name)}` : ""}`, file);
 
 // One change of a change of many things, as POST /api/changes takes it: a set, or an add, a remove or a move of a
 // list of a thing; a before or an over of null is left out. The over of a set is the value it is made over, that of

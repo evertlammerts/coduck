@@ -67,10 +67,10 @@ Windows, which lacks the file locks and process groups it uses.
    default branch of the repo; name another base with `-b`. `-n` gives the name the command writes under, here
    `docs-session`; see [Names](#names).
 
-5. **Review it**, as the reviewer, at `http://localhost:8090/`. The list shows the review under "Open", marked as
-   new for you. Open it, read the description on the Overview tab and the diffs on the Files changed tab, and click a
-   line number to comment, or Comment on the file at the head of a file's card. In Scratch mode, the default, your
-   comments and edits are drafts until you press Post all.
+5. **Review it**, as the reviewer, at `http://localhost:8090/`. Home shows the review among the other open reviews,
+   marked as new for you, and so does the review list at `/reviews`. Open it, read the description on the Overview
+   tab and the diffs on the Files changed tab, and click a line number to comment, or Comment on the file at the
+   head of a file's card. In Scratch mode, the default, your comments and edits are drafts until you press Post all.
 
 6. **Answer**, as the author, under the same name. `show -u` prints what waits on you and ends with the review's
    version; `wait` returns when the reviewer, or another session under another name, has added something other
@@ -162,9 +162,9 @@ Windows, which lacks the file locks and process groups it uses.
 
 ## The page
 
-The server shows one page with many addresses: the review list at `http://localhost:8090/`, each review, and the
-pages of products, projects and issues (see [Addresses](#addresses)). Every address loads the page anew, so Back,
-a reload and a link in another tab work as they do anywhere.
+The server shows one page with many addresses: [Home](#home) at `http://localhost:8090/`, the review list at
+`/reviews`, each review, and the pages of products, projects and issues (see [Addresses](#addresses)). Every address
+loads the page anew, so Back, a reload and a link in another tab work as they do anywhere.
 
 ### The top bar
 
@@ -173,10 +173,10 @@ Every page has the same bar at its top. From left to right:
 - **The feed button**, three lines, opens [the feed](#the-feed). A red number on it counts the reviews that are
   [new for you](#what-is-new-for-you), and its tooltip says how many reviews have something new for you; while none
   has, it shows no number.
-- **The mark**, the CoDuck logo with its name, goes to the review list.
-- **The tabs** Reviews, Projects and Issues go to the review list, to [Projects](#projects) and to
+- **The mark**, the CoDuck logo with its name, goes to [Home](#home), its tooltip "Home".
+- **The tabs** Reviews, Projects and Issues go to the review list at `/reviews`, to [Projects](#projects) and to
   [Issues](#issues). The tab of the page shown is marked: Reviews on the list and on a review, Projects on
-  Projects and on a project, Issues on Issues and on an issue.
+  Projects and on a project, Issues on Issues and on an issue; on Home none is.
 - **The search** finds issues, projects, reviews and products by the words of their titles and names; see below.
 - **The inbox icon** goes to [the inbox](#the-inbox), and is marked there. Its number counts the issues in the
   inbox, and shows no number while the inbox is empty.
@@ -242,7 +242,7 @@ The feed button opens a panel over the left edge of the page, in these parts:
   the review the page shows is marked and does nothing. All reviews, under the parts, goes to the list.
 - **Latest issues**: how many issues are open outside the inbox (proposed, todo, in progress or paused), "open, not
   in the inbox", and the ten of them with the newest latest activity, newest first: the last change of the issue's
-  file or the newest comment on it, by either side. They stand together as the reviews do, two or more of one first
+  file, the newest comment on it, by either side, or the newest file attached to it. They stand together as the reviews do, two or more of one first
   project under its name, two or more in no project and of one product under the product's title. A row is a link to
   the issue: "N waiting" while N threads of its comments wait on you, the dot of its state, its title, and its id
   with the age of its latest activity. On an issue's page the row of that issue is marked. "All issues, N open" goes
@@ -256,10 +256,58 @@ with the minute; until the page has read the list for the first time, it says "L
 could not read the pins and the latest issues at all, the panel says so in their place, with the server's words and
 Try again. The panel scrolls when its parts are more than the window holds.
 
+### Home
+
+`http://localhost:8090/`, Home, holds what you keep close in three sections, one under the other: Pinned projects,
+Reviews and Issues. No tab stands for it; the mark of the top bar leads there. Its head reads "Home" with a question
+mark, and at its right "The inbox N", a link to [the inbox](#the-inbox) with how many issues wait there. The
+browser's tab is titled "Home: CoDuck".
+
+Each section folds and unfolds by the arrow before its heading or a click on the heading, and keeps its heading with
+its counts while it is folded; the folds hold in the browser tab until you change them. An item is an issue or a
+review: an open issue is one in proposed, todo, in progress or paused (the inbox is no part of Home), an open review
+one of the state open, ready ones among them. Every list of Home shows its starred items first, then the others,
+each part the latest activity first, five at a time, with a thin line after its last starred row. A list that holds
+more ends with "Show 5 more" and "5 of 14 shown", and once all show with "Show the first 5"; what Show more opened
+holds while the page does.
+
+**Pinned projects** holds a card for each project you pinned that CoDuck can read, the latest activity first, a
+closed one saying Closed. A card holds the project's title, a link to its board, its id, when it was last active,
+its product, the bar of its board by state, how many issues are blocked and "N open reviews", a link to its tab
+Reviews; then two lists side by side, its open issues, on its board directly or through their parents, and its open
+reviews, those it names or reaches through an issue on its board. A card's rows leave out what the card says, their
+projects and their product, and their labels too, so that a title has the room. A pin of a
+name that is no project, or of a project CoDuck cannot read, has no card and stays on Projects. With no card the
+section says "No project is pinned. Pin one on Projects or on its page."
+
+**Reviews** holds a list for each view of the review list you pinned, in the order you pinned them, and **Issues**
+one for each view of Issues: what the view keeps, read by the list's own code, its state among its filters, so that
+it holds what the list shows at the view's address. Its heading has the pin of a view, its name, how many it keeps,
+as "8 open reviews, 1 starred", and Open the view. Last comes "Other open reviews" or "Other open issues": the open
+items that no card and no view above holds, with Open the Reviews list or Open Issues, the whole list, the pinned
+ones among them. With nothing pinned Home is these two lists. An item stands in every list that holds it.
+
+An issue's row is that of [Issues](#issues) without its checkbox, its state a pill that opens no menu, and its
+labels no links. A review's row is one line: its star, its state, title, id, product and first project, what is new
+for you with how long it has been new, as "Not reviewed yet, 2h", else "waits on the author", or for a finished
+review its state and when, then the age of its latest activity. A click on a row, its title or its id opens the
+thing. The star is Home's one control: a click on it, or `s` on the row under the cursor, sets it or takes it away,
+and every list that holds the item draws it in or out of its starred part, its rows marked for a moment. `j` and `k`
+move one cursor over the rows shown, `Enter` opens the row under it. An empty list says why, as "No open issue is on
+its board." or "The view keeps no review now."
+
+A row that opens a thing is where its [way back](#the-way-back) leads, as "Home: Core work", with every item of its
+list, past what Home shows too; the way back unfolds the list's section and shows the list as far as the row. Home
+follows every change without a reload and keeps your place, the cursor, the folds and what Show more opened. In a
+window narrower than 1100 pixels a card's two lists stand one under the other. While the pins file cannot be read,
+every star is disabled, no list has a starred part, Pinned projects says why, and Reviews and Issues hold their last
+list alone.
+
 ### The review list
 
-`http://localhost:8090/`, the tab Reviews, lists every review of the state repository that this version reads. The
-head counts them, as "41 reviews", or names the pinned view the list shows, as "the pinned view Page work".
+`http://localhost:8090/reviews`, the tab Reviews, lists every review of the state repository that this version
+reads. The head counts them, as "41 reviews", or names the pinned view the list shows, as "the pinned view Page
+work".
 
 Above the rows stand the search field, "Filter by title, id, author, branch, product or project", which keeps the
 reviews that hold every word typed, and the bar: the states Open, which holds the ready reviews too, Done and All,
@@ -273,7 +321,8 @@ filters keep, ten to a page, and **Everything else**, the other reviews they kee
 section's head says how many it holds and, at the right, which of them it shows, as "1 to 25 of 41", with the page
 before and the next, off at the ends. A change of the words, the state or a filter shows the first page of both; a
 star, a change by anyone and the reads that follow it keep the pages, and a page past the last shows the last. A
-review's activity is the latest of its last write, its branch head's commit and the reviewer's newest draft. An
+review's activity is the latest of its last write, its branch head's commit, the reviewer's newest draft and the
+newest file attached to it. An
 empty Starred says "No starred review is kept by the filters. A star on a row, or s on the row under the cursor,
 puts it here.", an empty Everything else "No other review is kept by the filters."
 
@@ -288,14 +337,14 @@ you](#what-is-new-for-you) carries a mark with its first reason and how long it 
 when it was last updated, or when it finished, and "N new" for what arrived since this browser last showed the
 review. See [Stars](#stars) for the star.
 
-The filters live in the address, as `/?state=done&product=1-coduck&label=page`, with `q` for the words, `project`,
-`none` for the reviews nothing names, and `spage` and `page` for the pages of Starred and Everything else, so a
-reload or a link keeps them; a state the list does not know reads as Open, and the `done` of 1.1.0, the period of
-its Done section, is no longer read. **Pin this view** pins the filters under a name, as on [Issues](#issues), and
-the view shows in the feed under Pinned views; the pages are no part of a view. While the filters are those of a
-view of the review list that you pinned, each read as the list reads an address, the control reads Pinned and a
-click unpins it, so a view pinned with 1.1.0 opens as pinned too. One name serves one view of either page, and the
-same address on Issues and here is two views.
+The filters live in the address, as `/reviews?state=done&product=1-coduck&label=page`, with `q` for the words,
+`project`, `none` for the reviews nothing names, and `spage` and `page` for the pages of Starred and Everything
+else, so a reload or a link keeps them; a state the list does not know reads as Open, and the `done` of 1.1.0, the
+period of its Done section, is no longer read. **Pin this view** pins the filters under a name, as on
+[Issues](#issues), and the view shows in the feed under Pinned views; the pages are no part of a view. While the
+filters are those of a view of the review list that you pinned, each read as the list reads an address, the control
+reads Pinned and a click unpins it, so a view pinned with 1.1.0 opens as pinned too. One name serves one view of
+either page, and the same address on Issues and here is two views.
 
 A review ref that this version cannot read shows above the sections as "The review NAME cannot be read:" and why,
 and every other review is listed all the same; [Problems](#problems) lists it too.
@@ -327,9 +376,7 @@ Below the bar, and scrolling with the page, come the review's facts:
   with the robot, "opened this review" and when; the commits, a button that lists them; the files changed; the open
   threads; the drafts when there are any; and on a finished review when it finished.
 - **The branch line**: the branch into its base, Change base, which a finished review and one whose clone is missing
-  do not offer, and a question mark that names the clone where CoDuck reads the commits; then the labels, each a chip
-  with a cross that takes it away, a label its product does not offer drawn dashed, and Add label, which offers the
-  product's labels and takes any other words as a label too.
+  do not offer, and a question mark that names the clone where CoDuck reads the commits.
 - **The name** in small type, which a click copies, with a question mark that says it never changes, and for a
   review made before 1.0.0, "Made from the review REPO/N".
 - While the clone is missing: "The clone PATH is not on this machine, so the review shows no changes. Run coduck
@@ -337,11 +384,13 @@ Below the bar, and scrolling with the page, come the review's facts:
 
 The review has two tabs, under the facts:
 
-- **Overview**: the description, the general conversation and Done, with a side column that shows the notes, Your
-  review, which holds the mode and the number of drafts that wait with Post all, Part of (see [Product, labels and
-  Part of](#product-labels-and-part-of)), the open threads and under them the threads you drafted, each marked Draft
-  and, as an open thread is, "outdated" once its lines changed, the commits of the branch, oldest first, and the
-  changed files.
+- **Overview**: the description, the general conversation and Done, with a side column that shows, in this order,
+  the notes; Your review, which holds the mode and the number of drafts that wait with Post all; the labels, each a
+  chip with a cross that takes it away, a label its product does not offer drawn dashed, and Add label, which offers
+  the product's labels and takes any other words as a label too; Part of (see [Product, labels and Part
+  of](#product-labels-and-part-of)); the changed files; the open threads and under them the threads you drafted,
+  each marked Draft and, as an open thread is, "outdated" once its lines changed; and the commits of the branch,
+  oldest first. The labels stand there alone: neither the facts nor Files changed show them.
 - **Files changed**: a file tree and one card per changed file, and one per file that holds a comment although the
   review does not change it (see [Threads](#threads)), in one list by path. A card shows the diff as Unified or Side
   by side, with the changes only or the full file. A binary file is named and not shown. In the tree, a balloon
@@ -727,6 +776,12 @@ Issues, the review list, Projects and the board of a project list their things i
 
 - **The search field** above the list keeps the rows whose title or name holds every word typed, in any case; on the
   review list a review's id, author, branch, product and projects count too.
+- **Labels are links** on an issue's page and on a review's page: a label's words open [Issues](#issues) or the
+  review list filtered by that label alone, as `/issues?label=docs`; its cross and Add label act as ever. On a row
+  of Issues and of the review list a label is a link to the list with that label added to the filters shown, at the
+  first page of each section: a plain click adds it in place, with no load, and a click with Ctrl or Cmd or the
+  middle button opens that address in another tab. A label chosen already, and "+N", is no link; the labels of Home,
+  a board, Projects, the inbox and the feed stay plain.
 - **The bar** at the top of the list shows its states at the left with their counts, as Open and Closed, and a click
   on one shows its rows. At the right are its menus, as Product, Labels and Sort, and on a board the switch Only
   blocked with its count. On Issues and the review list, Product, Project and Labels are facets instead.
@@ -824,8 +879,9 @@ and All with their counts, Sort, Latest activity or Created, newest first, and P
 facets Product, Project and Labels (see [Lists](#lists)). An issue's projects are those whose board holds it,
 directly or through the issues it is a part of; In no project keeps the issues no board holds, the list Issues
 showed in 1.1.0. Below the bar come Starred and Everything else, ten and twenty five to a page. The latest activity
-of an issue is the newest of the last change of its file and the newest comment on it, a comment, a reply, a resolve
-or a reopen by either side (see [Comments on issues and projects](#comments-on-issues-and-projects)).
+of an issue is the newest of the last change of its file, the newest comment on it, a comment, a reply, a resolve
+or a reopen by either side (see [Comments on issues and projects](#comments-on-issues-and-projects)), and the newest
+file attached to it (see [Attached files](#attached-files)).
 
 A row is one line: its checkbox, its [star](#stars), the state menu, the title cut to the line, the id, the product,
 its first project, at most two labels and "+N", with a label that its product does not offer drawn dashed, "N
@@ -881,8 +937,7 @@ why.
 - The head: the state, a button that opens the state menu; the title with its id, its [star](#stars), Star or
   Starred, and a pencil that edits it in place,
   Enter saving and Escape giving up; the product with Change, which gives the issue another product while its file
-  stays where it is and keeps its labels; the labels, each with a cross that takes it away, and Add label, which
-  offers the labels of the product first and takes any text; the name, which a click copies; who made the issue and
+  stays where it is and keeps its labels; the name, which a click copies; who made the issue and
   who changed it last, and when; and for an issue in the inbox, "Triage it in the inbox", which opens the inbox at
   the issue.
 - The text below the title, rendered as Markdown, where lines at its top that read like a header are text: only the
@@ -902,9 +957,11 @@ waits for it, and does nothing when it would save the same. A save that is refus
 you left the brief for another tab, says so in a message with the file's path. These editors work so for an issue,
 a project's brief and title, and a product.
 
-A column at the side holds one section per relation, each with its count and a question mark that says where it
-comes from:
+A column at the side holds the labels first and then one section per relation, each with its count and a question
+mark that says where it comes from:
 
+- **Labels**: the labels of its file, each with a cross that takes it away, and Add label, which offers the labels of
+  the product first and takes any text; for an issue CoDuck cannot read, "CoDuck cannot read its labels."
 - **Part of**: the projects that name the issue in their `issues` and the issues that name it in their `children`,
   read from those files. Add to a project, which offers the open projects, and Add to an issue, which offers the open
   issues, change that other file, never this one.
@@ -987,21 +1044,23 @@ The address keeps the facets, the words, the grouping, the order and the issue s
 
 Projects, the tab of the top bar at `/projects`, lists the projects of the state repository in one list, the latest
 activity first: the activity of a project is the newest change of its file or of an issue on its board, or the
-newest comment on the project or on one of those issues. The bar has Open and Closed, Product, Labels, and Sort:
+newest comment on the project or on one of those issues, or the newest file attached to one of them. The bar has Open and Closed, Product, Labels, and Sort:
 Latest activity or Created. A row shows the title and the id, its pin, the product and the labels, a bar of the
 issues on its board by state with how many are open and how many complete or cancelled, "N blocked", a link to its
 board showing only the blocked issues, or "none blocked", and when it was last active and by whom, a comment
 included. The projects CoDuck cannot read stand apart, under the open ones, as "Files CoDuck cannot read", each with
 its first problem.
 
-**Pins.** The pin on a row pins the project, and a second click takes the pin away. Pinned projects stand as tiles at
-the top of Projects, in the order you pinned them, and in [the feed](#the-feed), and they stay in the list too. The
-pins are yours and kept by the server, in the file `pins.json` of the state folder (see [Where things are
+**Pins.** The pin on a row pins the project, and a second click takes the pin away. Pinned projects stand as tiles
+at the top of Projects, in the order you pinned them, and in [the feed](#the-feed), and they stay in the list too.
+The pins are yours and kept by the server, in the file `pins.json` of the state folder (see [Where things are
 kept](#where-things-are-kept)), so that every browser shows the same ones; nothing of them is written to git. A pin
 of a name that is no project, as of a project whose file was taken away by hand, shows as a tile "not found" with a
-pin to take it away, and a pinned project CoDuck cannot read as "cannot be read". When the pins file itself cannot be
-read, as after a slip in a hand edit, Projects and a project's page still show every project; Projects says why in
-place of the tiles, and a pin says the same when pressed, until the file is mended or moved away.
+pin to take it away, and a pinned project CoDuck cannot read as "cannot be read". When the pins file itself cannot
+be read, as after a slip in a hand edit, Projects and a project's page still show every project; Projects says why
+in place of the tiles, and a pin says the same when pressed, until the file is mended or moved away. A project's pin
+is a push pin drawn tilted; a pinned view has the same pin with a list at its foot, on Pin this view, before the
+feed's Pinned views and on the heads of Home's lists of views.
 
 **New project** opens a dialog with the product, the title with the name it will get, and the brief, and makes the
 project open, with no issues yet.
@@ -1027,12 +1086,15 @@ state, which the address keeps as `layout=state`:
 - **In order**: the issues in the project's order, each with its children under it, as deep as they go. The arrow
   before a parent folds its children and unfolds them; Fold all folds every parent. A row has the state menu, the
   title and the id, the labels, the product when it is not the project's, "Blocked by N", "also in the inbox" for
-  an issue in the state `inbox`, and Accept on a proposed issue. A row can also stand in the place of an issue and
+  an issue in the state `inbox`, its open reviews (those whose issues include it, the latest activity first: two,
+  each a small link with how far it is, as "Needs input 12", "Approved 14" or "Ready 15", and "+N" whose tooltip
+  names the others), and Accept on a proposed issue. A row can also stand in the place of an issue and
   say why: a name that leads nowhere, an issue shown above, since a board shows each issue once, the place where a
   loop closes, or an issue CoDuck cannot read.
 - **By state**: a column for each open state chosen, which says what the state means, and one column Closed with a
   part for each closed state chosen. Each issue the project names itself is a card in the column of its state, with
-  its children as a count and, as on a row of a list, "N problems" when its file has any; names that lead nowhere
+  its children as a count, "N open reviews" whose tooltip names them, and, as on a row of a list, "N problems" when
+  its file has any; names that lead nowhere
   stand in a strip above the columns.
 
 The bar of the board has Open and All with their counts, Only blocked, Labels and State. Open, All and the State
@@ -1071,9 +1133,10 @@ projects](#comments-on-issues-and-projects)), and the tab Brief counts the open 
 **Reviews** lists the reviews the project names in its `reviews` field, under "Named by the project", in their
 order, each with its state, its title and id and its product, and a cross that takes it out of the project's file;
 Add review there finds any review, of any product, in the list an issue's Add review shows, and adds it at the end.
-Under "Through its issues" stand the reviews that the issues on its board name, children included, each with the
-issues that name it, which are taken out on those issues' pages. A name that is no review of the state repository
-shows as "not here" and stays in the file as written.
+Under "Through its issues" stand the reviews that the issues on its board name, children included, which are taken
+out on those issues' pages. A row in either part says "named by" with the issues on the board that name the review,
+in the board's order, two of them and "+N" whose tooltip names the others. A name that is no review of the state
+repository shows as "not here" and stays in the file as written.
 
 A project CoDuck cannot read shows its problems, its file as written and its head, and no board and no control that
 would rewrite its file.
@@ -1214,7 +1277,9 @@ tab's session storage alone; where the storage is full or off, the line shows th
 
 These are the addresses of the page:
 
-- `/`, the review list, with its filters in the query, as `/?project=NAME` for the reviews of one project;
+- `/`, [Home](#home);
+- `/reviews`, the review list, with its filters in the query, as `/reviews?project=NAME` for the reviews of one
+  project; `/` with a query, an address of the list before 1.3.0, goes on to `/reviews` with the same query;
 - `/reviews/NAME`, a review; `/reviews/NAME/thread/ID` and `/reviews/NAME/thread/ID/K`, a thread and a comment in it
   (see [Threads](#threads)); `/reviews/NAME/blob/PATH`, a file of the review, at its card or read only;
 - `/issues`, `/inbox`, `/projects`, `/products` and `/problems`;
@@ -1649,6 +1714,28 @@ other repositories](#links-to-files-of-other-repositories) says.
 of the state repository and the comments on issues and projects, and `coduck problems` lists what does not fit
 there; see [The commands of the state repository](#the-commands-of-the-state-repository).
 
+### Attaching a file
+
+`coduck attach KIND NAME FILE` attaches FILE to the product, project, issue or review NAME, KIND being `product`,
+`project`, `issue` or `review`, and NAME the thing in full, by its id or by its words. It writes under the name `-n`
+gives, or else `coduck.cliuser`, on the agent's side, and takes no option of its own. It prints one line, the
+Markdown that puts the file into a text: `![FILE](/assets/FOLDER/NAME/FILE)` for a `.png`, `.jpg`, `.jpeg`, `.gif` or
+`.webp` file, `[FILE](/assets/FOLDER/NAME/FILE)` for every other, and the same line when the thing's folder holds
+those bytes already and nothing is written. See [Attached files](#attached-files) for the names and the limit.
+
+```sh
+$ coduck attach issue 12 "Screenshot 2026-12-04 at 10.15.32.png"
+![screenshot-2026-12-04-at-10.15.32.png](/assets/issues/12-the-board-forgets-its-filter/screenshot-2026-12-04-at-10.15.32.png)
+$ coduck -n board-session attach review 7 flame.svg
+[flame.svg](/assets/reviews/7-faster-board/flame.svg)
+$ coduck attach issue 12 dump.parquet
+coduck: a file attached holds at most 5,242,880 bytes (5 MB), and dump.parquet holds 9,437,184
+```
+
+It reads the size of FILE before it reads its bytes, and reads at most one byte past the limit. It exits 0 with
+the line, 1 with `coduck: WORDS` on standard error for a file that is empty or too large, a name that names no
+thing, a FILE it cannot read and a state repository it cannot write, and 2 for a wrong use.
+
 ### Watching issues and reviews
 
 `coduck watch [-k KIND] [-p PRODUCT] [-i PROJECT] [-l LABEL] [-s TIME] [-a]` prints one line for each change of an
@@ -1680,7 +1767,8 @@ too.
 - `by`, the name the change was made under: the name a message posted for the reviewer was posted through, else
   the commit's author; and `role`, the side the commit recorded, `reviewer` or `agent`, or null;
 - `commit`, the id of the commit, which the lines of one commit on `main` share, so that a line is known by its
-  `commit` and its `name` together, and `subject`, the first line of its message;
+  `commit`, its `name`, its `event` and, for an `attach`, its `asset` together, and `subject`, the first line of its
+  message;
 - for an issue `state`, `product` and `labels`; for a review `status`, needs-input, approved or ready while it is
   open and null once it is finished, as its ref records it with the branch head its newest commit names, `product`
   and `labels`. Each is the thing as it is when the line is printed, also on a line that `-s` prints of an older
@@ -1695,12 +1783,16 @@ too.
   its first parent, with `action` null as a commit made by hand, and the commits of the line it merged give no line
   of their own, so that no change is printed twice.
 - `comment`, `reply`, `resolve` and `reopen`, a commit on the issue's comments ref, with `thread`, the thread's id.
+- `attach`, a file that a commit on `main` adds to the issue's folder of [attached files](#attached-files), with
+  `asset`, its address, as `/assets/issues/12-split-the-parser/crash.png`; it comes after the `file` lines of its
+  commit, one line for each file in the order of their paths. A change of an attached file prints nothing.
 
 Of a review, the commits on its ref that `coduck wait` counts as news, each named by the word of its action: `open`
 for a review opened, `thread` or `comment` for a new thread, `reply`, `resolve`, `reopen`, `apply`, `edit`,
 `withdraw`, `describe`, `base`, `post`, `pull`, `ready` and `done`. Those on one thread carry `thread`, the thread's
 id, `conversation` for the conversation. A migration, a note, a run specification and a change of the product, the
-labels or the clone print nothing.
+labels or the clone print nothing. A file a commit on `main` adds to the review's folder of attached files is the
+event `attach`, with `asset`, as for an issue. An attach to a product or a project prints nothing.
 
 ```json
 {"at": "2026-12-04T09:12:00+00:00", "kind": "issue", "name": "12-split-the-parser", "event": "comment", "thread": "4f004fae", "by": "ada", "role": "reviewer", "commit": "81fc0d966916370ef5e4f89e18a1cd2c89df41e2", "subject": "comment on issue 12-split-the-parser", "state": "todo", "product": "1-coduck", "labels": ["parser"]}
@@ -1708,8 +1800,8 @@ labels or the clone print nothing.
 
 **Starting again.** Without `-s` the watch starts from now and prints nothing first. With `-s TIME`, a time as a
 line's `at` gives it, it first prints every change whose commit is at TIME or later, oldest first, and then goes on.
-A session that starts again passes the `at` of the last line it read and drops the lines whose `commit` and `name`
-it has seen.
+A session that starts again passes the `at` of the last line it read and drops the lines whose `commit`, `name`,
+`event` and `asset` it has seen.
 A thing that this version cannot read, an issue's file, a comments ref or a review ref, is watched as far as its refs
 and commits say: its line carries what can be read and null for the rest, and nothing ends the watch.
 
@@ -1891,7 +1983,8 @@ projects](#comments-on-issues-and-projects).
 
 - It is the bare git repository `state.git` in the state folder: `~/.local/state/coduck/state.git`, or
   `$XDG_STATE_HOME/coduck/state.git` when that is set. Its branch `main` holds every product, project and issue, one
-  file each; each review is a ref beside it, `refs/coduck/reviews/NAME` (see [How a review is
+  file each, and the files attached to them and to reviews under `assets/` (see [Attached files](#attached-files));
+  each review is a ref beside it, `refs/coduck/reviews/NAME` (see [How a review is
   stored](#how-a-review-is-stored)), and the comments on an issue or a project are a ref of their own too (see [How
   comments are kept](#how-comments-are-kept)). CoDuck writes no other ref there.
 - The first change that writes something makes it, readable by its user alone, with a first commit,
@@ -1915,7 +2008,7 @@ projects](#comments-on-issues-and-projects).
 - A commit that CoDuck makes changes only the files its action names, and in each file only the field, the title
   or the text it names: every other byte stays, a field it does not know among them. CoDuck never deletes, renames
   or moves a file there. Its message is one line that names the action, whose first word is one of `make`,
-  `create`, `set`, `add`, `remove` and `move`, as `create issue 1-wait-never-returns in project 2-p` or
+  `create`, `set`, `add`, `remove`, `move` and `attach`, as `create issue 1-wait-never-returns in project 2-p` or
   `set state of issue 1-wait-never-returns to todo`. A change of many things that the page makes as one commit (see
   `POST /api/changes` in [the HTTP API](#the-http-api)) joins the lines of the first ten of its changes that wrote,
   each with a semicolon and a space before the next, and then `; and N more`, as `set state of issue
@@ -1960,8 +2053,8 @@ Until there is one, the page says so in a notice under the bar (see [The top bar
 - **What is pushed.** `main`, every review ref and every comments ref, each named by its commit and its full name,
   with `git push origin`, never forced, deleting nothing and sending no tag; no other ref of the state repository is
   pushed, and nothing else of the remote is touched, such as the refs an archive of an earlier version left there.
-  The test of a new setting sends the same, so a first push of many reviews over a slow link may not fit in its 15
-  seconds; `deploy/install.md` says how to push once by hand first.
+  The test of a new setting sends the same, so a first push of many reviews or attached files over a slow link may
+  not fit in its 15 seconds; `deploy/install.md` says how to push once by hand first.
 - **When.** Only the server pushes, besides the test of a setting: once when it starts, at once after a write of its
   own, and within five seconds of a change a command made, all that changed in one push; the server makes one
   push at a time, and the test of a new setting runs beside it, as two settings at once run two tests, which do
@@ -2147,8 +2240,8 @@ loop, two files with one id, a product without a header, and a closed holder wit
 
 The comments on an issue are the ref `refs/coduck/comments/issues/NAME` of the state repository, and those on a
 project `refs/coduck/comments/projects/NAME`, NAME being the name of the thing's file without `.md`. Nothing of them
-is on `main`: a comment changes no file, moves no `version`, and is no change of the thing, neither in its history
-nor in when it was last active.
+is on `main`: a comment changes no file, moves no `version`, and is no change of the thing in its history; it is the
+thing's latest activity.
 
 - The tree of each commit of the ref holds `comments.json`, `{"format": 1, "kind": "issue", "name": NAME}`, with
   `project` for a project, and one log per thread, `threads/ID.jsonl`, ID being eight hex digits, one event per line:
@@ -2175,6 +2268,95 @@ nor in when it was last active.
   is not exactly the record of its thing in format 1, or a line of a log that is no event of format 1. Every read of
   its comments, every write to it and every command on it then refuse, with `the comments ref REF holds what this
   version cannot read:` and the reason, and the counts of comments leave it out.
+
+### Attached files
+
+A picture or another file belongs to a product, a project, an issue or a review as an attached file: a plain file on
+`main` of the state repository at `assets/FOLDER/NAME/FILE`, FOLDER being `products`, `projects`, `issues` or
+`reviews` and NAME the thing's full name. The path alone ties a file to its thing. The page attaches files to the
+texts it writes, and `coduck attach` from the command line (see [Attaching a file](#attaching-a-file)).
+
+- **Who takes files.** A product, a project and an issue take files while their file is on `main`, whether CoDuck
+  can read it or not, and a review while its ref is there, read or not. A file named by no rule, as
+  `issues/notes.md`, is no thing and takes none. A review's files are on `main`, not in its ref, so that a link to
+  one works whatever the ref holds.
+- **The commit.** An attach is one commit on `main` that adds the one file and changes nothing else, made on the
+  condition of the branch's old value and made again on a clash, its name chosen again. Its message is `attach FILE
+  to KIND NAME`, as `attach crash.png to issue 12-the-board-forgets-its-filter`, with the trailers `Role`,
+  `reviewer` from the page and `agent` from the command, and `Coduck`; its author is the name of whoever attached.
+- **The names.** A stored name is 1 to 100 characters of `a` to `z` and `0` to `9`, with single dots and hyphens
+  between them. A given name is made into one: what follows its last slash or backslash is split at its last dot
+  that has a character before it into a stem and a suffix, both in lower case without their accents; in the stem
+  each run of other characters becomes one hyphen, but a lone dot stays, and its ends are trimmed of dots and
+  hyphens, then it is cut to 80 characters and trimmed again; the suffix keeps its letters and digits, at most 10.
+  So `My Report (final).PDF` is `my-report-final.pdf`, `Café menu.JPG` is `cafe-menu.jpg`, `.env` is `env` and
+  `../../x.txt` is `x.txt`. An empty stem is `file`, or `pasted` for a file given without a name, which takes the
+  suffix of its type where that is `image/png`, `image/jpeg` (`jpg`), `image/gif` or `image/webp`.
+- **No two of one name.** A name that a file of the thing's folder holds in any case becomes `STEM-2.SUFFIX`, then
+  `-3` and on, the first that none holds; nothing is ever overwritten. Bytes that a file of the folder holds
+  already under a stored name attach nothing: no commit is made, and the answer is that file.
+- **The limit.** A file holds 1 to 5,242,880 bytes (5 MB): one of exactly that many is taken, one byte more is
+  refused, and so is an empty file.
+- **Nothing attached is ever deleted.** CoDuck never changes, renames, moves or deletes a file under `assets/`.
+  Replacing one is a new file and a changed link in the text; removing one takes the link out of the text, and the
+  file stays. Every byte attached stays in the history of `main` for good: in the state repository, on its remote,
+  in every clone of it and in each backup bundle, which is written whole each run. Nothing shrinks it, since CoDuck
+  deletes nothing, its pusher never forces, and the state repository refuses a push that moves `main` back. Two
+  hundred screenshots of 300 KB are 60 MB; two hundred files at the limit are 1 GB. So attach no secret and no
+  large data.
+- **In a text.** A link to a file attached is its path from the root of the state repository,
+  `/assets/FOLDER/NAME/FILE`, as `![crash.png](/assets/issues/12-the-board-forgets-its-filter/crash.png)` for a
+  picture and `[plan.pdf](/assets/projects/1-the-feed/plan.pdf)` for another file: the line that `coduck attach`
+  prints and the upload answers. The server answers at that address (see [The HTTP API](#the-http-api)). In a
+  thing's text and its comments, a relative path that resolves there from the thing's file, as
+  `../assets/issues/12-the-board-forgets-its-filter/crash.png`, names the file too; in a review's texts a relative
+  path keeps naming a file of the branch. A link put into a text or taken out is a change of that text.
+- **Attaching in the page.** Every text field of the state repository has a button Attach at its foot:
+  the text of a product, a project and an issue; a new comment, a reply and a comment on a passage of an issue or a
+  project; and on a review, a thread on lines or on a file as a whole, a reply, the conversation, a drafted thread
+  changed, the summary of Post all, the description and a note. Attach opens the browser's file picker. A paste of
+  files that carries no text, and a drop of files, attach the same way; a paste that carries text pastes the text,
+  so that cells copied from a spreadsheet, which carry a picture of themselves beside their text, paste as text and
+  attach nothing. Each file is an upload and a commit of its own. There is no Attach where the text can no longer be
+  saved or posted (the description of a finished review and a new thread on one), in the Preview tab of a composer,
+  in the editor of a file of the branch, and in the dialogs that make an issue or a project, whose thing has no name
+  yet; there a paste or a drop does what the browser does. A finished review still takes messages and notes, so its
+  conversation and its notes offer Attach.
+- **While a file uploads**, a placeholder stands for it at the caret, `![Uploading crash.png…]()`, one line for each
+  file, with ` (2)` and on before the dots while a field holds the same words already. The field can be written in
+  meanwhile, Attach used again and the page drawn again around it, but its Save, Comment, Reply or Post stays off,
+  and its keys do nothing, until each upload in it has answered: no text is saved or posted with a placeholder in it.
+  When the server answers, the placeholder becomes the line the upload answers, and the field's draft and preview
+  follow. A refusal takes the placeholder out with the line breaks it came with, keeps every other character, and
+  gives the server's words in a note at the foot of the page, as `Not attached: a file attached holds at most
+  5,242,880 bytes (5 MB), and this one holds 9,437,184`; the page holds no limit of its own. A text kept while its
+  field is not drawn takes the answer all the same: a composer of a review in its Preview tab, whose preview then
+  shows the picture, and a comment kept for an issue that the inbox's preview moved away from. When no field and no
+  kept text holds the placeholder any more, as after Cancel, the file is attached all the same and the note says
+  `Attached crash.png; its place is gone from the text, so no link was put in`.
+- **How a file attached shows.** In every text of the state repository and in the previews of those texts, a
+  picture attached that is written as an image, `![...](...)`, and whose name ends in `.png`, `.jpg`, `.jpeg`, `.gif`
+  or `.webp`, in any case, shows at most as wide as the text, inside a link that opens it whole in a new tab; where
+  the picture already stands in a link, that link stays and the picture opens nothing of its own. Every other file
+  attached, an SVG among them, and a picture written as a link, `[...](...)`, is a link that downloads the file, its
+  words the link's or the image's alt text; inside another link it is its alt text alone. An image that is no file
+  attached shows as before 1.3.0, at its own width. The page never asks whether a file is there: a link to one that
+  is not shows as a broken picture with its alt text, or as a link whose download fails. A Markdown file of a
+  branch, the view of a linked file and the editor of a file of the branch know no files attached: `/assets/...` is a
+  path there as any other.
+- **On the remote's web view**, which renders the files on `main`, a thing's text shows its pictures by the same
+  path. Comments and a review's texts live in refs and show nowhere there. A web view may show an SVG as a picture
+  and a CSV as a page where CoDuck downloads both, and a private remote shows them to its readers alone.
+- **Activity.** An attach is the latest activity of its thing, as a comment is: of its issue and of every project
+  whose board holds that issue, of its project and of its review, by the newest commit that added a file to the
+  thing's folder; a product has no activity. A change of an attached file by hand moves nothing, and an attach
+  moves no `changed`, since the thing's file did not change. An attach is no news for `coduck wait` and no commit on
+  a review's ref: it changes no state of the review and ends no approval and no ready signal.
+- **The format stays 1.** A CoDuck before 1.3.0 reads, writes and pushes a state repository that holds attached
+  files without loss; it shows a picture as broken and a link to one as not in the state repository. Where `assets`
+  is no folder, as after a hand commit, every attach is refused with `PATH is not written: assets is no folder`.
+  What a hand puts under `assets/` is that hand's: CoDuck serves the plain file at exactly the path asked for and
+  says nothing of the rest.
 
 ### The commands of the state repository
 
@@ -3173,6 +3355,38 @@ A comments ref this version cannot read answers 409 on the first two, in the wor
 kept](#how-comments-are-kept), the refusal of a GET with `digest` beside `error`, and `GET /api/comments` leaves it
 out.
 
+The routes of [attached files](#attached-files) upload a file and serve one:
+
+- `POST /api/FOLDER/NAME/assets?name=GIVEN`, FOLDER being `products`, `projects`, `issues` or `reviews` and NAME
+  the thing's name in full, attaches the body, the file's bytes as they are with no form and no encoding, under the
+  name made of GIVEN. Without `name`, or with an empty one, the file is `pasted`, with the suffix of its
+  `Content-Type` where that is `image/png`, `image/jpeg`, `image/gif` or `image/webp`; the type is read for nothing
+  else, and the bytes are never looked at for one. It writes as `coduck.webuser`, or else `user.name`, on the
+  reviewer's side, and answers `{"version", "path", "link", "markdown", "name", "image", "wrote"}`: `main` after the
+  write, `assets/issues/12-x/crash.png`, `/assets/issues/12-x/crash.png`, the line `coduck attach` prints, the
+  stored name, whether it is one of the four image types, and `wrote`, false when the folder held those bytes
+  already and nothing was written.
+- Its length is judged before its body is read: an upload without `Content-Length` answers 411, "an upload carries
+  its length in Content-Length", and one whose length is above the limit 413, "a file attached holds at most
+  5,242,880 bytes (5 MB), and this one holds 9,437,184", at once; a body of at most 64 MB is then taken off the
+  connection in pieces, unread, and a longer one is not taken. An empty file answers 400, "the file is empty, so
+  there is nothing to attach"; a query with another key than `name`, or `name` twice, 400; a name that names no
+  thing 404, as "there is no issue 99-x", and another FOLDER 404, "nothing at POST ..."; `assets` or a folder on
+  the way that is no folder, a state repository CoDuck cannot read and a `main` that kept moving 409. Without
+  `X-Coduck: 1`, or with another Host, it answers 403, as every write.
+- `GET /assets/FOLDER/NAME/FILE` answers the plain file at exactly that path of `main` as it is now, whatever its
+  name, size or thing. A `.png`, `.jpg`, `.jpeg`, `.gif` or `.webp` file, in any case, comes as `image/png`,
+  `image/jpeg`, `image/gif` or `image/webp`, which a browser shows; every other file, an SVG among them, comes as
+  `application/octet-stream` with `Content-Disposition: attachment; filename*=UTF-8''NAME`, which a browser
+  downloads. Every answer of it carries `X-Content-Type-Options: nosniff`, so that no browser guesses another type,
+  `Content-Security-Policy: sandbox`, so that a file opened whole runs no script with the page's origin, and
+  `Cross-Origin-Resource-Policy: same-origin`, so that the page of another site can neither show nor probe the files.
+  It answers 404 "no file assets/issues/12-x/crash.png on main" where `main` holds no plain file at that path, a
+  link, a submodule and a folder among them; 404 "nothing at GET /assets/..." for an address of another shape,
+  where a segment is empty, `.` or `..`, or holds a slash or a control character once decoded, or the folder is
+  none of the four; and 409 for a state repository CoDuck cannot read. It reads no other commit than `main`'s, no
+  clone and no file outside `assets/`, and guesses no type.
+
 The page reads these besides, and keeps the pins, the views and the stars with the routes under `/api/pins`:
 
 - `GET /api/state/watch` answers `{"version", "comments", "reviews", "pins", "remote"}`: the commit `main` points
@@ -3256,8 +3470,9 @@ A change to what a thing holds already writes nothing and answers the version th
   board holds it, directly or through the issues it is a part of, a part of a part among them, in the order of
   names; none for an issue in no project), `created` and `changed` (each `{"at", "by", "role"}`, `role` the side the
   commit recorded, `agent` or `reviewer`, or null for a commit that records none, as one made by hand), `activity`
-  (its latest activity, the newest of `changed` and of the newest commit on its comments ref, a comment, a reply, a
-  resolve or a reopen by either side, by that commit's author time, author and side; null with neither),
+  (its latest activity, the newest of `changed`, of the newest commit on its comments ref, a comment, a reply, a
+  resolve or a reopen by either side, and of the newest commit that attached a file to it, by that commit's author
+  time, author and side; null with none of them),
   `unreadable` and `problems`, a count. Of an issue that cannot be read none of its own fields is read: `state` and
   `product` are null, `open` and `blocked` false, `labels` empty, and `blockers`, `childCount` and `openChildren` 0.
   What other files and the history say of it stays: `partOf` and `projects`, from the projects and issues that name
@@ -3271,8 +3486,8 @@ A change to what a thing holds already writes nothing and answers the version th
 - **A project's row** holds `name`, `path`, `title`, `product`, `state`, `labels`, `counts` (how many distinct
   issues of its board are in each of the seven states, `unreadable` and `missing`), `issueCount`, `blocked` (how
   many distinct open issues of its board are blocked), `created`, `changed`, `active` (the newest change of the
-  project or of an issue on its board), `activity` (the newest of `active` and of the newest commits on the comments
-  refs of the project and of the issues on its board), `unreadable` and `problems`. **Its view** adds `fields`, `text` (the brief),
+  project or of an issue on its board), `activity` (the newest of `active` and of the newest comments and attaches of
+  the project and of the issues on its board), `unreadable` and `problems`. **Its view** adds `fields`, `text` (the brief),
   `raw`, `board` (null for one that cannot be read), `reviews`, as an issue's, `reviewsThrough` (each a review as in
   `reviews` with `issues`: a review that issues of its board name, children included, with those issues, in the
   order of the board, leaving out the reviews the project names itself), `problems` and `offered`.
@@ -3285,13 +3500,13 @@ A change to what a thing holds already writes nothing and answers the version th
 
 Every `product` of a row or a view has the form of an issue's, and every `created`, `changed`, `active` and
 `activity` is `{"at", "by", "role"}`, as on an issue's row. `activity` is read for each request from the comments
-refs, a ref this version cannot read counting by its newest commit too; a comment moves no version of `main`, and no
-`changed` or `active`.
+refs, a ref this version cannot read counting by its newest commit too, and from the commits on `main` that attached
+files; a comment moves no version of `main`, and neither a comment nor an attach moves `changed` or `active`.
 
 ## Backup and restore
 
-Everything CoDuck keeps in git is in the state repository: the reviews, the products, projects and issues, and the
-comments. Its remote is one copy (see [The remote of the state repository](#the-remote-of-the-state-repository)),
+Everything CoDuck keeps in git is in the state repository: the reviews, the products, projects and issues, the
+comments and the attached files. Its remote is one copy (see [The remote of the state repository](#the-remote-of-the-state-repository)),
 and a bundle of it is another: `deploy/backup.sh FOLDER`, a script that a timer can run and that needs no `coduck`
 command, writes `state/state.bundle` in the folder, one git bundle of `main` and of every ref under
 `refs/coduck/`, and says what it holds, as `wrote main of the state repository, its 12 reviews and its 2 refs of

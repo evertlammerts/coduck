@@ -65,7 +65,7 @@ def test_rows_show_product_projects_and_labels(repo, coduck, note, server, isola
     _, (first, second, third, fourth) = four_reviews(repo, coduck, note, isolated)
     one, two, three, four = (rp.row(tab, name) for name in (first, second, third, fourth))
 
-    tab.goto(server.url("/"))
+    tab.goto(server.url("/reviews"))
 
     rp.expect_shown(rp.section(tab, "rest"), [first, second, third, fourth])
     expect(one.locator(cd("status"))).to_have_attribute("data-status", "needs-input")
@@ -108,7 +108,7 @@ def test_filters_by_product_project_and_labels(repo, coduck, note, server, isola
     rows = rp.section(tab, "rest")
     count = tab.locator(cd("page-count"))
     shown = pf.bar(tab, "reviews").locator(cd("bar-state", value="open"))
-    tab.goto(server.url("/"))
+    tab.goto(server.url("/reviews"))
     rp.expect_shown(rows, every)
     expect(count).to_have_text("4 reviews")
     expect(shown).to_have_attribute("data-n", "4")
@@ -166,7 +166,7 @@ def test_filters_live_in_the_address_across_a_reload(repo, coduck, note, server,
     rows = rp.section(tab, "rest")
     search = tab.locator(cd("list-search"))
 
-    tab.goto(server.url(f"/?product={rp.PRODUCT}&label=page"))
+    tab.goto(server.url(f"/reviews?product={rp.PRODUCT}&label=page"))
 
     rp.expect_shown(rows, [first, third])
     expect(pf.facet_value(tab, "product", rp.PRODUCT)).to_contain_text("CoDuck")
@@ -184,7 +184,7 @@ def test_filters_live_in_the_address_across_a_reload(repo, coduck, note, server,
     rp.expect_shown(rows, [third])
     expect(pf.facet_value(tab, "label", "page")).to_have_attribute("aria-pressed", "true")
 
-    tab.goto(server.url(f"/?project={LIST_PROJECT}"))
+    tab.goto(server.url(f"/reviews?project={LIST_PROJECT}"))
 
     rp.expect_shown(rows, [first])
     assert pf.chosen(tab, "project") == [LIST_PROJECT]
@@ -195,7 +195,7 @@ def test_the_search_matches_title_id_author_branch_product_and_project(repo, cod
     _, (first, second, third, fourth) = four_reviews(repo, coduck, note, isolated)
     rows = rp.section(tab, "rest")
     search = tab.locator(cd("list-search"))
-    tab.goto(server.url("/"))
+    tab.goto(server.url("/reviews"))
     rp.expect_shown(rows, [first, second, third, fourth])
 
     for words, found in (("fold", [fourth]), ("3", [third]), (SESSION, [fourth]), ("server-rows", [second]), ("CoDuck's server", [second]), ("tree of files", [first]), ("", [first, second, third, fourth])):
@@ -217,7 +217,7 @@ def test_a_review_in_two_projects_shows_both(repo, coduck, note, server, isolate
     def projects(review: str):
         return rp.row(tab, review).locator(cd("project-ref"))
 
-    tab.goto(server.url("/"))
+    tab.goto(server.url("/reviews"))
 
     rp.expect_shown(rows, [first, second, third, fourth])
     expect(rp.row(tab, first)).to_have_count(1)
@@ -241,7 +241,7 @@ def test_a_row_of_a_review_whose_clone_is_missing_says_so(repo, coduck, note, se
     second = rp.opened(coduck, other.worktree, note, "# Keep the other checkout\n\nIt moves later.\n")
     rp.move_away(other, tmp_path)
 
-    tab.goto(server.url("/"))
+    tab.goto(server.url("/reviews"))
 
     rp.expect_shown(rp.section(tab, "rest"), [first, second])
     expect(rp.row(tab, second).locator(cd("clone-missing"))).to_be_visible()
@@ -254,7 +254,7 @@ def test_a_redraw_keeps_the_words_of_the_label_find_and_the_focus(repo, coduck, 
     first = rp.opened(coduck, repo.worktree, note, g.DESCRIPTION, "-l", "docs")
     second, _ = rp.branch_review(repo, coduck, note, "server-rows", "Answer the rows from the server")
     find = pf.facets(tab).locator(cd("facet-find"))
-    tab.goto(server.url("/"))
+    tab.goto(server.url("/reviews"))
     rp.expect_shown(rp.section(tab, "rest"), [first, second])
     find.fill("pa")
     pf.expect_facet(tab, "label", [])

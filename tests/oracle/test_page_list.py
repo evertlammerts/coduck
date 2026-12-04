@@ -155,7 +155,7 @@ def test_list_follows_changes_in_place_and_keeps_the_cursor(repo, coduck, server
     badge = page.locator("[data-cd=menu] [data-cd=new-badge]")
     unread = row(page, name).locator("[data-cd=unread]")
     mark = row(page, name).locator("[data-cd=new-mark]")
-    page.goto(server.url("/"))
+    page.goto(server.url("/reviews"))
     expect_rows(section(page, "rest"), [name])
     expect(badge).to_have_attribute("data-count", "0")
     expect(unread).to_contain_text("2 new")
@@ -193,7 +193,7 @@ def test_list_follows_changes_in_place_and_keeps_the_cursor(repo, coduck, server
     profile = browser.new_context(viewport={"width": 1400, "height": 900})
     profile.add_init_script(HIDDEN)
     hidden = profile.new_page()
-    hidden.goto(server.url("/"))
+    hidden.goto(server.url("/reviews"))
     expect_rows(section(hidden, "rest"), {name, added})
     expect(hidden).to_have_title("(2) Reviews: CoDuck")
 
@@ -258,7 +258,7 @@ def test_open_holds_the_ready_reviews_and_done_shows_the_finished(repo, coduck, 
     server.post_all(other_second, "approve").expect_ok()
     coduck.ok(other_second_path, "ready")
 
-    page.goto(server.url("/"))
+    page.goto(server.url("/reviews"))
 
     expect_rows(section(page, "rest"), [second, other_second, sixth, first, third, elsewhere])
     assert page.locator("[data-cd=section]").evaluate_all("(found) => found.map((s) => s.dataset.section)") == ["starred", "rest"]
@@ -306,7 +306,7 @@ def test_done_shows_every_finished_review_and_the_done_window_is_not_read(repo, 
     rows = section(page, "rest")
     every = {n[3], n[2], n[5], n[6], n[4]}
 
-    page.goto(server.url("/"))
+    page.goto(server.url("/reviews"))
 
     expect_rows(rows, [first])
     expect(page.locator("[data-cd=done-window]")).to_have_count(0)
@@ -320,7 +320,7 @@ def test_done_shows_every_finished_review_and_the_done_window_is_not_read(repo, 
 
     expect_rows(rows, every)
 
-    for address in ("/?done=30", "/?done=all", "/?done=14"):
+    for address in ("/reviews?done=30", "/reviews?done=all", "/reviews?done=14"):
         page.goto(server.url(address))
 
         expect_rows(rows, [first])
@@ -341,7 +341,7 @@ def test_text_filter_finds_finished_reviews_and_survives_a_reload(repo, coduck, 
     elsewhere = coduck.opened(coduck(other.worktree, "open", "-i", DOCS, note("# Change the other repo\n")))
     text = page.locator("[data-cd=list-search]")
 
-    page.goto(server.url("/"))
+    page.goto(server.url("/reviews"))
 
     expect_rows(page, {first, tidied, elsewhere})
 
@@ -398,7 +398,7 @@ def test_the_project_facet_offers_a_finished_reviews_project_and_keeps_its_choic
     ended = coduck.opened(coduck(ended_path, "open", "-i", ENDED, note("# An effort that ended\n")))
     server.done(ended).expect_ok()
 
-    page.goto(server.url("/?state=all"))
+    page.goto(server.url("/reviews?state=all"))
 
     expect_rows(page, {first, opened["docs"], opened["plain"], elsewhere, ended})
     pf.expect_facet(page, "project", [(LIST, 2), (DOCS, 1), (ENDED, 1), ("none", 1)])
@@ -418,7 +418,7 @@ def test_the_project_facet_offers_a_finished_reviews_project_and_keeps_its_choic
     assert pf.chosen(page, "project") == [LIST]
     expect(pf.facet_value(page, "project", LIST)).to_contain_text("Review list")
 
-    page.goto(server.url(f"/?project={DOCS}"))
+    page.goto(server.url(f"/reviews?project={DOCS}"))
 
     expect_rows(page, {opened["docs"]})
     assert pf.chosen(page, "project") == [DOCS]
@@ -437,7 +437,7 @@ def test_a_project_link_opens_the_projects_page(repo, coduck, server, note, page
     elsewhere = coduck.opened(coduck(other.worktree, "open", "-i", LIST, note("# Change the other repo\n")))
     project_page = server.url(f"/projects/{LIST}")
 
-    page.goto(server.url("/"))
+    page.goto(server.url("/reviews"))
 
     expect_rows(page, {first, documented, elsewhere})
 
@@ -471,12 +471,12 @@ def test_badge_counts_what_is_new(repo, coduck, server, start_server, note, page
     elsewhere = coduck.opened(coduck(other.worktree, "open", note("# Change the other repo\n")))
     badge = page.locator("[data-cd=menu] [data-cd=new-badge]")
 
-    page.goto(server.url("/"))
+    page.goto(server.url("/reviews"))
 
     expect(badge).to_have_attribute("data-count", "2")
     expect(badge).to_contain_text("2")
 
-    page.goto(server.url("/?q=other"))
+    page.goto(server.url("/reviews?q=other"))
 
     expect_rows(page, {elsewhere})
     expect(badge).to_have_attribute("data-count", "2")
@@ -532,7 +532,7 @@ def test_page_keeps_what_it_showed_in_the_browser(repo, coduck, server, note, br
     conversation = page.locator('[data-cd=thread][data-thread="conversation"]')
     commits = page.locator("[data-cd=commit-list]")
 
-    page.goto(server.url("/"))
+    page.goto(server.url("/reviews"))
 
     expect(unread).to_contain_text("4 new")
 
@@ -542,7 +542,7 @@ def test_page_keeps_what_it_showed_in_the_browser(repo, coduck, server, note, br
     shown = g.commit_of(store, g.review_ref(name))
     until(lambda: any(shown in value and first in value for value in stored(page, opening)), timeout=2.5)
 
-    page.goto(server.url("/"))
+    page.goto(server.url("/reviews"))
 
     expect(control).to_be_visible()
     expect(unread).to_have_count(0)
@@ -581,14 +581,14 @@ def test_page_keeps_what_it_showed_in_the_browser(repo, coduck, server, note, br
     expect(thread).to_contain_text("And with 2 on a usage error.")
     expect(thread.locator("[data-cd=thread-new]")).to_have_count(0)
 
-    page.goto(server.url("/"))
+    page.goto(server.url("/reviews"))
 
     expect(control).to_be_visible()
     expect(unread).to_have_count(0)
 
     profile = browser.new_context(viewport={"width": 1400, "height": 900})
     elsewhere = profile.new_page()
-    elsewhere.goto(server.url("/"))
+    elsewhere.goto(server.url("/reviews"))
 
     expect(row(elsewhere, name).locator("[data-cd=unread]")).to_contain_text("7 new")
 
@@ -684,7 +684,7 @@ def test_page_marks_what_any_agent_wrote_as_new(repo, coduck, server, note, page
     conversation = page.locator('[data-cd=thread][data-thread="conversation"]')
     thread = page.locator(f'[data-cd=file][data-path="doc.md"] [data-cd=thread][data-thread="{tid}"]')
 
-    page.goto(server.url("/"))
+    page.goto(server.url("/reviews"))
 
     expect(unread).to_have_text("2 new")
 
@@ -697,7 +697,7 @@ def test_page_marks_what_any_agent_wrote_as_new(repo, coduck, server, note, page
     expect(toast).to_contain_text(f"{SESSION} pushed 2 commits")
 
     until(lambda: any(head in value for value in stored(page, opening)))
-    page.goto(server.url("/"))
+    page.goto(server.url("/reviews"))
     expect(row(page, name)).to_be_visible()
     coduck.ok(repo.worktree, "-n", OTHER, "reply", tid, note("It exits with 1."))
     coduck.ok(repo.worktree, "-n", SESSION, "reply", "conversation", note("Ready for another look."))
@@ -734,7 +734,7 @@ def test_row_shows_the_author_and_the_filter_finds_it(repo, coduck, server, note
     finished_at(isolated, n[4], int(time.time()) - 200 * DAY)
     text = page.locator("[data-cd=list-search]")
 
-    page.goto(server.url("/"))
+    page.goto(server.url("/reviews"))
 
     expect_rows(page, {n[1], n[2], n[3]})
     for number, author in ((1, SESSION), (2, OTHER), (3, AGENT)):
@@ -830,7 +830,7 @@ def test_list_page_names_a_review_it_cannot_read(repo, coduck, server, note, pag
     g.rewrite_review(store, name, {key: value for key, value in record.items() if key not in g.OF_THE_STORE} | {"format": 7, "repo": repo.name})
     line = page.locator(f'[data-cd=refused-review][data-name="{name}"]')
 
-    page.goto(server.url("/"))
+    page.goto(server.url("/reviews"))
 
     expect(line).to_contain_text(rc.stored_older(name, 7))
     expect_rows(page, {elsewhere})
@@ -985,7 +985,7 @@ def test_unread_counts_survive_failed_news(repo, coduck, start_server, note, pag
     unread = row(page, first).locator("[data-cd=unread]")
 
     with page.expect_response(answer(other_news, 200)):
-        page.goto(server.url("/"))
+        page.goto(server.url("/reviews"))
 
     expect(unread).to_contain_text("2 new")
     expect(row(page, elsewhere).locator("[data-cd=unread]")).to_contain_text("2 new")
@@ -1009,7 +1009,7 @@ def test_list_page_shows_its_rows_after_a_failed_first_listing(repo, coduck, ser
     notice = page.locator(".notice.fail")
     page.route(is_listing, first_listing_fails())
 
-    page.goto(server.url("/"))
+    page.goto(server.url("/reviews"))
 
     expect(notice).to_contain_text("the listing is down for a moment")
     expect_rows(page, {first})
@@ -1031,7 +1031,7 @@ def test_the_project_facet_follows_the_listing(repo, coduck, server, note, page,
     coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     alpha = g.branch_worktree(repo, "alpha", {"alpha.txt": "alpha\n"}, "Add alpha")
     coduck.opened(coduck(alpha, "open", "-i", ALPHA, note("# Add alpha\n")))
-    page.goto(server.url("/"))
+    page.goto(server.url("/reviews"))
     pf.expect_facet(page, "project", [(ALPHA, 1), ("none", 1)])
 
     beta = g.branch_worktree(repo, "beta", {"beta.txt": "beta\n"}, "Add beta")
@@ -1050,7 +1050,7 @@ def test_one_listing_read_at_a_time(repo, coduck, server, note, page):
             route.continue_()
 
     page.route(is_listing, hold_the_first)
-    page.goto(server.url("/"))
+    page.goto(server.url("/reviews"))
 
     page.wait_for_timeout(4000)
 
@@ -1073,7 +1073,7 @@ def test_news_for_an_older_pair_sets_no_count(repo, coduck, server, note, browse
 
     listing.route(lambda url: urlsplit(url).path == f"/api/reviews/{name}/news", news)
     unread = row(listing, name).locator("[data-cd=unread]")
-    listing.goto(server.url("/"))
+    listing.goto(server.url("/reviews"))
     expect_rows(listing, {name})
     listing.wait_for_timeout(500)
     assert len(reads) == 1
@@ -1143,7 +1143,7 @@ def test_a_slow_news_answer_holds_back_no_other_row(repo, coduck, server, note, 
             route.continue_()
 
     page.route(lambda url: urlsplit(url).path.endswith("/news"), news)
-    page.goto(server.url("/"))
+    page.goto(server.url("/reviews"))
 
     expect(row(page, second).locator("[data-cd=unread]")).to_contain_text("2 new")
     expect(row(page, first).locator("[data-cd=unread]")).to_have_count(0)

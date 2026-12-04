@@ -6,6 +6,7 @@ room stands from the first draw, so that its words arriving move nothing; throug
 
 from urllib.parse import urlsplit
 
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 from playwright.sync_api import expect
 
 import gitfixtures as g
@@ -298,7 +299,14 @@ def star_twice(star) -> None:
     expect(star).to_have_attribute("aria-pressed", "false")
     star.click()
     expect(star).to_have_attribute("aria-pressed", "true")
-    star.click()
+    # A click while the first is not yet drawn is ignored and sends nothing, so it is made again.
+    for _ in range(20):
+        try:
+            with star.page.expect_request(lambda r: r.method == "DELETE" and "/api/pins/stars/" in r.url, timeout=500):
+                star.click()
+            break
+        except PlaywrightTimeout:
+            continue
     expect(star).to_have_attribute("aria-pressed", "false")
 
 

@@ -2740,16 +2740,15 @@ and is killed when they are over; it changes neither the time nor the reason of 
 - With the user's permissions and the network as it is: a block can read and write every file the user can, run
   programs and reach the network. The limits guard a shared machine against accidents, not against a block
   written to do harm.
-- Within limits that hold for its whole process group: the time limit `coduck.runseconds` (60 seconds), the
-  memory limit `coduck.runmemory` (4G), 4 GB of what it writes into its folder, counted as the blocks allocated
-  to it, links not followed, and looked at twice a second, since DuckDB puts there what does not fit in its memory,
-  at most 256 processes and threads, and 64 KiB of output kept per part; the rest of the output is counted and
-  dropped, and the output says how many bytes. Where systemd runs a manager for the user, the script runs in a
-  scope of the user's own (`systemd-run`) with that memory, those processes and four CPUs, from which DuckDB takes
-  its own memory limit and number of threads. The end of a run kills whatever is left in the scope, also a process
-  that left its process group or ignores being asked to end, so a run always ends and gives its place back.
-  Elsewhere the time, disk and output limits hold, and DuckDB's own memory setting is the limit. A program that
-  crashes writes no core dump.
+- Within limits that hold for its whole process group: the time limit `coduck.runseconds` (60 seconds), the memory limit
+  `coduck.runmemory` (4G), the disk limit `coduck.rundisk` (4G) on what it writes into its folder, counted as the blocks
+  allocated to it, links not followed, and looked at twice a second, since DuckDB puts there what does not fit in its
+  memory, at most 256 processes and threads, and 64 KiB of output kept per part; the rest of the output is counted and
+  dropped, and the output says how many bytes. Where systemd runs a manager for the user, the script runs in a scope of
+  the user's own (`systemd-run`) with that memory, those processes and four CPUs, from which DuckDB takes its own memory
+  limit and number of threads. The end of a run kills whatever is left in the scope, also a process that left its
+  process group or ignores being asked to end, so a run always ends and gives its place back. Elsewhere the time, disk
+  and output limits hold, and DuckDB's own memory setting is the limit. A program that crashes writes no core dump.
 - A run that a limit ended says which one in the part it stopped: `time limit 60 s`, `memory limit 4 GB`, when the
   scope says the kernel killed it for its memory, or `disk limit 4 GB`; Cancel says `cancelled at 8 s`, the time
   since the script started. Cancel and a limit ask the whole process group, and the scope, to end, and kill them
@@ -2795,7 +2794,7 @@ every run it has.
 
 ## Settings
 
-CoDuck has four settings, all git configuration keys, and reads them in one place: the git configuration of the
+CoDuck has five settings, all git configuration keys, and reads them in one place: the git configuration of the
 state repository, with git's own layering, so that each can be set in the state repository, for a user or for a
 machine, the state repository's own configuration winning over the user's and the user's over the machine's, and a
 setting in git's environment winning over all of them. The configuration of a clone, or of the folder a command runs
@@ -2812,9 +2811,12 @@ its own.
   `T` (powers of 1024). A `B` may end either form, and the letters may be small or capital, as in `4G`, `512m`,
   `2048KB` or `1073741824`. The number has one to twelve digits and is not 0. It defaults to `4G`, and holds where a
   scope holds the run.
+- `coduck.rundisk`: how much a run may write into its folder, in the form of `coduck.runmemory` and `4G` by default.
+  The run is stopped when the blocks allocated to what it wrote pass it, and its header says `disk limit` and the
+  limit in force, as `disk limit 4 GB`.
 
-The server reads the two limits at each run, the same for every review, and refuses a run while either holds
-something else than it takes.
+The server reads the three limits at each run, the same for every review, and refuses a run, naming the setting,
+while any of them holds something else than it takes.
 
 ```sh
 git -C ~/.local/state/coduck/state.git config coduck.webuser Ada

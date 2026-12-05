@@ -384,6 +384,7 @@ def test_a_removal_that_answers_late_closes_no_other_dialog(coduck, server, isol
     tab.route("**/api/remote", lambda route: held.append(route) if route.request.method == "DELETE" else route.continue_())
     tab.goto(server.url("/issues"))
     pf.app_bar(tab).locator(cd("settings")).click()
+    expect(tab.locator(cd("settings-item", item="remote"))).to_have_attribute("data-state", "set")
     tab.locator(cd("settings-item", item="remote")).click()
     box = pf.dialog(tab, "remote")
     expect(box.locator(cd("remote-remove"))).to_be_visible()

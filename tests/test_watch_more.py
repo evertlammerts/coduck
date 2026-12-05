@@ -6,12 +6,16 @@ issue through its parents."""
 
 from __future__ import annotations
 
+import fcntl
 import io
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import time
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 
 import pytest
 
@@ -104,6 +108,91 @@ def test_a_pipe_whose_reader_went_is_closed_and_a_file_is_not(tmp_path):
         os.close(reader)
         after = watch.closed(out)
         assert (before, after, watch.closed(file)) == (False, True, False)
+
+
+@contextmanager
+def a_pipe() -> Generator[tuple[io.TextIOBase, Callable[[], None]]]:
+    reader, writer = os.pipe()
+    try:
+        with os.fdopen(writer, "w") as out:
+            yield out, lambda: os.close(reader)
+    finally:
+        try:
+            os.close(reader)
+        except OSError:
+            pass
+
+
+@contextmanager
+def a_socket() -> Generator[tuple[io.TextIOBase, Callable[[], None]]]:
+    here, there = socket.socketpair()
+    with here, there, os.fdopen(here.fileno(), "w", closefd=False) as out:
+        yield out, there.close
+
+
+@contextmanager
+def a_terminal() -> Generator[tuple[io.TextIOBase, Callable[[], None]]]:
+    master, slave = os.openpty()
+    try:
+        with os.fdopen(slave, "w", closefd=False) as out:
+            yield out, lambda: os.close(master)
+    finally:
+        for number in (master, slave):
+            try:
+                os.close(number)
+            except OSError:
+                pass
+
+
+@contextmanager
+def a_closed_descriptor() -> Generator[tuple[io.TextIOBase, Callable[[], None]]]:
+    reader, writer = os.pipe()
+    out = os.fdopen(writer, "w")
+    try:
+        yield out, lambda: os.close(writer)
+    finally:
+        os.close(reader)
+        try:
+            out.close()
+        except OSError:
+            pass
+
+
+@contextmanager
+def a_closed_high_descriptor() -> Generator[tuple[io.TextIOBase, Callable[[], None]]]:
+    reader, writer = os.pipe()
+    high = fcntl.fcntl(writer, fcntl.F_DUPFD, 500)
+    os.close(writer)
+    out = os.fdopen(high, "w")
+    try:
+        yield out, lambda: os.close(high)
+    finally:
+        os.close(reader)
+        try:
+            out.close()
+        except OSError:
+            pass
+
+
+@pytest.mark.parametrize("case", [a_pipe, a_socket, a_terminal, a_closed_descriptor, a_closed_high_descriptor], ids=["pipe", "socket", "terminal", "descriptor closed under the stream", "high descriptor closed under the stream"])
+def test_an_output_is_closed_once_the_other_side_of_it_went(case):
+    with case() as (out, other_side_goes):
+        before = watch.closed(out)
+        other_side_goes()
+        assert (before, watch.closed(out)) == (False, True)
+
+
+def test_a_stream_closed_here_is_closed(tmp_path):
+    with open(tmp_path / "lines", "w") as out:
+        pass
+
+    assert watch.closed(out) is True
+
+
+@pytest.mark.parametrize("target", ["file", "null"])
+def test_a_file_and_the_null_device_are_never_closed(tmp_path, target):
+    with open(tmp_path / "lines" if target == "file" else os.devnull, "w") as out:
+        assert watch.closed(out) is False
 
 
 @pytest.mark.parametrize("given", ["2026-12-04T09:12:00", "yesterday", "2026-12-04 09:12"])

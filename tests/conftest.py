@@ -24,6 +24,7 @@ from jsonschema.protocols import Validator
 
 import gitfixtures
 import statefixtures
+import system
 
 # The browser, the page and the seeded states of the tests of the pages for products, projects and issues.
 pytest_plugins = ["pagefixtures"]
@@ -40,6 +41,12 @@ WEBUSER = "coduck.webuser"
 NAMES = {CLIUSER: AGENT, WEBUSER: REVIEWER}
 
 
+# A job in the background of a non interactive shell starts with SIGINT ignored, and a process inherits that, so the
+# processes the tests interrupt would never notice it.
+if signal.getsignal(signal.SIGINT) == signal.SIG_IGN:
+    signal.signal(signal.SIGINT, signal.default_int_handler)
+
+
 def git_config(settings: Mapping[str, str]) -> dict[str, str]:
     """The environment through which git takes exactly these settings as its own, above every configuration file,
     in place of the ones the tests set."""
@@ -50,7 +57,9 @@ def git_config(settings: Mapping[str, str]) -> dict[str, str]:
 
 
 # Playwright finds its browsers through HOME, which the isolated environment replaces.
-BROWSERS = os.environ.get("PLAYWRIGHT_BROWSERS_PATH") or str(Path.home() / ".cache" / "ms-playwright")
+BROWSERS = os.environ.get("PLAYWRIGHT_BROWSERS_PATH") or str(
+    Path.home() / ("Library/Caches/ms-playwright" if sys.platform == "darwin" else ".cache/ms-playwright")
+)
 
 
 @dataclass(frozen=True)
@@ -775,13 +784,8 @@ def left_behind(folder: Path, servers: list[int]) -> None:
     working folder is in the test's folder, with its process group unless that is the tests' own, and the scopes the
     servers made for their runs."""
     own = os.getpgid(0)
-    for entry in Path("/proc").iterdir():
-        try:
-            pid = int(entry.name)
-            working = Path(os.readlink(entry / "cwd"))
-        except (ValueError, OSError):
-            continue
-        if pid != os.getpid() and working.is_relative_to(folder):
+    for pid in system.working_in(folder):
+        if pid != os.getpid():
             try:
                 group = os.getpgid(pid)
                 os.killpg(group, signal.SIGKILL) if group != own else os.kill(pid, signal.SIGKILL)

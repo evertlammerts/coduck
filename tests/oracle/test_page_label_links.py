@@ -120,7 +120,7 @@ def test_a_label_on_a_row_adds_itself_to_the_filters_in_place(repo, coduck, note
     tab.evaluate(CLICKS)
     before = path_and_query(tab.url)
 
-    link(row, "core").click(modifiers=["Control"])
+    link(row, "core").click(modifiers=["ControlOrMeta"])
     link(row, "p1").click(button="middle")
 
     rp.pumped(tab, lambda: len(tab.evaluate("() => window.clicksSeen")) >= 2, what="the two clicks reaching the window")

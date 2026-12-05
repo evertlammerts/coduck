@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 
 from conftest import USER_MANAGER
+from system import alive
 
 DOUBLE = "-" * 2
 # Read before the tests replace the home folder with one of their own.
@@ -375,15 +376,6 @@ def texts(found: dict) -> list[str]:
 
 def headers(found: dict) -> list[dict]:
     return [part["header"] for part in found["parts"]]
-
-
-def alive(pid: int) -> bool:
-    """Whether a process of the pid runs, a zombie that waits for its parent counting as gone."""
-    try:
-        status = Path(f"/proc/{pid}/stat").read_text()
-    except FileNotFoundError:
-        return False
-    return status.rpartition(")")[2].split()[0] != "Z"
 
 
 def gone(pid: int, timeout: float = 10) -> bool:

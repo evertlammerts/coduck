@@ -278,21 +278,21 @@ reached CoDuck's diffs.
 
 ## Names and settings
 
-CoDuck has four settings, all git configuration keys, and reads them in one place: the git configuration of the
-state repository, with git's own layering, so that the state repository's own configuration wins over the user's,
-and the user's over the machine's, and a setting in git's environment wins over all of them. The configuration of a
-clone, or of the folder a command runs in, is never read. Before the state repository exists, only the user's and
-the machine's are read. Two of the settings are names, below; the other two, `coduck.runseconds` and
-`coduck.runmemory`, are the limits of a run, under "Running code blocks". `coduck.webuser` is the name the server
-writes as, the name of whoever acts in the page; it defaults to git's `user.name`, read the same way, and the server
-refuses to start when neither is set. `coduck.cliuser` is the name a `coduck` command writes as when its `-n NAME`
-gives none; it defaults to `agent`, and the sessions that pass no name share it. A name is one line that git stores
-as a commit's author exactly as given: no `<` or `>`, and no white space, control character or one of `,:;"'\` at
-either end, the characters git trims from a name (it keeps a `.`). The server and every command but `skill`,
-`version`, `key`, `list`, `migrate`, `problems`, `remote`, the verbs `list`, `inbox` and `show` of products,
-projects and issues, and `comments` without `-u`, which read no names (`migrate` reads them for a review in format 1
-alone), refuse to run when the two names are equal, ignoring case, so `agent` and `AGENT` clash; a command refuses
-the same way a name from `-n` that is the web user's. CoDuck reads no environment variables of its own.
+CoDuck has five settings, all git configuration keys, and reads them in one place: the git configuration of the state
+repository, with git's own layering, so that the state repository's own configuration wins over the user's, and the
+user's over the machine's, and a setting in git's environment wins over all of them. The configuration of a clone, or of
+the folder a command runs in, is never read. Before the state repository exists, only the user's and the machine's are
+read. Two of the settings are names, below; the other three, `coduck.runseconds`, `coduck.runmemory` and
+`coduck.rundisk`, are the limits of a run, under "Running code blocks". `coduck.webuser` is the name the server writes
+as, the name of whoever acts in the page; it defaults to git's `user.name`, read the same way, and the server refuses to
+start when neither is set. `coduck.cliuser` is the name a `coduck` command writes as when its `-n NAME` gives none; it
+defaults to `agent`, and the sessions that pass no name share it. A name is one line that git stores as a commit's
+author exactly as given: no `<` or `>`, and no white space, control character or one of `,:;"'\` at either end, the
+characters git trims from a name (it keeps a `.`). The server and every command but `skill`, `version`, `key`, `list`,
+`migrate`, `problems`, `remote`, the verbs `list`, `inbox` and `show` of products, projects and issues, and `comments`
+without `-u`, which read no names (`migrate` reads them for a review in format 1 alone), refuse to run when the two
+names are equal, ignoring case, so `agent` and `AGENT` clash; a command refuses the same way a name from `-n` that is
+the web user's. CoDuck reads no environment variables of its own.
 
 Agents that pass their session's name with `-n` need no `coduck.cliuser`. To show the reviewer in the page as `Ada`
 rather than as their `user.name`, set `coduck.webuser`, for every user of the machine, for your own user, or in the
@@ -337,16 +337,18 @@ script, and what a run starts while it prepares, as the build of an editable ins
 alone: add the folder of any other program they need to the unit's `Environment=PATH=` line, then reload the user
 manager and restart the service.
 
-Two settings, git configuration keys read as every setting is, from the state repository's configuration and its
-layers, at each run, bound a run: `coduck.runseconds`, the seconds its script may run, 60 by default, and
-`coduck.runmemory`, the memory it may take, `4G` by default: a number of bytes, or a number followed by `K`, `M`,
-`G` or `T` (powers of 1024), with a `B` after either if you like and the letters small or capital, as `512m` or
-`2048KB`. Preparing, a fetch or a build, is outside both. To give the runs of your user other limits, `git config`
-names that layer with a long option, which has no short form:
+Three settings, git configuration keys read as every setting is, from the state repository's configuration and its
+layers, at each run, bound a run: `coduck.runseconds`, the seconds its script may run, 60 by default,
+`coduck.runmemory`, the memory it may take, `4G` by default, and `coduck.rundisk`, what it may write into its folder,
+`4G` by default: a number of bytes, or a number followed by `K`, `M`, `G` or `T` (powers of 1024), with a `B` after
+either if you like and the letters small or capital, as `512m` or `2048KB`. Preparing, a fetch or a build, is outside
+all three. To give the runs of your user other limits, `git config` names that layer with a long option, which has no
+short form:
 
 ```sh
 git config --global coduck.runseconds 120
 git config --global coduck.runmemory 8G
+git config --global coduck.rundisk 8G
 ```
 
 Every request about runs carries a key, which the server makes at its first start as `key` in the state folder,
@@ -354,12 +356,12 @@ Every request about runs carries a key, which the server makes at its first star
 time you run a block in a browser; the page keeps it there. Never put it in a file another account can read, and
 do not let an agent run `coduck key`: whoever holds the key can run code as you through the server.
 
-A run's folder is in the state folder, under `~/.local/state/coduck/runs/`, which the server makes for you alone,
-and not in `/tmp`, which other accounts share and which on some machines lives in memory. A run may write 4 GB
-there, what DuckDB puts aside when a query does not fit in memory. A server that was killed leaves its runs'
-folders, and the next one to start removes them. When that folder, or the key, is not yours alone (a link, another
-kind of file, another owner, or open to other users), runs are off and the page says why, while the review server
-serves as before: remove or fix what the reason names and restart the server.
+A run's folder is in the state folder, under `~/.local/state/coduck/runs/`, which the server makes for you alone, and
+not in `/tmp`, which other accounts share and which on some machines lives in memory. A run may write there what
+`coduck.rundisk` allows, 4 GB by default, which is what DuckDB puts aside when a query does not fit in memory. A server
+that was killed leaves its runs' folders, and the next one to start removes them. When that folder, or the key, is not
+yours alone (a link, another kind of file, another owner, or open to other users), runs are off and the page says why,
+while the review server serves as before: remove or fix what the reason names and restart the server.
 
 ## The skill for agents
 

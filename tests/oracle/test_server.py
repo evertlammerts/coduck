@@ -2,34 +2,19 @@
 1.0.0 it has no route of registered repos or of the project of a review, and the addresses of reviews by repo and
 number serve nothing."""
 
-from pathlib import Path
-
 import gitfixtures as g
 import statefixtures as sf
+import system
 from conftest import NO_HOST
 
-LISTEN = "0A"
-LOOPBACK = "0100007F"
 F = "-" * 3
 
 
-def listening(port: int) -> list[tuple[str, str]]:
-    """The sockets listening on port, as (protocol, address in /proc/net hex)."""
-    found = []
-    for protocol in ("tcp", "tcp6"):
-        for line in Path(f"/proc/net/{protocol}").read_text().splitlines()[1:]:
-            fields = line.split()
-            address, _, hex_port = fields[1].partition(":")
-            if int(hex_port, 16) == port and fields[3] == LISTEN:
-                found.append((protocol, address))
-    return found
-
-
 def test_server_binds_localhost_only(server):
-    sockets = listening(server.port)
+    sockets = system.listening(server.port)
 
     assert server.first_line == f"listening on http://127.0.0.1:{server.port}/"
-    assert sockets == [("tcp", LOOPBACK)]
+    assert sockets == [("tcp", "127.0.0.1")]
     assert server.get("/api/reviews").status == 200
 
 

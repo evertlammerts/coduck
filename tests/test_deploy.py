@@ -15,6 +15,7 @@ import pytest
 import gitfixtures as g
 import remotefixtures as rf
 import statefixtures as sf
+from runfixtures import REAL_UV
 
 ROOT = Path(__file__).resolve().parents[1]
 DEPLOY = ROOT / "deploy"
@@ -314,7 +315,7 @@ def test_the_installed_command_prints_the_skill(tmp_path):
     (source / "pyproject.toml").write_text(pyproject.replace(f'version = "{released}"', f'version = "{unreleased}"', 1))
     assert tomllib.loads((source / "pyproject.toml").read_text())["project"]["version"] == unreleased
     # A source tree on the import path would stand in for the installed package.
-    env = {name: value for name, value in os.environ.items() if name != "PYTHONPATH"}
+    env = {name: value for name, value in os.environ.items() if name != "PYTHONPATH"} | (REAL_UV or {})
     built = subprocess.run([uv, "build", "-q", f"{DOUBLE}wheel", f"{DOUBLE}offline", "-o", str(tmp_path / "dist"), str(source)], env=env, capture_output=True, text=True, timeout=30, check=False)
     assert built.returncode == 0, built.stderr
     (wheel,) = (tmp_path / "dist").glob("*.whl")

@@ -6,6 +6,7 @@ nothing, reads the state repository alone, and runs until it is interrupted or i
 
 from __future__ import annotations
 
+import errno
 import heapq
 import json
 import os
@@ -224,17 +225,35 @@ def attached_in(commit: Commit) -> list[tuple[str, str, str]]:
 
 
 def closed(out: TextIO) -> bool:
-    """Whether the output is closed: a stream closed here, or a pipe whose reader has gone, which poll tells as an
-    error without a write."""
+    """Whether the output is closed: a stream closed here, or a pipe, socket or terminal whose other side has gone,
+    which the system tells without a write."""
     if out.closed:
         return True
     try:
         number = out.fileno()
     except (OSError, ValueError):
         return False
+    if hasattr(select, "kqueue"):
+        return hung_up(number)
     poller = select.poll()
     poller.register(number, 0)
     return any(events & (select.POLLERR | select.POLLHUP | select.POLLNVAL) for _, events in poller.poll(0))
+
+
+def hung_up(number: int) -> bool:
+    """A descriptor that is closed is closed. Otherwise kqueue's write filter says that the other side went with its
+    end of file flag, since poll says nothing of a pipe on macOS; it answers the null device with an error, which is
+    no end."""
+    try:
+        os.fstat(number)
+    except OSError as error:
+        return error.errno == errno.EBADF
+    queue = select.kqueue()
+    try:
+        asked = select.kevent(number, filter=select.KQ_FILTER_WRITE, flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT)
+        return any(event.flags & select.KQ_EV_EOF for event in queue.control([asked], 1, 0))
+    finally:
+        queue.close()
 
 
 def told(out: TextIO, found: Iterator[dict]) -> bool:

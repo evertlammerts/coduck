@@ -1,7 +1,7 @@
-"""CoDuck's settings from 1.0.0: coduck.webuser, coduck.cliuser, coduck.runseconds and
-coduck.runmemory are read from the state repository's git configuration, where git's own layers apply: the state
-repository's configuration, then the user's global one, then the system's. A clone's own configuration is read for
-none of them, by the server, by a command wherever it runs, or for the limits of a run.
+"""CoDuck's settings from 1.0.0: coduck.webuser, coduck.cliuser, coduck.runseconds, coduck.runmemory and coduck.rundisk
+are read from the state repository's git configuration, where git's own layers apply: the state repository's
+configuration, then the user's global one, then the system's. A clone's own configuration is read for none of them, by
+the server, by a command wherever it runs, or for the limits of a run.
 
 The tests' environment gives the names as git's environment layer, which stands for the global one; a test about the
 state repository's own layer takes that layer away."""
@@ -98,7 +98,7 @@ def test_a_command_in_a_clone_and_one_outside_any_repo_read_the_same_names(repo,
 def test_a_run_reads_its_limits_from_the_state_repository(repo, coduck, server, isolated, note):
     store = sf.state_path(isolated)
     name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
-    for key, (in_store, in_clone) in {"coduck.runseconds": ("7", "99"), "coduck.runmemory": ("64M", "1G")}.items():
+    for key, (in_store, in_clone) in {"coduck.runseconds": ("7", "99"), "coduck.runmemory": ("64M", "1G"), "coduck.rundisk": ("64M", "lots")}.items():
         g.git(store, "config", key, in_store)
         g.git(repo.root, "config", key, in_clone)
 

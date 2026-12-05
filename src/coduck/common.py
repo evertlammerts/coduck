@@ -89,11 +89,11 @@ def state_repository() -> Path:
 
 
 def settings(keys: list[str]) -> dict[str, str]:
-    """The one place CoDuck reads its settings, coduck.webuser, coduck.cliuser, coduck.runseconds and
-    coduck.runmemory, and git's user.name: the git configuration of the state repository, with git's own layers, its
-    own configuration, then the user's global one and the system's. The configuration of a clone, or of the folder a
-    command runs in, is never read. Before the state repository exists git reads through its path, a git directory
-    that names nothing yet, the global and system layers alone, so a read makes nothing."""
+    """The one place CoDuck reads its settings, coduck.webuser, coduck.cliuser, coduck.runseconds, coduck.runmemory and
+    coduck.rundisk, and git's user.name: the git configuration of the state repository, with git's own layers, its own
+    configuration, then the user's global one and the system's. The configuration of a clone, or of the folder a command
+    runs in, is never read. Before the state repository exists git reads through its path, a git directory that names
+    nothing yet, the global and system layers alone, so a read makes nothing."""
     return git.settings(keys, git_dir=state_repository())
 
 

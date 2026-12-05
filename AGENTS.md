@@ -186,13 +186,13 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
 - The server side uses the Python standard library alone. The page is plain JavaScript with no build step; the
   files in `src/coduck/page/vendor/` are copied unchanged from their projects, each library with its licence
   beside it, which `pyproject.toml` names so that the package carries them.
-- CoDuck's settings are the git configuration keys `coduck.webuser`, `coduck.cliuser`, `coduck.runseconds`
-  and `coduck.runmemory`, with git's `user.name` for the reviewer's name where `coduck.webuser` is not set. They are
-  read in one place, `common.settings`: the git configuration of the state repository, with git's own layers (its
-  own configuration, the user's, the machine's, and git's environment over all of them), never the configuration of
-  a clone or of the folder a command runs in, by the server, the commands and the runs alike. It has no environment
-  variables of its own. The remote of the state repository is git's own key `remote.origin.url`, in the state
-  repository's own configuration alone.
+- CoDuck's settings are the git configuration keys `coduck.webuser`, `coduck.cliuser`, `coduck.runseconds`,
+  `coduck.runmemory` and `coduck.rundisk`, with git's `user.name` for the reviewer's name where `coduck.webuser` is not
+  set. They are read in one place, `common.settings`: the git configuration of the state repository, with git's own
+  layers (its own configuration, the user's, the machine's, and git's environment over all of them), never the
+  configuration of a clone or of the folder a command runs in, by the server, the commands and the runs alike. It has no
+  environment variables of its own. The remote of the state repository is git's own key `remote.origin.url`, in the
+  state repository's own configuration alone.
 - Addresses are compared in one place: `issues.origin_key` reads an address of a host as its host and path, without
   regard to case and without the scheme, a user, a password, a port, the slashes at either end and a closing `.git`,
   and a local path as the repository it resolves to, and `issues.one_repository` compares two. Finding a review's
@@ -476,6 +476,19 @@ about half an hour one test at a time (`uv run pytest -q`); every test has a hom
 its own, so they run side by side. A test that fails only when run in parallel is run alone before it is called
 flaky: a failure that depends on load is worth knowing. The page tests drive Chromium through Playwright; where it is
 missing, `uv run playwright install chromium` fetches it. Each change of code gets a test that fails without it.
+
+The suite runs on Linux and on macOS, and CI runs it on both (`.github/workflows/tests.yml`). `tests/system.py` is the
+one place that asks the system about processes and sockets: `/proc` on Linux, `ps` and `lsof` on macOS, so a test that
+needs such an answer calls it and reads no `/proc` itself. The tests that need systemd's user manager or a DuckDB
+release are skipped where the machine has none, as on macOS. Chromium needs system libraries on a fresh Linux machine,
+which `uv run playwright install-deps chromium` installs; on macOS `uv run playwright install chromium` is enough. The
+tests that build the package offline find the build backend only if uv's cache holds it: one `uv build -o SOMEFOLDER`
+outside the tree fetches it.
+
+The suite keeps what every test wrote until it ends. With ten workers it took 1.5 GB of temporary space on macOS and
+3 GB on Linux, and about 24 minutes on a MacBook with an M3 Max and 6 minutes on a 12 core Linux machine, where the
+page tests could not start Chromium. Where `/tmp` is in memory and small, point pytest's base temp option, `basetemp`,
+at a folder on disk (`uv run pytest -h` names its flag).
 
 The tests of runs use stand-in programs for DuckDB and `uv` (`tests/runfixtures.py`); the ones that need the real
 thing run when the machine has it and are skipped with a reason otherwise: DuckDB 1.5.6 and 2.0.1 under

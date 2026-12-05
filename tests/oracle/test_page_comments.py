@@ -6,6 +6,7 @@ command and keeping what is being written; and what a refusal keeps; through the
 
 import json
 import re
+import sys
 import time
 from datetime import datetime
 from urllib.parse import urlsplit
@@ -1129,7 +1130,7 @@ def test_a_post_on_one_issue_leaves_the_composer_of_another_as_it_is(server, sta
     expect(pf.toast(tab)).to_contain_text(f"the comments ref of issue {INBOXED}: a new comment")
     settled(tab)
     expect(field).to_have_value("Kept for the badge issue.")
-    field.press("End")
+    field.press("Meta+ArrowRight" if sys.platform == "darwin" else "End")
     tab.keyboard.type(" More.")
     later.release()
     settled(tab)

@@ -10,17 +10,16 @@ The DuckDB programs and uv are stand-ins from runfixtures, so that no test fetch
 tests on the real DuckDB programs of the machine, which hold DuckDB to 1 GB and two threads."""
 
 import json
-import os
 import re
 import sys
 import time
-from pathlib import Path
 
 import pytest
 from playwright.sync_api import expect, sync_playwright
 
 import gitfixtures as g
 import statefixtures as sf
+import system
 from conftest import AGENT
 from outputcases import block
 from runfixtures import (
@@ -87,18 +86,11 @@ def nothing_left(start_server):
     deadline = time.monotonic() + 10
     while True:
         folders = sorted(str(p) for p in root.glob("*/run-*")) if root.is_dir() else []
-        working = sorted(entry.name for entry in Path("/proc").iterdir() if entry.name.isdigit() and inside(entry, root))
+        working = sorted(str(pid) for pid in system.working_in(root))
         if (not folders and not working) or time.monotonic() > deadline:
             break
         time.sleep(0.1)
     assert (folders, working) == ([], [])
-
-
-def inside(entry: Path, root: Path) -> bool:
-    try:
-        return Path(os.readlink(entry / "cwd")).is_relative_to(root)
-    except OSError:
-        return False
 
 
 def installed(isolated, *versions: str) -> None:

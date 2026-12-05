@@ -795,6 +795,11 @@ def static(parts: list[str]) -> tuple[str, bytes]:
     return TYPES.get(path.suffix, "application/octet-stream"), path.read_bytes()
 
 
+class Listener(ThreadingHTTPServer):
+    # macOS refuses a connection beyond the queue, where Linux makes it wait, and a page opens many at once.
+    request_queue_size = socket.SOMAXCONN
+
+
 def interrupted(number: int, frame: object) -> None:
     raise KeyboardInterrupt
 
@@ -806,7 +811,7 @@ def serve(port: int) -> None:
     runs.RUNS.begin()
     signal.signal(signal.SIGTERM, interrupted)
     try:
-        httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        httpd = Listener(("127.0.0.1", port), Handler)
         httpd.daemon_threads = True
         print(f"listening on http://127.0.0.1:{httpd.server_port}/", flush=True)
         try:

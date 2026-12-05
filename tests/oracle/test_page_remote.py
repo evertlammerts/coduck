@@ -55,9 +55,12 @@ def open_settings(page) -> None:
     expect(page.locator(cd("settings-menu"))).to_be_visible()
 
 
-def open_dialog(page):
-    """Opens the remote's dialog from the settings menu and answers it."""
+def open_dialog(page, state: str | None = None):
+    """Opens the remote's dialog from the settings menu and answers it, once the row Remote says the state given, when
+    one is, so that the page has read the remote and the feed."""
     open_settings(page)
+    if state is not None:
+        expect(remote_row(page)).to_have_attribute("data-state", state, timeout=FOLLOWS)
     remote_row(page).click()
     box = pf.dialog(page, "remote")
     expect(box).to_be_visible()
@@ -224,9 +227,8 @@ def test_the_dialog_changes_and_takes_away_the_remote(coduck, server, isolated, 
     first, second = rf.bare(tmp_path, "first.git"), rf.bare(tmp_path, "second.git")
     coduck.ok(tmp_path, "remote", first)
     tab.goto(server.url("/issues"))
-    expect(cog_count(tab)).to_have_attribute("data-n", "0", timeout=FOLLOWS)
 
-    box = open_dialog(tab)
+    box = open_dialog(tab, "set")
 
     expect(box.locator(cd("remote-url"))).to_have_text(str(first))
     expect(box.locator(cd("remote-remove"))).to_have_text("Take the remote away")
@@ -339,6 +341,26 @@ def test_a_closed_failure_stays_closed_while_the_pushes_fail_and_comes_back_for_
     expect(notice(tab)).to_contain_text(DECLINED)
 
 
+def test_the_settings_row_is_drawn_again_when_the_feed_answers_after_the_remote(server, isolated, tab):
+    rf.seeded(isolated)
+    remote_answered = []
+    tab.on("response", lambda response: remote_answered.append(response.url) if urlsplit(response.url).path == "/api/remote" else None)
+    feed = pf.hold(tab, lambda method, url: urlsplit(url).path == "/api/feed")
+    tab.goto(server.url("/issues"))
+    open_settings(tab)
+    deadline = time.monotonic() + 10
+    while not remote_answered and time.monotonic() < deadline:
+        tab.wait_for_timeout(50)
+    assert remote_answered
+    row = remote_row(tab)
+    expect(row).to_have_attribute("data-state", "")
+
+    feed.release()
+
+    expect(row).to_have_attribute("data-state", "none")
+    expect(row).to_contain_text("not set up")
+
+
 def test_the_settings_row_says_the_state_of_the_remote(coduck, server, isolated, tab, tmp_path):
     rf.seeded(isolated)
     tab.goto(server.url("/issues"))
@@ -434,8 +456,7 @@ def test_a_removal_that_answers_after_its_dialog_closed_closes_no_other_dialog(c
     coduck.ok(tmp_path, "remote", rf.bare(tmp_path))
     held = pf.hold(tab, lambda method, url: method == "DELETE" and urlsplit(url).path == "/api/remote")
     tab.goto(server.url("/issues"))
-    expect(cog_count(tab)).to_have_attribute("data-n", "0", timeout=FOLLOWS)
-    box = open_dialog(tab)
+    box = open_dialog(tab, "set")
 
     box.locator(cd("remote-remove")).click()
     pumped(tab, lambda: held.seen == 1, "the removal sent and held")
@@ -458,8 +479,7 @@ def test_a_url_with_a_user_name_and_a_password_is_shown_as_git_has_it(coduck, st
     coduck.ok(tmp_path, "remote", rf.PASSWORD_URL, env=rewritten)
     server = start_server(rewritten, argv=rf.quick(soon=1))
     tab.goto(server.url("/issues"))
-    expect(cog_count(tab)).to_have_attribute("data-n", "0", timeout=FOLLOWS)
 
-    box = open_dialog(tab)
+    box = open_dialog(tab, "set")
 
     expect(box.locator(cd("remote-url"))).to_have_text(rf.PASSWORD_URL)

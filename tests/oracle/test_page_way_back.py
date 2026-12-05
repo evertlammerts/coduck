@@ -742,7 +742,7 @@ def opened_elsewhere(page: Page, server, link: Locator, name: str, middle: bool)
         if middle:
             link.click(button="middle")
         else:
-            link.click(modifiers=["Control"])
+            link.click(modifiers=["ControlOrMeta"])
     other = opening.value
     try:
         other.wait_for_url(server.url(f"/issues/{name}"))

@@ -105,6 +105,7 @@ async function readFeed() {
   }
   drawCounts();
   drawNotice();
+  drawRemoteRow();
   const shown = settingsIs && bar().querySelector("[data-f=problems-state]");
   if (shown) shown.innerHTML = problemsState();
   if (feedIs) drawFeedParts();
@@ -176,6 +177,15 @@ async function readRemote() {
   if (got) showRemote(got);
 }
 
+// The row's state comes from the remote's answer and the feed's, in whichever order they came.
+function drawRemoteRow() {
+  const row = settingsIs && bar().querySelector("[data-cd=settings-item][data-item=remote]");
+  if (row) {
+    row.dataset.state = remoteState() || "";
+    row.innerHTML = remoteRow();
+  }
+}
+
 function showRemote(got) {
   pushes = got;
   // A closed notice of a failure stays closed while the pushes to that URL fail, and comes back for a failure after a
@@ -193,11 +203,7 @@ function showRemote(got) {
   }
   drawCounts();
   drawNotice();
-  const row = settingsIs && bar().querySelector("[data-cd=settings-item][data-item=remote]");
-  if (row) {
-    row.dataset.state = remoteState() || "";
-    row.innerHTML = remoteRow();
-  }
+  drawRemoteRow();
 }
 
 function kept(key) {

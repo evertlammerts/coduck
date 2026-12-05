@@ -194,7 +194,7 @@ def parser() -> argparse.ArgumentParser:
     )
     migrating.add_argument("-m", dest="map", metavar="FILE", help="the map of project names to products")
 
-    serving = command("serve", "run the review server", "Run the review server on 127.0.0.1. It runs a code block of a review only when someone asks for it in the page, within the limits that coduck.runseconds and coduck.runmemory set for the state repository, and stops the runs still going when it stops.", named=False)
+    serving = command("serve", "run the review server", "Run the review server on 127.0.0.1. It runs a code block of a review only when someone asks for it in the page, within the limits that coduck.runseconds, coduck.runmemory and coduck.rundisk set for the state repository, and stops the runs still going when it stops.", named=False)
     serving.add_argument("-p", dest="port", type=port, default=8090, metavar="PORT", help="the port (default 8090; 0 picks a free one)")
 
     command("skill", "print the skill for agents", "Print the skill that tells agents how to work with this version of CoDuck, for the folder an agent reads its skills from.", named=False)

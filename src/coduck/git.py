@@ -115,11 +115,13 @@ def bounded(argv: list[str], name: str, cwd: Path | None, input: bytes | None, e
     """Runs the command in a session of its own until it ends, or stops it with its group and raises Stopped once the
     timeout has passed or stop is set. Once the command has ended, what is left of its group is ended too, so that
     nothing it started outlives it."""
-    with tempfile.TemporaryFile() as given:
-        if input is not None:
+    if input is None:
+        proc = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, start_new_session=True)
+    else:
+        with tempfile.TemporaryFile() as given:
             given.write(input)
             given.seek(0)
-        proc = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL if input is None else given, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, start_new_session=True)
+            proc = subprocess.Popen(argv, cwd=cwd, stdin=given, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, start_new_session=True)
     assert proc.stdout is not None and proc.stderr is not None
     out, err = proc.stdout.fileno(), proc.stderr.fileno()
     kept = {out: bytearray(), err: bytearray()}

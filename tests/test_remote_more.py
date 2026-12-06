@@ -1,5 +1,5 @@
 """The remote of the state repository where the oracle leaves the code free: a run of git with a time limit leaves
-nothing of its process group running; setting a remote pushes a test first, or asks the remote for its refs while
+nothing of its process group running, and opens a temporary file only for input it gives git; setting a remote pushes a test first, or asks the remote for its refs while
 there is nothing to push, and sets nothing when the test fails; a product's origin in another spelling is refused; a failed push is not tried again for its
 own sake, while the next change and Try again push; a removal stops a push in flight; a look that fails never loops;
 and the page's notice, its Try again and the remote's dialog. Every remote is a bare repository or a folder in the
@@ -75,6 +75,29 @@ def test_what_a_run_left_running_in_its_group_is_ended_when_it_ends(tmp_path):
     assert found.returncode == 0
     assert time.monotonic() - begun < 2 * git.GRACE
     assert [runfixtures.gone(pid) for pid in noted(tmp_path, "left", ("child",))] == [True]
+
+
+def test_a_run_with_a_time_limit_and_no_input_opens_no_temporary_file(tmp_path, monkeypatch):
+    git = sf.coduck_module("git")
+
+    def refused(*args, **kwargs):
+        raise AssertionError("a temporary file was opened")
+
+    monkeypatch.setattr(git.tempfile, "TemporaryFile", refused)
+
+    found = git.run(["version"], cwd=tmp_path, timeout=30)
+
+    assert found.returncode == 0 and found.stdout.startswith(b"git version")
+
+
+def test_a_run_with_a_time_limit_gives_git_its_input(tmp_path):
+    git = sf.coduck_module("git")
+    hashing = ["hash-object", runfixtures.DOUBLE + "stdin"]
+
+    found = git.run(hashing, cwd=tmp_path, input=b"given\n", timeout=30)
+
+    assert found.stdout == git.run(hashing, cwd=tmp_path, input=b"given\n").stdout
+    assert len(found.stdout.strip()) in (40, 64)
 
 
 # ==== the test of a setting

@@ -906,7 +906,9 @@ async function reload() {
     const query = seenQuery(before);
     return { opening, before, rv: await getJson(query ? `${base}?${query}` : base) };
   };
-  const [first, things] = await Promise.all([read(seen.opening), thingsNow(), readStar()]);
+  // The star is drawn when its own read answers, which a held read may delay but never the review.
+  starAgain();
+  const [first, things] = await Promise.all([read(seen.opening), thingsNow()]);
   let got = first;
   if (got.rv.opening !== got.opening) got = await read(got.rv.opening);
   if (got.rv.opening !== got.opening) throw new Error("the review changed while it was read");

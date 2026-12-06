@@ -14,7 +14,8 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 100
+    # The suite takes about half an hour on the Linux runner and about two hours on the macOS one, which has 3 cores.
+    timeout-minutes: 180
     permissions:
       contents: read
     env:

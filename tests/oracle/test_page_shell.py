@@ -344,7 +344,6 @@ def test_the_bar_follows_a_command_without_a_reload(coduck, server, example_stat
     assert tab.evaluate("() => window.keptAcrossPolls === true")
 
 
-@pytest.mark.timeout(180)
 def test_no_page_logs_an_error(server, example_state, tab):
     logged: list[str] = []
     tab.on("console", lambda message: logged.append(message.text) if message.type == "error" else None)

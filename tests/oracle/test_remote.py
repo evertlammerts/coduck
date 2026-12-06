@@ -240,7 +240,6 @@ def failing_remote(tmp_path, kind: str):
     return path
 
 
-@pytest.mark.timeout(120)
 @pytest.mark.parametrize("kind", FAILING)
 def test_a_remote_whose_test_fails_is_not_set_and_the_one_before_stays(kind, coduck, start_server, isolated, tmp_path):
     store = rf.seeded(isolated)
@@ -568,7 +567,6 @@ def mend_remote(path, kind: str) -> None:
         g.init_bare(path)
 
 
-@pytest.mark.timeout(120)
 @pytest.mark.parametrize("kind", DEAD)
 def test_a_failed_push_is_said_and_the_next_change_pushes_again(kind, coduck, start_server, isolated, note, tmp_path):
     store, remote, git, server = serving(coduck, start_server, isolated, tmp_path)
@@ -663,7 +661,6 @@ def test_nothing_is_ever_fetched(coduck, start_server, isolated, note, tmp_path)
     assert [key for key in rf.config_of(store) if key.startswith("remote.")] == [KEY]
 
 
-@pytest.mark.timeout(90)
 def test_a_push_that_hangs_is_stopped_and_not_tried_again_for_its_own_sake(coduck, start_server, isolated, tmp_path):
     store = rf.seeded(isolated)
     remote = rf.bare(tmp_path)
@@ -822,7 +819,6 @@ def test_a_state_repository_that_cannot_be_read_makes_no_busy_loop(coduck, start
     assert logged <= 64 * 1024, f"{logged} bytes of errors in 4 seconds"
 
 
-@pytest.mark.timeout(90)
 def test_the_watch_digests_the_remote(coduck, start_server, isolated, tmp_path):
     git = rf.logging_git(tmp_path)
     server = start_server(git.env, argv=rf.quick(soon=1))

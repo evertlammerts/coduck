@@ -477,13 +477,13 @@ its own, so they run side by side. A test that fails only when run in parallel i
 flaky: a failure that depends on load is worth knowing. The page tests drive Chromium through Playwright; where it is
 missing, `uv run playwright install chromium` fetches it. Each change of code gets a test that fails without it.
 
-The suite runs on Linux and on macOS, and CI runs it on both (`.github/workflows/tests.yml`). `tests/system.py` is the
-one place that asks the system about processes and sockets: `/proc` on Linux, `ps` and `lsof` on macOS, so a test that
-needs such an answer calls it and reads no `/proc` itself. The tests that need systemd's user manager or a DuckDB
-release are skipped where the machine has none, as on macOS. Chromium needs system libraries on a fresh Linux machine,
-which `uv run playwright install-deps chromium` installs; on macOS `uv run playwright install chromium` is enough. The
-tests that build the package offline find the build backend only if uv's cache holds it: one `uv build -o SOMEFOLDER`
-outside the tree fetches it.
+The suite runs on Linux and on macOS, and CI runs it on both, every night on `main` and by hand
+(`.github/workflows/tests.yml`). `tests/system.py` is the one place that asks the system about processes and sockets:
+`/proc` on Linux, `ps` and `lsof` on macOS, so a test that needs such an answer calls it and reads no `/proc` itself.
+The tests that need systemd's user manager or a DuckDB release are skipped where the machine has none, as on macOS.
+Chromium needs system libraries on a fresh Linux machine, which `uv run playwright install-deps chromium` installs; on
+macOS `uv run playwright install chromium` is enough. The tests that build the package offline find the build backend
+only if uv's cache holds it: one `uv build -o SOMEFOLDER` outside the tree fetches it.
 
 The suite keeps what every test wrote until it ends. With ten workers it took 1.5 GB of temporary space on macOS and
 3 GB on Linux, and about 24 minutes on a MacBook with an M3 Max and 6 minutes on a 12 core Linux machine, where the

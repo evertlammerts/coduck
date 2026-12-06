@@ -1,8 +1,10 @@
 name: Tests
 
 on:
-  push:
-  pull_request:
+  # The suite takes up to two hours on the macOS runner, too long to run for every push.
+  schedule:
+    # Off the full hour, when GitHub delays scheduled runs the most.
+    - cron: "17 3 * * *"
   workflow_dispatch:
 
 permissions: {}

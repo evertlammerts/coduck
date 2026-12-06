@@ -14,10 +14,14 @@ def opened(coduck, worktree, note) -> str:
 
 
 def with_a_link_and_a_submodule(worktree) -> str:
-    """Commits a folder whose names differ in case, a link and a submodule's entry on the branch; answers the head."""
-    g.write_files(worktree, {"tree/b.txt": "b\n", "tree/B.txt": "B\n", "tree/a/inner.txt": "inner\n", "tree/Z/inner.txt": "inner\n"})
+    """Commits a folder whose names differ in case, a link and a submodule's entry on the branch; answers the head.
+    The second of the two names reaches the commit through the index alone, so that a file system that folds case
+    cannot lose it."""
+    g.write_files(worktree, {"tree/b.txt": "b\n", "tree/a/inner.txt": "inner\n", "tree/Z/inner.txt": "inner\n"})
     (worktree / "tree" / "latest.md").symlink_to("b.txt")
     g.git(worktree, "add", "tree")
+    blob = g.git(worktree, "hash-object", "-w", f"{DOUBLE}stdin", input="B\n").strip()
+    g.git(worktree, "update-index", f"{DOUBLE}add", f"{DOUBLE}cacheinfo", f"100644,{blob},tree/B.txt")
     g.git(worktree, "update-index", f"{DOUBLE}add", f"{DOUBLE}cacheinfo", f"160000,{g.head(worktree)},tree/vendored")
     g.git(worktree, "commit", "-q", "-m", "Add a tree of every kind")
     return g.head(worktree)

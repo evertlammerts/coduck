@@ -186,6 +186,20 @@ def test_an_older_read_of_the_stars_never_undoes_a_newer_one_on_a_reviews_head(r
     expect(head_star).to_have_attribute("aria-pressed", "false")
 
 
+def test_a_held_read_of_the_stars_does_not_hold_up_the_review(repo, coduck, note, server, isolated, tab):
+    name = some_reviews(repo, coduck, note, isolated, 1)[0]
+    pf.star(server, "reviews", name)
+    old = Late(tab)
+
+    tab.goto(rp.address(server, name))
+    rp.pumped(tab, lambda: old.route is not None, what="the first read of the stars held")
+
+    expect(rp.head(tab)).to_be_visible(timeout=5000)
+    expect(rp.conversation(tab)).to_be_visible(timeout=5000)
+    old.release()
+    expect(rp.head(tab).locator(cd("star"))).to_have_attribute("aria-pressed", "true")
+
+
 def test_no_page_of_the_reviews_list_is_clamped_before_the_stars_were_read(repo, coduck, note, server, isolated, tab):
     names = some_reviews(repo, coduck, note, isolated, 12)
     for name in names[:11]:

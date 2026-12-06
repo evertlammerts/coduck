@@ -1,0 +1,52 @@
+name: Tests
+
+on:
+  # The suite takes up to two hours on the macOS runner, too long to run for every push.
+  schedule:
+    # Off the full hour, when GitHub delays scheduled runs the most.
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    # The suite takes about half an hour on the Linux runner and about two hours on the macOS one, which has 3 cores.
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    env:
+      UV_PYTHON: "3.12"
+      UV_LOCKED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - name: Install the project and its test tools
+        run: uv sync
+      - name: Install the browser of the page tests
+        run: uv run playwright install chromium
+      - name: Install the system libraries of that browser
+        if: runner.os == 'Linux'
+        run: uv run playwright install-deps chromium
+      # The tests that build the package offline find the build backend in uv's cache only if one build fetched it.
+      - name: Fetch the build backend into uv's cache
+        run: uv build -o "$RUNNER_TEMP/build"
+      # A machine the suite cannot run on fails here in a minute, with the traceback of its first failure, where the
+      # whole suite would print its errors only at its end, which a time limit can cut off.
+      - name: Run a few tests of the server first
+        run: uv run pytest -x -v tests/oracle/test_activity.py
+      - name: Run the tests
+        run: uv run pytest -q -n auto
+      - name: Check the types
+        if: ${{ !cancelled() }}
+        run: uv run ty check
+      - name: Check the style
+        if: ${{ !cancelled() }}
+        run: uvx ruff check

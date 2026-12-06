@@ -278,7 +278,7 @@ def test_a_click_with_a_modifier_or_the_middle_button_keeps_this_tabs_origin(ser
     panel = pf.open_feed(tab)
     others = panel.locator(cd("feed-issues")).locator(cd("feed-issue") + f":not([data-name='{DRAW}'])")
 
-    clicks = (lambda row: row.click(modifiers=["Control"]), lambda row: row.click(button="middle"), lambda row: row.click(modifiers=["Shift"]))
+    clicks = (lambda row: row.click(modifiers=["ControlOrMeta"]), lambda row: row.click(button="middle"), lambda row: row.click(modifiers=["Shift"]))
     for i, click in enumerate(clicks):
         with tab.context.expect_page() as opening:
             click(others.nth(i))

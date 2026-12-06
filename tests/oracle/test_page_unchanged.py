@@ -413,7 +413,6 @@ def test_without_a_span_a_current_thread_at_the_end_shows_the_lines_it_is_on(rep
 PAST_THE_LIMIT = 130_000
 
 
-@pytest.mark.timeout(120)
 def test_opening_the_whole_fold_of_a_file_past_the_argument_limit_shows_its_last_line(repo, server, name, page):
     head = kept(repo, {"huge.txt": "".join(f"{n}\n" for n in range(1, PAST_THE_LIMIT + 1))})
     server.new_thread(name, path="huge.txt", side="new", lines=(10, 10), commit=head, body="On line 10.")

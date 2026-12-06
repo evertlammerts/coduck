@@ -46,12 +46,12 @@ KEY_HEADER = "X-Coduck-Key"
 KEY = re.compile(r"[0-9a-f]{64}")
 SECONDS_SETTING = "coduck.runseconds"
 MEMORY_SETTING = "coduck.runmemory"
+DISK_SETTING = "coduck.rundisk"
 DEFAULT_SECONDS = 60
 DEFAULT_MEMORY = "4G"
+DEFAULT_DISK = "4G"
 MOST_SECONDS = 86_400
-MEMORY = re.compile(r"([0-9]{1,12})([KMGT]?)B?", re.IGNORECASE)
-# What a run may write into its folder, in allocated blocks: DuckDB puts there what does not fit in its memory.
-DISK = 4 * 1024**3
+SIZE = re.compile(r"([0-9]{1,12})([KMGT]?)B?", re.IGNORECASE)
 DISK_EVERY = 0.5
 TASKS = 256
 MOST_RUNS = 2
@@ -346,12 +346,13 @@ def claimed(root: Path) -> tuple[Path, int]:
 @dataclass(frozen=True)
 class Limits:
     """What holds a run, rule 75: the seconds of its running phase, its memory as the setting gives it and in bytes,
-    and whether a scope of the user's own holds them."""
+    whether a scope of the user's own holds them, and the bytes it may write into its folder."""
 
     seconds: int
     memory: str
     bytes: int
     scope: bool
+    disk: int
 
 
 @functools.cache
@@ -367,18 +368,24 @@ def scopes() -> bool:
     return proc.returncode == 0
 
 
+def size_of(setting: str, value: str) -> int:
+    """The bytes that the value of a size setting names; refused when it names none."""
+    size = SIZE.fullmatch(value)
+    if size is None or int(size[1]) == 0:
+        raise common.Refused(f"{setting} is {value!r}, and it must be a size such as 4G, 512M or 2048K")
+    return int(size[1]) * 1024 ** " KMGT".index(size[2].upper() or " ")
+
+
 def limits_of() -> Limits:
-    """The limits that the settings coduck.runseconds and coduck.runmemory give a run, as common.settings reads them,
-    the same for every review; refused when a setting holds no such value."""
-    found = common.settings([SECONDS_SETTING, MEMORY_SETTING])
+    """The limits that the settings coduck.runseconds, coduck.runmemory and coduck.rundisk give a run, as
+    common.settings reads them, the same for every review; refused when a setting holds no such value."""
+    found = common.settings([SECONDS_SETTING, MEMORY_SETTING, DISK_SETTING])
     seconds = found.get(SECONDS_SETTING, str(DEFAULT_SECONDS))
     if not (seconds.isascii() and seconds.isdigit() and 0 < int(seconds) <= MOST_SECONDS):
         raise common.Refused(f"{SECONDS_SETTING} is {seconds!r}, and it must be a whole number of seconds from 1 to {MOST_SECONDS}")
     memory = found.get(MEMORY_SETTING, DEFAULT_MEMORY)
-    size = MEMORY.fullmatch(memory)
-    if size is None or int(size[1]) == 0:
-        raise common.Refused(f"{MEMORY_SETTING} is {memory!r}, and it must be a size such as 4G, 512M or 2048K")
-    return Limits(int(seconds), memory, int(size[1]) * 1024 ** " KMGT".index(size[2].upper() or " "), scopes())
+    disk = found.get(DISK_SETTING, DEFAULT_DISK)
+    return Limits(int(seconds), memory, size_of(MEMORY_SETTING, memory), scopes(), size_of(DISK_SETTING, disk))
 
 
 @dataclass(frozen=True)
@@ -480,7 +487,8 @@ def whole(data: bytes) -> bytes:
 
 
 def written(folder: Path) -> int:
-    """The blocks allocated to what the folder holds, in bytes, links not followed."""
+    """The blocks allocated to what the folder holds, in bytes, links not followed: DuckDB puts there what does not fit
+    in its memory."""
     total = 0
     for top, folders, files in os.walk(folder):
         for name in folders + files:
@@ -750,7 +758,7 @@ class Run:
                         why = "time"
                     elif folder is not None and now >= looked + DISK_EVERY:
                         looked = now
-                        why = "disk" if written(folder) > DISK else None
+                        why = "disk" if written(folder) > self.limits.disk else None
                     if why is not None and records:
                         self.halted = now
                 if asked_at is None and (why is not None or ended):
@@ -875,7 +883,7 @@ class Run:
             return f"cancelled at {int(self.halted - self.began)} s"
         if why == "memory":
             return f"memory limit {human(self.limits.bytes)}"
-        return f"disk limit {human(DISK)}"
+        return f"disk limit {human(self.limits.disk)}"
 
     def run_sql(self, folder: Path, program: Path) -> str | None:
         """Rule 76: one process of the DuckDB program, the parts fed to it at once in order as one input, each

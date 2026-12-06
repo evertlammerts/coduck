@@ -20,6 +20,7 @@ import pytest
 import gitfixtures as g
 import remotefixtures as rf
 import statefixtures as sf
+import system
 from conftest import AGENT, REVIEWER, environment
 from statecases import F
 
@@ -127,14 +128,7 @@ def group_left(group: int, timeout: float = 10) -> list[int]:
     """The processes of the group that still run once the timeout has passed, a zombie counting as gone."""
     deadline = time.monotonic() + timeout
     while True:
-        found = []
-        for entry in Path("/proc").iterdir():
-            try:
-                fields = (entry / "stat").read_text().rpartition(")")[2].split()
-            except (OSError, ValueError):
-                continue
-            if entry.name.isdigit() and fields[0] != "Z" and int(fields[2]) == group:
-                found.append(int(entry.name))
+        found = system.group_members(group)
         if not found or time.monotonic() > deadline:
             return found
         time.sleep(0.1)

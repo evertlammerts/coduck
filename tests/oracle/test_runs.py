@@ -110,16 +110,6 @@ def box_holds(text: str, *cells: str) -> bool:
     return all(re.search(rf"│\s+{re.escape(cell)}\s+│", plain) for cell in cells)
 
 
-def in_memory(path: Path) -> bool:
-    """Whether the file system that holds the path keeps it in memory."""
-    found, kind = "", ""
-    for line in Path("/proc/self/mounts").read_text().splitlines():
-        _, point, fs, *_ = line.split()
-        if path.resolve().is_relative_to(point) and len(point) > len(found):
-            found, kind = point, fs
-    return kind in ("tmpfs", "ramfs")
-
-
 @pytest.mark.parametrize("kind", ["python", "1.5.6", "2.0.1"])
 def test_parts_of_one_file_share_state_and_blocks_alone_do_not(running, review, isolated, kind):
     if kind == "python":
@@ -394,11 +384,11 @@ def test_the_time_limit_stops_a_script(running, review, tmp_path):
         assert run["limits"]["seconds"] == 2
     assert gone(pid_in(pid))
 
-    wrong = [running(settings={"coduck.runseconds": "soon"}), running(settings={"coduck.runmemory": "lots"})]
+    wrong = [running(settings={"coduck.runseconds": "soon"}), running(settings={"coduck.runmemory": "lots"}), running(settings={"coduck.rundisk": "lots"})]
     refused = [start_run(s, review, "sql", ["echo x"], INSTALLED) for s in wrong]
 
-    assert [r.status for r in refused] == [409, 409]
-    assert "coduck.runseconds" in refused[0].json["error"] and "coduck.runmemory" in refused[1].json["error"]
+    assert [r.status for r in refused] == [409, 409, 409]
+    assert "coduck.runseconds" in refused[0].json["error"] and "coduck.runmemory" in refused[1].json["error"] and "coduck.rundisk" in refused[2].json["error"]
 
 
 def test_the_memory_setting_takes_bytes_and_units_in_either_case(running, review, isolated):
@@ -443,7 +433,11 @@ def test_the_environment_of_a_script_is_small(running, review, isolated, tmp_pat
     ]
 
     small = {"HOME": str(isolated.home), "PATH": path, "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8"}
-    assert [json.loads(texts(f)[0]) for f in found] == [small] * 3
+    environments = [json.loads(texts(f)[0]) for f in found]
+    if sys.platform == "darwin":
+        for environment in environments:
+            environment.pop("__CF_USER_TEXT_ENCODING", None)
+    assert environments == [small] * 3
     newer, old = starts(program(isolated)), starts(older)
     assert all(start["argv"] == ["-help"] or start["argv"][:1] == ["-no-agent"] for start in newer)
     assert any(start["argv"][:1] == ["-no-agent"] for start in newer)
@@ -989,15 +983,27 @@ def test_what_the_driver_reports_is_bounded(running, review):
 
 
 def test_the_disk_limit_stops_a_script(running, review):
-    if in_memory(state().parent):
-        pytest.skip("the state folder of the tests is in memory here, where 4 GB would take memory")
-    server = running()
+    server = running(settings={"coduck.rundisk": "40M"})
 
-    found = ran(server, review, "python", [f"import os, time\nprint('filling')\nwith open('big', 'wb') as f:\n    os.posix_fallocate(f.fileno(), 0, {4 * GIB + 64 * 1024**2})\ntime.sleep(300)", "print('later')"], VENV, timeout=40)
+    found = ran(server, review, "python", ["import os, time\nprint('filling')\nwith open('big', 'wb') as f:\n    for _ in range(48):\n        f.write(os.urandom(1024**2))\n        f.flush()\ntime.sleep(300)", "print('later')"], VENV, timeout=40)
 
     assert texts(found) == ["filling\n", ""]
-    assert [h["stopped"] for h in headers(found)] == ["disk limit 4 GB", "not run, the disk limit stopped part 1"]
+    assert [h["stopped"] for h in headers(found)] == ["disk limit 40 MB", "not run, the disk limit stopped part 1"]
     assert found["outcome"] == "stopped"
+
+
+def test_the_disk_setting_takes_bytes_and_units_in_either_case(running, review, isolated):
+    server = running()
+    store = sf.state_path(isolated)
+    taken = ["4G", "512m", "2048KB", "3tb", "1073741824", "1024B"]
+    refused = ["0", "0G", "4GiB", "1 G", "G", "1234567890123"]
+
+    def limits(value: str):
+        g.git(store, "config", "coduck.rundisk", value)
+        return server.get(f"/api/reviews/{review}/runs", headers=keyed()).json["limits"]
+
+    assert [limits(value) is not None for value in taken] == [True] * len(taken)
+    assert [limits(value) for value in refused] == [None] * len(refused)
 
 
 def test_a_scope_holds_the_memory_limit_and_every_process(running, review, isolated, tmp_path):

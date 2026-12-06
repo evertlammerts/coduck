@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import fcntl
 import hashlib
+import http.client
 import json
 import os
 import shutil
+import socket
 import stat
 import subprocess
 import threading
@@ -26,6 +28,8 @@ import statecases as cases
 import statefixtures as sf
 from coduck import comments, common, issues, pins
 from coduck import git as coduck_git
+from coduck.server import Handler, Listener
+from runfixtures import REAL_UV
 
 F = cases.F
 ROOT = Path(__file__).resolve().parents[1]
@@ -195,7 +199,7 @@ def test_the_pins_schema_is_valid_shipped_and_holds_what_coduck_writes_and_reads
     shutil.copytree(ROOT / "src", source / "src", ignore=shutil.ignore_patterns("__pycache__"))
     for named_by_the_metadata in ("LICENSE", "README.md", "pyproject.toml"):
         shutil.copy(ROOT / named_by_the_metadata, source / named_by_the_metadata)
-    env = {name: value for name, value in os.environ.items() if name != "PYTHONPATH"}
+    env = {name: value for name, value in os.environ.items() if name != "PYTHONPATH"} | (REAL_UV or {})
 
     built = subprocess.run([uv, "build", "-q", f"{DOUBLE}wheel", f"{DOUBLE}offline", "-o", str(tmp_path / "dist"), str(source)], env=env, capture_output=True, text=True, timeout=30, check=False)
 
@@ -926,3 +930,46 @@ def test_a_view_named_with_dots_by_hand_is_read_and_shown(server, isolated):
 
     assert (shown.status, shown.json) == (200, {"views": [{"name": "..", "page": "issues", "query": "state=closed"}]})
     assert path.read_bytes() == written
+
+
+def test_the_server_starts_without_asking_the_resolver_for_its_name(monkeypatch):
+    """The server listens on 127.0.0.1 and asks no resolver who that is: a reverse lookup can wait on a slow resolver,
+    as on the macOS runners of GitHub, for longer than a start may take."""
+
+    def asked(*args: object) -> str:
+        raise AssertionError("the server asked the resolver for its name")
+
+    monkeypatch.setattr(socket, "getfqdn", asked)
+    httpd = Listener(("127.0.0.1", 0), Handler)
+    try:
+        assert (httpd.server_name, httpd.server_port) == ("127.0.0.1", httpd.socket.getsockname()[1])
+        assert httpd.server_port > 0
+    finally:
+        httpd.server_close()
+
+
+def test_the_server_answers_every_one_of_many_connections_made_at_once(server):
+    """A browser opens many connections to a page at once; where the system refuses a connection beyond the server's
+    listen queue, some of them would fail."""
+    count = 100
+    start = threading.Barrier(count)
+    outcomes: list[str] = []
+
+    def ask() -> None:
+        try:
+            start.wait(timeout=30)
+            conn = http.client.HTTPConnection("127.0.0.1", server.port, timeout=20)
+            conn.request("GET", "/api/version")
+            outcomes.append(str(conn.getresponse().status))
+            conn.close()
+        except (OSError, http.client.HTTPException, threading.BrokenBarrierError) as error:
+            outcomes.append(type(error).__name__)
+
+    threads = [threading.Thread(target=ask) for _ in range(count)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=60)
+
+    assert sorted(set(outcomes)) == ["200"]
+    assert len(outcomes) == count

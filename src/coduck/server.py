@@ -4,11 +4,13 @@ to, and the page."""
 
 from __future__ import annotations
 
+import errno
 import json
 import logging
 import re
 import signal
 import socket
+import socketserver
 import sys
 from collections.abc import Callable
 from functools import partial
@@ -795,6 +797,16 @@ def static(parts: list[str]) -> tuple[str, bytes]:
     return TYPES.get(path.suffix, "application/octet-stream"), path.read_bytes()
 
 
+class Listener(ThreadingHTTPServer):
+    # macOS refuses a connection beyond the queue, where Linux makes it wait, and a page opens many at once.
+    request_queue_size = socket.SOMAXCONN
+
+    def server_bind(self) -> None:
+        # HTTPServer names itself by a reverse lookup of its address, which a slow resolver holds for many seconds.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = "127.0.0.1", self.socket.getsockname()[1]
+
+
 def interrupted(number: int, frame: object) -> None:
     raise KeyboardInterrupt
 
@@ -806,7 +818,12 @@ def serve(port: int) -> None:
     runs.RUNS.begin()
     signal.signal(signal.SIGTERM, interrupted)
     try:
-        httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        try:
+            httpd = Listener(("127.0.0.1", port), Handler)
+        except OSError as error:
+            if error.errno != errno.EADDRINUSE:
+                raise
+            raise common.Refused(f"port {port} is in use; start the server on another with coduck serve -p PORT") from None
         httpd.daemon_threads = True
         print(f"listening on http://127.0.0.1:{httpd.server_port}/", flush=True)
         try:

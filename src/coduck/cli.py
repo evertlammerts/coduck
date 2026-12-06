@@ -194,7 +194,7 @@ def parser() -> argparse.ArgumentParser:
     )
     migrating.add_argument("-m", dest="map", metavar="FILE", help="the map of project names to products")
 
-    serving = command("serve", "run the review server", "Run the review server on 127.0.0.1. It runs a code block of a review only when someone asks for it in the page, within the limits that coduck.runseconds and coduck.runmemory set for the state repository, and stops the runs still going when it stops.", named=False)
+    serving = command("serve", "run the review server", "Run the review server on 127.0.0.1. It runs a code block of a review only when someone asks for it in the page, within the limits that coduck.runseconds, coduck.runmemory and coduck.rundisk set for the state repository, and stops the runs still going when it stops.", named=False)
     serving.add_argument("-p", dest="port", type=port, default=8090, metavar="PORT", help="the port (default 8090; 0 picks a free one)")
 
     command("skill", "print the skill for agents", "Print the skill that tells agents how to work with this version of CoDuck, for the folder an agent reads its skills from.", named=False)
@@ -518,7 +518,7 @@ def run(args: argparse.Namespace) -> int:
     writer = writer_of(names, name, getattr(args, "for_reviewer", False))
     if args.command == "serve":
         if names.web is None:
-            raise common.Refused(f"git has neither {common.WEBUSER} nor user.name set, and the server needs a name to write as")
+            raise common.Refused(f"git has neither {common.WEBUSER} nor user.name set, and the server needs a name to write as; set {common.WEBUSER} for your user in git, as the Quickstart shows")
         server.serve(args.port)
         return 0
     if args.command == "watch":

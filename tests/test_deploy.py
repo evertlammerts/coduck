@@ -2,6 +2,7 @@
 rule 14's check applied to them with the exceptions the plan states. Also the package as it is installed."""
 
 import os
+import plistlib
 import re
 import shutil
 import subprocess
@@ -15,6 +16,7 @@ import pytest
 import gitfixtures as g
 import remotefixtures as rf
 import statefixtures as sf
+from runfixtures import REAL_UV
 
 ROOT = Path(__file__).resolve().parents[1]
 DEPLOY = ROOT / "deploy"
@@ -175,6 +177,43 @@ def test_install_guide_shows_the_unit_of_the_service_as_deploy_holds_it():
     assert (DEPLOY / "coduck.service").read_text() in shown
 
 
+def test_install_guide_shows_the_launch_agent_as_deploy_holds_it_and_names_what_it_runs():
+    text = (DEPLOY / "install.md").read_text()
+    blocks: dict[int, list[str]] = {}
+    lines = text.splitlines()
+    for n, opened in fenced(lines).items():
+        blocks.setdefault(opened, []).append(lines[n])
+    shown = [textwrap.dedent("\n".join(block) + "\n") for block in blocks.values()]
+    held = (DEPLOY / "coduck.plist").read_text()
+
+    agent = plistlib.loads(held.encode())
+
+    assert held in shown
+    assert agent["Label"] == "com.evertlammerts.coduck"
+    program, *arguments = agent["ProgramArguments"]
+    assert (program, arguments) == ("/Users/USER/.local/bin/coduck", ["serve"])
+    assert agent["StandardOutPath"] == agent["StandardErrorPath"] == "/Users/USER/Library/Logs/coduck.log"
+    assert agent["EnvironmentVariables"]["PATH"].split(":")[:2] == ["/Users/USER/.local/bin", "/opt/homebrew/bin"]
+    assert (agent["RunAtLoad"], agent["KeepAlive"], agent["ThrottleInterval"]) == (True, {"SuccessfulExit": False}, 5)
+    for said in (
+        "~/Library/LaunchAgents/com.evertlammerts.coduck.plist",
+        "~/Library/Logs/coduck.log",
+        "launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.evertlammerts.coduck.plist",
+        "launchctl bootout gui/$(id -u)/com.evertlammerts.coduck",
+        "launchctl print gui/$(id -u)/com.evertlammerts.coduck",
+    ):
+        assert said in text
+
+
+def test_the_unit_and_the_launch_agent_both_tell_the_user_to_write_their_own_path():
+    unit = (DEPLOY / "coduck.service").read_text()
+    guide = (DEPLOY / "install.md").read_text()
+
+    assert "Write your own PATH here" in unit
+    assert "where uv lives" not in unit and "where uv lives" not in guide
+    assert "write your own PATH in the one line that holds a path" in " ".join(guide.split())
+
+
 def fenced(lines: list[str]) -> dict[int, int]:
     """Each line inside a fenced block of a Markdown file, with the line of the fence that opens its block."""
     inside: dict[int, int] = {}
@@ -295,7 +334,7 @@ def test_a_restore_replaces_no_newer_comment_without_saying_so(word, coduck, not
 
 def test_deploy_files_keep_double_hyphens_to_the_stated_exceptions():
     files = sorted(path for path in DEPLOY.rglob("*") if path.is_file())
-    assert {path.name for path in files} >= {"coduck.service", "install.md", "backup.sh"}
+    assert {path.name for path in files} >= {"coduck.service", "coduck.plist", "install.md", "backup.sh"}
 
     assert [hit for path in files for hit in violations(path)] == []
 
@@ -314,7 +353,7 @@ def test_the_installed_command_prints_the_skill(tmp_path):
     (source / "pyproject.toml").write_text(pyproject.replace(f'version = "{released}"', f'version = "{unreleased}"', 1))
     assert tomllib.loads((source / "pyproject.toml").read_text())["project"]["version"] == unreleased
     # A source tree on the import path would stand in for the installed package.
-    env = {name: value for name, value in os.environ.items() if name != "PYTHONPATH"}
+    env = {name: value for name, value in os.environ.items() if name != "PYTHONPATH"} | (REAL_UV or {})
     built = subprocess.run([uv, "build", "-q", f"{DOUBLE}wheel", f"{DOUBLE}offline", "-o", str(tmp_path / "dist"), str(source)], env=env, capture_output=True, text=True, timeout=30, check=False)
     assert built.returncode == 0, built.stderr
     (wheel,) = (tmp_path / "dist").glob("*.whl")
@@ -344,3 +383,9 @@ def test_the_installed_command_prints_the_skill(tmp_path):
     assert (info / "licenses" / "LICENSE").read_bytes() == (ROOT / "LICENSE").read_bytes()
     assert sorted(p.name for p in (info / "licenses").rglob("*.LICENSE")) == vendored
     assert "License-Expression: MIT\n" in (info / "METADATA").read_text()
+
+
+def test_the_package_names_macos_among_its_systems():
+    classifiers = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["classifiers"]
+
+    assert {"Operating System :: MacOS", "Operating System :: POSIX :: Linux"} <= set(classifiers)

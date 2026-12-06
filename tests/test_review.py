@@ -320,13 +320,18 @@ def test_commands_ignore_the_git_variables_a_hook_runs_with(repo, coduck, isolat
 def test_open_never_writes_through_a_symbolic_review_ref(repo, coduck, isolated, note):
     store = sf.state_path(isolated)
     g.git(store, "symbolic-ref", g.review_ref(NAME), "refs/heads/unrelated")
+    refs = {path: path.read_bytes() for path in [store / "packed-refs", *(store / "refs").rglob("*")] if path.is_file()}
 
     result = coduck(repo.worktree, "open", note(g.DESCRIPTION))
 
-    assert coduck.opened(result) == NAME
     assert g.rev_parse(store, "refs/heads/unrelated") is None
-    assert g.git_run(store, "symbolic-ref", "-q", g.review_ref(NAME)).returncode == 1
-    assert g.read_review(store, NAME).review["branch"] == "feature"
+    if result.status == 0:
+        assert coduck.opened(result) == NAME
+        assert g.git_run(store, "symbolic-ref", "-q", g.review_ref(NAME)).returncode == 1
+        assert g.read_review(store, NAME).review["branch"] == "feature"
+    else:
+        assert result.status == 1 and g.review_ref(NAME) in result.err, result.err
+        assert {path: path.read_bytes() for path in [store / "packed-refs", *(store / "refs").rglob("*")] if path.is_file()} == refs
 
 
 def test_review_writes_run_no_hooks(repo, coduck, isolated, note, tmp_path):

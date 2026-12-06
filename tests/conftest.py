@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import http.client
 import itertools
@@ -24,6 +25,7 @@ from jsonschema.protocols import Validator
 
 import gitfixtures
 import statefixtures
+import system
 
 # The browser, the page and the seeded states of the tests of the pages for products, projects and issues.
 pytest_plugins = ["pagefixtures"]
@@ -40,6 +42,12 @@ WEBUSER = "coduck.webuser"
 NAMES = {CLIUSER: AGENT, WEBUSER: REVIEWER}
 
 
+# A job in the background of a non interactive shell starts with SIGINT ignored, and a process inherits that, so the
+# processes the tests interrupt would never notice it.
+if signal.getsignal(signal.SIGINT) == signal.SIG_IGN:
+    signal.signal(signal.SIGINT, signal.default_int_handler)
+
+
 def git_config(settings: Mapping[str, str]) -> dict[str, str]:
     """The environment through which git takes exactly these settings as its own, above every configuration file,
     in place of the ones the tests set."""
@@ -50,7 +58,9 @@ def git_config(settings: Mapping[str, str]) -> dict[str, str]:
 
 
 # Playwright finds its browsers through HOME, which the isolated environment replaces.
-BROWSERS = os.environ.get("PLAYWRIGHT_BROWSERS_PATH") or str(Path.home() / ".cache" / "ms-playwright")
+BROWSERS = os.environ.get("PLAYWRIGHT_BROWSERS_PATH") or str(
+    Path.home() / ("Library/Caches/ms-playwright" if sys.platform == "darwin" else ".cache/ms-playwright")
+)
 
 
 @dataclass(frozen=True)
@@ -506,7 +516,7 @@ class Server:
             self.proc = subprocess.Popen(
                 self.argv,
                 cwd=self.folder,
-                env=environment(self.env),
+                env=environment({"PYTHONFAULTHANDLER": "1", **(self.env or {})}),
                 stdin=subprocess.DEVNULL,
                 stdout=out,
                 stderr=err,
@@ -517,7 +527,11 @@ class Server:
             if self.proc.poll() is not None:
                 raise RuntimeError(f"coduck serve exited with {self.proc.returncode}: {err_path.read_text().strip()}")
             if time.monotonic() > deadline:
-                raise RuntimeError("coduck serve printed no first line within 20 seconds")
+                # Python's fault handler answers SIGABRT with the stack of every thread, which says where it hangs.
+                self.proc.send_signal(signal.SIGABRT)
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    self.proc.wait(timeout=10)
+                raise RuntimeError(f"coduck serve printed no first line within 20 seconds: {err_path.read_text().strip()}")
             time.sleep(0.05)
         self.first_line = out_path.read_text().split("\n", 1)[0]
         match = re.fullmatch(r"listening on http://127\.0\.0\.1:(\d+)/", self.first_line)
@@ -775,13 +789,8 @@ def left_behind(folder: Path, servers: list[int]) -> None:
     working folder is in the test's folder, with its process group unless that is the tests' own, and the scopes the
     servers made for their runs."""
     own = os.getpgid(0)
-    for entry in Path("/proc").iterdir():
-        try:
-            pid = int(entry.name)
-            working = Path(os.readlink(entry / "cwd"))
-        except (ValueError, OSError):
-            continue
-        if pid != os.getpid() and working.is_relative_to(folder):
+    for pid in system.working_in(folder):
+        if pid != os.getpid():
             try:
                 group = os.getpgid(pid)
                 os.killpg(group, signal.SIGKILL) if group != own else os.kill(pid, signal.SIGKILL)

@@ -9,7 +9,8 @@ from datetime import UTC, datetime
 
 import gitfixtures as g
 import statefixtures as sf
-from conftest import AGENT, PRODUCT, REVIEWER, WEBUSER, git_config
+from coduck import cli, common
+from conftest import AGENT, PRODUCT, REVIEWER, WEBUSER, Result, git_config
 
 TROUBLESHOOTING = (21, 22)
 HOUR = 3600
@@ -77,20 +78,24 @@ def test_open_records_the_project(repo, coduck, server, isolated, note):
     assert [(r["name"], r["projects"]) for r in server.reviews()["reviews"]] == [(first_name, [PROJECT]), (second_name, [])]
 
 
-def test_a_branch_reviewed_again_at_once_gets_a_review_of_its_own(repo, coduck, server, isolated, note):
+def test_a_branch_reviewed_again_at_once_gets_a_review_of_its_own(repo, coduck, server, isolated, note, monkeypatch, capsys):
     store = sf.state_path(isolated)
-    # The defect needs both opens in one second, which a loaded machine can miss, so the pair is tried again.
-    for _ in range(5):
-        g.wait_past(int(time.time()))
-        first = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
-        server.done(first).expect_ok()
-        pair = (first, coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION))))
-        openings = [g.history(store, g.review_ref(n))[-1] for n in pair]
-        landed = [(g.read_review(store, n).review["opened"], g.committer_time(store, sha)) for n, sha in zip(pair, openings, strict=True)]
-        if landed[0] == landed[1]:
-            break
-        server.done(pair[1]).expect_ok()
-    assert landed[0] == landed[1], f"no two opens fell in one second in five tries: {landed}"
+    monkeypatch.chdir(repo.worktree)
+    # Both opens happen in one second by construction: the clock CoDuck reads and git's commit date stand still.
+    moment = int(time.time())
+    monkeypatch.setattr(common, "now", lambda: common.iso(moment))
+    monkeypatch.setenv("GIT_COMMITTER_DATE", f"{moment} +0000")
+
+    def opened() -> str:
+        assert cli.main(["open", str(note(g.DESCRIPTION))]) == 0
+        return coduck.opened(Result(0, capsys.readouterr().out, ""))
+
+    first = opened()
+    server.done(first).expect_ok()
+    pair = (first, opened())
+    openings = [g.history(store, g.review_ref(n))[-1] for n in pair]
+    landed = [(g.read_review(store, n).review["opened"], g.committer_time(store, sha)) for n, sha in zip(pair, openings, strict=True)]
+    assert landed[0] == landed[1]
     server.act_ok(pair[1], "scratch", "reply", thread="conversation", body="A drafted reply.")
 
     entries = [server.entry(n) for n in pair]

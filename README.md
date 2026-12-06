@@ -16,50 +16,82 @@ version.
 
 ## Quickstart
 
-You need git, Python 3.12 or newer, and [uv](https://docs.astral.sh/uv/). CoDuck is developed and run on Linux.
-It is not tested on macOS, where the limits on a run's memory and processes do not exist. It does not run on
-Windows, which lacks the file locks and process groups it uses.
+You need git, Python 3.12 or newer, and [uv](https://docs.astral.sh/uv/). CoDuck is developed on Linux and runs on
+macOS too; [Platforms](#platforms) says what macOS lacks. It does not run on Windows, which lacks the file locks and
+process groups it uses.
 
-1. **Install the command** from PyPI:
+1. **Install the command** from PyPI. `-p 3.12` picks the Python CoDuck is tested with:
 
    ```sh
-   uv tool install coduck
+   uv tool install -p 3.12 coduck
    coduck -h
    ```
+
+   If your shell says `coduck: command not found`, uv has linked the command into a folder your path lacks. Run
+   `uv tool update-shell` and open a new shell.
 
    Or from a release tag of a clone of CoDuck's repository, the newest tag in place of `v1.3.0`. An install from a
    tag, not from the working files, keeps a running server on code that does not change under it.
 
    ```sh
-   git clone <the URL of CoDuck's repository> coduck
-   uv tool install "git+file://$PWD/coduck@v1.3.0"
+   git clone https://github.com/evertlammerts/coduck coduck
+   uv tool install -p 3.12 "git+file://$PWD/coduck@v1.3.0"
    ```
 
-2. **Start the server** and leave it running. It serves the reviews, products, projects and issues of the state
-   repository, on 127.0.0.1 only.
+2. **Give the reviewer a name.** The server writes what you do in the page under a name, and refuses to start while
+   git has neither `coduck.webuser` nor `user.name` set. `git config` sets a name for your user only with a long
+   option, which has no short form:
+
+   ```sh
+   git config --global coduck.webuser YOURNAME
+   ```
+
+3. **Install the skill for your agents.** The author of a review is usually an agent, and it learns the `coduck`
+   command from the skill that ships with the installed version. Write it where your agent reads its skills, in
+   place of `FOLDER`; the skill section of
+   [deploy/install.md](https://github.com/evertlammerts/coduck/blob/main/deploy/install.md#the-skill-for-agents)
+   names the folders of the agents it knows:
+
+   ```sh
+   mkdir -p FOLDER/coduck && coduck skill > FOLDER/coduck/SKILL.md
+   ```
+
+   Write it again after every upgrade, so that the agents read the skill of the version that runs. An agent that
+   may write only inside its workspace cannot write the state repository under `~/.local/state/coduck`, where
+   every command writes, so allow that folder to it.
+
+4. **Start the server** in a terminal of its own, since it holds that terminal while it runs. It serves the reviews,
+   products, projects and issues of the state repository, on 127.0.0.1 only.
 
    ```sh
    coduck serve
    ```
 
-   It prints `listening on http://127.0.0.1:8090/`. To run it as a service that survives a logout, and to reach
-   it from another machine through an ssh port forward, see [deploy/install.md](deploy/install.md).
+   It prints `listening on http://127.0.0.1:8090/`. When another program holds the port it says so, and
+   `coduck serve -p PORT` starts it on another; tell your agents that port, since they read it as 8090 unless you say
+   otherwise. Until you give the state repository a remote the page says, under its bar, that nothing is backed up:
+   the reviews are on this machine alone; `coduck remote URL` gives it one. To keep the server running without a
+   terminal, as a user service of systemd on Linux, which also survives a logout where lingering is on, or as a launch
+   agent on macOS, which runs while you are logged in, to back up the state repository and to reach the page from
+   another machine through an ssh port forward, see
+   [deploy/install.md](https://github.com/evertlammerts/coduck/blob/main/deploy/install.md).
 
-3. **Make a product** for the repository whose branches you review, with the repository's URL as its origin, from
-   any folder. A review is for a product, and `coduck open` finds it by the remotes of the clone it runs in:
+5. **Make a product** for the repository whose branches you review, with the repository's URL as its origin, from
+   any folder. A review is for a product, and `coduck open` finds it by the remotes of the clone it runs in, so
+   write in place of `ORIGIN` the URL of the clone's own remote, which `git remote get-url origin` prints there:
 
    ```sh
-   coduck products new -o https://example.test/team/coduck -t CoDuck
+   coduck products new -o ORIGIN -t CoDuck
    ```
 
    It prints `created product 1-coduck`.
 
-4. **Open a review**, as the author, in the worktree that has the branch checked out. Commit the work first, write
-   the description to a Markdown file whose first line is the title, a few words that name the change in at most 60
-   characters, and run:
+6. **Open a review**, as the author, in the worktree that has the branch checked out. Commit the work first, write
+   the description to a Markdown file outside the worktree, so that no `git add` can commit it, whose first line is
+   the title, a few words that name the change in at most 60 characters, and run:
 
    ```sh
-   coduck -n docs-session open description.md
+   coduck -n docs-session open /tmp/description.md
    ```
 
    It prints `opened review 1-keep-the-split-as-tall-as-its-column of split-height for product 1-coduck`: the
@@ -67,18 +99,19 @@ Windows, which lacks the file locks and process groups it uses.
    default branch of the repo; name another base with `-b`. `-n` gives the name the command writes under, here
    `docs-session`; see [Names](#names).
 
-5. **Review it**, as the reviewer, at `http://localhost:8090/`. Home shows the review among the other open reviews,
+7. **Review it**, as the reviewer, at `http://localhost:8090/`. Home shows the review among the other open reviews,
    marked as new for you, and so does the review list at `/reviews`. Open it, read the description on the Overview
    tab and the diffs on the Files changed tab, and click a line number to comment, or Comment on the file at the
    head of a file's card. In Scratch mode, the default, your comments and edits are drafts until you press Post all.
 
-6. **Answer**, as the author, under the same name. `show -u` prints what waits on you and ends with the review's
+8. **Answer**, as the author, under the same name. `show -u` prints what waits on you and ends with the review's
    version; `wait` returns when the reviewer, or another session under another name, has added something other
-   than a note or a change of the product or the labels after that version.
+   than a note or a change of the product or the labels after that version. In place of `THREAD` write the id of a
+   thread that `show -u` prints, and in place of `<version>` the version it ends with.
 
    ```sh
    coduck -n docs-session show -u
-   coduck -n docs-session reply 0f5f6ffc answer.md
+   coduck -n docs-session reply THREAD /tmp/answer.md
    coduck -n docs-session wait -s <version>
    ```
 
@@ -90,7 +123,7 @@ Windows, which lacks the file locks and process groups it uses.
    git commit -m "[Ada] Shorter troubleshooting paragraph"
    ```
 
-7. **Finish.** When the reviewer is satisfied they approve, which keeps the review open for later changes. The
+9. **Finish.** When the reviewer is satisfied they approve, which keeps the review open for later changes. The
    author finishes what is still in flight, such as a push for a pull request, and then says so:
 
    ```sh
@@ -101,17 +134,27 @@ Windows, which lacks the file locks and process groups it uses.
    dropped, the reviewer presses Done. The review leaves the open sections of the list and its branch is free for a
    new review.
 
-8. **Report and triage issues**, from any folder. An agent reports a defect it found, which lands in the inbox;
-   triage reads the inbox and gives an issue its state:
+10. **Report and triage issues**, from any folder. An agent reports a defect it found, which lands in the inbox;
+    triage reads the inbox and gives an issue its state. The report file starts with a line `# Title`, or the command
+    takes the title with `-t`, and `-p` names the product of step 5:
 
-   ```sh
-   coduck -n docs-session issues new -p coduck -l defect report.md
-   coduck issues inbox
-   coduck issues set 1 state todo
-   ```
+    ```sh
+    coduck -n docs-session issues new -p coduck -l defect /tmp/report.md
+    coduck issues inbox
+    coduck issues set 1 state todo
+    ```
 
-   The page shows the inbox too, at `http://localhost:8090/inbox`, where Accept and Cancel triage the issue shown;
-   see [The inbox](#the-inbox) and [Products, projects and issues](#products-projects-and-issues).
+    The page shows the inbox too, at `http://localhost:8090/inbox`, where Accept and Cancel triage the issue shown;
+    see [The inbox](#the-inbox) and [Products, projects and issues](#products-projects-and-issues).
+
+## Platforms
+
+CoDuck works on Linux and on macOS: the commands, the server and the page behave alike on both, and the tests run on
+both. What macOS lacks is what systemd gives a run of a code block on Linux: the limits on its memory, its CPU share
+and its number of processes. A run there is still bound by its time limit, its disk limit and its output limit, and
+DuckDB's own memory setting is its memory limit, so a run that takes too much memory is not stopped for it. On macOS
+the server runs as a launch agent of your user in place of a systemd service, as
+[deploy/install.md](https://github.com/evertlammerts/coduck/blob/main/deploy/install.md) shows.
 
 ## Concepts
 
@@ -2740,16 +2783,15 @@ and is killed when they are over; it changes neither the time nor the reason of 
 - With the user's permissions and the network as it is: a block can read and write every file the user can, run
   programs and reach the network. The limits guard a shared machine against accidents, not against a block
   written to do harm.
-- Within limits that hold for its whole process group: the time limit `coduck.runseconds` (60 seconds), the
-  memory limit `coduck.runmemory` (4G), 4 GB of what it writes into its folder, counted as the blocks allocated
-  to it, links not followed, and looked at twice a second, since DuckDB puts there what does not fit in its memory,
-  at most 256 processes and threads, and 64 KiB of output kept per part; the rest of the output is counted and
-  dropped, and the output says how many bytes. Where systemd runs a manager for the user, the script runs in a
-  scope of the user's own (`systemd-run`) with that memory, those processes and four CPUs, from which DuckDB takes
-  its own memory limit and number of threads. The end of a run kills whatever is left in the scope, also a process
-  that left its process group or ignores being asked to end, so a run always ends and gives its place back.
-  Elsewhere the time, disk and output limits hold, and DuckDB's own memory setting is the limit. A program that
-  crashes writes no core dump.
+- Within limits that hold for its whole process group: the time limit `coduck.runseconds` (60 seconds), the memory limit
+  `coduck.runmemory` (4G), the disk limit `coduck.rundisk` (4G) on what it writes into its folder, counted as the blocks
+  allocated to it, links not followed, and looked at twice a second, since DuckDB puts there what does not fit in its
+  memory, at most 256 processes and threads, and 64 KiB of output kept per part; the rest of the output is counted and
+  dropped, and the output says how many bytes. Where systemd runs a manager for the user, the script runs in a scope of
+  the user's own (`systemd-run`) with that memory, those processes and four CPUs, from which DuckDB takes its own memory
+  limit and number of threads. The end of a run kills whatever is left in the scope, also a process that left its
+  process group or ignores being asked to end, so a run always ends and gives its place back. Elsewhere the time, disk
+  and output limits hold, and DuckDB's own memory setting is the limit. A program that crashes writes no core dump.
 - A run that a limit ended says which one in the part it stopped: `time limit 60 s`, `memory limit 4 GB`, when the
   scope says the kernel killed it for its memory, or `disk limit 4 GB`; Cancel says `cancelled at 8 s`, the time
   since the script started. Cancel and a limit ask the whole process group, and the scope, to end, and kill them
@@ -2795,7 +2837,7 @@ every run it has.
 
 ## Settings
 
-CoDuck has four settings, all git configuration keys, and reads them in one place: the git configuration of the
+CoDuck has five settings, all git configuration keys, and reads them in one place: the git configuration of the
 state repository, with git's own layering, so that each can be set in the state repository, for a user or for a
 machine, the state repository's own configuration winning over the user's and the user's over the machine's, and a
 setting in git's environment winning over all of them. The configuration of a clone, or of the folder a command runs
@@ -2804,7 +2846,7 @@ the state repository exists, only the user's and the machine's are read. CoDuck 
 its own.
 
 - `coduck.webuser`: the name the page writes as. It defaults to git's `user.name`, and the server refuses to
-  start when neither is set.
+  start when neither is set, and then says to set `coduck.webuser`.
 - `coduck.cliuser`: the name a command writes as when its `-n` gives none. It defaults to `agent`.
 - `coduck.runseconds`: how long the running phase of a run may take, in whole seconds from 1 to 86400. It
   defaults to 60.
@@ -2812,9 +2854,12 @@ its own.
   `T` (powers of 1024). A `B` may end either form, and the letters may be small or capital, as in `4G`, `512m`,
   `2048KB` or `1073741824`. The number has one to twelve digits and is not 0. It defaults to `4G`, and holds where a
   scope holds the run.
+- `coduck.rundisk`: how much a run may write into its folder, in the form of `coduck.runmemory` and `4G` by default.
+  The run is stopped when the blocks allocated to what it wrote pass it, and its header says `disk limit` and the
+  limit in force, as `disk limit 4 GB`.
 
-The server reads the two limits at each run, the same for every review, and refuses a run while either holds
-something else than it takes.
+The server reads the three limits at each run, the same for every review, and refuses a run, naming the setting,
+while any of them holds something else than it takes.
 
 ```sh
 git -C ~/.local/state/coduck/state.git config coduck.webuser Ada
@@ -3092,8 +3137,8 @@ block's `INSTALL` of an extension, is the script's own; what git fetches into a 
 user's choice of clone (see [CoDuck](#coduck)). See [Running code blocks](#running-code-blocks). When the
 server stops, it stops a push still going, with every process of it, as it stops the runs.
 
-[deploy/install.md](deploy/install.md) has the steps for running the server as a user service, upgrading it, and
-setting the names.
+[deploy/install.md](https://github.com/evertlammerts/coduck/blob/main/deploy/install.md) has the steps for running the
+server as a user service, upgrading it, and setting the names.
 
 ## The HTTP API
 
@@ -3505,14 +3550,15 @@ files; a comment moves no version of `main`, and neither a comment nor an attach
 
 ## Backup and restore
 
-Everything CoDuck keeps in git is in the state repository: the reviews, the products, projects and issues, the
-comments and the attached files. Its remote is one copy (see [The remote of the state repository](#the-remote-of-the-state-repository)),
-and a bundle of it is another: `deploy/backup.sh FOLDER`, a script that a timer can run and that needs no `coduck`
-command, writes `state/state.bundle` in the folder, one git bundle of `main` and of every ref under
-`refs/coduck/`, and says what it holds, as `wrote main of the state repository, its 12 reviews and its 2 refs of
-comments to PATH`. It bundles no clone, since a clone holds no review, and it takes nothing else of the state folder:
-neither the reviewer's drafts nor the pins file nor the key. [deploy/install.md](deploy/install.md) describes the
-script and its timer, and how to restore the state repository from the bundle or from the remote, with its reviews.
+Everything CoDuck keeps in git is in the state repository: the reviews, the products, projects and issues, the comments
+and the attached files. Its remote is one copy (see [The remote of the state
+repository](#the-remote-of-the-state-repository)), and a bundle of it is another: `deploy/backup.sh FOLDER`, a script
+that a timer can run and that needs no `coduck` command, writes `state/state.bundle` in the folder, one git bundle of
+`main` and of every ref under `refs/coduck/`, and says what it holds, as `wrote main of the state repository, its 12
+reviews and its 2 refs of comments to PATH`. It bundles no clone, since a clone holds no review, and it takes nothing
+else of the state folder: neither the reviewer's drafts nor the pins file nor the key.
+[deploy/install.md](https://github.com/evertlammerts/coduck/blob/main/deploy/install.md) describes the script and its
+timer, and how to restore the state repository from the bundle or from the remote, with its reviews.
 
 The restore of `deploy/install.md` makes a new state repository in an empty place and fetches every ref into it. A
 fetch without `+` moves a ref that is there already only forward, and refuses one whose commits have parted from the

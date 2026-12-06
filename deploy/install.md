@@ -1,7 +1,8 @@
 # Installing and upgrading CoDuck
 
-CoDuck runs on a Linux machine as one user service of systemd: the review server, which the reviewer reaches in a
-browser, beside the `coduck` command that the authors and agents run in their clones. These are the steps for the
+CoDuck runs on a Linux machine as one user service of systemd, or on a Mac as one launch agent of launchd: the review
+server, which the reviewer reaches in a browser, beside the `coduck` command that the authors and agents run in their
+clones. The steps below are for Linux; "On macOS" below gives the agent in their place. These are the steps for the
 first install, for an upgrade, for the upgrade to 1.0.0 and its undo, for the upgrade from the version named
 redline, and for the backup and restore of the state repository, which holds the reviews, the products, projects and
 issues and the comments on them, with its remote. `README.md` describes what CoDuck does.
@@ -9,7 +10,7 @@ issues and the comments on them, with its remote. `README.md` describes what CoD
 ## What it needs
 
 - Linux with systemd, which runs a service manager for each user who is logged in, and for a user with lingering
-  on (below) also while nobody is.
+  on (below) also while nobody is; or macOS, where launchd runs the agent while the user is logged in.
 - git, Python 3.12 or newer, and [uv](https://docs.astral.sh/uv/), which installs the command.
 - For running code blocks in the page, what [Running code blocks](#running-code-blocks) below names: for SQL a
   DuckDB command line program, installed or built in the branch's worktree, or `uv`; for Python the branch's
@@ -54,7 +55,8 @@ issues and the comments on them, with its remote. `README.md` describes what CoD
 
    [Service]
    ExecStart=%h/.local/bin/coduck serve
-   # The user manager's own path lacks ~/.local/bin, where uv lives, which runs of code blocks use.
+   # Write your own PATH here: the user manager's lacks the folders of git and uv wherever Homebrew, Nix or a
+   # distribution put them, and runs of code blocks use it too.
    Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
    Restart=on-failure
    RestartSec=5
@@ -62,6 +64,11 @@ issues and the comments on them, with its remote. `README.md` describes what CoD
    [Install]
    WantedBy=default.target
    ```
+
+   The service's path is the one line of the unit that is yours to write: put in it the folders of `git` and of `uv`,
+   which `command -v git uv` prints, and of any program a run of a code block needs, before the standard folders.
+   Where git lives in none of the folders the unit names, as on NixOS, Homebrew on Linux or a distribution that puts
+   it elsewhere, the server cannot start git and says that git is not on its path.
 
    The server listens on port 8090; for another, add `-p PORT` to the `ExecStart` line. It writes as the reviewer's
    name, `coduck.webuser` or else git's `user.name`, as git gives them for the state repository, and refuses to
@@ -94,6 +101,71 @@ issues and the comments on them, with its remote. `README.md` describes what CoD
    keeps there is not on this machine alone; making git able to push there, with an ssh key or a credential helper,
    is yours. Until you do, every page says so under its bar. Then set up the hourly backup, as under "Backing up
    the state repository".
+
+## On macOS
+
+macOS has no systemd, so the server runs as a launch agent of your user, labelled `com.evertlammerts.coduck`. It starts
+when you log in, starts again within five seconds when it fails, and writes what it prints to
+`~/Library/Logs/coduck.log`. Install the command as in step 1 above, and set the reviewer's name as under "Names and
+settings" below, so that the server can start. Then write the agent as
+`~/Library/LaunchAgents/com.evertlammerts.coduck.plist`, after `mkdir -p ~/Library/LaunchAgents` where that folder is
+not there yet. These are the lines of `deploy/coduck.plist` in CoDuck's repository; from a clone, copy that file.
+Launchd reads no `~` and no variable, so write your own home folder in place of `/Users/USER` in the three paths, and
+write your own PATH in the one line that holds a path: the folders of `git` and of `uv`, which `command -v git uv`
+prints (Homebrew puts them in `/opt/homebrew/bin`), and of any program a run of a code block needs, before the standard
+folders. An agent's path is not your shell's, so the folder `~/.local/bin` is in it only because the line names it. The
+first path of `ProgramArguments` is where uv linked the command, `~/.local/bin/coduck`; where `UV_TOOL_BIN_DIR`,
+`XDG_BIN_HOME` or `XDG_DATA_HOME` is set, uv links it elsewhere, and `command -v coduck` prints where: write that path
+there.
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.evertlammerts.coduck</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/USER/.local/bin/coduck</string>
+        <string>serve</string>
+    </array>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/Users/USER/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+    </dict>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <dict>
+        <key>SuccessfulExit</key>
+        <false/>
+    </dict>
+    <key>ThrottleInterval</key>
+    <integer>5</integer>
+    <key>StandardOutPath</key>
+    <string>/Users/USER/Library/Logs/coduck.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/USER/Library/Logs/coduck.log</string>
+</dict>
+</plist>
+```
+
+The server listens on port 8090; for another, add `<string>-p</string>` and `<string>PORT</string>` after `serve`.
+`plutil -lint ~/Library/LaunchAgents/com.evertlammerts.coduck.plist` checks the file. Load the agent once, with
+launchctl in your own domain, and take it out again when you stop or upgrade the server:
+
+```sh
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.evertlammerts.coduck.plist
+launchctl bootout gui/$(id -u)/com.evertlammerts.coduck
+```
+
+`launchctl print gui/$(id -u)/com.evertlammerts.coduck` shows its state and its process, and the log starts with
+`listening on http://127.0.0.1:8090/`; the page is `http://localhost:8090/`. To upgrade, take the agent out, install
+the new version as in "Upgrading", write the plist again when the new one differs, and load the agent again. Then
+write the skill for agents, as under "The skill for agents". The hourly backup below is a timer of systemd; on a
+Mac, run the script by hand, or from a launch agent of your own that starts it every hour.
 
 ## Reaching the page from another machine
 
@@ -278,21 +350,21 @@ reached CoDuck's diffs.
 
 ## Names and settings
 
-CoDuck has four settings, all git configuration keys, and reads them in one place: the git configuration of the
-state repository, with git's own layering, so that the state repository's own configuration wins over the user's,
-and the user's over the machine's, and a setting in git's environment wins over all of them. The configuration of a
-clone, or of the folder a command runs in, is never read. Before the state repository exists, only the user's and
-the machine's are read. Two of the settings are names, below; the other two, `coduck.runseconds` and
-`coduck.runmemory`, are the limits of a run, under "Running code blocks". `coduck.webuser` is the name the server
-writes as, the name of whoever acts in the page; it defaults to git's `user.name`, read the same way, and the server
-refuses to start when neither is set. `coduck.cliuser` is the name a `coduck` command writes as when its `-n NAME`
-gives none; it defaults to `agent`, and the sessions that pass no name share it. A name is one line that git stores
-as a commit's author exactly as given: no `<` or `>`, and no white space, control character or one of `,:;"'\` at
-either end, the characters git trims from a name (it keeps a `.`). The server and every command but `skill`,
-`version`, `key`, `list`, `migrate`, `problems`, `remote`, the verbs `list`, `inbox` and `show` of products,
-projects and issues, and `comments` without `-u`, which read no names (`migrate` reads them for a review in format 1
-alone), refuse to run when the two names are equal, ignoring case, so `agent` and `AGENT` clash; a command refuses
-the same way a name from `-n` that is the web user's. CoDuck reads no environment variables of its own.
+CoDuck has five settings, all git configuration keys, and reads them in one place: the git configuration of the state
+repository, with git's own layering, so that the state repository's own configuration wins over the user's, and the
+user's over the machine's, and a setting in git's environment wins over all of them. The configuration of a clone, or of
+the folder a command runs in, is never read. Before the state repository exists, only the user's and the machine's are
+read. Two of the settings are names, below; the other three, `coduck.runseconds`, `coduck.runmemory` and
+`coduck.rundisk`, are the limits of a run, under "Running code blocks". `coduck.webuser` is the name the server writes
+as, the name of whoever acts in the page; it defaults to git's `user.name`, read the same way, and the server refuses to
+start when neither is set. `coduck.cliuser` is the name a `coduck` command writes as when its `-n NAME` gives none; it
+defaults to `agent`, and the sessions that pass no name share it. A name is one line that git stores as a commit's
+author exactly as given: no `<` or `>`, and no white space, control character or one of `,:;"'\` at either end, the
+characters git trims from a name (it keeps a `.`). The server and every command but `skill`, `version`, `key`, `list`,
+`migrate`, `problems`, `remote`, the verbs `list`, `inbox` and `show` of products, projects and issues, and `comments`
+without `-u`, which read no names (`migrate` reads them for a review in format 1 alone), refuse to run when the two
+names are equal, ignoring case, so `agent` and `AGENT` clash; a command refuses the same way a name from `-n` that is
+the web user's. CoDuck reads no environment variables of its own.
 
 Agents that pass their session's name with `-n` need no `coduck.cliuser`. To show the reviewer in the page as `Ada`
 rather than as their `user.name`, set `coduck.webuser`, for every user of the machine, for your own user, or in the
@@ -332,21 +404,25 @@ what it runs (README's "What a block runs on" has the whole list):
 - For a duckdb-python branch, its worktree's `.venv`: a run imports duckdb there once before the script, which
   rebuilds an editable install with the service's own environment and path.
 
-The unit sets the service's path, since the user manager's own lacks `~/.local/bin`, where uv lives. A run's
-script, and what a run starts while it prepares, as the build of an editable install, find programs on that path
-alone: add the folder of any other program they need to the unit's `Environment=PATH=` line, then reload the user
-manager and restart the service.
+The unit sets the service's path, which you write as in step 3 of the first install, since the user manager's own lacks
+the folders of the programs you installed yourself. A run's script, and what a run starts while it prepares, as the
+build of an editable install, find programs on that path alone: add the folder of any other program they need to the
+unit's `Environment=PATH=` line, then reload the user manager and restart the service. On macOS the same line of the
+plist, `PATH`, is that path; after a change, take the agent out with `bootout` and load it again with `bootstrap`, as
+[On macOS](#on-macos) shows.
 
-Two settings, git configuration keys read as every setting is, from the state repository's configuration and its
-layers, at each run, bound a run: `coduck.runseconds`, the seconds its script may run, 60 by default, and
-`coduck.runmemory`, the memory it may take, `4G` by default: a number of bytes, or a number followed by `K`, `M`,
-`G` or `T` (powers of 1024), with a `B` after either if you like and the letters small or capital, as `512m` or
-`2048KB`. Preparing, a fetch or a build, is outside both. To give the runs of your user other limits, `git config`
-names that layer with a long option, which has no short form:
+Three settings, git configuration keys read as every setting is, from the state repository's configuration and its
+layers, at each run, bound a run: `coduck.runseconds`, the seconds its script may run, 60 by default,
+`coduck.runmemory`, the memory it may take, `4G` by default, and `coduck.rundisk`, what it may write into its folder,
+`4G` by default: a number of bytes, or a number followed by `K`, `M`, `G` or `T` (powers of 1024), with a `B` after
+either if you like and the letters small or capital, as `512m` or `2048KB`. Preparing, a fetch or a build, is outside
+all three. To give the runs of your user other limits, `git config` names that layer with a long option, which has no
+short form:
 
 ```sh
 git config --global coduck.runseconds 120
 git config --global coduck.runmemory 8G
+git config --global coduck.rundisk 8G
 ```
 
 Every request about runs carries a key, which the server makes at its first start as `key` in the state folder,
@@ -354,12 +430,12 @@ Every request about runs carries a key, which the server makes at its first star
 time you run a block in a browser; the page keeps it there. Never put it in a file another account can read, and
 do not let an agent run `coduck key`: whoever holds the key can run code as you through the server.
 
-A run's folder is in the state folder, under `~/.local/state/coduck/runs/`, which the server makes for you alone,
-and not in `/tmp`, which other accounts share and which on some machines lives in memory. A run may write 4 GB
-there, what DuckDB puts aside when a query does not fit in memory. A server that was killed leaves its runs'
-folders, and the next one to start removes them. When that folder, or the key, is not yours alone (a link, another
-kind of file, another owner, or open to other users), runs are off and the page says why, while the review server
-serves as before: remove or fix what the reason names and restart the server.
+A run's folder is in the state folder, under `~/.local/state/coduck/runs/`, which the server makes for you alone, and
+not in `/tmp`, which other accounts share and which on some machines lives in memory. A run may write there what
+`coduck.rundisk` allows, 4 GB by default, which is what DuckDB puts aside when a query does not fit in memory. A server
+that was killed leaves its runs' folders, and the next one to start removes them. When that folder, or the key, is not
+yours alone (a link, another kind of file, another owner, or open to other users), runs are off and the page says why,
+while the review server serves as before: remove or fix what the reason names and restart the server.
 
 ## The skill for agents
 
@@ -371,6 +447,11 @@ the skill in their skills folder, in place of `SKILLS` here:
 mkdir -p SKILLS/coduck
 coduck skill > SKILLS/coduck/SKILL.md
 ```
+
+Claude Code reads `~/.claude/skills/coduck/SKILL.md` and Codex reads `~/.agents/skills/coduck/SKILL.md`, so for
+Claude Code `SKILLS` is `~/.claude/skills`, and for Codex `~/.agents/skills`. An agent that runs in a sandbox which
+writes only inside its workspace cannot write the state repository under `~/.local/state/coduck`, where every
+command writes, so allow that folder to it.
 
 ## The remote of the state repository
 

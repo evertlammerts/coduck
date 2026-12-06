@@ -409,8 +409,16 @@ def test_the_listing_entry_and_its_version(apart):
     assert_untouched(apart.store, store)
 
 
+def test_the_disk_limit_of_a_run_is_4_gib_unless_the_state_repository_sets_another(apart):
+    assert runs.limits_of().disk == 4 * 1024**3
+
+    g.git(apart.store, "config", "coduck.rundisk", "40M")
+
+    assert runs.limits_of().disk == 40 * 1024**2
+
+
 def test_a_run_reads_its_limits_from_the_state_repository_and_never_from_the_clone(apart, monkeypatch):
-    for key, (in_clone, in_store) in {"coduck.runseconds": ("7", "9"), "coduck.runmemory": ("64M", "128M")}.items():
+    for key, (in_clone, in_store) in {"coduck.runseconds": ("7", "9"), "coduck.runmemory": ("64M", "128M"), "coduck.rundisk": ("lots", "128M")}.items():
         g.git(apart.repo.root, "config", key, in_clone)
         g.git(apart.store, "config", key, in_store)
     monkeypatch.setattr(runs, "scopes", lambda: False)

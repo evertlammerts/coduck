@@ -43,6 +43,14 @@ class Stopped(GitError):
         self.seconds = seconds
 
 
+def not_found(error: FileNotFoundError, env: Mapping[str, str]) -> GitError:
+    """The refusal for a git that cannot be started because no folder of the path holds it, in place of the raw errno.
+    A missing working folder raises the same exception, so only a missing program, which names `git`, is taken."""
+    if error.filename != "git":
+        raise error
+    return GitError(f"git is not on the path, which is {os.pathsep.join(os.get_exec_path(dict(env)))}; install git or put its folder on PATH")
+
+
 @functools.cache
 def ignored_variables() -> frozenset[str]:
     """The environment variables git reads as naming a repo, by git's own list, and those that change its diff output.
@@ -53,7 +61,10 @@ def ignored_variables() -> frozenset[str]:
     a configuration file does, and stay: CoDuck's settings may come from them, and CoDuck's own -c settings still
     win, since git reads them last.
     """
-    out = subprocess.run(["git", "rev-parse", "--local-env-vars"], stdin=subprocess.DEVNULL, capture_output=True, text=True, check=True)
+    try:
+        out = subprocess.run(["git", "rev-parse", "--local-env-vars"], stdin=subprocess.DEVNULL, capture_output=True, text=True, check=True)
+    except FileNotFoundError as error:
+        raise not_found(error, os.environ) from None
     return (frozenset(out.stdout.split()) - {"GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"}) | {"GIT_DIFF_OPTS", "GIT_EXTERNAL_DIFF"}
 
 
@@ -88,10 +99,13 @@ def run(
     if git_dir is not None:
         command.append(f"--git-dir={git_dir}")
     environment = {**{name: value for name, value in os.environ.items() if name not in ignored_variables()}, **(env or {})}
-    if timeout is None and stop is None:
-        proc = subprocess.run([*command, *args], cwd=cwd, input=input, stdin=subprocess.DEVNULL if input is None else None, capture_output=True, env=environment, check=False)
-    else:
-        proc = bounded([*command, *args], args[0], cwd, input, environment, timeout, stop)
+    try:
+        if timeout is None and stop is None:
+            proc = subprocess.run([*command, *args], cwd=cwd, input=input, stdin=subprocess.DEVNULL if input is None else None, capture_output=True, env=environment, check=False)
+        else:
+            proc = bounded([*command, *args], args[0], cwd, input, environment, timeout, stop)
+    except FileNotFoundError as error:
+        raise not_found(error, environment) from None
     if check and proc.returncode != 0:
         raise GitError(proc.stderr.decode(errors="replace").strip() or f"git {args[0]} exited with {proc.returncode}")
     return proc

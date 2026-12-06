@@ -112,3 +112,14 @@ def test_a_run_reads_its_limits_from_the_state_repository(repo, coduck, server, 
 
     assert first == {"seconds": 7, "memory": "64M"}
     assert limits() == {"seconds": 9, "memory": "64M"}
+
+
+def test_a_server_with_no_name_to_write_as_says_what_to_set_and_where_the_quickstart_shows_it(coduck, tmp_path):
+    ran = coduck(tmp_path, "serve", "-p", "0", env=NO_NAMES)
+
+    assert (ran.status, ran.out) == (1, "")
+    assert ran.err == (
+        f"coduck: git has neither {WEBUSER} nor user.name set, and the server needs a name to write as; "
+        f"set {WEBUSER} for your user in git, as the Quickstart shows\n"
+    )
+    assert " " + "-" * 2 not in ran.err

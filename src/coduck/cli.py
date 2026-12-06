@@ -518,7 +518,7 @@ def run(args: argparse.Namespace) -> int:
     writer = writer_of(names, name, getattr(args, "for_reviewer", False))
     if args.command == "serve":
         if names.web is None:
-            raise common.Refused(f"git has neither {common.WEBUSER} nor user.name set, and the server needs a name to write as")
+            raise common.Refused(f"git has neither {common.WEBUSER} nor user.name set, and the server needs a name to write as; set {common.WEBUSER} for your user in git, as the Quickstart shows")
         server.serve(args.port)
         return 0
     if args.command == "watch":

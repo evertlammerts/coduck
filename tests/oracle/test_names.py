@@ -6,6 +6,7 @@ import itertools
 import json
 import re
 import time
+import tomllib
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -529,15 +530,29 @@ def personal_words(text: str, listed: tuple[str, ...] = PERSONAL) -> list[str]:
     return [word for word in re.findall(r"[^\W\d_]+", text) if word.casefold().startswith(listed)]
 
 
+def without_the_repository_address(text: str) -> str:
+    """The text without the address of CoDuck's own repository, as pyproject.toml names it, which is no person's name;
+    what follows the address in a longer link stays."""
+    address = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["urls"]["Repository"]
+    return text.replace(address, "")
+
+
 def test_shipped_texts_name_no_person_and_no_machine(coduck, tmp_path):
     (commands,) = [action.choices for action in cli.parser()._actions if isinstance(action, argparse._SubParsersAction)]
     helps = {"coduck -h": coduck(tmp_path, "-h")} | {f"coduck {name} -h": coduck(tmp_path, name, "-h") for name in commands}
     texts = {"SKILL.md": (ROOT / "src" / "coduck" / "SKILL.md").read_text(), "README.md": (ROOT / "README.md").read_text()}
 
     assert {name: r.status for name, r in helps.items() if r.status != 0} == {}
-    found = {name: personal_words(text) for name, text in (texts | {name: r.out for name, r in helps.items()}).items()}
+    found = {name: personal_words(without_the_repository_address(text)) for name, text in (texts | {name: r.out for name, r in helps.items()}).items()}
 
     assert {name: words for name, words in found.items() if words} == {}
+
+
+def test_only_the_repository_address_is_let_through_the_shipped_texts_check():
+    address = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["urls"]["Repository"]
+    text = f"See {address}/blob/main/deploy/install.md, or {address}, but not Evert's {address}-herdr or {address}/claude."
+
+    assert personal_words(without_the_repository_address(text)) == ["Evert", "herdr", "claude"]
 
 
 def test_the_source_names_no_person():

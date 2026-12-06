@@ -4,6 +4,7 @@ to, and the page."""
 
 from __future__ import annotations
 
+import errno
 import json
 import logging
 import re
@@ -811,7 +812,12 @@ def serve(port: int) -> None:
     runs.RUNS.begin()
     signal.signal(signal.SIGTERM, interrupted)
     try:
-        httpd = Listener(("127.0.0.1", port), Handler)
+        try:
+            httpd = Listener(("127.0.0.1", port), Handler)
+        except OSError as error:
+            if error.errno != errno.EADDRINUSE:
+                raise
+            raise common.Refused(f"port {port} is in use; start the server on another with coduck serve -p PORT") from None
         httpd.daemon_threads = True
         print(f"listening on http://127.0.0.1:{httpd.server_port}/", flush=True)
         try:

@@ -364,7 +364,7 @@ def test_a_server_whose_state_repository_names_no_web_user_writes_nothing_there(
     made = serving.post("/api/issues", {"title": "X", "product": "1-coduck"})
     listed = serving.get("/api/products")
 
-    assert str(unstarted.value) == "coduck serve exited with 1: coduck: git has neither coduck.webuser nor user.name set, and the server needs a name to write as"
+    assert str(unstarted.value) == "coduck serve exited with 1: coduck: git has neither coduck.webuser nor user.name set, and the server needs a name to write as; set coduck.webuser for your user in git, as the Quickstart shows"
     assert (made.status, made.json) == (409, {"error": f"git has neither coduck.webuser nor user.name set for {path}"})
     assert listed.status == 200
     assert sf.main(path) == before

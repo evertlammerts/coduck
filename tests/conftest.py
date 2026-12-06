@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import http.client
 import itertools
@@ -528,7 +529,8 @@ class Server:
             if time.monotonic() > deadline:
                 # Python's fault handler answers SIGABRT with the stack of every thread, which says where it hangs.
                 self.proc.send_signal(signal.SIGABRT)
-                self.proc.wait(timeout=10)
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    self.proc.wait(timeout=10)
                 raise RuntimeError(f"coduck serve printed no first line within 20 seconds: {err_path.read_text().strip()}")
             time.sleep(0.05)
         self.first_line = out_path.read_text().split("\n", 1)[0]

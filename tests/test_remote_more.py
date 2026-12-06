@@ -1,9 +1,10 @@
 """The remote of the state repository where the oracle leaves the code free: a run of git with a time limit leaves
-nothing of its process group running, and opens a temporary file only for input it gives git; setting a remote pushes a test first, or asks the remote for its refs while
-there is nothing to push, and sets nothing when the test fails; a product's origin in another spelling is refused; a failed push is not tried again for its
-own sake, while the next change and Try again push; a removal stops a push in flight; a look that fails never loops;
-and the page's notice, its Try again and the remote's dialog. Every remote is a bare repository or a folder in the
-test's own folder, and git takes no protocol but local paths."""
+nothing of its process group running, and opens a temporary file only for input it gives git; setting a remote
+pushes a test first, or asks the remote for its refs while there is nothing to push, and sets nothing when the test
+fails; a product's origin in another spelling is refused; a failed push is not tried again for its own sake, while
+the next change and Try again push; a removal stops a push in flight; a look that fails never loops; and the page's
+notice, its Try again and the remote's dialog. Every remote is a bare repository or a folder in the test's own
+folder, and git takes no protocol but local paths."""
 
 import threading
 import time

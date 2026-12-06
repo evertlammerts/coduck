@@ -45,5 +45,6 @@ def test_the_key_hint_pairs_each_arrow_with_its_key_down_first(name, server, pag
     assert boxes == sorted(boxes) and len(boxes) == 4
 
     page.locator("[data-cd=tab][data-tab=overview]").click()
-    expect(page.locator("[data-cd=nav-group]")).to_have_count(1)
-    assert page.locator("[data-cd=nav-group]").evaluate(GROUP)[0] == "Thread"
+    expect(groups).to_have_count(2)
+    assert groups.nth(0).evaluate(GROUP) == ["Change", [[1, "Next change (n)", "KBD", "n"], [-1, "Previous change (p)", "KBD", "p"]]]
+    assert groups.nth(1).evaluate(GROUP) == ["Thread", [[1, "Next thread (j)", "KBD", "j"], [-1, "Previous thread (k)", "KBD", "k"]]]

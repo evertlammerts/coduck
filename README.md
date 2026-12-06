@@ -403,13 +403,21 @@ leads.
 
 ### A review
 
-Under the top bar a review has a line of its own, the review bar, which stays in place while the rest scrolls: the
-state's pill ("Needs input", "Approved" or "Ready" for an open review, and how it finished for one that is not), the
-title and the review's id, its [star](#stars), Star or Starred, and at the right the comment mode, under the word
-Comments, and Post all with the number of drafts; a finished review shows that its messages post at once in their
-place. The title's tooltip holds it whole. In a narrow window the bar gives way in this order: the title down to 12
-characters, cut with an ellipsis, the word Comments, and then the rest of the title; the mode switch and Post all
-stay whole.
+Under the top bar a review has a bar of its own, the review bar, of two lines, which stays in place while the rest
+scrolls. Its first line holds the state's pill ("Needs input", "Approved" or "Ready" for an open review, and how it
+finished for one that is not), the title and the review's id, its [star](#stars), Star or Starred, and at the right
+the comment mode, under the word Comments, and Post all with the number of drafts; a finished review shows that its
+messages post at once in their place. The title's tooltip holds it whole. In a narrow window the first line gives
+way in this order: the title down to 12 characters, cut with an ellipsis, the word Comments, and then the rest of
+the title; the mode switch and Post all stay whole.
+
+Its second line, the tab row, holds the two tabs, Overview and Files changed with the number of files changed, and
+at the right the steps, the same on both tabs: File tree, which shows the file tree again while it is hidden on Files
+changed; Change and Thread, each with its arrows and their keys; and the words of the last step, as "Change 2 of
+7", "File 4 of 9" or "No more threads above", which stay until the next step or a switch of tab. On Overview the
+arrows of Change open Files changed and step there. Down to about 900 px wide the tab row is one line; in a
+narrower window the steps take a line of their own under the tabs, at the right, and below about 700 px more than
+one.
 
 Below the bar, and scrolling with the page, come the review's facts:
 
@@ -425,19 +433,32 @@ Below the bar, and scrolling with the page, come the review's facts:
 - While the clone is missing: "The clone PATH is not on this machine, so the review shows no changes. Run coduck
   register in the clone where it is now."
 
-The review has two tabs, under the facts:
+Under the facts stands what the tab shown holds, of the two tabs of the bar's second line:
 
 - **Overview**: the description, the general conversation and Done, with a side column that shows, in this order,
   the notes; Your review, which holds the mode and the number of drafts that wait with Post all; the labels, each a
   chip with a cross that takes it away, a label its product does not offer drawn dashed, and Add label, which offers
   the product's labels and takes any other words as a label too; Part of (see [Product, labels and Part
-  of](#product-labels-and-part-of)); the changed files; the open threads and under them the threads you drafted,
-  each marked Draft and, as an open thread is, "outdated" once its lines changed; and the commits of the branch,
-  oldest first. The labels stand there alone: neither the facts nor Files changed show them.
+  of](#product-labels-and-part-of)); the changed files, in the order of the file tree; the open threads and under
+  them the threads you drafted, each marked Draft and, as an open thread is, "outdated" once its lines changed; and
+  the commits of the branch, oldest first. The labels stand there alone: neither the facts nor Files changed show
+  them.
 - **Files changed**: a file tree and one card per changed file, and one per file that holds a comment although the
-  review does not change it (see [Threads](#threads)), in one list by path. A card shows the diff as Unified or Side
-  by side, with the changes only or the full file. A binary file is named and not shown. In the tree, a balloon
-  beside a file holds the number of its open and drafted threads, those on the file as a whole among them.
+  review does not change it (see [Threads](#threads)), in one list in the order of the file tree: in each folder its
+  folders come first, then its files, each by the code points of their names, so that `src/review.py` comes before
+  `src-old/notes.txt` and both before `README.md`. A card shows the diff as Unified or Side by side, with the changes
+  only or the full file. A binary file is named and not shown. In the tree, a balloon beside a file holds the number
+  of its open and drafted threads, those on the file as a whole among them.
+
+A card's head, its bar, holds the arrow that folds the file, the letter of its status, its path, the counts of added
+and removed lines, the open threads and the edits waiting, and at the right the switches of the view, Edit, Comment
+on the file and Viewed. When the window, or the file tree beside the cards, leaves the bar too little room, it gives
+way in three steps, each only when the one before is not enough: the folder part of the path shrinks first, cut with
+an ellipsis, down to nothing, while the path's tooltip holds it whole; then Edit, or Continue editing, and Comment on
+the file show their icon alone, with their words in their tooltip; and last the switches and buttons move to a second
+line of the bar, at its right, and onto a third where one line cannot hold them. The arrow, the status and the
+file's own name stay on the first line, and the name is never cut; the counts, the open threads and the edits stay
+beside the name while they fit there, and otherwise start the second line, before the switches and buttons.
 
 A message from the author's side shows a robot as its icon, whose tooltip says Agent, and one from the reviewer's
 side the initial of the reviewer's name in a circle. The description and the line that names who opened the review
@@ -477,6 +498,28 @@ change is open, the lines run on without it.
 
 The arrow at the left of a card's head folds the file. When you had scrolled into the file, so that its head stood
 at the top of the column, the page then shows that head at the top, with the next file under it.
+
+**Viewed**, at the right end of the bar of every file the review changes, marks the file viewed: it shows a check
+mark, the bar turns grey and the card folds, as its arrow folds it. A click on it again unmarks the file and opens
+the card.
+The key `v` marks the file in view, or unmarks it: the card that holds the line just under the top of the column, or
+the first card below that line, which the file tree highlights as the column scrolls. A mark by `v` also puts the
+folded bar at the top of the column, so that the next file comes under it and the next `v` marks that one; a held
+`v` marks one file. In the file tree a viewed file has a check after its name, which is muted, and under the tree's
+head a line counts the files viewed, as "2 of 5 viewed", with a small bar, and says that `v` marks the file in view
+where the count leaves room for it.
+When the page loads, the card of a viewed file starts folded. Once you fold or open such a card with its arrow, or
+open it with a click in the tree or the address of one of its threads, its fold is yours and stays as you left it.
+A mark holds while the file's two sides, the file at its path in the merge base and in the head, are those it had
+when you marked it. A new head that changes the file, a change of base that gives it another old side, and a head
+that removes or renames it end the mark, and a card that its mark folded opens again; a head that leaves both sides
+as they were, a rebase among them, keeps the mark, and one that brings them back as you marked them shows the file
+viewed again. A finished review takes marks as an open one does. A file the review does not change, and a file
+opened from the tree, has no Viewed. The browser keeps the marks, in its local storage, for each review by its
+opening commit, and the server knows nothing of them: two tabs of one browser share them, each showing the other's
+the next time it draws Files changed, while another browser or a private window has marks of its own. When the
+browser refuses to keep a mark, as when its storage is full or turned off, the file is not marked and the page says
+so.
 
 ### Comment modes and Post all
 
@@ -552,8 +595,8 @@ applied, wherever the thread sits.
 
 A file at the head of the branch that the review does not change, whether it never did or no longer does, has a card
 of its own while it holds a thread, open or resolved, a drafted thread, a pending or drafted edit, or a drafted
-withdraw of an edit. Its card stands among the others by path, and in the tree too, where it shows a plain file icon
-in place of the letter of its status; its head says "Not changed" in place of the counts, and it is not counted
+withdraw of an edit. Its card stands among the others in the order of the file tree, and in its folder in the tree,
+where it shows a plain file icon in place of the letter of its status; its head says "Not changed" in place of the counts, and it is not counted
 among the changed files, in the header, on the tab, in the Overview's list and in the title of the tree. The card
 shows the file in one column of line numbers: its threads sit on their lines, with three lines around each as around
 a change, the rest is folded, and the folds open as in a diff. A comment starts there on a line as anywhere else, and
@@ -583,7 +626,8 @@ span or its clone is missing, such a file has no card and is not read, and the w
 changes to show stand in its place; its card comes back with the span or the clone. A link opens as a card of its
 target, a binary file as a card that takes a comment on the file as a whole, and a submodule is listed and opens
 nothing. When the branch moves, the open folders are read again, and a file opened from the tree that the new head
-lacks loses its card. The counts of the tab, the facts and the tree's title stay those of the changed files.
+lacks loses its card. The counts of the tab, the facts, the tree's title and the files viewed stay those of the
+changed files, and only a changed file has Viewed.
 
 A comment you are still writing sits where its thread would sit. When the branch, its base or the description
 changes while it is open, the page asks the server, once for each comment and each new head or description, where a
@@ -1394,11 +1438,14 @@ it or the keyboard's focus is on it, and a click keeps them until a second click
 settings menu open the dialog "Keyboard shortcuts": the keys of the page shown first, then those of every page,
 then those of the other pages. In a field, `?` is typed as it is.
 
-A key of a page acts while no field has the keyboard's focus and no menu, panel or dialog is open; on the pages of
-products, projects and issues the checkbox of a row is no field, and `?` opens the shortcuts from it too. There, a
-key held down repeats only to move, `j`, `k` and the arrows, and every other key acts once for each press; `Enter`
+A key of a page acts while no field has the keyboard's focus and nothing stands over the page: a dialog, the large
+diagram, a menu, picker or panel that a control opened over the page, the feed or the settings menu. On a review
+the list of commits that the facts open is no such menu: a key acts while it is open, and a key that shows the other
+tab closes it. On the pages of products, projects and issues the checkbox of a row is no field, and `?` opens the
+shortcuts from it too. There, a key held down repeats only to move, `j`, `k` and the arrows, and every other key acts once for each press; `Enter`
 on a focused button, link, checkbox or field is that control's own, so that the row of the mark opens only while no
-control has the focus. On a review and on the review list the keys act as they always did.
+control has the focus. On a review a key held down repeats, but `v`, which acts once for each press; on the review
+list the keys act as they always did.
 
 - **Every page**: `?`, the keyboard shortcuts; `Escape` closes what is on top, one at a time: the words of a question
   mark, a menu, the search's list, a dialog, the settings menu, the feed. A menu closed so gives the focus back to
@@ -1406,9 +1453,16 @@ control has the focus. On a review and on the review list the keys act as they a
 - **The review list**: `j` and `k`, the next and the previous row; `Enter`, open the review marked; `/`, the search
   field.
 - **A review**:
-  - `n` and `p`: the next and the previous change, on the Files changed tab.
+  - `o` and `f`: show Overview or Files changed from its top, as a click on its tab does; on the tab shown already
+    the key does nothing.
+  - `n` and `p`: the next and the previous change, on the Files changed tab, which they open from Overview.
   - `j` and `k`: the next and the previous thread that is not resolved, drafted threads included, on the Overview
     and Files changed tabs.
+  - `]` and `[`: the next and the previous file, on the Files changed tab, which they open from Overview: the column
+    scrolls the file's bar up to its top, as a click in the file tree does, and a folded file stays folded.
+  - `n`, `p`, `j` and `k` step through what the cards show, so they pass over the changes and threads of a folded
+    file, a file marked viewed among them; `]` and `[` stop at its bar.
+  - `v`: mark the file in view viewed, or unmark it, as its Viewed does.
   - `Esc`: close a dialog or a menu.
   - Ctrl or Cmd with `Enter`: submit the comment being typed.
   - `Shift` with `Enter` in the text of a comment being written: run the runnable block the caret is in; elsewhere
@@ -3164,12 +3218,15 @@ the reviewer's side:
   `labels`, `projects`, `through` (`{"project", "issues"}` for each project it belongs to through its issues),
   `partOf`, `clone`, `formerly` where there is one, `offered` (the labels its product offers), `status`,
   `description`, `version`, `head`, `mergeBase`, `reviewer`, `draftsDigest`, `commits`, `files`,
-  `unchangedFiles`, `notes`, `specs`, `threads`, `edits` and `drafts`. `?seenVersion=` and `&seenHead=` name what the
-  page last showed, for what is new since. `GET /api/reviews/NAME/version` answers `{"opening", "version", "head",
+  `unchangedFiles`, `notes`, `specs`, `threads`, `edits` and `drafts`. Each entry of `files` carries `blobs`,
+  `{"base", "head"}`: the id of the object git holds at the file's path in the merge base and in the head, null where
+  that commit holds nothing there, and for a submodule the commit it names; an entry of `unchangedFiles` has none.
+  `?seenVersion=` and `&seenHead=` name what the page last showed, for what is new since. `GET /api/reviews/NAME/version` answers `{"opening", "version", "head",
   "mergeBase", "drafts"}`, and `GET /api/reviews/NAME/news` the counts of what is new since what was seen,
   `{"commits", "actions"}`.
 - `GET /api/reviews/NAME/file?path=PATH`, with `&mergeBase=` and `&head=` for the state the page read, answers a
-  file's diff, `GET /api/reviews/NAME/blob?path=PATH` a file of the head read only, and `GET
+  file's diff, with `blobs` for a file the review changes, `GET /api/reviews/NAME/blob?path=PATH` a file of the head
+  read only, and `GET
   /api/reviews/NAME/place` where a thread on the anchor of its query would sit.
 - `GET /api/reviews/NAME/tree?path=FOLDER&head=SHA` answers one level of the tree of the head SHA, read in the
   clone, at the folder FOLDER, as `src/coduck`: `{"head", "path", "entries"}`, each entry `{"name", "path",

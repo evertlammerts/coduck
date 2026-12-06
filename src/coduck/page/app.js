@@ -1,8 +1,8 @@
 import { CoDuck as R } from "./core.js";
 import { NAV_OFFSET, HEAD_ROOM, PANE_OFFSET, POLL_MS, CONVERSATION, S, threadUrl, apiUrl, blobUrl, linkedUrl, fileIndex, fileOf, isMd, cssEsc, docOf, newKey, getJson, markSeen, toast, threadById, draftById, composersOf } from "./state.js";
 import { loadListing, pollListing, patchTitle, patchList, renderList, REVIEWS_KEYS, listKey } from "./list.js";
-import { TABS, wireReview, syncNoteEditor, saveNote, renderOverview, canChangeBase, renderModal, changeBase, renderChrome, fitTopbar, renderBody, renderReview, scroller, rerender, renderFailure, shownOf, reload, queued } from "./review.js";
-import { closeDiagram, tabInDiagram, viewOf, fillCard, renderFiles } from "./files.js";
+import { TABS, wireReview, syncNoteEditor, saveNote, renderOverview, canChangeBase, renderModal, changeBase, renderChrome, fitTopbar, renderBody, renderReview, scroller, nameOf, rerender, renderFailure, shownOf, reload, queued } from "./review.js";
+import { closeDiagram, tabInDiagram, viewOf, fillCard, renderFiles, endFollow } from "./files.js";
 import { sitting, marked, messageNumbers, submitComposer, openNewComment, syncSubmit, tookUpload } from "./threads.js";
 import { keptUpload } from "./comments.js";
 import { syncEditor } from "./edits.js";
@@ -32,6 +32,14 @@ function flash(el) {
   el.classList.add("flash");
 }
 
+// Rule 328a: a target stands as far below its file's bar of two or three lines, which sticks at the top of the column,
+// as it stands below the reading line under a bar of one line.
+function offsetFor(el) {
+  const card = el.closest("[data-cd=file]");
+  const bar = card && card.querySelector(":scope > .card-head");
+  return bar ? Math.max(NAV_OFFSET, bar.getBoundingClientRect().height + NAV_OFFSET - HEAD_ROOM) : NAV_OFFSET;
+}
+
 // A target in a split pane is shown by bringing the split to the top of the column and the target near the top of
 // its pane; the pane's other side follows by aligned scrolling.
 function reveal(el, target) {
@@ -43,7 +51,7 @@ function reveal(el, target) {
     pane.scrollTop += at.getBoundingClientRect().top - pane.getBoundingClientRect().top - PANE_OFFSET;
     const bottom = pane.getBoundingClientRect().bottom - 2 * PANE_OFFSET;
     if (el.getBoundingClientRect().top > bottom) pane.scrollTop += el.getBoundingClientRect().top - bottom;
-  } else if (outer) outer.scrollTop += at.getBoundingClientRect().top - outer.getBoundingClientRect().top - NAV_OFFSET;
+  } else if (outer) outer.scrollTop += at.getBoundingClientRect().top - outer.getBoundingClientRect().top - offsetFor(at);
   flash(el);
 }
 
@@ -65,43 +73,76 @@ function belowReading(el, col) {
 
 const scrollState = (col, el) => `${col.scrollTop}/${el.closest(".split-pane") ? el.closest(".split-pane").scrollTop : ""}`;
 
-// Steps on from the target shown last while nothing has scrolled, because that target is still the first one in view.
-// Changes are in the Files tab; threads are stepped through in the tab shown, the description's on Overview.
-function navigate(kind, dir) {
-  if (kind === "change" && S.tab !== "files") switchTab("files");
-  const col = scroller();
+// Rule 317: the line under the top of the files column where ] and [ put a card's top, as a click in the tree does.
+const FILE_LINE = 12;
+const fileBelow = (el, col) => el.getBoundingClientRect().top - col.getBoundingClientRect().top - FILE_LINE;
+
+const STEPPED = { change: "[data-nav-change]", thread: "[data-nav-thread]", file: "[data-cd=file]" };
+
+// Rule 314: the words of a step are the page's, so that every redraw of the tab row draws them again.
+function say(words) {
+  S.navWords = words;
   const pos = document.getElementById("navpos");
-  if (!col || !pos) return;
-  const label = kind === "change" ? "change" : "thread";
-  const els = Array.from(col.querySelectorAll(kind === "change" ? "[data-nav-change]" : "[data-nav-thread]")).filter((el) => el.getClientRects().length > 0);
+  if (pos) pos.textContent = words;
+}
+
+// Rule 317: each target by its name and how many targets before it share that name, since a redraw replaces every
+// element of the column; the names are those by which a redraw keeps the reader's place.
+function targetNames(els) {
+  const seen = new Map();
+  return els.map((el) => {
+    const name = nameOf(el);
+    const n = seen.get(name) || 0;
+    seen.set(name, n + 1);
+    return `${name}#${n}`;
+  });
+}
+
+// Steps on from the target shown last while nothing has scrolled, because that target is still the first one in view.
+// Changes and files are in the Files tab; threads are stepped through in the tab shown, the description's on Overview.
+// A file, folded or not, is brought up to the line and opened by nothing.
+function navigate(kind, dir) {
+  endFollow();
+  if (kind !== "thread" && S.tab !== "files") switchTab("files");
+  const col = scroller();
+  if (!col || !document.getElementById("navpos")) return;
+  const els = Array.from(col.querySelectorAll(STEPPED[kind])).filter((el) => el.getClientRects().length > 0);
   if (!els.length) {
-    pos.textContent = `No ${label}s shown`;
+    say(`No ${kind}s shown`);
     return;
   }
-  const last = S.navLast && S.navLast.kind === kind && S.navLast.at === scrollState(col, S.navLast.el) ? els.indexOf(S.navLast.el) : -1;
+  const names = targetNames(els);
+  const shown = S.navLast && S.navLast.kind === kind ? names.indexOf(S.navLast.name) : -1;
+  const last = shown >= 0 && S.navLast.at === scrollState(col, els[shown]) ? shown : -1;
   let idx;
   if (last >= 0) idx = last + dir;
+  else if (kind === "file") idx = dir > 0 ? els.findIndex((el) => fileBelow(el, col) > 1) : els.findLastIndex((el) => fileBelow(el, col) < -1);
   else if (dir > 0) idx = els.findIndex((el) => belowReading(el, col) + el.getBoundingClientRect().height > 0);
   else idx = els.findLastIndex((el) => belowReading(el, col) < 0);
   if (idx < 0 || idx >= els.length) {
-    pos.textContent = dir > 0 ? `No more ${label}s below` : `No more ${label}s above`;
+    say(dir > 0 ? `No more ${kind}s below` : `No more ${kind}s above`);
     return;
   }
-  reveal(els[idx]);
-  S.navLast = { kind, el: els[idx], at: scrollState(col, els[idx]) };
-  pos.textContent = `${label.charAt(0).toUpperCase() + label.slice(1)} ${idx + 1} of ${els.length}`;
+  if (kind === "file") col.scrollTop += fileBelow(els[idx], col);
+  else reveal(els[idx]);
+  S.navLast = { kind, name: names[idx], at: scrollState(col, els[idx]) };
+  say(`${kind.charAt(0).toUpperCase() + kind.slice(1)} ${idx + 1} of ${els.length}`);
 }
 
+// Rules 314 and 316: a tab shows from its top, and the words of a step on the other tab go with it.
 function switchTab(tab) {
   if (S.tab === tab) return;
+  endFollow();
   S.tab = tab;
   S.menu = null;
   S.navLast = null;
+  S.navWords = "";
   renderChrome();
   renderBody();
 }
 
 function gotoFile(path) {
+  endFollow();
   switchTab("files");
   const i = fileIndex(path);
   if (i < 0) return;
@@ -179,6 +220,7 @@ function gotoDraft(id) {
 
 // Brings the tab that shows the file, or the description for null, and the element find gives into view.
 function showIn(path, find) {
+  endFollow();
   if (path == null) {
     if (S.tab !== "overview") switchTab("overview");
     else renderOverview();
@@ -604,7 +646,19 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (e.ctrlKey || e.metaKey || e.altKey || S.modal || overPage()) return;
-  const keys = { n: ["change", 1], p: ["change", -1], j: ["thread", 1], k: ["thread", -1] };
+  // Rule 318: a held key repeats, but v, which marks or unmarks once for each press.
+  if (e.key === "v") {
+    e.preventDefault();
+    if (!e.repeat && ACT["mark-in-view"]) ACT["mark-in-view"]();
+    return;
+  }
+  const tabs = { o: "overview", f: "files" };
+  if (tabs[e.key]) {
+    e.preventDefault();
+    switchTab(tabs[e.key]);
+    return;
+  }
+  const keys = { n: ["change", 1], p: ["change", -1], j: ["thread", 1], k: ["thread", -1], "]": ["file", 1], "[": ["file", -1] };
   const m = keys[e.key];
   if (!m) return;
   e.preventDefault();
@@ -694,7 +748,16 @@ function firstRender() {
 
 // In the order the shortcuts dialog lists the keys of the other pages.
 const VIEWS = { home: Home, projects: Projects, project: Project, issues: Issues, issue: Issue, inbox: Inbox, products: Products, problems: Problems, linked: Linked };
-const REVIEW_KEYS = { title: "A review", rows: [["n p", "the next or the previous change"], ["j k", "the next or the previous thread"]] };
+const REVIEW_KEYS = {
+  title: "A review",
+  rows: [
+    ["o f", "Overview or Files changed"],
+    ["n p", "the next or the previous change"],
+    ["j k", "the next or the previous thread"],
+    ["] [", "the next or the previous file"],
+    ["v", "mark the file in view viewed, or unmark it"],
+  ],
+};
 const TITLES = { home: "Home", issues: "Issues", issue: "Issue", inbox: "Inbox", projects: "Projects", project: "Project", products: "Products", product: "Product", problems: "Problems", linked: "A linked file" };
 
 // The address picks the one view this load shows, under the app bar of every page.

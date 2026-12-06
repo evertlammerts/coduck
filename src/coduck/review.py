@@ -2458,12 +2458,15 @@ def language_of(path: str) -> str:
 
 
 def changed_files(git_dir: Path | None, between: Span, path: str | None = None) -> list[dict]:
-    """The files that differ between the merge base and the head, or only the one path when it is named; none while
-    the clone, git_dir, is missing."""
+    """The files that differ between the merge base and the head, or only the one path when it is named, each with
+    the objects of its two sides, rule 331; none while the clone, git_dir, is missing."""
     if git_dir is None or between.start is None or between.head is None:
         return []
     paths = git.changed_paths(git_dir, between.start, between.head, path)
-    sides = git.read_blobs(git_dir, [f"{commit}:{changed}" for _, changed in paths for commit in (between.start, between.head)])
+    asked = [(commit, changed) for _, changed in paths for commit in (between.start, between.head)]
+    sides = git.read_blobs(git_dir, [f"{commit}:{changed}" for commit, changed in asked])
+    held = [side for status, _ in paths for side in (status != "A", status != "D")]
+    ids = blobs_of(git_dir, asked, held)
     sections = iter(git.patch_sections(git_dir, between.start, between.head, path))
     files = []
     for i, (status, changed) in enumerate(paths):
@@ -2478,9 +2481,23 @@ def changed_files(git_dir: Path | None, between: Span, path: str | None = None) 
                 "deletions": removed_lines,
                 "binary": binary,
                 "language": language_of(changed),
+                "blobs": {"base": ids[2 * i], "head": ids[2 * i + 1]},
             }
         )
     return files
+
+
+def blobs_of(git_dir: Path, asked: list[tuple[str, str]], held: list[bool]) -> list[str | None]:
+    """The id of the object at each (commit, path) asked, read in one batch, None where the commit holds nothing there.
+    A submodule names a commit that the clone does not hold, which the batch cannot name, so a path that held says is
+    there and the batch did not name is read from the tree of its folder."""
+    ids = [None if found is None else found[0] for found in git.object_ids(git_dir, [f"{commit}:{path}" for commit, path in asked])]
+    lacking = [n for n, sha in enumerate(ids) if sha is None and held[n]]
+    folders = [f"{asked[n][0]}:{asked[n][1].rpartition('/')[0]}" for n in lacking]
+    for n, entries in zip(lacking, git.tree_modes(git_dir, folders), strict=True):
+        entry = None if entries is None else entries.get(asked[n][1].rpartition("/")[2])
+        ids[n] = None if entry is None else entry[1]
+    return ids
 
 
 def held_paths(threads: list[dict], drafts: list[dict], edits: list[dict]) -> set[str]:

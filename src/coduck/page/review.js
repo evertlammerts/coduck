@@ -11,7 +11,7 @@ import { flash, switchTab, taking } from "./app.js";
 import { rows, stars, set, add, remove, watch, idOf, newest } from "./things.js";
 import { IC, pill, chip, num, help, time, star, starClicked, sideHead, facts, labelsEditor, on, pick, closesOwn, wrote, failed, toast as tell, attachButton, uploadingIn } from "./ui.js";
 
-export { TABS, wireReview, topHtml, cloneMissing, syncNoteEditor, openNoteEditor, saveNote, removeNote, missingSpanHtml, renderOverview, renderNotes, canChangeBase, renderModal, changeBase, focusBaseInput, markDone, focusDone, renderChrome, fitTopbar, renderBody, renderReview, scroller, panePoints, keepPanes, rerender, focusComposer, refreshPlace, renderFailure, shownOf, reload, queued, HELD, write, act, syncFinish, hidePush, showPushed };
+export { TABS, wireReview, topHtml, cloneMissing, syncNoteEditor, openNoteEditor, saveNote, removeNote, missingSpanHtml, renderOverview, renderNotes, canChangeBase, renderModal, changeBase, focusBaseInput, markDone, focusDone, renderChrome, fitTopbar, renderBody, renderReview, scroller, nameOf, panePoints, keepPanes, rerender, focusComposer, refreshPlace, renderFailure, shownOf, reload, queued, HELD, write, act, syncFinish, hidePush, showPushed };
 
 // Rule 186: whether the reviewer starred the review, or the refusal of a pins file CoDuck cannot read; a read that
 // failed otherwise keeps what was read before. The reads of a reload and of the watch's pins share one reader, which
@@ -31,8 +31,8 @@ async function readStar() {
 }
 
 // Rule 124: the first line of a review, which stays under the app bar while the body scrolls: its state, title and
-// id, its star, and the comment mode with Post all; a page without a review has none. It is the review's bar,
-// .topbar.
+// id, its star, and the comment mode with Post all; a page without a review has none. It is the first line of the
+// review's bar, .topbar.
 function topbarHtml() {
   const rv = S.rv;
   if (!rv) return "";
@@ -199,17 +199,18 @@ async function fresh() {
 
 const TABS = ["overview", "files"];
 
+// Rules 310 and 315: the second line of the review's bar, the same on both tabs but for the File tree button.
 function tabsHtml() {
-  const files = S.tab === "files";
-  const tree = files && !S.treeOpen ? `<button type="button" class="btn sm" data-act="toggle-tree" title="Show the file tree">${I.sidebar}File tree</button>` : "";
+  const tree = S.tab === "files" && !S.treeOpen ? `<button type="button" class="btn sm" data-act="toggle-tree" data-cd="tree-show" title="Show the file tree">${I.sidebar}File tree</button>` : "";
   const step = (kind, label, dir, key) =>
     `<button type="button" class="icon-btn" data-act="nav" data-kind="${kind}" data-dir="${dir}" title="${dir > 0 ? "Next" : "Previous"} ${label.toLowerCase()} (${key})">${dir > 0 ? I.dn : I.up}</button><kbd>${key}</kbd>`;
   const group = (kind, label, keys) =>
     `<div class="navgrp" data-cd="nav-group" data-kind="${kind}"><span class="nav-l">${label}</span>${step(kind, label, 1, keys[1])}${step(kind, label, -1, keys[0])}</div>`;
-  const nav = `<div class="nav">${tree}${files ? group("change", "Change", ["p", "n"]) : ""}${group("thread", "Thread", ["k", "j"])}<span id="navpos" class="navpos"></span></div>`;
-  const tab = (id, label) => `<button type="button" class="tab${S.tab === id ? " on" : ""}" data-act="tab" data-cd="tab" data-tab="${id}">${label}</button>`;
-  const labels = { overview: "Overview", files: `Files changed<span class="cnt">${S.rv.files.length}</span>` };
-  return `<nav class="tabs"><div class="tabs-l">${TABS.map((id) => tab(id, labels[id])).join("")}</div>${nav}</nav>`;
+  const nav = `<div class="nav">${tree}${group("change", "Change", ["p", "n"])}${group("thread", "Thread", ["k", "j"])}<span id="navpos" class="navpos">${esc(S.navWords)}</span></div>`;
+  const tab = (id, words, title, count) =>
+    `<button type="button" class="tab${S.tab === id ? " on" : ""}" data-act="tab" data-cd="tab" data-tab="${id}" title="${title}"><span class="tab-w" data-w="${words}">${words}</span>${count}</button>`;
+  const labels = { overview: ["Overview", "Overview (o)", ""], files: ["Files changed", "Files changed (f)", `<span class="cnt">${S.rv.files.length}</span>`] };
+  return `<nav class="tabs" data-cd="review-tabs"><div class="tabs-l">${TABS.map((id) => tab(id, ...labels[id])).join("")}</div>${nav}</nav>`;
 }
 
 function descHtml() {
@@ -338,7 +339,8 @@ function sideHtml() {
     (c) => `<li class="s-commit${c.new ? " fresh" : ""}" data-cd="commit" data-sha="${esc(c.sha)}"${c.new ? ' data-new="true"' : ""}><code>${esc(short(c.sha))}</code><span>${esc(c.subject)}</span><time title="${esc(fmtDate(c.at))}">${R.relTime(c.at)}</time></li>`,
     (text) => `<li class="new-div" data-cd="new-divider">${esc(text)}</li>`,
   );
-  const files = rv.files
+  const files = [...rv.files]
+    .sort(treeOrder)
     .map((f) => `<li><button type="button" class="s-file" data-act="goto-file" data-path="${esc(f.path)}" title="${esc(f.path)}"><span class="st st-${esc(f.status)}">${esc(f.status)}</span><span class="s-fn">${esc(baseName(f.path))}</span><span class="a">+${f.additions}</span>${f.deletions ? `<span class="d">${MINUS}${f.deletions}</span>` : ""}</button></li>`)
     .join("");
   const open = openThreads();
@@ -491,8 +493,8 @@ function missingSpanHtml() {
   return `<p class="notice" data-cd="no-span">No changes to show: ${why}.</p>`;
 }
 
-// The facts and the tabs, at the top of what scrolls on either tab, so that they scroll with the body.
-const topHtml = () => `<div class="rv-top" id="rv-top">${factsHtml()}${tabsHtml()}</div>`;
+// Rule 310: the facts, at the top of what scrolls on either tab, so that they scroll with the body under the bar.
+const topHtml = () => `<div class="rv-top" id="rv-top">${factsHtml()}</div>`;
 
 function renderOverview() {
   const body = document.getElementById("body");
@@ -685,13 +687,14 @@ function keepMenu() {
   };
 }
 
-// The first line, and the facts and tabs in place at the top of the body, which renderBody draws with the rest.
+// The review's bar of two lines, and the facts in place at the top of the body, which renderBody draws with the rest.
+// It reads the page's state alone, since it also runs when the stars answer, and draws nothing before the review.
 function renderChrome() {
   const el = document.getElementById("chrome");
   if (!el) return;
-  el.innerHTML = topbarHtml();
+  el.innerHTML = S.rv ? topbarHtml() + tabsHtml() : "";
   const top = document.getElementById("rv-top");
-  if (top && S.rv) top.innerHTML = factsHtml() + tabsHtml();
+  if (top && S.rv) top.innerHTML = factsHtml();
   fitTopbar();
 }
 
@@ -886,12 +889,17 @@ async function thingsNow() {
 let readsBegun = 0;
 let readShown = 0;
 
-// Paths in the order git and the server give them, by code point: comparing strings orders them by UTF-16 unit,
-// which puts a character past U+FFFF before some below it.
-function byPath(a, b) {
-  const [x, y] = [Array.from(a.path), Array.from(b.path)];
-  for (let i = 0; i < x.length && i < y.length; i += 1) if (x[i] !== y[i]) return x[i].codePointAt(0) - y[i].codePointAt(0);
-  return x.length - y.length;
+// Rule 319, the tree's order: where two paths part a folder comes before a file, and names compare by code point,
+// since comparing strings orders them by UTF-16 unit, which puts a character past U+FFFF before some below it.
+function treeOrder(a, b) {
+  const [x, y] = [a.path.split("/"), b.path.split("/")];
+  for (let i = 0; ; i += 1) {
+    const folder = i < x.length - 1;
+    if (folder !== i < y.length - 1) return folder ? -1 : 1;
+    const [p, q] = [Array.from(x[i]), Array.from(y[i])];
+    for (let j = 0; j < p.length && j < q.length; j += 1) if (p[j] !== q[j]) return p[j].codePointAt(0) - q[j].codePointAt(0);
+    if (p.length !== q.length || !folder) return p.length - q.length;
+  }
 }
 
 // The opening, the pair seen before the visit and the review shown change together, and only from a review read
@@ -934,7 +942,7 @@ async function reload() {
   // tree give no card until the span is back.
   const spanned = !!rv.mergeBase && !!rv.head && !(rv.clone && rv.clone.missing);
   const opened = (spanned ? [...S.treeOpened] : []).filter((path) => !held.some((f) => f.path === path)).map((path) => ({ path, fromTree: true }));
-  const wanted = [...held, ...opened].sort(byPath);
+  const wanted = [...held, ...opened].sort(treeOrder);
   const files = (await Promise.all(wanted.map((f) => kept.get(f.path) || load(f)))).filter(Boolean);
   const asked = await placeComposers(rv);
   // A read waits for a drag over line numbers to end, so that the drag takes the lines the reader sees.

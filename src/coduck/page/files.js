@@ -1,11 +1,11 @@
 import { CoDuck as R } from "./core.js";
-import { esc, MINUS, BADGE_ROOM, HOVER_BAND, STATUS, S, I, plural, baseName, dirName, short, apiUrl, fileIndex, isMd, isWhole, cssEsc, newKey, lineWords, getJson, finished, threadById, draftById, composersOf, toggle } from "./state.js";
+import { esc, MINUS, HEAD_ROOM, BADGE_ROOM, HOVER_BAND, STATUS, S, I, plural, baseName, dirName, short, apiUrl, fileIndex, isMd, isWhole, cssEsc, newKey, lineWords, getJson, finished, threadById, draftById, composersOf, toggle } from "./state.js";
 import { missingSpanHtml, topHtml, scroller, panePoints, keepPanes, cloneMissing, queued, reload, rerender } from "./review.js";
 import { itemsFor, wholeHtml, marked, itemHtml, looseHtml, threadHtml, draftThreadHtml } from "./threads.js";
 import { editCount, editOf, editsHtml } from "./edits.js";
 import { reveal, takingOn, gotoFile } from "./app.js";
 
-export { blobHtml, renderMermaid, openDiagram, closeDiagram, fitDiagram, tabInDiagram, mountMarkdown, viewOf, release, fillCard, placeWhole, treeOffered, renderTree, refreshTree, foldDir, setWholeTree, openFromTree, blobModalHtml, renderFiles, showFromBadge, setFile };
+export { blobHtml, renderMermaid, openDiagram, closeDiagram, fitDiagram, tabInDiagram, mountMarkdown, viewOf, release, fillCard, placeWhole, treeOffered, renderTree, refreshTree, foldDir, setWholeTree, openFromTree, blobModalHtml, renderFiles, showFromBadge, setFile, changedFile, isViewed, keepMark, ownFold, inView, showInView, followMark, endFollow };
 
 // Rule 65: a thread, a draft and a comment being written have as many lines around them shown as git's diff gives
 // a change. Rule 66: a fold opens this many lines at a time.
@@ -515,22 +515,220 @@ function cardHeadHtml(f) {
   }
   if (!closed && !finished() && isMd(f)) {
     const editing = S.comp.get(`file:${f.path}`);
-    ctr.push(`<button type="button" class="btn sm" data-act="edit-file" data-cd="edit-file" data-path="${p}" title="Edit the file; the change waits as a pending edit until the agent takes it in">${I.pencil}${editing && editing.text !== editing.base ? "Continue editing" : "Edit"}</button>`);
+    const words = editing && editing.text !== editing.base ? "Continue editing" : "Edit";
+    ctr.push(`<button type="button" class="btn sm" data-act="edit-file" data-cd="edit-file" data-path="${p}" aria-label="${words}" title="${words} the file: the change waits as a pending edit until the agent takes it in">${I.pencil}<span class="bar-words">${words}</span></button>`);
   }
   ctr.push(fileCommentHtml(f.path));
+  if (changedFile(f.path)) ctr.push(viewedHtml(f.path));
   const open = S.rv.threads.filter((t) => t.anchor && t.anchor.path === f.path && t.state === "open").length;
   const edits = editCount(f.path);
   const chip = (open ? `<span class="chip chip-th" title="${plural(open, "open thread")}">${I.comment}${open}</span>` : "") + (edits ? `<span class="chip chip-edit" title="${plural(edits, "edit")} waiting for the agent">${I.pencil}${plural(edits, "edit")}</span>` : "");
   const del = f.deletions ? `<span class="d">${MINUS}${f.deletions}</span>` : "";
   const status = changed(f) ? `<span class="st st-${esc(f.status)}" title="${STATUS[f.status] || esc(f.status)}">${esc(f.status)}</span>` : UNCHANGED;
   const stat = changed(f) ? `<span class="dstat"><span class="a">+${f.additions}</span>${del}${statBar(f)}</span>` : '<span class="dstat muted">Not changed</span>';
-  return `<header class="card-head"><button type="button" class="icon-btn" data-act="toggle-file" data-path="${p}" title="${closed ? "Expand" : "Collapse"} this file">${closed ? I.right : I.down}</button>${status}<span class="path" title="${p}"><span class="pdir">${esc(dirName(f.path))}</span><span class="pbase">${esc(baseName(f.path))}</span></span>${stat}${chip}<span class="grow"></span>${ctr.join("")}</header>`;
+  return `<header class="card-head" data-cd="file-bar" data-give="none"><span class="bar-lead"><button type="button" class="icon-btn" data-act="toggle-file" data-path="${p}" title="${closed ? "Expand" : "Collapse"} this file">${closed ? I.right : I.down}</button>${status}<span class="path" title="${p}"><span class="pdir" data-cd="file-folder">${esc(dirName(f.path))}</span><span class="pbase" data-cd="file-name">${esc(baseName(f.path))}</span></span><span class="bar-counts">${stat}${chip}</span></span><span class="grow"></span><span class="bar-tools">${ctr.join("")}</span></header>`;
 }
 
 // Rule 122: every card of an open review, and the read only view of a file, offers a comment on the file as a whole.
 function fileCommentHtml(path) {
   if (finished() || !S.rv.head) return "";
-  return `<button type="button" class="btn sm" data-act="file-comment" data-cd="file-comment" data-path="${esc(path)}" title="Start a thread on the file as a whole, on no lines of it">${I.comment}Comment on the file</button>`;
+  return `<button type="button" class="btn sm" data-act="file-comment" data-cd="file-comment" data-path="${esc(path)}" aria-label="Comment on the file" title="Comment on the file: start a thread on the file as a whole, on no lines of it">${I.comment}<span class="bar-words">Comment on the file</span></button>`;
+}
+
+// Rule 322: a button and no checkbox, since the keys of a review take every input for a field.
+function viewedHtml(path) {
+  const on = isViewed(path);
+  return `<button type="button" class="btn sm bar-viewed" data-act="file-viewed" data-cd="file-viewed" data-path="${esc(path)}" aria-pressed="${on}" title="${on ? "Viewed: unmark it to read the file again (v)" : "Mark the file viewed: it folds and counts in the tree (v)"}"><span class="vbox" aria-hidden="true">${on ? I.check : ""}</span>Viewed</button>`;
+}
+
+// Rule 321: as room runs out a bar gives way in three steps, each only when the one before is not enough: the
+// folder shrinks by itself, then Edit and Comment on the file show their icon alone, then the controls go to a line
+// of their own; on a first line that still cannot hold them, the counts and the chips start the next line, before
+// the controls. The first line runs past its room once the folder has nothing left to give. Every bar takes each step
+// before any is measured, so that many bars cost as many layouts as one bar does.
+const GIVE = ["none", "icons", "lines"];
+const overrun = (bar) => {
+  const lead = bar.querySelector(".bar-lead");
+  return lead.lastElementChild.getBoundingClientRect().right - lead.getBoundingClientRect().right > 0.5;
+};
+function fitBars(bars) {
+  for (const bar of bars) {
+    bar.querySelector(".bar-lead").append(bar.querySelector(".bar-counts"));
+    bar.querySelector("[data-cd=file-folder]").classList.remove("gone");
+  }
+  let left = bars;
+  for (const give of GIVE) {
+    for (const bar of left) bar.dataset.give = give;
+    left = left.filter(overrun);
+  }
+  for (const bar of left) bar.querySelector(".bar-tools").prepend(bar.querySelector(".bar-counts"));
+  // A folder cut to less than three of its characters shows no ellipsis and reads as the start of the name.
+  const slivers = bars.map((bar) => bar.querySelector("[data-cd=file-folder]")).filter((folder) => folder.clientWidth < folder.scrollWidth && folder.clientWidth * folder.textContent.length < 3 * folder.scrollWidth);
+  for (const folder of slivers) folder.classList.add("gone");
+}
+
+// Rule 321: the bars are fitted again when the files column changes width, by the window or by the tree.
+let colWatch = null;
+function watchCol(col) {
+  if (colWatch) colWatch.disconnect();
+  let width = col.clientWidth;
+  colWatch = new ResizeObserver(() => {
+    if (!col.isConnected || col.clientWidth === width) return;
+    width = col.clientWidth;
+    fitBars(Array.from(col.querySelectorAll("[data-cd=file-bar]")));
+    checkFollow();
+    showInView();
+  });
+  colWatch.observe(col);
+}
+
+// Rule 323: the marks of files viewed, kept in the browser by the review's opening, each the two sides the file had
+// when it was marked; marks is the value as the last draw of Files changed read it, or as this page last wrote it.
+const SIDE_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+const viewedKey = () => `coduck.viewed.${S.opening}`;
+let marks = new Map();
+// Rule 325: the cards that their mark folded, until the reader takes their fold over, and the opening whose load
+// folded the cards of its viewed files.
+const markFolded = new Set();
+let loadFolded = null;
+
+// A path keeps its own entry, as a file named __proto__ would not in a plain object.
+function marksOf(text) {
+  let value = null;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return new Map();
+  }
+  return value && typeof value === "object" && !Array.isArray(value) ? new Map(Object.entries(value)) : new Map();
+}
+
+function readMarks() {
+  try {
+    marks = marksOf(localStorage.getItem(viewedKey()));
+  } catch {
+    marks = new Map();
+  }
+}
+
+// The view's entry of a file the review changes, by path, kept per list of files read.
+const changedBy = new WeakMap();
+function changedFile(path) {
+  if (!S.rv) return null;
+  if (!changedBy.has(S.rv.files)) changedBy.set(S.rv.files, new Map(S.rv.files.map((f) => [f.path, f])));
+  return changedBy.get(S.rv.files).get(path) || null;
+}
+
+const sidesOf = (f) => [f.blobs ? f.blobs.base : null, f.blobs ? f.blobs.head : null];
+const isSide = (id) => id === null || (typeof id === "string" && SIDE_ID.test(id));
+function isViewed(path) {
+  const f = changedFile(path);
+  const pair = marks.get(path);
+  if (!f || !Array.isArray(pair) || pair.length !== 2 || !pair.every(isSide)) return false;
+  const now = sidesOf(f);
+  return pair[0] === now[0] && pair[1] === now[1];
+}
+
+// Rule 323: the value is read again and only the one path set or deleted, so that the marks of another tab stay.
+// Answers whether the browser kept the change.
+function keepMark(path, on) {
+  const f = changedFile(path);
+  if (!f || !S.opening) return false;
+  try {
+    const now = marksOf(localStorage.getItem(viewedKey()));
+    if (on) now.set(path, sidesOf(f));
+    else now.delete(path);
+    if (now.size) localStorage.setItem(viewedKey(), JSON.stringify(Object.fromEntries(now)));
+    else localStorage.removeItem(viewedKey());
+    marks = now;
+  } catch {
+    return false;
+  }
+  if (on) markFolded.add(path);
+  else markFolded.delete(path);
+  showMarks();
+  return true;
+}
+
+// Rule 323: the marks read again, some of them another tab's, show on every card as they show in the tree; a card
+// that another tab marked is not folded under the reader.
+function showMarks() {
+  for (const card of document.querySelectorAll("#col .card[data-cd=file]")) {
+    const on = isViewed(card.dataset.path);
+    if (on) card.dataset.viewed = "true";
+    else delete card.dataset.viewed;
+    const button = card.querySelector("[data-cd=file-viewed]");
+    if (button && button.getAttribute("aria-pressed") !== String(on)) button.outerHTML = viewedHtml(card.dataset.path);
+  }
+}
+
+const ownFold = (path) => markFolded.delete(path);
+
+// Rule 325, at every draw of Files changed: a load starts the cards of viewed files folded, and a card that its mark
+// folded opens once the mark has ended.
+function foldByMarks() {
+  readMarks();
+  if (loadFolded !== S.opening) {
+    loadFolded = S.opening;
+    for (const f of S.rv.files) {
+      if (!isViewed(f.path)) continue;
+      S.fileClosed.add(f.path);
+      markFolded.add(f.path);
+    }
+  }
+  for (const path of markFolded) {
+    if (isViewed(path)) continue;
+    markFolded.delete(path);
+    S.fileClosed.delete(path);
+  }
+}
+
+// Rule 327: after v marks a file, the card after it, or the marked one where it is the last, is the file in view
+// until the column scrolls or the reader goes elsewhere, whatever the reading line holds. Both are kept by path, with
+// where the marked card stood, which a redraw puts back and a scroll does not.
+let afterMark = null;
+const cardAt = (col, path) => col.querySelector(`.card[data-cd=file][data-path="${cssEsc(path)}"]`);
+const standing = (col, card) => card.getBoundingClientRect().top - col.getBoundingClientRect().top;
+
+function followMark(path) {
+  const col = document.getElementById("col");
+  const cards = col ? Array.from(col.querySelectorAll(".card[data-cd=file]")) : [];
+  const i = cards.findIndex((card) => card.dataset.path === path);
+  afterMark = i < 0 ? null : { marked: path, next: (cards[i + 1] || cards[i]).dataset.path, at: standing(col, cards[i]) };
+}
+
+// A step, a switch of tab, a file opened from the tree or an address ends it too, also where the column cannot move,
+// so the reading line says at once what the file in view is.
+function endFollow() {
+  if (!afterMark) return;
+  afterMark = null;
+  showInView();
+}
+
+// The column has scrolled since v once the marked card no longer stands where v left it.
+function checkFollow() {
+  const col = document.getElementById("col");
+  const card = afterMark && col && cardAt(col, afterMark.marked);
+  if (afterMark && (!card || Math.abs(standing(col, card) - afterMark.at) > 1)) afterMark = null;
+}
+
+// Rule 327: the card that holds the reading line, else the first card below it, else the last card. A bar folded at
+// the top of the column ends on the line, so a card that ends at most a pixel past it counts as above it.
+function inView() {
+  const col = document.getElementById("col");
+  if (!col) return null;
+  if (afterMark && cardAt(col, afterMark.marked) && cardAt(col, afterMark.next)) return afterMark.next;
+  const line = col.getBoundingClientRect().top + HEAD_ROOM;
+  const cards = col.querySelectorAll(".card[data-cd=file]");
+  for (const c of cards) if (c.getBoundingClientRect().bottom - 1 > line) return c.dataset.path;
+  return cards.length ? cards[cards.length - 1].dataset.path : null;
+}
+
+function showInView() {
+  const at = inView();
+  if (at === S.active) return;
+  S.active = at;
+  document.querySelectorAll("#tree .tfile").forEach((b) => b.classList.toggle("on", b.dataset.path === at));
 }
 
 function viewOf(f) {
@@ -560,8 +758,14 @@ function fillCard(i) {
   release(card);
   const closed = S.fileClosed.has(f.path);
   card.classList.toggle("closed", closed);
+  if (isViewed(f.path)) card.dataset.viewed = "true";
+  else delete card.dataset.viewed;
   card.innerHTML = `${cardHeadHtml(f)}<div class="card-body"></div>`;
-  if (closed) return;
+  if (!filling) fitBars([card.querySelector("[data-cd=file-bar]")]);
+  if (closed) {
+    if (!filling) showInView();
+    return;
+  }
   const body = card.querySelector(".card-body");
   const items = itemsFor(f.path);
   const top = wholeHtml(f.path);
@@ -575,6 +779,7 @@ function fillCard(i) {
     mountRendered(card, f);
   } else body.innerHTML = top + editsHtml(f.path) + (flat && changed(f) ? '<div class="card-note">No lines changed.</div>' : "") + diffHtml(f, rowsFor(f, flat ? "hunks" : extentOf(f), items), flat ? "compact" : layoutOf(f), items);
   keepPanes(card, panes);
+  if (!filling) showInView();
 }
 
 // Rule 89: the balloon counts the threads a reader still has to look at, open ones and drafted ones; counted once per
@@ -597,7 +802,9 @@ function treeFileHtml(f, depth, counts) {
   const balloon = threads ? `<span class="tthreads" data-cd="tree-threads" title="${plural(threads, "thread")}, open or drafted">${threads}</span>` : "";
   const status = changed(f) ? `<span class="st st-${esc(f.status)}">${esc(f.status)}</span>` : UNCHANGED;
   const meta = changed(f) ? `<span class="tmeta"><span class="a">+${f.additions}</span>${del}</span>` : "";
-  return `<button type="button" class="tfile${S.active === f.path ? " on" : ""}" data-cd="tree-file" data-act="goto-file" data-path="${esc(f.path)}" data-kind="file" data-card="true" title="${esc(f.path)}"${indent(depth, 14)}>${status}<span class="tname">${esc(baseName(f.path))}</span>${balloon}${mark}${meta}</button>`;
+  const viewed = isViewed(f.path);
+  const check = viewed ? `<span class="tviewed" data-cd="tree-viewed" title="Viewed">${I.check}</span>` : "";
+  return `<button type="button" class="tfile${S.active === f.path ? " on" : ""}" data-cd="tree-file" data-act="goto-file" data-path="${esc(f.path)}" data-kind="file" data-card="true"${viewed ? ' data-viewed="true"' : ""} title="${esc(f.path)}"${indent(depth, 14)}>${status}<span class="tname">${esc(baseName(f.path))}</span>${check}${balloon}${mark}${meta}</button>`;
 }
 
 // Rule 129: an entry of the head with no card shows the plain icon alone, as a card of a file without changes does; a
@@ -700,7 +907,15 @@ function treeHtml(wanted) {
   const add = S.rv.files.reduce((a, f) => a + f.additions, 0);
   const del = S.rv.files.reduce((a, f) => a + f.deletions, 0);
   const all = treeOffered() ? `<button type="button" class="btn xs tree-all" data-cd="tree-all" data-act="tree-all" aria-pressed="${S.wholeTree}" title="${S.wholeTree ? "Show only the files with a card" : "Show every file of the head of the branch"}">All files</button>` : "";
-  return `<div class="tree-head"><span class="tree-title">${plural(S.rv.files.length, "file")}</span><span class="tree-tot"><span class="a">+${add}</span><span class="d">${MINUS}${del}</span></span>${all}<span class="grow"></span><button type="button" class="icon-btn" data-act="toggle-tree" title="Hide the file tree">${I.sidebar}</button></div><div class="tree-list">${out.join("")}</div>`;
+  return `<div class="tree-top"><div class="tree-head"><span class="tree-title">${plural(S.rv.files.length, "file")}</span><span class="tree-tot"><span class="a">+${add}</span><span class="d">${MINUS}${del}</span></span>${all}<span class="grow"></span><button type="button" class="icon-btn" data-act="toggle-tree" title="Hide the file tree">${I.sidebar}</button></div>${viewedCountHtml()}</div><div class="tree-list">${out.join("")}</div>`;
+}
+
+// Rule 326: of the files the review changes, as the tree's title counts them, those whose mark holds.
+function viewedCountHtml() {
+  const all = S.rv.files.length;
+  if (!all) return "";
+  const n = S.rv.files.filter((f) => isViewed(f.path)).length;
+  return `<div class="viewed-count" data-cd="viewed-count" data-n="${n}" data-files="${all}"><span class="viewed-bar" data-cd="viewed-bar" aria-hidden="true"><i style="width:${Math.round((100 * n) / all)}%"></i></span><span>${n} of ${all} viewed</span><span class="viewed-hint"><kbd>v</kbd> marks the file in view</span></div>`;
 }
 
 // Rule 141: what the tree shows is drawn anew with its scroll and the focus on the row that had it.
@@ -862,28 +1077,33 @@ function renderFiles() {
   const none = S.rv.files.length ? "" : NO_CHANGES;
   const old = document.getElementById("tree");
   const kept = old ? treeKept(old) : null;
+  foldByMarks();
   body.innerHTML = `<div class="files"><aside class="tree${S.treeOpen ? "" : " hidden"}" id="tree"></aside><div class="col" id="col">${topHtml()}<div class="cards">${none}${S.files.map((f, i) => `<section class="card" id="card-${i}" data-cd="file" data-path="${esc(f.path)}"></section>`).join("")}${strayHtml()}<div class="cards-end">End of the changes</div></div></div></div>`;
   renderTree(kept);
-  S.files.forEach((f, i) => fillCard(i));
-  document.getElementById("col").addEventListener("scroll", onColScroll, { passive: true });
+  // The bars are fitted once every card is drawn, when the column has the width that the cards leave it.
+  filling = true;
+  try {
+    S.files.forEach((f, i) => fillCard(i));
+  } finally {
+    filling = false;
+  }
+  const col = document.getElementById("col");
+  fitBars(Array.from(col.querySelectorAll("[data-cd=file-bar]")));
+  watchCol(col);
+  col.addEventListener("scroll", onColScroll, { passive: true });
+  showInView();
+  // Whether the column moved since v is judged once a redraw has put the reader's place back.
+  onColScroll();
 }
+
+let filling = false;
 
 function onColScroll() {
   if (S.colRaf) return;
   S.colRaf = requestAnimationFrame(() => {
     S.colRaf = 0;
-    const col = document.getElementById("col");
-    if (!col) return;
-    const line = col.getBoundingClientRect().top + 90;
-    let act = null;
-    for (const c of col.querySelectorAll(".card[data-cd=file]")) {
-      if (c.getBoundingClientRect().top <= line) act = c.dataset.path;
-      else break;
-    }
-    act = act || (S.files[0] && S.files[0].path);
-    if (act === S.active) return;
-    S.active = act;
-    document.querySelectorAll(".tfile").forEach((b) => b.classList.toggle("on", b.dataset.path === act));
+    checkFollow();
+    showInView();
   });
 }
 

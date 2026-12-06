@@ -294,7 +294,7 @@ def test_a_tree_card_with_a_draft_or_a_resolved_thread_survives_a_load(repo, cod
     expect(rp.card(tab, CLI).locator(cd("draft"))).to_contain_text("Drafted on line three.")
     expect(rp.card(tab, "README.md").locator(cd("thread", thread=tid))).to_have_count(1)
     expect(rp.card(tab, "tests/test_cli.py")).to_have_count(0)
-    pf.expect_attrs(tab.locator(cd("file")), "data-path", ["README.md", "legacy/one.py", CLI, "src/coduck/old.py", "src/coduck/review.py", "src/coduck/tree.py"])
+    pf.expect_attrs(tab.locator(cd("file")), "data-path", ["legacy/one.py", CLI, "src/coduck/old.py", "src/coduck/review.py", "src/coduck/tree.py", "README.md"])
 
 
 def test_a_link_a_binary_file_and_a_submodule(repo, coduck, note, server, isolated, tab):

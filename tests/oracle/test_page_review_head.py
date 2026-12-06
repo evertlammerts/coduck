@@ -1,5 +1,6 @@
 """Rule 124: the page of a review from 1.0.0, as the mockup draws it. Its first line holds the state, the title, the
-id, Scratch and Direct and Post all, and stays while the body scrolls; the facts under it hold the product with Change
+id, Scratch and Direct and Post all, and stays while the body scrolls, and from 1.4.0 so does the tab row under it,
+with the tabs and the steps (rule 310); the facts under the two hold the product with Change
 and a help that says how it was found, the author, the counts, the branch into its base, the name with its copy
 control and its help, and the line of a missing clone; from 1.3.0 the labels with Add label stand in the column of
 Overview, in its order of rule 235: Notes, Your review, Labels, Part of, Files changed, Open threads, Commits. The

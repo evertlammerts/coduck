@@ -844,3 +844,154 @@ tr.flash td {
 .tnote.fail {
   color: #cf222e;
 }
+
+/* Rule 321: a file's bar gives way, the folder first and the file's own name never; then Edit and Comment on the
+   file show their icon alone, and last the controls go to a line of their own at the right, which the counts and the
+   chips start when the first line cannot hold them. */
+.bar-lead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.bar-lead > .path {
+  display: contents;
+}
+
+.bar-lead .pdir {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bar-lead .pdir.gone {
+  max-width: 0;
+}
+
+/* The folder and the name read as one path, without the gap of the bar between them. */
+.bar-lead .pbase {
+  flex: none;
+  margin-left: -10px;
+  white-space: nowrap;
+}
+
+.bar-counts,
+.bar-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+
+.bar-tools > .bar-counts {
+  margin-right: auto;
+}
+
+.card-head[data-give="icons"] .bar-words,
+.card-head[data-give="lines"] .bar-words {
+  display: none;
+}
+
+.card-head[data-give="lines"] {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.card-head[data-give="lines"] > .grow {
+  display: none;
+}
+
+.card-head[data-give="lines"] > .bar-tools {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: 6px;
+}
+
+/* Rule 322: Viewed draws the square of a checkbox, which a check fills while it is pressed, and the bar of a viewed
+   file is grey. */
+.bar-viewed .vbox {
+  display: inline-grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border: 1px solid #8c959f;
+  border-radius: 3px;
+  background: #fff;
+}
+
+.bar-viewed[aria-pressed="true"] .vbox {
+  border-color: #0969da;
+  background: #0969da;
+  color: #fff;
+}
+
+.bar-viewed .vbox .ic {
+  width: 10px;
+  height: 10px;
+  stroke-width: 2.4;
+}
+
+.card[data-viewed="true"] > .card-head {
+  background: #f6f8fa;
+}
+
+/* Rule 326: the check and the muted name of a viewed file in the tree, and the line under the tree's head that counts
+   the files viewed, which stays with the head. */
+.tviewed {
+  display: inline-grid;
+  flex: none;
+  color: #1a7f37;
+}
+
+.tfile[data-viewed="true"] .tname {
+  color: #6a737d;
+}
+
+.tree-top {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #fff;
+}
+
+/* The line holds one row: a hint that does not fit whole beside the count wraps onto a second row, which the line
+   hides, so the count is never cut and the hint shows whole or not at all. */
+.viewed-count {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 6px;
+  height: 35px;
+  overflow: hidden;
+  padding: 7px 8px 8px 16px;
+  border-bottom: 1px solid #eef0f3;
+  color: #46525f;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.viewed-bar {
+  flex: none;
+  width: 30px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: #eaeef2;
+}
+
+.viewed-bar i {
+  display: block;
+  height: 100%;
+  background: #2da44e;
+}
+
+.viewed-hint {
+  flex: none;
+  margin-left: auto;
+  color: #6a737d;
+  font-size: 11.5px;
+}

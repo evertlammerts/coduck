@@ -50,6 +50,8 @@ const S = {
   treeOpened: new Set(),
   active: null,
   navLast: null,
+  // Rule 314: the words of the last step, which every redraw of the tab row draws again until the next step.
+  navWords: "",
   colRaf: 0,
   mode: storedMode(),
   comp: new Map(),

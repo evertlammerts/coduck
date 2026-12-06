@@ -588,14 +588,17 @@ a.rv-row:hover {
   font-size: 12px;
 }
 
+/* Rules 310 and 313: the second line of the review's bar, with the first line's side padding and the border under
+   both; in a narrow window the step part goes to a line of its own under the tabs. */
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 16px;
-  margin-top: 10px;
-  padding: 0 28px;
+  column-gap: 16px;
+  padding: 0 max(20px, calc((100% - 1184px) / 2));
   border-bottom: 1px solid #e3e7ec;
+  background: #fff;
 }
 
 .tabs-l {
@@ -615,6 +618,20 @@ a.rv-row:hover {
   color: #59636e;
   font-weight: 500;
   cursor: pointer;
+}
+
+/* Rule 311: a tab is as wide shown as not, so that the bold words of the tab shown move neither tab. */
+.tab-w {
+  display: inline-flex;
+  flex-direction: column;
+}
+
+.tab-w::after {
+  content: attr(data-w);
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  font-weight: 600;
 }
 
 .tab:hover {
@@ -637,10 +654,14 @@ a.rv-row:hover {
   line-height: 18px;
 }
 
+/* Rule 313: below about 700 px wide the step part itself takes more lines, at the right. */
 .nav {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 18px;
+  justify-content: flex-end;
+  gap: 4px 18px;
+  margin-left: auto;
   padding-bottom: 6px;
 }
 
@@ -792,13 +813,14 @@ a.rv-row:hover {
 }
 
 
-/* Rule 124: the first line of a review stays under the app bar, within the column of the body below it; the facts
-   and the tabs are the first part of what scrolls, on either tab. */
+/* Rules 124 and 310: the first line of a review stays under the app bar, within the column of the body below it,
+   with the tab row under it, which carries the border; the facts are the first part of what scrolls, on either tab. */
 .topbar.rv-head {
   gap: 12px;
   height: auto;
   min-height: 60px;
   padding: 10px max(20px, calc((100% - 1184px) / 2));
+  border-bottom: 0;
 }
 
 .rv-head > .ck-rstate {
@@ -834,19 +856,15 @@ a.rv-row:hover {
 .rv-top {
   max-width: 1240px;
   margin: 0 auto;
-  padding: 4px 28px 0;
+  padding: 4px 28px 12px;
 }
 
 .col > .rv-top {
   max-width: none;
   margin: 0;
-  padding: 10px 20px 0;
+  padding: 10px 20px 12px;
+  border-bottom: 1px solid #e3e7ec;
   background: #fff;
-}
-
-.rv-top .tabs {
-  margin-top: 14px;
-  padding: 0;
 }
 
 .rv-facts.ck-hmeta {

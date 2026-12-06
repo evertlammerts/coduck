@@ -134,6 +134,24 @@ def test_the_view_reads_the_review_from_the_store_and_the_code_from_the_clone(ap
     assert_untouched(apart.store, store)
 
 
+def test_the_sides_of_a_file_are_read_in_the_clone(apart):
+    place = place_of(apart)
+    root = apart.repo.root
+    head = g.head(apart.repo.worktree)
+    start = g.merge_base(root, "main", head)
+    sides = {path: {"base": g.git(root, "rev-parse", f"{start}:{path}").strip(), "head": g.git(root, "rev-parse", f"{head}:{path}").strip()} for path in CHANGED}
+    clone, store = held(root), held(apart.store)
+
+    view = review.review_view(name_of(apart))
+    doc = review.file_view(place, "doc.md")
+
+    assert {f["path"]: f["blobs"] for f in view["files"]} == sides
+    assert doc["blobs"] == sides["doc.md"]
+    assert not any(g.has_object(apart.store, sha) for both in sides.values() for sha in both.values())
+    assert_untouched(root, clone)
+    assert_untouched(apart.store, store)
+
+
 def test_a_thread_on_lines_and_one_on_the_description_follow_their_texts(apart):
     from coduck import common
 

@@ -1,6 +1,6 @@
 import { S, threadUrl, fileIndex, docOf, newKey, send, toast, modeNow, threadById, draftById, firstEvent, toggle } from "./state.js";
 import { openNoteEditor, saveNote, removeNote, renderNotes, renderModal, changeBase, focusBaseInput, markDone, focusDone, renderChrome, rerender, focusComposer, refreshPlace, write, act, syncFinish, hidePush, showPushed } from "./review.js";
-import { openDiagram, closeDiagram, fitDiagram, fillCard, renderTree, foldDir, setWholeTree, openFromTree, showFromBadge, setFile } from "./files.js";
+import { openDiagram, closeDiagram, fitDiagram, fillCard, renderTree, foldDir, setWholeTree, openFromTree, showFromBadge, setFile, changedFile, isViewed, keepMark, ownFold, inView, showInView, followMark, endFollow } from "./files.js";
 import { marked, draftContext, composer, seen, submitComposer, openNewComment, openWholeComment, insertSuggestion, copyCode, replaceComposer, placeOfComposer, postAll } from "./threads.js";
 import { saveEditor, openFileEditor, openDescriptionEditor } from "./edits.js";
 import { copyOutput, chooseRun, RUN, RUN_DIALOGS, refreshScript, refreshBatch, runBlock, confirmRun, answeredYes, cancelRun, closeText, postReply, keepAsEdit, cancelOther, insertBlock, showPart } from "./runs.js";
@@ -13,6 +13,36 @@ export { ACT };
 
 // Run and its picker stand on a drawn block, and in the Write tab of a composer for the block the caret is in.
 const RUNS_FROM = "[data-cd=runnable], [data-cd=run-at-caret]";
+
+// Rule 68: a file folded from its head stuck at the top of the column keeps that head there, so that the next file
+// follows it and not whatever the kept scroll would show.
+function foldFile(path, closed) {
+  const i = fileIndex(path);
+  const card = document.getElementById(`card-${i}`);
+  const col = document.getElementById("col");
+  const stuck = closed && !S.fileClosed.has(path) && card && col && card.getBoundingClientRect().top < col.getBoundingClientRect().top;
+  if (closed) S.fileClosed.add(path);
+  else S.fileClosed.delete(path);
+  fillCard(i);
+  if (stuck) col.scrollTop += card.getBoundingClientRect().top - col.getBoundingClientRect().top;
+}
+
+// Rules 323 to 325, 327 and 328: a mark folds its card and an unmark opens it; by v the folded bar goes to the top of
+// the column and the card after it becomes the file in view, so that the next v marks that one.
+function markViewed(path, on, toTop) {
+  if (!keepMark(path, on)) {
+    toast(on ? `This browser did not keep the mark, so ${path} is not marked viewed.` : `This browser did not keep the change, so ${path} is still marked viewed.`);
+    return;
+  }
+  foldFile(path, on);
+  const card = document.getElementById(`card-${fileIndex(path)}`);
+  const col = document.getElementById("col");
+  if (on && toTop && card && col) col.scrollTop += card.getBoundingClientRect().top - col.getBoundingClientRect().top;
+  if (on && toTop) followMark(path);
+  else endFollow();
+  renderTree();
+  showInView();
+}
 
 const ACT = {
   tab: (el) => switchTab(el.dataset.tab),
@@ -149,16 +179,17 @@ const ACT = {
     if (el.dataset.thread) gotoThread(el.dataset.thread);
     else gotoDraft(el.dataset.draft);
   },
-  // Rule 68: a file folded from its head stuck at the top of the column keeps that head there, so that the next file
-  // follows it and not whatever the kept scroll would show.
+  // Rule 325: a fold by the arrow is the reader's own, which the end of a mark leaves as it is.
   "toggle-file": (el) => {
-    const i = fileIndex(el.dataset.path);
-    const card = document.getElementById(`card-${i}`);
-    const col = document.getElementById("col");
-    const stuck = !S.fileClosed.has(el.dataset.path) && card && col && card.getBoundingClientRect().top < col.getBoundingClientRect().top;
-    toggle(S.fileClosed, el.dataset.path);
-    fillCard(i);
-    if (stuck) col.scrollTop += card.getBoundingClientRect().top - col.getBoundingClientRect().top;
+    ownFold(el.dataset.path);
+    endFollow();
+    foldFile(el.dataset.path, !S.fileClosed.has(el.dataset.path));
+  },
+  "file-viewed": (el) => markViewed(el.dataset.path, !isViewed(el.dataset.path), false),
+  // Rule 328: on Files changed alone, and only on a file the review changes.
+  "mark-in-view": () => {
+    const path = S.tab === "files" ? inView() : null;
+    if (path != null && changedFile(path)) markViewed(path, !isViewed(path), true);
   },
   "set-view": (el) => {
     setFile("view", el);

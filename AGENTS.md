@@ -91,8 +91,8 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   the server's memory: nothing of it is written to git, its folder is removed when it ends, and what the server
   remembers of finished runs (the last twenty, for the page to read) is gone when the server stops. So is the
   outcome of the last push to the remote, which a new server learns again with its first push. The browser
-  keeps the key, the authors whose code the reader agreed to run, and the reader's private results, none of which
-  the server stores.
+  keeps the key, the authors whose code the reader agreed to run, the reader's private results and the files the
+  reader marked viewed, in local storage as `coduck.viewed.OPENING`, none of which the server stores.
 - The pins are the reviewer's and live outside git: `pins.json` in the state folder holds
   `{"format": 1, "projects": [...]}`, the names in the order they were pinned, readable by the user alone; while
   a view is pinned, `{"format": 2, "projects": [...], "views": [{"name", "page", "query"}, ...]}`, the views of
@@ -314,11 +314,13 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   - Every address is a load of the page of its own: `app.js` asks `router.js` which view the address shows, draws
     the top bar and starts that one view, and nothing goes from one view to another without a load. The top bar is
     `header#appbar.appbar` in `index.html`, outside `#app`, and `shell.js` draws it on every page. The Reviews list
-    and a review draw `#app`. A review keeps its own first line, `.topbar` in `#chrome`, under the top bar, and
-    `#chrome` holds that line alone: the facts and the tabs scroll with the body, in `#rv-top` at the top of `#ov`
-    on Overview and of `#col` on Files changed. Every other view draws into `main#ck-main` inside `#app`. On the
-    page of an issue and of a review, `way.js` puts the line of the way back, `nav#ck-way`, between the notices
-    under the top bar and `#app`, outside both.
+    and a review draw `#app`. A review keeps its own bar under the top bar, in `#chrome`: its first line,
+    `.topbar`, and under it the tab row, `nav.tabs` (`review-tabs`), which is no `.topbar`; both stay, and the facts
+    scroll with the body, in `#rv-top` at the top of `#ov` on Overview and of `#col` on Files changed.
+    `renderChrome` draws the bar from the page's state alone, the words of the last step from `S.navWords`, and
+    nothing before the review is read, since it also runs when the stars answer. Every other view draws into
+    `main#ck-main` inside `#app`. On the page of an issue and of a review, `way.js` puts the line of the way back,
+    `nav#ck-way`, between the notices under the top bar and `#app`, outside both.
   - `core.js` holds logic without page state (diff rows, highlighting, Markdown and its links, those to a file of
     github.com among them, read by `githubFile` and marked `gh-link`, with the env field `hosted` for the relative
     links of a linked file, and those to a file attached, read by `assetOf` under the env field `assets`, headers and
@@ -334,10 +336,15 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
     the reviews of the feed, grouped by first project and, for a review in no project, by
     product, by `groupsOf`, which groups the feed's latest issues in `shell.js` too; the count of what is new on the
     feed button, and the keys of the list), `review.js` (reading and writing a review, its first line with its star,
-    its facts with the product and the name, the line of a missing clone, the Overview and its column, whose
-    sections each carry `data-sec` in the order notes, yours, labels, part, files, threads, commits, with the labels
+    the tab row with its steps and the words of the last one, its facts with the product and the name, the line of a
+    missing clone, the order of the files, the tree's (`treeOrder`), which the cards and Overview's list follow, the
+    Overview and its column, whose sections each carry `data-sec` in the order notes, yours, labels, part, files,
+    threads, commits, with the labels
     there alone and Part of, the notes, the dialogs, the redraw that keeps the reader's place), `files.js` (Files
-    changed: cards, tree, diff, folds, rendered and split views, diagrams, and Comment on the file; and All files,
+    changed: cards, tree, diff, folds, rendered and split views, diagrams, and Comment on the file; the bars of the
+    cards, which give way as room runs out (`fitBars`, again whenever the files column changes width), Viewed and the
+    marks of files viewed, kept in the browser's local storage as `coduck.viewed.OPENING` by the two sides of each
+    file, and the file in view, which the tree marks and `v` acts on (`inView`); and All files,
     the tree over the head's listings, read one folder at a time and kept by head in the page's memory alone, whose
     files open as cards with every line; and `blobHtml`, the body of a file read only, which `linked.js` draws
     with too), `threads.js`
@@ -348,7 +355,8 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
     and the editor of a whole text), `runs.js` and `picker.js` (running blocks: the runs; what a block runs on and its
     dialogs), `actions.js` (what each control does), `app.js` (the events, the one listener on every page that opens
     the view of a linked file, those on every page of a paste, a dragover and a drop in a box of a text of the state
-    repository, moving through the review, the poll, the start, and which view an address starts).
+    repository, the keys of a review and moving through its changes, threads and files, the poll, the start, and
+    which view an address starts).
   - The top bar and the pages of products, projects and issues: `things.js` (the requests to the routes of the
     state repository, their answers kept until `main`, the reviews, the comments or the pins move, the writes,
     `changes`, many changes as one commit, `attach`, the upload of a file, which is no write, so that the watch goes

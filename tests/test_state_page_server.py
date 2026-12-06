@@ -12,6 +12,7 @@ import http.client
 import json
 import os
 import shutil
+import socket
 import stat
 import subprocess
 import threading
@@ -27,6 +28,7 @@ import statecases as cases
 import statefixtures as sf
 from coduck import comments, common, issues, pins
 from coduck import git as coduck_git
+from coduck.server import Handler, Listener
 from runfixtures import REAL_UV
 
 F = cases.F
@@ -928,6 +930,22 @@ def test_a_view_named_with_dots_by_hand_is_read_and_shown(server, isolated):
 
     assert (shown.status, shown.json) == (200, {"views": [{"name": "..", "page": "issues", "query": "state=closed"}]})
     assert path.read_bytes() == written
+
+
+def test_the_server_starts_without_asking_the_resolver_for_its_name(monkeypatch):
+    """The server listens on 127.0.0.1 and asks no resolver who that is: a reverse lookup can wait on a slow resolver,
+    as on the macOS runners of GitHub, for longer than a start may take."""
+
+    def asked(*args: object) -> str:
+        raise AssertionError("the server asked the resolver for its name")
+
+    monkeypatch.setattr(socket, "getfqdn", asked)
+    httpd = Listener(("127.0.0.1", 0), Handler)
+    try:
+        assert (httpd.server_name, httpd.server_port) == ("127.0.0.1", httpd.socket.getsockname()[1])
+        assert httpd.server_port > 0
+    finally:
+        httpd.server_close()
 
 
 def test_the_server_answers_every_one_of_many_connections_made_at_once(server):

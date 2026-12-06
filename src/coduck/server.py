@@ -10,6 +10,7 @@ import logging
 import re
 import signal
 import socket
+import socketserver
 import sys
 from collections.abc import Callable
 from functools import partial
@@ -799,6 +800,11 @@ def static(parts: list[str]) -> tuple[str, bytes]:
 class Listener(ThreadingHTTPServer):
     # macOS refuses a connection beyond the queue, where Linux makes it wait, and a page opens many at once.
     request_queue_size = socket.SOMAXCONN
+
+    def server_bind(self) -> None:
+        # HTTPServer names itself by a reverse lookup of its address, which a slow resolver holds for many seconds.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = "127.0.0.1", self.socket.getsockname()[1]
 
 
 def interrupted(number: int, frame: object) -> None:

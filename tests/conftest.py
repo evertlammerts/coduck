@@ -515,7 +515,7 @@ class Server:
             self.proc = subprocess.Popen(
                 self.argv,
                 cwd=self.folder,
-                env=environment(self.env),
+                env=environment({"PYTHONFAULTHANDLER": "1", **(self.env or {})}),
                 stdin=subprocess.DEVNULL,
                 stdout=out,
                 stderr=err,
@@ -526,7 +526,10 @@ class Server:
             if self.proc.poll() is not None:
                 raise RuntimeError(f"coduck serve exited with {self.proc.returncode}: {err_path.read_text().strip()}")
             if time.monotonic() > deadline:
-                raise RuntimeError("coduck serve printed no first line within 20 seconds")
+                # Python's fault handler answers SIGABRT with the stack of every thread, which says where it hangs.
+                self.proc.send_signal(signal.SIGABRT)
+                self.proc.wait(timeout=10)
+                raise RuntimeError(f"coduck serve printed no first line within 20 seconds: {err_path.read_text().strip()}")
             time.sleep(0.05)
         self.first_line = out_path.read_text().split("\n", 1)[0]
         match = re.fullmatch(r"listening on http://127\.0\.0\.1:(\d+)/", self.first_line)

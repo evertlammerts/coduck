@@ -28,6 +28,9 @@ ATTRIBUTES = Path(__file__).with_name("gitattributes")
 # user's settings, which only an algorithm given on the command line outranks; so no setting changes which lines a
 # diff holds.
 MYERS = "--diff-algorithm=myers"
+# Every fetch follows no tag, keeps no FETCH_HEAD, recurses into no submodule and runs no maintenance after, and
+# prunes nothing whatever the user's fetch.prune says.
+FETCHING = ["fetch", "--quiet", "--no-tags", "--no-prune", "--no-prune-tags", "--no-write-fetch-head", "--recurse-submodules=no", "--no-auto-maintenance"]
 
 
 class GitError(Exception):
@@ -595,17 +598,29 @@ def built_tree(git_dir: Path, level: Level) -> str:
     return make_tree(git_dir, entries)
 
 
-def commit_tree(git_dir: Path, tree: str, parents: list[str], message: str, name: str, author: str | None = None, when: int | None = None) -> str:
+def commit_tree(git_dir: Path, tree: str, parents: list[str], message: str, name: str, author: str | None = None, when: int | None = None, dates: tuple[str, str] | None = None) -> str:
     """A commit whose committer is the screen name, with an empty email, and whose author is the author given, else
     the same name, with an empty email, at the time when gives in seconds since the epoch, else now: an issue brought
-    in from elsewhere keeps the name and the date it had."""
+    in from elsewhere keeps the name and the date it had. With dates, the author's and the committer's date as
+    commit_dates gives them, so that a commit made again of the same tree, parents and message is the same commit."""
     args = ["commit-tree", tree]
     for parent in parents:
         args += ["-p", parent]
     identity = {"GIT_AUTHOR_NAME": name if author is None else author, "GIT_AUTHOR_EMAIL": "", "GIT_COMMITTER_NAME": name, "GIT_COMMITTER_EMAIL": ""}
     if when is not None:
         identity["GIT_AUTHOR_DATE"] = f"@{when} +0000"
+    if dates is not None:
+        identity["GIT_AUTHOR_DATE"], identity["GIT_COMMITTER_DATE"] = (f"@{date}" for date in dates)
     return text(run(args, git_dir=git_dir, input=message.encode(), env=identity)).strip()
+
+
+def commit_dates(git_dir: Path, commits: list[str]) -> dict[str, tuple[str, str]]:
+    """The author's and the committer's date of each commit, each as its seconds since the epoch and its offset from
+    UTC, as git stores them."""
+    if not commits:
+        return {}
+    out = text(run(["rev-list", "--no-walk", "--no-commit-header", "--date=raw", "--format=%H%x00%ad%x00%cd", *commits], git_dir=git_dir))
+    return {sha: (authored, committed) for sha, authored, committed in (line.split("\0") for line in out.split("\n") if line)}
 
 
 def update_ref(git_dir: Path, ref: str, new: str, old: str | None) -> None:
@@ -635,8 +650,16 @@ def fetch_objects(store: Path, source: Path, refs: list[str]) -> None:
     would then fetch what the source's HEAD names."""
     if not refs:
         raise ValueError("git fetch runs only with the refs to fetch named")
-    args = ["fetch", "--quiet", "--no-tags", "--no-prune", "--no-prune-tags", "--no-write-fetch-head", "--recurse-submodules=no", "--no-auto-maintenance"]
-    run([*args, "--", str(source), *refs], git_dir=store)
+    run([*FETCHING, "--", str(source), *refs], git_dir=store)
+
+
+def fetch_refs(git_dir: Path, repository: str, refspecs: list[str]) -> None:
+    """Fetches from the repository, a remote's name or a URL, by the refspecs given on the command line alone, with
+    the options of fetch_objects, so that no setting is written and no refspec of the configuration maps a ref
+    anywhere; refuses to run without refspecs, since git would then fetch what the configuration says."""
+    if not refspecs:
+        raise ValueError("git fetch runs only with the refspecs to fetch named")
+    run([*FETCHING, "--refmap=", "--", repository, *refspecs], git_dir=git_dir)
 
 
 def bundle(git_dir: Path, file: Path, refs: list[str]) -> None:
@@ -841,6 +864,25 @@ def patch(git_dir: Path, old: str, new: str, path: str, context: int = 3, headin
     there = git_dir.resolve() if headings else git_dir
     proc = run(args, git_dir=there, cwd=there if headings else None)
     return proc.stdout.decode(errors="replace")
+
+
+def blob_patch(git_dir: Path, old: str, new: str) -> str:
+    """Rule 353: git's line diff from one blob to another, with no lines of context, a text diff whatever their bytes
+    say, in the form of patch, so that a thread on a text follows its lines from the text it was written on."""
+    args = ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--text", MYERS, "--inter-hunk-context=0", "--src-prefix=a/", "--dst-prefix=b/", "-U0", old, new]
+    return run(args, git_dir=git_dir).stdout.decode(errors="replace")
+
+
+def path_blobs(git_dir: Path, commit: str, path: str) -> set[str]:
+    """Rule 353: every blob the path held along the commit's whole history, from one log of the path, merges by what
+    they hold against each parent; no rename is followed, whatever the user's log.follow says."""
+    args = ["-c", "log.follow=false", "log", "--no-show-signature", "--format=", "--raw", "--no-abbrev", "--no-renames", "--full-history", "-m", commit, *pathspec(path)]
+    found = set()
+    for line in text(run(args, git_dir=git_dir)).split("\n"):
+        fields = line[1:].partition("\t")[0].split(" ") if line.startswith(":") else []
+        if len(fields) >= 4 and fields[3].strip("0"):
+            found.add(fields[3])
+    return found
 
 
 def edit_patch(git_dir: Path, path: str, mode: str, old_blob: str | None, new_blob: str | None) -> bytes:

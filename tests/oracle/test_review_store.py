@@ -1,5 +1,6 @@
-"""Rule 114: a review lives in the state repository, as refs/coduck/reviews/NAME, changed only by a commit on that ref
-by compare and swap; nothing of it is in a clone; an open takes its id under a lock, so that two at once take two.
+"""Rules 114, 342 and 344: a review lives in the state repository, as the ref of its name, changed only by a commit on
+that ref by compare and swap; nothing of it is in a clone; an open takes its name under a lock, so that two opens of one
+branch at once make one review, and a branch with an open review takes no other, whichever clone opens it.
 Rules 31 and 32 as they were: every commit names the head and the merge base it covered, read back only in the form
 CoDuck writes them, and the record keeps the clone's origin without its credentials."""
 
@@ -10,10 +11,10 @@ from pathlib import Path
 
 import gitfixtures as g
 import statefixtures as sf
+import storedfixtures as st
 from conftest import AGENT, PRODUCT, REVIEWER, rival_git, side_trailers
 
-NAME = "1-edit-the-guide-the-calculator-and-the-notes"
-SECOND = "2-add-an-unrelated-file"
+NAME = f"{PRODUCT}:{g.BRANCH}"
 TROUBLESHOOTING = (21, 22)
 SUGGESTION = "Shorter:\n\n```suggestion\nIt says why and exits with status 1.\n```"
 
@@ -37,14 +38,15 @@ def test_open_writes_only_a_ref_of_the_store(repo, coduck, isolated, note):
     assert not isolated.repos_file.exists()
     stored = g.read_review(store, NAME)
     assert {key: value for key, value in stored.review.items() if key != "opened"} == {
-        "format": 8,
+        "format": 9,
         "reviewers": [],
         "product": PRODUCT,
-        "clone": str(repo.git_dir.resolve()),
         "origin": g.ORIGIN,
-        "found": {"remote": "origin", "url": g.ORIGIN},
+        "found": {"url": g.ORIGIN},
         "branch": g.BRANCH,
-        "base": "refs/heads/main",
+        "base": "main",
+        "head": head,
+        "mergeBase": start,
         "title": g.TITLE,
         "author": AGENT,
         "state": "open",
@@ -53,7 +55,7 @@ def test_open_writes_only_a_ref_of_the_store(repo, coduck, isolated, note):
     assert set(stored.files) == {"review.json", "PR.md"}
     opening = g.commit_info(store, g.review_ref(NAME))
     assert (opening.parents, opening.author_name, opening.author_email, opening.committer_name) == ([], AGENT, "", AGENT)
-    assert opening.message == f"open review {NAME} by {AGENT}\n\nHead: {head}\nMerge-Base: {start}\n" + "".join(f"{line}\n" for line in side_trailers("agent"))
+    assert st.without_action(opening.message) == f"open review {NAME} by {AGENT}\n\nHead: {head}\nMerge-Base: {start}\n" + "".join(f"{line}\n" for line in side_trailers("agent"))
 
 
 def test_the_clone_holds_nothing_of_the_review(repo, coduck, server, isolated, note):
@@ -112,19 +114,15 @@ def lockstep_git(tmp_path: Path, wait: float = 3) -> dict[str, str]:
     return {"PATH": f"{folder}{os.pathsep}{os.environ['PATH']}"}
 
 
-def test_concurrent_opens_take_two_ids(repo, coduck, isolated, note, tmp_path):
-    second = g.branch_worktree(repo, "second", {"extra.txt": "extra\n"}, "Add an unrelated file")
+def test_two_opens_of_one_branch_at_once_make_one_review_and_refuse_the_other(repo, coduck, isolated, note, tmp_path):
     env = lockstep_git(tmp_path)
-    first_text, second_text = note(g.DESCRIPTION), note("# Add an unrelated file\n")
+    first_text, second_text = note(g.DESCRIPTION), note("# Edit the guide once more\n")
 
-    racing = [coduck.spawn(repo.worktree, "open", first_text, env=env), coduck.spawn(second, "open", second_text, env=env)]
+    racing = [coduck.spawn(repo.worktree, "open", text, env=env) for text in (first_text, second_text)]
     results = [coduck.finish(proc, timeout=60) for proc in racing]
 
-    assert [(r.status, r.err) for r in results] == [(0, ""), (0, "")]
-    names = [coduck.opened(r) for r in results]
-    assert sorted(name.split("-", 1)[0] for name in names) == ["1", "2"]
-    assert sorted(g.stored(sf.state_path(isolated))) == sorted(names)
-    assert {name.split("-", 1)[1] for name in names} == {NAME.split("-", 1)[1], SECOND.split("-", 1)[1]}
+    assert sorted(sf.outcome(r) for r in results) == [(0, opened_line(NAME), ""), (1, "", f"coduck: branch {g.BRANCH} has an open review already: review {NAME}\n")]
+    assert list(g.stored(sf.state_path(isolated))) == [NAME]
 
 
 def test_a_second_open_review_of_a_branch_in_one_clone_is_refused(repo, coduck, server, isolated, note):
@@ -134,16 +132,16 @@ def test_a_second_open_review_of_a_branch_in_one_clone_is_refused(repo, coduck, 
 
     again = coduck(repo.worktree, "open", note("# Edit the guide once more\n"))
 
-    assert sf.outcome(again) == (1, "", f"coduck: branch {g.BRANCH} has an open review in this clone already: review {name}\n")
+    assert sf.outcome(again) == (1, "", f"coduck: branch {g.BRANCH} has an open review already: review {name}\n")
     assert g.refs(store) == refs_before
 
     server.done(name).expect_ok()
     after_done = coduck(repo.worktree, "open", note("# Edit the guide once more\n"))
 
-    assert sf.outcome(after_done) == (0, opened_line("2-edit-the-guide-once-more"), "")
+    assert sf.outcome(after_done) == (0, opened_line(f"{NAME}:2"), "")
 
 
-def test_two_clones_each_open_a_review_of_one_branch_name(repo, coduck, isolated, note, tmp_path):
+def test_two_clones_of_a_product_have_one_open_review_of_a_branch(repo, coduck, isolated, note, tmp_path):
     twin = g.make_repo(tmp_path / "twins", "twin")
     store = sf.state_path(isolated)
 
@@ -151,11 +149,9 @@ def test_two_clones_each_open_a_review_of_one_branch_name(repo, coduck, isolated
     other = coduck(twin.worktree, "open", note(g.DESCRIPTION))
     shown = {path: coduck(path, "show", "-j") for path in (repo.worktree, twin.worktree)}
 
-    assert [sf.outcome(r) for r in (first, other)] == [(0, opened_line(NAME), ""), (0, opened_line("2-" + NAME.split("-", 1)[1]), "")]
-    names = [coduck.opened(r) for r in (first, other)]
-    assert [g.read_review(store, name).review["clone"] for name in names] == [str(repo.git_dir.resolve()), str(twin.git_dir.resolve())]
-    assert [json.loads(shown[path].out)["review"]["clone"] for path in (repo.worktree, twin.worktree)] == [str(repo.git_dir.resolve()), str(twin.git_dir.resolve())]
-    assert [json.loads(shown[path].out)["head"] for path in (repo.worktree, twin.worktree)] == [g.head(repo.worktree), g.head(twin.worktree)]
+    assert [sf.outcome(r) for r in (first, other)] == [(0, opened_line(NAME), ""), (1, "", f"coduck: branch {g.BRANCH} has an open review already: review {NAME}\n")]
+    assert list(g.stored(store)) == [NAME]
+    assert [json.loads(shown[path].out)["name"] for path in (repo.worktree, twin.worktree)] == [NAME, NAME]
 
 
 def test_every_write_is_one_commit_by_compare_and_swap(repo, coduck, server, isolated, note, tmp_path):
@@ -180,7 +176,8 @@ def test_every_write_is_one_commit_by_compare_and_swap(repo, coduck, server, iso
 def test_the_opening_commit_keys_the_drafts(repo, coduck, server, isolated, note):
     name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
-    opening = g.history(store, g.review_ref(name))[-1]
+    # The key is the opening's version, the action id of the open, rule 352.
+    opening = g.version_of(store, g.history(store, g.review_ref(name))[-1])
     draft = server.act_ok(name, "scratch", "reply", thread="conversation", body="Kept for Post all.").json
 
     coduck.ok(repo.worktree, "reply", "conversation", note("An answer while the draft waits."))
@@ -192,22 +189,27 @@ def test_the_opening_commit_keys_the_drafts(repo, coduck, server, isolated, note
     assert server.get(f"/api/reviews/{name}/version").expect_ok().json["opening"] == opening
     assert server.review(name)["opening"] == opening
     assert server.entry(name)["opening"] == opening
-    assert g.history(store, g.review_ref(name))[-1] == opening
+    assert (g.version_of(store, g.history(store, g.review_ref(name))[-1]), opening != g.history(store, g.review_ref(name))[-1]) == (opening, True)
 
 
 def every_write(repo, coduck, server, note, store, written) -> tuple[str, str]:
     """Writes to two reviews with every kind of action, through the command and through the server, and after each
     write calls written with the review's name, the action's first line without its author, the author, and the
-    branch head and merge base the review compares at that write. Answers the two names."""
+    branch head and merge base the review records at that write; for the commit an author's write makes first, of its
+    head or its remote, also how many commits before the newest it stands. Answers the two names."""
     root, worktree = repo.root, repo.worktree
     start, first = g.commit_of(root, "main"), g.head(worktree)
     sf.hand_commit(store, {"products/2-the-page.md": sf.product("The page", labels=["page"])})
 
-    name = coduck.opened(coduck(worktree, "open", note(g.DESCRIPTION)))
+    # Named before 1.5.0, so that the review changes its product as every review of before does, rule 345.
+    name = g.named_before(store, coduck.opened(coduck(worktree, "open", note(g.DESCRIPTION))))
     written(name, f"open review {name}", AGENT, first, start)
     tid = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=first, body=SUGGESTION)
     written(name, "thread", REVIEWER, first, start)
+    g.git(root, "config", "branch.feature.remote", "origin")
+    g.git(root, "config", "branch.feature.merge", "refs/heads/feature")
     coduck.ok(worktree, "reply", tid, note("Shorter it is."))
+    written(name, "remote", AGENT, first, start, 1)
     written(name, "reply", AGENT, first, start)
     server.act_ok(name, "direct", "resolve", thread=tid)
     written(name, "resolve", REVIEWER, first, start)
@@ -228,6 +230,7 @@ def every_write(repo, coduck, server, note, store, written) -> tuple[str, str]:
     written(name, "pull", AGENT, first, start)
     second = g.commit_staged(worktree, f"[{REVIEWER}] Shorter troubleshooting paragraph")
     coduck.ok(worktree, "describe", note(g.DESCRIPTION + "\nThe guide is shorter now.\n"))
+    written(name, "head", AGENT, second, start, 1)
     written(name, "describe", AGENT, second, start)
     server.act_ok(name, "direct", "describe", text=g.DESCRIPTION)
     written(name, "describe", REVIEWER, second, start)
@@ -265,17 +268,17 @@ def test_every_review_commit_names_the_head_and_merge_base(repo, coduck, server,
     store = sf.state_path(isolated)
     checked: dict[str, list[str]] = {}
 
-    def written(name: str, action: str, author: str, head: str, start: str) -> None:
-        tip = g.review_ref(name)
+    def written(name: str, action: str, author: str, head: str, start: str, back: int = 0) -> None:
+        tip = f"{g.review_ref(name)}~{back}"
         checked.setdefault(name, []).append(action.split(" ")[0])
         sides = side_trailers("reviewer" if author == REVIEWER else "agent")
-        assert g.commit_info(store, tip).message == f"{action} by {author}\n\nHead: {head}\nMerge-Base: {start}\n" + "".join(f"{line}\n" for line in sides), action
-        assert g.trailers(store, tip) == [f"Head: {head}", f"Merge-Base: {start}", *sides], action
+        assert st.without_action(g.commit_info(store, tip).message) == f"{action} by {author}\n\nHead: {head}\nMerge-Base: {start}\n" + "".join(f"{line}\n" for line in sides), action
+        assert st.without_action_trailer(g.trailers(store, tip)) == [f"Head: {head}", f"Merge-Base: {start}", *sides], action
 
     names = every_write(repo, coduck, server, note, store, written)
 
     assert [len(g.history(store, g.review_ref(n))) for n in names] == [len(checked[n]) for n in names]
-    kinds = {"open", "thread", "reply", "resolve", "reopen", "comment", "apply", "edit", "withdraw", "pull", "describe", "post", "base", "product", "labels", "done"}
+    kinds = {"open", "thread", "reply", "resolve", "reopen", "comment", "apply", "edit", "withdraw", "pull", "describe", "post", "base", "product", "labels", "done", "head", "remote"}
     assert set(checked[names[0]] + checked[names[1]]) == kinds
     assert g.refs(repo.root, "refs/coduck/") == {}
 
@@ -300,6 +303,7 @@ def test_trailers_are_left_out_when_the_branch_is_gone(repo, coduck, server, iso
     third = g.branch_worktree(repo, "third", {"own.txt": "own\n"}, "Start the third branch")
     lone = g.orphan_branch(third, "lone", {"own.txt": "own\n"}, "Start apart")
     apart = coduck.opened(coduck(third, "open", note("# A branch of its own\n")))
+    feature, start = g.head(repo.worktree), g.commit_of(repo.root, "main")
     g.detach(repo.worktree)
     g.delete_branch(repo.root, "feature")
     g.delete_branch(repo.root, "to-delete")
@@ -310,7 +314,8 @@ def test_trailers_are_left_out_when_the_branch_is_gone(repo, coduck, server, iso
         server.act_ok(name, "direct", "reply", thread="conversation", body="Still there?")
 
     sides = side_trailers("reviewer")
-    assert [g.trailers(store, g.review_ref(n)) for n in names] == [sides, [f"Head: {g.head(second)}", *sides], [f"Head: {lone}", *sides]]
+    recorded = [[f"Head: {feature}", f"Merge-Base: {start}", *sides], [f"Head: {g.head(second)}", f"Merge-Base: {start}", *sides], [f"Head: {lone}", *sides]]
+    assert [st.without_action_trailer(g.trailers(store, g.review_ref(n))) for n in names] == recorded
     assert [g.commit_info(store, g.review_ref(n)).message.split("\n")[0] for n in names] == [f"reply by {REVIEWER}"] * 3
 
 
@@ -374,7 +379,7 @@ def test_open_records_the_origin_without_its_credentials(repo, coduck, server, i
     g.forget_setting(repo.root, "remote.origin.url")
     without = g.read_review(store, coduck.opened(coduck(repo.worktree, "open", "-p", PRODUCT, note(g.DESCRIPTION)))).review
 
-    assert (found["origin"], found["found"], found["product"]) == ("https://example.test/coduck.git", {"remote": "origin", "url": "https://example.test/coduck.git"}, PRODUCT)
+    assert (found["origin"], found["found"], found["product"]) == ("https://example.test/coduck.git", {"url": "https://example.test/coduck.git"}, PRODUCT)
     assert ("origin" in without, "found" in without, without["product"]) == (False, False, PRODUCT)
 
 
@@ -402,7 +407,8 @@ def test_show_prints_the_head_of_a_review(repo, coduck, server, isolated, note, 
 
 
 def test_the_commands_name_the_review_in_their_output(repo, coduck, server, isolated, note, tmp_path):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    # Named before 1.5.0, so that the review changes its product as every review of before does, rule 345.
+    name = g.named_before(sf.state_path(isolated), coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION))))
     g.create_branch(repo.root, "partial", g.commit_of(repo.root, "main"))
     tid = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=g.head(repo.worktree), body="Say which status.")
 

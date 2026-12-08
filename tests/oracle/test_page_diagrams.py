@@ -471,7 +471,7 @@ def test_the_focus_returns_to_the_diagram_after_a_redraw(drawn, repo, coduck, se
 
 
 def test_going_back_closes_the_large_diagram(drawn, repo, coduck, server, note, page, isolated):
-    tid = server.new_thread(drawn, path=None, side="new", lines=(1, 1), commit=g.commit_of(sf.state_path(isolated), g.review_ref(drawn)), body="A shorter title?")
+    tid = server.new_thread(drawn, path=None, side="new", lines=(1, 1), blob=server.review(drawn)["descriptionBlob"], body="A shorter title?")
     coduck.ok(repo.worktree, "reply", "conversation", note(f"See {server.url(f'/reviews/{drawn}/thread/{tid}')}.\n"))
     review(page, server, drawn)
     scope = page.locator(".desc-inner")

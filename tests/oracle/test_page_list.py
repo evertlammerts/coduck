@@ -127,8 +127,9 @@ def iso(when: int) -> str:
 
 
 def id_of(name: str) -> str:
-    """The id of a review, the number its name starts with."""
-    return name.split("-", 1)[0]
+    """The id of a review, the number its name starts with, or what follows the product of a review named by its
+    branch, rule 478."""
+    return name.partition(":")[2] or name.split("-", 1)[0]
 
 
 def finished_at(isolated, name: str, when: int) -> None:
@@ -144,8 +145,8 @@ def aged_branch(repo, name: str, when: int) -> Path:
 
 
 def opening_of(isolated, name: str) -> str:
-    """The commit that opened the review, which the page keeps what it showed under."""
-    return g.history(rp.store(isolated), g.review_ref(name))[-1]
+    """The version of the commit that opened the review, which the page keeps what it showed under."""
+    return g.version_of(rp.store(isolated), g.history(rp.store(isolated), g.review_ref(name))[-1])
 
 
 def test_list_follows_changes_in_place_and_keeps_the_cursor(repo, coduck, server, note, page, browser):
@@ -216,8 +217,11 @@ def test_open_holds_the_ready_reviews_and_done_shows_the_finished(repo, coduck, 
     store = rp.store(isolated)
     now = int(time.time())
     other = g.make_repo(tmp_path / "elsewhere", name="other")
+    g.git(other.worktree, "branch", "-m", "work")
     g.restamp(other.worktree, now - 8 * DAY)
-    elsewhere = coduck.opened(coduck(other.worktree, "open", note("# Change the other repo\n")))
+    # A review's activity is the newest time among its commits, so the open itself is dated eight days ago, rule 358.
+    eight_days_ago = f"@{now - 8 * DAY} +0000"
+    elsewhere = coduck.opened(coduck(other.worktree, "open", note("# Change the other repo\n"), env={"GIT_AUTHOR_DATE": eight_days_ago, "GIT_COMMITTER_DATE": eight_days_ago}))
     g.rewrite_review(store, elsewhere, rp.kept(isolated, elsewhere).review | {"opened": iso(now - 8 * DAY)}, when=now - 8 * DAY)
     g.restamp(repo.worktree, now - HOUR)
     first = coduck.opened(coduck(repo.worktree, "open", "-i", LIST, note(g.DESCRIPTION)))
@@ -233,9 +237,9 @@ def test_open_holds_the_ready_reviews_and_done_shows_the_finished(repo, coduck, 
         finished_at(isolated, done[name], now - days * DAY)
     sixth_path = aged_branch(repo, "sixth", now - HOUR)
     sixth = coduck.opened(coduck(sixth_path, "open", note("# Add sixth\n")))
-    other_second_path = aged_branch(other, "second", now - HOUR)
+    other_second_path = aged_branch(other, "other-second", now - HOUR)
     other_second = coduck.opened(coduck(other_second_path, "open", note("# Add the other second\n")))
-    other_third_path = g.branch_worktree(other, "third", {"third.txt": "third\n"}, "Add third")
+    other_third_path = g.branch_worktree(other, "other-third", {"third.txt": "third\n"}, "Add third")
     other_third = coduck.opened(coduck(other_third_path, "open", note("# Add the other third\n")))
     server.done(other_third).expect_ok()
     finished_at(isolated, other_third, now - DAY)
@@ -279,6 +283,8 @@ def test_open_holds_the_ready_reviews_and_done_shows_the_finished(repo, coduck, 
     for review, reason in marks.items():
         expect(row(page, review).locator("[data-cd=new-mark]")).to_have_attribute("data-reason", reason)
     expect(row(page, third).locator("[data-cd=new-mark]")).to_be_hidden()
+    # Past the second of the other repo's ready, so that the reply comes after it and no tie is left to the names.
+    g.wait_past(g.committer_time(store, g.review_ref(other_second)))
 
     coduck.ok(other.worktree, "reply", "conversation", note("Back at it."))
 
@@ -331,6 +337,7 @@ def test_text_filter_finds_finished_reviews_and_survives_a_reload(repo, coduck, 
     rp.seeded(isolated, PROJECTS)
     now = int(time.time())
     other = g.make_repo(tmp_path / "elsewhere", name="other")
+    g.git(other.worktree, "branch", "-m", "work")
     first = coduck.opened(coduck(repo.worktree, "open", "-i", LIST, note(g.DESCRIPTION)))
     fifth = g.branch_worktree(repo, "fifth-note", {"notes.txt": g.NOTES + "epsilon\n"}, "Add a fifth note")
     finished = coduck.opened(coduck(fifth, "open", note("# Add a fifth note\n")))
@@ -368,7 +375,7 @@ def test_text_filter_finds_finished_reviews_and_survives_a_reload(repo, coduck, 
         ("duck docs", {elsewhere}),
         ("review list GUIDE", {first}),
         ("other", {elsewhere}),
-        ("3", {tidied}),
+        ("cleanup-pass", {tidied}),
         (AGENT, {first, finished, tidied, elsewhere}),
         ("main", set()),
     ):
@@ -388,6 +395,7 @@ def test_text_filter_finds_finished_reviews_and_survives_a_reload(repo, coduck, 
 def test_the_project_facet_offers_a_finished_reviews_project_and_keeps_its_choice(repo, coduck, server, note, page, isolated, tmp_path):
     rp.seeded(isolated, PROJECTS)
     other = g.make_repo(tmp_path / "elsewhere", name="other")
+    g.git(other.worktree, "branch", "-m", "work")
     first = coduck.opened(coduck(repo.worktree, "open", "-i", LIST, note(g.DESCRIPTION)))
     opened = {}
     for name, project in (("docs", DOCS), ("plain", None)):
@@ -428,6 +436,7 @@ def test_the_project_facet_offers_a_finished_reviews_project_and_keeps_its_choic
 def test_a_project_link_opens_the_projects_page(repo, coduck, server, note, page, isolated, tmp_path):
     rp.seeded(isolated, PROJECTS)
     other = g.make_repo(tmp_path / "elsewhere", name="other")
+    g.git(other.worktree, "branch", "-m", "work")
     first = coduck.opened(coduck(repo.worktree, "open", "-i", LIST, note(g.DESCRIPTION)))
     done_path = g.branch_worktree(repo, "done", {"done.txt": "done\n"}, "Add done")
     finished = coduck.opened(coduck(done_path, "open", "-i", LIST, note("# A finished part\n")))
@@ -460,6 +469,7 @@ def test_a_project_link_opens_the_projects_page(repo, coduck, server, note, page
 def test_badge_counts_what_is_new(repo, coduck, server, start_server, note, page, tmp_path):
     now = int(time.time())
     other = g.make_repo(tmp_path / "elsewhere", name="other")
+    g.git(other.worktree, "branch", "-m", "work")
     coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     waiting = aged_branch(repo, "waiting", now - HOUR)
     waited = coduck.opened(coduck(waiting, "open", note("# Wait for the agent\n")))
@@ -513,7 +523,7 @@ def test_badge_counts_what_is_new(repo, coduck, server, start_server, note, page
 
 
 def stored(page, opening: str) -> list[str]:
-    """The values the page keeps in the browser's local storage under a key that names the opening commit."""
+    """The values the page keeps in the browser's local storage under a key that names the opening version."""
     return [value for key, value in page.evaluate("() => Object.entries(localStorage)") if opening in key]
 
 
@@ -539,7 +549,7 @@ def test_page_keeps_what_it_showed_in_the_browser(repo, coduck, server, note, br
     page.goto(rp.address(server, name))
 
     expect(conversation).to_contain_text("Ready for review.")
-    shown = g.commit_of(store, g.review_ref(name))
+    shown = g.version_of(store, g.review_ref(name))
     until(lambda: any(shown in value and first in value for value in stored(page, opening)), timeout=2.5)
 
     page.goto(server.url("/reviews"))
@@ -569,7 +579,7 @@ def test_page_keeps_what_it_showed_in_the_browser(repo, coduck, server, note, br
     page.locator("[data-cd=tab][data-tab=overview]").click()
 
     expect(conversation).to_contain_text("One more thing.")
-    latest = g.commit_of(store, g.review_ref(name))
+    latest = g.version_of(store, g.review_ref(name))
     until(lambda: any(latest in value and pushed in value for value in stored(page, opening)))
 
     page.reload()
@@ -689,7 +699,7 @@ def test_page_marks_what_any_agent_wrote_as_new(repo, coduck, server, note, page
     expect(unread).to_have_text("2 new")
 
     page.goto(rp.address(server, name))
-    until(lambda: any(g.commit_of(store, g.review_ref(name)) in value for value in stored(page, opening)))
+    until(lambda: any(g.version_of(store, g.review_ref(name)) in value for value in stored(page, opening)))
     g.commit_files(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\n"}, "Add a fifth note")
     head = g.commit_files(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\nzeta\n"}, "Add a sixth note")
 
@@ -824,10 +834,11 @@ def test_page_shows_who_posted_for_the_reviewer(repo, coduck, server, note, page
 def test_list_page_names_a_review_it_cannot_read(repo, coduck, server, note, page, isolated, tmp_path):
     store = rp.store(isolated)
     other = g.make_repo(tmp_path / "elsewhere", name="other")
+    g.git(other.worktree, "branch", "-m", "work")
     name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     elsewhere = coduck.opened(coduck(other.worktree, "open", note("# Change the other repo\n")))
     record = rp.kept(isolated, name).review
-    g.rewrite_review(store, name, {key: value for key, value in record.items() if key not in g.OF_THE_STORE} | {"format": 7, "repo": repo.name})
+    g.rewrite_review(store, name, {key: value for key, value in record.items() if key not in g.OF_THE_STORE + g.OF_FORMAT_9} | {"format": 7, "repo": repo.name, "base": g.full_ref(record["base"])})
     line = page.locator(f'[data-cd=refused-review][data-name="{name}"]')
 
     page.goto(server.url("/reviews"))
@@ -961,6 +972,7 @@ def test_page_records_what_it_showed_only_once_shown(repo, coduck, server, note,
 
 def test_unread_counts_survive_failed_news(repo, coduck, start_server, note, page, tmp_path):
     other = g.make_repo(tmp_path / "elsewhere", name="other")
+    g.git(other.worktree, "branch", "-m", "work")
     first = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     second_path = g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add second")
     second = coduck.opened(coduck(second_path, "open", note("# Add second\n")))

@@ -9,6 +9,7 @@ import pytest
 import gitfixtures as g
 import statecases as cases
 import statefixtures as sf
+import storedfixtures as st
 from conftest import AGENT, REVIEWER, VERSION, WEBUSER, rival_git
 
 README = (
@@ -63,7 +64,7 @@ def test_the_first_write_makes_a_bare_repository_on_main(coduck, isolated, tmp_p
         "core.logAllRefUpdates": "true",
         "core.sharedRepository": "0600",
     }
-    assert [(c.author_name, c.author_email, c.committer_name, c.message) for c in history] == [
+    assert [(c.author_name, c.author_email, c.committer_name, st.without_action(c.message)) for c in history] == [
         (AGENT, "", AGENT, f"create product 1-coduck\n\nRole: agent\nCoduck: {VERSION}\n"),
         ("coduck", "", "coduck", f"make the state repository\n\nCoduck: {VERSION}\n"),
     ]
@@ -91,12 +92,12 @@ def test_a_write_is_one_commit_on_main_with_its_author_and_trailers(coduck, isol
     assert sf.outcome(reported) == (0, "created issue 1-a-diff-of-1e5-lines-or-more-hangs-the-page, inbox\n", "")
     assert report.parents == [before]
     assert (report.author_name, report.author_email, report.committer_name) == ("diff-session", "", "diff-session")
-    assert report.message == f"create issue 1-a-diff-of-1e5-lines-or-more-hangs-the-page\n\nRole: agent\nCoduck: {VERSION}\n"
-    assert report_trailers == ["Role: agent", f"Coduck: {VERSION}"]
+    assert st.without_action(report.message) == f"create issue 1-a-diff-of-1e5-lines-or-more-hangs-the-page\n\nRole: agent\nCoduck: {VERSION}\n"
+    assert st.without_action_trailer(report_trailers) == ["Role: agent", f"Coduck: {VERSION}"]
     assert sf.changes(path, report.sha) == {"issues/1-a-diff-of-1e5-lines-or-more-hangs-the-page.md": "A"}
     assert sf.outcome(triaged) == (0, "state of issue 1-a-diff-of-1e5-lines-or-more-hangs-the-page: todo\n", "")
     assert (triage.parents, triage.author_name, triage.author_email) == ([report.sha], AGENT, "")
-    assert triage.message == f"set state of issue 1-a-diff-of-1e5-lines-or-more-hangs-the-page to todo\n\nRole: agent\nCoduck: {VERSION}\n"
+    assert st.without_action(triage.message) == f"set state of issue 1-a-diff-of-1e5-lines-or-more-hangs-the-page to todo\n\nRole: agent\nCoduck: {VERSION}\n"
     assert sf.changes(path, triage.sha) == {"issues/1-a-diff-of-1e5-lines-or-more-hangs-the-page.md": "M"}
 
 
@@ -108,9 +109,9 @@ def test_the_server_writes_as_the_web_user_on_the_reviewers_side(server, isolate
     made = server.post("/api/issues", {"title": "Found in the page", "product": "1-coduck"})
     commit = g.commit_info(path, sf.MAIN)
 
-    assert (made.status, made.json) == (200, {"version": commit.sha, "name": "1-found-in-the-page", "state": "inbox"})
+    assert (made.status, made.json) == (200, {"version": g.version_of(path, commit.sha), "name": "1-found-in-the-page", "state": "inbox"})
     assert (commit.parents, commit.author_name, commit.author_email, commit.committer_name) == ([before], REVIEWER, "", REVIEWER)
-    assert commit.message == f"create issue 1-found-in-the-page\n\nRole: reviewer\nCoduck: {VERSION}\n"
+    assert st.without_action(commit.message) == f"create issue 1-found-in-the-page\n\nRole: reviewer\nCoduck: {VERSION}\n"
 
 
 def test_names_are_read_in_the_state_repository(coduck, start_server, repo, isolated, tmp_path):

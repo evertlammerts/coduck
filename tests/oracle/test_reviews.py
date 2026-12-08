@@ -1,5 +1,6 @@
 """Rules 1, 2 and 12: a review lives in its ref, no write is lost, and who wrote what."""
 
+import json
 import os
 import re
 from concurrent.futures import ThreadPoolExecutor
@@ -9,10 +10,10 @@ from pathlib import Path
 
 import gitfixtures as g
 import statefixtures as sf
-from conftest import AGENT, CLIUSER, NAMES, REVIEWER, WEBUSER, git_config
+from conftest import AGENT, CLIUSER, NAMES, PRODUCT, REVIEWER, WEBUSER, git_config
 
 TROUBLESHOOTING = (21, 22)
-NAME = "1-edit-the-guide-the-calculator-and-the-notes"
+NAME = "1-coduck:feature"
 
 
 def test_open_writes_only_the_review_ref(repo, coduck, isolated, note):
@@ -32,9 +33,11 @@ def test_open_writes_only_the_review_ref(repo, coduck, isolated, note):
     review = g.read_review(store, name)
     assert set(review.files) == {"review.json", "PR.md"}
     assert review.description == g.DESCRIPTION
-    assert review.review["clone"] == str(repo.git_dir.resolve())
+    # The clone is a fact of this machine, kept in its registry and not in the record, rule 360.
+    assert "clone" not in review.review
+    assert json.loads((isolated.state / "coduck" / "clones.json").read_text())["clones"] == {PRODUCT: [str(repo.git_dir.resolve())]}
     assert review.review["branch"] == "feature"
-    assert review.review["base"] == "refs/heads/main"
+    assert review.review["base"] == "main"
     assert review.review["title"] == g.TITLE
     assert review.review["author"] == AGENT
     assert review.review["state"] == "open"
@@ -54,7 +57,7 @@ def test_open_gives_reviews_ids_in_order(repo, coduck, isolated, note):
     ]
 
     names = [coduck.opened(r) for r in results]
-    assert names == [NAME, "2-rewrite-the-notes", "3-rewrite-the-calculator"]
+    assert names == [NAME, "1-coduck:second", "1-coduck:third"]
     assert set(g.stored(store)) == set(names)
     branches = [g.read_review(store, n).review["branch"] for n in names]
     assert branches == ["feature", "second", "third"]
@@ -73,8 +76,7 @@ def test_concurrent_opens_get_different_ids(repo, coduck, isolated, note):
     assert [r.status for r in results] == [0, 0, 0, 0], [r.err for r in results]
     opened = [coduck.opened(r) for r in results]
     assert set(g.stored(store)) == set(opened)
-    assert sorted(int(n.partition("-")[0]) for n in opened) == [1, 2, 3, 4]
-    assert [n.partition("-")[2] for n in opened] == [f"add-{name}" for name in names]
+    assert opened == [f"1-coduck:{name}" for name in names]
     assert sorted(g.read_review(store, n).review["branch"] for n in opened) == sorted(names)
 
 
@@ -100,7 +102,7 @@ def test_branch_reused_after_its_review_is_done_gets_a_new_review(repo, coduck, 
 
     result = coduck(repo.worktree, "open", note("# Add a fifth note\n"))
 
-    assert coduck.opened(result) == "2-add-a-fifth-note"
+    assert coduck.opened(result) == "1-coduck:feature:2"
     second = g.read_review(store, coduck.opened(result))
     assert second.review["branch"] == "feature"
     assert second.review["state"] == "open"
@@ -242,6 +244,7 @@ def test_thread_state_follows_from_events(repo, coduck, server, isolated, note):
 def test_server_lists_the_reviews_of_every_clone(repo, coduck, server, note, tmp_path):
     followup = g.branch_worktree(repo, "followup", {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\n"}, "Add a fifth note", start="feature")
     other = g.make_repo(tmp_path / "elsewhere", name="other")
+    g.git(other.worktree, "branch", "-m", "work")
     coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
     coduck.ok(followup, "open", "-b", "feature", note("##  Add a fifth note\n"))
     before = server.reviews()
@@ -256,11 +259,11 @@ def test_server_lists_the_reviews_of_every_clone(repo, coduck, server, note, tmp
         }
 
     demo = {
-        (NAME, str(repo.git_dir.resolve()), g.TITLE, "feature", "refs/heads/main", "open", AGENT, 0, 0),
-        ("2-add-a-fifth-note", str(repo.git_dir.resolve()), "Add a fifth note", "followup", "refs/heads/feature", "open", AGENT, 0, 0),
+        (NAME, str(repo.git_dir.resolve()), g.TITLE, "feature", "main", "open", AGENT, 0, 0),
+        ("1-coduck:followup", str(repo.git_dir.resolve()), "Add a fifth note", "followup", "feature", "open", AGENT, 0, 0),
     }
     assert rows(before) == demo
-    assert rows(after) == demo | {("3-change-the-other-repo", str(other.git_dir.resolve()), "Change the other repo", "feature", "refs/heads/main", "open", AGENT, 0, 0)}
+    assert rows(after) == demo | {("1-coduck:work", str(other.git_dir.resolve()), "Change the other repo", "work", "main", "open", AGENT, 0, 0)}
 
 
 def every_write_command(repo, coduck, server, note) -> list[tuple[Path, tuple]]:
@@ -386,6 +389,7 @@ def test_describe_replaces_the_description(repo, coduck, isolated, note):
 
 def test_list_shows_the_open_reviews_of_every_clone(repo, coduck, note, tmp_path):
     other = g.make_repo(tmp_path / "elsewhere", name="other")
+    g.git(other.worktree, "branch", "-m", "work")
     name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     other_name = coduck.opened(coduck(other.worktree, "open", note("# Change the other repo\n")))
 

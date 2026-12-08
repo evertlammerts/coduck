@@ -20,12 +20,14 @@ from conftest import (
 )
 from reviewcases import NAMED_HOW, kept_in_the_clone
 
-FORMAT = 8
+FORMAT = 9
 # The formats written while CoDuck had another name.
 FORMER_FORMATS = range(1, 6)
 TROUBLESHOOTING = (21, 22)
 WORDS = "edit-the-guide-the-calculator-and-the-notes"
 NOTHING_LEFT = "every review of the clones is in the state repository\n"
+# The lines of the step to format 9 inside the state repository, rule 361, words the design leaves to the build.
+IN_FORMAT = "every review and every ref of comments of the state repository is in the format this version reads\n"
 # The fields of a listing's entry that a migration changes: the name, the opening commit, the version and where the
 # review was made from.
 RENAMED = ("name", "opening", "version", "formerly")
@@ -59,6 +61,10 @@ def counted(number: int, word: str) -> str:
 
 def summary(reviews: int, clones: int) -> str:
     return f"moved {counted(reviews, 'review')} of {counted(clones, 'clone')} into the state repository; made 0 projects and 0 issues"
+
+
+def to_9(reviews: int) -> str:
+    return f"brought {counted(reviews, 'review')} to format 9 in the state repository"
 
 
 def list_clones(isolated, *git_dirs) -> None:
@@ -111,7 +117,7 @@ def test_a_review_kept_under_the_former_name_is_refused_until_migrated(repo, cod
     migrated = coduck(repo.worktree, "migrate")
     moved = f"{repo.name}1-{WORDS}"
 
-    assert (migrated.status, migrated.out, migrated.err) == (0, f"{moved_line(repo, 1, moved)}\n{summary(1, 1)}\n", "")
+    assert (migrated.status, migrated.out, migrated.err) == (0, f"{moved_line(repo, 1, moved)}\n{summary(1, 1)}\n{to_9(1)}\n", "")
     refs_after = g.refs(repo.root)
     assert former not in refs_after and current not in refs_after
     assert refs_after == {name: sha for name, sha in refs_before.items() if name != former}
@@ -123,7 +129,9 @@ def test_a_review_kept_under_the_former_name_is_refused_until_migrated(repo, cod
     for sha in added:
         commit = g.commit_info(store, sha)
         assert (commit.author_name, commit.message.split("\n")[0]) == ("coduck", "migrate by coduck")
-        assert g.trailers(store, sha)[-1] == f"Coduck: {VERSION}"
+    # The step to format 9 names no version, so that two copies that migrate make the same commit, rule 361.
+    assert [g.trailers(store, sha)[-1] for sha in added[:-1]] == [f"Coduck: {VERSION}"] * (len(added) - 1)
+    assert g.trailers(store, added[-1])[-1].startswith("Action: ")
     assert review_problems(repo.git_dir) == review_problems(store) == []
     assert without(server.entry(moved), *RENAMED) == listed_before
     assert coduck(repo.worktree, "show").status == 0
@@ -141,9 +149,10 @@ def test_migrate_moves_every_review_once(repo, coduck, server, note, isolated, t
     second = g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add second")
     second_name = coduck.opened(coduck(second, "open", note("# Add second\n")))
     server.done(second_name).expect_ok()
-    other_name = coduck.opened(coduck(other.worktree, "open", note("# Change the other repo\n")))
     kept_before(store, first, repo, 1, 5)
     kept_before(store, second_name, repo, 2, 3)
+    # Opened once the review of the branch feature of the product left the store, rule 344.
+    other_name = coduck.opened(coduck(other.worktree, "open", note("# Change the other repo\n")))
     list_clones(isolated, repo.git_dir, other.git_dir)
 
     once = coduck(tmp_path, "migrate")
@@ -151,8 +160,8 @@ def test_migrate_moves_every_review_once(repo, coduck, server, note, isolated, t
     again = coduck(tmp_path, "migrate")
     moved = [f"{repo.name}1-{WORDS}", f"{repo.name}2-add-second"]
 
-    assert (once.status, once.out, once.err) == (0, f"{moved_line(repo, 1, moved[0])}\n{moved_line(repo, 2, moved[1])}\n{summary(2, 1)}\n", "")
-    assert (again.status, again.out, again.err) == (0, NOTHING_LEFT, "")
+    assert (once.status, once.out, once.err) == (0, f"{moved_line(repo, 1, moved[0])}\n{moved_line(repo, 2, moved[1])}\n{summary(2, 1)}\n{to_9(2)}\n", "")
+    assert (again.status, again.out, again.err) == (0, NOTHING_LEFT + IN_FORMAT, "")
     assert {r.name: g.refs(r.root) for r in (repo, other)} | {"store": g.refs(store)} == refs_after
     assert [name for name in refs_after[repo.name] if name.startswith(("refs/coduck/", g.FORMER_REFS))] == []
     assert sorted((r["name"], r["state"]) for r in server.reviews()["reviews"]) == sorted([(moved[0], "open"), (moved[1], "done"), (other_name, "open")])
@@ -182,7 +191,7 @@ def test_migrate_refuses_a_number_kept_under_both_names_and_moves_nothing(repo, 
     g.git(repo.root, "update-ref", "-d", current)
     again = coduck(repo.worktree, "migrate")
 
-    assert (again.status, again.out, again.err) == (0, f"{moved_line(repo, 1, f'{repo.name}1-{WORDS}')}\n{moved_line(repo, 2, f'{repo.name}2-add-second')}\n{summary(2, 1)}\n", "")
+    assert (again.status, again.out, again.err) == (0, f"{moved_line(repo, 1, f'{repo.name}1-{WORDS}')}\n{moved_line(repo, 2, f'{repo.name}2-add-second')}\n{summary(2, 1)}\n{to_9(2)}\n", "")
 
 
 def test_a_step_that_refuses_moves_no_review_of_the_repo(coduck, note, isolated, tmp_path):
@@ -219,7 +228,7 @@ def test_a_numbered_ref_under_the_former_name_that_is_no_review_is_passed_over(r
 
     assert shown.status == 0, shown.err
     assert (missing.status, missing.err) == (1, f"coduck: there is no review 7: {NAMED_HOW}\n")
-    assert (migrated.status, migrated.out, migrated.err) == (0, NOTHING_LEFT, "")
+    assert (migrated.status, migrated.out, migrated.err) == (0, NOTHING_LEFT + IN_FORMAT, "")
     assert (g.refs(repo.root), g.refs(store)) == refs_before
     assert [r["name"] for r in server.reviews()["reviews"]] == [name]
 
@@ -251,9 +260,12 @@ def test_migrate_takes_over_the_former_state_folder(repo, coduck, server, note, 
     other = g.make_repo(tmp_path / "others", "other")
     late = g.make_repo(tmp_path / "lates", "late")
     name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
-    other_name = coduck.opened(coduck(other.worktree, "open", note("# Change the other repo\n")))
     tid = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=g.head(repo.worktree), body="Say which status.")
     server.act_ok(name, "scratch", "reply", thread=tid, body="A draft from before.")
+    kept_before(store, name, repo, 1, 5)
+    # Opened once the review of the branch feature of the product left the store, rule 344.
+    other_name = coduck.opened(coduck(other.worktree, "open", note("# Change the other repo\n")))
+    kept_before(store, other_name, other, 1, 5)
     current, former = isolated.state / "coduck", isolated.state / g.FORMER_STATE
     # What the versions under the former name kept in their state folder: the registered repos, the drafts and the key.
     former.mkdir()
@@ -261,8 +273,6 @@ def test_migrate_takes_over_the_former_state_folder(repo, coduck, server, note, 
     (former / "repos").write_text(f"{repo.git_dir}\n{other.git_dir}\n")
     (former / "key").write_text("0" * 64 + "\n")
     key = (current / "key").read_text() if (current / "key").exists() else None
-    for kept_name, kept_repo in ((name, repo), (other_name, other)):
-        kept_before(store, kept_name, kept_repo, 1, 5)
     # Drafts are filed under the review's first commit, which the fixture made anew.
     (drafted,) = (former / "drafts").glob("*.json")
     drafted.rename(drafted.with_name(f"{g.history(repo.root, kept()[0])[-1]}.json"))
@@ -275,7 +285,7 @@ def test_migrate_takes_over_the_former_state_folder(repo, coduck, server, note, 
     moved = (f"{repo.name}1-{WORDS}", "other1-change-the-other-repo")
 
     assert (migrated.status, migrated.err) == (0, "")
-    assert migrated.out == f"took over the registered repos and the drafts of {former}\n{moved_line(repo, 1, moved[0])}\n{moved_line(other, 1, moved[1])}\n{summary(2, 2)}\n"
+    assert migrated.out == f"took over the registered repos and the drafts of {former}\n{moved_line(repo, 1, moved[0])}\n{moved_line(other, 1, moved[1])}\n{summary(2, 2)}\n{to_9(2)}\n"
     assert not former.exists()
     assert {file.name: file.read_text() for file in (current / "drafts").iterdir()} == drafts_before | {"held.json": "{}\n"}
     assert ((current / "key").read_text() if (current / "key").exists() else None) == key
@@ -284,7 +294,7 @@ def test_migrate_takes_over_the_former_state_folder(repo, coduck, server, note, 
 
     again = coduck(tmp_path, "migrate")
 
-    assert (again.status, again.out, again.err) == (0, NOTHING_LEFT, "")
+    assert (again.status, again.out, again.err) == (0, NOTHING_LEFT + IN_FORMAT, "")
 
 
 def test_the_former_state_folder_gives_way_to_what_the_current_one_holds(repo, coduck, note, isolated, tmp_path):
@@ -320,6 +330,6 @@ def test_migrate_finds_the_clones_of_the_former_folder_where_the_current_one_lis
 
     migrated = coduck(tmp_path, "migrate")
 
-    assert (migrated.status, migrated.out, migrated.err) == (0, f"took over the registered repos and the drafts of {former}\n{moved_line(repo, 1, f'{repo.name}1-{WORDS}')}\n{summary(1, 1)}\n", "")
+    assert (migrated.status, migrated.out, migrated.err) == (0, f"took over the registered repos and the drafts of {former}\n{moved_line(repo, 1, f'{repo.name}1-{WORDS}')}\n{summary(1, 1)}\n{to_9(1)}\n", "")
     assert (current / "repos").read_text() == f"{repo.git_dir}\n"
     assert not former.exists()

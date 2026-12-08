@@ -146,11 +146,10 @@ def test_the_description_is_edited_with_a_preview_as_a_draft_or_at_once(repo, se
 
 def test_apply_shows_on_a_suggestion_that_fits_and_makes_a_pending_edit(repo, server, name, store, page):
     head = g.head(repo.worktree)
-    version = g.rev_parse(store, g.review_ref(name))
     block = "```suggestion\nIt fails loudly.\n```"
     fits = server.new_thread(name, path="doc.md", side="new", lines=(21, 22), commit=head, body=f"Shorter:\n\n{block}")
     two = server.new_thread(name, path="calc.py", side="new", lines=(13, 13), commit=head, body=f"{block}\n\n{block}")
-    on_description = server.new_thread(name, path=None, side="new", lines=(1, 1), commit=version, body=f"Retitle:\n\n{block}")
+    on_description = server.new_thread(name, path=None, side="new", lines=(1, 1), blob=server.review(name)["descriptionBlob"], body=f"Retitle:\n\n{block}")
     open_files(page, server, name, "direct")
 
     thread = page.locator(f'[data-cd=thread][data-thread="{fits}"]')
@@ -162,7 +161,8 @@ def test_apply_shows_on_a_suggestion_that_fits_and_makes_a_pending_edit(repo, se
     expect(thread.locator(".cd-sg-applied")).to_have_count(1)
     expect(thread.locator("[data-cd=apply]")).to_have_count(0)
     review = g.read_review(store, name)
-    assert review.threads[fits][-1] == review.threads[fits][-1] | {"type": "apply", "message": 0}
+    # The apply names the message by its id, rule 358.
+    assert review.threads[fits][-1] == review.threads[fits][-1] | {"type": "apply", "message": next(e["id"] for e in review.threads[fits] if e["type"] == "message")}
     (eid,) = review.edits
     expect(doc(page).locator(f'[data-cd=pending-edit][data-edit="{eid}"]')).to_contain_text("+It fails loudly.")
     page.locator("[data-cd=tab][data-tab=overview]").click()
@@ -510,7 +510,7 @@ def test_the_base_shows_short_and_changes_in_the_page_and_by_command(repo, coduc
     field.fill("nowhere")
     page.locator("[data-cd=base-confirm]").click()
     expect(page.locator("[data-cd=base-error]")).to_contain_text("nowhere")
-    assert g.read_review(store, followup_name).review["base"] == "refs/heads/main"
+    assert g.read_review(store, followup_name).review["base"] == "main"
     field.fill("feature")
     field.press("Enter")
 
@@ -519,8 +519,8 @@ def test_the_base_shows_short_and_changes_in_the_page_and_by_command(repo, coduc
     expect(page.locator("[data-cd=file]")).to_have_count(1)
     expect(page.locator('[data-cd=file][data-path="notes.txt"]')).to_have_count(1)
     review = g.read_review(store, followup_name)
-    assert review.review["base"] == "refs/heads/feature"
-    assert [(e["type"], e["author"], e["to"]) for e in review.threads["conversation"]] == [("base", REVIEWER, "refs/heads/feature")]
+    assert review.review["base"] == "feature"
+    assert [(e["type"], e["author"], e["to"]) for e in review.threads["conversation"]] == [("base", REVIEWER, "feature")]
     assert g.commit_info(store, g.review_ref(followup_name)).author_name == REVIEWER
 
     coduck.ok(followup, "base", "main")
@@ -563,7 +563,7 @@ def test_a_review_whose_base_is_gone_says_so_until_its_base_is_changed_in_the_pa
     expect(page.locator("[data-cd=no-span]")).to_have_count(0)
     page.locator("[data-cd=tab][data-tab=files]").click()
     expect(page.locator('[data-cd=file][data-path="extra.txt"]')).to_have_count(1)
-    assert g.read_review(store, second_name).review["base"] == "refs/heads/main"
+    assert g.read_review(store, second_name).review["base"] == "main"
 
 
 def test_an_unchanged_base_field_names_the_branch_the_review_is_against(repo, coduck, server, note, store, page):
@@ -580,7 +580,7 @@ def test_an_unchanged_base_field_names_the_branch_the_review_is_against(repo, co
     page.locator("[data-cd=base-confirm]").click()
 
     expect(page.locator("[data-cd=base-input]")).to_have_count(0)
-    assert g.read_review(store, second_name).review["base"] == "refs/remotes/origin/main"
+    assert (g.read_review(store, second_name).review["base"], g.read_review(store, second_name).review.get("baseRemote")) == ("main", g.ORIGIN)
     assert g.rev_parse(store, g.review_ref(second_name)) == ref_before
 
 
@@ -628,7 +628,7 @@ def test_a_base_change_whose_refresh_fails_says_so_with_the_base_it_made(repo, c
 
     expect(page.locator("#toast")).to_contain_text("against stable now, but the page could not refresh")
     expect(page.locator("[data-cd=review-branch] [data-cd=base]")).to_have_text("stable")
-    assert g.read_review(store, name).review["base"] == "refs/heads/stable"
+    assert g.read_review(store, name).review["base"] == "stable"
 
 
 def test_a_drafted_description_and_a_drafted_file_edit_show_what_they_would_post(repo, server, name, store, page):

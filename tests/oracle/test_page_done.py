@@ -244,7 +244,7 @@ def test_a_done_or_a_change_of_base_refused_after_its_dialog_closed_says_why(rep
 
     store = sf.state_path(isolated)
     record = g.read_review(store, name).review
-    assert (record["state"], record["base"]) == ("open", "refs/heads/main")
+    assert (record["state"], record["base"]) == ("open", "main")
 
 
 def test_a_done_whose_refresh_fails_shows_the_review_finished_and_says_so(repo, coduck, server, note, page, isolated):

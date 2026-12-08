@@ -7,6 +7,8 @@ from datetime import UTC, datetime
 
 import gitfixtures as g
 import statefixtures as sf
+import storedfixtures as st
+from coduck import issues
 from conftest import AGENT, CLIUSER, REVIEWER, WEBUSER, git_config, side_trailers
 
 TROUBLESHOOTING = (21, 22)
@@ -26,9 +28,10 @@ def open_early(repo, coduck, note, *options: str) -> str:
     return coduck.opened(coduck(repo.worktree, "open", *options, note(g.DESCRIPTION)))
 
 
-def migrated(repo, number: int, name: str) -> str:
-    """The name of the review named name of the store once a migration brought it back as review number of the repo."""
-    return f"{repo.name}{number}-{name.split('-', 1)[1]}"
+def migrated(repo, number: int, title: str) -> str:
+    """The name of a review of the store with the title once a migration brought it back as review number of the
+    repo."""
+    return issues.name_for(f"{repo.name}{number}", title)
 
 
 def status(server, name: str) -> str | None:
@@ -105,6 +108,7 @@ def test_a_change_ends_an_approval(repo, coduck, server, isolated, note):
     def branch_commit() -> None:
         g.wait_past(acted(store, name))
         g.commit_files(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\n"}, "Add a fifth note")
+        st.record_head(server, name).expect_ok()
 
     def described_in_post_all() -> None:
         server.act_ok(name, "scratch", "describe", text=next(descriptions))
@@ -163,6 +167,7 @@ def test_a_change_ends_an_approval(repo, coduck, server, isolated, note):
     g.commit_on_main(repo, {"extra.txt": "extra\n"}, "Add an unrelated file", when=last + 5)
     after_a_base_commit = status(server, name)
     g.commit_files(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\nzeta\n"}, "Add a sixth note", when=last - 5)
+    st.record_head(server, name).expect_ok()
     after_a_commit_dated_before = status(server, name)
 
     assert after_a_base_commit == APPROVED
@@ -175,11 +180,11 @@ def test_another_head_of_the_branch_ends_an_approval(repo, coduck, server, isola
     an_hour_ago = int(time.time()) - HOUR
     g.commit_files(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\n"}, "Add a fifth note", when=an_hour_ago)
     g.commit_on_main(repo, {"extra.txt": "extra\n"}, "Add an unrelated file", when=an_hour_ago)
+    st.record_head(server, name).expect_ok()
     refused_as = (1, f"coduck: review {name} needs input; {NEEDS_INPUT_REFUSAL}\n")
     moves = {
         "a reset": lambda: g.drop_last_commit(repo.worktree),
         "a rebase that keeps its committer times": lambda: g.rebase_keeping_times(repo.worktree),
-        "the branch deleted": lambda: (g.detach(repo.worktree), g.delete_branch(repo.root, "feature")),
     }
 
     found, expected, dated_before = {}, {}, {}
@@ -187,8 +192,8 @@ def test_another_head_of_the_branch_ends_an_approval(repo, coduck, server, isola
         approved_at = approve(server, store, name)
         approved = status(server, name)
         move()
-        if what != "the branch deleted":
-            dated_before[what] = g.committer_time(repo.root, "feature") < approved_at
+        st.record_head(server, name).expect_ok()
+        dated_before[what] = g.committer_time(repo.root, "feature") < approved_at
         refused = coduck(repo.root, "ready", "-r", name)
         found[what] = (approved, status(server, name), new(server, name), (refused.status, refused.err))
         expected[what] = (APPROVED, NEEDS_INPUT, (["commits"], second(approved_at)), refused_as)
@@ -200,7 +205,7 @@ def test_another_head_of_the_branch_ends_an_approval(repo, coduck, server, isola
 def test_an_approval_holds_only_for_a_head_it_recorded(repo, coduck, server, isolated, note):
     first = open_early(repo, coduck, note)
     store = sf.state_path(isolated)
-    feature = g.head(repo.worktree)
+    feature, start = g.head(repo.worktree), g.merge_base(repo.root, "main", "feature")
     second_branch = g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add second")
     g.restamp(second_branch, int(time.time()) - HOUR)
     added = coduck.opened(coduck(second_branch, "open", note("# Add second\n")))
@@ -210,30 +215,33 @@ def test_an_approval_holds_only_for_a_head_it_recorded(repo, coduck, server, iso
     g.as_format_7(store, added, repo.root, 2)
     g.as_format_1(repo.root, 2, heads=False)
     coduck.ok(repo.root, "migrate")
-    without_heads = migrated(repo, 2, added)
+    without_heads = migrated(repo, 2, "Add second")
 
-    assert not [line for line in g.trailers(store, g.review_ref(first)) if line.startswith("Head: ")]
+    assert st.without_action_trailer(g.trailers(store, g.review_ref(first)))[:2] == [f"Head: {feature}", f"Merge-Base: {start}"]
 
     def seen(name: str) -> tuple:
+        return status(server, name), new(server, name)
+
+    def seen_and_refused(name: str) -> tuple:
         refused = coduck(repo.root, "ready", "-r", name)
-        return status(server, name), new(server, name), (refused.status, refused.err)
+        return *seen(name), (refused.status, refused.err)
 
     found = {"approved while the branch was gone, and it still is": seen(first)}
     g.create_branch(repo.root, "feature", feature)
     found["approved while the branch was gone, and it is back"] = seen(first)
-    found["migrated without heads, with the branch"] = seen(without_heads)
+    found["migrated without heads, with the branch"] = seen_and_refused(without_heads)
     g.detach(second_branch)
     g.delete_branch(repo.root, "second")
-    found["migrated without heads, with the branch gone"] = seen(without_heads)
+    found["migrated without heads, with the branch gone"] = seen_and_refused(without_heads)
 
     def refused_as(name: str) -> tuple:
         return 1, f"coduck: review {name} needs input; {NEEDS_INPUT_REFUSAL}\n"
 
     assert found == {
-        "approved while the branch was gone, and it still is": (NEEDS_INPUT, ([], None), refused_as(first)),
-        "approved while the branch was gone, and it is back": (NEEDS_INPUT, (["commits"], second(approved_at[1])), refused_as(first)),
+        "approved while the branch was gone, and it still is": (APPROVED, ([], None)),
+        "approved while the branch was gone, and it is back": (APPROVED, ([], None)),
         "migrated without heads, with the branch": (NEEDS_INPUT, (["commits"], second(approved_at[2])), refused_as(without_heads)),
-        "migrated without heads, with the branch gone": (NEEDS_INPUT, ([], None), refused_as(without_heads)),
+        "migrated without heads, with the branch gone": (NEEDS_INPUT, (["commits"], second(approved_at[2])), refused_as(without_heads)),
     }
 
 
@@ -256,7 +264,7 @@ def test_what_is_no_change_keeps_an_approval(repo, coduck, server, isolated, not
         g.as_format_7(store, name, repo.root, 1)
         g.as_format_1(repo.root, 1)
         coduck.ok(repo.worktree, "migrate")
-        current["name"] = migrated(repo, 1, name)
+        current["name"] = migrated(repo, 1, g.TITLE)
 
     steps = {
         "the reviewer applies a suggestion": lambda: server.act_ok(name, "direct", "apply", thread=tid, message=0),
@@ -276,7 +284,7 @@ def test_what_is_no_change_keeps_an_approval(repo, coduck, server, isolated, not
 
     assert kept == dict.fromkeys(steps, APPROVED)
     assert [e["state"] for e in g.read_review(store, current["name"]).edits.values()].count("taken") == 2
-    assert g.read_review(store, current["name"]).review["format"] == 8
+    assert g.read_review(store, current["name"]).review["format"] == 9
 
 
 def test_an_approval_with_edits_bounces_back_when_they_are_committed(repo, coduck, server, isolated, note):
@@ -291,6 +299,7 @@ def test_an_approval_with_edits_bounces_back_when_they_are_committed(repo, coduc
     g.wait_past(approved_at)
     g.commit_staged(repo.worktree, f"[{REVIEWER}] Add a fifth note")
     committed_at = g.committer_time(repo.root, "feature")
+    st.record_head(server, name).expect_ok()
     committed = status(server, name), new(server, name)
 
     assert with_a_pending_edit == pulled == (APPROVED, ([], None))
@@ -318,6 +327,7 @@ def test_ready_needs_an_approval_and_ends_with_it(repo, coduck, server, isolated
     g.wait_past(approve(server, store, name))
     coduck.ok(repo.worktree, "ready")
     g.commit_files(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\n"}, "Add a fifth note")
+    st.record_head(server, name).expect_ok()
     after_a_commit = status(server, name)
 
     assert ready == after_no_change == after_a_message == ready_again == after_a_comment == READY
@@ -361,8 +371,10 @@ def test_a_review_is_new_for_the_reviewer_since_their_last_write(repo, coduck, s
     described_at = acted(store, name)
     updated = new(server, name)
     g.commit_files(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\n"}, "Add a fifth note", when=last - 5)
+    st.record_head(server, name).expect_ok()
     committed_before = new(server, name)
     g.commit_files(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\nzeta\n"}, "Add a sixth note", when=last)
+    st.record_head(server, name).expect_ok()
     committed = new(server, name)
     coduck.ok(repo.worktree, "reply", "conversation", note("A check failed upstream, so the notes came in."))
     replied = new(server, name)
@@ -425,7 +437,7 @@ def test_a_post_all_under_another_name_in_a_migrated_review_is_the_authors(repo,
         g.as_format_7(store, name, repo.root, number)
         g.as_format_1(repo.root, number)
     coduck.ok(repo.worktree, "migrate")
-    moved = {number: migrated(repo, number, name) for number, name in names.items()}
+    moved = {number: migrated(repo, number, title) for number, title in ((1, g.TITLE), (2, "Add second"))}
 
     assert [status(server, moved[n]) for n in (1, 2)] == [APPROVED, APPROVED]
     assert new(server, moved[1])[0] == ["messages"]
@@ -619,7 +631,7 @@ def test_ready_records_one_event_and_one_commit(repo, coduck, server, isolated, 
     assert (said.status, said.out, said.err) == (0, f"review {name} is ready\n", "")
     head, start = g.head(repo.worktree), g.merge_base(repo.root, "main", "feature")
     commit = g.commit_info(store, g.review_ref(name))
-    assert (commit.parents, commit.author_name, commit.message) == ([before], SESSION, f"ready by {SESSION}\n\nHead: {head}\nMerge-Base: {start}\n" + lines(side_trailers("agent")))
+    assert (commit.parents, commit.author_name, st.without_action(commit.message)) == ([before], SESSION, f"ready by {SESSION}\n\nHead: {head}\nMerge-Base: {start}\n" + lines(side_trailers("agent")))
     assert g.changed_paths(store, g.review_ref(name)) == {"threads/conversation.jsonl"}
     (signal,) = events_of(store, name, "ready")
     assert g.read_review(store, name).threads["conversation"][-1] == signal
@@ -776,7 +788,7 @@ def test_the_mark_is_an_event_of_the_conversation_in_the_commit_of_its_message(r
         "a thread in the page": (True, f"thread by {REVIEWER}", 1, by_the_reviewer, NEEDS_INPUT),
         "a Post all": (True, f"post by {REVIEWER}", 0, by_the_reviewer, "verdict"),
     }
-    assert g.read_review(store, name).threads[tid][-1] | {"at": ""} == {"type": "message", "author": REVIEWER, "role": "reviewer", "at": "", "body": "Status 2."}
+    assert {k: v for k, v in g.read_review(store, name).threads[tid][-1].items() if k != "id"} | {"at": ""} == {"type": "message", "author": REVIEWER, "role": "reviewer", "at": "", "body": "Status 2."}
     assert g.read_review(store, name).threads["conversation"][-2] | {"at": ""} == {"type": "verdict", "author": REVIEWER, "role": "reviewer", "at": "", "verdict": "comment", "summary": "Not yet."}
 
 
@@ -906,7 +918,8 @@ def test_a_history_whose_verdicts_and_posts_do_not_pair_up_needs_input(repo, cod
     g.restamp(fewer, int(time.time()) - HOUR)
     added = coduck.opened(coduck(fewer, "open", note("# Add second\n")))
     other = g.make_repo(tmp_path / "others", "other")
-    elsewhere = coduck.opened(coduck(other.worktree, "open", note("# Change the other repo\n")))
+    work = g.branch_worktree(other, "work", {"other.txt": "other\n"}, "Change the other repo")
+    elsewhere = coduck.opened(coduck(work, "open", note("# Change the other repo\n")))
     for each in (name, added):
         approve(server, store, each)
     server.post_all(elsewhere, "approve").expect_ok()

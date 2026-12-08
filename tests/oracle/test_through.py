@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 
 import gitfixtures as g
 import statefixtures as sf
+import storedfixtures as st
 from coduck import cli
 from conftest import (
     AGENT,
@@ -24,7 +25,7 @@ from conftest import (
 
 FORMAT = 4
 # The format this version writes, which a review of format 3 reaches through the step to FORMAT.
-CURRENT = 8
+CURRENT = 9
 TROUBLESHOOTING = (21, 22)
 HOUR = 3600
 SESSION = "author-session"
@@ -96,12 +97,13 @@ def without(found: dict, *names: str) -> dict:
     return {k: v for k, v in found.items() if k not in names}
 
 
-def as_stored(record: dict, clone, formerly: str) -> dict:
-    """What the record of a review of a clone becomes in the state repository: without its format of before, its
-    repo and its project, with the product its clone's origin fits, how it was found, its clone and its address of
-    before."""
+def as_stored(record: dict, formerly: str, span: tuple[str, str]) -> dict:
+    """What the record of a review of a clone becomes in the state repository, in format 9: without its format of
+    before, its repo and its project, with the product its clone's origin fits, the URL it was found by and its address
+    of before, its base by its branch name and the span it records, its head and its merge base, rule 361."""
     kept = without(record, "format", "repo", "project")
-    return kept | {"format": CURRENT, "product": PRODUCT, "clone": str(clone), "found": {"remote": "origin", "url": g.ORIGIN}, "formerly": formerly}
+    named = {"base": record["base"].removeprefix("refs/heads/"), "head": span[0], "mergeBase": span[1]}
+    return kept | {"format": CURRENT, "product": PRODUCT, "found": {"url": g.ORIGIN}, "formerly": formerly} | named
 
 
 def test_a_session_posts_a_reply_and_a_thread_for_the_reviewer(repo, coduck, server, isolated, note):
@@ -126,16 +128,17 @@ def test_a_session_posts_a_reply_and_a_thread_for_the_reviewer(repo, coduck, ser
         added = added_events(store, name, before)
         (thread,) = added
         said = {"author": REVIEWER, "role": "reviewer", "through": poster}
+        message = {"type": "message", **said, "id": added[thread][-1]["id"], "body": body}
 
         assert printed.out == (f"reply: review {name}, thread {args[2]}\n" if opening is None else f"comment: review {name}, thread {thread}\n"), args
         assert (commit.parents, commit.author_name, commit.author_email, commit.committer_name) == ([before], REVIEWER, "", REVIEWER), args
-        assert commit.message == f"{args[0]} by {REVIEWER}\n\nHead: {head}\nMerge-Base: {start}\nRole: reviewer\nThrough: {poster}\nCoduck: {VERSION}\n", args
+        assert st.without_action(commit.message) == f"{args[0]} by {REVIEWER}\n\nHead: {head}\nMerge-Base: {start}\nRole: reviewer\nThrough: {poster}\nCoduck: {VERSION}\n", args
         assert f"Through: {poster}" in g.trailers(store, commit.sha), args
         if opening is None:
-            assert added == {args[2]: [{"type": "message", **said, "body": body}]}, args
+            assert added == {args[2]: [message]}, args
         else:
             anchor, lines = opening
-            assert added == {thread: [{"type": "open", **said, "anchor": anchor, "lines": lines}, {"type": "message", **said, "body": body}]}, args
+            assert added == {thread: [{"type": "open", **said, "anchor": anchor, "lines": lines}, message]}, args
 
     assert [e.get("through") for e in g.read_review(store, name).threads[tid]] == [None, None, FORK]
 
@@ -441,7 +444,8 @@ def test_migration_to_format_4_changes_only_the_format(repo, coduck, server, iso
     assert {n: len(commits) for n, commits in added.items()} == dict.fromkeys(worktrees, CURRENT - 3)
     assert [g.commit_info(store, commits[0]).message.split("\n")[0] for commits in added.values()] == ["migrate by coduck"] * len(kinds)
     assert {n: g.read_review(store, moved[n], commits[-1]).review for n, commits in added.items()} == {n: b.review | {"format": FORMAT} for n, b in before.items()}
-    assert {n: a.review for n, a in after.items()} == {n: as_stored(b.review, repo.git_dir.resolve(), f"{repo.name}/{n}") for n, b in before.items()}
+    spans = {n: (b.review["doneHead"], b.review["doneBase"]) if b.review["state"] == "done" else (g.head(worktrees[n]), g.merge_base(repo.root, "main", g.head(worktrees[n]))) for n, b in before.items()}
+    assert {n: a.review for n, a in after.items()} == {n: as_stored(b.review, f"{repo.name}/{n}", spans[n]) for n, b in before.items()}
     assert {n: without(a.files, "review.json") for n, a in after.items()} == {n: without(b.files, "review.json") for n, b in before.items()}
     assert {n: without(server.entry(moved[n]), *RENAMED) for n in worktrees} == listed_before
     assert (listed_before[1]["status"], listed_before[1]["noteCount"]) == (READY, 1)
@@ -450,7 +454,8 @@ def test_migration_to_format_4_changes_only_the_format(repo, coduck, server, iso
     coduck.ok(repo.worktree, *AS_FORK, "reply", "-w", threads[1], note("Not needed after all."))
     coduck.ok(repo.worktree, *AS_FORK, "comment", "-w", "calc.py:13", note("Refuse an empty list."))
     review = g.read_review(store, moved[1])
-    message = review.threads[threads[1]][-1]
+    # The message as the formats before 9 hold one, without the id format 9 gives it, rule 358.
+    message = without(review.threads[threads[1]][-1], "id")
     (opening,) = [events[0] for events in review.threads.values() if events[0].get("through")]
     resolve = {"type": "resolve", "author": REVIEWER, "role": "reviewer", "through": FORK, "at": message["at"]}
     third, fourth = validators(3), validators(FORMAT)

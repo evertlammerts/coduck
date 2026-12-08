@@ -4,6 +4,7 @@ are the command's, the names they take as given, and the guards on every route."
 import gitfixtures as g
 import statecases as cases
 import statefixtures as sf
+import storedfixtures as st
 from conftest import REVIEWER, VERSION
 
 F = cases.F
@@ -205,7 +206,7 @@ def test_each_write_through_the_api(server, isolated):
     ]
     path = sf.state_path(isolated)
     history = sf.log(path)
-    versions = [commit.sha for commit in reversed(history[: len(answers)])]
+    versions = [g.version_of(path, commit.sha) for commit in reversed(history[: len(answers)])]
     files = sf.files_at(path)
 
     assert [answer.status for answer in answers] == [200] * len(answers)
@@ -230,7 +231,7 @@ def test_each_write_through_the_api(server, isolated):
     ]
     assert set(bodies[8]) == {"value"}
     assert {(commit.author_name, commit.author_email) for commit in history[: len(answers)]} == {(REVIEWER, "")}
-    assert {tuple(g.trailers(path, commit.sha)) for commit in history[: len(answers)]} == {("Role: reviewer", f"Coduck: {VERSION}")}
+    assert {tuple(st.without_action_trailer(g.trailers(path, commit.sha))) for commit in history[: len(answers)]} == {("Role: reviewer", f"Coduck: {VERSION}")}
     assert files["products/1-coduck.md"] == f"{F}\nlabels:\n  - defect\n{F}\n# CoDuck\n\nThe engine.\n"
     assert files["projects/1-the-project.md"] == f"{F}\nproduct: 1-coduck\nstate: closed\nlabels:\n  - planning\nissues:\n  - 1-first\n  - 2-second\n{F}\n# The project\n\nThe brief.\n"
     assert files["issues/1-first.md"] == f"{F}\nproduct: 2-coducks-page\nstate: todo\nlabels:\n  - crash\nchildren:\n  - 2-second\n{F}\n# First, renamed\n\nA new text.\n"
@@ -340,9 +341,9 @@ def test_the_version_moves_with_each_write(server, isolated):
     after_the_hand = server.get("/api/state").expect_ok().json
 
     assert before_any == {"version": None}
-    assert made["version"] == after_making["version"] == sf.log(path)[2].sha
+    assert made["version"] == after_making["version"] == g.version_of(path, sf.log(path)[2].sha)
     assert state == {"version": made["version"], "path": str(path), "format": 1, "problems": 0}
-    assert issue["version"] == after_the_issue["version"] == sf.log(path)[1].sha
+    assert issue["version"] == after_the_issue["version"] == g.version_of(path, sf.log(path)[1].sha)
     assert nothing == {"version": issue["version"], "value": "inbox"}
     assert after_nothing == after_the_issue
     assert after_the_hand == {"version": by_hand, "path": str(path), "format": 1, "problems": 1}

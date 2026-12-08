@@ -10,6 +10,7 @@ from typing import Any
 import gitfixtures as g
 import statecases as cases
 import statefixtures as sf
+import storedfixtures as st
 from conftest import NO_HOST, REVIEWER, VERSION, rival_git
 
 F = cases.F
@@ -71,7 +72,7 @@ def test_a_batch_is_one_commit(server, isolated):
     answer = server.changes([sf.set_change("issue", "1-a", "state", "todo"), sf.set_change("issue", "2-b", "state", "in progress"), sf.set_change("project", "1-p", "state", "closed")])
     commit = newest(path)
 
-    assert outcome(answer) == (200, {"version": commit.sha, "results": [{"value": "todo", "wrote": True}, {"value": "in progress", "wrote": True}, {"value": "closed", "wrote": True}]})
+    assert outcome(answer) == (200, {"version": g.version_of(path, commit.sha), "results": [{"value": "todo", "wrote": True}, {"value": "in progress", "wrote": True}, {"value": "closed", "wrote": True}]})
     assert commit.parents == [before]
     assert sf.changes(path, commit.sha) == {"issues/1-a.md": "M", "issues/2-b.md": "M", "projects/1-p.md": "M"}
     assert sf.files_at(path) == files_before | {
@@ -98,7 +99,7 @@ def test_set_takes_the_titles_states_products_and_texts_of_issues_and_projects(s
     answer = server.changes(changes)
     commit = newest(path)
 
-    assert outcome(answer) == (200, {"version": commit.sha, "results": [{"value": change["value"], "wrote": True} for change in changes]})
+    assert outcome(answer) == (200, {"version": g.version_of(path, commit.sha), "results": [{"value": change["value"], "wrote": True} for change in changes]})
     assert subject(commit) == (
         "set title of issue 1-a; set product of issue 1-a to 2-coducks-page; set text of issue 1-a; set state of issue 2-b to complete; "
         "set title of project 1-p; set product of project 1-p to 2-coducks-page; set text of project 1-p; set state of project 1-p to closed"
@@ -130,7 +131,7 @@ def test_add_puts_items_into_the_lists_of_issues_and_projects(server, isolated):
     assert outcome(answer) == (
         200,
         {
-            "version": commit.sha,
+            "version": g.version_of(path, commit.sha),
             "results": [
                 {"was": ["defect"], "items": ["defect", "crash", "slow page"], "wrote": True},
                 {"was": ["1-a"], "items": ["1-a", "2-b"], "wrote": True},
@@ -181,7 +182,7 @@ def test_remove_takes_items_out_as_they_are_written(server, isolated):
     assert outcome(answer) == (
         200,
         {
-            "version": commit.sha,
+            "version": g.version_of(path, commit.sha),
             "results": [
                 {"was": ["defect", "crash"], "items": ["defect"], "wrote": True},
                 {"was": ["2-b", "99-gone"], "items": ["2-b"], "wrote": True},
@@ -229,7 +230,7 @@ def test_move_reorders_children_and_the_issues_of_a_project(server, isolated):
     assert outcome(answer) == (
         200,
         {
-            "version": commit.sha,
+            "version": g.version_of(path, commit.sha),
             "results": [
                 {"was": ["1-a", "2-b", "3-c", "4-d"], "items": ["4-d", "1-a", "2-b", "3-c"], "wrote": True},
                 {"was": ["4-d", "1-a", "2-b", "3-c"], "items": ["4-d", "3-c", "1-a", "2-b"], "wrote": True},
@@ -262,7 +263,7 @@ def test_a_batch_changes_products_too(server, isolated):
 
     assert outcome(sets) == (
         200,
-        {"version": set_commit.sha, "results": [{"value": None, "wrote": True}, {"value": "https://example.test/q", "wrote": True}, {"value": "P, renamed", "wrote": True}, {"value": "A new engine.", "wrote": True}]},
+        {"version": g.version_of(path, set_commit.sha), "results": [{"value": None, "wrote": True}, {"value": "https://example.test/q", "wrote": True}, {"value": "P, renamed", "wrote": True}, {"value": "A new engine.", "wrote": True}]},
     )
     assert subject(set_commit) == "remove origin of product 3-p; set origin of product 4-q to https://example.test/q; set title of product 3-p; set text of product 3-p"
     assert [outcome(answer)[0] for answer in (adds, removes)] == [200, 200]
@@ -295,14 +296,14 @@ def test_a_change_sees_what_the_changes_before_it_made(server, isolated):
 
     assert outcome(sets) == (
         200,
-        {"version": set_commit.sha, "results": [{"value": "todo", "wrote": True}, {"value": "in progress", "wrote": True}, {"value": "A, renamed", "wrote": True}, {"value": "Its new text.", "wrote": True}]},
+        {"version": g.version_of(path, set_commit.sha), "results": [{"value": "todo", "wrote": True}, {"value": "in progress", "wrote": True}, {"value": "A, renamed", "wrote": True}, {"value": "Its new text.", "wrote": True}]},
     )
     assert sf.changes(path, set_commit.sha) == {"issues/1-a.md": "M"}
     assert subject(set_commit) == "set state of issue 1-a to todo; set state of issue 1-a to in progress; set title of issue 1-a; set text of issue 1-a"
     assert outcome(adds) == (
         200,
         {
-            "version": add_commit.sha,
+            "version": g.version_of(path, add_commit.sha),
             "results": [
                 {"was": ["defect"], "items": ["defect", "crash"], "wrote": True},
                 {"was": ["defect", "crash"], "items": ["defect", "crash", "slow page"], "wrote": True},
@@ -360,15 +361,15 @@ def test_the_subject(server, isolated):
 
     assert outcome(answer) == (
         200,
-        {"version": batch.sha, "results": [{"value": "todo", "wrote": True}, {"value": "todo", "wrote": False}, {"value": "closed", "wrote": True}, {"value": "C, renamed", "wrote": True}]},
+        {"version": g.version_of(path, batch.sha), "results": [{"value": "todo", "wrote": True}, {"value": "todo", "wrote": False}, {"value": "closed", "wrote": True}, {"value": "C, renamed", "wrote": True}]},
     )
     assert batch.parents == [before]
-    assert batch.message == f"set state of issue 1-a to todo; set state of project 1-p to closed; set title of issue 3-c\n\n{TRAILERS}"
+    assert st.without_action(batch.message) == f"set state of issue 1-a to todo; set state of project 1-p to closed; set title of issue 3-c\n\n{TRAILERS}"
     assert sf.changes(path, batch.sha) == {"issues/1-a.md": "M", "projects/1-p.md": "M", "issues/3-c.md": "M"}
     assert alone.status == 200
-    assert one.message == f"set state of issue 4-d to todo\n\n{TRAILERS}"
-    assert (batch.author_name, batch.author_email, batch.committer_name, g.trailers(path, batch.sha)) == (REVIEWER, "", REVIEWER, ["Role: reviewer", f"Coduck: {VERSION}"])
-    assert (one.author_name, one.author_email, one.committer_name, g.trailers(path, one.sha)) == (REVIEWER, "", REVIEWER, ["Role: reviewer", f"Coduck: {VERSION}"])
+    assert st.without_action(one.message) == f"set state of issue 4-d to todo\n\n{TRAILERS}"
+    assert (batch.author_name, batch.author_email, batch.committer_name, st.without_action_trailer(g.trailers(path, batch.sha))) == (REVIEWER, "", REVIEWER, ["Role: reviewer", f"Coduck: {VERSION}"])
+    assert (one.author_name, one.author_email, one.committer_name, st.without_action_trailer(g.trailers(path, one.sha))) == (REVIEWER, "", REVIEWER, ["Role: reviewer", f"Coduck: {VERSION}"])
 
 
 def test_a_subject_of_more_than_ten_changes_names_the_first_ten_and_counts_the_rest(server, isolated):
@@ -381,9 +382,9 @@ def test_a_subject_of_more_than_ten_changes_names_the_first_ten_and_counts_the_r
 
     assert ten.status == 200, ten.body
     assert [result["wrote"] for result in ten.json["results"]] == [False] + [True] * 10
-    assert of_ten.message == "; ".join(f"set state of issue {n}-i to todo" for n in range(2, 12)) + f"\n\n{TRAILERS}"
+    assert st.without_action(of_ten.message) == "; ".join(f"set state of issue {n}-i to todo" for n in range(2, 12)) + f"\n\n{TRAILERS}"
     assert twelve.status == 200, twelve.body
-    assert of_twelve.message == "; ".join(f"set state of issue {n}-i to paused" for n in range(2, 2 + NAMED)) + f"; and 2 more\n\n{TRAILERS}"
+    assert st.without_action(of_twelve.message) == "; ".join(f"set state of issue {n}-i to paused" for n in range(2, 2 + NAMED)) + f"; and 2 more\n\n{TRAILERS}"
     assert len(sf.changes(path, of_twelve.sha)) == 12
 
 
@@ -408,10 +409,10 @@ def test_a_batch_holds_one_to_500_changes(server, isolated):
     assert [outcome(answer) for answer in refused] == [(400, {"error": LIMITS})] * len(refused)
     assert outcome(not_an_object) == (400, {"error": "the request body must be a JSON object"})
     assert after_the_refusals == before
-    assert outcome(most) == (200, {"version": commit.sha, "results": [{"value": "todo", "wrote": True}] * MOST})
+    assert outcome(most) == (200, {"version": g.version_of(path, commit.sha), "results": [{"value": "todo", "wrote": True}] * MOST})
     assert commit.parents == [before]
     assert len(sf.changes(path, commit.sha)) == MOST
-    assert commit.message == "; ".join(f"set state of issue {n}-i to todo" for n in range(1, NAMED + 1)) + f"; and {MOST - NAMED} more\n\n{TRAILERS}"
+    assert st.without_action(commit.message) == "; ".join(f"set state of issue {n}-i to todo" for n in range(1, NAMED + 1)) + f"; and {MOST - NAMED} more\n\n{TRAILERS}"
 
 
 def test_mixed_actions_are_refused(server, isolated):
@@ -553,9 +554,9 @@ def test_a_set_may_name_the_value_it_was_made_over(server, isolated):
         (409, {"error": "project 1-p: project 1-p has another title since it was opened", "value": "The page", "change": 0}),
     ]
     assert after_the_refusals == moved
-    assert outcome(over_the_stored) == (200, {"version": written.sha, "results": [{"value": value, "wrote": True} for value in ("todo", "B, mine", "My text.", "todo", "My brief.")]})
+    assert outcome(over_the_stored) == (200, {"version": g.version_of(path, written.sha), "results": [{"value": value, "wrote": True} for value in ("todo", "B, mine", "My text.", "todo", "My brief.")]})
     assert written.parents == [moved]
-    assert outcome(the_same) == (200, {"version": written.sha, "results": [{"value": "todo", "wrote": False}]})
+    assert outcome(the_same) == (200, {"version": g.version_of(path, written.sha), "results": [{"value": "todo", "wrote": False}]})
     assert sf.main(path) == written.sha
     assert {name: sf.file_at(path, name) for name in ("issues/1-a.md", "issues/2-b.md", "projects/1-p.md")} == {
         "issues/1-a.md": sf.issue("A", state="todo", labels=["defect"], text="The text of A."),
@@ -649,7 +650,7 @@ def test_a_batch_of_one_change_writes_what_its_single_write_writes(server, isola
         answer = server.changes([change])
         commit = newest(path)
         results = (answer.json or {}).get("results")
-        batched.append((answer.status, (answer.json or {}).get("version") == commit.sha, results, subject(commit), sf.changes(path, commit.sha), sf.file_at(path, file)))
+        batched.append((answer.status, (answer.json or {}).get("version") == g.version_of(path, commit.sha), results, subject(commit), sf.changes(path, commit.sha), sf.file_at(path, file)))
         sf.hand_commit(path, {file: before})
         answer = server.request(*single(change))
         commit = newest(path)
@@ -727,7 +728,7 @@ def test_a_batch_that_meets_another_writer_is_made_again_on_the_new_main(start_s
     history = sf.log(path)
 
     # Made again on the rival's commit, the change sees the label the rival added.
-    assert outcome(answer) == (200, {"version": history[0].sha, "results": [{"was": ["defect"], "items": ["defect", "crash"], "wrote": True}, {"was": [], "items": ["crash"], "wrote": True}]})
+    assert outcome(answer) == (200, {"version": g.version_of(path, history[0].sha), "results": [{"was": ["defect"], "items": ["defect", "crash"], "wrote": True}, {"was": [], "items": ["crash"], "wrote": True}]})
     assert marker.exists()
     assert [(commit.author_name, subject(commit)) for commit in history] == [
         (REVIEWER, "add crash to labels of issue 1-a; add crash to labels of issue 2-b"),
@@ -828,7 +829,7 @@ def test_a_change_of_a_list_may_name_the_list_it_was_made_over(server, isolated)
     assert outcome(made) == (
         200,
         {
-            "version": commit.sha,
+            "version": g.version_of(path, commit.sha),
             "results": [
                 {"was": ["2-b", "1-a", "3-c"], "items": ["3-c", "2-b", "1-a"], "wrote": True},
                 {"was": ["3-c", "2-b", "1-a"], "items": ["1-a", "3-c", "2-b"], "wrote": True},
@@ -837,7 +838,7 @@ def test_a_change_of_a_list_may_name_the_list_it_was_made_over(server, isolated)
     )
     assert commit.parents == [reordered]
     # A change that writes nothing is no refusal, whatever its over says.
-    assert outcome(nothing) == (200, {"version": commit.sha, "results": [{"was": ["1-a", "3-c", "2-b"], "items": ["1-a", "3-c", "2-b"], "wrote": False}]})
+    assert outcome(nothing) == (200, {"version": g.version_of(path, commit.sha), "results": [{"was": ["1-a", "3-c", "2-b"], "items": ["1-a", "3-c", "2-b"], "wrote": False}]})
     assert sf.file_at(path, "projects/1-p.md") == sf.project("The board", issues=["1-a", "3-c", "2-b"])
     assert sf.file_at(path, "issues/1-a.md") == ORDERED["issues/1-a.md"]
 

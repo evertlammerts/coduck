@@ -5,8 +5,10 @@ The one test file where git's long options may appear, and only in the argument 
 
 from __future__ import annotations
 
+import importlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -361,6 +363,12 @@ def author_date(cwd: Path, rev: str) -> str:
     return git(cwd, "log", "-1", "--format=%aI", rev).strip()
 
 
+def dates(cwd: Path, rev: str) -> tuple[str, str]:
+    """The author date and the committer date of rev as git keeps them, seconds since the epoch and the zone."""
+    author, committer = git(cwd, "log", "-1", "--format=%ad%x00%cd", "--date=raw", rev).strip().split("\0")
+    return author, committer
+
+
 def start_merge(worktree: Path, ref: str) -> None:
     """Leaves a merge of ref in progress that changes nothing, so the worktree looks clean while MERGE_HEAD is set."""
     git(worktree, "merge", "--quiet", "--strategy=ours", "--no-commit", "--no-ff", ref)
@@ -390,8 +398,9 @@ def rev_parse(cwd: Path, rev: str) -> str | None:
     return proc.stdout.strip() if proc.returncode == 0 else None
 
 
-def refs(cwd: Path, prefix: str = "refs/") -> dict[str, str]:
-    out = git(cwd, "for-each-ref", "--format=%(refname) %(objectname)", prefix)
+def refs(cwd: Path, prefix: str | tuple[str, ...] = "refs/") -> dict[str, str]:
+    """Every ref under the prefix, or under any of the prefixes given, with the object it points at."""
+    out = git(cwd, "for-each-ref", "--format=%(refname) %(objectname)", *((prefix,) if isinstance(prefix, str) else prefix))
     return dict(line.split(" ", 1) for line in out.splitlines() if line)
 
 
@@ -548,6 +557,23 @@ def trailers(cwd: Path, rev: str) -> list[str]:
     return [line for line in git(cwd, "log", "-1", "--format=%(trailers:only,unfold)", rev).split("\n") if line]
 
 
+ACTION = "Action: "
+
+
+def version_of(cwd: Path, rev: str) -> str:
+    """Rule 352: the version of the commit rev names, the action id its Action trailer names, else its hash."""
+    named = [line.removeprefix(ACTION) for line in trailers(cwd, rev) if line.startswith(ACTION)]
+    return named[-1] if named else commit_of(cwd, rev)
+
+
+def commit_of_version(cwd: Path, ref: str, version: str) -> str:
+    """Rule 352: the commit of the ref's history whose version is the one given; raises when there is none."""
+    found = [sha for sha in history(cwd, ref) if version_of(cwd, sha) == version]
+    if not found:
+        raise GitError(f"no commit of {ref} in {cwd} has the version {version}")
+    return found[0]
+
+
 def fetch_bundle(cwd: Path, bundle: Path) -> None:
     git(cwd, "fetch", "--quiet", str(bundle), "refs/coduck/*:refs/coduck/*")
 
@@ -660,20 +686,38 @@ class ReviewTree:
         return found[0]
 
 
-# Where a review is kept from format 8 on: in the state repository, under its name.
-STORED = "refs/coduck/reviews/"
+# Where a review is kept from format 8 on, in the state repository: one named before 1.5.0 under its name, and one
+# named by its branch under the path of rule 342.
+NAMED = "refs/coduck/reviews/"
+BRANCHES = "refs/coduck/branches/"
+STORED = (NAMED, BRANCHES)
 
 
 def review_ref(review: int | str) -> str:
     """The ref of a review: a number names review N of a clone, as versions before 1.0.0 kept it, and a name a review
-    of the state repository."""
-    return f"refs/coduck/{review}" if isinstance(review, int) else f"{STORED}{review}"
+    of the state repository, one named before 1.5.0 under NAMED and one named by its branch under BRANCHES, its
+    product, each component of its branch with each @ written @@, and @ with its round, rule 342."""
+    if isinstance(review, int):
+        return f"refs/coduck/{review}"
+    product, colon, rest = review.partition(":")
+    if not colon:
+        return f"{NAMED}{review}"
+    branch, _, round = rest.partition(":")
+    return f"{BRANCHES}{product}/{'/'.join(part.replace('@', '@@') for part in branch.split('/'))}/@{round or 1}"
+
+
+def review_name(ref: str) -> str:
+    """The name of the review of the state repository kept under the ref; a ref under BRANCHES that no name has
+    stands for itself, as the listing names it, rule 343."""
+    if ref.startswith(NAMED):
+        return ref.removeprefix(NAMED)
+    return importlib.import_module("coduck.names").name_of(ref) or ref
 
 
 def stored(store: Path) -> dict[str, str]:
-    """Every review of the state repository at store, by name, with the commit its ref points at; none where there is
-    no repository."""
-    return {ref.removeprefix(STORED): sha for ref, sha in refs(store, STORED).items()} if store.is_dir() else {}
+    """Every review of the state repository at store, of both families, by name, with the commit its ref points at;
+    none where there is no repository."""
+    return {review_name(ref): sha for ref, sha in refs(store, STORED).items()} if store.is_dir() else {}
 
 
 def rewrite_review(cwd: Path, number: int | str, record: dict | str, when: int | None = None, message: str = "rewrite\n") -> str:
@@ -755,26 +799,48 @@ def without_through(event: dict) -> dict:
     return {k: v for k, v in event.items() if k != "through"}
 
 
-def rewrite_history(cwd: Path, number: int, record: Callable[[dict], dict], event: Callable[[dict], dict], line: Callable[[str], bool], reword: Callable[[str], str] = lambda text: text) -> str:
-    """Rewrites every commit of review number's ref, each with its author, committer and times as they were: its
-    review.json as record makes it, every event as event makes it, and its message with the lines that line keeps,
-    each as reword makes it. Returns the new tip."""
-    ref = f"refs/coduck/{number}"
-    old = commit_of(cwd, ref)
+def remade(cwd: Path, ref: str, record: Callable[[dict], dict], events: Callable[[list[dict], Mapping[str, str]], list[dict]], message: Callable[[str], str | None], record_file: str = "review.json") -> str:
+    """Makes every commit of the ref again, oldest first, each with its author, committer and times as they were: its
+    record, review.json of a review or the record_file given, as record makes it; each thread's log as events makes
+    it of the log's events and, by the blob of each description, the newest commit made again so far that holds that
+    description; and its message as message makes it, a commit whose message comes back None left out. A file that
+    comes back as it was keeps its bytes. Moves no ref, and answers the new tip."""
     tip = None
+    described: dict[str, str] = {}
     for sha in reversed(history(cwd, ref)):
         files = tree_files(cwd, sha)
         for path, blob in files.items():
-            if path == "review.json":
-                files[path] = hash_text(cwd, json.dumps(record(json.loads(git(cwd, "cat-file", "blob", blob))), indent=2, ensure_ascii=False) + "\n")
+            if path == record_file:
+                found = json.loads(git(cwd, "cat-file", "blob", blob))
+                if (made := record(found)) != found:
+                    files[path] = hash_text(cwd, record_text(made))
             elif path.startswith("threads/"):
-                events = [json.loads(text) for text in git(cwd, "cat-file", "blob", blob).split("\n") if text.strip()]
-                files[path] = hash_text(cwd, "".join(json.dumps(event(e), ensure_ascii=False) + "\n" for e in events))
+                logged = [json.loads(text) for text in git(cwd, "cat-file", "blob", blob).split("\n") if text.strip()]
+                if (kept := events(logged, described)) != logged:
+                    files[path] = hash_text(cwd, jsonl(*kept))
         author, authored, committer, committed = git(cwd, "log", "-1", "--format=%an%x00%ad%x00%cn%x00%cd", "--date=raw", sha).rstrip("\n").split("\0")
-        lines = [reword(text) for text in git(cwd, "log", "-1", "--format=%B", sha).rstrip("\n").split("\n") if line(text)]
+        text = message(git(cwd, "log", "-1", "--format=%B", sha).rstrip("\n"))
+        if text is None:
+            continue
         identity = {"GIT_AUTHOR_NAME": author, "GIT_AUTHOR_EMAIL": "", "GIT_AUTHOR_DATE": f"@{authored}", "GIT_COMMITTER_NAME": committer, "GIT_COMMITTER_EMAIL": "", "GIT_COMMITTER_DATE": f"@{committed}"}
-        tip = git(cwd, "commit-tree", nested_tree(cwd, files), *(["-p", tip] if tip else []), input="\n".join(lines).rstrip("\n") + "\n", env=identity).strip()
+        tip = git(cwd, "commit-tree", nested_tree(cwd, files), *(["-p", tip] if tip else []), input=text.rstrip("\n") + "\n", env=identity).strip()
+        if DESCRIPTION_FILE in files:
+            described[files[DESCRIPTION_FILE]] = tip
     assert tip is not None
+    return tip
+
+
+# The file of a review's tree that holds its description.
+DESCRIPTION_FILE = "PR.md"
+
+
+def rewrite_history(cwd: Path, number: int | str, record: Callable[[dict], dict], event: Callable[[dict], dict], line: Callable[[str], bool], reword: Callable[[str], str] = lambda text: text) -> str:
+    """Rewrites every commit of the ref of the review, a number of a clone or a name of the state repository, each
+    with its author, committer and times as they were: its review.json as record makes it, every event as event makes
+    it, and its message with the lines that line keeps, each as reword makes it. Returns the new tip."""
+    ref = review_ref(number)
+    old = commit_of(cwd, ref)
+    tip = remade(cwd, ref, record, lambda logged, described: [event(e) for e in logged], lambda text: "\n".join(reword(kept) for kept in text.split("\n") if line(kept)))
     git(cwd, "update-ref", ref, tip, old)
     return tip
 
@@ -911,31 +977,155 @@ def review_7(clone: Path, number: int, record: dict, description: str, writes: S
     return commits
 
 
+# What format 9 added to a review's record, which no older format held, and the words of the actions it brought,
+# whose commits no older version made.
+OF_FORMAT_9 = ("head", "mergeBase", "remote", "baseRemote")
+ACTIONS_OF_9 = ("head", "remote")
+
+
+def remotes_by_url(clone: Path) -> dict[str, str]:
+    """The names of the clone's remotes, by their URLs."""
+    out = git_run(clone, "config", "--get-regexp", r"^remote\..*\.url$").stdout
+    return {url: key.removeprefix("remote.").removesuffix(".url") for key, url in (line.split(" ", 1) for line in out.splitlines())}
+
+
+def full_ref(base: str, remote: str | None = None, remotes: Mapping[str, str] | None = None) -> str:
+    """A base as the formats before 9 name it, a full ref, rule 356: a branch name of the remote whose URL is given as
+    that remote's tracking branch, by the name of the clone's remote of that URL in remotes, and one of no remote as the
+    local branch of that name. A full ref stays as it is."""
+    if base.startswith("refs/"):
+        return base
+    return f"refs/heads/{base}" if remote is None else f"refs/remotes/{(remotes or {})[remote]}/{base}"
+
+
+def events_before_9(events: list[dict], described: Mapping[str, str], remotes: Mapping[str, str] | None = None) -> list[dict]:
+    """A thread's log as the formats before 9 hold it: no message with an id, an apply that names its message by its
+    place among the thread's messages, an anchor on the description by the commit that holds the text it was written
+    on in the place of that text's blob, and a change of base between full refs, a remote's branch by the name of the
+    clone's remote of its URL in remotes."""
+    ids = [event.get("id") for event in events if event["type"] == "message"]
+    made = []
+    for found in events:
+        event = {key: value for key, value in found.items() if not (key == "id" and found["type"] == "message")}
+        if event["type"] == "apply" and isinstance(event["message"], str):
+            event["message"] = ids.index(event["message"])
+        anchor = event.get("anchor")
+        if anchor is not None and "blob" in anchor:
+            event["anchor"] = {key: value for key, value in anchor.items() if key != "blob"} | {"commit": described[anchor["blob"]]}
+        if event["type"] == "base":
+            event = {key: value for key, value in event.items() if key not in ("fromRemote", "toRemote")}
+            event |= {"from": full_ref(found["from"], found.get("fromRemote"), remotes), "to": full_ref(found["to"], found.get("toRemote"), remotes)}
+        made.append(event)
+    return made
+
+
+def message_before_9(text: str) -> str | None:
+    """A commit's message as the versions before format 9 wrote it, without the paragraph of what its action was made
+    over and without the Action trailer; None for a commit of an action that format 9 brought."""
+    if text.split(" ", 1)[0] in ACTIONS_OF_9:
+        return None
+    paragraphs = ["\n".join(line for line in paragraph.split("\n") if not line.startswith("Action: ")) for paragraph in text.split("\n\n") if not paragraph.startswith('{"over"')]
+    return "\n\n".join(paragraph for paragraph in paragraphs if paragraph)
+
+
+def opened_as(name: str, now: str, message: Callable[[str], str | None] = lambda text: text) -> Callable[[str], str | None]:
+    """The message of a commit of the review named name as message makes it, its opening naming the review now."""
+    opening = f"open review {name} by "
+
+    def reworded(text: str) -> str | None:
+        made = message(text)
+        return f"open review {now} by {made.removeprefix(opening)}" if made is not None and made.startswith(opening) else made
+
+    return reworded
+
+
 def as_format_7(store: Path, name: str, clone: Path, number: int, project: str | None = None) -> str:
     """Moves the review named name out of the state repository at store into the clone as review number, in the form
     CoDuck 0.22.0 kept it: every commit's review.json in format 7, with the clone's repo name and the project given,
-    and without what format 8 added, and the opening's message naming the number. The store keeps no ref of it.
-    Answers the new tip."""
+    and without what format 8 and format 9 added, its base a full ref of the clone (full_ref); every thread's log and
+    message as before format 9 (events_before_9, message_before_9); and the opening's message naming the number. The
+    store keeps no ref of it. Answers the new tip."""
     ref = review_ref(name)
     tip = commit_of(store, ref)
     git(clone, "fetch", "--quiet", "--no-tags", str(store), f"{ref}:{review_ref(number)}")
     git(store, "update-ref", "-d", ref, tip)
     repo = Path(git(clone, "rev-parse", "--path-format=absolute", "--git-common-dir").strip())
     repo_name = repo.parent.name if repo.name == ".git" else repo.name
+    remotes = remotes_by_url(clone)
 
     def record(found: dict) -> dict:
         made: dict = {}
         for key, value in found.items():
-            if key not in OF_THE_STORE:
-                made[key] = 7 if key == "format" else value
+            if key not in OF_THE_STORE + OF_FORMAT_9:
+                made[key] = 7 if key == "format" else full_ref(value, found.get("baseRemote"), remotes) if key == "base" else value
             if key == "reviewers":
                 made["repo"] = repo_name
             if key == "state" and project is not None:
                 made["project"] = project
         return made
 
-    opening = f"open review {name} by "
-    return rewrite_history(clone, number, record, lambda event: event, lambda line: True, lambda line: f"open review {number} by {line.removeprefix(opening)}" if line.startswith(opening) else line)
+    moved = remade(clone, review_ref(number), record, lambda events, described: events_before_9(events, described, remotes), opened_as(name, str(number), message_before_9))
+    git(clone, "update-ref", review_ref(number), moved, tip)
+    return moved
+
+
+def name_before(store: Path, title: str) -> str:
+    """The name 1.4.1 gave a review it opened with the title: one more than the highest id of digits alone among the
+    names of the reviews of the state repository named before 1.5.0, then the words of the title."""
+    ids = [int(found[1]) for name in refs(store, NAMED) if (found := re.match(r"([0-9]+)(?:-|$)", name.removeprefix(NAMED)))]
+    return importlib.import_module("coduck.issues").name_for(str(1 + max(ids, default=0)), title)
+
+
+def moved_before(store: Path, name: str, old: str | None, record: Callable[[dict], dict], events: Callable[[list[dict], Mapping[str, str]], list[dict]], message: Callable[[str], str | None]) -> str:
+    """Moves the review named name, which 1.5.0 opened under refs/coduck/branches/, to refs/coduck/reviews/OLD, every
+    commit made again by remade with record, events and message and its opening naming OLD; OLD by default the name
+    1.4.1 would have given it (name_before). Answers OLD."""
+    ref = review_ref(name)
+    tip = commit_of(store, ref)
+    old = name_before(store, json.loads(git(store, "cat-file", "blob", f"{tip}:review.json"))["title"]) if old is None else old
+    moved = remade(store, ref, record, events, opened_as(name, old, message))
+    git(store, "update-ref", review_ref(old), moved, "")
+    git(store, "update-ref", "-d", ref, tip)
+    return old
+
+
+def comments_as_format_1(store: Path, ref: str) -> str:
+    """The comments ref as 1.4.1 kept it: every commit's comments.json in format 1 and its message as before format 9
+    (message_before_9), each thread's log as it was. Answers the new tip."""
+    tip = commit_of(store, ref)
+    made = remade(store, ref, lambda record: record | {"format": 1}, lambda events, described: events, message_before_9, "comments.json")
+    git(store, "update-ref", ref, made, tip)
+    return made
+
+
+def named_before(store: Path, name: str, old: str | None = None) -> str:
+    """The review named name, which 1.5.0 opened, as a review named before 1.5.0 that a migration brought to format 9:
+    under refs/coduck/reviews/OLD, its opening's subject naming OLD and everything else of every commit as it was, its
+    record in format 9 among it; OLD by default the name 1.4.1 would have given it, so a second review takes the next
+    id. Every commit's id changes. Answers OLD."""
+    return moved_before(store, name, old, lambda record: record, lambda events, described: events, lambda text: text)
+
+
+def as_format_8(store: Path, name: str, clone: Path, old: str | None = None, remote: str = "origin") -> str:
+    """The review named name, which 1.5.0 opened, as 1.4.1 kept it: under refs/coduck/reviews/OLD in format 8, every
+    commit's record without what format 9 added, its base a full ref of the clone given (full_ref), the shared git
+    directory of that clone named again after its product, and found naming the remote given beside its URL; every
+    thread's log and message as before format 9 (events_before_9, message_before_9), the commits of the actions
+    format 9 brought left out; OLD by default the name 1.4.1 would have given it. Answers OLD."""
+    shared = str(Path(git(clone, "rev-parse", "--path-format=absolute", "--git-common-dir").strip()).resolve())
+    remotes = remotes_by_url(clone)
+
+    def record(found: dict) -> dict:
+        made: dict = {}
+        for key, value in found.items():
+            if key in OF_FORMAT_9:
+                continue
+            made[key] = 8 if key == "format" else full_ref(value, found.get("baseRemote"), remotes) if key == "base" else {"remote": remote, **value} if key == "found" else value
+            if key == "product":
+                made["clone"] = shared
+        return made
+
+    return moved_before(store, name, old, record, lambda events, described: events_before_9(events, described, remotes), message_before_9)
 
 
 def blobs(cwd: Path, ids: list[str]) -> list[str]:

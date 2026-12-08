@@ -20,8 +20,7 @@ from coduck import server as serving
 from coduck.review import drafts_digest
 from conftest import AGENT, CLIUSER, NAMES, PRODUCT, REVIEWER, git_config, rival_git
 
-WORDS = "edit-the-guide-the-calculator-and-the-notes"
-NAME = f"1-{WORDS}"
+NAME = "1-coduck:feature"
 
 
 def test_describe_is_made_again_on_top_of_a_rival_commit(repo, coduck, isolated, note, tmp_path):
@@ -53,8 +52,8 @@ def test_ids_count_on_past_nine_and_ignore_other_refs(repo, coduck, isolated, no
 
     result = coduck(second, "open", note("# Rewrite the notes\n"))
 
-    assert coduck.opened(result) == "11-rewrite-the-notes"
-    assert g.read_review(store, "11-rewrite-the-notes").review["branch"] == "second"
+    assert coduck.opened(result) == "1-coduck:second"
+    assert g.read_review(store, "1-coduck:second").review["branch"] == "second"
 
 
 def test_open_refuses_a_description_without_a_title(repo, coduck, isolated, note):
@@ -88,7 +87,8 @@ def test_a_symbolic_ref_as_the_base_names_the_branch_it_points_at(repo, coduck, 
     onto_itself = coduck(third, "base", "-r", coduck.opened(by_default), "refs/heads/third")
 
     assert (named.status, dangling.status, by_default.status, onto_itself.status) == (0, 1, 0, 1), named.err + dangling.err + by_default.err
-    assert [g.read_review(sf.state_path(isolated), coduck.opened(r)).review["base"] for r in (named, by_default)] == ["refs/remotes/origin/trunk", "refs/heads/main"]
+    records = [g.read_review(sf.state_path(isolated), coduck.opened(r)).review for r in (named, by_default)]
+    assert [(record["base"], record.get("baseRemote")) for record in records] == [("trunk", g.ORIGIN), ("main", None)]
 
 
 def test_the_base_changes_through_the_api_as_it_does_by_command(repo, coduck, server, isolated, note):
@@ -112,7 +112,7 @@ def test_the_base_changes_through_the_api_as_it_does_by_command(repo, coduck, se
     shown = coduck(followup, "show")
 
     assert changed.ok, changed.body
-    assert changed.json == {"version": g.rev_parse(store, g.review_ref(name)), "base": "refs/heads/feature"}
+    assert changed.json == {"version": g.version_of(store, g.review_ref(name)), "base": "feature", "baseRemote": None}
     assert same.json == changed.json
     assert news.status == 0, news.err
     assert f"{REVIEWER} changed the base from main to feature" in news.out
@@ -178,6 +178,7 @@ def test_file_view_of_added_deleted_and_binary_files(repo, coduck, server, note)
 def test_review_without_its_branch_still_shows_its_description(repo, coduck, server, isolated, note):
     name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
+    head, start = g.head(repo.worktree), g.merge_base(repo.root, "main", "feature")
     g.detach(repo.worktree)
     g.git(repo.root, "branch", "-D", "feature")
 
@@ -185,12 +186,13 @@ def test_review_without_its_branch_still_shows_its_description(repo, coduck, ser
 
     assert review.status == 200, review.body
     assert review.json["description"] == g.DESCRIPTION
-    assert (review.json["head"], review.json["mergeBase"], review.json["commits"], review.json["files"]) == (None, None, [], [])
+    assert (review.json["head"], review.json["mergeBase"], [c["sha"] for c in review.json["commits"]]) == (head, start, [head])
+    assert sorted(f["path"] for f in review.json["files"]) == ["calc.py", "doc.md", "notes.txt"]
     assert server.get(f"/api/reviews/{name}/version").json == {
-        "opening": g.history(store, g.review_ref(name))[-1],
-        "version": g.rev_parse(store, g.review_ref(name)),
-        "head": None,
-        "mergeBase": None,
+        "opening": g.version_of(store, g.history(store, g.review_ref(name))[-1]),
+        "version": g.version_of(store, g.review_ref(name)),
+        "head": head,
+        "mergeBase": start,
         "drafts": drafts_digest([]),
     }
 
@@ -257,7 +259,8 @@ def test_a_review_in_a_submodule_records_its_git_directory_as_the_clone(coduck, 
     result = coduck(inside, "open", "-p", PRODUCT, note("# Change the library's notes\n"))
 
     name = coduck.opened(result)
-    assert Path(g.read_review(sf.state_path(isolated), name).review["clone"]).parts[-3:] == ("modules", "vendor", "lib")
+    clone = review.clone_of(g.read_review(sf.state_path(isolated), name).review)
+    assert clone is not None and clone.parts[-3:] == ("modules", "vendor", "lib")
 
 
 def test_title_drops_only_the_leading_heading_marks(repo, coduck, isolated, note):
@@ -354,12 +357,13 @@ def test_replacement_objects_change_nothing_a_review_reads_or_writes(repo, coduc
     store = sf.state_path(isolated)
     coduck.ok(repo.worktree, "describe", note("# Described once\n"))
     current = g.commit_of(store, g.review_ref(name))
+    version = g.version_of(store, current)
     g.git(store, "replace", current, f"{current}^")
 
     read = server.review(name)
     coduck.ok(repo.worktree, "describe", note("# Described twice\n"))
 
-    assert (read["version"], read["description"]) == (current, "# Described once\n")
+    assert (read["version"], read["description"]) == (version, "# Described once\n")
     assert g.git(store, "cat-file", "commit", g.review_ref(name)).count(f"parent {current}") == 1
 
 
@@ -495,7 +499,7 @@ def test_drafts_belong_to_the_review_that_opened_them_not_to_its_name(coduck, se
     store = sf.state_path(isolated)
     first = g.make_repo(tmp_path / "a")
     name = coduck.opened(coduck(first.worktree, "open", note(g.DESCRIPTION)))
-    opening = g.history(store, g.review_ref(name))[-1]
+    opening = g.version_of(store, g.history(store, g.review_ref(name))[-1])
     coduck.ok(first.worktree, "describe", note("# A later description\n"))
     isolated.drafts_dir.mkdir(parents=True)
     (isolated.drafts_dir / f"{opening}.json").write_text('[{"id": "d1", "kind": "reply"}, {"id": "d2", "kind": "reply"}]')
@@ -503,7 +507,7 @@ def test_drafts_belong_to_the_review_that_opened_them_not_to_its_name(coduck, se
     kept = server.reviews()["reviews"]
     shutil.rmtree(first.worktree)
     shutil.rmtree(first.root)
-    # As a hand would take the review away, which frees its id, so that the next review with its title takes its name.
+    # As a hand would take the review away, which frees its name, so that the next review of its branch takes it.
     g.git(store, "update-ref", "-d", g.review_ref(name))
     second = g.make_repo(tmp_path / "b")
     again = coduck.opened(coduck(second.worktree, "open", note(g.DESCRIPTION)))

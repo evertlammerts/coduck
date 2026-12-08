@@ -187,7 +187,8 @@ def test_no_such_thing_no_star_a_body_and_another_kind_are_refused(server, isola
     store = sf.state_path(isolated)
     older = "9-an-older-review"
     g.git(store, "update-ref", g.review_ref(older), g.commit_of(store, g.review_ref(review)), "")
-    g.rewrite_review(store, older, {k: v for k, v in g.read_review(store, review).review.items() if k not in g.OF_THE_STORE} | {"format": 7, "repo": "demo"})
+    record = g.read_review(store, review).review
+    g.rewrite_review(store, older, {k: v for k, v in record.items() if k not in g.OF_THE_STORE + g.OF_FORMAT_9} | {"format": 7, "repo": "demo", "base": g.full_ref(record["base"])})
 
     answers = {
         "no such issue": server.put(star("issues", "99-nothing"), {}),

@@ -234,6 +234,21 @@ h2 > .ck-num {
   white-space: nowrap;
 }
 
+/* A row of one line gives the chip of a name the column after its title, which takes its whole width first, so
+   the chip is cut before the title is, down to about the room an id of before 1.5.0 took, or its own width. */
+.ck-line > .ck-num,
+.r-top > .ck-num {
+  min-width: 2em;
+  min-width: calc-size(max-content, min(size, 2em));
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ck-line > .ck-num {
+  justify-self: end;
+}
+
 .ck-tl {
   display: flex;
   align-items: baseline;
@@ -1296,4 +1311,43 @@ a.ck-rlink:hover {
   border-color: #9ec5f5;
   background: #f8fbff;
   text-decoration: none;
+}
+
+/* Rules 494 and 497: the finder of issues at the caret of a box, each row on one line, a closed issue's muted. */
+.ck-menu.ck-issue-finder {
+  width: 360px;
+  max-width: calc(100vw - 16px);
+  box-sizing: border-box;
+}
+
+.ck-issue-finder .tk-mi > :not(.t) {
+  flex: none;
+}
+
+.ck-issue-finder .tk-mi.closed .t,
+.ck-issue-finder .tk-mi.closed .ck-num {
+  color: #6a737d;
+}
+
+.ck-issue-finder .ck-if-cap {
+  display: flex;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.ck-issue-finder .ck-if-words {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ck-issue-finder .ck-if-keys {
+  flex: none;
+  color: #8a94a3;
+  font-size: 11.5px;
+}
+
+.ck-issue-finder .ck-if-failed {
+  color: #b42318;
 }

@@ -183,10 +183,11 @@ function githubFile(href) {
 }
 
 // Rule 275, as the server reads the address of a download (assets.served): a path from the root of exactly four
-// segments, assets, one of the four folders, the thing's name and the file, each decoded as unquote decodes and none
-// empty, a dot or two dots, or holding a slash or a control character once decoded; the server reads no query and
-// no fragment. from is the file of a thing whose text or comments hold the address, from whose folder a relative
-// path resolves, rule 276; null in every other text, where a relative path names no file attached.
+// segments, assets, one of the four folders, the thing's name and the file, or, for a review named by its branch,
+// assets, branches, the path of its ref after refs/coduck/branches/ and the file (rule 347); each decoded as unquote
+// decodes and none empty, a dot or two dots, or holding a slash or a control character once decoded; the server
+// reads no query and no fragment. from is the file of a thing whose text or comments hold the address, from whose
+// folder a relative path resolves, rule 276; null in every other text, where a relative path names no file attached.
 const ASSET_FOLDERS = ["products", "projects", "issues", "reviews"];
 // Rule 277, as assets.IMAGES in the server.
 const IMAGE_SUFFIXES = ["png", "jpg", "jpeg", "gif", "webp"];
@@ -204,12 +205,41 @@ function assetOf(href, from) {
   return assetAt(parts);
 }
 function assetAt(raw) {
-  if (raw.length !== 4) return null;
+  if (raw.length < 4) return null;
   const parts = raw.map(unquote);
-  const [top, folder, name, file] = parts;
-  if (top !== "assets" || !ASSET_FOLDERS.includes(folder) || parts.some((x) => x === "" || x === "." || x === ".." || x.includes("/") || CONTROL.test(x))) return null;
+  const [top, folder, ...rest] = parts;
+  if (top !== "assets" || parts.some((x) => x === "" || x === "." || x === ".." || x.includes("/") || CONTROL.test(x))) return null;
+  const file = rest.pop();
+  const name = folder === "branches" ? branchNamed(rest) : ASSET_FOLDERS.includes(folder) && rest.length === 1 ? rest[0] : null;
+  if (name == null) return null;
   const dot = file.lastIndexOf(".");
-  return { folder, name, file, address: `/assets/${[folder, name, file].map(encodeURIComponent).join("/")}`, image: dot > 0 && IMAGE_SUFFIXES.includes(file.slice(dot + 1).toLowerCase()) };
+  return { folder, name, file, address: `/assets/${parts.slice(1).map(encodeURIComponent).join("/")}`, image: dot > 0 && IMAGE_SUFFIXES.includes(file.slice(dot + 1).toLowerCase()) };
+}
+
+// Rules 340 to 342, as names.name_of reads a ref: the name of the review whose ref is refs/coduck/branches/ and
+// these segments, its product, its branch's components with each @ written @@, and @ with its round; null where no
+// name has that ref.
+const PRODUCT_NAME = /^[a-z]*(?:0|[1-9][0-9]*)(?:-[a-z0-9]+)*$/;
+const ROUND = /^[1-9][0-9]*$/;
+function branchNamed(segments) {
+  if (segments.length < 3) return null;
+  const product = segments[0];
+  const round = segments[segments.length - 1];
+  const kept = segments.slice(1, -1);
+  if (!PRODUCT_NAME.test(product) || !round.startsWith("@") || !ROUND.test(round.slice(1))) return null;
+  const components = kept.map((c) => c.replace(/@@/g, "@"));
+  if (components.some((c, i) => c.replace(/@/g, "@@") !== kept[i])) return null;
+  const branch = components.join("/");
+  if (!isBranch(branch)) return null;
+  return round === "@1" ? `${product}:${branch}` : `${product}:${branch}:${round.slice(1)}`;
+}
+
+// Rule 341, as names.is_branch holds git's rules for a branch name.
+const NOT_IN_BRANCH = /[\x00-\x1f\x7f ~^:?*[\\]/;
+function isBranch(text) {
+  if (text === "" || text === "HEAD" || text.startsWith("-") || text.endsWith("/") || text.endsWith(".")) return false;
+  if (text.includes("..") || text.includes("@{") || NOT_IN_BRANCH.test(text)) return false;
+  return text.split("/").every((part) => part !== "" && !part.startsWith(".") && !part.endsWith(".lock"));
 }
 const assetIn = (env, href) => (env.assets ? assetOf(href, env.things ? env.doc : null) : null);
 
@@ -229,9 +259,12 @@ function decoded(text) {
 }
 
 // The id a name starts with, as 447 of 447-cast-1e15-as-decimal or coduck4 of coduck4-fix-the-split; a name that
-// follows no rule is its own id.
+// follows no rule is its own id. A review named by its branch is known by what follows its product, the branch and
+// any round, rule 478, the short form the command takes.
 const LEADING_ID = /^([a-z]*(?:0|[1-9][0-9]*))(?=-|$)/;
 function idOf(name) {
+  const colon = (name || "").indexOf(":");
+  if (colon >= 0) return name.slice(colon + 1);
   const found = LEADING_ID.exec(name || "");
   return found ? found[1] : name;
 }
@@ -252,6 +285,16 @@ function threadAddress(href) {
 }
 
 const threadName = (to) => `review ${idOf(to.name)} thread ${to.thread}${to.message == null ? "" : `, comment ${to.message}`}`;
+
+// Rule 499: the kind and the name of the page of a product, a project or an issue that a root relative address names,
+// its name one segment, decoded, with nothing after it but an anchor, or null. A name with .md is the path of the
+// thing's file, which a text of a thing links by its path.
+const PAGE_KINDS = { products: "product", projects: "project", issues: "issue" };
+function thingPage(href) {
+  const m = /^\/(products|projects|issues)\/([^/?#]+)(?:#.*)?$/s.exec(href || "");
+  const name = m && decoded(m[2]);
+  return name && !name.endsWith(".md") ? { kind: PAGE_KINDS[m[1]], name } : null;
+}
 
 // The review the page shows, whose thread addresses move in place; any other opens in a tab of its own.
 let shown = null;
@@ -440,6 +483,18 @@ function links(state) {
         t.attrSet("target", "_blank");
         t.attrSet("rel", "noopener noreferrer");
         if (!to && githubFile(href)) t.attrSet("data-cd", "gh-link");
+        continue;
+      }
+      const page = thingPage(href);
+      if (page) {
+        t.attrSet("data-cd", "thing-link");
+        t.attrSet("data-kind", page.kind);
+        t.attrSet("data-name", page.name);
+        // A review keeps what is not sent in its memory alone, so a thing's page opens in a tab of its own from there.
+        if (!state.env.things) {
+          t.attrSet("target", "_blank");
+          t.attrSet("rel", "noopener noreferrer");
+        }
         continue;
       }
       const [target, anchor] = href.split(/#(.*)/s);

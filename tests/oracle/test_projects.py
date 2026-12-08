@@ -35,7 +35,7 @@ def test_a_project_is_made_open_with_its_product_and_brief(coduck, isolated, not
     assert sf.main(path) == written
     assert lines[:4] == ["project 1-threads: Threads", "product: 1-coduck (CoDuck)", "state: open", "labels: planning, review"]
     assert "  The brief." in lines
-    assert lines[-2:] == [f"version: {written}", ""]
+    assert lines[-2:] == [f"version: {g.version_of(path, written)}", ""]
 
 
 def test_issues_are_added_placed_moved_and_removed_in_the_projects_file(coduck, isolated, tmp_path):
@@ -226,7 +226,7 @@ def test_a_project_shows_its_reviews_and_those_through_its_issues(repo, coduck, 
     second = coduck.opened(coduck(second_tree, "open", note("# Add an unrelated file\n")))
     sf.hand_commit(path, {"issues/1-a.md": sf.issue("A", children=["2-b"], reviews=[second, "7-gone"]), "issues/2-b.md": sf.issue("B", reviews=[first, second])})
 
-    named = coduck(tmp_path, "projects", "add", "p", "reviews", "1")
+    named = coduck(tmp_path, "projects", "add", "p", "reviews", "feature")
     project = server.get("/api/projects/1-p").expect_ok().json["project"]
     shown = coduck(tmp_path, "projects", "show", "p")
 

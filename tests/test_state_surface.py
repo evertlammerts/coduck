@@ -601,9 +601,9 @@ def test_writing_the_same_text_again_changes_nothing(coduck, server, isolated, n
     unchanged = []
     for folder, given, name, text in writes:
         first = coduck(tmp_path, folder, "text", given, note(text))
-        written = sf.main(path)
+        written = sf.head(path)
         again = coduck(tmp_path, folder, "text", given, note(text))
         answer = server.put(f"/api/{folder}/{name}/text", {"value": text})
-        unchanged.append((folder, name, text, first.status, again.out == first.out, answer.status, answer.json["version"] == written, sf.main(path) == written))
+        unchanged.append((folder, name, text, first.status, again.out == first.out, answer.status, answer.json["version"] == g.version_of(path, written), sf.main(path) == written))
 
     assert unchanged == [(folder, name, text, 0, True, 200, True, True) for folder, given, name, text in writes]

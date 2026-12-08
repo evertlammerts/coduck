@@ -17,10 +17,10 @@ import tempfile
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from itertools import pairwise
+from itertools import chain, pairwise
 from pathlib import Path, PurePosixPath
 
-from coduck import assets, common, git, issues
+from coduck import assets, clones, common, git, issues, model, names
 from coduck import state as store
 
 PREFIX = store.REVIEWS
@@ -31,8 +31,6 @@ DESCRIPTION = "PR.md"
 KEPT = "kept"
 ID = re.compile(r"[0-9a-f]{8}")
 FORMAT = issues.REVIEW_FORMAT
-# Held in the state folder while open takes an id and creates the review's ref, so that two opens take two ids.
-LOCK = "reviews.lock"
 MIGRATE = "migrate"
 # The states of an open review, rule 50; the ready signal's event and commit are named as its state is, and the mark
 # needs input that a message can carry, rule 85, is an event named as its state is.
@@ -73,16 +71,21 @@ PYTHON_VERSION = re.compile(r"[0-9]+\.[0-9]+(?:\.[0-9]+)?")
 PRODUCT = "product"
 LABELS = "labels"
 REGISTER = "register"
-# Commits that change what a review is for, its labels or where its clone is, and nothing of where it stands: no
-# write of the reviewer's, no news for anyone, and no write that ends the mark of the ready signal, rules 118 to 120.
-FACTS = (PRODUCT, LABELS, REGISTER)
-# Commits that are no write of the reviewer's for what is new, rules 46, 51, 56, 73 and 118 to 120. A commit named
-# project was written by formats 1 to 7, and no write makes one now.
-NO_WRITE = ("project", MIGRATE, NOTE, SPEC, *FACTS)
-# Commits that are no news for a waiting caller and nothing new in the page, rules 46, 56, 73 and 118 to 120.
-NO_NEWS = (MIGRATE, NOTE, SPEC, *FACTS)
-# Commits that do not move the time of a review's last activity, rules 46, 73 and 120.
-NO_ACTIVITY = (MIGRATE, SPEC, REGISTER)
+# The action that records the head of the review's branch with its merge base, rule 354, and the one that records the
+# remote the review names for the ready signal, rule 357.
+HEAD = "head"
+REMOTE = "remote"
+# Commits that change what a review is for, its labels, where its clone was or the remote it names, and nothing of
+# where it stands: no write of the reviewer's, no news for anyone, and no write that ends the mark of the ready
+# signal, rules 118 to 120 and 357.
+FACTS = (PRODUCT, LABELS, REGISTER, REMOTE)
+# Commits that are no write of the reviewer's for what is new, rules 46, 51, 56, 73, 118 to 120 and 354. A commit
+# named project was written by formats 1 to 7, and no write makes one now.
+NO_WRITE = ("project", MIGRATE, NOTE, SPEC, HEAD, *FACTS)
+# Commits that are no news for a waiting caller and nothing new in the page, rules 46, 56, 73, 118 to 120 and 354.
+NO_NEWS = (MIGRATE, NOTE, SPEC, HEAD, *FACTS)
+# Commits that do not move the time of a review's last activity, rules 46, 73, 120 and 357.
+NO_ACTIVITY = (MIGRATE, SPEC, REGISTER, REMOTE)
 # The actions whose message can carry the mark needs input, rule 85.
 MARKABLE = ("thread", "reply")
 MESSAGES = ("thread", "reply", "comment", "reopen", "post")
@@ -126,20 +129,21 @@ LANGUAGES = {
 
 
 def drafts_file(opening: str) -> Path:
-    """The reviewer's drafts on the review whose ref starts with the commit opening, which no later write changes."""
+    """The reviewer's drafts on the review whose opening version is opening, rules 352 and 394, the version of its
+    first commit, which no later write changes."""
     return common.state_dir() / "drafts" / f"{opening}.json"
 
 
 def ref(name: str) -> str:
-    """Rule 114: the ref of the review of the name in the state repository."""
-    return f"{PREFIX}{name}"
+    """Rules 114 and 342: the ref of the review of the name in the state repository, under the prefix of its family."""
+    return store.review_ref(name)
 
 
 @dataclass(frozen=True)
 class Place:
     """Where one review is kept and where its code is, rules 111 and 120: the git directory that holds its ref, the
-    store, the ref, the words a message names it by, and the git directory of its clone, which holds its branch and
-    base, None when git reads no repository at the path its record names. Every read and write of the ref, its
+    store, the ref, the words a message names it by, and the git directory of this machine's clone of it, which
+    holds its branch and base, None where it has none, rule 360. Every read and write of the ref, its
     commits, trees and blobs goes to the store, and every read of the branch, the base and the code to the clone."""
 
     store: Path
@@ -154,8 +158,8 @@ def catalog_of(cat: issues.Catalog | None) -> issues.Catalog:
 
 
 def tips() -> dict[str, str]:
-    """Rule 114: the tip of every review ref of the state repository, by the rest of its name, whether or not that is
-    a name; none before the state repository exists."""
+    """Rules 114 and 343: the tip of every review ref of both families of the state repository, by name, as
+    state.named_reviews names them; none before the state repository exists."""
     where = store.repository()
     return {} if where is None else store.reviews_of(where)
 
@@ -167,31 +171,54 @@ def records_of(where: Path, held: Mapping[str, str]) -> dict[str, dict | str]:
     return {name: issues.review_record(name, data) for name, data in zip(held, found, strict=True)}
 
 
-def clone_at(record: dict) -> Path | None:
-    """Rule 120: the clone a review's record names, or None when git reads no repository at its path."""
-    path = Path(record["clone"])
-    return path if git.is_repository(path) else None
+def clone_of(record: dict) -> Path | None:
+    """Rule 360: this machine's clone of a review: of the clones of its product in the registry, in the order they
+    were added, that have the review's branch as a local branch, the first whose branch holds its recorded head, the
+    head itself or a descendant of it, else the first of them, so that a clone registered first that keeps an old
+    branch of the name does not stand for the one the review was opened in; where none has the branch, the first of
+    them that holds the recorded head, else the first clone of any other product, in the registry's order of products
+    and clones, that holds the recorded head, since a commit names the code whatever product lists the clone; else
+    None, where the review reads as one whose branch is gone. A review with no recorded head finds no clone of another
+    product."""
+    registry = clones.read()
+    own = [Path(path) for path in registry.get(record["product"], [])]
+    held = [clone for clone in own if git.is_repository(clone)]
+    branched = [(clone, tip) for clone in held if (tip := git.ref_commit(clone, LOCAL + record["branch"])) is not None]
+    head = record.get("head")
+    if head is None or len(branched) == 1:
+        return branched[0][0] if branched else None
+    if branched:
+        return next((clone for clone, tip in branched if git.is_ancestor(clone, head, tip)), branched[0][0])
+    others = (clone for product, paths in registry.items() if product != record["product"] for path in paths if git.is_repository(clone := Path(path)))
+    return next((clone for clone in chain(held, others) if git.object_type(clone, head) == "commit"), None)
+
+
+def review_clones(records: Mapping[str, dict]) -> dict[str, Path | None]:
+    """Rule 360: the clone each review, given by name with its record, is read in on this machine, as clone_of finds
+    it: the one source of the clones that the listing reads and that its version watches, so that the two agree."""
+    return {name: clone_of(record) for name, record in records.items()}
 
 
 def place_of(name: str) -> Place:
-    """Rules 114 and 120: the place of the review named in full, in the state repository, with the clone its record
-    names, None where that is missing. Refused when there is no such review, and, as load refuses it, when this
-    version does not read it."""
+    """Rules 114, 343 and 360: the place of the review named in full, by a name of either form, in the state
+    repository, with this machine's clone of it, None where it has none. Refused when there is no such review, and,
+    as load refuses it, when this version does not read it."""
     where = store.repository()
-    tip = None if where is None or issues.NAME.fullmatch(name) is None else git.ref_commit(where, ref(name))
+    tip = None if where is None or not names.is_review_name(name) else git.ref_commit(where, ref(name))
     if where is None or tip is None:
         raise common.NotFound(f"there is no review {name}")
     found = records_of(where, {name: tip})[name]
     if isinstance(found, str):
         raise common.Refused(f"review {name} {found}")
-    return Place(where, ref(name), f"review {name}", clone_at(found))
+    return Place(where, ref(name), f"review {name}", clone_of(found))
 
 
 def found(given: str, cat: issues.Catalog | None = None) -> Place:
-    """Rule 116: the place of the review a name given on the command line names: in full, else the one review whose
-    id it is, else the one whose words it is, among the review refs whose names follow the rule, as issues.lookup
-    finds them. Several at one step are refused with their names, and nothing named is refused in words that say how
-    a review is named, so that an address of a version before 1.0.0, as REPO/N, names nothing and says so."""
+    """Rules 116 and 346: the place of the review a name given on the command line names: in full, else the one
+    review whose id it is, else the one whose words it is, else the one a branch names, with or without its round,
+    among the review refs whose names follow a rule, as issues.lookup finds them. Several at one step are refused
+    with their names, and nothing named is refused in words that say how a review is named, so that an address of a
+    version before 1.0.0, as REPO/N, names nothing and says so."""
     return place_of(issues.lookup(catalog_of(cat), "review", given))
 
 
@@ -216,10 +243,22 @@ def product_found(clone: Path, cat: issues.Catalog | None = None) -> tuple[str, 
     return product, {"remote": remote, "url": url}
 
 
+def open_of(records: Mapping[str, dict | str], branch: str) -> dict[str, dict]:
+    """The open reviews of the branch among the records, of any product, by name."""
+    return {name: record for name, record in records.items() if isinstance(record, dict) and record["state"] == "open" and record["branch"] == branch}
+
+
 def open_in(records: Mapping[str, dict | str], branch: str, clone: Path) -> list[str]:
-    """Rule 116: the names of the open reviews of the branch in the clone, its shared git directory, among the
-    records."""
-    return [name for name, record in records.items() if isinstance(record, dict) and record["state"] == "open" and record["branch"] == branch and record["clone"] == str(clone)]
+    """Rules 159 and 360: the names of the open reviews of the branch among the records whose clone on this machine
+    is the clone, a shared git directory."""
+    return [name for name, record in open_of(records, branch).items() if clone_of(record) == clone]
+
+
+def products_of(clone: Path, cat: issues.Catalog | None = None) -> set[str]:
+    """Rule 360: the products a clone, its shared git directory, is a clone of: those the registry names it among,
+    and those whose origin is a remote of the clone."""
+    registered = {product for product, paths in clones.read().items() if str(clone) in paths}
+    return registered | {product for product, _, _ in issues.products_for(catalog_of(cat), remotes_of(clone))}
 
 
 def checked_out(cwd: Path) -> str:
@@ -231,16 +270,24 @@ def checked_out(cwd: Path) -> str:
 
 
 def here(cwd: Path, before: Sequence[str]) -> Place:
-    """Rule 116: the open review of the branch checked out in cwd in the clone cwd is in, refused when HEAD is detached
-    or there is none; so two clones of one repository each have their own. Where the clone still keeps a review of the
-    branch as versions before 1.0.0 kept one, numbered under one of the prefixes before, which the migration names, the
-    refusal names its ref and says to migrate it."""
+    """Rules 116, 344 and 360: the open review of the branch checked out in cwd for a product that the clone cwd is
+    in is a clone of, as products_of finds them, whichever clone of the product opened it; where there is none, the
+    open review of a branch of that name, of any product, whose recorded head the clone holds, since a commit names
+    the code whatever product lists the clone. Refused when HEAD is detached, when there is none and when several
+    fit. Where the clone still keeps a review of the branch as versions before 1.0.0 kept one, numbered under one of
+    the prefixes before, which the migration names, the refusal names its ref and says to migrate it."""
     branch = checked_out(cwd)
     clone = git.common_dir(cwd)
-    fits = open_in(records_of(store.path(), tips()), branch, clone)
+    candidates = open_of(records_of(store.path(), tips()), branch)
+    products = products_of(clone) if candidates else set()
+    fits = sorted((name for name, record in candidates.items() if record["product"] in products), key=issues.order)
+    if not fits:
+        fits = sorted((name for name, record in candidates.items() if record.get("head") and git.object_type(clone, record["head"]) == "commit"), key=issues.order)
     if not fits:
         kept = kept_before(clone, branch, before)
         raise common.Refused(f"branch {branch} has no open review in this clone" + ("" if kept is None else f", which still keeps {kept} from before 1.0.0; run coduck migrate"))
+    if len(fits) > 1:
+        raise common.Refused(f"branch {branch} has {len(fits)} open reviews this clone may be of: {issues.joined(fits)}; name the review with -r")
     return place_of(fits[0])
 
 
@@ -254,12 +301,11 @@ def kept_before(clone: Path, branch: str, before: Sequence[str]) -> str | None:
 
 
 def moved(cwd: Path) -> Place:
-    """Rule 120: the open review of the branch checked out in cwd whose clone is missing from the path its record
-    names, as after its folder moved, refused when HEAD is detached, when there is none, and when there are several,
-    which a name must tell apart."""
+    """Rules 120 and 360: the open review of the branch checked out in cwd that has no clone on this machine, as
+    after its folder moved, refused when HEAD is detached, when there is none, and when there are several, which a
+    name must tell apart."""
     branch = checked_out(cwd)
-    records = records_of(store.path(), tips())
-    fits = [name for name, record in records.items() if isinstance(record, dict) and record["state"] == "open" and record["branch"] == branch and clone_at(record) is None]
+    fits = [name for name, record in open_of(records_of(store.path(), tips()), branch).items() if clone_of(record) is None]
     if not fits:
         raise common.Refused(f"branch {branch} has no open review whose clone is missing")
     if len(fits) > 1:
@@ -413,14 +459,37 @@ def dump(record: dict) -> bytes:
     return (json.dumps(record, indent=2, ensure_ascii=False) + "\n").encode()
 
 
-def commit_change(place: Place, parent: Snapshot | None, changes: Mapping[str, bytes | None], action: str, by: common.Writer) -> str:
+def commit_change(
+    place: Place,
+    parent: Snapshot | None,
+    changes: Mapping[str, bytes | None],
+    action: str,
+    by: common.Writer,
+    action_id: str | None = None,
+    over: Mapping[str, object] | None = None,
+) -> str:
     """A review ref commit of the changes on top of parent, a file's new content or None for a file that goes,
     authored by the writer's screen name, whose message names the action on its first line, the only line a reader
-    takes, and as git trailers the branch head and merge base that the review it records compares now, each left out
-    when there is no such commit, so that every action says which code it covered; then the side that wrote it, the
-    name it was posted through when a command wrote it for the reviewer, and the version of CoDuck that wrote it, for
-    a reader of the history. Its objects are written in the store and its span is read in the clone, rule 111, which
-    gives none while the clone is missing, rule 120."""
+    takes, rule 351: then one line of JSON, what the action was made over, for a reader of the history; and as git
+    trailers the recorded span of the record after the commit, its head and merge base, each left out where there is
+    none, so that every action says which code it covered and no write reads a clone to make its commit; the action
+    id given, or a new one; the side that wrote it, the name it was posted through when a command wrote it for the
+    reviewer, and the version of CoDuck that wrote it. A record of a format before 9, which only a migration writes,
+    records no span, and its commit names the span the clone gives, read as that format holds its base, rule 120.
+    Its objects are written in the store, rule 111."""
+    return built(place, parent, changes, action, by, action_id, over).commit
+
+
+def built(
+    place: Place,
+    parent: Snapshot | None,
+    changes: Mapping[str, bytes | None],
+    action: str,
+    by: common.Writer,
+    action_id: str | None = None,
+    over: Mapping[str, object] | None = None,
+) -> Snapshot:
+    """The commit that commit_change makes, with the files of its tree."""
     blobs = dict(parent.blobs) if parent else {}
     files = dict(parent.files) if parent else {}
     for path, data in changes.items():
@@ -430,24 +499,101 @@ def commit_change(place: Place, parent: Snapshot | None, changes: Mapping[str, b
         else:
             blobs[path] = git.hash_blob(place.store, data)
             files[path] = data
-    between = span(place.clone, json.loads(files["review.json"]))
-    named = (("Head", between.head), ("Merge-Base", between.start), ("Role", by.role), ("Through", by.through), ("Coduck", common.package_version()))
-    trailers = "".join(f"{name}: {value}\n" for name, value in named if value)
-    message = f"{action} by {by.name}\n" + (f"\n{trailers}" if trailers else "")
-    return git.commit_tree(place.store, git.write_tree(place.store, blobs), [parent.commit] if parent else [], message, by.name)
+    record = json.loads(files["review.json"])
+    between = recorded_of(record) if named_base(record) else span(place.clone, record)
+    named = (("Head", between.head), ("Merge-Base", between.start), ("Action", action_id or common.action_id()), ("Role", by.role), ("Through", by.through), ("Coduck", common.package_version()))
+    message = common.commit_message(f"{action} by {by.name}", over or {}, named)
+    return Snapshot(git.commit_tree(place.store, git.write_tree(place.store, blobs), [parent.commit] if parent else [], message, by.name), blobs, files)
 
 
-def update(place: Place, by: common.Writer, action: str, change: Callable[[Snapshot], Mapping[str, bytes | None]], read: Callable[[Place], Snapshot] = load) -> str:
-    """Adds one commit to the review's ref, made by change from the ref's newest commit as read gives it, and makes
-    it again from the new newest commit whenever another writer moved the ref first; a change of nothing adds no
-    commit."""
+def update(
+    place: Place,
+    by: common.Writer,
+    action: str,
+    change: Callable[[Snapshot], Mapping[str, bytes | None]],
+    read: Callable[[Place], Snapshot] = load,
+    over: Mapping[str, object] | Callable[[Snapshot], Mapping[str, object]] | None = None,
+) -> str:
+    """Adds one commit to the review's ref, made by change from the ref's newest commit as read gives it, named by
+    one action id however often it is made, and made over what over gives, or what it reads of the commit the change
+    is made on, rule 351; and makes it again from the new newest commit whenever another writer moved the ref first.
+    Before a write of the author's side, the commits that first_writes gives come first, each of its own, rules 354
+    and 357, and the change is made on the last of them, so that its commit names the recorded span; the ref is set
+    to them all at once. Those first commits are entries of their own, so they stay when the change is then refused,
+    and the refusal is raised once the ref holds them. A change of nothing adds no commit of its own."""
+    ids = [common.action_id() for _ in range(3)]
+    refused: list[common.Refused] = []
 
     def make() -> tuple[str | None, str]:
+        refused.clear()
         current = read(place)
-        changes = change(current)
-        return current.commit, commit_change(place, current, changes, action, by) if changes else current.commit
+        top = current
+        for (kind, record, made_over), made in zip(first_writes(place, current.review) if writes_first(by, action) else [], ids, strict=False):
+            top = built(place, top, {"review.json": dump(record)}, kind, by, made, made_over)
+        try:
+            changes = change(top)
+        except common.Refused as refusal:
+            if top is current:
+                raise
+            refused.append(refusal)
+            return current.commit, top.commit
+        made_over = over if over is None or isinstance(over, Mapping) else over(top)
+        return current.commit, built(place, top, changes, action, by, ids[-1], made_over).commit if changes else top.commit
 
-    return swapped(place.store, place.ref, make)
+    version = store.version_at(place.store, swapped(place.store, place.ref, make))
+    if refused:
+        raise refused[0]
+    return version
+
+
+def writes_first(by: common.Writer, action: str) -> bool:
+    """Rules 354 and 357: whether a write records the remote and the head first: one of the author's side that is no
+    head and no remote itself."""
+    return by.role == common.AGENT and action not in (HEAD, REMOTE)
+
+
+def first_written(place: Place, by: common.Writer, record: dict) -> dict:
+    """The record as the commits that a write of the writer records first leave it, which the write is made over."""
+    found = first_writes(place, record) if by.role == common.AGENT else []
+    return found[-1][1] if found else record
+
+
+def first_writes(place: Place, record: dict) -> list[tuple[str, dict, dict]]:
+    """What a write of the author's side records first, each as the action, the record after it and what it is made
+    over: where the record names no remote, the one the branch's upstream in this machine's clone names, rule 357;
+    then, on an open review, the head the branch moved to there, with its merge base, where moved_head finds one, rule
+    354."""
+    found: list[tuple[str, dict, dict]] = []
+    clone = place.clone
+    upstream = None if clone is None or "remote" in record else upstream_of(clone, record["branch"])
+    if upstream is not None:
+        found.append((REMOTE, record | {"remote": upstream}, {"remote": None}))
+        record = found[-1][1]
+    moved = moved_head(clone, record)
+    if moved is not None:
+        found.append((HEAD, record | {"head": moved.head, "mergeBase": moved.start}, span_over(record)))
+    return found
+
+
+def span_over(record: Mapping[str, object]) -> dict[str, object]:
+    """Rules 354 and 356: what a head and a change of base are made over: the recorded span and the base, its name
+    and its remote as one value, base_value."""
+    return {"head": record["head"], "mergeBase": record["mergeBase"], "base": base_value(record)}
+
+
+def moved_head(clone: Path | None, record: dict) -> Span | None:
+    """Rule 354: the span a write of the author's side records first, None where it records none: on an open review
+    whose clone here has its branch as a local branch at a head that is neither the recorded head nor one of its
+    ancestors, while the clone holds the recorded head, or the record has none. So a branch behind the recorded head
+    records nothing, a clone that lacks the recorded head records nothing, and a rebased branch is recorded."""
+    if clone is None or record["state"] != "open":
+        return None
+    head, held = git.ref_commit(clone, LOCAL + record["branch"]), record["head"]
+    if head is None or head == held:
+        return None
+    if held is not None and (git.object_type(clone, held) != "commit" or git.is_ancestor(clone, head, held)):
+        return None
+    return recorded_span(clone, record["branch"], record["base"], record.get("baseRemote"))
 
 
 def swapped(git_dir: Path, name: str, make: Callable[[], tuple[str | None, str]]) -> str:
@@ -495,18 +641,103 @@ def branch_ref(git_dir: Path, name: str) -> str | None:
     return None
 
 
-def base_of(git_dir: Path, name: str | None) -> str:
-    """The base a review is opened against: the branch named, or else origin's HEAD, main or master, rule 15."""
+def tracked_base(git_dir: Path, ref: str) -> tuple[str, str | None]:
+    """Rule 356: the base that the full ref of a local or remote tracking branch of the clone names, as a record keeps
+    it: the branch's name, by names.base_name with the remote of the clone whose name the ref starts with, the longest
+    where several do, and for a remote's branch that remote's URL without credentials, its first where it has
+    several. A remote tracking branch of no remote of the clone with a URL is refused, since the record could not
+    say whose branch it is."""
+    if ref.startswith(LOCAL):
+        return names.base_name(ref, None), None
+    remotes = sorted((remote for remote in git.remotes(git_dir) if ref.startswith(f"refs/remotes/{remote}/")), key=len)
+    urls = [url for remote, url in remotes_of(git_dir) if remotes and remote == remotes[-1]]
+    if not urls:
+        raise common.Refused(f"{short_ref(ref)} is the branch of no remote of this clone with a URL, so the review cannot name whose branch it is; add the remote or name another base")
+    return names.base_name(ref, remotes[-1]), issues.without_secrets(urls[0])
+
+
+def base_of(git_dir: Path, name: str | None) -> tuple[str, str | None]:
+    """The base a review is opened against, rules 15 and 356: the branch named, by a short name or a full ref, or
+    else origin's HEAD, main or master, found as branch_ref finds it, and kept as tracked_base gives it, its name and,
+    for a remote's branch, the remote's URL."""
     if name is not None:
         found = branch_ref(git_dir, name)
         if found is None:
             raise common.Refused(f"there is no local or remote tracking branch {name} to review against")
-        return found
+        return tracked_base(git_dir, found)
     for default in ("refs/remotes/origin/HEAD", "main", "master"):
         found = branch_ref(git_dir, default)
         if found is not None:
-            return found
+            return tracked_base(git_dir, found)
     raise common.Refused("origin has no HEAD and there is no main or master branch; name the base with -b")
+
+
+def base_in(clone: Path, base: str, remote: str | None) -> tuple[str, str] | None:
+    """Rule 356: the full ref the clone resolves a review's base to, with its commit: a base of a remote, whose URL
+    remote is, as refs/remotes/R/BASE of the first remote R of the clone, in the order of its configuration, whose
+    URL is one repository with it and that has it; a base of no remote as the local branch BASE; neither ever stands
+    in for the other, and None where the clone has no such remote or no such branch, where the review reads as one
+    whose base is gone."""
+    for ref in base_candidates(remotes_of(clone) if remote is not None else [], base, remote):
+        found = git.ref_commit(clone, ref)
+        if found is not None:
+            return ref, found
+    return None
+
+
+def base_candidates(remotes: Sequence[tuple[str, str]], base: str, remote: str | None) -> list[str]:
+    """Rule 356: the refs a clone with the remotes given, names and URLs in its order, may resolve a base to, in the
+    order they are tried: for a base of a remote, BASE of each remote of the clone whose URL is one repository with
+    that remote's; for a base of no remote, the local branch alone."""
+    if remote is None:
+        return [LOCAL + base]
+    fitting = dict.fromkeys(name for name, url in remotes if issues.one_repository(url, remote))
+    return [f"refs/remotes/{name}/{base}" for name in fitting]
+
+
+def base_commit(clone: Path, base: str, remote: str | None) -> str | None:
+    """Rule 356: the commit the clone resolves a review's base to, as base_in resolves it."""
+    found = base_in(clone, base, remote)
+    return None if found is None else found[1]
+
+
+def recorded_span(clone: Path, branch: str, base: str, remote: str | None) -> Span:
+    """Rules 354 and 356: the span a review records, read in one clone: the head of its branch there as a local
+    branch, and the merge base of that head and the base, its name and the URL of its remote, None for a local
+    branch, as base_commit resolves it; each None where there is no such commit, and so is the merge base where the
+    two share no history."""
+    head = git.ref_commit(clone, LOCAL + branch)
+    tip = base_commit(clone, base, remote)
+    return Span(git.merge_base(clone, tip, head) if head and tip else None, head)
+
+
+def base_value(record: Mapping[str, object]) -> str:
+    """Rule 356: the base of a record as one value, its name and the URL of its remote together, which what a base
+    and a head are made over and the review machine compare: a JSON text of the two, the remote null for a local
+    branch; a record of a format before 9 names its base by its full ref alone."""
+    return json.dumps([record.get("base"), record.get("baseRemote")])
+
+
+def is_url(value: str) -> bool:
+    """Whether a value git reads as a remote is a URL rather than the name of a remote: an address with a scheme,
+    git's short form host:path, or an absolute path."""
+    return issues.SCHEME.match(value) is not None or issues.local_path(value) is None or Path(value).is_absolute()
+
+
+def upstream_of(clone: Path, branch: str) -> dict | None:
+    """Rule 357: the remote the branch's upstream in the clone names for the ready signal, as a record keeps it,
+    {"url": URL, "branch": BRANCH} with the URL without credentials, where that upstream is the branch of the same
+    name on a remote: branch.B.merge is refs/heads/B, and branch.B.remote is a remote of the clone, whose URL is read,
+    or a URL itself, as gh sets one for a fork. None where there is no such upstream: none at all, the local upstream
+    ., or an upstream of another branch, as the one git worktree add -b sets to where the branch started."""
+    keys = [f"branch.{branch}.merge", f"branch.{branch}.remote"]
+    held = git.settings(keys, git_dir=clone)
+    merge, remote = held.get(keys[0]), held.get(keys[1])
+    if merge != LOCAL + branch or remote is None or remote == ".":
+        return None
+    urls = [url for name, url in remotes_of(clone) if name == remote]
+    url = urls[0] if urls else remote if is_url(remote) else None
+    return None if url is None else {"url": issues.without_secrets(url), "branch": branch}
 
 
 def open_review(
@@ -519,41 +750,49 @@ def open_review(
     labels: Sequence[str] = (),
     found: Mapping[str, str] | None = None,
     holders: Sequence[tuple[str, str]] = (),
+    base_remote: str | None = None,
 ) -> str:
-    """Rules 114, 115, 118, 119 and 121: opens a review of the local branch of the clone, its shared git directory,
-    against the base, a full ref name, for the product of the state repository named in full, with the labels given,
-    and, where the product was found from a remote of the clone, that remote and its URL, which the record keeps
-    without credentials, as it keeps the URL of the clone's remote origin when it has one. The review is the ref of its
-    name in the state repository, which is made when it does not exist yet. The name is the next id among the review
-    refs and the words of the title, taken under the lock in the state folder, and the ref is created on the condition
-    that it does not exist, so that two opens at once take two ids; a second open review of the branch in the same
-    clone is refused. Each holder, a project or an issue named in full, names the review at the end of its reviews, in
-    one commit on main that the same transaction sets as it creates the ref, made again from the new main when another
-    writer moved it first. Answers the name."""
-    if base == LOCAL + branch:
+    """Rules 114, 118, 119, 121, 340, 344, 354, 356, 357 and 360: opens a review of the local branch of the clone, its
+    shared git directory, against the base, a branch name, of the remote whose URL base_remote gives, or of the clone
+    itself where it gives none, for the product of the state repository named in full,
+    with the labels given, and, where the product was found from a remote of the clone, that remote's URL, which the
+    record keeps without credentials, as it keeps the URL of the clone's remote origin when it has one; with the span
+    the clone gives now as the one it records, and the branch's upstream as the remote it names for the ready signal
+    where the upstream is one. The review is named by its product, its branch and the next round of the two, under
+    the lock in the state folder, and its ref is created on the condition that it does not exist; an open review of
+    the product and the branch, one named before 1.5.0 among them, refuses it, whichever clone opened that one. An
+    open of a branch whose ref git cannot write is refused in git's words, rule 348. The clone goes into the
+    registry, among the clones of the product. Each holder, a project or an issue named in full, names the review at
+    the end of its reviews, in one commit on main that the same transaction sets as it creates the ref, made again
+    from the new main when another writer moved it first. Answers the name."""
+    if base == branch and base_remote is None:
         raise common.Refused(f"branch {branch} cannot be reviewed against itself")
     if git.ref_commit(clone, LOCAL + branch) is None:
         raise common.Refused(f"branch {branch} has no commits")
     title = title_of(description)
     urls = [value for _, value in git.configured([ORIGIN], git_dir=clone)]
     kept = issues.unique(map(issues.label_value, labels))
-    fields: dict[str, object] = {"product": issues.name_value(product)} | ({"labels": kept} if kept else {}) | {"clone": str(clone)}
-    fields |= ({"origin": issues.without_secrets(urls[0])} if urls else {}) | ({} if found is None else {"found": {"remote": found["remote"], "url": issues.without_secrets(found["url"])}})
+    upstream = upstream_of(clone, branch)
+    fields: dict[str, object] = {"product": issues.name_value(product)} | ({"labels": kept} if kept else {})
+    fields |= ({"origin": issues.without_secrets(urls[0])} if urls else {}) | ({} if found is None else {"found": {"url": issues.without_secrets(found["url"])}})
     where = store.make()
+    clones.read()
     failure = None
-    with held_lock():
+    with clones.held():
         for _ in range(common.ATTEMPTS):
             current = store.read()
-            issues.found_thing(issues.change_catalog(current), "product", product)
+            cat = issues.change_catalog(current)
+            issues.found_thing(cat, "product", product)
             records = {name: issues.review_record(name, current.records.get(name)) for name in current.reviews}
-            taken = open_in(records, branch, clone)
+            taken = sorted((name for name, record in open_of(records, branch).items() if record["product"] == product), key=issues.order)
             if taken:
-                raise common.Refused(f"branch {branch} has an open review in this clone already: review {taken[0]}")
-            name = issues.name_for(issues.next_id(current.reviews), title)
-            record = {"format": FORMAT, "reviewers": [], **fields, "branch": branch, "base": base, "title": title, "author": by.name, "opened": common.now(), "state": "open"}
+                raise common.Refused(f"branch {branch} has an open review already: review {taken[0]}")
+            name = names.name_for(product, branch, names.next_round(current.reviews, product, branch))
+            between = recorded_span(clone, branch, base, base_remote)
+            record = {"format": FORMAT, "reviewers": [], **fields, "branch": branch, "base": base} | ({} if base_remote is None else {"baseRemote": base_remote})
+            record |= {"head": between.head, "mergeBase": between.start}
+            record |= ({} if upstream is None else {"remote": upstream}) | {"title": title, "author": by.name, "opened": common.now(), "state": "open"}
             place = Place(where, ref(name), f"review {name}", clone)
-            # The name is used once in the store, so the opening commit is unique there, as the drafts and the page's
-            # marks are keyed by it.
             commit = commit_change(place, None, {"review.json": dump(record), DESCRIPTION: description.encode()}, f"open review {name}", by)
             lines = [f"create {place.ref} {commit}"]
             if holders:
@@ -564,21 +803,16 @@ def open_review(
                     lines.append(f"update {store.MAIN} {store.committed(after, done, by)} {current.commit}")
             try:
                 git.transaction(where, lines)
-                return name
             except git.GitError as error:
                 failure = error
-            common.pause()
+                # Under the lock only a ref git cannot write fails with the review's ref absent and main as it was read.
+                if git.ref_commit(where, place.ref) is None and git.ref_commit(where, store.MAIN) == current.commit:
+                    raise common.Refused(f"could not create the ref of review {name}: {error}") from None
+                common.pause()
+                continue
+            clones.added(product, clone)
+            return name
     raise common.Refused(f"could not create a review ref: {failure}")
-
-
-@contextmanager
-def held_lock() -> Generator[None]:
-    """The lock that open holds while it takes an id and creates the review's ref, rule 114."""
-    lock = common.state_dir() / LOCK
-    lock.parent.mkdir(parents=True, exist_ok=True)
-    with lock.open("a") as held:
-        fcntl.flock(held, fcntl.LOCK_EX)
-        yield
 
 
 @dataclass(frozen=True)
@@ -599,21 +833,48 @@ def recorded(record: dict) -> tuple[str | None, str | None] | None:
     return None if fields is None else (record[fields[0]], record[fields[1]])
 
 
+def named_base(record: dict) -> bool:
+    """Rules 350 and 356: whether the record names its base by a branch name and records its span, as format 9 does;
+    a record of a format before, which only a migration reads or writes, names its base by its full ref."""
+    return issues.stated_format(record) == FORMAT
+
+
+def resolved_base(git_dir: Path, record: dict) -> tuple[str, str] | None:
+    """Rule 356: the full ref and the commit the clone resolves the review's base to, its name and the URL of its
+    remote, as base_in resolves them, None where it resolves to none; a record of a format before 9 names the full
+    ref itself."""
+    if named_base(record):
+        return base_in(git_dir, record["base"], record.get("baseRemote"))
+    commit = git.ref_commit(git_dir, record["base"])
+    return None if commit is None else (record["base"], commit)
+
+
 def live_span(git_dir: Path, record: dict) -> Span:
-    """The span the review's branch and base give now."""
+    """Rules 355 and 356: the span the review's branch in the clone and its base give now."""
     head = git.ref_commit(git_dir, LOCAL + record["branch"])
-    base = git.ref_commit(git_dir, record["base"])
-    return Span(git.merge_base(git_dir, base, head) if head and base else None, head)
+    base = resolved_base(git_dir, record)
+    return Span(git.merge_base(git_dir, base[1], head) if head and base else None, head)
+
+
+def recorded_of(record: dict) -> Span:
+    """Rule 354: the recorded span of a record of format 9, its merge base and its head."""
+    return Span(record["mergeBase"], record["head"])
 
 
 def span(git_dir: Path | None, record: dict) -> Span:
-    """The span of an open review read from its branches now, and of a finished one as it was when it finished, so
-    that a done, merged or closed review keeps showing its changes when its branch moves on or is deleted. While the
-    clone is missing, git_dir None, an open review reads as one whose branch is gone, and a finished one keeps the
-    span it recorded, unchecked, rule 120."""
+    """Rule 355: the span the review shows on this machine, the shown span, git_dir being this machine's clone of
+    the review, None where it has none. An open review whose clone has its branch as a local branch shows the span
+    that branch and its base give there now, rule 356; one whose clone lacks the branch shows the span it recorded, of
+    the commits the clone holds; and one with no clone reads as one whose branch is gone. A finished review shows the
+    span it recorded when it finished, so that it keeps showing its changes when its branch moves on or is deleted,
+    unchecked while it has no clone."""
     kept = recorded(record)
+    if kept is None and git_dir is None:
+        return Span(None, None)
+    if kept is None and git_dir is not None and (not named_base(record) or git.ref_commit(git_dir, LOCAL + record["branch"]) is not None):
+        return live_span(git_dir, record)
     if kept is None:
-        return Span(None, None) if git_dir is None else live_span(git_dir, record)
+        kept = (record["mergeBase"], record["head"])
     start, head = (sha if sha is not None and (git_dir is None or git.object_type(git_dir, sha) == "commit") else None for sha in kept)
     return Span(start if head else None, head)
 
@@ -623,16 +884,8 @@ def event(kind: str, by: common.Writer, **fields: object) -> dict:
     return {"type": kind, "author": by.name, "role": by.role, **through, "at": common.now(), **fields}
 
 
-def side_of(author: str, role: str | None, reviewers: list[str]) -> str:
-    """The side of a write: the one it recorded, or, for one written before writes recorded their side, the
-    reviewer's when its author is among the names the review keeps for the reviewer, rule 46."""
-    if role is not None:
-        return role
-    return common.REVIEWER if author in reviewers else common.AGENT
-
-
 def event_side(item: dict, reviewers: list[str]) -> str:
-    return side_of(item["author"], item.get("role"), reviewers)
+    return model.side_of(item["author"], item.get("role"), reviewers)
 
 
 def appended(files: Mapping[str, bytes], tid: str, *events: dict) -> dict[str, bytes]:
@@ -749,6 +1002,10 @@ class Positions:
         self.known: dict[tuple[Path, str], bool] = {}
         self.filled: dict[tuple[Path, str, str], bool] = {}
         self.kinds: dict[tuple[str, str], str | None] = {}
+        self.texts: dict[tuple[Path, str, str], set[str]] = {}
+        self.blobs: dict[tuple[Path, str, str], str | None] = {}
+        self.blob_diffs: dict[tuple[Path, str, str], list[dict]] = {}
+        self.lined: dict[tuple[Path, str], bool] = {}
 
     def hunks(self, repo: Path, old: str, new: str, path: str) -> list[dict]:
         key = (repo, old, new, path)
@@ -768,6 +1025,41 @@ class Positions:
             found = git.files_at(repo, commit, [path])[path]
             self.filled[key] = isinstance(found, bytes) and found != b""
         return self.filled[key]
+
+    def texts_of(self, repo: Path, at: str, path: str) -> set[str]:
+        """Rule 353: the blobs the path held along the history of the commit at, the texts a thread on it may follow
+        its lines from."""
+        if (repo, at, path) not in self.texts:
+            self.texts[repo, at, path] = git.path_blobs(repo, at, path)
+        return self.texts[repo, at, path]
+
+    def blob_at(self, repo: Path, at: str, path: str) -> str | None:
+        if (repo, at, path) not in self.blobs:
+            (found,) = git.object_ids(repo, [f"{at}:{path}"])
+            self.blobs[repo, at, path] = found[0] if found is not None and found[1] == "blob" else None
+        return self.blobs[repo, at, path]
+
+    def has_text_lines(self, repo: Path, blob: str) -> bool:
+        if (repo, blob) not in self.lined:
+            (data,) = git.read_blobs(repo, [blob])
+            self.lined[repo, blob] = bool(data)
+        return self.lined[repo, blob]
+
+    def from_text(self, anchor: dict) -> tuple[Path, str, str] | None:
+        """Rule 353: for an anchor on a text by its blob, the repository, that blob and the blob of the text now, the
+        description at the review ref's newest commit or the thing's file at the commit of main read; None where the
+        anchor's blob is no text of that history, or there is no text now."""
+        found = self.target(anchor)
+        if found is None:
+            return None
+        repo, path, at = found
+        now = self.blob_at(repo, at, path)
+        return None if now is None or anchor["blob"] not in self.texts_of(repo, at, path) else (repo, anchor["blob"], now)
+
+    def text_hunks(self, repo: Path, old: str, new: str) -> list[dict]:
+        if (repo, old, new) not in self.blob_diffs:
+            self.blob_diffs[repo, old, new] = [] if old == new else parse_hunks(git.blob_patch(repo, old, new))
+        return self.blob_diffs[repo, old, new]
 
     def kind_at(self, commit: str, path: str) -> str | None:
         """The type of the object at the path of a commit of the clone, tree for a folder, or None where it holds
@@ -805,6 +1097,9 @@ class Positions:
             held = self.kind_at(self.between.head, anchor["path"])
             current = held not in (None, "tree") if anchor["side"] == "new" else held is None and self.between.start == anchor["commit"]
             return {} if current else None
+        if "blob" in anchor:
+            texts = self.from_text(anchor)
+            return None if texts is None else follow(self.text_hunks(*texts), anchor["startLine"], anchor["endLine"])
         start, end, commit = anchor["startLine"], anchor["endLine"], anchor["commit"]
         if anchor["side"] == "old":
             if self.clone is None or self.between.start != commit or self.between.head is None:
@@ -827,6 +1122,11 @@ class Positions:
             return None
         if position is not None or anchor["side"] == "old":
             return position
+        if "blob" in anchor:
+            texts = self.from_text(anchor)
+            if texts is None or not all(self.has_text_lines(texts[0], blob) for blob in texts[1:]):
+                return None
+            return placed(self.text_hunks(*texts), anchor["startLine"], anchor["endLine"])
         found = self.target(anchor)
         commit = anchor["commit"]
         if found is None:
@@ -850,6 +1150,8 @@ def anchored_lines(place: Place, review_commit: str, anchor: dict, outside: Call
     words that outside gives from the number of lines the text has, or else in a review's words."""
     if is_whole(anchor):
         return []
+    if "blob" in anchor:
+        return text_lines_of(place, review_commit, anchor, outside)
     if "path" in anchor:
         repo = place.clone
         known = repo is not None and git.object_type(repo, anchor["commit"]) == "commit"
@@ -865,12 +1167,33 @@ def anchored_lines(place: Place, review_commit: str, anchor: dict, outside: Call
     return lines[anchor["startLine"] - 1 : anchor["endLine"]]
 
 
+def text_lines_of(place: Place, at: str, anchor: dict, outside: Callable[[int], str] | None = None) -> list[str]:
+    """Rule 353: a copy of the lines of an anchor on a text of the state repository by its blob, which must be a text
+    that the description, or for the comments on a thing its file, held along the history of the commit at; refused
+    otherwise, and for lines past its end as anchored_lines refuses them."""
+    path = anchor.get("path", DESCRIPTION)
+    repo = place.store if "path" not in anchor else place.clone
+    had = "the description" if "path" not in anchor else path
+    if repo is None or anchor["blob"] not in git.path_blobs(repo, at, path):
+        raise common.Malformed(f"the anchor's blob {anchor['blob']} is no text that {had} had; read it again and write on the text it has")
+    (data,) = git.read_blobs(repo, [anchor["blob"]])
+    lines = text_lines(data or b"")
+    if anchor["endLine"] > len(lines):
+        raise common.Malformed(f"the anchor names lines {anchor['startLine']} to {anchor['endLine']}, which {had} at {anchor['blob']} does not have" if outside is None else outside(len(lines)))
+    return lines[anchor["startLine"] - 1 : anchor["endLine"]]
+
+
 def code_of(place: Place, record: dict) -> Path:
-    """Rule 120: the clone of the review, for what needs its code, refused while it is missing from the path its
-    record names, in words that say how to record where it is now."""
+    """Rule 360: this machine's clone of the review, for what needs its code, refused while it has none, in words that
+    name the product and the branch and say where to run the command."""
     if place.clone is None:
-        raise common.Refused(f"the clone of {place.shown} is missing from {record['clone']}; run coduck register in the clone where it is now")
+        raise common.Refused(no_clone(place, record))
     return place.clone
+
+
+def no_clone(place: Place, record: dict) -> str:
+    """Rule 437 of the commands: why what needs the review's branch is refused where no clone of this machine has it."""
+    return f"no clone of product {record['product']} on this machine has branch {record['branch']} of {place.shown}; run the command in a clone that has it, or put such a clone in the registry with coduck register"
 
 
 def agent_anchor(place: Place, record: dict, where: str, old: bool) -> dict:
@@ -928,16 +1251,56 @@ def commit_of(value: object) -> str:
     return value
 
 
+def blob_of(value: object) -> str:
+    if not isinstance(value, str) or not common.COMMIT.fullmatch(value):
+        raise common.Malformed("blob must name a text by the full id git gives it")
+    return value
+
+
 def thread_of(value: object) -> str:
     if not isinstance(value, str) or not (ID.fullmatch(value) or value == CONVERSATION):
         raise common.Malformed(f"not a thread id: {value!r}")
     return value
 
 
-def index_of(value: object) -> int:
+def message_of(value: object) -> int | str:
+    """Rule 358: how an apply names its message: by the message's id, or by its place among the thread's messages,
+    counted from 0."""
+    if isinstance(value, str) and ID.fullmatch(value):
+        return value
     if type(value) is not int or value < 0:
-        raise common.Malformed("message is the index of a message among the thread's messages, counted from 0")
+        raise common.Malformed("message is the id of a message of the thread, or its place among the thread's messages, counted from 0")
     return value
+
+
+def message_named(events: list[dict], tid: str, named: int | str) -> tuple[int, dict]:
+    """Rule 358: the place among the thread's messages and the message itself that an apply names, by its id or by
+    its place, which is exact on the thread as this ref holds it, since a thread's log only grows; refused where the
+    thread has no such message."""
+    messages = [e for e in events if e["type"] == "message"]
+    at = named if isinstance(named, int) else next((at for at, message in enumerate(messages) if message.get("id") == named), len(messages))
+    if at >= len(messages):
+        raise common.NotFound(f"thread {tid} has no message {named}")
+    return at, messages[at]
+
+
+def message_key(events: list[dict], tid: str, named: int | str) -> int | str:
+    """Rule 358: what an apply event stores of the message it names: the message's id, or its place for a message of
+    before 1.5.0, which carries none."""
+    at, message = message_named(events, tid, named)
+    return message.get("id", at)
+
+
+def is_applied(events: list[dict], tid: str, named: int | str) -> bool:
+    """Whether an apply event of the thread names the message an apply names, by its id or by its place."""
+    at, message = message_named(events, tid, named)
+    return any(e["type"] == "apply" and e["message"] in (at, message.get("id", at)) for e in events)
+
+
+def message_event(by: common.Writer, files: Mapping[str, bytes], tid: str, body: str) -> dict:
+    """Rule 358: a message of the thread, with an id of its own, made once, that no message of the thread holds."""
+    taken = {e["id"] for e in parse_events(files.get(thread_file(tid))) if "id" in e}
+    return event("message", by, id=fresh_id(taken), body=body)
 
 
 def edit_of(value: object) -> str:
@@ -947,13 +1310,24 @@ def edit_of(value: object) -> str:
 
 
 def anchor_of(value: object) -> dict:
-    """The anchor a request or a draft names, in one of its three forms, rule 122: lines of a file, with path, side,
-    startLine, endLine and commit; lines of the description, the same without path; or a file as a whole, with path,
-    side and commit alone."""
+    """The anchor a request or a draft names, in one of its three forms, rules 122 and 353: lines of a file, with
+    path, side, startLine, endLine and commit; lines of the description, with side, startLine, endLine and blob, the
+    text they were written on; or a file as a whole, with path, side and commit alone. Lines of the description named
+    by a commit, as a page loaded before this version names them, are refused with words that say to load it again."""
     keys = {"side", "startLine", "endLine", "commit"}
     whole = {"path", "side", "commit"}
-    if not isinstance(value, dict) or not (set(value) == whole or keys <= set(value) <= keys | {"path"}):
-        raise common.Malformed("an anchor takes side, startLine, endLine and commit, and path on a file, or path, side and commit alone on a file as a whole")
+    text = {"side", "startLine", "endLine", "blob"}
+    if isinstance(value, dict) and set(value) == keys:
+        raise common.Malformed(BY_COMMIT)
+    if isinstance(value, dict) and set(value) == text:
+        start, end = value["startLine"], value["endLine"]
+        if value["side"] != "new":
+            raise common.Malformed("a thread on the description sits on its new text")
+        if not all(type(n) is int and n >= 1 for n in (start, end)) or start > end:
+            raise common.Malformed("an anchor's side is new or old, and its lines run from startLine to endLine, counted from 1")
+        return {"side": "new", "startLine": start, "endLine": end, "blob": blob_of(value["blob"])}
+    if not isinstance(value, dict) or not (set(value) == whole or set(value) == keys | {"path"}):
+        raise common.Malformed("an anchor takes side, startLine, endLine and commit, and path on a file, or side, startLine, endLine and blob on the description, or path, side and commit alone on a file as a whole")
     if set(value) == whole:
         if value["side"] not in ("new", "old"):
             raise common.Malformed("an anchor's side is new or old")
@@ -1029,7 +1403,7 @@ def action_of(data: object) -> dict:
         "path": path_of,
         "commit": commit_of,
         "text": lambda value: None if value is None and kind == "edit" else text_of(value, "text"),
-        "message": index_of,
+        "message": message_of,
         "edit": edit_of,
         "replaces": replaces_of,
     }
@@ -1226,7 +1600,7 @@ def suggestions(text: str) -> list[list[str]]:
 def suggestion_of(files: Mapping[str, bytes], action: dict) -> tuple[dict, list[str]]:
     """The anchor of the thread an apply names, and the lines of the one suggestion of the message it names. A thread
     on a file as a whole takes none, since a suggestion replaces lines, rule 122."""
-    tid, index = action["thread"], action["message"]
+    tid = action["thread"]
     known_thread(files, tid)
     events = parse_events(files.get(thread_file(tid)))
     anchor = anchor_of_thread(events)
@@ -1234,12 +1608,10 @@ def suggestion_of(files: Mapping[str, bytes], action: dict) -> tuple[dict, list[
         raise common.Malformed(f"thread {tid} is on {anchor['path']} as a whole, and a suggestion replaces lines")
     if anchor is None or "path" not in anchor or anchor["side"] != "new":
         raise common.Malformed("a suggestion is applied to the lines of a file of the branch that its thread is on")
-    messages = [e for e in events if e["type"] == "message"]
-    if index >= len(messages):
-        raise common.NotFound(f"thread {tid} has no message {index}")
-    found = suggestions(messages[index]["body"])
+    _, message = message_named(events, tid, action["message"])
+    found = suggestions(message["body"])
     if len(found) != 1:
-        raise common.Malformed(f"message {index} of thread {tid} holds {len(found)} suggestions; one is applied at a time")
+        raise common.Malformed(f"message {action['message']} of thread {tid} holds {len(found)} suggestions; one is applied at a time")
     return anchor, found[0]
 
 
@@ -1294,7 +1666,7 @@ def admit(place: Place, current: Snapshot, action: dict, known: dict | None = No
     if kind == "apply":
         clone = code_of(place, current.review)
         anchor, _ = suggestion_of(current.files, action)
-        if any(e["type"] == "apply" and e["message"] == action["message"] for e in current.threads()[action["thread"]]):
+        if is_applied(current.threads()[action["thread"]], action["thread"], action["message"]):
             raise common.Refused(f"the suggestion of message {action['message']} of thread {action['thread']} is applied already")
         if Positions(place, current.commit, span(clone, current.review)).of(anchor) is None:
             raise common.Malformed(f"thread {action['thread']} is outdated: its lines changed after the suggestion was written")
@@ -1359,8 +1731,11 @@ def unchanged(known: dict | None, action: dict) -> bool:
 CURRENT = {
     "new": "its commit must be the branch head or one of its ancestors, and its lines unchanged from there to the head",
     "old": "its commit must be the merge base, and the branch must remove its lines",
-    "description": "its commit must be a version of the review, and its lines unchanged in the description since",
+    "description": "its blob must be a text the description had, and its lines unchanged in the description since",
 }
+# Rule 353: a new thread on lines of the description names the text by its blob, which a page of before sends no
+# word of.
+BY_COMMIT = "this page was loaded before this version of CoDuck and names the description's lines by a commit, not by the text they are on; load the page again and write the thread again"
 
 
 def check_current(positions: Positions, anchor: dict, needs: str) -> None:
@@ -1372,7 +1747,8 @@ def check_current(positions: Positions, anchor: dict, needs: str) -> None:
 
 def where_written(anchor: dict) -> str:
     lines = f"lines {anchor['startLine']} to {anchor['endLine']}"
-    return f"{lines} of {anchor['path']} at {anchor['commit']}" if "path" in anchor else f"{lines} of the description at {anchor['commit']}"
+    at = anchor["commit"] if "commit" in anchor else f"the text {anchor['blob']}"
+    return f"{lines} of {anchor['path']} at {at}" if "path" in anchor else f"{lines} of the description at {at}"
 
 
 def write(place: Place, current: Snapshot, files: Mapping[str, bytes], by: common.Writer, action: dict, kept: dict | None = None) -> tuple[dict[str, bytes], dict]:
@@ -1387,10 +1763,10 @@ def write(place: Place, current: Snapshot, files: Mapping[str, bytes], by: commo
         lines = kept["lines"] if kept else anchored_lines(place, current.commit, anchor)
         tid = fresh_id(ids_under(files, "threads/", ".jsonl"))
         opening = event("open", by, anchor=anchor, **({} if is_whole(anchor) else {"lines": lines}))
-        return appended(files, tid, opening, event("message", by, body=action["body"])), {"thread": tid}
+        return appended(files, tid, opening, message_event(by, files, tid, action["body"])), {"thread": tid}
     if kind == "reply":
         known_thread(files, action["thread"])
-        return appended(files, action["thread"], event("message", by, body=action["body"])), {}
+        return appended(files, action["thread"], message_event(by, files, action["thread"], action["body"])), {}
     if kind in ("resolve", "reopen"):
         if action["thread"] == CONVERSATION:
             raise common.Malformed(f"the conversation is not a thread to {kind}")
@@ -1398,11 +1774,12 @@ def write(place: Place, current: Snapshot, files: Mapping[str, bytes], by: commo
         return appended(files, action["thread"], event(kind, by)), {}
     if kind == "apply":
         # A suggestion is applied once, so a drafted apply of one applied meanwhile changes nothing at Post all.
-        if any(e["type"] == "apply" and e["message"] == action["message"] for e in parse_events(files.get(thread_file(action["thread"])))):
+        events = parse_events(files.get(thread_file(action["thread"])))
+        if is_applied(events, action["thread"], action["message"]):
             return {}, {}
         edit = kept["edit"] if kept else suggested_edit(place, current, files, action)
         changes, made = write(place, current, files, by, edit, kept)
-        return changes | appended(files, action["thread"], event("apply", by, message=action["message"])), made
+        return changes | appended(files, action["thread"], event("apply", by, message=message_key(events, action["thread"], action["message"]))), made
     if kind == "withdraw":
         # An edit's state moves once, from pending, so a drafted withdraw of an edit taken since changes nothing.
         record = edit_record(files, action["edit"])
@@ -1461,7 +1838,60 @@ def act(place: Place, by: common.Writer, name: str, action: dict, marked: bool =
             changes |= appended(current.files | changes, CONVERSATION, event(NEEDS_INPUT, by))
         return changes
 
-    return {"version": update(place, by, name, change), **made}
+    return {"version": update(place, by, name, change, over=lambda current: made_over(place, current, current.files, action)), **made}
+
+
+def made_over(place: Place, current: Snapshot, files: Mapping[str, bytes], action: dict) -> dict[str, object]:
+    """Rules 351 and 370: what an action on the review's threads, edits or description is made over, as its commit
+    names it, read of the files it is made on, those of the commit current or, in a Post all, as the drafts before it
+    left them: a describe the description, by the id git gives its text as a blob; a resolve and a reopen the number
+    of messages of the thread; an apply that the suggestion is not applied; an edit the state of each edit it
+    replaces; a withdraw the state of its edit. A new thread and a reply are made over nothing."""
+    kind = action["kind"]
+    if kind == "describe":
+        text = files.get(DESCRIPTION)
+        same = text == current.files.get(DESCRIPTION)
+        return {"text": current.blobs.get(DESCRIPTION) if same else None if text is None else git.blob_id(place.store, text)}
+    if kind in ("resolve", "reopen"):
+        return {"messages": sum(1 for e in parse_events(files.get(thread_file(action["thread"]))) if e["type"] == "message")}
+    if kind == "apply":
+        return {"applied": False}
+    if kind == "edit":
+        return {"replaces": {eid: edit_state(files, eid) for eid in action.get("replaces", [])}}
+    if kind == "withdraw":
+        return {"edit": edit_state(files, action["edit"])}
+    return {}
+
+
+def edit_state(files: Mapping[str, bytes], eid: str) -> str | None:
+    """The state of edit eid among the files of a review, None where it has no such edit or its record is none."""
+    record = issues.record_object(files.get(f"edits/{eid}.json"))
+    return None if record is None else record.get("state")
+
+
+def written_on_text(place: Place, head: str, draft: dict, strict: bool = True) -> dict:
+    """Rule 353: a drafted thread on the description kept before 1.5.0, which names its lines by a commit of the
+    review's own history, as one that names them by the blob of the description at that commit, the text it was
+    written on; every other draft as it is. Where the commit is in no history of the review up to head it is
+    refused, where strict, in words that name the draft so that the reviewer drops it, and kept as it is otherwise."""
+    anchor = draft.get("anchor")
+    if draft.get("kind") != "thread" or not isinstance(anchor, dict) or "path" in anchor or "commit" not in anchor:
+        return draft
+    commit = anchor["commit"]
+    known = isinstance(commit, str) and common.COMMIT.fullmatch(commit) is not None and git.is_ancestor(place.store, commit, head)
+    (found,) = git.object_ids(place.store, [f"{commit}:{DESCRIPTION}"]) if known else [None]
+    if found is None or found[1] != "blob":
+        if strict:
+            raise common.Refused(f"draft {draft.get('id')} is a thread on a description this review no longer holds, written at {commit}; drop the draft")
+        return draft
+    return draft | {"anchor": {key: value for key, value in anchor.items() if key != "commit"} | {"blob": found[0]}}
+
+
+def drafts_of(place: Place, current: Snapshot) -> list[dict]:
+    """The reviewer's drafts on the review as every reader takes them, rule 353: each one kept before 1.5.0 on the
+    description by a commit of its history as written_on_text reads it, by the blob of its text, and one whose commit
+    is in no history of the review as it was kept."""
+    return [written_on_text(place, current.commit, draft, strict=False) for draft in read_drafts(opening_of(place.store, current))]
 
 
 def read_drafts(opening: str) -> list[dict]:
@@ -1506,7 +1936,9 @@ def held_drafts(opening: str) -> Generator[list[dict]]:
 
 
 def opening_of(git_dir: Path, current: Snapshot) -> str:
-    return git.root_commit(git_dir, current.commit)
+    """Rules 352 and 394: the review's opening version, the version of its first commit, which keys its drafts; for a
+    review of before 1.5.0 its opening commit, so that its drafts stay where they are."""
+    return store.version_at(git_dir, git.root_commit(git_dir, current.commit))
 
 
 def check_draft(place: Place, current: Snapshot, by: common.Writer, action: dict, known: dict | None = None) -> dict:
@@ -1626,7 +2058,7 @@ def add_draft(place: Place, by: common.Writer, action: dict) -> dict:
 
 def change_draft(place: Place, by: common.Writer, draft_id: str, action: dict) -> dict:
     current = load(place)
-    known = next((d for d in read_drafts(opening_of(place.store, current)) if d["id"] == draft_id), None)
+    known = next((d for d in drafts_of(place, current) if d["id"] == draft_id), None)
     kept = check_draft(place, current, by, action, known)
     with held_drafts(opening_of(place.store, current)) as drafts:
         check_draftable(place)
@@ -1642,29 +2074,37 @@ def drop_draft(place: Place, draft_id: str) -> None:
         drafts[:] = [d for d in drafts if d["id"] != draft_id]
 
 
-def post_all(place: Place, by: common.Writer, verdict: str, summary: str | None, marked: bool = False) -> dict:
+def post_all(place: Place, by: common.Writer, verdict: str, summary: str | None, marked: bool = False, showed: Mapping[str, object] | None = None) -> dict:
     """Writes every draft, and the verdict with its summary in the conversation, as one commit, and empties the drafts.
     With the verdict comment, and a summary or drafts that make it a message, it can carry the mark needs input, rule
-    85, written last."""
+    85, written last. Its commit names what each draft was made over, on the files the drafts before it left, and the
+    values the page showed for an approval where they are given, rules 351 and 370."""
     if marked and verdict != "comment":
         raise common.Malformed(f"the mark {NEEDS_INPUT} goes with the verdict comment, never with an approval")
     verdict_fields = {"verdict": verdict} | ({"summary": summary} if summary and summary.strip() else {})
-    with held_drafts(opening_of(place.store, load(place))) as drafts:
-        actions = [(action_of({k: v for k, v in public(draft).items() if k not in ("id", "at")}), draft.get(KEPT)) for draft in drafts]
+    overs: list[dict[str, object]] = []
+    now = load(place)
+    with held_drafts(opening_of(place.store, now)) as drafts:
+        actions = [(action_of({k: v for k, v in public(written_on_text(place, now.commit, draft)).items() if k not in ("id", "at")}), draft.get(KEPT)) for draft in drafts]
         if marked and not actions and "summary" not in verdict_fields:
             raise common.Malformed(f"the mark {NEEDS_INPUT} goes with a message: a Post all that carries it posts a summary or drafts")
 
         def change(current: Snapshot) -> dict[str, bytes]:
             check_open(current.review, "post")
             files = dict(current.files)
+            overs.clear()
             for action, kept in actions:
+                overs.append(made_over(place, current, files, action))
                 files.update(write(place, current, files, by, action, kept)[0])
             files.update(appended(files, CONVERSATION, event("verdict", by, **verdict_fields)))
             if marked:
                 files.update(appended(files, CONVERSATION, event(NEEDS_INPUT, by)))
             return {path: data for path, data in files.items() if current.files.get(path) != data}
 
-        version = update(place, by, "post", change)
+        def over(_: Snapshot) -> dict[str, object]:
+            return {"drafts": list(overs)} | ({} if showed is None else {"showed": dict(showed)})
+
+        version = update(place, by, "post", change, over=over)
         drafts.clear()
     return {"version": version}
 
@@ -1705,7 +2145,8 @@ def add_note(place: Place, by: common.Writer, text: str) -> dict:
 
 def change_note(place: Place, by: common.Writer, nid: str, text: str) -> dict:
     """Gives a note new text, whoever added it, keeping who added it and when and recording who changed it and when,
-    rule 56. The text it has already changes nothing."""
+    rule 56, made over the text it replaces, by the id git gives it as a blob, rule 351. The text it has already
+    changes nothing."""
 
     def change(current: Snapshot) -> dict[str, bytes]:
         record = note_record(place, current.files, nid)
@@ -1713,7 +2154,10 @@ def change_note(place: Place, by: common.Writer, nid: str, text: str) -> dict:
             return {}
         return {note_file(nid): dump(record | {"text": text, "changedBy": by.name, "changedRole": by.role, "changedAt": common.now()})}
 
-    return {"version": update(place, by, NOTE, change)}
+    def over(current: Snapshot) -> dict[str, object]:
+        return {"text": git.blob_id(place.store, note_record(place, current.files, nid)["text"].encode())}
+
+    return {"version": update(place, by, NOTE, change, over=over)}
 
 
 def remove_note(place: Place, by: common.Writer, nid: str) -> dict:
@@ -1764,7 +2208,8 @@ def add_spec(place: Place, by: common.Writer, fields: dict) -> dict:
 
 def change_spec(place: Place, by: common.Writer, sid: str, fields: dict) -> dict:
     """Gives a run specification a new name, Python version or requirements, keeping who made it and when and
-    recording who changed it and when, rule 73. The fields it has already change nothing."""
+    recording who changed it and when, rule 73, made over the fields it replaces, rule 351. The fields it has already
+    change nothing."""
 
     def change(current: Snapshot) -> dict[str, bytes]:
         record = spec_record(place, current.files, sid)
@@ -1772,7 +2217,11 @@ def change_spec(place: Place, by: common.Writer, sid: str, fields: dict) -> dict
             return {}
         return {spec_file(sid): dump(record | fields | {"changedBy": by.name, "changedRole": by.role, "changedAt": common.now()})}
 
-    return {"version": update(place, by, SPEC, change)}
+    def over(current: Snapshot) -> dict[str, object]:
+        record = spec_record(place, current.files, sid)
+        return {"fields": {name: record.get(name) for name in fields}}
+
+    return {"version": update(place, by, SPEC, change, over=over)}
 
 
 def remove_spec(place: Place, by: common.Writer, sid: str) -> dict:
@@ -1786,36 +2235,27 @@ def remove_spec(place: Place, by: common.Writer, sid: str) -> dict:
     return {"version": update(place, by, SPEC, change)}
 
 
-def done_span(place: Place, current: Snapshot) -> Span:
-    """The span a review covered when it is marked done: the one it compares now, or, when that holds no change or a
-    part of it is gone, as after its branch landed in its base or was deleted, the one that the Head and Merge-Base
-    lines of its newest commit name that differ and both still exist, so that it shows what was reviewed. The lines
-    are read in the store and the commits they name looked for in the clone, rule 111; while the clone is missing, the
-    newest that name two commits are taken unchecked, rule 120."""
-    between = span(place.clone, current.review)
-    if between.start is not None and between.head is not None and between.start != between.head:
-        return between
-    for message in git.messages(place.store, current.commit):
-        named = common.trailers(message)
-        head, start = named.get("Head"), named.get("Merge-Base")
-        if head and start and head != start and (place.clone is None or all(git.object_type(place.clone, sha) == "commit" for sha in (head, start))):
-            return Span(start, head)
-    return between
+def done_span(current: Snapshot) -> Span:
+    """Rule 359: the span a review covered when it is marked done, the span it recorded, read in the store alone, so
+    that it shows what was reviewed whatever its branch did since, landed in its base or deleted: commits made after a
+    done belong to the branch's next round."""
+    return recorded_of(current.review)
 
 
 def done(place: Place, by: common.Writer) -> dict:
-    """Ends the review, recording when and the span it covered, which it shows from then on; where the work landed is
-    a note's business, rule 56. Refused while the reviewer has drafts; an edit of theirs still pending is never taken
+    """Ends the review, recording when and the span it covered, the recorded span, rule 359, which it shows from then
+    on; a done of the author's side records the head the branch moved to first, rule 354. Where the work landed is a
+    note's business, rule 56. Refused while the reviewer has drafts; an edit of theirs still pending is never taken
     in."""
     with without_drafts(place):
 
         def change(current: Snapshot) -> dict[str, bytes]:
             check_open(current.review, "done")
-            between = done_span(place, current)
+            between = done_span(current)
             ended = {"state": "done", "finished": common.now(), "doneBase": between.start, "doneHead": between.head}
             return {"review.json": dump(current.review | ended)}
 
-        return {"version": update(place, by, "done", change)}
+        return {"version": update(place, by, "done", change, over={"state": "open"})}
 
 
 def take(place: Place, by: common.Writer, eid: str) -> str:
@@ -1828,7 +2268,7 @@ def take(place: Place, by: common.Writer, eid: str) -> str:
         ends[:] = ["taken" if record["state"] == "pending" else record["state"]]
         return {f"edits/{eid}.json": dump(record | {"state": "taken", "takenHead": span(place.clone, current.review).head})} if record["state"] == "pending" else {}
 
-    update(place, by, "pull", change)
+    update(place, by, "pull", change, over=lambda current: {"edit": edit_state(current.files, eid)})
     return ends[0]
 
 
@@ -1892,42 +2332,127 @@ def pull(place: Place, worktree: Path, by: common.Writer) -> list[dict]:
     return outcomes
 
 
+def judged(place: Place, part: model.Part, record: dict) -> bool:
+    """Rules 369 and 370: whether the part of a write lands on the review as its record is now, by its landing rule,
+    False where it changes nothing; refused with the rule's words where it does not land. The base is judged as one
+    value, its name and its remote together, base_value, rule 356."""
+    now = model.Review(name=store.review_name(place.ref) or place.ref, record=record | {"base": base_value(record)})
+    landing = model.lands(part, now)
+    if landing.verdict == model.HELD:
+        raise common.Refused(landing.reason or "")
+    return landing.verdict != model.NOTHING
+
+
+def with_base(record: dict, name: str, remote: str | None) -> dict:
+    """Rule 356: the record with the base given, its name and, right after it, the URL of its remote, left out for a
+    local branch."""
+    fields: dict = {}
+    for key, value in record.items():
+        if key != "baseRemote":
+            fields[key] = name if key == "base" else value
+        if key == "base" and remote is not None:
+            fields["baseRemote"] = remote
+    return fields
+
+
 def change_base(place: Place, by: common.Writer, name: str) -> dict:
-    """Points the review at another base, the local or remote tracking branch the name names, in one commit with a
-    base event in the conversation: rule 15. The base it has already changes nothing. Refused while the clone is
-    missing, rule 120."""
-    to = branch_ref(code_of(place, load(place).review), name)
-    if to is None:
+    """Points the review at another base, the local or remote tracking branch the name names in this machine's clone,
+    kept by its name and, for a remote's branch, the remote's URL, with the merge base of the recorded head and that
+    base read there, in one commit with a base event in the conversation that names both bases by their names, with
+    fromRemote and toRemote where a remote's branch is meant: rules 15 and 356. Made over the recorded span and the
+    base the record held when it was read, it is refused, by the landing rule of base, where the record holds others
+    by the time it is written. The base it has already changes nothing. Refused while no clone of this machine has
+    the review's code, rule 360, and for a local base of the branch's own name, the branch itself."""
+    first = load(place).review
+    clone = code_of(place, first)
+    found = branch_ref(clone, name)
+    if found is None:
         raise common.Malformed(f"there is no local or remote tracking branch {name}")
+    to, remote = tracked_base(clone, found)
+    over = span_over(first_written(place, by, first))
 
     def change(current: Snapshot) -> dict[str, bytes]:
         record = current.review
         check_open(record, "base")
-        if to == LOCAL + record["branch"]:
+        if found == LOCAL + record["branch"]:
             raise common.Malformed(f"branch {record['branch']} cannot be reviewed against itself")
-        if to == record["base"]:
+        if (to, remote) == (record["base"], record.get("baseRemote")):
             return {}
-        moved = event("base", by, **{"from": record["base"], "to": to})
-        return {"review.json": dump(record | {"base": to})} | appended(current.files, CONVERSATION, moved)
+        tip, head = base_commit(clone, to, remote), record["head"]
+        start = git.merge_base(clone, tip, head) if tip and head else None
+        if not judged(place, model.Part("base", {"base": base_value({"base": to, "baseRemote": remote}), "mergeBase": start}, over), record):
+            return {}
+        sides = ({"fromRemote": record["baseRemote"]} if "baseRemote" in record else {}) | ({} if remote is None else {"toRemote": remote})
+        moved = event("base", by, **{"from": record["base"], "to": to}, **sides)
+        return {"review.json": dump(with_base(record, to, remote) | {"mergeBase": start})} | appended(current.files, CONVERSATION, moved)
 
-    return {"version": update(place, by, "base", change), "base": to}
+    return {"version": update(place, by, "base", change, over=over), "base": to, "baseRemote": remote}
+
+
+def record_head(place: Place, by: common.Writer, over: Mapping[str, object] | None = None) -> dict:
+    """Rule 354, the explicit action head: records the head of the review's branch in this machine's clone, with its
+    merge base with the base there, as the review's recorded span, whatever the branch holds, a rebase, a reset or a
+    head behind the recorded one. It is made over the recorded span and the base that over names, as the page sends
+    those it showed, head, mergeBase, base and, for a remote's branch, baseRemote, or else those the record holds when
+    it is read, and judged by the landing rule of head: refused in its words on a finished review and where the
+    record holds others by the time it is written; a record that holds that span already changes nothing. Refused
+    while no clone of this machine has the review's branch, in the words of code_of. Answers the new version and the
+    span recorded."""
+    first = load(place).review
+    clone = code_of(place, first)
+    between = recorded_span(clone, first["branch"], first["base"], first.get("baseRemote"))
+    if between.head is None:
+        raise common.Refused(no_clone(place, first))
+    made_over = span_over(first if over is None else {key: over.get(key) for key in ("head", "mergeBase", "base", "baseRemote")})
+    part = model.Part(HEAD, {"head": between.head, "mergeBase": between.start}, made_over)
+
+    def change(current: Snapshot) -> dict[str, bytes]:
+        record = current.review
+        return {"review.json": dump(record | {"head": between.head, "mergeBase": between.start})} if judged(place, part, record) else {}
+
+    return {"version": update(place, by, HEAD, change, over=made_over), "head": between.head, "mergeBase": between.start}
+
+
+def set_remote(place: Place, by: common.Writer, url: str, branch: str) -> dict:
+    """Rule 357: records the remote the review names for the ready signal, its URL without credentials and the name
+    of the review's branch there, by the action remote, one of FACTS, made over the remote the record names when it
+    is read and judged by the landing rule of remote: refused in its words where the record names another by the time
+    it is written; the remote it names already changes nothing. Answers the new version and the remote."""
+    if not url or common.CONTROL.search(url) or any(c.isspace() for c in url):
+        raise common.Malformed("the remote's URL is one line without white space")
+    if not names.is_branch(branch):
+        raise common.Malformed(f"{branch} is no name of a branch")
+    remote = {"url": issues.without_secrets(url), "branch": branch}
+    over = {"remote": load(place).review.get("remote")}
+    part = model.Part(REMOTE, {"remote": remote}, over)
+
+    def change(current: Snapshot) -> dict[str, bytes]:
+        record = current.review
+        return {"review.json": dump(record | {"remote": remote})} if judged(place, part, record) else {}
+
+    return {"version": update(place, by, REMOTE, change, over=over), "remote": remote}
 
 
 def change_product(place: Place, by: common.Writer, product: str, cat: issues.Catalog | None = None) -> dict:
     """Rule 118: gives the review another product, a product of the state repository named in full, in one commit with
     a product event in the conversation, on an open or a finished review alike, one of FACTS: it ends no approval and
     no ready signal, is news for no one, and moves the time of the review's last activity. The product it has already
-    changes nothing. Answers the new version and the product."""
+    changes nothing. A review named by its branch keeps the product its name holds, rule 345. Made over the product the
+    record names when it is read, it is refused, by the landing rule of product, where the record names another by the
+    time it is written. Answers the new version and the product."""
+    if names.name_of(place.ref) is not None:
+        raise common.Refused(f"{place.shown} is named by its product, which it keeps; open a review of the branch for the other product")
     issues.found_thing(catalog_of(cat), "product", issues.name_value(product))
+    over = {"product": load(place).review["product"]}
 
     def change(current: Snapshot) -> dict[str, bytes]:
         record = current.review
-        if record["product"] == product:
+        if not judged(place, model.Part(PRODUCT, {"product": product}, over), record):
             return {}
         moved = event(PRODUCT, by, **{"from": record["product"], "to": product})
         return {"review.json": dump(record | {"product": product})} | appended(current.files, CONVERSATION, moved)
 
-    return {"version": update(place, by, PRODUCT, change), "product": product}
+    return {"version": update(place, by, PRODUCT, change, over=over), "product": product}
 
 
 def change_labels(place: Place, by: common.Writer, add: Sequence[str] = (), remove: Sequence[str] = ()) -> dict:
@@ -1963,21 +2488,14 @@ def change_labels(place: Place, by: common.Writer, add: Sequence[str] = (), remo
     return {"version": update(place, by, LABELS, change), "labels": after}
 
 
-def register(place: Place, clone: Path, by: common.Writer) -> dict:
-    """Rule 120: records the clone, the shared git directory of the folder the command runs in, as the clone of the
-    review, as after its folder moved, in one commit register, on an open or a finished review alike, which changes
-    no state, is news for no one and no activity. Which clone that is, is the user's: a clone that does not hold the
-    review's branch is taken as any other, and the review then reads as one whose branch is gone. The clone it has
-    already changes nothing. Answers the new version and the clone."""
-
-    def change(current: Snapshot) -> dict[str, bytes]:
-        record = current.review
-        if record["clone"] == str(clone):
-            return {}
-        return {"review.json": dump(record | {"clone": str(clone)})}
-
-    # The commit names the head and merge base that the clone recorded now gives.
-    return {"version": update(replace(place, clone=clone), by, REGISTER, change), "clone": str(clone)}
+def register(place: Place, clone: Path) -> dict:
+    """Rules 120 and 360: adds the clone, the shared git directory of the folder the command runs in, to the
+    registry, among the clones of the review's product, on an open or a finished review alike, as after its folder
+    moved; it commits nothing. Which clone that is, is the user's: one that holds neither the review's branch nor its
+    recorded head is taken as any other, and the review reads its code in another clone of its product, or as one
+    whose branch is gone. A clone the registry names already stays where it is. Answers the clone."""
+    clones.add(load(place).review["product"], clone)
+    return {"clone": str(clone)}
 
 
 def through_of(named: Mapping[str, str]) -> str | None:
@@ -2006,14 +2524,16 @@ def last_own(chain: list[tuple[str, str, str]], caller: str) -> str | None:
     return own[-1] if own else None
 
 
-def answered(git_dir: Path, version: str, threads: Sequence[Mapping], caller: str) -> set[str]:
-    """Rules 152 and 154: the resolved threads among those given, of the review ref or comments ref in git_dir at the
-    commit version, whose last message is another name's than caller's, as show -u reads a name, and came after the
-    caller's last write there: past the length of the thread's log at that commit, which one batch reads, every event
-    counting where the thread is newer than that commit. None for a caller who never wrote there, to whom nothing can
-    have been answered. Commits are compared by the order of the ref's history, never by their times."""
+def answered(git_dir: Path, ref: str, version: str, threads: Sequence[Mapping], caller: str) -> set[str]:
+    """Rules 152, 154 and 352: the resolved threads among those given, of the review ref or comments ref, the full
+    ref given, in git_dir at the commit its version names, whose last message is another name's than caller's, as
+    show -u reads a name, and came after the caller's last write there: past the length of the thread's log at that
+    commit, which one batch reads, every event counting where the thread is newer than that commit. None for a caller
+    who never wrote there, to whom nothing can have been answered, and for a version that is no version of the ref.
+    Commits are compared by the order of the ref's history, never by their times."""
     resolved = [thread for thread in threads if thread["state"] == "resolved"]
-    last = None if not resolved else last_own(git.authored(git_dir, version), caller)
+    commit = None if not resolved else in_chain(git_dir, version, git.ref_commit(git_dir, ref))
+    last = None if commit is None else last_own(git.authored(git_dir, commit), caller)
     if last is None:
         return set()
     logs = git.read_blobs(git_dir, [f"{last}:{thread_file(thread['id'])}" for thread in resolved])
@@ -2026,15 +2546,35 @@ def answered(git_dir: Path, version: str, threads: Sequence[Mapping], caller: st
     return found
 
 
-def check_version(place: Place, version: str) -> None:
-    if not in_chain(place.store, version, head_of(place)):
+def check_version(place: Place, version: str) -> str:
+    """Rule 352: the commit of the review's ref that a version names, refused where it names none."""
+    found = in_chain(place.store, version, head_of(place))
+    if found is None:
         raise common.Refused(f"{version} is no version of {place.shown}; show prints the current one")
+    return found
 
 
-def in_chain(git_dir: Path, version: str, head: str | None) -> bool:
-    """Whether version names a commit of the chain that ends at head by its full id; no commit is when there is no
-    head."""
-    return head is not None and bool(common.COMMIT.fullmatch(version)) and git.is_ancestor(git_dir, version, head)
+def in_chain(git_dir: Path, version: str, head: str | None) -> str | None:
+    """Rule 352: the commit of the chain that ends at head that a version names, by the action id of a commit or by a
+    commit's full id, the newest where several commits carry the action id; None where it names none, as always
+    when there is no head."""
+    if head is None or not common.VERSION.fullmatch(version):
+        return None
+    if common.COMMIT.fullmatch(version) and git.is_ancestor(git_dir, version, head):
+        return version
+    return named_commit(changes(git_dir, {head: head})[head], version)
+
+
+def version_of(change: Change) -> str:
+    """Rule 352: the version a commit of a ref names: the action id of its Action trailer, or its own id where it
+    carries none, as a commit of before 1.5.0."""
+    return change.action_id or change.sha
+
+
+def named_commit(chain: Sequence[Change], version: str | None) -> str | None:
+    """Rule 352: the commit of a chain, oldest first, that a version names, by its action id or its id, the newest
+    where several do; None where none does, and for no version."""
+    return next((change.sha for change in reversed(chain) if version is not None and version in (change.action_id, change.sha)), None)
 
 
 def arrived(git_dir: Path, before: str | None, after: str) -> dict:
@@ -2078,28 +2618,13 @@ def news(place: Place, since: str | None, caller: str, head: str | None = None) 
     return found
 
 
-@dataclass(frozen=True)
-class Change:
-    """One commit of a review ref: its id, its author, its committer time in seconds since the epoch, the action its
-    message names, the side its Role trailer records, None for a commit written before writes recorded their side and
-    for a migration, the branch head its Head trailer records, None when the branch was gone or the commit was
-    written before commits recorded it, and the name a command posted it through for the reviewer, as through_of
-    reads it, None for every other commit."""
-
-    sha: str
-    author: str
-    at: int
-    action: str
-    role: str | None
-    head: str | None
-    through: str | None
-
-    def side(self, reviewers: list[str]) -> str:
-        return side_of(self.author, self.role, reviewers)
+# One commit of a review ref as the review machine reads it, rule 372: model.Commit.
+Change = model.Commit
 
 
 def changes[K](git_dir: Path, tips: Mapping[K, str]) -> dict[K, list[Change]]:
-    """Every commit of each review's ref, oldest first, by the key its tip is given under."""
+    """Every commit of each review's ref, oldest first, by the key its tip is given under, each with the head its
+    Head trailer names and the action id its Action trailer names, rules 351 and 352, None where it names none."""
     found = git.chains(git_dir, list(tips.values()))
     chains = {}
     for key, tip in tips.items():
@@ -2108,7 +2633,7 @@ def changes[K](git_dir: Path, tips: Mapping[K, str]) -> dict[K, list[Change]]:
         while sha is not None:
             parent, author, at, message = found[sha]
             named = common.trailers(message)
-            chain.append(Change(sha, author, at, message.partition(" ")[0], named.get("Role"), named.get("Head"), through_of(named)))
+            chain.append(Change(sha, author, at, message.partition(" ")[0], named.get("Role"), named.get("Head"), through_of(named), named.get("Action")))
             sha = parent
         chains[key] = chain[::-1]
     return chains
@@ -2121,83 +2646,51 @@ def words(events: list[dict]) -> list[dict]:
     return [e for e in events if e["type"] not in ("project", PRODUCT, LABELS, "base", NEEDS_INPUT)]
 
 
-@dataclass(frozen=True)
-class Approval:
-    """The reviewer's latest Post all with the verdict approve in an open review: where its commit stands in the
-    chain of the review's ref, and where its verdict stands in the conversation."""
-
-    post: int
-    verdict: int
-
-
-def approval_of(record: dict, chain: list[Change], conversation: list[dict]) -> Approval | None:
-    """The approval of an open review that its state is read from, rules 50 and 85, or None when it has none. Each
-    Post all of the reviewer's is one commit named post that adds one verdict of theirs to the conversation, so their
-    verdicts and those commits pair up in order; a history that other hands made so that they do not holds no
-    approval."""
-    if record["state"] != "open":
-        return None
-    reviewers = record["reviewers"]
-    verdicts = [i for i, e in enumerate(conversation) if e["type"] == "verdict" and event_side(e, reviewers) == common.REVIEWER]
-    posts = [i for i, c in enumerate(chain) if c.action == "post" and c.side(reviewers) == common.REVIEWER]
-    approvals = [n for n, i in enumerate(verdicts) if conversation[i]["verdict"] == "approve"]
-    if len(verdicts) != len(posts) or not approvals:
-        return None
-    return Approval(posts[approvals[-1]], verdicts[approvals[-1]])
+def machine_reads(record: dict, chain: list[Change], conversation: list[dict]) -> list[str]:
+    """Rule 372: the commits of a review's ref whose description and base the review machine reads: each Post all of
+    the reviewer's with the verdict approve and, where the review stepped to format 9, that step and the commit before
+    it; the newest commit's are the record's and the description now, which the reader has."""
+    read = model.reading(record, chain, conversation)
+    approving = [chain[at].sha for at, verdict in read.verdicts.items() if verdict == "approve"]
+    stepped = [] if not read.step else [chain[read.step - 1].sha, chain[read.step].sha]
+    return list(dict.fromkeys(approving + stepped))
 
 
 def held_at(git_dir: Path, commits: list[str]) -> dict[str, tuple[bytes | None, str | None]]:
     """The description and the base that each commit of a review ref holds, read in one git call, each None where the
-    commit holds no such thing."""
+    commit holds no such thing, the base as one value with its remote, base_value, rule 356."""
     found = iter(git.read_blobs(git_dir, [f"{sha}:{path}" for sha in commits for path in (DESCRIPTION, "review.json")]))
     held = {}
     for sha in commits:
-        description, record = next(found), next(found)
-        try:
-            base = json.loads(record or b"")["base"]
-        except (ValueError, TypeError, KeyError):
-            base = None
-        held[sha] = (description, base)
+        description, data = next(found), next(found)
+        record = issues.record_object(data)
+        held[sha] = (description, None if record is None or "base" not in record else base_value(record))
     return held
 
 
-def status_of(record: dict, description: bytes | None, chain: list[Change], conversation: list[dict], head: str | None, held: Mapping[str, tuple[bytes | None, str | None]]) -> str | None:
-    """The state of an open review, rules 50 and 85: approved while the review holds an approval, as approval_of finds
-    it, the branch's head is the head that its Post all recorded, the description and the base are those its commit
-    holds, and no message with the mark needs input came after its verdict, by either side; ready while approved and
-    the author's side gave the ready signal after that Post all; needs input otherwise. So what the approving Post all
-    wrote itself is part of the approval, a message without the mark ends nothing, a later Post all with the verdict
-    comment among them, and neither does a description or a base that is changed and then changed back.
-    description is the description now, conversation holds the conversation's events, head is the branch's head now,
-    None when the branch is gone, and held what commits hold as held_at reads it, the approving Post all's among them.
-    An approval holds only for a head, so a Post all that recorded none approves nothing. A finished review has no
-    state."""
+def status_of(record: dict, description: bytes | None, chain: list[Change], conversation: list[dict], held: Mapping[str, tuple[bytes | None, str | None]]) -> str | None:
+    """The state of an open review, rules 50, 85 and 372: what the review machine, model.review_state, reads from the
+    review's own record and history, the recorded head in the place of a head read in a clone, so that two instances
+    that hold the same commits read the same state. description is the description now, conversation holds the
+    conversation's events, and held what the commits that machine_reads names hold, as held_at reads it. A finished
+    review has no state. The base is read as one value with its remote, base_value, rule 356."""
     if record["state"] != "open":
         return None
-    approval = approval_of(record, chain, conversation)
-    if approval is None:
-        return NEEDS_INPUT
-    approving, after = chain[approval.post], chain[approval.post + 1 :]
-    marked = any(e["type"] == NEEDS_INPUT for e in conversation[approval.verdict + 1 :])
-    if approving.head is None or approving.head != head or marked or held.get(approving.sha) != (description, record["base"]):
-        return NEEDS_INPUT
-    reviewers = record["reviewers"]
-    return READY if any(c.action == READY and c.side(reviewers) == common.AGENT for c in after) else APPROVED
+    base = base_value(record)
+    return model.review_state(record | {"base": base}, chain, conversation, {**held, chain[-1].sha: (description, base)})
 
 
 def recorded_status(where: Path, tip: str, record: dict) -> str | None:
-    """The state of an open review as its ref records it, read in the store alone, rule 111: status_of with the branch
-    head that the ref's newest commit names in the place of the head of the branch in the clone, so that it says where
-    the review stood after that commit. None for a finished review. It trusts the record and the conversation to hold
-    what format 8 holds, as every reader of a review does."""
+    """The state of an open review as its ref records it at the commit tip, read in the store alone, rule 111, as
+    status_of reads it, so that it says where the review stood after that commit; which the watch reads. None for a
+    finished review. It trusts the record and the conversation to hold what format 9 holds, as every reader of a
+    review does."""
     if record["state"] != "open":
         return None
     chain = changes(where, {tip: tip})[tip]
     description, conversation = git.read_blobs(where, [f"{tip}:{DESCRIPTION}", f"{tip}:{thread_file(CONVERSATION)}"])
     events = parse_events(conversation)
-    approval = approval_of(record, chain, events)
-    held = {} if approval is None else held_at(where, [chain[approval.post].sha])
-    return status_of(record, description, chain, events, chain[-1].head, held)
+    return status_of(record, description, chain, events, held_at(where, machine_reads(record, chain, events)))
 
 
 def new_of(record: dict, chain: list[Change], drafted: list[int], branch: list[int], head: str | None) -> dict[str, int]:
@@ -2241,37 +2734,44 @@ def branch_times(git_dir: Path, between: Span) -> list[int]:
     return git.committer_times(git_dir, between.start, between.head) if between.start and between.head else []
 
 
-def state_of(git_dir: Path, current: Snapshot, chain: list[Change], between: Span) -> str | None:
-    """The state of the review at the commit current, whose ref's commits up to it are chain and whose span is
-    between, rules 50 and 85."""
+def state_of(git_dir: Path, current: Snapshot, chain: list[Change]) -> str | None:
+    """The state of the review at the commit current, whose ref's commits up to it are chain, read in the store
+    git_dir alone, rules 50, 85 and 372."""
     conversation = current.threads().get(CONVERSATION, [])
-    approval = approval_of(current.review, chain, conversation)
-    held = held_at(git_dir, [] if approval is None else [chain[approval.post].sha])
-    return status_of(current.review, current.files.get(DESCRIPTION), chain, conversation, between.head, held)
+    held = {} if current.review["state"] != "open" else held_at(git_dir, machine_reads(current.review, chain, conversation))
+    return status_of(current.review, current.files.get(DESCRIPTION), chain, conversation, held)
 
 
 def ready(place: Place, by: common.Writer) -> dict:
-    """The ready signal of the author's side, rule 52: one ready event in the conversation of an approved review. A
-    review that is ready already changes nothing, and any other is refused, and so is every review while its clone is
-    missing, rule 120."""
+    """The ready signal of the author's side, rule 52: one ready event in the conversation of a review that the
+    review machine reads approved, after the head its branch moved to is recorded, rule 354. A review that is ready
+    already changes nothing, and any other is refused, and so is every review while no clone of this machine has its
+    code, rule 360. Its commit is made over the approving Post all, by its action id or, of before, its commit, rule
+    351."""
+    approval: list[str | None] = [None]
 
     def change(current: Snapshot) -> dict[str, bytes]:
         check_open(current.review, READY)
-        clone = code_of(place, current.review)
-        found = state_of(place.store, current, changes(place.store, {place.ref: current.commit})[place.ref], span(clone, current.review))
+        code_of(place, current.review)
+        chain = changes(place.store, {place.ref: current.commit})[place.ref]
+        found = state_of(place.store, current, chain)
         if found == READY:
             return {}
         if found != APPROVED:
             raise common.Refused(f"{place.shown} needs input; the ready signal is given on a review that is approved, and refused on any other")
+        read = model.reading(current.review, chain, current.threads().get(CONVERSATION, []))
+        approving = chain[max(at for at, verdict in read.verdicts.items() if verdict == "approve")]
+        approval[0] = approving.action_id or approving.sha
         return appended(current.files, CONVERSATION, event(READY, by))
 
-    return {"version": update(place, by, READY, change)}
+    return {"version": update(place, by, READY, change, over=lambda _: {"approval": approval[0]})}
 
 
 def acted_at(chain: list[Change]) -> int:
-    """When the newest commit of the review ref that is no migration and no run specification was made, the review's
-    own last write, rules 46 and 73."""
-    return next(c.at for c in reversed(chain) if c.action not in NO_ACTIVITY)
+    """The review's own last write, rules 46, 73 and 358: the newest time among the commits of the review ref that
+    move its activity, none of NO_ACTIVITY, since a commit made again on another instance keeps the time it was made
+    at, which can be older than the commit before it."""
+    return max(c.at for c in chain if c.action not in NO_ACTIVITY)
 
 
 def drafted_times(opening: str) -> list[int]:
@@ -2288,10 +2788,12 @@ def drafted_times(opening: str) -> list[int]:
 
 def listed(where: Path, cat: issues.Catalog, tips: Mapping[str, str], records: Mapping[str, dict]) -> dict[str, dict]:
     """The listing's entry of each review given by name with its tip and its record, rules 111, 120 and 121: its ref,
-    commits and files read in the store, its branch and the commits of the code in the clone its record names, and
-    what names it in the catalog. Read with a few git calls for all of them, one of them for what the approving Post
-    all of every open review holds, a few for each clone and two for each open review whose branch is there. A
-    review whose clone is missing reads as one whose branch is gone. A review one of whose files cannot be read, as
+    commits and files read in the store, its branch and the commits of the code in this machine's clone of it, and
+    what names it in the catalog. Read with a few git calls for all of them, one of them for what the commits that the
+    review machine reads of every open review hold, a few for each clone and two for each open review whose branch is
+    there. It shows the head as span shows it, rule 355, and gives the recorded span, how the head shown stands to
+    it, and the full ref the base resolves to, read from the clone's refs. A review with no clone here reads as one
+    whose branch is gone. A review one of whose files cannot be read, as
     listed_parts reads them, is the entry of its name and of that refusal, and the others are listed all the same.
     Its activity is the newest of its newest commit that moves it, its branch head, its drafts and, rule 271, the
     newest attach of a file to it."""
@@ -2307,14 +2809,19 @@ def listed(where: Path, cat: issues.Catalog, tips: Mapping[str, str], records: M
         contents.append({DESCRIPTION: f"{tip}:{DESCRIPTION}"} | {f"threads/{k}": v for k, v in thread_tree.items()} | {f"edits/{k}": v for k, v in edit_tree.items() if k.endswith(".json")} | {f"notes/{k}": v for k, v in note_tree.items()})
     blobs = iter(git.read_blobs(where, [blob for files in contents for blob in files.values()]))
     files = {name: {path: next(blobs) or b"" for path in found} for name, found in zip(tips, contents, strict=True)}
-    clones = {name: Path(record["clone"]) for name, record in records.items()}
-    present = {clone: git.is_repository(clone) for clone in set(clones.values())}
-    branches = {clone: git.refs(clone, *BRANCHES) if there else {} for clone, there in present.items()}
+    clones = review_clones(records)
+    present = {clone: clone is not None for clone in set(clones.values())}
+    branches = {clone: {} if clone is None else git.refs(clone, *BRANCHES) for clone in present}
+    remotes = {clone: remotes_of(clone) for clone in present if clone is not None}
     heads: dict[str, str | None] = {}
+    bases: dict[str, str | None] = {}
     for name, record in records.items():
-        kept = recorded(record)
-        heads[name] = kept[1] if kept is not None else branches[clones[name]].get(LOCAL + record["branch"])
-    times = {clone: git.commit_times(clone, sorted({head for name in tips if clones[name] == clone and (head := heads[name])})) if there else {} for clone, there in present.items()}
+        kept, clone, local = recorded(record), clones[name], branches[clones[name]].get(LOCAL + record["branch"])
+        # Rule 355: a clone that lacks the branch shows the recorded span.
+        heads[name] = kept[1] if kept is not None else local if local is not None else record["head"]
+        candidates = [] if clone is None else base_candidates(remotes[clone], record["base"], record.get("baseRemote"))
+        bases[name] = next((ref for ref in candidates if ref in branches[clone]), None)
+    times = {clone: {} if clone is None else git.commit_times(clone, sorted({head for name in tips if clones[name] == clone and (head := heads[name])})) for clone in present}
     parts: dict[str, tuple[dict[str, list[dict]], list[dict], list[dict]]] = {}
     entries: dict[str, dict] = {}
     for name, found in files.items():
@@ -2322,32 +2829,39 @@ def listed(where: Path, cat: issues.Catalog, tips: Mapping[str, str], records: M
             parts[name] = listed_parts(Place(where, ref(name), f"review {name}", clones[name] if present[clones[name]] else None), found)
         except common.Refused as refused:
             entries[name] = {"name": name, "refused": str(refused)}
-    approvals = {name: approval_of(records[name], chains[name], parts[name][0].get(CONVERSATION, [])) for name in parts}
-    held = held_at(where, [chains[name][approval.post].sha for name, approval in approvals.items() if approval is not None])
+    held = held_at(where, [sha for name in parts if records[name]["state"] == "open" for sha in machine_reads(records[name], chains[name], parts[name][0].get(CONVERSATION, []))])
     for name, (threads, edits, notes) in parts.items():
         tip, record, chain, found, clone = tips[name], records[name], chains[name], files[name], clones[name]
         head = heads[name] if heads[name] in times[clone] else None
-        drafted = drafted_times(chain[0].sha)
+        drafted = drafted_times(version_of(chain[0]))
         branch: list[int] = []
-        if record["state"] == "open" and head is not None and record["base"] in branches[clone]:
-            branch = branch_times(clone, Span(git.merge_base(clone, branches[clone][record["base"]], head), head))
+        based = bases[name]
+        if record["state"] == "open" and clone is not None and head is not None and (LOCAL + record["branch"]) not in branches[clone]:
+            # The recorded span as span shows it: a clone that lacks the merge base, as a shallow one can, gives none.
+            start = record["mergeBase"] if record["mergeBase"] and git.object_type(clone, record["mergeBase"]) == "commit" else None
+            branch = branch_times(clone, Span(start, head))
+        elif record["state"] == "open" and clone is not None and head is not None and based is not None:
+            branch = branch_times(clone, Span(git.merge_base(clone, branches[clone][based], head), head))
         new = new_of(record, chain, drafted, branch, head)
         added = attached.get(f"reviews/{name}")
         entries[name] = {
             "name": name,
-            "opening": chain[0].sha,
-            "version": tip,
+            "opening": version_of(chain[0]),
+            "version": version_of(chain[-1]),
             "head": head,
             "title": record["title"],
             "branch": record["branch"],
             "base": record["base"],
+            "baseRef": based,
+            "recorded": {"head": record["head"], "mergeBase": record["mergeBase"]},
+            "relation": relation_of(clone, head, record["head"]),
             "state": record["state"],
             "author": record["author"],
             "product": issues.product_ref(cat, record["product"]),
             "labels": record.get("labels", []),
             "projects": issues.all_projects_of(cat, name),
             "partOf": issues.review_part_of(cat, name),
-            "clone": {"path": record["clone"], "missing": not present[clone]},
+            "clone": None if clone is None else {"path": str(clone)},
             **({"formerly": record["formerly"]} if "formerly" in record else {}),
             "opened": record["opened"],
             "finished": None if record["state"] == "open" else record["finished"],
@@ -2355,7 +2869,7 @@ def listed(where: Path, cat: issues.Catalog, tips: Mapping[str, str], records: M
             "openThreads": sum(1 for tid, events in threads.items() if tid != CONVERSATION and thread_state(events) == "open"),
             "drafts": len(drafted),
             "pendingEdits": sum(1 for edit in edits if edit["state"] == "pending"),
-            "status": status_of(record, found[DESCRIPTION], chain, threads.get(CONVERSATION, []), head, held),
+            "status": status_of(record, found[DESCRIPTION], chain, threads.get(CONVERSATION, []), held),
             "new": list(new),
             "newSince": common.iso(min(new.values())) if new else None,
             "noteCount": len(notes),
@@ -2402,21 +2916,25 @@ def listing(cat: issues.Catalog | None = None) -> dict:
 
 
 def listing_version() -> dict:
-    """What a page compares to learn that the listing changed, rule 19: a digest of what the listing is made of, main
-    and the review refs of the state repository and its screen names, each clone a review's record names with whether
-    git reads a repository there and, for one that an open review names, its branch refs, and the reviewer's drafts
-    files with their times of last write, which drafts without a time of their own count from."""
+    """What a page compares to learn that the listing changed, rules 19 and 360: a digest of what the listing is made
+    of, main and the review refs of both families of the state repository and its screen names, the registry of
+    clones, and each clone a review is read in, as review_clones gives it, with every clone the registry names of
+    the review's product, whose branch can make clone_of take it, with whether git reads a repository there and, for
+    one of an open review, its branch refs; and the reviewer's drafts files with their times of last write, which
+    drafts without a time of their own count from."""
     digest = hashlib.sha256()
     where = store.repository()
     if where is not None:
-        heads = git.refs(where, store.MAIN, PREFIX)
-        names = common.settings([common.WEBUSER, common.CLIUSER, "user.name"])
-        digest.update(json.dumps([sorted(heads.items()), sorted(names.items())]).encode() + b"\n")
-        records = records_of(where, {name.removeprefix(PREFIX): tip for name, tip in heads.items() if name.startswith(PREFIX)})
+        heads = git.refs(where, store.MAIN, *store.REVIEW_PREFIXES)
+        settings = common.settings([common.WEBUSER, common.CLIUSER, "user.name"])
+        registry = clones.read()
+        digest.update(json.dumps([sorted(heads.items()), sorted(settings.items()), sorted(registry.items())]).encode() + b"\n")
+        records = {name: record for name, record in records_of(where, store.named_reviews(heads)).items() if isinstance(record, dict)}
+        read_in = review_clones(records)
         wanted: dict[str, bool] = {}
-        for record in records.values():
-            if isinstance(record, dict):
-                wanted[record["clone"]] = wanted.get(record["clone"], False) or record["state"] == "open"
+        for name, record in records.items():
+            for clone in [*registry.get(record["product"], []), *([] if read_in[name] is None else [str(read_in[name])])]:
+                wanted[clone] = wanted.get(clone, False) or record["state"] == "open"
         for clone, live in sorted(wanted.items()):
             present = git.is_repository(Path(clone))
             refs = git.refs(Path(clone), *BRANCHES) if present and live else {}
@@ -2437,10 +2955,10 @@ def seen_commits(git_dir: Path | None, between: Span, seen_head: str | None) -> 
 
 
 def after_seen(chain: list[Change], seen_version: str | None) -> list[Change]:
-    """The commits of the review ref after the version the reviewer last saw, every one when it is none of the
-    review's."""
-    shas = [c.sha for c in chain]
-    return chain[shas.index(seen_version) + 1 :] if seen_version in shas else chain
+    """Rule 352: the commits of the review ref after the version the reviewer last saw, by an action id or a commit's
+    id, every one when it is none of the review's."""
+    seen = named_commit(chain, seen_version)
+    return chain[[c.sha for c in chain].index(seen) + 1 :] if seen is not None else chain
 
 
 def news_view(place: Place, seen_version: str | None, seen_head: str | None) -> dict:
@@ -2565,37 +3083,106 @@ def threads_view(positions: Positions, threads: Mapping[str, list[dict]], review
     return found
 
 
+def relation_of(clone: Path | None, shown: str | None, held: str | None) -> str:
+    """Rule 355: how the shown head stands to the recorded head, held, in the words of model.relation with the shown
+    head as the local one: ahead where it comes after the recorded head, behind where before it; none where this
+    machine lacks one of them."""
+    if clone is None or shown is None or held is None:
+        return "none"
+    if shown == held:
+        return model.SAME.name
+    if git.object_type(clone, held) != "commit":
+        return "none"
+    return model.relation(shown, held, lambda one, other: git.is_ancestor(clone, one, other)).name
+
+
+def remote_branch(clone: Path, record: dict) -> tuple[str, str] | None:
+    """Rule 357: the clone's record of the review's remote branch, as the clone names it, REMOTE/BRANCH, and its
+    commit: refs/remotes/R/BRANCH of the first remote R of the clone, in its order, whose URL is one repository with
+    the URL the record names and that has it; None where the record names no remote or the clone has no such record."""
+    named = record.get("remote")
+    if named is None:
+        return None
+    for remote in dict.fromkeys(name for name, url in remotes_of(clone) if issues.one_repository(url, named["url"])):
+        found = git.ref_commit(clone, f"refs/remotes/{remote}/{named['branch']}")
+        if found is not None:
+            return f"{remote}/{named['branch']}", found
+    return None
+
+
+def branch_relation(clone: Path | None, record: dict) -> tuple[model.Relation, str | None] | None:
+    """Rule 367: the branch relation of this machine for the review, with the clone's name of the remote branch, None
+    where there is none: the head of the review's branch as a local branch in this machine's clone, or, where it has
+    none, the recorded head, against the clone's record of the remote branch, of which none counts as ahead. None
+    where this machine has neither head."""
+    local = None if clone is None else git.ref_commit(clone, LOCAL + record["branch"])
+    local = local or record["head"]
+    if local is None:
+        return None
+    remote = None if clone is None else remote_branch(clone, record)
+    if clone is None or remote is None:
+        return model.AHEAD, None
+    return model.relation(local, remote[1], lambda one, other: git.is_ancestor(clone, one, other)), remote[0]
+
+
+def code_view(place: Place, current: Snapshot, between: Span) -> dict:
+    """Rules 355 and 356: what every view of a review gives of its code beside the shown span: the full ref the base
+    resolves to in this machine's clone, None where it resolves to none; the recorded span; how the shown head stands
+    to the recorded one; the branch relation with the clone's name of the remote branch; the words an approval and a
+    done would be refused with for the view's own reads, None where nothing refuses, rule 373; the blob of the
+    description; and the number of marks needs input in the conversation."""
+    record, clone = current.review, place.clone
+    based = None if clone is None else resolved_base(clone, record)
+    branch = branch_relation(clone, record)
+    relation = model.AHEAD if branch is None else branch[0]
+    holds = clone is not None and record["head"] is not None and git.object_type(clone, record["head"]) == "commit"
+    name = store.review_name(place.ref) or place.ref
+    approve = model.approval_request(record["state"] == "open", holds, between.head == record["head"], relation, name=name, head=record["head"])
+    conversation = current.threads().get(CONVERSATION, [])
+    return {
+        "baseRef": None if based is None else based[0],
+        "recorded": {"head": record["head"], "mergeBase": record["mergeBase"]},
+        "relation": relation_of(clone, between.head, record["head"]),
+        "branch": None if branch is None else {"relation": branch[0].name, "remote": branch[1]},
+        "refusals": {"approve": approve, "done": model.done_request(relation)},
+        "descriptionBlob": current.blobs.get(DESCRIPTION),
+        "marks": sum(1 for event in conversation if event["type"] == NEEDS_INPUT),
+    }
+
+
 def facts_of(place: Place, record: dict, cat: issues.Catalog) -> dict:
-    """Rules 118 to 121: what the listing, the page and the command show of a review beside its record: its name, its
-    product with its title, None for a title where the product is gone, its labels, its clone with whether it is
-    missing, the projects and the issues that name it, all its projects, those through its issues among them, in the
-    order of names, and, for a review a migration made, its name of before."""
-    name = place.ref.removeprefix(PREFIX)
+    """Rules 118 to 121 and 360: what the listing, the page and the command show of a review beside its record: its
+    name, its product with its title, None for a title where the product is gone, its labels, this machine's clone of
+    it, None where it has none, the projects and the issues that name it, all its projects, those through its issues
+    among them, in the order of names, and, for a review a migration made, its name of before."""
+    name = store.review_name(place.ref) or place.ref
     return {
         "name": name,
         "product": issues.product_ref(cat, record["product"]),
         "labels": record.get("labels", []),
         "projects": issues.all_projects_of(cat, name),
         "partOf": issues.review_part_of(cat, name),
-        "clone": {"path": record["clone"], "missing": place.clone is None},
+        "clone": None if place.clone is None else {"path": str(place.clone)},
         **({"formerly": record["formerly"]} if "formerly" in record else {}),
     }
 
 
 def state_view(place: Place, current: Snapshot, cat: issues.Catalog | None = None) -> dict:
     """What the command shows of a review: its record and state, the facts that facts_of gives with the projects
-    through its issues, description, notes, run specifications, threads, edits and version."""
-    between = span(place.clone, current.review)
+    through its issues, description, notes, run specifications, threads, edits and version, the shown span with what
+    code_view gives beside it, rule 355."""
     cat = catalog_of(cat)
+    between = span(place.clone, current.review)
     return {
         "review": current.review,
         **facts_of(place, current.review, cat),
-        "through": issues.projects_of(cat, place.ref.removeprefix(PREFIX))["through"],
-        "status": state_of(place.store, current, changes(place.store, {place.ref: current.commit})[place.ref], between),
+        "through": issues.projects_of(cat, store.review_name(place.ref) or place.ref)["through"],
+        "status": state_of(place.store, current, changes(place.store, {place.ref: current.commit})[place.ref]),
         "description": current.description,
-        "version": current.commit,
+        "version": store.version_at(place.store, current.commit),
         "head": between.head,
         "mergeBase": between.start,
+        **code_view(place, current, between),
         "notes": notes_of(place, current.files),
         "specs": specs_of(place, current.files),
         "threads": threads_view(Positions(place, current.commit, between), opened_threads(place, current), current.review["reviewers"]),
@@ -2606,7 +3193,8 @@ def state_view(place: Place, current: Snapshot, cat: issues.Catalog | None = Non
 def review_view(name: str, seen_version: str | None = None, seen_head: str | None = None, cat: issues.Catalog | None = None) -> dict:
     """One review named in full for the page, with what is new since the version and head the reviewer last saw, rule
     20, the facts that facts_of gives with the projects through its issues, and the labels its product offers, rule
-    119. A review whose clone is missing shows no commits and no files, rule 120."""
+    119, with the shown span and what code_view gives beside it, rule 355. A review with no clone here shows no
+    commits and no files, rule 360."""
     place = place_of(name)
     cat = catalog_of(cat)
     current = load(place)
@@ -2615,9 +3203,10 @@ def review_view(name: str, seen_version: str | None = None, seen_head: str | Non
     commits = git.commits(place.clone, between.start, between.head) if place.clone is not None and between.start and between.head else []
     unseen = seen_commits(place.clone, between, seen_head)
     chain = changes(place.store, {place.ref: current.commit})[place.ref]
-    drafts = read_drafts(chain[0].sha)
+    opening = version_of(chain[0])
+    drafts = drafts_of(place, current)
     threads = threads_view(positions, opened_threads(place, current), current.review["reviewers"])
-    known = seen_version if seen_version in {c.sha for c in chain} else None
+    known = named_commit(chain, seen_version)
     before = git.read_blobs(place.store, [f"{known}:{thread_file(t['id'])}" for t in threads]) if known else [None] * len(threads)
     for thread, data in zip(threads, before, strict=True):
         thread["newEvents"] = len(thread["events"]) - len(parse_events(data))
@@ -2625,16 +3214,17 @@ def review_view(name: str, seen_version: str | None = None, seen_head: str | Non
     at_head: dict[str, bytes | bool | None] = dict.fromkeys(edited, False) if place.clone is None else git.files_at(place.clone, between.head, edited)
     changed = changed_files(place.clone, between)
     return {
-        "opening": chain[0].sha,
+        "opening": opening,
         "review": current.review,
         **facts_of(place, current.review, cat),
         "through": issues.projects_of(cat, name)["through"],
         "offered": issues.offered(cat, current.review["product"]),
-        "status": state_of(place.store, current, chain, between),
+        "status": state_of(place.store, current, chain),
         "description": current.description,
-        "version": current.commit,
+        "version": version_of(chain[-1]),
         "head": between.head,
         "mergeBase": between.start,
+        **code_view(place, current, between),
         "reviewer": common.webuser(),
         "draftsDigest": drafts_digest(drafts),
         "commits": [{"sha": sha, "subject": subject, "author": author, "at": at, "new": sha in unseen} for sha, subject, author, at in commits],
@@ -2672,18 +3262,19 @@ def drafts_digest(drafts: list[dict]) -> str:
 
 def version_view(name: str) -> dict:
     """What a page compares to learn that it shows an old state of the review named in full: the review's version,
-    the span and the drafts, with the review's opening commit, under which the page keeps what it last showed of the
-    review."""
+    the span and the drafts, with the review's opening version, under which the page keeps what it last showed of
+    the review, rule 352."""
     place = place_of(name)
     current = load(place)
     between = span(place.clone, current.review)
     opening = opening_of(place.store, current)
-    return {"opening": opening, "version": current.commit, "head": between.head, "mergeBase": between.start, "drafts": drafts_digest(read_drafts(opening))}
+    return {"opening": opening, "version": store.version_at(place.store, current.commit), "head": between.head, "mergeBase": between.start, "drafts": drafts_digest(drafts_of(place, current))}
 
 
-def check_had(place: Place, current: Snapshot, version: str, between: Span) -> None:
-    """Refuses a version, head or merge base that the review neither has nor had, rule 62. A version is the review
-    ref's newest commit or one before it. A head is the branch head now, one of its ancestors, or one that a write on
+def check_had(place: Place, current: Snapshot, version: str, between: Span) -> str:
+    """Refuses a version, head or merge base that the review neither has nor had, rule 62, and answers the commit the
+    version names. A version is the review ref's newest commit's or one before it, by its action id or the commit's
+    id, rule 352. A head is the branch head now, one of its ancestors, or one that a write on
     the review recorded; a head that was read and rebased away before any write recorded it is refused. A merge base is
     the one now, the one of the head named and the base now, or one that a write recorded. The review's whole history
     is read only for a state that the cheaper checks did not find, since nearly every request names the current one.
@@ -2692,10 +3283,11 @@ def check_had(place: Place, current: Snapshot, version: str, between: Span) -> N
     clone = place.clone
     now = span(clone, current.review)
     head, start = between.head, between.start
-    if version == current.commit and head == now.head and start == now.start:
-        return
-    if version != current.commit and not git.is_ancestor(place.store, version, current.commit):
+    commit = current.commit if version in (current.commit, store.version_at(place.store, current.commit)) else in_chain(place.store, version, current.commit)
+    if commit is None:
         raise common.Malformed(f"{version} is no version of the review")
+    if commit == current.commit and head == now.head and start == now.start:
+        return commit
     written: list[dict[str, str]] | None = None
 
     def recorded(name: str) -> set[str | None]:
@@ -2707,29 +3299,31 @@ def check_had(place: Place, current: Snapshot, version: str, between: Span) -> N
     if head is not None and head != now.head and not (clone is not None and now.head and git.is_ancestor(clone, head, now.head)) and head not in recorded("Head"):
         raise common.Malformed(f"{head} is no head the review's branch has or had")
     if start is None or start == now.start:
-        return
-    base = None if clone is None else git.ref_commit(clone, current.review["base"])
+        return commit
+    base = None if clone is None else base_commit(clone, current.review["base"], current.review.get("baseRemote"))
     if not (clone is not None and head is not None and base is not None and git.merge_base(clone, base, head) == start) and start not in recorded("Merge-Base"):
         raise common.Malformed(f"{start} is no merge base the review has or had")
+    return commit
 
 
 def place_view(place: Place, anchor: dict, version: str, between: Span) -> dict:
     """Where the lines of an anchor sit in the review as the page read it, its version, head and merge base, as a
     thread with that anchor would sit there, so that the page can draw a comment still being written beside them:
     rule 62. It writes nothing. An anchor on an object that is no commit, or on lines that its commit's text does not
-    have, is malformed, as for a new thread, and so is one on the description whose commit is a commit of the clone,
-    which is no version of the review; one on a commit that is gone from its repository, the clone for a file and the
-    store for the description, rule 111, sits nowhere, and so does one on a file of a clone that is missing, rule
-    120."""
+    have, is malformed, as for a new thread, and so is one on the description whose blob is no text the description
+    had, rule 353; one on a commit that is gone from its repository, rule 111, sits nowhere, and so does one on a file
+    of a clone that is missing, rule 120."""
     current = load(place)
-    check_had(place, current, version, between)
-    repos = [place.clone] if "path" in anchor else [place.store, place.clone]
-    kind = next((found for repo in repos if repo is not None and (found := git.object_type(repo, anchor["commit"])) is not None), None)
-    if kind not in (None, "commit"):
-        raise common.Malformed(f"{anchor['commit']} names a {kind}, not a commit")
-    if kind == "commit":
-        anchored_lines(place, version, anchor)
-    return Positions(place, version, between).where(anchor) | {"version": version, "head": between.head, "mergeBase": between.start}
+    commit = check_had(place, current, version, between)
+    if "blob" in anchor:
+        anchored_lines(place, commit, anchor)
+    else:
+        found = git.object_type(place.clone, anchor["commit"]) if place.clone is not None else None
+        if found not in (None, "commit"):
+            raise common.Malformed(f"{anchor['commit']} names a {found}, not a commit")
+        if found == "commit":
+            anchored_lines(place, commit, anchor)
+    return Positions(place, commit, between).where(anchor) | {"version": version, "head": between.head, "mergeBase": between.start}
 
 
 def parse_hunks(patch: str) -> list[dict]:
@@ -2820,8 +3414,8 @@ def tree_view(place: Place, folder: str | None, head: str | None) -> dict:
     """Rules 129 to 131: one level of the tree of the head named, or of the review's head now, which for a finished
     review is the one it recorded, at the folder named, or at the top: its folders first, then its files, links and
     submodules, each group by the code points of the names. The head named is read as it is, without asking whether
-    the review had it, and the clone alone is read, from one tree object; nothing is written. Refused while the clone
-    is missing, rule 120, with no head named while the branch is gone, and where the head holds no folder there."""
+    the review had it, and the clone alone is read, from one tree object; nothing is written. Refused while no clone of
+    this machine has the branch or the recorded head, rule 360, and where the head holds no folder there."""
     path = None if folder is None else path_of(folder)
     current = load(place)
     clone = code_of(place, current.review)

@@ -11,6 +11,7 @@ import gitfixtures as g
 import pagefixtures as pf
 import reviewpage as rp
 import statefixtures as sf
+import storedfixtures as st
 from pagefixtures import cd
 
 expect.set_options(timeout=10_000)
@@ -46,6 +47,8 @@ def reviews(repo, coduck, note, server, isolated) -> dict[str, str]:
         name, worktree = rp.branch_review(repo, coduck, note, key, title, *(["-p", product] if product else []))
         g.commit_files(worktree, {f"{key}.later.txt": f"{title}, later\n"}, f"Change {key} later", when=now + hours * 3600)
         if finished:
+            # Done keeps the span the review recorded, so the later commit is recorded first, rules 354 and 359.
+            st.record_head(server, name).expect_ok()
             server.done(name).expect_ok()
         made[key] = name
     return made
@@ -95,11 +98,11 @@ def test_typing_narrows_both_parts_and_keeps_them(repo, coduck, note, server, is
     find.fill("tokens")
     expect_parts(picker, [r["open-a"], "line finished Finished", r["done-b"]])
 
-    find.fill(r["done-a"].split("-", 1)[0])
+    find.fill(r["done-a"].partition(":")[2])
     expect_parts(picker, ["line finished Finished", r["done-a"]])
 
-    find.fill(r["done-b"].split("-", 1)[0])
-    expect_parts(picker, [r["open-a"], "line finished Finished", r["done-b"]])
+    find.fill(r["done-b"].partition(":")[2])
+    expect_parts(picker, ["line finished Finished", r["done-b"]])
 
     find.fill("server")
     expect_parts(picker, [r["open-b"]])

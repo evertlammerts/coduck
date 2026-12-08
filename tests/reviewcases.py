@@ -1,11 +1,12 @@
 """The names of reviews kept in the state repository: what a title gives at opening, the id a review of a clone gets
 when the migration brings it in, how a name given on the command line or in an address is found, which id a new
-review takes, and the record of format 8 that the migration makes of one of format 7. Data alone."""
+review takes, the record of format 8 that the migration makes of one of format 7, and the record of format 9 that
+its step inside the state repository makes of that one, rule 361. Data alone."""
 
-from statecases import WORDS, Refused
+from statecases import Refused
 
 # How the command and the routes say that a text names no review.
-NAMED_HOW = "a review is named in full, by its id or by its words, as coduck list prints them"
+NAMED_HOW = "a review is named in full, by its branch, or by its branch and round, and one opened before 1.5.0 by its id or by its words, as coduck list prints them"
 
 
 def nothing(given: str) -> Refused:
@@ -23,9 +24,6 @@ def kept_in_the_clone(branch: str, ref: str) -> str:
     still keeps one, under ref, as versions before 1.0.0 kept it."""
     return f"branch {branch} has no open review in this clone, which still keeps {ref} from before 1.0.0; run coduck migrate"
 
-
-# the title a description gives, the name of the first review opened with it: the id 1 and the words of the title
-NAMES = [(title, f"1-{words}" if words else "1") for title, words in WORDS]
 
 # a repo's name, the letters its reviews' ids take in the migration: the name casefolded and without anything outside
 # a to z, or r when nothing is left
@@ -144,4 +142,98 @@ RECORDS = [
         {"format": 7, "reviewers": ["Eva"], "repo": "pages", "branch": "split", "base": "refs/heads/main", "title": "Close the pages", "author": "pages-session", "opened": OPENED, "state": "closed", "project": "pages-move", "finished": FINISHED, "closedBase": None, "closedHead": None},
         {"format": 8, "reviewers": ["Eva"], "product": "2-pages", "clone": CLONE, "formerly": "pages/3", "branch": "split", "base": "refs/heads/main", "title": "Close the pages", "author": "pages-session", "opened": OPENED, "state": "closed", "finished": FINISHED, "closedBase": None, "closedHead": None},
     ),
+    (
+        "an open review against the branch of the remote that found its product",
+        "tool",
+        3,
+        {"format": 7, "reviewers": [], "repo": "tool", "branch": "split", "base": "refs/remotes/origin/main", "title": "Follow the remote", "author": "page-session", "opened": OPENED, "state": "open", "origin": "https://example.test/tool"},
+        {"format": 8, "reviewers": [], "product": "1-the-tool", "clone": CLONE, "origin": "https://example.test/tool", "found": {"remote": "origin", "url": "https://example.test/tool"}, "formerly": "tool/3", "branch": "split", "base": "refs/remotes/origin/main", "title": "Follow the remote", "author": "page-session", "opened": OPENED, "state": "open"},
+    ),
+    (
+        "an open review against the branch of another remote",
+        "tool",
+        4,
+        {"format": 7, "reviewers": [], "repo": "tool", "branch": "split", "base": "refs/remotes/upstream/release/1.5", "title": "Follow another remote", "author": "page-session", "opened": OPENED, "state": "open", "origin": "https://example.test/tool"},
+        {"format": 8, "reviewers": [], "product": "1-the-tool", "clone": CLONE, "origin": "https://example.test/tool", "found": {"remote": "origin", "url": "https://example.test/tool"}, "formerly": "tool/4", "branch": "split", "base": "refs/remotes/upstream/release/1.5", "title": "Follow another remote", "author": "page-session", "opened": OPENED, "state": "open"},
+    ),
 ]
+# The remote tracking branches the cases of RECORDS name as their bases, which their clones hold at main.
+RECORD_TRACKED = ("origin/main", "upstream/release/1.5")
+
+# the name of a case of RECORDS, the record of format 9 that the step inside the state repository makes of its record
+# of format 8, rule 361: no clone, which goes into the registry; found by its URL alone; the base by its branch name,
+# with the URL of the remote that found the product where it is that remote's branch, rule 356; and the span, an open
+# review's from the trailers of its newest commit that name two commits, a finished one's from the span it recorded
+RECORDS_9 = {
+    "an open review with a project and an origin, its product found from that remote": {
+        "format": 9,
+        "reviewers": [],
+        "product": "1-the-tool",
+        "origin": "https://example.test/tool",
+        "found": {"url": "https://example.test/tool"},
+        "formerly": "tool/1",
+        "branch": "split",
+        "base": "main",
+        "head": HEAD,
+        "mergeBase": BASE,
+        "title": "Keep the split as tall as its column",
+        "author": "page-session",
+        "opened": OPENED,
+        "state": "open",
+    },
+    "a done review whose reviewer an older migration pinned, its product found from the remote too": {
+        "format": 9,
+        "reviewers": ["Eva"],
+        "product": "1-the-tool",
+        "origin": "https://example.test/tool",
+        "found": {"url": "https://example.test/tool"},
+        "formerly": "tool/2",
+        "branch": "split",
+        "base": "main",
+        "head": HEAD,
+        "mergeBase": BASE,
+        "title": "Draw the split again",
+        "author": "page-session",
+        "opened": OPENED,
+        "state": "done",
+        "finished": FINISHED,
+        "doneBase": BASE,
+        "doneHead": HEAD,
+    },
+    "an open review of a clone without a remote and without a project, its product from the map's star": {"format": 9, "reviewers": [], "product": "2-pages", "formerly": "pages/1", "branch": "split", "base": "main", "head": HEAD, "mergeBase": BASE, "title": "Move the pages", "author": "pages-session", "opened": OPENED, "state": "open"},
+    "a review an old version merged, with its merge commit": {"format": 9, "reviewers": ["Eva"], "product": "2-pages", "formerly": "pages/2", "branch": "split", "base": "main", "head": HEAD, "mergeBase": BASE, "title": "Merge the pages", "author": "pages-session", "opened": OPENED, "state": "merged", "finished": FINISHED, "mergeCommit": HEAD, "mergedBase": BASE, "mergedHead": HEAD},
+    "a review an old version closed without a span": {"format": 9, "reviewers": ["Eva"], "product": "2-pages", "formerly": "pages/3", "branch": "split", "base": "main", "head": None, "mergeBase": None, "title": "Close the pages", "author": "pages-session", "opened": OPENED, "state": "closed", "finished": FINISHED, "closedBase": None, "closedHead": None},
+    "an open review against the branch of the remote that found its product": {
+        "format": 9,
+        "reviewers": [],
+        "product": "1-the-tool",
+        "origin": "https://example.test/tool",
+        "found": {"url": "https://example.test/tool"},
+        "formerly": "tool/3",
+        "branch": "split",
+        "base": "main",
+        "baseRemote": "https://example.test/tool",
+        "head": HEAD,
+        "mergeBase": BASE,
+        "title": "Follow the remote",
+        "author": "page-session",
+        "opened": OPENED,
+        "state": "open",
+    },
+    "an open review against the branch of another remote": {
+        "format": 9,
+        "reviewers": [],
+        "product": "1-the-tool",
+        "origin": "https://example.test/tool",
+        "found": {"url": "https://example.test/tool"},
+        "formerly": "tool/4",
+        "branch": "split",
+        "base": "release/1.5",
+        "head": HEAD,
+        "mergeBase": BASE,
+        "title": "Follow another remote",
+        "author": "page-session",
+        "opened": OPENED,
+        "state": "open",
+    },
+}

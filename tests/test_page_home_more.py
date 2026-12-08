@@ -1,7 +1,8 @@
 """Home of 1.3.0 where the page tests of rules 214 to 233 leave off: a read that fails once Home has drawn leaves it as
 it was drawn, with one toast, and Home draws again from the next read that comes back (rule 229); a row in a project's
-card leaves out what the card says, its projects, its product and its labels, so that its title has the room; and the
-way back lands on its row whichever read draws Home first (rule 228)."""
+card leaves out what the card says, its projects, its product and its labels, so that its title has the room; a row's
+chip of the name gives way before its title, keeping the full name in its tooltip, and shows whole where the row has
+room; and the way back lands on its row whichever read draws Home first (rule 228)."""
 
 import re
 from urllib.parse import urlsplit
@@ -68,6 +69,47 @@ def test_a_cards_rows_say_neither_its_project_nor_its_product_and_its_review_tit
 
     others = tab.locator(cd("home-list", list="others", kind="review")).locator(cd("review-line", name=review))
     expect(others).to_have_count(0)
+
+
+# A branch whose short form, the chip after a review's title, is longer than a card's row has room for beside LONG.
+LONG_BRANCH = "topic/keep-null-arrays-apart-from-empty-ones"
+CUT = "(t) => t.scrollWidth > t.clientWidth"
+
+
+def long_branch_review(repo, coduck, note, isolated) -> str:
+    rp.seeded(isolated, {f"projects/{RELEASE}.md": sf.project("Release work")})
+    review, _ = rp.branch_review(repo, coduck, note, LONG_BRANCH, LONG, "-i", RELEASE)
+    return review
+
+
+def test_a_rows_chip_gives_way_before_its_title_and_keeps_the_full_name_in_its_tooltip(repo, coduck, note, server, isolated, tab):
+    review = long_branch_review(repo, coduck, note, isolated)
+    server.put(f"/api/pins/{RELEASE}", {}).expect_ok()
+    tab.set_viewport_size({"width": 1400, "height": 900})
+    tab.goto(server.url("/"))
+
+    line = tab.locator(cd("home-project", name=RELEASE)).locator(cd("home-list", list="project", kind="review")).locator(cd("review-line", name=review))
+    chip = line.locator(cd("num"))
+    expect(line.locator(cd("row-title"))).to_have_text(LONG)
+    expect(chip).to_have_text(LONG_BRANCH)
+    expect(chip).to_have_attribute("title", f"Its name: {review}")
+    pf.until(lambda: chip.evaluate(CUT), what="the chip cut")
+    assert line.locator(cd("row-title")).evaluate(WHOLE), "the title is cut while the chip could give way"
+    for hook in ("star", "review-state", "when"):
+        expect(line.locator(cd(hook))).to_be_visible()
+
+
+def test_a_rows_chip_shows_whole_where_the_row_has_room(repo, coduck, note, server, isolated, tab):
+    review = long_branch_review(repo, coduck, note, isolated)
+    tab.set_viewport_size({"width": 1500, "height": 900})
+    tab.goto(server.url("/reviews"))
+
+    row = rp.row(tab, review)
+    chip = row.locator(cd("num"))
+    expect(chip).to_have_text(LONG_BRANCH)
+    expect(row.locator("a.r-t")).to_have_text(LONG)
+    assert chip.evaluate(WHOLE), "the chip is cut in a row that has room for it"
+    assert row.locator("a.r-t").evaluate(WHOLE), "the title is cut in a row that has room for it"
 
 
 # Seven open issues an hour apart, the latest activity last: Home's last list shows the first five of them, the

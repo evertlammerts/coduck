@@ -190,9 +190,9 @@ def test_outdated_open_thread_counts_as_open(repo, coduck, server, note):
 def test_description_thread_follows_the_same_rule(repo, coduck, server, isolated, note):
     name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
-    written_on = g.commit_of(store, g.review_ref(name))
+    written_on = server.review(name)["descriptionBlob"]
     line = g.line_number(g.DESCRIPTION, "The notes gain a fourth item.")
-    tid = server.new_thread(name, path=None, side="new", lines=(line, line), commit=written_on, body="Say which item.")
+    tid = server.new_thread(name, path=None, side="new", lines=(line, line), blob=written_on, body="Say which item.")
     assert "path" not in g.read_review(store, name).threads[tid][0]["anchor"]
     longer = g.DESCRIPTION.replace("calculator a mean.\n", "calculator a mean.\n\nThe guide also gains a version line.\n")
     coduck.ok(repo.worktree, "describe", note(longer))
@@ -201,7 +201,7 @@ def test_description_thread_follows_the_same_rule(repo, coduck, server, isolated
 
     assert shifted["outdated"] is False
     assert shifted["position"] == {"startLine": line + 2, "endLine": line + 2}
-    assert shifted["anchor"] == Server.anchor(None, "new", (line, line), written_on)
+    assert shifted["anchor"] == Server.anchor(None, "new", (line, line), blob=written_on)
 
     coduck.ok(repo.worktree, "describe", note(longer.replace("a fourth item.", "a fifth item.")))
 

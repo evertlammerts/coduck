@@ -4,6 +4,7 @@ repository made as deploy/install.md says brings back the reviews, the comments 
 
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -68,6 +69,8 @@ def test_the_bundle_of_the_state_repository_brings_back_every_review_comment_and
     home = tmp_path / "restoring"
     restored = restored_as_install_says(bundles / "state" / "state.bundle", home)
     there = {"XDG_STATE_HOME": str(home / ".local" / "state")}
+    # The registry of clones is this machine's and no part of the bundle, rule 360; the restore is on this machine.
+    shutil.copy(isolated.state / "coduck" / "clones.json", home / ".local" / "state" / "coduck" / "clones.json")
     shown_after = coduck(tmp_path, "show", "-r", first, env=there)
     comments_after = coduck(tmp_path, "issues", "comments", "1", env=there)
 
@@ -97,7 +100,7 @@ def test_the_bundle_holds_the_refs_of_the_state_repository_and_nothing_of_a_clon
 
     assert ran.returncode == 0, ran.stderr
     assert sorted(g.bundle_heads(fetched, bundle)) == sorted(g.refs(store))
-    assert [name for name in g.refs(store) if not name.startswith(("refs/heads/main", "refs/coduck/reviews/", "refs/coduck/comments/"))] == []
+    assert [name for name in g.refs(store) if not name.startswith(("refs/heads/main", "refs/coduck/reviews/", "refs/coduck/branches/", "refs/coduck/comments/"))] == []
     for branch in ("main", "feature", "second"):
         assert not g.has_object(fetched, g.commit_of(repo.root, branch)), branch
 

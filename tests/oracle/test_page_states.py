@@ -11,6 +11,7 @@ from playwright.sync_api import expect, sync_playwright
 
 import gitfixtures as g
 import reviewpage as rp
+import storedfixtures as st
 from conftest import REVIEWER
 
 TROUBLESHOOTING = (21, 22)
@@ -147,6 +148,7 @@ def test_row_shows_the_state_and_what_is_new(repo, coduck, server, note, page, i
     server.act_ok(names[3], "direct", "reply", thread="conversation", body="Add a test, please.")
     coduck.ok(worktrees[3], "reply", "conversation", note("The test is in."))
     g.commit_files(worktrees[3], {"test.txt": "test\n"}, "Add a test")
+    st.record_head(server, names[3]).expect_ok()
     marks = {n: row(page, names[n]).locator("[data-cd=new-mark]") for n in (1, 2, 3, 4)}
     badge = page.locator("[data-cd=menu] [data-cd=new-badge]")
 
@@ -193,7 +195,7 @@ def test_approve_names_the_unresolved_threads(repo, coduck, server, note, page, 
     first = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status.")
     drafted = server.new_thread(name, path="calc.py", side="new", lines=(13, 13), commit=head, body="Refuse an empty list?")
     resolved = server.new_thread(name, path="notes.txt", side="new", lines=(4, 4), commit=head, body="Why delta?")
-    on_the_description = server.new_thread(name, path=None, side="new", lines=(1, 1), commit=g.commit_of(rp.store(isolated), g.review_ref(name)), body="A shorter title?")
+    on_the_description = server.new_thread(name, path=None, side="new", lines=(1, 1), blob=server.review(name)["descriptionBlob"], body="A shorter title?")
     reopened = server.new_thread(name, path="calc.py", side="new", lines=(2, 2), commit=head, body="Why not sum?")
     for tid in (resolved, reopened):
         server.act_ok(name, "direct", "resolve", thread=tid)

@@ -262,12 +262,11 @@ def test_apply_is_refused_where_no_one_suggestion_fits(repo, coduck, server, iso
     store = sf.state_path(isolated)
     head = g.head(repo.worktree)
     base = g.merge_base(repo.root, "main", "feature")
-    version = g.rev_parse(store, g.review_ref(name))
     block = "```suggestion\nNew words.\n```"
     threads = {
         "outdated": server.new_thread(name, path="doc.md", side="new", lines=(17, 17), commit=head, body=f"Outdated.\n\n{block}"),
         "old side": server.new_thread(name, path="doc.md", side="old", lines=(16, 16), commit=base, body=f"Removed.\n\n{block}"),
-        "description": server.new_thread(name, path=None, side="new", lines=(1, 1), commit=version, body=f"Retitle.\n\n{block}"),
+        "description": server.new_thread(name, path=None, side="new", lines=(1, 1), blob=server.review(name)["descriptionBlob"], body=f"Retitle.\n\n{block}"),
         "plain": server.new_thread(name, path="calc.py", side="new", lines=(13, 13), commit=head, body="No suggestion."),
         "two": server.new_thread(name, path="calc.py", side="new", lines=(12, 12), commit=head, body=f"{block}\n\n{block}"),
         "same": server.new_thread(name, path="notes.txt", side="new", lines=(4, 4), commit=head, body="```suggestion\ndelta\n```"),

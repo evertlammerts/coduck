@@ -187,14 +187,14 @@ VIEWS = ["full file", "rendered", "split", "description"]
 
 @pytest.mark.parametrize("view", VIEWS)
 def test_a_comment_being_written_follows_in_every_view(repo, coduck, server, note, name, page, isolated, view):
-    first, version = g.head(repo.worktree), g.commit_of(sf.state_path(isolated), g.review_ref(name))
+    first = g.head(repo.worktree)
     page.goto(server.url(f"/reviews/{name}"))
     if view == "description":
         scope = page.locator(".desc-inner")
         line = g.line_number(g.DESCRIPTION, FOURTH)
         scope.locator("p", has_text=FOURTH).hover()
         scope.locator(".hovertool [data-act=block-comment]").click()
-        quoted = f"Line {line} at {version[:7]}"
+        quoted = f"Line {line} at {server.review(name)['descriptionBlob'][:7]}"
     else:
         page.locator("[data-cd=tab][data-tab=files]").click()
         doc = card(page, "doc.md")
@@ -218,7 +218,7 @@ def test_a_comment_being_written_follows_in_every_view(repo, coduck, server, not
     if view == "description":
         coduck.ok(repo.worktree, "describe", note(rewritten(g.DESCRIPTION, (f"# {g.TITLE}\n", f"# {g.TITLE}\n\nA first paragraph.\n"))))
         expect(scope).to_contain_text("A first paragraph.")
-        quoted = f"Line {line + 2} at {g.commit_of(sf.state_path(isolated), g.review_ref(name))[:7]}"
+        quoted = f"Line {line + 2} at {server.review(name)['descriptionBlob'][:7]}"
     else:
         g.commit_files(repo.worktree, {"doc.md": "A new first line.\n" + g.DOC_ON_BRANCH}, "Add a first line")
         expect(card(page, "doc.md")).to_contain_text("A new first line.")

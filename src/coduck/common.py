@@ -4,10 +4,13 @@ tries of a compare and swap, and the trailers of a commit's message."""
 
 from __future__ import annotations
 
+import json
 import os
 import random
 import re
+import secrets
 import time
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import cache
@@ -25,8 +28,12 @@ TRIMMED = "".join(map(chr, range(1, 33))) + ",:;\"'\\<>"
 ATTEMPTS = 50
 COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 SCREEN_NAME = re.compile(f"(?![{re.escape(TRIMMED)}])[^\n\r<>]+(?<![{re.escape(TRIMMED)}])")
-# Each trailer review.commit_change writes, and the one form of its value that is read back.
-TRAILERS = {"Head": COMMIT, "Merge-Base": COMMIT, "Role": re.compile("reviewer|agent"), "Through": SCREEN_NAME, "Coduck": re.compile(r"\S+")}
+# The action id that names a write and the commit it becomes, rules 351 and 380.
+ACTION_ID = re.compile(r"[0-9a-f]{32}")
+# A version of a ref, rule 352: the action id of its newest commit, or the commit's id where it carries none.
+VERSION = re.compile(r"[0-9a-f]{32}|[0-9a-f]{40}|[0-9a-f]{64}")
+# Each trailer review.commit_change and state.message write, and the one form of its value that is read back.
+TRAILERS = {"Head": COMMIT, "Merge-Base": COMMIT, "Action": ACTION_ID, "Role": re.compile("reviewer|agent"), "Through": SCREEN_NAME, "Coduck": re.compile(r"\S+")}
 REVIEWER = "reviewer"
 AGENT = "agent"
 CONTROL = re.compile(r"[\x00-\x1f\x7f]")
@@ -161,9 +168,9 @@ def pause() -> None:
 
 
 def trailers(message: str) -> dict[str, str]:
-    """The Head, Merge-Base, Role, Through and Coduck lines that review.commit_change writes in the last paragraph of
-    a review ref commit's message, read back in the form it writes them, so that no trailer setting of the repo changes
-    what is read."""
+    """The Head, Merge-Base, Action, Role, Through and Coduck lines that review.commit_change and state.message write
+    in the last paragraph of a commit's message, read back in the form they write them, so that no trailer setting of
+    the repo changes what is read."""
     last = message.rstrip("\n").rpartition("\n\n")[2]
     found = {}
     for line in last.split("\n"):
@@ -171,3 +178,17 @@ def trailers(message: str) -> dict[str, str]:
         if separator and name in TRAILERS and TRAILERS[name].fullmatch(value):
             found[name] = value
     return found
+
+
+def action_id() -> str:
+    """Rule 380: a new action id, 32 lowercase hex digits drawn at random, made once for a write and kept by every
+    commit made again for it."""
+    return secrets.token_hex(16)
+
+
+def commit_message(subject: str, over: Mapping[str, object], named: Sequence[tuple[str, str | None]]) -> str:
+    """Rule 351: the message of a commit CoDuck writes: the subject; one paragraph of one line of JSON, what the
+    action was made over, for a reader of the history, which nothing reads back; and the trailers named that have a
+    value, in their order."""
+    trailers = "".join(f"{name}: {value}\n" for name, value in named if value)
+    return f"{subject}\n\n{json.dumps({'over': dict(over)}, ensure_ascii=False)}\n" + (f"\n{trailers}" if trailers else "")

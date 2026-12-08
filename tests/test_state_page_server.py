@@ -732,7 +732,7 @@ def test_a_save_of_a_text_or_a_title_over_a_value_the_thing_no_longer_holds_is_r
     after_refusals = sf.main(path)
     over_the_new = {(folder, field): put(folder, field, {"value": "Mine", "over": stored[folder][field]})[0] for folder in things for field in ("text", "title")}
     without = put("issues", "text", {"value": "Without over."})
-    without_commit = sf.main(path)
+    without_commit = sf.head(path)
     the_same = put("issues", "text", {"value": "Without over.", "over": "a text it never held"})
     malformed = [put("issues", "text", {"value": "Mine", "over": None}), put("issues", "title", {"value": "Mine", "over": 3}), put("issues", "product", {"value": "1-coduck", "over": "1-coduck"})]
 
@@ -743,8 +743,8 @@ def test_a_save_of_a_text_or_a_title_over_a_value_the_thing_no_longer_holds_is_r
     assert after_refusals == moved
     assert over_the_new == dict.fromkeys(over_the_new, 200)
     assert {folder: (view["title"], view["text"]) for folder, view in ((folder, server.get(f"/api/{folder}/{name}").json[issues.KIND_OF[folder]]) for folder, (name, _) in things.items()) if folder != "issues"} == {"projects": ("Mine", "Mine"), "products": ("Mine", "Mine")}
-    assert without == (200, {"version": without_commit, "value": "Without over."})
-    assert the_same == (200, {"version": without_commit, "value": "Without over."})
+    assert without == (200, {"version": g.version_of(path, without_commit), "value": "Without over."})
+    assert the_same == (200, {"version": g.version_of(path, without_commit), "value": "Without over."})
     assert sf.main(path) == without_commit
     assert [status for status, _ in malformed] == [400] * 3
 
@@ -787,7 +787,7 @@ def test_a_change_of_state_over_a_state_the_thing_no_longer_holds_is_refused_wit
     refused_main = sf.main(path)
     over_the_stored = [put("/api/issues/1-a/state", {"value": "cancelled", "over": "todo"}), put("/api/projects/1-p/state", {"value": "open", "over": "closed"})]
     without = put("/api/issues/1-a/state", {"value": "inbox"})
-    written = sf.main(path)
+    written = sf.head(path)
     the_same = put("/api/issues/1-a/state", {"value": "inbox", "over": "complete"})
     malformed = [
         put("/api/issues/1-a/state", {"value": "todo", "over": None}),
@@ -799,8 +799,8 @@ def test_a_change_of_state_over_a_state_the_thing_no_longer_holds_is_refused_wit
     assert stale_project == (409, {"error": "project 1-p has another state since it was read", "value": "closed"})
     assert refused_main == moved
     assert [status for status, _ in over_the_stored] == [200, 200]
-    assert without == (200, {"version": written, "value": "inbox"})
-    assert the_same == (200, {"version": written, "value": "inbox"})
+    assert without == (200, {"version": g.version_of(path, written), "value": "inbox"})
+    assert the_same == (200, {"version": g.version_of(path, written), "value": "inbox"})
     assert sf.main(path) == written
     assert [status for status, _ in malformed] == [400] * 3
 

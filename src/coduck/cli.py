@@ -44,7 +44,7 @@ ENDINGS = {
     "title in text": "; change the title with set",
     "no product": "; name the product with -p, or make the issue a part of one that has one",
 }
-REVIEW_HELP = "the review, in full, by its id or by its words, as list prints it, instead of the open review of the current branch in this clone"
+REVIEW_HELP = "the review, in full, by its branch alone or its branch and round, or one of before 1.5.0 by its id or by its words, as list prints it, instead of the open review of the current branch for this clone's product"
 
 
 class Parser(argparse.ArgumentParser):
@@ -93,7 +93,7 @@ def parser() -> argparse.ArgumentParser:
     opening = command(
         "open",
         "open a review of the current branch",
-        "Open a review of the current branch, in the state repository, for a product: the one whose origin is a remote of this clone, or the one -p names. It prints the review's name, the id it takes and the words of its title, which never changes.",
+        "Open a review of the current branch, in the state repository, for a product: the one whose origin is a remote of this clone, or the one -p names, and put this clone in the registry of clones. It prints the review's name, PRODUCT:BRANCH for the first round of the branch and PRODUCT:BRANCH:N for a later one, which never changes; a branch of the product with an open review is refused, whichever clone opened it.",
         named=False,
     )
     opening.add_argument("-b", dest="base", metavar="BASE", help="the local or remote tracking branch to review against, by its short or full name (default origin's HEAD, else main, else master)")
@@ -166,11 +166,11 @@ def parser() -> argparse.ArgumentParser:
 
     registering = command(
         "register",
-        "record a moved clone",
-        f"Record the clone this command runs in as the review's clone, as after its folder moved: the open review of the current branch whose clone is gone from its path, or the one -r names. Any clone is taken; one that does not hold the review's branch shows it as a branch that is gone. {facts}",
+        "put a moved clone in the registry",
+        "Put the clone this command runs in into the registry of clones of this machine, among the clones of the review's product, as after its folder moved: for the open review of the current branch that has no clone here, or the one -r names. Any clone is taken; one that holds neither the review's branch nor its recorded head leaves the review reading its code in another clone, or as one whose branch is gone. It commits nothing.",
         named=False,
     )
-    registering.add_argument("-r", dest="review", metavar="REVIEW", help="the review, in full, by its id or by its words, as list prints it, instead of the open review of the current branch whose clone is gone from its path")
+    registering.add_argument("-r", dest="review", metavar="REVIEW", help="the review, in full, by its branch alone or its branch and round, or one of before 1.5.0 by its id or by its words, as list prints it, instead of the open review of the current branch that has no clone here")
 
     listing = command("list", "list the reviews", "List the open reviews, and with -a the finished ones too, by id: the name, the state, the product, branch into base, its first project and the title. A review this version cannot read is listed after them, with why.", named=False)
     listing.add_argument("-j", dest="json", action="store_true", help=AS_JSON)
@@ -189,7 +189,7 @@ def parser() -> argparse.ArgumentParser:
     migrating = command(
         "migrate",
         "bring the reviews of the clones into the state repository",
-        "Bring every review that a clone still keeps into the state repository: those of every repo of the list that versions before 1.0.0 kept, and of the clone this command runs in, a review that a version before format 6 kept under refs/redline/ among them, after the list and the drafts of the state folder of those versions are taken over. FILE maps a project name of those reviews to a product, one PROJECT PRODUCT per line, * for the reviews no line and no remote of their clone gives a product. It writes everything into the state repository in one step, checks it, and only then removes the reviews from the clones; run again, it does what is left. Exit 1 when it refused anything.",
+        "Bring every review that a clone still keeps into the state repository: those of every repo of the list that versions before 1.0.0 kept, and of the clone this command runs in, a review that a version before format 6 kept under refs/redline/ among them, after the list and the drafts of the state folder of those versions are taken over. FILE maps a project name of those reviews to a product, one PROJECT PRODUCT per line, * for the reviews no line and no remote of their clone gives a product. It writes everything into the state repository in one step, checks it, and only then removes the reviews from the clones. Then it brings every review and every ref of comments of the state repository in an older format to the format this version reads, with every server of it stopped: where the state repository has a remote, it first fetches it and refuses while the remote holds one of those refs at another commit. Run again, it does what is left. Exit 1 when it refused anything.",
         named=False,
     )
     migrating.add_argument("-m", dest="map", metavar="FILE", help="the map of project names to products")
@@ -527,14 +527,14 @@ def run(args: argparse.Namespace) -> int:
         return open_review(args, writer)
     if args.command == "register":
         place = review.moved(Path.cwd()) if args.review is None else review.found(args.review)
-        print(f"{place.shown} is in the clone {review.register(place, git.common_dir(Path.cwd()), writer)['clone']}")
+        print(f"{place.shown} is in the clone {review.register(place, git.common_dir(Path.cwd()))['clone']}")
         return 0
     if args.command == "show":
         cat = issues.catalog(state.read(), stamps=False)
         place = target(args.review, cat)
         view = review.state_view(place, review.load(place), cat)
         caller = name if args.unanswered else None
-        show(view, caller, args.json, set() if caller is None else review.answered(place.store, view["version"], view["threads"], caller))
+        show(view, caller, args.json, set() if caller is None else review.answered(place.store, place.ref, view["version"], view["threads"], caller))
         return 0
     place = target(args.review)
     if args.command == "wait":
@@ -633,14 +633,14 @@ def open_review(args: argparse.Namespace, by: common.Writer) -> int:
     if branch is None:
         raise common.Refused("HEAD is detached; check out the branch to review")
     clone = git.common_dir(cwd)
-    base = review.base_of(clone, args.base)
+    base, base_remote = review.base_of(clone, args.base)
     text = read_text(args.file)
     cat = issues.catalog(state.read(), stamps=False)
     product, found = review.product_found(clone, cat) if args.product is None else (issues.lookup(cat, "product", args.product), None)
     projects = issues.unique(issues.lookup(cat, "project", given) for given in args.projects or ())
     parents = issues.unique(issues.lookup(cat, "issue", given) for given in args.parents or ())
     holders = [("project", held) for held in projects] + [("issue", held) for held in parents]
-    name = review.open_review(clone, branch, base, text, by, product, args.labels or (), found, holders)
+    name = review.open_review(clone, branch, base, text, by, product, args.labels or (), found, holders, base_remote)
     print(f"opened review {name} of {branch} for product {product}" + "".join(f", in project {p}" for p in projects) + "".join(f", a part of issue {p}" for p in parents))
     return 0
 
@@ -716,7 +716,7 @@ def event_lines(item: dict) -> list[str]:
         if "anchor" not in item:
             return []
         quoted = indented("\n".join(item["lines"]), "  | ") if "lines" in item else []
-        return [f"  on {where(item['anchor'])} at {item['anchor']['commit']}:", *quoted]
+        return [f"  on {where(item['anchor'])} at {item['anchor'].get('commit') or item['anchor']['blob']}:", *quoted]
     if kind == "apply":
         return [f"  {who} applied the suggestion of message {item['message']} at {at}"]
     if kind == "base":
@@ -803,7 +803,7 @@ def head_lines(view: dict) -> list[str]:
         record["title"],
         f"{view['name']}, product {product['name']} ({title}), opened by {record['author']} at {record['opened']}",
         f"{record['branch']} into {review.short_ref(record['base'])}, {record['state']}" + (f", {view['status']}" if view["status"] else ""),
-        f"clone {view['clone']['path']}" + (", missing" if view["clone"]["missing"] else ""),
+        f"clone {view['clone']['path']}" if view["clone"] else "no clone on this machine",
         *([f"labels: {', '.join(view['labels'])}"] if view["labels"] else []),
         *([f"projects: {', '.join(map(projected, view['projects']))}"] if view["projects"] else []),
         *([f"formerly {view['formerly']}"] if "formerly" in view else []),
@@ -853,14 +853,15 @@ def wait(place: review.Place, caller: str, since: str | None, timeout: int | Non
     deadline = math.inf if timeout is None else time.monotonic() + timeout
     review.load(place)
     if since is None:
-        since = review.own_last(place, caller)
+        start = review.own_last(place, caller)
+        since = state.version_at(place.store, start)
     else:
-        review.check_version(place, since)
-    start = since
+        start = review.check_version(place, since)
 
     def news() -> tuple[str | None, list[dict]]:
         head = review.head_of(place)
-        return head, review.news(place, start, caller, head)
+        found = review.news(place, start, caller, head)
+        return (state.version_at(place.store, head) if found else head), found
 
     if waited(news, deadline):
         return 0
@@ -971,7 +972,7 @@ def comment_command(kind: str, args: argparse.Namespace) -> int:
     cat = issues.catalog(state.read(), stamps=False)
     name = issues.lookup(cat, kind, args.name)
     if args.verb == "comment":
-        at = {} if args.lines is None else {"anchor": {"startLine": args.lines[0], "endLine": args.lines[1], "commit": cat.version}}
+        at = {} if args.lines is None else {"anchor": {"startLine": args.lines[0], "endLine": args.lines[1], "blob": comments.text_blob(cat, issues.found_thing(cat, kind, name))}}
         made = comments.act(by, kind, name, comments.action_of({"kind": "thread", "body": read_text(args.file)} | at), cat)
         print(f"thread {made['thread']} on {kind} {name}" + ("" if args.lines is None else f", {lines_words(*args.lines)}"))
         return 0
@@ -992,7 +993,7 @@ def comment_read(kind: str, args: argparse.Namespace) -> int:
     if caller is not None and args.verb == "wait":
         return comment_wait(kind, name, caller, args.since, deadline)
     view = comments.view(kind, name, cat)
-    answered = set() if caller is None or view["version"] is None else review.answered(state.path(), view["version"], view["threads"], caller)
+    answered = set() if caller is None or view["version"] is None else review.answered(state.path(), comments.ref(kind, name), view["version"], view["threads"], caller)
     shown = view if caller is None else view | {"threads": waiting_threads(view["threads"], caller, answered)}
     if args.json:
         print_json(shown)
@@ -1014,10 +1015,10 @@ def comment_wait(kind: str, name: str, caller: str, since: str | None, deadline:
     write, or from the first comment when the caller made none, checking every two seconds; 1 once the deadline
     passes."""
     if since is None:
-        since = comments.own_last(kind, name, caller)
+        start = comments.own_last(kind, name, caller)
+        since = None if start is None else state.version_at(state.path(), start)
     else:
-        comments.check_version(kind, name, since)
-    start = since
+        start = comments.check_version(kind, name, since)
     if waited(lambda: comments.news(kind, name, start, caller), deadline, comment_heading(kind)):
         return 0
     print(f"no news on {kind} {name}" + ("" if since is None else f" since {since}"), file=sys.stderr)

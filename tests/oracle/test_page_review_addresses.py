@@ -1,8 +1,9 @@
 """Rules 58, 116 and 127 in the page from 1.0.0: a review's addresses are /reviews/NAME, /reviews/NAME/thread/ID with
 /K for one comment, and /reviews/NAME/blob/PATH, which the server answers with the page; an id or the words alone open
 the review under its full name, keeping the rest of the address; words that fit two reviews list both, and a name of
-nothing says so with the name it may mean; a thread's address in a message shows short with the review's id; the
-addresses of before, /r/REPO/N and its forms, serve nothing. Driven through the data-cd hooks."""
+nothing says so with the name it may mean; a thread's address in a message shows short with the review's id, or with
+what follows the product of a review named by its branch (rule 478); the addresses of before, /r/REPO/N and its
+forms, serve nothing. Driven through the data-cd hooks."""
 
 import re
 from urllib.parse import urlsplit
@@ -135,8 +136,10 @@ TAILS = ["", "/thread/{tid}", "/thread/{tid}/2", "/blob/other.md"]
 
 @pytest.mark.parametrize("given", ["1", WORDS], ids=["id", "words"])
 @pytest.mark.parametrize("tail", TAILS, ids=["review", "thread", "comment", "blob"])
-def test_an_id_or_the_words_alone_open_under_the_full_name(given, tail, repo, coduck, note, server, tab):
+def test_an_id_or_the_words_alone_open_under_the_full_name(given, tail, repo, coduck, note, server, isolated, tab):
     name, tid = with_a_thread(repo, coduck, note, server)
+    # Named before 1.5.0, since only a name of before has an id and words, rule 346.
+    name = g.named_before(rp.store(isolated), name)
     rp.kept_on_both(repo, {"other.md": "# Other\n\nA file the review does not change.\n"})
     rest = tail.format(tid=tid)
 
@@ -152,9 +155,10 @@ def test_an_id_or_the_words_alone_open_under_the_full_name(given, tail, repo, co
     assert path_and_query(tab.url) != f"/reviews/{given}{rest}"
 
 
-def test_words_that_fit_two_reviews_list_both(repo, coduck, note, server, tab):
-    one, _ = rp.branch_review(repo, coduck, note, "notes-one", "Add the notes")
-    two, _ = rp.branch_review(repo, coduck, note, "notes-two", "Add the notes")
+def test_words_that_fit_two_reviews_list_both(repo, coduck, note, server, isolated, tab):
+    # Named before 1.5.0, since only a name of before has words, rule 346.
+    one = g.named_before(rp.store(isolated), rp.branch_review(repo, coduck, note, "notes-one", "Add the notes")[0])
+    two = g.named_before(rp.store(isolated), rp.branch_review(repo, coduck, note, "notes-two", "Add the notes")[0])
     assert (one, two) == ("1-add-the-notes", "2-add-the-notes")
     notice = tab.locator(cd("name-notice"))
     choices = notice.locator(cd("name-choice"))
@@ -175,8 +179,9 @@ def test_words_that_fit_two_reviews_list_both(repo, coduck, note, server, tab):
     expect(rp.head(tab)).to_have_attribute("data-name", two)
 
 
-def test_a_name_of_nothing_says_so_with_the_name_it_may_mean(repo, coduck, note, server, tab):
-    name = rp.opened(coduck, repo.worktree, note)
+def test_a_name_of_nothing_says_so_with_the_name_it_may_mean(repo, coduck, note, server, isolated, tab):
+    # Named before 1.5.0, since only a name of before has an id that a name of nothing may share, rule 346.
+    name = g.named_before(rp.store(isolated), rp.opened(coduck, repo.worktree, note))
     shown = tab.locator(cd("not-found"))
 
     tab.goto(server.url("/reviews/1-wrong-words"))
@@ -202,11 +207,11 @@ def test_a_thread_address_in_a_message_shows_short_with_the_reviews_id(repo, cod
     coduck.ok(repo.worktree, "reply", "conversation", note(f"See {to_comment}, {to_thread} and {elsewhere}."))
     tab.goto(rp.address(server, name))
     said = rp.conversation(tab).locator(cd("message")).last
-    short = said.get_by_role("link", name=f"review 1 thread {tid}, comment 2", exact=True)
+    short = said.get_by_role("link", name=f"review feature thread {tid}, comment 2", exact=True)
 
     expect(short).to_have_attribute("href", to_comment)
     expect(short).not_to_have_attribute("target", "_blank")
-    expect(said.get_by_role("link", name=f"review 1 thread {tid}", exact=True)).to_have_attribute("href", to_thread)
+    expect(said.get_by_role("link", name=f"review feature thread {tid}", exact=True)).to_have_attribute("href", to_thread)
     expect(said.get_by_role("link", name="review 2 thread conversation", exact=True)).to_have_attribute("target", "_blank")
     tab.evaluate("() => { window.stayed = true; }")
 

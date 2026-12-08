@@ -1,7 +1,7 @@
 """The table of how a thread on lines of an issue follows them through main: the issue as main holds it when the
 thread is written on its lines 8 and 9, what is done on main after, the file as main holds it then, and where the
 thread is: the lines it sits on while it is current, and for an outdated one the place where the diff from the
-commit it was written on to main puts its lines, or no place. Lines count the whole file, its header included."""
+text it was written on to main puts its lines, or no place. Lines count the whole file, its header included."""
 
 from __future__ import annotations
 
@@ -83,7 +83,8 @@ CASES = [
     Case("the text replaced", Command(("issues", "text", ISSUE, "-"), NEW_TEXT + "\n"), sf.issue(TITLE, state="todo", text=NEW_TEXT), None, (7, 9)),
     Case("a merge from a clone", Merged({PATH: FROM_A_CLONE}, LABEL), sf.issue(TITLE, state="todo", labels=["comments"], text="One line from a clone.\n" + TEXT), (11, 12), (11, 12)),
     Case("the file became unreadable", Hand({PATH: UNREADABLE}), UNREADABLE, (7, 8), (7, 8)),
-    Case("the commit is unknown", Rewritten(), BEFORE, None, None),
+    # A thread names the text it was written on, which main still holds when its commit is made again, rule 353.
+    Case("the commit is unknown", Rewritten(), BEFORE, (8, 9), (8, 9)),
 ]
 
 

@@ -19,7 +19,8 @@ from pathlib import Path
 from coduck import common, git, issues, review
 from coduck import state as store
 
-FORMAT = 1
+# The format of comments.json, rule 353: from 2 a thread on lines names the text it was written on by its blob.
+FORMAT = 2
 PREFIX = issues.COMMENTS
 KINDS = ("issue", "project")
 # The kind of thing each folder of comments refs holds the comments of, as the routes and the refs name the folders.
@@ -27,9 +28,11 @@ FOLDERS = {issues.FOLDERS[kind]: kind for kind in KINDS}
 QUOTE_LENGTH = 300
 FIELDS = {"thread": {"body"}, "reply": {"thread", "body"}, "resolve": {"thread"}, "reopen": {"thread"}}
 OPTIONAL = {"thread": {"anchor", "quote"}}
-ANCHOR = ("startLine", "endLine", "commit")
+ANCHOR = ("startLine", "endLine", "blob")
 EMPTY = "a message holds more than space"
-CURRENT = "its commit must be on main of the state repository, and its lines unchanged from there to main"
+CURRENT = "its blob must be a text the file had on main of the state repository, and its lines unchanged from there to main"
+# Rule 353: a new thread on lines names the text by its blob, which a page of before sends no word of.
+BY_COMMIT = "this page was loaded before this version of CoDuck and names the lines by a commit, not by the text they are on; load the page again and write the comment again"
 THREAD_FILE = re.compile(r"threads/[0-9a-f]{8}\.jsonl")
 # The one mode of every file CoDuck writes in a comments ref, which a write keeps since it writes every file so.
 PLAIN = "100644"
@@ -74,13 +77,14 @@ def is_name(value: object) -> bool:
 
 def is_anchor(value: object) -> bool:
     """Whether an anchor is one a thread on lines of an issue's or a project's file has: lines that run forwards from
-    1, on the new side, at a commit named by its full id."""
-    if not isinstance(value, dict) or set(value) != {"path", "side", *ANCHOR}:
+    1, on the new side, in the text named by its blob, rule 353, or, written before, at a commit, each by its full
+    id."""
+    if not isinstance(value, dict) or set(value) not in ({"path", "side", "startLine", "endLine", "blob"}, {"path", "side", "startLine", "endLine", "commit"}):
         return False
     folder, _, file = value["path"].partition("/") if isinstance(value["path"], str) else ("", "", "")
-    start, end, commit = value["startLine"], value["endLine"], value["commit"]
+    start, end, named = value["startLine"], value["endLine"], value.get("blob", value.get("commit"))
     lines = all(type(n) is int and n >= 1 for n in (start, end)) and start <= end
-    return folder in FOLDERS and file.endswith(".md") and issues.NAME.fullmatch(file.removesuffix(".md")) is not None and value["side"] == "new" and lines and isinstance(commit, str) and common.COMMIT.fullmatch(commit) is not None
+    return folder in FOLDERS and file.endswith(".md") and issues.NAME.fullmatch(file.removesuffix(".md")) is not None and value["side"] == "new" and lines and isinstance(named, str) and common.COMMIT.fullmatch(named) is not None
 
 
 def is_quote(value: object) -> bool:
@@ -208,7 +212,8 @@ def waiting(thread: dict) -> bool:
 
 def view(kind: str, name: str, cat: issues.Catalog | None = None) -> dict:
     """The comments on a thing named in full, as the page and comments -j show them: the version of its ref, None
-    before the first comment, the commit of main and the path of the thing's file, the line its text starts on, and
+    before the first comment, the version of main, the path of the thing's file and the blob of its text at that
+    main, which a new comment on its lines names, rule 353, the line its text starts on, and
     each thread by id, with where its lines are on main and where it sits there, its state, whether it waits on the
     reviewer, and its events; and the digest of every comments ref, as the watch tells it, from the same listing of
     the refs as the version, so that a page can tell a view older than what the watch told. A refusal of the ref
@@ -223,6 +228,7 @@ def view(kind: str, name: str, cat: issues.Catalog | None = None) -> dict:
     except Unreadable as refused:
         raise Unreadable(str(refused), digest) from None
     shown = []
+    blob = text_blob(cat, thing)
     if current is not None:
         positions = review.Positions(place(kind, name), current.commit, review.Span(None, cat.version))
         for thread in review.threads_view(positions, current.threads(), []):
@@ -230,7 +236,17 @@ def view(kind: str, name: str, cat: issues.Catalog | None = None) -> dict:
             quote = {"quote": opening["quote"]} if "quote" in opening else {}
             sits = {key: thread[key] for key in ("position", "place", "outdated", "state")}
             shown.append({"id": thread["id"], "anchor": thread["anchor"], **quote, **sits, "waiting": waiting(thread), "events": thread["events"]})
-    return {"version": None if current is None else current.commit, "main": cat.version, "path": thing.path, "textLine": text_line(thing), "digest": digest, "threads": shown}
+    version = None if current is None else store.version_at(store.path(), current.commit)
+    return {"version": version, "main": cat.main_version, "path": thing.path, "blob": blob, "textLine": text_line(thing), "digest": digest, "threads": shown}
+
+
+def text_blob(cat: issues.Catalog, thing: issues.Thing) -> str | None:
+    """Rule 353: the id git gives the thing's file at the commit of main the catalog read, the text a new comment on
+    its lines names; None where there is no main."""
+    if cat.version is None:
+        return None
+    (found,) = git.object_ids(store.path(), [f"{cat.version}:{thing.path}"])
+    return None if found is None or found[1] != "blob" else found[0]
 
 
 def thread_id(value: object) -> str:
@@ -240,14 +256,17 @@ def thread_id(value: object) -> str:
 
 
 def anchor_of(value: object) -> dict:
-    """The lines a thread is on, startLine to endLine of the thing's file, counted from 1, and the commit of main
-    they were read at, by its full id."""
+    """Rule 353: the lines a thread is on, startLine to endLine of the thing's file, counted from 1, and the text of
+    the file they were read in, by the full id git gives it as a blob. Lines named by a commit, as a page loaded
+    before this version names them, are refused with words that say to load it again."""
+    if isinstance(value, dict) and set(value) == {"startLine", "endLine", "commit"}:
+        raise common.Malformed(BY_COMMIT)
     if not isinstance(value, dict) or set(value) != set(ANCHOR):
-        raise common.Malformed("an anchor of a comment takes startLine, endLine and commit, and nothing else")
+        raise common.Malformed("an anchor of a comment takes startLine, endLine and blob, and nothing else")
     start, end = value["startLine"], value["endLine"]
     if not all(type(n) is int and n >= 1 for n in (start, end)) or start > end:
         raise common.Malformed("an anchor's lines run from startLine to endLine, counted from 1")
-    return {"startLine": start, "endLine": end, "commit": review.commit_of(value["commit"])}
+    return {"startLine": start, "endLine": end, "blob": review.blob_of(value["blob"])}
 
 
 def quote_of(value: object) -> str:
@@ -282,13 +301,12 @@ def outside(path: str, count: int, start: int, end: int) -> str:
 
 
 def anchored(cat: issues.Catalog, thing: issues.Thing, given: dict) -> dict:
-    """The anchor of a new thread on lines of the thing's file and a copy of those lines, which must be lines of the
-    file at the anchor's commit, a commit of main."""
-    where, commit = store.path(), given["commit"]
-    if cat.version is None or not git.is_ancestor(where, commit, cat.version):
-        raise common.Malformed(f"the anchor's commit {commit} is not on main of the state repository")
+    """Rule 353: the anchor of a new thread on lines of the thing's file and a copy of those lines, which must be
+    lines of the text the anchor's blob names, a text the file had on main."""
+    if cat.version is None:
+        raise common.Malformed(f"the anchor's blob {given['blob']} is no text that {thing.path} had; read it again and write on the text it has")
     anchor = {"path": thing.path, "side": "new", **given}
-    lines = review.anchored_lines(place(thing.kind, thing.name), commit, anchor, lambda count: outside(thing.path, count, given["startLine"], given["endLine"]))
+    lines = review.anchored_lines(place(thing.kind, thing.name), cat.version, anchor, lambda count: outside(thing.path, count, given["startLine"], given["endLine"]))
     return {"anchor": anchor, "lines": lines}
 
 
@@ -297,7 +315,7 @@ def check_current(kind: str, name: str, anchor: dict, main: str) -> None:
     changed since the anchor's commit, as a review refuses a thread that would be outdated at once; lines that only
     moved are taken, and the thread sits where they are now."""
     # Positions reads its second argument only for a thread on a review's description.
-    review.check_current(review.Positions(place(kind, name), anchor["commit"], review.Span(None, main)), anchor, CURRENT)
+    review.check_current(review.Positions(place(kind, name), main, review.Span(None, main)), anchor, CURRENT)
 
 
 def act(by: common.Writer, kind: str, name: str, action: dict, cat: issues.Catalog | None = None) -> dict:
@@ -328,7 +346,7 @@ def act(by: common.Writer, kind: str, name: str, action: dict, cat: issues.Catal
             return f"reply to thread {tid} of {kind} {name}", review.appended(files, tid, review.event("message", by, body=action["body"]))
         return f"{verb} thread {tid} of {kind} {name}", review.appended(files, tid, review.event(verb, by))
 
-    return {"version": write(by, kind, name, change)} | made
+    return {"version": store.version_at(store.path(), write(by, kind, name, change))} | made
 
 
 def write(by: common.Writer, kind: str, name: str, change: Change) -> str:
@@ -340,6 +358,7 @@ def write(by: common.Writer, kind: str, name: str, change: Change) -> str:
     another hand replaced the comments. Answers the new version."""
     where, path = store.path(), f"{issues.FOLDERS[kind]}/{name}.md"
     seen: str | None = None
+    action = common.action_id()
 
     def make() -> tuple[str | None, str]:
         nonlocal seen
@@ -353,7 +372,7 @@ def write(by: common.Writer, kind: str, name: str, change: Change) -> str:
             raise common.Refused(f"the comments on {kind} {name} were replaced while this was written; nothing is written")
         seen = None if current is None else current.commit
         blobs = ({} if current is None else dict(current.blobs)) | {file: git.hash_blob(where, data) for file, data in files.items()}
-        return seen, git.commit_tree(where, git.write_tree(where, blobs), [] if seen is None else [seen], store.message(subject, by), by.name)
+        return seen, git.commit_tree(where, git.write_tree(where, blobs), [] if seen is None else [seen], store.message(subject, by, action), by.name)
 
     return review.swapped(where, ref(kind, name), make)
 
@@ -400,16 +419,22 @@ def own_last(kind: str, name: str, caller: str) -> str | None:
     return None if current is None else review.last_own(git.authored(store.path(), current.commit), caller)
 
 
-def check_version(kind: str, name: str, version: str) -> None:
-    """Refuses a version that is no commit of the thing's comments ref, and a ref read refuses."""
+def check_version(kind: str, name: str, version: str) -> str:
+    """Rule 352: the commit of the thing's comments ref that a version names, by an action id or a commit's id;
+    refused where it names none, and for a ref read refuses."""
     current = read(kind, name)
-    if not review.in_chain(store.path(), version, None if current is None else current.commit):
+    found = review.in_chain(store.path(), version, None if current is None else current.commit)
+    if found is None:
         raise common.Refused(f"{version} is no version of the comments on {kind} {name}; comments prints the current one")
+    return found
 
 
 def news(kind: str, name: str, since: str | None, caller: str) -> tuple[str | None, list[dict]]:
-    """The newest commit of the thing's comments ref, None while there is none, and each commit after since, or every
-    one without since, that another name than caller wrote, as review.news reads them; refused as read refuses the
-    ref, at every poll of wait. A change of the thing's file on main is no news."""
+    """The version of the thing's comments ref, None while there is none, and each commit after since, a commit, or
+    every one without since, that another name than caller wrote, as review.news reads them; refused as read refuses
+    the ref, at every poll of wait. A change of the thing's file on main is no news."""
     current = read(kind, name)
-    return (None, []) if current is None else (current.commit, review.news(place(kind, name), since, caller, current.commit))
+    if current is None:
+        return None, []
+    found = review.news(place(kind, name), since, caller, current.commit)
+    return (store.version_at(store.path(), current.commit) if found else current.commit), found

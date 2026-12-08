@@ -50,7 +50,7 @@ def test_the_head_shows_state_title_id_mode_and_post_all(repo, coduck, note, ser
     expect(state).to_have_attribute("data-state", "needs-input")
     expect(state).to_have_text("Needs input")
     expect(first.locator(cd("top-title"))).to_have_text(g.TITLE)
-    expect(first.locator(cd("num"))).to_have_text("1")
+    expect(first.locator(cd("num"))).to_have_text("feature")
     expect(first.locator(cd("mode")).locator("[data-mode=scratch]")).to_have_class(ON)
     expect(first.locator(cd("mode")).locator("[data-mode=direct]")).not_to_have_class(ON)
     expect(first.locator(cd("post-all"))).to_have_text(post_all_says(1))
@@ -87,7 +87,8 @@ def test_the_head_shows_state_title_id_mode_and_post_all(repo, coduck, note, ser
 
 def test_the_product_pill_changes_with_change(repo, coduck, note, server, isolated, tab):
     rp.seeded(isolated)
-    name = rp.opened(coduck, repo.worktree, note)
+    # Named before 1.5.0, so that the review changes its product as every review of before does, rule 345.
+    name = g.named_before(rp.store(isolated), rp.opened(coduck, repo.worktree, note))
     server.post_all(name, "approve", "Fine as it is.").expect_ok()
     shown, picker = rp.product(tab), pf.menu(tab, "product")
     pill = shown.locator(cd("product-pill"))
@@ -129,7 +130,8 @@ def test_the_product_pill_changes_with_change(repo, coduck, note, server, isolat
 
 def test_a_product_that_is_gone_shows_no_such_product_and_can_be_changed(repo, coduck, note, server, isolated, tab):
     state = rp.seeded(isolated)
-    name = rp.opened(coduck, repo.worktree, note, g.DESCRIPTION, "-p", rp.SERVER_PRODUCT)
+    # Named before 1.5.0, so that the review changes its product as every review of before does, rule 345.
+    name = g.named_before(rp.store(isolated), rp.opened(coduck, repo.worktree, note, g.DESCRIPTION, "-p", rp.SERVER_PRODUCT))
     state.commit({f"products/{rp.SERVER_PRODUCT}.md": None})
     shown = rp.product(tab)
 
@@ -197,7 +199,8 @@ def test_labels_added_and_removed(repo, coduck, note, server, isolated, tab):
 
 def test_a_label_the_product_does_not_offer_is_kept_and_marked(repo, coduck, note, server, isolated, tab):
     rp.seeded(isolated)
-    name = rp.opened(coduck, repo.worktree, note, g.DESCRIPTION, "-l", "page", "-l", "flaky")
+    # Named before 1.5.0, so that the review changes its product as every review of before does, rule 345.
+    name = g.named_before(rp.store(isolated), rp.opened(coduck, repo.worktree, note, g.DESCRIPTION, "-l", "page", "-l", "flaky"))
     tab.goto(rp.address(server, name))
     expect(rp.label(tab, "page")).not_to_have_attribute("data-stray", "1")
     expect(rp.label(tab, "flaky")).to_have_attribute("data-stray", "1")
@@ -327,14 +330,13 @@ def test_a_project_reached_only_through_an_issue_shows_without_a_cross(repo, cod
 
 def test_a_missing_clone_says_so(repo, coduck, note, server, isolated, tab, tmp_path):
     name = rp.opened(coduck, repo.worktree, note)
-    clone = rp.clone_of(repo)
     rp.move_away(repo, tmp_path)
     missing, facts = rp.facts(tab).locator(cd("clone-missing")), rp.facts(tab)
 
     tab.goto(rp.address(server, name))
 
-    expect(missing).to_contain_text(f"The clone {clone} is not on this machine, so the review shows no changes.")
-    expect(missing).to_contain_text("Run coduck register in the clone where it is now.")
+    expect(missing).to_contain_text(f"No clone of this machine holds the branch {g.BRANCH} or the review's recorded head, so the review shows no changes.")
+    expect(missing).to_contain_text("coduck register")
     for words in ("0 commits", "0 files changed"):
         expect(facts).to_contain_text(words)
     expect(rp.state_pill(tab)).to_have_attribute("data-state", "needs-input")
@@ -415,7 +417,8 @@ def test_the_first_line_stays_while_the_body_scrolls(repo, coduck, note, server,
 
 def test_a_double_click_on_a_choice_of_change_writes_once(repo, coduck, note, server, isolated, tab):
     rp.seeded(isolated)
-    name = rp.opened(coduck, repo.worktree, note)
+    # Named before 1.5.0, so that the review changes its product as every review of before does, rule 345.
+    name = g.named_before(rp.store(isolated), rp.opened(coduck, repo.worktree, note))
     tab.goto(rp.address(server, name))
     expect(rp.product(tab).locator(cd("product-pill"))).to_have_text("CoDuck")
     held = rp.held(tab, "PUT", f"/api/reviews/{name}/product")

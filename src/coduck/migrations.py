@@ -9,6 +9,7 @@ branch of each open review, Markdown read as CommonMark reads it, to make issues
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import html.entities
 import json
 import re
@@ -22,7 +23,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import IO
 
-from coduck import common, git, issues, review, tasks
+from coduck import clones as registry
+from coduck import common, git, issues, names, remote, review, tasks
 from coduck import state as store
 
 
@@ -46,6 +48,8 @@ MIGRATOR = common.Writer("coduck", None)
 DROPPED = ("format", "reviewers", "repo", "project", "origin")
 # The last format of a review kept in its clone, under the ref its number names there.
 SEVEN = 7
+# The format a review comes into the state repository in, which the step to format 9 brings on.
+EIGHT = 8
 CLONE_REFS = "refs/coduck/"
 # Where reviews were kept through format 5, when CoDuck had another name.
 FORMER_REF_PREFIX = "refs/redline/"
@@ -263,7 +267,7 @@ def in_place(git_dir: Path) -> int:
         place = clone_place(git_dir, number)
         found = review.format_in(place, record)
         if found > SEVEN:
-            raise common.Refused(f"{place.shown} is in format {found}, " + ("which only the state repository keeps" if found == review.FORMAT else "written by a newer CoDuck"))
+            raise common.Refused(f"{place.shown} is in format {found}, " + ("which only the state repository keeps" if found <= review.FORMAT else "written by a newer CoDuck"))
     twice = sorted(set(current) & set(former))
     if twice:
         place = clone_place(git_dir, twice[0])
@@ -1625,7 +1629,9 @@ def chained(plan: Plan, tips: Mapping[str, str], records: Mapping[str, bytes]) -
     for project in news:
         fields = [("product", project.product), ("state", project.state), ("issues", project.issues), ("reviews", project.reviews)]
         created(f"projects/{project.name}.md", issues.new_file(fields, project.key, ""), f"create project {project.name}")
-    seen = store.Snapshot(parent, entries, files, current.folders, reviews=current.reviews | dict(tips), records=current.records | dict(records))
+    # The catalog reads format 9 alone, which the step to format 9 brings these reviews to before the run ends.
+    readable = {name: review.dump(to_9(json.loads(data), review.Span(None, None))) for name, data in records.items()}
+    seen = store.Snapshot(parent, entries, files, current.folders, reviews=current.reviews | dict(tips), records=current.records | readable)
     for project in found:
         done = store.applied(seen, [issues.add_items_change("project", project.name, held, items) for held, items in (("reviews", project.reviews), ("issues", project.issues)) if items])
         if done.changed:
@@ -1680,12 +1686,11 @@ def review_problems(where: Path, current: store.Snapshot, planned: Planned) -> l
         problems.append(f"{said} holds other files than were copied: {', '.join(differ)}")
     if openings_of(where, {name: tip})[name] != source.opening:
         problems.append(f"{said} does not start at the opening commit copied, {source.opening}")
-    try:
-        record = review.load(review.place_of(name)).review
-    except common.Refused as error:
-        return [*problems, f"{said} does not read: {error}"]
+    record = issues.record_object(git.read_blobs(where, [f"{tip}:review.json"])[0])
+    if record is None or issues.stated_format(record) != EIGHT:
+        return [*problems, f"{said} holds no record of format {EIGHT} there"]
     planned_record = {key: value for key, value in source.record.items() if key not in ("format", "repo", "project")}
-    planned_record |= {"format": review.FORMAT, "product": planned.product, "clone": str(source.clone), "formerly": source.address} | ({} if planned.found is None else {"found": planned.found})
+    planned_record |= {"format": EIGHT, "product": planned.product, "clone": str(source.clone), "formerly": source.address} | ({} if planned.found is None else {"found": planned.found})
     wrong = sorted(key for key in record.keys() | planned_record.keys() if record.get(key) != planned_record.get(key))
     if wrong:
         problems.append(f"{said} holds a record whose {issues.joined(wrong)} {'is' if len(wrong) == 1 else 'are'} not as planned")
@@ -1853,11 +1858,16 @@ def migrate(map_file: Path | None, cwd: Path | None = None) -> Report:
     place; a refusal there, said per clone, stops the run before anything is written into the state repository. Phase 1 plans by reading alone and stops at any refusal; phase 2
     writes objects alone; phase 3 writes the state repository in one transaction, and when main or a review ref moved
     meanwhile, plans and builds again on what they hold now; phase 4 checks what was written and, when anything does
-    not hold, says so and touches no clone; phase 5 takes the reviews out of their clones. Run again, it does what is
-    left and no more. Answers the lines and the refusals."""
+    not hold, says so and touches no clone; phase 5 takes the reviews out of their clones. Then, unless anything was
+    refused, the step to format 9 inside the state repository, rule 361 (in_store). Run again, it does what is left
+    and no more. Answers the lines and the refusals."""
     lines: list[str] = []
     try:
-        return moved_in(map_file, cwd, lines)
+        moved = moved_in(map_file, cwd, lines)
+        if moved.refused:
+            return moved
+        lines = moved.lines
+        return in_store(lines)
     except (common.Refused, git.GitError) as error:
         return Report(lines, [str(error)])
 
@@ -1905,3 +1915,234 @@ def moved_in(map_file: Path | None, cwd: Path | None, lines: list[str]) -> Repor
             return Report(lines + said(made, set(), True), [*problems, CHECKS_FAILED])
     kept, removed = leave(made)
     return Report(lines + said(made, removed, bool(kept)), [why for _, why in kept])
+
+
+# The step to format 9, rule 361, which runs inside the state repository: the families of refs it fetches from the
+# remote, each into INCOMING under the rest of its name, where nothing else reads it and nothing prunes it, and of
+# which it keeps the copy of main and of every ref of the state repository under FETCHED.
+NINE = 9
+COMMENTS_BEFORE = 1
+COMMENTS_NOW = 2
+INCOMING = "refs/incoming/"
+FETCHED = "refs/fetched/"
+PINS = "refs/coduck/pins/"
+FAMILIES = ("refs/heads/", *store.REVIEW_PREFIXES, issues.COMMENTS, PINS)
+# Every family by a pattern, so that one the remote lacks, main among them on a remote never pushed to, fails nothing.
+REFSPECS = [f"+{prefix}*:{INCOMING}{prefix.removeprefix('refs/')}*" for prefix in FAMILIES]
+# The hex digits of an action id, rule 380.
+ACTION_DIGITS = 32
+IN_FORMAT = "every review and every ref of comments of the state repository is in the format this version reads"
+
+
+@dataclass(frozen=True)
+class Older:
+    """A ref of the state repository that the step to format 9 brings on, rule 361: the ref, the commit the plan read
+    there, the path of the record it changes there, review.json of a review of format 8 or comments.json of comments
+    of format 1, and that record."""
+
+    ref: str
+    tip: str
+    path: str
+    record: dict
+
+
+def older_in(where: Path) -> list[Older]:
+    """Step 2 of rule 361, reading alone: every review ref, of either family, whose record is in format 8, and every
+    comments ref whose comments.json is in format 1; a ref in any other format, or with no record to read, stays as
+    it is."""
+    reviews, comments = git.refs(where, *store.REVIEW_PREFIXES), git.refs(where, issues.COMMENTS)
+    wanted = [(ref, tip, "review.json") for ref, tip in reviews.items()] + [(ref, tip, "comments.json") for ref, tip in comments.items()]
+    found = git.read_blobs(where, [f"{tip}:{path}" for _, tip, path in wanted])
+    older = []
+    for (ref, tip, path), data in zip(wanted, found, strict=True):
+        record = issues.record_object(data)
+        if record is None:
+            continue
+        reviewed = path == "review.json" and issues.stated_format(record) == EIGHT
+        if reviewed or (path == "comments.json" and type(record.get("format")) is int and record["format"] == COMMENTS_BEFORE):
+            older.append(Older(ref, tip, path, record))
+    return older
+
+
+def recorded_before(record: dict, messages: Sequence[str]) -> review.Span:
+    """Rule 361: the span a review of format 8 records in format 9, read in the state repository alone: a finished
+    review's the span it recorded when it finished, and an open one's what the Head and Merge-Base trailers of the
+    newest commit of its history name, the messages given newest first, where they name two different commits, taken
+    unchecked; none where no commit does."""
+    finished = review.FINISHED_SPAN.get(record.get("state"))
+    if finished is not None:
+        return review.Span(record.get(finished[0]), record.get(finished[1]))
+    for message in messages:
+        named = common.trailers(message)
+        head, start = named.get("Head"), named.get("Merge-Base")
+        if head and start and head != start:
+            return review.Span(start, head)
+    return review.Span(None, None)
+
+
+def based(base: str, found: object, clone: object) -> dict:
+    """Rules 356 and 361: the base of a record of format 8, a full ref, as format 9 records it. refs/heads/B is the
+    local branch B. refs/remotes/R/B is B with baseRemote the URL of R: the record's found.url where R is the remote
+    that found the product, else the URL, without credentials, of the remote R of the record's clone, where that clone
+    is on this machine and has it, R being the longest name of its remotes that the ref starts with. With neither, it
+    is what follows R's first component and no baseRemote, a local branch, which the user mends by coduck base."""
+    remote, url = (found.get("remote"), found.get("url")) if isinstance(found, dict) else (None, None)
+    remote = remote if isinstance(remote, str) else None
+    if remote is not None and isinstance(url, str) and base.startswith(f"refs/remotes/{remote}/"):
+        return {"base": names.base_name(base, remote), "baseRemote": url}
+    urls: dict[str, str] = {}
+    for name, address in remotes_here(clone) if base.startswith("refs/remotes/") else []:
+        urls.setdefault(name, address)
+    fits = sorted((name for name in urls if base.startswith(f"refs/remotes/{name}/")), key=len)
+    if fits:
+        return {"base": names.base_name(base, fits[-1]), "baseRemote": issues.without_secrets(urls[fits[-1]])}
+    return {"base": names.base_name(base, remote)}
+
+
+def remotes_here(clone: object) -> list[tuple[str, str]]:
+    """The remotes of the clone a record of format 8 names, by name and URL, none where git reads no repository at its
+    path on this machine."""
+    path = Path(clone) if isinstance(clone, str) else None
+    return review.remotes_of(path) if path is not None and git.is_repository(path) else []
+
+
+def read_as_local(before: dict, after: dict) -> bool:
+    """Rule 361: whether the step reads the base of a review, a remote's branch in format 8, as a local branch, since
+    neither found nor a clone of this machine gave the remote's URL."""
+    return isinstance(before.get("base"), str) and before["base"].startswith("refs/remotes/") and "baseRemote" not in after
+
+
+def to_9(record: dict, span: review.Span) -> dict:
+    """Format 9, rules 350 and 361: the record of a review of format 8 with the span given recorded after its base, and
+    nothing that is a fact of one machine, every other field as it was and in its place: no clone, which this
+    machine's registry keeps; found by its URL alone; the base as based reads it. No remote, which the author's first
+    write sets."""
+    found = record.get("found")
+    made: dict = {}
+    for key, value in record.items():
+        if key == "format":
+            made[key] = NINE
+        elif key == "found":
+            made |= {key: {"url": value["url"]}} if isinstance(value, dict) and "url" in value else {}
+        elif key == "base":
+            made |= based(value, found, record.get("clone")) | {"head": span.head, "mergeBase": span.start}
+        elif key != "clone":
+            made[key] = value
+    return made
+
+
+def raised(where: Path, older: Older, dates: tuple[str, str]) -> tuple[str, dict]:
+    """Step 3 of rule 361, objects alone: the commit migrate by coduck on the ref's tip, for neither side, which
+    changes its record alone, review.json in format 9 or comments.json in format 2, and is a function of the state
+    repository alone, so that two copies of one state that migrate make the same commit: coduck its author and its
+    committer, both its dates its parent's, its action id made of its parent's id, no Coduck trailer, and for a review
+    the Head and Merge-Base trailers of the span its record now holds. Answers the commit and the record it holds."""
+    if older.path == "review.json":
+        span = recorded_before(older.record, [] if older.record.get("state") in review.FINISHED_SPAN else git.messages(where, older.tip))
+        record, named = to_9(older.record, span), [("Head", span.head), ("Merge-Base", span.start)]
+    else:
+        record, named = older.record | {"format": COMMENTS_NOW}, []
+    tree = git.tree_with(where, older.tip, {older.path: git.hash_blob(where, review.dump(record))})
+    action = hashlib.sha256(f"{review.MIGRATE} {older.tip}".encode()).hexdigest()[:ACTION_DIGITS]
+    message = common.commit_message(f"{review.MIGRATE} by {MIGRATOR.name}", {}, [*named, ("Action", action)])
+    return git.commit_tree(where, tree, [older.tip], message, MIGRATOR.name, dates=dates), record
+
+
+def at_remote(where: Path) -> dict[str, str]:
+    """Step 1 of rule 361: fetches the state repository's remote by REFSPECS and answers main and every ref of the
+    state repository's families that the remote holds, by its name there, with the commit it holds. The fetch starts
+    from an empty INCOMING, so that a ref an earlier run fetched and the remote has lost since reads as lacking."""
+    left = git.refs(where, INCOMING)
+    if left:
+        git.transaction(where, [f"delete {ref} {tip}" for ref, tip in left.items()])
+    try:
+        git.fetch_refs(where, remote.REMOTE, REFSPECS)
+    except git.GitError as error:
+        raise common.Refused(f"could not fetch the remote of the state repository to compare it with this one: {error}") from None
+    there = {f"refs/{ref.removeprefix(INCOMING)}": tip for ref, tip in git.refs(where, INCOMING).items()}
+    return {ref: tip for ref, tip in there.items() if ref == store.MAIN or ref.startswith(FAMILIES[1:])}
+
+
+def differing(older: Sequence[Older], there: Mapping[str, str]) -> list[str]:
+    """Rule 361: why the step refuses, writing nothing: each ref it would rewrite that the remote holds at another
+    commit than this state repository does, in order. One the remote lacks differs in nothing, and the first push
+    makes it there."""
+    return [f"{one.ref} here is not what the remote holds; start the server of the version that wrote it, so that it pushes it, or mend it by hand, then run coduck migrate again" for one in sorted(older, key=lambda one: one.ref) if there.get(one.ref, one.tip) != one.tip]
+
+
+def copied(where: Path, there: Mapping[str, str]) -> None:
+    """Rule 361: sets the copy of each ref the remote holds, under FETCHED, to the commit the remote holds, in one
+    transaction."""
+    if there:
+        git.transaction(where, [f"update {FETCHED}{ref.removeprefix('refs/')} {tip}" for ref, tip in there.items()])
+
+
+def registered(older: Sequence[Older]) -> None:
+    """Rule 361: puts the clone each record of format 8 names into this machine's registry with the review's product,
+    which no commit holds."""
+    for one in older:
+        if one.path == "review.json" and isinstance(one.record.get("clone"), str):
+            registry.add(one.record["product"], Path(one.record["clone"]))
+
+
+def problems_after(where: Path, made: Mapping[str, str]) -> list[str]:
+    """Step 5 of rule 361: what does not hold of what step 4 wrote: each ref holds the commit made for it, and each
+    review reads as the readers of this version read it."""
+    now = {ref: git.ref_commit(where, ref) for ref in made}
+    problems = [f"{ref} holds {now[ref] or 'nothing'} and not the commit the migration made, {commit}" for ref, commit in made.items() if now[ref] != commit]
+    reviews = {name: commit for ref, commit in made.items() if (name := store.review_name(ref)) is not None}
+    problems += [f"review {name} {found}" for name, found in review.records_of(where, reviews).items() if isinstance(found, str)]
+    return problems
+
+
+def in_store(lines: list[str]) -> Report:
+    """Rule 361: the step to format 9 inside the state repository, with every server of it stopped. Plans by reading
+    alone the reviews of format 8 and the comments refs of format 1, and with none says so and writes nothing. Where a
+    remote is set, fetches it and refuses, writing nothing more, while the remote holds one of those refs at another
+    commit, and else sets the copy of each ref the remote holds to it. Builds the commit of each ref, objects alone,
+    puts the clone of each record into the registry, writes the
+    state repository in one transaction of an update of every ref on the condition of the commit the plan read,
+    planned and built again on what the refs hold when one moved meanwhile, and checks it. Nothing of a history is
+    rewritten. Answers the lines given with its own, a line for each review whose remote's branch it reads as a local
+    branch and the summary, and the refusals."""
+    where = store.repository()
+    if where is None:
+        return Report(lines, [])
+    older = older_in(where)
+    if not older:
+        return Report([*lines, IN_FORMAT], [])
+    if remote.configured() is not None:
+        there = at_remote(where)
+        refused = differing(older, there)
+        if refused:
+            return Report(lines, refused)
+        copied(where, there)
+    failure = None
+    made: dict[str, str] = {}
+    records: dict[str, dict] = {}
+    for _ in range(common.ATTEMPTS):
+        dates = git.commit_dates(where, [one.tip for one in older])
+        built = {one.ref: raised(where, one, dates[one.tip]) for one in older}
+        made, records = {ref: commit for ref, (commit, _) in built.items()}, {ref: record for ref, (_, record) in built.items()}
+        registered(older)
+        try:
+            git.transaction(where, [f"update {one.ref} {made[one.ref]} {one.tip}" for one in older])
+            failure = None
+            break
+        except git.GitError as error:
+            failure = error
+        if all(git.ref_commit(where, one.ref) == one.tip for one in older):
+            break
+        common.pause()
+        older = older_in(where)
+        if not older:
+            return Report([*lines, IN_FORMAT], [])
+    if failure is not None:
+        return Report(lines, [f"could not write the step to format {NINE} into the state repository {where}: {failure}"])
+    problems = problems_after(where, made)
+    if problems:
+        return Report(lines, problems)
+    local = [f"review {store.review_name(one.ref)}: its base {one.record['base']} is read as the local branch {records[one.ref]['base']}, since no remote of this machine names it; coduck base mends it" for one in older if one.path == "review.json" and read_as_local(one.record, records[one.ref])]
+    reviews = sum(one.path == "review.json" for one in older)
+    brought = ([f"{counted(reviews, 'review')} to format {NINE}"] if reviews else []) + ([f"{counted(len(older) - reviews, 'ref')} of comments to format {COMMENTS_NOW}"] if len(older) > reviews else [])
+    return Report([*lines, *local, f"brought {' and '.join(brought)} in the state repository"], [])

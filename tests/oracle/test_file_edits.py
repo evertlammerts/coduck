@@ -411,8 +411,9 @@ def test_an_edit_is_not_current_when_its_path_is_no_plain_file_or_the_branch_is_
     g.detach(repo.worktree)
     g.delete_branch(repo.root, "feature")
 
-    assert [e["current"] for e in edits_of(server, name, NEW)] == [False]
-    assert [d["current"] for d in server.drafts(name)] == [False]
+    # With its branch gone the review shows the head it recorded, on which both were made, rule 355.
+    assert [e["current"] for e in edits_of(server, name, NEW)] == [True]
+    assert [d["current"] for d in server.drafts(name)] == [True]
 
 
 def test_a_draft_says_what_it_does_to_its_file(repo, coduck, server, note):

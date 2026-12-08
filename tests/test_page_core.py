@@ -563,3 +563,66 @@ def test_waiting_changes_lie_over_the_head(core):
     assert laid(only_this, head, [pending("e9", "notes.md", "N1"), pending("e1", "a.md", "A1")]) == ["N1", ["notes.md"]]
     removed = laid(lay, head, [], [{"id": "d1", "kind": "edit", "path": "b.md", "text": None, "current": True}])
     assert removed == [{k: v for k, v in head.items() if k != "b.md"}, {"b.md": none(draft="d1")}]
+
+
+# How each text renders a link to each address: its tag, hook, kind, name, address and target, the path of a file of
+# the branch it names, and the note of one that leads nowhere.
+THING_LINKS = """(hrefs) => {
+  const R = window.CoDuck;
+  const inside = (html) => Object.assign(document.createElement("div"), { innerHTML: html });
+  const texts = {
+    thing: (md) => R.renderMarkdown(md, "issues/1-a-thing.md", { things: true, part: true, assets: true }),
+    comment: (md) => inside(R.renderBody(md, [], { doc: "issues/1-a-thing.md", things: true, assets: true })),
+    description: (md) => R.renderMarkdown(md, undefined, { assets: true }),
+    message: (md) => inside(R.renderBody(md, [], { assets: true })),
+  };
+  const read = (el) => el && { tag: el.tagName.toLowerCase(), cd: el.dataset.cd || null, kind: el.dataset.kind || null, name: el.dataset.name || null, href: el.getAttribute("href"), target: el.getAttribute("target"), path: el.dataset.path || null, note: el.dataset.note || null };
+  return Object.fromEntries(Object.entries(texts).map(([text, render]) => [text, hrefs.map((href) => read(render(`[it](${href})`).querySelector("a, span.cd-nolink")))]));
+}"""
+THING_TEXTS = ("thing", "comment")
+REVIEW_TEXTS = ("description", "message")
+# An address of a thing's page and the kind, the name and the address of the link it is, rule 499.
+PAGES = {
+    "/issues/12-a": ("issue", "12-a", "/issues/12-a"),
+    "/issues/12-a#user-content-x": ("issue", "12-a", "/issues/12-a#user-content-x"),
+    "/issues/a%2Fb": ("issue", "a/b", "/issues/a%2Fb"),
+    "/projects/1-the-feed": ("project", "1-the-feed", "/projects/1-the-feed"),
+    "/products/1-coduck": ("product", "1-coduck", "/products/1-coduck"),
+}
+# An address that is no thing's page and stays as it was: what a text of a thing makes of it, the address of the
+# page of its file or None where it leads nowhere, and the path of the file of the branch it names in a review's text.
+PATHS = {
+    "/issues/12-a/thread/5b": (None, "issues/12-a/thread/5b"),
+    "issues/12-a": (None, "issues/12-a"),
+    "/issues/12-a.md": ("/issues/12-a", "issues/12-a.md"),
+}
+# Addresses no text reads as a thing's page.
+NO_PAGES = ["/issues/12-a?tab=brief", "/issues/12-a/b", "/issues/", "/reviews/12-a", "https://example.test/issues/12-a"]
+
+
+def test_the_address_of_a_things_page_is_read_before_the_path(core):
+    hrefs = [*PAGES, *PATHS, *NO_PAGES]
+
+    found = core.evaluate(THING_LINKS, hrefs)
+
+    wrong = {}
+    for text, links in found.items():
+        for href, got in zip(hrefs, links, strict=True):
+            if href in PAGES:
+                kind, name, address = PAGES[href]
+                want = {"cd": "thing-link", "kind": kind, "name": name, "href": address, "target": None if text in THING_TEXTS else "_blank"}
+                ok = got is not None and all(got[key] == value for key, value in want.items())
+            elif href in PATHS:
+                page, path = PATHS[href]
+                if text in REVIEW_TEXTS:
+                    ok = got is not None and got["tag"] == "a" and got["path"] == path
+                elif page is None:
+                    ok = got is not None and got["tag"] == "span" and got["note"] == "not in the state repository"
+                else:
+                    ok = got is not None and got["href"] == page
+                ok = ok and got["cd"] != "thing-link"
+            else:
+                ok = got is None or got["cd"] != "thing-link"
+            if not ok:
+                wrong[f"{href} in a {text}"] = got
+    assert wrong == {}

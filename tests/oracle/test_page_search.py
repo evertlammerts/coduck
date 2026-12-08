@@ -47,7 +47,7 @@ def test_search_finds_every_kind(repo, coduck, note, server, example_state, tab)
     expect(project).to_contain_text("Pins on the box")
     review = pop.locator(cd("search-result", kind="review"))
     expect(review).to_have_attribute("href", f"/reviews/{pins}")
-    expect(review.locator(cd("num"))).to_have_text("2")
+    expect(review.locator(cd("num"))).to_have_text("guide")
     expect(review).to_contain_text("Review")
     expect(review).to_contain_text("Keep the pins guide")
 

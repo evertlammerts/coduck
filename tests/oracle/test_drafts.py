@@ -161,7 +161,7 @@ def test_wait_wakes_once_for_post_all(repo, coduck, server, note, isolated):
     assert woke.status == 0, woke.err
     for text in ("First drafted words.", "Second drafted words.", "Third, the summary."):
         assert text in woke.out
-    assert g.commit_info(store, g.review_ref(name)).parents == [before]
+    assert g.commit_info(store, g.review_ref(name)).parents == [g.commit_of_version(store, g.review_ref(name), before)]
 
 
 def test_direct_mode_writes_each_action_at_once(repo, coduck, server, note, isolated):

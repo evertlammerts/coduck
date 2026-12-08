@@ -68,7 +68,7 @@ def test_the_place_of_an_anchor_is_read_without_writing(repo, coduck, server, no
     name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     first = g.head(repo.worktree)
-    written_on = g.commit_of(store, g.review_ref(name))
+    written_on = server.review(name)["descriptionBlob"]
     merge_base = g.merge_base(repo.root, "main", "feature")
     removed = g.line_number(g.DOC, REMOVED)
     fourth = g.line_number(g.DESCRIPTION, FOURTH)
@@ -77,11 +77,11 @@ def test_the_place_of_an_anchor_is_read_without_writing(repo, coduck, server, no
         "changed": Server.anchor("doc.md", "new", (16, 16), first),
         "deleted": Server.anchor("notes.txt", "new", (4, 4), first),
         "in a removed file": Server.anchor("calc.py", "new", (13, 13), first),
-        "on the description, moved": Server.anchor(None, "new", (3, 4), written_on),
-        "on the description, changed": Server.anchor(None, "new", (fourth, fourth), written_on),
+        "on the description, moved": Server.anchor(None, "new", (3, 4), blob=written_on),
+        "on the description, changed": Server.anchor(None, "new", (fourth, fourth), blob=written_on),
         "on removed lines": Server.anchor("doc.md", "old", (removed, removed), merge_base),
     }
-    threads = {what: server.new_thread(name, path=a.get("path"), side=a["side"], lines=(a["startLine"], a["endLine"]), commit=a["commit"], body=f"Posted {what}.") for what, a in anchors.items()}
+    threads = {what: server.new_thread(name, path=a.get("path"), side=a["side"], lines=(a["startLine"], a["endLine"]), commit=a.get("commit"), blob=a.get("blob"), body=f"Posted {what}.") for what, a in anchors.items()}
     server.act_ok(name, "scratch", "reply", thread="conversation", body="A draft that stays.")
     before = state_of(server, name)
     g.commit_files(
@@ -96,14 +96,13 @@ def test_the_place_of_an_anchor_is_read_without_writing(repo, coduck, server, no
     assert not g.has_object(repo.root, gone)
     elsewhere = g.commit_on_main(repo, {"elsewhere.txt": "elsewhere\n"}, "Add a file on main only")
     head = g.head(repo.worktree)
-    version = g.commit_of(store, g.review_ref(name))
+    version = g.version_of(store, g.review_ref(name))
     now = state_of(server, name)
     assert now == {"head": head, "mergeBase": merge_base, "version": version}
     anchors |= {
         "on old lines of another commit": Server.anchor("doc.md", "old", (16, 16), first),
         "unchanged at the head": Server.anchor("doc.md", "new", (24, 25), head),
         "on a commit that is gone": Server.anchor("extra.txt", "new", (1, 1), gone),
-        "on the description at a commit that is gone": Server.anchor(None, "new", (1, 1), gone),
         "on a commit that never was": Server.anchor("extra.txt", "new", (1, 1), "0" * 40),
     }
     malformed = {case: urlencode({"commit": head} | now | fields) for case, fields in MALFORMED.items()}
@@ -117,6 +116,9 @@ def test_the_place_of_an_anchor_is_read_without_writing(repo, coduck, server, no
         "a head the branch never had": urlencode(on_doc | now | {"head": elsewhere}),
         "a merge base the review never had": urlencode(on_doc | now | {"mergeBase": head}),
         "a version the review never had": urlencode(on_doc | now | {"version": head}),
+        # A new thread on the description names a text it had, rule 353, so its place is asked on no other.
+        "the description on a text it never had": urlencode(Server.anchor(None, "new", (1, 1), blob=g.git(repo.root, "rev-parse", f"{head}:doc.md").strip()) | now),
+        "the description by a commit": urlencode(Server.anchor(None, "new", (1, 1), gone) | now),
     }
     refs_before = (g.refs(repo.root), g.refs(store))
     state_before = state_files(isolated)
@@ -143,7 +145,6 @@ def test_the_place_of_an_anchor_is_read_without_writing(repo, coduck, server, no
         "on old lines of another commit": (None, None),
         "unchanged at the head": (lines(24, 25), lines(24, 25)),
         "on a commit that is gone": (None, None),
-        "on the description at a commit that is gone": (None, None),
         "on a commit that never was": (None, None),
     }
     shown = {t["id"]: (t["position"], t["place"]) for t in server.review(name)["threads"]}
@@ -155,13 +156,13 @@ def test_the_place_of_an_anchor_is_read_without_writing(repo, coduck, server, no
 def test_a_drafted_thread_has_a_place(repo, coduck, server, isolated, note):
     name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     first = g.head(repo.worktree)
-    written_on = g.commit_of(sf.state_path(isolated), g.review_ref(name))
+    written_on = server.review(name)["descriptionBlob"]
     fourth = g.line_number(g.DESCRIPTION, FOURTH)
     drafted = {
         "moved": Server.anchor("doc.md", "new", TROUBLESHOOTING, first),
         "changed": Server.anchor("doc.md", "new", (16, 16), first),
         "in a removed file": Server.anchor("calc.py", "new", (13, 13), first),
-        "on the description": Server.anchor(None, "new", (fourth, fourth), written_on),
+        "on the description": Server.anchor(None, "new", (fourth, fourth), blob=written_on),
     }
     ids = {what: server.act_ok(name, "scratch", "thread", anchor=anchor, body=f"Drafted {what}.").json["id"] for what, anchor in drafted.items()}
     g.commit_files(repo.worktree, {"doc.md": rewritten(g.DOC_ON_BRANCH, ABOVE, SPLIT), "calc.py": None}, "Add a version line, split a sentence and drop the calculator")

@@ -65,7 +65,7 @@ def test_an_issues_reviews_show_rows_of_reviews_here_and_names_not_here(repo, co
     expect(here.locator(cd("review-state"))).to_have_attribute("data-state", "needs-input")
     expect(here.locator(cd("review-state"))).to_have_text("Needs input")
     expect(here.locator(f'a[href="/reviews/{first}"]').first).to_contain_text(g.TITLE)
-    expect(here.locator(cd("num"))).to_have_text("1")
+    expect(here.locator(cd("num"))).to_have_text("feature")
     expect(here.locator(cd("product-pill"))).to_have_text("CoDuck")
     away = reviews.locator(cd("side-row", name=ELSEWHERE))
     expect(away.locator(cd("review-ref", name=ELSEWHERE))).to_contain_text("not here")
@@ -260,7 +260,9 @@ def board_reviews(repo, coduck, note, server, isolated) -> dict[str, str]:
 
 
 def id_of(name: str) -> str:
-    return name.split("-", 1)[0]
+    """The short form the page shows of a review: what follows the product of one named by its branch, rule 478,
+    else its id."""
+    return name.partition(":")[2] or name.split("-", 1)[0]
 
 
 def test_a_board_line_shows_its_issues_open_reviews_two_and_more(repo, coduck, note, server, isolated, tab):

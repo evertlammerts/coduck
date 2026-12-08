@@ -130,7 +130,7 @@ def test_done_records_when_it_finished(repo, coduck, server, isolated, note):
     closed_at = int(time.time()) - HOUR
     g.rewrite_review(repo.root, 3, g.read_review(repo.root, 3).review | {"state": "closed"}, when=closed_at)
     coduck.ok(repo.worktree, "migrate")
-    finished_before_the_field = server.entry(f"{repo.name}3-{names[2].split('-', 1)[1]}")
+    finished_before_the_field = server.entry(f"{repo.name}3-add-{branches[1].name}")
 
     assert moment(finished_before_the_field["finished"]) == second(closed_at)
 
@@ -186,6 +186,7 @@ def test_listing_version_changes_with_every_input(repo, coduck, start_server, no
     name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     other = g.make_repo(tmp_path / "elsewhere", name="other")
+    g.git(other.worktree, "branch", "-m", "work")
     coduck.opened(coduck(other.worktree, "open", note("# Edit the other repo\n")))
     drafted: list[dict] = []
     drafts = f"/api/reviews/{name}/drafts"
@@ -194,7 +195,7 @@ def test_listing_version_changes_with_every_input(repo, coduck, start_server, no
         drafted.append(server.act_ok(name, "scratch", "reply", thread="conversation", body="A drafted reply.").json)
 
     def rewrite_drafts() -> None:
-        file = isolated.drafts_dir / f"{g.history(store, g.review_ref(name))[-1]}.json"
+        file = isolated.drafts_dir / f"{g.version_of(store, g.history(store, g.review_ref(name))[-1])}.json"
         file.write_bytes(file.read_bytes())
         os.utime(file, (1_000_000_000, 1_000_000_000))
 
@@ -233,7 +234,7 @@ def test_a_draft_without_a_time_counts_from_its_file(repo, coduck, server, note,
     store = sf.state_path(isolated)
     server.act_ok(name, "direct", "reply", thread="conversation", body="A first look.")
     server.act_ok(name, "scratch", "reply", thread="conversation", body="A drafted reply.")
-    file = isolated.drafts_dir / f"{g.history(store, g.review_ref(name))[-1]}.json"
+    file = isolated.drafts_dir / f"{g.version_of(store, g.history(store, g.review_ref(name))[-1])}.json"
     file.write_text(json.dumps([{k: v for k, v in d.items() if k != "at"} for d in json.loads(file.read_text())]))
     written = acted(store, name) + 50
     os.utime(file, (written, written))
@@ -308,7 +309,7 @@ def test_unread_counts_new_commits_and_agent_actions(repo, coduck, server, isola
     tid = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=g.head(repo.worktree), body="Say which status.")
     seen = server.entry(name)
 
-    assert (seen["opening"], seen["version"], seen["head"]) == (g.history(store, g.review_ref(name))[-1], version(store, name), g.head(repo.worktree))
+    assert (seen["opening"], seen["version"], seen["head"]) == (g.version_of(store, g.history(store, g.review_ref(name))[-1]), g.version_of(store, g.review_ref(name)), g.head(repo.worktree))
 
     g.commit_files(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\n"}, "Add a fifth note")
     g.commit_files(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\nzeta\n"}, "Add a sixth note")
@@ -382,7 +383,7 @@ def test_review_view_marks_new_events_and_commits(repo, coduck, server, isolated
     marked = server.get(f"{path}?seenVersion={seen}&seenHead={first}")
 
     assert marked.status == 200, marked.body
-    assert marked.json["opening"] == server.get(f"{path}/version").json["opening"] == g.history(store, g.review_ref(name))[-1]
+    assert marked.json["opening"] == server.get(f"{path}/version").json["opening"] == g.version_of(store, g.history(store, g.review_ref(name))[-1])
     assert {t["id"]: t["newEvents"] for t in marked.json["threads"]} == {tid: 3, question: 2}
     assert [(c["sha"], c["new"]) for c in marked.json["commits"]] == [(first, False), (pushed, True)]
 

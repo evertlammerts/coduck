@@ -1,7 +1,7 @@
-"""Rules 115 and 116: a review's name is an id and the words of its title at opening, never changed, ids with letters
-not counting toward the next; on the command line and in an address a review is named in full, by its id or by its
-words, several at one step refused with the names; without -r a command takes the open review of the current branch
-in the clone it runs in; REPO/N names nothing; a ref whose name follows no rule is a problem and stops nothing else."""
+"""Rules 115, 116, 340 and 344: a review's name never changes, whatever its title becomes; on the command line and in
+an address a review is named in full or by a short form, several at one step refused with the names; without -r a
+command takes the open review of the current branch for the clone's product, whichever clone of the product it runs
+in; REPO/N names nothing; a ref whose name follows no rule is a problem and stops nothing else."""
 
 import json
 
@@ -10,9 +10,8 @@ import pytest
 import gitfixtures as g
 import reviewcases as cases
 import statefixtures as sf
-from conftest import PRODUCT
 
-NAME = "1-edit-the-guide-the-calculator-and-the-notes"
+NAME = "1-coduck:feature"
 
 
 def copied(store, source: str, names: list[str]) -> None:
@@ -33,14 +32,6 @@ def named_in_show(result) -> str:
     return line.split(", product ", 1)[0]
 
 
-@pytest.mark.parametrize(("title", "name"), cases.NAMES, ids=[f"name-{n}" for n in range(len(cases.NAMES))])
-def test_a_name_is_the_next_id_and_the_words_of_the_title(repo, coduck, isolated, note, title, name):
-    made = coduck(repo.worktree, "open", note(f"# {title}\n\nWhy the change.\n"))
-
-    assert sf.outcome(made) == (0, f"opened review {name} of {g.BRANCH} for product {PRODUCT}\n", "")
-    assert list(g.stored(sf.state_path(isolated))) == [name]
-
-
 def test_a_title_changed_later_changes_no_name(repo, coduck, server, isolated, note, tmp_path):
     name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
@@ -53,20 +44,8 @@ def test_a_title_changed_later_changes_no_name(repo, coduck, server, isolated, n
     assert list(g.stored(store)) == [name]
     assert server.review(name)["review"]["title"] == "Guide, calculator and notes"
     assert server.entry(name)["title"] == "Guide, calculator and notes"
-    assert named_in_show(coduck(tmp_path, "show", "-r", "edit-the-guide-the-calculator-and-the-notes")) == name
+    assert named_in_show(coduck(tmp_path, "show", "-r", "feature")) == name
     assert sf.outcome(coduck(tmp_path, "show", "-r", "guide-calculator-and-notes")) == (1, "", f"coduck: {cases.nothing('guide-calculator-and-notes').message}\n")
-
-
-@pytest.mark.parametrize(("names", "expected"), cases.NEXT, ids=[f"next-{n}" for n in range(len(cases.NEXT))])
-def test_ids_with_letters_do_not_count_toward_the_next(repo, coduck, isolated, note, names, expected):
-    store = sf.state_path(isolated)
-    copied(store, coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION))), names)
-    second = g.branch_worktree(repo, "second", {"extra.txt": "extra\n"}, "Add an unrelated file")
-
-    made = coduck(second, "open", note("# Add an unrelated file\n"))
-
-    assert sf.outcome(made) == (0, f"opened review {expected}-add-an-unrelated-file of second for product {PRODUCT}\n", "")
-    assert sorted(g.stored(store)) == sorted([*names, f"{expected}-add-an-unrelated-file"])
 
 
 FOUND = [pytest.param(*case[1:], id=case[0]) for case in cases.LOOKUPS if not isinstance(case[3], cases.Refused)]
@@ -128,20 +107,17 @@ def test_without_r_the_open_review_of_the_branch_in_this_clone(repo, coduck, ser
     plain = g.branch_worktree(repo, "plain", {"plain.txt": "plain\n"}, "Add a plain file")
 
     in_the_twin = coduck(twin.worktree, "show")
-    replied_in_the_twin = coduck(twin.worktree, "reply", "conversation", note("Nothing here yet."))
+    coduck.ok(twin.worktree, "reply", "conversation", note("From the second clone."))
     in_plain = coduck(plain, "show")
-    twin_name = coduck.opened(coduck(twin.worktree, "open", note("# The twin's own change\n")))
-    here = coduck(repo.worktree, "show")
-    there = coduck(twin.worktree, "show")
+    opened_in_the_twin = coduck(twin.worktree, "open", note("# The twin's own change\n"))
     coduck.ok(repo.worktree, "reply", "conversation", note("From the first clone."))
 
-    assert sf.outcome(in_the_twin) == (1, "", f"coduck: branch {g.BRANCH} has no open review in this clone\n")
-    assert sf.outcome(replied_in_the_twin) == (1, "", f"coduck: branch {g.BRANCH} has no open review in this clone\n")
+    assert named_in_show(in_the_twin) == name
     assert sf.outcome(in_plain) == (1, "", "coduck: branch plain has no open review in this clone\n")
-    assert (named_in_show(here), named_in_show(there)) == (name, twin_name)
+    assert sf.outcome(opened_in_the_twin) == (1, "", f"coduck: branch {g.BRANCH} has an open review already: review {name}\n")
     store = sf.state_path(isolated)
-    assert [e["body"] for e in g.read_review(store, name).threads["conversation"] if e["type"] == "message"] == ["From the first clone."]
-    assert "conversation" not in g.read_review(store, twin_name).threads
+    assert list(g.stored(store)) == [name]
+    assert [e["body"] for e in g.read_review(store, name).threads["conversation"] if e["type"] == "message"] == ["From the second clone.", "From the first clone."]
 
     server.done(name).expect_ok()
 

@@ -196,14 +196,14 @@ def test_a_review_that_cannot_be_read_has_its_group_and_row(repo, coduck, note, 
     kept, _ = rp.branch_review(repo, coduck, note, "kept", "Keep a review this version reads")
     for name in (first, second):
         record = rp.kept(isolated, name).review
-        g.rewrite_review(rp.store(isolated), name, {key: value for key, value in record.items() if key not in g.OF_THE_STORE} | {"format": 7, "repo": repo.name})
+        g.rewrite_review(rp.store(isolated), name, {key: value for key, value in record.items() if key not in g.OF_THE_STORE + g.OF_FORMAT_9} | {"format": 7, "repo": repo.name, "base": g.full_ref(record["base"])})
     refs = [found["path"] for found in server.get("/api/problems").expect_ok().json["problems"] if found["group"] == "review"]
     group = tab.locator(cd("problem-group", group="review"))
     chip = tab.locator(cd("problems-index")).locator(cd("problems-chip", group="review"))
 
     tab.goto(server.url("/problems"))
 
-    assert sorted(refs) == sorted(f"refs/coduck/reviews/{name}" for name in (first, second))
+    assert sorted(refs) == sorted(g.review_ref(name) for name in (first, second))
     expect(group).to_have_attribute("data-kind", "review")
     expect(group).to_have_attribute("data-n", "2")
     expect(group).to_have_attribute("id", "review")
@@ -212,7 +212,7 @@ def test_a_review_that_cannot_be_read_has_its_group_and_row(repo, coduck, note, 
     for name, ref in zip(sorted((first, second)), sorted(refs), strict=True):
         expect(problem(tab, ref)).to_contain_text(name)
         expect(problem(tab, ref)).to_contain_text(rc.stored_older(name, 7))
-    expect(problem(tab, f"refs/coduck/reviews/{kept}")).to_have_count(0)
+    expect(problem(tab, g.review_ref(kept))).to_have_count(0)
     expect(chip).to_have_attribute("data-n", "2")
     expect(chip).to_have_attribute("href", "#review")
     expect(tab.locator(cd("problem"))).to_have_count(2)

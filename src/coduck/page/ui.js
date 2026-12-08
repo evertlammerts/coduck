@@ -12,7 +12,7 @@ import { CoDuck as R } from "./core.js";
 import { esc, plural, fmtDate, cssEsc, STATE, STATUSES } from "./state.js";
 import { rows, set, add, remove, change, changes, drawn, readAgain, href, pathOf, idOf, nameFor, above, below, newest, star as starWrite, attach as attachTo } from "./things.js";
 
-export { commit, MOST, pending, inTurn, wrote, unwritten, failed, failedLine, failedRead, readWorked, edited, problemsMark, look, productField, closesOwn, controlOf, keepFocus, IC, ISSUE_STATES, OPEN_STATES, PROJECT_STATES, MEANS, isOpen, words, matchesWords, ago, time, timeless, timesNow, productWords, nameHint, formError, readFailed, labelsFieldHtml, labelsField, num, nameBox, help, pill, dot, chip, person, issueRow, issueLine, star, starClicked, empty, stub, head, fact, facts, sideHead, problemBox, labelsEditor, renderText, menu, closeMenu, menuOpen, finder, pick, stateMenu, dialog, closeDialog, dialogOpen, toast, editTitle, editText, keepPlace, copy, attachButton, attachFiles, pickFiles, uploadingIn, on, listen, escape };
+export { commit, MOST, pending, inTurn, wrote, unwritten, failed, failedLine, failedRead, readWorked, edited, problemsMark, look, productField, closesOwn, controlOf, keepFocus, IC, ISSUE_STATES, OPEN_STATES, PROJECT_STATES, MEANS, isOpen, words, matchesWords, ago, time, timeless, timesNow, productWords, nameHint, formError, readFailed, labelsFieldHtml, labelsField, num, nameBox, help, pill, dot, chip, person, issueRow, issueLine, star, starClicked, empty, stub, head, fact, facts, sideHead, problemBox, labelsEditor, renderText, menu, closeMenu, menuOpen, finder, pick, stateMenu, dialog, closeDialog, dialogOpen, toast, editTitle, editText, keepPlace, copy, attachButton, attachFiles, pickFiles, uploadingIn, swap, on, listen, escape };
 
 function svg(body, size) {
   const s = size || 14;
@@ -328,9 +328,10 @@ const facts = {
   name(kind, r, more) {
     return `<span class="ck-hpart ck-hname" data-cd="fact-name">${nameBox(r.name)}${help(`The name never changes, so nothing that refers to the ${esc(kind)} has to; the title can.${more ? ` ${more}` : ""}`, "About the name")}</span>`;
   },
-  // A product's Change is for an issue, a project and a review; note is what the question mark says about the product.
-  product(kind, r, note) {
-    const can = !r.unreadable && (kind === "issue" || kind === "project" || kind === "review");
+  // A product's Change is for an issue, a project and a review, but one that keeps its product, o.keeps, as a review
+  // named by its product does (rule 479); note is what the question mark says about the product.
+  product(kind, r, note, o) {
+    const can = !r.unreadable && !(o && o.keeps) && (kind === "issue" || kind === "project" || kind === "review");
     const btn = can ? `<button type="button" class="btn xs" data-do="product-change" data-cd="product-change" data-kind="${esc(kind)}" data-name="${esc(r.name)}" data-from="${esc(r.product ? r.product.name : "")}" title="Give the ${esc(kind)} another product">${IC.pencil}Change</button>` : "";
     return `<span class="ck-hpart ck-hprod" data-cd="fact-product">${chip.product(r.product, { full: true })}${btn}${note ? help(note, "About the product") : ""}</span>`;
   },
@@ -406,7 +407,8 @@ function within(el, key) {
 // browsers; a key ends it.
 let pressedOn = null;
 
-// A popover under its anchor, in the layer above the page and its dialogs. o.id names it in data-menu; o.cls.
+// A popover under its anchor, in the layer above the page and its dialogs. o.id names it in data-menu; o.cls; o.at,
+// a rectangle of the window that it stands under in the place of the anchor's, as the caret's line in a field.
 let menuAt = null;
 let menuOwner = "";
 // Where Escape gives the focus back: to the control whose press opened the popover, else to where the focus was.
@@ -432,7 +434,7 @@ function menu(anchor, html, o) {
   m.setAttribute("role", "menu");
   m.innerHTML = html;
   layer().appendChild(m);
-  const r = anchor.getBoundingClientRect();
+  const r = opts.at || anchor.getBoundingClientRect();
   m.style.left = `${Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8))}px`;
   m.style.top = `${r.bottom + 4 + m.offsetHeight > innerHeight ? Math.max(8, r.top - m.offsetHeight - 4) : r.bottom + 4}px`;
   const input = m.querySelector("input");

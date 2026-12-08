@@ -12,6 +12,7 @@ from datetime import datetime
 import gitfixtures as g
 import statecases as cases
 import statefixtures as sf
+import storedfixtures as st
 from conftest import AGENT, REVIEWER, VERSION, rival_git
 
 LIMITS = "a change of many things takes changes, a list of 1 to 500 changes"
@@ -50,10 +51,10 @@ def test_changes_that_cancel_each_other_write_nothing_though_each_wrote(server, 
     assert outcome(titles) == (200, {"version": before, "results": [{"value": "B, renamed", "wrote": True}, {"value": "B", "wrote": True}]})
     assert outcome(moves) == (200, {"version": before, "results": [{"was": ["1-a", "2-b", "3-c"], "items": ["3-c", "1-a", "2-b"], "wrote": True}, {"was": ["3-c", "1-a", "2-b"], "items": ["1-a", "2-b", "3-c"], "wrote": True}]})
     assert unchanged == before
-    assert outcome(partly) == (200, {"version": commit.sha, "results": [{"value": "todo", "wrote": True}, {"value": "paused", "wrote": True}, {"value": "inbox", "wrote": True}]})
+    assert outcome(partly) == (200, {"version": g.version_of(path, commit.sha), "results": [{"value": "todo", "wrote": True}, {"value": "paused", "wrote": True}, {"value": "inbox", "wrote": True}]})
     assert commit.parents == [before]
     # The subject names every change that wrote, those whose writes the later ones undid among them.
-    assert commit.message == f"set state of issue 1-a to todo; set state of issue 2-b to paused; set state of issue 1-a to inbox\n\nRole: reviewer\nCoduck: {VERSION}\n"
+    assert st.without_action(commit.message) == f"set state of issue 1-a to todo; set state of issue 2-b to paused; set state of issue 1-a to inbox\n\nRole: reviewer\nCoduck: {VERSION}\n"
     assert sf.changes(path, commit.sha) == {"issues/2-b.md": "M"}
     assert sf.files_at(path) == files_before | {"issues/2-b.md": sf.issue("B", state="paused")}
 
@@ -280,8 +281,8 @@ def test_a_batch_on_the_catalog_kept_up_to_date_answers_and_writes_what_one_buil
             # A catalog that a later change made of an earlier one leaves the earlier one as it was.
             compared.extend((False, same(earlier, snapshot)) for snapshot, earlier in seen)
         commit = g.commit_info(path, sf.MAIN)
-        written = None if found["version"] == seed else (commit.message, commit.tree, commit.parents)
-        return ("written", found["results"], found["version"] == commit.sha, written)
+        written = None if found["version"] == seed else (st.without_action(commit.message), commit.tree, commit.parents)
+        return ("written", found["results"], found["version"] == g.version_of(path, commit.sha), written)
 
     def checked(snapshot):
         found = kept(snapshot)
@@ -334,8 +335,8 @@ def test_a_change_of_many_things_changes_files_main_holds_and_a_new_thing_is_a_w
     # A file that is no thing's holds nothing the catalog reads, so the changes after it read the catalog they would.
     assert [result["wrote"] for result in beside_a_stray["results"]] == [True, True, True]
     assert sf.file_at(path, "issues/1-a.md") == sf.issue("A", state="paused", labels=["defect"], text="The text of A.")
-    assert made == {"version": sf.main(path), "name": "9-new"}
-    assert sf.changes(path, made["version"]) == {"issues/9-new.md": "A"}
+    assert made == {"version": g.version_of(path, sf.MAIN), "name": "9-new"}
+    assert sf.changes(path, g.commit_of_version(path, sf.MAIN, made["version"])) == {"issues/9-new.md": "A"}
 
 
 def test_a_retry_drops_a_change_that_another_writer_made_in_the_meantime(start_server, isolated, tmp_path):
@@ -347,7 +348,7 @@ def test_a_retry_drops_a_change_that_another_writer_made_in_the_meantime(start_s
     history = sf.log(path)
 
     assert marker.exists()
-    assert outcome(answer) == (200, {"version": history[0].sha, "results": [{"was": ["crash"], "items": ["crash"], "wrote": False}, {"was": [], "items": ["crash"], "wrote": True}]})
+    assert outcome(answer) == (200, {"version": g.version_of(path, history[0].sha), "results": [{"was": ["crash"], "items": ["crash"], "wrote": False}, {"was": [], "items": ["crash"], "wrote": True}]})
     assert [(commit.author_name, commit.message.split("\n", 1)[0]) for commit in history[:2]] == [(REVIEWER, "add crash to labels of issue 2-b"), ("rival-agent", "add crash to labels of issue 1-a")]
     assert history[0].parents == [history[1].sha]
     assert sf.changes(path, history[0].sha) == {"issues/2-b.md": "M"}
@@ -362,7 +363,7 @@ def test_a_retry_in_which_no_change_writes_answers_the_version_of_the_other_writ
     history = sf.log(path)
 
     assert marker.exists()
-    assert outcome(answer) == (200, {"version": history[0].sha, "results": [{"value": "todo", "wrote": False}, {"value": "inbox", "wrote": False}]})
+    assert outcome(answer) == (200, {"version": g.version_of(path, history[0].sha), "results": [{"value": "todo", "wrote": False}, {"value": "inbox", "wrote": False}]})
     assert [commit.author_name for commit in history] == ["rival-agent", sf.HAND]
 
 
@@ -423,7 +424,7 @@ def test_a_change_of_a_list_answers_the_list_it_was_made_on(server, isolated):
     ]
     assert moves.json["results"] == [{"was": ["1-a", "2-b", "3-c"], "items": ["3-c", "1-a", "2-b"], "wrote": True}, {"was": ["3-c", "1-a", "2-b"], "items": ["3-c", "2-b", "1-a"], "wrote": True}]
     assert removes.json["results"] == [{"was": labels, "items": ["defect", "slow page"], "wrote": True}, {"was": ["3-c", "2-b", "1-a"], "items": ["3-c", "1-a"], "wrote": True}]
-    assert outcome(alone) == (200, {"version": sf.main(path), "was": ["defect", "slow page"], "items": ["defect", "slow page", "page"]})
+    assert outcome(alone) == (200, {"version": g.version_of(path, sf.MAIN), "was": ["defect", "slow page"], "items": ["defect", "slow page", "page"]})
 
 
 def over(change: dict, items: list) -> dict:
@@ -455,7 +456,7 @@ def test_a_change_of_a_list_may_name_the_list_it_was_made_over(server, isolated)
     assert [outcome(answer) for answer in the_same] == [(200, {"version": reordered, "results": [{"was": labels, "items": labels, "wrote": False}, {"was": board, "items": board, "wrote": False}]}), (200, {"version": reordered, "results": [{"was": board, "items": board, "wrote": False}]})]
     assert outcome(alone_stale) == (409, {"error": "project 1-p has other issues since they were read", "value": ["2-b", "1-a", "3-c"]})
     assert after_the_refusals == reordered
-    assert outcome(alone) == (200, {"version": sf.main(path), "was": ["2-b", "1-a", "3-c"], "items": ["3-c", "2-b", "1-a"]})
+    assert outcome(alone) == (200, {"version": g.version_of(path, sf.MAIN), "was": ["2-b", "1-a", "3-c"], "items": ["3-c", "2-b", "1-a"]})
     assert [outcome(answer) for answer in malformed] == [
         (400, {"error": "over is the labels the change was made over, as a list of items"}),
         (400, {"error": "issue 1-a: over is the labels the change was made over, as a list of items", "change": 0}),
@@ -540,7 +541,7 @@ def test_every_command_writes_the_commit_it_wrote_before(coduck, note, isolated,
         before = sf.main(path)
         result = coduck(tmp_path, *args)
         commit = g.commit_info(path, sf.MAIN)
-        written.append((sf.outcome(result), commit.parents, commit.author_name, commit.author_email, commit.committer_name, commit.message, g.trailers(path, commit.sha), sf.changes(path, commit.sha)))
+        written.append((sf.outcome(result), commit.parents, commit.author_name, commit.author_email, commit.committer_name, st.without_action(commit.message), st.without_action_trailer(g.trailers(path, commit.sha)), sf.changes(path, commit.sha)))
         expected.append(((0, f"{out}\n", ""), [before], by, "", by, f"{subject}\n\nRole: agent\nCoduck: {VERSION}\n", ["Role: agent", f"Coduck: {VERSION}"], {file: "M"}))
     last = sf.main(path)
     again = coduck(tmp_path, "issues", "set", "1-a", "state", "todo")

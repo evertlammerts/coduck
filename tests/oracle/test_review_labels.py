@@ -8,7 +8,7 @@ import gitfixtures as g
 import statefixtures as sf
 from conftest import AGENT, PRODUCT, REVIEWER
 
-NAME = "1-edit-the-guide-the-calculator-and-the-notes"
+NAME = "1-coduck:feature"
 
 
 def untimed(events: list[dict]) -> list[dict]:
@@ -50,7 +50,7 @@ def test_label_adds_and_d_takes_out(repo, coduck, server, isolated, note, tmp_pa
     assert tip_after_again == unchanged_tip
     assert sf.outcome(taken) == (0, f"labels of review {name}: bug, slow page\n", "")
     assert (by_the_reviewer.status, by_the_reviewer.json["labels"]) == (200, ["bug", "slow page", "idea"])
-    assert (out_by_the_reviewer.status, out_by_the_reviewer.json) == (200, {"version": record.commit, "labels": []})
+    assert (out_by_the_reviewer.status, out_by_the_reviewer.json) == (200, {"version": g.version_of(store, record.commit), "labels": []})
     assert sf.outcome(not_there) == (1, "", f"coduck: idea is not among the labels of review {name}\n")
     assert (blank.status, blank.json["error"]) == (400, "a label is one line without control characters that holds more than space: ' '")
     assert "labels" not in record.review

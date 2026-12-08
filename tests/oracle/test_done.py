@@ -6,6 +6,8 @@ from datetime import datetime
 
 import gitfixtures as g
 import statefixtures as sf
+import storedfixtures as st
+from coduck import issues
 from conftest import AGENT, REVIEWER, Server, side_trailers
 
 TROUBLESHOOTING = (21, 22)
@@ -31,12 +33,12 @@ def test_done_ends_the_review_and_records_its_span(repo, coduck, server, isolate
     marked = server.done(name)
 
     assert marked.status == 200, marked.body
-    assert marked.json == {"version": version(store, name)}
+    assert marked.json == {"version": g.version_of(store, g.review_ref(name))}
     record = g.read_review(store, name).review
     assert record == before["review"] | {"state": "done", "finished": record["finished"], "doneBase": start, "doneHead": head}
     assert started <= datetime.fromisoformat(record["finished"]).timestamp() <= time.time()
     commit = g.commit_info(store, g.review_ref(name))
-    assert (commit.parents, commit.author_name, commit.message) == ([version_before], REVIEWER, f"done by {REVIEWER}\n\nHead: {head}\nMerge-Base: {start}\n" + lines(side_trailers("reviewer")))
+    assert (commit.parents, commit.author_name, st.without_action(commit.message)) == ([version_before], REVIEWER, f"done by {REVIEWER}\n\nHead: {head}\nMerge-Base: {start}\n" + lines(side_trailers("reviewer")))
     assert g.changed_paths(store, g.review_ref(name)) == {"review.json"}
 
     g.commit_files(repo.worktree, {"notes.txt": "rewritten\n"}, "Go on after Done")
@@ -207,7 +209,7 @@ def test_done_after_the_branch_landed_keeps_the_span_last_reviewed(repo, coduck,
     coduck.ok(repo.worktree, "reply", "conversation", note(f"Landed in main as {landed}."))
 
     assert (server.review(name)["head"], server.review(name)["mergeBase"]) == (second, second)
-    assert g.trailers(store, g.review_ref(name)) == [f"Head: {second}", f"Merge-Base: {second}", *side_trailers("agent")]
+    assert st.without_action_trailer(g.trailers(store, g.review_ref(name))) == [f"Head: {second}", f"Merge-Base: {start}", *side_trailers("agent")]
     for git_dir in (repo.root, store):
         g.git(git_dir, "config", "trailer.separators", "=")
         g.git(git_dir, "config", "trailer.head.key", "Kopf")
@@ -220,7 +222,7 @@ def test_done_after_the_branch_landed_keeps_the_span_last_reviewed(repo, coduck,
     assert marked.status == 200, marked.body
     record = g.read_review(store, name).review
     assert (record["doneBase"], record["doneHead"]) == (start, second)
-    assert g.trailers(store, g.review_ref(name)) == [f"Head: {second}", f"Merge-Base: {start}", *side_trailers("reviewer")]
+    assert st.without_action_trailer(g.trailers(store, g.review_ref(name))) == [f"Head: {second}", f"Merge-Base: {start}", *side_trailers("reviewer")]
     view = server.review(name)
     assert (view["head"], view["mergeBase"]) == (second, start)
     assert view["files"] == reviewed["files"]
@@ -247,20 +249,20 @@ def test_done_after_the_branch_is_gone_keeps_the_span_last_reviewed(repo, coduck
         server.act_ok(name, "direct", "reply", thread="conversation", body="Where did it go?")
 
     assert (g.has_object(repo.root, head), g.has_object(repo.root, pruned)) == (True, False)
-    assert [g.trailers(store, g.review_ref(n)) for n in names] == [side_trailers("reviewer")] * 2
+    assert [st.without_action_trailer(g.trailers(store, g.review_ref(n))) for n in names] == [[f"Head: {commit}", f"Merge-Base: {start}", *side_trailers("reviewer")] for commit in (head, pruned)]
 
     marked = [server.done(n) for n in names]
 
     assert [m.status for m in marked] == [200, 200], [m.body for m in marked]
     kept, gone = (g.read_review(store, n).review for n in names)
     assert (kept["doneBase"], kept["doneHead"]) == (start, head)
-    assert (gone["doneBase"], gone["doneHead"]) == (None, None)
-    assert g.commit_info(store, g.review_ref(kept_name)).message == f"done by {REVIEWER}\n\nHead: {head}\nMerge-Base: {start}\n" + lines(side_trailers("reviewer"))
-    assert g.commit_info(store, g.review_ref(gone_name)).message == f"done by {REVIEWER}\n\n" + lines(side_trailers("reviewer"))
+    assert (gone["doneBase"], gone["doneHead"]) == (start, pruned)
+    assert st.without_action(g.commit_info(store, g.review_ref(kept_name)).message) == f"done by {REVIEWER}\n\nHead: {head}\nMerge-Base: {start}\n" + lines(side_trailers("reviewer"))
+    assert st.without_action(g.commit_info(store, g.review_ref(gone_name)).message) == f"done by {REVIEWER}\n\nHead: {pruned}\nMerge-Base: {start}\n" + lines(side_trailers("reviewer"))
     view = server.review(kept_name)
     assert (view["head"], view["mergeBase"], view["files"]) == (head, start, reviewed["files"])
-    nothing = server.review(gone_name)
-    assert (nothing["head"], nothing["mergeBase"], nothing["files"]) == (None, None, [])
+    unchecked = server.review(gone_name)
+    assert (unchecked["head"], unchecked["mergeBase"], unchecked["files"]) == (pruned, start, [])
 
 
 def test_command_done_ends_the_review(repo, coduck, server, isolated, note):
@@ -371,7 +373,8 @@ def test_reviews_merged_or_closed_before_are_migrated_and_keep_their_span(repo, 
     g.finished_before(repo.root, 2, "closed", closedBase=start, closedHead=heads[2])
     g.finished_before(repo.root, 3, "closed")
     coduck.ok(repo.root, "migrate")
-    names = {n: f"{repo.name}{n}-{opened[n].split('-', 1)[1]}" for n in worktrees}
+    titles = {1: g.TITLE} | {n: f"Add {path.name}" for n, path in branches.items()}
+    names = {n: issues.name_for(f"{repo.name}{n}", titles[n]) for n in worktrees}
     moved_on = {n: g.commit_files(path, {"notes.txt": "rewritten\n"}, "Go on after it finished") for n, path in worktrees.items()}
 
     entries = {n: server.entry(names[n]) for n in worktrees}

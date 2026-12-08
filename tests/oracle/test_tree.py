@@ -10,6 +10,7 @@ import pytest
 import gitfixtures as g
 import reviewcases as rc
 import statefixtures as sf
+from conftest import PRODUCT
 
 # A branch whose head holds a folder of every kind of entry, the names chosen so that the order of code points differs
 # from an order of letters: capitals before lowercase, an underscore between, a letter past z last.
@@ -46,7 +47,6 @@ CODUCK = [
     entry("src/coduck/vendored", "submodule"),
     entry("src/coduck/über.md", "file"),
 ]
-NO_HEAD = "review {name} has no branch head to show the files of: its branch is gone"
 NO_FOLDER = "no such folder at the head: {path}"
 
 
@@ -114,18 +114,17 @@ def test_a_done_review_lists_the_head_it_recorded(repo, coduck, server, note):
 
 def test_a_missing_clone_is_refused_in_the_words_of_register(repo, coduck, server, note, tmp_path):
     name, head = scene(repo, coduck, note)
-    clone = str(repo.git_dir.resolve())
     moved = tmp_path / "moved" / repo.name
     moved.parent.mkdir()
     shutil.move(repo.root, moved)
-    refused = f"the clone of review {name} is missing from {clone}; run coduck register in the clone where it is now"
+    refused = f"no clone of product {PRODUCT} on this machine has branch {g.BRANCH} of review {name}; run the command in a clone that has it, or put such a clone in the registry with coduck register"
 
     answers = [server.tree(name), server.tree(name, f"path=src&head={head}")]
 
     assert [(a.status, a.json) for a in answers] == [(409, {"error": refused})] * 2
 
 
-def test_a_review_without_a_head_is_refused(repo, coduck, server, note):
+def test_a_review_whose_branch_is_gone_lists_the_head_it_recorded(repo, coduck, server, note):
     name, head = scene(repo, coduck, note)
     lone_tree = g.branch_worktree(repo, "lone-start", {"own.txt": "own\n"}, "Start a branch")
     lone = g.orphan_branch(lone_tree, "lone", {"own.txt": "own\n"}, "Start apart")
@@ -137,10 +136,25 @@ def test_a_review_without_a_head_is_refused(repo, coduck, server, note):
     named = server.tree(name, f"head={head}")
     without_a_merge_base = server.tree(apart)
 
-    assert (gone.status, gone.json) == (404, {"error": NO_HEAD.format(name=name)})
+    # The branch gone, the clone still holds the recorded head, whose tree the review shows, rule 355.
+    assert (gone.status, gone.json) == (200, {"head": head, "path": "", "entries": TOP})
     assert (named.status, named.json) == (200, {"head": head, "path": "", "entries": TOP})
     # The route needs the head alone; a card needs both ends of the span, and the page offers no tree without them.
     assert (without_a_merge_base.status, without_a_merge_base.json) == (200, {"head": lone, "path": "", "entries": [entry("own.txt", "file")]})
+
+
+def test_a_review_with_no_recorded_head_whose_branch_is_gone_has_no_clone_to_read(repo, coduck, server, isolated, note):
+    name, head = scene(repo, coduck, note)
+    store = sf.state_path(isolated)
+    g.rewrite_review(store, name, g.read_review(store, name).review | {"head": None, "mergeBase": None})
+    g.detach(repo.worktree)
+    g.delete_branch(repo.root, g.BRANCH)
+
+    refused = f"no clone of product {PRODUCT} on this machine has branch {g.BRANCH} of review {name}; run the command in a clone that has it, or put such a clone in the registry with coduck register"
+
+    answers = [server.tree(name), server.tree(name, f"head={head}")]
+
+    assert [(a.status, a.json) for a in answers] == [(409, {"error": refused})] * 2
 
 
 def test_a_review_that_is_not_there_or_not_read_is_refused(repo, coduck, server, isolated, note):
@@ -149,7 +163,7 @@ def test_a_review_that_is_not_there_or_not_read_is_refused(repo, coduck, server,
     record = g.read_review(store, name).review
     older = "2-an-older-review"
     g.git(store, "update-ref", g.review_ref(older), g.commit_of(store, g.review_ref(name)), "")
-    g.rewrite_review(store, older, {k: v for k, v in record.items() if k not in g.OF_THE_STORE} | {"format": 7, "repo": repo.name})
+    g.rewrite_review(store, older, {k: v for k, v in record.items() if k not in g.OF_THE_STORE + g.OF_FORMAT_9} | {"format": 7, "repo": repo.name, "base": g.full_ref(record["base"])})
 
     nothing = server.tree("99-nothing")
     not_read = server.tree(older)

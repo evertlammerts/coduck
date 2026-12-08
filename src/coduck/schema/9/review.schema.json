@@ -1,0 +1,165 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "review.json of a review in format 9",
+  "description": "The record of a review at the tip of its ref in the state repository, refs/coduck/reviews/NAME for a review named before 1.5.0 and refs/coduck/branches/PRODUCT/BRANCH/@N for one named by its branch. It names the product the review is for, its labels, its base by a branch name, the span it recorded and the remote it names for the ready signal, and nothing that is a fact of one machine: which clone holds the review's code is kept on each machine apart. A review brought in from a clone of an older version also says how it was named there. A finished review records when it finished and the span it covered; reviews merged or closed by an older version keep those states. Notes and run specifications are files of their own.",
+  "type": "object",
+  "properties": {
+    "format": { "const": 9 },
+    "reviewers": {
+      "description": "The names under which the reviewer wrote in this review before writes recorded their side: empty for a review opened in format 2 or later, the web user's name at the migration to format 2 for a migrated one.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/name" },
+      "uniqueItems": true
+    },
+    "product": {
+      "description": "The name of the product the review is for, matched exactly; it may name a product that is gone.",
+      "$ref": "#/$defs/thing"
+    },
+    "labels": {
+      "description": "The labels of the review, left out when it has none.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/label" },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "origin": {
+      "description": "The URL of the clone's remote origin when the review was opened, without credentials.",
+      "type": "string"
+    },
+    "found": {
+      "description": "How the product was found when the review was opened: the URL of the clone's remote that fitted the origin of the one product. Left out when the product was named.",
+      "type": "object",
+      "properties": {
+        "url": { "type": "string", "minLength": 1 }
+      },
+      "required": ["url"],
+      "additionalProperties": false
+    },
+    "formerly": {
+      "description": "For a review brought in from a clone of an older version, how it was named there: the clone's name and its number.",
+      "type": "string",
+      "pattern": "^[^/\\n]+/[1-9][0-9]*$"
+    },
+    "branch": { "type": "string", "minLength": 1 },
+    "base": {
+      "description": "The branch the review compares its branch with, by its name, as main or release/1.5, never a full ref: a branch of the remote that baseRemote names, or, without baseRemote, a local branch of the clone.",
+      "$ref": "#/$defs/branchName"
+    },
+    "baseRemote": {
+      "description": "The URL, without credentials, of the remote whose branch the base is; left out for a local branch.",
+      "type": "string",
+      "minLength": 1
+    },
+    "head": {
+      "description": "The head of the review's branch that the review recorded, or null where it recorded none.",
+      "$ref": "#/$defs/span"
+    },
+    "mergeBase": {
+      "description": "The merge base of the recorded head with the base, read with it, or null where there was none.",
+      "$ref": "#/$defs/span"
+    },
+    "remote": {
+      "description": "The remote the review names for the ready signal: its URL, without credentials, and the name of the review's branch there. Left out until it is known.",
+      "type": "object",
+      "properties": {
+        "url": { "type": "string", "minLength": 1 },
+        "branch": { "$ref": "#/$defs/branchName" }
+      },
+      "required": ["url", "branch"],
+      "additionalProperties": false
+    },
+    "title": { "type": "string", "minLength": 1, "not": { "pattern": "\\n" } },
+    "author": { "$ref": "#/$defs/name" },
+    "opened": { "$ref": "#/$defs/time" },
+    "state": { "enum": ["open", "done", "merged", "closed"] },
+    "finished": { "$ref": "#/$defs/time" },
+    "doneBase": { "$ref": "#/$defs/span" },
+    "doneHead": { "$ref": "#/$defs/span" },
+    "mergeCommit": { "$ref": "#/$defs/commit" },
+    "mergedBase": { "$ref": "#/$defs/span" },
+    "mergedHead": { "$ref": "#/$defs/span" },
+    "closedBase": { "$ref": "#/$defs/span" },
+    "closedHead": { "$ref": "#/$defs/span" }
+  },
+  "required": ["format", "reviewers", "product", "branch", "base", "head", "mergeBase", "title", "author", "opened", "state"],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": { "properties": { "state": { "const": "open" } } },
+      "then": { "$ref": "#/$defs/unfinished" }
+    },
+    {
+      "if": { "properties": { "state": { "const": "done" } } },
+      "then": {
+        "required": ["finished", "doneBase", "doneHead"],
+        "properties": { "mergeCommit": false, "mergedBase": false, "mergedHead": false, "closedBase": false, "closedHead": false }
+      }
+    },
+    {
+      "if": { "properties": { "state": { "const": "merged" } } },
+      "then": {
+        "required": ["finished", "mergeCommit", "mergedBase", "mergedHead"],
+        "properties": { "doneBase": false, "doneHead": false, "closedBase": false, "closedHead": false }
+      }
+    },
+    {
+      "if": { "properties": { "state": { "const": "closed" } } },
+      "then": {
+        "required": ["finished", "closedBase", "closedHead"],
+        "properties": { "doneBase": false, "doneHead": false, "mergeCommit": false, "mergedBase": false, "mergedHead": false }
+      }
+    }
+  ],
+  "$defs": {
+    "unfinished": {
+      "properties": {
+        "finished": false,
+        "doneBase": false,
+        "doneHead": false,
+        "mergeCommit": false,
+        "mergedBase": false,
+        "mergedHead": false,
+        "closedBase": false,
+        "closedHead": false
+      }
+    },
+    "name": {
+      "description": "A screen name: one line that git stores as a commit's author exactly as given.",
+      "type": "string",
+      "pattern": "^[^\\u0000-\\u0020,:;\"'\\\\<>](?:[^\\n\\r<>]*[^\\u0000-\\u0020,:;\"'\\\\<>])?$",
+      "not": { "pattern": "[\\n\\r]" }
+    },
+    "thing": {
+      "description": "The name of a product, a project, an issue or a review: an id, lowercase letters before it for something brought in from elsewhere, alone or with words of a to z and digits joined by single hyphens.",
+      "type": "string",
+      "pattern": "^[a-z]*(?:0|[1-9][0-9]*)(?:-[a-z0-9]+)*$"
+    },
+    "label": {
+      "description": "One line without control characters that holds more than space and starts and ends with no space.",
+      "type": "string",
+      "pattern": "^\\S(?:.*\\S)?$",
+      "not": { "pattern": "[\\u0000-\\u001f\\u007f]" }
+    },
+    "time": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:[+-][0-9]{2}:[0-9]{2}|Z)$"
+    },
+    "commit": { "type": "string", "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$" },
+    "span": {
+      "description": "A commit of a recorded span, or null where there was none.",
+      "oneOf": [{ "$ref": "#/$defs/commit" }, { "type": "null" }]
+    },
+    "branchName": {
+      "description": "The name of a branch as git takes one, without refs/heads/ or refs/remotes/ before it: no space, control character or one of ~ ^ : ? * [ \\, no .. and no @{, no component that is empty, starts with a dot or ends in .lock, not HEAD, not starting with a hyphen and not ending in a slash or a dot.",
+      "type": "string",
+      "pattern": "^[^\\u0000-\\u0020\\u007f~^:?*\\[\\\\]+$",
+      "not": {
+        "anyOf": [
+          { "const": "HEAD" },
+          { "pattern": "^-|^/|/$|\\.$|\\.\\.|@\\{|//|(?:^|/)\\.|\\.lock(?:/|$)" },
+          { "pattern": "^refs/(?:heads|remotes)/" }
+        ]
+      }
+    }
+  }
+}

@@ -313,7 +313,7 @@ function listRowHtml(r) {
   const projects = r.projects;
   for (const p of projects.slice(0, 2)) meta.push(chip.project({ name: p, title: titleOf(p) }));
   if (projects.length > 2) meta.push(`<span class="ck-more" data-cd="project-more" title="${esc(projects.slice(2).map(titleOf).join(", "))}">+${projects.length - 2}</span>`);
-  meta.push(`<code class="ref" data-cd="branch">${esc(r.branch)}</code><span>into</span>${baseRef(r.base)}`);
+  meta.push(`<code class="ref" data-cd="branch">${esc(r.branch)}</code><span>into</span>${baseRef(r.baseRef || r.base)}`);
   if (r.openThreads) meta.push(`<span class="chip chip-th">${I.comment}${plural(r.openThreads, "open thread")}</span>`);
   if (r.drafts) meta.push(`<span class="chip chip-draft" title="Drafts you have not posted">${plural(r.drafts, "draft")}</span>`);
   const left = r.state === "open" ? "Your edits, waiting for the agent to take them in" : "Your edits that were pending when the review finished, never taken in";
@@ -334,8 +334,10 @@ function partHtml(r) {
   return named(r) ? "" : `<div class="r-notes rl-part none" data-cd="row-part" title="No issue and no project names this review">${IC.link}No issue or project names it</div>`;
 }
 
+// Rule 465: the listing names the clone of this machine a review's code is read in, or null where there is none.
 function cloneHtml(r) {
-  return r.clone && r.clone.missing ? `<div class="r-notes rl-clone" data-cd="clone-missing" title="Run coduck register in the clone where it is now">${IC.alert}The clone <code>${esc(r.clone.path)}</code> is not on this machine, so the review shows no changes.</div>` : "";
+  const words = `No clone of this machine holds the branch ${r.branch} or the review's recorded head, so the review shows no changes.`;
+  return r.clone ? "" : `<div class="r-notes rl-clone" data-cd="clone-missing" title="${esc(words)} Run coduck register in a clone that has the branch to put it in the registry.">${IC.alert}No clone of this machine holds the branch <code>${esc(r.branch)}</code> or the review's recorded head, so the review shows no changes.</div>`;
 }
 
 // The first line of the note added or changed last, rule 56, without the marks that would make it a heading, a

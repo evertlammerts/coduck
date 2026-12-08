@@ -1,8 +1,11 @@
 """The tables of attached files, which the tests of the server, of the command and of the page all read: the names a
 given name is made into (rules 264 to 266), the suffixes the page shows as images and the server serves as one
-(rules 277, 289 and 294), and the addresses that are an asset's in a text (rules 275 and 276)."""
+(rules 277, 289 and 294), and the addresses that are an asset's in a text (rules 275, 276 and 347)."""
 
 import re
+from urllib.parse import quote
+
+from coduck import names
 
 # A stored name, rule 264, and the most characters one holds.
 STORED = re.compile(r"[a-z0-9]+(?:[.-][a-z0-9]+)*")
@@ -95,7 +98,9 @@ SUFFIXES = [
 
 ISSUE = "12-the-board-forgets-its-filter"
 # An address in a text and the asset it is, as (folder, name, file), None where it is none, rule 275: a path from the
-# root of the state repository of exactly four segments, the first assets and the second one of FOLDERS.
+# root of the state repository of exactly four segments, the first assets and the second one of FOLDERS; or, rule
+# 347, assets, branches, the path of a review's ref after refs/coduck/branches/ and the file, the name read from that
+# path as names.name_of reads the ref, so that no folder of one review is a file of another.
 ADDRESSES = [
     (f"/assets/issues/{ISSUE}/crash.png", ("issues", ISSUE, "crash.png")),
     ("/assets/products/1-coduck/logo.png", ("products", "1-coduck", "logo.png")),
@@ -115,6 +120,20 @@ ADDRESSES = [
     (f"assets/issues/{ISSUE}/crash.png", None),
     (f"//assets/issues/{ISSUE}/crash.png", None),
     (f"https://example.test/assets/issues/{ISSUE}/crash.png", None),
+    ("/assets/branches/2-pond/feature/fix-null-arrays/@2/shot.png", ("branches", "2-pond:feature/fix-null-arrays:2", "shot.png")),
+    ("/assets/branches/1-coduck/instances/%401/crash.png", ("branches", "1-coduck:instances", "crash.png")),
+    ("/assets/branches/3-reeds/user@@host/x/@1/plan.pdf", ("branches", "3-reeds:user@host/x", "plan.pdf")),
+    ("/assets/branches/1-coduck/fix%231/@1/crash.png", ("branches", "1-coduck:fix#1", "crash.png")),
+    ("/assets/branches/1-coduck/a%252Fb/@1/crash.png", ("branches", "1-coduck:a%2Fb", "crash.png")),
+    ("/assets/branches/1-coduck/instances/crash.png", None),
+    ("/assets/branches/1-coduck/@1/crash.png", None),
+    ("/assets/branches/1-coduck/instances/@1", None),
+    ("/assets/branches/1-coduck/instances/@01/crash.png", None),
+    ("/assets/branches/Coduck/instances/@1/crash.png", None),
+    ("/assets/branches/1-coduck/user@host/@1/crash.png", None),
+    ("/assets/branches/1-coduck/a/@1/b/@1/crash.png", None),
+    ("/assets/branches/1-coduck/instances/@1/shots/crash.png", None),
+    ("/assets/branches/1-coduck/a..b/@1/crash.png", None),
 ]
 
 # The file of a thing, a relative address in its text or its comments, and the address of the asset it resolves to,
@@ -128,10 +147,27 @@ RELATIVE = [
     (f"issues/{ISSUE}.md", f"assets/issues/{ISSUE}/crash.png", None),
     (f"issues/{ISSUE}.md", f"../assets/notes/{ISSUE}/crash.png", None),
     (f"issues/{ISSUE}.md", f"../assets/issues/{ISSUE}/shots/crash.png", None),
+    (f"issues/{ISSUE}.md", "../assets/branches/1-coduck/instances/@1/crash.png", "/assets/branches/1-coduck/instances/%401/crash.png"),
+    (f"issues/{ISSUE}.md", "../assets/branches/1-coduck/instances/crash.png", None),
 ]
+
+
+def path_of(folder: str, name: str, file: str) -> str:
+    """Rules 260 and 347: the path on main of a file attached to the thing of the folder and the name,
+    assets/FOLDER/NAME/FILE; a review named by its branch, given under reviews or under branches, keeps its files
+    under branches at the path of its ref after refs/coduck/branches/."""
+    if folder in ("reviews", "branches") and names.parts(name) is not None:
+        return f"assets/branches/{names.ref_of(name).removeprefix(names.PREFIX)}/{file}"
+    return f"assets/{folder}/{name}/{file}"
+
+
+def address_of(folder: str, name: str, file: str) -> str:
+    """Rule 347: the address of a file attached, its path on main after a slash with each segment percent-encoded as
+    quote with no safe character writes it."""
+    return "/" + "/".join(quote(part, safe="") for part in path_of(folder, name, file).split("/"))
 
 
 def markdown(folder: str, name: str, file: str) -> str:
     """The line that an attach prints and an upload answers, rule 280: an image for a suffix of IMAGES, else a link."""
-    link = f"[{file}](/assets/{folder}/{name}/{file})"
+    link = f"[{file}]({address_of(folder, name, file)})"
     return "!" + link if file.rpartition(".")[2] in IMAGES and "." in file else link

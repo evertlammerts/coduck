@@ -179,7 +179,9 @@ def test_register_records_the_clone_of_a_review(coduck, tmp_path):
     helped = coduck(tmp_path, "register", "-h")
 
     assert helped.status == 0, helped.err
-    assert "Record the clone this command runs in as the review's clone" in " ".join(helped.out.split())
+    said = " ".join(helped.out.split())
+    assert "Put the clone this command runs in into the registry of clones of this machine" in said
+    assert "It commits nothing." in said
     assert "-r REVIEW" in helped.out
 
 

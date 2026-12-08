@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import pytest
 
+import gitfixtures as g
+import reviewcases as rc
 import statecases as cases
 import statefixtures as sf
 from coduck import common, issues, state, tasks
@@ -36,7 +38,7 @@ def test_a_new_issue_writes_its_file_and_the_lists_of_its_holders_in_one_commit(
     made = issues.create_issue(AGENT, "Keep the anchor", "\nIts text.\n\n", labels=["command", " page ", "command"], projects=["1-p"], parents=["5-a", "5-a"])
     commit = sf.head(path)
 
-    assert made == {"version": commit, "name": "6-keep-the-anchor", "state": "proposed"}
+    assert made == {"version": g.version_of(path, commit), "name": "6-keep-the-anchor", "state": "proposed"}
     assert sf.log(path)[1].sha == before
     assert sf.subjects(path)[0] == "create issue 6-keep-the-anchor in project 1-p as a part of issue 5-a"
     assert sf.changes(path, commit) == {"issues/6-keep-the-anchor.md": "A", "projects/1-p.md": "M", "issues/5-a.md": "M"}
@@ -59,12 +61,12 @@ def test_a_title_taken_from_the_text_keeps_the_text_as_given_and_a_refusal_names
     }
 
     made = issues.create_product(AGENT, None, "Some words first.\n\n# Café #\n\nThe text", source="notes.md")
-    written = sf.main(path)
+    written = sf.head(path)
     refused = {text: refusal(lambda text=text: issues.create_issue(AGENT, None, text, product="1-coduck", source="notes.md")) for text in texts}
     unnamed = refusal(lambda: issues.create_issue(AGENT, None, "Words.\n", product="1-coduck"))
     two_titles = refusal(lambda: issues.create_issue(AGENT, "Given", "\n# Also in the text\n", product="1-coduck", source="notes.md"))
 
-    assert made == {"version": written, "name": "3-cafe"}
+    assert made == {"version": g.version_of(path, written), "name": "3-cafe"}
     assert sf.file_at(path, "products/3-cafe.md") == "Some words first.\n\n# Café #\n\nThe text\n"
     assert refused == texts
     assert unnamed == ("Unfit", "the text has no heading of level one to take the title from")
@@ -123,7 +125,7 @@ def test_a_value_already_held_writes_nothing_and_another_changes_its_lines_alone
 
     assert same == [{"version": before, "value": "todo"}, {"version": before, "value": "1-coduck"}, {"version": before, "value": "Wait"}]
     assert unchanged == before
-    assert (moved, retitled) == ({"version": sf.log(path)[1].sha, "value": "2-coducks-page"}, {"version": sf.main(path), "value": "Wait #"})
+    assert (moved, retitled) == ({"version": g.version_of(path, sf.log(path)[1].sha), "value": "2-coducks-page"}, {"version": g.version_of(path, sf.MAIN), "value": "Wait #"})
     assert after_product == text.replace("product:\n  - 1-coduck\n", "product: 2-coducks-page\n")
     assert sf.file_at(path, "issues/19-x.md") == after_product.replace("#  Wait  #\n", "# Wait # #\n")
     assert sf.subjects(path)[:2] == ["set title of issue 19-x", "set product of issue 19-x to 2-coducks-page"]
@@ -152,7 +154,7 @@ def test_a_text_is_refused_where_it_would_give_a_title(isolated):
     assert (same, unchanged) == ({"version": before, "value": "Old text."}, before)
     assert replaced["value"] == "New body.\n\n```\n# In a fence\n```"
     assert sf.file_at(path, "issues/20-y.md") == f"{F}\nproduct: 1-coduck\nstate: inbox\n{F}\nNew body.\n\n```\n# In a fence\n```\n"
-    assert second == {"version": sf.main(path), "value": "Words.\n\n# A second heading"}
+    assert second == {"version": g.version_of(path, sf.MAIN), "value": "Words.\n\n# A second heading"}
     assert sf.file_at(path, "issues/19-x.md") == sf.issue("X", text="Words.\n\n# A second heading")
 
 
@@ -179,9 +181,9 @@ def test_items_already_there_stay_in_place_and_a_list_that_does_not_change_is_no
     # A list read with an item twice is the list of its items once each, before a change as after it.
     assert nothing == [{"version": before, "was": items, "items": items} for items in (labels, labels, children, children, children, children)]
     assert unchanged == before
-    assert added == {"version": sf.log(path)[1].sha, "was": children, "items": ["2-b", "4-d", "3-c"]}
+    assert added == {"version": g.version_of(path, sf.log(path)[1].sha), "was": children, "items": ["2-b", "4-d", "3-c"]}
     assert after_adding == f"{F}\nproduct: 1-coduck\nstate: inbox\nlabels: [defect,  crash, defect]\nchildren:\n  - 2-b\n  - 4-d\n  - 3-c\n{F}\n# X\n"
-    assert removed == {"version": sf.main(path), "was": labels, "items": []}
+    assert removed == {"version": g.version_of(path, sf.MAIN), "was": labels, "items": []}
     assert sf.file_at(path, "issues/1-x.md") == f"{F}\nproduct: 1-coduck\nstate: inbox\nchildren:\n  - 2-b\n  - 4-d\n  - 3-c\n{F}\n# X\n"
     assert sf.subjects(path)[:2] == ["remove crash, defect from labels of issue 1-x", "add 4-d to children of issue 1-x"]
 
@@ -435,3 +437,8 @@ def test_what_utf8_cannot_hold_is_refused(isolated):
         ("Malformed", "a label is one line without control characters that holds more than space: '\\udc80'"),
     ]
     assert sf.main(path) == before
+
+
+@pytest.mark.parametrize(("names", "expected"), rc.NEXT)
+def test_the_next_id_passes_over_ids_with_letters(names, expected):
+    assert issues.next_id(names) == expected

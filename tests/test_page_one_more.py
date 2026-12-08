@@ -12,6 +12,7 @@ import gitfixtures as g
 import pagefixtures as pf
 import reviewpage as rp
 import statefixtures as sf
+import storedfixtures as st
 from pagefixtures import cd
 
 expect.set_options(timeout=10_000)
@@ -139,6 +140,8 @@ def test_an_issues_reviews_and_the_review_picker_follow_a_push_to_a_branch(repo,
 
     g.commit_files(repo.worktree, {"later.txt": "a later commit\n"}, "A later commit")
     g.commit_files(worktree, {"later.txt": "a later commit\n"}, "A later commit")
+    for review in (name, other):
+        st.record_head(server, review).expect_ok()
     assert [server.entry(r)["status"] for r in (name, other)] == ["needs-input", "needs-input"]
 
     expect(pill).to_have_attribute("data-state", "needs-input")
@@ -160,6 +163,7 @@ def test_the_first_listing_tells_an_issue_that_drew_its_reviews_before_it(repo, 
     rp.pumped(tab, lambda: held.seen >= 1, what="the first read of the listing's version held")
 
     g.commit_files(repo.worktree, {"later.txt": "a later commit\n"}, "A later commit")
+    st.record_head(server, name).expect_ok()
     assert server.entry(name)["status"] == "needs-input"
     held.release()
 

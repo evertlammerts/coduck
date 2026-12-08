@@ -116,11 +116,14 @@ def box(locator) -> dict:
 
 def opened(repo, coduck, note, name: str, project: str | None = None, title: str | None = None, when: int | None = None) -> tuple[str, Path]:
     """Opens a review of a new branch from main named name, which the project given names, and returns the review's
-    name and the branch's worktree; with when, in seconds since the epoch, the branch's commit is dated then."""
+    name and the branch's worktree; with when, in seconds since the epoch, the branch's commit and the open are dated
+    then, since a review's activity is the newest time among its commits, rule 358."""
     path = g.branch_worktree(repo, name, {f"{name}.txt": f"{name}\n"}, f"Add {name}")
+    dated: dict[str, str | None] | None = None
     if when is not None:
         g.restamp(path, when)
-    return rp.opened(coduck, path, note, f"# {title or f'Add {name}'}\n", *(("-i", project) if project else ())), path
+        dated = {"GIT_AUTHOR_DATE": f"@{when} +0000", "GIT_COMMITTER_DATE": f"@{when} +0000"}
+    return coduck.opened(coduck(path, "open", *(("-i", project) if project else ()), note(f"# {title or f'Add {name}'}\n"), env=dated)), path
 
 
 def last_write_at(isolated, name: str, when: int) -> None:
@@ -138,6 +141,7 @@ def finished_at(isolated, name: str, when: int, written: int | None = None) -> N
 def test_a_projects_reviews_form_no_group_and_keep_its_chip(repo, coduck, server, note, page, isolated, tmp_path):
     rp.seeded(isolated, PROJECTS)
     other = g.make_repo(tmp_path / "elsewhere", name="other")
+    g.git(other.worktree, "branch", "-m", "work")
     first = rp.opened(coduck, repo.worktree, note, g.DESCRIPTION, "-i", DOCS)
     approved, _ = opened(repo, coduck, note, "approved", DOCS)
     listed, _ = opened(repo, coduck, note, "listed", LIST)
@@ -163,7 +167,7 @@ def test_a_projects_reviews_form_no_group_and_keep_its_chip(repo, coduck, server
     grouped = row(page, first)
     for text in (g.TITLE, "feature", "main"):
         expect(grouped).to_contain_text(text)
-    expect(grouped.locator("[data-cd=num]")).to_have_text("1")
+    expect(grouped.locator("[data-cd=num]")).to_have_text("feature")
     expect(grouped.locator("[data-cd=author]")).to_have_text(AGENT)
     expect(grouped.locator("[data-cd=status]")).to_have_attribute("data-status", "needs-input")
     expect(grouped.locator("[data-cd=new-mark]")).to_have_attribute("data-reason", "unreviewed")
@@ -207,8 +211,9 @@ def test_the_reviews_of_a_project_stand_in_the_order_of_activity(repo, coduck, s
     # eleventh two and a half, the tenth three.
     finished = {8: (DOCS, 2 * DAY), 9: (None, DAY), 10: (DOCS, 3 * DAY), 11: (None, 2 * DAY + 12 * HOUR)}
     for number, (project, ago) in finished.items():
-        n[number], _ = opened(repo, coduck, note, f"done-{number}", project, when=now - ago)
-        server.done(n[number]).expect_ok()
+        n[number], path = opened(repo, coduck, note, f"done-{number}", project, when=now - ago)
+        # A review's activity is the newest time among its commits, so Done itself is dated when it finished, rule 358.
+        coduck.ok(path, "done", env={"GIT_AUTHOR_DATE": f"@{now - ago} +0000", "GIT_COMMITTER_DATE": f"@{now - ago} +0000"})
         finished_at(isolated, n[number], now - ago, written=now - ago)
 
     page.goto(server.url("/reviews"))

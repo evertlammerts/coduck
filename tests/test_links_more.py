@@ -19,16 +19,19 @@ from coduck import links
 from conftest import PRODUCT
 
 
-def opened_clone(tmp_path: Path, coduck, note, name: str) -> g.Repo:
-    """A clone of the repository of linkcases with an open review of its branch, and its remote's main fetched."""
+def opened_clone(tmp_path: Path, coduck, note, name: str, branch: str = g.BRANCH) -> g.Repo:
+    """A clone of the repository of linkcases with an open review of its branch, named branch, and its remote's main
+    fetched."""
     made = g.github_clone(tmp_path / "clones", name, lc.OWNER, lc.REPO)
     g.fetched(made.root, "origin/main", g.commit_of(made.root, "main"))
+    if branch != g.BRANCH:
+        g.git(made.worktree, "branch", "-m", branch)
     coduck.opened(coduck(made.worktree, "open", "-p", PRODUCT, note(f"# A review of {name}\n")))
     return made
 
 
 def test_two_clones_that_hold_none_of_the_ref_each_say_why_in_one_refusal(repo, coduck, server, note, tmp_path):
-    first, second = (opened_clone(tmp_path, coduck, note, name) for name in ("a-demo", "b-demo"))
+    first, second = opened_clone(tmp_path, coduck, note, "a-demo"), opened_clone(tmp_path, coduck, note, "b-demo", "docs")
     clones = [str(made.git_dir.resolve()) for made in (first, second)]
 
     refused = server.get(f"/api/linked?url={quote(f'{lc.BASE}/blob/gone/docs/usage.md', safe='')}")

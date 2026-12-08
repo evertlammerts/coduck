@@ -1,36 +1,43 @@
-"""Rule 15: the base is part of the review."""
+"""Rules 15 and 356: the base is part of the review, and its record names it as a branch: its name, with the URL of
+the remote whose branch it is, or with none for a branch of the clone itself."""
 
 import gitfixtures as g
 import statefixtures as sf
 from conftest import AGENT
 
 REMOVED = "Run the command in a worktree."
+UPSTREAM = "https://example.test/upstream/coduck"
 
 
-def test_open_records_the_base_as_a_full_ref(repo, coduck, isolated, note):
+def base_of(store, name: str) -> tuple[str, str | None]:
+    """The base the review's record names, and the URL of the remote whose branch it is, None for a local branch."""
+    record = g.read_review(store, name).review
+    return record["base"], record.get("baseRemote")
+
+
+def test_open_records_the_base_as_a_branch_name(repo, coduck, isolated, note):
     store = sf.state_path(isolated)
     main = g.commit_of(repo.root, "main")
     g.fetched(repo.root, "origin/main", main)
+    g.git(repo.root, "config", "remote.upstream.url", UPSTREAM)
     g.fetched(repo.root, "upstream/release", main)
+    g.fetched(repo.root, "unnamed/release", main)
     g.git(repo.root, "tag", "v1", main)
-    names = ["main", "refs/heads/main", "origin/main", "refs/remotes/upstream/release"]
+    names = ["main", "refs/heads/main", "origin/main", "refs/remotes/upstream/release", "topic-0"]
     worktrees = [g.branch_worktree(repo, f"topic-{n}", {f"topic-{n}.txt": f"{n}\n"}, f"Add topic {n}") for n in range(len(names))]
     refs_before = (g.refs(repo.root), g.refs(store))
 
     refused = {name: coduck(repo.worktree, "open", "-b", name, note(g.DESCRIPTION)) for name in ("nowhere", "main^", "HEAD", "v1", "refs/tags/v1")}
+    of_no_remote = coduck(repo.worktree, "open", "-b", "unnamed/release", note(g.DESCRIPTION))
 
     assert {name: r.status for name, r in refused.items() if r.status != 1 or name not in r.err} == {}
+    assert sf.outcome(of_no_remote) == (1, "", "coduck: unnamed/release is the branch of no remote of this clone with a URL, so the review cannot name whose branch it is; add the remote or name another base\n")
     assert (g.refs(repo.root), g.refs(store)) == refs_before
 
     opened = [coduck(path, "open", "-b", name, note(f"# Topic {n}\n")) for n, (path, name) in enumerate(zip(worktrees, names, strict=True))]
 
-    assert [r.status for r in opened] == [0, 0, 0, 0], [r.err for r in opened]
-    assert [g.read_review(store, coduck.opened(r)).review["base"] for r in opened] == [
-        "refs/heads/main",
-        "refs/heads/main",
-        "refs/remotes/origin/main",
-        "refs/remotes/upstream/release",
-    ]
+    assert [r.status for r in opened] == [0] * len(names), [r.err for r in opened]
+    assert [base_of(store, coduck.opened(r)) for r in opened] == [("main", None), ("main", None), ("main", g.ORIGIN), ("release", UPSTREAM), ("topic-0", None)]
 
 
 def test_default_base_is_origins_head_else_main_else_master(repo, coduck, isolated, note):
@@ -50,7 +57,7 @@ def test_default_base_is_origins_head_else_main_else_master(repo, coduck, isolat
 
     assert [r.status for r in (from_origin, from_main, from_master)] == [0, 0, 0], [r.err for r in (from_origin, from_main, from_master)]
     names = [coduck.opened(r) for r in (from_origin, from_main, from_master)]
-    assert [g.read_review(store, name).review["base"] for name in names] == ["refs/remotes/origin/trunk", "refs/heads/main", "refs/heads/master"]
+    assert [base_of(store, name) for name in names] == [("trunk", g.ORIGIN), ("main", None), ("master", None)]
     assert without_a_default.status == 1
     assert without_a_default.err.strip()
     assert set(g.stored(store)) == set(names)
@@ -74,17 +81,17 @@ def test_changing_the_base_is_recorded_and_moves_the_diff(repo, coduck, server, 
     assert g.commit_info(store, g.review_ref(name)).author_name == AGENT
     assert g.changed_paths(store, g.review_ref(name)) == {"review.json", "threads/conversation.jsonl"}
     record = g.read_review(store, name)
-    assert record.review["base"] == "refs/heads/feature"
-    assert [{k: e[k] for k in ("type", "author", "from", "to")} for e in record.threads["conversation"]] == [
-        {"type": "base", "author": AGENT, "from": "refs/heads/main", "to": "refs/heads/feature"}
+    assert base_of(store, name) == ("feature", None)
+    assert [{k: e.get(k) for k in ("type", "author", "from", "to", "fromRemote", "toRemote")} for e in record.threads["conversation"]] == [
+        {"type": "base", "author": AGENT, "from": "main", "to": "feature", "fromRemote": None, "toRemote": None}
     ]
     view = server.review(name)
-    assert view["review"]["base"] == "refs/heads/feature"
+    assert view["review"]["base"] == "feature"
     assert view["mergeBase"] == g.rev_parse(repo.root, "feature")
     assert [(f["path"], f["additions"], f["deletions"]) for f in view["files"]] == [("notes.txt", 1, 0)]
     assert [c["subject"] for c in view["commits"]] == ["Add a fifth note"]
     assert [t["outdated"] for t in view["threads"] if t["id"] == tid] == [True]
-    assert [r["base"] for r in server.reviews()["reviews"]] == ["refs/heads/feature"]
+    assert [r["base"] for r in server.reviews()["reviews"]] == ["feature"]
 
     after = g.rev_parse(store, g.review_ref(name))
     again = coduck(followup, "base", "refs/heads/feature")
@@ -111,7 +118,7 @@ def test_a_remote_tracking_base_is_reviewed(repo, coduck, server, note):
     g.fetched(repo.root, "origin/main", local)
     after_the_fetch = server.review(name)
 
-    assert read["review"]["base"] == "refs/remotes/origin/main"
+    assert (read["review"]["base"], read["review"].get("baseRemote"), read["baseRef"]) == ("main", g.ORIGIN, "refs/remotes/origin/main")
     assert read["mergeBase"] == fetched
     assert {f["path"] for f in read["files"]} == {"doc.md", "calc.py", "notes.txt"}
     assert before_the_fetch["mergeBase"] == fetched
@@ -145,7 +152,8 @@ def test_a_review_whose_base_is_gone_shows_its_description_until_the_base_change
     assert [v["head"] for v in gone] == [g.rev_parse(repo.root, "feature"), g.rev_parse(repo.root, "second")]
     assert shown.status == 0, shown.err
     assert "The notes gain a fourth item." in shown.out
-    assert [v["review"]["base"] for v in back] == ["refs/heads/main", "refs/heads/main"]
+    assert [v["review"]["base"] for v in back] == ["main", "main"]
     assert [v["mergeBase"] for v in back] == [g.merge_base(repo.root, "main", "feature"), g.merge_base(repo.root, "main", "second")]
     assert [{f["path"] for f in v["files"]} for v in back] == [{"doc.md", "calc.py", "notes.txt"}, {"extra.txt"}]
-    assert [[e["from"] for e in g.read_review(store, name).threads["conversation"]] for name in names] == [["refs/heads/to-delete"], ["refs/remotes/origin/gone"]]
+    assert [base_of(store, name) for name in names] == [("main", None), ("main", None)]
+    assert [[(e["from"], e.get("fromRemote"), e.get("toRemote")) for e in g.read_review(store, name).threads["conversation"]] for name in names] == [[("to-delete", None, None)], [("gone", g.ORIGIN, None)]]

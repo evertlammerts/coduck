@@ -138,6 +138,7 @@ def right(locator) -> float:
 def test_the_menu_lists_open_and_ready_reviews(repo, coduck, server, note, page, tmp_path, isolated):
     rp.seeded(isolated, {f"projects/{DOCS}.md": sf.project("Duck docs")})
     other = g.make_repo(tmp_path / "elsewhere", name="other")
+    g.git(other.worktree, "branch", "-m", "work")
     unreviewed = rp.opened(coduck, repo.worktree, note)
     approved = g.branch_worktree(repo, "approved", {"approved.txt": "approved\n"}, "Add approved")
     approved_review = rp.opened(coduck, approved, note, "# Add approved\n", "-i", DOCS)
@@ -167,11 +168,11 @@ def test_the_menu_lists_open_and_ready_reviews(repo, coduck, server, note, page,
     expect(first.locator("[data-cd=new-mark]")).to_have_attribute("title", re.compile("you have not written in it yet$"))
     expect(first.locator("[data-cd=status]")).to_have_count(0)
     expect(first.locator("[data-cd=menu-title]")).to_have_text(g.TITLE)
-    expect(first.locator("[data-cd=menu-where]")).to_have_text("1")
+    expect(first.locator("[data-cd=menu-where]")).to_have_text("feature")
     second = menu_row(page, approved_review)
     expect(second.locator("[data-cd=new-mark]")).to_have_count(0)
     expect(second.locator("[data-cd=status]")).to_have_attribute("data-status", "approved")
-    assert second.text_content() == "Approved" + "Add approved" + "2"
+    assert second.text_content() == "Approved" + "Add approved" + "approved"
     third = menu_row(page, ready_review)
     expect(third.locator("[data-cd=new-mark]")).to_have_attribute("data-reason", "ready")
     expect(third.locator("[data-cd=status]")).to_have_count(0)
@@ -456,9 +457,11 @@ def test_a_long_title_stays_inside_the_head_overlaps_nothing_and_never_scrolls_t
     made = g.make_repo(tmp_path / "repos", name=repo_name)
     worktree = made.worktree if branch == g.BRANCH else g.branch_worktree(made, branch, {"more.txt": "more\n"}, "Add more")
     if "/" in base:
+        g.add_setting(made.root, f"remote.{base.partition('/')[0]}.url", "https://example.test/coduck-upstream")
         g.fetched(made.root, base, g.commit_of(made.root, "main"))
     name = rp.opened(coduck, worktree, note, f"# {LONG_TITLE}\n\nA review with a long title.\n", "-b", base)
     forty = g.make_repo(tmp_path / "forty", name=FORTY)
+    g.git(forty.worktree, "branch", "-m", "work")
     elsewhere = rp.opened(coduck, forty.worktree, note, "# Change the repo with the long name\n")
     bar = page.locator(".topbar")
     title = bar.locator("[data-cd=top-title]")
@@ -508,7 +511,7 @@ def test_a_long_title_stays_inside_the_head_overlaps_nothing_and_never_scrolls_t
     row = menu_row(page, elsewhere)
     where = row.locator("[data-cd=menu-where]")
     expect(where).to_have_attribute("title", elsewhere)
-    expect(where).to_have_text("2")
+    expect(where).to_have_text("work")
     assert box(where)["width"] <= 0.35 * box(row)["width"]
     assert box(row.locator("[data-cd=menu-title]"))["width"] > 0
     assert panel(page).evaluate("(el) => el.scrollWidth <= el.clientWidth")

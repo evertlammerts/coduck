@@ -44,7 +44,7 @@ def apart(repo: g.Repo, coduck, note, isolated) -> Apart:
 
 
 def name_of(apart: Apart) -> str:
-    return apart.ref.removeprefix(g.STORED)
+    return g.review_name(apart.ref)
 
 
 def place_of(apart: Apart) -> Any:
@@ -119,16 +119,16 @@ def test_the_view_reads_the_review_from_the_store_and_the_code_from_the_clone(ap
     doc = review.file_view(place, "doc.md")
     calc = review.blob_view(place, "calc.py")
 
-    assert (view["opening"], view["version"], view["head"], view["mergeBase"], view["status"]) == (opening, opening, head, start, "needs-input")
+    assert (view["opening"], view["version"], view["head"], view["mergeBase"], view["status"]) == (g.version_of(apart.store, opening), g.version_of(apart.store, opening), head, start, "needs-input")
     assert (view["review"]["title"], view["description"]) == (g.TITLE, g.DESCRIPTION)
     assert [(c["sha"], c["subject"]) for c in view["commits"]] == [(head, "Edit the guide, the calculator and the notes")]
     assert [f["path"] for f in view["files"]] == CHANGED
-    assert (shown["version"], shown["head"], shown["mergeBase"], shown["status"]) == (opening, head, start, "needs-input")
+    assert (shown["version"], shown["head"], shown["mergeBase"], shown["status"]) == (g.version_of(apart.store, opening), head, start, "needs-input")
     assert (doc["oldText"], doc["newText"]) == (g.DOC, g.DOC_ON_BRANCH)
     assert doc["hunks"] != []
     assert review.file_view(place, "doc.md", review.Span(start, head)) == doc
     assert (calc["head"], calc["text"]) == (head, g.CALC_ON_BRANCH)
-    assert review.version_view(name_of(apart)) == {"opening": opening, "version": opening, "head": head, "mergeBase": start, "drafts": review.drafts_digest([])}
+    assert review.version_view(name_of(apart)) == {"opening": g.version_of(apart.store, opening), "version": g.version_of(apart.store, opening), "head": head, "mergeBase": start, "drafts": review.drafts_digest([])}
     assert (review.head_of(place), review.tip_of(place).commit) == (opening, opening)
     assert_untouched(root, clone)
     assert_untouched(apart.store, store)
@@ -163,7 +163,7 @@ def test_a_thread_on_lines_and_one_on_the_description_follow_their_texts(apart):
     removed = g.line_number(g.DOC, "in a worktree.")
     on_file = {"path": "doc.md", "side": "new", **lines(TROUBLESHOOTING), "commit": head}
     on_old = {"path": "doc.md", "side": "old", **lines(removed), "commit": start}
-    on_text = {"side": "new", **lines(FOURTH_ITEM), "commit": g.commit_of(apart.store, apart.ref)}
+    on_text = {"side": "new", **lines(FOURTH_ITEM), "blob": g.git(apart.store, "rev-parse", f"{apart.ref}:PR.md").strip()}
     clone = held(root)
 
     made, files = wrote(apart, "thread", lambda: review.act(place, eva, "thread", review.action_of({"kind": "thread", "anchor": on_file, "body": "Name the section for what goes wrong."})))
@@ -180,6 +180,8 @@ def test_a_thread_on_lines_and_one_on_the_description_follow_their_texts(apart):
 
     moved = g.replace_last_commit(worktree, {"doc.md": g.DOC_ON_BRANCH.replace("# Field guide\n", "# Field guide\n\nRead this first.\n")}, "Open the guide with a line to read first")
     clone = held(root)
+    # The rewritten branch's head is recorded first, as the author's next write would record it, rule 354.
+    wrote(apart, "head", lambda: review.record_head(place, agent))
     wrote(apart, "describe", lambda: review.act(place, agent, "describe", review.action_of({"kind": "describe", "text": DESCRIBED})))
     version = g.commit_of(apart.store, apart.ref)
     view = review.review_view(name_of(apart))
@@ -216,7 +218,7 @@ def test_each_action_writes_only_into_the_store(apart):
     _, files = wrote(apart, "reply", lambda: review.act(place, agent, "reply", review.action_of({"kind": "reply", "thread": "conversation", "body": "Please look again."}), True))
     assert [e["type"] for e in events(files, "conversation")] == ["message", "needs-input"]
 
-    on_text = {"side": "new", **lines(FOURTH_ITEM), "commit": g.commit_of(apart.store, apart.ref)}
+    on_text = {"side": "new", **lines(FOURTH_ITEM), "blob": g.git(apart.store, "rev-parse", f"{apart.ref}:PR.md").strip()}
     made, files = wrote(apart, "thread", lambda: review.act(place, eva, "thread", review.action_of({"kind": "thread", "anchor": on_text, "body": "Which item is the fourth?"})))
     assert events(files, made["thread"])[0]["lines"] == ["The notes gain a fourth item."]
     _, files = wrote(apart, "describe", lambda: review.act(place, agent, "describe", review.action_of({"kind": "describe", "text": DESCRIBED})))
@@ -248,7 +250,7 @@ def test_each_action_writes_only_into_the_store(apart):
     assert f"specs/{sid}.json" not in files
 
     made, files = wrote(apart, "base", lambda: review.change_base(place, agent, "release"))
-    assert made["base"] == json.loads(files["review.json"])["base"] == "refs/heads/release"
+    assert made["base"] == json.loads(files["review.json"])["base"] == "release"
     wrote(apart, "post", lambda: review.post_all(place, eva, "approve", None))
     _, files = wrote(apart, "ready", lambda: review.ready(place, agent))
     assert events(files, "conversation")[-1]["type"] == "ready"
@@ -262,7 +264,7 @@ def test_post_all_writes_the_drafts_into_the_store(apart, isolated):
     eva, _ = writers()
     root = apart.repo.root
     head = g.head(apart.repo.worktree)
-    opening = g.commit_of(apart.store, apart.ref)
+    opening = g.version_of(apart.store, apart.ref)
     on_file = {"path": "doc.md", "side": "new", **lines(TROUBLESHOOTING), "commit": head}
     fifth = g.NOTES_ON_BRANCH + "epsilon\n"
     clone, store = held(root), held(apart.store)
@@ -327,6 +329,7 @@ def test_pull_writes_the_base_blob_into_the_clone_for_the_three_way_merge(apart)
     eva, agent = writers()
     root, worktree = apart.repo.root, apart.repo.worktree
     lost = g.head(worktree)
+    start = g.merge_base(root, "main", lost)
     text = g.DOC_ON_BRANCH.replace(LAST_PARAGRAPH, "The last paragraph ends it.")
     eid = review.act(place, eva, "edit", review.action_of({"kind": "edit", "path": "doc.md", "commit": lost, "text": text}))["edit"]
     moved = g.replace_last_commit(worktree, {"doc.md": g.DOC_ON_BRANCH.replace("## Troubleshooting", "## When things go wrong")}, "Edit again, differently")
@@ -335,7 +338,8 @@ def test_pull_writes_the_base_blob_into_the_clone_for_the_three_way_merge(apart)
     assert not g.has_object(root, lost) and not g.has_object(root, base)
     clone = held(root)
 
-    outcomes, files = wrote(apart, "pull", lambda: review.pull(place, worktree, agent))
+    # The clone no longer holds the recorded head, so the pull records no other and its commit names that one, rule 354.
+    outcomes, files = wrote(apart, "pull", lambda: review.pull(place, worktree, agent), (start, lost))
 
     assert [(o["id"], o["outcome"], o["state"]) for o in outcomes] == [(eid, "taken", "taken")]
     assert json.loads(files[f"edits/{eid}.json"])["takenHead"] == moved
@@ -382,13 +386,13 @@ def test_news_and_own_last_read_the_store(apart):
     answered = review.act(place, eva, "reply", review.action_of({"kind": "reply", "thread": "conversation", "body": "It is."}))["version"]
     clone, store = held(root), held(apart.store)
 
-    news = review.news(place, asked, AGENT)
+    news = review.news(place, g.commit_of_version(apart.store, apart.ref, asked), AGENT)
 
-    assert [(item["commit"], item["subject"]) for item in news] == [(answered, f"reply by {REVIEWER}")]
+    assert [(item["commit"], item["subject"]) for item in news] == [(g.commit_of_version(apart.store, apart.ref, answered), f"reply by {REVIEWER}")]
     assert [(t["id"], [e["body"] for e in t["events"]]) for t in news[0]["threads"]] == [("conversation", ["It is."])]
-    assert [item["commit"] for item in review.news(place, None, REVIEWER)] == [opening, asked]
-    assert review.head_of(place) == answered
-    assert (review.own_last(place, AGENT), review.own_last(place, "someone-else")) == (asked, opening)
+    assert [item["commit"] for item in review.news(place, None, REVIEWER)] == [opening, g.commit_of_version(apart.store, apart.ref, asked)]
+    assert review.head_of(place) == g.commit_of_version(apart.store, apart.ref, answered)
+    assert (review.own_last(place, AGENT), review.own_last(place, "someone-else")) == (g.commit_of_version(apart.store, apart.ref, asked), opening)
     review.check_version(place, asked)
     with pytest.raises(common.Refused):
         review.check_version(place, head)
@@ -405,7 +409,7 @@ def test_the_listing_entry_and_its_version(apart):
     opening = g.commit_of(apart.store, apart.ref)
     on_file = {"path": "doc.md", "side": "new", **lines(TROUBLESHOOTING), "commit": g.head(worktree)}
     looked = review.act(place, eva, "thread", review.action_of({"kind": "thread", "anchor": on_file, "body": "Name the section for what goes wrong."}))["version"]
-    later = g.committer_time(apart.store, looked) + 60
+    later = g.committer_time(apart.store, g.commit_of_version(apart.store, apart.ref, looked)) + 60
     moved = g.commit_files(worktree, {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\n"}, "Add a fifth note", when=later)
     clone, store = held(root), held(apart.store)
 
@@ -413,11 +417,11 @@ def test_the_listing_entry_and_its_version(apart):
 
     assert {key: entry[key] for key in ("name", "opening", "version", "head", "branch", "base", "state", "status")} == {
         "name": name_of(apart),
-        "opening": opening,
+        "opening": g.version_of(apart.store, opening),
         "version": looked,
         "head": moved,
         "branch": "feature",
-        "base": "refs/heads/main",
+        "base": "main",
         "state": "open",
         "status": "needs-input",
     }
@@ -473,7 +477,7 @@ def test_comments_take_the_state_repository_as_both(isolated, monkeypatch):
     monkeypatch.setattr(review, "anchored_lines", anchored_lines)
     monkeypatch.setattr(review, "news", news)
     first = g.line_number(ISSUE_FILE, "One line.")
-    anchor = {**lines(first, first + 1), "commit": sf.main(where)}
+    anchor = {**lines(first, first + 1), "blob": g.git(where, "rev-parse", f"{sf.MAIN}:issues/{ISSUE}.md").strip()}
 
     made = comments.act(agent, "issue", ISSUE, comments.action_of({"kind": "thread", "body": "On two lines.", "anchor": anchor}))
     sf.hand_commit(where, {f"issues/{ISSUE}.md": ISSUE_FILE.replace("One line.", "A new first line.\nOne line.")})
@@ -481,7 +485,7 @@ def test_comments_take_the_state_repository_as_both(isolated, monkeypatch):
     version, found = comments.news("issue", ISSUE, None, "someone-else")
 
     assert (thread["position"], thread["events"][0]["lines"]) == (lines(first + 1, first + 2), ["One line.", "Another line."])
-    assert (version, [item["commit"] for item in found]) == (made["version"], [made["version"]])
+    assert (version, [item["commit"] for item in found]) == (made["version"], [g.commit_of_version(where, sf.comments_ref("issues", ISSUE), made["version"])])
     assert sorted({name for name, _ in given}) == ["Positions", "anchored_lines", "news"]
     for name, place in given:
         assert isinstance(place, review.Place), name

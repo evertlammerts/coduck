@@ -194,6 +194,7 @@ def test_an_unknown_repository_goes_on_to_github(repo, coduck, note, server, iso
     an_issue_linking(isolated, f"See [elsewhere]({UNKNOWN}) and [the other tool]({MOVED}).")
     known(repo, coduck, note)
     other = g.make_repo(tmp_path / "elsewhere", "other-tool")
+    g.git(other.worktree, "branch", "-m", "work")
     g.add_setting(other.root, "remote.upstream.url", f"https://github.com/{lc.OWNER}/other-tool.git")
     g.fetched(other.root, "upstream/main", g.commit_of(other.root, "main"))
     rp.opened(coduck, other.worktree, note, "# Change the other tool\n\nIts checkout moves later.\n")

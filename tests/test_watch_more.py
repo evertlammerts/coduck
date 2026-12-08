@@ -82,7 +82,7 @@ def test_a_reviews_status_is_the_one_its_ref_records_and_reads_no_clone(coduck, 
     shutil.rmtree(repo.root)
     without_the_clone = watch.review_fields(where, issues.current(), name)[0]
 
-    assert (listed[name], recorded) == (review.NEEDS_INPUT, review.APPROVED)
+    assert (listed[name], recorded) == (review.APPROVED, review.APPROVED)
     assert without_the_clone == {"status": review.APPROVED, "product": sf.REVIEWED_PRODUCT, "labels": []}
 
 
@@ -242,8 +242,8 @@ def test_the_stamps_of_commits_are_read_without_their_parents_in_one_call(isolat
     sf.seed(isolated, sf.PRODUCTS | {"issues/1-a.md": sf.issue("A"), "issues/2-b.md": sf.issue("B")})
     path = sf.state_path(isolated)
     opened = comments.act(AGENT, "issue", "1-a", {"kind": "thread", "body": "Is this still so?"})
-    first, tid = opened["version"], opened["thread"]
-    second = comments.act(common.Writer("eva", common.REVIEWER), "issue", "1-a", {"kind": "reply", "thread": tid, "body": "It is."})["version"]
+    first, tid = g.commit_of_version(path, sf.comments_ref("issues", "1-a"), opened["version"]), opened["thread"]
+    second = g.commit_of_version(path, sf.comments_ref("issues", "1-a"), comments.act(common.Writer("eva", common.REVIEWER), "issue", "1-a", {"kind": "reply", "thread": tid, "body": "It is."})["version"])
     comments.act(AGENT, "issue", "2-b", {"kind": "thread", "body": "And this one?"})
     calls = []
     running = coduck_git.run

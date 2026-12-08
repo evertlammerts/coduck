@@ -733,10 +733,12 @@ function overPage() {
   return null;
 }
 
-// Escape and ? are the shell's before any page sees them; a key the shell does not use goes on to the page.
+// Escape and ? are the shell's before any page sees them; a key the shell does not use goes on to the page. An Escape
+// while an input method composes is the input method's, which drops what it composes with it.
 window.addEventListener(
   "keydown",
   (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === "Escape") {
       let closed = escape() || closeSearch();
       if (!closed && settingsIs) {

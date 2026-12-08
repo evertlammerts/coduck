@@ -1,6 +1,7 @@
 """Rule 58: the address of a thread and of a comment, /reviews/NAME/thread/ID with /K for one comment, which the server
 answers with the page, the page opens at what it names, the page copies, and rendered Markdown shows short with the
-review's id, driven through the page's data-cd test hooks."""
+review's id, or with what follows the product of a review named by its branch (rule 478), driven through the page's
+data-cd test hooks."""
 
 import re
 import time
@@ -11,7 +12,6 @@ from playwright.sync_api import expect, sync_playwright
 
 import gitfixtures as g
 import reviewpage as rp
-import statefixtures as sf
 from pagefixtures import cd
 
 expect.set_options(timeout=10_000)
@@ -67,7 +67,7 @@ def threads(repo, coduck, server, note, name, isolated) -> dict[str, str]:
     found = {
         "file": server.new_thread(name, path="calc.py", side="new", lines=(13, 13), commit=head, body="Refuse an empty list?"),
         "resolved": server.new_thread(name, path="notes.txt", side="new", lines=(4, 4), commit=head, body="Why delta?"),
-        "description": server.new_thread(name, path=None, side="new", lines=(1, 1), commit=g.commit_of(sf.state_path(isolated), g.review_ref(name)), body="A shorter title?"),
+        "description": server.new_thread(name, path=None, side="new", lines=(1, 1), blob=server.review(name)["descriptionBlob"], body="A shorter title?"),
         "unplaced": server.new_thread(name, path="doc.md", side="old", lines=(16, 16), commit=g.merge_base(repo.root, "main", "feature"), body="Why drop this?"),
         "stray": server.new_thread(name, path="stray.txt", side="new", lines=(1, 1), commit=head, body="Is this file needed?"),
         "conversation": "conversation",
@@ -91,8 +91,10 @@ def path_of(review: str, thread: str, number: int | None = None) -> str:
 
 
 def short_of(review: str, thread: str, number: int | None = None) -> str:
-    """How a message shows the address of a thread of the review named, by the review's id."""
-    return f"review {review.split('-', 1)[0]} thread {thread}" + ("" if number is None else f", comment {number}")
+    """How a message shows the address of a thread of the review named, by the review's id, or by what follows the
+    product of a review named by its branch, rule 478."""
+    short = review.partition(":")[2] or review.split("-", 1)[0]
+    return f"review {short} thread {thread}" + ("" if number is None else f", comment {number}")
 
 
 def thread_box(page, tid: str):

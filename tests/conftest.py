@@ -14,6 +14,7 @@ import signal
 import subprocess
 import sys
 import time
+import urllib.parse
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from importlib import metadata
@@ -259,9 +260,10 @@ def git_dirs(folder: Path) -> list[Path]:
 
 def placement_problems(git_dir: Path, store: Path) -> list[str]:
     """Rule 114: what is kept where it does not belong. In the state repository, a ref under refs/coduck/ that is no
-    review under refs/coduck/reviews/ and no comments ref; anywhere else, a review in format 8 or later, which only the
-    state repository keeps, but in a bare copy of it, as a backup restores or a fetch from its bundle makes, under
-    refs/coduck/reviews/. A clone is never bare, so nothing of a review may stand in one."""
+    review, under refs/coduck/reviews/ or refs/coduck/branches/ (rule 343), and no comments ref; anywhere else, a
+    review in format 8 or later, which only the state repository keeps, but in a bare copy of it, as a backup restores
+    or a fetch from its bundle makes, under those two prefixes. A clone is never bare, so nothing of a review may
+    stand in one."""
     found = {name: sha for name, sha in gitfixtures.refs(git_dir, "refs/coduck/").items() if not name.startswith(COMMENTS)}
     if git_dir == store:
         return [f"the state repository holds {name}, which is no review and no comments" for name in found if not name.startswith(gitfixtures.STORED)]
@@ -280,16 +282,18 @@ def placement_problems(git_dir: Path, store: Path) -> list[str]:
     return problems
 
 
-# The first format of a review that the state repository keeps, and its clone does not.
+# The first format of a review that the state repository keeps, and its clone does not; every later one, 9 among
+# them, is kept there alone too.
 STORE_FORMAT = 8
 
 
 @pytest.fixture(autouse=True)
 def reviews_are_valid(request: pytest.FixtureRequest, tmp_path: Path, isolated: Isolation) -> Iterator[None]:
     """After every test, every review ref left in a repo the test made is valid in its format's schemas, those of the
-    state repository under refs/coduck/reviews/ and those a migration left in a clone under refs/coduck/N alike, and
-    every ref of comments on an issue or a project in the schemas of comments; and nothing is kept where it does not
-    belong (placement_problems)."""
+    state repository under refs/coduck/reviews/ and refs/coduck/branches/, format 9 by schema/9/ among them, and those
+    a migration left in a clone under refs/coduck/N alike, and every ref of comments on an issue or a project in the
+    schemas of comments of its format, format 2 by stored/comments/2/ among them; and nothing is kept where it does
+    not belong (placement_problems)."""
     yield
     if request.node.originalname in INVALID_ON_PURPOSE:
         return
@@ -366,8 +370,10 @@ class Result:
     err: str
 
 
-# The name of a review, an id and the words of its title, in the form of the names of the state repository.
-REVIEW_NAME = r"[a-z]*(?:0|[1-9][0-9]*)(?:-[a-z0-9]+)*"
+# The name of a review in the forms of the names of the state repository, rule 340: an id and the words of its title,
+# as reviews opened before 1.5.0 keep it, or a product of that form, a colon and the branch, then a colon and the round
+# after the first; git takes no space, control character, colon or ~ ^ ? * [ \ in a branch.
+REVIEW_NAME = r"[a-z]*(?:0|[1-9][0-9]*)(?:-[a-z0-9]+)*(?::(?!-)[^\s\x00-\x1f\x7f:~^?*\[\\]+(?::[1-9][0-9]+|:[2-9])?)?"
 OPENED = re.compile(rf"opened review (?P<name>{REVIEW_NAME}) of \S+ for product \S+(?:, in project \S+)*(?:, a part of issue \S+)*\n")
 
 
@@ -603,19 +609,23 @@ class Server:
         return self.request("DELETE", path, **kwargs)
 
     @staticmethod
-    def anchor(path: str | None, side: str, lines: tuple[int, int] | None, commit: str) -> dict:
-        """An anchor as the API takes it; a path of None anchors on the description, and lines of None on the file
-        as a whole, rule 122."""
-        anchor = {"side": side, "commit": commit} if lines is None else {"side": side, "startLine": lines[0], "endLine": lines[1], "commit": commit}
+    def anchor(path: str | None, side: str, lines: tuple[int, int] | None, commit: str | None = None, blob: str | None = None) -> dict:
+        """An anchor as the API takes it, by the commit given or by the blob of the text given, rule 353; a path of
+        None anchors on the description, and lines of None on the file as a whole, rule 122."""
+        if (commit is None) == (blob is None):
+            raise ValueError("an anchor names a commit or a blob, one of the two")
+        at = {"commit": commit} if blob is None else {"blob": blob}
+        anchor = {"side": side, **at} if lines is None else {"side": side, "startLine": lines[0], "endLine": lines[1], **at}
         return anchor if path is None else {"path": path, **anchor}
 
     @staticmethod
     def at(review: str, number: int | None = None) -> str:
-        """The path of the API's routes of a review: at(name) for a review of the state repository, as from 1.0.0;
-        at(repo, number) for review number of a registered repo, as before, until the tests that address a review so
-        are converted. A first argument that is no review name, as a repo's, names review 1 of that repo."""
+        """The path of the API's routes of a review: at(name) for a review of the state repository, as from 1.0.0, the
+        name percent-encoded as one segment of the path, its slashes as %2F, rule 347; at(repo, number) for review number of a
+        registered repo, as before, until the tests that address a review so are converted. A first argument that is
+        no review name, as a repo's, names review 1 of that repo."""
         if number is None and is_review_name(review):
-            return f"/api/reviews/{review}"
+            return f"/api/reviews/{urllib.parse.quote(review, safe=':@')}"
         return f"/api/reviews/{review}/{1 if number is None else number}"
 
     @staticmethod
@@ -664,11 +674,11 @@ class Server:
         """Runs an arrange step that must succeed."""
         return self.act(review, *args, **fields).expect_ok()
 
-    def new_thread(self, review: str, number: int | None = None, *, path: str | None, side: str, lines: tuple[int, int] | None, commit: str, body: str) -> str:
-        """Starts a thread in direct mode, on lines or, with lines of None, on a file as a whole, and returns its id:
-        new_thread(name, ...), or new_thread(repo, number, ...)."""
+    def new_thread(self, review: str, number: int | None = None, *, path: str | None, side: str, lines: tuple[int, int] | None, commit: str | None = None, blob: str | None = None, body: str) -> str:
+        """Starts a thread in direct mode, on lines or, with lines of None, on a file as a whole, its anchor by the
+        commit or the blob given, and returns its id: new_thread(name, ...), or new_thread(repo, number, ...)."""
         at = self.at(review, number)
-        self.post(f"{at}/actions", {"mode": "direct", "kind": "thread", "anchor": self.anchor(path, side, lines, commit), "body": body}).expect_ok()
+        self.post(f"{at}/actions", {"mode": "direct", "kind": "thread", "anchor": self.anchor(path, side, lines, commit, blob), "body": body}).expect_ok()
         resp = self.get(at)
         assert resp.status == 200, resp.body
         found = [t["id"] for t in resp.json["threads"] if any(e.get("type") == "message" and e.get("body") == body for e in t["events"])]
@@ -686,10 +696,21 @@ class Server:
         """Posts one action on the comments of the issue or the project: a thread, a reply, resolve or reopen."""
         return self.post(f"/api/{folder}/{name}/comments", {"kind": kind, **fields})
 
-    def new_comment(self, folder: str, name: str, body: str, **fields) -> str:
-        """Starts a thread on the issue or the project, on lines of its file when the fields hold an anchor, and
-        returns its id."""
-        return self.comment(folder, name, "thread", body=body, **fields).expect_ok().json["thread"]
+    @staticmethod
+    def span(lines: tuple[int, int], commit: str | None = None, blob: str | None = None) -> dict:
+        """The anchor of a comment on lines of an issue's or a project's file as the route takes it, by the commit of
+        main given or by the blob of the file's text given, rule 353."""
+        if (commit is None) == (blob is None):
+            raise ValueError("an anchor names a commit or a blob, one of the two")
+        return {"startLine": lines[0], "endLine": lines[1], **({"commit": commit} if blob is None else {"blob": blob})}
+
+    def new_comment(self, folder: str, name: str, body: str, *, lines: tuple[int, int] | None = None, commit: str | None = None, blob: str | None = None, **fields) -> str:
+        """Starts a thread on the issue or the project, on lines of its file when lines are given, its anchor by the
+        commit or the blob given (span), or when the fields hold an anchor, and returns its id."""
+        if lines is None and (commit, blob) != (None, None):
+            raise ValueError("a commit or a blob names the text of lines, and no lines are given")
+        anchor = {} if lines is None else {"anchor": self.span(lines, commit, blob)}
+        return self.comment(folder, name, "thread", body=body, **anchor, **fields).expect_ok().json["thread"]
 
     def changes(self, changes: list, **kwargs) -> Response:
         """Posts one change of many things, the changes given in their order, made as one commit or not at all."""

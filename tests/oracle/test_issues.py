@@ -4,7 +4,10 @@ reviews an issue names."""
 
 import json
 
+import pytest
+
 import gitfixtures as g
+import reviewcases as rc
 import statecases as cases
 import statefixtures as sf
 from coduck import tasks
@@ -228,6 +231,17 @@ def test_a_new_issue_gets_the_next_id_and_words_from_its_title(coduck, isolated,
     ]
     assert sf.file_at(path, "issues/9.md") == f"{F}\nproduct: 1-coduck\nstate: inbox\n{F}\n# !!!\n"
     assert sf.file_at(path, "issues/10.md") == f"{F}\nproduct: 1-coduck\nstate: inbox\n{F}\n# {'x' * 61}\n"
+
+
+@pytest.mark.parametrize(("names", "expected"), rc.NEXT, ids=[f"next-{n}" for n in range(len(rc.NEXT))])
+def test_ids_with_letters_do_not_count_toward_the_next(coduck, isolated, tmp_path, names, expected):
+    sf.seed(isolated, sf.PRODUCTS | {f"issues/{name}.md": sf.issue(name) for name in names})
+    path = sf.state_path(isolated)
+
+    made = coduck(tmp_path, "issues", "new", "-p", "1", "-t", "Add an unrelated file")
+
+    assert sf.outcome(made) == (0, f"created issue {expected}-add-an-unrelated-file, inbox\n", "")
+    assert sorted(file for file in sf.files_at(path) if file.startswith("issues/")) == sorted(f"issues/{name}.md" for name in [*names, f"{expected}-add-an-unrelated-file"])
 
 
 def test_show_prints_every_field_and_the_text(coduck, isolated, tmp_path):
@@ -746,8 +760,8 @@ def test_an_issue_names_reviews_in_order_and_shows_each_with_its_state(repo, cod
     second = coduck.opened(coduck(second_tree, "open", note("# Add an unrelated file\n")))
     coduck.ok(second_tree, "done")
 
-    added = coduck(tmp_path, "issues", "add", "19", "reviews", "2", "edit-the-guide-the-calculator-and-the-notes", "2")
-    placed = coduck(tmp_path, "issues", "move", "-b", "2", "19", "reviews", "1")
+    added = coduck(tmp_path, "issues", "add", "19", "reviews", "second", "feature", "second")
+    placed = coduck(tmp_path, "issues", "move", "-b", "second", "19", "reviews", "feature")
     shown = coduck(tmp_path, "issues", "show", "19")
     view = server.get("/api/issues/19-x").expect_ok().json["issue"]
     other = server.get("/api/issues/20-y").expect_ok().json["issue"]

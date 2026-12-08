@@ -87,10 +87,12 @@ def test_a_run_killed_after_the_stores_transaction_is_finished_by_the_next(coduc
     again = coduck(tmp_path, "migrate", timeout=120)
 
     assert (again.status, again.err) == (0, "")
-    assert again.out.splitlines() == [f"tool/{n}: review {name} was copied before; removed it from its clone" for n, name in enumerate(NAMES, start=1)] + [migrations.NOTHING_LEFT]
-    assert g.refs(store) == written
+    assert again.out.splitlines() == [f"tool/{n}: review {name} was copied before; removed it from its clone" for n, name in enumerate(NAMES, start=1)] + [migrations.NOTHING_LEFT, "brought 2 reviews to format 9 in the state repository"]
+    # The step to format 9 inside the state repository, rule 361, adds one commit on each review that was written.
+    assert {ref: g.commit_info(store, sha).parents for ref, sha in g.refs(store).items() if ref != sf.MAIN} == {ref: [sha] for ref, sha in written.items() if ref != sf.MAIN}
+    assert sf.main(store) == written[sf.MAIN]
     assert g.refs(tool.root, "refs/coduck/") == {}
-    assert [g.commit_info(store, g.review_ref(name)).parents for name in NAMES] == [[tip] for tip in tips]
+    assert [g.commit_info(store, f"{g.review_ref(name)}~1").parents for name in NAMES] == [[tip] for tip in tips]
 
 
 def test_a_store_transaction_that_git_refuses_for_one_ref_writes_none(coduck, isolated, tmp_path):
@@ -266,6 +268,7 @@ def test_what_the_migration_makes_of_epics_where_the_design_says_nothing(isolate
         "made project 1-layout, open, naming reviews tool1-plan-the-layout",
         "made project 2-plan-ahead, open, naming no review",
         "moved 1 review of 1 clone into the state repository; made 2 projects and 5 issues",
+        "brought 1 review to format 9 in the state repository",
     ]
     assert sf.file_at(store, "issues/1-the-first-plan.md") == (
         f"{F}\nproduct: 1-the-tool\nstate: complete\nchildren:\n  - 2-shared\n  - 3-under\n{F}\n"
@@ -318,6 +321,7 @@ def test_only_the_epics_a_branch_adds_become_issues(isolated, tmp_path):
         landed.format(3),
         f"made project 1-layout, open, naming reviews {', '.join(names)}",
         "moved 3 reviews of 1 clone into the state repository; made 1 project and 2 issues",
+        "brought 3 reviews to format 9 in the state repository",
     ]
     assert sorted(name for name in sf.files_at(store) if name.startswith("issues/")) == ["issues/1-the-fresh-plan.md", "issues/2-new.md"]
     assert sf.file_at(store, "projects/1-layout.md") == f"{F}\nproduct: 1-the-tool\nstate: open\nissues:\n  - 1-the-fresh-plan\nreviews:\n" + "".join(f"  - {name}\n" for name in names) + f"{F}\n# layout\n"

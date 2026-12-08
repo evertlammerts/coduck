@@ -155,7 +155,7 @@ def test_core_reads_every_address_and_suffix_as_the_server_does(server, isolated
     assert [None if r is None else tuple(r[:3]) for r in read[: len(ac.ADDRESSES)]] == [named for _, named in ac.ADDRESSES]
     # Every address the page reads as a file attached is one the server serves as that file, at the address as written
     # and at the one the page links; every other address from the root is one it serves nothing at.
-    found = {f"assets/{r[0]}/{r[1]}/{r[2]}": f"bytes of {r[2]}\n".encode() for r in read if r is not None}
+    found = {ac.path_of(*r[:3]): f"bytes of {r[2]}\n".encode() for r in read if r is not None}
     sf.hand_commit(state.path, found)
     for address, r in zip(addresses, read, strict=True):
         if not address.startswith("/") or address.startswith("//"):
@@ -165,7 +165,7 @@ def test_core_reads_every_address_and_suffix_as_the_server_does(server, isolated
         if r is None:
             assert answer.status == 404, (address, answer.status)
             continue
-        assert (answer.status, answer.body) == (200, found[f"assets/{r[0]}/{r[1]}/{r[2]}"]), address
+        assert (answer.status, answer.body) == (200, found[ac.path_of(*r[:3])]), address
         assert server.get(r[3]).body == answer.body, r[3]
 
     names = [file for file, _ in ac.SUFFIXES] + MORE_NAMES
@@ -298,8 +298,8 @@ def test_a_dragover_of_files_is_taken_and_one_of_text_is_left_to_the_browser(ser
 def test_every_text_of_a_review_shows_a_picture_attached_and_a_branch_files_editor_does_not(repo, coduck, note, server, isolated, tab):
     state = rp.seeded(isolated)
     name = rp.opened(coduck, repo.worktree, note)
-    shot = f"/assets/reviews/{name}/crash.png"
-    sf.hand_commit(state.path, {shot[1:]: CRASH})
+    shot = ac.address_of("reviews", name, "crash.png")
+    sf.hand_commit(state.path, {ac.path_of("reviews", name, "crash.png"): CRASH})
     line = f"![shot]({shot})"
     tid = server.new_thread(name, path="calc.py", side="new", lines=(13, 13), commit=g.head(repo.worktree), body=f"On the line.\n\n{line}")
     coduck.ok(repo.worktree, "note", note(line))
@@ -375,7 +375,7 @@ def test_a_composer_in_its_preview_takes_the_answer_into_its_text(repo, coduck, 
 
     held.release()
 
-    shown = composer.locator(f'.cmp-preview {cd("asset-image")}[href="/assets/reviews/{name}/crash.png"] img.cd-asset')
+    shown = composer.locator(f'.cmp-preview {cd("asset-image")}[href="{ac.address_of("reviews", name, "crash.png")}"] img.cd-asset')
     expect(shown).to_be_visible()
     expect(pf.toast(tab)).not_to_contain_text("its place is gone")
     composer.locator("[data-act=cmp-tab][data-tab=write]").click()

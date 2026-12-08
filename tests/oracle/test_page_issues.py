@@ -11,6 +11,7 @@ from playwright.sync_api import expect
 import gitfixtures as g
 import pagefixtures as pf
 import statefixtures as sf
+import storedfixtures as st
 from conftest import REVIEWER
 from pagefixtures import cd
 
@@ -152,7 +153,7 @@ def test_a_rows_state_menu_sets_the_state(server, example_state, tab):
     assert pf.file_at(example_state, f"issues/{LABEL_ISSUE}.md") == sf.issue("A label that nobody offers", state="in progress", labels=["p1"])
     assert pf.subjects_since(example_state, before) == [f"set state of issue {LABEL_ISSUE} to in progress"]
     newest = sf.log(example_state.path)[0]
-    assert (newest.author_name, g.trailers(example_state.path, newest.sha)[0]) == (REVIEWER, "Role: reviewer")
+    assert (newest.author_name, st.without_action_trailer(g.trailers(example_state.path, newest.sha))[0]) == (REVIEWER, "Role: reviewer")
 
     row(tab, "19-move-the-cog").locator(cd("issue-state")).click()
     pf.choice(menu, "complete").click()

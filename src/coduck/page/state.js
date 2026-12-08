@@ -1,6 +1,6 @@
 import { CoDuck as R } from "./core.js";
 
-export { esc, MINUS, NAV_OFFSET, HEAD_ROOM, PANE_OFFSET, BADGE_ROOM, HOVER_BAND, POLL_MS, CONVERSATION, STATUS, STATE, STATUSES, S, I, LOGO, plural, baseName, dirName, short, shortRef, baseRef, reviewUrl, threadUrl, apiUrl, blobUrl, linkedUrl, fileIndex, fileOf, isMd, cssEsc, docOf, isWhole, newKey, wholeKey, fmtDate, lineWords, locLabel, excerpt, getJson, send, readSeen, markSeen, seenQuery, toast, toastToo, isReviewer, mine, avatar, agentTag, throughTag, FINISHED_TAKES, finished, modeNow, threadById, draftById, draftsOn, openThreads, firstEvent, messagesOf, textOf, composersOf, andList, toggle };
+export { esc, MINUS, NAV_OFFSET, HEAD_ROOM, PANE_OFFSET, BADGE_ROOM, HOVER_BAND, POLL_MS, CONVERSATION, STATUS, STATE, STATUSES, S, I, LOGO, plural, baseName, dirName, short, shortRef, baseRef, nameSegment, reviewUrl, threadUrl, apiUrl, blobUrl, linkedUrl, fileIndex, fileOf, isMd, cssEsc, docOf, isWhole, newKey, wholeKey, fmtDate, lineWords, locLabel, excerpt, getJson, send, readSeen, markSeen, seenQuery, toast, toastToo, isReviewer, mine, avatar, agentTag, throughTag, FINISHED_TAKES, finished, modeNow, threadById, draftById, draftsOn, openThreads, firstEvent, messagesOf, textOf, composersOf, andList, toggle };
 
 const esc = R.escapeHtml;
 const MINUS = "−";
@@ -143,9 +143,12 @@ function shortRef(ref) {
 }
 const isRemote = (ref) => ref.startsWith("refs/remotes/");
 const baseRef = (ref) => `<code class="ref" data-cd="base" data-remote="${isRemote(ref)}" title="${esc(shortRef(ref))}${isRemote(ref) ? ": a remote tracking branch, as the last fetch left it" : ""}">${esc(shortRef(ref))}</code>`;
-const reviewUrl = (name) => `/reviews/${encodeURIComponent(name)}`;
+// Rule 477: a name is one segment of an address, its slashes written %2F and its colons, which a segment allows, as
+// they are.
+const nameSegment = (name) => encodeURIComponent(name).replace(/%3A/g, ":");
+const reviewUrl = (name) => `/reviews/${nameSegment(name)}`;
 const threadUrl = (id, k) => `${reviewUrl(S.name)}/thread/${encodeURIComponent(id)}${k == null ? "" : `/${k}`}`;
-const apiUrl = (name) => `/api/reviews/${encodeURIComponent(name)}`;
+const apiUrl = (name) => `/api/reviews/${nameSegment(name)}`;
 const blobUrl = (path, review) => `${reviewUrl(review ? review.name : S.name)}/blob/${path.split("/").map(encodeURIComponent).join("/")}`;
 // CoDuck's view of a file of github.com, rule 156, the GitHub address whole in its query.
 const linkedUrl = (address) => `/linked?url=${encodeURIComponent(address)}`;
@@ -194,7 +197,7 @@ function excerpt(body, max) {
 async function getJson(url, options) {
   const resp = await fetch(url, options);
   const body = await resp.json().catch(() => null);
-  if (!resp.ok) throw Object.assign(new Error((body && body.error) || `${resp.status} ${resp.statusText}`), { status: resp.status });
+  if (!resp.ok) throw Object.assign(new Error((body && body.error) || `${resp.status} ${resp.statusText}`), { status: resp.status, body });
   return body;
 }
 
@@ -209,6 +212,8 @@ function send(method, path, body) {
 
 const seenKey = (id) => `coduck.seen.${id}`;
 const FULL_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+// Rule 352: a version is an action id, or a commit's id where its commit carries none.
+const VERSION_ID = /^(?:[0-9a-f]{32}|[0-9a-f]{40}|[0-9a-f]{64})$/;
 function readSeen(id) {
   let pair = null;
   try {
@@ -216,8 +221,8 @@ function readSeen(id) {
   } catch {
     return null;
   }
-  const field = (value) => (typeof value === "string" && FULL_ID.test(value) ? value : null);
-  const seen = pair && typeof pair === "object" ? { version: field(pair.version), head: field(pair.head) } : null;
+  const field = (value, form) => (typeof value === "string" && form.test(value) ? value : null);
+  const seen = pair && typeof pair === "object" ? { version: field(pair.version, VERSION_ID), head: field(pair.head, FULL_ID) } : null;
   return seen && (seen.version || seen.head) ? seen : null;
 }
 function markSeen() {

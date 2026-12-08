@@ -20,8 +20,8 @@ import statefixtures as sf
 from coduck import common, issues, migrations, review
 from conftest import AGENT, NAMES, PRODUCT, git_config
 
-NAME = "1-edit-the-guide-the-calculator-and-the-notes"
-NAMED_HOW = "a review is named in full, by its id or by its words, as coduck list prints them"
+NAME = f"{PRODUCT}:{g.BRANCH}"
+NAMED_HOW = "a review is named in full, by its branch, or by its branch and round, and one opened before 1.5.0 by its id or by its words, as coduck list prints them"
 
 
 def copied(store: Path, source: str, names: list[str]) -> None:
@@ -75,7 +75,7 @@ def test_a_wait_reads_the_state_repository_alone_and_a_moved_clone_ends_none(rep
     version = coduck.version(repo.worktree)
     move_away(repo, tmp_path)
 
-    waited = coduck(tmp_path, "wait", "-r", "1", "-s", version, "-t", "1")
+    waited = coduck(tmp_path, "wait", "-r", g.BRANCH, "-s", version, "-t", "1")
     nothing = coduck(tmp_path, "wait", "-r", "demo/1", "-t", "0")
 
     assert (waited.status, waited.out, waited.err) == (1, "", f"no news on review {name} since {version}\n")
@@ -86,14 +86,18 @@ def test_register_takes_a_clone_of_something_else_and_the_branch_reads_as_gone(r
     name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     other = g.make_repo(tmp_path / "elsewhere", "other")
     g.rename_branch(other.root, g.BRANCH, "topic")
+    # Made in the same second, its head would be the review's: another time and a prune leave it no commit of the review.
+    g.restamp(other.worktree, sf.T0)
+    g.prune_unreachable(other.root)
     clone = other.git_dir.resolve()
+    move_away(repo, tmp_path)
 
     registered = coduck(other.worktree, "register", "-r", name)
     shown = coduck.ok(tmp_path, "show", "-r", name).out.split("\n")
 
     assert (registered.status, registered.out, registered.err) == (0, f"review {name} is in the clone {clone}\n", "")
-    assert g.read_review(sf.state_path(isolated), name).review["clone"] == str(clone)
-    assert shown[3:5] == [f"clone {clone}", "head gone, merge base none"]
+    assert str(clone) in json.loads((isolated.state / "coduck" / "clones.json").read_text())["clones"][PRODUCT]
+    assert shown[3:5] == ["no clone on this machine", "head gone, merge base none"]
 
 
 def kept_review(repo: g.Repo, number: int, branch: str) -> None:
@@ -127,17 +131,22 @@ def test_the_refusal_without_r_names_the_first_ref_a_clone_keeps_of_the_branch_f
     assert (detached.status, detached.err) == (1, "coduck: HEAD is detached; name a review with -r REVIEW\n")
 
 
-def test_a_description_anchor_on_a_commit_of_the_clone_is_malformed_and_one_on_no_commit_sits_nowhere(repo, coduck, server, note):
+def test_a_description_anchor_is_placed_only_on_lines_of_a_text_the_description_had(repo, coduck, server, note):
     name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     head = g.head(repo.worktree)
     state = server.get(f"/api/reviews/{name}/version").expect_ok().json
+    blob = server.review(name)["descriptionBlob"]
     asked = {"side": "new", "startLine": "1", "endLine": "1", "head": state["head"], "mergeBase": state["mergeBase"], "version": state["version"]}
 
-    on_the_branch = server.get(f"/api/reviews/{name}/place?{urlencode(asked | {'commit': head})}")
-    on_nothing = server.get(f"/api/reviews/{name}/place?{urlencode(asked | {'commit': '0' * 40})}")
+    on_its_text = server.get(f"/api/reviews/{name}/place?{urlencode(asked | {'blob': blob})}")
+    past_the_end = server.get(f"/api/reviews/{name}/place?{urlencode(asked | {'startLine': '99', 'endLine': '99', 'blob': blob})}")
+    on_a_file = server.get(f"/api/reviews/{name}/place?{urlencode(asked | {'blob': g.git(repo.root, 'rev-parse', f'{head}:doc.md').strip()})}")
+    on_nothing = server.get(f"/api/reviews/{name}/place?{urlencode(asked | {'blob': '0' * 40})}")
+    by_a_commit = server.get(f"/api/reviews/{name}/place?{urlencode(asked | {'commit': head})}")
 
-    assert (on_the_branch.status, on_the_branch.json) == (400, {"error": f"the anchor names lines 1 to 1, which the description at {head} does not have"})
-    assert (on_nothing.status, on_nothing.json["position"], on_nothing.json["place"]) == (200, None, None)
+    assert (on_its_text.status, on_its_text.json["position"]) == (200, {"startLine": 1, "endLine": 1})
+    assert [answer.status for answer in (past_the_end, on_a_file, on_nothing)] == [400] * 3, [answer.body for answer in (past_the_end, on_a_file, on_nothing)]
+    assert (by_a_commit.status, "load the page again" in by_a_commit.json["error"]) == (400, True)
 
 
 def test_a_review_with_a_thread_edit_or_note_that_is_no_json_is_one_refused_entry_of_the_listing(repo, coduck, server, isolated, note, tmp_path):
@@ -156,12 +165,13 @@ def test_a_review_with_a_thread_edit_or_note_that_is_no_json_is_one_refused_entr
     for name, path in broken.items():
         g.rewrite_files(store, name, {path: None})
 
-    assert [(entry["name"], entry.get("refused")) for entry in listing] == [
+    # The listing goes in the order git lists the refs, which for names by branch is the order of their branches.
+    assert [(entry["name"], entry.get("refused")) for entry in listing] == sorted([
         (names[0], None),
         (names[1], f"review {names[1]} holds a thread 1a2b3c4d whose line 2 is no JSON object"),
         (names[2], f"review {names[2]} holds a record of edit 1a2b3c4d that is no JSON object"),
         (names[3], f"review {names[3]} holds a note 1a2b3c4d that is no JSON object"),
-    ]
+    ], key=lambda row: g.review_ref(row[0]))
     assert (listed.status, listed.out.splitlines()[0].split()[0], len(listed.out.splitlines())) == (0, names[0], 4)
     assert removed.status == 200, removed.body
     assert [entry.get("refused") for entry in server.reviews()["reviews"]] == [None] * 4
@@ -182,10 +192,10 @@ def test_a_review_of_the_store_below_format_8_is_refused_without_advice_wherever
     name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     record = g.read_review(store, name).review
-    g.rewrite_review(store, name, {key: value for key, value in record.items() if key not in g.OF_THE_STORE} | {"format": 7, "repo": repo.name})
+    g.rewrite_review(store, name, {key: value for key, value in record.items() if key not in g.OF_THE_STORE + g.OF_FORMAT_9} | {"format": 7, "repo": repo.name, "base": g.full_ref(record["base"])})
     refused = rc.stored_older(name, 7)
 
-    shown = coduck(tmp_path, "show", "-r", "1")
+    shown = coduck(tmp_path, "show", "-r", g.BRANCH)
     listed = coduck(tmp_path, "list")
     problems = coduck(tmp_path, "problems")
     answered = server.get(f"/api/reviews/{name}")
@@ -227,8 +237,9 @@ def test_the_routes_of_product_and_labels_refuse_another_shape(repo, coduck, ser
     assert g.commit_of(store, g.review_ref(name)) == before
 
 
-def test_the_names_route_hints_the_review_an_id_names(repo, coduck, server, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+def test_the_names_route_hints_the_review_an_id_names(repo, coduck, server, isolated, note):
+    # Named before 1.5.0, since only a name of before has an id, rule 346.
+    name = g.named_before(sf.state_path(isolated), coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION))))
 
     found = server.get("/api/names/reviews/1-the-guide")
 

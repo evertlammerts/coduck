@@ -7,6 +7,7 @@ import time
 
 import gitfixtures as g
 import statefixtures as sf
+import storedfixtures as st
 from conftest import REVIEWER, side_trailers
 
 HOUR = 3600
@@ -46,10 +47,10 @@ def test_a_specification_is_made_changed_and_removed(repo, coduck, server, isola
 
     assert made.status == 200, made.body
     sid = made.json["spec"]
-    assert made.json == {"version": version(store, name), "spec": sid}
+    assert made.json == {"version": g.version_of(store, g.review_ref(name)), "spec": sid}
     assert len(sid) == 8 and int(sid, 16) >= 0
     commit = g.commit_info(store, g.review_ref(name))
-    assert (commit.parents, commit.author_name, commit.message) == ([before], REVIEWER, f"spec by {REVIEWER}\n\nHead: {head}\nMerge-Base: {start}\n" + lines(side_trailers("reviewer")))
+    assert (commit.parents, commit.author_name, st.without_action(commit.message)) == ([before], REVIEWER, f"spec by {REVIEWER}\n\nHead: {head}\nMerge-Base: {start}\n" + lines(side_trailers("reviewer")))
     assert g.changed_paths(store, g.review_ref(name)) == {f"specs/{sid}.json"}
     record = stored(store, name)[sid]
     assert {k: v for k, v in record.items() if k != "at"} == SPEC | {"author": REVIEWER, "role": "reviewer", "seq": 1}
@@ -60,7 +61,7 @@ def test_a_specification_is_made_changed_and_removed(repo, coduck, server, isola
     changed = server.put(specs_url(name, sid=sid), CHANGED)
 
     assert changed.status == 200, changed.body
-    assert changed.json == {"version": version(store, name)}
+    assert changed.json == {"version": g.version_of(store, g.review_ref(name))}
     now = stored(store, name)
     assert {k: now[sid][k] for k in ("author", "role", "at", "seq")} == {k: record[k] for k in ("author", "role", "at", "seq")}
     assert {k: now[sid][k] for k in (*CHANGED, "changedBy", "changedRole")} == CHANGED | {"changedBy": REVIEWER, "changedRole": "reviewer"}
@@ -70,13 +71,13 @@ def test_a_specification_is_made_changed_and_removed(repo, coduck, server, isola
 
     again = server.put(specs_url(name, sid=sid), CHANGED)
 
-    assert (again.status, again.json) == (200, {"version": unchanged})
+    assert (again.status, again.json) == (200, {"version": g.version_of(store, unchanged)})
     assert (version(store, name), stored(store, name)) == (unchanged, now)
 
     removed = server.delete(specs_url(name, sid=sid))
 
     assert removed.status == 200, removed.body
-    assert removed.json == {"version": version(store, name)}
+    assert removed.json == {"version": g.version_of(store, g.review_ref(name))}
     assert list(stored(store, name)) == [second]
     assert [s["id"] for s in server.review(name)["specs"]] == [second]
     history = g.history(store, g.review_ref(name))

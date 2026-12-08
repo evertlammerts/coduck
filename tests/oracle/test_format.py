@@ -1,7 +1,8 @@
 """Rules 46, 47, 85 and 117: a review says which format it is in, older ones are migrated and not read differently,
 the stored form of a review has a schema, and the state of a review is read by this version's rule whatever format
 its past was written in. From format 8 a review is kept in the state repository, and a migration brings the reviews
-that a clone keeps in an older format there, each named by its repo's letters and its number."""
+that a clone keeps in an older format there, each named by its repo's letters and its number, then brings every review
+there to format 9, rule 361."""
 
 import json
 import shutil
@@ -33,7 +34,7 @@ from conftest import (
 )
 from reviewcases import NAMED_HOW, kept_in_the_clone, stored_older
 
-FORMAT = 8
+FORMAT = 9
 SEVEN = 7
 HOUR = 3600
 ROOT = Path(__file__).resolve().parents[2]
@@ -41,7 +42,15 @@ SOURCE = ROOT / "src"
 TROUBLESHOOTING = (21, 22)
 WORDS = "edit-the-guide-the-calculator-and-the-notes"
 NOTHING_LEFT = "every review of the clones is in the state repository\n"
-# What a review's record holds from format 8 on, and no record of a clone held before.
+# The lines of the step to format 9 inside the state repository, rule 361, words the design leaves to the build.
+IN_FORMAT = "every review and every ref of comments of the state repository is in the format this version reads\n"
+
+
+def to_9(reviews: int) -> str:
+    return f"brought {reviews} {'review' if reviews == 1 else 'reviews'} to format 9 in the state repository"
+
+
+# What a review's record holds from format 8 on, and no record of a clone held before; format 9 holds no clone.
 STORE_ONLY = ("product", "labels", "clone", "found", "formerly")
 # The fields of a listing's entry that a migration changes: the name, the opening commit, the version and where the
 # review was made from.
@@ -85,20 +94,22 @@ def moved_line(repo, number: int, name: str) -> str:
     return f"{repo.name}/{number}: review {name}, product {PRODUCT}"
 
 
-def as_stored(record: dict, clone: Path, formerly: str) -> dict:
-    """What the record of a review of a clone becomes in the state repository: without its format of before, its
-    repo and its project, with the product its clone's origin fits, how it was found, its clone and its address of
-    before."""
+def as_stored(record: dict, formerly: str, span: tuple[str | None, str | None]) -> dict:
+    """What the record of a review of a clone becomes in the state repository, in format 9: without its format of
+    before, its repo and its project, with the product its clone's origin fits, the URL it was found by and its address
+    of before, its base by its branch name and the span it records, its head and its merge base, rule 361."""
     kept = {key: value for key, value in record.items() if key not in ("format", "repo", "project")}
-    return kept | {"format": FORMAT, "product": PRODUCT, "clone": str(clone), "found": {"remote": "origin", "url": g.ORIGIN}, "formerly": formerly}
+    named = {"base": record["base"].removeprefix("refs/heads/"), "head": span[0], "mergeBase": span[1]}
+    return kept | {"format": FORMAT, "product": PRODUCT, "found": {"url": g.ORIGIN}, "formerly": formerly} | named
 
 
 def seven_of(record: dict, repo: str) -> dict:
-    """The record of format 8 as format 7 held it: with the repo's name and without what format 8 added."""
+    """The record of format 9 as format 7 held it: with the repo's name, without what formats 8 and 9 added, and its
+    base a full ref."""
     made: dict = {}
     for key, value in record.items():
-        if key not in STORE_ONLY:
-            made[key] = SEVEN if key == "format" else value
+        if key not in STORE_ONLY + g.OF_FORMAT_9:
+            made[key] = SEVEN if key == "format" else g.full_ref(value) if key == "base" else value
         if key == "reviewers":
             made["repo"] = repo
     return made
@@ -131,8 +142,8 @@ def test_a_new_review_is_in_the_current_format(repo, coduck, server, note, isola
     opening = g.read_review(store, name).review
     server.act_ok(name, "direct", "reply", thread="conversation", body="A first look.")
 
-    assert (opening["format"], opening["reviewers"], opening["product"], opening["clone"]) == (FORMAT, [], PRODUCT, str(git_dir_of(repo)))
-    assert [key for key in ("repo", "project") if key in opening] == []
+    assert (opening["format"], opening["reviewers"], opening["product"]) == (FORMAT, [], PRODUCT)
+    assert [key for key in ("repo", "project", "clone") if key in opening] == []
     assert g.read_review(store, name).review == opening
     assert json.loads(coduck.ok(repo.worktree, "show", "-j").out)["review"]["format"] == FORMAT
     assert g.refs(repo.root, "refs/coduck/") == {}
@@ -156,7 +167,7 @@ def test_every_review_commit_names_the_version_that_wrote_it(repo, coduck, serve
     assert not any(line.startswith("Coduck:") for line in g.trailers(store, g.review_ref(name)))
 
 
-@pytest.mark.parametrize("form", range(1, FORMAT))
+@pytest.mark.parametrize("form", range(1, SEVEN + 1))
 def test_a_review_a_clone_keeps_in_an_older_format_is_read_once_migrated(repo, coduck, server, note, isolated, form):
     name = opened(coduck, repo.worktree, note, g.DESCRIPTION)
     store = store_of(isolated)
@@ -215,7 +226,7 @@ def test_a_review_in_a_newer_format_is_refused(repo, coduck, server, note, isola
 
     assert [(r.status, r.err) for r in (shown, replied)] == [(1, f"coduck: {newer}\n")] * 2
     assert (read.status, read.json["error"]) == (409, newer)
-    assert (migrated.status, migrated.out, migrated.err) == (0, NOTHING_LEFT, "")
+    assert (migrated.status, migrated.out, migrated.err) == (0, NOTHING_LEFT + IN_FORMAT, "")
     assert g.refs(store) == refs_before
 
 
@@ -266,23 +277,26 @@ def test_migrate_brings_every_review_of_every_clone_into_the_store(repo, coduck,
     current = g.make_repo(tmp_path / "currents", "current")
     gone = g.make_repo(tmp_path / "gones", "gone")
     store = store_of(isolated)
+    # Each review of the branch feature of the product leaves the store before the next is opened, rule 344.
     first = opened(coduck, repo.worktree, note, g.DESCRIPTION)
+    first_tip = older(store, first, repo, 1)
     second = g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add second")
     added = opened(coduck, second, note, "# Add second\n")
     server.done(added).expect_ok()
     changed = opened(coduck, other.worktree, note, "# Change the other repo\n")
+    changed_tip = older(store, changed, other, 1)
     other_second = g.branch_worktree(other, "second", {"second.txt": "second\n"}, "Add second")
     other_added = opened(coduck, other_second, note, "# Add the other second\n")
-    kept = opened(coduck, current.worktree, note, "# Change the current repo\n")
     lost = opened(coduck, gone.worktree, note, "# A repo that goes away\n")
+    older(store, lost, gone, 1)
+    kept = opened(coduck, current.worktree, note, "# Change the current repo\n")
     tips = {
-        (repo, 1, f"demo1-{WORDS}"): older(store, first, repo, 1),
+        (repo, 1, f"demo1-{WORDS}"): first_tip,
         (repo, 2, "demo2-add-second"): older(store, added, repo, 2),
-        (other, 1, "other1-change-the-other-repo"): older(store, changed, other, 1),
+        (other, 1, "other1-change-the-other-repo"): changed_tip,
         (other, 2, "other2-add-the-other-second"): older(store, other_added, other, 2, form=2),
     }
     steps = {f"demo1-{WORDS}": FORMAT - 1, "demo2-add-second": FORMAT - 1, "other1-change-the-other-repo": FORMAT - 1, "other2-add-the-other-second": FORMAT - 2}
-    older(store, lost, gone, 1)
     kept_tip = sf.reviews(store)[kept]
     gone_dir = git_dir_of(gone)
     list_clones(isolated, git_dir_of(repo), git_dir_of(other), git_dir_of(current), gone_dir)
@@ -294,7 +308,8 @@ def test_migrate_brings_every_review_of_every_clone_into_the_store(repo, coduck,
     assert (migrated.status, migrated.err) == (0, "")
     assert [moved_line(made, number, name) for made, number, name in tips if moved_line(made, number, name) not in lines] == []
     assert [line for line in lines if str(gone_dir) in line] != []
-    assert lines[-1].startswith("moved 4 reviews of 2 clones into the state repository")
+    assert lines[-2].startswith("moved 4 reviews of 2 clones into the state repository")
+    assert lines[-1] == to_9(4)
     for (made, number, name), tip in tips.items():
         added_commits = migrated_since(store, name, tip)
         assert len(added_commits) == steps[name], name
@@ -303,8 +318,11 @@ def test_migrate_brings_every_review_of_every_clone_into_the_store(repo, coduck,
             commit = g.commit_info(store, sha)
             assert (commit.author_name, commit.author_email, commit.committer_name) == ("coduck", "", "coduck")
             assert commit.message.split("\n")[0] == "migrate by coduck"
-            assert g.trailers(store, sha)[-1] == f"Coduck: {VERSION}"
             assert not any(line.startswith("Role:") for line in g.trailers(store, sha))
+        # The step to format 9 names no version, so that two copies that migrate make the same commit, rule 361.
+        assert [g.trailers(store, sha)[-1] for sha in added_commits[:-1]] == [f"Coduck: {VERSION}"] * (len(added_commits) - 1)
+        assert g.trailers(store, added_commits[-1])[-1].startswith("Action: ")
+        assert not any(line.startswith("Coduck:") for line in g.trailers(store, added_commits[-1]))
         assert [g.read_review(store, name, sha).review["format"] for sha in added_commits] == list(range(FORMAT - len(added_commits) + 1, FORMAT + 1))
     assert sf.reviews(store)[kept] == kept_tip
     assert [g.refs(made.root, "refs/coduck/") for made in (repo, other)] == [{}, {}]
@@ -339,15 +357,15 @@ def test_migrate_pins_the_reviewer_and_what_older_reviews_lack(repo, coduck, ser
 
     moved = {n: f"demo{n}-review-{n}" for n in worktrees}
     after = {n: g.read_review(store, moved[n]) for n in worktrees}
-    clone = git_dir_of(repo)
     pinned = {"reviewers": [REVIEWER]}
+    done = (before[5].review["doneHead"], before[5].review["doneBase"])
     assert {n: a.review for n, a in after.items()} == {
-        1: as_stored(before[1].review | pinned | {"finished": iso(finished[1])}, clone, "demo/1"),
-        2: as_stored(before[2].review | pinned | {"finished": iso(finished[2]), "closedBase": start, "closedHead": heads[2]}, clone, "demo/2"),
-        3: as_stored(before[3].review | pinned | {"closedBase": start, "closedHead": heads[3]}, clone, "demo/3"),
-        4: as_stored(before[4].review | pinned | {"closedBase": None, "closedHead": None}, clone, "demo/4"),
-        5: as_stored(before[5].review | pinned, clone, "demo/5"),
-        6: as_stored(before[6].review | pinned, clone, "demo/6"),
+        1: as_stored(before[1].review | pinned | {"finished": iso(finished[1])}, "demo/1", (heads[1], start)),
+        2: as_stored(before[2].review | pinned | {"finished": iso(finished[2]), "closedBase": start, "closedHead": heads[2]}, "demo/2", (heads[2], start)),
+        3: as_stored(before[3].review | pinned | {"closedBase": start, "closedHead": heads[3]}, "demo/3", (heads[3], start)),
+        4: as_stored(before[4].review | pinned | {"closedBase": None, "closedHead": None}, "demo/4", (None, None)),
+        5: as_stored(before[5].review | pinned, "demo/5", done),
+        6: as_stored(before[6].review | pinned, "demo/6", (heads[6], start)),
     }
     assert [list(a.review)[:2] for a in after.values()] == [["format", "reviewers"]] * len(after)
     assert {n: without(a.files, "review.json") for n, a in after.items()} == {n: without(b.files, "review.json") for n, b in before.items()}
@@ -367,7 +385,7 @@ def test_migrate_changes_nothing_in_a_current_review(repo, coduck, server, note,
 
     migrated = coduck(repo.worktree, "migrate")
 
-    assert (migrated.status, migrated.out, migrated.err) == (0, NOTHING_LEFT, "")
+    assert (migrated.status, migrated.out, migrated.err) == (0, NOTHING_LEFT + IN_FORMAT, "")
     assert g.refs(store) == refs_before
 
     older(store, first, repo, 1)
@@ -375,7 +393,7 @@ def test_migrate_changes_nothing_in_a_current_review(repo, coduck, server, note,
     migrated_once, clone_once = g.refs(store), g.refs(repo.root)
     again = coduck(repo.worktree, "migrate")
 
-    assert (again.status, again.out, again.err) == (0, NOTHING_LEFT, "")
+    assert (again.status, again.out, again.err) == (0, NOTHING_LEFT + IN_FORMAT, "")
     assert (g.refs(store), g.refs(repo.root)) == (migrated_once, clone_once)
 
 
@@ -417,9 +435,11 @@ def test_migrate_takes_the_reviewers_name_from_the_state_repository_and_moves_no
     g.forget_identity(other.root)
     store = store_of(isolated)
     names_of_the_repos = git_config({CLIUSER: AGENT})
+    # The review of the branch feature of the product leaves the store before the next is opened, rule 344.
     on_other = opened(coduck, other.worktree, note, "# Change the other repo\n", env=names_of_the_repos)
+    other_tip = older(store, on_other, other, 1)
     on_demo = opened(coduck, repo.worktree, note, g.DESCRIPTION, env=names_of_the_repos)
-    tips = {"demo": older(store, on_demo, repo, 1), "other": older(store, on_other, other, 1)}
+    tips = {"demo": older(store, on_demo, repo, 1), "other": other_tip}
     list_clones(isolated, git_dir_of(repo), git_dir_of(other))
     # A clone's own configuration names no reviewer any more, its user.name of the fixture neither.
     g.git(repo.root, "config", WEBUSER, "Clone Reviewer")
@@ -483,7 +503,7 @@ def test_the_package_ships_the_schemas_of_every_format(repo, coduck, server, not
     samples = {"review": current.review, "event": next(iter(current.threads.values()))[0], "edit": next(iter(current.edits.values())), "note": json.loads(current.files[note_path]), "spec": json.loads(current.files[f"specs/{sid}.json"])}
 
     assert sorted(p.name for p in SCHEMAS.iterdir()) == [str(f) for f in range(1, FORMAT + 1)]
-    assert [kinds_of(form) for form in range(1, FORMAT + 1)] == [("review", "event", "edit")] * 2 + [("review", "event", "edit", "note")] * 2 + [("review", "event", "edit", "note", "spec")] * 4
+    assert [kinds_of(form) for form in range(1, FORMAT + 1)] == [("review", "event", "edit")] * 2 + [("review", "event", "edit", "note")] * 2 + [("review", "event", "edit", "note", "spec")] * 5
     for form in range(1, FORMAT + 1):
         assert sorted(p.name for p in (SCHEMAS / str(form)).iterdir()) == sorted(f"{kind}.schema.json" for kind in kinds_of(form))
         for kind in kinds_of(form):
@@ -556,6 +576,7 @@ def test_migration_takes_valid_format_2_reviews_through_every_step(repo, coduck,
     server.act_ok(stored[1], "scratch", "edit", path="notes.txt", commit=g.head(repo.worktree), text=g.NOTES_ON_BRANCH + "epsilon\n")
     server.post_all(stored[1], "approve", "Fine.").expect_ok()
     server.done(stored[2]).expect_ok()
+    start = g.merge_base(repo.root, "main", g.BRANCH)
     head = g.head(worktrees[3])
     first = server.act_ok(stored[3], "direct", "edit", path="b3.txt", commit=head, text="b3\nmore\n").json["edit"]
     server.act_ok(stored[3], "direct", "edit", path="b3.txt", commit=head, text="b3\nmore\nstill more\n", replaces=[first])
@@ -572,13 +593,13 @@ def test_migration_takes_valid_format_2_reviews_through_every_step(repo, coduck,
     coduck.ok(repo.worktree, "migrate")
 
     moved = {n: f"demo{n}-review-{n}" for n in worktrees}
-    clone = git_dir_of(repo)
     after = {n: g.read_review(store, moved[n]) for n in worktrees}
     steps = {n: migrated_since(store, moved[n], tip) for n, tip in tips.items()}
+    spans = {1: (g.head(repo.worktree), start), 2: (before[2].review["doneHead"], before[2].review["doneBase"]), 3: (g.head(worktrees[3]), start)}
     assert {n: [g.read_review(store, moved[n], sha).review["format"] for sha in added] for n, added in steps.items()} == {n: list(range(3, FORMAT + 1)) for n in worktrees}
     assert {n: g.read_review(store, moved[n], added[0]).review for n, added in steps.items()} == {n: b.review | {"format": 3} for n, b in before.items()}
     assert [problem for n, added in steps.items() for problem in commit_problems(store, f"review {moved[n]} in format 3", added[0])] == []
-    assert {n: a.review for n, a in after.items()} == {n: as_stored(b.review, clone, f"demo/{n}") for n, b in before.items()}
+    assert {n: a.review for n, a in after.items()} == {n: as_stored(b.review, f"demo/{n}", spans[n]) for n, b in before.items()}
     assert {n: without(a.files, "review.json") for n, a in after.items()} == {n: without(b.files, "review.json") for n, b in before.items()}
     assert {n: without(server.entry(moved[n]), *RENAMED) for n in worktrees} == listed_before
     assert listed_before[1]["status"] == "approved"
@@ -609,9 +630,10 @@ def test_list_and_migrate_read_no_names_where_they_start(repo, coduck, note, iso
     other = g.make_repo(tmp_path / "others", "other")
     store = store_of(isolated)
     names_of_the_repos = git_config({CLIUSER: AGENT})
+    # The review of the branch feature of the product leaves the store before the next is opened, rule 344.
     on_demo = opened(coduck, repo.worktree, note, g.DESCRIPTION, env=names_of_the_repos)
-    on_other = opened(coduck, other.worktree, note, "# Change the other repo\n", env=names_of_the_repos)
     older(store, on_demo, repo, 1)
+    on_other = opened(coduck, other.worktree, note, "# Change the other repo\n", env=names_of_the_repos)
     older(store, on_other, other, 1)
     list_clones(isolated, git_dir_of(repo), git_dir_of(other))
     # Neither the name -n gives nor one of the clone the command starts in is read, valid or not.
@@ -704,9 +726,10 @@ def test_the_schemas_say_what_coduck_writes_and_nothing_else(repo, coduck, serve
     assert list(second["review"].iter_errors(older_record | {"format": 2, "reviewers": [], "note": "Dropped."})) == []
 
 
-def test_format_8_records_validate(repo, coduck, server, note, isolated, tmp_path):
+def test_format_9_records_validate(repo, coduck, server, note, isolated, tmp_path):
     store = store_of(isolated)
-    name = opened(coduck, repo.worktree, note, g.DESCRIPTION, "-l", "page")
+    # A review named before 1.5.0 changes its product, rule 345.
+    name = g.named_before(store, opened(coduck, repo.worktree, note, g.DESCRIPTION, "-l", "page"))
     head = g.head(repo.worktree)
     coduck.ok(tmp_path, "products", "new", "-t", "CoDuck's page")
     coduck.ok(repo.worktree, "product", "2-coducks-page")
@@ -722,7 +745,7 @@ def test_format_8_records_validate(repo, coduck, server, note, isolated, tmp_pat
     strict, seven = validators(FORMAT), validators(SEVEN)
     assert strict is not None and seven is not None
 
-    assert (record["product"], record["labels"], record["clone"], record["found"]) == ("2-coducks-page", ["bug"], str(git_dir_of(repo)), {"remote": "origin", "url": g.ORIGIN})
+    assert (record["product"], record["labels"], record["found"], "clone" in record) == ("2-coducks-page", ["bug"], {"url": g.ORIGIN}, False)
     assert sf.untimed([changed]) == [{"type": "product", "author": AGENT, "role": "agent", "from": PRODUCT, "to": "2-coducks-page"}]
     assert sf.untimed(labelled) == [{"type": "labels", "author": AGENT, "role": "agent", "added": ["bug"]}, {"type": "labels", "author": AGENT, "role": "agent", "removed": ["page"]}]
     assert (opening["anchor"], "lines" in opening) == ({"path": "notes.txt", "side": "new", "commit": head}, False)
@@ -739,11 +762,12 @@ def test_format_8_records_validate(repo, coduck, server, note, isolated, tmp_pat
         "a repo": ("review", record | {"repo": "demo"}),
         "a project": ("review", record | {"project": "split-view"}),
         "no product": ("review", without(record, "product")),
-        "no clone": ("review", without(record, "clone")),
+        "a clone": ("review", record | {"clone": str(git_dir_of(repo))}),
         "a product that is no name": ("review", record | {"product": "CoDuck's page"}),
         "labels that are empty": ("review", record | {"labels": []}),
         "a label twice": ("review", record | {"labels": ["bug", "bug"]}),
         "found without its url": ("review", record | {"found": {"remote": "origin"}}),
+        "found with the remote's name": ("review", record | {"found": record["found"] | {"remote": "origin"}}),
         "found with more": ("review", record | {"found": record["found"] | {"how": "by hand"}}),
         "formerly that is no REPO/N": ("review", record | {"formerly": "demo"}),
         "the format before": ("review", record | {"format": SEVEN}),
@@ -789,7 +813,7 @@ def schema_of(form: int, kind: str) -> dict:
     return json.loads((SCHEMAS / str(form) / f"{kind}.schema.json").read_text())
 
 
-def test_the_steps_to_formats_7_and_8_change_nothing_but_the_record(repo, coduck, server, note, isolated):
+def test_the_steps_to_formats_7_8_and_9_change_nothing_but_the_record(repo, coduck, server, note, isolated):
     store = store_of(isolated)
     name = opened(coduck, repo.worktree, note, g.DESCRIPTION)
     head = g.head(repo.worktree)
@@ -812,10 +836,10 @@ def test_the_steps_to_formats_7_and_8_change_nothing_but_the_record(repo, coduck
     moved = f"demo1-{WORDS}"
     after = g.read_review(store, moved)
     steps = migrated_since(store, moved, tip)
-    assert len(steps) == 2
+    assert len(steps) == 3
     assert g.read_review(store, moved, steps[0]).review == before.review | {"format": SEVEN}
-    assert g.changed_paths(store, steps[0]) == g.changed_paths(store, steps[1]) == {"review.json"}
-    assert after.review == as_stored(before.review, git_dir_of(repo), "demo/1")
+    assert g.changed_paths(store, steps[0]) == g.changed_paths(store, steps[1]) == g.changed_paths(store, steps[2]) == {"review.json"}
+    assert after.review == as_stored(before.review, "demo/1", (head, g.merge_base(repo.root, "main", g.BRANCH)))
     assert without(after.files, "review.json") == without(before.files, "review.json")
     assert without(server.entry(moved), *RENAMED) == listed_before
     assert listed_before["status"] == "ready"

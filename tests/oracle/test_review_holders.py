@@ -12,9 +12,9 @@ import gitfixtures as g
 import statefixtures as sf
 from conftest import PRODUCT, rival_git
 
-NAME = "1-edit-the-guide-the-calculator-and-the-notes"
-SECOND = "2-add-an-unrelated-file"
-NOTHING = "a review is named in full, by its id or by its words, as coduck list prints them"
+NAME = "1-coduck:feature"
+SECOND = "1-coduck:second"
+NOTHING = "a review is named in full, by its branch, or by its branch and round, and one opened before 1.5.0 by its id or by its words, as coduck list prints them"
 HOLDERS = {
     "projects/1-split.md": sf.project("Split", product=PRODUCT),
     "projects/2-pages.md": sf.project("Pages", product=PRODUCT, issues=["1-height"]),
@@ -38,12 +38,12 @@ def test_projects_and_issues_add_move_and_remove_reviews(repo, coduck, server, i
     reviews_before = g.stored(path)
 
     results = [
-        coduck(tmp_path, "projects", "add", "split", "reviews", "1"),
-        coduck(tmp_path, "projects", "add", "-b", "1", "split", "reviews", "add-an-unrelated-file"),
-        coduck(tmp_path, "projects", "move", "split", "reviews", "2"),
-        coduck(tmp_path, "projects", "remove", "split", "reviews", "1"),
-        coduck(tmp_path, "issues", "add", "height", "reviews", "2", "1"),
-        coduck(tmp_path, "issues", "move", "-b", "2", "height", "reviews", NAME),
+        coduck(tmp_path, "projects", "add", "split", "reviews", "feature"),
+        coduck(tmp_path, "projects", "add", "-b", "feature", "split", "reviews", "second"),
+        coduck(tmp_path, "projects", "move", "split", "reviews", "second"),
+        coduck(tmp_path, "projects", "remove", "split", "reviews", "feature"),
+        coduck(tmp_path, "issues", "add", "height", "reviews", "second", "feature"),
+        coduck(tmp_path, "issues", "move", "-b", "second", "height", "reviews", NAME),
     ]
     by_the_page = server.post("/api/issues/2-width/reviews", {"add": [second]})
     # A change of many things takes one action word, so the page places the second review before the first by adding it so.
@@ -88,7 +88,7 @@ def test_a_review_name_must_be_here_to_be_added(repo, coduck, server, isolated, 
         server.post("/api/projects/1-split/reviews", {"add": ["1"]}),
         server.changes([sf.add_change("issue", "1-height", "reviews", ["7-a-review-of-elsewhere"])]),
     ]
-    several = coduck(tmp_path, "issues", "add", "height", "reviews", "edit-the-guide-the-calculator-and-the-notes", "x")
+    several = coduck(tmp_path, "issues", "add", "height", "reviews", "feature", "x")
 
     assert [sf.outcome(r) for r in commands] == [(1, "", f"coduck: there is no review {given}: {NOTHING}\n") for given in ("9", "coduck/4", "7-a-review-of-elsewhere")]
     assert [(a.status, a.json["error"]) for a in answers[:2]] == [(404, "there is no review 7-a-review-of-elsewhere"), (404, "there is no review 1")]

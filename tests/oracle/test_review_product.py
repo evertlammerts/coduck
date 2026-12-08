@@ -11,7 +11,7 @@ import migrationcases as mc
 import statefixtures as sf
 from conftest import AGENT, PRODUCT, REVIEWER
 
-NAME = "1-edit-the-guide-the-calculator-and-the-notes"
+NAME = "1-coduck:feature"
 PAGE = "2-the-page"
 NO_PRODUCT = "no product has an origin that is a remote of this clone; name the product with -p"
 
@@ -32,7 +32,7 @@ def test_open_finds_the_product_from_a_remote(repo, coduck, server, isolated, no
 
     assert sf.outcome(made) == (0, f"opened review {NAME} of {g.BRANCH} for product {PRODUCT}\n", "")
     record = g.read_review(sf.state_path(isolated), NAME).review
-    assert (record["product"], record["found"]) == (PRODUCT, {"remote": "origin", "url": g.ORIGIN})
+    assert (record["product"], record["found"]) == (PRODUCT, {"url": g.ORIGIN})
     assert server.review(NAME)["product"] == {"name": PRODUCT, "title": "CoDuck"}
     assert server.entry(NAME)["product"] == {"name": PRODUCT, "title": "CoDuck"}
     assert coduck.ok(repo.worktree, "show").out.split("\n")[1].startswith(f"{NAME}, product {PRODUCT} (CoDuck), opened by {AGENT} at ")
@@ -46,13 +46,13 @@ NONE_OR_TWO = [pytest.param(*case[1:], id=case[0]) for case in mc.PRODUCTS if le
 def test_https_origin_and_ssh_remote_fit(repo, coduck, isolated, note, remotes, origins, fits):
     seeded(isolated, origins)
     with_remotes(repo, remotes)
-    ((product, remote, url),) = fits
+    ((product, _, url),) = fits
 
     made = coduck(repo.worktree, "open", note(g.DESCRIPTION))
 
-    assert sf.outcome(made) == (0, f"opened review {NAME} of {g.BRANCH} for product {product}\n", "")
-    record = g.read_review(sf.state_path(isolated), NAME).review
-    assert (record["product"], record["found"]) == (product, {"remote": remote, "url": url})
+    assert sf.outcome(made) == (0, f"opened review {product}:{g.BRANCH} of {g.BRANCH} for product {product}\n", "")
+    record = g.read_review(sf.state_path(isolated), f"{product}:{g.BRANCH}").review
+    assert (record["product"], record["found"]) == (product, {"url": url})
 
 
 @pytest.mark.parametrize(("remotes", "origins", "fits"), NONE_OR_TWO)
@@ -62,14 +62,15 @@ def test_none_or_two_fitting_ask_for_p(repo, coduck, isolated, note, remotes, or
     store = sf.state_path(isolated)
     before = g.refs(store)
     refused = NO_PRODUCT if not fits else f"{fits[0][0]} and {fits[1][0]} both have an origin that is a remote of this clone; name the product with -p"
+    name = f"{next(iter(origins))}:{g.BRANCH}"
 
     made = coduck(repo.worktree, "open", note(g.DESCRIPTION))
     named = coduck(repo.worktree, "open", "-p", next(iter(origins)), note(g.DESCRIPTION))
 
     assert sf.outcome(made) == (1, "", f"coduck: {refused}\n")
-    assert sf.outcome(named) == (0, f"opened review {NAME} of {g.BRANCH} for product {next(iter(origins))}\n", "")
-    assert set(g.refs(store)) == set(before) | {g.review_ref(NAME)}
-    assert "found" not in g.read_review(store, NAME).review
+    assert sf.outcome(named) == (0, f"opened review {name} of {g.BRANCH} for product {next(iter(origins))}\n", "")
+    assert set(g.refs(store)) == set(before) | {g.review_ref(name)}
+    assert "found" not in g.read_review(store, name).review
 
 
 def test_p_names_the_product_in_full_by_id_or_words(repo, coduck, server, isolated, note):
@@ -98,7 +99,8 @@ def test_p_names_the_product_in_full_by_id_or_words(repo, coduck, server, isolat
 def test_product_changes_it_with_an_event_and_wakes_no_wait(repo, coduck, server, isolated, note, tmp_path):
     store = sf.state_path(isolated)
     sf.hand_commit(store, {f"products/{PAGE}.md": sf.product("The page", labels=["page"])})
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    # Named before 1.5.0, so that the review changes its product as every review of before does, rule 345.
+    name = g.named_before(store, coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION))))
     server.post_all(name, "approve", "Fine.").expect_ok()
     version = coduck.version(repo.worktree)
     news_before = server.get(f"/api/reviews/{name}/news?seenVersion={version}").json
@@ -114,7 +116,7 @@ def test_product_changes_it_with_an_event_and_wakes_no_wait(repo, coduck, server
     events = [e for e in record.threads["conversation"] if e["type"] == "product"]
 
     assert sf.outcome(by_the_agent) == (0, f"product of review {name}: {PAGE}\n", "")
-    assert (by_the_reviewer.status, by_the_reviewer.json) == (200, {"version": g.commit_of(store, g.review_ref(name)), "product": PRODUCT})
+    assert (by_the_reviewer.status, by_the_reviewer.json) == (200, {"version": g.version_of(store, g.review_ref(name)), "product": PRODUCT})
     assert unknown.status == 404
     assert short.status == 404
     assert [{k: v for k, v in e.items() if k != "at"} for e in events] == [
@@ -122,7 +124,7 @@ def test_product_changes_it_with_an_event_and_wakes_no_wait(repo, coduck, server
         {"type": "product", "author": REVIEWER, "role": "reviewer", "from": PAGE, "to": PRODUCT},
     ]
     assert [g.commit_info(store, sha).message.split("\n")[0] for sha in g.history(store, g.review_ref(name))[:2]] == [f"product by {REVIEWER}", f"product by {AGENT}"]
-    assert (record.review["product"], record.review["found"]) == (PRODUCT, {"remote": "origin", "url": g.ORIGIN})
+    assert (record.review["product"], record.review["found"]) == (PRODUCT, {"url": g.ORIGIN})
     assert waited.status == 1, waited.out
     assert server.get(f"/api/reviews/{name}/news?seenVersion={version}").json == news_before
     entry = server.entry(name)
@@ -178,7 +180,8 @@ def test_list_shows_names_products_and_takes_p_a_and_j(repo, coduck, server, iso
     assert sf.outcome(listed) == (0, sf.aligned([rows[first], rows[second]]), "")
     # A column that no row fills is left out, as the list always did.
     assert sf.outcome(of_the_page) == (0, sf.aligned([rows[second][:4] + rows[second][5:]]), "")
-    assert sf.outcome(every) == (0, sf.aligned(list(rows.values())), "")
+    # By name, the product's first, rule 343.
+    assert sf.outcome(every) == (0, sf.aligned([rows[first], rows[third], rows[second]]), "")
     assert [entry["name"] for entry in as_json["reviews"]] == [first, second]
     assert as_json["reviews"] == [entry for entry in server.reviews()["reviews"] if entry["name"] in (first, second)]
     assert [entry["name"] for entry in every_as_json["reviews"]] == [first, third]

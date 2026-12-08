@@ -292,6 +292,9 @@ class Handler(BaseHTTPRequestHandler):
                     raise Failure(400, "the base is the short or full name of a branch")
                 place = review.place_of(name)
                 return reply(review.change_base(place, state.reviewer(), base))
+            case "POST", ["api", "reviews", name, "head"]:
+                place = review.place_of(name)
+                return reply(review.record_head(place, state.reviewer(), head_over(json_object(data))))
             case "PUT", ["api", "reviews", name, "product"]:
                 product = product_of(json_object(data))
                 place = review.place_of(name)
@@ -301,7 +304,7 @@ class Handler(BaseHTTPRequestHandler):
                 place = review.place_of(name)
                 return reply(review.change_labels(place, state.reviewer(), add, remove))
             case "GET", ["api", "state", "version"]:
-                return reply({"version": state.version()})
+                return reply({"version": state.main_version()})
             case "GET", ["api", "state", "watch"]:
                 return reply(issues.watch() | {"remote": remote.PUSHER.digest()})
             case "GET", ["api", "remote"]:
@@ -330,7 +333,7 @@ class Handler(BaseHTTPRequestHandler):
                 return reply(named(NAMED[folder], text))
             case "GET", ["api", "loops"]:
                 cat = issues.current()
-                return reply({"version": cat.version} | issues.loops(cat))
+                return reply({"version": cat.main_version} | issues.loops(cat))
             case "GET", ["api", "pins"]:
                 return reply({"pins": pins.read()})
             case "GET", ["api", "pins", "views"]:
@@ -364,7 +367,7 @@ class Handler(BaseHTTPRequestHandler):
             case "DELETE", ["api", "pins", name]:
                 return reply({"pins": pins.unpin(name)})
             case "POST", [_, folder, name, _] if is_upload(parts):
-                kind = assets.FOLDERS[folder]
+                kind = assets.OWNERS[folder]
                 given = upload_name(url.query)
                 issues.found_owner(issues.current(), kind, name)
                 return reply(assets.attach(state.reviewer(), kind, name, given, data, self.headers.get("Content-Type")))
@@ -402,7 +405,7 @@ def path_parts(path: str) -> list[str]:
 def is_upload(parts: list[str]) -> bool:
     """Rule 290: whether a POST to the path of the decoded parts is an upload of a file to attach, which respond knows
     before it reads the body, and the route by the same test."""
-    return len(parts) == 4 and parts[0] == "api" and parts[1] in assets.FOLDERS and parts[3] == "assets"
+    return len(parts) == 4 and parts[0] == "api" and parts[1] in assets.OWNERS and parts[3] == "assets"
 
 
 def is_download(parts: list[str]) -> bool:
@@ -485,27 +488,28 @@ def span_of(query: dict[str, list[str]]) -> review.Span | None:
 
 
 def seen_of(query: str) -> tuple[str | None, str | None]:
-    """The version and the head of a review that a page last showed, each None when the page names none."""
+    """The version and the head of a review that a page last showed, each None when the page names none: a version
+    by an action id or a commit's id, rule 352, and a head by a commit's id."""
     found = parse_qs(query, keep_blank_values=True)
     seen = []
-    for name in ("seenVersion", "seenHead"):
+    for name, form, words in (("seenVersion", common.VERSION, "one version, as a view gives it"), ("seenHead", COMMIT, "one commit by its full id")):
         given = found.get(name, [])
-        if len(given) > 1 or not all(COMMIT.fullmatch(value) for value in given):
-            raise Failure(400, f"{name} names one commit by its full id")
+        if len(given) > 1 or not all(form.fullmatch(value) for value in given):
+            raise Failure(400, f"{name} names {words}")
         seen.append(given[0] if given else None)
     return seen[0], seen[1]
 
 
 def place_query(query: str) -> tuple[dict, str, review.Span]:
-    """The anchor a request for a place names in its query and the state it asks about, rule 62: path for a file
-    and none for the description, side, startLine, endLine and commit, and the version, head and merge base the page
-    read, head and mergeBase empty where the review has none; each field once."""
+    """The anchor a request for a place names in its query and the state it asks about, rules 62, 352 and 353: path,
+    side, startLine, endLine and commit for a file, side, startLine, endLine and blob for the description, and the
+    version, head and merge base the page read, head and mergeBase empty where the review has none; each field once."""
     found = parse_qs(query, keep_blank_values=True)
-    if not set(found) <= {"path", "side", "startLine", "endLine", "commit", "head", "mergeBase", "version"} or any(len(values) != 1 for values in found.values()):
-        raise Failure(400, "name an anchor with path on a file, side, startLine, endLine and commit, and the state with head, mergeBase and version, each once")
+    if not set(found) <= {"path", "side", "startLine", "endLine", "commit", "blob", "head", "mergeBase", "version"} or any(len(values) != 1 for values in found.values()):
+        raise Failure(400, "name an anchor with path on a file, side, startLine, endLine and commit, or blob on the description, and the state with head, mergeBase and version, each once")
     head, start, version = (found.pop(name, [None])[0] for name in ("head", "mergeBase", "version"))
-    if head is None or start is None or version is None or not COMMIT.fullmatch(version) or not all(sha == "" or COMMIT.fullmatch(sha) for sha in (head, start)):
-        raise Failure(400, "name the state asked about with head, mergeBase and version, each by its full id, head and mergeBase empty for none")
+    if head is None or start is None or version is None or not common.VERSION.fullmatch(version) or not all(sha == "" or COMMIT.fullmatch(sha) for sha in (head, start)):
+        raise Failure(400, "name the state asked about with head, mergeBase and version, as the view gives them, head and mergeBase empty for none")
     fields: dict[str, object] = {name: values[0] for name, values in found.items()}
     for name in ("startLine", "endLine"):
         value = fields.get(name)
@@ -530,6 +534,18 @@ def note_of(data: bytes) -> str:
     if set(fields) != {"text"}:
         raise Failure(400, "a note takes its text, Markdown")
     return review.note_text(fields["text"])
+
+
+def head_over(fields: dict) -> dict:
+    """Rules 354 and 356: what a request to record the head is made over, the recorded span and the base the page
+    showed: the head and the merge base, each a commit or null, the base, a branch name, and for a remote's branch
+    baseRemote, the remote's URL, left out or null for a local branch."""
+    over = fields.get("over")
+    commits = isinstance(over, dict) and all(over.get(key) is None or (isinstance(over[key], str) and common.COMMIT.fullmatch(over[key])) for key in ("head", "mergeBase"))
+    shape = isinstance(over, dict) and set(over) - {"baseRemote"} == {"head", "mergeBase", "base"} and isinstance(over["base"], str) and isinstance(over.get("baseRemote", ""), str | None)
+    if set(fields) != {"over"} or not isinstance(over, dict) or not shape or not commits:
+        raise Failure(400, "recording the head takes over: the recorded head and merge base, each a commit or null, the base and, for a remote's branch, baseRemote, as the page showed them")
+    return over
 
 
 # What a new product, project or issue takes through the API: the fields it needs, the texts it may have besides,
@@ -558,7 +574,7 @@ def state_view() -> dict:
     """Rule 96: the state repository as a whole: the commit main points at, where it is, its format and how many
     problems it holds."""
     cat = issues.current()
-    return {"version": cat.version, "path": str(state.path()), "format": state.FORMAT, "problems": len(cat.problems)}
+    return {"version": cat.main_version, "path": str(state.path()), "format": state.FORMAT, "problems": len(cat.problems)}
 
 
 def search_query(query: str) -> str:

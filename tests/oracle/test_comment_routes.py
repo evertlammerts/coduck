@@ -6,6 +6,7 @@ import re
 
 import gitfixtures as g
 import statefixtures as sf
+import storedfixtures as st
 from conftest import AGENT, REVIEWER, VERSION
 
 HEX16 = re.compile(r"[0-9a-f]{16}")
@@ -30,8 +31,13 @@ def seeded(isolated) -> str:
     return sf.seed(isolated, FILES)
 
 
-def anchor(lines: tuple[int, int], commit: str, path: str = ISSUE_PATH) -> dict:
-    return {"path": path, "side": "new", "startLine": lines[0], "endLine": lines[1], "commit": commit}
+def anchor(lines: tuple[int, int], blob: str, path: str = ISSUE_PATH) -> dict:
+    return {"path": path, "side": "new", "startLine": lines[0], "endLine": lines[1], "blob": blob}
+
+
+def text_at(store, commit: str, path: str = ISSUE_PATH) -> str:
+    """The blob of the file at the path in the commit of main, which an anchor on its lines names, rule 353."""
+    return g.git(store, "rev-parse", f"{commit}:{path}").strip()
 
 
 def span(lines: tuple[int, int]) -> dict:
@@ -42,7 +48,7 @@ def test_the_view(coduck, server, isolated, note, tmp_path):
     written_on = seeded(isolated)
     path = sf.state_path(isolated)
     whole = server.new_comment("issues", ISSUE, "Does the wait start before the ref exists?")
-    quoted = server.new_comment("issues", ISSUE, "Is this the case the test misses?", anchor={"startLine": 7, "endLine": 8, "commit": written_on}, quote="never wakes")
+    quoted = server.new_comment("issues", ISSUE, "Is this the case the test misses?", anchor={"startLine": 7, "endLine": 8, "blob": text_at(path, written_on)}, quote="never wakes")
     coduck.ok(tmp_path, "issues", "reply", "19", quoted, note("Yes: no test starts the wait first."))
     coduck.ok(tmp_path, "issues", "comment", "-l", "10", "19", note("And this line says what it should do."))
     server.comment("issues", ISSUE, "resolve", thread=whole).expect_ok()
@@ -56,16 +62,16 @@ def test_the_view(coduck, server, isolated, note, tmp_path):
     missing = {route: server.get(route) for route in ("/api/issues/99/comments", "/api/issues/19/comments", "/api/projects/9/comments")}
     digest = server.get("/api/state/watch").expect_ok().json["comments"]
 
-    assert list(view) == ["version", "main", "path", "textLine", "digest", "threads"]
-    assert {key: value for key, value in view.items() if key != "threads"} == {"version": sf.comment_tip(path, "issues", ISSUE), "main": sf.main(path), "path": ISSUE_PATH, "textLine": 7, "digest": digest}
+    assert list(view) == ["version", "main", "path", "blob", "textLine", "digest", "threads"]
+    assert {key: value for key, value in view.items() if key != "threads"} == {"version": g.version_of(path, sf.comments_ref("issues", ISSUE)), "main": g.version_of(path, sf.MAIN), "path": ISSUE_PATH, "blob": text_at(path, sf.MAIN), "textLine": 7, "digest": digest}
     assert HEX16.fullmatch(digest)
     assert {thread["id"]: thread for thread in view["threads"]} == {
         whole: {"id": whole, "anchor": None, "position": None, "place": None, "outdated": False, "state": "resolved", "waiting": False, "events": threads[whole]},
-        quoted: {"id": quoted, "anchor": anchor((7, 8), written_on), "quote": "never wakes", "position": span((7, 8)), "place": span((7, 8)), "outdated": False, "state": "open", "waiting": True, "events": threads[quoted]},
-        own: {"id": own, "anchor": anchor((10, 10), written_on), "position": span((10, 10)), "place": span((10, 10)), "outdated": False, "state": "open", "waiting": True, "events": threads[own]},
+        quoted: {"id": quoted, "anchor": anchor((7, 8), text_at(path, written_on)), "quote": "never wakes", "position": span((7, 8)), "place": span((7, 8)), "outdated": False, "state": "open", "waiting": True, "events": threads[quoted]},
+        own: {"id": own, "anchor": anchor((10, 10), text_at(path, written_on)), "position": span((10, 10)), "place": span((10, 10)), "outdated": False, "state": "open", "waiting": True, "events": threads[own]},
     }
     assert [event["role"] for event in threads[quoted]] == ["reviewer", "reviewer", "agent"]
-    assert of_the_project == {"version": None, "main": sf.main(path), "path": f"projects/{PROJECT}.md", "textLine": 9, "digest": digest, "threads": []}
+    assert of_the_project == {"version": None, "main": g.version_of(path, sf.MAIN), "path": f"projects/{PROJECT}.md", "blob": text_at(path, sf.MAIN, f"projects/{PROJECT}.md"), "textLine": 9, "digest": digest, "threads": []}
     assert (of_a_title_alone["version"], of_a_title_alone["textLine"], of_a_title_alone["threads"]) == (None, None, [])
     assert {route: (answer.status, answer.json) for route, answer in missing.items()} == {
         "/api/issues/99/comments": (404, {"error": "there is no issue 99"}),
@@ -81,8 +87,8 @@ def test_each_action(server, isolated):
 
     answers = [
         server.comment("issues", ISSUE, "thread", body="Does the wait start before the ref exists?"),
-        server.comment("issues", ISSUE, "thread", body="Is this the case the test misses?", anchor={"startLine": 7, "endLine": 8, "commit": later}, quote="never wakes"),
-        server.comment("issues", ISSUE, "thread", body="Written on the commit before.", anchor={"startLine": 9, "endLine": 10, "commit": first}),
+        server.comment("issues", ISSUE, "thread", body="Is this the case the test misses?", anchor={"startLine": 7, "endLine": 8, "blob": text_at(path, later)}, quote="never wakes"),
+        server.comment("issues", ISSUE, "thread", body="Written on the commit before.", anchor={"startLine": 9, "endLine": 10, "blob": text_at(path, first)}),
     ]
     assert [answer.status for answer in answers] == [200] * 3, [answer.body for answer in answers]
     whole, quoted, earlier = (answer.json["thread"] for answer in answers)
@@ -100,13 +106,13 @@ def test_each_action(server, isolated):
 
     assert [answer.status for answer in answers] == [200] * 7
     assert [answer.json for answer in answers] == [
-        {"version": issue_log[0].sha, "thread": whole},
-        {"version": issue_log[1].sha, "thread": quoted},
-        {"version": issue_log[2].sha, "thread": earlier},
-        {"version": issue_log[3].sha},
-        {"version": issue_log[4].sha},
-        {"version": issue_log[5].sha},
-        {"version": project_log[0].sha, "thread": on_the_project},
+        {"version": g.version_of(path, issue_log[0].sha), "thread": whole},
+        {"version": g.version_of(path, issue_log[1].sha), "thread": quoted},
+        {"version": g.version_of(path, issue_log[2].sha), "thread": earlier},
+        {"version": g.version_of(path, issue_log[3].sha)},
+        {"version": g.version_of(path, issue_log[4].sha)},
+        {"version": g.version_of(path, issue_log[5].sha)},
+        {"version": g.version_of(path, project_log[0].sha), "thread": on_the_project},
     ]
     assert {tid: sf.untimed(events) for tid, events in threads.items()} == {
         whole: [
@@ -117,11 +123,11 @@ def test_each_action(server, isolated):
             {"type": "reopen", **by_the_reviewer},
         ],
         quoted: [
-            {"type": "open", **by_the_reviewer, "anchor": anchor((7, 8), later), "lines": TEXT.split("\n")[:2], "quote": "never wakes"},
+            {"type": "open", **by_the_reviewer, "anchor": anchor((7, 8), text_at(path, later)), "lines": TEXT.split("\n")[:2], "quote": "never wakes"},
             {"type": "message", **by_the_reviewer, "body": "Is this the case the test misses?"},
         ],
         earlier: [
-            {"type": "open", **by_the_reviewer, "anchor": anchor((9, 10), first), "lines": ["", "It should wake on the first comment too."]},
+            {"type": "open", **by_the_reviewer, "anchor": anchor((9, 10), text_at(path, first)), "lines": ["", "It should wake on the first comment too."]},
             {"type": "message", **by_the_reviewer, "body": "Written on the commit before."},
         ],
     }
@@ -135,7 +141,7 @@ def test_each_action(server, isolated):
     ]
     assert [commit.message.split("\n", 1)[0] for commit in project_log] == [f"comment on project {PROJECT}"]
     assert {(commit.author_name, commit.author_email, commit.committer_name) for commit in [*issue_log, *project_log]} == {(REVIEWER, "", REVIEWER)}
-    assert {tuple(g.trailers(path, commit.sha)) for commit in [*issue_log, *project_log]} == {("Role: reviewer", f"Coduck: {VERSION}")}
+    assert {tuple(st.without_action_trailer(g.trailers(path, commit.sha))) for commit in [*issue_log, *project_log]} == {("Role: reviewer", f"Coduck: {VERSION}")}
     assert sf.main(path) == later
 
 
@@ -144,8 +150,8 @@ def test_malformed_actions(server, isolated):
     path = sf.state_path(isolated)
     tid = server.new_comment("issues", ISSUE, "A thread to act on.")
     before = sf.comment_tip(path, "issues", ISSUE)
-    on = {"startLine": 7, "endLine": 8, "commit": main}
-    not_on_main = sf.make_commit(path, g.commit_info(path, main).tree, [main], "A commit main does not reach\n", sf.HAND, sf.T1)
+    on = {"startLine": 7, "endLine": 8, "blob": text_at(path, main)}
+    never_had = text_at(path, main, f"issues/{OTHER}.md")
     malformed = [
         ["thread"],
         {"kind": "comment", "body": "A kind of no action."},
@@ -153,13 +159,14 @@ def test_malformed_actions(server, isolated):
         {"kind": "thread"},
         {"kind": "thread", "body": 3},
         {"kind": "thread", "body": "An unknown field.", "also": 1},
-        {"kind": "thread", "body": "No commit.", "anchor": {"startLine": 7, "endLine": 8}},
+        {"kind": "thread", "body": "No text.", "anchor": {"startLine": 7, "endLine": 8}},
         {"kind": "thread", "body": "A path.", "anchor": on | {"path": ISSUE_PATH}},
         {"kind": "thread", "body": "A side.", "anchor": on | {"side": "new"}},
         {"kind": "thread", "body": "Backwards.", "anchor": on | {"startLine": 8, "endLine": 7}},
         {"kind": "thread", "body": "Line 0.", "anchor": on | {"startLine": 0}},
         {"kind": "thread", "body": "A line as text.", "anchor": on | {"startLine": "7"}},
-        {"kind": "thread", "body": "A short commit.", "anchor": on | {"commit": main[:12]}},
+        {"kind": "thread", "body": "A short blob.", "anchor": on | {"blob": on["blob"][:12]}},
+        {"kind": "thread", "body": "A commit beside the text.", "anchor": on | {"commit": main}},
         {"kind": "thread", "body": "An anchor as text.", "anchor": "7-8"},
         {"kind": "thread", "body": "A long quote.", "anchor": on, "quote": "a" * 301},
         {"kind": "thread", "body": "A quote on two lines.", "anchor": on, "quote": "never\nwakes"},
@@ -176,9 +183,9 @@ def test_malformed_actions(server, isolated):
     empty = [{"kind": "thread", "body": "  \n"}, {"kind": "thread", "body": "", "anchor": on}, {"kind": "reply", "thread": tid, "body": "\t"}]
     refused = [
         (ROUTE, {"kind": "thread", "body": "Past the end.", "anchor": on | {"startLine": 10, "endLine": 11}}, 400, f"{ISSUE_PATH} has 10 lines; lines 10 to 11 are not in it"),
-        (f"/api/projects/{PROJECT}/comments", {"kind": "thread", "body": "Past the end.", "anchor": on | {"startLine": 9, "endLine": 12}}, 400, f"projects/{PROJECT}.md has 10 lines; lines 9 to 12 are not in it"),
-        (ROUTE, {"kind": "thread", "body": "Not on main.", "anchor": on | {"commit": not_on_main}}, 400, f"the anchor's commit {not_on_main} is not on main of the state repository"),
-        (ROUTE, {"kind": "thread", "body": "On no commit.", "anchor": on | {"commit": "0" * 40}}, 400, f"the anchor's commit {'0' * 40} is not on main of the state repository"),
+        (f"/api/projects/{PROJECT}/comments", {"kind": "thread", "body": "Past the end.", "anchor": {"startLine": 9, "endLine": 12, "blob": text_at(path, main, f"projects/{PROJECT}.md")}}, 400, f"projects/{PROJECT}.md has 10 lines; lines 9 to 12 are not in it"),
+        (ROUTE, {"kind": "thread", "body": "On a text the file never had.", "anchor": on | {"blob": never_had}}, 400, f"the anchor's blob {never_had} is no text that {ISSUE_PATH} had; read it again and write on the text it has"),
+        (ROUTE, {"kind": "thread", "body": "On no text.", "anchor": on | {"blob": "0" * 40}}, 400, f"the anchor's blob {'0' * 40} is no text that {ISSUE_PATH} had; read it again and write on the text it has"),
         (ROUTE, {"kind": "reply", "thread": NOTHING, "body": "To no thread."}, 404, f"issue {ISSUE} has no thread {NOTHING}"),
         (ROUTE, {"kind": "resolve", "thread": NOTHING}, 404, f"issue {ISSUE} has no thread {NOTHING}"),
         (f"/api/projects/{PROJECT}/comments", {"kind": "reopen", "thread": NOTHING}, 404, f"project {PROJECT} has no thread {NOTHING}"),
@@ -297,7 +304,7 @@ def test_a_ref_whose_file_is_gone_is_kept_and_shown_nowhere(coduck, server, isol
     path = sf.state_path(isolated)
     server.new_comment("issues", ISSUE, "A thread that stays in sight.")
     tid = server.new_comment("issues", OTHER, "Is this one still needed?")
-    kept = sf.comment_tip(path, "issues", OTHER)
+    kept = g.commit_of(path, sf.comments_ref("issues", OTHER))
     sf.hand_commit(path, {f"issues/{OTHER}.md": None}, when=None)
 
     summary = server.get("/api/comments").expect_ok().json
@@ -314,7 +321,7 @@ def test_a_ref_whose_file_is_gone_is_kept_and_shown_nowhere(coduck, server, isol
     assert sf.outcome(shown) == (1, "", f"coduck: {gone}\n")
     assert [(answer.status, answer.json) for answer in writes] == [(404, {"error": gone})] * 2
     assert kept_after == kept
-    assert ([thread["id"] for thread in back["threads"]], back["version"]) == ([tid], kept)
+    assert ([thread["id"] for thread in back["threads"]], back["version"]) == ([tid], g.version_of(path, kept))
     assert set(server.get("/api/comments").expect_ok().json["issues"]) == {ISSUE, OTHER}
 
 

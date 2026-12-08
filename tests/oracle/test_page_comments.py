@@ -9,6 +9,7 @@ import re
 import sys
 import time
 from datetime import datetime
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
@@ -169,14 +170,31 @@ def expect_under(page, tid: str, words: str, next_words: str | None = None) -> N
         raise AssertionError(f"thread {tid} is not under the paragraph of {words!r}: {last}") from None
 
 
-def span(lines: tuple[int, int], commit: str) -> dict:
-    """An anchor as the route takes it."""
-    return {"startLine": lines[0], "endLine": lines[1], "commit": commit}
+def span(lines: tuple[int, int], blob: str) -> dict:
+    """An anchor as the route takes it, by the blob of the text its lines are of, rule 353."""
+    return {"startLine": lines[0], "endLine": lines[1], "blob": blob}
 
 
-def anchor(path: str, lines: tuple[int, int], commit: str) -> dict:
+def anchor(path: str, lines: tuple[int, int], blob: str) -> dict:
     """An anchor as the open event of a thread records it."""
-    return {"path": path, "side": "new", "startLine": lines[0], "endLine": lines[1], "commit": commit}
+    return {"path": path, "side": "new", "startLine": lines[0], "endLine": lines[1], "blob": blob}
+
+
+def text_at(store: Path, commit: str | None, path: str = PATH) -> str:
+    """The blob of the file at the path in the commit of main."""
+    return g.git(store, "rev-parse", f"{commit}:{path}").strip()
+
+
+def written_before_on(store: Path, folder: str, name: str, tid: str, commit: str) -> None:
+    """Gives the thread the anchor that a version before 1.5.0 wrote, on the commit given, by a commit by hand on the
+    comments ref, as a thread kept from before is."""
+    ref = sf.comments_ref(folder, name)
+    tip = g.commit_of(store, ref)
+    files = g.tree_files(store, tip)
+    events = [json.loads(line) for line in g.git(store, "cat-file", "blob", files[f"threads/{tid}.jsonl"]).splitlines() if line.strip()]
+    events[0]["anchor"] = {key: value for key, value in events[0]["anchor"].items() if key != "blob"} | {"commit": commit}
+    files[f"threads/{tid}.jsonl"] = g.hash_text(store, g.jsonl(*events))
+    g.git(store, "update-ref", ref, g.git(store, "commit-tree", g.nested_tree(store, files), "-p", tip, input="Write the thread as before by hand\n").strip(), tip)
 
 
 def threads_of(state: pf.State, folder: str, name: str) -> dict[str, list[dict]]:
@@ -315,7 +333,7 @@ def test_comments_on_a_project_brief_as_on_an_issue(server, state, tab):
     expect_under(tab, tid, BRIEF_FIRST, BRIEF_LAST)
     expect(brief_tab).to_have_attribute("data-n", "2")
     opened = threads_of(state, "projects", PROJECT)[tid][0]
-    assert opened["anchor"] == anchor(f"projects/{PROJECT}.md", (10, 10), before)
+    assert opened["anchor"] == anchor(f"projects/{PROJECT}.md", (10, 10), text_at(state.path, before, f"projects/{PROJECT}.md"))
     assert opened["quote"] == "follows them through main"
     assert opened["lines"] == [BRIEF_SECOND]
     assert sf.main(state.path) == before
@@ -412,7 +430,7 @@ def test_a_passage_comment_sits_under_its_paragraph(server, state, tab):
     expect(tab.locator(cd("passage-mark", thread=tid))).to_have_text("does not move that count")
     expect(comments(tab).locator(cd("thread"))).to_have_count(0)
     opened = threads_of(state, "issues", ISSUE)[tid][0]
-    assert (opened["anchor"], opened["quote"], opened["lines"]) == (anchor(PATH, (8, 8), before), "does not move that count", [SECOND])
+    assert (opened["anchor"], opened["quote"], opened["lines"]) == (anchor(PATH, (8, 8), text_at(state.path, before)), "does not move that count", [SECOND])
 
     # Words over a line break of the paragraph are quoted on one line, on both lines they stand on.
     select_words(first, "that count. The reviewer finds")
@@ -425,7 +443,7 @@ def test_a_passage_comment_sits_under_its_paragraph(server, state, tab):
     tid = two.get_attribute("data-thread") or ""
     expect_under(tab, tid, SECOND, LAST_SENTENCE)
     opened = threads_of(state, "issues", ISSUE)[tid][0]
-    assert (opened["anchor"], opened["quote"], opened["lines"]) == (anchor(PATH, (8, 9), before), "that count. The reviewer finds", [SECOND, THIRD])
+    assert (opened["anchor"], opened["quote"], opened["lines"]) == (anchor(PATH, (8, 9), text_at(state.path, before)), "that count. The reviewer finds", [SECOND, THIRD])
 
     # Without a selection the thread is on the paragraph's first sentence.
     no_selection(tab)
@@ -438,7 +456,7 @@ def test_a_passage_comment_sits_under_its_paragraph(server, state, tab):
     tid = three.get_attribute("data-thread") or ""
     expect_under(tab, tid, LAST_SENTENCE)
     opened = threads_of(state, "issues", ISSUE)[tid][0]
-    assert (opened["anchor"], opened["quote"], opened["lines"]) == (anchor(PATH, (11, 11), before), LAST_SENTENCE, [LAST])
+    assert (opened["anchor"], opened["quote"], opened["lines"]) == (anchor(PATH, (11, 11), text_at(state.path, before)), LAST_SENTENCE, [LAST])
 
     last.locator(cd("passage-comment")).click()
     composer.locator(cd("cmp-text")).fill("Not kept.")
@@ -482,13 +500,16 @@ MOVED = fc.BEFORE.replace("The page reads", "Two paragraphs come first now.\n\nT
 def test_an_outdated_one_sits_at_its_place(coduck, server, isolated, tab, tmp_path):
     written_on = sf.seed(isolated, fc.FILES)
     path = sf.state_path(isolated)
-    placed = server.new_comment("issues", fc.ISSUE, "Placed where its lines went.", anchor=span(fc.LINES, written_on), quote="follows them through main")
+    placed = server.new_comment("issues", fc.ISSUE, "Placed where its lines went.", anchor=span(fc.LINES, text_at(path, written_on, fc.PATH)), quote="follows them through main")
     sf.hand_commit(path, {f"issues/{fc.OTHER}.md": sf.issue("Another issue", state="in progress")})
-    lost = server.new_comment("issues", fc.ISSUE, "Written on a commit that is gone.", anchor=span((11, 11), sf.main(path) or ""), quote="A last paragraph")
+    gone = sf.head(path)
+    lost = server.new_comment("issues", fc.ISSUE, "Written on a commit that is gone.", anchor=span((11, 11), text_at(path, gone, fc.PATH)), quote="A last paragraph")
+    # A thread by a blob follows its text wherever main keeps it, so the one kept from before names the commit that goes.
+    written_before_on(path, "issues", fc.ISSUE, lost, gone)
     fc.follow(fc.Case("the commit is unknown", fc.Rewritten(), fc.BEFORE, None, None), isolated, coduck, tmp_path)
     moved = sf.hand_commit(path, {fc.PATH: MOVED})
-    current = server.new_comment("issues", fc.ISSUE, "On the paragraph written first.", anchor=span((7, 7), moved), quote="Two paragraphs come first now.")
-    header = server.new_comment("issues", fc.ISSUE, "Is todo the right state?", anchor=span((3, 3), moved))
+    current = server.new_comment("issues", fc.ISSUE, "On the paragraph written first.", anchor=span((7, 7), text_at(path, moved, fc.PATH)), quote="Two paragraphs come first now.")
+    header = server.new_comment("issues", fc.ISSUE, "Is todo the right state?", anchor=span((3, 3), text_at(path, moved, fc.PATH)))
     view = {t["id"]: t for t in server.comments("issues", fc.ISSUE)["threads"]}
     assert (view[placed]["outdated"], view[placed]["place"]) == (True, {"startLine": 10, "endLine": 11})
     assert (view[lost]["outdated"], view[lost]["place"]) == (True, None)
@@ -522,9 +543,10 @@ def test_the_threads_no_block_holds_stand_oldest_first_whatever_their_ids(server
     # By the time of their first event; the order of the ids is another.
     by_time = {
         "ffff0001": log("2020-01-01T10:00:00+00:00", "The oldest comment on the whole issue."),
-        "eeee0002": log("2020-01-01T12:00:00+00:00", "On the product line of the header.", anchor=anchor(PATH, (2, 2), state.version), lines=[lines[1]]),
+        "eeee0002": log("2020-01-01T12:00:00+00:00", "On the product line of the header.", anchor=anchor(PATH, (2, 2), text_at(state.path, state.version)), lines=[lines[1]]),
         "0000bbbb": log("2020-01-02T10:00:00+00:00", "The second comment on the whole issue."),
-        "1111dddd": log("2020-01-02T12:00:00+00:00", "Written on a commit that is gone.", anchor=anchor(PATH, (8, 8), "a" * 40), lines=[SECOND]),
+        # Written before 1.5.0, as an anchor on a commit.
+        "1111dddd": log("2020-01-02T12:00:00+00:00", "Written on a commit that is gone.", anchor={"path": PATH, "side": "new", "startLine": 8, "endLine": 8, "commit": "a" * 40}, lines=[SECOND]),
         "8888cccc": log("2020-01-03T10:00:00+00:00", "The third comment on the whole issue."),
     }
     by_hand(state, "issues", ISSUE, {f"threads/{tid}.jsonl": text for tid, text in by_time.items()})
@@ -706,7 +728,7 @@ def test_a_thread_address_opens_at_the_thread(coduck, server, state, tab, note, 
     server.comment("issues", LONG, "reply", thread=asked, body="Then keep it as it is.").expect_ok()
     done = server.new_comment("issues", LONG, "Was paragraph 2 wrong?")
     server.comment("issues", LONG, "resolve", thread=done).expect_ok()
-    deep = server.new_comment("issues", LONG, "Paragraph 55 says what 54 says.", anchor=span((line_of(55), line_of(55)), state.version), quote="Paragraph 55 of a report")
+    deep = server.new_comment("issues", LONG, "Paragraph 55 says what 54 says.", anchor=span((line_of(55), line_of(55)), text_at(state.path, state.version, f"issues/{LONG}.md")), quote="Paragraph 55 of a report")
     on_brief = server.new_comment("projects", PROJECT, "Does the brief need a third paragraph?")
 
     for tid in (asked, done, deep):
@@ -884,7 +906,7 @@ def test_lines_changed_since_the_page_read_them_are_refused_and_lose_nothing(ser
     passage_composer(tab).locator(cd("cmp-submit")).click()
     polls.release()
 
-    words = f"a thread on lines 8 to 8 of {PATH} at {read_at} would be outdated at once; its commit must be on main of the state repository, and its lines unchanged from there to main"
+    words = f"a thread on lines 8 to 8 of {PATH} at the text {text_at(state.path, read_at)} would be outdated at once; its blob must be a text the file had on main of the state repository, and its lines unchanged from there to main"
     expect(tab.locator(cd("cmp-error"))).to_have_text(words)
     expect(block(tab, "leaves that count as it is")).to_be_visible()
     settled(tab)
@@ -908,7 +930,7 @@ def test_lines_changed_since_the_page_read_them_are_refused_and_lose_nothing(ser
     one = thread_holding(tab, "On lines that only moved.")
     tid = one.get_attribute("data-thread") or ""
     expect_under(tab, tid, "leaves that count as it is", LAST_SENTENCE)
-    assert threads_of(state, "issues", ISSUE)[tid][0]["anchor"] == anchor(PATH, (8, 8), read_at)
+    assert threads_of(state, "issues", ISSUE)[tid][0]["anchor"] == anchor(PATH, (8, 8), text_at(state.path, read_at))
     assert {t["id"]: t["position"] for t in server.comments("issues", ISSUE)["threads"]}[tid] == {"startLine": 9, "endLine": 9}
     expect(tab.locator(cd("cmp-error"))).to_have_count(0)
 
@@ -1211,7 +1233,7 @@ def test_what_is_typed_survives_a_reload_and_the_way_back(server, state, tab):
     expect(reply).to_have_count(0)
     expect(passage).to_have_count(0)
     opened = threads_of(state, "issues", ISSUE)[sf.thread_with(threads_of(state, "issues", ISSUE), "Half a comment on a passage.")][0]
-    assert opened["anchor"] == anchor(PATH, (8, 8), state.version)
+    assert opened["anchor"] == anchor(PATH, (8, 8), text_at(state.path, state.version))
 
 
 def test_an_issue_that_leaves_the_inbox_keeps_its_words_for_its_page_and_takes_no_keys(coduck, server, state, tab, tmp_path):
@@ -1316,7 +1338,7 @@ def test_passage_controls_wait_until_the_text_and_the_comments_are_of_one_commit
     polls.release()
 
     tid = thread_holding(tab, "On the commit the text was read at.").get_attribute("data-thread") or ""
-    assert threads_of(state, "issues", ISSUE)[tid][0]["anchor"] == anchor(PATH, (7, 7), moved)
+    assert threads_of(state, "issues", ISSUE)[tid][0]["anchor"] == anchor(PATH, (7, 7), text_at(state.path, moved))
 
 
 # == C5 and E3: the lines of a comment on each kind of block
@@ -1615,8 +1637,8 @@ def test_a_text_that_holds_an_open_composer_shows_whole(server, state, tab):
 
 
 def test_the_threads_on_a_text_being_edited_stand_in_the_section(server, state, tab):
-    on_issue = server.new_comment("issues", ISSUE, "On the second line.", anchor=span((8, 8), state.version), quote="does not move that count")
-    on_brief = server.new_comment("projects", PROJECT, "On the brief's second line.", anchor=span((10, 10), state.version), quote="follows them through main")
+    on_issue = server.new_comment("issues", ISSUE, "On the second line.", anchor=span((8, 8), text_at(state.path, state.version)), quote="does not move that count")
+    on_brief = server.new_comment("projects", PROJECT, "On the brief's second line.", anchor=span((10, 10), text_at(state.path, state.version, f"projects/{PROJECT}.md")), quote="follows them through main")
     tab.goto(server.url(f"/issues/{ISSUE}"))
     expect_under(tab, on_issue, SECOND, LAST_SENTENCE)
 
@@ -1718,7 +1740,7 @@ def test_a_passage_posted_after_the_header_grew_keeps_the_lines_it_was_read_on(c
 
     tid = thread_holding(tab, "Posted after the header grew.").get_attribute("data-thread") or ""
     expect_under(tab, tid, SECOND, LAST_SENTENCE)
-    assert threads_of(state, "issues", ISSUE)[tid][0]["anchor"] == anchor(PATH, (8, 8), read_at)
+    assert threads_of(state, "issues", ISSUE)[tid][0]["anchor"] == anchor(PATH, (8, 8), text_at(state.path, read_at))
     assert {t["id"]: t["position"] for t in server.comments("issues", ISSUE)["threads"]}[tid] == {"startLine": 10, "endLine": 10}
     expect(tab.locator(cd("cmp-error"))).to_have_count(0)
 
@@ -1893,7 +1915,7 @@ def test_the_preview_keeps_its_passage_buttons_after_a_commit_on_another_issue(s
     passage_composer(tab).locator(cd("cmp-submit")).click()
 
     tid = thread_holding(tab, "Posted on the commit the page followed.").get_attribute("data-thread") or ""
-    assert threads_of(state, "issues", INBOXED)[tid][0]["anchor"] == anchor(f"issues/{INBOXED}.md", (7, 7), moved)
+    assert threads_of(state, "issues", INBOXED)[tid][0]["anchor"] == anchor(f"issues/{INBOXED}.md", (7, 7), text_at(state.path, moved, f"issues/{INBOXED}.md"))
 
 
 def test_the_inbox_reads_failing_comments_once_per_poll(server, state, tab):

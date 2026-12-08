@@ -32,7 +32,8 @@ if ! GIT_DIR=$state git bundle create -q "$bundle" refs/heads/main --glob=refs/c
 fi
 # The refs are counted in the bundle written, not in the repository, which another writer may move meanwhile.
 heads=$(git bundle list-heads "$bundle" < /dev/null)
-reviews=$(grep -c ' refs/coduck/reviews/' <<< "$heads")
+# A review named before 1.5.0 is under refs/coduck/reviews/ and one named by its branch under refs/coduck/branches/.
+reviews=$(grep -cE ' refs/coduck/(reviews|branches)/' <<< "$heads")
 comments=$(grep -c ' refs/coduck/comments/' <<< "$heads")
 held=()
 if ((reviews == 1)); then

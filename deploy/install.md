@@ -186,7 +186,9 @@ Home.
 
 The upgrade to 1.0.0 from an earlier version has a section of its own below; follow that one for it.
 
-1. Stop the server, so that no server of the older version writes while the new one is installed. The systemctl
+1. Where the state repository has a remote, see in the page, under the cog's Remote, that the last push went
+   through and refused no ref, so that the remote holds what the state repository holds. Then stop the server, so
+   that no server of the older version writes while the new one is installed and its migration runs. The systemctl
    lines of this section pass the same long option as in the first install:
 
    ```sh
@@ -205,7 +207,25 @@ The upgrade to 1.0.0 from an earlier version has a section of its own below; fol
    uv tool install -p 3.12 "git+file://CLONE@vX.Y.Z"
    ```
 
-3. When the new version's `deploy/coduck.service` differs from your unit, write the unit again as in step 3 of the
+3. Run the new version's migration, with the server still stopped, from a folder inside no git repository, such as
+   a new empty folder: run inside a repo, it would also bring in what that repo still keeps from before 1.0.0.
+
+   ```sh
+   mkdir -p ~/coduck-migration && cd ~/coduck-migration
+   coduck migrate
+   ```
+
+   A release that changes how reviews or comments are stored brings the step that rewrites them, and the migration
+   takes it: one commit on each review and each ref of comments in the older form, which it names in a line such as
+   `brought 12 reviews to format 9 and 2 refs of comments to format 2 in the state repository`, after it fetched
+   the remote, where there is one, to compare it. With nothing to rewrite it writes nothing and prints `every review
+   of the clones is in the state repository` and `every review and every ref of comments of the state repository is
+   in the format this version reads`. Where the remote holds one of those refs at another commit, it refuses, writes
+   nothing and exits 1, naming the ref: install the older version again and start its server so that it pushes, or
+   mend the ref by hand, then run `coduck migrate` again. Until it ran, the new version refuses the reviews and
+   comments of the older form.
+
+4. When the new version's `deploy/coduck.service` differs from your unit, write the unit again as in step 3 of the
    first install and reload the user manager. Then start the server again. The systemctl lines pass the same long
    option as in the first install:
 
@@ -214,7 +234,11 @@ The upgrade to 1.0.0 from an earlier version has a section of its own below; fol
    systemctl --user start coduck.service
    ```
 
-4. Write the skill of the new version where agents read it, as under "The skill for agents".
+   The server pushes what the migration wrote at its start, each ref a fast forward of what the remote holds. From
+   then on a version before reads none of the rewritten reviews; going back is a restore from the backup taken
+   before, as under "Restoring the state repository from the backup".
+
+5. Write the skill of the new version where agents read it, as under "The skill for agents".
 
 The reviews, products, projects and issues live in the state repository, and the drafts, the pins and the stars
 beside it in `~/.local/state/coduck/`, so an upgrade or a restart loses none of them. Going back from 1.2.0 to 1.1.0
@@ -283,7 +307,7 @@ else the one a map file gives. These are the steps, in this order:
    the service: undo the upgrade, below. A run that was stopped, or that failed, is undone from the backup in the
    same way, as "Undoing the upgrade to 1.0.0" says, and then run again.
 8. Replace the backup script and the unit of its service with those of 1.0.0, as under "Backing up the state
-   repository": the script of 1.0.0 takes the folder alone. Then start the service, as in step 3 of "Upgrading",
+   repository": the script of 1.0.0 takes the folder alone. Then start the service, as in step 4 of "Upgrading",
    and write the skill of 1.0.0 where agents read it.
 
 What the migration leaves in a clone is its branches, its other refs, its configuration and its objects as they
@@ -456,10 +480,12 @@ command writes, so allow that folder to it.
 ## The remote of the state repository
 
 The server pushes the state repository, its `main`, its reviews and its comments refs, to a remote of its own within
-seconds of every change, never forcing, and never fetches from it. The remote is an ordinary git remote of yours
-elsewhere, private unless you decide otherwise: an empty private repository at a git host, or a bare repository on
-another disk. Never use the repository of a product's code, which CoDuck refuses. Set it with the command, an
-address of the example host in place of yours, or in the page, with the cog's Remote:
+seconds of every change, never forcing. Only `coduck migrate` fetches from it, into `refs/incoming/` of the state
+repository, to compare it with the state repository before the step to format 9, and takes nothing of it in. The
+remote is an ordinary git remote of yours elsewhere, private unless you decide otherwise: an empty private repository
+at a git host, or a bare repository on another disk. Never use the repository of a product's code, which CoDuck
+refuses. Set it with the command, an address of the example host in place of yours, or in the page, with the cog's
+Remote:
 
 ```sh
 coduck remote git@example.test:you/coduck-state.git
@@ -598,9 +624,9 @@ no reviews, and the same lines restore what it holds.
 
 The remote holds what the last push that went through sent, often newer than the last bundle. Stop the server,
 move away what is at `~/.local/state/coduck/state.git`, if anything, and restore from the remote as from a bundle,
-with its URL in place of `REMOTE`, into an empty place alone, as there. CoDuck itself never fetches, so you run the
-fetch once, by hand. `git init` names a bare repository and its permissions with long options, which have no short
-form:
+with its URL in place of `REMOTE`, into an empty place alone, as there. CoDuck itself never takes in what the remote
+holds, so you run the fetch once, by hand. `git init` names a bare repository and its permissions with long options,
+which have no short form:
 
 ```sh
 mkdir -p ~/.local/state/coduck &&

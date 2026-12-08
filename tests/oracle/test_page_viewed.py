@@ -73,8 +73,10 @@ def name(repo, coduck, note) -> str:
 
 
 def key_of(isolated, name: str) -> str:
-    """The key of the review's marks: the commit that opened it, as the marks of what is new are kept by."""
-    return f"coduck.viewed.{g.history(rp.store(isolated), g.review_ref(name))[-1]}"
+    """The key of the review's marks: the version of the commit that opened it, the action id of its open (rule 352),
+    as the marks of what is new are kept by."""
+    store = rp.store(isolated)
+    return f"coduck.viewed.{g.version_of(store, g.history(store, g.review_ref(name))[-1])}"
 
 
 def stored(page: Page, key: str) -> Any:

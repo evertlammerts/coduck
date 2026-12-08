@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "The record of an edit in a review in format 9",
+  "description": "A change of one file of the branch that the reviewer made, kept beside its patch. An edit recorded before edits could add or remove a file has no change, and changes the file.",
+  "type": "object",
+  "properties": {
+    "author": { "$ref": "#/$defs/name" },
+    "at": { "$ref": "#/$defs/time" },
+    "commit": { "$ref": "#/$defs/commit" },
+    "path": { "type": "string", "minLength": 1 },
+    "state": { "enum": ["pending", "taken", "withdrawn"] },
+    "seq": { "type": "integer", "minimum": 1 },
+    "change": { "enum": ["edit", "add", "remove"] },
+    "replacedBy": { "type": "string", "pattern": "^[0-9a-f]{8}$" },
+    "takenHead": { "oneOf": [{ "$ref": "#/$defs/commit" }, { "type": "null" }] }
+  },
+  "required": ["author", "at", "commit", "path", "state", "seq"],
+  "additionalProperties": false,
+  "$defs": {
+    "name": {
+      "description": "A screen name: one line that git stores as a commit's author exactly as given.",
+      "type": "string",
+      "pattern": "^[^\\u0000-\\u0020,:;\"'\\\\<>](?:[^\\n\\r<>]*[^\\u0000-\\u0020,:;\"'\\\\<>])?$",
+      "not": { "pattern": "[\\n\\r]" }
+    },
+    "time": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:[+-][0-9]{2}:[0-9]{2}|Z)$"
+    },
+    "commit": { "type": "string", "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$" }
+  }
+}

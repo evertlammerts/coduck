@@ -4,7 +4,6 @@ import pytest
 from playwright.sync_api import expect, sync_playwright
 
 import gitfixtures as g
-import statefixtures as sf
 
 expect.set_options(timeout=10_000)
 
@@ -109,9 +108,9 @@ def test_page_shows_an_outdated_thread_at_its_place(repo, server, name, page, vi
 
 
 def test_page_shows_an_outdated_description_thread_at_its_place(repo, coduck, server, note, name, page, isolated):
-    written_on = g.commit_of(sf.state_path(isolated), g.review_ref(name))
+    written_on = server.review(name)["descriptionBlob"]
     line = g.line_number(g.DESCRIPTION, "The notes gain a fourth item.")
-    tid = server.new_thread(name, path=None, side="new", lines=(line, line), commit=written_on, body="Say which item.")
+    tid = server.new_thread(name, path=None, side="new", lines=(line, line), blob=written_on, body="Say which item.")
     changed = g.DESCRIPTION.replace(f"# {g.TITLE}\n", f"# {g.TITLE}\n\nA first paragraph.\n").replace("a fourth item.", "a fifth item.")
     coduck.ok(repo.worktree, "describe", note(changed))
 

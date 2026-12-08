@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 
 import gitfixtures as g
 import statefixtures as sf
+import storedfixtures as st
 from conftest import AGENT, PRODUCT, REVIEWER, side_trailers
 
 HOUR = 3600
@@ -41,12 +42,13 @@ def stored(store, name: str) -> dict[str, dict]:
     return {path.removeprefix("notes/").removesuffix(".json"): json.loads(text) for path, text in files.items() if path.startswith("notes/")}
 
 
-def as_stored(record: dict, clone, formerly: str) -> dict:
-    """What the record of a review of a clone becomes in the state repository: without its format of before, its
-    repo and its project, with the product its clone's origin fits, how it was found, its clone and its address of
-    before."""
+def as_stored(record: dict, formerly: str, span: tuple[str, str]) -> dict:
+    """What the record of a review of a clone becomes in the state repository, in format 9: without its format of
+    before, its repo and its project, with the product its clone's origin fits, the URL it was found by and its address
+    of before, its base by its branch name and the span it records, its head and its merge base, rule 361."""
     kept = {key: value for key, value in record.items() if key not in ("format", "repo", "project")}
-    return kept | {"format": 8, "product": PRODUCT, "clone": str(clone), "found": {"remote": "origin", "url": g.ORIGIN}, "formerly": formerly}
+    named = {"base": record["base"].removeprefix("refs/heads/"), "head": span[0], "mergeBase": span[1]}
+    return kept | {"format": 9, "product": PRODUCT, "found": {"url": g.ORIGIN}, "formerly": formerly} | named
 
 
 def added_id(result) -> str:
@@ -72,7 +74,7 @@ def test_a_note_is_added_changed_and_removed_by_either_side(repo, coduck, server
     first = added_id(by_the_agent)
     assert by_the_agent.out == f"added note {first} to review {name}\n"
     commit = g.commit_info(store, g.review_ref(name))
-    assert (commit.parents, commit.author_name, commit.message) == ([before], SESSION, f"note by {SESSION}\n\nHead: {head}\nMerge-Base: {start}\n" + lines(side_trailers("agent")))
+    assert (commit.parents, commit.author_name, st.without_action(commit.message)) == ([before], SESSION, f"note by {SESSION}\n\nHead: {head}\nMerge-Base: {start}\n" + lines(side_trailers("agent")))
     assert g.changed_paths(store, g.review_ref(name)) == {f"notes/{first}.json"}
     record = stored(store, name)[first]
     assert {k: v for k, v in record.items() if k != "at"} == {"author": SESSION, "role": "agent", "text": PULL_REQUEST, "seq": 1}
@@ -81,7 +83,7 @@ def test_a_note_is_added_changed_and_removed_by_either_side(repo, coduck, server
 
     assert by_the_reviewer.status == 200, by_the_reviewer.body
     second = by_the_reviewer.json["note"]
-    assert by_the_reviewer.json == {"version": version(store, name), "note": second}
+    assert by_the_reviewer.json == {"version": g.version_of(store, g.review_ref(name)), "note": second}
     assert len(second) == 8 and int(second, 16) >= 0 and second != first
     assert g.commit_info(store, g.review_ref(name)).message.startswith(f"note by {REVIEWER}\n")
     assert {k: v for k, v in stored(store, name)[second].items() if k != "at"} == {"author": REVIEWER, "role": "reviewer", "text": WAITS, "seq": 2}
@@ -90,7 +92,7 @@ def test_a_note_is_added_changed_and_removed_by_either_side(repo, coduck, server
     coduck.ok(repo.worktree, *AS_SESSION, "note", "-e", second, note(WAITS + " It landed."))
 
     assert changed.status == 200, changed.body
-    assert changed.json == {"version": g.history(store, g.review_ref(name))[1]}
+    assert changed.json == {"version": g.version_of(store, g.history(store, g.review_ref(name))[1])}
     now = stored(store, name)
     assert {k: now[first][k] for k in ("author", "role", "at")} == {k: record[k] for k in ("author", "role", "at")}
     assert (now[first]["text"], now[first]["changedBy"], now[first]["changedRole"]) == (PULL_REQUEST + " It is merged.", REVIEWER, "reviewer")
@@ -102,7 +104,7 @@ def test_a_note_is_added_changed_and_removed_by_either_side(repo, coduck, server
     same_by_the_page = server.put(notes_url(name, nid=first), {"text": PULL_REQUEST + " It is merged."})
     same_by_the_command = coduck(repo.worktree, *AS_SESSION, "note", "-e", second, note(WAITS + " It landed."))
 
-    assert (same_by_the_page.status, same_by_the_page.json) == (200, {"version": unchanged})
+    assert (same_by_the_page.status, same_by_the_page.json) == (200, {"version": g.version_of(store, unchanged)})
     assert (same_by_the_command.status, same_by_the_command.out) == (0, f"changed note {second} of review {name}\n")
     assert (version(store, name), stored(store, name)) == (unchanged, now)
 
@@ -311,10 +313,10 @@ def test_migration_turns_a_done_note_into_a_note(repo, coduck, server, isolated,
     coduck.ok(repo.worktree, "migrate")
 
     moved = {n: f"{repo.name}{n}-review-{n}" for n in worktrees}
-    clone = repo.git_dir.resolve()
+    spans = {n: (b.review["doneHead"], b.review["doneBase"]) if b.review["state"] == "done" else (g.head(worktrees[n]), g.merge_base(repo.root, "main", g.head(worktrees[n]))) for n, b in before.items()}
     after = {n: g.read_review(store, moved[n]) for n in worktrees}
     assert {n: before[n].review.get("note") for n in worktrees} == {1: texts[1], 2: texts[2], 3: None, 4: None, 5: texts[5]}
-    assert {n: a.review for n, a in after.items()} == {n: as_stored({k: v for k, v in before[n].review.items() if k != "note"} | ({"reviewers": [REVIEWER]} if n == 5 else {}), clone, f"{repo.name}/{n}") for n in worktrees}
+    assert {n: a.review for n, a in after.items()} == {n: as_stored({k: v for k, v in before[n].review.items() if k != "note"} | ({"reviewers": [REVIEWER]} if n == 5 else {}), f"{repo.name}/{n}", spans[n]) for n in worktrees}
     notes = {n: list(stored(store, moved[n]).values()) for n in worktrees}
     finished = {n: before[n].review.get("finished") for n in worktrees}
     assert notes == {
@@ -376,6 +378,7 @@ def test_the_listing_carries_how_many_notes_and_the_newest(repo, coduck, server,
 
 def test_a_note_that_is_no_json_refuses_its_review_and_can_be_removed(repo, coduck, server, isolated, note, tmp_path):
     other = g.make_repo(tmp_path / "others", "other")
+    g.git(other.worktree, "branch", "-m", "work")
     name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     other_name = coduck.opened(coduck(other.worktree, "open", note("# Change the other repo\n")))
     store = sf.state_path(isolated)
@@ -410,6 +413,6 @@ def test_migration_drops_a_done_note_that_holds_no_text(repo, coduck, server, is
 
     coduck.ok(repo.worktree, "migrate")
 
-    moved = f"{repo.name}1-{name.split('-', 1)[1]}"
+    moved = f"{repo.name}1-edit-the-guide-the-calculator-and-the-notes"
     review = g.read_review(store, moved)
-    assert (review.review["format"], "note" in review.review, stored(store, moved)) == (8, False, {})
+    assert (review.review["format"], "note" in review.review, stored(store, moved)) == (9, False, {})

@@ -1,5 +1,5 @@
-import { S, threadUrl, fileIndex, docOf, newKey, send, toast, modeNow, threadById, draftById, firstEvent, toggle } from "./state.js";
-import { openNoteEditor, saveNote, removeNote, renderNotes, renderModal, changeBase, focusBaseInput, markDone, focusDone, renderChrome, rerender, focusComposer, refreshPlace, write, act, syncFinish, hidePush, showPushed } from "./review.js";
+import { S, threadUrl, fileIndex, docOf, newKey, send, toast, modeNow, threadById, draftById, firstEvent, messagesOf, toggle } from "./state.js";
+import { openNoteEditor, saveNote, removeNote, renderNotes, renderModal, baseShown, changeBase, focusBaseInput, markDone, focusDone, renderChrome, rerender, focusComposer, refreshPlace, write, act, syncFinish, hidePush, showPushed } from "./review.js";
 import { openDiagram, closeDiagram, fitDiagram, fillCard, renderTree, foldDir, setWholeTree, openFromTree, showFromBadge, setFile, changedFile, isViewed, keepMark, ownFold, inView, showInView, followMark, endFollow } from "./files.js";
 import { marked, draftContext, composer, seen, submitComposer, openNewComment, openWholeComment, insertSuggestion, copyCode, replaceComposer, placeOfComposer, postAll } from "./threads.js";
 import { saveEditor, openFileEditor, openDescriptionEditor } from "./edits.js";
@@ -249,7 +249,7 @@ const ACT = {
     const desc = el.dataset.desc === "true";
     const place = desc ? null : el.dataset.place;
     const lines = { side: "new", startLine: Number(el.dataset.from), endLine: Number(el.dataset.to) };
-    openNewComment(place, desc ? Object.assign(lines, { commit: S.rv.version }) : Object.assign({ path: place }, lines, { commit: S.rv.head }));
+    openNewComment(place, desc ? Object.assign(lines, { blob: S.rv.descriptionBlob }) : Object.assign({ path: place }, lines, { commit: S.rv.head }));
   },
   "toggle-thread": (el) => {
     const t = threadById(el.dataset.id);
@@ -337,7 +337,10 @@ const ACT = {
     el.disabled = true;
     const mode = modeNow();
     const thread = el.closest("[data-cd=thread]").dataset.thread;
-    const message = Number(el.closest(".msg[data-mi]").dataset.mi);
+    const index = Number(el.closest(".msg[data-mi]").dataset.mi);
+    // Rule 358: an apply names its message by the message's id, and a message of before, which carries none, by its place.
+    const named = messagesOf(threadById(thread))[index];
+    const message = named && named.id ? named.id : index;
     write(() => act({ kind: "apply", thread, message }, mode), () => toast(mode === "scratch" ? "Apply saved as a draft until Post all." : "Applied as a pending edit for the agent to take in.")).finally(() => {
       el.disabled = false;
     });
@@ -385,7 +388,7 @@ const ACT = {
   "open-base": () => {
     S.modal = "base";
     S.menu = null;
-    S.baseText = S.rv.review.base;
+    S.baseText = baseShown();
     S.baseError = null;
     renderModal();
     focusBaseInput();

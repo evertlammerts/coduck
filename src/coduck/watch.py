@@ -64,9 +64,9 @@ class Commit:
 
 
 def tips(where: Path | None) -> dict[str, str]:
-    """The commit each watched ref points at, by its full name, from one listing of the refs; none without a state
-    repository."""
-    return {} if where is None else git.refs(where, store.MAIN, ISSUE_COMMENTS, store.REVIEWS)
+    """The commit each watched ref points at, by its full name, from one listing of the refs, the reviews of both
+    families among them, rule 343; none without a state repository."""
+    return {} if where is None else git.refs(where, store.MAIN, ISSUE_COMMENTS, *store.REVIEW_PREFIXES)
 
 
 def log_of(where: Path, ref: str, old: str | None, new: str) -> list[Commit]:
@@ -201,10 +201,10 @@ def lines(where: Path, commits: list[Commit], filters: Filters) -> Iterator[dict
                 if kept(filters, fields, projects):
                     yield line(commit, kind, name, "attach", {"asset": assets.address(folder, name, file)}, fields)
         elif commit.ref.startswith(ISSUE_COMMENTS):
-            if "issue" not in filters.kinds:
+            word = subject_of(commit.message).partition(" ")[0]
+            if "issue" not in filters.kinds or word in review.NO_NEWS:
                 continue
             name = commit.ref.removeprefix(ISSUE_COMMENTS)
-            word = subject_of(commit.message).partition(" ")[0]
             fields, projects = issue_fields(cat, name)
             if kept(filters, fields, projects):
                 yield line(commit, "issue", name, word if word in COMMENT_EVENTS else None, {"thread": thread_of(commit)}, fields)
@@ -212,17 +212,17 @@ def lines(where: Path, commits: list[Commit], filters: Filters) -> Iterator[dict
             word = subject_of(commit.message).partition(" ")[0]
             if "review" not in filters.kinds or word in review.NO_NEWS:
                 continue
-            name = commit.ref.removeprefix(store.REVIEWS)
+            name = store.review_name(commit.ref) or commit.ref
             fields, projects = fields_of("review", name)
             if kept(filters, fields, projects):
                 yield line(commit, "review", name, word, {"thread": thread_of(commit)} if word in THREADED else {}, fields)
 
 
 def attached_in(commit: Commit) -> list[tuple[str, str, str]]:
-    """Rule 272: each file the commit on main added to the folder of an issue or a review, as its folder, the thing's
-    name and the file, in the order of paths; a file it changed is none."""
+    """Rules 272 and 347: each file the commit on main added to the folder of an issue or a review of either family,
+    as its folder, the thing's name and the file, in the order of paths; a file it changed is none."""
     added = [owner for status, path in sorted(commit.paths, key=lambda change: change[1]) if status == "A" and (owner := assets.owner_of(path)) is not None]
-    return [owner for owner in added if owner[0] in ("issues", "reviews")]
+    return [owner for owner in added if owner[0] in ("issues", "reviews", assets.BRANCHES)]
 
 
 def closed(out: TextIO) -> bool:

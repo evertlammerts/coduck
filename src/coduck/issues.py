@@ -26,6 +26,8 @@ from urllib.parse import unquote, urlsplit
 
 from coduck import assets, common, git, pins, tasks
 from coduck import state as store
+from coduck.names import by_branch, in_full, is_review_name
+from coduck.names import parts as name_parts
 
 ISSUE_STATES = ("inbox", "proposed", "todo", "in progress", "paused", "complete", "cancelled")
 OPEN = ISSUE_STATES[:5]
@@ -59,12 +61,14 @@ WHICH = {"project": "open or closed", "issue": "one of " + ", ".join(ISSUE_STATE
 ARTICLE = {"product": "a product", "project": "a project", "issue": "an issue"}
 NO_RULE = "the name follows no rule: a file here is named by an id, as 12 or r5, alone or with a hyphen and words of a to z and digits joined by single hyphens, and .md"
 NO_REVIEW_RULE = "follows no rule of a name: a review is named by an id, as 12 or r5, alone or with a hyphen and words of a to z and digits joined by single hyphens"
+# Rule 343: what a ref under refs/coduck/branches/ that no name maps to is told, which the listing names by the ref.
+NO_BRANCH_RULE = "is the ref of no name: a review named by its branch is the ref refs/coduck/branches/PRODUCT/BRANCH/@N, the product's full name, each component of the branch with each @ written @@, and @ and the round"
 DEFAULT_SOURCE = "the text"
-# The one format of a review's record that this version reads, rule 117.
-REVIEW_FORMAT = 8
+# The one format of a review's record that this version reads, rules 117 and 350.
+REVIEW_FORMAT = 9
 # How a text that names no review is answered, so that an address of a version before 1.0.0, as REPO/N, says how a
 # review is named now, rule 116.
-NAMED_HOW = {"review": ": a review is named in full, by its id or by its words, as coduck list prints them"}
+NAMED_HOW = {"review": ": a review is named in full, by its branch, or by its branch and round, and one opened before 1.5.0 by its id or by its words, as coduck list prints them"}
 NO_OBJECT = "holds a review.json that is no JSON object"
 
 
@@ -376,14 +380,14 @@ class Thing:
 
 @dataclass
 class Catalog:
-    """Rule 93: what main holds, read: the commit, the things by kind and name, when and by whom each file was
-    created and changed, the names each kind's folder holds, which a new name passes over, the refusal of a write
-    into a kind whose folder is no folder, and the problems of what is no thing: a file or a folder in a kind's
-    folder, and a kind's folder that is no folder. Read with it, rules 115 and 121: the tip of every review ref by
-    the rest of its name, the reviews this version reads by name, each as review_summary gives it, and the problems
-    of the review refs it does not read; the names of every review ref whose name follows the rule are taken under
-    review. Every problem and who names whom are derived from those when they are first asked for, so that the
-    catalog a change reads, which asks for neither, derives neither."""
+    """Rule 93: what main holds, read: the commit, the version it names (rule 352), the things by kind and name, when
+    and by whom each file was created and changed, the names each kind's folder holds, which a new name passes over,
+    the refusal of a write into a kind whose folder is no folder, and the problems of what is no thing: a file or a
+    folder in a kind's folder, and a kind's folder that is no folder. Read with it, rules 115 and 121: the tip of
+    every review ref by the rest of its name, the reviews this version reads by name, each as review_summary gives it,
+    and the problems of the review refs it does not read; the names of every review ref whose name follows the rule
+    are taken under review. Every problem and who names whom are derived from those when they are first asked for, so
+    that the catalog a change reads, which asks for neither, derives neither."""
 
     version: str | None
     things: dict[str, dict[str, Thing]]
@@ -394,6 +398,8 @@ class Catalog:
     tips: dict[str, str] = field(default_factory=dict)
     reviews: dict[str, dict] = field(default_factory=dict)
     refused: list[Problem] = field(default_factory=list)
+
+    main_version: str | None = None
 
     # Two readers of the server's catalog may each derive a part at once; both derive the same, so either one stays.
     @cached_property
@@ -563,8 +569,9 @@ def stated_format(record: dict) -> int | None:
 
 def format_problem(record: dict) -> str | None:
     """Rule 117: why a review's record is in no format this version reads, in words that follow the review's name;
-    None when it is in REVIEW_FORMAT, the one format readers know. An older format gives no advice to migrate, since
-    migrate brings in the reviews of clones and none of the state repository."""
+    None when it is in REVIEW_FORMAT, the one format readers know. An older format is said without advice, whatever
+    brings it there, though coduck migrate brings a review of the state repository in format 8 to format 9, rule
+    361."""
     found = stated_format(record)
     if found is None:
         return f"states the format {record.get('format')!r}, which is no format: a format is a whole number from 1 up"
@@ -578,9 +585,12 @@ def format_problem(record: dict) -> str | None:
 def review_record(name: str, data: bytes | None) -> dict | str:
     """Rules 115 and 117: the record of the review ref of the name, the rest of the ref after its prefix, from the
     bytes at its tip or None where the tip holds none: a JSON object in the format this version reads, or else why the
-    ref is no review this version reads, in words that follow the words "review NAME": its name follows no rule, its
-    tip holds no review.json or one that is no JSON object, or the record is in another format."""
-    if NAME.fullmatch(name) is None:
+    ref is no review this version reads, in words that follow the words "review NAME": a ref under
+    refs/coduck/branches/ that no name maps to, named by that ref, rule 343, a name that follows no rule of either
+    form, rule 341, a tip that holds no review.json or one that is no JSON object, or a record in another format."""
+    if name.startswith(store.BRANCHES):
+        return NO_BRANCH_RULE
+    if not is_review_name(name):
         return NO_REVIEW_RULE
     if data is None:
         return "holds no review.json"
@@ -604,12 +614,12 @@ def catalog_reviews(snapshot: store.Snapshot, taken: set[str]) -> tuple[dict[str
     reviews: dict[str, dict] = {}
     refused: list[Problem] = []
     for name in sorted(snapshot.reviews, key=order):
-        named = NAME.fullmatch(name) is not None
+        named = is_review_name(name)
         if named:
             taken.add(name)
         found = review_record(name, snapshot.records.get(name))
         if isinstance(found, str):
-            refused.append(Problem(store.REVIEWS + name, None, f"review {name} {found}", "review", "review", name if named else None))
+            refused.append(Problem(store.review_ref(name), None, f"review {name} {found}", "review", "review", name if named else None))
         else:
             reviews[name] = review_summary(found)
     return reviews, refused
@@ -658,7 +668,7 @@ def catalog(snapshot: store.Snapshot, stamps: bool = True) -> Catalog:
         for thing in things[kind].values():
             with_references(things, thing)
     reviews, refused = catalog_reviews(snapshot, taken["review"])
-    return Catalog(snapshot.commit, things, store.history(snapshot) if stamps else {}, taken, unwritable, strays, dict(snapshot.reviews), reviews, refused)
+    return Catalog(snapshot.commit, things, store.history(snapshot) if stamps else {}, taken, unwritable, strays, dict(snapshot.reviews), reviews, refused, snapshot.version)
 
 
 def thing_of(path: str) -> tuple[str, str] | None:
@@ -710,7 +720,7 @@ def reread(cat: Catalog, snapshot: store.Snapshot) -> Catalog:
             again.append(things[kind][name])
     for thing in again:
         with_references(things, thing)
-    return Catalog(snapshot.commit, things, {}, cat.taken, cat.unwritable, cat.strays, cat.tips, cat.reviews, cat.refused)
+    return Catalog(snapshot.commit, things, {}, cat.taken, cat.unwritable, cat.strays, cat.tips, cat.reviews, cat.refused, snapshot.version)
 
 
 class Ambiguous(common.Refused):
@@ -728,12 +738,16 @@ def names_of(cat: Catalog, kind: str) -> Iterable[str]:
 
 
 def lookup(cat: Catalog, kind: str, given: str) -> str:
-    """Rules 95 and 116: the name a short form on the command line names: the name itself, else the one thing whose id
-    it is, else the one thing whose words it is, among names_of the kind. Several at one step are refused, and so is
-    nothing at all."""
+    """Rules 95, 116 and 346: the name a short form on the command line names: the name itself, for a review also the
+    first round of a branch written with its number, else the one thing whose id it is, else the one thing whose words
+    it is, among names_of the kind, and for a review last the one a branch names, with or without its round, as
+    named_by_branch finds it. Several at one step are refused, and so is nothing at all."""
     names = names_of(cat, kind)
     if given in names:
         return given
+    full = in_full(given) if kind == "review" else None
+    if full is not None and full in names:
+        return full
     by_id = sorted((name for name in names if id_of(name) == given), key=order)
     if len(by_id) == 1:
         return by_id[0]
@@ -744,7 +758,29 @@ def lookup(cat: Catalog, kind: str, given: str) -> str:
         return by_words[0]
     if by_words:
         raise Ambiguous(f"{given} is the words of {joined(by_words)}; name the {kind} in full", by_words)
+    found = named_by_branch(names, given) if kind == "review" else None
+    if found is not None:
+        return found
     raise common.NotFound(f"there is no {kind} {given}{NAMED_HOW.get(kind, '')}")
+
+
+def named_by_branch(names: Iterable[str], given: str) -> str | None:
+    """Rule 346: the review that a branch alone names, the newest round of the branch, or a branch, a colon and a
+    round, that round of it, in the one product that has such a review; None where no product has one, and refused,
+    with their names, where several products have."""
+    wanted = by_branch(given)
+    if wanted is None:
+        return None
+    branch, round = wanted
+    rounds: dict[str, dict[int, str]] = {}
+    for name in names:
+        found = name_parts(name)
+        if found is not None and found[1] == branch:
+            rounds.setdefault(found[0], {})[found[2]] = name
+    fits = sorted((held[max(held) if round is None else round] for held in rounds.values() if round is None or round in held), key=order)
+    if len(fits) > 1:
+        raise Ambiguous(f"review {given} names a review of the branch {branch} in {len(fits)} products, {joined(fits)}; name the review in full", fits)
+    return fits[0] if fits else None
 
 
 def found_thing(cat: Catalog, kind: str, name: str) -> Thing:
@@ -1233,21 +1269,21 @@ def listing(kind: str, cat: Catalog | None = None) -> dict:
         groups = GROUPS[kind]
         rows.sort(key=lambda row: (row["created"] or {}).get("at", ""), reverse=True)
         rows.sort(key=lambda row: len(groups) if row["state"] is None else groups.index(row["state"]))
-    return {"version": cat.version, FOLDERS[kind]: rows}
+    return {"version": cat.main_version, FOLDERS[kind]: rows}
 
 
 def one(kind: str, name: str, cat: Catalog | None = None) -> dict:
     """Rule 95: the view of one thing, named in full."""
     if cat is None:
         cat = catalog(store.read())
-    return {"version": cat.version, kind: VIEWS[kind](cat, name, said_of([kind]))}
+    return {"version": cat.main_version, kind: VIEWS[kind](cat, name, said_of([kind]))}
 
 
 def problems_view(cat: Catalog | None = None) -> dict:
     """Rule 93: every problem, in the order the command shows them."""
     if cat is None:
         cat = catalog(store.read(), stamps=False)
-    return {"version": cat.version, "problems": [problem.as_dict() for problem in cat.problems]}
+    return {"version": cat.main_version, "problems": [problem.as_dict() for problem in cat.problems]}
 
 
 @dataclass
@@ -1300,7 +1336,7 @@ def search(cat: Catalog, query: str) -> dict:
     casefolded word of the query, as the rows of their listings: issues and projects open first, then newest created
     first, then by name, and products by name; at most SEARCHED of each kind."""
     words = query.casefold().split()
-    found: dict = {"version": cat.version}
+    found: dict = {"version": cat.main_version}
     said = said_of(KINDS)
     for kind in KINDS:
         things = [thing for thing in by_name(cat.things[kind]) if thing.usable and all(word in f"{thing.name} {thing.title}".casefold() for word in words)]
@@ -1322,7 +1358,7 @@ def feed(cat: Catalog, pinned: Sequence[str], pins_problem: str | None = None) -
     outside = [thing for thing in by_name(cat.things["issue"]) if thing.value("state") in OPEN and thing.value("state") != "inbox"]
     latest = sorted(outside, key=lambda thing: at_of(issue_activity(cat, thing, said)), reverse=True)[:LATEST]
     return {
-        "version": cat.version,
+        "version": cat.main_version,
         "inbox": len(inbox),
         "problems": len(cat.problems),
         "open": len(outside),
@@ -1336,9 +1372,10 @@ def watch() -> dict:
     """What a page polls: the commit main points at, and sixteen hex digits that change with the comments refs, with
     the review refs and with the bytes of the pins file, each None while there is none, from one listing of refs."""
     where = store.repository()
-    heads = {} if where is None else git.refs(where, store.MAIN, COMMENTS, store.REVIEWS)
-    reviews = {name.removeprefix(store.REVIEWS): sha for name, sha in heads.items() if name.startswith(store.REVIEWS)}
-    return {"version": heads.get(store.MAIN), "comments": comments_digest(heads), "reviews": reviews_digest(reviews), "pins": pins.digest()}
+    heads = {} if where is None else git.refs(where, store.MAIN, COMMENTS, *store.REVIEW_PREFIXES)
+    reviews = store.named_reviews(heads)
+    main = heads.get(store.MAIN)
+    return {"version": None if main is None or where is None else store.version_at(where, main), "comments": comments_digest(heads), "reviews": reviews_digest(reviews), "pins": pins.digest()}
 
 
 def digest_of(heads: Mapping[str, str]) -> str | None:

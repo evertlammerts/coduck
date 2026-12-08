@@ -12,13 +12,18 @@ from collections.abc import Mapping
 from pathlib import Path
 from urllib.parse import quote
 
-from coduck import common, git
+from coduck import common, git, names
 from coduck import state as store
 
 ROOT = "assets"
-# The kind of thing each folder under ROOT holds the files of, rule 260.
-FOLDERS = {"products": "product", "projects": "project", "issues": "issue", "reviews": "review"}
-FOLDER_OF = {kind: folder for folder, kind in FOLDERS.items()}
+# The kind of thing each folder of the routes holds the files of, rule 260, and the folder of each kind.
+OWNERS = {"products": "product", "projects": "project", "issues": "issue", "reviews": "review"}
+FOLDER_OF = {kind: folder for folder, kind in OWNERS.items()}
+# The files of a review named by its branch are under this folder, at the path of its ref after names.PREFIX, so
+# that no folder of one review is a file of another, rule 347.
+BRANCHES = "branches"
+# The kind of thing each folder under ROOT holds the files of.
+FOLDERS = OWNERS | {BRANCHES: "review"}
 # The most bytes a file attached holds, rule 268.
 LIMIT = 5 * 2**20
 STORED = re.compile(r"[a-z0-9]+(?:[.-][a-z0-9]+)*")
@@ -97,9 +102,21 @@ def image_type(name: str) -> str | None:
     return IMAGES.get(suffix.lower()) if dot and stem else None
 
 
+def folder_of(kind: str, name: str) -> str:
+    """Rule 347: the folder under ROOT of the files of the thing of the kind named in full."""
+    return BRANCHES if kind == "review" and names.parts(name) is not None else FOLDER_OF[kind]
+
+
+def here_of(folder: str, name: str) -> str:
+    """Rules 260 and 347: the path of the folder of a thing's files, assets/FOLDER/NAME, and for a review named by
+    its branch assets/branches/ and the path of its ref after names.PREFIX."""
+    return f"{ROOT}/{folder}/{names.ref_of(name).removeprefix(names.PREFIX) if folder == BRANCHES else name}"
+
+
 def address(folder: str, name: str, file: str) -> str:
-    """Rule 275: the link to a file attached, from the root of the state repository."""
-    return f"/{ROOT}/{folder}/{name}/{file}"
+    """Rules 275 and 347: the link to a file attached, from the root of the state repository: its path, each segment
+    percent-encoded with no character kept, so that a branch that holds # or %2F keeps its meaning."""
+    return "".join(f"/{quote(part, safe='')}" for part in f"{here_of(folder, name)}/{file}".split("/"))
 
 
 def markdown(folder: str, name: str, file: str) -> str:
@@ -124,9 +141,9 @@ def attach(by: common.Writer, kind: str, name: str, given: str | None, data: byt
     not there at a try, as a file on main for a product, a project or an issue, read or not, and as a ref for a
     review, read or not. Answers the version of main, the file's path, its link, its line of Markdown, its name,
     whether it shows as an image, and whether the attach wrote."""
-    folder = FOLDER_OF[kind]
+    folder = folder_of(kind, name)
     checked(data)
-    here = f"{ROOT}/{folder}/{name}/"
+    here = f"{here_of(folder, name)}/"
     made = made_name(given, kind_of)
     sha = git.blob_id(store.path(), data)
 
@@ -149,7 +166,8 @@ def attach(by: common.Writer, kind: str, name: str, given: str | None, data: byt
 
 
 def attached(where: Path | None) -> dict[str, store.Stamp]:
-    """Rule 271: by FOLDER/NAME, the stamp of the newest commit on main that added a file to the folder of that thing,
+    """Rules 271 and 347: by FOLDER/NAME, FOLDER the one OWNERS names for the thing's kind, so reviews for a review of
+    either family, the stamp of the newest commit on main that added a file to the folder of that thing,
     from one log of main's history under ROOT, merges left out as the history of a thing's file leaves them out; a
     file changed after it was added moves nothing. None while there is no state repository or no main. Read for each
     request beside the comments, never kept in the catalog."""
@@ -159,30 +177,38 @@ def attached(where: Path | None) -> dict[str, store.Stamp]:
     found: dict[str, store.Stamp] = {}
     for _, author, when, message, changes in git.file_log(where, main, [ROOT]):
         for status, path in changes:
-            parts = path.split("/")
-            if status == "A" and len(parts) == 4 and parts[1] in FOLDERS:
-                found.setdefault(f"{parts[1]}/{parts[2]}", store.stamped(author, when, message))
+            owner = owner_of(path) if status == "A" else None
+            if owner is not None:
+                found.setdefault(f"{FOLDER_OF[FOLDERS[owner[0]]]}/{owner[1]}", store.stamped(author, when, message))
     return found
 
 
 def owner_of(path: str) -> tuple[str, str, str] | None:
-    """Rule 260: the folder, the thing's name and the file of a path that is a file attached, assets/FOLDER/NAME/FILE
-    with FOLDER one of FOLDERS, None for any other path."""
+    """Rules 260 and 347: the folder, the thing's name and the file of a path that is a file attached,
+    assets/FOLDER/NAME/FILE with FOLDER one of OWNERS, or assets/branches/, the path of a review's ref after
+    names.PREFIX and FILE; None for any other path."""
     parts = path.split("/")
-    if len(parts) != 4 or parts[0] != ROOT or parts[1] not in FOLDERS or not all(parts[1:]):
+    if len(parts) < 4 or parts[0] != ROOT or not all(parts[1:]):
+        return None
+    if parts[1] == BRANCHES:
+        name = names.name_of(names.PREFIX + "/".join(parts[2:-1]))
+        return None if name is None else (BRANCHES, name, parts[-1])
+    if len(parts) != 4 or parts[1] not in OWNERS:
         return None
     return parts[1], parts[2], parts[3]
 
 
 def served(segments: list[str]) -> str | None:
-    """Rule 296: the path on main that a download asks for by the decoded segments after assets in its address, or
-    None where they are not three, the first one of FOLDERS, each neither empty, . nor .., without a slash or a
-    control character; compared exactly, never as a pattern."""
-    if len(segments) != 3 or segments[0] not in FOLDERS:
-        return None
+    """Rules 296 and 347: the path on main that a download asks for by the decoded segments after assets in its
+    address, or None where they are not a folder of OWNERS, a name and a file, or branches, the path of a review's ref
+    after names.PREFIX and a file, or where one of them is empty, . or .., or holds a slash or a control character;
+    compared exactly, never as a pattern."""
     if any(not part or part in (".", "..") or "/" in part or common.CONTROL.search(part) for part in segments):
         return None
-    return "/".join([ROOT, *segments])
+    path = "/".join([ROOT, *segments])
+    if segments[:1] == [BRANCHES]:
+        return path if owner_of(path) is not None else None
+    return path if len(segments) == 3 and segments[0] in OWNERS else None
 
 
 def read_served(path: str) -> bytes | None:

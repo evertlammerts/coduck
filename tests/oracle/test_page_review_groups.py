@@ -70,7 +70,7 @@ def test_rows_show_product_projects_and_labels(repo, coduck, note, server, isola
     rp.expect_shown(rp.section(tab, "rest"), [first, second, third, fourth])
     expect(one.locator(cd("status"))).to_have_attribute("data-status", "needs-input")
     expect(one).to_contain_text(g.TITLE)
-    expect(one.locator(cd("num"))).to_have_text("1")
+    expect(one.locator(cd("num"))).to_have_text("feature")
     expect(one.locator(f'a[href="/reviews/{first}"]').first).to_be_visible()
     expect(one.locator(cd("product-pill"))).to_have_text("CoDuck")
     expect(one.locator(cd("product-pill"))).to_have_attribute("href", f"/products/{rp.PRODUCT}")
@@ -198,7 +198,7 @@ def test_the_search_matches_title_id_author_branch_product_and_project(repo, cod
     tab.goto(server.url("/reviews"))
     rp.expect_shown(rows, [first, second, third, fourth])
 
-    for words, found in (("fold", [fourth]), ("3", [third]), (SESSION, [fourth]), ("server-rows", [second]), ("CoDuck's server", [second]), ("tree of files", [first]), ("", [first, second, third, fourth])):
+    for words, found in (("fold", [fourth]), ("count-threads", [third]), (SESSION, [fourth]), ("server-rows", [second]), ("CoDuck's server", [second]), ("tree of files", [first]), ("", [first, second, third, fourth])):
         search.fill(words)
 
         rp.expect_shown(rows, found)
@@ -238,7 +238,8 @@ def test_a_review_in_two_projects_shows_both(repo, coduck, note, server, isolate
 def test_a_row_of_a_review_whose_clone_is_missing_says_so(repo, coduck, note, server, tab, tmp_path):
     first = rp.opened(coduck, repo.worktree, note)
     other = g.make_repo(tmp_path / "elsewhere", "other")
-    second = rp.opened(coduck, other.worktree, note, "# Keep the other checkout\n\nIt moves later.\n")
+    work = g.branch_worktree(other, "work", {"other.txt": "other\n"}, "Keep the other checkout")
+    second = rp.opened(coduck, work, note, "# Keep the other checkout\n\nIt moves later.\n")
     rp.move_away(other, tmp_path)
 
     tab.goto(server.url("/reviews"))

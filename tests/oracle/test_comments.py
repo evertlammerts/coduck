@@ -15,12 +15,13 @@ import followcases as fc
 import gitfixtures as g
 import statecases as cases
 import statefixtures as sf
+import storedfixtures as st
 from conftest import AGENT, CLIUSER, REVIEWER, VERSION, WEBUSER, git_config, rival_git
 
 F = cases.F
 ROOT = Path(__file__).resolve().parents[2]
 # Not under schema/, which holds the formats of a review alone.
-SCHEMAS = ROOT / "src" / "coduck" / "stored" / "comments" / "1"
+SCHEMAS = ROOT / "src" / "coduck" / "stored" / "comments" / "2"
 ID = re.compile(r"[0-9a-f]{8}")
 TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:[+-][0-9]{2}:[0-9]{2}|Z)")
 ISSUE = "19-wait-misses-a-comment"
@@ -60,9 +61,15 @@ def words(lines: tuple[int, int]) -> str:
     return f"line {lines[0]}" if lines[0] == lines[1] else f"lines {lines[0]} to {lines[1]}"
 
 
-def anchor(path: str, lines: tuple[int, int], commit: str) -> dict:
-    """An anchor as a comment on lines records it: on the new side of the thing's file at a commit of main."""
-    return {"path": path, "side": "new", "startLine": lines[0], "endLine": lines[1], "commit": commit}
+def anchor(path: str, lines: tuple[int, int], blob: str) -> dict:
+    """An anchor as a comment on lines records it: on the new side of the thing's file, by the blob of the text it was
+    written on, rule 353."""
+    return {"path": path, "side": "new", "startLine": lines[0], "endLine": lines[1], "blob": blob}
+
+
+def text_at(store, commit: str | None, path: str) -> str:
+    """The blob of the file at the path in the commit of main."""
+    return g.git(store, "rev-parse", f"{commit}:{path}").strip()
 
 
 def event_lines(events: list[dict]) -> list[str]:
@@ -73,7 +80,7 @@ def event_lines(events: list[dict]) -> list[str]:
         who = event["author"] + (f" (through {event['through']})" if "through" in event else "")
         if event["type"] == "open" and "anchor" in event:
             on = event["anchor"]
-            out += [f"  on {on['path']}, {words((on['startLine'], on['endLine']))} at {on['commit']}:", *(f"  | {line}" if line else "" for line in event["lines"])]
+            out += [f"  on {on['path']}, {words((on['startLine'], on['endLine']))} at {on.get('blob') or on['commit']}:", *(f"  | {line}" if line else "" for line in event["lines"])]
         elif event["type"] == "message":
             out += [f"  {who} at {event['at']}:", *(f"    {line}" if line else "" for line in event["body"].rstrip("\n").split("\n"))]
         elif event["type"] in ("resolve", "reopen"):
@@ -99,20 +106,20 @@ def test_a_comment_starts_a_thread_in_its_ref(coduck, isolated, note, tmp_path):
     assert sf.outcome(made) == (0, f"thread {tid} on issue {ISSUE}\n", "")
     assert ID.fullmatch(tid)
     assert set(files) == {"comments.json", f"threads/{tid}.jsonl"}
-    assert json.loads(files["comments.json"]) == {"format": 1, "kind": "issue", "name": ISSUE}
+    assert json.loads(files["comments.json"]) == {"format": 2, "kind": "issue", "name": ISSUE}
     assert sf.untimed(threads[tid]) == [
         {"type": "open", "author": AGENT, "role": "agent"},
         {"type": "message", "author": AGENT, "role": "agent", "body": "The wait in the page test never returns."},
     ]
     assert [bool(TIME.fullmatch(event["at"])) for event in threads[tid]] == [True, True]
     assert (commit.parents, commit.author_name, commit.author_email, commit.committer_name) == ([], AGENT, "", AGENT)
-    assert commit.message == f"comment on issue {ISSUE}\n\nRole: agent\nCoduck: {VERSION}\n"
-    assert g.trailers(path, ISSUE_REF) == ["Role: agent", f"Coduck: {VERSION}"]
+    assert st.without_action(commit.message) == f"comment on issue {ISSUE}\n\nRole: agent\nCoduck: {VERSION}\n"
+    assert st.without_action_trailer(g.trailers(path, ISSUE_REF)) == ["Role: agent", f"Coduck: {VERSION}"]
     assert set(g.refs(path)) == {sf.MAIN, ISSUE_REF}
     assert sf.main(path) == main
 
 
-def test_a_comment_on_lines_keeps_lines_and_commit(coduck, server, isolated, note, tmp_path):
+def test_a_comment_on_lines_keeps_lines_and_the_text_they_were_written_on(coduck, server, isolated, note, tmp_path):
     path = seeded(isolated)
     main = sf.head(path)
 
@@ -127,6 +134,7 @@ def test_a_comment_on_lines_keeps_lines_and_commit(coduck, server, isolated, not
     tids = {body: sf.thread_with(threads, body) for body in ("This is where the wait gives up.", "Should this be in progress?", "The last line of the file.", "Main moved on before this one.")}
     openings = {body: sf.untimed(threads[tid])[0] for body, tid in tids.items()}
     issue_path = f"issues/{ISSUE}.md"
+    written_on, after = text_at(path, main, issue_path), text_at(path, moved, issue_path)
 
     assert [sf.outcome(result) for result in (on_text, on_header, at_the_end, after_a_change)] == [
         (0, f"thread {tids['This is where the wait gives up.']} on issue {ISSUE}, lines 7 to 8\n", ""),
@@ -135,12 +143,12 @@ def test_a_comment_on_lines_keeps_lines_and_commit(coduck, server, isolated, not
         (0, f"thread {tids['Main moved on before this one.']} on issue {ISSUE}, lines 7 to 8\n", ""),
     ]
     assert openings == {
-        "This is where the wait gives up.": {"type": "open", "author": AGENT, "role": "agent", "anchor": anchor(issue_path, (7, 8), main), "lines": file_lines(ISSUE_FILE, (7, 8))},
-        "Should this be in progress?": {"type": "open", "author": AGENT, "role": "agent", "anchor": anchor(issue_path, (3, 3), main), "lines": ["state: todo"]},
-        "The last line of the file.": {"type": "open", "author": AGENT, "role": "agent", "anchor": anchor(issue_path, (9, 10), main), "lines": ["", "It should wake on the first comment too."]},
-        "Main moved on before this one.": {"type": "open", "author": AGENT, "role": "agent", "anchor": anchor(issue_path, (7, 8), moved), "lines": file_lines(ISSUE_FILE, (7, 8))},
+        "This is where the wait gives up.": {"type": "open", "author": AGENT, "role": "agent", "anchor": anchor(issue_path, (7, 8), written_on), "lines": file_lines(ISSUE_FILE, (7, 8))},
+        "Should this be in progress?": {"type": "open", "author": AGENT, "role": "agent", "anchor": anchor(issue_path, (3, 3), written_on), "lines": ["state: todo"]},
+        "The last line of the file.": {"type": "open", "author": AGENT, "role": "agent", "anchor": anchor(issue_path, (9, 10), written_on), "lines": ["", "It should wake on the first comment too."]},
+        "Main moved on before this one.": {"type": "open", "author": AGENT, "role": "agent", "anchor": anchor(issue_path, (7, 8), after), "lines": file_lines(ISSUE_FILE, (7, 8))},
     }
-    assert moved != main
+    assert after != written_on
 
 
 def test_lines_outside_the_file_are_refused(coduck, isolated, note, tmp_path):
@@ -182,7 +190,7 @@ def test_reply_resolve_reopen(coduck, isolated, note, tmp_path):
     ]
     assert [commit.message.split("\n", 1)[0] for commit in log] == [f"reopen thread {tid} of issue {ISSUE}", f"resolve thread {tid} of issue {ISSUE}", f"reply to thread {tid} of issue {ISSUE}", f"comment on issue {ISSUE}"]
     assert log[3].sha == before
-    assert [g.trailers(path, commit.sha) for commit in log[:3]] == [["Role: agent", f"Coduck: {VERSION}"]] * 3
+    assert [st.without_action_trailer(g.trailers(path, commit.sha)) for commit in log[:3]] == [["Role: agent", f"Coduck: {VERSION}"]] * 3
     assert [sf.outcome(result) for result in missing] == [(1, "", f"coduck: issue {ISSUE} has no thread {NOTHING}\n")] * 3
     assert sf.comment_tip(path, "issues", ISSUE) == written
 
@@ -205,7 +213,7 @@ def test_comments_prints_threads_and_u_those_waiting(coduck, server, isolated, n
     for_another = coduck(tmp_path, "-n", "other-session", "issues", "comments", "-u", "19")
     none_yet = coduck(tmp_path, "issues", "comments", "20")
     threads = sf.comment_threads(path, "issues", ISSUE)
-    tip = sf.comment_tip(path, "issues", ISSUE)
+    tip = g.commit_of(path, ISSUE_REF)
     heads = {
         whole: f"thread {whole} on the issue, open",
         on_lines: f"thread {on_lines} on lines 7 to 8, open, now lines 9 to 10",
@@ -214,14 +222,14 @@ def test_comments_prints_threads_and_u_those_waiting(coduck, server, isolated, n
     }
 
     def printed(*tids: str, answered: tuple[str, ...] = ()) -> str:
-        return "\n".join([f"issue {ISSUE}: {TITLE}", *(line for tid in sorted(tids) for line in [heads[tid] + (", shown for the answer after your last write" if tid in answered else ""), *event_lines(threads[tid])]), f"version: {tip}"]) + "\n"
+        return "\n".join([f"issue {ISSUE}: {TITLE}", *(line for tid in sorted(tids) for line in [heads[tid] + (", shown for the answer after your last write" if tid in answered else ""), *event_lines(threads[tid])]), f"version: {g.version_of(path, tip)}"]) + "\n"
 
     assert sf.outcome(shown) == (0, printed(whole, on_lines, answered, resolved), "")
     # Rule 154: the reviewer wrote in the resolved thread after the caller's last write, the reply to answered.
     assert sf.outcome(waiting) == (0, printed(whole, on_lines, resolved, answered=(resolved,)), "")
     assert sf.outcome(for_another) == (0, printed(whole, on_lines, answered), "")
     assert sf.outcome(none_yet) == (0, f"issue {OTHER}: {OTHER_TITLE}\nversion: none\n", "")
-    assert event_lines(threads[on_lines])[:3] == [f"  on issues/{ISSUE}.md, lines 7 to 8 at {main}:", "  | A wait that starts before the first comment", "  | never wakes when the reviewer writes one."]
+    assert event_lines(threads[on_lines])[:3] == [f"  on issues/{ISSUE}.md, lines 7 to 8 at {text_at(path, main, f'issues/{ISSUE}.md')}:", "  | A wait that starts before the first comment", "  | never wakes when the reviewer writes one."]
     assert event_lines(threads[on_lines])[-4:] == [f"  {REVIEWER} at {threads[on_lines][-1]['at']}:", "    Then it should wait for the first comment.", "", "    And say so in its help."]
 
 
@@ -250,7 +258,7 @@ def test_w_posts_for_the_reviewer_through_the_caller(coduck, server, isolated, n
     started_commit = g.commit_info(path, ISSUE_REF)
     threads = sf.comment_threads(path, "issues", ISSUE)
     tid = sf.thread_with(threads, "Wait here, as we agreed.")
-    tip = sf.comment_tip(path, "issues", ISSUE)
+    tip = g.commit_of(path, ISSUE_REF)
     fork_waits = coduck(tmp_path, "-n", FORK, "issues", "wait", "-s", before, "-t", "1", "19")
     agent_waits = coduck(tmp_path, "issues", "wait", "-s", before, "-t", "1", "19")
     fork_shown = coduck(tmp_path, "-n", FORK, "issues", "comments", "-u", "19")
@@ -263,17 +271,17 @@ def test_w_posts_for_the_reviewer_through_the_caller(coduck, server, isolated, n
     assert sf.outcome(started) == (0, f"thread {tid} on issue {ISSUE}, lines 7 to 8\n", "")
     assert sf.untimed(threads[asked])[2:] == [{"type": "message", **posted, "body": "Yes, as we agreed."}]
     assert sf.untimed(threads[tid]) == [
-        {"type": "open", **posted, "anchor": anchor(f"issues/{ISSUE}.md", (7, 8), main), "lines": file_lines(ISSUE_FILE, (7, 8))},
+        {"type": "open", **posted, "anchor": anchor(f"issues/{ISSUE}.md", (7, 8), text_at(path, main, f"issues/{ISSUE}.md")), "lines": file_lines(ISSUE_FILE, (7, 8))},
         {"type": "message", **posted, "body": "Wait here, as we agreed."},
     ]
-    assert [(commit.author_name, commit.author_email, commit.message) for commit in (replied_commit, started_commit)] == [
+    assert [(commit.author_name, commit.author_email, st.without_action(commit.message)) for commit in (replied_commit, started_commit)] == [
         (REVIEWER, "", f"reply to thread {asked} of issue {ISSUE}\n\nRole: reviewer\nThrough: {FORK}\nCoduck: {VERSION}\n"),
         (REVIEWER, "", f"comment on issue {ISSUE}\n\nRole: reviewer\nThrough: {FORK}\nCoduck: {VERSION}\n"),
     ]
     assert (fork_waits.status, fork_waits.out) == (1, "")
     assert agent_waits.status == 0, agent_waits.err
-    assert ("Yes, as we agreed." in agent_waits.out, "Wait here, as we agreed." in agent_waits.out, last_line(agent_waits.out)) == (True, True, f"version: {tip}")
-    assert sf.outcome(fork_shown) == (0, f"issue {ISSUE}: {TITLE}\nversion: {tip}\n", "")
+    assert ("Yes, as we agreed." in agent_waits.out, "Wait here, as we agreed." in agent_waits.out, last_line(agent_waits.out)) == (True, True, f"version: {g.version_of(path, tip)}")
+    assert sf.outcome(fork_shown) == (0, f"issue {ISSUE}: {TITLE}\nversion: {g.version_of(path, tip)}\n", "")
     assert [line for line in agent_shown.out.split("\n") if line.startswith("thread ")] == [
         {asked: f"thread {asked} on the issue, open", tid: f"thread {tid} on lines 7 to 8, open, now lines 7 to 8"}[found] for found in sorted([asked, tid])
     ]
@@ -317,7 +325,7 @@ def test_wait_returns_on_a_comment_by_another_name(coduck, server, isolated, not
     first = coduck.spawn(tmp_path, "issues", "wait", "-t", "30", "19")
     tid = server.new_comment("issues", ISSUE, "Does the wait start before the ref exists?")
     woke = coduck.finish(first, timeout=20)
-    asked = sf.comment_tip(path, "issues", ISSUE)
+    asked = g.commit_of(path, ISSUE_REF)
     coduck.ok(tmp_path, "issues", "reply", "19", tid, note("It starts before, and now it wakes."))
     answered = sf.comment_tip(path, "issues", ISSUE)
     after_its_own = coduck(tmp_path, "issues", "wait", "-t", "1", "19")
@@ -325,14 +333,14 @@ def test_wait_returns_on_a_comment_by_another_name(coduck, server, isolated, not
     second = coduck.spawn(tmp_path, "issues", "wait", "-s", answered, "-t", "30", "wait-misses-a-comment")
     server.comment("issues", ISSUE, "reply", thread=tid, body="Good. Resolve it once the test is in.").expect_ok()
     woke_again = coduck.finish(second, timeout=20)
-    tip = sf.comment_tip(path, "issues", ISSUE)
+    tip = g.commit_of(path, ISSUE_REF)
     never_wrote = coduck(tmp_path, "-n", "other-session", "issues", "wait", "-t", "1", "19")
 
     assert woke.status == 0, woke.err
-    assert ("Does the wait start before the ref exists?" in woke.out, last_line(woke.out)) == (True, f"version: {asked}")
+    assert ("Does the wait start before the ref exists?" in woke.out, last_line(woke.out)) == (True, f"version: {g.version_of(path, asked)}")
     assert [(result.status, result.out) for result in (after_its_own, after_its_own_given)] == [(1, "")] * 2
     assert woke_again.status == 0, woke_again.err
-    assert ("Good. Resolve it once the test is in." in woke_again.out, "It starts before" in woke_again.out, last_line(woke_again.out)) == (True, False, f"version: {tip}")
+    assert ("Good. Resolve it once the test is in." in woke_again.out, "It starts before" in woke_again.out, last_line(woke_again.out)) == (True, False, f"version: {g.version_of(path, tip)}")
     assert never_wrote.status == 0, never_wrote.err
     assert [text in never_wrote.out for text in ("Does the wait start before the ref exists?", "It starts before, and now it wakes.", "Good. Resolve it once the test is in.")] == [True] * 3
 
@@ -366,7 +374,7 @@ def test_wait_does_not_wake_on_a_change_of_the_issue_file(coduck, server, isolat
 def test_a_thread_follows_its_lines_through_main(case, coduck, server, isolated, note, tmp_path):
     sf.seed(isolated, fc.FILES)
     path = sf.state_path(isolated)
-    written_on = sf.head(path)
+    written_on = text_at(path, sf.head(path), fc.PATH)
     coduck.ok(tmp_path, "issues", "comment", "-l", f"{fc.LINES[0]}-{fc.LINES[1]}", fc.ISSUE, note("Keep these two lines together."))
     (tid,) = sf.comment_threads(path, "issues", fc.ISSUE)
 
@@ -377,7 +385,7 @@ def test_a_thread_follows_its_lines_through_main(case, coduck, server, isolated,
     where = f"now {words(case.position)}" if case.position else f"outdated, placed at {words(case.place)}" if case.place else "outdated"
 
     assert sf.file_at(path, fc.PATH) == case.after
-    assert (view["main"], thread["anchor"]) == (sf.main(path), anchor(fc.PATH, fc.LINES, written_on))
+    assert (view["main"], thread["anchor"]) == (g.version_of(path, sf.MAIN), anchor(fc.PATH, fc.LINES, written_on))
     assert (thread["position"], thread["place"], thread["outdated"]) == (
         None if case.position is None else {"startLine": case.position[0], "endLine": case.position[1]},
         None if case.place is None else {"startLine": case.place[0], "endLine": case.place[1]},
@@ -406,7 +414,7 @@ def test_comments_on_a_project(coduck, server, isolated, note, tmp_path):
     no_thread = coduck(tmp_path, "projects", "reply", "1", NOTHING, note("To no thread."))
     shown = coduck(tmp_path, "projects", "comments", "1")
     threads = sf.comment_threads(path, "projects", PROJECT)
-    tip = sf.comment_tip(path, "projects", PROJECT)
+    tip = g.commit_of(path, PROJECT_REF)
     heads = {first: f"thread {first} on lines 9 to 10, open, now lines 9 to 10", second: f"thread {second} on the project, resolved"}
 
     assert [sf.outcome(result) for result in (on_lines, whole, replied, resolved, reopened)] == [
@@ -416,8 +424,8 @@ def test_comments_on_a_project(coduck, server, isolated, note, tmp_path):
         (0, f"thread {second} of project {PROJECT}: resolved\n", ""),
         (0, f"thread {second} of project {PROJECT}: open\n", ""),
     ]
-    assert json.loads(sf.comment_files(path, "projects", PROJECT)["comments.json"]) == {"format": 1, "kind": "project", "name": PROJECT}
-    assert sf.untimed(threads[first])[0] == {"type": "open", "author": AGENT, "role": "agent", "anchor": anchor(f"projects/{PROJECT}.md", (9, 10), main), "lines": BRIEF.split("\n")}
+    assert json.loads(sf.comment_files(path, "projects", PROJECT)["comments.json"]) == {"format": 2, "kind": "project", "name": PROJECT}
+    assert sf.untimed(threads[first])[0] == {"type": "open", "author": AGENT, "role": "agent", "anchor": anchor(f"projects/{PROJECT}.md", (9, 10), text_at(path, main, f"projects/{PROJECT}.md")), "lines": BRIEF.split("\n")}
     assert [commit.message.split("\n", 1)[0] for commit in sf.log(path, PROJECT_REF)] == [
         f"resolve thread {second} of project {PROJECT}",
         f"reopen thread {second} of project {PROJECT}",
@@ -430,7 +438,7 @@ def test_comments_on_a_project(coduck, server, isolated, note, tmp_path):
     assert woke.status == 0, woke.err
     assert "The ones the board names first." in woke.out
     assert sf.outcome(no_thread) == (1, "", f"coduck: project {PROJECT} has no thread {NOTHING}\n")
-    assert sf.outcome(shown) == (0, "\n".join([f"project {PROJECT}: {PROJECT_TITLE}", *(line for tid in sorted(heads) for line in [heads[tid], *event_lines(threads[tid])]), f"version: {tip}"]) + "\n", "")
+    assert sf.outcome(shown) == (0, "\n".join([f"project {PROJECT}: {PROJECT_TITLE}", *(line for tid in sorted(heads) for line in [heads[tid], *event_lines(threads[tid])]), f"version: {g.version_of(path, tip)}"]) + "\n", "")
     assert sf.comment_tip(path, "issues", ISSUE) is None
 
 
@@ -523,7 +531,7 @@ def test_comments_write_nothing_on_main(coduck, server, isolated, note, tmp_path
     coduck.ok(tmp_path, "issues", "reopen", "19", tid)
     coduck.ok(tmp_path, "-n", FORK, "issues", "reply", "-w", "19", tid, note("For the reviewer."))
     server.new_comment("issues", ISSUE, "From the page.")
-    server.new_comment("issues", ISSUE, "On lines, from the page.", anchor={"startLine": 7, "endLine": 8, "commit": before}, quote="never wakes")
+    server.new_comment("issues", ISSUE, "On lines, from the page.", anchor={"startLine": 7, "endLine": 8, "blob": text_at(path, before, f"issues/{ISSUE}.md")}, quote="never wakes")
     server.comment("issues", ISSUE, "reply", thread=tid, body="A reply from the page.").expect_ok()
     server.comment("issues", ISSUE, "resolve", thread=tid).expect_ok()
     server.comment("issues", ISSUE, "reopen", thread=tid).expect_ok()
@@ -573,7 +581,7 @@ def test_the_comments_schemas_refuse_what_no_comment_holds(coduck, server, isola
     main = sf.head(path)
     coduck.ok(tmp_path, "-n", FORK, "issues", "comment", "-w", "-l", "7-8", "19", note("For the reviewer."))
     server.new_comment("issues", ISSUE, "On the whole issue.")
-    quoted = server.new_comment("issues", ISSUE, "On a passage.", anchor={"startLine": 7, "endLine": 8, "commit": main}, quote="never wakes")
+    quoted = server.new_comment("issues", ISSUE, "On a passage.", anchor={"startLine": 7, "endLine": 8, "blob": text_at(path, main, f"issues/{ISSUE}.md")}, quote="never wakes")
     server.comment("issues", ISSUE, "resolve", thread=quoted).expect_ok()
     schemas = {kind: json.loads((SCHEMAS / f"{kind}.schema.json").read_text()) for kind in ("comments", "event")}
     record = json.loads(sf.comment_files(path, "issues", ISSUE)["comments.json"])
@@ -583,7 +591,7 @@ def test_the_comments_schemas_refuse_what_no_comment_holds(coduck, server, isola
     plain = next(event for event in events if event["type"] == "message" and "through" not in event)
     resolve = next(event for event in events if event["type"] == "resolve")
     no_quote = {key: value for key, value in opening.items() if key != "quote"}
-    refused_records = [record | {"format": 2}, record | {"kind": "product"}, record | {"also": 1}, {key: value for key, value in record.items() if key != "name"}]
+    refused_records = [record | {"format": 3}, record | {"kind": "product"}, record | {"also": 1}, {key: value for key, value in record.items() if key != "name"}]
     refused_events = [
         {key: value for key, value in opening.items() if key != "lines"},
         {key: value for key, value in no_quote.items() if key != "anchor"},

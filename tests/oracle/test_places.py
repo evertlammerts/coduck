@@ -187,9 +187,9 @@ def test_a_place_is_no_position(repo, coduck, server, isolated, note):
 
 def test_an_outdated_description_thread_has_a_place(repo, coduck, server, isolated, note):
     name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
-    written_on = g.commit_of(sf.state_path(isolated), g.review_ref(name))
+    written_on = server.review(name)["descriptionBlob"]
     line = g.line_number(g.DESCRIPTION, "The notes gain a fourth item.")
-    tid = server.new_thread(name, path=None, side="new", lines=(line, line), commit=written_on, body="Say which item.")
+    tid = server.new_thread(name, path=None, side="new", lines=(line, line), blob=written_on, body="Say which item.")
     changed = rewritten(g.DESCRIPTION, (f"# {g.TITLE}\n", f"# {g.TITLE}\n\nA first paragraph.\n"), ("a fourth item.", "a fifth item."))
     coduck.ok(repo.worktree, "describe", note(changed))
 

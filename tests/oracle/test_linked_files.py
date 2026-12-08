@@ -46,13 +46,15 @@ class Linked:
     later: str
 
 
-def linked(tmp_path: Path, coduck, note, name: str = "demo", remote: str = "origin") -> Linked:
+def linked(tmp_path: Path, coduck, note, name: str = "demo", remote: str = "origin", branch: str = g.BRANCH) -> Linked:
     repo = g.github_clone(tmp_path / "clones", name, lc.OWNER, lc.REPO, remote)
     start = g.commit_of(repo.root, "main")
     files = g.commit_entries(repo.worktree, FILES, "Write the docs")
     later = g.commit_files(repo.worktree, {"docs/later.md": "# Later\n"}, "Write one more page")
     g.fetched(repo.root, f"{remote}/main", files)
     g.set_remote_head(repo.root, remote, "main")
+    if branch != g.BRANCH:
+        g.git(repo.worktree, "branch", "-m", branch)
     review = coduck.opened(coduck(repo.worktree, "open", "-p", PRODUCT, note(f"# Write the docs of {name}\n")))
     return Linked(repo, str(repo.git_dir.resolve()), review, start, files, later)
 
@@ -106,8 +108,8 @@ def test_a_remote_added_after_the_review_opened_counts(repo, coduck, server, iso
 
     assert unknown == {"known": False}
     assert found == {"ref": "main", "read": "refs/remotes/fork/main", "commit": head, "clone": clone, "remote": "fork", "path": "doc.md", "kind": "file", "language": "markdown", "text": g.DOC_ON_BRANCH}
-    # The record keeps the remote its product was found by, origin; the clone's remotes are read as they are now.
-    assert g.read_review(sf.state_path(isolated), name).review["found"]["remote"] == "origin"
+    # The record keeps the URL its product was found by, origin's; the clone's remotes are read as they are now.
+    assert g.read_review(sf.state_path(isolated), name).review["found"] == {"url": g.ORIGIN}
 
 
 def test_an_unknown_repository_and_a_missing_clone_answer_known_false(repo, coduck, server, note, tmp_path):
@@ -195,7 +197,7 @@ def test_a_branch_under_open_review_answers_the_review_and_a_done_one_does_not(r
 
 
 def test_two_clones_review_first_then_the_first_by_path(repo, coduck, server, note, tmp_path):
-    first, second = linked(tmp_path, coduck, note, "one"), linked(tmp_path, coduck, note, "two")
+    first, second = linked(tmp_path, coduck, note, "one"), linked(tmp_path, coduck, note, "two", branch="docs")
     g.fetched(second.repo.root, "origin/main", second.later)
     topic = g.branch_worktree(second.repo, "topic", {"topic.txt": "a topic\n"}, "Start a topic")
     g.fetched(second.repo.root, "origin/topic", g.head(topic))
@@ -293,7 +295,7 @@ def held(git_dir: Path) -> tuple:
 
 
 def test_reading_fetches_and_writes_nothing(repo, coduck, start_server, isolated, note, tmp_path):
-    first, second = linked(tmp_path, coduck, note, "one"), linked(tmp_path, coduck, note, "two")
+    first, second = linked(tmp_path, coduck, note, "one"), linked(tmp_path, coduck, note, "two", branch="docs")
     env, log = logging_git(tmp_path)
     server = start_server(env)
     store = sf.state_path(isolated)

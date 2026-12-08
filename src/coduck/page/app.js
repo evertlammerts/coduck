@@ -12,6 +12,7 @@ import { ACT } from "./actions.js";
 import { route, resolve, nothingHtml } from "./router.js";
 import { mountShell, registerKeys, overPage } from "./shell.js";
 import { listen, attachFiles } from "./ui.js";
+import "./issuefinder.js";
 import { watch, href } from "./things.js";
 import { drawWay } from "./way.js";
 import * as Home from "./home.js";

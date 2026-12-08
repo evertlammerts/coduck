@@ -40,8 +40,8 @@ EMPTY_PLAN, OTHER_PLAN = "4-an-empty-plan", "5-another-empty-plan"
 A_STAR, N2, C2, A2, B1, A3, N1 = "1-check-the-release-notes", "2-tidy-the-feed-button", "3-time-the-search-route", "4-count-the-core-rows", "5-write-the-docs-index", "6-tag-the-release", "7-keep-the-core-cursor"
 A4, C1, A5, N3, B2, A6, A7 = "8-upload-the-package", "9-index-the-core-search", "10-announce-the-release", "11-say-why-a-write-failed", "12-link-the-docs-guide", "13-plan-the-next-release", "14-draft-the-plan"
 A_DONE, A_INBOX, INBOXED, CORE_DONE = "15-the-old-release", "16-a-report-on-the-release", "17-a-report-in-the-inbox", "18-a-closed-core-issue"
-R_PAGE, R_SCRIPT, R_SIGN, R_PROOF = "1-draw-the-release-page", "2-tidy-the-release-script", "3-sign-the-tarball", "4-proofread-the-docs"
-R_FOOTER, R_RETIRED, R_SPEED, R_SEARCH = "5-fix-the-page-footer", "6-retire-the-old-page", "7-speed-up-the-listing", "8-search-the-reviews"
+R_PAGE, R_SCRIPT, R_SIGN, R_PROOF = "1-coduck:draw-the-release-page", "1-coduck:tidy-the-release-script", "1-coduck:sign-the-tarball", "1-coduck:proofread-the-docs"
+R_FOOTER, R_RETIRED, R_SPEED, R_SEARCH = "1-coduck:fix-the-page-footer", "1-coduck:retire-the-old-page", "1-coduck:speed-up-the-listing", "1-coduck:search-the-reviews"
 LONG_TITLE = "Announce the release on the mailing list, the forum, the blog and every other channel the project has used before"
 TITLES = {
     A_STAR: "Check the release notes",
@@ -128,7 +128,7 @@ def open_reviews(repo: g.Repo, coduck, note) -> None:
     """Opens the reviews of REVIEWS in their order, each on a branch of its own whose head is a minute older than the
     review, an hour after the one before, so that their latest activity stands in that order."""
     for k, (name, title, labels) in enumerate(REVIEWS, start=1):
-        branch = name.split("-", 1)[1]
+        branch = name.partition(":")[2]
         when = REVIEWED + k * pf.HOUR
         worktree = g.add_worktree(repo.root, repo.root.parent / f"{repo.name}-{branch}", branch)
         g.commit_files(worktree, {f"{branch}.txt": f"{title}\n"}, title, when=when - 60)

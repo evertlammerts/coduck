@@ -7,12 +7,12 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
 
-from coduck import common, git, issues, review
+from coduck import clones, common, git, issues, review
 from coduck import state as store
 
 HOST = "github.com"
@@ -67,16 +67,12 @@ def fits(url: str, owner: str, repo: str) -> bool:
     return issues.local_path(url) is None and issues.one_repository(url, f"https://{HOST}/{owner}/{repo}")
 
 
-def known(owner: str, repo: str, found: Mapping[str, dict | str] | None = None) -> list[tuple[Path, str]]:
-    """Rule 157: each pair of a clone and a remote that names the repository, the clones being those the records of
-    the reviews name, open or finished, that are on this machine, by path, and their remotes as their configuration
-    holds them now, in their order. No other clone is read."""
-    firsts: dict[str, dict] = {}
-    for record in (records() if found is None else found).values():
-        if isinstance(record, dict):
-            firsts.setdefault(record["clone"], record)
-    clones = [clone for clone in (review.clone_at(firsts[path]) for path in sorted(firsts)) if clone is not None]
-    return [(clone, remote) for clone in clones for remote in dict.fromkeys(name for name, url in review.remotes_of(clone) if fits(url, owner, repo))]
+def known(owner: str, repo: str) -> list[tuple[Path, str]]:
+    """Rules 157 and 360: each pair of a clone and a remote that names the repository, the clones being those the
+    registry names, of every product, where git reads a repository on this machine, by path, and their remotes as
+    their configuration holds them now, in their order. No other clone is read."""
+    held = [clone for clone in sorted({Path(path) for paths in clones.read().values() for path in paths}) if git.is_repository(clone)]
+    return [(clone, remote) for clone in held for remote in dict.fromkeys(name for name, url in review.remotes_of(clone) if fits(url, owner, repo))]
 
 
 @dataclass(frozen=True)
@@ -157,7 +153,7 @@ def linked_view(address: str) -> dict:
     if named is None:
         raise common.Malformed(NOT_A_FILE)
     found = records()
-    pairs = known(named.owner, named.repo, found)
+    pairs = known(named.owner, named.repo)
     if not pairs:
         return {"known": False}
     tried = [(clone, remote, resolved(clone, remote, named.segments)) for clone, remote in pairs]

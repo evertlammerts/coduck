@@ -12,6 +12,7 @@ from test_page_places import BLOCK_ABOVE
 
 import gitfixtures as g
 import statefixtures as sf
+import storedfixtures as st
 
 expect.set_options(timeout=10_000)
 
@@ -308,6 +309,8 @@ def test_a_review_whose_branch_changes_nothing_shows_cards_for_its_threads(repo,
 
 def test_a_done_review_shows_unchanged_files_read_only(repo, server, name, page):
     head = kept(repo, {"kept.md": "# Kept\n\nOne line.\n"})
+    # Done keeps the span the review recorded, so the merged head is recorded first, rules 354 and 359.
+    st.record_head(server, name).expect_ok()
     tid = server.new_thread(name, path="kept.md", side="new", lines=(3, 3), commit=head, body="On the line.")
     server.act_ok(name, "direct", "edit", path="kept.md", commit=head, text="# Kept\n\nAnother line.\n")
     server.done(name).expect_ok()

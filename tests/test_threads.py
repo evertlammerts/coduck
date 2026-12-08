@@ -146,6 +146,7 @@ def test_the_repo_log_encoding_leaves_the_agent_its_own_commits(repo, coduck, no
 def malformed_actions(repo, store, name: str) -> dict[str, dict]:
     head = g.head(repo.worktree)
     version = g.commit_of(store, g.review_ref(name))
+    described = g.git(store, "rev-parse", f"{version}:PR.md").strip()
     on_doc = Server.anchor("doc.md", "new", TROUBLESHOOTING, head)
     return {
         "applying in the conversation": {"mode": "direct", "kind": "apply", "thread": "conversation", "message": 0},
@@ -163,8 +164,9 @@ def malformed_actions(repo, store, name: str) -> dict[str, dict]:
         "an unknown commit": {"mode": "direct", "kind": "thread", "anchor": on_doc | {"commit": "0" * 40}, "body": "x"},
         "a path that is not normal": {"mode": "direct", "kind": "thread", "anchor": on_doc | {"path": "./doc.md"}, "body": "x"},
         "a directory": {"mode": "scratch", "kind": "thread", "anchor": Server.anchor("src", "new", (1, 1), head), "body": "x"},
-        "old side on the description": {"mode": "direct", "kind": "thread", "anchor": Server.anchor(None, "old", (1, 1), version), "body": "x"},
-        "the description at a branch commit": {"mode": "scratch", "kind": "thread", "anchor": Server.anchor(None, "new", (1, 1), head), "body": "x"},
+        "old side on the description": {"mode": "direct", "kind": "thread", "anchor": Server.anchor(None, "old", (1, 1), blob=described), "body": "x"},
+        "the description on a text of the branch": {"mode": "scratch", "kind": "thread", "anchor": Server.anchor(None, "new", (1, 1), blob=g.git(repo.root, "rev-parse", f"{head}:doc.md").strip()), "body": "x"},
+        "the description by a commit": {"mode": "scratch", "kind": "thread", "anchor": Server.anchor(None, "new", (1, 1), version), "body": "x"},
         "resolving the conversation": {"mode": "direct", "kind": "resolve", "thread": "conversation"},
         "an edit that changes nothing": {"mode": "scratch", "kind": "edit", "path": "notes.txt", "commit": head, "text": g.NOTES_ON_BRANCH},
         "a removal of a missing file": {"mode": "direct", "kind": "edit", "path": "missing.txt", "commit": head, "text": None},
@@ -277,7 +279,7 @@ def test_drafts_made_at_once_all_land_and_leave_only_the_drafts_file(repo, coduc
 
     assert all(r.ok for r in responses), [r.status for r in responses]
     assert sorted(d["body"] for d in server.drafts(name)) == sorted(bodies)
-    assert [p.name for p in isolated.drafts_dir.iterdir()] == [f"{g.history(sf.state_path(isolated), g.review_ref(name))[-1]}.json"]
+    assert [p.name for p in isolated.drafts_dir.iterdir()] == [f"{g.version_of(sf.state_path(isolated), g.history(sf.state_path(isolated), g.review_ref(name))[-1])}.json"]
 
 
 def test_a_drafted_thread_says_where_its_lines_sit_now(repo, coduck, server, note):
@@ -322,7 +324,7 @@ def test_show_prints_the_description_threads_and_edits_and_ends_with_the_version
     assert "  | When the command fails, it says why on its error output" in shown
     assert f"  {AGENT} at " in shown and "    Because two numbers need no sum." in shown
     assert "+epsilon" in shown and "of notes.txt by Eva" in shown
-    assert shown.rstrip("\n").rsplit("\n", 1)[-1] == f"version: {g.rev_parse(sf.state_path(isolated), g.review_ref(name))}"
+    assert shown.rstrip("\n").rsplit("\n", 1)[-1] == f"version: {g.version_of(sf.state_path(isolated), g.review_ref(name))}"
 
 
 def test_show_waiting_lists_what_waits_on_the_caller_alone(repo, coduck, server, isolated, note):
@@ -334,7 +336,7 @@ def test_show_waiting_lists_what_waits_on_the_caller_alone(repo, coduck, server,
     assert [t["id"] for t in waiting["threads"]] == [threads["asked"], "conversation"]
     assert [e["path"] for e in waiting["edits"]] == ["notes.txt"]
     assert "description" not in waiting
-    assert waiting["version"] == g.rev_parse(sf.state_path(isolated), g.review_ref(name))
+    assert waiting["version"] == g.version_of(sf.state_path(isolated), g.review_ref(name))
     assert "Why not use sum?" not in text and "Why delta?" not in text and "The notes gain" not in text
     assert "Say which status." in text and "Nearly there." in text
 
@@ -402,7 +404,7 @@ def test_wait_prints_what_others_added_and_the_version_it_read(repo, coduck, ser
     assert woke.status == 0, woke.err
     assert "describe by Eva" in woke.out and "    Eva's description." in woke.out
     assert "The agent's own words." not in woke.out
-    assert woke.out.rstrip("\n").rsplit("\n", 1)[-1] == f"version: {g.rev_parse(sf.state_path(isolated), g.review_ref(name))}"
+    assert woke.out.rstrip("\n").rsplit("\n", 1)[-1] == f"version: {g.version_of(sf.state_path(isolated), g.review_ref(name))}"
 
 
 FIVE = "one\ntwo\nthree\nfour\nfive\n"
@@ -423,7 +425,7 @@ def test_settings_that_add_context_move_or_outdate_no_thread(repo, coduck, start
     removed_line = g.line_number(g.DOC, "Run the command in a worktree.")
     kept = server.new_thread(name, path="five.txt", side="new", lines=(3, 3), commit=head, body="On three.")
     gone = server.new_thread(name, path="doc.md", side="old", lines=(removed_line, removed_line), commit=g.merge_base(repo.root, "main", "feature"), body="On the old sentence.")
-    on_description = server.new_thread(name, path=None, side="new", lines=(4, 4), commit=g.commit_of(store, g.review_ref(name)), body="On kept.")
+    on_description = server.new_thread(name, path=None, side="new", lines=(4, 4), blob=server.review(name)["descriptionBlob"], body="On kept.")
     g.commit_files(
         repo.worktree,
         {"five.txt": FIVE.replace("two", "TWO").replace("four", "FOUR"), "doc.md": g.DOC_ON_BRANCH.replace("## Use", "## Using it")},
@@ -498,6 +500,7 @@ def test_a_thread_or_edit_must_be_current_on_the_branch_when_it_is_accepted(repo
     store = sf.state_path(isolated)
     first = g.head(repo.worktree)
     version = g.commit_of(store, g.review_ref(name))
+    described = server.review(name)["descriptionBlob"]
     merge_base = g.merge_base(repo.root, "main", "feature")
     g.branch_worktree(repo, "other", {"doc.md": g.DOC_ON_BRANCH}, "The same guide elsewhere")
     other = g.commit_of(repo.root, "other")
@@ -509,7 +512,7 @@ def test_a_thread_or_edit_must_be_current_on_the_branch_when_it_is_accepted(repo
         "on lines that changed since": Server.anchor("calc.py", "new", (2, 2), first),
         "old side on kept lines": Server.anchor("doc.md", "old", (1, 1), merge_base),
         "old side off the merge base": Server.anchor("doc.md", "old", (16, 16), first),
-        "on description lines that changed since": Server.anchor(None, "new", (6, 6), version),
+        "on description lines that changed since": Server.anchor(None, "new", (6, 6), blob=described),
     }
 
     statuses = {(what, mode): server.act(name, mode, "thread", anchor=anchor, body="x").status for what, anchor in refused.items() for mode in ("direct", "scratch")}

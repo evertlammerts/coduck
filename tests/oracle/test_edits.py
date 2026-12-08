@@ -192,6 +192,6 @@ def test_apply_suggestion_makes_a_pending_edit(repo, coduck, server, isolated, n
     )
     assert g.apply_patch(repo.root, head, review.patches[edit], "doc.md") == expected
     assert review.threads[tid][-1]["type"] == "apply"
-    assert review.threads[tid][-1]["message"] == 0
+    assert review.threads[tid][-1]["message"] == next(event["id"] for event in review.threads[tid] if event["type"] == "message")
     assert server.thread(name, tid)["events"][-1]["type"] == "apply"
     assert g.rev_parse(repo.root, "feature") == head

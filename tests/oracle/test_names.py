@@ -125,7 +125,7 @@ def test_a_command_writes_under_the_name_it_is_given(repo, coduck, server, isola
     assert g.commit_info(store, g.review_ref(name)).author_name == AGENT
     review = g.read_review(store, name)
     assert review.review["author"] == SESSION
-    assert (review.review["state"], review.review["base"]) == ("done", "refs/heads/stable")
+    assert (review.review["state"], review.review["base"]) == ("done", "stable")
     question = review.thread_with("A question asked from elsewhere.")
     assert [(e["type"], e["author"]) for e in review.threads[question]] == [("open", SESSION), ("message", SESSION)]
     assert [(e["type"], e["author"]) for e in review.threads[tid]] == [("open", REVIEWER), ("message", REVIEWER), ("resolve", SESSION), ("reopen", SESSION)]
@@ -238,6 +238,7 @@ def test_a_given_name_equal_to_the_webuser_is_refused(repo, coduck, server, isol
 
 def test_the_name_is_compared_with_the_webuser_of_the_state_repository_wherever_it_runs(repo, coduck, isolated, note, tmp_path):
     other = g.make_repo(tmp_path / "others", "other")
+    g.git(other.worktree, "branch", "-m", "work")
     names_of_the_repos = git_config({CLIUSER: AGENT})
     name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION), env=names_of_the_repos))
     coduck.ok(other.worktree, "open", note("# Change the other repo\n"), env=names_of_the_repos)
@@ -359,6 +360,7 @@ def test_news_counts_every_name_but_the_reviewers(repo, coduck, server, note):
 
 def test_a_clone_without_a_user_name_still_lists_what_is_new_its_news_and_its_view(repo, coduck, isolated, note, tmp_path):
     other = g.make_repo(tmp_path / "others", "other")
+    g.git(other.worktree, "branch", "-m", "work")
     g.forget_identity(other.root)
     names_of_the_repos = git_config({CLIUSER: AGENT})
     # Without coduck.webuser the web user's name is the user.name that git gives the state repository.
@@ -504,6 +506,7 @@ def test_a_changed_webuser_changes_nothing_in_an_existing_review(repo, coduck, r
 
 def test_unusable_names_still_list_states(repo, coduck, start_server, isolated, note, tmp_path):
     other = g.make_repo(tmp_path / "others", "other")
+    g.git(other.worktree, "branch", "-m", "work")
     names = [coduck.opened(coduck(path, "open", note(text))) for path, text in ((repo.worktree, g.DESCRIPTION), (other.worktree, "# Change the other repo\n"))]
     store = sf.state_path(isolated)
     server = start_server(git_config({WEBUSER: REVIEWER}))

@@ -75,7 +75,7 @@ def opened_many(repo, count: int) -> list[str]:
     names = []
     for n in range(count):
         g.git(repo.root, "branch", f"many-{n}", g.BRANCH)
-        names.append(review.open_review(clone, f"many-{n}", MAIN, g.DESCRIPTION, AUTHOR, PRODUCT))
+        names.append(review.open_review(clone, f"many-{n}", "main", g.DESCRIPTION, AUTHOR, PRODUCT))
     return names
 
 
@@ -108,11 +108,12 @@ def test_the_test_of_a_new_remote_pushes_the_review_refs(repo, coduck, note, iso
 
 def test_threads_are_listed_in_the_order_they_were_opened(repo, isolated, monkeypatch):
     clone = repo.git_dir.resolve()
-    name = review.open_review(clone, g.BRANCH, MAIN, g.DESCRIPTION, AUTHOR, PRODUCT)
+    name = review.open_review(clone, g.BRANCH, "main", g.DESCRIPTION, AUTHOR, PRODUCT)
     place = review.place_of(name)
     head = g.head(repo.worktree)
-    # The first two threads take ids in the other order than they are opened in; every id after them is random.
-    first = iter(["ffffffff", "00000000"])
+    # The first two threads take ids in the other order than they are opened in; every other id, a message's among
+    # them (rule 358), is random.
+    first = iter(["ffffffff", None, None, "00000000"])
     fresh = review.fresh_id
     monkeypatch.setattr(review, "fresh_id", lambda taken: next(first, None) or fresh(taken))
 

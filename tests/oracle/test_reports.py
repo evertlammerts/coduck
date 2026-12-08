@@ -31,8 +31,8 @@ FIRST = g.DOC_ON_BRANCH.replace("a status other than zero.", "status 1.")
 SECOND = g.DOC_ON_BRANCH.replace("in its own worktree.", "in a worktree of its own.")
 BOTH = FIRST.replace("in its own worktree.", "in a worktree of its own.") + "\nA closing line.\n"
 CALC_NOTED = g.CALC_ON_BRANCH + "\n# A note of Eva's\n"
-NAME = "1-edit-the-guide-the-calculator-and-the-notes"
-NAMED_HOW = "a review is named in full, by its id or by its words, as coduck list prints them"
+NAME = "1-coduck:feature"
+NAMED_HOW = "a review is named in full, by its branch, or by its branch and round, and one opened before 1.5.0 by its id or by its words, as coduck list prints them"
 
 
 def elsewhere(tmp_path: Path) -> Path:
@@ -49,7 +49,7 @@ def test_dash_c_runs_a_command_as_if_started_in_the_directory(repo, coduck, serv
 
     opened = coduck(outside, *in_worktree, "open", note(g.DESCRIPTION))
     shown = coduck(outside, *in_worktree, "show")
-    version = g.rev_parse(store, g.review_ref(NAME))
+    version = g.version_of(store, g.review_ref(NAME))
     server.act_ok(NAME, "direct", "edit", path="notes.txt", commit=g.head(repo.worktree), text=g.NOTES_ON_BRANCH + "epsilon\n")
     pulled = coduck(outside, *in_worktree, "pull")
 
@@ -105,6 +105,7 @@ def test_dash_c_refuses_what_is_no_directory(coduck, tmp_path):
 
 def test_a_review_is_named_by_its_name_from_anywhere(repo, coduck, server, isolated, note, tmp_path):
     other = g.make_repo(tmp_path / "others", "other")
+    g.git(other.worktree, "branch", "-m", "work")
     other_name = coduck.opened(coduck(other.worktree, "open", note("# Review 1 of another repo\n")))
     name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
@@ -139,7 +140,7 @@ def test_a_review_is_named_by_its_name_from_anywhere(repo, coduck, server, isola
     assert "Eva answers the review named from elsewhere." in waited.out
     assert finished.status == 0, finished.err
     review = g.read_review(store, name)
-    assert (review.review["state"], review.review["base"]) == ("done", "refs/heads/next")
+    assert (review.review["state"], review.review["base"]) == ("done", "next")
     assert review.description == g.DESCRIPTION + "\nDescribed from elsewhere.\n"
     assert [e["type"] for e in review.threads[tid]] == ["open", "message", "message", "resolve", "reopen"]
     assert g.rev_parse(store, g.review_ref(other_name)) == other_before
@@ -218,15 +219,15 @@ def test_pull_by_name_still_needs_its_worktree(repo, coduck, server, isolated, n
     # A bare repo is the review's clone and its HEAD names the review's branch, yet it is no worktree.
     shared = g.init_bare(tmp_path / "bare" / "shared")
     g.create_branch(shared, "main", g.lone_commit(shared, "Start the notes", {"notes.txt": g.NOTES}))
-    linked = g.add_worktree(shared, tmp_path / "bare" / "shared-feature", g.BRANCH)
+    linked = g.add_worktree(shared, tmp_path / "bare" / "shared-feature", "notes")
     g.commit_files(linked, {"notes.txt": g.NOTES_ON_BRANCH}, "Add a note")
     shared_name = coduck.opened(coduck(linked, "open", "-p", PRODUCT, note(g.DESCRIPTION)))
-    g.point_head(shared, g.BRANCH)
+    g.point_head(shared, "notes")
 
     in_bare = coduck(shared, "pull", "-r", shared_name)
 
     assert (in_bare.status, in_bare.out) == (1, "")
-    assert in_bare.err == f"coduck: review {shared_name} is of {g.BRANCH}; pull runs in the worktree that has it checked out\n"
+    assert in_bare.err == f"coduck: review {shared_name} is of notes; pull runs in the worktree that has it checked out\n"
 
     pulled = coduck(outside, "-C", repo.worktree, "pull", *named)
 

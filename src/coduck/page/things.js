@@ -2,12 +2,13 @@
 // commit main points at and the review refs it holds, the watch that follows a change made anywhere, its remote, and
 // the addresses of things. A review is a kind beside the others: rows("review") are the entries of the listing, and
 // set, add and remove change its product and labels.
-// Takes CoDuck from core.js and POLL_MS from state.js. Offers rows, view, viewAt, feed, pins, views, viewHref, stars,
-// star, pinView, renameView, unpinView, search, lookup, problems, loops, comments, summary, about, readAgain, listed,
-// write, set, text, add, remove, move, create, pin, comment, attach, change, changes, remote, setRemote, dropRemote,
-// pushAgain, watch, watchRemote, drawn, newest, href, pathOf, idOf, words, nextId, nameFor, above, below, FOLDER.
+// Takes CoDuck from core.js and POLL_MS and nameSegment from state.js. Offers rows, view, viewAt, feed, pins, views,
+// viewHref, stars, star, pinView, renameView, unpinView, search, lookup, problems, loops, comments, summary, about,
+// readAgain, listed, write, set, text, add, remove, move, create, pin, comment, attach, change, changes, remote,
+// setRemote, dropRemote, pushAgain, watch, watchRemote, drawn, newest, href, pathOf, idOf, words, nextId, nameFor,
+// above, below, FOLDER.
 import { CoDuck as R } from "./core.js";
-import { POLL_MS } from "./state.js";
+import { POLL_MS, nameSegment } from "./state.js";
 
 export { rows, view, viewAt, feed, pins, views, viewHref, stars, star, pinView, renameView, unpinView, search, lookup, problems, loops, comments, summary, about, readAgain, listed, write, set, text, add, remove, move, create, pin, comment, attach, change, changes, remote, setRemote, dropRemote, pushAgain, watch, watchRemote, drawn, newest, href, pathOf, idOf, words, nextId, nameFor, above, below, FOLDER };
 
@@ -103,7 +104,7 @@ function below(name, list) {
 function href(kind, name, params) {
   const pages = { home: "/", reviews: "/reviews", inbox: "/inbox", problems: "/problems", issues: "/issues", projects: "/projects", products: "/products" };
   let path = pages[kind];
-  if (FOLDER[kind]) path = name == null ? `/${FOLDER[kind]}` : `/${FOLDER[kind]}/${encodeURIComponent(name)}`;
+  if (FOLDER[kind]) path = name == null ? `/${FOLDER[kind]}` : `/${FOLDER[kind]}/${nameSegment(name)}`;
   const q = new URLSearchParams();
   for (const [key, value] of Object.entries(params || {})) {
     for (const one of Array.isArray(value) ? value : [value]) if (one != null && one !== "" && one !== false) q.append(key, one === true ? "1" : String(one));
@@ -203,9 +204,9 @@ const rows = (kind) => {
   if (kind === "review") reviewsRead = true;
   return read(`/api/${FOLDER[kind]}`).then((a) => a[FOLDER[kind]]);
 };
-const view = (kind, name) => read(`/api/${FOLDER[kind]}/${encodeURIComponent(name)}`).then((a) => a[kind]);
+const view = (kind, name) => read(`/api/${FOLDER[kind]}/${nameSegment(name)}`).then((a) => a[kind]);
 // The view of one thing with the version of main it was read at.
-const viewAt = (kind, name) => read(`/api/${FOLDER[kind]}/${encodeURIComponent(name)}`).then((a) => ({ version: a.version, view: a[kind] }));
+const viewAt = (kind, name) => read(`/api/${FOLDER[kind]}/${nameSegment(name)}`).then((a) => ({ version: a.version, view: a[kind] }));
 const feed = () => read("/api/feed");
 // A refusal of the pins file is the pins' answer, and the watch tells when the file changes.
 const pins = () => read("/api/pins", [404, 409]).then((a) => a.pins);
@@ -221,7 +222,7 @@ const problems = () => read("/api/problems").then((a) => a.problems);
 const loops = () => read("/api/loops").then((a) => ({ loops: a.loops, more: a.more }));
 // The version of the comments is the tip of their ref, and main the commit of main they were read at. A ref this
 // version cannot read is refused with 409, which is their answer: the watch tells when the ref changes.
-const comments = (kind, name) => read(`/api/${FOLDER[kind]}/${encodeURIComponent(name)}/comments`, [404, 409], "main");
+const comments = (kind, name) => read(`/api/${FOLDER[kind]}/${nameSegment(name)}/comments`, [404, 409], "main");
 const summary = () => read("/api/comments");
 // The state repository as a whole: its version, where it is, its format and how many problems it holds.
 const about = () => read("/api/state");
@@ -229,7 +230,7 @@ const about = () => read("/api/state");
 // The full name a short form names, or an error with status 404 (none fits) or 409 (several, in body.names). One
 // the server did not answer counts as a read it missed, so the next answered poll tells every watcher.
 const lookup = (kind, given) =>
-  request("GET", `/api/names/${FOLDER[kind]}/${encodeURIComponent(given)}`).then(
+  request("GET", `/api/names/${FOLDER[kind]}/${nameSegment(given)}`).then(
     (a) => a.name,
     (err) => {
       if (!err.status || err.status >= 500) miss();
@@ -269,7 +270,7 @@ async function write(method, path, body) {
   }
 }
 
-const thing = (kind, name) => `/api/${FOLDER[kind]}/${encodeURIComponent(name)}`;
+const thing = (kind, name) => `/api/${FOLDER[kind]}/${nameSegment(name)}`;
 // over, for a title, a text or a state, is the value as the page read it; the server refuses the change when it holds
 // another.
 const set = (kind, name, field, value, over) => write("PUT", `${thing(kind, name)}/${field}`, over == null ? { value } : { value, over });
@@ -284,12 +285,12 @@ const pinView = (name, page, query) => write("POST", "/api/pins/views", { name, 
 const renameView = (name, to) => write("PUT", pinnedView(name), { name: to }).then((a) => a.views);
 const unpinView = (name) => write("DELETE", pinnedView(name)).then((a) => a.views);
 // kind is issue or review; on sets the star, else takes it away.
-const star = (kind, name, on) => write(on ? "PUT" : "DELETE", `/api/pins/stars/${FOLDER[kind]}/${encodeURIComponent(name)}`, on ? {} : undefined).then((a) => a.stars);
+const star = (kind, name, on) => write(on ? "PUT" : "DELETE", `/api/pins/stars/${FOLDER[kind]}/${nameSegment(name)}`, on ? {} : undefined).then((a) => a.stars);
 // One action on the comments of a thing: a thread, a reply, resolve or reopen, as the route takes it.
 const comment = (kind, name, action) => write("POST", `${thing(kind, name)}/comments`, action);
 // Rules 289 to 292. No write, which would hold the watch while the file is sent: the views go on following others'
 // changes meanwhile (rule 302), and the watch tells of the attach's commit as of any other.
-const attach = (folder, name, file) => request("POST", `/api/${folder}/${encodeURIComponent(name)}/assets${file.name ? `?name=${encodeURIComponent(file.name)}` : ""}`, file);
+const attach = (folder, name, file) => request("POST", `/api/${folder}/${nameSegment(name)}/assets${file.name ? `?name=${encodeURIComponent(file.name)}` : ""}`, file);
 
 // One change of a change of many things, as POST /api/changes takes it: a set, or an add, a remove or a move of a
 // list of a thing; a before or an over of null is left out. The over of a set is the value it is made over, that of

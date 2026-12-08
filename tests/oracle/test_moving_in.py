@@ -2,7 +2,9 @@
 reading alone and refuses what it cannot bring before it writes anything; it copies each review with its whole history
 and adds one commit of format 8 on it, makes the projects of the reviews' project names and the issues of the epics of
 open reviews, writes all of that in one transaction of the store, checks what it wrote, and only then deletes the
-clones' review refs, each clone in one transaction conditioned on what it copied. Run again, it does what is left.
+clones' review refs, each clone in one transaction conditioned on what it copied. Then the step inside the state
+repository, rule 361, adds one commit of format 9 on each review, in a transaction of its own. Run again, it does what
+is left.
 
 The clones are built in the test's own folder with reviews in format 7 as CoDuck 0.22.0 kept them
 (gitfixtures.review_7), every text invented."""
@@ -60,6 +62,12 @@ def summary(reviews: int, clones: int, projects: int, issues: int) -> str:
 
 
 NOTHING_LEFT = "every review of the clones is in the state repository"
+# The lines of the step to format 9 inside the state repository, rule 361, words the design leaves to the build.
+IN_FORMAT = "every review and every ref of comments of the state repository is in the format this version reads"
+
+
+def to_9(reviews: int) -> str:
+    return f"brought {counted(reviews, 'review')} to format 9 in the state repository"
 
 
 def changed_after_copy(address: str, name: str) -> str:
@@ -199,10 +207,19 @@ def thing_files(store: Path, folder: str) -> dict[str, str]:
     return {path.removeprefix(f"{folder}/").removesuffix(".md"): text for path, text in sf.files_at(store).items() if path.startswith(f"{folder}/")}
 
 
-def as_8(record: dict, product: str, clone_dir: Path, formerly: str, found: dict | None) -> dict:
-    """B3: the record of format 8 of one of format 7, read by its fields, the order aside."""
+def as_9(record: dict, product: str, formerly: str, found: dict | None, span: tuple[str, str]) -> dict:
+    """B3 and rule 361: the record of format 9 of one of format 7, read by its fields, the order aside: no clone, the
+    URL alone of how the product was found, the base by its branch name and the span recorded, its head and its merge
+    base."""
     kept = {k: v for k, v in record.items() if k not in ("format", "repo", "project")}
-    return kept | {"format": 8, "product": product, "clone": str(clone_dir.resolve()), "formerly": formerly} | ({} if found is None else {"found": found})
+    named = {"base": record["base"].removeprefix("refs/heads/"), "head": span[0], "mergeBase": span[1]}
+    return kept | {"format": 9, "product": product, "formerly": formerly} | named | ({} if found is None else {"found": {"url": found["url"]}})
+
+
+def of_today(store: Path, name: str) -> str:
+    """The commit of the step of today on the review named name, the step to format 8, under the step to format 9."""
+    (parent,) = g.commit_info(store, g.review_ref(name)).parents
+    return parent
 
 
 def outside_reviews(repo: g.Repo) -> dict:
@@ -309,10 +326,20 @@ def main_output(s: Scene) -> str:
     )
 
 
+# Where the trailers of a commit name an action id, rule 351, which the tests read as this alone.
+ACTION = "Action: <id>"
+
+
 def trailers_of_the_step(repo: g.Repo, review: Review) -> list[str]:
-    """The trailers of the commit of the step to format 8: the span from the clone, no side, and the version."""
+    """The trailers of the commit of the step to format 8: the span from the clone, its action, no side, and the
+    version."""
     record = json.loads(g.read_blob(repo.root, review.tip, "review.json") or "{}")
-    return [*g.span_trailers(repo.root, record), f"Coduck: {VERSION}"]
+    return [*g.span_trailers(repo.root, record), ACTION, f"Coduck: {VERSION}"]
+
+
+def with_action(trailers: list[str]) -> list[str]:
+    """The trailers with the one that names an action id of 32 hex digits read as ACTION."""
+    return [ACTION if re.fullmatch(r"Action: [0-9a-f]{32}", line) else line for line in trailers]
 
 
 def test_every_review_moves_with_its_whole_history(coduck, isolated, tmp_path):
@@ -322,35 +349,37 @@ def test_every_review_moves_with_its_whole_history(coduck, isolated, tmp_path):
 
     result = migrate(coduck, tmp_path, "-m", s.map)
 
-    assert (result.status, result.out, result.err) == (0, main_output(s), "")
+    assert (result.status, result.out, result.err) == (0, f"{main_output(s)}{to_9(5)}\n", "")
     stored = g.stored(s.store)
     assert sorted(stored) == sorted(r.name for r in s.reviews)
     for r in s.reviews:
         tip = stored[r.name]
-        step = g.commit_info(s.store, tip)
+        today = of_today(s.store, r.name)
+        step = g.commit_info(s.store, today)
         assert step.parents == [r.tip], r.address
-        assert g.history(s.store, tip) == [tip, *histories[r.name]], r.address
+        assert g.history(s.store, tip) == [tip, today, *histories[r.name]], r.address
         assert (step.author_name, step.author_email, step.committer_name, step.message.split("\n")[0]) == ("coduck", "", "coduck", "migrate by coduck"), r.address
-        assert g.trailers(s.store, tip) == expected_trailers[r.name], r.address
-        assert commit_problems(s.store, r.name, tip) == []
+        assert with_action(g.trailers(s.store, today)) == expected_trailers[r.name], r.address
+        assert commit_problems(s.store, r.name, today) == commit_problems(s.store, r.name, tip) == []
     assert [review_refs(repo) for repo in s.clones] == [{}, {}]
 
 
 def test_only_review_json_changes_and_every_blob_stays(coduck, isolated, tmp_path):
     s = scene(tmp_path, isolated)
     records = {r.name: json.loads(g.read_blob(r.repo.root, r.tip, "review.json") or "{}") for r in s.reviews}
+    spans = {r.name: (head := g.commit_of(r.repo.root, f"refs/heads/{records[r.name]['branch']}"), g.merge_base(r.repo.root, "main", head)) for r in s.reviews}
 
     result = migrate(coduck, tmp_path, "-m", s.map)
 
-    assert (result.status, result.out) == (0, main_output(s))
+    assert (result.status, result.out) == (0, f"{main_output(s)}{to_9(5)}\n")
 
     for r in s.reviews:
         tip = g.commit_of(s.store, g.review_ref(r.name))
         before, after = g.tree_files(r.repo.root, r.tip), g.tree_files(s.store, tip)
-        assert g.changed_paths(s.store, tip) == {"review.json"}, r.address
+        assert g.changed_paths(s.store, tip) == g.changed_paths(s.store, of_today(s.store, r.name)) == {"review.json"}, r.address
         assert {path: blob for path, blob in after.items() if path != "review.json"} == {path: blob for path, blob in before.items() if path != "review.json"}, r.address
         assert g.history(s.store, tip)[-1] == r.opening, r.address
-        assert g.read_review(s.store, r.name).review == as_8(records[r.name], r.product, r.repo.git_dir, r.address, r.found), r.address
+        assert g.read_review(s.store, r.name).review == as_9(records[r.name], r.product, r.address, r.found, spans[r.name]), r.address
 
 
 @pytest.mark.parametrize(("repo_name", "letters"), rc.MIGRATED, ids=[case[0] for case in rc.MIGRATED])
@@ -369,11 +398,13 @@ def test_names_of_moved_reviews_carry_the_repos_letters(coduck, isolated, tmp_pa
     assert lines(result)[:2] == [moved(f"{repo_name}/4", f"{letters}4-name-the-clones-letters", "1-the-tool"), moved(f"{repo_name}/12", f"{letters}12", "1-the-tool")]
 
 
-@pytest.mark.parametrize(("case", "clone_name", "number", "before", "after"), rc.RECORDS, ids=[case[0] for case in rc.RECORDS])
-def test_the_record_of_format_8_by_the_table(coduck, isolated, tmp_path, case, clone_name, number, before, after):
+@pytest.mark.parametrize(("case", "clone_name", "number", "before", "eight", "after"), [(*case, rc.RECORDS_9[case[0]]) for case in rc.RECORDS], ids=[case[0] for case in rc.RECORDS])
+def test_the_record_of_format_9_by_the_table(coduck, isolated, tmp_path, case, clone_name, number, before, eight, after):
     sf.seed(isolated, {f"products/{name}.md": sf.product(name, origin=origin) for name, origin in rc.RECORD_PRODUCTS.items()})
     made = clone(tmp_path, clone_name, rc.RECORD_CLONES[clone_name])
     g.branch_worktree(made, "split", {"split.txt": "split\n"}, "Add the split")
+    for tracked in rc.RECORD_TRACKED:
+        g.fetched(made.root, tracked, g.commit_of(made.root, "main"))
     head = g.commit_of(made.root, "refs/heads/split")
     start = g.merge_base(made.root, "main", head)
 
@@ -391,6 +422,7 @@ def test_the_record_of_format_8_by_the_table(coduck, isolated, tmp_path, case, c
 
     assert result.status == 0, result.err
     (name,) = g.stored(sf.state_path(isolated))
+    assert g.read_review(sf.state_path(isolated), name, of_today(sf.state_path(isolated), name)).review == filled(eight)
     assert g.read_review(sf.state_path(isolated), name).review == filled(after)
 
 
@@ -399,12 +431,12 @@ def test_products_come_from_remotes_then_the_map(coduck, isolated, tmp_path):
 
     result = migrate(coduck, tmp_path, "-m", s.map)
 
-    assert (result.status, result.out) == (0, main_output(s))
+    assert (result.status, result.out) == (0, f"{main_output(s)}{to_9(5)}\n")
     records = {r.address: g.read_review(s.store, r.name).review for r in s.reviews}
     assert {address: (record["product"], record.get("found")) for address, record in records.items()} == {
-        "tool/1": ("1-the-tool", {"remote": "origin", "url": "git@example.test:tool.git"}),
-        "tool/2": ("1-the-tool", {"remote": "origin", "url": "git@example.test:tool.git"}),
-        "tool/3": ("1-the-tool", {"remote": "origin", "url": "git@example.test:tool.git"}),
+        "tool/1": ("1-the-tool", {"url": "git@example.test:tool.git"}),
+        "tool/2": ("1-the-tool", {"url": "git@example.test:tool.git"}),
+        "tool/3": ("1-the-tool", {"url": "git@example.test:tool.git"}),
         "pages/1": ("2-pages", None),
         "pages/2": ("3-docs", None),
     }
@@ -426,9 +458,10 @@ def test_a_clones_remotes_fit_a_product_as_the_format_says(coduck, isolated, tmp
 
     if len(fits) == 1:
         ((product, remote, url),) = fits
-        assert (result.status, result.out, result.err) == (0, f"{moved('tool/1', 'tool1-fit-the-remote', product)}\n{summary(1, 1, 0, 0)}\n", "")
-        record = g.read_review(store, "tool1-fit-the-remote").review
+        assert (result.status, result.out, result.err) == (0, f"{moved('tool/1', 'tool1-fit-the-remote', product)}\n{summary(1, 1, 0, 0)}\n{to_9(1)}\n", "")
+        record = g.read_review(store, "tool1-fit-the-remote", of_today(store, "tool1-fit-the-remote")).review
         assert (record["product"], record["found"]) == (product, {"remote": remote, "url": url})
+        assert g.read_review(store, "tool1-fit-the-remote").review["found"] == {"url": url}
     else:
         why = NONE_FITS if not fits else two_fit(fits[0][0], fits[1][0])
         assert (result.status, result.out, result.err) == (1, "", f"{no_product('tool/1', why)}\n")
@@ -554,7 +587,7 @@ def test_an_existing_project_with_those_words_is_used(coduck, isolated, tmp_path
     result = migrate(coduck, tmp_path)
 
     assert (result.status, result.err) == (0, "")
-    assert result.out == "".join(f"{line}\n" for line in [moved("tool/1", names[0], "1-the-tool"), moved("tool/2", names[1], "1-the-tool"), added_to_project("5-layout", names), summary(2, 1, 0, 0)])
+    assert result.out == "".join(f"{line}\n" for line in [moved("tool/1", names[0], "1-the-tool"), moved("tool/2", names[1], "1-the-tool"), added_to_project("5-layout", names), summary(2, 1, 0, 0), to_9(2)])
     assert sorted(thing_files(store, "projects")) == ["5-layout"]
     assert sf.file_at(store, "projects/5-layout.md") == sf.project("Layout", product="1-the-tool", state="closed", reviews=["9-kept-as-it-was", *names])
     (added,) = g.git(store, "rev-list", f"{main}..{sf.MAIN}").split()
@@ -615,7 +648,7 @@ def test_the_epic_and_tasks_of_an_open_review_become_issues(coduck, isolated, tm
         wait_left_out("4-write", "missing.task.md", EPIC),
         made_project("1-pages-move", "open", ["pages1-move-the-pages-into-one-folder", "pages2-finish-the-old-pages"]),
     }
-    assert out[-1] == summary(2, 1, 1, 4)
+    assert out[-2:] == [summary(2, 1, 1, 4), to_9(2)]
     issues = thing_files(store, "issues")
     assert sorted(issues) == sorted(EPIC_ISSUES.values())
     assert {name: header_of(text) for name, text in issues.items()} == {
@@ -700,6 +733,7 @@ def test_an_approved_review_whose_tasks_moved_on_brings_them_in_as_its_head_hold
         *(made_issue(name, path, "pages/1") for path, name in LIVE_ISSUES.items()),
         made_project("1-pages-move", "open", [LIVE_REVIEW]),
         summary(1, 1, 1, 5),
+        to_9(1),
     ]
     issues = {name: header_of(text) for name, text in thing_files(store, "issues").items()}
     assert issues[LIVE_ISSUES[LIVE_EPIC]] == {"product": "2-pages", "state": epic_state, "children": ["2-read", "3-draw", "4-change", "5-test"]}
@@ -833,12 +867,15 @@ def test_everything_lands_in_one_transaction(coduck, isolated, tmp_path):
 
     assert result.status == 0, result.err
     calls = git.calls()
-    (transaction,) = [call for call in calls if call["store"]]
-    assert STDIN in transaction["args"]
+    (transaction, step) = [call for call in calls if call["store"]]
+    assert STDIN in transaction["args"] and STDIN in step["args"]
     written = store_lines(transaction)
     stored = g.stored(s.store)
-    assert sorted(written) == sorted([*(f"create {g.review_ref(name)} {tip}" for name, tip in stored.items()), f"update {sf.MAIN} {sf.main(s.store)} {s.main}"])
+    today = {name: of_today(s.store, name) for name in stored}
+    assert sorted(written) == sorted([*(f"create {g.review_ref(name)} {today[name]}" for name in stored), f"update {sf.MAIN} {sf.main(s.store)} {s.main}"])
     assert calls.index(transaction) == 0
+    assert sorted(store_lines(step)) == sorted(f"update {g.review_ref(name)} {tip} {today[name]}" for name, tip in stored.items())
+    assert calls.index(step) == len(calls) - 1
     for repo in s.clones:
         own = [call for call in calls if not call["store"] and str(repo.git_dir.resolve()) in json.dumps(call)]
         assert len(own) == 1, repo.name
@@ -853,7 +890,7 @@ def test_a_main_that_moved_meanwhile_takes_the_chain_again(coduck, isolated, tmp
 
     result = migrate(coduck, tmp_path, "-m", s.map, env=git.env)
 
-    assert (result.status, result.out, result.err) == (0, main_output(s), "")
+    assert (result.status, result.out, result.err) == (0, f"{main_output(s)}{to_9(5)}\n", "")
     assert git.marker.exists()
     assert g.is_ancestor(s.store, late, sf.MAIN)
     assert "products/4-late.md" in sf.files_at(s.store)
@@ -934,7 +971,7 @@ def test_a_ref_that_moved_after_the_copy_is_left(coduck, isolated, tmp_path):
 def test_running_twice_does_what_is_left_and_no_more(coduck, isolated, tmp_path):
     s = scene(tmp_path, isolated)
     first_run = migrate(coduck, tmp_path, "-m", s.map)
-    assert (first_run.status, first_run.out) == (0, main_output(s))
+    assert (first_run.status, first_run.out) == (0, f"{main_output(s)}{to_9(5)}\n")
     stored = g.stored(s.store)
     main = sf.main(s.store)
     tool = s.clones[0]
@@ -948,9 +985,9 @@ def test_running_twice_does_what_is_left_and_no_more(coduck, isolated, tmp_path)
 
     name = "tool4-shade-the-layout"
     assert (again.status, again.err) == (0, "")
-    assert again.out == "".join(f"{line}\n" for line in [copied_before("tool/1", first.name), moved("tool/4", name, "1-the-tool"), added_to_project("1-layout", [name]), summary(1, 1, 0, 0)])
+    assert again.out == "".join(f"{line}\n" for line in [copied_before("tool/1", first.name), moved("tool/4", name, "1-the-tool"), added_to_project("1-layout", [name]), summary(1, 1, 0, 0), to_9(1)])
     assert g.stored(s.store) == stored | {name: g.commit_of(s.store, g.review_ref(name))}
-    assert g.commit_info(s.store, g.review_ref(name)).parents == [late[-1]]
+    assert g.commit_info(s.store, of_today(s.store, name)).parents == [late[-1]]
     assert g.git(s.store, "rev-list", f"{main}..{sf.MAIN}").split() == [sf.main(s.store)]
     assert sf.subjects(s.store)[0] == f"add {name} to reviews of project 1-layout"
     assert review_refs(tool) == {}
@@ -958,7 +995,7 @@ def test_running_twice_does_what_is_left_and_no_more(coduck, isolated, tmp_path)
 
     third = migrate(coduck, tmp_path, "-m", s.map)
 
-    assert (third.status, third.out, third.err) == (0, f"{NOTHING_LEFT}\n", "")
+    assert (third.status, third.out, third.err) == (0, f"{NOTHING_LEFT}\n{IN_FORMAT}\n", "")
     assert (g.refs(s.store), sf.files_at(s.store)) == settled
 
 
@@ -1008,10 +1045,10 @@ def test_a_review_of_an_older_format_goes_through_every_step(coduck, isolated, t
     result = migrate(coduck, tmp_path)
 
     assert result.status == 0, result.err
-    assert lines(result)[-2:] == [moved("tool/1", name, "1-the-tool"), summary(1, 1, 0, 0)]
+    assert lines(result)[-3:] == [moved("tool/1", name, "1-the-tool"), summary(1, 1, 0, 0), to_9(1)]
     chain = g.history(store, g.review_ref(name))
     steps = chain[: chain.index(old)][::-1]
-    assert [g.read_review(store, name, sha).review["format"] for sha in steps] == list(range(form + 1, 9))
+    assert [g.read_review(store, name, sha).review["format"] for sha in steps] == list(range(form + 1, 10))
     assert [g.commit_info(store, sha).message.split("\n")[0] for sha in steps] == ["migrate by coduck"] * len(steps)
     assert [problem for sha in steps for problem in commit_problems(store, f"{name} at {sha}", sha)] == []
     assert review_refs(tool) == {}
@@ -1032,14 +1069,14 @@ def test_a_restored_bundle_of_before_moves_in_with_migrate_in_its_clone(coduck, 
 
     elsewhere = migrate(coduck, tmp_path)
 
-    assert (elsewhere.status, elsewhere.out, elsewhere.err) == (0, f"{NOTHING_LEFT}\n", "")
+    assert (elsewhere.status, elsewhere.out, elsewhere.err) == (0, f"{NOTHING_LEFT}\n{IN_FORMAT}\n", "")
     assert review_refs(docs) == {"refs/coduck/1": tip}
 
     here = migrate(coduck, docs.worktree)
 
     assert (here.status, here.err) == (0, "")
-    assert lines(here) == [moved("docs/1", "docs1-write-the-docs-again", "3-docs"), summary(1, 1, 0, 0)]
-    assert g.commit_info(store, g.review_ref("docs1-write-the-docs-again")).parents == [tip]
+    assert lines(here) == [moved("docs/1", "docs1-write-the-docs-again", "3-docs"), summary(1, 1, 0, 0), to_9(1)]
+    assert g.commit_info(store, of_today(store, "docs1-write-the-docs-again")).parents == [tip]
     assert review_refs(docs) == {}
 
 

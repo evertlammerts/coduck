@@ -11,7 +11,7 @@ import { flash, switchTab, taking } from "./app.js";
 import { rows, stars, set, add, remove, watch, idOf, newest } from "./things.js";
 import { IC, pill, chip, num, help, time, star, starClicked, sideHead, facts, labelsEditor, on, pick, closesOwn, wrote, failed, toast as tell, attachButton, uploadingIn } from "./ui.js";
 
-export { TABS, wireReview, topHtml, cloneMissing, syncNoteEditor, openNoteEditor, saveNote, removeNote, missingSpanHtml, renderOverview, renderNotes, canChangeBase, renderModal, changeBase, focusBaseInput, markDone, focusDone, renderChrome, fitTopbar, renderBody, renderReview, scroller, nameOf, panePoints, keepPanes, rerender, focusComposer, refreshPlace, renderFailure, shownOf, reload, queued, HELD, write, act, syncFinish, hidePush, showPushed };
+export { TABS, wireReview, topHtml, cloneMissing, baseShown, syncNoteEditor, openNoteEditor, saveNote, removeNote, missingSpanHtml, renderOverview, renderNotes, canChangeBase, renderModal, changeBase, focusBaseInput, markDone, focusDone, renderChrome, fitTopbar, renderBody, renderReview, scroller, nameOf, panePoints, keepPanes, rerender, focusComposer, refreshPlace, renderFailure, shownOf, reload, queued, HELD, write, act, syncFinish, hidePush, showPushed };
 
 // Rule 186: whether the reviewer starred the review, or the refusal of a pins file CoDuck cannot read; a read that
 // failed otherwise keeps what was read before. The reads of a reload and of the watch's pins share one reader, which
@@ -61,7 +61,7 @@ function factsHtml() {
   const open = openThreads().length;
   const drafts = rv.drafts.length;
   const line = [
-    `<span data-cd="review-product">${facts.product("review", { name: S.name, product: rv.product }, productNote())}</span>`,
+    `<span data-cd="review-product">${facts.product("review", { name: S.name, product: rv.product }, namedByBranch() ? `${KEEPS} ${productNote()}` : productNote(), { keeps: namedByBranch() })}</span>`,
     `<span class="ck-hpart" data-cd="review-author"><span class="av av-agent xs" title="Agent">${I.bot}</span><b>${esc(rv.review.author)}</b><span>opened this review</span>${time(rv.review.opened)}</span>`,
     `<span class="ck-hpart commits"><button type="button" class="link" data-act="toggle-commits" aria-expanded="${S.menu === "commits"}">${I.commit}${plural(rv.commits.length, "commit")}</button>${menu}${newc}</span>`,
     `<span class="ck-hpart">${plural(rv.files.length, "file")} changed</span>`,
@@ -73,25 +73,32 @@ function factsHtml() {
   return `<section class="rv-facts ck-hmeta" data-cd="review-facts"><div class="ck-hline">${line.join(' <span class="ck-hsep" aria-hidden="true"></span> ')}</div>${branchHtml()}${nameHtml()}${cloneHtml()}${missing}${othersHtml()}</section>`;
 }
 
-const clonePath = () => `<code>${esc(S.rv.clone.path)}</code>`;
-const cloneMissing = () => !!(S.rv.clone && S.rv.clone.missing);
+// Rule 465: the clone of this machine the review's code is read in, which the view names, or none.
+const clonePath = () => (S.rv.clone ? `the clone <code>${esc(S.rv.clone.path)}</code>` : "no clone of this machine");
+const cloneMissing = () => !S.rv.clone;
+// Rule 356: the ref this machine's clone resolved the record's base to, else the branch name the record holds.
+const baseShown = () => S.rv.baseRef || S.rv.review.base;
+// Rules 345 and 479: a review named by its product, its branch and its round, whose name holds a colon, keeps its
+// product.
+const namedByBranch = () => S.name.includes(":");
+const KEEPS = "The review is named by its product, which it keeps; a review of the branch for another product is opened with the command.";
 const eventsOf = (type) => (threadById(CONVERSATION) || { events: [] }).events.filter((e) => e.type === type);
 
-// How the product was found when the review was opened, from the remote the record names, or that it was changed
-// since, in the clone where the review was opened.
+// How the product was found when the review was opened, by the address of the remote the record names, or that it was
+// changed since; the record names no clone, so the clone is the one this machine reads the code in.
 function productNote() {
   const found = S.rv.review.found;
-  if (eventsOf("product").length) return `The product was changed since the review was opened, here or with <code>coduck product</code>. The review was opened in the clone ${clonePath()}.`;
-  if (found) return `Found from the remote <code>${esc(found.remote)}</code> of the clone ${clonePath()}, whose address <code>${esc(found.url)}</code> is the origin of this product, when the review was opened.`;
-  return `Named when the review was opened, in the clone ${clonePath()}.`;
+  if (eventsOf("product").length) return `The product was changed since the review was opened, here or with <code>coduck product</code>. CoDuck reads its code in ${clonePath()}.`;
+  if (found) return `Found when the review was opened from a remote of its clone, whose address <code>${esc(found.url)}</code> is the origin of this product. CoDuck reads its code in ${clonePath()}.`;
+  return `Named when the review was opened. CoDuck reads its code in ${clonePath()}.`;
 }
 
 // The branch into its base with Change base.
 function branchHtml() {
   const rv = S.rv;
   const change = finished() || cloneMissing() ? "" : `<button type="button" class="btn xs" data-act="open-base" data-cd="change-base" title="Review the branch against another base">Change base</button>`;
-  const about = help(`The branch under review and its base, in the clone ${clonePath()}, where CoDuck reads its commits.`, "About the branch");
-  return `<div class="ck-hline rv-branch" data-cd="review-branch"><span class="ck-hpart">${I.branch}<code class="ref" data-cd="branch" title="${esc(rv.review.branch)}">${esc(rv.review.branch)}</code> <span>into</span> ${baseRef(rv.review.base)}${change}${about}</span></div>`;
+  const about = help(`The branch under review and its base. CoDuck reads their commits in ${clonePath()}.`, "About the branch");
+  return `<div class="ck-hline rv-branch" data-cd="review-branch"><span class="ck-hpart">${I.branch}<code class="ref" data-cd="branch" title="${esc(rv.review.branch)}">${esc(rv.review.branch)}</code> <span>into</span> ${baseRef(baseShown())}${change}${about}</span></div>`;
 }
 
 // Rule 236: the labels stand in the column of Overview alone, with Add label, which offers the product's labels.
@@ -103,12 +110,13 @@ function labelsHtml() {
 
 function nameHtml() {
   const was = S.rv.formerly || S.rv.review.formerly;
-  return `<div class="ck-hquiet rv-name" data-cd="review-name">${facts.name("review", { name: S.name }, was ? `Made from the review <code>${esc(was)}</code>, as CoDuck named reviews before 1.0.0.` : "")}</div>`;
+  const more = [namedByBranch() ? "Named by its product, its branch and its round; the first round has no number." : "", was ? `Made from the review <code>${esc(was)}</code>, as CoDuck named reviews before 1.0.0.` : ""].filter(Boolean).join(" ");
+  return `<div class="ck-hquiet rv-name" data-cd="review-name">${facts.name("review", { name: S.name }, more)}</div>`;
 }
 
 function cloneHtml() {
   if (!cloneMissing()) return "";
-  return `<p class="notice rv-clone" data-cd="clone-missing">The clone ${clonePath()} is not on this machine, so the review shows no changes. Run <code>coduck register</code> in the clone where it is now.</p>`;
+  return `<p class="notice rv-clone" data-cd="clone-missing">No clone of this machine holds the branch <code>${esc(S.rv.review.branch)}</code> or the review's recorded head, so the review shows no changes. Run <code>coduck register</code> in a clone that has the branch to put it in the registry.</p>`;
 }
 
 // Rule 121: the issues and projects that name the review, each with a cross that takes it out of that file, and the
@@ -251,7 +259,7 @@ function finishHtml() {
   const rv = S.rv;
   const state = rv.review.state;
   if (state === "done") return `<section class="finish done ended" data-cd="finish">${I.check}<div><b>Done</b>. The review takes only ${FINISHED_TAKES} now, and they post at once.</div></section>`;
-  if (state === "merged") return `<section class="finish done merged" data-cd="finish">${I.merge}<div><b>Merged</b> into ${baseRef(rv.review.base)} as <code>${esc(short(rv.review.mergeCommit))}</code>. The review takes only ${FINISHED_TAKES} now, and they post at once.</div></section>`;
+  if (state === "merged") return `<section class="finish done merged" data-cd="finish">${I.merge}<div><b>Merged</b> into ${baseRef(baseShown())} as <code>${esc(short(rv.review.mergeCommit))}</code>. The review takes only ${FINISHED_TAKES} now, and they post at once.</div></section>`;
   if (state !== "open") return `<section class="finish done" data-cd="finish">${I.x}<div><b>Closed</b> without merging. The review takes only ${FINISHED_TAKES} now, and they post at once.</div></section>`;
   const held = finishHeld();
   const what = `Mark the review done once its work has landed, upstream or with a merge outside CoDuck, or is dropped. It leaves the open sections of your list, frees <code class="ref">${esc(rv.review.branch)}</code> for a new review, and ends the agent's wait. Say where the work landed in a note, before or after.`;
@@ -488,7 +496,7 @@ function missingSpanHtml() {
   const rv = S.rv;
   if (cloneMissing()) return S.tab === "files" ? '<p class="notice" data-cd="no-span">No changes to show while the clone is missing.</p>' : "";
   if (rv.head && rv.mergeBase) return "";
-  const base = esc(shortRef(rv.review.base));
+  const base = esc(shortRef(baseShown()));
   const why = rv.head ? `${esc(rv.review.branch)} and ${base} share no history, or ${base} is gone; change the base to see them` : `the branch ${esc(rv.review.branch)} is gone`;
   return `<p class="notice" data-cd="no-span">No changes to show: ${why}.</p>`;
 }
@@ -512,7 +520,7 @@ function renderNotes() {
 
 function baseModalHtml() {
   const error = S.baseError ? `<p class="notice fail" data-cd="base-error">${esc(S.baseError)}</p>` : "";
-  const intro = `${endedHtml("base-finished", "change of base")}<p class="muted">The review shows <code class="ref">${esc(S.rv.review.branch)}</code> against ${baseRef(S.rv.review.base)} now. Name a local branch, as <code>main</code>, or a remote tracking branch, as <code>origin/main</code>, by its short or full name. The change posts at once, in both modes.</p>`;
+  const intro = `${endedHtml("base-finished", "change of base")}<p class="muted">The review shows <code class="ref">${esc(S.rv.review.branch)}</code> against ${baseRef(baseShown())} now. Name a local branch, as <code>main</code>, or a remote tracking branch, as <code>origin/main</code>, by its short or full name. The change posts at once, in both modes.</p>`;
   return `<div class="modal-back" data-act="modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="Change the base"><header class="modal-head"><h2>Change the base</h2><button type="button" class="icon-btn" data-act="modal-close" title="Close">${I.x}</button></header><div class="modal-body">${intro}<div class="fld">New base</div><input type="text" class="base-input" data-cd="base-input" spellcheck="false" value="${esc(S.baseText)}"${S.baseSending ? " disabled" : finished() ? " readonly" : ""}>${error}</div><footer class="modal-foot"><button type="button" class="btn" data-act="modal-close">Cancel</button><button type="button" class="btn primary" data-act="base-submit" data-cd="base-confirm"${canChangeBase() ? "" : " disabled"}>Change base</button></footer></div></div>`;
 }
 
@@ -940,7 +948,7 @@ async function reload() {
   const held = [...rv.files, ...rv.unchangedFiles];
   // Rule 138: without both ends of the span, or without the clone, no file can be read, so the files opened from the
   // tree give no card until the span is back.
-  const spanned = !!rv.mergeBase && !!rv.head && !(rv.clone && rv.clone.missing);
+  const spanned = !!rv.mergeBase && !!rv.head && !!rv.clone;
   const opened = (spanned ? [...S.treeOpened] : []).filter((path) => !held.some((f) => f.path === path)).map((path) => ({ path, fromTree: true }));
   const wanted = [...held, ...opened].sort(treeOrder);
   const files = (await Promise.all(wanted.map((f) => kept.get(f.path) || load(f)))).filter(Boolean);

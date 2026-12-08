@@ -1,16 +1,19 @@
-"""Rule 120: the clone of a review. The record names the shared git directory the review was opened in, and every
-read of code goes there. A clone missing from that path reads as a branch that is gone: the review shows no changes,
-needs input, takes what needs no code and refuses what needs code; `coduck register`, run where the clone is now,
-records its new path, and takes any clone: one that does not hold the review's branch makes it read as a review whose
-branch is gone, which is the user's to see and set right."""
+"""Rules 120 and 360: the clone of a review. The registry of the state repository's folder on this machine names the
+clones of each product by their shared git directories, in the order they came, and no record names one: an open puts
+the clone it runs in there. A review's clone is the first registered clone of its product that has its branch, else the
+first that holds its recorded head, and every read of code goes there. A review with no such clone, as after the clone's
+folder moved, reads as a branch that is gone: the review shows no changes, keeps the state its history gives, takes what
+needs no code and refuses what needs code; `coduck register`, run where the clone is now, puts it in the registry for
+the review's product and commits nothing, and takes any clone: one that holds neither the review's branch nor its
+recorded head leaves it reading as a review whose branch is gone, which is the user's to see and set right."""
 
+import json
 import shutil
 from pathlib import Path
 
 import gitfixtures as g
 import runfixtures as rf
 import statefixtures as sf
-from conftest import AGENT
 
 DESCRIPTION = "# Keep the split as tall as its column\n\nThe split view keeps its height.\n"
 TROUBLESHOOTING = (21, 22)
@@ -35,16 +38,22 @@ def move_away(repo: g.Repo, tmp_path: Path, repair: bool = False) -> Path:
     return moved
 
 
-def missing(name: str, clone: str) -> str:
-    return f"the clone of review {name} is missing from {clone}; run coduck register in the clone where it is now"
+def missing(name: str, branch: str = g.BRANCH, product: str = sf.REVIEWED_PRODUCT) -> str:
+    return f"no clone of product {product} on this machine has branch {branch} of review {name}; run the command in a clone that has it, or put such a clone in the registry with coduck register"
+
+
+def registry(isolated) -> dict:
+    """The registry of clones of the state repository of the test, rule 360."""
+    return json.loads((isolated.state / "coduck" / "clones.json").read_text())
 
 
 def tip(isolated, name: str) -> str:
     return g.commit_of(sf.state_path(isolated), g.review_ref(name))
 
 
-def test_the_record_names_the_clone(repo, coduck, server, note, isolated, tmp_path):
+def test_the_registry_names_the_clone(repo, coduck, server, note, isolated, tmp_path):
     twin = g.make_repo(tmp_path / "twins", "demo")
+    g.rename_branch(twin.root, g.BRANCH, "split")
     inside = twin.worktree / "sub"
     inside.mkdir()
 
@@ -52,22 +61,22 @@ def test_the_record_names_the_clone(repo, coduck, server, note, isolated, tmp_pa
     there = open_review(coduck, inside, note, "# Keep the split in the twin\n")
     store = sf.state_path(isolated)
 
-    assert {name: g.read_review(store, name).review["clone"] for name in (here, there)} == {here: clone_of(repo), there: clone_of(twin)}
-    assert [server.review(name)["clone"] for name in (here, there)] == [{"path": clone_of(repo), "missing": False}, {"path": clone_of(twin), "missing": False}]
-    assert [server.entry(name)["clone"] for name in (here, there)] == [{"path": clone_of(repo), "missing": False}, {"path": clone_of(twin), "missing": False}]
+    assert ["clone" in g.read_review(store, name).review for name in (here, there)] == [False, False]
+    assert registry(isolated) == {"format": 1, "clones": {sf.REVIEWED_PRODUCT: [clone_of(repo), clone_of(twin)]}}
+    assert [server.review(name)["clone"] for name in (here, there)] == [{"path": clone_of(repo)}, {"path": clone_of(twin)}]
+    assert [server.entry(name)["clone"] for name in (here, there)] == [{"path": clone_of(repo)}, {"path": clone_of(twin)}]
     assert f"clone {clone_of(repo)}" in coduck.ok(tmp_path, "show", "-r", here).out.split("\n")
     assert server.review(here)["head"] == g.head(repo.worktree)
     assert server.review(there)["head"] == g.head(twin.worktree)
 
 
-def test_a_missing_clone_shows_no_changes_and_needs_input(repo, coduck, server, note, isolated, tmp_path):
+def test_a_missing_clone_shows_no_changes_and_keeps_its_state(repo, coduck, server, note, isolated, tmp_path):
     name = open_review(coduck, repo.worktree, note)
     head = g.head(repo.worktree)
     coduck.ok(repo.worktree, "comment", f"doc.md:{TROUBLESHOOTING[0]}-{TROUBLESHOOTING[1]}", note("Say which status."))
     server.new_thread(name, path="notes.txt", side="new", lines=None, commit=head, body="Is the list still needed?")
     server.post_all(name, "approve").expect_ok()
     assert server.entry(name)["status"] == "approved"
-    clone = clone_of(repo)
 
     move_away(repo, tmp_path)
     view = server.review(name)
@@ -76,23 +85,24 @@ def test_a_missing_clone_shows_no_changes_and_needs_input(repo, coduck, server, 
 
     assert (view["head"], view["mergeBase"], view["commits"], view["files"], view["unchangedFiles"]) == (None, None, [], [], [])
     assert [(t["outdated"], t["position"], t["place"]) for t in view["threads"] if t["id"] != "conversation"] == [(True, None, None)] * 2
-    assert (view["status"], view["clone"]) == ("needs-input", {"path": clone, "missing": True})
-    assert (entry["status"], entry["head"], entry["clone"]) == ("needs-input", None, {"path": clone, "missing": True})
-    assert f"clone {clone}, missing" in shown
+    # The state reads the recorded head, which no move of a clone changes.
+    assert (view["status"], view["clone"]) == ("approved", None)
+    assert (entry["status"], entry["head"], entry["clone"]) == ("approved", None, None)
+    assert "no clone on this machine" in shown
     assert "head gone, merge base none" in shown
     assert view["description"] == DESCRIPTION
 
 
 def test_a_missing_clone_refuses_what_needs_code_and_takes_messages_and_notes(repo, coduck, server, note, isolated, tmp_path):
-    name = open_review(coduck, repo.worktree, note)
+    # Named before 1.5.0, so that the review changes its product as every review of before does.
+    name = g.named_before(sf.state_path(isolated), open_review(coduck, repo.worktree, note))
     head = g.head(repo.worktree)
-    clone = clone_of(repo)
     agents = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status.")
     suggested = server.new_thread(name, path="notes.txt", side="new", lines=(4, 4), commit=head, body="Shorter:\n\n```suggestion\nfour\n```")
     coduck.ok(tmp_path, "products", "new", "-t", "CoDuck's page")
     move_away(repo, tmp_path, repair=True)
     before = tip(isolated, name)
-    refusal = missing(name, clone)
+    refusal = missing(name)
 
     commands = [
         coduck(repo.worktree, "comment", "-r", name, "doc.md:1", note("On a line.")),
@@ -132,7 +142,7 @@ def test_a_missing_clone_refuses_what_needs_code_and_takes_messages_and_notes(re
     assert [a.status for a in served] == [200] * len(served), [a.body for a in served]
     assert len(g.history(sf.state_path(isolated), g.review_ref(name))) == len(g.history(sf.state_path(isolated), before)) + len(taken) + len(served)
     record = g.read_review(sf.state_path(isolated), name).review
-    assert (record["product"], record["labels"], record["clone"], record["state"]) == ("2-coducks-page", ["page"], clone, "open")
+    assert (record["product"], record["labels"], "clone" in record, record["state"]) == ("2-coducks-page", ["page"], False, "open")
 
 
 def test_done_on_a_missing_clone_records_the_span_of_the_trailers(repo, coduck, server, note, isolated, tmp_path):
@@ -149,7 +159,7 @@ def test_done_on_a_missing_clone_records_the_span_of_the_trailers(repo, coduck, 
     done = server.done(name)
     record = g.read_review(store, name).review
 
-    assert not any(line.startswith(("Head:", "Merge-Base:")) for line in unspanned)
+    assert unspanned[:2] == [f"Head: {later}", f"Merge-Base: {start}"]
     assert done.ok, done.body
     assert (record["state"], record["doneHead"], record["doneBase"]) == ("done", later, start)
     assert g.trailers(store, g.review_ref(name))[:2] == [f"Head: {later}", f"Merge-Base: {start}"]
@@ -171,19 +181,19 @@ def test_register_records_a_moved_clone(repo, coduck, server, note, isolated, tm
     registered = coduck(repo.worktree, "register")
     of_the_finished = coduck(repo.worktree, "register", "-r", finished)
     record = g.read_review(store, name).review
-    commit = g.commit_info(store, g.review_ref(name))
     waited = coduck(repo.worktree, "wait", "-s", before, "-t", "1")
     clone = str((moved / ".git").resolve())
 
-    assert (unregistered.status, unregistered.err) == (1, "coduck: branch feature has no open review in this clone\n")
+    # Without -r a command takes the open review of its product and branch, whichever clone it runs in.
+    assert (unregistered.status, unregistered.err) == (0, "")
+    assert "no clone on this machine" in unregistered.out.split("\n")
     assert (registered.status, registered.out, registered.err) == (0, f"review {name} is in the clone {clone}\n", "")
     assert (of_the_finished.status, of_the_finished.out) == (0, f"review {finished} is in the clone {clone}\n")
-    assert record["clone"] == clone
-    assert (commit.parents, commit.message.split("\n")[0]) == ([before], f"register by {AGENT}")
-    assert g.changed_paths(store, g.review_ref(name)) == {"review.json"}
+    assert ("clone" in record, registry(isolated)["clones"][sf.REVIEWED_PRODUCT][-1]) == (False, clone)
+    assert tip(isolated, name) == before
     assert waited.status == 1, waited.out
     assert server.entry(name)["activity"] == active
-    assert (server.review(name)["head"], server.review(name)["clone"]) == (head, {"path": clone, "missing": False})
+    assert (server.review(name)["head"], server.review(name)["clone"]) == (head, {"path": clone})
     assert server.thread(name, tid)["position"] == {"startLine": TROUBLESHOOTING[0], "endLine": TROUBLESHOOTING[1]}
     assert f"clone {clone}" in coduck.ok(repo.worktree, "show").out.split("\n")
 
@@ -202,15 +212,20 @@ def test_register_takes_a_clone_of_something_else(repo, coduck, server, note, is
     move_away(repo, tmp_path)
     other = g.make_repo(tmp_path / "elsewhere", "other")
     g.rename_branch(other.root, "feature", "topic")
+    # Made in the same second, its head would be the review's: another time and a prune leave it no commit of the review.
+    g.restamp(other.worktree, sf.T0)
+    g.prune_unreachable(other.root)
     clone = clone_of(other)
+    before = {n: tip(isolated, n) for n in (name, finished)}
 
     registered = [coduck(other.worktree, "register", "-r", n) for n in (name, finished)]
     view = server.review(name)
 
     assert [(r.status, r.out, r.err) for r in registered] == [(0, f"review {n} is in the clone {clone}\n", "") for n in (name, finished)]
-    assert [g.read_review(store, n).review["clone"] for n in (name, finished)] == [clone, clone]
+    assert {n: tip(isolated, n) for n in (name, finished)} == before
+    assert clone in registry(isolated)["clones"][sf.REVIEWED_PRODUCT]
     assert {n: g.read_review(store, n).threads for n in (name, finished)} == threads
-    assert (view["head"], view["mergeBase"], view["commits"], view["files"], view["clone"]) == (None, None, [], [], {"path": clone, "missing": False})
+    assert (view["head"], view["mergeBase"], view["commits"], view["files"], view["clone"]) == (None, None, [], [], None)
     assert (view["status"], server.entry(name)["status"]) == ("needs-input", "needs-input")
     assert sorted((t["id"], t["outdated"], t["position"], t["place"]) for t in view["threads"] if t["id"] != "conversation") == sorted([(on_lines, True, None, None), (on_file, True, None, None)])
     assert [e["body"] for e in server.thread(name, on_lines)["events"] if e["type"] == "message"] == ["Say which status.", "Status 1, as the code says."]
@@ -218,9 +233,85 @@ def test_register_takes_a_clone_of_something_else(repo, coduck, server, note, is
 
 def test_runs_on_a_missing_clone_are_refused(repo, coduck, server, note, isolated, tmp_path):
     name = open_review(coduck, repo.worktree, note)
-    clone = clone_of(repo)
     move_away(repo, tmp_path)
 
     started = server.post(f"/api/reviews/{name}/runs", {"kind": "sql", "file": None, "parts": ["select 1;"], "on": {"source": "installed", "version": "1.5.6"}}, headers=rf.keyed())
 
-    assert (started.status, started.json["error"]) == (409, missing(name, clone))
+    assert (started.status, started.json["error"]) == (409, missing(name))
+
+
+def test_an_open_puts_its_clone_in_the_registry(repo, coduck, isolated, note, tmp_path):
+    store = sf.state_path(isolated)
+    sf.hand_commit(store, {"products/2-the-page.md": sf.product("The page")})
+    twin = g.make_repo(tmp_path / "twins", "twin")
+    split = g.branch_worktree(twin, "split", {"split.txt": "split\n"}, "Keep the split")
+    unopened = (isolated.state / "coduck" / "clones.json").exists()
+
+    first = open_review(coduck, repo.worktree, note)
+    open_review(coduck, g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add second"), note, "# Add second\n")
+    open_review(coduck, split, note, "# Keep the split in the twin\n")
+    for_the_page = coduck.opened(coduck.ok(twin.worktree, "open", "-p", "the-page", note("# The page of the twin\n")))
+
+    # A worktree is no clone of its own, and a clone stands in the list of each product it was opened for.
+    assert unopened is False
+    assert registry(isolated) == {"format": 1, "clones": {sf.REVIEWED_PRODUCT: [clone_of(repo), clone_of(twin)], "2-the-page": [clone_of(twin)]}}
+    assert ["clone" in g.read_review(store, name).review for name in (first, for_the_page)] == [False, False]
+
+
+def test_a_review_reads_its_code_in_the_first_registered_clone_that_has_its_branch(repo, coduck, server, isolated, note, tmp_path):
+    open_review(coduck, repo.worktree, note)
+    second, third = g.make_repo(tmp_path / "second", "second"), g.make_repo(tmp_path / "third", "third")
+    topics = {clone.name: g.branch_worktree(clone, "topic", {"topic.txt": f"the topic of {clone.name}\n"}, f"Start the topic of {clone.name}") for clone in (second, third)}
+    heads = {clone: g.head(worktree) for clone, worktree in topics.items()}
+    name = open_review(coduck, topics["second"], note, "# Start the topic\n")
+    before = tip(isolated, name)
+
+    registered = coduck(topics["third"], "register", "-r", name)
+    of_the_second = server.review(name)
+    g.detach(topics["second"])
+    g.delete_branch(second.root, "topic")
+    of_the_third = server.review(name)
+
+    # The first clone lacks the branch, so the second, which opened the review, holds its code until its branch goes.
+    assert registry(isolated)["clones"][sf.REVIEWED_PRODUCT] == [clone_of(repo), clone_of(second), clone_of(third)]
+    assert (sf.outcome(registered), tip(isolated, name)) == ((0, f"review {name} is in the clone {clone_of(third)}\n", ""), before)
+    assert (of_the_second["head"], of_the_second["clone"]) == (heads["second"], {"path": clone_of(second)})
+    assert (of_the_third["head"], of_the_third["clone"]) == (heads["third"], {"path": clone_of(third)})
+    assert [f["path"] for f in of_the_third["files"]] == ["topic.txt"]
+
+
+def test_a_review_with_no_registered_clone_reads_as_one_whose_branch_is_gone(repo, coduck, server, isolated, note, tmp_path):
+    name = open_review(coduck, repo.worktree, note)
+    head = g.head(repo.worktree)
+    tid = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status.")
+    (isolated.state / "coduck" / "clones.json").unlink()
+
+    view = server.review(name)
+    entry = server.entry(name)
+    refused = coduck(tmp_path, "comment", "-r", name, "doc.md:1", note("On a line."))
+    answered = server.act(name, "direct", "thread", anchor={"path": "doc.md", "side": "new", "startLine": 1, "endLine": 1, "commit": head}, body="On a line.")
+    replied = coduck(tmp_path, "reply", "-r", name, "conversation", note("Still here."))
+
+    assert (view["head"], view["mergeBase"], view["files"], view["clone"], entry["clone"]) == (None, None, [], None, None)
+    assert [(t["outdated"], t["position"]) for t in view["threads"] if t["id"] == tid] == [(True, None)]
+    assert sf.outcome(refused) == (1, "", f"coduck: {missing(name)}\n")
+    assert (answered.status, answered.json["error"]) == (409, missing(name))
+    assert sf.outcome(replied) == (0, f"reply: review {name}, thread conversation\n", "")
+
+
+def test_a_review_whose_product_changed_reads_its_code_in_a_clone_that_holds_its_recorded_head(repo, coduck, server, isolated, note, tmp_path):
+    store = sf.state_path(isolated)
+    sf.hand_commit(store, {"products/2-the-page.md": sf.product("The page")})
+    name = g.named_before(store, open_review(coduck, repo.worktree, note))
+    head = g.head(repo.worktree)
+    coduck.ok(tmp_path, "product", "-r", name, "the-page")
+
+    changed = server.review(name)
+    record = g.read_review(store, name).review
+    g.rewrite_review(store, name, record | {"head": None, "mergeBase": None})
+    unrecorded = server.review(name)
+
+    # The registry names the clone for the product the review had, and only the recorded head leads there.
+    assert registry(isolated)["clones"] == {sf.REVIEWED_PRODUCT: [clone_of(repo)]}
+    assert (changed["product"]["name"], changed["head"], changed["clone"]) == ("2-the-page", head, {"path": clone_of(repo)})
+    assert (record["head"], unrecorded["head"], unrecorded["clone"]) == (head, None, None)

@@ -50,7 +50,7 @@ function askPlace(c, v) {
   const reading = readingOf(a, v);
   if (c.asking && c.asking.anchor === a && c.asking.reading === reading) return c.asking.run;
   const state = { head: v.head || "", mergeBase: v.mergeBase || "", version: v.version };
-  const query = new URLSearchParams(Object.assign("path" in a ? { path: a.path } : {}, { side: a.side, startLine: a.startLine, endLine: a.endLine, commit: a.commit }, state));
+  const query = new URLSearchParams(Object.assign("path" in a ? { path: a.path } : {}, { side: a.side, startLine: a.startLine, endLine: a.endLine }, "blob" in a ? { blob: a.blob } : { commit: a.commit }, state));
   const keep = (sits) => {
     if (c.anchor === a) c.places.set(reading, sits);
   };
@@ -79,15 +79,27 @@ async function placeComposers(v, asked = new Set()) {
   }
 }
 
+// Rule 353: what a new anchor names the text it is written on by: the description by the blob of its text as the
+// view gave it, and a file of the branch by the commit shown.
+function writtenOn(anchor) {
+  return !("path" in anchor) ? { blob: S.rv.descriptionBlob } : { commit: anchor.side === "old" ? S.rv.mergeBase : S.rv.head };
+}
+
+// The anchor on lines at the text shown, written on it as writtenOn says and on nothing else.
+function anchoredAt(anchor, lines) {
+  const { commit, blob, ...rest } = anchor;
+  return Object.assign(rest, lines, writtenOn(anchor));
+}
+
 // Rule 62: a comment whose lines are unchanged at the head shown takes them there, so that a post records that
 // head; one whose lines changed keeps the commit and lines it was opened on.
 function followLines() {
   for (const c of composersOf("comment", () => true)) {
     const sits = sitting(c);
     if (!sits || !sits.position) continue;
-    const commit = !("path" in c.anchor) ? S.rv.version : c.anchor.side === "old" ? S.rv.mergeBase : S.rv.head;
-    if (c.anchor.commit === commit && c.anchor.startLine === sits.position.startLine && c.anchor.endLine === sits.position.endLine) continue;
-    c.anchor = Object.assign({}, c.anchor, sits.position, { commit });
+    const at = writtenOn(c.anchor);
+    if (Object.keys(at).every((k) => c.anchor[k] === at[k]) && c.anchor.startLine === sits.position.startLine && c.anchor.endLine === sits.position.endLine) continue;
+    c.anchor = anchoredAt(c.anchor, sits.position);
     c.places = openedHere(c.anchor);
   }
 }
@@ -191,8 +203,13 @@ function messageShell(m, o) {
   return `<div class="msg ${isReviewer(m) ? "human" : "agent"}${o.cls || ""}" data-cd="message"${o.attrs || ""}>${avatar(m)}<div class="msg-main"><div class="msg-head"><span class="who" data-cd="person" data-name="${esc(m.author)}">${esc(m.author)}</span>${throughTag(m)}${agentTag(m)}${o.when}${o.after || ""}</div><div class="msg-body prose">${o.body}</div></div></div>`;
 }
 
-function stateEventHtml(e) {
-  const what = { resolve: "resolved the thread", reopen: "reopened the thread", apply: `applied the suggestion of message ${e.message + 1} as a pending edit` }[e.type];
+// Rule 358: the place among the thread's messages of the one an apply names, by its id, or by its place for an apply
+// of before 1.5.0.
+const messagePlace = (t, named) => (typeof named === "number" ? named : messagesOf(t).findIndex((m) => m.id === named));
+
+// t, the thread, names the message of an apply.
+function stateEventHtml(e, t) {
+  const what = { resolve: "resolved the thread", reopen: "reopened the thread", apply: `applied the suggestion of message ${e.type === "apply" ? messagePlace(t, e.message) + 1 : ""} as a pending edit` }[e.type];
   return `<div class="th-event">${e.type === "reopen" ? I.comment : I.check}<span><b>${esc(e.author)}</b> ${what}</span><time datetime="${esc(e.at)}" title="${esc(fmtDate(e.at))}">${R.relTime(e.at)}</time></div>`;
 }
 
@@ -206,18 +223,20 @@ function outdatedHtml(t) {
   }
   const rows = lineRows(firstEvent(t).lines || [], a.startLine);
   const what = a.side === "old" ? "The merge base has moved, or the branch no longer removes them." : "They have changed since.";
-  return `<div class="od-src" data-cd="written-on"><div class="od-cap">Written on ${a.side === "old" ? "old " : ""}${lineWords(a.startLine, a.endLine)} at <code>${esc(short(a.commit))}</code>. ${what}</div>${rows}</div>`;
+  return `<div class="od-src" data-cd="written-on"><div class="od-cap">Written on ${a.side === "old" ? "old " : ""}${lineWords(a.startLine, a.endLine)} at <code>${esc(short(a.commit || a.blob))}</code>. ${what}</div>${rows}</div>`;
 }
 
 // A suggestion is applied from a message holding exactly one, on a file's new side lines that are current; the
-// server finds the suggestion the same way.
-function applyState(t, index, body) {
-  if (t.events.some((e) => e.type === "apply" && e.message === index)) return "applied";
+// server finds the suggestion the same way. An apply names its message by the message's id, rule 358, and one of
+// before, which carries none, by its place.
+function applyState(t, index, body, id) {
+  const names = (named) => named === index || (id != null && named === id);
+  if (t.events.some((e) => e.type === "apply" && names(e.message))) return "applied";
   const fits = !finished() && t.anchor && "path" in t.anchor && !isWhole(t.anchor) && t.anchor.side === "new" && t.position;
   const found = R.parseBody(body).filter((seg) => seg.kind === "suggestion");
   const anchored = firstEvent(t).lines || [];
   const changes = found.length === 1 && (found[0].lines.length !== anchored.length || found[0].lines.some((line, i) => line !== anchored[i]));
-  return fits && changes && !draftsOn(t.id, ["apply"]).some((d) => d.message === index) ? "open" : null;
+  return fits && changes && !draftsOn(t.id, ["apply"]).some((d) => names(d.message)) ? "open" : null;
 }
 
 // A thread that is still current and has no card, as while the review has no changes to show, has no code above it,
@@ -259,9 +278,9 @@ function threadHtml(t, bare = false) {
   const numbers = messageNumbers(t);
   const events = t.events
     .map((e, i) => {
-      if (e.type !== "message") return ["resolve", "reopen", "apply"].includes(e.type) ? stateEventHtml(e) : "";
+      if (e.type !== "message") return ["resolve", "reopen", "apply"].includes(e.type) ? stateEventHtml(e, t) : "";
       index += 1;
-      const state = applyState(t, index, e.body);
+      const state = applyState(t, index, e.body, e.id);
       return msgHtml(e, { lines, index, canApply: state === "open", applied: state === "applied", asCode: whole, doc: docOf(t.anchor), fresh: fresh.has(i), thread: t.id, number: numbers.get(i), textKey: ["msg", t.id, i] });
     })
     .join("");
@@ -272,7 +291,7 @@ function threadHtml(t, bare = false) {
       return msgHtml(mine({ body: d.body }), { lines, draft: true, asCode: whole, tools: draftTools(d.id), doc: docOf(t.anchor), textKey: ["draft", d.id] });
     })
     .join("");
-  const pendingWhat = (d) => (d.kind === "apply" ? `Applies the suggestion of message ${d.message + 1} as a pending edit` : `${d.kind === "resolve" ? "Resolves" : "Reopens"} the thread`);
+  const pendingWhat = (d) => (d.kind === "apply" ? `Applies the suggestion of message ${messagePlace(t, d.message) + 1} as a pending edit` : `${d.kind === "resolve" ? "Resolves" : "Reopens"} the thread`);
   const drafts = pendingState
     .map((d) => `<div class="th-event pending" data-cd="draft-state" data-draft="${esc(d.id)}"><span class="lbl lbl-draft">Draft</span><span>${pendingWhat(d)} when you post</span><span class="grow"></span><button type="button" class="btn xs danger" data-act="draft-delete" data-id="${esc(d.id)}">Delete</button></div>`)
     .join("");
@@ -298,7 +317,7 @@ function draftThreadHtml(d) {
   const c = S.comp.get(`draft:${d.id}`);
   const whole = isWhole(d.anchor);
   const at = d.place || d.anchor;
-  const gone = whole ? `New thread on the whole file at <code>${esc(short(d.anchor.commit))}</code>, which is not where it was any more` : `New thread on ${lineWords(d.anchor.startLine, d.anchor.endLine)} at <code>${esc(short(d.anchor.commit))}</code>, which have changed since`;
+  const gone = whole ? `New thread on the whole file at <code>${esc(short(d.anchor.commit))}</code>, which is not where it was any more` : `New thread on ${lineWords(d.anchor.startLine, d.anchor.endLine)} at <code>${esc(short(d.anchor.commit || d.anchor.blob))}</code>, which have changed since`;
   const note = d.position ? "New thread, held until you post" : gone;
   const head = `<div class="th-head static"><span class="th-loc">${placeLabel(d.anchor, at)}</span><span class="lbl lbl-draft">Draft</span><span class="th-note">${note}</span></div>`;
   const lines = draftContext(d).lines;
@@ -347,7 +366,7 @@ function quoteHtml(c) {
   const a = c.anchor;
   if (c.kind === "whole") return `<div class="cmp-ctx">${esc(placeLabel(a))} at <code>${esc(short(a.commit))}</code></div>`;
   const rows = lineRows(c.lines, a.startLine);
-  return `<div class="cmp-ctx">${c.place == null ? "Description, " : ""}${locLabel(a.side, a.startLine, a.endLine)} at <code>${esc(short(a.commit))}</code></div><div class="od-src cmp-quote">${rows}</div>`;
+  return `<div class="cmp-ctx">${c.place == null ? "Description, " : ""}${locLabel(a.side, a.startLine, a.endLine)} at <code>${esc(short(a.commit || a.blob))}</code></div><div class="od-src cmp-quote">${rows}</div>`;
 }
 
 // The file a comment's thread is on, whose folder the comment's relative links start from.
@@ -550,8 +569,7 @@ function anchorNow(c) {
   const d = c.origin;
   const place = docOf(d.anchor);
   if (!d.position || c.originAt !== shownAt()) return { place, anchor: d.anchor, lines: c.originLines, places: new Map() };
-  const commit = place == null ? S.rv.version : d.anchor.side === "old" ? S.rv.mergeBase : S.rv.head;
-  const anchor = Object.assign({}, d.anchor, d.position, { commit });
+  const anchor = anchoredAt(d.anchor, d.position);
   return { place, anchor, lines: c.originLines, places: openedHere(anchor) };
 }
 

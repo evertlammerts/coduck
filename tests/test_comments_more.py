@@ -107,9 +107,14 @@ def seeded(isolated) -> Path:
     return sf.state_path(isolated)
 
 
-def outdated(lines: tuple[int, int], commit: str) -> str:
-    """The refusal of a thread on lines that main changed since the commit it was written on."""
-    return f"a thread on lines {lines[0]} to {lines[1]} of {ISSUE_PATH} at {commit} would be outdated at once; its commit must be on main of the state repository, and its lines unchanged from there to main"
+def outdated(lines: tuple[int, int], blob: str) -> str:
+    """The refusal of a thread on lines that main changed since the text it was written on, rule 353."""
+    return f"a thread on lines {lines[0]} to {lines[1]} of {ISSUE_PATH} at the text {blob} would be outdated at once; its blob must be a text the file had on main of the state repository, and its lines unchanged from there to main"
+
+
+def text_at(state: Path, commit: str | None, path: str = ISSUE_PATH) -> str:
+    """The blob of the file at the path in the commit of main, which an anchor on its lines names, rule 353."""
+    return g.git(state, "rev-parse", f"{commit}:{path}").strip()
 
 
 def main_moved_at_the_write(folder: Path, state: Path, file: str) -> tuple[dict[str, str], str, Path]:
@@ -156,7 +161,7 @@ def test_comments_with_u_and_j_prints_the_servers_view_with_the_threads_that_wai
 def test_a_quote_needs_the_lines_it_was_selected_in_and_holds_a_word(server, isolated):
     main = sf.seed(isolated, FILES)
     path = sf.state_path(isolated)
-    on = {"startLine": 7, "endLine": 8, "commit": main}
+    on = {"startLine": 7, "endLine": 8, "blob": text_at(path, main)}
 
     answers = [
         server.comment("issues", ISSUE, "thread", body="A quote of no lines.", quote="never wakes"),
@@ -187,7 +192,7 @@ def test_lines_past_the_end_of_a_file_of_one_line_are_said_in_the_singular(coduc
     path = sf.state_path(isolated)
 
     past = coduck(tmp_path, "issues", "comment", "-l", "2", "21", note("Past the end."))
-    from_the_page = server.comment("issues", SHORT, "thread", body="Past the end.", anchor={"startLine": 1, "endLine": 2, "commit": main})
+    from_the_page = server.comment("issues", SHORT, "thread", body="Past the end.", anchor={"startLine": 1, "endLine": 2, "blob": text_at(path, main, f"issues/{SHORT}.md")})
     on_it = coduck(tmp_path, "issues", "comment", "-l", "1", "21", note("On its one line."))
     (tid,) = sf.comment_threads(path, "issues", SHORT)
 
@@ -225,13 +230,13 @@ def test_wait_prints_each_comment_under_its_subject_and_says_when_there_is_none(
     main = sf.seed(isolated, FILES)
     path = sf.state_path(isolated)
     whole = server.new_comment("issues", ISSUE, "Does the wait print this?")
-    on_lines = server.new_comment("issues", ISSUE, "And this, on two lines?", anchor={"startLine": 7, "endLine": 8, "commit": main})
-    tip = sf.comment_tip(path, "issues", ISSUE)
+    on_lines = server.new_comment("issues", ISSUE, "And this, on two lines?", anchor={"startLine": 7, "endLine": 8, "blob": text_at(path, main)})
+    tip = g.commit_of(path, sf.comments_ref("issues", ISSUE))
     threads = sf.comment_threads(path, "issues", ISSUE)
 
     woke = coduck(tmp_path, "issues", "wait", "-t", "0", "19")
     coduck.ok(tmp_path, "issues", "reply", "19", whole, note("It does."))
-    own = sf.comment_tip(path, "issues", ISSUE)
+    own = g.commit_of(path, sf.comments_ref("issues", ISSUE))
     after_its_own = coduck(tmp_path, "issues", "wait", "-t", "0", "19")
     with_no_ref = coduck(tmp_path, "issues", "wait", "-t", "0", "21")
 
@@ -244,17 +249,17 @@ def test_wait_prints_each_comment_under_its_subject_and_says_when_there_is_none(
             "      Does the wait print this?",
             f"comment on issue {ISSUE}",
             f"  thread {on_lines} on lines 7 to 8",
-            f"    on {ISSUE_PATH}, lines 7 to 8 at {main}:",
+            f"    on {ISSUE_PATH}, lines 7 to 8 at {text_at(path, main)}:",
             "    | A wait that starts before the first comment",
             "    | never wakes when the reviewer writes one.",
             f"    {REVIEWER} at {threads[on_lines][1]['at']}:",
             "      And this, on two lines?",
-            f"version: {tip}",
+            f"version: {g.version_of(path, tip)}",
         ])
         + "\n",
         "",
     )
-    assert sf.outcome(after_its_own) == (1, "", f"no news on issue {ISSUE} since {own}\n")
+    assert sf.outcome(after_its_own) == (1, "", f"no news on issue {ISSUE} since {g.version_of(path, own)}\n")
     assert sf.outcome(with_no_ref) == (1, "", f"no news on issue {SHORT}\n")
 
 
@@ -270,28 +275,28 @@ def test_the_caller_named_as_the_web_user_is_refused_only_where_the_caller_count
     assert reading[0].out == coduck.ok(tmp_path, "issues", "comments", "19").out
 
 
-NO_RECORD = f"its comments.json is no record of issue {ISSUE} in format 1"
+NO_RECORD = f"its comments.json is no record of issue {ISSUE} in format 2"
 TIME = "2026-12-03T10:00:00+00:00"
 # Each way a comments ref can hold what this version cannot read, as the files it changes, a text for a log meaning
 # that text after the log's two events, and what the refusal says is wrong.
 DAMAGES = {
-    "another format": ({"comments.json": json.dumps({"format": 2, "kind": "issue", "name": ISSUE})}, NO_RECORD),
+    "another format": ({"comments.json": json.dumps({"format": 3, "kind": "issue", "name": ISSUE})}, NO_RECORD),
     "a format of true": ({"comments.json": json.dumps({"format": True, "kind": "issue", "name": ISSUE})}, NO_RECORD),
-    "a format of 1.0": ({"comments.json": '{"format": 1.0, "kind": "issue", "name": "' + ISSUE + '"}'}, NO_RECORD),
-    "another kind and name": ({"comments.json": json.dumps({"format": 1, "kind": "project", "name": PROJECT})}, NO_RECORD),
-    "a field more": ({"comments.json": json.dumps({"format": 1, "kind": "issue", "name": ISSUE, "also": 1})}, NO_RECORD),
-    "no JSON": ({"comments.json": "format 1\n"}, NO_RECORD),
+    "a format of 2.0": ({"comments.json": '{"format": 2.0, "kind": "issue", "name": "' + ISSUE + '"}'}, NO_RECORD),
+    "another kind and name": ({"comments.json": json.dumps({"format": 2, "kind": "project", "name": PROJECT})}, NO_RECORD),
+    "a field more": ({"comments.json": json.dumps({"format": 2, "kind": "issue", "name": ISSUE, "also": 1})}, NO_RECORD),
+    "no JSON": ({"comments.json": "format 2\n"}, NO_RECORD),
     "nested deeper than JSON is read": ({"comments.json": "[" * 100_000 + "]" * 100_000}, NO_RECORD),
     "no comments.json": ({"comments.json": None}, NO_RECORD),
     "a stray file": ({"notes.txt": "A note.\n"}, "it holds notes.txt, which is neither comments.json nor the log of a thread"),
     "a log of another name": ({"threads/notes.jsonl": ""}, "it holds threads/notes.jsonl, which is neither comments.json nor the log of a thread"),
     "a link": ({"threads/0badc0de.jsonl": cases.Link("elsewhere")}, "threads/0badc0de.jsonl is a link, not a plain file"),
-    "a line that is no JSON": ("not json\n", "line 3 of threads/{tid}.jsonl is no event of a thread in format 1"),
-    "an event of no type": ("{}\n", "line 3 of threads/{tid}.jsonl is no event of a thread in format 1"),
-    "an event that is no object": ("3\n", "line 3 of threads/{tid}.jsonl is no event of a thread in format 1"),
-    "through on the agent's side": (json.dumps({"type": "message", "author": "a-session", "role": "agent", "through": "b-session", "at": TIME, "body": "Hi."}) + "\n", "line 3 of threads/{tid}.jsonl is no event of a thread in format 1"),
-    "lines that run backwards": (json.dumps({"type": "open", "author": "a-session", "role": "agent", "at": TIME, "anchor": {"path": ISSUE_PATH, "side": "new", "startLine": 8, "endLine": 7, "commit": "a" * 40}, "lines": []}) + "\n", "line 3 of threads/{tid}.jsonl is no event of a thread in format 1"),
-    "a log that is no text": (b"\xff\n", "line 3 of threads/{tid}.jsonl is no event of a thread in format 1"),
+    "a line that is no JSON": ("not json\n", "line 3 of threads/{tid}.jsonl is no event of a thread in format 2"),
+    "an event of no type": ("{}\n", "line 3 of threads/{tid}.jsonl is no event of a thread in format 2"),
+    "an event that is no object": ("3\n", "line 3 of threads/{tid}.jsonl is no event of a thread in format 2"),
+    "through on the agent's side": (json.dumps({"type": "message", "author": "a-session", "role": "agent", "through": "b-session", "at": TIME, "body": "Hi."}) + "\n", "line 3 of threads/{tid}.jsonl is no event of a thread in format 2"),
+    "lines that run backwards": (json.dumps({"type": "open", "author": "a-session", "role": "agent", "at": TIME, "anchor": {"path": ISSUE_PATH, "side": "new", "startLine": 8, "endLine": 7, "commit": "a" * 40}, "lines": []}) + "\n", "line 3 of threads/{tid}.jsonl is no event of a thread in format 2"),
+    "a log that is no text": (b"\xff\n", "line 3 of threads/{tid}.jsonl is no event of a thread in format 2"),
 }
 
 
@@ -405,16 +410,16 @@ def test_the_page_may_comment_on_lines_that_moved_since_its_commit_and_not_on_li
     path = sf.state_path(isolated)
     moved = sf.hand_commit(path, {ISSUE_PATH: MOVED})
 
-    accepted = server.comment("issues", ISSUE, "thread", body="On lines that moved since.", anchor={"startLine": 7, "endLine": 8, "commit": first})
-    sits = {thread["id"]: (thread["anchor"]["commit"], thread["position"], thread["events"][0]["lines"]) for thread in server.comments("issues", ISSUE)["threads"]}
+    accepted = server.comment("issues", ISSUE, "thread", body="On lines that moved since.", anchor={"startLine": 7, "endLine": 8, "blob": text_at(path, first)})
+    sits = {thread["id"]: (thread["anchor"]["blob"], thread["position"], thread["events"][0]["lines"]) for thread in server.comments("issues", ISSUE)["threads"]}
     version = sf.comment_tip(path, "issues", ISSUE)
     edited = sf.hand_commit(path, {ISSUE_PATH: MOVED.replace("never wakes", "never returns")})
-    refused = [server.comment("issues", ISSUE, "thread", body="On lines that changed since.", anchor={"startLine": lines[0], "endLine": lines[1], "commit": commit}) for lines, commit in (((7, 8), first), ((8, 9), moved))]
-    on_main = server.comment("issues", ISSUE, "thread", body="On the lines as main holds them.", anchor={"startLine": 8, "endLine": 9, "commit": edited})
+    refused = [server.comment("issues", ISSUE, "thread", body="On lines that changed since.", anchor={"startLine": lines[0], "endLine": lines[1], "blob": text_at(path, commit)}) for lines, commit in (((7, 8), first), ((8, 9), moved))]
+    on_main = server.comment("issues", ISSUE, "thread", body="On the lines as main holds them.", anchor={"startLine": 8, "endLine": 9, "blob": text_at(path, edited)})
 
     assert accepted.status == 200, accepted.body
-    assert sits == {accepted.json["thread"]: (first, {"startLine": 8, "endLine": 9}, TEXT.split("\n"))}
-    assert [(answer.status, answer.json) for answer in refused] == [(400, {"error": outdated(lines, commit)}) for lines, commit in (((7, 8), first), ((8, 9), moved))]
+    assert sits == {accepted.json["thread"]: (text_at(path, first), {"startLine": 8, "endLine": 9}, TEXT.split("\n"))}
+    assert [(answer.status, answer.json) for answer in refused] == [(400, {"error": outdated(lines, text_at(path, commit))}) for lines, commit in (((7, 8), first), ((8, 9), moved))]
     assert on_main.status == 200, on_main.body
     assert len(sf.log(path, sf.comments_ref("issues", ISSUE))) == 2
     assert sf.log(path, sf.comments_ref("issues", ISSUE))[1].sha == version
@@ -432,8 +437,8 @@ def test_the_command_takes_main_as_it_is_when_it_writes_lines_that_moved_and_ref
 
     assert (moving_ran.exists(), editing_ran.exists()) == (True, True)
     assert sf.outcome(accepted) == (0, f"thread {thread['id']} on issue {ISSUE}, lines 7 to 8\n", "")
-    assert (thread["anchor"]["commit"], thread["position"], thread["events"][0]["lines"]) == (written_on, {"startLine": 8, "endLine": 9}, TEXT.split("\n"))
-    assert sf.outcome(refused) == (1, "", f"coduck: {outdated((8, 9), moved)}\n")
+    assert (thread["anchor"]["blob"], thread["position"], thread["events"][0]["lines"]) == (text_at(path, written_on), {"startLine": 8, "endLine": 9}, TEXT.split("\n"))
+    assert sf.outcome(refused) == (1, "", f"coduck: {outdated((8, 9), text_at(path, moved))}\n")
     assert sf.main(path) == edited
     assert len(sf.log(path, sf.comments_ref("issues", ISSUE))) == 1
 
@@ -494,7 +499,7 @@ def test_a_thread_on_lines_is_checked_again_on_a_retry_after_a_clash(coduck, iso
     refused = coduck(tmp_path, "issues", "comment", "-l", "7-8", "19", note("On lines that change while it writes."), env=env)
 
     assert ran.exists()
-    assert sf.outcome(refused) == (1, "", f"coduck: {outdated((7, 8), str(written_on))}\n")
+    assert sf.outcome(refused) == (1, "", f"coduck: {outdated((7, 8), text_at(path, str(written_on)))}\n")
     assert [events[1]["body"] for events in sf.comment_threads(path, "issues", ISSUE).values()] == ["The rival's comment."]
 
 
@@ -517,7 +522,7 @@ def test_fifty_refused_tries_answer_409_and_write_nothing(coduck, start_server, 
 def test_comments_never_prints_a_quote(coduck, server, isolated, tmp_path):
     main = sf.seed(isolated, FILES)
     path = sf.state_path(isolated)
-    tid = server.new_comment("issues", ISSUE, "Is this where it gives up?", anchor={"startLine": 7, "endLine": 8, "commit": main}, quote="wakes when the reviewer")
+    tid = server.new_comment("issues", ISSUE, "Is this where it gives up?", anchor={"startLine": 7, "endLine": 8, "blob": text_at(path, main)}, quote="wakes when the reviewer")
     events = sf.comment_threads(path, "issues", ISSUE)[tid]
 
     shown = coduck(tmp_path, "issues", "comments", "19")
@@ -528,12 +533,12 @@ def test_comments_never_prints_a_quote(coduck, server, isolated, tmp_path):
         "\n".join([
             f"issue {ISSUE}: {TITLE}",
             f"thread {tid} on lines 7 to 8, open, now lines 7 to 8",
-            f"  on {ISSUE_PATH}, lines 7 to 8 at {main}:",
+            f"  on {ISSUE_PATH}, lines 7 to 8 at {text_at(path, main)}:",
             "  | A wait that starts before the first comment",
             "  | never wakes when the reviewer writes one.",
             f"  {REVIEWER} at {events[1]['at']}:",
             "    Is this where it gives up?",
-            f"version: {sf.comment_tip(path, 'issues', ISSUE)}",
+            f"version: {g.version_of(path, sf.comments_ref('issues', ISSUE))}",
         ])
         + "\n",
         "",

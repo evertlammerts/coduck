@@ -320,7 +320,7 @@ def test_a_pasted_picture_goes_in_at_the_caret_in_every_text_box(box, repo, codu
     held.release()
 
     expect_inserted(field, [ac.markdown(box.folder, name, "crash.png")])
-    path = f"assets/{box.folder}/{name}/crash.png"
+    path = ac.path_of(box.folder, name, "crash.png")
     rp.pumped(tab, lambda: stored(isolated, path) == CRASH, what=f"{path} on main")
     assert sf.subjects(sf.state_path(isolated))[0] == f"attach crash.png to {box.kind} {name}"
     assert held.seen == 1
@@ -527,18 +527,18 @@ def test_a_link_to_an_asset_that_is_not_there_shows_broken(server, isolated, tab
     assert downloading.value.failure() is not None
 
 
-SHOTS = "1-attach-the-screenshots"
+SHOTS = "1-coduck:screenshots"
 
 
 def test_an_asset_address_is_the_state_repositorys_in_a_review_text_and_not_in_a_branch_file(repo, coduck, note, server, isolated, tab):
     state = seeded(isolated)
-    shot, log = asset_at("reviews", SHOTS, "crash.png"), asset_at("reviews", SHOTS, "run.log")
+    shot, log = ac.address_of("reviews", SHOTS, "crash.png"), ac.address_of("reviews", SHOTS, "run.log")
     worktree = g.branch_worktree(repo, "screenshots", {"docs/shots.md": f"# Shots\n\n![shot]({shot})\n"}, "Attach the screenshots")
     name = rp.opened(coduck, worktree, note, f"# Attach the screenshots\n\n![shot]({shot})\n\n![relative](..{shot})\n")
     assert name == SHOTS
     coduck.ok(worktree, "reply", "conversation", note(f"[the log]({log})"))
     coduck.ok(worktree, "note", note(f"![noted]({shot})"))
-    sf.hand_commit(state.path, {shot[1:]: CRASH, log[1:]: b"A log of the run.\n"})
+    sf.hand_commit(state.path, {ac.path_of("reviews", SHOTS, "crash.png"): CRASH, ac.path_of("reviews", SHOTS, "run.log"): b"A log of the run.\n"})
     _, strays = offline(tab)
 
     tab.goto(rp.address(server, name))
@@ -615,7 +615,7 @@ def test_the_preview_shows_the_picture_once_uploaded(repo, coduck, note, server,
 
     tab.locator('[data-act=cmp-tab][data-key="conv"][data-tab=preview]').click()
 
-    shown = asset_image(tab.locator('[data-cd=composer][data-key="conv"] .cmp-preview'), asset_at("reviews", name, "crash.png"))
+    shown = asset_image(tab.locator('[data-cd=composer][data-key="conv"] .cmp-preview'), ac.address_of("reviews", name, "crash.png"))
     expect(shown.locator("img.cd-asset")).to_be_visible()
 
 
@@ -623,7 +623,7 @@ def test_a_scratch_draft_has_its_picture_on_main_at_the_paste(repo, coduck, note
     seeded(isolated)
     name = rp.opened(coduck, repo.worktree, note)
     before = rp.tip(isolated, name)
-    path = f"assets/reviews/{name}/crash.png"
+    path = ac.path_of("reviews", name, "crash.png")
     offline(tab)
     tab.goto(rp.address(server, name))
     expect(tab.locator("[data-cd=mode] [data-mode=scratch]")).to_have_class(re.compile(rp.ON))

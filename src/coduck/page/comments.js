@@ -49,7 +49,7 @@ function commentsFor(kind, name) {
 // read that failed while nothing was read before, textAt the version of main the text shown with them was read at.
 // A composer is known within its thing as "new", "reply ID" or "passage A-B", the lines of the text it is on counted
 // from the text's first line; it holds what is typed in it, the refusal of its last post, and for a passage its
-// quote, and the commit of main and the line of the file where the text began when it was opened.
+// quote, and the blob of the thing's file and the line of the file where the text began when it was opened, rule 482.
 function made(kind, name, id) {
   const c = { kind, name, id, got: null, problem: null, failure: null, textAt: undefined, source: null, composers: new Map([["new", { text: "", error: null }]]), whole: false, mark: null, scrolled: false };
   restore(c);
@@ -118,7 +118,7 @@ function made(kind, name, id) {
 const storeKey = (c, key) => `${STORED}${c.id}|${key}`;
 function store(c, key, s) {
   try {
-    if (s && s.text) sessionStorage.setItem(storeKey(c, key), JSON.stringify({ text: s.text, thread: s.thread, lines: s.lines, quote: s.quote, commit: s.commit, textLine: s.textLine }));
+    if (s && s.text) sessionStorage.setItem(storeKey(c, key), JSON.stringify({ text: s.text, thread: s.thread, lines: s.lines, quote: s.quote, blob: s.blob, textLine: s.textLine }));
     else sessionStorage.removeItem(storeKey(c, key));
   } catch {
     // A storage that is full or switched off keeps the words for this load alone.
@@ -282,7 +282,7 @@ function post(c, el) {
   if (key === "new") action = { kind: "thread", body };
   else if (key.startsWith("passage ")) {
     const at = (line) => line + s.textLine - 1;
-    action = { kind: "thread", body, anchor: { startLine: at(s.lines[0]), endLine: at(s.lines[1]), commit: s.commit } };
+    action = { kind: "thread", body, anchor: { startLine: at(s.lines[0]), endLine: at(s.lines[1]), blob: s.blob } };
     if (s.quote) action.quote = s.quote;
   }
   Object.assign(s, { sending: true, error: null });
@@ -325,9 +325,9 @@ function openPassage(c, el, e) {
   const key = `passage ${p.lines[0]}-${p.lines[1]}`;
   for (const [other, s] of [...c.composers]) if (other.startsWith("passage ") && other !== key && !s.text) close(c, other);
   const was = c.composers.get(key);
-  // A composer on its way stays as it is; another takes the quote and the commit of this press, so that words
+  // A composer on its way stays as it is; another takes the quote and the text of this press, so that words
   // selected again comment on the text as it is now.
-  const s = was && was.sending ? was : Object.assign(was || { text: "" }, { error: null, lines: p.lines, quote: p.quote, commit: c.got.main, textLine: c.got.textLine });
+  const s = was && was.sending ? was : Object.assign(was || { text: "" }, { error: null, lines: p.lines, quote: p.quote, blob: c.got.blob, textLine: c.got.textLine });
   c.composers.set(key, s);
   store(c, key, s);
   c.whole = true;
@@ -524,6 +524,13 @@ function paint(c, scope, o) {
   const astray = [];
   for (const [key, s] of c.composers) {
     if (!key.startsWith("passage ")) continue;
+    // A composer kept by a page of before 1.5.0 names a commit and no text; its lines are drawn on the text shown.
+    if (open && s.blob == null && !s.sending) {
+      s.blob = c.got.blob;
+      s.textLine = c.got.textLine;
+      delete s.commit;
+      store(c, key, s);
+    }
     const b = c.got ? blockOf(blocks, s.lines) : null;
     if (b) passages.set(b, [...(passages.get(b) || []), [key, s]]);
     else astray.push([key, s]);

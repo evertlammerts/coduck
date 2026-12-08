@@ -1,9 +1,10 @@
 """The state repository's remote, rules 112 and 113: its URL, the key remote.origin.url of the state repository's own
 configuration, which the command and the server set, once a test push went through, and take away; and the server's
-pushes there of main, the comments refs and the review refs, as git push origin with the refs named, so that the
-user's git configuration decides how the remote is reached, credentials included. CoDuck owns no credentials and checks nothing of a URL but its form and the origins of
-products. Only the server pushes, besides the test of a setting, never forcing,
-and nothing is ever fetched. A failed push is said, and no push is tried again for its own sake. SOON, TIMEOUT and
+pushes there of main, the comments refs and the review refs of both families, as git push origin with the refs
+named, so that the user's git configuration decides how the remote is reached, credentials included. CoDuck owns no
+credentials and checks nothing of a URL but its form and the origins of products. Only the server pushes, besides the
+test of a setting, never forcing. The pusher fetches nothing; only coduck migrate fetches the remote, for its step
+to format 9, rule 361. A failed push is said, and no push is tried again for its own sake. SOON, TIMEOUT and
 TEST are read from this module each time they are used, so that whoever starts a server may set them on it first."""
 
 from __future__ import annotations
@@ -22,9 +23,9 @@ from coduck import common, git, issues, state
 LOG = logging.getLogger("coduck")
 KEY = "remote.origin.url"
 REMOTE = "origin"
-# The refs that are the record of the state repository, main, the comments and the reviews; every other ref of it, a
-# branch or a tag made by hand among them, stays on this machine.
-PUSHED = (state.MAIN, issues.COMMENTS, state.REVIEWS)
+# The refs that are the record of the state repository, main, the comments and the reviews of both families, rule
+# 343; every other ref of it, a branch or a tag made by hand among them, stays on this machine.
+PUSHED = (state.MAIN, issues.COMMENTS, *state.REVIEW_PREFIXES)
 # Seconds after a change, by anyone, within which a push starts.
 SOON = 5
 # Seconds after which a push still going is stopped and counts as failed.

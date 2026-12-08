@@ -19,6 +19,7 @@ from test_watch import Watch, group_left, line
 import assetcases as ac
 import gitfixtures as g
 import statefixtures as sf
+import storedfixtures as st
 from conftest import AGENT, REVIEWER, VERSION, Response, rival_git
 from statecases import F, Link, Submodule
 
@@ -93,7 +94,7 @@ def blob(store: Path, path: str) -> bytes:
 
 def assets_of(store: Path, folder: str, name: str) -> dict[str, bytes]:
     """The files of a thing's folder of assets on main, by name, with their bytes."""
-    prefix = f"assets/{folder}/{name}/"
+    prefix = ac.path_of(folder, name, "")
     return {path.removeprefix(prefix): blob(store, path) for path in sf.entries_at(store) if path.startswith(prefix)}
 
 
@@ -159,7 +160,7 @@ def test_bytes_the_folder_holds_already_attach_nothing_and_answer_that_file(serv
     sf.seed(isolated, FILES)
     store = sf.state_path(isolated)
     first = upload(server, "issues", ISSUE, PICTURE, given="crash.png").expect_ok().json
-    held = sf.main(store)
+    held = sf.head(store)
     by_route = upload(server, "issues", ISSUE, PICTURE, given="Another name.png")
     (tmp_path / "again.png").write_bytes(PICTURE)
     by_command = coduck(tmp_path, "attach", "issue", "12", "again.png")
@@ -170,8 +171,8 @@ def test_bytes_the_folder_holds_already_attach_nothing_and_answer_that_file(serv
     sf.hand_commit(store, {f"assets/issues/{THIRD}/Shot.PNG": PICTURE})
     beside_a_hand = upload(server, "issues", THIRD, PICTURE, given="shot.png")
 
-    assert first == answer("issues", ISSUE, "crash.png", held)
-    assert (by_route.status, by_route.json) == (200, answer("issues", ISSUE, "crash.png", held, wrote=False))
+    assert first == answer("issues", ISSUE, "crash.png", g.version_of(store, held))
+    assert (by_route.status, by_route.json) == (200, answer("issues", ISSUE, "crash.png", g.version_of(store, held), wrote=False))
     assert (by_command.status, by_command.out, by_command.err) == (0, ac.markdown("issues", ISSUE, "crash.png") + "\n", "")
     assert unchanged == held
     assert assets_of(store, "issues", ISSUE) == {"crash.png": PICTURE}
@@ -221,7 +222,7 @@ def test_an_attach_is_one_commit_that_adds_one_file_with_its_subject_author_and_
         commit = g.commit_info(store, sf.MAIN)
         after = sf.entries_at(store)
         kept = {entry: found for entry, found in after.items() if entry in before} == before
-        seen.append((commit.parents, commit.author_name, commit.committer_name, commit.message, set(after) - set(before), kept, after[path][:2], blob(store, path)))
+        seen.append((commit.parents, commit.author_name, commit.committer_name, st.without_action(commit.message), set(after) - set(before), kept, after[path][:2], blob(store, path)))
         wanted.append(([old], by, by, f"{subject}\n\nRole: {role}\nCoduck: {VERSION}\n", {path}, True, ("100644", "blob"), data))
 
     assert seen == wanted
@@ -234,7 +235,8 @@ def test_a_thing_takes_assets_while_its_file_or_its_ref_is_there_read_or_not(rep
     name = opened(repo, coduck, note)
     older = "9-an-older-review"
     g.git(store, "update-ref", g.review_ref(older), g.commit_of(store, g.review_ref(name)), "")
-    g.rewrite_review(store, older, {k: v for k, v in g.read_review(store, name).review.items() if k not in g.OF_THE_STORE} | {"format": 7, "repo": repo.name})
+    record = g.read_review(store, name).review
+    g.rewrite_review(store, older, {k: v for k, v in record.items() if k not in g.OF_THE_STORE + g.OF_FORMAT_9} | {"format": 7, "repo": repo.name, "base": g.full_ref(record["base"])})
     gone = coduck.opened(coduck(g.branch_worktree(repo, "second", {"extra.txt": "extra\n"}, "Add an unrelated file"), "open", note("# Add an unrelated file\n")))
     kept = upload(server, "reviews", gone, PICTURE, given="kept.png").expect_ok().json["link"]
     g.git(store, "update-ref", "-d", g.review_ref(gone), g.commit_of(store, g.review_ref(gone)))
@@ -259,7 +261,7 @@ def test_a_thing_takes_assets_while_its_file_or_its_ref_is_there_read_or_not(rep
     assert {key: (found.status, found.json["name"]) for key, found in taken.items()} == dict.fromkeys(taken, (200, "notes.txt"))
     assert {key: (found.status, found.json) for key, found in answers.items()} == {key: (404, {"error": words}) for key, words in refused.items()}
     assert (other_folder.status, other_folder.json) == (404, {"error": f"nothing at POST /api/notes/{ISSUE}/assets"})
-    assert (by_command.status, by_command.out, by_command.err) == (1, "", f"coduck: there is no review {gone}: a review is named in full, by its id or by its words, as coduck list prints them\n")
+    assert (by_command.status, by_command.out, by_command.err) == (1, "", f"coduck: there is no review {gone}: a review is named in full, by its branch, or by its branch and round, and one opened before 1.5.0 by its id or by its words, as coduck list prints them\n")
     # The folder of a review whose ref a hand deleted stays, and its files are served where a text links them.
     assert (served.status, served.body) == (200, PICTURE)
 
@@ -327,7 +329,7 @@ def test_the_watch_prints_an_attach_to_an_issue_and_to_a_review_and_nothing_for_
         sf.hand_commit(store, {f"assets/issues/{ISSUE}/crash.png": b"changed by hand"}, when=None)
         (tmp_path / "flame.svg").write_bytes(SVG)
         coduck.ok(tmp_path, "attach", "review", name, "flame.svg")
-        link = f"/assets/reviews/{name}/flame.svg"
+        link = ac.address_of("reviews", name, "flame.svg")
         seen.append((running.next(), line(store, sf.MAIN, "review", name, "attach", AGENT, "agent", asset=link, status="needs-input", product=PRODUCT, labels=[])))
         sf.hand_commit(store, {f"assets/issues/{ISSUE}/by-hand.txt": "Added by hand.\n"}, when=None)
         link = f"/assets/issues/{ISSUE}/by-hand.txt"
@@ -374,7 +376,7 @@ def test_the_command_prints_the_markdown_and_refuses_in_words(repo, coduck, isol
 
     printed = {
         "an image, the issue by its id": coduck(tmp_path, "attach", "issue", "12", shot),
-        "under another name, the review by its id": coduck(tmp_path, "-n", SESSION, "attach", "review", name.split("-")[0], "flame.svg"),
+        "under another name, the review by its id": coduck(tmp_path, "-n", SESSION, "attach", "review", g.BRANCH, "flame.svg"),
         "the same bytes, the issue by its words": coduck(tmp_path, "attach", "issue", "the-board-forgets-its-filter", "copy.png"),
     }
     after = sf.main(store)
@@ -392,7 +394,7 @@ def test_the_command_prints_the_markdown_and_refuses_in_words(repo, coduck, isol
 
     assert {what: (found.status, found.out, found.err) for what, found in printed.items()} == {
         "an image, the issue by its id": (0, f"![{made}](/assets/issues/{ISSUE}/{made})\n", ""),
-        "under another name, the review by its id": (0, f"[flame.svg](/assets/reviews/{name}/flame.svg)\n", ""),
+        "under another name, the review by its id": (0, f"[flame.svg]({ac.address_of('reviews', name, 'flame.svg')})\n", ""),
         "the same bytes, the issue by its words": (0, f"![{made}](/assets/issues/{ISSUE}/{made})\n", ""),
     }
     assert [g.commit_info(store, rev).message.partition("\n")[0] for rev in (f"{sf.MAIN}~1", sf.MAIN)] == [f"attach {made} to issue {ISSUE}", f"attach flame.svg to review {name}"]
@@ -406,6 +408,74 @@ def test_the_command_prints_the_markdown_and_refuses_in_words(repo, coduck, isol
     assert (no_file.status, no_file.out, no_file.err.startswith("coduck: "), "gone.png" in no_file.err) == (1, "", True, True)
     assert {what: (found.status, found.out) for what, found in wrong.items()} == dict.fromkeys(wrong, (2, ""))
     assert sf.main(store) == after
+
+
+def branch_review(repo, coduck, note, branch: str) -> str:
+    """A review of a branch of its own, opened in its own worktree."""
+    worktree = g.branch_worktree(repo, branch, {"extra.txt": "extra\n"}, "Add an unrelated file")
+    return coduck.opened(coduck(worktree, "open", note("# Add an unrelated file\n")))
+
+
+def files_under(store: Path, folder: str) -> dict[str, bytes]:
+    """The files of a folder of assets on main, by the rest of their paths, with their bytes."""
+    return {path.removeprefix(f"{folder}/"): blob(store, path) for path in sf.entries_at(store) if path.startswith(f"{folder}/")}
+
+
+def test_a_file_attached_to_a_review_named_by_its_branch_lives_under_the_path_of_its_ref(repo, coduck, server, isolated, note, tmp_path):
+    sf.seed(isolated, FILES)
+    store = sf.state_path(isolated)
+    name = branch_review(repo, coduck, note, "fix/null-arrays")
+    shorter = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    old = g.named_before(store, branch_review(repo, coduck, note, "second"))
+    folder = f"assets/branches/{PRODUCT}/fix/null-arrays/@1"
+    link = f"/assets/branches/{PRODUCT}/fix/null-arrays/%401"
+    g.wait_past(g.author_time(store, g.review_ref(old)))
+    (tmp_path / "flame.svg").write_bytes(SVG)
+
+    uploaded = upload(server, "reviews", quote(name, safe=""), PICTURE, given="shot.png")
+    attached = coduck(tmp_path, "attach", "review", "fix/null-arrays", "flame.svg")
+    on_review = datetime.fromtimestamp(g.author_time(store, sf.MAIN), UTC)
+    subject = g.commit_info(store, sf.MAIN).message.partition("\n")[0]
+    beside = [upload(server, "reviews", thing, NOTES, given="notes.txt") for thing in (shorter, old)]
+    served = server.get(f"{link}/shot.png")
+
+    assert {key: value for key, value in uploaded.json.items() if key != "version"} == {
+        "path": f"{folder}/shot.png",
+        "link": f"{link}/shot.png",
+        "markdown": f"![shot.png]({link}/shot.png)",
+        "name": "shot.png",
+        "image": True,
+        "wrote": True,
+    }
+    assert (sf.outcome(attached), subject) == ((0, f"[flame.svg]({link}/flame.svg)\n", ""), f"attach flame.svg to review {name}")
+    assert [(answer.status, answer.json["path"]) for answer in beside] == [(200, f"assets/branches/{PRODUCT}/{g.BRANCH}/@1/notes.txt"), (200, f"assets/reviews/{old}/notes.txt")]
+    assert files_under(store, folder) == {"shot.png": PICTURE, "flame.svg": SVG}
+    assert files_under(store, f"assets/branches/{PRODUCT}/{g.BRANCH}/@1") == {"notes.txt": NOTES}
+    assert (served.status, served.body) == (200, PICTURE)
+    # An attach to another review moves nothing of this one's activity.
+    assert datetime.fromisoformat(server.entry(name)["activity"]) == on_review
+
+
+def test_a_file_attached_to_a_branch_with_a_hash_downloads_by_its_address(repo, coduck, server, isolated, note, tmp_path):
+    sf.seed(isolated, FILES)
+    store = sf.state_path(isolated)
+    hashed, escaped = branch_review(repo, coduck, note, "fix#1"), branch_review(repo, coduck, note, "a%2Fb")
+    g.wait_past(g.author_time(store, g.review_ref(escaped)))
+
+    made = {name: upload(server, "reviews", quote(name, safe=""), PICTURE, given="shot.png").expect_ok().json for name in (hashed, escaped)}
+    on_review = datetime.fromtimestamp(g.author_time(store, sf.MAIN), UTC)
+    links = {hashed: f"/assets/branches/{PRODUCT}/fix%231/%401/shot.png", escaped: f"/assets/branches/{PRODUCT}/a%252Fb/%401/shot.png"}
+    served = {name: server.get(link) for name, link in links.items()}
+    # Unencoded, the hash starts a fragment and the %2F stands for a slash, and neither address is the file's.
+    unencoded = [server.get(f"/assets/branches/{PRODUCT}/fix#1/%401/shot.png"), server.get(f"/assets/branches/{PRODUCT}/a%2Fb/%401/shot.png")]
+
+    assert {name: (found["path"], found["link"]) for name, found in made.items()} == {
+        hashed: (f"assets/branches/{PRODUCT}/fix#1/@1/shot.png", links[hashed]),
+        escaped: (f"assets/branches/{PRODUCT}/a%2Fb/@1/shot.png", links[escaped]),
+    }
+    assert {name: (answer.status, answer.body) for name, answer in served.items()} == dict.fromkeys(links, (200, PICTURE))
+    assert [answer.status for answer in unencoded] == [404, 404]
+    assert datetime.fromisoformat(server.entry(escaped)["activity"]) == on_review
 
 
 def test_the_upload_refuses_a_length_over_the_limit_before_the_body_comes(server, isolated):
@@ -466,7 +536,7 @@ def test_the_upload_answers_the_link_and_the_markdown(server, isolated):
     for folder, name, data, given in sent:
         found = upload(server, folder, name, data, given=given)
         answers.append((found.status, found.json))
-        versions.append(sf.main(store))
+        versions.append(g.version_of(store, sf.MAIN))
     served = [server.get(found["link"]).body for _, found in answers]
 
     assert answers == [
@@ -520,7 +590,7 @@ def test_two_uploads_of_one_name_at_once_take_two_names(coduck, start_server, is
     assert (other_bytes.status, other_bytes.json["name"], other_bytes.json["wrote"]) == (200, "crash-2.png", True)
     assert assets_of(store, "issues", ISSUE) == {"crash.png": b"the rival's picture", "crash-2.png": PICTURE}
     # The same bytes, found on the new main, answer the rival's file and write nothing.
-    assert (same_bytes.status, same_bytes.json) == (200, answer("issues", OTHER, "crash.png", after_the_same, wrote=False))
+    assert (same_bytes.status, same_bytes.json) == (200, answer("issues", OTHER, "crash.png", g.version_of(store, after_the_same), wrote=False))
     assert g.commit_info(store, after_the_same).author_name == "rival-agent"
     assert assets_of(store, "issues", OTHER) == {"crash.png": PICTURE}
     assert [thread.is_alive() for thread in racing] == [False, False]
@@ -536,7 +606,7 @@ def test_an_upload_while_another_writer_moves_main_loses_neither(start_server, i
     found = upload(start_server(env), "issues", ISSUE, PICTURE)
     attach = g.commit_info(store, sf.MAIN)
 
-    assert (ran.exists(), found.status, found.json.get("name"), found.json.get("version")) == (True, 200, "crash.png", attach.sha)
+    assert (ran.exists(), found.status, found.json.get("name"), found.json.get("version")) == (True, 200, "crash.png", g.version_of(store, attach.sha))
     rival = g.commit_info(store, attach.parents[0])
     assert (rival.author_name, rival.message.partition("\n")[0]) == ("rival-agent", f"set state of issue {ISSUE} to paused")
     assert g.changed_paths(store, attach.sha) == {f"assets/issues/{ISSUE}/crash.png"}

@@ -20,6 +20,7 @@ import pytest
 
 import gitfixtures as g
 import statefixtures as sf
+import storedfixtures as st
 from coduck import common, state
 from coduck import git as coduck_git
 from conftest import NAMES, VERSION, git_config
@@ -230,7 +231,7 @@ def test_the_first_write_makes_a_bare_repository_on_main_readable_by_its_user_al
         "receive.denydeletes": "true",
         "core.logallrefupdates": "true",
     }
-    assert (root.author_name, root.author_email, root.committer_name, root.message) == ("coduck", "", "coduck", MADE)
+    assert (root.author_name, root.author_email, root.committer_name, st.without_action(root.message)) == ("coduck", "", "coduck", MADE)
     assert g.tree_files(where, root.sha).keys() == {"README.md", "format"}
     assert g.read_blob(where, root.sha, "README.md") == README
     assert g.read_blob(where, root.sha, "format") == "1\n"
@@ -265,7 +266,7 @@ def test_a_write_keeps_every_entry_it_does_not_touch(isolated):
 
     written = state.write(AGENT, adding(texts, "set text of issue 1-a"))
 
-    after = entries(written["version"])
+    after = entries(g.commit_of_version(state.path(), MAIN, written["version"]))
     touched = {
         "issues/1-a.md": ("100644", "blob", blob("# A, again\n")),
         "issues/2-b.md": ("100755", "blob", blob("# B, again\n")),
@@ -275,7 +276,7 @@ def test_a_write_keeps_every_entry_it_does_not_touch(isolated):
     holders = {"issues", "projects"}
     assert {path: after[path] for path in touched} == touched
     assert {path: item for path, item in after.items() if path not in {*touched, *holders}} == {path: item for path, item in before.items() if path not in {*touched, *holders}}
-    assert g.commit_info(state.path(), written["version"]).parents == [commit]
+    assert g.commit_info(state.path(), g.commit_of_version(state.path(), MAIN, written["version"])).parents == [commit]
 
 
 def test_tree_with_keeps_links_submodules_and_modes(tmp_path):
@@ -396,18 +397,18 @@ def test_a_write_is_one_commit_on_main_by_the_writer_with_its_subject_and_traile
     by_reviewer = state.write(REVIEWER, adding({"issues/1-a.md": "# A, renamed\n"}, "set title of issue 1-a", {"value": "A, renamed"}))
 
     where = state.path()
-    agents, reviewers = g.commit_info(where, by_agent["version"]), g.commit_info(where, by_reviewer["version"])
-    assert by_agent == {"version": agents.sha, "name": "1-a"}
-    assert by_reviewer == {"version": reviewers.sha, "value": "A, renamed"}
+    agents, reviewers = g.commit_info(where, g.commit_of_version(where, MAIN, by_agent["version"])), g.commit_info(where, g.commit_of_version(where, MAIN, by_reviewer["version"]))
+    assert by_agent == {"version": g.version_of(where, agents.sha), "name": "1-a"}
+    assert by_reviewer == {"version": g.version_of(where, reviewers.sha), "value": "A, renamed"}
     assert main_commit() == reviewers.sha
-    assert (agents.parents, agents.author_name, agents.author_email, agents.committer_name, agents.message) == (
+    assert (agents.parents, agents.author_name, agents.author_email, agents.committer_name, st.without_action(agents.message)) == (
         [made],
         "diff-session",
         "",
         "diff-session",
         f"create issue 1-a\n\nRole: agent\nCoduck: {VERSION}\n",
     )
-    assert (reviewers.parents, reviewers.author_name, reviewers.author_email, reviewers.message) == (
+    assert (reviewers.parents, reviewers.author_name, reviewers.author_email, st.without_action(reviewers.message)) == (
         [agents.sha],
         "Eva",
         "",
@@ -437,7 +438,7 @@ def test_a_change_of_nothing_writes_nothing(isolated):
     nothing_before_the_repository = state.write(AGENT, lambda snapshot: None)
     made_by_nothing = state.path().exists()
     state.write(AGENT, adding({"issues/1-a.md": "# A\n"}))
-    before = main_commit()
+    before = g.commit_of(state.path(), MAIN)
 
     found = [
         state.write(AGENT, lambda snapshot: None),
@@ -447,7 +448,7 @@ def test_a_change_of_nothing_writes_nothing(isolated):
 
     assert nothing_before_the_repository == {"version": None}
     assert made_by_nothing is False
-    assert found == [{"version": before}, {"version": before, "value": "A"}, {"version": before, "value": "A"}]
+    assert found == [{"version": g.version_of(state.path(), before)}, {"version": g.version_of(state.path(), before), "value": "A"}, {"version": g.version_of(state.path(), before), "value": "A"}]
     assert main_commit() == before
 
 
@@ -497,7 +498,7 @@ def test_two_writers_that_meet_on_one_commit_both_land(isolated):
     assert first == made
     assert calls == {earlier: 1, later: 2}
     assert g.read_blob(where, MAIN, "issues/shared.md") == f"{earlier}\n{later}\n"
-    assert results == {earlier: {"version": older, "name": earlier}, later: {"version": newest, "name": later}}
+    assert results == {earlier: {"version": g.version_of(where, older), "name": earlier}, later: {"version": g.version_of(where, newest), "name": later}}
 
 
 def test_two_first_writes_make_one_repository(isolated, monkeypatch):
@@ -518,7 +519,7 @@ def test_two_first_writes_make_one_repository(isolated, monkeypatch):
     where = state.path()
     commits = [g.commit_info(where, sha) for sha in g.history(where, MAIN)]
     assert len(commits) == 3
-    assert [commit.message for commit in commits if not commit.parents] == [MADE]
+    assert [st.without_action(commit.message) for commit in commits if not commit.parents] == [MADE]
     assert {path: g.read_blob(where, MAIN, path) for path in ("issues/1.md", "issues/2.md")} == {"issues/1.md": "# 1\n", "issues/2.md": "# 2\n"}
     assert leftovers() == []
 
@@ -549,7 +550,7 @@ def test_concurrent_writers_lose_no_write(isolated, tmp_path):
     assert {g.read_blob(where, MAIN, f"issues/{name}-{k}.md") for name in names for k in range(count)} == {f"{k}\n" for k in range(count)}
     assert len(commits) == 1 + len(names) * count
     assert all(len(commit.parents) <= 1 for commit in commits)
-    assert [commit.message for commit in commits if not commit.parents] == [MADE]
+    assert [st.without_action(commit.message) for commit in commits if not commit.parents] == [MADE]
     assert leftovers() == []
 
 
@@ -596,7 +597,7 @@ def test_a_crash_while_making_leaves_no_repository_in_place(isolated, monkeypatc
 
     assert after_a_crash == (False, [])
     assert after_a_refused_rename == (False, [])
-    assert g.read_blob(state.path(), written["version"], "issues/1-a.md") == "# A\n"
+    assert g.read_blob(state.path(), g.commit_of_version(state.path(), MAIN, written["version"]), "issues/1-a.md") == "# A\n"
 
 
 NO_REPOSITORY: dict[str, Callable[[Path], object]] = {
@@ -724,7 +725,7 @@ def test_nothing_is_read_from_a_worktree(isolated, tmp_path, monkeypatch):
 
     assert snapshot.commit == version == on_main
     assert snapshot.files == {"README.md": README.encode(), "format": b"1\n", "issues/1-a.md": b"one\n"}
-    assert {path: g.read_blob(state.path(), written["version"], path) for path in g.tree_files(state.path(), written["version"])} == {
+    assert {path: g.read_blob(state.path(), g.commit_of_version(state.path(), MAIN, written["version"]), path) for path in g.tree_files(state.path(), g.commit_of_version(state.path(), MAIN, written["version"]))} == {
         "README.md": README,
         "format": "1\n",
         "issues/1-a.md": "one\n",

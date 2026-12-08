@@ -66,7 +66,7 @@ def test_a_draft_that_names_no_file_fails_no_read_and_gives_no_card(repo, coduck
     store = sf.state_path(isolated)
     kept(repo, {"same.txt": SAME})
     isolated.drafts_dir.mkdir(parents=True, exist_ok=True)
-    (isolated.drafts_dir / f"{g.history(store, g.review_ref(name))[-1]}.json").write_text(json.dumps(UNREADABLE_DRAFTS))
+    (isolated.drafts_dir / f"{g.version_of(store, g.history(store, g.review_ref(name))[-1])}.json").write_text(json.dumps(UNREADABLE_DRAFTS))
 
     view = server.get(f"/api/reviews/{name}")
 
@@ -127,7 +127,8 @@ def test_unchanged_files_need_both_ends_of_the_span(repo, coduck, server, note):
 
     assert (no_base["head"] is not None, no_base["mergeBase"], no_base["unchangedFiles"]) == (True, None, [])
     assert (no_base_file.status, no_base_file.json["error"]) == (404, f"review {first_name} has no changes to show: its branch is gone, or its base is gone or shares no history with it")
-    assert (no_branch["head"], no_branch["unchangedFiles"]) == (None, [])
+    # With its branch gone the review shows the span it recorded, both of whose ends the clone holds, rule 355.
+    assert (no_branch["head"], no_branch["unchangedFiles"]) == (head, [unchanged("same.txt")])
     assert done["unchangedFiles"] == [unchanged("same.txt")]
     assert server.get(f"/api/reviews/{second_name}/file?path=same.txt").json == unchanged("same.txt") | {"oldText": SAME, "newText": SAME, "hunks": []}
 

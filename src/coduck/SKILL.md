@@ -257,8 +257,10 @@ the state of the review or wakes a waiting session.
 ## The state of the review
 
 An open review needs input, is approved, or is ready; `coduck list` and `coduck -n NAME show` print the state. It
-is approved from the reviewer's approval until one of these ends it: another head of the branch than the one the
-approval saw (a new commit, and also a reset, a rebase or a deleted branch), a new description or base, or a message
+is approved from the reviewer's approval until one of these ends it: another recorded head than the one the approval
+saw (once the review records it: your next write to the review records a new commit of your branch, and a rebased
+branch, before the write itself; a branch reset to an earlier commit is not recorded by a write), a new description
+or base, or a message
 with the mark needs input, by either side (yours with `-i`; the reviewer's from the page). The end of an approval
 takes an approved or ready review back to needs input. A message without the mark ends nothing, whoever writes it:
 a reply, a new thread, a message in the conversation, a review the reviewer posts with the verdict Comment. Nor does a

@@ -3,8 +3,9 @@
 CoDuck is a code review tool for one machine. The author of a branch, usually an agent, opens a review with the
 `coduck` command; the reviewer reads it in a web page served on localhost, comments on lines and on files, edits
 Markdown files and approves. Every review lives in a git repository of CoDuck's own, the state repository, as a ref
-of its own, `refs/coduck/reviews/NAME`, and changes only by a new commit on that ref; the commits of the branch stay
-in the clone it was opened in, which holds nothing of the review. CoDuck never merges, never fetches and never moves
+of its own, `refs/coduck/branches/PRODUCT/BRANCH/@N` (a review opened before 1.5.0 keeps its
+`refs/coduck/reviews/NAME`), and changes only by a new commit on that ref; the commits of the branch stay in its
+clones, which hold nothing of the review. CoDuck never merges, never fetches and never moves
 a branch of a repo it reviews. In a partial clone, one made with a filter, git itself fetches what the clone lacks
 when it is read: that is the user's choice of clone, not CoDuck's doing. The state repository also holds products,
 projects and issues, as Markdown files, and comments on issues and projects; see [Products, projects and
@@ -94,8 +95,8 @@ process groups it uses.
    coduck -n docs-session open /tmp/description.md
    ```
 
-   It prints `opened review 1-keep-the-split-as-tall-as-its-column of split-height for product 1-coduck`: the
-   review's name, made of its id and the words of its title, its branch and its product. The review is against the
+   It prints `opened review 1-coduck:split-height of split-height for product 1-coduck`: the review's name, made
+   of its product and its branch, its branch and its product. The review is against the
    default branch of the repo; name another base with `-b`. `-n` gives the name the command writes under, here
    `docs-session`; see [Names](#names).
 
@@ -158,18 +159,23 @@ the server runs as a launch agent of your user in place of a systemd service, as
 
 ## Concepts
 
-- **Review.** A branch of a clone, offered for review against a base branch, for a product. A branch of a clone has
-  at most one open review. A review is kept in the state repository and named as an issue is: an id and the words
-  of its title when it opened, as `12-keep-the-split-as-tall-as-its-column`, a name that never changes; see [How a
-  review is named](#how-a-review-is-named).
-- **Clone.** The git repository on this machine that holds the review's branch, the one the review was opened in.
-  The review records its path and reads the branch, the base and the code there; nothing of the review is in it.
+- **Review.** A branch, offered for review against a base branch, for a product. A branch of a product has at most
+  one open review, whichever clone opened it. A review is kept in the state repository and named by its product, its
+  branch and its round, as `1-coduck:split-height` for the first and `1-coduck:split-height:2` for the next, a name
+  that never changes; one opened before 1.5.0 keeps its name of an id and the words of its title, as
+  `12-keep-the-split-as-tall-as-its-column`. See [How a review is named](#how-a-review-is-named).
+- **Clone.** A git repository on this machine that holds a product's code. Which clones a product has is kept on the
+  machine, in the [registry of clones](#the-registry-of-clones), never in the review; the review reads the branch,
+  the base and the code in this machine's clone of it, and nothing of the review is in a clone.
 - **Product, labels and holders.** A review is for one product of the state repository, found from the clone's
   remotes when it opens; it may carry labels; and the issues and projects whose files name it in their `reviews`
   hold it. See [Product, labels and Part of](#product-labels-and-part-of).
-- **Base.** The branch the review is against: a local branch or a remote tracking branch. The page shows the
-  changes from the merge base of the two to the head of the branch. CoDuck never fetches, so a remote tracking
-  base is as the last fetch left it.
+- **Base.** The branch the review is against: a local branch, as for a review stacked on another branch, or a
+  remote's branch, as `origin/main`. The review keeps its name, as `main`, and for a remote's branch the address of
+  that remote, so that a clone reads it as its remote tracking branch of the remote with that address, whatever the
+  clone calls the remote, and a local branch as its local branch of that name; neither stands in for the other. The
+  page shows the changes from the merge base of the two to the head of the branch. CoDuck never fetches, so a remote
+  tracking base is as the last fetch left it.
 - **Thread.** A conversation on lines of a file, on a file as a whole, on lines of the description, or the general
   conversation of the review, whose id is `conversation`. Other threads have an id of eight hex digits.
 - **Outdated.** A thread whose lines changed since it was written. It stays visible with the lines it was written
@@ -179,8 +185,10 @@ the server runs as a launch agent of your user in place of a systemd service, as
   author never sees them.
 - **Pending edit.** A change the reviewer made to a file of the branch, kept in the review until the author takes
   it in with `coduck pull`.
-- **Version.** The commit the review's ref points at. Every write to a review makes a new version, and
-  `coduck wait` counts news from one.
+- **Version.** What names the state of the review's ref: the action id of its newest commit, 32 hex digits made
+  once for the write that made it, or, for a commit written before 1.5.0, which carries none, that commit's id.
+  Every write to a review makes a new version, and `coduck wait` counts news from one; a version only orders and
+  wakes, and every command and route that takes one takes both forms.
 - **State.** An open review needs input, is approved, or is ready; see [The state of a
   review](#the-state-of-a-review). A finished review has no such state.
 - **New for you.** What happened in a review since the reviewer last wrote in it; see [What is new for
@@ -373,8 +381,9 @@ A row shows its star, then the state's pill, "Needs input", "Approved" or "Ready
 the title and the id; under them the product, the author (the name the review was opened under), the review's
 projects, the first two and then "+N", the branch into its base, the counts of open threads, drafts and pending
 edits, and the labels, a label its product does not offer drawn dashed; then "Part of" with the issues that name it,
-or "No issue or project names it", the first line of the review's newest note, with its links, and, while its clone
-is missing, "The clone PATH is not on this machine, so the review shows no changes." An open review that is [new for
+or "No issue or project names it", the first line of the review's newest note, with its links, and, while no clone
+of this machine holds the review's branch or its recorded head, "No clone of this machine holds the branch B or the
+review's recorded head, so the review shows no changes." An open review that is [new for
 you](#what-is-new-for-you) carries a mark with its first reason and how long it has been new, such as "New commits,
 3h"; its tooltip names every reason. A row also shows an idle mark on an open review with no activity for 7 days,
 when it was last updated, or when it finished, and "N new" for what arrived since this browser last showed the
@@ -422,16 +431,21 @@ one.
 Below the bar, and scrolling with the page, come the review's facts:
 
 - **The first line**: the product, a pill that opens the product's page, with Change, which picks another product,
-  and a question mark that says how the product was found when the review opened (the remote of the clone whose
-  address is the product's origin), or that it was named then, or changed since, and names the clone; the author,
-  with the robot, "opened this review" and when; the commits, a button that lists them; the files changed; the open
-  threads; the drafts when there are any; and on a finished review when it finished.
-- **The branch line**: the branch into its base, Change base, which a finished review and one whose clone is missing
-  do not offer, and a question mark that names the clone where CoDuck reads the commits.
-- **The name** in small type, which a click copies, with a question mark that says it never changes, and for a
-  review made before 1.0.0, "Made from the review REPO/N".
-- While the clone is missing: "The clone PATH is not on this machine, so the review shows no changes. Run coduck
-  register in the clone where it is now."
+  and a question mark that says how the product was found when the review opened (a remote of its clone whose
+  address is the product's origin), or that it was named then, or changed since, and names the clone of this machine
+  where CoDuck reads the review's code, or says that there is no clone of this machine; the author, with the robot,
+  "opened this review" and when; the commits, a button that lists them; the files changed; the open threads; the
+  drafts when there are any; and on a finished review when it finished. A review named by its product, its branch
+  and its round, as `1-coduck:feature`, keeps its product: it has no Change, and the question mark says that a review
+  of the branch for another product is opened with the command.
+- **The branch line**: the branch into its base, Change base, which a finished review and one with no clone on this
+  machine do not offer, and a question mark that names the clone where CoDuck reads the commits.
+- **The name** in small type, which a click copies, with a question mark that says it never changes; for a review
+  named by its branch, that it is named by its product, its branch and its round, the first round with no number,
+  and for a review made before 1.0.0, "Made from the review REPO/N".
+- While no clone of this machine holds the review's branch or its recorded head: "No clone of this machine holds the
+  branch B or the review's recorded head, so the review shows no changes. Run coduck register in a clone that has
+  the branch to put it in the registry."
 
 Under the facts stands what the tab shown holds, of the two tabs of the bar's second line:
 
@@ -720,7 +734,11 @@ Links in rendered Markdown stay inside the review where they can. A relative lin
 of its document, and against the root of the repo in the description and the conversation. A link to a file that has
 a card opens that card on the Files changed tab; a link to any other file of the repo opens it read only at the head
 of the branch. Headings get the anchors GitHub gives them. A reference in the form `owner/repo#12`
-links to GitHub, and a link that leaves the repo by a relative path is shown as plain text.
+links to GitHub, and a link that leaves the repo by a relative path is shown as plain text. A link to the address of
+the page of an issue, a project or a product, `/issues/NAME`, `/projects/NAME` or `/products/NAME` with nothing after
+the name but an anchor, as `#` puts in (see Linking an issue under [Comments on issues and
+projects](#comments-on-issues-and-projects)), opens that page in a new tab, so that the review keeps what you have
+not sent; a link to a file at such a path, as `/issues/NAME.md`, still names the file of the branch.
 
 ### What is new since you last looked
 
@@ -757,19 +775,22 @@ project](#a-project)).
 
 ### The state of a review
 
-An open review is in one of three states, read from what the review holds:
+An open review is in one of three states, read from what the review holds, its record and its history alone, never
+from a clone, so that every machine that holds the same commits of the review reads the same state:
 
-- **Approved**: the reviewer approved the branch with a Post all, the branch's head is still the head that Post all
-  saw, and nothing since ended the approval. A Post all that saw no head, because the branch was gone or the review
-  was written before writes recorded heads, approves nothing.
+- **Approved**: the reviewer approved the branch with a Post all, the review's recorded head (see [The head the
+  review records](#the-head-the-review-records)) is still the one that Post all saw, and nothing since ended the
+  approval. A Post all that saw no head, because the review recorded none or was written before writes recorded
+  heads, approves nothing.
 - **Ready**: approved, and the author gave the ready signal, `coduck ready`, after that Post all: nothing more is
   in flight.
 - **Needs input**: every other open review.
 
 An approval, and the ready signal with it, ends when:
 
-- the branch's head is another than the one the approving Post all saw: every write records the head it saw, so a
-  new commit, a reset, a rebase and a deleted branch all count, whatever the commits' times;
+- the recorded head is another than the one the approving Post all saw, so a new commit, a reset and a rebase all
+  count once the review records the head they made, whatever the commits' times; a commit the review has not
+  recorded yet ends nothing;
 - the description or the base is another than the one the approving Post all left, by either side, a description
   drafted in Scratch mode and posted with Post all included; what that Post all wrote itself is part of the
   approval, and a description or a base changed back to what it was ends nothing;
@@ -779,9 +800,9 @@ An approval, and the ready signal with it, ends when:
 
 A message without the mark ends nothing, whoever writes it: a reply, a new thread, a message in the conversation,
 a Post all with the verdict Comment. Nor does any of these: a resolve or a reopen, a note, the author taking in
-edits with `coduck pull`, a change of the product, of the labels or of the clone, an issue or a project that comes
-to name the review or stops naming it, an edit or a suggestion applied by the reviewer and its withdrawal, a
-migration, an approval, the ready signal, a commit on the base. What is new for the reviewer
+edits with `coduck pull`, a change of the product, of the labels or of the clone, the remote the review names, an
+issue or a project that comes to name the review or stops naming it, an edit or a suggestion applied by the reviewer
+and its withdrawal, a migration, an approval, the ready signal, a commit on the base. What is new for the reviewer
 does not depend on the mark: every message is new for them as [What is new for you](#what-is-new-for-you) says,
 with the mark or without it. A finished review has no state.
 
@@ -796,6 +817,34 @@ which threads `coduck show -u` lists does not depend on it.
 **Approve**, a verdict of Post all, says the reviewer is satisfied with the branch as it stands. The review stays
 open, so that later changes, such as a fix for a check that fails upstream, come back in the same review, and the
 review needs input again. The page has no control for the ready signal: it is the author's.
+
+### The head the review records
+
+A review records the span it is about, the recorded head and its merge base with the base (`head` and `mergeBase`
+in `review.json`), so that what it says does not depend on the clone a machine reads: its state, its Done and what
+every commit names in its trailers read the recorded span. The open records the head of the branch in the clone it
+runs in. After that:
+
+- every write of the author's side, a command's, records first, as a commit `head` of its own just before the
+  write's, the head of the branch in this machine's clone where that head is neither the recorded head nor one of
+  its ancestors and the clone holds the recorded head, or where the review records none; so new commits and a rebase
+  are recorded at the author's next write, also one that is then refused, as a `coduck ready` that the new head takes
+  back to needs input, and a branch here that is behind the recorded head, or a clone that lacks it, records nothing;
+- the page's Record this head, `POST /api/reviews/NAME/head`, records the branch's head in this machine's clone
+  whatever it holds, made over the recorded span and the base the page showed, and is refused where they changed
+  meanwhile;
+- a finished review records no head: commits made after a done belong to the branch's next review.
+
+A commit `head` is news for no one and no write of the reviewer's, and it moves the review's last activity. A write
+of the author's side where the record names no remote for the ready signal, in a clone where the branch's upstream is
+the branch of the same name on a remote, records that remote's URL and the branch first, in a commit `remote`, as
+the open does; a remote of the branch's upstream that is the branch it started from, as `git worktree add -b`
+sets, names none, and neither does the product's origin by itself.
+
+What the page and `coduck show` show of the code is the span of this machine's clone: the branch there and its base,
+where the clone has the branch as a local branch, else the recorded span, where a clone holds its commits, and a
+finished review the span it recorded. The views also give the recorded span and how the head shown stands to it,
+so that a page can say when the code on screen is not the code the review records.
 
 ### What is new for you
 
@@ -852,8 +901,9 @@ takes no note: add a note at any time, also after Done, to say where the work la
 reviewer has drafts, and held back while text is typed and not saved, so that nothing written is lost. Pending
 edits do not stop it, and the dialog says how many will never be taken in. A done review takes only messages, in
 its threads and its conversation, notes, run specifications and a change of its product, labels or clone; it cannot
-be opened again. Its branch is free for a new review, which gets a new name. It keeps showing the changes it covered
-after its branch is deleted.
+be opened again. Its branch is free for a new review, which gets a new name. The changes it covered are the span it
+recorded (see [The head the review records](#the-head-the-review-records)), which it keeps showing after its branch
+moves on, lands or is deleted; commits made after Done belong to the branch's next review.
 
 CoDuck does not merge. How a branch lands is ordinary git work outside it.
 
@@ -1030,8 +1080,9 @@ why.
 - The text below the title, rendered as Markdown, where lines at its top that read like a header are text: only the
   file's own header is one. Edit, or Write a text when there is none, opens the Markdown beside its preview, under
   the captions Markdown and Preview: Save, or Ctrl or Cmd with Enter, commits it, and Cancel gives it up. A link in
-  the text to a file of `issues/`, `projects/` or `products/` opens its page, a link to any other path is plain text
-  marked "not in the state repository", and a web address stays a link.
+  the text to a file of `issues/`, `projects/` or `products/` opens its page, and so does a link to the address of
+  such a page, as `/issues/NAME`, the link that `#` puts in; a link to any other path is plain text marked "not in
+  the state repository", and a web address stays a link.
 - "The header of the file, as written", folded: every field, a field the format does not name too.
 - The comments on the issue, under its text and its header; see [Comments on issues and
   projects](#comments-on-issues-and-projects). A long text is folded above them.
@@ -1273,6 +1324,22 @@ was last active.
   issue that leaves the inbox, whose words then show in its composer on the issue's own page. A composer belongs to
   its one thing, so a post on one issue never empties or fills the composer of another, and the focus never moves
   into another issue's composer.
+- **Linking an issue.** Typing `#` in a field where a text of the state repository is written opens a list of
+  issues under the line you type on, and the words you type after the `#` narrow it. The fields are those of
+  comments, of the text of an issue, a project or a product, of a review's description, notes, threads, replies,
+  messages and the summary of Post all, the Text or Brief of a dialog that makes an issue or a project, and the Why
+  of the inbox's Cancel. The list holds every issue whose name and title hold every word, in any state, those of the
+  inbox and the closed ones too: an issue whose id is the words first, then those whose id starts with them, then
+  the rest, each part with the open issues first and then the newest. It shows at most 8, each with the dot of its
+  state, its title on one line and its id, a closed one greyed, and says "No issue has these words." when none
+  fits. The arrows down and up move the mark, and Enter, Tab or a click puts the issue in as a Markdown link to its
+  page, `[TITLE](/issues/NAME)`, in the place of the `#` and the words, with the caret after it; the link opens the
+  issue's page wherever the text is shown. Escape closes the list and leaves what you typed, and so do a space right
+  after the `#`, a space after words that fit no issue, a line break, a click elsewhere and a move of the caret out
+  of the words; after Escape or such a space, typing on there opens it no more. A `#` opens nothing after a letter,
+  a digit, `/`, `:`, `&` or another `#`, as in `C#` or an address's `#top`, nor at the start of a line until a letter
+  or a digit follows it, so that `# ` and `## ` start a heading, nor inside code. The list changes nothing but what
+  a choice puts in.
 - **Waiting for you.** An open thread whose last word a command wrote, on the agent's side, says "waiting for you".
   A message that a session posted for you with `-w` is yours, and leaves nothing waiting. The rows of Issues and of
   the inbox, and the rows and cards of a board, show "N open threads" while any is open and "N waiting for you"
@@ -1402,6 +1469,14 @@ issue 9", and, when one name has the id or the words given, "It may mean NAME" w
 could not be looked up at all, as while the server does not answer, the page says that the read failed, with the
 reason and Try again, and looks it up again by itself once the server answers.
 
+A review named by its branch is at `/reviews/PRODUCT:BRANCH`, its later rounds at `/reviews/PRODUCT:BRANCH:N`, the
+name one part of the address: each slash of the branch is written `%2F` and the colons stand as they are, as
+`/reviews/1-coduck:instances` and `/reviews/2-pond:feature%2Ffix-null-arrays:2`, with its threads at
+`/reviews/2-pond:feature%2Ffix-null-arrays:2/thread/ID`. Its short forms are those the command takes: the branch
+alone for its newest round, as `/reviews/instances`, and the branch and a round, as
+`/reviews/feature%2Ffix-null-arrays:2`; `/reviews/feature/fix-null-arrays:2`, with the slash as it is, is no address.
+The page shows the short form after the title and in the rows, as `instances` or `feature/fix-null-arrays:2`.
+
 ### Links to files of other repositories
 
 In every Markdown text the page shows, of an issue, a project, a product, a comment, a review, a message, a note or
@@ -1461,6 +1536,12 @@ list the keys act as they always did.
 - **Every page**: `?`, the keyboard shortcuts; `Escape` closes what is on top, one at a time: the words of a question
   mark, a menu, the search's list, a dialog, the settings menu, the feed. A menu closed so gives the focus back to
   the control that opened it.
+- **A field, while the list of issues that `#` opened is shown** (see Linking an issue under [Comments on issues and
+  projects](#comments-on-issues-and-projects)): the focus stays in the field; the arrows down and up, the next and the
+  previous issue; `Enter` or `Tab`, put the issue marked in as a link; `Escape`, close the list alone, so that the
+  dialog, the editor or the panel around the field stays open. Every other key types and narrows the list. A key
+  with Ctrl, Cmd or Alt is the field's own and closes the list, so Ctrl or Cmd with `Enter` still posts or saves what
+  you typed, and keys typed while an input method composes are the input method's.
 - **The review list**: `j` and `k`, the next and the previous row; `Enter`, open the review marked; `/`, the search
   field.
 - **A review**:
@@ -1496,10 +1577,14 @@ list the keys act as they always did.
 
 ## The command
 
-Run `coduck` in a worktree of the clone. A command that works on a review takes the open review of the branch that
-is checked out, in the clone it runs in, or the review that `-r REVIEW` names, from any folder (see [How a review is
-named](#how-a-review-is-named)). Without `-r`, a branch with no open review in the clone is refused, as `branch
-split-height has no open review in this clone`, and so is a detached `HEAD`. `coduck -C DIR COMMAND` runs any
+Run `coduck` in a worktree of a clone. A command that works on a review takes the open review of the branch that
+is checked out, for a product the clone is a clone of, whichever of its clones opened it, or the review that `-r
+REVIEW` names, from any folder (see [How a review is named](#how-a-review-is-named)). A clone is a clone of the
+products the [registry of clones](#the-registry-of-clones) names it for and of those whose origin is one of its
+remotes; where none of them has an open review of the branch, the command takes the one open review of a branch of
+that name, of any product, whose recorded head the clone holds, as after the review's product changed. Without `-r`,
+a branch with no open review there is refused, as `branch split-height has no open review in this clone`, and so is
+a detached `HEAD`. `coduck -C DIR COMMAND` runs any
 command as if CoDuck was started in DIR: the clone, the worktree and every FILE that is not absolute are found from
 DIR, and a DIR that is no folder is refused. `coduck -n NAME COMMAND` runs any command under NAME, see
 [Names](#names). Where a command reads text from FILE, `-` reads standard input. There are no long options: help
@@ -1512,18 +1597,31 @@ reviews](#watching-issues-and-reviews).
 
 ### How a review is named
 
-A review is named as an issue is: by an id and the words of the title it opened with, as
-`12-keep-the-split-as-tall-as-its-column`, or by its id alone when the title gives no words. The id of a new review is
-one more than the highest id of digits alone among the reviews of the state repository, or 1, taken under a lock in
-the state folder, so that two opens at once never take one id; the words are made from the title as an issue's are
-(see [The format, version 1](#the-format-version-1)). The name never changes; the title can.
+A review is named by its product, its branch and its round: the first review of a branch is `PRODUCT:BRANCH`, as
+`1-coduck:split-height`, and every later one `PRODUCT:BRANCH:N`, with N from 2, as `1-coduck:split-height:2`. PRODUCT
+is the product's full name and BRANCH the branch's name exactly as git holds it, with its slashes, capitals, dots and
+underscores, as `2-pond:feature/fix-null-arrays`; git takes no colon in a branch's name, so the first colon ends the
+product. The first round is never written with `:1`. A new review of a branch takes one more than the highest round
+of the reviews of that product and branch named so, or the first; while a review of that product and branch is open,
+an open is refused, as `branch split-height has an open review already: review 1-coduck:split-height`, whichever
+clone opened it, and so is a second open at the same moment. The ref of a review is
+`refs/coduck/branches/PRODUCT/BRANCH/@N`, each component of the branch a folder, each `@` in it written `@@`, and the
+round last, `@1` for the first; a branch git can keep is one CoDuck can review, and an open of a branch whose ref git
+cannot write is refused in git's words. The name never changes; the title can.
 
-`-r REVIEW`, and an address of the page, name a review in full, by its id (`-r 12`) or by its words
-(`-r keep-the-split-as-tall-as-its-column`): the exact name first, then the id, then the words, and the first of the
-three that fits anything decides. Ids count across the whole state repository, so `-r 12` names the same review in
-every clone. When an id or words fit several reviews, the command refuses and names them, as `review 7 is the id of
-7-a and 7-b; name the review in full`; when nothing fits, it says `there is no review X: a review is named in full,
-by its id or by its words, as coduck list prints them`.
+A review opened before 1.5.0 keeps its name, an id and the words of the title it opened with, as
+`12-keep-the-split-as-tall-as-its-column`, and its ref `refs/coduck/reviews/NAME`; no new review is named so.
+
+`-r REVIEW`, and an address of the page, name a review: in full (`-r 1-coduck:split-height`, where `:1` names the
+first round too), by its branch alone (`-r split-height`, the newest round of that branch in the one product that has
+reviews of it), by its branch and its round (`-r split-height:2`, and `split-height:1` for the first), and a review of
+before 1.5.0 by its id (`-r 12`) or by its words (`-r keep-the-split-as-tall-as-its-column`): the full name first,
+then the id, then the words, then the branch, and the first that fits anything decides. When an id, words or a branch
+fit several reviews, the command refuses and names them, as `review 7 is the id of 7-a and 7-b; name the review in
+full`, or, for a branch that two products have reviews of, `review split-height names a review of the branch
+split-height in 2 products, 1-coduck:split-height and 2-pond:split-height; name the review in full`; when nothing
+fits, it says `there is no review X: a review is named in full, by its branch, or by its branch and round, and one
+opened before 1.5.0 by its id or by its words, as coduck list prints them`. In an address of the page and of the server a name is one segment, each slash in it written `%2F`.
 
 A review that a version before 1.0.0 kept in its clone, named `REPO/N`, came into the state repository with the id of
 the letters of its repo's name, small and with every character outside a to z left out, or `r` when none is left,
@@ -1569,16 +1667,20 @@ Two sessions under two names can work on one review, and each one's writes, note
 ### Opening and describing
 
 - `coduck open [-b BASE] [-p PRODUCT] [-l LABEL] [-i PROJECT] [-c ISSUE] FILE` opens a review of the current
-  branch in the state repository, with FILE as its description, and records the clone it runs in. The title is the
+  branch in the state repository, with FILE as its description, for the clone it runs in. The title is the
   first line of the description that is not empty, without its leading `#` marks; a description without one is
   refused. Keep the title to a few words that name the change, at most 60 characters: a longer one is not refused,
   but the page cuts it in the review bar. Without `-b` the base is the branch that origin's `HEAD` names, else
-  `main`, else `master`. BASE is a local branch (`-b feature-x`) or a remote tracking branch (`-b origin/main`). A
-  branch that has an open review in this clone already, a branch with no commits, the base itself and a detached
-  `HEAD` are refused, the first as `branch split-height has an open review in this clone already: review NAME`.
+  `main`, else `master`. BASE is a local branch (`-b feature-x`) or a remote tracking branch (`-b origin/main`),
+  by its short name or its full ref, and the review records it by its name, `feature-x` and `main`, and for a remote
+  tracking branch the address of its remote too; one of a remote that has no address is refused. The
+  review is named by its product, its branch and its round (see [How a review is named](#how-a-review-is-named)),
+  and the clone goes into the [registry of clones](#the-registry-of-clones). A branch of the product that has an open
+  review already, whichever clone opened it, a branch with no commits, the base itself and a detached `HEAD` are
+  refused, the first as `branch split-height has an open review already: review NAME`.
 - **The product** is the one product whose origin is a remote of the clone, compared by the host and the path of
   their addresses as [What a URL must be](#the-remote-of-the-state-repository) says for a remote; the review records
-  that remote and its URL as how the product was found. Where no product's origin is a remote of the clone, `open`
+  that remote's URL as how the product was found. Where no product's origin is a remote of the clone, `open`
   refuses with `no product has an origin that is a remote of this clone; name the product with -p`, and where
   several are, it names them: `1-x and 2-y both have an origin that is a remote of this clone; name the product with
   -p`. `-p PRODUCT` names the product, in full, by its id or by its words, whatever the remotes say.
@@ -1591,40 +1693,56 @@ Two sessions under two names can work on one review, and each one's writes, note
   of issue 9-split-height`.
 - `coduck describe [-r REVIEW] FILE` replaces the description, and with it the title; the name stays. The reviewer
   can edit the description too, so read it with `show` first.
-- `coduck base [-r REVIEW] BASE` changes the base and prints `review NAME is against BASE`. The change shows in the
-  conversation.
+- `coduck base [-r REVIEW] BASE` changes the base, recorded as `open` records it, with the merge base of the
+  recorded head and that base, and prints `review NAME is against BASE`, BASE by its name. The change shows in the
+  conversation. It is made over the recorded span and the base, and refused where another write changed them
+  meanwhile: "the base or the recorded head of review NAME changed meanwhile; change the base again".
 
 ### Product, labels and the clone
 
 - `coduck product [-r REVIEW] PRODUCT` gives the review another product, named in full, by its id or by its words,
-  and prints `product of review NAME: PRODUCT`.
+  and prints `product of review NAME: PRODUCT`. A review named by its product and its branch, as `1-coduck:feature`,
+  keeps its product and refuses: `review NAME is named by its product, which it keeps; open a review of the branch
+  for the other product`.
 - `coduck label [-r REVIEW] LABEL ...` adds labels at the end of the review's labels, and `coduck label [-r REVIEW]
   -d LABEL ...` takes them out; each prints the labels after it, as `labels of review NAME: page, backport`, or
   `none`. A label the review holds already is not added again, and one it does not hold is refused when it is to be
   taken out.
-- `coduck register [-r REVIEW]` records the clone it runs in as the review's clone, as after the clone's folder
-  moved, and prints `review NAME is in the clone PATH`. Without `-r` it takes the open review of the branch checked
-  out there whose recorded clone is missing, and refuses when there is none, as `branch split-height has no open
-  review whose clone is missing`, or several. It takes any clone it is given: one that does not hold the review's
-  branch shows the review as one whose branch is gone.
-- Each is one commit on the review, the first two with an event in the conversation, `NAME changed the product from
-  P to Q at TIME` and `NAME added the labels a, b at TIME` or `took out the labels`, and `register` with none. None
-  of them changes the state of the review, is new for the reviewer or wakes a waiting caller. A finished review
-  takes them as an open one does.
-
-A review names its clone by the path of the clone's shared git directory, as `/home/ada/src/coduck/.git`, and reads
-its branch, its base and its code there. While git reads no repository at that path, the clone is missing: the
-review reads as one whose branch is gone, with no commits and no changes, every thread on lines or on a file
-outdated with no place, and an open one needs input; `show` prints `clone PATH, missing`, and the page says so.
-What needs no code still works: messages, resolve and reopen, describe, notes, the product, the labels and Done,
-which keeps the span the review last recorded. What needs code is refused, a new thread on lines or on a file, an
-edit, a change of base and `pull` among them, with `the clone of review NAME is missing from PATH; run coduck
-register in the clone where it is now`. Two clones of one repository each hold their own reviews: a command without
-`-r` takes the open review of its branch in its own clone.
+- `coduck register [-r REVIEW]` puts the clone it runs in into the [registry of clones](#the-registry-of-clones),
+  among the clones of the review's product, as after the clone's folder moved, and prints `review NAME is in the
+  clone PATH`; it commits nothing. Without `-r` it takes the open review of the branch checked out there that has no
+  clone on this machine, and refuses when there is none, as `branch split-height has no open review whose clone is
+  missing`, or several. It takes any clone it is given: one that holds neither the review's branch nor its recorded
+  head leaves the review reading its code in another clone of its product, or as one whose branch is gone.
+- A change of the product and of the labels is one commit on the review, with an event in the conversation, `NAME
+  changed the product from P to Q at TIME` and `NAME added the labels a, b at TIME` or `took out the labels`. None of
+  them changes the state of the review, is new for the reviewer or wakes a waiting caller. A finished review takes
+  them as an open one does.
 
 Which projects and issues name a review is in their files, never in the review: `coduck projects add PROJECT reviews
 REVIEW`, `coduck issues add ISSUE reviews REVIEW` and `remove` in place of `add` change it, as `open -i` and `-c`
 do (see [The commands of the state repository](#the-commands-of-the-state-repository)).
+
+### The registry of clones
+
+Which folder holds a product's code is a fact of one machine, so no review's record names it: each machine keeps
+its registry of clones, `clones.json` in the state folder, `{"format": 1, "clones": {"PRODUCT": ["/the/git/directory",
+...]}}`, each product's clones by their shared git directories, as `/home/ada/src/coduck/.git`, in the order they
+were added. `coduck open` adds the clone it runs in, `coduck register` the clone it runs in, and `coduck migrate`
+the clone each review of format 8 named, as it brings the review to format 9; nothing else writes it, and it is never
+pushed. A file this version cannot read is refused as a whole, never repaired.
+
+This machine's clone of a review is, of the clones of its product that have the review's branch as a local branch,
+the first whose branch holds the head the review recorded, else the first of them; where none has the branch, the
+first that holds its recorded head, else the first clone of any other product, in the registry's order, that holds
+its recorded head. The review reads its branch, its base and its code there. Where there is no
+such clone, the review reads as one whose branch is gone, with no commits and no changes, every thread on lines or
+on a file outdated with no place; `show` prints `no clone on this machine`, and the page says so. What needs no code
+still works: messages, resolve and reopen, describe, notes, the product, the labels and Done, which keeps the span
+the review recorded. What needs code is refused, a new thread on lines or on a file, an edit, a change of base and
+`pull` among them, with `no clone of product P on this machine has branch B of review NAME; run the command in a
+clone that has it, or put such a clone in the registry with coduck register`. Every clone of a product shares its
+reviews: a command without `-r` takes the open review of its branch, whichever clone opened it.
 
 ### Reading and waiting
 
@@ -1645,7 +1763,7 @@ do (see [The commands of the state repository](#the-commands-of-the-state-reposi
 
   The title; the name, the product with its title, or `no such product` where its file is gone, and who opened the
   review when; the branch into the base, the state and, while it is open, `needs-input`, `approved` or `ready`
-  (`status` in its JSON); the clone, with `, missing` while it is; the labels; every project the review belongs to,
+  (`status` in its JSON); this machine's clone of it, as `clone PATH`, or `no clone on this machine`; the labels; every project the review belongs to,
   one that holds it only through an issue followed by that issue; the address of before of a review made before
   1.0.0; and the head and merge base it compares. A note's
   first line is `note <id> by NAME at TIME`, with `, changed by NAME at TIME` once it was changed, and its Markdown
@@ -1667,10 +1785,10 @@ do (see [The commands of the state repository](#the-commands-of-the-state-reposi
   took out the labels c at TIME`, or both joined by `and`. With `-j` it prints JSON: `review` is the record, beside
   it stand `name`, `product` with its `name` and `title`, `labels`, `projects`, every project the review belongs to,
   `through`, those it belongs to through an issue with the issues, `partOf`, the issues and projects that name it,
-  `clone` with its `path` and whether it is `missing`, and for a review made before 1.0.0 `formerly`; each thread has
-  `position`, where its lines are while it is current, `{}` for a current thread on a file as a whole, and `place`,
-  where it sits, the two equal for a current thread on lines; an event that a session posted for the reviewer has
-  `through`, `notes` holds the notes and `specs` the run specifications.
+  `clone` with its `path`, null where this machine has none, and for a review made before 1.0.0 `formerly`; each
+  thread has `position`, where its lines are while it is current, `{}` for a current thread on a file as a whole, and
+  `place`, where it sits, the two equal for a current thread on lines; an event that a session posted for the reviewer
+  has `through`, `notes` holds the notes and `specs` the run specifications.
 - `coduck wait [-r REVIEW] [-s VERSION] [-t SECONDS]` returns as soon as a name other than the caller's has
   written to the review after VERSION (a message, a verdict, a resolve or reopen, an edit or its withdrawal, a new
   description, a change of base, the ready signal), or anyone has marked it done, the caller included, since two
@@ -1772,9 +1890,10 @@ An edit still pending when the review is marked done is never taken in.
 `ready` event in the conversation, in one commit named `ready`, and prints `review NAME is ready`. It is given on a
 review that is approved, as [The state of a review](#the-state-of-a-review) has it, and refused, with exit 1, on any
 other, so also after a message with the mark needs input until the reviewer approves again; on a review that is
-ready already it writes nothing and exits 0. It is news for the reviewer and ends nothing. After it, another head
-of the branch, a new description or base, or a message with the mark needs input takes the review back to needs
-input; a message without the mark, by either side, leaves it ready.
+ready already it writes nothing and exits 0. It is news for the reviewer and ends nothing. As every write of the
+author's side, it records first a head the branch moved to, which ends the approval. After it, another recorded
+head, a new description or base, or a message with the mark needs input takes the review back to needs input; a
+message without the mark, by either side, leaves it ready.
 
 ### Notes
 
@@ -1789,7 +1908,8 @@ under; each exits 1. Each write is one commit named `note`. See [Notes](#notes) 
 ### Finishing
 
 `coduck done [-r REVIEW]` ends the review and prints `review NAME is done`. It does what the Done button does, and
-takes no note.
+takes no note. As every write of the author's side, it records first a head the branch moved to; the review then
+keeps the span it recorded as the span it covered.
 
 ### Linking a file of a repository
 
@@ -1929,7 +2049,8 @@ and commits say: its line carries what can be read and null for the rest, and no
   link, no plain file, or readable by other users, the command is refused and says why. It reads no repo and no
   setting. It is yours alone: an agent never runs it.
 - `coduck migrate [-m FILE]` brings into the state repository every review that a clone still keeps from a version
-  before 1.0.0; see [Moving in from before 1.0.0](#moving-in-from-before-100).
+  before 1.0.0, and then the reviews and the comments of the state repository to the formats this version reads; see
+  [Moving in from before 1.0.0](#moving-in-from-before-100) and [The step to format 9](#the-step-to-format-9).
 - `coduck remote` prints the remote of the state repository, as `remote: URL`, or `no remote`. `coduck remote URL`
   first pushes what there is to URL as a test, within 15 seconds, then sets it, making the state repository when
   there is none, and prints `the state repository pushes to URL`; when the test fails it sets nothing and exits 1
@@ -2092,7 +2213,8 @@ projects](#comments-on-issues-and-projects).
 - It is the bare git repository `state.git` in the state folder: `~/.local/state/coduck/state.git`, or
   `$XDG_STATE_HOME/coduck/state.git` when that is set. Its branch `main` holds every product, project and issue, one
   file each, and the files attached to them and to reviews under `assets/` (see [Attached files](#attached-files));
-  each review is a ref beside it, `refs/coduck/reviews/NAME` (see [How a review is
+  each review is a ref beside it, `refs/coduck/branches/PRODUCT/BRANCH/@N`, or `refs/coduck/reviews/NAME` for a
+  review opened before 1.5.0 (see [How a review is
   stored](#how-a-review-is-stored)), and the comments on an issue or a project are a ref of their own too (see [How
   comments are kept](#how-comments-are-kept)). CoDuck writes no other ref there.
 - The first change that writes something makes it, readable by its user alone, with a first commit,
@@ -2177,9 +2299,10 @@ Until there is one, the page says so in a notice under the bar (see [The top bar
   commits of that the state repository lacks, as after a push there from somewhere else, is refused by git on
   every push while the other refs go; settle it with git. While pushes fail, what was written since the last push
   that went through is on this machine alone.
-- **Nothing is fetched**, ever: CoDuck never reads the remote's commits, so nothing there can change or delete what
-  the state repository holds. Two machines on one remote are not supported; see `deploy/install.md` for what then
-  happens.
+- **Nothing is fetched** but by `coduck migrate`, which fetches what the remote holds into `refs/incoming/`, a place
+  of its own, to compare it before [the step to format 9](#the-step-to-format-9): CoDuck never takes in the
+  remote's commits, so nothing there can change or delete what the state repository holds. Two machines on one
+  remote are not supported; see `deploy/install.md` for what then happens.
 
 To restore the state repository from its remote, see `deploy/install.md`.
 
@@ -2351,13 +2474,16 @@ project `refs/coduck/comments/projects/NAME`, NAME being the name of the thing's
 is on `main`: a comment changes no file, moves no `version`, and is no change of the thing in its history; it is the
 thing's latest activity.
 
-- The tree of each commit of the ref holds `comments.json`, `{"format": 1, "kind": "issue", "name": NAME}`, with
+- The tree of each commit of the ref holds `comments.json`, `{"format": 2, "kind": "issue", "name": NAME}`, with
   `project` for a project, and one log per thread, `threads/ID.jsonl`, ID being eight hex digits, one event per line:
   `open`, `message` with its `body`, `resolve` and `reopen`. Every event has `author`, `role`, `reviewer` or `agent`,
   and `at`, and one that a command posted for the reviewer has `through`. The opening of a thread on lines also
-  holds its `anchor`, `{"path", "side": "new", "startLine", "endLine", "commit"}`, the lines it was written on,
-  `lines`, and, when it was opened on words the reader selected, `quote`. The package ships the JSON Schemas of both
-  files under `coduck/stored/comments/1/`.
+  holds its `anchor`, `{"path", "side": "new", "startLine", "endLine", "blob"}`, `blob` being the id git gives the
+  text of the file it was written on as a blob, or, for a thread written before format 2, `commit`, the commit of
+  `main` it was written at; the lines it was written on, `lines`; and, when it was opened on words the reader
+  selected, `quote`. The package ships the JSON Schemas of both files under `coduck/stored/comments/2/`, and those
+  of format 1 under `coduck/stored/comments/1/`; `coduck migrate` brings a ref of format 1 to format 2 (see [The
+  step to format 9](#the-step-to-format-9)).
 - Every write is one commit on the ref, the first with no parent, set on the condition of the ref's old value and
   made again when another writer moved it first, so a thread's log only grows and no comment is lost. Its message
   names the action, as `comment on issue 448-keep-the-anchor`, `reply to thread 5be07d21 of issue
@@ -2373,7 +2499,7 @@ thing's latest activity.
   file comes back.
 - A comments ref that this version cannot read is refused as a whole and repaired by nothing: one whose newest commit
   holds anything but `comments.json` and logs of threads, a file there that is no plain file, a `comments.json` that
-  is not exactly the record of its thing in format 1, or a line of a log that is no event of format 1. Every read of
+  is not exactly the record of its thing in format 2, or a line of a log that is no event of format 2. Every read of
   its comments, every write to it and every command on it then refuse, with `the comments ref REF holds what this
   version cannot read:` and the reason, and the counts of comments leave it out.
 
@@ -2381,8 +2507,13 @@ thing's latest activity.
 
 A picture or another file belongs to a product, a project, an issue or a review as an attached file: a plain file on
 `main` of the state repository at `assets/FOLDER/NAME/FILE`, FOLDER being `products`, `projects`, `issues` or
-`reviews` and NAME the thing's full name. The path alone ties a file to its thing. The page attaches files to the
-texts it writes, and `coduck attach` from the command line (see [Attaching a file](#attaching-a-file)).
+`reviews` and NAME the thing's full name; a review named by its branch keeps its files at `assets/branches/` and the
+path of its ref after `refs/coduck/branches/`, as `assets/branches/2-pond/feature/fix-null-arrays/@2/shot.png`, so
+that no folder of one review is a file of another. The address of such a file is that path after `/`, each segment
+percent-encoded, so that a branch that holds `#` keeps its meaning:
+`/assets/branches/2-pond/feature/fix-null-arrays/%402/shot.png`. The path alone ties a file to its thing. The page
+attaches files to the texts it writes, and `coduck attach` from the command line (see [Attaching a
+file](#attaching-a-file)).
 
 - **Who takes files.** A product, a project and an issue take files while their file is on `main`, whether CoDuck
   can read it or not, and a review while its ref is there, read or not. A file named by no rule, as
@@ -2485,7 +2616,8 @@ alone.
 - `coduck products show [-j] PRODUCT` shows a product: its origin, the labels it offers, the labels in use, as
   `defect (2 issues, 1 project), crash (1 issue, not offered)`, how many of its issues and projects are open and
   closed, its other fields, who made it and who changed it last, its problems and its text, and last the line
-  `version: <id>`, the commit of `main` it read.
+  `version: <id>`, the version of `main` it read, the action id of its newest commit or that commit's id where it
+  carries none.
 - `coduck products new [-o ORIGIN] [-l LABEL] (-t TITLE [FILE] | FILE)` makes a product and prints
   `created product 1-coduck`. `-o` gives its origin, and `-l` a label it offers, once per label. The title is that
   of `-t`, or else the first heading of level one of FILE, wherever it stands; FILE holds the text.
@@ -2574,7 +2706,8 @@ their words; it is one of these:
   `reviews` stands in its list a second time;
 - `stray`: a file or a folder inside one of the three folders that is no product, project or issue;
 - `repository`: `products`, `projects` or `issues` is no folder;
-- `review`: a ref under `refs/coduck/reviews/` that is no review this version reads: its name follows no rule, its
+- `review`: a ref under `refs/coduck/reviews/` or `refs/coduck/branches/` that is no review this version reads,
+  named by its full ref where no name maps to it under `refs/coduck/branches/`: its name follows no rule, its
   commit holds no `review.json` or one that is no JSON object, or the review is in another format than 8, as
   `refs/coduck/reviews/coduck4-fix-the-split: review coduck4-fix-the-split is in format 7, which this version of
   CoDuck does not read`. Its `kind` is `review`.
@@ -2589,7 +2722,8 @@ with PROJECT. THREAD is a thread's id, eight hex digits, and FILE the message, i
 kept](#how-comments-are-kept) for what they write.
 
 - `coduck issues comments [-u] [-j] ISSUE` prints `issue NAME: TITLE`, then each thread in the order of the ids,
-  with no blank line between them, and last `version: <id>`, the newest commit of the comments ref, or
+  with no blank line between them, and last `version: <id>`, the version of the comments ref, the action id of its
+  newest commit or that commit's id where it carries none, or
   `version: none` before the first comment. A thread's first line says where it is and its state, as
   `thread 5be07d21 on the issue, open`, `thread 0c9a4e17 on lines 7 to 8, open, now lines 9 to 10`, or for a thread
   whose lines changed `..., outdated` and `..., outdated, placed at line 9`; its events follow as `show` prints a
@@ -2948,7 +3082,9 @@ carries the new name.
 
 ## How a review is stored
 
-A review is the ref `refs/coduck/reviews/NAME` of the state repository, a chain of commits, and every write to it is
+A review is the ref `refs/coduck/branches/PRODUCT/BRANCH/@N` of the state repository, or `refs/coduck/reviews/NAME`
+for one opened before 1.5.0 (see [How a review is named](#how-a-review-is-named)), a chain of commits, and every
+write to it is
 one new commit on the ref, set on the condition of the ref's old value and made again when another writer moved it
 first. Nothing of a review is in its clone: the clone holds the branch, and the review names the commits of the
 branch as text alone, in its trailers and anchors, so that its chain holds no object of the clone. The tree of each
@@ -2959,27 +3095,35 @@ which side and when, and a file per run specification under `specs/`: its name, 
 who made it, when and in which place of their order, and once it was changed, who changed it and when. The
 conversation's log also holds the ready signals, the marks needs input and the changes of the product and the
 labels. Each commit's message names the action on its first line, as `ACTION by NAME`, the opening as `open review
-NAME by AUTHOR`, and as trailers below it the branch head and merge base the review compared then (`Head`,
-`Merge-Base`), the side that wrote it (`Role`, `reviewer` or `agent`), for a message a command posted for the
-reviewer the name it was posted through (`Through`), and the version of CoDuck that wrote it (`Coduck`; `Redline` on
-a commit written through format 5, when CoDuck had that name). Each event records its author and its side as
+NAME by AUTHOR`; below it one line of JSON, `{"over": {...}}`, what the action was made over, a text by the id git
+gives it as a blob, for a reader of the history, which CoDuck never reads back; and as trailers below that the span
+the review records after the commit, its head and merge base (`Head`, `Merge-Base`, read from `review.json` and never
+from a clone), the action's id, 32 hex digits made once for the write (`Action`), the side that wrote it (`Role`,
+`reviewer` or `agent`), for a message a command posted for the reviewer the name it was posted through (`Through`),
+and the version of CoDuck that wrote it (`Coduck`; `Redline` on a commit written through format 5, when CoDuck had
+that name). A commit written before 1.5.0 has no `Action` and no line of JSON, and its `Head` and `Merge-Base` name
+the span its clone gave then. Every commit CoDuck writes on `main` and on a ref of comments carries the line of JSON
+and the `Action` trailer too. Each event records its author and its side as
 `author` and `role`, and a message, the opening of a thread and the mark needs input that a command posted for the
 reviewer the name they were posted through as `through`.
 
 `review.json` holds `format`, the number of the form the review is stored in. This version writes and reads format
-8, a record such as this one:
+9, a record such as this one:
 
 ```json
 {
-  "format": 8,
+  "format": 9,
   "reviewers": [],
   "product": "3-coduck",
   "labels": ["page", "backport"],
-  "clone": "/home/ada/src/coduck/.git",
   "origin": "https://example.test/team/coduck.git",
-  "found": {"remote": "origin", "url": "https://example.test/team/coduck.git"},
+  "found": {"url": "https://example.test/team/coduck.git"},
   "branch": "split-height",
-  "base": "refs/heads/main",
+  "base": "main",
+  "baseRemote": "https://example.test/team/coduck.git",
+  "head": "5d41402abc4b2a76b9719d911017c592ae24c3f1",
+  "mergeBase": "7c4a8d09ca3762af61e59520943dc26494f8941b",
+  "remote": {"url": "https://example.test/team/coduck.git", "branch": "split-height"},
   "title": "Keep the split as tall as its column",
   "author": "split-session",
   "opened": "2026-12-04T10:00:00+00:00",
@@ -2987,7 +3131,12 @@ reviewer the name they were posted through as `through`.
 }
 ```
 
-- `format`, `reviewers`, `product`, `clone`, `branch`, `base`, `title`, `author`, `opened` and `state` are needed.
+The record names nothing that is a fact of one machine, since it is pushed: no path of a clone, no full ref and no
+name of a clone's remote. Which clone of a machine holds a review's code is kept on that machine, in its registry of
+clones.
+
+- `format`, `reviewers`, `product`, `branch`, `base`, `head`, `mergeBase`, `title`, `author`, `opened` and `state`
+  are needed.
   `reviewers` holds the names a migration from format 1 took for the reviewer's, and is empty for a review opened
   since. The state is `open` or `done`, or `merged` or `closed` for a review an older version finished so; a
   finished review also holds when it finished, `finished`, and the merge base and head it covered, as `doneBase` and
@@ -2996,20 +3145,27 @@ reviewer the name they were posted through as `through`.
 - `product`: the name of a product of the state repository, in full. It may name a product whose file is gone, and
   the review then shows "no such product".
 - `labels`: its labels, each one line, no two equal; left out when there are none.
-- `clone`: the absolute path of the shared git directory of the clone the review was opened in, or that `coduck
-  register` recorded since.
 - `origin`: the URL of the clone's remote `origin` when the review opened, an address with a scheme without its user,
   password, query and fragment, and the short form of an ssh address, as `git@example.test:team/tool.git`, whole;
   shown, never read for a decision.
-- `found`: how the product was found at the opening, the remote of the clone whose URL fitted the product's origin
-  and that URL, kept as `origin` is; left out when `-p` named the product or a migration's map gave it, and never
-  changed after.
+- `found`: how the product was found at the opening, the URL of the clone's remote that fitted the product's origin,
+  kept as `origin` is; left out when `-p` named the product or a migration's map gave it, and never changed after.
+- `base`: the branch the review compares its branch with, by its name, as `main` or `release/1.5`, never a full ref:
+  a branch of the remote that `baseRemote` names, or, without it, a local branch of the clone, as for a review
+  stacked on another branch.
+- `baseRemote`: the URL of the remote whose branch the base is, kept as `origin` is; left out for a local branch.
+- `head` and `mergeBase`: the span the review recorded, the head of its branch and its merge base with the base, each
+  a commit's id or null.
+- `remote`: the remote the review names for the ready signal, its URL, kept as `origin` is, and the branch's name
+  there; left out until it is known.
 - `formerly`: on a review that a migration brought in, its name of before, as `coduck/4`.
 
 The opening of a thread holds its anchor in one of three forms:
 
 - lines of a file: `{"path", "side", "startLine", "endLine", "commit"}`, with the lines it was written on as `lines`;
-- lines of the description: `{"side": "new", "startLine", "endLine", "commit"}`, with `lines`;
+- lines of the description: `{"side": "new", "startLine", "endLine", "blob"}`, with `lines`, `blob` being the id
+  git gives the text of the description the thread was written on as a blob; a thread written before format 9 names
+  the `commit` that held that text instead, and keeps it;
 - a file as a whole: `{"path", "side", "commit"}`, with no lines. On the side `new`, `commit` is the branch head the
   thread was written on, or one of its ancestors, which holds a file at `path`; on the side `old`, it is the merge
   base, which holds the file, while the head does not: a file the branch deletes.
@@ -3022,20 +3178,27 @@ only grows, and is never written again. The actions `product`, `labels` and `reg
 no one and end no approval; a change of the product or the labels moves the review's last activity, and `register`
 does not.
 
+In format 9 a message carries `id`, eight hex digits made once with it, and an `apply` names the message whose
+suggestion it applied by that id; a change of base, `base`, names `from` and `to` by their branch names, with
+`fromRemote` and `toRemote`, the URL of the remote, where a remote's branch is meant. A log only grows, so what was
+written before format 9 stays as it was there: a message without an id, an `apply` that names its message by its
+place among the thread's messages, from 0, and a change of base between two full refs.
+
 The package ships a JSON Schema (draft 2020-12) for each format, under `coduck/schema/<format>/` in the installed
 package and `src/coduck/schema/` in its source: `review.schema.json` for `review.json`, `event.schema.json` for one
 line of a thread's log, `edit.schema.json` for the record of an edit, from format 3 `note.schema.json` for a note,
-and from format 5 `spec.schema.json` for a run specification. The schemas of formats 6 to 8 are strict: they name
+and from format 5 `spec.schema.json` for a run specification. The schemas of formats 6 to 9 are strict: they name
 every field and allow no other, and allow `through` only beside the role `reviewer`. Formats 1 to 7 are those that
 versions before 1.0.0 wrote, which kept each review in its clone as the ref `refs/coduck/<number>`, and through
 format 5, when CoDuck was named redline, as `refs/redline/<number>`; their schemas say what those versions could
 write, for a reader of an old bundle.
 
 A version reads one format. A review ref of the state repository in another is no review this version reads: every
-command and the server refuse it, as `review NAME is in format 7, which this version of CoDuck does not read`, or
-`is in format 9, written by a newer CoDuck`, and so does a ref whose name follows no rule or whose commit holds no
+command and the server refuse it, as `review NAME is in format 8, which this version of CoDuck does not read`, or
+`is in format 10, written by a newer CoDuck`, and so does a ref whose name follows no rule or whose commit holds no
 `review.json`. The list shows each as a line of its own and lists every other review, and `coduck problems` names
-each, in the group `review`.
+each, in the group `review`. A review of format 8, which versions 1.0.0 to 1.4 wrote, `coduck migrate` brings to
+format 9; see [The step to format 9](#the-step-to-format-9).
 
 ## Moving in from before 1.0.0
 
@@ -3044,8 +3207,9 @@ before 1.0.0, which kept each review in the clone of its branch as the ref `refs
 the clones of the list of repos that those versions registered, `repos` in the state folder, where git reads a
 repository, and the repo it runs in, when it runs in one; a path where git reads none is passed over, with `passed
 over PATH: git reads no repository there`. Run it from a folder inside no git repository when you want the list's
-clones alone. It never pushes, and fetches from no remote: it fetches the objects of the reviews from the clones'
-paths and stores no ref of theirs. It reads no name, but for a review in format 1. Its steps, in this order:
+clones alone. Moving in never pushes, and fetches from no remote: it fetches the objects of the reviews from the
+clones' paths and stores no ref of theirs. It reads no name, but for a review in format 1. Its steps, in this order,
+after which, unless it refused anything, it takes [the step to format 9](#the-step-to-format-9):
 
 1. When the state folder of the versions named redline, `~/.local/state/redline/`, is there, it takes over its list
    of registered repos and its drafts and removes the folder, and says `took over the registered repos and the
@@ -3122,13 +3286,15 @@ made issue 3-measure-the-split from plan/tasks/measure.task.md of notes/1
 made project 2-wait-work, open, naming reviews tool3-fix-the-split
 made project 3-split-work, open, naming reviews notes1-plan-the-split
 moved 2 reviews of 2 clones into the state repository; made 2 projects and 2 issues
+brought 2 reviews to format 9 in the state repository
 ```
 
 What it refuses it prints on standard error, each after `coduck:`, and it then exits 1. It can run twice: a review
 whose opening commit opens a review of the state repository was copied before and is not copied again, so a second
 run does what is left and no more, as `tool/3: review tool3-fix-the-split was copied before; removed it from its
 clone` for a ref the first run left in its clone, and with nothing left it prints `every review of the clones is in
-the state repository` and exits 0. A run stopped while it writes the state repository leaves it as it was, since
+the state repository`, then `every review and every ref of comments of the state repository is in the format this
+version reads`, and exits 0. A run stopped while it writes the state repository leaves it as it was, since
 that write is one transaction; one stopped later is finished by the next run.
 
 In a clone it leaves everything but the refs `refs/coduck/N` of the reviews it brought in: the branches, the other
@@ -3137,9 +3303,55 @@ them. A migration commit is no news for a waiting caller and nothing new in the 
 from before the migration still counts for `coduck wait -s`. `deploy/install.md` gives the upgrade to 1.0.0 step by
 step, and how to undo it before the server of 1.0.0 starts.
 
+## The step to format 9
+
+After moving in, `coduck migrate` brings every review of format 8 and every ref of comments of format 1 in the state
+repository to format 9 and format 2, the formats this version reads. Stop every server of the state repository
+first, so that none writes while it runs. Its steps, in this order:
+
+1. It reads which reviews are in format 8 and which refs of comments are in format 1. With none, it prints `every
+   review and every ref of comments of the state repository is in the format this version reads` and writes
+   nothing.
+2. Where the state repository has a remote, it fetches the remote's branches, its reviews, its comments and its pins
+   into `refs/incoming/` of the state repository, a place of their own that nothing else reads and that each run
+   empties first, and refuses, writing nothing more, while the remote holds one of the refs it would change at
+   another commit than the state repository does, one line for each, as `refs/coduck/reviews/12-fix-the-parser
+   here is not what the remote holds; start the server of the version that wrote it, so that it pushes it, or mend
+   it by hand, then run coduck migrate again`. A ref the remote lacks is changed all the same, and the next push
+   brings it there; `main` and what is in the format of this version already are not compared. A fetch that fails
+   is refused with git's words. The fetch names its refs on the command line, so it writes no setting, keeps no
+   `FETCH_HEAD`, follows no tag and prunes nothing. It then keeps, under `refs/fetched/`, the commit the remote holds
+   of `main` and of each ref of those families.
+3. On each of those refs it makes one commit, `migrate by coduck`, written for neither side, that changes the record
+   alone. A review's record loses `clone`, which goes into this machine's registry of clones with the review's
+   product; `found` keeps its URL alone; `refs/heads/B` as `base` becomes the local branch `B`, and
+   `refs/remotes/R/B` becomes `B` with `baseRemote` the URL of R: `found`'s URL where R is the remote `found`
+   named, else the URL, without credentials, of the remote R of the record's clone, where that clone is on this
+   machine and has it; with neither, it becomes what follows the first folder after `refs/remotes/`, as a local
+   branch. `head` and `mergeBase` are the span a finished review recorded, or for an open one the commits that the
+   `Head` and `Merge-Base` trailers name of its newest commit whose two differ, read in the state repository and
+   checked in no clone, or null where no commit names two. A ref of comments gets `comments.json` in format 2. Each
+   commit is made of the state repository, its author and committer `coduck`, its dates its parent's and its action
+   id made of its parent's id, so two copies of one state make the same commits; only where a review's base came
+   from its clone's remote can two copies that both migrate before either pushed make two commits of it, and the
+   second's push is then refused.
+4. It writes them all in one git transaction, each ref on the condition that it still holds what step 1 read, and
+   reads and writes again when one moved meanwhile.
+5. It checks that every ref holds the commit made for it and that every review reads, and prints a line for each
+   review whose remote's branch it read as a local branch, as `review 12-fix-the-parser: its base
+   refs/remotes/upstream/main is read as the local branch main, since no remote of this machine names it; coduck
+   base mends it`, then what it did, as `brought 2 reviews to format 9 and 1 ref of comments to format 2 in the
+   state repository`.
+
+Nothing of a history is rewritten: every thread's log, edit, note and run specification stays byte for byte as it
+was, and so does every anchor that names a `commit`. Run again, it writes nothing. A run stopped before its
+transaction leaves `main`, every review and every ref of comments as it was, and the next run does it all again.
+The next server pushes the new commits at its start, each a fast forward of what the remote holds.
+
 ## Where things are kept
 
-- **In the state repository**, `state.git` in the state folder: each review, the ref `refs/coduck/reviews/NAME`,
+- **In the state repository**, `state.git` in the state folder: each review, the ref
+  `refs/coduck/branches/PRODUCT/BRANCH/@N` or, opened before 1.5.0, `refs/coduck/reviews/NAME`,
   whose commits hold the description, one log of events per thread, the pending edits, the notes and the run
   specifications, each commit with the name of whoever acted as its author and the branch head and merge base it
   covered; products, projects and issues, one Markdown file each on `main`; and the comments on each issue and each
@@ -3153,7 +3365,9 @@ step, and how to undo it before the server of 1.0.0 starts.
 - **On the server's disk**, under `~/.local/state/coduck/`, or `$XDG_STATE_HOME/coduck/` when that is set: the
   reviewer's drafts (`drafts/`), the reviewer's pinned projects and views and the stars (`pins.json`), the key that running code
   needs (`key`), the folders of runs (`runs/`), each server's in a folder of its own with its lock beside it, which
-  hold a run's folder while it goes, `reviews.lock`, which `coduck open` holds while it takes an id, and `repos`, the
+  hold a run's folder while it goes, the [registry of clones](#the-registry-of-clones), `clones.json`,
+  `reviews.lock`, which `coduck open` holds while it names a review and creates its ref and every add to the registry
+  holds, and `repos`, the
   list of registered repos of the versions before 1.0.0, which nothing writes now and only `coduck migrate` reads.
 - **The pins** are the reviewer's alone and outside git: `pins.json` holds `{"format": 1, "projects": [...]}`, the
   names of the pinned projects in the order they were pinned, readable by its user alone. While a view is pinned it
@@ -3187,7 +3401,7 @@ first push.
 ## The server
 
 One server shows the reviews, products, projects and issues of the state repository with their comments, reads the
-code of each review in the clone its record names, and pushes the state repository to its remote. The server
+code of each review in this machine's clone of it, and pushes the state repository to its remote. The server
 listens on 127.0.0.1 only, refuses a request whose `Host` header does not name
 localhost or 127.0.0.1 with its own port, and refuses a write without the header `X-Coduck: 1`, so that a page
 of another site in the same browser cannot reach it. For that reason a port forward from another machine must use
@@ -3218,8 +3432,12 @@ the code of a review whose clone is missing 409, in the words of the command. Ev
 the reviewer's side:
 
 - `GET /api/reviews` answers `{"reviews": [ENTRY, ...]}`, an entry for every review ref, in the order git lists them.
-  An entry holds `name`, `opening` (the commit that opened the review), `version`, `head`, `title`, `branch`,
-  `base`, `state`, `author`, `product` (`{"name", "title"}`, `title` null where the product's file is gone),
+  An entry holds `name`, `opening` (the version of the commit that opened the review, its action id, or that
+  commit's id for a review opened before 1.5.0), `version`, `head` (the head shown, see
+  [The head the review records](#the-head-the-review-records)), `title`, `branch`, `base`, `baseRef` (the full ref
+  the base resolves to in this machine's clone, null where it resolves to none), `recorded` (`{"head",
+  "mergeBase"}`, the recorded span), `relation` (`same`, `behind`, `ahead`, `diverged` or `none`: how the head shown
+  stands to the recorded head, none where this machine lacks one of them), `state`, `author`, `product` (`{"name", "title"}`, `title` null where the product's file is gone),
   `labels`, `projects` (every project the review belongs to, by the order of names), `partOf` (`{"issues",
   "projects"}`, those whose files name it), `clone` (`{"path", "missing"}`), `formerly` on a review a migration
   brought in, `opened`, `finished`, `activity`, `openThreads`, `drafts`, `pendingEdits`, `status`, `new`,
@@ -3228,8 +3446,14 @@ the reviewer's side:
 - `GET /api/reviews/NAME` answers the view of one review: `opening`, `review`, the record, `name`, `product`,
   `labels`, `projects`, `through` (`{"project", "issues"}` for each project it belongs to through its issues),
   `partOf`, `clone`, `formerly` where there is one, `offered` (the labels its product offers), `status`,
-  `description`, `version`, `head`, `mergeBase`, `reviewer`, `draftsDigest`, `commits`, `files`,
-  `unchangedFiles`, `notes`, `specs`, `threads`, `edits` and `drafts`. Each entry of `files` carries `blobs`,
+  `description`, `version`, `head` and `mergeBase` (the span shown), `baseRef`, `recorded` and `relation` (as in
+  the listing), `branch` (`{"relation", "remote"}`: how the branch in this machine's clone, or where no clone has it
+  the recorded head, stands to the clone's record of the remote branch the review names, `same`, `behind`, `ahead`
+  or `diverged`, and that remote branch as the clone names it, as `origin/feature`, null where the clone has none;
+  null where this machine has neither head), `refusals` (`{"approve", "done"}`, the words an approval and a done
+  would be refused with as the view reads the review, each null where nothing refuses), `descriptionBlob` (the id
+  git gives the description's text), `marks` (how many marks needs input the conversation holds), `reviewer`,
+  `draftsDigest`, `commits`, `files`, `unchangedFiles`, `notes`, `specs`, `threads`, `edits` and `drafts`. Each entry of `files` carries `blobs`,
   `{"base", "head"}`: the id of the object git holds at the file's path in the merge base and in the head, null where
   that commit holds nothing there, and for a submodule the commit it names; an entry of `unchangedFiles` has none.
   `?seenVersion=` and `&seenHead=` name what the page last showed, for what is new since. `GET /api/reviews/NAME/version` answers `{"opening", "version", "head",
@@ -3263,10 +3487,23 @@ the reviewer's side:
   writes nothing, reads only clones that reviews name, and no answer holds a remote's URL.
 - `POST /api/reviews/NAME/actions` with `{"mode", "kind", ...}` acts at once in the mode `direct`, with
   `"needsInput": true` on a message to mark it, or makes a draft in the mode `scratch`; `PUT` and `DELETE
-  /api/reviews/NAME/drafts/ID` change a draft and drop it; `POST /api/reviews/NAME/post` with `{"verdict",
+  /api/reviews/NAME/drafts/ID` change a draft and drop it. A new thread on lines of the description names them by
+  `"anchor": {"side": "new", "startLine", "endLine", "blob"}`, `blob` being the view's `descriptionBlob`, the text it
+  was read on; one that names a `commit` there is refused with 400, as a page loaded before 1.5.0 sends it, in words
+  that say to load the page again. An apply, `{"kind": "apply", "thread", "message"}`, names its message by the
+  message's `id`, or by its place among the thread's messages, from 0, which is stored as the message's id where it
+  has one. `POST /api/reviews/NAME/post` with `{"verdict",
   "summary", "needsInput"}` is Post all; `POST /api/reviews/NAME/done` with `{}` is Done; `POST
   /api/reviews/NAME/notes` with `{"text"}`, and `PUT` and `DELETE /api/reviews/NAME/notes/ID`, add, change and
-  remove a note; `POST /api/reviews/NAME/base` with `{"base"}` changes the base.
+  remove a note; `POST /api/reviews/NAME/base` with `{"base"}`, a short name or a full ref, changes the base and
+  records it as `coduck base` does, answering `{"version", "base", "baseRemote"}`; `POST /api/reviews/NAME/head` with
+  `{"over": {"head", "mergeBase", "base", "baseRemote"}}`, the recorded span and the base the page showed,
+  `baseRemote` left out for a local branch, records the head of the branch in this machine's clone of the review,
+  with its merge base, as the review's recorded head, and answers `{"version", "head", "mergeBase"}`; it is refused
+  with 409 on a finished review ("review NAME is done: commits after a done belong to the branch's next round") and
+  where the record holds another span or base by then ("the recorded head of review NAME moved meanwhile, on another
+  machine: the code diverged; reconcile the branch and write again"), and writes nothing where the review records
+  that head already.
 - `PUT /api/reviews/NAME/product` with `{"value": PRODUCT}`, a product's name in full, gives the review that product
   and answers `{"version", "product"}`; a name that is no product answers 404. `POST /api/reviews/NAME/labels` with
   `{"add": [LABEL, ...]}`, `{"remove": [LABEL, ...]}` or both adds and takes out labels and answers `{"version",
@@ -3359,7 +3596,8 @@ its words, without what the command adds about its own options and verbs: where 
 `FILE opens with a header; give the fields with the options, and the title and text in FILE`, the server answers
 `the text opens with a header`. A name in a path or in a body is a name in full; a short form, as an id alone, names
 nothing. Every
-answer holds `version`, the commit `main` points at after the request, null before the first change, and every
+answer holds `version`, the version of `main` after the request, the action id of its newest commit or that
+commit's id where it carries none, null before the first change, and every
 write is made as `coduck.webuser`, or else `user.name`, as git's configuration in the state repository gives it, on
 the reviewer's side. A body with a key the route does not take or a value of another type, and a value the command
 refuses, as a title, a label, a state, an origin, a pull request, a text, or an issue with no product, answer 400;
@@ -3414,8 +3652,8 @@ names no web user, 409.
     them, changes a list. All the changes of one request have one action, `set`, `add`, `remove` or `move`.
   - A result is `{"value", "wrote"}` for a set and `{"was", "items", "wrote"}` for a change of a list. `wrote` says
     whether that change gave its thing's file other bytes than the changes before it left there, and `was` is the
-    list as those changes left it, which `main` may never have held. `version` is the new commit, or the one `main`
-    already pointed at when the files end as `main` holds them, as when no change wrote.
+    list as those changes left it, which `main` may never have held. `version` is the version of the new commit, or
+    of the one `main` already pointed at when the files end as `main` holds them, as when no change wrote.
   - A change that finds its thing holding what it gives writes nothing, `"wrote": false`, whatever its `over` says:
     an add of items the list holds already, a set of the value it holds, a move to where the item stands. A set over
     another value than the thing holds and than the new one, a remove or a move of an item, or a `before`, that the
@@ -3448,9 +3686,10 @@ names in full, as the routes of things take them. Every write is one commit on t
   thread whose last word is the agent side's. Each event has `type`, `author`, `role` and `at`, and `through`,
   `body`, `anchor`, `lines` and `quote` where they apply. A thing whose file is not on `main` answers 404, as
   "there is no issue NAME".
-- `POST` to the same path writes one action and answers `{"version"}`, the new commit of the ref, and for a new
+- `POST` to the same path writes one action and answers `{"version"}`, the new version of the ref, and for a new
   thread also `thread`, its id: `{"kind": "thread", "body"}` on the whole thing, with
-  `"anchor": {"startLine", "endLine", "commit"}` on lines of its file and with an anchor perhaps `"quote"`, the words
+  `"anchor": {"startLine", "endLine", "blob"}` on lines of its file, `blob` being the `blob` the view gave, the id
+  git gives the text of the file it was read in, and with an anchor perhaps `"quote"`, the words
   selected, one line of 1 to 300 characters; `{"kind": "reply", "thread", "body"}`; `{"kind": "resolve", "thread"}`;
   and `{"kind": "reopen", "thread"}`. The anchor's `commit` is the full id of a commit of `main`, the `main` of the
   view the page shows, and its lines are read there. When `main` changed one of them since, the thread is refused
@@ -3487,8 +3726,9 @@ The routes of [attached files](#attached-files) upload a file and serve one:
   thing 404, as "there is no issue 99-x", and another FOLDER 404, "nothing at POST ..."; `assets` or a folder on
   the way that is no folder, a state repository CoDuck cannot read and a `main` that kept moving 409. Without
   `X-Coduck: 1`, or with another Host, it answers 403, as every write.
-- `GET /assets/FOLDER/NAME/FILE` answers the plain file at exactly that path of `main` as it is now, whatever its
-  name, size or thing. A `.png`, `.jpg`, `.jpeg`, `.gif` or `.webp` file, in any case, comes as `image/png`,
+- `GET /assets/FOLDER/NAME/FILE`, and `GET /assets/branches/...` with the path of a review's ref and the file,
+  answers the plain file at exactly that path of `main` as it is now, each segment decoded, whatever its name, size
+  or thing. A `.png`, `.jpg`, `.jpeg`, `.gif` or `.webp` file, in any case, comes as `image/png`,
   `image/jpeg`, `image/gif` or `image/webp`, which a browser shows; every other file, an SVG among them, comes as
   `application/octet-stream` with `Content-Disposition: attachment; filename*=UTF-8''NAME`, which a browser
   downloads. Every answer of it carries `X-Content-Type-Options: nosniff`, so that no browser guesses another type,
@@ -3502,8 +3742,8 @@ The routes of [attached files](#attached-files) upload a file and serve one:
 
 The page reads these besides, and keeps the pins, the views and the stars with the routes under `/api/pins`:
 
-- `GET /api/state/watch` answers `{"version", "comments", "reviews", "pins", "remote"}`: the commit `main` points
-  at, sixteen hex digits that change with every write to a comments ref of the state repository, sixteen that change
+- `GET /api/state/watch` answers `{"version", "comments", "reviews", "pins", "remote"}`: the version of `main`,
+  sixteen hex digits that change with every write to a comments ref of the state repository, sixteen that change
   with every write to a review, sixteen that change with the bytes of the pins file, and sixteen that change with the
   remote's URL and the outcome of the last push, each null while there is none; for a pins file that
   cannot be read at all, as a folder in its place, they are `0000000000000000`. Every page asks it every three
@@ -3640,7 +3880,10 @@ brings its reviews in.
   `coduck pull`, which writes the worktree it runs in and the old text of each edit into the clone's objects, and
   for its own state repository. The one push is that of the state repository's `main`, reviews and comments refs to
   its remote: the server's, and the test of a new remote.
-- It never fetches from the remote of the state repository, and does not bring the state of two machines together.
+- It takes in nothing from the remote of the state repository, and does not bring the state of two machines
+  together. The one fetch from that remote is `coduck migrate`'s, into `refs/incoming/`, which compares the remote
+  with the state repository before [the step to format 9](#the-step-to-format-9) and keeps a copy of what the remote
+  holds under `refs/fetched/`, and moves none of the state repository's own refs by it.
 - It has one reviewer and no accounts: whoever reaches the page writes as `coduck.webuser`.
 - It reviews branches of repos on the machine the server runs on.
 - It runs a code block only when someone asks for it in the page, never for a command and never on reading; it

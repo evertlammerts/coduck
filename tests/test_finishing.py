@@ -66,7 +66,7 @@ def test_post_all_checks_the_state_again_when_a_rival_moved_the_review(repo, cod
     with pytest.raises(common.Refused, match="done"):
         review.post_all(review.place_of(name), common.Writer(REVIEWER, common.REVIEWER), "approve", None)
 
-    assert rivals == [g.rev_parse(store, g.review_ref(name))]
+    assert rivals == [g.version_of(store, g.review_ref(name))]
     assert "conversation" not in g.read_review(store, name).threads
 
 

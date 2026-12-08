@@ -6,6 +6,7 @@ whole following their path, and the products a clone's remotes fit."""
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import threading
 from pathlib import Path
@@ -23,8 +24,8 @@ from conftest import AGENT, PRODUCT, REVIEWER
 
 AUTHOR = common.Writer(AGENT, common.AGENT)
 EVA = common.Writer(REVIEWER, common.REVIEWER)
-NAME = "1-edit-the-guide-the-calculator-and-the-notes"
-MAIN = "refs/heads/main"
+NAME = f"{PRODUCT}:{g.BRANCH}"
+MAIN = "main"
 HOLDERS = {
     "projects/1-split.md": sf.project("Split", product=PRODUCT),
     "projects/2-pages.md": sf.project("Pages", product=PRODUCT, issues=["1-height"]),
@@ -44,8 +45,7 @@ def tip(isolated, name: str) -> str:
     return g.commit_of(sf.state_path(isolated), g.review_ref(name))
 
 
-def test_two_opens_at_once_take_two_ids(repo, isolated, monkeypatch):
-    g.branch_worktree(repo, "second", {"extra.txt": "extra\n"}, "Add an unrelated file")
+def test_two_opens_of_one_branch_at_once_make_one_review_and_refuse_the_other(repo, isolated, monkeypatch):
     clone = clone_of(repo)
     # Each open's first read of the state repository waits for the other's: without the lock both read no review.
     meeting = threading.Barrier(2, timeout=1)
@@ -59,16 +59,22 @@ def test_two_opens_at_once_take_two_ids(repo, isolated, monkeypatch):
         return reading()
 
     monkeypatch.setattr(store, "read", met)
-    names: list[str] = []
-    work = [threading.Thread(target=lambda b=b, d=d: names.append(opened(clone, b, d))) for b, d in ((g.BRANCH, g.DESCRIPTION), ("second", "# Add an unrelated file\n"))]
+    outcomes: list[str] = []
+
+    def open_one(description: str) -> None:
+        try:
+            outcomes.append(opened(clone, g.BRANCH, description))
+        except common.Refused as refused:
+            outcomes.append(str(refused))
+
+    work = [threading.Thread(target=open_one, args=(text,)) for text in (g.DESCRIPTION, "# Edit the guide once more\n")]
     for thread in work:
         thread.start()
     for thread in work:
         thread.join(30)
 
-    assert sorted(name.split("-", 1)[0] for name in names) == ["1", "2"]
-    assert sorted(g.stored(sf.state_path(isolated))) == sorted(names)
-    assert set(names) <= {NAME, "1-add-an-unrelated-file", "2-edit-the-guide-the-calculator-and-the-notes", "2-add-an-unrelated-file"}
+    assert sorted(outcomes) == sorted([NAME, f"branch {g.BRANCH} has an open review already: review {NAME}"])
+    assert list(g.stored(sf.state_path(isolated))) == [NAME]
 
 
 def test_open_names_the_review_in_its_holders_in_one_transaction(repo, isolated, monkeypatch):
@@ -112,16 +118,16 @@ def test_a_holder_that_is_not_there_writes_nothing(repo, isolated):
     assert (sf.main(path), g.stored(path)) == (main, {})
 
 
-def test_a_second_open_review_of_the_branch_in_one_clone_is_refused_and_another_clone_opens_one(repo, isolated, tmp_path):
+def test_a_second_open_review_of_the_branch_is_refused_in_every_clone(repo, isolated, tmp_path):
     name = opened(clone_of(repo))
     twin = g.make_repo(tmp_path / "twins", "twin")
 
-    with pytest.raises(common.Refused, match=f"branch {g.BRANCH} has an open review in this clone already: review {name}$"):
-        opened(clone_of(repo), description="# Again\n")
-    other = opened(clone_of(twin))
+    for clone in (clone_of(repo), clone_of(twin)):
+        with pytest.raises(common.Refused, match=f"^branch {g.BRANCH} has an open review already: review {re.escape(name)}$"):
+            opened(clone, description="# Again\n")
 
-    assert other == "2-edit-the-guide-the-calculator-and-the-notes"
-    assert (review.here(repo.worktree, ()).ref, review.here(twin.worktree, ()).ref) == (review.ref(name), review.ref(other))
+    assert list(g.stored(sf.state_path(isolated))) == [name]
+    assert (review.here(repo.worktree, ()).ref, review.here(twin.worktree, ()).ref) == (review.ref(name), review.ref(name))
 
 
 @pytest.mark.parametrize(("label", "names", "given", "expected"), rc.LOOKUPS, ids=[case[0] for case in rc.LOOKUPS])
@@ -143,11 +149,6 @@ def test_a_review_is_found_by_its_name_its_id_or_its_words(repo, isolated, label
         assert (place.ref, place.shown, place.clone) == (review.ref(expected), f"review {expected}", clone_of(repo))
 
 
-@pytest.mark.parametrize(("names", "expected"), rc.NEXT)
-def test_the_next_id_passes_over_ids_with_letters(names, expected):
-    assert issues.next_id(names) == expected
-
-
 def test_the_listing_lists_the_others_past_a_ref_it_cannot_read(repo, isolated):
     path = sf.state_path(isolated)
     name = opened(clone_of(repo))
@@ -163,13 +164,13 @@ def test_the_listing_lists_the_others_past_a_ref_it_cannot_read(repo, isolated):
         listing = review.listing()["reviews"]
         cat = issues.catalog(store.read(), stamps=False)
 
-        assert [entry["name"] for entry in listing] == ["1-edit-the-guide-the-calculator-and-the-notes", "5-empty", "6-older", "Bad_Name"]
+        assert [entry["name"] for entry in listing] == [NAME, "5-empty", "6-older", "Bad_Name"]
         assert [entry.get("refused") for entry in listing[1:]] == [
             "review 5-empty holds no review.json",
             rc.stored_older("6-older", 7),
             f"review Bad_Name {issues.NO_REVIEW_RULE}",
         ]
-        assert (listing[0]["product"], listing[0]["clone"], listing[0]["status"], listing[0]["opening"]) == ({"name": PRODUCT, "title": "CoDuck"}, {"path": str(clone_of(repo)), "missing": False}, "needs-input", held)
+        assert (listing[0]["product"], listing[0]["clone"], listing[0]["status"], listing[0]["opening"]) == ({"name": PRODUCT, "title": "CoDuck"}, {"path": str(clone_of(repo))}, "needs-input", g.version_of(path, held))
         assert [(p.path, p.group, p.name) for p in cat.problems if p.group == "review"] == [(g.review_ref("5-empty"), "review", "5-empty"), (g.review_ref("6-older"), "review", "6-older"), (g.review_ref("Bad_Name"), "review", None)]
         assert (sorted(cat.reviews), sorted(cat.taken["review"])) == ([name], sorted([name, "5-empty", "6-older"]))
         with pytest.raises(common.Refused) as refused:
@@ -198,10 +199,9 @@ def test_a_missing_clone_reads_as_a_gone_branch_and_refuses_what_needs_code(repo
     name = opened(clone_of(repo))
     head, start = g.head(repo.worktree), g.merge_base(repo.root, "main", g.BRANCH)
     on_lines = review.act(review.place_of(name), EVA, "thread", review.action_of({"kind": "thread", "anchor": {"path": "doc.md", "side": "new", "startLine": 1, "endLine": 1, "commit": head}, "body": "On a line."}))
-    clone = str(clone_of(repo))
     shutil.move(repo.root, tmp_path / "moved")
     place = review.place_of(name)
-    missing = f"the clone of review {name} is missing from {clone}; run coduck register in the clone where it is now"
+    missing = f"no clone of product {PRODUCT} on this machine has branch {g.BRANCH} of review {name}; run the command in a clone that has it, or put such a clone in the registry with coduck register"
 
     view = review.review_view(name)
     refused = [
@@ -219,32 +219,36 @@ def test_a_missing_clone_reads_as_a_gone_branch_and_refuses_what_needs_code(repo
     done = review.done(place, EVA)
 
     assert place.clone is None
-    assert (view["head"], view["mergeBase"], view["files"], view["clone"]) == (None, None, [], {"path": clone, "missing": True})
+    assert (view["head"], view["mergeBase"], view["files"], view["clone"]) == (None, None, [], None)
     assert [(t["outdated"], t["place"]) for t in view["threads"] if t["id"] == on_lines["thread"]] == [(True, None)]
     record = g.read_review(sf.state_path(isolated), name).review
     assert (record["state"], record["doneHead"], record["doneBase"]) == ("done", head, start)
-    assert g.trailers(sf.state_path(isolated), done["version"])[:2] == [f"Head: {head}", f"Merge-Base: {start}"]
+    assert g.trailers(sf.state_path(isolated), g.commit_of_version(sf.state_path(isolated), g.review_ref(name), done["version"]))[:2] == [f"Head: {head}", f"Merge-Base: {start}"]
 
 
 def test_register_records_a_moved_clone_and_takes_any_other(repo, isolated, tmp_path):
     name = opened(clone_of(repo))
     other = g.make_repo(tmp_path / "elsewhere", "other")
     g.rename_branch(other.root, g.BRANCH, "topic")
+    # Made in the same second, its head would be the review's: another time and a prune leave it no commit of the review.
+    g.restamp(other.worktree, sf.T0)
+    g.prune_unreachable(other.root)
     moved = tmp_path / "moved" / repo.name
     shutil.move(repo.root, moved)
     g.repair_worktrees(moved)
     new_clone = (moved / ".git").resolve()
     before = tip(isolated, name)
 
-    elsewhere = review.register(review.place_of(name), clone_of(other), AUTHOR)
+    elsewhere = review.register(review.place_of(name), clone_of(other))
     gone = review.state_view(review.place_of(name), review.load(review.place_of(name)))
-    made = review.register(review.place_of(name), new_clone, AUTHOR)
-    again = review.register(review.place_of(name), new_clone, AUTHOR)
+    made = review.register(review.place_of(name), new_clone)
+    again = review.register(review.place_of(name), new_clone)
+    registered = json.loads((isolated.state / "coduck" / "clones.json").read_text())["clones"][PRODUCT]
 
-    assert (elsewhere["clone"], gone["clone"], gone["head"], gone["mergeBase"]) == (str(clone_of(other)), {"path": str(clone_of(other)), "missing": False}, None, None)
-    assert (made["clone"], again["version"]) == (str(new_clone), made["version"])
-    assert g.commit_info(sf.state_path(isolated), made["version"]).parents == [elsewhere["version"]]
-    assert g.commit_info(sf.state_path(isolated), elsewhere["version"]).parents == [before]
+    assert (elsewhere["clone"], gone["clone"], gone["head"], gone["mergeBase"]) == (str(clone_of(other)), None, None, None)
+    assert (made, again) == ({"clone": str(new_clone)}, {"clone": str(new_clone)})
+    assert registered[-2:] == [str(clone_of(other)), str(new_clone)]
+    assert tip(isolated, name) == before
     assert review.place_of(name).clone == new_clone
     assert review.here(repo.worktree, ()).ref == review.ref(name)
     assert review.news(review.place_of(name), before, "someone else") == []
@@ -253,7 +257,8 @@ def test_register_records_a_moved_clone_and_takes_any_other(repo, isolated, tmp_
 def test_product_and_labels_are_facts_that_end_nothing(repo, isolated):
     path = sf.state_path(isolated)
     sf.hand_commit(path, {"products/2-the-page.md": sf.product("The page", labels=["page"])})
-    name = opened(clone_of(repo), labels=["bug"])
+    # Named before 1.5.0, so that the review changes its product as every review of before does, rule 345.
+    name = g.named_before(path, opened(clone_of(repo), labels=["bug"]))
     place = review.place_of(name)
     review.post_all(place, EVA, "approve", "Fine.")
     since = tip(isolated, name)
@@ -335,8 +340,8 @@ def test_the_three_forms_of_an_anchor(repo, isolated):
     commit = "a" * 40
 
     assert review.anchor_of({"path": "a.txt", "side": "old", "commit": commit}) == {"path": "a.txt", "side": "old", "commit": commit}
-    assert review.anchor_of({"side": "new", "startLine": 1, "endLine": 2, "commit": commit}) == {"side": "new", "startLine": 1, "endLine": 2, "commit": commit}
-    for wrong in ({"path": "a.txt", "side": "new", "startLine": 1, "commit": commit}, {"side": "new", "commit": commit}, {"path": "a.txt", "side": "up", "commit": commit}):
+    assert review.anchor_of({"side": "new", "startLine": 1, "endLine": 2, "blob": commit}) == {"side": "new", "startLine": 1, "endLine": 2, "blob": commit}
+    for wrong in ({"path": "a.txt", "side": "new", "startLine": 1, "commit": commit}, {"side": "new", "blob": commit}, {"side": "new", "startLine": 1, "endLine": 2, "commit": commit}, {"path": "a.txt", "side": "up", "commit": commit}):
         with pytest.raises(common.Malformed):
             review.anchor_of(wrong)
     assert review.agent_anchor(place, record, "notes:old.txt", False) == {"path": "notes:old.txt", "side": "new", "commit": head}

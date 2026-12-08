@@ -121,7 +121,7 @@ def test_only_removed_lines_start_a_thread_on_the_old_side(repo, server, name, s
 
 def test_a_thread_starts_on_a_block_of_the_description(repo, server, name, store, page):
     page.goto(server.url(f"/reviews/{name}"))
-    version = g.rev_parse(store, g.review_ref(name))
+    blob = server.review(name)["descriptionBlob"]
     line = g.line_number(g.DESCRIPTION, "The notes gain a fourth item.")
     page.locator("[data-cd=mode] [data-mode=direct]").click()
 
@@ -132,7 +132,7 @@ def test_a_thread_starts_on_a_block_of_the_description(repo, server, name, store
 
     expect(page.locator(".desc-inner [data-cd=thread]")).to_contain_text("Say which item.")
     review = g.read_review(store, name)
-    assert review.threads[review.thread_with("Say which item.")][0]["anchor"] == {"side": "new", "startLine": line, "endLine": line, "commit": version}
+    assert review.threads[review.thread_with("Say which item.")][0]["anchor"] == {"side": "new", "startLine": line, "endLine": line, "blob": blob}
 
 
 def test_a_drafted_thread_on_a_file_the_review_stopped_changing_stays_in_sight(repo, server, name, page):
@@ -373,7 +373,7 @@ def test_threads_on_a_list_item_or_a_table_row_sit_by_it(repo, server, name, pag
 
 def test_thread_keys_step_through_description_threads_and_a_review_without_changes(repo, server, name, store, page):
     for line, body in ((3, "On the guide."), (6, "On the notes.")):
-        server.new_thread(name, path=None, side="new", lines=(line, line), commit=g.commit_of(store, g.review_ref(name)), body=body)
+        server.new_thread(name, path=None, side="new", lines=(line, line), blob=server.review(name)["descriptionBlob"], body=body)
     server.new_thread(name, path="notes.txt", side="new", lines=(4, 4), commit=g.head(repo.worktree), body="Why delta?")
     page.goto(server.url(f"/reviews/{name}"))
     expect(page.locator(".desc-inner [data-cd=thread]")).to_have_count(2)
@@ -595,9 +595,8 @@ def test_a_composer_kept_from_a_draft_that_went_with_the_head_it_sat_on_sits_whe
 
 def test_a_composer_kept_after_post_all_moved_the_description_keeps_its_anchor_as_written(repo, server, name, store, page):
     target = "The notes gain a fourth item."
-    version = g.rev_parse(store, g.review_ref(name))
     line = g.DESCRIPTION.split("\n").index(target) + 1
-    server.act_ok(name, "scratch", "thread", anchor=server.anchor(None, "new", (line, line), version), body="Saved on the notes line.")
+    server.act_ok(name, "scratch", "thread", anchor=server.anchor(None, "new", (line, line), blob=server.review(name)["descriptionBlob"]), body="Saved on the notes line.")
     server.act_ok(name, "scratch", "describe", text=g.DESCRIPTION.replace(target, f"An inserted paragraph.\n\n{target}"))
     page.goto(server.url(f"/reviews/{name}"))
     draft = page.locator("[data-cd=draft]").filter(has_text="Saved on the notes line.")

@@ -17,6 +17,7 @@ import gitfixtures as g
 import migrationcases as mc
 import reviewcases as rc
 import statefixtures as sf
+import storedfixtures as st
 from coduck import common, issues, migrations, review
 from coduck import git as coduck_git
 from coduck import state as store
@@ -260,7 +261,7 @@ def test_product_and_labels_are_facts_that_end_nothing(repo, isolated):
     # Named before 1.5.0, so that the review changes its product as every review of before does, rule 345.
     name = g.named_before(path, opened(clone_of(repo), labels=["bug"]))
     place = review.place_of(name)
-    review.post_all(place, EVA, "approve", "Fine.")
+    review.post_all(place, EVA, "approve", "Fine.", showed=st.approval_over(name))
     since = tip(isolated, name)
 
     review.change_product(place, AUTHOR, "2-the-page")
@@ -268,12 +269,13 @@ def test_product_and_labels_are_facts_that_end_nothing(repo, isolated):
     taken = review.change_labels(place, EVA, remove=["bug"])
     with pytest.raises(common.NotFound):
         review.change_product(place, EVA, "2")
-    with pytest.raises(common.Refused, match=f"^bug is not among the labels of review {name}$"):
-        review.change_labels(place, AUTHOR, remove=["bug"])
+    # Rule 369: a label taken out already is nothing, which writes no commit and is no refusal.
+    gone = review.change_labels(place, AUTHOR, remove=["bug"])
     record = g.read_review(path, name)
     entry = review.listing()["reviews"][0]
 
-    assert (labelled["labels"], taken["labels"]) == (["bug", "page"], ["page"])
+    assert (labelled["labels"], taken["labels"], gone["labels"]) == (["bug", "page"], ["page"], ["page"])
+    assert gone["version"] == taken["version"]
     assert (record.review["product"], record.review["labels"]) == ("2-the-page", ["page"])
     assert [e["type"] for e in record.threads["conversation"]] == ["verdict", "product", "labels", "labels"]
     assert (entry["status"], entry["new"], entry["product"]) == ("approved", [], {"name": "2-the-page", "title": "The page"})

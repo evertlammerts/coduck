@@ -1,6 +1,5 @@
 """Marking a review done, and writes that race it."""
 
-import fcntl
 import threading
 import time
 
@@ -8,7 +7,8 @@ import pytest
 
 import gitfixtures as g
 import statefixtures as sf
-from coduck import common, review
+import storedfixtures as st
+from coduck import actions, common, review
 from coduck import git as coduck_git
 from conftest import REVIEWER, rival_git
 
@@ -64,23 +64,21 @@ def test_post_all_checks_the_state_again_when_a_rival_moved_the_review(repo, cod
     monkeypatch.setattr(coduck_git, "update_ref", rival_first)
 
     with pytest.raises(common.Refused, match="done"):
-        review.post_all(review.place_of(name), common.Writer(REVIEWER, common.REVIEWER), "approve", None)
+        review.post_all(review.place_of(name), common.Writer(REVIEWER, common.REVIEWER), "approve", None, showed=st.approval_over(name))
 
     assert rivals == [g.version_of(store, g.review_ref(name))]
     assert "conversation" not in g.read_review(store, name).threads
 
 
-def test_a_draft_waiting_for_the_drafts_lock_is_refused_once_the_review_is_finished(repo, coduck, server, note, isolated):
+def test_a_draft_waiting_for_the_lock_is_refused_once_the_review_is_finished(repo, coduck, server, note):
     name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
-    lock = isolated.state / "coduck" / "drafts.lock"
-    lock.parent.mkdir(parents=True, exist_ok=True)
     answers = []
-    with lock.open("a") as held:
-        fcntl.flock(held, fcntl.LOCK_EX)
+    # The one lock of rule 382, taken as every writer takes it, so that the done this test writes under it nests.
+    with actions.locked():
         sender = threading.Thread(target=lambda: answers.append(server.act(name, "scratch", "reply", thread="conversation", body="Waited for the lock.")))
         sender.start()
         time.sleep(1)
-        review.update(review.place_of(name), common.Writer("rival-agent", common.AGENT), "done", ending)
+        review.done(review.place_of(name), common.Writer("rival-agent", common.AGENT))
     sender.join(timeout=30)
 
     assert [a.status for a in answers] == [409]

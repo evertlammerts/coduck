@@ -733,6 +733,12 @@ function placeOfComposer(c) {
   return null;
 }
 
+// What an approval is made over, rules 356 and 370: the review as the page shows it when it posts, read after a
+// reload, its base with the remote whose branch it is.
+function showedNow() {
+  return Object.assign({ description: S.rv.descriptionBlob, head: S.rv.recorded.head, base: S.rv.review.base, marks: S.rv.marks }, S.rv.review.baseRemote ? { baseRemote: S.rv.review.baseRemote } : {});
+}
+
 function postAll() {
   if (!canPost() || S.posting) return;
   S.posting = true;
@@ -760,7 +766,7 @@ function postAll() {
           return HELD;
         }
       }
-      return approved && unresolvedItems().map((x) => x.id).join(" ") !== asked ? HELD : send("POST", "/post", body);
+      return approved && unresolvedItems().map((x) => x.id).join(" ") !== asked ? HELD : send("POST", "/post", approved ? Object.assign({}, body, { showed: showedNow() }) : body);
     },
     () => {
       const stopped = [abandonRuns(JSON.stringify(["comp", "summary"])), ...sent.map(([x]) => abandonRuns(JSON.stringify(["comp", x.key])))].some(Boolean);

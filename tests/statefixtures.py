@@ -147,6 +147,19 @@ def make_commit(git_dir: Path, tree: str, parents: list[str], message: str, auth
     return g.git(git_dir, *args, input=message, env=identity | ({} if when is None else g.dated(when))).strip()
 
 
+# The files of the log of actions beside the state repository, whose header names the repository it belongs to, rule
+# 384.
+LOG_FILES = ("actions.log", "actions.log.new")
+
+
+def started_over(path: Path) -> None:
+    """Takes the state repository at path away with its log of actions, as a person who starts over does, so that no
+    log is left that names a repository no longer there."""
+    shutil.rmtree(path)
+    for name in LOG_FILES:
+        (path.parent / name).unlink(missing_ok=True)
+
+
 def seeded_remote(isolated: Isolated) -> Path:
     """The bare repository in the test's folder that a seeded state repository has as its remote."""
     return isolated.state.parent / SEEDED_REMOTE
@@ -168,7 +181,7 @@ def seed(
     its own state gives the products of its reviews itself."""
     path = state_path(isolated)
     if made_for_reviews(path):
-        shutil.rmtree(path)
+        started_over(path)
     g.init_bare(path)
     g.point_head(path, "main")
     every = dict(files) | ({} if format is None else {"format": format})
@@ -348,10 +361,10 @@ MADE_FOR_REVIEWS = "Make the product of the repos of the tests\n"
 
 def made_for_reviews(path: Path) -> bool:
     """Whether the state repository at path holds nothing but what the product fixture made: main alone, one commit
-    of its message."""
+    of its message, beside what a push of it to the remote left, its copy and its incoming ref, rules 383 and 386."""
     if not path.is_dir():
         return False
-    found = g.refs(path)
+    found = {ref: sha for ref, sha in g.refs(path).items() if not ref.startswith(("refs/fetched/", "refs/incoming/"))}
     if list(found) != [MAIN]:
         return False
     commit = g.commit_info(path, found[MAIN])

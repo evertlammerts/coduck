@@ -220,7 +220,7 @@ def test_an_issue_that_cannot_be_read_can_be_starred(server, isolated, review):
 
 
 def test_two_stars_at_once_lose_neither(server, isolated, review):
-    lock_path = isolated.state / "coduck" / "pins.lock"
+    lock_path = isolated.write_lock
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     answers: dict[str, object] = {}
 

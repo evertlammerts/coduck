@@ -7,7 +7,6 @@ API and the command."""
 from __future__ import annotations
 
 import difflib
-import fcntl
 import hashlib
 import json
 import os
@@ -23,7 +22,7 @@ from functools import partial
 from itertools import chain, pairwise
 from pathlib import Path, PurePosixPath
 
-from coduck import clones, common, git, issues, model, names
+from coduck import actions, clones, common, git, issues, model, names
 from coduck import state as store
 
 PREFIX = store.REVIEWS
@@ -51,7 +50,8 @@ FIELDS = {
     "withdraw": {"edit"},
     "describe": {"text"},
 }
-OPTIONAL = {"edit": {"replaces"}}
+# A describe may name the text it started from, which it is made over, rule 371.
+OPTIONAL = {"edit": {"replaces"}, "describe": {"over"}}
 JS_SPACE = " \t\n\v\f\r\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
 FENCE = re.compile(r"(`{3,}|~{3,})(.*)")
 RULE = re.compile(r"([*_-])(?:[ \t]*\1){2,}[ \t]*")
@@ -632,8 +632,13 @@ def built(
     by: common.Writer,
     action_id: str | None = None,
     over: Mapping[str, object] | None = None,
+    when: int | None = None,
+    version: str | None = None,
 ) -> Snapshot:
-    """The commit that commit_change makes, with the files of its tree."""
+    """The commit that commit_change makes, with the files of its tree. Where when gives a time in seconds since the
+    epoch, it is the commit of an entry: both its dates are that time and its Coduck trailer names version, the
+    CoDuck that made the entry, so that a commit made again of the same entry on the same parent is the same commit
+    whichever CoDuck makes it, rule 358."""
     blobs = dict(parent.blobs) if parent else {}
     files = dict(parent.files) if parent else {}
     written = {path: data for path, data in changes.items() if data is not None}
@@ -646,9 +651,10 @@ def built(
             files.pop(path, None)
     record = json.loads(files["review.json"])
     between = recorded_of(record) if named_base(record) else span(place.clone, record)
-    named = (("Head", between.head), ("Merge-Base", between.start), ("Action", action_id or common.action_id()), ("Role", by.role), ("Through", by.through), ("Coduck", common.package_version()))
+    named = (("Head", between.head), ("Merge-Base", between.start), ("Action", action_id or common.action_id()), ("Role", by.role), ("Through", by.through), ("Coduck", common.package_version() if when is None else version))
     message = common.commit_message(f"{action} by {by.name}", over or {}, named)
-    return Snapshot(git.commit_tree(place.store, git.write_tree(place.store, blobs), [parent.commit] if parent else [], message, by.name), blobs, files)
+    dates = None if when is None else (f"{when} +0000", f"{when} +0000")
+    return Snapshot(git.commit_tree(place.store, git.write_tree(place.store, blobs), [parent.commit] if parent else [], message, by.name, dates=dates), blobs, files)
 
 
 def update(
@@ -658,42 +664,20 @@ def update(
     change: Callable[[Snapshot], Mapping[str, bytes | None]],
     read: Callable[[Place], Snapshot] = load,
     over: Mapping[str, object] | Callable[[Snapshot], Mapping[str, object]] | None = None,
-    before: Callable[[Snapshot], tuple[str, dict, dict] | None] | None = None,
 ) -> str:
-    """Adds one commit to the review's ref, made by change from the ref's newest commit as read gives it, named by
-    one action id however often it is made, and made over what over gives, or what it reads of the commit the change
-    is made on, rule 351; and makes it again from the new newest commit whenever another writer moved the ref first.
-    Before a write of the author's side, the commits that first_writes gives come first, each of its own, rules 354
-    and 357; then the one that before gives from the review as they leave it, in the form first_writes gives one, as
-    the remote a ready records, rule 458 of the commands, or none for None; the change is made on the last of them,
-    so that its commit names the recorded span; the ref is set to them all at once. The first commits are entries of
-    their own, so they stay when before or the change is then refused, and the refusal is raised once the ref holds
-    them; the commit of before does not. A change of nothing adds no commit of its own."""
-    ids = [common.action_id() for _ in range(4)]
-    refused: list[common.Refused] = []
+    """Adds one commit to the review's ref that is no entry of the log of actions, as a migration's, rule 393, made
+    by change from the ref's newest commit as read gives it, named by one action id however often it is made, and
+    made over what over gives, or what it reads of the commit the change is made on, rule 351; and makes it again
+    from the new newest commit whenever another writer moved the ref first. A change of nothing adds no commit."""
+    made = common.action_id()
 
     def make() -> tuple[str | None, str]:
-        refused.clear()
         current = read(place)
-        top = current
-        for (kind, record, made_over), made in zip(first_writes(place, current.review, action != READY) if writes_first(by, action) else [], ids, strict=False):
-            top = built(place, top, {"review.json": dump(record)}, kind, by, made, made_over)
-        try:
-            fact = None if before is None else before(top)
-            ahead = top if fact is None else built(place, top, {"review.json": dump(fact[1])}, fact[0], by, ids[2], fact[2])
-            changes = change(ahead)
-        except common.Refused as refusal:
-            if top is current:
-                raise
-            refused.append(refusal)
-            return current.commit, top.commit
-        made_over = over if over is None or isinstance(over, Mapping) else over(ahead)
-        return current.commit, built(place, ahead, changes, action, by, ids[-1], made_over).commit if changes else ahead.commit
+        changes = change(current)
+        made_over = over if over is None or isinstance(over, Mapping) else over(current)
+        return current.commit, built(place, current, changes, action, by, made, made_over).commit if changes else current.commit
 
-    version = store.version_at(place.store, swapped(place.store, place.ref, make))
-    if refused:
-        raise refused[0]
-    return version
+    return store.version_at(place.store, swapped(place.store, place.ref, make))
 
 
 def writes_first(by: common.Writer, action: str) -> bool:
@@ -702,27 +686,21 @@ def writes_first(by: common.Writer, action: str) -> bool:
     return by.role == common.AGENT and action not in (HEAD, REMOTE)
 
 
-def first_written(place: Place, by: common.Writer, record: dict) -> dict:
-    """The record as the commits that a write of the writer records first leave it, which the write is made over."""
-    found = first_writes(place, record) if by.role == common.AGENT else []
-    return found[-1][1] if found else record
-
-
 def first_writes(place: Place, record: dict, remote: bool = True) -> list[tuple[str, dict, dict]]:
-    """What a write of the author's side records first, each as the action, the record after it and what it is made
-    over: where the record names no remote, and remote holds, the one the branch's upstream in this machine's clone
-    names, rule 357, which a ready leaves to the remote it checks, so that a ready refused records none, rule 458 of
-    the commands; then, on an open review, the head the branch moved to there, with its merge base, where moved_head
-    finds one, rule 354."""
+    """What a write of the author's side records first, each an entry of its own, as its kind, its inputs and what it
+    is made over: where the record names no remote, and remote holds, the one the branch's upstream in this machine's
+    clone names, rule 357, which a ready leaves to the remote it checks, so that a ready refused records none, rule
+    458 of the commands; then, on an open review, the head the branch moved to there, with its merge base, where
+    moved_head finds one, rule 354."""
     found: list[tuple[str, dict, dict]] = []
     clone = place.clone
     upstream = None if clone is None or not remote or "remote" in record else upstream_of(clone, record["branch"])
     if upstream is not None:
-        found.append((REMOTE, record | {"remote": upstream}, {"remote": None}))
-        record = found[-1][1]
+        found.append((REMOTE, {"remote": upstream}, {"remote": None}))
+        record = record | {"remote": upstream}
     moved = moved_head(clone, record)
     if moved is not None:
-        found.append((HEAD, record | {"head": moved.head, "mergeBase": moved.start}, span_over(record)))
+        found.append((HEAD, {"head": moved.head, "mergeBase": moved.start}, span_over(record)))
     return found
 
 
@@ -765,6 +743,324 @@ def swapped(git_dir: Path, name: str, make: Callable[[], tuple[str | None, str]]
             failure = error
         common.pause()
     raise common.Refused(f"could not update {name}: {failure}")
+
+
+def entry_of(by: common.Writer, kind: str) -> dict:
+    """Rule 380: a new entry of the log of actions of a write of a review, made by the log's one maker of entries;
+    its parts follow."""
+    return actions.entry(by, kind, [])
+
+
+def writer_of(entry: Mapping) -> common.Writer:
+    return store.writer_of(entry)
+
+
+def part_of(place: Place, kind: str, inputs: Mapping | None = None, over: Mapping | None = None, made: Mapping | None = None) -> dict:
+    """Rule 380: a part of an entry on the review's ref: the word its commit's subject starts with, what the write was
+    given and copied, by value, what it was made over and what it made, the keys model.Part names for each kind."""
+    return {"ref": place.ref, "kind": kind, "inputs": dict(inputs or {}), "over": dict(over or {}), "made": dict(made or {})}
+
+
+def modelled(part: Mapping) -> model.Part:
+    return model.Part(part["kind"], part["inputs"], part["over"], part["made"])
+
+
+def entry_event(kind: str, entry: Mapping, **fields: object) -> dict:
+    """An event of the entry's writer at the entry's time, so that applying the entry again writes it again, rule 358."""
+    return event(kind, writer_of(entry), when=entry["at"], **fields)
+
+
+def thread_now(events: list[dict]) -> dict:
+    """Rule 369: a thread as a landing rule reads it: how many messages it holds, whether it is resolved, the id of
+    each message, or for a message of before its place, and the message each apply named."""
+    messages = [e for e in events if e["type"] == "message"]
+    return {"messages": len(messages), "resolved": thread_state(events) == "resolved", "ids": [m.get("id", at) for at, m in enumerate(messages)], "applied": [e["message"] for e in events if e["type"] == "apply"]}
+
+
+def kept_records(files: Mapping[str, bytes], folder: str) -> dict[str, dict]:
+    """The notes or the run specifications among the review's files by id, each as the JSON object it holds, an
+    empty one where it holds none, so that one this version cannot read is there all the same."""
+    return {rid: issues.record_object(files.get(f"{folder}{rid}.json")) or {} for rid in ids_under(files, folder, ".json")}
+
+
+def now_of(place: Place, current: Snapshot | None, status: tuple[str | None, str | None] = (None, None)) -> model.Review:
+    """Rule 369: the review as it is where a part would apply, at current, None where its ref does not exist, for its
+    landing rule: its record, with the base as one value with its remote, rule 356, its description and the id git
+    gives its text, its threads, the state of each edit, the text of each note and the fields of each run
+    specification, the marks needs input of its conversation, and the state it reads with the approving Post all,
+    which status gives where a part asks for them, as a ready does."""
+    name = store.review_name(place.ref) or place.ref
+    if current is None:
+        return model.Review(name=name, exists=False)
+    record, files, threads = current.review, current.files, current.threads()
+    edits = {eid: state for eid in ids_under(files, "edits/", ".json") if (state := edit_state(files, eid)) is not None}
+    notes = {nid: note["text"] if isinstance(note.get("text"), str) else "" for nid, note in kept_records(files, "notes/").items()}
+    specs = {sid: {key: spec.get(key) for key in ("name", "python", "requirements")} for sid, spec in kept_records(files, "specs/").items()}
+    marks = sum(1 for e in threads.get(CONVERSATION, []) if e["type"] == NEEDS_INPUT)
+    return model.Review(
+        name=name,
+        record=record | {"base": base_value(record)},
+        description=current.description,
+        blob=current.blobs.get(DESCRIPTION),
+        threads={tid: thread_now(events) for tid, events in threads.items()},
+        edits=edits,
+        notes=notes,
+        specs=specs,
+        marks=marks,
+        status=status[0],
+        approval=status[1],
+    )
+
+
+def approval_now(place: Place, current: Snapshot) -> tuple[str | None, str | None]:
+    """Rule 370: the state the review reads at current, from its history, and the Post all it reads approved or ready
+    by, by its action id or, of before, its commit, None where it reads neither."""
+    chain = changes(place.store, {place.ref: current.commit})[place.ref]
+    found = state_of(place.store, current, chain)
+    if found not in (APPROVED, READY):
+        return found, None
+    read = model.reading(current.review, chain, current.threads().get(CONVERSATION, []))
+    approving = chain[max(at for at, verdict in read.verdicts.items() if verdict == "approve")]
+    return found, approving.action_id or approving.sha
+
+
+class Conflict(issues.Stale):
+    """Rule 371: a description changed on both sides in the same lines: the words of rule 370 with git's merged text,
+    the description now, the merged text with git's markers and, for a drafted describe, the draft's id."""
+
+    def __init__(self, words: str, conflict: str, value: str, draft: str | None = None) -> None:
+        super().__init__(words, value, conflict)
+        self.draft = draft
+
+
+def merged_describe(place: Place, part: Mapping, description: str) -> dict:
+    """Rule 371: a describe whose text it was made over is not the description now, merged by lines with git
+    merge-file, outside the model, that text the base, the describe's text this instance's side and the description
+    the other: made over the description now with the merged text where the merge is clean, which then lands; refused
+    with the merged text and its markers where it conflicts."""
+    landing = model.merged(git.merge_file(place.store, part["over"]["text"], part["inputs"]["text"], description, (model.WORDS["ours"], model.WORDS["base"], model.WORDS["theirs"])))
+    if landing.verdict == model.HELD:
+        raise Conflict(landing.reason or "", landing.text or "", description, part["inputs"].get("draft"))
+    return {**part, "inputs": {**part["inputs"], "text": landing.text}, "over": {"text": description}}
+
+
+def landed(place: Place, part: Mapping, now: model.Review) -> tuple[model.Landing, Mapping]:
+    """Rules 369 to 371: what the part's landing rule answers on the review as it is now, and the part as it lands:
+    where a text was changed on both sides, the describe, or the drafted describe of a Post all, merged by lines and
+    judged again, each drafted part on what the drafts before it made."""
+    landing = model.lands(modelled(part), now)
+    if landing.verdict != model.MERGE:
+        return landing, part
+    if part["kind"] == "describe":
+        merged = merged_describe(place, part, now.description)
+        return model.lands(modelled(merged), now), merged
+    drafts, built_now = [], now
+    for drafted in part["inputs"]["drafts"]:
+        one = model.lands(modelled(drafted), built_now)
+        if one.verdict == model.MERGE and drafted["kind"] == "describe":
+            drafted = merged_describe(place, drafted, built_now.description)
+            one = model.lands(modelled(drafted), built_now)
+        if one.verdict == model.LANDS:
+            built_now = model.after(modelled(drafted), built_now)
+        drafts.append(drafted)
+    again = {**part, "inputs": {**part["inputs"], "drafts": drafts}}
+    return model.lands(modelled(again), now), again
+
+
+def over_line(part: Mapping, like: str | None) -> dict:
+    """Rule 351: what the part was made over as its commit's message names it, a text by the id git gives it as a
+    blob, and for a Post all what each of its drafts was made over, then what the page showed."""
+    over = dict(part["over"])
+    if part["kind"] == "post":
+        return {"drafts": [over_line(drafted, like) for drafted in part["inputs"]["drafts"]]} | over
+    if part["kind"] in ("describe", NOTE) and isinstance(over.get("text"), str):
+        over["text"] = git.blob_named(over["text"], like)
+    return over
+
+
+def subject_of(part: Mapping) -> str:
+    return f"open review {store.review_name(part['ref']) or part['ref']}" if part["kind"] == "open" else part["kind"]
+
+
+def applied(place: Place, entry: Mapping, part: Mapping, current: Snapshot | None, now: model.Review | None = None, landing: tuple[model.Landing, Mapping] | None = None) -> Snapshot:
+    """Rules 358, 369 and 389: the commit a part of an entry makes on the review as current holds it, None where its
+    ref does not exist, made of the entry alone, its ids, its times, its writer and what it copied, so that it is the
+    same commit on the same parent whenever it is made, and the same function judges it when it is made and on
+    replay: refused with its landing rule's words where it does not land there, with its tree unchanged where it
+    changes nothing, and with the merged text where a text changed on both sides merges cleanly. now is the review as
+    the rule reads it, read of current where it is not given; landing is what the rule answered there, asked where it
+    is not given. Moves no ref."""
+    if now is None:
+        now = now_of(place, current, approval_now(place, current) if part["kind"] == READY and current is not None else (None, None))
+    verdict, lands_as = landed(place, part, now) if landing is None else landing
+    if verdict.verdict == model.HELD:
+        raise common.Refused(verdict.reason or "")
+    changes = {} if verdict.verdict == model.NOTHING else CHANGES[part["kind"]](place, {} if current is None else current.files, entry, lands_as, now)
+    return built(place, current, changes, subject_of(part), writer_of(entry), entry["id"], over_line(part, None if current is None else current.commit), common.seconds(entry["at"]), entry.get("coduck"))
+
+
+def applied_part(git_dir: Path, entry: dict, part: dict, parent: str | None) -> str:
+    """Rules 383 and 389: the commit a part of a review's entry makes on parent, None for a ref that does not exist
+    yet, as recovery and the replay build it again. Refused with the words of its landing rule where it does not land;
+    moves no ref and touches no draft, which recovery takes out once the ref moved (consumed, FINISHED)."""
+    place = Place(git_dir, part["ref"], f"review {store.review_name(part['ref']) or part['ref']}", None)
+    return applied(place, entry, part, None if parent is None else snapshot(git_dir, parent)).commit
+
+
+def consumed(entry: Mapping, durable: bool = False) -> None:
+    """Rule 395: takes the drafts a Post all's entry consumes out of the reviewer's drafts, under the one lock, once
+    the review's ref holds the entry's commit, as the write and the recovery that finishes it do, so that no draft is
+    lost and none is posted twice; those gone already are passed over. Where durable, as recovery asks, the drafts
+    file and its folder are made durable also where nothing changed, since the write that stopped may have changed
+    them and not made them durable."""
+    named = entry.get("drafts")
+    if not isinstance(named, Mapping) or not named:
+        return
+    with held_drafts(named["opening"]) as drafts:
+        drafts[:] = [draft for draft in drafts if draft.get("id") not in named["ids"]]
+    if durable:
+        drafts_synced(named["opening"])
+
+
+def restored(entry: Mapping, durable: bool = False) -> None:
+    """Rules 390 and 395: the drafts a Post all's entry consumed put back among the reviewer's drafts of its review,
+    each as it was, in their order, before those made since, but one that is there already, so that putting them back
+    twice puts them back once. Where durable, as recovery asks, the drafts file and its folder are made durable also
+    where nothing changed."""
+    named = entry.get("drafts")
+    if not isinstance(named, Mapping) or not named:
+        return
+    with held_drafts(named["opening"]) as drafts:
+        there = {draft.get("id") for draft in drafts}
+        drafts[:0] = [draft for draft in named["items"] if draft.get("id") not in there]
+    if durable:
+        drafts_synced(named["opening"])
+
+
+def drafts_synced(opening: str) -> None:
+    """Rules 384 and 395: the drafts file of the opening, where there is one, and its folder, made durable as they are,
+    an fsync each; a failure is raised, so that recovery's step fails and the next holder of the lock finishes it."""
+    path = drafts_file(opening)
+    for where in (path, path.parent):
+        if not where.exists():
+            continue
+        handle = os.open(where, os.O_RDONLY)
+        try:
+            os.fsync(handle)
+        finally:
+            os.close(handle)
+
+
+def drafts_back(eid: str) -> dict:
+    """Rule 390: a held Post all put back among the reviewer's drafts of its review, each as it was, and its entry
+    dropped from the log, under the one lock, as one step: the record back first, durable, so that the next holder of
+    the lock finishes a step that stopped before its drop (RESTORE), and no stop leaves both the drafts and the held
+    Post all to post; answers the review's name and how many drafts went back. Refused where the held action is no
+    Post all."""
+    with actions.locked():
+        entry = actions.held_entry(eid).entry
+        if entry.get("kind") != "post":
+            raise common.Malformed(f"action {eid} is no Post all, so it holds no drafts to put back")
+        named = entry.get("drafts") or {}
+        there = {draft.get("id") for draft in read_drafts(named["opening"])} if named else set()
+        actions.back(eid)
+        restored(entry)
+        actions.drop(eid)
+        count = sum(1 for draft in named.get("items", []) if draft.get("id") not in there)
+        ref = entry["parts"][0]["ref"]
+        return {"review": store.review_name(ref) or ref, "drafts": count}
+
+
+# A maker of a part of a write: given the review as the parts before it leave it and the entry the part goes into,
+# its part, or its part with the review it is judged on, or None where it writes nothing.
+type Maker = Callable[[Snapshot, dict], dict | tuple[dict, model.Review] | None]
+
+
+def written(place: Place, by: common.Writer, kind: str, *makers: Maker, drafts: Mapping | None = None) -> tuple[str, dict | None]:
+    """Rules 354, 369, 381, 382 and 395: a write of the review made now, under the one lock, on its ref as it is, as
+    made_now makes its entries: each appended to the log, durable, then its ref set to its commit on the condition
+    that the ref still holds what it was made on, and the mark written; the write's own consumes the drafts given.
+    Where a hand moved the ref meanwhile, the entry that met it leaves the log and the write is made again from the
+    ref as it is then, as a compare and swap is made again. A refusal of the write's own part is raised once the ref
+    holds the first entries. Answers the version of the ref after it and the write's own part, None where it made
+    none."""
+    with actions.locked():
+        for _ in range(common.ATTEMPTS):
+            current, firsts, own, refusal = made_now(place, by, kind, makers, drafts)
+            made_on, chain = current.commit, [*firsts, *own]
+            for entry, made in chain:
+                if not settled(place, entry, made, made_on):
+                    break
+                made_on = made.commit
+            else:
+                if refusal is not None:
+                    raise refusal
+                return (chain[-1][0]["id"] if chain else store.version_at(place.store, current.commit)), (own[-1][0]["parts"][0] if own else None)
+            common.pause()
+    raise common.Refused(f"could not update {place.ref}: another hand moved it at every try")
+
+
+def made_now(place: Place, by: common.Writer, kind: str, makers: Sequence[Maker], drafts: Mapping | None) -> tuple[Snapshot, list[tuple[dict, Snapshot]], list[tuple[dict, Snapshot]], common.Refused | None]:
+    """Rules 354, 369 and 370: the entries of a write made now on the review as load reads it, each with the commit
+    it makes, built and moving no ref: before a write of the author's side, the remote and the head it records first,
+    each an entry of its own; then the parts the makers make, each on the review as the parts before it leave it, the
+    last the write's own, each judged by its landing rule there. Where one does not land, it is refused at once with
+    the rule's words and none of the makers' parts makes an entry, while the first entries stay, with the refusal
+    beside them where there are any; a part that changes nothing makes no entry. A maker raises the refusals that come
+    before the landing rule."""
+    current = load(place)
+    top, firsts = current, []
+    if writes_first(by, kind):
+        for first, inputs, over in first_writes(place, current.review, kind != READY):
+            entry = entry_of(by, first)
+            entry["parts"].append(part_of(place, first, inputs, over))
+            top = applied(place, entry, entry["parts"][0], top)
+            firsts.append((entry, top))
+    own: list[tuple[dict, Snapshot]] = []
+    try:
+        for make in makers:
+            entry = entry_of(by, kind)
+            made = make(own[-1][1] if own else top, entry)
+            if made is None:
+                continue
+            part, now = made if isinstance(made, tuple) else (made, now_of(place, own[-1][1] if own else top))
+            landing = model.lands(modelled(part), now)
+            if landing.verdict == model.HELD:
+                raise common.Refused(landing.reason or "")
+            if landing.verdict == model.NOTHING:
+                continue
+            verdict, lands_as = landed(place, part, now)
+            # A text merged by lines into the description as it is changes nothing, rule 371.
+            if verdict.verdict == model.NOTHING:
+                continue
+            if lands_as is not part and part["kind"] == "describe":
+                part["made"]["text"] = lands_as["inputs"]["text"]
+            entry |= {"kind": part["kind"], "parts": [part]}
+            own.append((entry, applied(place, entry, part, own[-1][1] if own else top, now, (verdict, lands_as))))
+    except common.Refused as error:
+        if not firsts:
+            raise
+        return current, firsts, [], error
+    if own and drafts is not None:
+        own[-1][0]["drafts"] = dict(drafts)
+    return current, firsts, own, None
+
+
+def settled(place: Place, entry: dict, made: Snapshot, parent: str) -> bool:
+    """Rules 381 and 395: one entry made now, whose commit made was built on parent: appended to the log and durable,
+    the ref set to its commit on the condition that it still holds parent, then the drafts it consumes taken out, and
+    the mark written, so that the drafts leave only once the ref holds their commit: where taking them out fails, the
+    entry stays unmarked and the next holder's recovery takes them out (FINISHED). Where a hand moved the ref
+    meanwhile, the entry, which no ref holds, leaves the log, and it answers False."""
+    actions.append(entry)
+    try:
+        git.update_ref(place.store, place.ref, made.commit, parent)
+    except git.GitError:
+        actions.withdrawn()
+        return False
+    consumed(entry)
+    actions.applied()
+    return True
 
 
 def title_of(description: str) -> str:
@@ -992,18 +1288,22 @@ def open_review(
                 raise common.Refused(f"branch {branch} has an open review already: review {taken[0]}")
             name = names.name_for(product, branch, names.next_round(current.reviews, product, branch))
             between = recorded_span(clone, branch, base, base_remote)
+            made = entry_of(by, "open")
             record = {"format": FORMAT, "reviewers": [], **fields, "branch": branch, "base": base} | ({} if base_remote is None else {"baseRemote": base_remote})
             record |= {"head": between.head, "mergeBase": between.start}
-            record |= ({} if upstream is None else {"remote": upstream}) | {"title": title, "author": by.name, "opened": common.now(), "state": "open"}
+            record |= ({} if upstream is None else {"remote": upstream}) | {"title": title, "author": by.name, "opened": made["at"], "state": "open"}
             place = Place(where, ref(name), f"review {name}", clone)
-            commit = commit_change(place, None, {"review.json": dump(record), DESCRIPTION: description.encode()}, f"open review {name}", by)
+            made["parts"].append(part_of(place, "open", {"record": record, "description": description}))
+            commit = applied(place, made, made["parts"][0], None).commit
             lines = [f"create {place.ref} {commit}"]
             if holders:
                 # The holders' change reads the review as the transaction leaves it, so that it names a review here.
                 after = replace(current, reviews=current.reviews | {name: commit}, records=current.records | {name: dump(record)}, derived={})
                 done = store.applied(after, [issues.add_items_change(kind, holder, "reviews", [name]) for kind, holder in holders])
                 if done.changed:
-                    lines.append(f"update {store.MAIN} {store.committed(after, done, by)} {current.commit}")
+                    made["parts"].append(store.part_of(done))
+                    lines.append(f"update {store.MAIN} {store.entry_commit(after, done, made, made['parts'][-1])} {current.commit}")
+            actions.append(made)
             try:
                 git.transaction(where, lines)
             except git.GitError as error:
@@ -1011,9 +1311,11 @@ def open_review(
                 # Under the lock only a ref git cannot write fails with the review's ref absent and main as it was read.
                 if git.ref_commit(where, place.ref) is None and git.ref_commit(where, store.MAIN) == current.commit:
                     raise common.Refused(f"could not create the ref of review {name}: {error}") from None
+                # A hand moved a ref meanwhile: the entry, which no ref holds, leaves the log before the next try.
+                actions.withdrawn()
                 common.pause()
                 continue
-            common.signal()
+            actions.applied()
             clones.added(product, clone)
             return name
     raise common.Refused(f"could not create a review ref: {failure}")
@@ -1083,9 +1385,10 @@ def span(git_dir: Path | None, record: dict) -> Span:
     return Span(start if head else None, head)
 
 
-def event(kind: str, by: common.Writer, **fields: object) -> dict:
+def event(kind: str, by: common.Writer, *, when: str | None = None, **fields: object) -> dict:
+    """An event of the writer, at the time when gives, else now."""
     through = {} if by.through is None else {"through": by.through}
-    return {"type": kind, "author": by.name, "role": by.role, **through, "at": common.now(), **fields}
+    return {"type": kind, "author": by.name, "role": by.role, **through, "at": when or common.now(), **fields}
 
 
 def event_side(item: dict, reviewers: list[str]) -> str:
@@ -1501,10 +1804,9 @@ def is_applied(events: list[dict], tid: str, named: int | str) -> bool:
     return any(e["type"] == "apply" and e["message"] in (at, message.get("id", at)) for e in events)
 
 
-def message_event(by: common.Writer, files: Mapping[str, bytes], tid: str, body: str) -> dict:
-    """Rule 358: a message of the thread, with an id of its own, made once, that no message of the thread holds."""
-    taken = {e["id"] for e in parse_events(files.get(thread_file(tid))) if "id" in e}
-    return event("message", by, id=fresh_id(taken), body=body)
+def fresh_message(files: Mapping[str, bytes], tid: str) -> str:
+    """Rule 358: the id of a new message of the thread, made once, that no message of the thread holds."""
+    return fresh_id({e["id"] for e in parse_events(files.get(thread_file(tid))) if "id" in e})
 
 
 def edit_of(value: object) -> str:
@@ -1607,6 +1909,7 @@ def action_of(data: object) -> dict:
         "path": path_of,
         "commit": commit_of,
         "text": lambda value: None if value is None and kind == "edit" else text_of(value, "text"),
+        "over": lambda value: text_of(value, "over"),
         "message": message_of,
         "edit": edit_of,
         "replaces": replaces_of,
@@ -1856,28 +2159,30 @@ def edit_record(files: Mapping[str, bytes], eid: str) -> dict:
     return json.loads(data)
 
 
-def admit(place: Place, current: Snapshot, action: dict, known: dict | None = None) -> None:
+def admit(place: Place, current: Snapshot, action: dict, known: dict | None = None, judged: bool = False) -> None:
     """The checks an action passes when it is accepted and not again at Post all: the review takes it, a new thread
     is current at the head and, on the branch's text, written on the head or one of its ancestors, an edit is made
     on the branch head or one of its ancestors, a suggestion is applied from a thread on lines that is current, and a
     withdrawn edit is pending. A thread on a file, an edit and an apply need the clone, and are refused while it is
     missing, rule 120; a thread on a file as a whole is checked as check_whole says, rule 122. A draft changed later is
-    checked again only when what these checks read changed."""
+    checked again only when what these checks read changed. Where its landing rule judged it already, as for a write
+    made now, the state of the review, of the suggestion and of the edit are the rule's, rule 369, and not asked."""
     kind = action["kind"]
-    check_open(current.review, kind)
+    if not judged:
+        check_open(current.review, kind)
     if unchanged(known, action):
         return
     if kind == "apply":
         clone = code_of(place, current.review)
         anchor, _ = suggestion_of(current.files, action)
-        if is_applied(current.threads()[action["thread"]], action["thread"], action["message"]):
+        if not judged and is_applied(current.threads()[action["thread"]], action["thread"], action["message"]):
             raise common.Refused(f"the suggestion of message {action['message']} of thread {action['thread']} is applied already")
         if Positions(place, current.commit, span(clone, current.review)).of(anchor) is None:
             raise common.Malformed(f"thread {action['thread']} is outdated: its lines changed after the suggestion was written")
         edit = suggested_edit(place, current, current.files, action)
-        admit(place, current, edit)
+        admit(place, current, edit, judged=judged)
         edited_file(clone, edit["path"], edit["commit"], edit["text"])
-    if kind == "withdraw":
+    if kind == "withdraw" and not judged:
         state = edit_record(current.files, action["edit"])["state"]
         if state != "pending":
             raise common.Refused(f"edit {action['edit']} is {state}; only a pending edit can be withdrawn")
@@ -1955,116 +2260,187 @@ def where_written(anchor: dict) -> str:
     return f"{lines} of {anchor['path']} at {at}" if "path" in anchor else f"{lines} of the description at {at}"
 
 
-def write(place: Place, current: Snapshot, files: Mapping[str, bytes], by: common.Writer, action: dict, kept: dict | None = None) -> tuple[dict[str, bytes], dict]:
-    """The files one action changes, on top of files: the tree of the review ref's newest commit, current, with the
-    actions taken before it in the same commit. Also what it made, a thread or an edit, by its new id. What a draft
-    kept when it was accepted is written as it was kept, not read from git again. An edit is made in the store, from
-    the file of the clone that it replaces, rule 111. The opening of a thread on a file as a whole holds no lines,
-    rule 122."""
+def part_for(place: Place, current: Snapshot, files: Mapping[str, bytes], name: str, action: dict, kept: dict | None = None, marked: bool = False) -> dict:
+    """Rules 358 and 380: the part of one action on the review's threads, edits or description, its commit's subject
+    word name, made on files, the tree of the review ref's newest commit, current, with the actions taken before it
+    in the same Post all: what it was given and what it copied from the clone or the store, by value, what it is made
+    over, read of files, and each id it makes, one that files do not hold. What a draft kept when it was accepted is
+    taken as it was kept, not read from git again. An edit is made in the store, from the file of the clone that it
+    replaces, rule 111, with its patch, its base and its text. The opening of a thread on a file as a whole holds no
+    lines, rule 122. A describe is made over the text it was given as over, as the page sends the text it started
+    from, else over the description files hold, rule 371."""
     kind = action["kind"]
     if kind == "thread":
         anchor = action["anchor"]
-        lines = kept["lines"] if kept else anchored_lines(place, current.commit, anchor)
+        lines = {} if is_whole(anchor) else {"lines": kept["lines"] if kept else anchored_lines(place, current.commit, anchor)}
         tid = fresh_id(ids_under(files, "threads/", ".jsonl"))
-        opening = event("open", by, anchor=anchor, **({} if is_whole(anchor) else {"lines": lines}))
-        return appended(files, tid, opening, message_event(by, files, tid, action["body"])), {"thread": tid}
+        return part_of(place, name, {"anchor": anchor, **lines, "body": action["body"], "mark": marked}, made={"thread": tid, "message": fresh_message(files, tid)})
     if kind == "reply":
         known_thread(files, action["thread"])
-        return appended(files, action["thread"], message_event(by, files, action["thread"], action["body"])), {}
+        return part_of(place, name, {"thread": action["thread"], "body": action["body"], "mark": marked}, made={"message": fresh_message(files, action["thread"])})
     if kind in ("resolve", "reopen"):
         if action["thread"] == CONVERSATION:
             raise common.Malformed(f"the conversation is not a thread to {kind}")
         known_thread(files, action["thread"])
-        return appended(files, action["thread"], event(kind, by)), {}
+        # A drafted one is made over the messages its thread held when it was drafted; one drafted before 1.5.0 kept none.
+        messages = kept["messages"] if kept and "messages" in kept else sum(1 for e in parse_events(files.get(thread_file(action["thread"]))) if e["type"] == "message")
+        return part_of(place, name, {"thread": action["thread"]}, {"messages": messages})
     if kind == "apply":
-        # A suggestion is applied once, so a drafted apply of one applied meanwhile changes nothing at Post all.
         events = parse_events(files.get(thread_file(action["thread"])))
+        named = {"thread": action["thread"], "message": message_key(events, action["thread"], action["message"])}
+        # A suggestion is applied once, so a drafted apply of one applied meanwhile is a part that changes nothing.
         if is_applied(events, action["thread"], action["message"]):
-            return {}, {}
-        edit = kept["edit"] if kept else suggested_edit(place, current, files, action)
-        changes, made = write(place, current, files, by, edit, kept)
-        return changes | appended(files, action["thread"], event("apply", by, message=message_key(events, action["thread"], action["message"]))), made
+            return part_of(place, name, named, {"applied": False})
+        edit = part_for(place, current, files, "edit", kept["edit"] if kept else suggested_edit(place, current, files, action), kept)
+        return part_of(place, name, named | {"edit": edit["inputs"]}, {"applied": False}, edit["made"])
     if kind == "withdraw":
-        # An edit's state moves once, from pending, so a drafted withdraw of an edit taken since changes nothing.
-        record = edit_record(files, action["edit"])
-        return ({f"edits/{action['edit']}.json": dump(record | {"state": "withdrawn"})} if record["state"] == "pending" else {}), {}
+        return part_of(place, name, {"edit": action["edit"]}, {"edit": edit_record(files, action["edit"])["state"]})
     if kind == "edit":
-        text = action["text"]
-        commit = action["commit"]
+        text, commit = action["text"], action["commit"]
         pulled = {replaced: taken for replaced in action.get("replaces", ()) if (taken := pulled_under(files, replaced))}
         if pulled:
             commit, kept = commit_over_pulled(code_of(place, current.review), current, files, action, pulled), None
         if not kept:
             found = edited_file(code_of(place, current.review), action["path"], commit, text)
-            # The patch is made in the store, so its old side is the file's blob as the store holds it.
-            old = found if found.data is None else replace(found, blob=git.hash_blob(place.store, found.data))
-        elif kept["base"] is None:
-            old = Edited(kept["mode"], None, None)
+            mode, base = found.mode, None if found.data is None else found.data.decode()
         else:
-            old = Edited(kept["mode"], git.hash_blob(place.store, kept["base"].encode()), kept["base"].encode())
-        patch = git.edit_patch(place.store, action["path"], old.mode, old.blob, None if text is None else git.hash_blob(place.store, text.encode()))
-        eids = ids_under(files, "edits/", ".json")
-        eid = fresh_id(eids)
-        seq = 1 + max((json.loads(files[f"edits/{e}.json"]).get("seq", 0) for e in eids), default=0)
-        change = "add" if old.data is None else "remove" if text is None else "edit"
-        record = {"author": by.name, "at": common.now(), "commit": commit, "path": action["path"], "state": "pending", "seq": seq, "change": change}
-        made = {f"edits/{eid}.json": dump(record), f"edits/{eid}.patch": patch}
-        if old.data is not None:
-            made[f"edits/{eid}.base"] = old.data
-        if text is not None:
-            made[f"edits/{eid}.text"] = text.encode()
-        # The new text holds what the edits it replaces changed, so they go when it lands: rule 23.
-        for replaced in action.get("replaces", ()):
-            earlier = edit_record(files, replaced)
-            if earlier["state"] == "pending":
-                made[f"edits/{replaced}.json"] = dump(earlier | {"state": "withdrawn", "replacedBy": eid})
-        return made, {"edit": eid}
-    title = title_of(action["text"])
-    return {DESCRIPTION: action["text"].encode(), "review.json": dump(json.loads(files["review.json"]) | {"title": title})}, {}
+            mode, base = kept["mode"], kept["base"]
+        # The patch is made in the store, so its old side is the file's blob as the store holds it.
+        old = None if base is None else git.hash_blob(place.store, base.encode())
+        patch = git.edit_patch(place.store, action["path"], mode, old, None if text is None else git.hash_blob(place.store, text.encode()))
+        replaces = action.get("replaces", [])
+        # An edit built on one that pull took in is made on the branch head, rule 23, so that one is no edit it replaces.
+        replacing = [eid for eid in replaces if eid not in pulled]
+        inputs = {"path": action["path"], "commit": commit, "mode": mode, "base": base, "text": text, "patch": patch.decode()} | ({"replaces": replacing} if replacing else {})
+        made = {"edit": fresh_id(ids_under(files, "edits/", ".json"))}
+        return part_of(place, name, inputs, {"replaces": {eid: edit_state(files, eid) for eid in replaces}}, made)
+    title_of(action["text"])
+    return part_of(place, name, {"text": action["text"]}, {"text": action["over"] if "over" in action else files[DESCRIPTION].decode()})
 
 
 def act(place: Place, by: common.Writer, name: str, action: dict, marked: bool = False) -> dict:
-    """Writes one action as one commit named name, and says the review's new version and what it made. When marked,
-    the commit also adds the mark needs input to the end of the conversation, rule 85, which only a message takes and
-    only on an open review."""
+    """Writes one action as one entry and its one commit named name, and says the review's new version and what it
+    made, a thread or an edit. When marked, the commit also adds the mark needs input to the end of the conversation,
+    rule 85, which only a message takes and only on an open review. The action's landing rule judges first what it
+    reads before anything is copied, rules 369 and 370: one that changes nothing writes nothing and answers the
+    version as it is, and one that does not land, as any but a reply on a finished review, is refused in the rule's
+    words; then the checks of admit, in their words, and the rule again on the whole part, where a describe over
+    another text than the description is merged by lines or refused with git's markers, rule 371."""
     if marked and action["kind"] not in MARKABLE:
         raise common.Malformed(f"only a message, a reply or a new thread, carries the mark {NEEDS_INPUT}")
-    made: dict = {}
 
-    def change(current: Snapshot) -> dict[str, bytes]:
-        admit(place, current, action)
+    def make(current: Snapshot, entry: dict) -> dict | None:
+        landing = model.lands(modelled(first_part(place, current, name, action)), now_of(place, current))
+        if landing.verdict == model.NOTHING:
+            return None
+        if landing.verdict == model.HELD:
+            raise common.Refused(landing.reason or "")
+        admit(place, current, action, judged=True)
         if marked and current.review["state"] != "open":
             raise common.Refused(f"the review is {current.review['state']}, so a message to it cannot mark it as needing input; a message without the mark is taken")
-        changes, created = write(place, current, current.files, by, action)
-        made.clear()
-        made.update(created)
-        if marked:
-            changes |= appended(current.files | changes, CONVERSATION, event(NEEDS_INPUT, by))
-        return changes
+        if "body" in action or action["kind"] == "describe":
+            entry["shows"] = {"body": action["body"]} if "body" in action else {"text": action["text"], "conflict": None}
+        return part_for(place, current, current.files, name, action, marked=marked)
 
-    return {"version": update(place, by, name, change, over=lambda current: made_over(place, current, current.files, action)), **made}
+    version, part = written(place, by, name, make)
+    made = {} if part is None else part["made"]
+    return {"version": version, **{key: made[key] for key in ("thread", "edit") if key in made}}
 
 
-def made_over(place: Place, current: Snapshot, files: Mapping[str, bytes], action: dict) -> dict[str, object]:
-    """Rules 351 and 370: what an action on the review's threads, edits or description is made over, as its commit
-    names it, read of the files it is made on, those of the commit current or, in a Post all, as the drafts before it
-    left them: a describe the description, by the id git gives its text as a blob; a resolve and a reopen the number
-    of messages of the thread; an apply that the suggestion is not applied; an edit the state of each edit it
-    replaces; a withdraw the state of its edit. A new thread and a reply are made over nothing."""
-    kind = action["kind"]
-    if kind == "describe":
-        text = files.get(DESCRIPTION)
-        same = text == current.files.get(DESCRIPTION)
-        return {"text": current.blobs.get(DESCRIPTION) if same else None if text is None else git.blob_id(place.store, text)}
-    if kind in ("resolve", "reopen"):
-        return {"messages": sum(1 for e in parse_events(files.get(thread_file(action["thread"]))) if e["type"] == "message")}
+def first_part(place: Place, current: Snapshot, name: str, action: dict) -> dict:
+    """Rules 369 and 370: an action's part as far as its landing rule reads it before anything is copied for it, to
+    say at once whether it changes nothing or does not land: the thread, the message by its id or its place, the edit,
+    the text, and the number of messages of a thread to resolve or reopen, all read of current; a thread, a message or
+    an edit current lacks refused in today's words."""
+    files, kind = current.files, action["kind"]
+    inputs: dict[str, object] = {"mark": False}
+    over: dict[str, object] = {}
     if kind == "apply":
-        return {"applied": False}
-    if kind == "edit":
-        return {"replaces": {eid: edit_state(files, eid) for eid in action.get("replaces", [])}}
+        # The shape of a suggestion is checked first in its words; the clone only once the rule has not said nothing.
+        suggestion_of(files, action)
+    if "thread" in action:
+        if kind in ("resolve", "reopen") and action["thread"] == CONVERSATION:
+            raise common.Malformed(f"the conversation is not a thread to {kind}")
+        known_thread(files, action["thread"])
+        inputs["thread"] = action["thread"]
+        events = parse_events(files.get(thread_file(action["thread"])))
+        over["messages"] = sum(1 for e in events if e["type"] == "message")
+        if kind == "apply":
+            inputs["message"] = message_key(events, action["thread"], action["message"])
     if kind == "withdraw":
-        return {"edit": edit_state(files, action["edit"])}
-    return {}
+        edit_record(files, action["edit"])
+        inputs["edit"] = action["edit"]
+    if kind == "describe":
+        inputs["text"] = action["text"]
+        over["text"] = action.get("over", current.description)
+    return part_of(place, name, inputs, over)
+
+
+def with_mark(files: Mapping[str, bytes], entry: Mapping, part: Mapping, changes: dict[str, bytes]) -> dict[str, bytes | None]:
+    """The changes of a message with the mark needs input after them, at the end of the conversation, where the part
+    carries it, rule 85."""
+    if not part["inputs"].get("mark"):
+        return dict(changes)
+    return {**changes, **appended({**files, **changes}, CONVERSATION, entry_event(NEEDS_INPUT, entry))}
+
+
+# The changes each kind of part makes of the review's files, given its entry and the review as its rule read it, made
+# of the entry alone, so that a part applied again on the same files changes them alike, rule 358.
+
+
+def thread_changes(place: Place, files: Mapping[str, bytes], entry: Mapping, part: Mapping, now: model.Review) -> dict[str, bytes | None]:
+    inputs, made = part["inputs"], part["made"]
+    opening = entry_event("open", entry, anchor=inputs["anchor"], **({"lines": inputs["lines"]} if "lines" in inputs else {}))
+    message = entry_event("message", entry, id=made["message"], body=inputs["body"])
+    return with_mark(files, entry, part, appended(files, made["thread"], opening, message))
+
+
+def reply_changes(place: Place, files: Mapping[str, bytes], entry: Mapping, part: Mapping, now: model.Review) -> dict[str, bytes | None]:
+    inputs = part["inputs"]
+    message = entry_event("message", entry, id=part["made"]["message"], body=inputs["body"])
+    return with_mark(files, entry, part, appended(files, inputs["thread"], message))
+
+
+def resolve_changes(place: Place, files: Mapping[str, bytes], entry: Mapping, part: Mapping, now: model.Review) -> dict[str, bytes | None]:
+    return dict(appended(files, part["inputs"]["thread"], entry_event(part["kind"], entry)))
+
+
+def edit_changes(place: Place, files: Mapping[str, bytes], entry: Mapping, part: Mapping, now: model.Review) -> dict[str, bytes | None]:
+    """An edit's record, patch, base and text, numbered one more than the review's edits so far, its seq counted
+    where it is applied, rule 358, and each pending edit it replaces withdrawn: the new text holds what they changed,
+    rule 23."""
+    inputs, eid = part["inputs"], part["made"]["edit"]
+    eids = ids_under(files, "edits/", ".json")
+    seq = 1 + max((json.loads(files[f"edits/{e}.json"]).get("seq", 0) for e in eids), default=0)
+    base, text = inputs["base"], inputs["text"]
+    change = "add" if base is None else "remove" if text is None else "edit"
+    record = {"author": entry["by"]["name"], "at": entry["at"], "commit": inputs["commit"], "path": inputs["path"], "state": "pending", "seq": seq, "change": change}
+    made: dict[str, bytes | None] = {f"edits/{eid}.json": dump(record), f"edits/{eid}.patch": inputs["patch"].encode()}
+    if base is not None:
+        made[f"edits/{eid}.base"] = base.encode()
+    if text is not None:
+        made[f"edits/{eid}.text"] = text.encode()
+    for replaced in inputs.get("replaces", ()):
+        earlier = issues.record_object(files.get(f"edits/{replaced}.json"))
+        if earlier is not None and earlier.get("state") == "pending":
+            made[f"edits/{replaced}.json"] = dump(earlier | {"state": "withdrawn", "replacedBy": eid})
+    return made
+
+
+def apply_changes(place: Place, files: Mapping[str, bytes], entry: Mapping, part: Mapping, now: model.Review) -> dict[str, bytes | None]:
+    inputs = part["inputs"]
+    edit = edit_changes(place, files, entry, {"inputs": inputs["edit"], "made": part["made"]}, now)
+    return edit | appended(files, inputs["thread"], entry_event("apply", entry, message=inputs["message"]))
+
+
+def withdraw_changes(place: Place, files: Mapping[str, bytes], entry: Mapping, part: Mapping, now: model.Review) -> dict[str, bytes | None]:
+    eid = part["inputs"]["edit"]
+    return {f"edits/{eid}.json": dump(edit_record(files, eid) | {"state": "withdrawn"})}
+
+
+def describe_changes(place: Place, files: Mapping[str, bytes], entry: Mapping, part: Mapping, now: model.Review) -> dict[str, bytes | None]:
+    text = part["inputs"]["text"]
+    return {DESCRIPTION: text.encode(), "review.json": dump(json.loads(files["review.json"]) | {"title": title_of(text)})}
 
 
 def edit_state(files: Mapping[str, bytes], eid: str) -> str | None:
@@ -2128,12 +2504,9 @@ def save_drafts(opening: str, drafts: list[dict]) -> None:
 
 @contextmanager
 def held_drafts(opening: str) -> Generator[list[dict]]:
-    """A review's drafts under a lock, written back when the block changed them, so that no change is lost."""
-    lock = common.state_dir() / "drafts.lock"
-    lock.parent.mkdir(parents=True, exist_ok=True)
-    with lock.open("a") as held:
-        fcntl.flock(held, fcntl.LOCK_EX)
-        git.forget_refs()
+    """A review's drafts under the one write lock, rule 382, written back when the block changed them, so that no
+    change is lost."""
+    with actions.locked():
         drafts = read_drafts(opening)
         before = json.dumps(drafts)
         yield drafts
@@ -2157,14 +2530,17 @@ def check_draft(place: Place, current: Snapshot, by: common.Writer, action: dict
     if action["kind"] == "edit" and action["text"] == kept["base"] and not on_pulled:
         raise common.Malformed(f"the edit leaves {action['path']} as it is")
     if action["kind"] not in ("edit", "apply"):
-        write(place, current, current.files, by, action, kept)
+        part_for(place, current, current.files, action["kind"], action, kept)
     return kept
 
 
 def kept_of(place: Place, current: Snapshot, action: dict) -> dict:
     """What Post all needs of a draft and does not read from git again, since a commit can be pruned meanwhile: a
-    thread's anchored lines, none for a thread on a file as a whole, an edit's file mode and base file, and for an
-    applied suggestion the edit it makes."""
+    thread's anchored lines, none for a thread on a file as a whole, an edit's file mode and base file, for an
+    applied suggestion the edit it makes, and for a resolve or a reopen the number of messages of its thread, which
+    it is made over, rule 370."""
+    if action["kind"] in ("resolve", "reopen"):
+        return {"messages": sum(1 for e in parse_events(current.files.get(thread_file(action["thread"]))) if e["type"] == "message")}
     if action["kind"] == "thread":
         return {} if is_whole(action["anchor"]) else {"lines": anchored_lines(place, current.commit, action["anchor"])}
     if action["kind"] == "edit":
@@ -2281,38 +2657,74 @@ def drop_draft(place: Place, draft_id: str) -> None:
 
 
 def post_all(place: Place, by: common.Writer, verdict: str, summary: str | None, marked: bool = False, showed: Mapping[str, object] | None = None) -> dict:
-    """Writes every draft, and the verdict with its summary in the conversation, as one commit, and empties the drafts.
-    With the verdict comment, and a summary or drafts that make it a message, it can carry the mark needs input, rule
-    85, written last. Its commit names what each draft was made over, on the files the drafts before it left, and the
-    values the page showed for an approval where they are given, rules 351 and 370."""
+    """Writes every draft, and the verdict with its summary in the conversation, as one entry and its one commit,
+    whose entry names the drafts it consumes, taken out of the drafts as it is applied, under the one lock, rule
+    395. With the verdict comment, and a summary or drafts that make it a message, it can carry the mark needs input,
+    rule 85, written last. Each draft is a part of its own inside it, made on the files the drafts before it left and
+    over what it was made over, a drafted describe over the text it started from; an approval is made over showed,
+    the four values the page showed, the base as one value with its remote, rule 356. Judged by the landing rule of
+    post, rule 370: it lands while the review is open, each draft lands on what the drafts before it made, and an
+    approval's four values are those of now; else it is refused as a whole with the words of each part, and a
+    drafted describe that met another description in the same lines with git's markers, rule 371."""
     if marked and verdict != "comment":
         raise common.Malformed(f"the mark {NEEDS_INPUT} goes with the verdict comment, never with an approval")
-    verdict_fields = {"verdict": verdict} | ({"summary": summary} if summary and summary.strip() else {})
-    overs: list[dict[str, object]] = []
-    now = load(place)
-    with held_drafts(opening_of(place.store, now)) as drafts:
-        actions = [(action_of({k: v for k, v in public(written_on_text(place, now.commit, draft)).items() if k not in ("id", "at")}), draft.get(KEPT)) for draft in drafts]
-        if marked and not actions and "summary" not in verdict_fields:
+    with actions.locked():
+        first = load(place)
+        opening = opening_of(place.store, first)
+        drafts = read_drafts(opening)
+        drafted = [(action_of({k: v for k, v in public(written_on_text(place, first.commit, draft)).items() if k not in ("id", "at")}), draft.get(KEPT), draft["id"]) for draft in drafts]
+        said = summary is not None and bool(summary.strip())
+        if marked and not drafted and not said:
             raise common.Malformed(f"the mark {NEEDS_INPUT} goes with a message: a Post all that carries it posts a summary or drafts")
 
-        def change(current: Snapshot) -> dict[str, bytes]:
-            check_open(current.review, "post")
-            files = dict(current.files)
-            overs.clear()
-            for action, kept in actions:
-                overs.append(made_over(place, current, files, action))
-                files.update(write(place, current, files, by, action, kept)[0])
-            files.update(appended(files, CONVERSATION, event("verdict", by, **verdict_fields)))
-            if marked:
-                files.update(appended(files, CONVERSATION, event(NEEDS_INPUT, by)))
-            return {path: data for path, data in files.items() if current.files.get(path) != data}
+        def make(current: Snapshot, entry: dict) -> dict:
+            over = {} if showed is None else {"showed": shown_over(showed)}
+            if current.review["state"] != "open":
+                return part_of(place, "post", {"verdict": verdict, "drafts": []}, over)
+            files, built_now, parts = dict(current.files), now_of(place, current), []
+            for action, kept, draft in drafted:
+                made = part_for(place, current, files, action["kind"], action, kept)
+                part = {"kind": made["kind"], "inputs": made["inputs"] | {"draft": draft}, "over": made["over"], "made": made["made"]}
+                if model.lands(modelled(part), built_now).verdict == model.LANDS:
+                    files.update({path: data for path, data in CHANGES[part["kind"]](place, files, entry, part, built_now).items() if data is not None})
+                    built_now = model.after(modelled(part), built_now)
+                parts.append(part)
+            inputs = {"verdict": verdict, **({"summary": summary} if said else {}), "mark": marked, "drafts": parts}
+            entry["shows"] = {"verdict": verdict, "summary": summary if said else None, "drafts": [shown_draft(draft) for draft in drafts]}
+            return part_of(place, "post", inputs, over)
 
-        def over(_: Snapshot) -> dict[str, object]:
-            return {"drafts": list(overs)} | ({} if showed is None else {"showed": dict(showed)})
-
-        version = update(place, by, "post", change, over=over)
-        drafts.clear()
+        version, _ = written(place, by, "post", make, drafts={"opening": opening, "ids": [draft for _, _, draft in drafted], "items": drafts})
     return {"version": version}
+
+
+def shown_over(showed: Mapping[str, object]) -> dict:
+    """Rules 356 and 370: what an approval is made over, the values the page showed, with the base and the remote
+    whose branch it is as one value, base_value, as the record's base is judged; a value the page did not send stays
+    out, so that the landing rule refuses it in rule 373's words."""
+    return {key: base_value({"base": showed["base"], "baseRemote": showed.get("baseRemote")}) if key == "base" else value for key, value in showed.items() if key != "baseRemote"}
+
+
+def shown_draft(draft: Mapping) -> dict:
+    """Rule 390: what the list of held actions shows of a draft of a held Post all: its kind, its place and its
+    text."""
+    place = {key: draft[key] for key in ("thread", "anchor", "path", "edit", "message") if key in draft}
+    return {"kind": draft.get("kind"), "place": place, "text": draft.get("body", draft.get("text"))}
+
+
+def post_changes(place: Place, files: Mapping[str, bytes], entry: Mapping, part: Mapping, now: model.Review) -> dict[str, bytes | None]:
+    """What a Post all writes: each drafted part that lands on what the drafts before it made, one that changes
+    nothing passed over, then the verdict with its summary in the conversation, and the mark needs input last where
+    it carries it."""
+    inputs = part["inputs"]
+    tree, built_now = dict(files), now
+    for drafted in inputs["drafts"]:
+        if model.lands(modelled(drafted), built_now).verdict == model.LANDS:
+            tree.update({path: data for path, data in CHANGES[drafted["kind"]](place, tree, entry, drafted, built_now).items() if data is not None})
+            built_now = model.after(modelled(drafted), built_now)
+    tree.update(appended(tree, CONVERSATION, entry_event("verdict", entry, verdict=inputs["verdict"], **({"summary": inputs["summary"]} if "summary" in inputs else {}))))
+    if inputs.get("mark"):
+        tree.update(appended(tree, CONVERSATION, entry_event(NEEDS_INPUT, entry)))
+    return {path: data for path, data in tree.items() if files.get(path) != data}
 
 
 @contextmanager
@@ -2337,44 +2749,55 @@ def note_text(value: object) -> str:
 
 
 def add_note(place: Place, by: common.Writer, text: str) -> dict:
-    """Adds a note to a review of any state, numbered one more than the review's notes so far, rule 56, and says the
-    review's new version and the note's id."""
-    made: list[str] = []
+    """Adds a note to a review of any state, numbered one more than the review's notes so far where it is applied,
+    rule 56, and says the review's new version and the note's id."""
 
-    def change(current: Snapshot) -> dict[str, bytes]:
-        seq = 1 + max((note["seq"] for note in notes_of(place, current.files)), default=0)
-        made[:] = [fresh_id(ids_under(current.files, "notes/", ".json"))]
-        return {note_file(made[0]): dump({"author": by.name, "role": by.role, "at": common.now(), "text": text, "seq": seq})}
+    def make(current: Snapshot, _: dict) -> dict:
+        return part_of(place, NOTE, {"action": "add", "text": text}, made={NOTE: fresh_id(ids_under(current.files, "notes/", ".json"))})
 
-    return {"version": update(place, by, NOTE, change), "note": made[0]}
+    version, part = written(place, by, NOTE, make)
+    return {"version": version, "note": None if part is None else part["made"][NOTE]}
 
 
 def change_note(place: Place, by: common.Writer, nid: str, text: str) -> dict:
     """Gives a note new text, whoever added it, keeping who added it and when and recording who changed it and when,
-    rule 56, made over the text it replaces, by the id git gives it as a blob, rule 351. The text it has already
-    changes nothing."""
+    rule 56, made over the text it replaces, which its commit names by the id git gives it as a blob, rule 351, and
+    judged by the landing rule of a note's change, rule 370. The text it has already changes nothing."""
 
-    def change(current: Snapshot) -> dict[str, bytes]:
-        record = note_record(place, current.files, nid)
-        if record["text"] == text:
-            return {}
-        return {note_file(nid): dump(record | {"text": text, "changedBy": by.name, "changedRole": by.role, "changedAt": common.now()})}
+    def make(current: Snapshot, _: dict) -> dict:
+        return part_of(place, NOTE, {"action": "change", NOTE: nid, "text": text}, {"text": note_record(place, current.files, nid)["text"]})
 
-    def over(current: Snapshot) -> dict[str, object]:
-        return {"text": git.blob_id(place.store, note_record(place, current.files, nid)["text"].encode())}
-
-    return {"version": update(place, by, NOTE, change, over=over)}
+    return {"version": written(place, by, NOTE, make)[0]}
 
 
 def remove_note(place: Place, by: common.Writer, nid: str) -> dict:
     """Removes a note, whoever added it and whatever its file holds, rule 56."""
 
-    def change(current: Snapshot) -> dict[str, bytes | None]:
+    def make(current: Snapshot, _: dict) -> dict:
         if note_file(nid) not in current.files:
             raise common.NotFound(f"the review has no note {nid}")
-        return {note_file(nid): None}
+        return part_of(place, NOTE, {"action": "remove", NOTE: nid})
 
-    return {"version": update(place, by, NOTE, change)}
+    return {"version": written(place, by, NOTE, make)[0]}
+
+
+def kept_changes(kind: str, place: Place, files: Mapping[str, bytes], entry: Mapping, part: Mapping, now: model.Review) -> dict[str, bytes | None]:
+    """What a part of a note or of a run specification writes, rules 56 and 73: an added one numbered one more than
+    those of its kind where it is applied, by the entry's writer at the entry's time; a changed one with its new text
+    or fields, who changed it and when; a removed one gone."""
+    inputs, by = part["inputs"], writer_of(entry)
+    named = note_file if kind == NOTE else spec_file
+    if inputs["action"] == "add":
+        held = notes_of(place, files) if kind == NOTE else specs_of(place, files)
+        seq = 1 + max((record["seq"] for record in held), default=0)
+        made = {"author": by.name, "role": by.role, "at": entry["at"], "text": inputs["text"], "seq": seq} if kind == NOTE else inputs["text"] | {"author": by.name, "role": by.role, "at": entry["at"], "seq": seq}
+        return {named(part["made"][kind]): dump(made)}
+    rid = inputs[kind]
+    if inputs["action"] == "remove":
+        return {named(rid): None}
+    record = note_record(place, files, rid) if kind == NOTE else spec_record(place, files, rid)
+    given = {"text": inputs["text"]} if kind == NOTE else inputs["text"]
+    return {named(rid): dump(record | given | {"changedBy": by.name, "changedRole": by.role, "changedAt": entry["at"]})}
 
 
 def is_requirement(value: object) -> bool:
@@ -2402,43 +2825,35 @@ def spec_of(value: object) -> dict:
 def add_spec(place: Place, by: common.Writer, fields: dict) -> dict:
     """Adds a run specification to a review of any state, numbered one more than the review's specifications so far,
     rule 73, and says the review's new version and the specification's id."""
-    made: list[str] = []
 
-    def change(current: Snapshot) -> dict[str, bytes]:
-        seq = 1 + max((spec["seq"] for spec in specs_of(place, current.files)), default=0)
-        made[:] = [fresh_id(ids_under(current.files, "specs/", ".json"))]
-        return {spec_file(made[0]): dump(fields | {"author": by.name, "role": by.role, "at": common.now(), "seq": seq})}
+    def make(current: Snapshot, _: dict) -> dict:
+        return part_of(place, SPEC, {"action": "add", "text": fields}, made={SPEC: fresh_id(ids_under(current.files, "specs/", ".json"))})
 
-    return {"version": update(place, by, SPEC, change), "spec": made[0]}
+    version, part = written(place, by, SPEC, make)
+    return {"version": version, "spec": None if part is None else part["made"][SPEC]}
 
 
 def change_spec(place: Place, by: common.Writer, sid: str, fields: dict) -> dict:
     """Gives a run specification a new name, Python version or requirements, keeping who made it and when and
-    recording who changed it and when, rule 73, made over the fields it replaces, rule 351. The fields it has already
-    change nothing."""
+    recording who changed it and when, rule 73, made over the fields it replaces, rule 351, and judged by the landing
+    rule of a run specification's change, rule 370. The fields it has already change nothing."""
 
-    def change(current: Snapshot) -> dict[str, bytes]:
+    def make(current: Snapshot, _: dict) -> dict:
         record = spec_record(place, current.files, sid)
-        if all(record.get(name) == value for name, value in fields.items()):
-            return {}
-        return {spec_file(sid): dump(record | fields | {"changedBy": by.name, "changedRole": by.role, "changedAt": common.now()})}
+        return part_of(place, SPEC, {"action": "change", SPEC: sid, "text": fields}, {"text": {name: record.get(name) for name in fields}})
 
-    def over(current: Snapshot) -> dict[str, object]:
-        record = spec_record(place, current.files, sid)
-        return {"fields": {name: record.get(name) for name in fields}}
-
-    return {"version": update(place, by, SPEC, change, over=over)}
+    return {"version": written(place, by, SPEC, make)[0]}
 
 
 def remove_spec(place: Place, by: common.Writer, sid: str) -> dict:
     """Removes a run specification, whatever its file holds, rule 73."""
 
-    def change(current: Snapshot) -> dict[str, bytes | None]:
+    def make(current: Snapshot, _: dict) -> dict:
         if spec_file(sid) not in current.files:
             raise common.NotFound(f"the review has no run specification {sid}")
-        return {spec_file(sid): None}
+        return part_of(place, SPEC, {"action": "remove", SPEC: sid})
 
-    return {"version": update(place, by, SPEC, change)}
+    return {"version": written(place, by, SPEC, make)[0]}
 
 
 def done_span(current: Snapshot) -> Span:
@@ -2451,31 +2866,42 @@ def done_span(current: Snapshot) -> Span:
 def done(place: Place, by: common.Writer) -> dict:
     """Ends the review, recording when and the span it covered, the recorded span, rule 359, which it shows from then
     on; a done of the author's side records the head the branch moved to first, rule 354. Where the work landed is a
-    note's business, rule 56. Refused while the reviewer has drafts; an edit of theirs still pending is never taken
-    in."""
+    note's business, rule 56. Refused while the reviewer has drafts, under the one lock, so that none lands meanwhile;
+    an edit of theirs still pending is never taken in."""
     with without_drafts(place):
 
-        def change(current: Snapshot) -> dict[str, bytes]:
-            check_open(current.review, "done")
-            between = done_span(current)
-            ended = {"state": "done", "finished": common.now(), "doneBase": between.start, "doneHead": between.head}
-            return {"review.json": dump(current.review | ended)}
+        def make(current: Snapshot, _: dict) -> dict:
+            return part_of(place, "done", over={"state": "open"})
 
-        return {"version": update(place, by, "done", change, over={"state": "open"})}
+        return {"version": written(place, by, "done", make)[0]}
+
+
+def done_changes(place: Place, files: Mapping[str, bytes], entry: Mapping, part: Mapping, now: model.Review) -> dict[str, bytes | None]:
+    record = json.loads(files["review.json"])
+    between = recorded_of(record)
+    return {"review.json": dump(record | {"state": "done", "finished": entry["at"], "doneBase": between.start, "doneHead": between.head})}
 
 
 def take(place: Place, by: common.Writer, eid: str) -> str:
-    """Marks a pending edit taken, and says the state the edit ends in: an edit withdrawn meanwhile stays withdrawn."""
+    """Marks a pending edit taken, by an entry of its own, and says the state the edit ends in: an edit withdrawn
+    meanwhile stays withdrawn, and writes nothing, as one taken already does."""
     ends: list[str] = []
 
-    def change(current: Snapshot) -> dict[str, bytes]:
+    def make(current: Snapshot, _: dict) -> dict | None:
         check_open(current.review, "pull")
         record = edit_record(current.files, eid)
         ends[:] = ["taken" if record["state"] == "pending" else record["state"]]
-        return {f"edits/{eid}.json": dump(record | {"state": "taken", "takenHead": span(place.clone, current.review).head})} if record["state"] == "pending" else {}
+        if record["state"] != "pending":
+            return None
+        return part_of(place, "pull", {"edit": eid, "takenHead": span(place.clone, current.review).head}, {"edit": "pending"})
 
-    update(place, by, "pull", change, over=lambda current: {"edit": edit_state(current.files, eid)})
+    written(place, by, "pull", make)
     return ends[0]
+
+
+def take_changes(place: Place, files: Mapping[str, bytes], entry: Mapping, part: Mapping, now: model.Review) -> dict[str, bytes | None]:
+    eid = part["inputs"]["edit"]
+    return {f"edits/{eid}.json": dump(edit_record(files, eid) | {"state": "taken", "takenHead": part["inputs"]["takenHead"]})}
 
 
 def replaced_by(edits: list[dict], eid: str) -> list[str]:
@@ -2539,17 +2965,6 @@ def pull(place: Place, worktree: Path, by: common.Writer) -> list[dict]:
     return outcomes
 
 
-def judged(place: Place, part: model.Part, record: dict) -> bool:
-    """Rules 369 and 370: whether the part of a write lands on the review as its record is now, by its landing rule,
-    False where it changes nothing; refused with the rule's words where it does not land. The base is judged as one
-    value, its name and its remote together, base_value, rule 356."""
-    now = model.Review(name=store.review_name(place.ref) or place.ref, record=record | {"base": base_value(record)})
-    landing = model.lands(part, now)
-    if landing.verdict == model.HELD:
-        raise common.Refused(landing.reason or "")
-    return landing.verdict != model.NOTHING
-
-
 def with_base(record: dict, name: str, remote: str | None) -> dict:
     """Rule 356: the record with the base given, its name and, right after it, the URL of its remote, left out for a
     local branch."""
@@ -2567,57 +2982,66 @@ def change_base(place: Place, by: common.Writer, name: str) -> dict:
     kept by its name and, for a remote's branch, the remote's URL, with the merge base of the recorded head and that
     base read there, in one commit with a base event in the conversation that names both bases by their names, with
     fromRemote and toRemote where a remote's branch is meant: rules 15 and 356. Made over the recorded span and the
-    base the record held when it was read, it is refused, by the landing rule of base, where the record holds others
-    by the time it is written, and on a finished review, rule 461. The base it has already changes nothing. Refused
-    while no clone of this machine has the review's code, rule 360, and for a local base of the branch's own name,
-    the branch itself."""
+    base the record holds, as the head a write of the author's side records first leaves it, and judged by the
+    landing rule of base: refused in its words where the record holds others by the time it is applied, and on a
+    finished review, rule 461. The base it has already changes nothing. Refused while no clone of this machine has
+    the review's code, rule 360, and for a local base of the branch's own name, the branch itself."""
     first = load(place).review
     clone = code_of(place, first)
     found = branch_ref(clone, name)
     if found is None:
         raise common.Malformed(f"there is no local or remote tracking branch {name}")
     to, remote = tracked_base(clone, found)
-    over = span_over(first_written(place, by, first))
 
-    def change(current: Snapshot) -> dict[str, bytes]:
+    def make(current: Snapshot, _: dict) -> dict | None:
         record = current.review
         if found == LOCAL + record["branch"]:
             raise common.Malformed(f"branch {record['branch']} cannot be reviewed against itself")
         if (to, remote) == (record["base"], record.get("baseRemote")):
-            return {}
+            return None
         tip, head = base_commit(clone, to, remote), record["head"]
         start = git.merge_base(clone, tip, head) if tip and head else None
-        if not judged(place, model.Part("base", {"base": base_value({"base": to, "baseRemote": remote}), "mergeBase": start}, over), record):
-            return {}
-        sides = ({"fromRemote": record["baseRemote"]} if "baseRemote" in record else {}) | ({} if remote is None else {"toRemote": remote})
-        moved = event("base", by, **{"from": record["base"], "to": to}, **sides)
-        return {"review.json": dump(with_base(record, to, remote) | {"mergeBase": start})} | appended(current.files, CONVERSATION, moved)
+        return part_of(place, "base", {"base": base_value({"base": to, "baseRemote": remote}), "mergeBase": start}, span_over(record))
 
-    return {"version": update(place, by, "base", change, over=over), "base": to, "baseRemote": remote}
+    return {"version": written(place, by, "base", make)[0], "base": to, "baseRemote": remote}
+
+
+def base_changes(place: Place, files: Mapping[str, bytes], entry: Mapping, part: Mapping, now: model.Review) -> dict[str, bytes | None]:
+    record = json.loads(files["review.json"])
+    to, remote = json.loads(part["inputs"]["base"])
+    sides = ({"fromRemote": record["baseRemote"]} if "baseRemote" in record else {}) | ({} if remote is None else {"toRemote": remote})
+    moved = entry_event("base", entry, **{"from": record["base"], "to": to}, **sides)
+    return {"review.json": dump(with_base(record, to, remote) | {"mergeBase": part["inputs"]["mergeBase"]})} | appended(files, CONVERSATION, moved)
 
 
 def record_head(place: Place, by: common.Writer, over: Mapping[str, object] | None = None) -> dict:
     """Rule 354, the explicit action head: records the head of the review's branch in this machine's clone, with its
     merge base with the base there, as the review's recorded span, whatever the branch holds, a rebase, a reset or a
     head behind the recorded one. It is made over the recorded span and the base that over names, as the page sends
-    those it showed, head, mergeBase, base and, for a remote's branch, baseRemote, or else those the record holds when
-    it is read, and judged by the landing rule of head: refused in its words on a finished review and where the
-    record holds others by the time it is written; a record that holds that span already changes nothing. Refused
-    while no clone of this machine has the review's branch, in the words of code_of. Answers the new version and the
-    span recorded."""
-    first = load(place).review
-    clone = code_of(place, first)
-    between = recorded_span(clone, first["branch"], first["base"], first.get("baseRemote"))
-    if between.head is None:
-        raise common.Refused(no_clone(place, first))
-    made_over = span_over(first if over is None else {key: over.get(key) for key in ("head", "mergeBase", "base", "baseRemote")})
-    part = model.Part(HEAD, {"head": between.head, "mergeBase": between.start}, made_over)
+    those it showed, head, mergeBase, base and, for a remote's branch, baseRemote, or else those the record holds, and
+    judged by the landing rule of head: refused in its words on a finished review and where the record holds others
+    by the time it is applied; a record that holds that span already changes nothing. Refused while no clone of this
+    machine has the review's branch, in the words of code_of. The span is read against the base of the record it is
+    made on, under the lock, so that a merge base is never recorded beside a base it was not read with. Answers the
+    new version and the span recorded."""
+    clone = code_of(place, load(place).review)
+    spans: list[Span] = []
 
-    def change(current: Snapshot) -> dict[str, bytes]:
+    def make(current: Snapshot, _: dict) -> dict:
         record = current.review
-        return {"review.json": dump(record | {"head": between.head, "mergeBase": between.start})} if judged(place, part, record) else {}
+        between = recorded_span(clone, record["branch"], record["base"], record.get("baseRemote"))
+        if between.head is None:
+            raise common.Refused(no_clone(place, record))
+        spans[:] = [between]
+        made_over = span_over(record if over is None else {key: over.get(key) for key in ("head", "mergeBase", "base", "baseRemote")})
+        return part_of(place, HEAD, {"head": between.head, "mergeBase": between.start}, made_over)
 
-    return {"version": update(place, by, HEAD, change, over=made_over), "head": between.head, "mergeBase": between.start}
+    version = written(place, by, HEAD, make)[0]
+    return {"version": version, "head": spans[0].head, "mergeBase": spans[0].start}
+
+
+def head_changes(place: Place, files: Mapping[str, bytes], entry: Mapping, part: Mapping, now: model.Review) -> dict[str, bytes | None]:
+    return {"review.json": dump(json.loads(files["review.json"]) | {"head": part["inputs"]["head"], "mergeBase": part["inputs"]["mergeBase"]})}
 
 
 def remote_named(url: str, branch: str) -> dict:
@@ -2632,18 +3056,19 @@ def remote_named(url: str, branch: str) -> dict:
 
 def set_remote(place: Place, by: common.Writer, url: str, branch: str) -> dict:
     """Rule 357: records the remote the review names for the ready signal, its URL without credentials and the name
-    of the review's branch there, by the action remote, one of FACTS, made over the remote the record names when it
-    is read and judged by the landing rule of remote: refused in its words where the record names another by the time
-    it is written; the remote it names already changes nothing. Answers the new version and the remote."""
+    of the review's branch there, by the action remote, one of FACTS, made over the remote the record names and
+    judged by the landing rule of remote: refused in its words where the record names another by the time it is
+    applied; the remote it names already changes nothing. Answers the new version and the remote."""
     remote = remote_named(url, branch)
-    over = {"remote": load(place).review.get("remote")}
-    part = model.Part(REMOTE, {"remote": remote}, over)
 
-    def change(current: Snapshot) -> dict[str, bytes]:
-        record = current.review
-        return {"review.json": dump(record | {"remote": remote})} if judged(place, part, record) else {}
+    def make(current: Snapshot, _: dict) -> dict:
+        return part_of(place, REMOTE, {"remote": remote}, {"remote": current.review.get("remote")})
 
-    return {"version": update(place, by, REMOTE, change, over=over), "remote": remote}
+    return {"version": written(place, by, REMOTE, make)[0], "remote": remote}
+
+
+def remote_changes(place: Place, files: Mapping[str, bytes], entry: Mapping, part: Mapping, now: model.Review) -> dict[str, bytes | None]:
+    return {"review.json": dump(json.loads(files["review.json"]) | {"remote": part["inputs"]["remote"]})}
 
 
 def change_product(place: Place, by: common.Writer, product: str, cat: issues.Catalog | None = None) -> dict:
@@ -2651,21 +3076,22 @@ def change_product(place: Place, by: common.Writer, product: str, cat: issues.Ca
     a product event in the conversation, on an open or a finished review alike, one of FACTS: it ends no approval and
     no ready signal, is news for no one, and moves the time of the review's last activity. The product it has already
     changes nothing. A review named by its branch keeps the product its name holds, rule 345. Made over the product the
-    record names when it is read, it is refused, by the landing rule of product, where the record names another by the
-    time it is written. Answers the new version and the product."""
+    record names, it is refused, by the landing rule of product, where the record names another by the time it is
+    applied. Answers the new version and the product."""
     if names.name_of(place.ref) is not None:
         raise common.Refused(f"{place.shown} is named by its product, which it keeps; open a review of the branch for the other product")
     issues.found_thing(catalog_of(cat), "product", issues.name_value(product))
-    over = {"product": load(place).review["product"]}
 
-    def change(current: Snapshot) -> dict[str, bytes]:
-        record = current.review
-        if not judged(place, model.Part(PRODUCT, {"product": product}, over), record):
-            return {}
-        moved = event(PRODUCT, by, **{"from": record["product"], "to": product})
-        return {"review.json": dump(record | {"product": product})} | appended(current.files, CONVERSATION, moved)
+    def make(current: Snapshot, _: dict) -> dict:
+        return part_of(place, PRODUCT, {"product": product}, {"product": current.review["product"]})
 
-    return {"version": update(place, by, PRODUCT, change, over=over), "product": product}
+    return {"version": written(place, by, PRODUCT, make)[0], "product": product}
+
+
+def product_changes(place: Place, files: Mapping[str, bytes], entry: Mapping, part: Mapping, now: model.Review) -> dict[str, bytes | None]:
+    record, product = json.loads(files["review.json"]), part["inputs"]["product"]
+    moved = entry_event(PRODUCT, entry, **{"from": record["product"], "to": product})
+    return {"review.json": dump(record | {"product": product})} | appended(files, CONVERSATION, moved)
 
 
 def change_labels(place: Place, by: common.Writer, add: Sequence[str] = (), remove: Sequence[str] = ()) -> dict:
@@ -2673,8 +3099,9 @@ def change_labels(place: Place, by: common.Writer, add: Sequence[str] = (), remo
     labels event in the conversation that names those added and those taken out, on an open or a finished review
     alike, one of FACTS, as a change of product is. A label is any one line, whether or not the product offers it; the
     labels stand after the product in the record, which leaves them out when there are none. A label it holds already
-    is not added again, and one it does not hold is refused when it is to be taken out; a change that adds and takes
-    out nothing writes nothing. Answers the new version and the labels."""
+    is not added again, and one it does not hold changes nothing when it is to be taken out, by the landing rule of
+    labels, rule 370; a change that adds and takes out nothing writes nothing. Answers the new version and the
+    labels."""
     added, taken = issues.unique(map(issues.label_value, add)), issues.unique(map(issues.label_value, remove))
     if not added and not taken:
         raise common.Malformed("name a label to add or to take out")
@@ -2682,23 +3109,28 @@ def change_labels(place: Place, by: common.Writer, add: Sequence[str] = (), remo
         raise common.Malformed(f"{issues.joined(sorted(set(added) & set(taken)))} cannot be added and taken out at once")
     after: list[str] = []
 
-    def change(current: Snapshot) -> dict[str, bytes]:
-        record = current.review
-        held = list(record.get("labels", []))
-        missing = [label for label in taken if label not in held]
-        if missing:
-            raise common.Refused(f"{issues.joined(missing)} is not among the labels of {place.shown}")
+    def make(current: Snapshot, _: dict) -> dict | None:
+        held = list(current.review.get("labels", []))
         new = [label for label in added if label not in held]
         after[:] = [label for label in held if label not in taken] + new
-        if not new and not taken:
-            return {}
-        changed = ({"added": new} if new else {}) | ({"removed": taken} if taken else {})
-        rest = [(key, value) for key, value in record.items() if key != "labels"]
-        at = 1 + next(n for n, (key, _) in enumerate(rest) if key == "product")
-        fields = dict(rest[:at] + ([("labels", after)] if after else []) + rest[at:])
-        return {"review.json": dump(fields)} | appended(current.files, CONVERSATION, event(LABELS, by, **changed))
+        return part_of(place, LABELS, {"added": new, "removed": taken})
 
-    return {"version": update(place, by, LABELS, change), "labels": after}
+    return {"version": written(place, by, LABELS, make)[0], "labels": after}
+
+
+def labels_changes(place: Place, files: Mapping[str, bytes], entry: Mapping, part: Mapping, now: model.Review) -> dict[str, bytes | None]:
+    """The labels a part adds at the end of the record's labels, those it holds already passed over, and those it
+    takes out that the record holds, with the labels event that names them."""
+    record = json.loads(files["review.json"])
+    held = list(record.get("labels", []))
+    new = [label for label in part["inputs"]["added"] if label not in held]
+    gone = [label for label in part["inputs"]["removed"] if label in held]
+    labels = [label for label in held if label not in gone] + new
+    rest = [(key, value) for key, value in record.items() if key != "labels"]
+    at = 1 + next(n for n, (key, _) in enumerate(rest) if key == "product")
+    fields = dict(rest[:at] + ([("labels", labels)] if labels else []) + rest[at:])
+    changed = ({"added": new} if new else {}) | ({"removed": gone} if gone else {})
+    return {"review.json": dump(fields)} | appended(files, CONVERSATION, entry_event(LABELS, entry, **changed))
 
 
 def register_clone(clone: Path, product: str | None, cat: issues.Catalog | None = None) -> list[str]:
@@ -2992,23 +3424,22 @@ def ready(place: Place, by: common.Writer, given: str | None = None) -> dict:
     gives, rules 456 and 457 of the commands. Where the record named no remote, or -o names another, the remote
     checked is recorded by the action remote, one commit just before the ready, and a ready refused records none,
     rule 458. A review that is ready already gets no second ready, and with -o records that remote alone; any other is
-    refused, and so is every review while no clone of this machine has its branch, rules 360 and 437. Its commit is
-    made over the approving Post all, by its action id or, of before, its commit, rule 351."""
-    approval: list[str | None] = [None]
-    already: list[bool] = [False]
+    refused, and so is every review while no clone of this machine has its branch, rules 360 and 437. The remote and
+    the ready are entries of their own, judged together before either is appended. The ready is made over the
+    approving Post all, by its action id or, of before, its commit, rule 351, and judged by its landing rule, rule
+    370: it lands while the review reads approved by that Post all, and one that reads ready already is nothing."""
+    status: list[tuple[str | None, str | None]] = [(None, None)]
 
-    def checked(current: Snapshot) -> tuple[str, dict, dict] | None:
+    def checked(current: Snapshot, _: dict) -> dict | None:
         record = current.review
-        check_open(record, READY)
+        status[0] = (None, None)
+        if record["state"] != "open":
+            return None
         clone = code_of(place, record)
-        chain = changes(place.store, {place.ref: current.commit})[place.ref]
-        found = state_of(place.store, current, chain)
-        if found not in (APPROVED, READY):
+        status[0] = approval_now(place, current)
+        if status[0][0] not in (APPROVED, READY):
             raise common.Refused(f"{place.shown} needs input; the ready signal is given on a review that is approved, and refused on any other")
-        read = model.reading(record, chain, current.threads().get(CONVERSATION, []))
-        approving = chain[max(at for at, verdict in read.verdicts.items() if verdict == "approve")]
-        approval[0], already[0] = approving.action_id or approving.sha, found == READY
-        if already[0] and given is None:
+        if status[0][0] == READY and given is None:
             return None
         if git.ref_commit(clone, LOCAL + record["branch"]) is None:
             raise common.Refused(no_clone(place, record))
@@ -3016,13 +3447,51 @@ def ready(place: Place, by: common.Writer, given: str | None = None) -> dict:
         if not chosen.record:
             return None
         remote = remote_named(next(url for name, url in remotes_of(clone) if name == chosen.remote), chosen.branch)
-        made_over = {"remote": record.get("remote")}
-        return (REMOTE, record | {"remote": remote}, made_over) if judged(place, model.Part(REMOTE, {"remote": remote}, made_over), record) else None
+        return part_of(place, REMOTE, {"remote": remote}, {"remote": record.get("remote")})
 
-    def change(current: Snapshot) -> dict[str, bytes]:
-        return {} if already[0] else appended(current.files, CONVERSATION, event(READY, by))
+    def make(current: Snapshot, _: dict) -> tuple[dict, model.Review]:
+        # A remote recorded just before ends no approval, so the review reads as it read before it.
+        return part_of(place, READY, over={"approval": status[0][1]}), now_of(place, current, status[0])
 
-    return {"version": update(place, by, READY, change, over=lambda _: {"approval": approval[0]}, before=checked)}
+    return {"version": written(place, by, READY, checked, make)[0]}
+
+
+def ready_changes(place: Place, files: Mapping[str, bytes], entry: Mapping, part: Mapping, now: model.Review) -> dict[str, bytes | None]:
+    return dict(appended(files, CONVERSATION, entry_event(READY, entry)))
+
+
+def open_changes(place: Place, files: Mapping[str, bytes], entry: Mapping, part: Mapping, now: model.Review) -> dict[str, bytes | None]:
+    return {"review.json": dump(part["inputs"]["record"]), DESCRIPTION: part["inputs"]["description"].encode()}
+
+
+# Rule 370: what each kind of part of a review's entry changes of its files, by the word its commit's subject starts
+# with; a note and a run specification by what they do.
+CHANGES: dict[str, Callable[[Place, Mapping[str, bytes], Mapping, Mapping, model.Review], dict[str, bytes | None]]] = {
+    "open": open_changes,
+    "thread": thread_changes,
+    "comment": thread_changes,
+    "reply": reply_changes,
+    "resolve": resolve_changes,
+    "reopen": resolve_changes,
+    "apply": apply_changes,
+    "edit": edit_changes,
+    "withdraw": withdraw_changes,
+    "describe": describe_changes,
+    "post": post_changes,
+    NOTE: partial(kept_changes, NOTE),
+    SPEC: partial(kept_changes, SPEC),
+    "done": done_changes,
+    "pull": take_changes,
+    "base": base_changes,
+    PRODUCT: product_changes,
+    LABELS: labels_changes,
+    READY: ready_changes,
+    HEAD: head_changes,
+    REMOTE: remote_changes,
+}
+actions.APPLY["review"] = applied_part
+actions.FINISHED["review"] = partial(consumed, durable=True)
+actions.RESTORE["review"] = partial(restored, durable=True)
 
 
 def acted_at(chain: list[Change]) -> int:

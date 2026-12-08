@@ -1,7 +1,6 @@
 """Rules 1, 2 and 12: a review lives in its ref, no write is lost, and who wrote what."""
 
 import json
-import os
 import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -10,7 +9,16 @@ from pathlib import Path
 
 import gitfixtures as g
 import statefixtures as sf
-from conftest import AGENT, CLIUSER, NAMES, PRODUCT, REVIEWER, WEBUSER, git_config
+from conftest import (
+    AGENT,
+    CLIUSER,
+    NAMES,
+    PRODUCT,
+    REVIEWER,
+    WEBUSER,
+    git_config,
+    rival_git,
+)
 
 TROUBLESHOOTING = (21, 22)
 NAME = "1-coduck:feature"
@@ -174,17 +182,9 @@ def test_clashing_ref_update_is_retried(repo, coduck, isolated, note, tmp_path):
     name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     opened = g.rev_parse(store, g.review_ref(name))
-    marker = tmp_path / "clashed"
-    g.install_clashing_git(
-        tmp_path / "bin",
-        worktree=repo.worktree,
-        body_file=note("A rival reply that lands first."),
-        author="rival-agent",
-        marker=marker,
-    )
-    path = f"{tmp_path / 'bin'}:{os.environ['PATH']}"
+    env, marker = rival_git(tmp_path, repo.worktree, "reply", "conversation", note("A rival reply that lands first."))
 
-    result = coduck(repo.worktree, "reply", "conversation", note("The agent's own reply."), env={"PATH": path})
+    result = coduck(repo.worktree, "reply", "conversation", note("The agent's own reply."), env=env)
 
     assert result.status == 0, result.err
     assert marker.exists(), "the command updated no ref through git update-ref, so no clash was made"

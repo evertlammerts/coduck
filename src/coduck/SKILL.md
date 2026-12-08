@@ -454,6 +454,7 @@ in every backup for good, also when the link leaves the text. So attach no secre
   repository, unless the user asks you to.
 - Make a product, with `coduck products new` or with a `coduck clone` of an origin no product has, unless the user
   asks you to; when a clone fits no product, ask the user which product it is.
+- Drop or try again an action held back that you did not make, unless the user asks you to.
 - Run `coduck key`, or start, read or stop a run of a code block. The key it prints lets whoever holds it run code
   as the user, and it is the reviewer's, for the page alone. A run happens only when the reviewer presses Run in the
   page.
@@ -470,4 +471,6 @@ problems` lists what does not fit in the state repository, and exits 1 when some
 prints the version of CoDuck that is installed, as `coduck X.Y.Z`, for a report about CoDuck. When a command says that
 your clone still keeps a review from before version 1.0.0, `which still keeps refs/coduck/N from before 1.0.0; run
 coduck migrate`, or refuses a review as being in a format this version does not read, tell the user so, and run
-`coduck migrate` only when asked.
+`coduck migrate` only when asked. `coduck held` lists what this machine wrote that the state repository's remote has
+not taken in and that could not land on what came in, each with why: try one of yours again with
+`coduck -n NAME held -t ID` once its reason is gone, or drop it with `-d ID`.

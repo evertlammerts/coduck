@@ -9,7 +9,6 @@ import os
 import shutil
 import subprocess
 import sys
-import threading
 import time
 from collections import Counter
 from collections.abc import Callable, Mapping
@@ -92,10 +91,11 @@ def main_commit() -> str | None:
 
 
 def leftovers() -> list[str]:
-    """What is in the state folder beside the state repository and the signal of a change, the file changed that
-    every write leaves there, rule 422."""
+    """What is in the state folder beside the state repository, the signal of a change, the file changed that every
+    write leaves there, rule 422, and the log of actions and its lock, actions.log and write.lock, rules 380 and 382."""
     folder = state.path().parent
-    return sorted(path.name for path in folder.iterdir() if path != state.path() and path.name != "changed") if folder.is_dir() else []
+    kept = ("changed", "actions.log", "write.lock")
+    return sorted(path.name for path in folder.iterdir() if path != state.path() and path.name not in kept) if folder.is_dir() else []
 
 
 def entries(rev: str, where: Path | None = None) -> dict[str, tuple[str, str, str]]:
@@ -476,41 +476,44 @@ def test_a_failed_write_leaves_main_and_the_state_folder_as_they_were(isolated):
 def test_two_writers_that_meet_on_one_commit_both_land(isolated):
     state.make()
     made = main_commit()
-    met = threading.Barrier(2, timeout=20)
+    where = state.path()
     calls: Counter[str] = Counter()
 
-    def appending(name: str) -> Callable[[state.Snapshot], state.Made]:
-        def change(snapshot: state.Snapshot) -> state.Made:
-            calls[name] += 1
-            if calls[name] == 1:
-                met.wait()
-            shared = snapshot.files.get("issues/shared.md", b"")
-            return state.Made(f"add {name} to issues/shared.md", {"issues/shared.md": shared + f"{name}\n".encode()}, {"name": name})
+    # Rule 382: under the one lock only a hand moves main between a write's read and its update.
+    def appending(snapshot: state.Snapshot) -> state.Made:
+        calls["bob"] += 1
+        if calls["bob"] == 1:
+            sf.hand_commit(where, {"issues/shared.md": "ann\n"}, author="ann")
+        shared = snapshot.files.get("issues/shared.md", b"")
+        return state.Made("add bob to issues/shared.md", {"issues/shared.md": shared + b"bob\n"}, {"name": "bob"})
 
-        return change
+    result = state.write(common.Writer("bob", common.AGENT), appending)
 
-    with ThreadPoolExecutor(2) as pool:
-        futures = {name: pool.submit(state.write, common.Writer(name, common.AGENT), appending(name)) for name in ("ann", "bob")}
-        results = {name: future.result(timeout=30) for name, future in futures.items()}
-
-    where = state.path()
     newest, older, first = g.history(where, MAIN)
-    later, earlier = (g.commit_info(where, sha).author_name for sha in (newest, older))
     assert first == made
-    assert calls == {earlier: 1, later: 2}
-    assert g.read_blob(where, MAIN, "issues/shared.md") == f"{earlier}\n{later}\n"
-    assert results == {earlier: {"version": g.version_of(where, older), "name": earlier}, later: {"version": g.version_of(where, newest), "name": later}}
+    assert calls == {"bob": 2}
+    assert [g.commit_info(where, sha).author_name for sha in (newest, older)] == ["bob", "ann"]
+    assert g.read_blob(where, MAIN, "issues/shared.md") == "ann\nbob\n"
+    assert result == {"version": g.version_of(where, newest), "name": "bob"}
 
 
 def test_two_first_writes_make_one_repository(isolated, monkeypatch):
-    both_making = threading.Barrier(2, timeout=20)
     init_bare = coduck_git.init_bare
+    made: list[str] = []
 
-    def meeting(where: Path) -> None:
-        both_making.wait()
+    # Rule 382: under the one lock no CoDuck writer makes the repository while another makes it, but a hand can, in
+    # the form CoDuck makes it.
+    def a_hand_first(where: Path) -> None:
+        if not made:
+            store = state.path()
+            g.init_bare(store)
+            g.point_head(store, "main")
+            tree = sf.tree_of(store, sf.with_files(store, {}, {"README.md": README, "format": "1\n"}))
+            made.append(sf.make_commit(store, tree, [], state.message(state.MADE, state.MAKER), state.MAKER.name, None))
+            g.git(store, "update-ref", MAIN, made[0], "")
         init_bare(where)
 
-    monkeypatch.setattr(coduck_git, "init_bare", meeting)
+    monkeypatch.setattr(coduck_git, "init_bare", a_hand_first)
 
     with ThreadPoolExecutor(2) as pool:
         futures = [pool.submit(state.write, AGENT, adding({f"issues/{n}.md": f"# {n}\n"}, f"create issue {n}")) for n in ("1", "2")]
@@ -521,6 +524,7 @@ def test_two_first_writes_make_one_repository(isolated, monkeypatch):
     commits = [g.commit_info(where, sha) for sha in g.history(where, MAIN)]
     assert len(commits) == 3
     assert [st.without_action(commit.message) for commit in commits if not commit.parents] == [MADE]
+    assert [commit.sha for commit in commits if not commit.parents] == made
     assert {path: g.read_blob(where, MAIN, path) for path in ("issues/1.md", "issues/2.md")} == {"issues/1.md": "# 1\n", "issues/2.md": "# 2\n"}
     assert leftovers() == []
 

@@ -4,7 +4,9 @@ pushes there of main, the comments refs and the review refs of both families, as
 named, so that the user's git configuration decides how the remote is reached, credentials included. CoDuck owns no
 credentials and checks nothing of a URL but its form and the origins of products. Only the server pushes, besides the
 test of a setting, never forcing. The pusher fetches nothing; only coduck migrate fetches the remote, for its step
-to format 9, rule 361. A failed push is said, and no push is tried again for its own sake. SOON, LOOK, TIMEOUT
+to format 9, rule 361. A failed push is said, and no push is tried again for its own sake. Each ref the remote took,
+by a push or the test of a setting, is recorded accepted in the log of actions, which puts its copy under
+refs/fetched/ at the commit and lets the entries it holds leave, rules 384 and 388. SOON, LOOK, TIMEOUT
 and TEST are read from this module each time they are used, so that whoever starts a server may set them on it
 first."""
 
@@ -19,7 +21,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from coduck import common, git, issues, state
+from coduck import actions, common, git, issues, state
 
 LOG = logging.getLogger("coduck")
 KEY = "remote.origin.url"
@@ -130,6 +132,9 @@ def tested(value: str, stop: threading.Event | None = None) -> tuple[Outcome, di
     pushed."""
     checked(value)
     no_product_has(value, issues.catalog(state.read(), stamps=False))
+    why = actions.stopped()
+    if why is not None:
+        raise common.Refused(f"the remote was not set: {why}")
     where = state.repository()
     refs = {} if where is None else git.refs(where, *PUSHED)
     if where is None or not refs:
@@ -147,6 +152,7 @@ def tested(value: str, stop: threading.Event | None = None) -> tuple[Outcome, di
         raise common.Refused(STOPPED)
     if not found[0].ok:
         raise common.Refused(f"the remote was not set: {found[0].words()}")
+    actions.accepted(found[1])
     return found
 
 
@@ -178,7 +184,8 @@ class Pusher:
     change brings what it did not. The configuration is read, and acted on, under the lock, so that no push starts
     for a remote taken away meanwhile; the view and the digest read it each time too. A push still going after
     TIMEOUT seconds, when the server ends, or when the server sets the remote anew is stopped with its process group.
-    What it knows is kept in memory alone."""
+    What the remote took is recorded accepted in the log of actions; everything else it knows is kept in memory
+    alone."""
 
     def __init__(self) -> None:
         self.lock = threading.Lock()
@@ -361,7 +368,11 @@ class Pusher:
             self.stop.clear()
         try:
             state.version()
-            found = pushed(state.path(), REMOTE, updates, TIMEOUT, self.stop, "the push") if updates else (Outcome(common.now(), True, 0, [], None), {})
+            why = actions.stopped()
+            if why is not None:
+                found = failure(why), {}
+            else:
+                found = pushed(state.path(), REMOTE, updates, TIMEOUT, self.stop, "the push") if updates else (Outcome(common.now(), True, 0, [], None), {})
         except (common.Refused, git.GitError) as refusal:
             found = failure(str(refusal)), {}
         finally:
@@ -369,6 +380,13 @@ class Pusher:
                 self.pushing = None
         if found is None:
             return
+        with self.lock:
+            current_round = at == self.round
+        if current_round and found[1]:
+            try:
+                actions.accepted(found[1])
+            except (common.Refused, git.GitError) as refusal:
+                LOG.warning("the pusher could not record what the remote took: %s", refusal)
         with self.lock:
             if at == self.round:
                 self.last = found[0]

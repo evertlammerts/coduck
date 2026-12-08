@@ -291,6 +291,7 @@ def test_news_writes_nothing(repo, coduck, server, note, isolated):
     coduck.ok(repo.worktree, "reply", "conversation", note("Ready for review."))
     server.act_ok(name, "scratch", "reply", thread="conversation", body="A drafted reply.")
     g.commit_files(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\n"}, "Add a fifth note")
+    server.settled()
     before = written(repo, isolated)
 
     asked = [

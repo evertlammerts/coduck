@@ -98,8 +98,17 @@ def main_with(state: Path, files: dict) -> tuple[str, str]:
     return sf.make_commit(state, sf.tree_of(state, sf.with_files(state, sf.entries_at(state, old), files)), [old], "Change the files by hand\n", sf.HAND, sf.T1), old
 
 
-def rival(note_path: Path, *args: str) -> list[str]:
-    return [sys.executable, "-m", "coduck", "-n", "rival-session", "issues", *args, str(note_path)]
+def hand_comment(state: Path, body: str) -> list[str]:
+    """The step of a hand that adds a thread of one message to the issue's comments, rule 382: a commit made now by
+    plumbing on the ref's tip, or as its first commit, which a plain update of the ref sets as the step runs."""
+    tip = sf.comment_tip(state, "issues", ISSUE)
+    events = [{"type": "open", "author": "rival-session", "role": "agent", "at": TIME}, {"type": "message", "author": "rival-session", "role": "agent", "at": TIME, "body": body}]
+    files = {"threads/0badc0de.jsonl": "".join(json.dumps(event) + "\n" for event in events)}
+    if tip is None:
+        files["comments.json"] = json.dumps({"format": 2, "kind": "issue", "name": ISSUE})
+    entries = {} if tip is None else sf.entries_at(state, tip)
+    commit = sf.make_commit(state, sf.tree_of(state, sf.with_files(state, entries, files)), [] if tip is None else [tip], "Comment by hand\n", "rival-session", sf.T1)
+    return [REAL_GIT, "update-ref", sf.comments_ref("issues", ISSUE), commit, tip or ""]
 
 
 def seeded(isolated) -> Path:
@@ -126,19 +135,23 @@ def main_moved_at_the_write(folder: Path, state: Path, file: str) -> tuple[dict[
     return env, new, marker
 
 
-def test_resolving_a_resolved_thread_and_reopening_an_open_one_each_add_their_event(coduck, server, isolated, note, tmp_path):
+def test_resolving_a_resolved_thread_and_reopening_an_open_one_change_nothing_and_say_the_state(coduck, server, isolated, note, tmp_path):
     path = seeded(isolated)
+    ref = sf.comments_ref("issues", ISSUE)
     coduck.ok(tmp_path, "issues", "comment", "19", note("A thread that is resolved twice."))
     (tid,) = sf.comment_threads(path, "issues", ISSUE)
 
     said = [coduck(tmp_path, "issues", verb, "19", tid) for verb in ("reopen", "resolve", "resolve")]
+    after_the_commands = g.version_of(path, ref)
     answered = [server.comment("issues", ISSUE, verb, thread=tid) for verb in ("resolve", "reopen", "reopen")]
     events = sf.untimed(sf.comment_threads(path, "issues", ISSUE)[tid])[2:]
 
+    # Rules 370 and 392: a thread in the state the action sets already is NOTHING, which makes no commit.
     assert [sf.outcome(result) for result in said] == [(0, f"thread {tid} of issue {ISSUE}: {state}\n", "") for state in ("open", "resolved", "resolved")]
-    assert [answer.status for answer in answered] == [200] * 3
-    assert [(event["type"], event["role"]) for event in events] == [("reopen", "agent"), ("resolve", "agent"), ("resolve", "agent"), ("resolve", "reviewer"), ("reopen", "reviewer"), ("reopen", "reviewer")]
-    assert len(sf.log(path, sf.comments_ref("issues", ISSUE))) == 7
+    assert [(answer.status, answer.json["version"]) for answer in answered] == [(200, after_the_commands), (200, g.version_of(path, ref)), (200, g.version_of(path, ref))]
+    assert after_the_commands != g.version_of(path, ref)
+    assert [(event["type"], event["role"]) for event in events] == [("resolve", "agent"), ("reopen", "reviewer")]
+    assert len(sf.log(path, ref)) == 3
     assert [thread["state"] for thread in server.comments("issues", ISSUE)["threads"]] == ["open"]
 
 
@@ -448,7 +461,7 @@ def test_every_try_of_a_write_needs_the_things_file_on_main_as_it_stands_then(ve
     path = seeded(isolated)
     tid = server.new_comment("issues", ISSUE, "A thread to act on.")
     gone, old = main_with(path, {ISSUE_PATH: None})
-    env, ran = stepping_git(tmp_path / "stepping", path, "update-ref", [rival(note("The rival's comment."), "comment", ISSUE), [REAL_GIT, "update-ref", "refs/heads/main", gone, old]])
+    env, ran = stepping_git(tmp_path / "stepping", path, "update-ref", [hand_comment(path, "The rival's comment."), [REAL_GIT, "update-ref", "refs/heads/main", gone, old]])
     given = {"comment": ("19", note("On an issue that goes.")), "reply": ("19", tid, note("To an issue that goes.")), "resolve": ("19", tid)}[verb]
 
     result = coduck(tmp_path, "issues", verb, *given, env=env)
@@ -494,7 +507,7 @@ def test_a_thread_on_lines_is_checked_again_on_a_retry_after_a_clash(coduck, iso
     path = seeded(isolated)
     written_on = sf.main(path)
     edited, old = main_with(path, {ISSUE_PATH: sf.issue(TITLE, state="todo", text=TEXT.replace("never wakes", "never returns"))})
-    env, ran = stepping_git(tmp_path / "stepping", path, "update-ref", [rival(note("The rival's comment."), "comment", ISSUE), [REAL_GIT, "update-ref", "refs/heads/main", edited, old]])
+    env, ran = stepping_git(tmp_path / "stepping", path, "update-ref", [hand_comment(path, "The rival's comment."), [REAL_GIT, "update-ref", "refs/heads/main", edited, old]])
 
     refused = coduck(tmp_path, "issues", "comment", "-l", "7-8", "19", note("On lines that change while it writes."), env=env)
 

@@ -107,5 +107,11 @@ def follow(case: Case, isolated: sf.Isolated, coduck, cwd: Path) -> None:
     else:
         old = sf.head(path)
         info = g.commit_info(path, old)
-        g.update_ref(path, sf.MAIN, sf.make_commit(path, info.tree, info.parents, "Bring in the files again\n", sf.HAND, sf.T1), old)
+        again = sf.make_commit(path, info.tree, info.parents, "Bring in the files again\n", sf.HAND, sf.T1)
+        g.update_ref(path, sf.MAIN, again, old)
+        # What the repository holds of the remote's main keeps the old commit, rules 383 and 386, until the hand that
+        # makes it unknown rewrites that too.
+        for ref, sha in g.refs(path, g.REMOTES_SIDE).items():
+            if ref.endswith("/heads/main") and sha == old:
+                g.git(path, "update-ref", ref, again, old)
         g.prune_unreachable(path)

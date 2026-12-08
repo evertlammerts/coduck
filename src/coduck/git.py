@@ -39,6 +39,9 @@ MYERS = "--diff-algorithm=myers"
 # Every fetch follows no tag, keeps no FETCH_HEAD, recurses into no submodule and runs no maintenance after, and
 # prunes nothing whatever the user's fetch.prune says.
 FETCHING = ["fetch", "--quiet", "--no-tags", "--no-prune", "--no-prune-tags", "--no-write-fetch-head", "--recurse-submodules=no", "--no-auto-maintenance"]
+# Rule 381: every git CoDuck starts makes the objects it writes and a ref's file, loose or packed, durable before git
+# renames it into place, by a plain fsync, whatever the user's settings say.
+DURABLE = ["-c", "core.fsync=committed,reference", "-c", "core.fsyncMethod=fsync"]
 
 
 class GitError(Exception):
@@ -73,7 +76,7 @@ def ignored_variables() -> frozenset[str]:
     win, since git reads them last.
     """
     try:
-        out = subprocess.run(["git", "rev-parse", "--local-env-vars"], stdin=subprocess.DEVNULL, capture_output=True, text=True, check=True)
+        out = subprocess.run(["git", *DURABLE, "rev-parse", "--local-env-vars"], stdin=subprocess.DEVNULL, capture_output=True, text=True, check=True)
     except FileNotFoundError as error:
         raise not_found(error, os.environ) from None
     return (frozenset(out.stdout.split()) - {"GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"}) | {"GIT_DIFF_OPTS", "GIT_EXTERNAL_DIFF"}
@@ -114,6 +117,7 @@ def invocation(git_dir: Path | None) -> list[str]:
         "git",
         "--literal-pathspecs",
         "--no-replace-objects",
+        *DURABLE,
         "-c",
         "core.hooksPath=/dev/null",
         "-c",
@@ -233,7 +237,7 @@ FACTS: dict[tuple[str, str], tuple[tuple[int, ...], object]] = {}
 FACTS_LOCK = threading.Lock()
 REMEMBERING = [0]
 # Rule 427: the refs one operation lists in one for-each-ref of each repository it reads, those under these prefixes.
-KNOWN = ("refs/heads/", "refs/remotes/", "refs/coduck/")
+KNOWN = ("refs/heads/", "refs/remotes/", "refs/coduck/", "refs/fetched/")
 GLOB = re.compile(r"[*?\[\\]")
 
 
@@ -300,9 +304,14 @@ class Operation:
 
     refs: dict[str, dict[str, str]] = field(default_factory=dict)
     config: dict[str, list[tuple[str, str]]] = field(default_factory=dict)
+    # Rule 382: beside the refs of each repository, the stamp of the writes of every CoDuck process, taken just
+    # before they were listed, by which the write lock tells whether anything was written since.
+    stamps: dict[str, object] = field(default_factory=dict)
 
 
 LOCAL = threading.local()
+# Rule 382: what stamps the writes of every CoDuck process, read with no git; actions.py sets it as it loads.
+STAMP: list[Callable[[], object]] = [lambda: None]
 
 
 @contextlib.contextmanager
@@ -335,7 +344,9 @@ def known_refs(git_dir: Path) -> dict[str, str] | None:
         return None
     key = os.path.realpath(git_dir)
     if key not in held.refs:
+        stamp = STAMP[0]()
         held.refs[key] = listing(git_dir, KNOWN)
+        held.stamps[key] = stamp
     return held.refs[key]
 
 
@@ -348,6 +359,7 @@ def noted(git_dir: Path, changes: Mapping[str, str | None] | None) -> None:
         return
     if changes is None:
         del held.refs[key]
+        held.stamps.pop(key, None)
         return
     for name, new in changes.items():
         if covered(name) and new is None:
@@ -363,6 +375,7 @@ def forget(git_dir: Path) -> None:
     if held is not None:
         key = os.path.realpath(git_dir)
         held.refs.pop(key, None)
+        held.stamps.pop(key, None)
         held.config.pop(key, None)
 
 
@@ -372,6 +385,26 @@ def forget_refs() -> None:
     held = current()
     if held is not None:
         held.refs.clear()
+        held.stamps.clear()
+
+
+def forget_written(stamp: object) -> None:
+    """Rule 382: forgets the refs of every repository that the operation listed under another stamp of the writes
+    than the one given, as the write lock does when it is taken: a stamp unmoved means no CoDuck process wrote since
+    they were listed, and a ref moved by hand meanwhile fails the compare and swap of the write, which forgets."""
+    held = current()
+    if held is not None:
+        for key in [key for key in held.refs if key not in held.stamps or held.stamps[key] != stamp]:
+            held.refs.pop(key)
+            held.stamps.pop(key, None)
+
+
+def restamp(stamp: object) -> None:
+    """Rule 382: gives every repository the operation listed the stamp given, as the holder of the write lock does
+    after its own writes, which the listings followed."""
+    held = current()
+    if held is not None:
+        held.stamps.update(dict.fromkeys(held.refs, stamp))
 
 
 def forget_all() -> None:
@@ -380,6 +413,7 @@ def forget_all() -> None:
     held = current()
     if held is not None:
         held.refs.clear()
+        held.stamps.clear()
         held.config.clear()
 
 
@@ -1155,6 +1189,34 @@ def blob_id(git_dir: Path, data: bytes) -> str:
     return text(run(["hash-object", "--stdin"], git_dir=git_dir, input=data)).strip()
 
 
+def blob_named(text: str, like: str | None) -> str:
+    """Rule 351: the id git gives the text as a blob, reckoned without git, by SHA-256 where like, an id of the
+    repository, is one of its length, else by SHA-1."""
+    data = text.encode()
+    reckoning = hashlib.sha256 if like is not None and len(like) == 64 else hashlib.sha1
+    return reckoning(b"blob %d\0" % len(data) + data).hexdigest()
+
+
+def merge_file(git_dir: Path, base: str, ours: str, theirs: str, labels: tuple[str, str, str]) -> tuple[str, int]:
+    """Rules 371 and 391: ours and theirs, two texts changed from base, merged by lines in one git merge-file, with
+    the labels given for ours, base and theirs on its markers: the merged text, which holds git's markers around
+    each conflict, and the number of conflicts, at most 127 as git counts them. The three texts stand as files in a
+    folder of CoDuck's own in the git directory, removed after, so that a merge needs no room but the repository's."""
+    where = Path(os.path.abspath(git_dir))
+    folder = tempfile.mkdtemp(prefix="coduck-merge-", dir=where)
+    try:
+        for name, data in (("ours", ours), ("base", base), ("theirs", theirs)):
+            with open(os.path.join(folder, name), "wb") as out:
+                out.write(data.encode())
+        proc = run(["merge-file", "--stdout", "-L", labels[0], "-L", labels[1], "-L", labels[2], "ours", "base", "theirs"], cwd=Path(folder), git_dir=where, check=False)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    # git exits with the number of conflicts, at most 127, and with a negative value, read as one above that, on an error.
+    if not 0 <= proc.returncode <= 127:
+        raise GitError(proc.stderr.decode(errors="replace").strip() or f"git merge-file exited with {proc.returncode}")
+    return proc.stdout.decode(errors="replace"), proc.returncode
+
+
 def write_tree(git_dir: Path, files: Mapping[str, str], mode: str = "100644") -> str:
     """A tree holding each path's blob id with the given file mode, and the folders the paths need, written as
     built_tree writes a planned level."""
@@ -1321,14 +1383,69 @@ def commit_dates(git_dir: Path, commits: list[str]) -> dict[str, tuple[str, str]
     return {sha: (authored, committed) for sha, authored, committed in (line.split("\0") for line in out.split("\n") if line)}
 
 
+def committer_seconds(date: str) -> int:
+    """Rule 358: the seconds since the epoch git gives a commit's committer date where GIT_COMMITTER_DATE is the date
+    given, read by git itself as a commit reads it; raises git's words where git takes it for no date."""
+    out = text(run(["var", "GIT_COMMITTER_IDENT"], env={"GIT_COMMITTER_NAME": "coduck", "GIT_COMMITTER_EMAIL": "", "GIT_COMMITTER_DATE": date}))
+    return int(out.split()[-2])
+
+
 def update_ref(git_dir: Path, ref: str, new: str, old: str | None) -> None:
     """Points ref itself, never a ref it names, at new only while it still points at old, or while it does not exist when old is None."""
+    above = standing(git_dir, [ref])
     try:
         run(["update-ref", "--no-deref", ref, new, old or ""], git_dir=git_dir)
     except GitError:
         noted(git_dir, None)
         raise
     noted(git_dir, {ref: new})
+    settled(git_dir, [ref], above=above)
+
+
+class NotDurable(OSError):
+    """Rule 381: a folder of a ref git moved that could not be made durable: the step that moved it fails before its
+    mark, its ref already moved, and the next holder of the write lock finishes it."""
+
+
+def standing(git_dir: Path, names: Sequence[str]) -> dict[str, Path]:
+    """For each ref about to move, the nearest folder on its way that exists already, which takes the entry of the
+    first folder git makes for it, so that the folders git makes are made durable up to there."""
+    found = {}
+    for name in names:
+        here = git_dir / name.rpartition("/")[0]
+        while here != git_dir and not here.is_dir():
+            here = here.parent
+        found[name] = here
+    return found
+
+
+def settled(git_dir: Path, names: Sequence[str], deleted: bool = False, above: Mapping[str, Path] | None = None, upward: bool = False) -> None:
+    """Rule 381: makes durable the folder of each loose ref git moved, each folder git made on its way, up to the
+    one that stood already (above), or every folder up to the git directory (upward), and after a delete the git
+    directory too, where git rewrites packed-refs, so that the renames by which git put each file into place survive
+    a loss of power; git itself synced the files. A folder that is gone, as the folder of a deleted ref, is passed
+    over; one that cannot be made durable fails the step with NotDurable."""
+    folders: list[Path] = [git_dir] if deleted else []
+    for name in names:
+        here = git_dir / name.rpartition("/")[0]
+        top = git_dir if upward else (above or {}).get(name, here)
+        folders.append(here)
+        while here != top and here != git_dir:
+            here = here.parent
+            folders.append(here)
+    for folder in dict.fromkeys(folders):
+        try:
+            handle = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+        except FileNotFoundError:
+            continue
+        except OSError as error:
+            raise NotDurable(f"the folder {folder} of a ref git moved could not be made durable: {error.strerror or error}; the write stands in the log of actions, and the next command finishes it") from None
+        try:
+            os.fsync(handle)
+        except OSError as error:
+            raise NotDurable(f"the folder {folder} of a ref git moved could not be made durable: {error.strerror or error}; the write stands in the log of actions, and the next command finishes it") from None
+        finally:
+            os.close(handle)
 
 
 def transaction(git_dir: Path, lines: list[str]) -> None:
@@ -1336,6 +1453,7 @@ def transaction(git_dir: Path, lines: list[str]) -> None:
     exist, update REF NEW OLD, delete REF OLD or verify REF OLD, which each need REF to hold OLD. No ref is followed
     to a ref it names, so a symbolic ref is changed itself."""
     script = "start\n" + "".join(f"{line}\n" for line in lines) + "prepare\ncommit\n"
+    above = standing(git_dir, [line.split(" ")[1] for line in lines if line.split(" ")[0] in ("create", "update")])
     try:
         run(["update-ref", "--no-deref", "--stdin"], git_dir=git_dir, input=script.encode(errors="surrogateescape"))
     except GitError:
@@ -1349,6 +1467,7 @@ def transaction(git_dir: Path, lines: list[str]) -> None:
         elif verb == "delete":
             changes[name] = None
     noted(git_dir, changes)
+    settled(git_dir, list(changes), deleted=None in changes.values(), above=above)
 
 
 def move_refs(git_dir: Path, moves: list[tuple[str, str, str, str]]) -> None:
@@ -1421,6 +1540,17 @@ def ls_remote(repository: str, timeout: float, stop: threading.Event | None = No
 def root_commit(git_dir: Path, commit: str) -> str:
     """The first commit of a chain whose commits each have one parent."""
     return text(run(["rev-list", "--max-parents=0", commit], git_dir=git_dir)).split("\n")[0]
+
+
+def line_of(git_dir: Path, tip: str, stop: str | None = None, count: int | None = None) -> list[tuple[str, list[str], str]]:
+    """The commits of tip that stop does not reach, newest first and at most count of them where count is given, each
+    as its id, its parents and its whole message."""
+    if count == 0:
+        return []
+    limit = [] if count is None else [f"--max-count={count}"]
+    # A message holds no NUL, so two of them end each commit's entry, whatever lines the message has.
+    out = text(run(["rev-list", "--no-commit-header", "--format=%H%x00%P%x00%B%x00%x00", *limit, tip, *([f"^{stop}"] if stop else [])], git_dir=git_dir))
+    return [(sha, parents.split(), message) for sha, parents, message in (entry.removeprefix("\n").split("\0", 2) for entry in out.split("\0\0\n")[:-1])]
 
 
 def authored(git_dir: Path, head: str, start: str | None = None) -> list[tuple[str, str, str]]:

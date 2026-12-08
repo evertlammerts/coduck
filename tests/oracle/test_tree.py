@@ -239,6 +239,7 @@ def test_the_tree_writes_nothing(repo, coduck, start_server, isolated, note):
     name, head = scene(repo, coduck, note)
     server = start_server()
     server.tree(name).expect_ok()
+    server.settled()
     before = snapshot(isolated, repo)
 
     answers = [

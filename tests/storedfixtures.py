@@ -66,3 +66,13 @@ def record_head(server, name: str):
     """Records the head of the review's branch in this machine's clone as the review's head, by the explicit action
     head, made over what the view gives (head_over), rule 354. Answers the server's answer."""
     return server.post(f"{server.at(name)}/head", {"over": head_over(server.review(name))})
+
+
+def approval_over(name: str) -> dict:
+    """What an approval that a test makes in its own process with review.post_all is made over, as the route takes it
+    from what the page showed, rules 356 and 370: the four values the view of the review gives, the base as one value
+    with its remote."""
+    from coduck import review, server
+    from conftest import showed_of
+
+    return server.showed_of(showed_of(review.review_view(name)))

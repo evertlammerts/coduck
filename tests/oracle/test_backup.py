@@ -1,17 +1,25 @@
-"""Rule 126: the backup of CoDuck's state, deploy/backup.sh, writes one git bundle of the state repository, its main
-and every ref under refs/coduck/, reviews and comments alike, and no bundle of a clone; a fetch from it into a state
-repository made as deploy/install.md says brings back the reviews, the comments and the files."""
+"""Rules 126 and 412: the backup of CoDuck's state, deploy/backup.sh, runs coduck backup, which writes one git bundle of
+the state repository, its main, every ref under refs/coduck/, reviews and comments alike, and the copies of what its
+remote holds, and no bundle of a clone, and copies beside it the files of the state folder that git does not hold
+and the remote's URL, all of one moment under the write lock; a fetch from it into a state repository made as
+deploy/install.md says brings back the reviews, the comments and the files, and its next turn pushes what was
+pending."""
 
 import os
 import shlex
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import gitfixtures as g
+import gitstarts as gs
+import logfixtures as lf
+import remotefixtures as rf
 import statefixtures as sf
 from conftest import PRODUCT
+from pagefixtures import until
 
 ROOT = Path(__file__).resolve().parents[2]
 TROUBLESHOOTING = (21, 22)
@@ -76,7 +84,7 @@ def test_the_bundle_of_the_state_repository_brings_back_every_review_comment_and
 
     assert (ran.returncode, ran.stderr) == (0, "")
     assert ran.stdout == f"wrote main of the state repository, its 2 reviews and its 1 ref of comments to {bundles / 'state' / 'state.bundle'}\n"
-    assert g.refs(restored) == g.refs(store)
+    assert g.refs(restored, "refs/") == {name: sha for name, sha in g.refs(store, "refs/").items() if not name.startswith(lf.INCOMING)}
     assert {name: g.read_review(restored, name) for name in (first, second)} == {name: g.read_review(store, name) for name in (first, second)}
     first_review = g.read_review(restored, first)
     tid = first_review.thread_with("Say which status.")
@@ -93,14 +101,15 @@ def test_the_bundle_holds_the_refs_of_the_state_repository_and_nothing_of_a_clon
     reviewed(repo, coduck, server, note, tmp_path)
     store = sf.state_path(isolated)
     bundle = tmp_path / "bundles" / "state" / "state.bundle"
+    server.settled()
 
     ran = backup(isolated, tmp_path / "bundles")
     fetched = g.init_bare(tmp_path / "fetched.git")
     g.git(fetched, "fetch", "-q", str(bundle), "refs/heads/main:refs/heads/main", "refs/coduck/*:refs/coduck/*")
 
     assert ran.returncode == 0, ran.stderr
-    assert sorted(g.bundle_heads(fetched, bundle)) == sorted(g.refs(store))
-    assert [name for name in g.refs(store) if not name.startswith(("refs/heads/main", "refs/coduck/reviews/", "refs/coduck/branches/", "refs/coduck/comments/"))] == []
+    assert sorted(g.bundle_heads(fetched, bundle)) == sorted(name for name in g.refs(store, "refs/") if not name.startswith(lf.INCOMING))
+    assert [name for name in g.refs(store, "refs/") if not name.startswith(("refs/heads/main", "refs/coduck/reviews/", "refs/coduck/branches/", "refs/coduck/comments/", lf.FETCHED, lf.INCOMING))] == []
     for branch in ("main", "feature", "second"):
         assert not g.has_object(fetched, g.commit_of(repo.root, branch)), branch
 
@@ -123,7 +132,7 @@ def test_no_clone_is_bundled_not_even_one_that_still_keeps_reviews(repo, coduck,
 
     assert (ran.returncode, ran.stderr) == (0, "")
     assert ran.stdout == f"wrote main of the state repository and its 1 review to {bundle}\n"
-    assert sorted(path.relative_to(bundles).as_posix() for path in bundles.rglob("*")) == ["state", "state/state.bundle"]
+    assert sorted(path.relative_to(bundles).as_posix() for path in bundles.rglob("*")) == ["state", "state/actions.log", "state/clones.json", "state/remote", "state/state.bundle"]
     assert sorted(g.bundle_heads(fetched, bundle)) == sorted(["refs/heads/main", g.review_ref(name)])
     assert isolated.repos_file.read_bytes() == listed
 
@@ -148,3 +157,113 @@ def test_the_bundle_brings_back_the_attached_files(coduck, start_server, isolate
     assert (ran.returncode, ran.stderr, ran.stdout) == (0, "", f"wrote main of the state repository to {bundles / 'state' / 'state.bundle'}\n")
     assert sf.entries_at(restored) == sf.entries_at(store)
     assert {file: (found.status, found.body) for file, found in served.items()} == {file: (200, data) for file, data in files.items()}
+
+
+def bundled(cwd: Path, bundle: Path) -> dict[str, str]:
+    """Every ref the bundle holds, with its commit."""
+    return {ref: sha for sha, ref in (line.split(" ", 1) for line in g.git(cwd, "bundle", "list-heads", str(bundle)).splitlines() if line)}
+
+
+def files_under(folder: Path) -> dict[str, bytes]:
+    """The bytes of every file below the folder, by its path from there."""
+    return {path.relative_to(folder).as_posix(): path.read_bytes() for path in sorted(folder.rglob("*")) if path.is_file()}
+
+
+def test_the_backup_of_a_named_state_repository_holds_its_log_its_drafts_and_its_remote(repo, coduck, start_server, note, isolated, tmp_path):
+    """Rule 412: coduck backup DIR default backs up the state repository named default, the one the state folder holds
+    and the current one, as coduck backup DIR does: a bundle of main, every ref under refs/coduck/ and the copies under
+    refs/fetched/, and no ref under refs/incoming/; whole copies of the log of actions, the reviewer's drafts and the
+    registry of clones; and the remote's URL in DIR/remote. Nothing else of the state folder goes into it, and a name
+    that is no state repository here is refused, writing nothing."""
+    bare = lf.remote_set(coduck, tmp_path, tmp_path)
+    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    server = start_server(None, gs.quiet_server())
+    server.act_ok(name, "scratch", "reply", thread="conversation", body="A draft kept for later.")
+    server.stop()
+    coduck.ok(repo.worktree, "reply", "conversation", note("Pending until a push."))
+    folder = isolated.state / "coduck"
+    store = folder / "state.git"
+    g.git(store, "update-ref", lf.incoming_of(sf.MAIN), g.commit_of(store, sf.MAIN))
+    named, current, unknown = tmp_path / "named", tmp_path / "current", tmp_path / "unknown"
+
+    by_name = coduck(tmp_path, "backup", str(named), "default")
+    by_default = coduck(tmp_path, "backup", str(current))
+    refused = coduck(tmp_path, "backup", str(unknown), "elsewhere")
+
+    assert [(ran.status, ran.err) for ran in (by_name, by_default)] == [(0, "")] * 2
+    for made in (named, current):
+        heads = bundled(tmp_path, made / "state.bundle")
+        assert heads == {ref: sha for ref, sha in g.refs(store, "refs/").items() if ref.startswith((sf.MAIN, "refs/coduck/", lf.FETCHED))}
+        assert lf.copy_of(sf.MAIN) in heads
+        assert [ref for ref in heads if ref.startswith(lf.INCOMING)] == []
+        kept = files_under(made)
+        assert {path: data for path, data in kept.items() if path not in ("state.bundle", "remote")} == {path: data for path, data in files_under(folder).items() if path in ("actions.log", "clones.json") or path.startswith("drafts/")}
+        assert any(path.startswith("drafts/") for path in kept)
+        assert kept["remote"].decode().rstrip("\n") == str(bare)
+    assert refused.status == 1
+    assert not unknown.exists() or list(unknown.iterdir()) == []
+
+
+def test_a_backup_taken_while_writes_go_on_is_one_moments_state(repo, coduck, note, isolated, tmp_path):
+    """Rule 412: the backup holds the write lock for its whole run, so a write that comes while it bundles waits for it,
+    and the bundle and the copied log are of one moment: neither holds the write that waited, and every entry the
+    copied log holds pending on the review is a commit of the bundled review over its copy."""
+    lf.remote_set(coduck, tmp_path, tmp_path)
+    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    coduck.ok(repo.worktree, "reply", "conversation", note("Pending before the backup."))
+    store = sf.state_path(isolated)
+    ref = g.review_ref(name)
+    before = g.commit_of(store, ref)
+    stopper = lf.Stopper(tmp_path, lf.log_file(), watched=("update-ref", "bundle"))
+    stopper.arm("hold", sub="bundle")
+    dest = tmp_path / "backup"
+
+    backing = coduck.spawn(tmp_path, "backup", str(dest), env=stopper.env)
+    stopper.wait_held("bundle")
+    writing = coduck.spawn(repo.worktree, "reply", "conversation", note("Written while the backup bundles."))
+    time.sleep(1)
+    waited = (writing.poll() is None, g.commit_of(store, ref))
+    stopper.release()
+    backed = coduck.finish(backing, 60)
+    written = coduck.finish(writing, 60)
+
+    assert waited == (True, before)
+    assert [(ran.status, ran.err) for ran in (backed, written)] == [(0, "")] * 2
+    after = g.commit_of(store, ref)
+    late = lf.action_of(store, after)
+    heads = bundled(tmp_path, dest / "state.bundle")
+    assert heads[ref] == before
+    copied = dest / "actions.log"
+    assert late not in lf.entry_ids(copied)
+    over = [action for _, action in lf.carried(store, before, heads.get(lf.copy_of(ref)))]
+    assert [entry["id"] for entry in lf.entries(copied) if any(part["ref"] == ref for part in entry["parts"])] == over
+
+
+def test_a_restore_with_a_pending_entry_pushes_it_at_the_next_turn(repo, coduck, start_server, note, isolated, tmp_path, monkeypatch):
+    """Rule 412: restored as deploy/install.md says, from the bundle and the files beside it, the state repository has
+    its remote again and its log, with the entries the remote had not taken; the first turn of a server there pushes
+    them, and once the remote took them nothing is pending."""
+    bare = lf.remote_set(coduck, tmp_path, tmp_path)
+    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    coduck.ok(repo.worktree, "reply", "conversation", note("Pending at the backup."))
+    store = sf.state_path(isolated)
+    ref = g.review_ref(name)
+    tip = g.commit_of(store, ref)
+    pending = lf.pending_ids(ref)
+    dest = tmp_path / "backup"
+    coduck.ok(tmp_path, "backup", str(dest))
+    home = tmp_path / "restoring"
+
+    restored = restored_as_install_says(dest / "state.bundle", home)
+    there = home / ".local" / "state"
+    monkeypatch.setenv("XDG_STATE_HOME", str(there))
+    kept = (g.git(restored, "config", "remote.origin.url").strip(), lf.pending_ids(ref))
+    server = start_server(None, rf.quick(soon=1))
+    until(lambda: rf.refs_of(bare).get(ref) == tip and lf.pending_ids(ref) == [], timeout=30, what="the push of the restored review and the entries leaving the log")
+    server.stop()
+
+    assert len(pending) == 2
+    assert kept == (str(bare), pending)
+    assert g.commit_of(restored, ref) == tip
+    assert g.commit_of(restored, lf.copy_of(ref)) == tip
+    assert lf.ref_problems(restored) == []

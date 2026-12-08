@@ -200,7 +200,7 @@ def test_only_a_pending_edit_is_withdrawn(repo, coduck, server, isolated, note):
     assert server.drafts(name) == []
 
 
-def test_a_drafted_withdraw_waits_for_post_all_and_leaves_an_edit_taken_meanwhile_taken(repo, coduck, server, isolated, note):
+def test_a_drafted_withdraw_of_an_edit_taken_meanwhile_refuses_the_post_all_with_its_words(repo, coduck, server, isolated, note):
     name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     taken = pending_edit(server, repo, name, "notes.txt", g.NOTES_ON_BRANCH + "epsilon\n")
@@ -209,14 +209,16 @@ def test_a_drafted_withdraw_waits_for_post_all_and_leaves_an_edit_taken_meanwhil
     pending = pending_edit(server, repo, name, "calc.py", g.CALC_ON_BRANCH.replace("return a + b", "return sum((a, b))"))
     server.act_ok(name, "scratch", "withdraw", edit=pending)
     ref_before = g.rev_parse(store, g.review_ref(name))
+    drafts = server.drafts(name)
 
     assert states(store, name) == {taken: "taken", pending: "pending"}
     posted = server.post_all(name, "comment")
 
-    assert posted.ok, posted.body
-    assert g.commit_info(store, g.review_ref(name)).parents == [ref_before]
-    assert states(store, name) == {taken: "taken", pending: "withdrawn"}
-    assert server.drafts(name) == []
+    # Rule 370: a Post all lands as a whole or not at all, and a withdraw of an edit taken in is held by its row.
+    assert (posted.status, posted.json["error"]) == (409, f"edit {taken} was taken in meanwhile")
+    assert g.rev_parse(store, g.review_ref(name)) == ref_before
+    assert states(store, name) == {taken: "taken", pending: "pending"}
+    assert server.drafts(name) == drafts
 
 
 def test_apply_on_a_thread_that_moved_edits_the_head_where_the_thread_sits_now(repo, coduck, server, isolated, note):
@@ -368,7 +370,9 @@ def test_a_suggestion_is_applied_once(repo, coduck, server, isolated, note):
     again = server.act(name, "direct", "apply", thread=tid, message=0)
     drafted = [server.act(name, "scratch", "apply", thread=other, message=0) for _ in range(2)]
 
-    assert (first.status, again.status) == (200, 409)
+    # Rule 369: the second apply is nothing, which is no refusal and makes no second edit.
+    assert (first.status, again.status) == (200, 200)
+    assert again.json["version"] == first.json["version"]
     assert len(g.read_review(store, name).edits) == 1
     assert [d.status for d in drafted] == [200, 200]
     assert drafted[1].json["replaced"] == drafted[0].json["id"]

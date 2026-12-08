@@ -6,6 +6,7 @@ renames, moves or deletes such a file, and bytes the thing's folder holds alread
 
 from __future__ import annotations
 
+import base64
 import re
 import unicodedata
 from collections.abc import Mapping, Sequence
@@ -136,33 +137,53 @@ def held_in(snapshot: store.Snapshot, here: str) -> tuple[dict[str, store.Entry]
 def attach(by: common.Writer, kind: str, name: str, given: str | None, data: bytes, kind_of: str | None = None) -> dict:
     """Rules 261 and 264 to 270: the file of the bytes attached to the thing of the kind named in full, under the name
     made of the one given, numbered past every name its folder holds in any case, by one commit on main through
-    state.write_many that adds that file alone, made again with its name chosen again on a clash. Bytes that a file of
-    the folder holds already under a name of rule 264 attach nothing and answer that file. Refused where the thing is
-    not there at a try, as a file on main for a product, a project or an issue, read or not, and as a ref for a
-    review, read or not. Answers the version of main, the file's path, its link, its line of Markdown, its name,
-    whether it shows as an image, and whether the attach wrote."""
-    folder = folder_of(kind, name)
+    state.write_many that adds that file alone, as attach_change makes it. Answers the version of main, the file's
+    path, its link, its line of Markdown, its name, whether it shows as an image, and whether the attach wrote."""
     checked(data)
-    here = f"{here_of(folder, name)}/"
-    made = made_name(given, kind_of)
-    sha = git.blob_id(store.path(), data)
+    found = store.write_many(by, [attach_change(kind, name, made_name(given, kind_of), base64.b64encode(data).decode())])
+    return {"version": found["version"]} | found["results"][0]
 
-    def answer(file: str) -> dict:
-        return {"path": here + file, "link": address(folder, name, file), "markdown": markdown(folder, name, file), "name": file, "image": image_type(file) is not None}
+
+def attach_change(kind: str, name: str, made: str, data: str, file: str | None = None) -> store.Change:
+    """Rules 261, 264 to 270 and 391: the change that adds the bytes, given in base64 as an entry of the log holds
+    them by value, to the folder of the thing of the kind named in full. Made now, it takes the name made numbered
+    past every name the folder holds in any case, and bytes that a file of the folder holds already under a name of
+    rule 264 attach nothing and answer that file. On a replay the file the entry chose governs, since the write
+    handed out its address: it lands where no name of the folder is it in any case, the same bytes under another
+    name among them, is nothing where a file of exactly that name holds the same bytes, and is held back otherwise.
+    Refused where the thing is not there, as a file on main for a product, a project or an issue, read or not, and
+    as a ref for a review, read or not."""
+    folder = folder_of(kind, name)
+    here = f"{here_of(folder, name)}/"
+    content = base64.b64decode(data)
+    sha = git.blob_id(store.path(), content)
+
+    def answer(chosen: str) -> dict:
+        return {"path": here + chosen, "link": address(folder, name, chosen), "markdown": markdown(folder, name, chosen), "name": chosen, "image": image_type(chosen) is not None}
 
     def change(snapshot: store.Snapshot) -> store.Made:
         there = name in snapshot.reviews if kind == "review" else f"{folder}/{name}.md" in snapshot.entries
         if not there:
             raise common.NotFound(f"there is no {kind} {name}")
         entries, held = held_in(snapshot, here)
-        same = sorted(file for file, entry in entries.items() if entry.mode in git.PLAIN_MODES and entry.sha == sha and is_stored(file))
-        if same:
-            return store.Made(f"attach {same[0]} to {kind} {name}", {}, answer(same[0]))
-        file = numbered(made, held)
-        return store.Made(f"attach {file} to {kind} {name}", {here + file: data}, answer(file))
+        if file is not None:
+            found = entries.get(file)
+            if found is not None and found.mode in git.PLAIN_MODES and found.sha == sha:
+                return store.Made(f"attach {file} to {kind} {name}", {}, answer(file))
+            if numbered(file, held) != file:
+                raise common.Refused(f"{kind} {name} holds another file named {file} already")
+        else:
+            same = sorted(found for found, entry in entries.items() if entry.mode in git.PLAIN_MODES and entry.sha == sha and is_stored(found))
+            if same:
+                return store.Made(f"attach {same[0]} to {kind} {name}", {}, answer(same[0]))
+        chosen = numbered(made, held) if file is None else file
+        entry = {"maker": "attach", "args": {"kind": kind, "name": name, "made": made, "data": data, "file": chosen}}
+        return store.Made(f"attach {chosen} to {kind} {name}", {here + chosen: content}, answer(chosen), data=entry)
 
-    found = store.write_many(by, [change])
-    return {"version": found["version"]} | found["results"][0]
+    return change
+
+
+store.MAKERS["attach"] = attach_change
 
 
 def attached(where: Path | None) -> dict[str, store.Stamp]:

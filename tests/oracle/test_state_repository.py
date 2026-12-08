@@ -2,7 +2,10 @@
 writes that meet."""
 
 import json
+import os
 import shutil
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -255,8 +258,46 @@ def test_a_set_and_an_add_on_one_file_both_land(coduck, isolated, tmp_path):
     assert sf.file_at(path, "issues/1-x.md") == sf.issue("X", state="todo", labels=["defect"])
 
 
+# A git that, just before the first ref update of the command it runs for, lets a hand make the state repository at
+# its path first, by plumbing, with the real git: its first commit and then a product's.
+HAND_MAKES = """#!{python}
+import os
+import sys
+
+args = sys.argv[1:]
+if "update-ref" in args and not os.path.exists({marker!r}):
+    open({marker!r}, "x").close()
+    sys.path.insert(0, {tests!r})
+    from pathlib import Path
+    import gitfixtures
+    import statefixtures
+    os.environ["PATH"] = {path!r}
+    store = Path({store!r})
+    gitfixtures.init_bare(store)
+    gitfixtures.point_head(store, "main")
+    tree = statefixtures.tree_of(store, statefixtures.with_files(store, {{}}, {{"format": "1\\n"}}))
+    first = statefixtures.make_commit(store, tree, [], "make the state repository\\n", "coduck", None)
+    gitfixtures.git(store, "update-ref", statefixtures.MAIN, first, "")
+    statefixtures.hand_commit(store, {{"products/1-rival-product.md": "# Rival product\\n"}}, message="create product 1-rival-product\\n")
+os.execv({git!r}, [{git!r}, *args])
+"""
+
+
+def hand_makes(tmp_path: Path, store: Path) -> tuple[dict[str, str], Path]:
+    """A PATH whose git lets a hand make the state repository at store just before the first ref update, and the file
+    that says the hand ran."""
+    real = next(Path(folder) / "git" for folder in os.environ["PATH"].split(os.pathsep) if (Path(folder) / "git").is_file())
+    marker, folder = tmp_path / "hand-ran", tmp_path / "hand-bin"
+    folder.mkdir()
+    wrapper = folder / "git"
+    wrapper.write_text(HAND_MAKES.format(python=sys.executable, marker=str(marker), tests=str(Path(__file__).resolve().parents[1]), path=os.environ["PATH"], store=str(store), git=str(real)))
+    wrapper.chmod(0o755)
+    return {"PATH": f"{folder}{os.pathsep}{os.environ['PATH']}"}, marker
+
+
 def test_two_first_writes_make_one_repository(coduck, isolated, tmp_path):
-    env, marker = rival_git(tmp_path, tmp_path, "products", "new", "-t", "Rival product")
+    # Rule 382: under the one lock no CoDuck writer makes the repository while another makes it, but a hand can.
+    env, marker = hand_makes(tmp_path, sf.state_path(isolated))
 
     mine = coduck(tmp_path, "products", "new", "-t", "My product", env=env)
     path = sf.state_path(isolated)

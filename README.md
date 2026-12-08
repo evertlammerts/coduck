@@ -1089,10 +1089,12 @@ why.
 - The comments on the issue, under its text and its header; see [Comments on issues and
   projects](#comments-on-issues-and-projects). A long text is folded above them.
 
-An editor of a title or a text saves over what it opened with. When another writer changed it while the editor was
-open, Save writes nothing and the editor stays open with what you wrote: a line says that the file has another text,
-or another title, since you opened it, the text editor with Show the stored text and the title with the stored title,
-and Save again replaces the stored one with yours, Cancel keeping it. A second Save while the first is under way
+An editor of a title or a text saves over what it opened with. When another writer changed a text while the editor
+was open, in other lines than you did, Save merges the two by lines, as git merges, and saves the merged text. When
+you both changed the same lines, or another writer changed the title, Save writes nothing and the editor stays open
+with what you wrote: a line says that the file has another text, or another title, since you opened it, the text
+editor with Show the stored text and the title with the stored title, and Save again replaces the stored one with
+yours, Cancel keeping it. A second Save while the first is under way
 waits for it, and does nothing when it would save the same. A save that is refused after its editor closed, as when
 you left the brief for another tab, says so in a message with the file's path. These editors work so for an issue,
 a project's brief and title, and a product.
@@ -2146,6 +2148,16 @@ and commits say: its line carries what can be read and null for the rest, and no
   changes the key `remote.origin.url` of the state repository and nothing else and reads no name; after the test,
   the server pushes. What it refuses, and what the server pushes when, is under [The remote of the state
   repository](#the-remote-of-the-state-repository).
+- `coduck held [-j] [-t ID | -d ID]` lists what this machine wrote that the remote has not taken in and that could
+  not land on what came in, newest first, each write whole as `held ID: KIND on THING, made by NAME at TIME` with its
+  reason indented under it, and last `pending: N, held back: M, log: B bytes`; `-t ID` tries one again and prints
+  `ID landed: KIND on THING`, or refuses with its reason; `-d ID` drops one for good and prints
+  `dropped ID: KIND on THING`; `-j` prints JSON as the server answers it.
+- `coduck backup DIR` backs up the state repository into DIR as one moment's state, holding the lock every write
+  takes while it runs: `state.bundle`, a git bundle of `main`, every ref under `refs/coduck/` and the copies of what
+  the remote holds under `refs/fetched/`; the log of actions `actions.log`, the drafts, the registry of clones and
+  the pins, copied whole; and `remote`, the remote's URL, empty where there is none. See
+  [Backup and restore](#backup-and-restore).
 
 ## Runnable blocks and their outputs
 
@@ -2309,9 +2321,12 @@ projects](#comments-on-issues-and-projects).
   `format`. Before that every read finds nothing and makes nothing. Its format stays 1 though it holds reviews: a
   review ref is a ref beside `main`, as a comments ref is.
 - CoDuck reads products, projects and issues only from the commit `main` points at, never from a worktree. Every
-  change of one is one new commit on `main`, made on the condition of the branch's old value and made again from the
-  new `main` when another writer moved it first, so that no change is lost when the server and several commands
-  write at once. A comment, and every write to a review, is a commit on its own ref instead, made in the same way.
+  change of one is one new commit on `main`, made under the one write lock as an entry of the log of actions that
+  holds the change as data, so that no change is lost when the server and several commands write at once. A change
+  is made over what it read: a value set, as a command sets it, over the value it replaced, a text over the text it
+  was opened with or replaced, which a later change by another writer is merged with by lines; a new thing lands
+  while its name is free. A comment, and every write to a review, is a commit on its own ref instead, made in the
+  same way.
 - To browse it, clone it, and pull in the clone for what came later:
 
   ```sh
@@ -2607,10 +2622,14 @@ file](#attaching-a-file)).
   can read it or not, and a review while its ref is there, read or not. A file named by no rule, as
   `issues/notes.md`, is no thing and takes none. A review's files are on `main`, not in its ref, so that a link to
   one works whatever the ref holds.
-- **The commit.** An attach is one commit on `main` that adds the one file and changes nothing else, made on the
-  condition of the branch's old value and made again on a clash, its name chosen again. Its message is `attach FILE
-  to KIND NAME`, as `attach crash.png to issue 12-the-board-forgets-its-filter`, with the trailers `Role`,
+- **The commit.** An attach is one commit on `main` that adds the one file and changes nothing else, an entry of
+  the log of actions that holds the file's bytes, so that a replay reads no file. Its message is `attach FILE
+  to KIND NAME`, as `attach crash.png to issue 12-the-board-forgets-its-filter`, with the trailers `Action`, `Role`,
   `reviewer` from the page and `agent` from the command, and `Coduck`; its author is the name of whoever attached.
+  Replayed on a `main` that moved, it keeps the name its link was handed out for: it lands while no file of the
+  thing's folder holds that name in any case, also where the same bytes stand there under another name, changes
+  nothing where the file of that name holds the same bytes, and is held back, "issue NAME holds another file named
+  FILE already", where it holds other bytes.
 - **The names.** A stored name is 1 to 100 characters of `a` to `z` and `0` to `9`, with single dots and hyphens
   between them. A given name is made into one: what follows its last slash or backslash is split at its last dot
   that has a character before it into a stem and a suffix, both in lower case without their accents; in the stem
@@ -3454,9 +3473,10 @@ The next server pushes the new commits at its start, each a fast forward of what
 - **On the server's disk**, under `~/.local/state/coduck/`, or `$XDG_STATE_HOME/coduck/` when that is set: the
   reviewer's drafts (`drafts/`), the reviewer's pinned projects and views and the stars (`pins.json`), the key that running code
   needs (`key`), the folders of runs (`runs/`), each server's in a folder of its own with its lock beside it, which
-  hold a run's folder while it goes, the [registry of clones](#the-registry-of-clones), `clones.json`,
-  `reviews.lock`, which `coduck open` holds while it names a review and creates its ref and every add to the registry
-  holds, `repos`, the
+  hold a run's folder while it goes, the [registry of clones](#the-registry-of-clones), `clones.json`, the log of
+  actions, `actions.log`, which holds every write of this machine that the remote has not taken yet, and `write.lock`,
+  the one lock that every write takes, of a review, of `main`, of the comments, of the drafts, of the registry and of
+  the pins, `repos`, the
   list of registered repos of the versions before 1.0.0, which nothing writes now and only `coduck migrate` reads,
   and `changed`, the signal of a change: one line of 16 hex digits drawn at random, written anew after every write
   that the server or a command makes to a review, to `main`, to the comments, to the drafts or to the pins, an open
@@ -3474,20 +3494,21 @@ The next server pushes the new commits at its start, each a fast forward of what
   in format 1 when no view is pinned either, so a file no star touched stays one that CoDuck 1.1.0 reads, and one no
   view touched one that 1.0.0 reads. CoDuck 1.2.0 reads all three formats; the schemas are
   `src/coduck/stored/pins/1/`, `src/coduck/stored/pins/2/` and `src/coduck/stored/pins/3/`. The server replaces the
-  file at once, under a lock on `pins.lock` beside it, so that a reader finds the old pins or the new ones and two
-  pins or stars at once both land. A name that is no project stays in the file until it is unpinned, and a star on a
+  file at once, under the one write lock, `write.lock` beside it, so that a reader finds the old pins or the new
+  ones and two pins or stars at once both land. A name that is no project stays in the file until it is unpinned, and a star on a
   name that names no issue or review until its star is taken away. A pins file this version cannot read, as one in
   another format, one with a slip from a hand edit, a folder in its place or a file its user may not read, is left as
   it is and stops nothing but the pins and the stars: the page shows every project and says why, with the file's
   path, where the pinned projects would be, and pinning and starring refuse until the file is mended or moved away.
-  The backup script does not take it.
+  The backup copies it whole beside the bundle.
 - **In the browser**: the comment mode, what the browser last showed of each review, the key, once the page asked
   for it, and for each review the authors whose code you said may run. The outputs of a run that are yours alone
   live in the page's memory and are gone when you reload it.
 - **In the server's memory**: the runs of code blocks that go, and the last twenty that ended, until it stops, and
   how the last push to the remote went; a restart forgets them.
 
-The server keeps no database, log or queue. The page and `coduck wait` read the review refs, and the server reads
+The server keeps no database or queue, and the one log, the log of actions, holds only what the remote has not taken
+yet; it adds nothing to what a read shows. The page and `coduck wait` read the review refs, and the server reads
 the products, projects and issues from `main` of the state repository and their comments from its comments refs,
 all of them in the state repository, so a restart or an upgrade loses nothing but the runs, those that were going
 and what it kept of those that ended, and the outcome of the last push, which the next server learns again with its
@@ -3590,8 +3611,17 @@ the reviewer's side:
   was read on; one that names a `commit` there is refused with 400, as a page loaded before 1.5.0 sends it, in words
   that say to load the page again. An apply, `{"kind": "apply", "thread", "message"}`, names its message by the
   message's `id`, or by its place among the thread's messages, from 0, which is stored as the message's id where it
-  has one. `POST /api/reviews/NAME/post` with `{"verdict",
-  "summary", "needsInput"}` is Post all; `POST /api/reviews/NAME/done` with `{}` is Done; `POST
+  has one. A describe, `{"kind": "describe", "text", "over"}`, names in `over` the text it started from; where the
+  description is another text by then, the two are merged by lines, and where both changed the same lines it is
+  refused with 409, `conflict`, the merged text with git's markers, and `value`, the description now.
+  `POST /api/reviews/NAME/post` with `{"verdict", "summary", "needsInput", "showed"}` is Post all. With the verdict
+  approve, `showed` holds what the page showed of the review, `{"description", "head", "base", "baseRemote",
+  "marks"}`: the view's `descriptionBlob`, its recorded head, the record's base, with `baseRemote` for a remote's
+  branch, and its `marks`. An approval without them is refused with 400 ("this page was loaded before this version
+  of CoDuck and does not send what you saw; load the page again and approve again"), and one whose values the review
+  no longer holds with 409 ("review NAME changed since you read it (its description, its recorded head, its base or
+  a mark needs input): read it again and approve again"); a Post all whose drafted describe meets a conflict answers
+  409 as a describe does, with `draft`, the draft's id. `POST /api/reviews/NAME/done` with `{}` is Done; `POST
   /api/reviews/NAME/notes` with `{"text"}`, and `PUT` and `DELETE /api/reviews/NAME/notes/ID`, add, change and
   remove a note; `POST /api/reviews/NAME/base` with `{"base"}`, a short name or a full ref, changes the base and
   records it as `coduck base` does, answering `{"version", "base", "baseRemote"}`; `POST /api/reviews/NAME/head` with
@@ -3723,13 +3753,18 @@ names no web user, 409.
   "name"}`, for an issue with its `state`. The title, and a project's product, are needed; the others may be left
   out. An issue takes the states and the product as `coduck issues new` does.
 - `PUT /api/KIND/NAME/FIELD` with `{"value"}` sets the `title` or the `text`, the `origin` of a product, null taking
-  it away, and the `state` or the `product` of a project or an issue, and answers `{"version", "value"}`. A change of
-  the `title`, the `text` or the `state` may also carry `"over"`, the value it was made over, as the view of the
-  thing gave it; the server compares it with what the thing holds in the same write, and when the thing holds
-  another value by then it writes nothing and answers 409, as "issue NAME has another text since it was opened",
-  with `value`, the value it holds. A change to the value the thing holds already writes nothing, whatever `over`
-  says, and a change without `over`, as the commands make, is made over whatever is there. An `over` that is no
-  text, or one on another field, answers 400.
+  it away, and the `state` or the `product` of a project or an issue, and answers `{"version", "value"}`. A change
+  may also carry `"over"`, the value it was made over, as the view of the thing gave it; the server compares it with
+  what the thing holds in the same write, and when the thing holds another value by then it writes nothing and
+  answers 409, as "issue NAME has another state since it was read", with `value`, the value it holds. A `text` over
+  another text than the thing holds is merged by lines with it, as git merges three texts, the one it was made over
+  being the base: where the two changed other lines the merged text is written and is the `value` answered, and
+  where they changed the same lines it writes nothing and answers 409, "issue NAME has another text since it was
+  opened", with `value`, the text it holds, and `conflict`, the merged text with git's markers, the sides labelled
+  `this instance` and `the remote`. A change to the value the thing holds already writes nothing, whatever `over`
+  says, and a change without `over`, as the commands make, is made over whatever is there and records the value it
+  replaced as what it was made over, which its entry in the log of actions is compared with on a replay. An `over`
+  that is no text answers 400.
 - `POST /api/KIND/NAME/FIELD` changes a list, the `labels` of any kind, the `issues` of a project, the `children`,
   `blocked-by` and `pull-requests` of an issue, and the `reviews` of a project or an issue, with `{"add": [ITEM,
   ...]}`, `{"remove": [ITEM, ...]}` or `{"move": ITEM}`; `"before": ITEM` places what `add` or `move` gives before
@@ -3754,9 +3789,9 @@ names no web user, 409.
     of the one `main` already pointed at when the files end as `main` holds them, as when no change wrote.
   - A change that finds its thing holding what it gives writes nothing, `"wrote": false`, whatever its `over` says:
     an add of items the list holds already, a set of the value it holds, a move to where the item stands. A set over
-    another value than the thing holds and than the new one, a remove or a move of an item, or a `before`, that the
-    list no longer holds, and a change of a list over another sequence than the list holds, where it would change
-    the list, refuse the request.
+    another value than the thing holds and than the new one, a text among them where its merge by lines conflicts, a
+    remove or a move of an item, or a `before`, that the list no longer holds, and a change of a list over another
+    sequence than the list holds, where it would change the list, refuse the request.
   - One refusal refuses every change, and nothing is written. The checks come in this order: the body, the shape of
     each change, that they have one action, the name the server writes under, the values, and last each change on
     `main`. A refusal that one change causes carries `change`, its place counted from 0, `value` beside it where the
@@ -3961,11 +3996,14 @@ files; a comment moves no version of `main`, and neither a comment nor an attach
 
 Everything CoDuck keeps in git is in the state repository: the reviews, the products, projects and issues, the comments
 and the attached files. Its remote is one copy (see [The remote of the state
-repository](#the-remote-of-the-state-repository)), and a bundle of it is another: `deploy/backup.sh FOLDER`, a script
-that a timer can run and that needs no `coduck` command, writes `state/state.bundle` in the folder, one git bundle of
-`main` and of every ref under `refs/coduck/`, and says what it holds, as `wrote main of the state repository, its 12
-reviews and its 2 refs of comments to PATH`. It bundles no clone, since a clone holds no review, and it takes nothing
-else of the state folder: neither the reviewer's drafts nor the pins file nor the key.
+repository](#the-remote-of-the-state-repository)), and a backup is another: `deploy/backup.sh FOLDER`, a script that a
+timer can run, runs `coduck backup FOLDER/state`, which writes `state/state.bundle` in the folder, one git bundle of
+`main`, of every ref under `refs/coduck/` and of the copies under `refs/fetched/` of what the remote holds, and beside
+it the log of actions, the reviewer's drafts, the registry of clones, the pins and the remote's URL, all of one
+moment, since it holds the lock every write takes while it runs; the script then says what the bundle holds, as
+`wrote main of the state repository, its 12 reviews and its 2 refs of comments to PATH`. It bundles no clone, since a
+clone holds no review, and it takes nothing else of the state folder: not the key. Written while the remote cannot be
+reached, a write is in the log of actions until the remote takes it, so a backup of the log keeps it too.
 [deploy/install.md](https://github.com/evertlammerts/coduck/blob/main/deploy/install.md) describes the script and its
 timer, and how to restore the state repository from the bundle or from the remote, with its reviews.
 

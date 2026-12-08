@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import ast
 import json
+import os
+import sys
 import threading
 from collections.abc import Callable
 from http.server import ThreadingHTTPServer
@@ -18,6 +20,7 @@ import pytest
 
 import gitfixtures as g
 import statefixtures as sf
+import storedfixtures as st
 from coduck import cli, comments, review, runs, state
 from coduck import git as coduck_git
 from coduck import server as serving
@@ -253,7 +256,8 @@ def test_each_action_writes_only_into_the_store(apart):
 
     made, files = wrote(apart, "base", lambda: review.change_base(place, agent, "release"))
     assert made["base"] == json.loads(files["review.json"])["base"] == "release"
-    wrote(apart, "post", lambda: review.post_all(place, eva, "approve", None))
+    shown = st.approval_over(name_of(apart))
+    wrote(apart, "post", lambda: review.post_all(place, eva, "approve", None, showed=shown))
     wrote(apart, "remote", lambda: review.set_remote(place, agent, g.ORIGIN, g.BRANCH))
     _, files = wrote(apart, "ready", lambda: review.ready(place, agent))
     assert events(files, "conversation")[-1]["type"] == "ready"
@@ -666,6 +670,64 @@ def named_as_typed(name: str) -> set[str]:
         elif isinstance(node, ast.Name) and node.id in as_function:
             found.add(as_function[node.id])
     return found
+
+
+# The names of the log of actions and of the copy it is written anew by, rules 380 and 384.
+LOG_FILES = ("actions.log", "actions.log.new")
+# The events of the audit hooks of Python that name a file a process opens, renames, truncates or removes.
+FILE_EVENTS = ("open", "os.rename", "os.truncate", "os.remove")
+# Where the audit hook notes, while a test watches, each event on the log and the module of CoDuck that caused it.
+WATCHING: list[list[tuple[str, str]]] = []
+HOOKED: list[bool] = []
+
+
+def audited(event: str, args: tuple) -> None:
+    if not WATCHING or event not in FILE_EVENTS:
+        return
+    named = [os.fsdecode(arg) for arg in args[:2] if isinstance(arg, str | bytes | os.PathLike)]
+    if not any(Path(path).name in LOG_FILES for path in named):
+        return
+    frame = sys._getframe(1)
+    while frame is not None and Path(frame.f_code.co_filename).parent != MODULES:
+        frame = frame.f_back
+    WATCHING[-1].append((event, "no module of CoDuck" if frame is None else Path(frame.f_code.co_filename).name))
+
+
+def strings_outside_docstrings(tree: ast.Module) -> list[str]:
+    """Every string constant of the module but its docstrings."""
+    docstrings = {
+        id(node.body[0].value)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef) and node.body and isinstance(node.body[0], ast.Expr) and isinstance(node.body[0].value, ast.Constant)
+    }
+    return [node.value for node in ast.walk(tree) if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docstrings]
+
+
+def test_nothing_but_actions_reads_or_writes_the_log(apart):
+    """Rule 380: actions.py is the one module that reads or writes the log of actions. No other module of CoDuck names
+    its file, or the file it is written anew by, in a string that is no docstring; and while writes of both sides and
+    reads of a review run in this process, every open, rename, truncation or removal of either file is made from
+    actions.py, and the writes did open the log."""
+    place = place_of(apart)
+    eva, agent = writers()
+    naming = sorted(path.name for path in MODULES.glob("*.py") if path.name != "actions.py" and any(name in text for text in strings_outside_docstrings(ast.parse(path.read_text())) for name in LOG_FILES))
+    if not HOOKED:
+        sys.addaudithook(audited)
+        HOOKED.append(True)
+    WATCHING.append([])
+    try:
+        review.act(place, eva, "reply", review.action_of({"kind": "reply", "thread": "conversation", "body": "Read it again."}))
+        nid = review.add_note(place, agent, "Waits for the second look.")["note"]
+        review.change_note(place, eva, nid, "Had its second look.")
+        review.listing()
+        review.review_view(name_of(apart))
+        sf.coduck_module("actions").pending(apart.ref)
+    finally:
+        seen = WATCHING.pop()
+
+    assert naming == []
+    assert seen, "no write opened the log of actions"
+    assert sorted({module for _, module in seen}) == ["actions.py"], seen
 
 
 def test_the_server_never_reaches_what_runs_git_or_gh_as_typed():

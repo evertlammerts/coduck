@@ -485,8 +485,6 @@ SHAPES = [
     {"kind": "product", "name": "1-coduck", "set": "state", "value": "open"},
     {"kind": "issue", "name": "1-a", "set": "title", "value": "Mine", "over": None},
     {"kind": "issue", "name": "1-a", "set": "title", "value": "Mine", "over": 3},
-    {"kind": "issue", "name": "1-a", "set": "product", "value": "2-coducks-page", "over": "1-coduck"},
-    {"kind": "product", "name": "1-coduck", "set": "origin", "value": "https://example.test/q", "over": "https://example.test/p"},
     {"kind": "issue", "name": "1-a", "set": "state", "value": "todo", "also": "this"},
     {"kind": "issue", "name": "1-a", "set": "state", "field": "state", "value": "todo"},
     {"kind": "issue", "name": "1-a", "set": "state", "value": "todo", "before": "2-b"},
@@ -549,7 +547,7 @@ def test_a_set_may_name_the_value_it_was_made_over(server, isolated):
 
     assert [outcome(answer) for answer in refused] == [
         (409, {"error": "issue 2-b: issue 2-b has another title since it was opened", "value": "B by hand", "change": 1}),
-        (409, {"error": "issue 2-b: issue 2-b has another text since it was opened", "value": "A text by hand.", "change": 0}),
+        (409, {"error": "issue 2-b: issue 2-b has another text since it was opened", "value": "A text by hand.", "conflict": "<<<<<<< this instance\nMy text.\n=======\nA text by hand.\n>>>>>>> the remote\n", "change": 0}),
         (409, {"error": "issue 2-b: issue 2-b has another state since it was read", "value": "paused", "change": 1}),
         (409, {"error": "project 1-p: project 1-p has another title since it was opened", "value": "The page", "change": 0}),
     ]
@@ -692,7 +690,7 @@ def test_a_batch_of_one_change_is_refused_as_its_single_write_is_with_its_thing_
     alone = [outcome(server.request(*single(change))) for change in REFUSED]
 
     assert batched == [
-        (status, {"error": f"{change['kind']} {change['name']}: {answer['error']}", "change": 0} | ({"value": answer["value"]} if "value" in answer else {}))
+        (status, {"error": f"{change['kind']} {change['name']}: {answer['error']}", "change": 0} | {key: answer[key] for key in ("value", "conflict") if key in answer})
         for change, (status, answer) in zip(REFUSED, alone, strict=True)
     ]
     assert [status for status, _ in alone] == [400] * 7 + [409, 409, 409, 404, 404, 404, 409, 409, 409, 404, 409, 409]

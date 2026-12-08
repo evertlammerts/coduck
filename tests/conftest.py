@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import functools
 import http.client
 import itertools
@@ -79,6 +80,11 @@ class Isolation:
     @property
     def drafts_dir(self) -> Path:
         return self.state / "coduck" / "drafts"
+
+    @property
+    def write_lock(self) -> Path:
+        """The one lock of rule 382, which every write, every write of the drafts and the pins among them, takes."""
+        return self.state / "coduck" / "write.lock"
 
 
 @pytest.fixture(autouse=True)
@@ -524,6 +530,16 @@ NO_HOST = object()
 SERVE = [sys.executable, "-m", "coduck", "serve", "-p", "0"]
 
 
+def showed_of(view: Mapping) -> dict:
+    """What a Post all with the verdict approve sends of the review it showed, as the page sends it, rules 370 and
+    481: the blob of the description, the recorded head, the base and the number of marks needs input, each as the
+    view of the review gives it, the base with the URL of the remote whose branch it is beside it and left out for a
+    local branch, rule 356."""
+    record = view["review"]
+    remote = {"baseRemote": record["baseRemote"]} if "baseRemote" in record else {}
+    return {"description": view["descriptionBlob"], "head": view["recorded"]["head"], "base": record["base"], **remote, "marks": view["marks"]}
+
+
 class Server:
     """A `coduck serve -p 0` process, or another command line that serves as it does, and a small JSON client for
     it."""
@@ -743,14 +759,27 @@ class Server:
 
     def post_all(self, review: str, *args, summary: str | None = None, needs_input: bool = False) -> Response:
         """Post all with a verdict and maybe a summary: post_all(name, verdict[, summary]), or post_all(repo, number,
-        verdict[, summary])."""
+        verdict[, summary]). An approval sends what the view of the review gives as the page does, rule 481, read just
+        before it; where the view cannot be read it sends none, so that the route answers as it would."""
         path, (verdict, *rest) = self.split(review, args)
         summary = rest[0] if rest else summary
+        view = self.get(path) if verdict == "approve" else None
+        shown = showed_of(view.json) if view is not None and view.status == 200 else None
+        return self.posted(path, verdict, summary, needs_input, shown)
+
+    def approve(self, review: str, shown: Mapping[str, object] | None, *, summary: str | None = None) -> Response:
+        """Post all with the verdict approve sending as showed exactly the values given, or no showed at all where
+        they are None, as a page loaded before 1.5.0 sends it: approve(name, shown), rules 370 and 373."""
+        return self.posted(self.at(review), "approve", summary, False, shown)
+
+    def posted(self, path: str, verdict: str, summary: str | None, needs_input: bool, shown: Mapping[str, object] | None) -> Response:
         body: dict = {"verdict": verdict}
         if summary is not None:
             body["summary"] = summary
         if needs_input:
             body["needsInput"] = True
+        if shown is not None:
+            body["showed"] = dict(shown)
         return self.post(f"{path}/post", body)
 
     def done(self, review: str, number: int | None = None) -> Response:
@@ -774,6 +803,29 @@ class Server:
         """The views of Issues the reviewer pinned, rule 144."""
         return self.get("/api/pins/views")
 
+    def settled(self, timeout: float = 30) -> None:
+        """Waits until the pusher has nothing left to record, rule 388: where a remote is set, no push goes or is
+        due, every ref a push sends stands at its copy, and the holder of the one lock that set the copies has let it
+        go, its mark and the signal written; so that a test that compares the state folder or its refs before and
+        after reads them at rest. Writes nothing."""
+        folder = Path(environment(self.env)["XDG_STATE_HOME"]) / "coduck"
+        store = folder / statefixtures.FOLDER
+        deadline = time.monotonic() + timeout
+        while True:
+            view = self.get("/api/remote").json
+            if view["url"] is None:
+                return
+            record = gitfixtures.refs(store, (statefixtures.MAIN, "refs/coduck/"))
+            copies = {"refs/" + ref.removeprefix("refs/fetched/"): sha for ref, sha in gitfixtures.refs(store, "refs/fetched/").items()}
+            if not view["pending"] and {ref: copies.get(ref) for ref in record} == record:
+                break
+            assert time.monotonic() < deadline, f"the pusher had a push left to record after {timeout} seconds: {view}"
+            time.sleep(0.05)
+        lock = folder / "write.lock"
+        if lock.exists():
+            with lock.open("rb") as held:
+                fcntl.flock(held, fcntl.LOCK_EX)
+
 
 RIVAL_GIT = """#!{python}
 import os
@@ -783,16 +835,27 @@ import sys
 args = sys.argv[1:]
 if "update-ref" in args and not os.path.exists({marker!r}):
     open({marker!r}, "x").close()
+    state = os.path.join(os.environ["XDG_STATE_HOME"], "coduck")
+    home = os.environ["XDG_STATE_HOME"]
+    if os.path.isdir(os.path.join(state, {repository!r})):
+        os.makedirs({own!r})
+        for name in os.listdir(state):
+            if name != "write.lock" and not name.startswith("actions.log"):
+                os.symlink(os.path.join(state, name), os.path.join({own!r}, name))
+        home = os.path.dirname({own!r})
     count = int(os.environ.get("GIT_CONFIG_COUNT", "0"))
     rival_name = {{"GIT_CONFIG_COUNT": str(count + 1), f"GIT_CONFIG_KEY_{{count}}": "coduck.cliuser", f"GIT_CONFIG_VALUE_{{count}}": "rival-agent"}}
-    env = dict(os.environ, PATH={path!r}, **rival_name)
+    env = dict(os.environ, PATH={path!r}, XDG_STATE_HOME=home, **rival_name)
     subprocess.run([{python!r}, "-m", "coduck", *{rival!r}], cwd={cwd!r}, env=env, stdin=subprocess.DEVNULL, check=True)
 os.execv({git!r}, [{git!r}, *args])
 """
 
 
 def rival_git(tmp_path: Path, cwd: Path, *rival: object) -> tuple[dict[str, str], Path]:
-    """A PATH whose git lets a rival coduck command run with the real git just before the first ref update."""
+    """A PATH whose git lets a rival coduck command run with the real git just before the first ref update. Where the
+    state repository exists, the rival moves its refs as a hand does, rule 382: the writer it interrupts holds the
+    one lock, so the rival reads and writes every file of the state folder through a folder of its own that holds its
+    own lock and log of actions. Before the state repository exists, it is a second process that makes it."""
     real = next(Path(folder) / "git" for folder in os.environ["PATH"].split(os.pathsep) if (Path(folder) / "git").is_file())
     marker = tmp_path / "rival-ran"
     folder = tmp_path / "rival-bin"
@@ -806,6 +869,8 @@ def rival_git(tmp_path: Path, cwd: Path, *rival: object) -> tuple[dict[str, str]
             rival=[str(arg) for arg in rival],
             cwd=str(cwd),
             git=str(real),
+            own=str(tmp_path / "rival-state" / "coduck"),
+            repository=statefixtures.FOLDER,
         )
     )
     wrapper.chmod(0o755)

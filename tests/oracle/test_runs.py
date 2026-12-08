@@ -326,6 +326,7 @@ def test_a_file_of_dots_and_letters_is_a_name_and_a_dot_is_none(running, review,
 def test_a_run_writes_nothing_to_git_or_the_state_folder(repo, running, review, isolated):
     server = running()
     store = sf.state_path(isolated)
+    server.settled()
     refs, status = (g.refs(repo.root), g.refs(store)), g.status(repo.worktree)
 
     def kept() -> dict:

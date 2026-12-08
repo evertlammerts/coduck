@@ -7,7 +7,6 @@ and every write refuses it, writing nothing; nothing repairs it."""
 
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 import tempfile
@@ -15,11 +14,9 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 
-from coduck import common, git
+from coduck import actions, common
 
 FORMAT = 1
-# Held while an open names its review and creates its ref, and while the registry changes.
-LOCK = "reviews.lock"
 
 
 def path() -> Path:
@@ -83,11 +80,8 @@ def products_of(git_dir: Path) -> list[str]:
 
 @contextmanager
 def held() -> Generator[None]:
-    lock = common.state_dir() / LOCK
-    lock.parent.mkdir(parents=True, exist_ok=True)
-    with lock.open("a") as file:
-        fcntl.flock(file, fcntl.LOCK_EX)
-        git.forget_refs()
+    """Rule 382: the one write lock, under which an open names its review and the registry changes."""
+    with actions.locked():
         yield
 
 

@@ -531,15 +531,21 @@ machine's page says on every failed push what git refused.
 `deploy/backup.sh` in CoDuck's repository backs up the state repository, and is made for a timer to run. The package
 does not hold it: take it from the repository, which the package's page on PyPI links to, at the tag of the version
 you installed, put it in a place of your own, such as `~/.local/bin/coduck-backup`, and make it executable. It needs
-bash and git, and no `coduck` command. It takes the folder of the bundle:
+bash, git and the `coduck` command, at `~/.local/bin/coduck` as the install leaves it, else on the path, since it runs
+`coduck backup FOLDER/state`. It takes the folder of the backup:
 
 ```sh
 coduck-backup FOLDER
 ```
 
-- When the state repository exists, it writes `FOLDER/state/state.bundle`, one git bundle of its branch `main` and
-  of every ref under `refs/coduck/`, its reviews and its comments refs, and says so, as `wrote main of the state
-  repository, its 12 reviews and its 2 refs of comments to FOLDER/state/state.bundle`. git replaces the file only
+- When the state repository exists, it writes `FOLDER/state/state.bundle`, one git bundle of its branch `main`, of
+  every ref under `refs/coduck/`, its reviews and its comments refs, and of the copies under `refs/fetched/` of what
+  its remote holds, and says so, as `wrote main of the state repository, its 12 reviews and its 2 refs of comments to
+  FOLDER/state/state.bundle`. Beside the bundle, in `FOLDER/state/`, it copies whole the files of the state folder
+  that git does not hold: the log of actions `actions.log`, which holds every write the remote has not taken yet, the
+  reviewer's drafts `drafts/`, the registry of clones `clones.json` and the pins `pins.json`, where each is; and it
+  writes the remote's URL into `remote`, empty where there is none. All of it is of one moment: `coduck backup` holds
+  the lock that every write takes while it runs, so a write that comes meanwhile waits for it. git replaces the file only
   once the new bundle is whole, so a bundle that fails leaves the one before it. It is a copy beside the remote, as
   the state repository was at the hour it ran, also of what a failing push has not sent. It holds the files attached
   to things, which are on `main`, and is written whole each run, so it grows with every file attached: nothing
@@ -547,8 +553,7 @@ coduck-backup FOLDER
 - A state repository it cannot bundle is a failure: it says so on standard error and exits 1. While there is no
   state repository, as before the first change, it says that there is nothing to back up and exits 0.
 - A relative path for the folder is read from the folder it starts in.
-- It takes nothing else of `~/.local/state/coduck/`: not the drafts, the pins file `pins.json` or the key, which are
-  the reviewer's own, and no clone, which holds no review.
+- It takes nothing else of `~/.local/state/coduck/`: not the key, and no clone, which holds no review.
 
 To run it every hour, give it a service and a timer of your user's manager, with your folder in place of the example
 one in the `ExecStart` line. The service, as `~/.config/systemd/user/coduck-backup.service`:
@@ -601,20 +606,33 @@ mkdir -p ~/.local/state/coduck &&
 mkdir -m 700 ~/.local/state/coduck/state.git &&
 git init -q --bare -b main --shared=0600 ~/.local/state/coduck/state.git &&
 cd ~/.local/state/coduck/state.git &&
-git fetch -q BUNDLE main:main "refs/coduck/*:refs/coduck/*" &&
+git fetch -q BUNDLE main:main "refs/coduck/*:refs/coduck/*" "refs/fetched/*:refs/fetched/*" &&
 git config receive.denyNonFastForwards true &&
 git config receive.denyDeletes true &&
-git config core.logAllRefUpdates true
+git config core.logAllRefUpdates true &&
+backup=$(dirname BUNDLE) &&
+{ [ ! -f "$backup/actions.log" ] || cp "$backup/actions.log" ..; } &&
+{ [ ! -f "$backup/clones.json" ] || cp "$backup/clones.json" ..; } &&
+{ [ ! -f "$backup/pins.json" ] || cp "$backup/pins.json" ..; } &&
+{ [ ! -d "$backup/drafts" ] || cp -R "$backup/drafts" ..; } &&
+{ [ ! -s "$backup/remote" ] || git config remote.origin.url "$(cat "$backup/remote")"; }
 ```
 
 - The first `mkdir` makes the state folder where there is none.
 - The second makes the folder of the state repository, readable by you alone.
 - `git init` makes an empty bare repository there, with `main` as its branch and its files readable by you alone.
 - `cd` goes into it, so that the lines after it work there.
-- `git fetch` makes `main` and every ref under `refs/coduck/`, the reviews and the comments refs, as the bundle holds
-  them, the bundle's path, `FOLDER/state/state.bundle` of the backup, in place of `BUNDLE`.
+- `git fetch` makes `main`, every ref under `refs/coduck/`, the reviews and the comments refs, and the copies under
+  `refs/fetched/` of what the remote held, as the bundle holds them, the bundle's path, `FOLDER/state/state.bundle` of
+  the backup, in place of `BUNDLE`.
 - The three `git config` lines give the state repository the settings CoDuck gives one it makes: it refuses a push
   that does not fast forward and one that deletes a ref, and keeps a log of the changes of `main`.
+- The last six lines put back, beside the state repository, each file the backup copied from the folder, where the
+  backup holds it: the log of actions, the registry of clones, the pins and the drafts; and give the state repository
+  its remote again where the backup had one. Each line fails where its copy fails, so a log of actions that could not
+  be put back ends the restore there, before anything after it. The first command after that finishes from the log what a write left
+  undone, so that every ref is what the remote took with the writes of the log on it; the server's next push sends
+  what the remote has not taken, and what was held back stays held back.
 
 Start the server again; `coduck list -a`, `coduck issues list -a`, `coduck problems` and `coduck issues comments
 ISSUE` show what came back. What was written after the bundle was made is lost. A bundle of an earlier version holds

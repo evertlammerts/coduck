@@ -120,6 +120,7 @@ def test_the_place_of_an_anchor_is_read_without_writing(repo, coduck, server, no
         "the description on a text it never had": urlencode(Server.anchor(None, "new", (1, 1), blob=g.git(repo.root, "rev-parse", f"{head}:doc.md").strip()) | now),
         "the description by a commit": urlencode(Server.anchor(None, "new", (1, 1), gone) | now),
     }
+    server.settled()
     refs_before = (g.refs(repo.root), g.refs(store))
     state_before = state_files(isolated)
 

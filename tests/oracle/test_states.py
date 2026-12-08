@@ -620,7 +620,7 @@ def test_ready_is_refused_unless_approved(repo, coduck, server, isolated, note):
     done = coduck(finished, "ready", "-r", added)
 
     assert [(r.status, r.out, r.err) for r in (unreviewed, commented, changed)] == [(1, "", needs_input)] * 3
-    assert (done.status, done.out, done.err) == (1, "", "coduck: the review is done and takes only messages, notes, and a change of its product, labels or clone now\n")
+    assert (done.status, done.out, done.err) == (1, "", f"coduck: review {added} is done, and a done review takes no ready signal\n")
     assert version(store, name) == before
     assert [events_of(store, n, "ready") for n in (name, added)] == [[], []]
 

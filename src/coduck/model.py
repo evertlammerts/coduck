@@ -77,6 +77,8 @@ class Part:
     - product and remote: inputs product or remote; over the same key, the value before;
     - labels: inputs added and removed;
     - ready: over approval, the action id of the approving Post all, or the commit of one of before.
+    On the comments of an issue or a project, rule 392, comment makes thread, reply takes inputs thread, and resolve
+    and reopen take inputs thread and over messages, as on a review.
     What else a write holds, a message's body or an anchor, its caller reads and the rules do not."""
 
     kind: str
@@ -107,6 +109,18 @@ class Review:
     marks: int = 0
     status: str | None = None
     approval: str | None = None
+
+
+@dataclass(frozen=True)
+class Comments:
+    """The comments ref of an issue or a project as it is where a part would apply, rules 369 and 392: its thing, by
+    its kind and name, as "issue 19"; whether its ref exists; whether the thing's file is on main; and its threads by
+    id, each a mapping as a thread of a Review is, of which the rules read messages and resolved."""
+
+    name: str = ""
+    exists: bool = True
+    on_main: bool = True
+    threads: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -230,8 +244,11 @@ WORDS = {
     "head moved": "the recorded head of review {name} moved meanwhile, on another machine: the code diverged; reconcile the branch and write again",
     "next round": "review {name} is done: commits after a done belong to the branch's next round",
     "remote changed": "the remote of review {name} changed meanwhile",
+    # Rule 392: why a part on the comments of an issue or a project is held back.
+    "no thing": "there is no {name}",
     # Rule 371: the two sides of a text merged by lines, as git's markers name them.
     "ours": "this instance",
+    "base": "the text both sides started from",
     "theirs": "the remote",
     # Rule 373: why a request is refused.
     "not open": "review {name} is done, and a done review takes no approval",
@@ -322,7 +339,7 @@ class Rule:
     on_absent: bool = False
 
 
-def about(part: Part, now: Review) -> dict[str, object]:
+def about(part: Part, now: Review | Comments) -> dict[str, object]:
     """What the words of a reason name: the review, and the thread, the edit and the note the part names."""
     return {"name": now.name, "thread": part.inputs.get("thread"), "edit": part.inputs.get("edit"), "note": part.inputs.get(NOTE)}
 
@@ -339,17 +356,18 @@ def is_open(key: str) -> Check:
 
 
 def free(kind: str, word: str) -> Check:
-    """Rule 358: an id the part made that the review holds already holds the part back."""
+    """Rule 358: an id the part made that the review, or the comments of a thing, hold already holds the part back."""
+    held_in = {"thread": "threads", "edit": "edits", NOTE: "notes", SPEC: "specs"}[kind]
 
-    def check(part: Part, now: Review) -> str | None:
+    def check(part: Part, now: Review | Comments) -> str | None:
         made = part.made.get(kind)
-        held = {"thread": now.threads, "edit": now.edits, NOTE: now.notes, SPEC: now.specs}[kind]
+        held = getattr(now, held_in)
         return None if made is None or made not in held else said("taken", kind=word, id=made)
 
     return check
 
 
-def thread_of(part: Part, now: Review) -> Mapping[str, Any] | None:
+def thread_of(part: Part, now: Review | Comments) -> Mapping[str, Any] | None:
     """The thread the part names, None where the review lacks it; the conversation always exists."""
     tid = part.inputs["thread"]
     return now.threads.get(tid, {"messages": 0, "resolved": False, "ids": [], "applied": []} if tid == CONVERSATION else None)
@@ -357,6 +375,10 @@ def thread_of(part: Part, now: Review) -> Mapping[str, Any] | None:
 
 def has_thread(part: Part, now: Review) -> str | None:
     return None if thread_of(part, now) is not None else said("no thread", **about(part, now))
+
+
+def on_main(part: Part, now: Comments) -> str | None:
+    return None if now.on_main else said("no thing", **about(part, now))
 
 
 def messages_held(part: Part, now: Review) -> str | None:
@@ -555,6 +577,12 @@ RULES: dict[tuple[type, str], Rule] = {
     (Review, "ready"): Rule(needs=(is_open("no ready"), approved_by), nothing=reads_ready),
     (Review, "head"): Rule(needs=(is_open("next round"), record_holds(SPAN, "head moved")), nothing=record_is(("head", "mergeBase"))),
     (Review, "remote"): Rule(needs=(record_holds(("remote",), "remote changed"),), nothing=record_is(("remote",))),
+    # Rule 392: the comments of an issue or a project, with the rules of a review's threads: a new thread needs the
+    # thing's file on main and makes the ref where it is absent, and the rest need their thread.
+    (Comments, "comment"): Rule(needs=(on_main, free("thread", "thread")), on_absent=True),
+    (Comments, "reply"): Rule(needs=(has_thread,), on_absent=True),
+    (Comments, "resolve"): Rule(needs=(has_thread, messages_held), nothing=in_state(True), on_absent=True),
+    (Comments, "reopen"): Rule(needs=(has_thread, messages_held), nothing=in_state(False), on_absent=True),
 }
 
 
@@ -562,7 +590,7 @@ def row_of(part: Part) -> str:
     return f"{part.kind} {part.inputs['action']}" if part.kind in (NOTE, SPEC) else part.kind
 
 
-def lands(part: Part, now: Review) -> Landing:
+def lands(part: Part, now: Review | Comments) -> Landing:
     """Rule 369: what the landing rule of the part's kind answers on the thing as it is where the part would apply.
     The same function judges a write when it is made, on the local ref, and a part in a replay, on the ref as the
     replay has built it so far. A part of no kind the log holds, as register, migrate or project, is refused, and so

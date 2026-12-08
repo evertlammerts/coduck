@@ -113,7 +113,7 @@ function saveEditor(key) {
   syncButtons(c);
   const text = c.text;
   const mode = modeNow();
-  const fields = c.kind === "file" ? Object.assign({ kind: "edit", path: c.path, commit: c.commit, text }, c.replaces && c.replaces.length ? { replaces: c.replaces } : {}) : { kind: "describe", text };
+  const fields = c.kind === "file" ? Object.assign({ kind: "edit", path: c.path, commit: c.commit, text }, c.replaces && c.replaces.length ? { replaces: c.replaces } : {}) : Object.assign({ kind: "describe", text }, c.over == null ? {} : { over: c.over });
   // A file saved back as the head has it needs no edit: its draft is dropped and the pending edit withdrawn.
   // What waits on the file is read now, not when the editor opened: a pull may have come between.
   const waits = c.kind === "file" ? fileMark(c.path) : NO_MARK;
@@ -149,6 +149,7 @@ function saveEditor(key) {
       if (S.modal === key) S.modal = null;
     } else {
       c.base = text;
+      if (!drafting) c.over = text;
       if (mode === "scratch" && made && made.id) c.draft = made.id;
     }
     toast(stopped ? STOPPED_BY_SAVE : restores ? (c.draft || waits.builds.length ? "The file is as the branch has it again." : "The file is as the branch has it, and nothing of yours waited on it.") : drafting ? "Saved as a draft until Post all." : c.kind === "file" ? "Saved as a pending edit for the agent to take in." : "The description is saved.");
@@ -210,7 +211,8 @@ function openDescriptionEditor() {
   if (!S.comp.has("desc")) {
     const d = S.rv.drafts.find((x) => x.kind === "describe");
     const text = d ? d.text : S.rv.description;
-    S.comp.set("desc", { key: "desc", kind: "desc", text, base: text, by: branchOwns(), draft: d ? d.id : null });
+    // Rule 371: a describe is made over the text it started from, which a drafted one keeps from when it was made.
+    S.comp.set("desc", { key: "desc", kind: "desc", text, base: text, over: d ? d.over : S.rv.description, by: branchOwns(), draft: d ? d.id : null });
   }
   if (S.tab !== "overview") switchTab("overview");
   else rerender();

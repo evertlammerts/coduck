@@ -294,7 +294,7 @@ def test_a_view_commits_nothing_and_moves_the_watch(server, isolated, projects):
 
 
 def test_two_pins_at_once_lose_neither(server, isolated, projects):
-    lock_path = isolated.state / "coduck" / "pins.lock"
+    lock_path = isolated.write_lock
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     answers: dict[str, object] = {}
 

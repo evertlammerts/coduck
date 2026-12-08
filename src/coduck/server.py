@@ -21,12 +21,14 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from coduck import (
+    actions,
     assets,
     comments,
     common,
     git,
     issues,
     links,
+    model,
     pins,
     remote,
     review,
@@ -67,8 +69,9 @@ class Watch:
     """Rules 423 and 424: what GET /api/state/watch answers, the digests and the signal of a change, the part that
     costs git kept for the state folder while the signal and the pusher's stamp hold the values read before them, and
     for FALLBACK seconds at most, so that a poll of a state that did not move starts no git, a setting or a push,
-    which move no signal, shows at once, and a ref moved by hand within FALLBACK seconds. The pins' digest, read from
-    a file with no git, is read at every poll, so a pins file written by hand shows at once too. The server's threads
+    which move no signal, shows at once, and a ref moved by hand within FALLBACK seconds. The pins' digest and the
+    digest of the held entries, rule 390, read from files with no git, are read at every poll, so a pins file written
+    by hand shows at once too. The server's threads
     share it under its lock, so that a move read by one poll is read by one git listing."""
 
     def __init__(self) -> None:
@@ -80,11 +83,11 @@ class Watch:
             # Read before the digests, so that a write this value misses moved its ref after they were read.
             folder, moved, at = common.state_dir(), common.signalled(), time.monotonic()
             if self.kept is not None and self.kept[0] == (folder, moved, remote.PUSHER.stamp()) and at - self.kept[1] < FALLBACK:
-                return self.kept[2] | {"pins": pins.digest()}
+                return self.kept[2] | {"pins": pins.digest(), "held": actions.held_digest()}
             told, stamp = remote.PUSHER.digest()
             found = issues.watch() | {"remote": told, "signal": moved}
             self.kept = ((folder, moved, stamp), at, found)
-            return found
+            return found | {"held": actions.held_digest()}
 
 
 WATCH = Watch()
@@ -284,12 +287,12 @@ class Handler(BaseHTTPRequestHandler):
                 return written({})
             case "POST", ["api", "reviews", name, "post"]:
                 fields = json_object(data)
-                verdict, summary, marked = fields.pop("verdict", None), fields.pop("summary", None), mark_of(fields)
+                verdict, summary, marked, shown = fields.pop("verdict", None), fields.pop("summary", None), mark_of(fields), fields.pop("showed", None)
                 if fields or verdict not in review.VERDICTS:
                     raise Failure(400, "Post all takes a verdict, approve or comment, an optional summary and, with comment, an optional needsInput")
                 summary = None if summary is None else review.text_of(summary, "summary")
                 place = review.place_of(name)
-                return written(review.post_all(place, state.reviewer(), verdict, summary, marked))
+                return written(review.post_all(place, state.reviewer(), verdict, summary, marked, showed_of(shown) if verdict == "approve" else None))
             case "POST", ["api", "reviews", name, "done"]:
                 if json_object(data):
                     raise Failure(400, "done takes nothing; where the work landed goes into a note")
@@ -354,6 +357,18 @@ class Handler(BaseHTTPRequestHandler):
                 if json_object(data):
                     raise Failure(400, "Try again takes nothing")
                 return reply(remote.PUSHER.again())
+            case "GET", ["api", "held"]:
+                return reply(actions.held_view())
+            case "POST", ["api", "held", held]:
+                if json_object(data):
+                    raise Failure(400, "Try again takes nothing but the id of the held action, in its address")
+                return written({"landed": actions.retry(held)["id"]})
+            case "DELETE", ["api", "held", held]:
+                return written({"dropped": actions.drop(held)["id"]})
+            case "POST", ["api", "held", held, "drafts"]:
+                if json_object(data):
+                    raise Failure(400, "Back to drafts takes nothing but the id of the held Post all, in its address")
+                return written(review.drafts_back(held))
             case "GET", ["api", "state"]:
                 return reply(state_view())
             case "GET", ["api", "problems"]:
@@ -582,6 +597,25 @@ def head_over(fields: dict) -> dict:
     return over
 
 
+# Rule 370: the four values the page showed that an approval is made over.
+SHOWED = ("description", "head", "base", "marks")
+
+
+def showed_of(shown: object) -> dict:
+    """Rules 356, 370 and 373: what an approval is made over, the values the page showed of the review: description,
+    the id git gives the description's text, head, the recorded head, a commit or null, base, the base's name, with
+    baseRemote, the URL of its remote, for a remote's branch, and marks, the number of marks needs input in the
+    conversation. An approval that does not send all four, as a page loaded before them sends it, is refused in the
+    words of rule 373: nothing fills them in from what the review holds now."""
+    if not isinstance(shown, dict) or not set(SHOWED) <= set(shown):
+        raise common.Malformed(model.said("old page"))
+    commits = all(shown[key] is None or (isinstance(shown[key], str) and common.COMMIT.fullmatch(shown[key])) for key in ("description", "head"))
+    shape = set(shown) <= {*SHOWED, "baseRemote"} and isinstance(shown["base"], str) and isinstance(shown.get("baseRemote"), str | None)
+    if not commits or not shape or type(shown["marks"]) is not int or shown["marks"] < 0:
+        raise Failure(400, "showed is what the page showed: description, the blob of the description, head, the recorded head, a commit or null, base and, for a remote's branch, baseRemote, and marks, the number of marks needs input")
+    return dict(shown)
+
+
 # What a new product, project or issue takes through the API: the fields it needs, the texts it may have besides,
 # and its lists of texts.
 NEW = {
@@ -641,18 +675,18 @@ def created(kind: str, fields: dict) -> dict:
 
 
 def changed_value(kind: str, name: str, field: str, fields: dict) -> dict:
-    """Rule 96: one value of a thing set, its title, state, product, origin or text, as the reviewer; only the origin
-    is taken away, with null. A title, a text and a state may name the value they were made over, as the view gave it,
-    and are refused when the thing holds another by then."""
+    """Rules 96 and 391: one value of a thing set, its title, state, product, origin or text, as the reviewer; only the
+    origin is taken away, with null. Each may name the value it was made over, as the view gave it, and is refused
+    when the thing holds another by then, a text merged by lines where it can be."""
     value, over = value_of(kind, field, fields)
     by = state.reviewer()
     return state.write(by, value_change(kind, name, field, value, over))
 
 
 def value_of(kind: str, field: str, fields: dict) -> tuple[str | None, str | None]:
-    """Rule 96: what a change of one value of a thing takes from the fields of its request: the value, text, or null
-    for the origin alone, and for a title, a text or a state the value it was made over, None where it names none."""
-    overs = "over" in fields and field in issues.SINCE
+    """Rules 96 and 391: what a change of one value of a thing takes from the fields of its request: the value, text,
+    or null for the origin alone, and the value it was made over, None where it names none."""
+    overs = "over" in fields
     over = fields.pop("over") if overs else None
     value = fields.get("value")
     if set(fields) != {"value"} or not (isinstance(value, str) or (value is None and field == "origin")):
@@ -733,7 +767,7 @@ def changed_many(fields: dict) -> dict:
             made.append(placed(at, kind, name, change()))
         except common.Refused as refusal:
             raise refused_in(at, kind, name, refusal) from refusal
-    return state.write_many(by, made)
+    return state.write_many(by, made, batch=True)
 
 
 def change_of(at: int, change: object) -> tuple[str, str, str, Callable[[], state.Change]]:
@@ -810,7 +844,8 @@ def error(failure: Exception) -> bytes:
 
 def told(failure: Exception) -> dict[str, object]:
     """What a refusal holds besides its words: what a Failure holds, the names a short form fits when it fits
-    several, and the value a thing holds when a save was made over another."""
+    several, and the value a thing holds when a save was made over another, with the merged text and git's markers
+    where the merge of a text conflicts, rule 371."""
     found: dict[str, object] = {}
     if isinstance(failure, Failure):
         found |= failure.fields
@@ -818,6 +853,10 @@ def told(failure: Exception) -> dict[str, object]:
         found["names"] = failure.names
     if isinstance(failure, issues.Stale):
         found["value"] = failure.value
+        if failure.conflict is not None:
+            found["conflict"] = failure.conflict
+    if isinstance(failure, review.Conflict) and failure.draft is not None:
+        found["draft"] = failure.draft
     return found
 
 

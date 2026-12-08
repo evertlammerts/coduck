@@ -8,15 +8,18 @@ this module."""
 
 from __future__ import annotations
 
+import base64
 import os
 import re
 import shutil
 import tempfile
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
-from coduck import common, git
+from coduck import actions, common, git
 from coduck.names import PREFIX as BRANCHES
 from coduck.names import name_of, parts, ref_of
 
@@ -87,14 +90,25 @@ class Snapshot:
 @dataclass(frozen=True)
 class Made:
     """What a change makes of a snapshot: the subject of its commit, one line whose first word is one of ACTIONS,
-    the new bytes of each file it writes, and what the write answers beside the version."""
+    the new bytes of each file it writes, and what the write answers beside the version; and for its entry in the
+    log of actions, rule 391, what it was made over, by the field it read, a text by value, and the change as data,
+    the name of its maker and the arguments that make it again over what it read, as change_of takes it. A change of
+    no maker gives no data, and its entry holds the files it wrote."""
 
     subject: str
     files: dict[str, bytes]
     result: dict = field(default_factory=dict)
+    over: Mapping[str, Any] = field(default_factory=dict)
+    data: Mapping[str, Any] | None = None
 
 
 type Change = Callable[[Snapshot], Made | None]
+
+# Rule 391: the makers of the changes of main by the names their data give, which the modules that hold them fill as
+# they load, so that change_of makes a change of an entry back without this module importing them.
+MAKERS: dict[str, Callable[..., Change]] = {}
+# The one key of a text in what a change was made over, which the line of its commit names by its blob, rule 351.
+TEXT = "text"
 
 
 @dataclass(frozen=True)
@@ -205,7 +219,12 @@ def read() -> Snapshot:
     where = repository()
     if where is None:
         return Snapshot(None, {}, {})
-    commit = main_of(where)
+    return snapshot_at(where, main_of(where))
+
+
+def snapshot_at(where: Path, commit: str) -> Snapshot:
+    """What read gives for a commit of main, the one main points at or one a replay built, with the review refs as
+    they are now."""
     listing = git.tree_with_folders(where, commit)
     entries = {name: Entry(*item) for name, item in listing.items() if item[1] != "tree"}
     readable(where, entries.get("format"))
@@ -250,11 +269,14 @@ def at_top_or_in_a_kind(name: str) -> bool:
     return not rest or (folder in KINDS and "/" not in rest)
 
 
-def message(subject: str, by: common.Writer, action: str | None = None, over: Mapping[str, object] | None = None) -> str:
-    """Rules 92 and 351: the subject, the one line of what the action was made over, then as git trailers the action
-    id that names the write, a new one where none is given, the side that wrote, the name a message for the reviewer
-    was posted through, and the version of CoDuck; a write for neither side records no side."""
-    named = (("Action", action or common.action_id()), ("Role", by.role), ("Through", by.through), ("Coduck", common.package_version()))
+def message(subject: str, by: common.Writer, action: str | None = None, over: Mapping[str, object] | None = None, made: Mapping[str, Any] | None = None) -> str:
+    """Rules 92, 351 and 380: the subject, the one line of what the action was made over, then as git trailers the
+    action id that names the write, a new one where none is given, the side that wrote, the name a message for the
+    reviewer was posted through, and the version of CoDuck; a write for neither side records no side. The commit of
+    an entry, made, takes the entry's action id and the version of CoDuck that made it, so that it is the same commit
+    whichever version builds it again."""
+    action, version = (made["id"], made.get("coduck")) if made is not None else (action or common.action_id(), common.package_version())
+    named = (("Action", action), ("Role", by.role), ("Through", by.through), ("Coduck", version))
     return common.commit_message(subject, over or {}, named)
 
 
@@ -331,7 +353,7 @@ def write(by: common.Writer, change: Change) -> dict:
     return {"version": found["version"]} | {key: value for key, value in found["results"][0].items() if key != "wrote"}
 
 
-def write_many(by: common.Writer, changes: Sequence[Change]) -> dict:
+def write_many(by: common.Writer, changes: Sequence[Change], batch: bool = False) -> dict:
     """Rules 92 and 97: one commit on main of what the changes make, by the writer, each made in its order of the
     snapshot of main with the files the changes before it wrote, so that it sees what they made: after a change that
     wrote, a snapshot made of the one before, and after one that wrote nothing, the same snapshot. Its parent is the
@@ -343,47 +365,64 @@ def write_many(by: common.Writer, changes: Sequence[Change]) -> dict:
     repository and is made again on its first commit. A change of many things changes files that main holds alone,
     and is refused as a fault of its caller when one of them writes another: a new thing is made by a write of its
     own, a change of one, which may make files. Answers the version main holds after the write and the result of
-    each change, with whether it wrote."""
+    each change, with whether it wrote.
+    Rules 381 and 391: under the write lock, the changes are judged on main as it is, a change that does not land
+    being refused at once with nothing logged, and those that wrote become one entry of the log of actions, made
+    durable before main moves, and its mark once it moved. Under the lock only a hand moves main meanwhile: the entry,
+    never answered, then leaves the log, and the changes are made again as above, with a new entry. A batch, as POST
+    /api/changes writes one, is held back on a replay in the words its route refuses it with, each after the kind
+    and the name of its change's thing."""
     failure = None
-    action = common.action_id()
-    for _ in range(common.ATTEMPTS):
-        current = read()
-        done = applied(current, changes)
-        if not done.changed:
-            return {"version": None if current.commit is None else version_at(path(), current.commit), "results": done.results}
-        if current.commit is None:
-            make()
-            continue
-        commit = committed(current, done, by, action)
-        try:
-            git.update_ref(path(), MAIN, commit, current.commit)
-            common.signal()
-            return {"version": action, "results": done.results}
-        except git.GitError as error:
-            failure = error
-        common.pause()
+    with locked():
+        for _ in range(common.ATTEMPTS):
+            current = read()
+            done = applied(current, changes)
+            if not done.changed:
+                return {"version": None if current.commit is None else version_at(path(), current.commit), "results": done.results}
+            if current.commit is None:
+                make()
+                continue
+            made = entry(by, done.subject, [part_of(done, batch)], {"words": done.subject})
+            logged(made)
+            commit = entry_commit(current, done, made, made["parts"][0])
+            try:
+                git.update_ref(path(), MAIN, commit, current.commit)
+            except git.GitError as error:
+                failure = error
+                unlogged()
+                common.pause()
+                continue
+            marked()
+            return {"version": made["id"], "results": done.results}
     raise common.Refused(f"could not add a commit to main of the state repository {path()}: {failure}")
 
 
 @dataclass(frozen=True)
 class Applied:
     """What changes made of one snapshot of main, as write_many makes them: the files they write, the subject of their
-    commit, the result of each change with whether it wrote, and whether the files hold anything main does not."""
+    commit, the result of each change with whether it wrote, and whether the files hold anything main does not; and
+    for the entry of the log, rule 391, the data of each change that wrote, in their order, with what each was made
+    over."""
 
     files: dict[str, bytes]
     subject: str
     results: list[dict]
     changed: bool
+    changes: list[dict] = field(default_factory=list)
+    overs: list[dict] = field(default_factory=list)
 
 
-def applied(current: Snapshot, changes: Sequence[Change]) -> Applied:
+def applied(current: Snapshot, changes: Sequence[Change], subject: str | None = None) -> Applied:
     """Rules 92 and 97: what the changes make of the snapshot, each in its order of the snapshot with the files the
     changes before it wrote, as write_many describes; a change of many things that writes a file main does not hold
-    is refused as a fault of its caller."""
+    is refused as a fault of its caller. The subject given, an entry's, stands for the one the changes name, rule
+    389, so that a change that lands as nothing on a replay leaves the commit's message as it was."""
     seen = current
     files: dict[str, bytes] = {}
     said: list[str] = []
     results: list[dict] = []
+    data: list[dict] = []
+    overs: list[dict] = []
     for change in changes:
         made = change(seen)
         new = [] if made is None or len(changes) == 1 else [name for name in made.files if name not in current.entries]
@@ -393,20 +432,218 @@ def applied(current: Snapshot, changes: Sequence[Change]) -> Applied:
         if made is not None and written:
             said.append(subject_of(made))
             files |= made.files
+            data.append(dict(made.data) if made.data is not None else files_data(made))
+            overs.append(dict(made.over))
             seen = Snapshot(current.commit, current.entries, current.files | files, current.folders, earlier=seen.derived, written=written, reviews=current.reviews, records=current.records, version=current.version)
         results.append(({} if made is None else made.result) | {"wrote": bool(written)})
     rest = len(said) - NAMED
-    subject = "; ".join(said[:NAMED]) + (f"; and {rest} more" if rest > 0 else "")
-    return Applied(files, subject, results, any(current.files.get(name) != data for name, data in files.items()))
+    named = "; ".join(said[:NAMED]) + (f"; and {rest} more" if rest > 0 else "")
+    return Applied(files, named if subject is None else subject, results, any(current.files.get(name) != data for name, data in files.items()), data, overs)
 
 
-def committed(current: Snapshot, done: Applied, by: common.Writer, action: str | None = None) -> str:
+def committed(current: Snapshot, done: Applied, by: common.Writer, action: str | None = None, at: str | None = None) -> str:
     """Rules 92 and 351: the commit of what the changes made of the snapshot, by the writer, named by the action id
-    given or a new one, whose parent is the commit the snapshot was read from, which must be one; it sets no ref."""
+    given or a new one, at the time given as its author's and its committer's, else now, whose parent is the commit
+    the snapshot was read from, which must be one; it sets no ref. Its line of what it was made over is what each
+    change that wrote was made over. The commit of an entry is entry_commit's."""
+    return commit_of(current, done, message(done.subject, by, action, over_line(current, done.overs)), by, None if at is None else dates_of(at))
+
+
+def entry_commit(current: Snapshot, done: Applied, made: Mapping[str, Any], part: Mapping[str, Any]) -> str:
+    """Rules 351, 358 and 389: the commit of what the changes of the entry's part on main made of the snapshot, by
+    the entry's writer, at its time, with its action id and its version of CoDuck, and the line of what the part was
+    made over, whatever the changes wrote, so that the same entry on the same parent makes the same commit, also where
+    a change lands as nothing on a replay."""
+    by = writer_of(made)
+    return commit_of(current, done, message(done.subject, by, over=over_line(current, part["over"]["changes"]), made=made), by, dates_of(made["at"]))
+
+
+def commit_of(current: Snapshot, done: Applied, said: str, by: common.Writer, dates: tuple[str, str] | None) -> str:
     if current.commit is None:
         raise ValueError("a commit on main is made on the commit main points at, and there is none yet")
     where = path()
-    return git.commit_tree(where, written_tree(where, current.commit, done.files), [current.commit], message(done.subject, by, action), by.name)
+    return git.commit_tree(where, written_tree(where, current.commit, done.files), [current.commit], said, by.name, dates=dates)
+
+
+def over_line(current: Snapshot, overs: Sequence[Mapping[str, Any]]) -> dict:
+    """Rule 351: the line of what the changes were made over, each change's over with a text by the id git gives it
+    as a blob."""
+    return {"changes": [{key: git.blob_named(value, current.commit) if key == TEXT and isinstance(value, str) else value for key, value in found.items()} for found in overs]}
+
+
+def dates_of(at: str) -> tuple[str, str]:
+    """Rule 358: the author's and the committer's date of a commit made of an entry, both its time."""
+    date = f"{common.seconds(at)} +0000"
+    return date, date
+
+
+# ==== the log of actions, rules 380 to 384, reached from here alone, so that a change of its interface is one place
+
+
+@contextmanager
+def locked() -> Generator[None]:
+    """Rule 382: the one write lock of the state repository, recovery run first; releasing it after a write writes
+    the signal of a change, and an entry logged and never marked leaves the log where no ref moved to it."""
+    with actions.locked():
+        yield
+
+
+def logged(made: dict) -> None:
+    """Rules 381 and 384: appends the entry to the log and makes it durable, before any ref it names moves."""
+    actions.append(made)
+
+
+def marked() -> None:
+    """Rule 384: the mark that the refs of the entry last logged moved and are durable."""
+    actions.applied()
+
+
+def unlogged() -> None:
+    """Rule 384: takes the entry last logged, which was never answered and to which no ref moved, back out of the
+    log, so that a write made again after a clash by hand logs a new one."""
+    actions.withdrawn()
+
+
+def applier(family: str, apply: Callable[[Path, dict, dict, str | None], str]) -> None:
+    """Rules 389 and 391: what makes the commit of a part of an entry on a ref of the family given, for the replay
+    and for recovery: given the state repository, the entry, the part and the commit it is made on, None for a ref
+    that does not exist yet, it answers the commit, the same from the same entry and parent, and is refused, in the
+    words of the reason, where the part does not land. It moves no ref."""
+    actions.APPLY[family] = apply
+
+
+def built_tip(ref: str) -> str | None:
+    """Rule 389: the commit of the ref as the replay or recovery under way has built it so far, where it builds that
+    ref, else as the ref holds it, so that a part of an entry is judged on the other refs as the replay built them."""
+    return actions.built(ref)
+
+
+def entry(by: common.Writer, subject: str, parts: list[dict], shows: Mapping[str, Any] | None = None) -> dict:
+    """Rule 380: an entry of the log of a write by the writer whose commits name the subject, made now by the one
+    maker of entries, its kind the first word of the subject, with what the list of held actions shows of it, rule
+    390."""
+    return actions.entry(by, subject.partition(" ")[0], parts, **({} if shows is None else {"shows": dict(shows)}))
+
+
+def writer_of(made: Mapping[str, Any]) -> common.Writer:
+    """Who made an entry, as its by names them."""
+    by = made["by"]
+    return common.Writer(by["name"], by["role"], by.get("through"))
+
+
+def part_of(done: Applied, batch: bool = False) -> dict:
+    """Rule 391: the one part on main of an entry: its changes as data, each that wrote, with the subject of its
+    commit, whether they are a batch of POST /api/changes, and what each was made over, its texts by value; with the
+    thing they change, where they change one."""
+    things = {(args.get("kind", data["maker"].removeprefix("create_")), args["name"]) for data in done.changes if "name" in (args := data["args"])}
+    thing = {"thing": dict(zip(("kind", "name"), next(iter(things)), strict=True))} if len(things) == 1 else {}
+    inputs = {"subject": done.subject, "changes": done.changes} | ({"batch": True} if batch else {})
+    return {"ref": MAIN, "inputs": inputs, "over": {"changes": done.overs}, "made": {}} | thing
+
+
+def changes_of(part: Mapping[str, Any]) -> list[Change]:
+    """Rule 391: the changes a part on main holds, made back from their data."""
+    return [change_of(data) for data in part["inputs"]["changes"]]
+
+
+class Conflicted(common.Refused):
+    """Rule 371: a change of a text whose merge by lines conflicts, with the merged text and git's markers, which a
+    replay holds its part back with, after its words."""
+
+    def __init__(self, words: str, conflict: str | None = None) -> None:
+        super().__init__(words)
+        self.conflict = conflict
+
+
+def held_as(data: Mapping[str, Any], change: Change, batch: bool) -> Change:
+    """Rules 96, 371 and 391: a change of an entry whose refusal on a replay holds its part back in the words the
+    same write is refused with when it is made now: in a batch after the kind and the name of its thing, and with the
+    merged text and git's markers after them where the merge of a text conflicts, the refusal then carrying the
+    merged text too, for the list of held actions."""
+
+    def made(snapshot: Snapshot) -> Made | None:
+        try:
+            return change(snapshot)
+        except common.Refused as refusal:
+            words = f"{data['args']['kind']} {data['args']['name']}: {refusal}" if batch else str(refusal)
+            conflict = refusal.conflict if isinstance(refusal, Conflicted) else None
+            if conflict is None:
+                raise common.Refused(words) from refusal
+            raise Conflicted(f"{words}\n{conflict}", conflict) from refusal
+
+    return made
+
+
+def change_of(data: Mapping[str, Any]) -> Change:
+    """Rule 391: the change that data names, made back by its maker from its arguments, so that it is made over what
+    the change read when it was made."""
+    maker = MAKERS.get(data["maker"])
+    if maker is None:
+        raise ValueError(f"no maker of a change of main is named {data['maker']}")
+    return maker(**data["args"])
+
+
+def files_data(made: Made) -> dict:
+    """Rule 391: the data of a change of no maker: the files it wrote, by value, which its replay writes again over
+    whatever main holds."""
+    return {"maker": "files", "args": {"subject": made.subject, "files": {name: base64.b64encode(data).decode() for name, data in made.files.items()}}}
+
+
+def files_change(subject: str, files: Mapping[str, str]) -> Change:
+    """The change of files_data: those files, each given in base64, with its subject."""
+    held = {name: base64.b64decode(data) for name, data in files.items()}
+
+    def change(snapshot: Snapshot) -> Made:
+        return Made(subject, dict(held), data=files_data(Made(subject, held)))
+
+    return change
+
+
+MAKERS["files"] = files_change
+
+
+def replayed(where: Path, made: Mapping[str, Any], part: Mapping[str, Any], parent: str | None) -> str:
+    """Rules 389 and 391: the commit of an entry's part on main made on the parent, a commit of main, its changes made
+    back from their data and applied with what each was made over, a batch as one commit; refused, in the words of
+    the first change that does not land, where one does not, and so as a whole. A part all of whose changes land as
+    nothing makes its commit all the same, its tree unchanged. A review a change names is read as the replay has
+    built its ref, so that a part on main sees the review's part of the same entry, or of one before it."""
+    if parent is None:
+        raise common.Refused(f"the state repository {where} has no branch main")
+    current = with_reviews(where, snapshot_at(where, parent), reviews_named(part["inputs"]["changes"]))
+    batch = bool(part["inputs"].get("batch"))
+    changes = [held_as(data, change, batch) for data, change in zip(part["inputs"]["changes"], changes_of(part), strict=True)]
+    return entry_commit(current, applied(current, changes, part["inputs"]["subject"]), made, part)
+
+
+def reviews_named(changes: Sequence[Mapping[str, Any]]) -> list[str]:
+    """Rule 389: every review the data of the changes name: the items of a change of a list of reviews, and the
+    thing of an attach to a review."""
+    found: list[str] = []
+    for data in changes:
+        args = data["args"]
+        if args.get("field") == "reviews":
+            found += [*args.get("items", ()), *(value for key in ("item", "before") if isinstance(value := args.get(key), str))]
+        elif data["maker"] == "attach" and args.get("kind") == "review":
+            found.append(args["name"])
+    return found
+
+
+def with_reviews(where: Path, snapshot: Snapshot, named: Sequence[str]) -> Snapshot:
+    """Rule 389: the snapshot with each review named, by its name in full, at the tip of its ref as the replay or
+    recovery under way has built it, with its record there, or without it where that ref is not there."""
+    tips = {name: built_tip(review_ref(name)) for name in dict.fromkeys(named)}
+    if all(snapshot.reviews.get(name) == tip for name, tip in tips.items()):
+        return snapshot
+    held = {name: tip for name, tip in tips.items() if tip is not None}
+    found = git.read_objects(where, [f"{tip}:review.json" for tip in held.values()])
+    records = {name: item[1] for name, item in zip(held, found, strict=True) if item is not None and item[0] == "blob"}
+    reviews = {name: tip for name, tip in snapshot.reviews.items() if name not in tips} | held
+    kept = {name: data for name, data in snapshot.records.items() if name not in tips} | records
+    return Snapshot(snapshot.commit, snapshot.entries, snapshot.files, snapshot.folders, reviews=reviews, records=kept, version=snapshot.version)
+
+
+applier("main", replayed)
 
 
 def history(snapshot: Snapshot) -> dict[str, tuple[Stamp, Stamp]]:

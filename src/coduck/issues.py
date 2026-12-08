@@ -24,7 +24,7 @@ from pathlib import Path
 from types import MappingProxyType
 from urllib.parse import unquote, urlsplit
 
-from coduck import assets, common, git, pins, tasks
+from coduck import actions, assets, common, git, model, pins, tasks
 from coduck import state as store
 from coduck.names import by_branch, in_full, is_review_name
 from coduck.names import parts as name_parts
@@ -1464,7 +1464,17 @@ def problems_view(cat: Catalog | None = None) -> dict:
     """Rule 93: every problem, in the order the command shows them."""
     if cat is None:
         cat = catalog(store.read(), stamps=False)
-    return {"version": cat.main_version, "problems": [problem.as_dict() for problem in cat.problems]}
+    return {"version": cat.main_version, "problems": [problem.as_dict() for problem in [*cat.problems, *log_problems()]]}
+
+
+def log_problems() -> list[Problem]:
+    """Rules 383 and 384: what the log of actions holds that a person mends by hand: a log that cannot be read, and
+    each ref it never builds again, with the thing it holds."""
+    found = []
+    for path, words in actions.problems():
+        thing = actions.thing_of(path)
+        found.append(Problem(path, None, words, "repository", None if thing is None else thing["kind"], None if thing is None else thing["name"], ref=path if path.startswith("refs/") else None))
+    return found
 
 
 @dataclass
@@ -1746,37 +1756,62 @@ def made_title(title: object, text: str, source: str) -> tuple[str | None, str]:
     return given, given
 
 
+def fresh_name(cat: Catalog, kind: str, words: str, name: str | None) -> str:
+    """Rules 91 and 391: the name of a new thing of the kind, the next id and the words of its title; or the name an
+    entry made, which a replay takes while no thing of the kind holds its id, and holds back otherwise."""
+    if name is None:
+        return name_for(next_id(cat.taken[kind]), words)
+    if id_of(name) in {id_of(held) for held in cat.taken[kind]}:
+        raise common.Refused(f"{kind} {name} exists: it was made on another instance")
+    return name
+
+
 def create_product(by: common.Writer, title: str | None, text: str, origin: str | None = None, labels: Iterable[str] = (), source: str = DEFAULT_SOURCE) -> dict:
-    """Rules 91 and 92: a new product, with the origin and the labels it offers in a header only when it has
-    either. Answers its name."""
+    """Rules 91 and 92: the change of create_product_change in a commit of its own, by the writer. Answers its name."""
+    return store.write(by, create_product_change(title, text, origin, labels, source))
+
+
+def create_product_change(title: str | None, text: str, origin: str | None = None, labels: Iterable[str] = (), source: str = DEFAULT_SOURCE, name: str | None = None) -> store.Change:
+    """Rules 91, 92 and 391: the change that makes a new product, with the origin and the labels it offers in a
+    header only when it has either, named as fresh_name names it. Its result is its name."""
     text = text_value(text, source)
     given, named = made_title(title, text, source)
-    fields = [("origin", None if origin is None else origin_value(origin)), ("labels", unique(map(label_value, labels)))]
+    labels = unique(map(label_value, labels))
+    fields = [("origin", None if origin is None else origin_value(origin)), ("labels", labels)]
 
     def change(snapshot: store.Snapshot) -> store.Made:
         cat = change_catalog(snapshot)
         writable(cat, "product")
-        name = name_for(next_id(cat.taken["product"]), named)
-        return store.Made(f"create product {name}", {f"products/{name}.md": new_file(fields, given, text)}, {"name": name})
+        made = fresh_name(cat, "product", named, name)
+        data = {"maker": "create_product", "args": {"title": title, "text": text, "origin": origin, "labels": labels, "source": source, "name": made}}
+        return store.Made(f"create product {made}", {f"products/{made}.md": new_file(fields, given, text)}, {"name": made}, data=data)
 
-    return store.write(by, change)
+    return change
 
 
 def create_project(by: common.Writer, product: str, title: str | None, text: str, labels: Iterable[str] = (), source: str = DEFAULT_SOURCE) -> dict:
-    """Rules 91 and 92: a new project, open, about a product that exists. Answers its name."""
+    """Rules 91 and 92: the change of create_project_change in a commit of its own, by the writer. Answers its name."""
+    return store.write(by, create_project_change(product, title, text, labels, source))
+
+
+def create_project_change(product: str, title: str | None, text: str, labels: Iterable[str] = (), source: str = DEFAULT_SOURCE, name: str | None = None) -> store.Change:
+    """Rules 91, 92 and 391: the change that makes a new project, open, about a product that exists, named as
+    fresh_name names it. Its result is its name."""
     text = text_value(text, source)
     given, named = made_title(title, text, source)
     product = name_value(product)
-    fields = [("product", product), ("state", "open"), ("labels", unique(map(label_value, labels)))]
+    labels = unique(map(label_value, labels))
+    fields = [("product", product), ("state", "open"), ("labels", labels)]
 
     def change(snapshot: store.Snapshot) -> store.Made:
         cat = change_catalog(snapshot)
         writable(cat, "project")
         found_thing(cat, "product", product)
-        name = name_for(next_id(cat.taken["project"]), named)
-        return store.Made(f"create project {name}", {f"projects/{name}.md": new_file(fields, given, text)}, {"name": name})
+        made = fresh_name(cat, "project", named, name)
+        data = {"maker": "create_project", "args": {"product": product, "title": title, "text": text, "labels": labels, "source": source, "name": made}}
+        return store.Made(f"create project {made}", {f"projects/{made}.md": new_file(fields, given, text)}, {"name": made}, data=data)
 
-    return store.write(by, change)
+    return change
 
 
 def create_issue(
@@ -1790,10 +1825,26 @@ def create_issue(
     parents: Iterable[str] = (),
     source: str = DEFAULT_SOURCE,
 ) -> dict:
-    """Rules 91 and 92: a new issue, in the state given, else proposed when it is made in a project or as a part of
-    an issue and in the inbox when not; of the product given, else of the first project or parent whose product
-    exists. The new name goes at the end of the issues of each project and the children of each parent, in the same
-    commit. Answers its name and state."""
+    """Rules 91 and 92: the change of create_issue_change in a commit of its own, by the writer. Answers its name and
+    state."""
+    return store.write(by, create_issue_change(title, text, product, state, labels, projects, parents, source))
+
+
+def create_issue_change(
+    title: str | None,
+    text: str,
+    product: str | None = None,
+    state: str | None = None,
+    labels: Iterable[str] = (),
+    projects: Iterable[str] = (),
+    parents: Iterable[str] = (),
+    source: str = DEFAULT_SOURCE,
+    name: str | None = None,
+) -> store.Change:
+    """Rules 91, 92 and 391: the change that makes a new issue, in the state given, else proposed when it is made in a
+    project or as a part of an issue and in the inbox when not; of the product given, else of the first project or
+    parent whose product exists; named as fresh_name names it. The new name goes at the end of the issues of each
+    project and the children of each parent, in the same commit. Its result is its name and state."""
     text = text_value(text, source)
     given, named = made_title(title, text, source)
     labels = unique(map(label_value, labels))
@@ -1805,44 +1856,49 @@ def create_issue(
     def change(snapshot: store.Snapshot) -> store.Made:
         cat = change_catalog(snapshot)
         writable(cat, "issue")
-        holders = [changeable(cat, "project", name) for name in projects] + [changeable(cat, "issue", name) for name in parents]
+        holders = [changeable(cat, "project", held) for held in projects] + [changeable(cat, "issue", held) for held in parents]
         if product is not None:
             chosen = found_thing(cat, "product", product).name
         else:
             chosen = next((value for holder in holders if (value := holder.value("product")) in cat.things["product"]), None)
             if chosen is None:
                 raise Unfit("a new issue needs a product, and no project or issue it is made a part of has one", "no product", source)
-        name = name_for(next_id(cat.taken["issue"]), named)
-        files = {f"issues/{name}.md": new_file([("product", chosen), ("state", made_state), ("labels", labels)], given, text)}
+        made = fresh_name(cat, "issue", named, name)
+        files = {f"issues/{made}.md": new_file([("product", chosen), ("state", made_state), ("labels", labels)], given, text)}
         for holder in holders:
             key = "issues" if holder.kind == "project" else "children"
-            if name not in holder.items(key):
-                files |= rewritten(holder, key, [*holder.items(key), name])
-        subject = f"create issue {name}" + "".join(f" in project {p}" for p in projects) + "".join(f" as a part of issue {p}" for p in parents)
-        return store.Made(subject, files, {"name": name, "state": made_state})
+            if made not in holder.items(key):
+                files |= rewritten(holder, key, [*holder.items(key), made])
+        subject = f"create issue {made}" + "".join(f" in project {p}" for p in projects) + "".join(f" as a part of issue {p}" for p in parents)
+        args = {"title": title, "text": text, "product": product, "state": state, "labels": labels, "projects": projects, "parents": parents, "source": source, "name": made}
+        return store.Made(subject, files, {"name": made, "state": made_state}, data={"maker": "create_issue", "args": args})
 
-    return store.write(by, change)
+    return change
 
 
-class Stale(common.Refused):
-    """A change of a title, a text, a state or a list made over a value the thing no longer holds, in words, with
-    the value it holds."""
+class Stale(store.Conflicted):
+    """A change of a value, a text or a list made over one the thing no longer holds, in words, with the value it
+    holds, and for a text merged by lines whose merge conflicts, the merged text with git's markers, rule 371."""
 
-    def __init__(self, words: str, value: str | list[str]) -> None:
-        super().__init__(words)
+    def __init__(self, words: str, value: str | list[str], conflict: str | None = None) -> None:
+        super().__init__(words, conflict)
         self.value = value
 
 
-# A title and a text are changed in an editor opened over them; a state and a list over what a page read.
+# A title and a text are changed in an editor opened over them; every other value and a list over what was read.
 SINCE = {"title": "it was opened", "text": "it was opened", "state": "it was read"}
 
 
+def stale(thing: Thing, field: str, held_now: str | list[str], conflict: str | None = None) -> Stale:
+    since = f"other {field} since they were read" if isinstance(held_now, list) else f"another {field} since {SINCE.get(field, 'it was read')}"
+    return Stale(f"{thing.kind} {thing.name} has {since}", held_now, conflict)
+
+
 def still(thing: Thing, field: str, held_now: str | list[str], over: str | list[str] | None) -> None:
-    """Refuses a change made over another title, text or state than the one the thing holds, or over another list,
-    its items in their order, as the views show it; a change that names none is made over whatever it holds."""
+    """Refuses a change made over another value or text than the one the thing holds, or over another list, its
+    items in their order, as the views show it; a change that names none is made over whatever it holds."""
     if over is not None and over != held_now:
-        since = f"other {field} since they were read" if isinstance(held_now, list) else f"another {field} since {SINCE[field]}"
-        raise Stale(f"{thing.kind} {thing.name} has {since}", held_now)
+        raise stale(thing, field, held_now)
 
 
 def set_value(by: common.Writer, kind: str, name: str, field: str, value: str | None, over: str | None = None) -> dict:
@@ -1851,16 +1907,15 @@ def set_value(by: common.Writer, kind: str, name: str, field: str, value: str | 
 
 
 def set_value_change(kind: str, name: str, field: str, value: str | None, over: str | None = None) -> store.Change:
-    """Rule 92: the change that sets one value of a thing: its title, state, product or origin, None taking the
-    origin away, refused before it is made when the value is none it takes. A value the thing holds already writes
-    nothing. A title or a state may be set over the value it was read with, and is refused when the thing holds
-    another by then, compared in the same write. Its result is the value."""
+    """Rules 92 and 391: the change that sets one value of a thing: its title, state, product or origin, None taking
+    the origin away, refused before it is made when the value is none it takes. A value the thing holds already
+    writes nothing. A value may be set over the one it was read with, and is refused when the thing holds another by
+    then, compared in the same write; made over none, its data names the value it read as what it was made over, so
+    that its replay compares that. Its result is the value."""
     if field not in SET[kind]:
         raise common.Malformed(f"the values of {ARTICLE[kind]} are {joined([f'its {key}' for key in SET[kind]])}, and {field} is none of them")
     if value is None and field != "origin":
         raise common.Malformed(f"the {field} of {ARTICLE[kind]} takes a value; only the origin of a product can be taken away")
-    if over is not None and field not in SINCE:
-        raise common.Malformed(f"only a title, a text or a state is set over the value it was read with, not the {field}")
     checks: dict[str, Callable[[object], str]] = {"title": title_value, "state": lambda v: state_value(kind, v), "product": name_value, "origin": origin_value}
     new = None if value is None else checks[field](value)
     if field == "title":
@@ -1876,9 +1931,11 @@ def set_value_change(kind: str, name: str, field: str, value: str | None, over: 
         held_now = thing.title if field == "title" else thing.value(field)
         if held_now == new:
             return store.Made(subject, {}, {"value": new})
-        still(thing, field, held_now or "", over)
+        read = held_now or ""
+        still(thing, field, read, over)
         raw = with_title(thing.raw or "", new) if field == "title" and new is not None else tasks.with_field(thing.raw or "", field, new)
-        return store.Made(subject, written(thing, raw), {"value": new})
+        data = {"maker": "set_value", "args": {"kind": kind, "name": name, "field": field, "value": value, "over": read}}
+        return store.Made(subject, written(thing, raw), {"value": new}, {field: read}, data)
 
     return change
 
@@ -1890,11 +1947,13 @@ def set_text(by: common.Writer, kind: str, name: str, text: str, source: str = D
 
 
 def set_text_change(kind: str, name: str, text: str, source: str = DEFAULT_SOURCE, over: str | None = None) -> store.Change:
-    """Rule 92: the change that replaces everything below a thing's title by the text, which may not open with a
-    heading of level one, and in a file without a title line holds none at all, an empty one too, since it would
-    become the title line. The same text writes nothing. A text may be set over the text it was read with, and is
-    refused when the thing holds another by then, compared in the same write. Its result is the text as it reads
-    back."""
+    """Rules 92, 371 and 391: the change that replaces everything below a thing's title by the text, which may not
+    open with a heading of level one, and in a file without a title line holds none at all, an empty one too, since
+    it would become the title line. The same text writes nothing. A text may be set over the text it was read with;
+    where the thing holds another by then, compared in the same write, the three are merged by lines, the text it was
+    made over the base, and the merged text is written, or the change is refused with git's markers where the merge
+    conflicts. Made over none, its data names the text it read as what it was made over, so that its replay merges
+    over that. Its result is the text as it reads back."""
     text = text_value(text, source)
     if opens_with_heading(text):
         raise Unfit(f"{source} opens with a heading of level one, and the text goes below the title", "title in text", source)
@@ -1905,13 +1964,32 @@ def set_text_change(kind: str, name: str, text: str, source: str = DEFAULT_SOURC
         thing = changeable(cat, kind, name)
         if thing.text == new:
             return store.Made(f"set text of {kind} {name}", {}, {"value": new})
-        still(thing, "text", thing.text or "", over)
-        raw = with_text(thing.raw or "", text)
+        held = thing.text or ""
+        wanted = text if over is None or over == held else merged_text(thing, over, new, held)
+        raw = with_text(thing.raw or "", wanted)
         if title_line(thing.raw or "", thing.header) is None and title_line(raw, tasks.parse_header(raw)) is not None:
             raise Unfit(f"{source} holds a heading of level one, and {kind} {name} has no title, so it would become its title", "title in text", source)
-        return store.Made(f"set text of {kind} {name}", written(thing, raw), {"value": new})
+        read = held if over is None else over
+        data = {"maker": "set_text", "args": {"kind": kind, "name": name, "text": text, "source": source, "over": read}}
+        shown = wanted.strip("\n") if wanted.strip() else ""
+        return store.Made(f"set text of {kind} {name}", written(thing, raw), {"value": shown}, {store.TEXT: read}, data)
 
     return change
+
+
+def merged_text(thing: Thing, base: str, ours: str, theirs: str) -> str:
+    """Rule 371: the text of a change made over base, merged by lines with the text the thing holds now, refused as a
+    stale change where the two changed the same lines, with the merged text and git's markers, the sides labelled
+    as a describe's are."""
+    text, conflicts = git.merge_file(store.path(), lined(base), lined(ours), lined(theirs), (model.WORDS["ours"], model.WORDS["base"], model.WORDS["theirs"]))
+    if conflicts:
+        raise stale(thing, "text", theirs, text)
+    return text
+
+
+def lined(text: str) -> str:
+    """A text as git merges it by lines: each line with its line end, the last one too."""
+    return f"{text}\n" if text else ""
 
 
 def list_field(kind: str, field: str, ordered: bool) -> None:
@@ -1930,14 +2008,18 @@ def add_items(by: common.Writer, kind: str, name: str, field: str, items: Iterab
     return store.write(by, add_items_change(kind, name, field, items, before))
 
 
-def listed(thing: Thing, field: str, current: list[str], after: list[str], over: Sequence[str] | None, subject: str) -> store.Made:
-    """Rule 92: what a change of a list makes, from the list the thing holds to the one after: nothing to write when
-    the two are the same, whatever over says, and otherwise the file with the new list, refused when over names
-    another list than the thing holds, compared in the same write. Its result is the list before and the list after."""
+def listed(thing: Thing, field: str, current: list[str], after: list[str], over: Sequence[str] | None, subject: str, data: dict) -> store.Made:
+    """Rules 92 and 391: what a change of a list makes, from the list the thing holds to the one after: nothing to
+    write when the two are the same, whatever over says, and otherwise the file with the new list, refused when over
+    names another list than the thing holds, compared in the same write. A change of a list made over none, as a
+    command's, is made over none in its data too, since adding always lands, rule 370. Its result is the list before
+    and the list after."""
     if after == current:
         return store.Made(subject, {}, {"was": current, "items": after})
-    still(thing, field, current, None if over is None else list(over))
-    return store.Made(subject, rewritten(thing, field, after), {"was": current, "items": after})
+    named = None if over is None else list(over)
+    still(thing, field, current, named)
+    made_over = {} if named is None else {field: named}
+    return store.Made(subject, rewritten(thing, field, after), {"was": current, "items": after}, made_over, data | {"args": data["args"] | {"over": named}})
 
 
 def add_items_change(kind: str, name: str, field: str, items: Iterable[str], before: str | None = None, over: Sequence[str] | None = None) -> store.Change:
@@ -1962,7 +2044,8 @@ def add_items_change(kind: str, name: str, field: str, items: Iterable[str], bef
         new = [item for item in given if item not in current]
         at = len(current) if before is None else current.index(before)
         after = [*current[:at], *new, *current[at:]]
-        return listed(thing, field, current, after, over, f"add {', '.join(map(visible, new))} to {field} of {kind} {name}")
+        data = {"maker": "add_items", "args": {"kind": kind, "name": name, "field": field, "items": given, "before": before}}
+        return listed(thing, field, current, after, over, f"add {', '.join(map(visible, new))} to {field} of {kind} {name}", data)
 
     return change
 
@@ -1987,7 +2070,8 @@ def remove_items_change(kind: str, name: str, field: str, items: Iterable[str], 
             if item not in current:
                 raise not_among(item, field, kind, name)
         after = [item for item in current if item not in given]
-        return listed(thing, field, current, after, over, f"remove {', '.join(map(visible, given))} from {field} of {kind} {name}")
+        data = {"maker": "remove_items", "args": {"kind": kind, "name": name, "field": field, "items": given}}
+        return listed(thing, field, current, after, over, f"remove {', '.join(map(visible, given))} from {field} of {kind} {name}", data)
 
     return change
 
@@ -2015,6 +2099,26 @@ def move_item_change(kind: str, name: str, field: str, item: str, before: str | 
         rest = [other for other in current if other != item]
         at = len(rest) if before is None or before == item else rest.index(before)
         after = current if before == item else [*rest[:at], item, *rest[at:]]
-        return listed(thing, field, current, after, over, f"move {visible(item)} in {field} of {kind} {name}")
+        data = {"maker": "move_item", "args": {"kind": kind, "name": name, "field": field, "item": item, "before": before}}
+        return listed(thing, field, current, after, over, f"move {visible(item)} in {field} of {kind} {name}", data)
 
     return change
+
+
+# Rule 391: every maker of a change of main, by the name its data gives, so that state.change_of makes a change of
+# an entry back.
+store.MAKERS |= {
+    "create_product": create_product_change,
+    "create_project": create_project_change,
+    "create_issue": create_issue_change,
+    "set_value": set_value_change,
+    "set_text": set_text_change,
+    "add_items": add_items_change,
+    "remove_items": remove_items_change,
+    "move_item": move_item_change,
+}
+
+
+def change_of(data: Mapping[str, object]) -> store.Change:
+    """Rule 391: the change that data of an entry names, made back by its maker, as state.change_of makes it."""
+    return store.change_of(data)

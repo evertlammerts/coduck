@@ -99,9 +99,9 @@ def test_watch_moves_with_main_and_pins(server, isolated, example_state):
     server.delete("/api/pins/2-pins-on-the-box").expect_ok()
     back = server.get("/api/state/watch").expect_ok().json
 
-    assert (nothing.status, set(nothing.json)) == (200, {"version", "comments", "reviews", "pins", "remote", "signal"})
-    assert apart(nothing.json) == {"version": example_state.commits[-2], "comments": None, "reviews": None, "pins": None}
-    assert apart(moved) == {"version": example_state.version, "comments": None, "reviews": None, "pins": None}
+    assert (nothing.status, set(nothing.json)) == (200, {"version", "comments", "reviews", "pins", "remote", "held", "signal"})
+    assert apart(nothing.json) == {"version": example_state.commits[-2], "comments": None, "reviews": None, "pins": None, "held": None}
+    assert apart(moved) == {"version": example_state.version, "comments": None, "reviews": None, "pins": None, "held": None}
     assert (pinned["version"], pinned["comments"]) == (example_state.version, None)
     assert HEX16.fullmatch(pinned["pins"] or "")
     assert HEX16.fullmatch(again["pins"] or "") and again["pins"] != pinned["pins"]
@@ -117,7 +117,7 @@ def apart(watched: dict) -> dict:
 def test_watch_before_the_state_repository_is_made(server, isolated):
     answer = server.get("/api/state/watch")
 
-    assert (answer.status, answer.json) == (200, {"version": None, "comments": None, "reviews": None, "pins": None, "remote": None, "signal": None})
+    assert (answer.status, answer.json) == (200, {"version": None, "comments": None, "reviews": None, "pins": None, "remote": None, "held": None, "signal": None})
     assert not sf.state_path(isolated).exists()
 
 

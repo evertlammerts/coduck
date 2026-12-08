@@ -7,6 +7,7 @@ import contextlib
 import json
 import math
 import os
+import shutil
 import sys
 import time
 from collections.abc import Callable
@@ -15,6 +16,7 @@ from importlib import metadata
 from pathlib import Path
 
 from coduck import (
+    actions,
     assets,
     comments,
     common,
@@ -248,6 +250,25 @@ def parser() -> argparse.ArgumentParser:
     remoting.add_argument("-d", dest="drop", action="store_true", help="take the remote away")
     remoting.add_argument("url", nargs="?", metavar="URL", help="the remote, as git takes it: an address, or the path of a bare repository on this machine")
     remoting.set_defaults(usage=remoting)
+    holding = command(
+        "held",
+        "list, try again or drop the actions held back",
+        "List every action of this machine that the remote of the state repository has not taken in and that could not land on what came in, newest first, each with why; try one again with -t, or drop one with -d. A dropped action is gone for good.",
+        named=False,
+    )
+    holding.usage = "coduck held [-h] [-j] [-t ID | -d ID]"
+    choosing = holding.add_mutually_exclusive_group()
+    choosing.add_argument("-j", dest="json", action="store_true", help="print the held actions as JSON, as the server gives them")
+    choosing.add_argument("-t", dest="retry", metavar="ID", help="try the held action ID again now")
+    choosing.add_argument("-d", dest="drop", metavar="ID", help="drop the held action ID for good")
+    backing = command(
+        "backup",
+        "back up the state repository into a folder",
+        "Back up the state repository as one moment's state into DIR: a git bundle of main, every ref under refs/coduck/ and the copies of the remote's refs, as state.bundle; the log of actions, the drafts, the registry of clones, the pins and the letter of this machine, where each is, copied whole under their own names; and the URL of the remote, in remote, empty where there is none. It holds the lock every write takes for its whole run, so no write lands between the bundle and the files. Without a state repository it writes nothing.",
+        named=False,
+    )
+    backing.add_argument("folder", metavar="DIR", help="the folder to write the backup into, made where it is missing")
+    backing.add_argument("name", nargs="?", default="default", metavar="NAME", help="the state repository to back up (default: default, the one this machine has)")
     return top
 
 
@@ -505,6 +526,10 @@ def run(args: argparse.Namespace) -> int:
         return attach_command(args)
     if args.command == "remote":
         return remote_command(args)
+    if args.command == "held":
+        return held_command(args)
+    if args.command == "backup":
+        return backup_command(Path(args.folder), args.name)
     if args.command == "comment" and (len(args.rest) > 2 or (len(args.rest) == 2 and args.rest[0] != "old")):
         args.usage.error("give the message FILE, after the word old for the merge base")
     if args.command == "note":
@@ -1027,6 +1052,94 @@ def remote_command(args: argparse.Namespace) -> int:
     return 0
 
 
+def held_words(entry: dict) -> str:
+    """Rule 464 of the commands: KIND on THING of a held entry, its held parts' things joined."""
+    things = []
+    for part in entry["parts"]:
+        thing = actions.thing_of(part["ref"])
+        things.append("main" if part["ref"] == actions.MAIN else "the pins" if part["ref"].startswith(actions.PINS) else part["ref"] if thing is None else f"{thing['kind']} {thing['name']}")
+    return f"{entry['kind']} on {' and '.join(dict.fromkeys(things))}"
+
+
+def drafts_of(shows: dict, entry: dict) -> int:
+    """How many drafts a held Post all consumed: those it shows, else the ids its entry names of them."""
+    if isinstance(shows.get("drafts"), list):
+        return len(shows["drafts"])
+    drafts = entry.get("drafts")
+    return len(drafts.get("ids") or []) if isinstance(drafts, dict) else len(drafts or [])
+
+
+def held_command(args: argparse.Namespace) -> int:
+    """Rules 390 and 464: lists the held actions of this machine, newest first, with -j as GET /api/held gives them,
+    tries one again with -t, as its own writer, or drops one with -d; it reads no name."""
+    if args.retry is not None:
+        entry = actions.held_entry(args.retry).entry
+        try:
+            actions.retry(args.retry)
+        except actions.HeldAgain as again:
+            raise common.Refused(f"{args.retry} is held back again: {again}") from None
+        print(f"{args.retry} landed: {held_words(entry)}")
+        return 0
+    if args.drop is not None:
+        print(f"dropped {args.drop}: {held_words(actions.drop(args.drop))}")
+        return 0
+    view = actions.held_view()
+    if args.json:
+        print(json.dumps(view, indent=2, ensure_ascii=False))
+        return 0
+    blocks = []
+    for item in view["held"]:
+        entry = actions.held_entry(item["id"]).entry
+        lines = [f"held {item['id']}: {held_words({'kind': item['kind'], 'parts': item['parts']})}, made by {entry['by'].get('name')} at {item['at']}"]
+        lines += [f"  {line}" for reason in item["reasons"] for line in reason.split("\n")]
+        shows = item["shows"]
+        if item["kind"] == "post":
+            lines.append(f"  a Post all of {drafts_of(shows, entry)} drafts, verdict {shows.get('verdict')}")
+        blocks.append("\n".join(lines))
+    found = actions.counts()
+    print("\n\n".join([*blocks]) + ("\n" if blocks else "") + f"pending: {found['pending']}, held back: {found['held']}, log: {found['bytes']} bytes")
+    return 0
+
+
+def backup_command(folder: Path, name: str) -> int:
+    """Rule 412: backs up the state repository as one moment's state, under the write lock for the whole run: a bundle
+    of main, every ref under refs/coduck/ and the copies under refs/fetched/, the files of its folder that git does
+    not hold, each copied whole by a new file and a rename, and the remote's URL."""
+    if name != "default":
+        raise common.Refused(f"there is no state repository {name} on this machine; the one it has is default")
+    where = state.repository()
+    if where is None:
+        print(f"nothing to back up: there is no state repository at {state.path()}")
+        return 0
+    folder = folder.resolve()
+    folder.mkdir(parents=True, exist_ok=True)
+    home = common.state_dir()
+    with actions.locked():
+        refs = [ref for ref in (actions.MAIN, *sorted(git.listing(where, ["refs/coduck/", actions.FETCHED]))) if ref == actions.MAIN or ref.startswith(("refs/coduck/", actions.FETCHED))]
+        git.bundle(where, folder / "state.bundle", refs)
+        actions.copied_to(folder / actions.FILE)
+        for file in ("clones.json", "letter", "pins.json"):
+            if (home / file).is_file():
+                copied(home / file, folder / file)
+        if (home / "drafts").is_dir():
+            kept = folder / ".drafts.new"
+            shutil.rmtree(kept, ignore_errors=True)
+            shutil.copytree(home / "drafts", kept)
+            shutil.rmtree(folder / "drafts", ignore_errors=True)
+            os.replace(kept, folder / "drafts")
+        url = git.own_config(where, remote.KEY)
+        (folder / ".remote.new").write_text("" if url is None else f"{url}\n", encoding="utf-8")
+        os.replace(folder / ".remote.new", folder / "remote")
+    print(f"backed up the state repository {where} into {folder}")
+    return 0
+
+
+def copied(source: Path, target: Path) -> None:
+    new = target.with_name(f".{target.name}.new")
+    shutil.copyfile(source, new)
+    os.replace(new, target)
+
+
 COMMENT_VERBS = ("comments", "comment", "reply", "resolve", "reopen", "wait")
 
 
@@ -1105,14 +1218,15 @@ def problems(json_wanted: bool) -> int:
     """Rule 93: every problem of the state repository, or how much it holds when there is none; exits 1 when there is
     one."""
     cat = issues.catalog(state.read(), stamps=False)
+    found = [*cat.problems, *issues.log_problems()]
     if json_wanted:
         print_json(issues.problems_view(cat))
-    elif cat.problems:
-        print("\n".join(problem.shown() for problem in cat.problems))
+    elif found:
+        print("\n".join(problem.shown() for problem in found))
     else:
         things = [counted(len(cat.things[kind]), kind) for kind in ("product", "project", "issue")]
         print(f"no problems in {things[0]}, {things[1]} and {things[2]}")
-    return 1 if cat.problems else 0
+    return 1 if found else 0
 
 
 def columns(rows: list[tuple[str, ...]]) -> None:
@@ -1462,6 +1576,7 @@ def main(argv: list[str] | None = None) -> int:
         with git.remembering(), contextlib.nullcontext() if is_loop(args) else git.operation():
             if args.command == "pr":
                 wrappers.gh_on_path()
+            actions.started()
             return run(args)
     except (common.Refused, git.GitError, OSError) as error:
         print(f"coduck: {error}", file=sys.stderr)

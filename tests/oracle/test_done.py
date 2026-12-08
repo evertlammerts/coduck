@@ -158,8 +158,10 @@ def test_done_review_takes_messages_only_and_frees_its_branch(repo, coduck, serv
         "done": coduck(worktree, "done", "-r", name),
     }
 
-    assert {kind: answer.status for kind, answer in by_the_page.items() if answer.status != 409} == {}
-    assert {kind: r.status for kind, r in by_the_command.items() if r.status != 1 or not r.err.strip()} == {}
+    # Rule 369: a reopen of an open thread and a done of a done review set what is there already, so they are nothing.
+    nothing = {"reopen", "done"}
+    assert {kind: answer.status for kind, answer in by_the_page.items() if answer.status != (200 if kind in nothing else 409)} == {}
+    assert {kind: r.status for kind, r in by_the_command.items() if (r.status, bool(r.err.strip())) != ((0, False) if kind in nothing else (1, True))} == {}
     assert version(store, name) == ref_before
     assert server.drafts(name) == []
 
@@ -279,10 +281,12 @@ def test_command_done_ends_the_review(repo, coduck, server, isolated, note):
     assert [g.commit_info(store, g.review_ref(n)).author_name for n in names] == [AGENT] * 2
     assert coduck.ok(second, "show", "-r", second_name).out.splitlines()[2] == "second into main, done"
 
+    tip = g.commit_of(store, g.review_ref(first_name))
     again = coduck(repo.worktree, "done", "-r", first_name)
 
-    assert again.status == 1
-    assert again.err.strip()
+    # Rule 369: a done of a done review is nothing, which is no refusal and writes no commit.
+    assert (again.status, again.out, again.err) == (0, f"review {first_name} is done\n", "")
+    assert g.commit_of(store, g.review_ref(first_name)) == tip
 
 
 def test_the_server_does_not_merge(repo, coduck, server, isolated, note):
@@ -410,7 +414,8 @@ def test_reviews_merged_or_closed_before_are_migrated_and_keep_their_span(repo, 
             coduck(path, "describe", "-r", names[n], note("# Too late\n")).status,
         ]
 
-        assert refused == [409, 409, 409, 1, 1], n
+        # Rule 369: a done of a finished review is nothing, which is no refusal and writes no commit.
+        assert refused == [409, 409, 200, 0, 1], n
         assert g.refs(store, g.STORED) == refs_before
 
         server.act_ok(names[n], "direct", "reply", thread=threads[n], body="A late word.")

@@ -8,7 +8,6 @@ read is refused as a whole, never repaired."""
 
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import json
 import os
@@ -18,7 +17,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from coduck import common, git
+from coduck import actions, common
 
 FORMAT = 1
 # The format of a file that holds a pinned view, rule 151, and of one that holds a star, rule 191.
@@ -204,20 +203,13 @@ def save(pins: Pins) -> None:
 @contextmanager
 def held() -> Generator[Pins]:
     """The projects, the views and the stars of the pins file under a lock, written back when the block changed any of
-    them."""
-    folder = common.state_dir()
-    folder.mkdir(parents=True, exist_ok=True)
-    lock = os.open(folder / "pins.lock", os.O_RDWR | os.O_CREAT, 0o600)
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        git.forget_refs()
+    them, under the one write lock, rule 382."""
+    with actions.locked():
         pins = both()
         before = pins.copy()
         yield pins
         if pins != before:
             save(pins)
-    finally:
-        os.close(lock)
 
 
 def pin(name: str) -> list[str]:

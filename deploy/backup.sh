@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Backs up CoDuck's state repository, for a timer to run: one git bundle, FOLDER/state/state.bundle, of its branch
-# main and every ref under refs/coduck/, its reviews and the comments on its issues and projects, from which a fetch
-# restores them all. A clone holds no review, so no clone is bundled, and no coduck command is needed. Without a state
-# repository there is nothing to back up, which is no failure; a failure is said on standard error, with exit 1.
+# Backs up CoDuck's state repository, for a timer to run, by coduck backup into FOLDER/state: one git bundle,
+# FOLDER/state/state.bundle, of its branch main, every ref under refs/coduck/, its reviews and the comments on its
+# issues and projects, and the copies of what its remote holds, from which a fetch restores them all; beside it the
+# log of actions, the drafts, the registry of clones and the URL of the remote, all of one moment, since coduck backup
+# holds the lock that every write takes. A clone holds no review, so no clone is bundled. Without a state repository
+# there is nothing to back up, which is no failure; a failure is said on standard error, with exit 1.
 #
 # Usage: backup.sh FOLDER
 set -u -o pipefail
@@ -23,10 +25,10 @@ if ! mkdir -p "$folder/state"; then
     echo "FAILED: cannot write bundles into $folder" >&2
     exit 1
 fi
-# GIT_DIR keeps git from taking a repo around the state folder for the state repository; git replaces the bundle only
-# once it is whole. The refs under refs/coduck/ go beside main by git's long option glob, the one form in which git
-# bundle takes every ref under a prefix, none while there are none.
-if ! GIT_DIR=$state git bundle create -q "$bundle" refs/heads/main --glob=refs/coduck < /dev/null; then
+# The CoDuck an install puts in place, else the one on the path, which a timer's path may lack.
+coduck=$HOME/.local/bin/coduck
+[[ -x $coduck ]] || coduck=coduck
+if ! "$coduck" backup "$folder/state" < /dev/null > /dev/null; then
     echo "FAILED bundle of the state repository $state" >&2
     exit 1
 fi

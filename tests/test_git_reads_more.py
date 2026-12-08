@@ -193,19 +193,28 @@ def test_an_operation_reads_its_refs_once_and_follows_its_own_writes(repo, held,
     assert after == first
 
 
-def test_a_lock_taken_reads_the_refs_anew(repo, isolated):
+@pytest.mark.parametrize("wrote", [True, False], ids=["another writer appended to the log", "a hand moved the ref"])
+def test_a_lock_taken_reads_the_refs_anew_where_another_writer_wrote(repo, isolated, wrote):
+    """Rule 382: the lock forgets the refs an operation listed where a CoDuck process wrote since, as the stamp of the
+    log of actions tells, and keeps them where only a hand moved a ref, which the compare and swap of a write meets."""
     first = commit(repo, EMPTY_TREE)
     second = commit(repo, EMPTY_TREE, first)
     written(repo, "update-ref", REF, first)
+    log = isolated.state / "coduck" / "actions.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_bytes(b"")
 
     with coduck_git.operation():
         before = coduck_git.ref_commit(repo, REF)
         written(repo, "update-ref", REF, second)
+        if wrote:
+            # What an append of another writer leaves the stamp, a size of its own; recovery cuts this torn tail.
+            log.write_bytes(b"0")
         unlocked = coduck_git.ref_commit(repo, REF)
         with clones.held():
             locked = coduck_git.ref_commit(repo, REF)
 
-    assert (before, unlocked, locked) == (first, first, second)
+    assert (before, unlocked, locked) == (first, first, second if wrote else first)
 
 
 def test_a_setting_written_in_an_operation_is_read_anew(repo):

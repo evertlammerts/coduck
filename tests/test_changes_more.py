@@ -77,7 +77,7 @@ def test_a_later_change_is_made_over_what_an_earlier_change_made(server, isolate
 
     # The value a refusal names is one that main never held: what the change before it made.
     assert outcome(state_over_main) == (409, {"error": "issue 1-a: issue 1-a has another state since it was read", "value": "todo", "change": 1})
-    assert outcome(text_over_main) == (409, {"error": "issue 1-a: issue 1-a has another text since it was opened", "value": "One.", "change": 1})
+    assert outcome(text_over_main) == (409, {"error": "issue 1-a: issue 1-a has another text since it was opened", "value": "One.", "conflict": "<<<<<<< this instance\nTwo.\n=======\nOne.\n>>>>>>> the remote\n", "change": 1})
     assert refused_at == before
     assert in_a_row.status == 200, in_a_row.body
     assert [result["wrote"] for result in in_a_row.json["results"]] == [True] * 4

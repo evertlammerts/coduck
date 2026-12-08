@@ -269,7 +269,7 @@ def test_a_finished_review_takes_a_reply_posted_for_the_reviewer_and_no_thread(r
 
     threads = [coduck(repo.worktree, *AS_FORK, "comment", "-r", name, *given, "calc.py:13", note("Too late for a thread.")) for given in ((), ("-w",))]
 
-    assert [(r.status, r.out, r.err) for r in threads] == [(1, "", "coduck: the review is done and takes only messages, notes, and a change of its product, labels or clone now\n")] * 2
+    assert [(r.status, r.out, r.err) for r in threads] == [(1, "", f"coduck: review {name} is done, and a done review takes no new thread\n")] * 2
     assert version(store, name) == before
 
     coduck.ok(repo.worktree, *AS_FORK, "reply", "-r", name, "-w", "conversation", note("It landed, as we agreed."))
@@ -320,6 +320,8 @@ def test_only_messages_can_be_posted_for_the_reviewer(repo, coduck, server, isol
         "clone": (tmp_path, (str(repo.root), str(tmp_path / "cloned-here"))),
         "pr": (repo.worktree, ("checkout", "7")),
         "head": (repo.worktree, ()),
+        "held": (repo.worktree, ()),
+        "backup": (repo.worktree, (str(tmp_path / "backed-up"),)),
     }
     (commands,) = [action.choices for action in cli.parser()._actions if isinstance(action, argparse._SubParsersAction)]
     refs_before = (g.refs(repo.root), g.refs(store))

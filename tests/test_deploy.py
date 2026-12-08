@@ -84,7 +84,7 @@ def test_backup_script_reads_no_list_of_repos(repo, coduck, note, isolated, tmp_
 
     assert (ran.returncode, ran.stderr) == (0, "")
     assert ran.stdout == f"wrote main of the state repository and its 1 review to {bundle_of_the_store(bundles)}\n"
-    assert sorted(path.relative_to(bundles).as_posix() for path in bundles.rglob("*")) == ["state", "state/state.bundle"]
+    assert sorted(path.relative_to(bundles).as_posix() for path in bundles.rglob("*")) == ["state", "state/actions.log", "state/clones.json", "state/remote", "state/state.bundle"]
 
 
 def test_backup_script_reads_relative_paths_from_the_folder_it_starts_in(repo, coduck, note, isolated, tmp_path, monkeypatch):
@@ -150,13 +150,32 @@ def test_backup_script_says_a_state_repository_it_cannot_bundle_and_exits_1(codu
     assert list((bundles / "state").iterdir()) == []
 
 
-def test_backup_script_needs_no_coduck_command(coduck, isolated, tmp_path):
+def test_backup_script_runs_the_coduck_of_the_home_and_fails_where_there_is_none(coduck, isolated, tmp_path):
+    """Rule 412: the script runs coduck backup, by the command an install leaves in the home before one on the path,
+    so that the backup holds the write lock; where no coduck can be found it says it cannot bundle and exits 1."""
     coduck.ok(tmp_path, "products", "new", "-t", "CoDuck")
+    ran_by = tmp_path / "ran-by-the-home"
+    executable(isolated.home / ".local" / "bin" / "coduck", f'#!/bin/sh\necho "$@" >> {ran_by}\nexec {sys.executable} -m coduck "$@"\n')
+    state = isolated.state / "coduck" / "state.git"
+    # A path with what the script needs but coduck: a folder of links to bash's own tools.
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    for tool in ("git", "grep", "mkdir", "cat", "dirname"):
+        found = shutil.which(tool)
+        assert found is not None, tool
+        (tools / tool).symlink_to(found)
 
     ran = run_script(tmp_path / "bundles")
+    (isolated.home / ".local" / "bin" / "coduck").unlink()
+    bash = shutil.which("bash")
+    assert bash is not None
+    alone = subprocess.run([bash, str(DEPLOY / "backup.sh"), str(tmp_path / "alone")], stdin=subprocess.DEVNULL, capture_output=True, text=True, env=os.environ | {"PATH": str(tools)}, timeout=60, check=False)
 
     assert (ran.returncode, ran.stdout, ran.stderr) == (0, f"wrote main of the state repository to {bundle_of_the_store(tmp_path / 'bundles')}\n", "")
-    assert not (isolated.home / ".local" / "bin" / "coduck").exists()
+    assert ran_by.read_text() == f"backup {tmp_path / 'bundles' / 'state'}\n"
+    assert (alone.returncode, alone.stdout) == (1, "")
+    assert failures(alone) == [f"FAILED bundle of the state repository {state}"]
+    assert not bundle_of_the_store(tmp_path / "alone").exists()
 
 
 @pytest.mark.parametrize("args", [(), ("bundles", "archive.git")])

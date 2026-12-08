@@ -11,7 +11,6 @@ import os
 import re
 import secrets
 import subprocess
-import sys
 import tempfile
 import time
 from collections.abc import Callable, Generator, Mapping, Sequence
@@ -443,10 +442,17 @@ def rev_parse(cwd: Path, rev: str) -> str | None:
     return proc.stdout.strip() if proc.returncode == 0 else None
 
 
-def refs(cwd: Path, prefix: str | tuple[str, ...] = "refs/") -> dict[str, str]:
-    """Every ref under the prefix, or under any of the prefixes given, with the object it points at."""
-    out = git(cwd, "for-each-ref", "--format=%(refname) %(objectname)", *((prefix,) if isinstance(prefix, str) else prefix))
-    return dict(line.split(" ", 1) for line in out.splitlines() if line)
+# The refs a state repository holds of its remote, rules 383 and 386, which an accepted push moves whenever it lands.
+REMOTES_SIDE = ("refs/fetched/", "refs/incoming/")
+
+
+def refs(cwd: Path, prefix: str | tuple[str, ...] | None = None) -> dict[str, str]:
+    """Every ref under the prefix, or under any of the prefixes given, with the object it points at; with none, every
+    ref but those of the remote's side, REMOTES_SIDE, which a test that means them names, as with "refs/"."""
+    given = ("refs/",) if prefix is None else (prefix,) if isinstance(prefix, str) else prefix
+    out = git(cwd, "for-each-ref", "--format=%(refname) %(objectname)", *given)
+    found = dict(line.split(" ", 1) for line in out.splitlines() if line)
+    return found if prefix is not None else {ref: sha for ref, sha in found.items() if not ref.startswith(REMOTES_SIDE)}
 
 
 def merge_base(cwd: Path, one: str, other: str) -> str:
@@ -1209,53 +1215,3 @@ def read_review(cwd: Path, number: int | str, rev: str | None = None) -> ReviewT
     }
     review = json.loads(files["review.json"]) if "review.json" in files else {}
     return ReviewTree(commit, files, review, files.get("PR.md"), threads, edits, patches)
-
-
-CLASHING_GIT = """#!{python}
-import os
-import subprocess
-import sys
-
-args = sys.argv[1:]
-if "update-ref" in args and not os.path.exists({marker!r}):
-    open({marker!r}, "x").close()
-    count = int(os.environ.get("GIT_CONFIG_COUNT", "0"))
-    rival_name = {{"GIT_CONFIG_COUNT": str(count + 1), f"GIT_CONFIG_KEY_{{count}}": "coduck.cliuser", f"GIT_CONFIG_VALUE_{{count}}": {author!r}}}
-    env = dict(os.environ, PATH={path!r}, **rival_name)
-    subprocess.run(
-        [{python!r}, "-m", "coduck", "reply", "conversation", {body!r}],
-        cwd={worktree!r},
-        env=env,
-        stdin=subprocess.DEVNULL,
-        check=True,
-    )
-os.execv({git!r}, [{git!r}, *args])
-"""
-
-
-def install_clashing_git(bin_dir: Path, *, worktree: Path, body_file: Path, author: str, marker: Path) -> None:
-    """Puts a git in bin_dir that, the first time it is asked to update a ref, lets a rival coduck reply land first.
-
-    The rival runs with the real git, so the ref moves between the caller's read of the ref and its conditional update.
-    """
-    real_git = None
-    for folder in os.environ["PATH"].split(os.pathsep):
-        candidate = Path(folder) / "git"
-        if candidate.is_file() and os.access(candidate, os.X_OK):
-            real_git = str(candidate)
-            break
-    assert real_git is not None
-    bin_dir.mkdir(parents=True, exist_ok=True)
-    wrapper = bin_dir / "git"
-    wrapper.write_text(
-        CLASHING_GIT.format(
-            python=sys.executable,
-            marker=str(marker),
-            path=os.environ["PATH"],
-            author=author,
-            body=str(body_file),
-            worktree=str(worktree),
-            git=real_git,
-        )
-    )
-    wrapper.chmod(0o755)

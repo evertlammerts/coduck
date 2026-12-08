@@ -90,9 +90,8 @@ NO_JSON = {"no JSON", "a comma too many", "no UTF-8"}
 
 
 def test_a_second_writer_of_the_pins_waits_for_the_lock(isolated):
-    folder = isolated.state / "coduck"
-    folder.mkdir(parents=True)
-    held = os.open(folder / "pins.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    isolated.write_lock.parent.mkdir(parents=True)
+    held = os.open(isolated.write_lock, os.O_RDWR | os.O_CREAT, 0o600)
     fcntl.flock(held, fcntl.LOCK_EX)
     answers = []
 
@@ -519,6 +518,8 @@ def test_a_stamp_says_which_side_wrote_its_commit_and_the_history_is_one_log(iso
     def at(when: int) -> None:
         for name, value in g.dated(when).items():
             monkeypatch.setenv(name, value)
+        # Rule 358: a commit made of an entry takes the time of its entry.
+        monkeypatch.setattr(common, "now", lambda: sf.iso(when))
 
     at(sf.T0)
     issues.create_product(agent, "CoDuck", "")
@@ -734,10 +735,12 @@ def test_a_save_of_a_text_or_a_title_over_a_value_the_thing_no_longer_holds_is_r
     without = put("issues", "text", {"value": "Without over."})
     without_commit = sf.head(path)
     the_same = put("issues", "text", {"value": "Without over.", "over": "a text it never held"})
-    malformed = [put("issues", "text", {"value": "Mine", "over": None}), put("issues", "title", {"value": "Mine", "over": 3}), put("issues", "product", {"value": "1-coduck", "over": "1-coduck"})]
+    malformed = [put("issues", "text", {"value": "Mine", "over": None}), put("issues", "title", {"value": "Mine", "over": 3})]
 
     assert refused == {
-        (folder, field): (409, {"error": f"{issues.KIND_OF[folder]} {things[folder][0]} has another {field} since it was opened", "value": stored[folder][field]}) for folder in things for field in ("text", "title")
+        (folder, field): (409, {"error": f"{issues.KIND_OF[folder]} {things[folder][0]} has another {field} since it was opened", "value": stored[folder][field]} | ({"conflict": f"<<<<<<< this instance\nMine\n=======\n{stored[folder][field]}\n>>>>>>> the remote\n"} if field == "text" else {}))
+        for folder in things
+        for field in ("text", "title")
     }
     assert [stored[folder]["text"] for folder in things] == ["Another text.", "Another brief.", "Another engine."]
     assert after_refusals == moved
@@ -746,7 +749,7 @@ def test_a_save_of_a_text_or_a_title_over_a_value_the_thing_no_longer_holds_is_r
     assert without == (200, {"version": g.version_of(path, without_commit), "value": "Without over."})
     assert the_same == (200, {"version": g.version_of(path, without_commit), "value": "Without over."})
     assert sf.main(path) == without_commit
-    assert [status for status, _ in malformed] == [400] * 3
+    assert [status for status, _ in malformed] == [400] * 2
 
 
 def test_a_save_over_a_value_compares_again_when_another_writer_moved_main_first(isolated, monkeypatch):
@@ -789,11 +792,7 @@ def test_a_change_of_state_over_a_state_the_thing_no_longer_holds_is_refused_wit
     without = put("/api/issues/1-a/state", {"value": "inbox"})
     written = sf.head(path)
     the_same = put("/api/issues/1-a/state", {"value": "inbox", "over": "complete"})
-    malformed = [
-        put("/api/issues/1-a/state", {"value": "todo", "over": None}),
-        put("/api/issues/1-a/product", {"value": "1-coduck", "over": "1-coduck"}),
-        put("/api/products/3-p/origin", {"value": "https://example.test/q", "over": "https://example.test/p"}),
-    ]
+    malformed = [put("/api/issues/1-a/state", {"value": "todo", "over": None})]
 
     assert stale_issue == (409, {"error": "issue 1-a has another state since it was read", "value": "todo"})
     assert stale_project == (409, {"error": "project 1-p has another state since it was read", "value": "closed"})
@@ -802,7 +801,7 @@ def test_a_change_of_state_over_a_state_the_thing_no_longer_holds_is_refused_wit
     assert without == (200, {"version": g.version_of(path, written), "value": "inbox"})
     assert the_same == (200, {"version": g.version_of(path, written), "value": "inbox"})
     assert sf.main(path) == written
-    assert [status for status, _ in malformed] == [400] * 3
+    assert [status for status, _ in malformed] == [400]
 
 
 def test_a_change_of_state_over_a_state_compares_again_when_another_writer_moved_main_first(isolated, monkeypatch):

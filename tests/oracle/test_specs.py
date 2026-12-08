@@ -103,6 +103,7 @@ def test_a_specification_changes_no_state_and_wakes_no_one(repo, coduck, server,
     g.restamp(approved, int(time.time()) - HOUR)
     names[2] = coduck.opened(coduck(approved, "open", note("# Add approved\n")))
     server.post_all(names[2], "approve").expect_ok()
+    g.pushed(approved)
     coduck.ok(approved, "ready")
     answered = g.branch_worktree(repo, "answered", {"answered.txt": "answered\n"}, "Add answered")
     g.restamp(answered, int(time.time()) - HOUR)

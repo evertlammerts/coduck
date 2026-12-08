@@ -113,7 +113,7 @@ def test_without_r_the_open_review_of_the_branch_in_this_clone(repo, coduck, ser
     coduck.ok(repo.worktree, "reply", "conversation", note("From the first clone."))
 
     assert named_in_show(in_the_twin) == name
-    assert sf.outcome(in_plain) == (1, "", "coduck: branch plain has no open review in this clone\n")
+    assert sf.outcome(in_plain) == (1, "", f"coduck: branch plain has no open review of product {sf.REVIEWED_PRODUCT}\n")
     assert sf.outcome(opened_in_the_twin) == (1, "", f"coduck: branch {g.BRANCH} has an open review already: review {name}\n")
     store = sf.state_path(isolated)
     assert list(g.stored(store)) == [name]
@@ -121,7 +121,7 @@ def test_without_r_the_open_review_of_the_branch_in_this_clone(repo, coduck, ser
 
     server.done(name).expect_ok()
 
-    assert sf.outcome(coduck(repo.worktree, "show")) == (1, "", f"coduck: branch {g.BRANCH} has no open review in this clone\n")
+    assert sf.outcome(coduck(repo.worktree, "show")) == (1, "", f"coduck: branch {g.BRANCH} has no open review of product {sf.REVIEWED_PRODUCT}\n")
     assert named_in_show(coduck(repo.worktree, "show", "-r", name)) == name
 
 

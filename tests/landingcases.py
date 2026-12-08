@@ -3,9 +3,8 @@ repository: for each kind of write of a review, a part and the review as it is w
 what its landing rule answers (`LANDINGS`); the sixteen combinations of the branch relation and the state relation
 for an approval (`APPROVALS`) and for a done (`DONES`), each with what the request answers and, where the write is
 made, what the replay answers on the review as the row gives it; the merges of a description (`MERGES`); the
-refusals of the requests (`APPROVAL_REQUESTS`, `DONE_REQUESTS`) and the remote a ready checks (`READY_REMOTES`); and
-a replay after a done (`AFTER_A_DONE`). Data alone: a part and a review are the fields of `model.Part` and
-`model.Review`, which the tests make of them."""
+refusals of the requests (`APPROVAL_REQUESTS`, `DONE_REQUESTS`); and a replay after a done (`AFTER_A_DONE`). Data
+alone: a part and a review are the fields of `model.Part` and `model.Review`, which the tests make of them."""
 
 import hashlib
 from typing import Any, NamedTuple
@@ -562,68 +561,6 @@ DONE_REQUESTS = [
     Request("the branch is ahead of the remote branch", (3,), None),
     Request("the branch and the remote branch diverged", (4,), DONE_DIVERGED_WORDS),
     Request("a machine with no clone", (None,), None),
-]
-
-
-BRANCH = "instances"
-
-
-class Ready(NamedTuple):
-    """Rule 373 and rules 456 and 457 of the commands: the remote branch the ready signal checks, from the remote -o
-    names, the remote the record names, the branch's upstream and the remotes whose branch of the same name holds
-    the approved commit HEAD, in that order. A remote branch is its remote, its branch there and whether it holds
-    HEAD; -o's remote is its name alone where the clone has no such remote, and the record's its URL alone where no
-    remote of the clone is that repository. The answer is the remote branch checked with whether the record follows
-    it, or the words of the refusal."""
-
-    name: str
-    given: tuple | str | None
-    recorded: tuple | str | None
-    upstream: tuple | None
-    holding: tuple[str, ...]
-    answer: tuple | str
-
-
-def not_pushed(remote: str, there: str = BRANCH) -> str:
-    push = BRANCH if there == BRANCH else f"{BRANCH}:{there}"
-    return f"push the branch first: {remote}/{there} does not hold the approved commit {HEAD}; push it, as with git push {remote} {push}, and give the ready signal again"
-
-
-PUSHED_NOWHERE = f"push the branch first: no remote branch {BRANCH} that this clone knows holds the approved commit {HEAD}; push it, as with git push REMOTE {BRANCH}, and give the ready signal again; a push from another clone shows here after git fetch"
-FORK = ("fork", BRANCH, True)
-ORIGIN = ("origin", BRANCH, True)
-
-READY_REMOTES = [
-    Ready("-o names a remote that holds the commit, the record named none: it is checked and recorded", FORK, None, None, (), FORK[:2] + (True,)),
-    Ready("-o names the remote the record names: nothing new to record", FORK, FORK, None, (), FORK[:2] + (False,)),
-    Ready("-o names another remote than the record's: the record follows it", ORIGIN, FORK, None, ("fork", "origin"), ORIGIN[:2] + (True,)),
-    Ready("-o comes before the record, the upstream and the remotes that hold the commit", ORIGIN, FORK, FORK, ("fork",), ORIGIN[:2] + (True,)),
-    Ready("-o names no remote of the clone", "mirror", FORK, None, ("fork",), "this clone has no remote mirror; git remote lists its remotes"),
-    Ready("-o comes before a recorded URL that no remote of the clone is, and the record follows it", FORK, URL, None, (), FORK[:2] + (True,)),
-    Ready("-o names a remote whose branch lacks the commit", ("fork", BRANCH, False), None, None, ("origin",), not_pushed("fork")),
-    Ready("the record's remote comes before the upstream and the remotes that hold the commit", None, FORK, ORIGIN, ("origin", "fork"), FORK[:2] + (False,)),
-    Ready("the record's remote lacks the commit, though another remote holds it", None, ("fork", BRANCH, False), None, ("origin",), not_pushed("fork")),
-    Ready("the record names a branch of another name, which the push names", None, ("fork", "review/instances", False), None, (), not_pushed("fork", "review/instances")),
-    Ready(
-        "the record's URL is no remote of this clone",
-        None,
-        URL,
-        ORIGIN,
-        ("origin",),
-        f"review {NAME} names {URL} for the ready signal, and no remote of this clone is that repository; add a remote for it, or name another one with -o REMOTE",
-    ),
-    Ready("the upstream decides where the record names none, and is recorded", None, None, ORIGIN, ("fork",), ORIGIN[:2] + (True,)),
-    Ready("the upstream lacks the commit", None, None, ("origin", BRANCH, False), ("fork",), not_pushed("origin")),
-    Ready("one remote holds the commit: that one, recorded", None, None, None, ("fork",), FORK[:2] + (True,)),
-    Ready("no remote holds the commit", None, None, None, (), PUSHED_NOWHERE),
-    Ready(
-        "two remotes hold the commit: refused with their names",
-        None,
-        None,
-        None,
-        ("fork", "origin"),
-        f"the approved commit {HEAD} of branch {BRANCH} is on fork/{BRANCH} and origin/{BRANCH}; name the remote for the ready signal with -o REMOTE",
-    ),
 ]
 
 

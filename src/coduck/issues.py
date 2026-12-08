@@ -1139,8 +1139,9 @@ def origin_key(url: str) -> tuple[str, str] | None:
     repository when their keys are equal, as a review's product is found from its clone's remotes and as a remote of
     the state repository that is a product's origin is refused. An address of a host, a URL with a scheme as
     https://host/path or git's short form for ssh, [user@]host:path, is its host and its path without regard to case,
-    as the hosts take them, without the scheme, a user name and password, a port, the slashes at either end of the
-    path and a closing .git, so that an https origin and an ssh remote of one repository are the same. A path of this
+    as the hosts take them, without the scheme, a user name and password, a port, the query and the fragment of a URL
+    with a scheme, the slashes at either end of the path and a closing .git, so that an https origin and an ssh remote
+    of one repository are the same, and an address and the one without_secrets keeps of it too. A path of this
     machine, or a file address, is the repository it names, resolved, with no host. None for an address without a
     host or a path. A host is compared by the name written, so one that is a name of the ssh configuration fits only
     an origin that names it too: nothing reads that configuration. originKey in the page's products.js compares the
@@ -1148,10 +1149,12 @@ def origin_key(url: str) -> tuple[str, str] | None:
     path = local_path(url)
     if path is not None:
         return "", str(repository_of(path))
-    found = SCHEMED.fullmatch(url) or SCP_LIKE.fullmatch(url)
+    schemed = SCHEMED.fullmatch(url)
+    found = schemed or SCP_LIKE.fullmatch(url)
     if found is None:
         return None
-    host, where = PORT.sub("", found[1]).casefold(), found[2].strip("/").removesuffix(".git").casefold()
+    named = found[2].partition("#")[0].partition("?")[0] if schemed else found[2]
+    host, where = PORT.sub("", found[1]).casefold(), named.strip("/").removesuffix(".git").casefold()
     return (host, where) if host and where else None
 
 

@@ -58,10 +58,12 @@ def test_the_record_names_no_path_no_full_ref_and_no_remotes_name(repo, coduck, 
     ]
     texts = [g.read_blob(store, g.review_ref(name), "review.json") or "" for name in names]
     records = [{key: value for key, value in json.loads(text).items() if key != "opened"} for text in texts]
-    common = {"format": 9, "reviewers": [], "product": PRODUCT, "origin": g.ORIGIN, "found": {"url": g.ORIGIN}, "base": "main", "author": AGENT, "state": "open"}
+    common = {"format": 9, "reviewers": [], "product": PRODUCT, "origin": g.ORIGIN, "base": "main", "author": AGENT, "state": "open"}
 
+    # Rule 439 of the commands: the first open finds the product by the clone's remotes and says so; the second takes
+    # it from the registry, which the first put the clone in.
     assert records == [
-        common | {"branch": g.BRANCH, "title": g.TITLE, "head": g.head(repo.worktree), "mergeBase": main},
+        common | {"branch": g.BRANCH, "title": g.TITLE, "head": g.head(repo.worktree), "mergeBase": main, "found": {"url": g.ORIGIN}},
         common | {"branch": "second", "title": "Add an unrelated file", "head": g.head(second), "mergeBase": main, "baseRemote": g.ORIGIN},
     ]
     assert [(str(tmp_path) in text, str(tmp_path.resolve()) in text, "refs/" in text) for text in texts] == [(False, False, False)] * 2

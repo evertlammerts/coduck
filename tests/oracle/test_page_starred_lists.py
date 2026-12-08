@@ -102,6 +102,7 @@ def four_reviews(repo, coduck, note, server, isolated) -> list[str]:
     old, _ = rp.branch_review(repo, coduck, note, "old-effort", "Keep the old effort")
     state.commit({f"projects/{LIST_PROJECT}.md": sf.project("List of reviews", reviews=[first, ready])})
     server.post_all(ready, "approve").expect_ok()
+    g.pushed(ready_tree)
     coduck.ok(ready_tree, "ready")
     for name in (done, old):
         server.done(name).expect_ok()
@@ -720,6 +721,7 @@ def test_an_unknown_state_and_done_read_as_open(repo, coduck, note, server, isol
     ready, ready_tree = rp.branch_review(repo, coduck, note, "ready-one", "Say the review is ready", "-p", cases.P1)
     done, _ = rp.branch_review(repo, coduck, note, "done-one", "Finish the review", "-p", cases.P1)
     server.post_all(ready, "approve").expect_ok()
+    g.pushed(ready_tree)
     coduck.ok(ready_tree, "ready")
     server.done(done).expect_ok()
 

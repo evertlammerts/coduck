@@ -69,6 +69,7 @@ def test_labels_wake_no_wait_and_end_no_approval(repo, coduck, server, isolated,
     name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     server.post_all(name, "approve", "Fine.").expect_ok()
     if ready:
+        g.pushed(repo.worktree)
         coduck.ok(repo.worktree, "ready")
     version = coduck.version(repo.worktree)
     before = server.entry(name)

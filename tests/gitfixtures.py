@@ -382,6 +382,15 @@ def fetched(cwd: Path, remote_branch: str, commit: str) -> None:
     git(cwd, "update-ref", "--no-deref", f"refs/remotes/{remote_branch}", commit)
 
 
+def pushed(worktree: Path, remote: str = "origin") -> str:
+    """Sets the remote tracking branch of the branch checked out in the worktree, on the remote, to the branch's head,
+    as a plain git push to that remote leaves it in the clone, and answers that commit; nothing reaches the remote."""
+    branch = git(worktree, "symbolic-ref", "--short", "HEAD").strip()
+    commit = head(worktree)
+    fetched(worktree, f"{remote}/{branch}", commit)
+    return commit
+
+
 def set_remote_head(cwd: Path, remote: str, branch: str | None) -> None:
     """Points the remote's HEAD at its tracking branch, as a clone or git remote set-head does, or removes it."""
     if branch is None:

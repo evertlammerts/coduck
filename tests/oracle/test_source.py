@@ -1,6 +1,6 @@
-"""Rule 14: double hyphens only where git needs them; and the commands the command offers, `check` not among them
-(rule 110), nor from 1.0.0 `project`, `bundle` and `push`, with `product` and `label` new and `register` recording a
-review's clone (rule 127)."""
+"""Rules 14 and 469: double hyphens only where git and gh need them; and the commands the command offers, `check` not among them
+(rule 110), nor from 1.0.0 `project`, `bundle` and `push`, with `product` and `label` new, `register` putting the clone
+it runs in in the registry of a product (rule 436), and `worktree`, `clone`, `pr` and `head` new (rule 467)."""
 
 import argparse
 import ast
@@ -13,7 +13,8 @@ from coduck import cli
 
 ROOT = Path(__file__).resolve().parents[2]
 DOUBLE = "-" * 2
-GIT_ARGUMENT_FILES = {ROOT / "src" / "coduck" / "git.py", ROOT / "tests" / "gitfixtures.py"}
+# Rule 469: the files whose string literals hold the arguments passed to git and gh, long options among them.
+PASSED_ARGUMENT_FILES = {ROOT / "src" / "coduck" / "git.py", ROOT / "src" / "coduck" / "wrappers.py", ROOT / "tests" / "gitfixtures.py", ROOT / "tests" / "ghfixtures.py"}
 VENDORED = ROOT / "src" / "coduck" / "page" / "vendor"
 SKILL = ROOT / "src" / "coduck" / "SKILL.md"
 FENCE = "-" * 3
@@ -46,7 +47,7 @@ LAYOUT = [
     "src/coduck/page/list.css",
     "src/coduck/page/runs.css",
 ]
-COMMANDS = ["open", "base", "describe", "product", "label", "show", "reply", "resolve", "reopen", "comment", "pull", "wait", "ready", "note", "done", "list", "serve", "register", "skill", "version", "migrate", "link", "key", "products", "projects", "issues", "problems", "remote", "watch", "attach"]
+COMMANDS = ["open", "base", "describe", "product", "label", "show", "reply", "resolve", "reopen", "comment", "pull", "wait", "ready", "note", "done", "list", "serve", "register", "skill", "version", "migrate", "link", "key", "products", "projects", "issues", "problems", "remote", "watch", "attach", "worktree", "clone", "pr", "head"]
 # The commands that 1.0.0 took away, with no stand in.
 GONE = ["project", "bundle", "push"]
 # The verbs of the commands that keep products, projects and issues in the state repository.
@@ -123,7 +124,7 @@ def outside_front_matter(path: Path) -> list[str]:
     return [f"{path.relative_to(ROOT)}:{n + 1}" for n, line in enumerate(lines) if DOUBLE in line and n not in fences]
 
 
-CHECKS = dict.fromkeys(GIT_ARGUMENT_FILES, outside_string_literals) | {SKILL: outside_front_matter}
+CHECKS = dict.fromkeys(PASSED_ARGUMENT_FILES, outside_string_literals) | {SKILL: outside_front_matter}
 
 
 def test_no_double_hyphens_outside_git_arguments():
@@ -180,9 +181,9 @@ def test_register_records_the_clone_of_a_review(coduck, tmp_path):
 
     assert helped.status == 0, helped.err
     said = " ".join(helped.out.split())
-    assert "Put the clone this command runs in into the registry of clones of this machine" in said
-    assert "It commits nothing." in said
-    assert "-r REVIEW" in helped.out
+    assert "Put the clone this command runs in in the registry of this machine, for the product -p names or the one whose origin is a remote of it, or take it out with -d." in said
+    assert "A command run in a clone of a product finds its reviews there. It commits nothing." in said
+    assert ("-p PRODUCT" in helped.out, "-d" in helped.out.split(), "-r REVIEW" in helped.out) == (True, True, False)
 
 
 def test_every_verb_has_help_without_long_options(coduck, tmp_path):

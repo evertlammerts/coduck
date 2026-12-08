@@ -193,7 +193,7 @@ def test_a_review_a_clone_keeps_in_an_older_format_is_read_once_migrated(repo, c
     of_another_branch = coduck(plain, "show")
 
     assert [(r.status, r.out, r.err) for r in commands] == [(1, "", kept)] * len(commands)
-    assert sf.outcome(of_another_branch) == (1, "", "coduck: branch plain has no open review in this clone\n")
+    assert sf.outcome(of_another_branch) == (1, "", f"coduck: branch plain has no open review of product {PRODUCT}\n")
     assert (by_number.status, by_number.err) == (1, f"coduck: there is no review 1: {NAMED_HOW}\n")
     assert server.get(f"/api/reviews/{name}").status == 404
     assert server.reviews() == {"reviews": []}
@@ -823,6 +823,7 @@ def test_the_steps_to_formats_7_8_and_9_change_nothing_but_the_record(repo, codu
     server.post(f"/api/reviews/{name}/specs", {"name": "pandas", "python": "3.12", "requirements": ["duckdb", "pandas"]}).expect_ok()
     coduck.ok(repo.worktree, "-n", "fork-session", "reply", "-w", "conversation", note("Posted for the reviewer."))
     server.post_all(name, "approve").expect_ok()
+    g.pushed(repo.worktree)
     coduck.ok(repo.worktree, "ready")
     listed_before = without(server.entry(name), *RENAMED)
     tip = older(store, name, repo, 1, form=6)
@@ -887,6 +888,7 @@ def test_a_review_approved_before_the_upgrade_is_approved_again_after_it(repo, c
     server.act_ok(stored[1], "direct", "resolve", thread=tid)
     for n in worktrees:
         server.post_all(stored[n], "approve").expect_ok()
+    g.pushed(worktrees[2])
     coduck.ok(worktrees[2], "ready")
     for n, path in worktrees.items():
         coduck.ok(path, "reply", "conversation", note("Pushed upstream."))

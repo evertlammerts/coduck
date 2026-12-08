@@ -246,6 +246,7 @@ WORDS = {
     # Rule 457 of the commands: why a ready signal is refused.
     "no remote": "this clone has no remote {remote}; git remote lists its remotes",
     "no recorded remote": "review {name} names {url} for the ready signal, and no remote of this clone is that repository; add a remote for it, or name another one with -o REMOTE",
+    "no upstream remote": "branch {branch} has {url} as its upstream, and no remote of this clone is that repository; add a remote for it, or name another one with -o REMOTE",
     "not pushed": "push the branch first: {remote}/{there} does not hold the approved commit {commit}; push it, as with git push {remote} {push}, and give the ready signal again",
     "pushed nowhere": "push the branch first: no remote branch {branch} that this clone knows holds the approved commit {commit}; push it, as with git push REMOTE {branch}, and give the ready signal again; a push from another clone shows here after git fetch",
     "pushed twice": "the approved commit {commit} of branch {branch} is on {places}; name the remote for the ready signal with -o REMOTE",
@@ -680,7 +681,7 @@ def done_request(branch: Relation) -> str | None:
 def ready_remote(
     given: RemoteBranch | str | None,
     recorded: RemoteBranch | str | None,
-    upstream: RemoteBranch | None,
+    upstream: RemoteBranch | str | None,
     holding: Sequence[str],
     *,
     name: str,
@@ -691,9 +692,10 @@ def ready_remote(
     the approved commit, and whether the review records its remote first; or the words it is refused with. given is
     the remote -o names, its name alone where the clone has no such remote, None without -o; recorded is the remote
     the record names, its URL alone where no remote of the clone is that repository, None where it names none;
-    upstream is the branch's upstream where it counts (rule 459), None elsewhere; holding names the remotes of the
-    clone whose branch of the same name holds the approved commit. The first of the four that names a remote decides,
-    and the remote branch it chooses must hold the approved commit; the record follows a remote it did not name."""
+    upstream is the branch's upstream where it counts (rule 459), its URL alone where no remote of the clone is that
+    repository, None elsewhere; holding names the remotes of the clone whose branch of the same name holds the
+    approved commit. The first of the four that names a remote, or a URL no remote is, decides, and the remote branch
+    it chooses must hold the approved commit; the record follows a remote it did not name."""
     if isinstance(given, str):
         return said("no remote", remote=given)
     if given is not None:
@@ -702,6 +704,8 @@ def ready_remote(
         return said("no recorded remote", name=name, url=recorded)
     elif recorded is not None:
         chosen, record = recorded, False
+    elif isinstance(upstream, str):
+        return said("no upstream remote", branch=branch, url=upstream)
     elif upstream is not None:
         chosen, record = upstream, True
     elif len(holding) == 1:

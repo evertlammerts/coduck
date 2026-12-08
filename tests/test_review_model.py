@@ -239,14 +239,14 @@ def test_register_records_a_moved_clone_and_takes_any_other(repo, isolated, tmp_
     new_clone = (moved / ".git").resolve()
     before = tip(isolated, name)
 
-    elsewhere = review.register(review.place_of(name), clone_of(other))
+    elsewhere = review.register_clone(clone_of(other), None)
     gone = review.state_view(review.place_of(name), review.load(review.place_of(name)))
-    made = review.register(review.place_of(name), new_clone)
-    again = review.register(review.place_of(name), new_clone)
+    made = review.register_clone(new_clone, None)
+    again = review.register_clone(new_clone, PRODUCT)
     registered = json.loads((isolated.state / "coduck" / "clones.json").read_text())["clones"][PRODUCT]
 
-    assert (elsewhere["clone"], gone["clone"], gone["head"], gone["mergeBase"]) == (str(clone_of(other)), None, None, None)
-    assert (made, again) == ({"clone": str(new_clone)}, {"clone": str(new_clone)})
+    assert (elsewhere, gone["clone"], gone["head"], gone["mergeBase"]) == ([PRODUCT], None, None, None)
+    assert (made, again) == ([PRODUCT], [PRODUCT])
     assert registered[-2:] == [str(clone_of(other)), str(new_clone)]
     assert tip(isolated, name) == before
     assert review.place_of(name).clone == new_clone
@@ -367,10 +367,11 @@ def test_an_origin_is_compared_by_its_host_and_path():
 
 def test_the_product_found_from_the_clone_s_remotes(repo, isolated):
     clone = clone_of(repo)
-    assert review.product_found(clone) == (PRODUCT, {"remote": "origin", "url": g.ORIGIN})
+    assert review.product_for_open(clone, None, None) == (PRODUCT, {"remote": "origin", "url": g.ORIGIN})
     g.git(repo.root, "config", "remote.origin.url", "https://example.test/elsewhere")
-    with pytest.raises(common.Refused, match="^no product has an origin that is a remote of this clone; name the product with -p$"):
-        review.product_found(clone)
+    refused = "no product fits this clone: no product has an origin that is a remote of it, and none was named for it on this machine; name the product with -p once (coduck products list lists them), or make one from this clone with: coduck products new -o https://example.test/elsewhere -t elsewhere"
+    with pytest.raises(common.Refused, match=f"^{re.escape(refused)}$"):
+        review.product_for_open(clone, None, None)
 
 
 @pytest.mark.parametrize(("clone", "number", "seven", "eight"), [pytest.param(*case[1:], id=case[0]) for case in rc.RECORDS])

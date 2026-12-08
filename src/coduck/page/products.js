@@ -105,7 +105,7 @@ function originLink(origin, shown, title) {
 function originKey(origin) {
   const s = String(origin || "").trim();
   const colon = s.indexOf(":");
-  const web = /^[a-z][a-z0-9+.-]*:\/\/(?:[^/?#]*@)?([^/?#]*)(.*)$/is.exec(s);
+  const web = /^[a-z][a-z0-9+.-]*:\/\/(?:[^/?#]*@)?([^/?#]*)([^?#]*)(?:[?#].*)?$/is.exec(s);
   const scp = colon > 0 && !s.slice(0, colon).includes("/") ? /^(?:[^@/:]*@)?([^@/:]+):(.*)$/s.exec(s) : null;
   const found = web || scp;
   if (!found || !found[1]) return s.replace(/\/+$/, "").replace(/\.git$/, "") || null;

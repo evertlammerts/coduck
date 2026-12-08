@@ -107,7 +107,17 @@ def reply(bench: Bench) -> list[gs.Start]:
 
 def ready(bench: Bench) -> list[gs.Start]:
     bench.server.post_all(bench.name, "approve").expect_ok()
+    g.pushed(bench.repo.worktree)
     return bench.command("ready")
+
+
+def ready_named(bench: Bench) -> list[gs.Start]:
+    """A ready on a review whose record names its remote already, which the author's reply recorded from the branch's
+    upstream, so that the ready records none."""
+    g.git(bench.repo.root, "config", f"branch.{g.BRANCH}.remote", "origin")
+    g.git(bench.repo.root, "config", f"branch.{g.BRANCH}.merge", f"refs/heads/{g.BRANCH}")
+    bench.coduck.ok(bench.repo.worktree, "reply", "conversation", bench.note("Pushed."))
+    return ready(bench)
 
 
 def show(bench: Bench) -> list[gs.Start]:
@@ -215,7 +225,8 @@ class Row:
 
 ROWS = [
     Row("coduck reply", 13, reply),
-    Row("coduck ready", 17, ready),
+    Row("coduck ready", 17, ready_named),
+    Row("coduck ready that records its remote", 21, ready),
     Row("coduck show -u", 14, show),
     Row("the view of a review", 11, view),
     Row("/api/reviews with 1 review", 6, listing),
@@ -303,6 +314,7 @@ def opening(bench: Bench) -> tuple[tuple[object, ...], int]:
 
 def readying(bench: Bench) -> tuple[tuple[object, ...], int]:
     bench.server.post_all(bench.name, "approve").expect_ok()
+    g.pushed(bench.repo.worktree)
     return ("ready",), 0
 
 

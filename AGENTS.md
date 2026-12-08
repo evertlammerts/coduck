@@ -18,7 +18,8 @@ A change to how CoDuck behaves is not done until all of these say what CoDuck no
 
 Check them for every change of a command, an option, an exit code, a default, a page control or label, a file
 format or a setting, and after the change run `uv run coduck -h` and the `-h` of each command you touched and
-read the output against `README.md`. A new command also goes into `COMMANDS` in `tests/oracle/test_source.py`.
+read the output against `README.md`. A new command also goes into `COMMANDS` in `tests/oracle/test_source.py`, and
+into `others` in `tests/oracle/test_through.py`.
 
 ## What must stay true
 
@@ -29,7 +30,9 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   commits of its branch as text alone, in its trailers and anchors. In git, the server writes nothing but review
   refs, commits on `main` of the state repository, commits on its comments refs and, in the state repository's own
   configuration, the one key `remote.origin.url`: it never merges, pushes, fetches or moves a branch of a repo it
-  reviews. `coduck pull` writes the worktree it runs in and its index, and marks the edits taken in the review; it
+  reviews. Three commands, and no route of the server, make something in a clone, and only by running git or gh as
+  the user typed them: `coduck worktree add`, `coduck clone` and `coduck pr checkout` (`src/coduck/wrappers.py`).
+  `coduck pull` writes the worktree it runs in and its index, and marks the edits taken in the review; it
   commits nothing.
 - Every function of `review.py` works on the review's place, `review.Place`: the store, always the state
   repository, the ref, and the clone, the git directory that holds the branch, which `review.clone_of` finds in this
@@ -39,37 +42,49 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   no object into a clone; the one write of a review into a clone's objects is `coduck pull`'s, which writes the base
   blob of each edit it applies before git's three way merge. `tests/test_seam.py` keeps store and clone apart, so
   that a call sent to the wrong one fails: rule 111.
-- No record names a clone: which folder holds a product's code is a fact of one machine, kept in the registry of
-  clones, `clones.json` in the state folder, `{"format": 1, "clones": {"PRODUCT": [GIT_DIR, ...]}}`, which
-  `src/coduck/clones.py` alone reads and writes (`clones.of`, `clones.add`), replaced by a temporary file, `fsync`
-  and a rename under `reviews.lock`. This machine's clone of a review (`review.clone_of`) is, of the clones of its
-  product that have its branch as a local branch, the first whose branch holds its recorded head, else the first of
-  them; where none has the branch, the first that holds its recorded head, else the first clone of any other
-  product that holds its recorded head. That order is held in one place, `review.chosen`, which `clone_of` takes for
-  one review and the listing and its version for all of them, from each clone's branches read once
+- A review's clone is a fact of the machine, never of its record: the registry of clones, `clones.json` of the state
+  repository's folder, `{"format": 1, "clones": {"PRODUCT": [GIT_DIR, ...]}}`, names each product's clones by their
+  shared git directories, and `src/coduck/clones.py` alone reads and writes it, replaced by a temporary file, `fsync`
+  and a rename under `reviews.lock`, each write moving the signal of a change. A clone enters it by an open, by a
+  command that finds its review there, `wait` among them, which reads no code and asks for the clone all the same
+  (`review.clone_found`), by `coduck register`, by `coduck clone` and by the migration, and a gone one,
+  whose folder holds no file `HEAD`, is passed over and left out at the next write; a file this version cannot read
+  is an empty registry for every reader and refused by every write (`clones.writable`), repaired by nothing (rule
+  430), so a command run in a clone that finds its review there, which adds the clone, refuses too, while one run
+  outside every clone reads on. The products of a clone are those the registry names, else those whose origin is one
+  of its remotes
+  (`review.clone_products`). A command reads its review's code in the clone it runs in where that has its branch and
+  is one of its product's, or fits no product of the review and holds its recorded head, as `review.here` found the
+  review from it, a clone that enters no registry (`review.command_clone`), else in `review.clone_of`'s, as the
+  server does: of the
+  clones of its product that have its branch as a local branch, the first whose branch holds its recorded head, else
+  the first of them; where none has the branch, the first that holds its recorded head, else the first clone of any
+  other product that holds its recorded head. That order is held in one place, `review.chosen`, which `clone_of`
+  takes for one review and the listing and its version for all of them, from each clone's branches read once
   (`review.Registry`), so the two never choose apart. With none, `Place.clone` is None and the review reads as one
-  whose branch is gone: an open one shows no code, its span empty, and gives its recorded span beside it (`recorded`,
-  rule
-  355), and a finished one shows the span it recorded, unchecked. What needs code refuses with the words of
-  `review.code_of`, which name the product and the branch; what needs none works. An open adds the clone it runs
-  in, `register` adds the clone it runs in for the review's product, commits nothing and refuses nothing about it:
-  which clone a user points a review at is the user's, and `coduck migrate` adds the clone each record of format 8
-  named (rule 360).
+  whose branch is gone: an open one shows no code, its span empty, and gives its recorded span beside it
+  (`recorded`, rule 355), and a finished one shows the span it recorded, unchecked. Where no clone of the machine
+  has the branch, what needs code refuses with the words of `review.code_of`, which name the product and the branch,
+  and what needs none works. `register` puts the clone it runs in in the registry and commits nothing; which clone a
+  user registers for a product is the user's.
 - A review is named by its product, its branch and its round, `PRODUCT:BRANCH` for the first and `PRODUCT:BRANCH:N`
-  from 2 (`names.py`, rule 340). An open takes the next round under the `fcntl` lock `reviews.lock` in the state
-  folder and creates the ref in a transaction on the condition that it does not exist; it is refused while a review
-  of that product and branch is open, one named before 1.5.0 among them, whichever clone opened it, so of two opens
-  at once one makes the review. The holders that `-i` and `-c` name gain the review in the same transaction, by one
-  commit on `main` made with `state.applied` and `state.committed`. A name never changes; a review named before 1.5.0
-  keeps its name, and no review is named so any more (rules 114, 344).
-- A review is named through `issues.lookup` on the review refs of both families whose names follow a rule, read or
-  not: in full, `PRODUCT:BRANCH:1` as `PRODUCT:BRANCH`, a name of before by its id or by its words, then a branch
-  alone or `BRANCH:N` in the one product that has it (rule 346); `REPO/N` names nothing, in words that say how a
-  review is named. Without `-r`, a command takes the open review of the current branch for a product of the clone it
-  runs in, the products the registry names it for and those whose origin is one of its remotes, whichever clone
-  opened it, and where none has one, the one open review of that branch, of any product, whose recorded head the
-  clone holds (rules 344 and 360). Every reader of review refs reads both families: `state.REVIEW_PREFIXES`,
-  `state.named_reviews` and `state.review_ref` (rule 343).
+  from 2 (`names.py`, rule 340). An open takes FILE or no description, its title then the branch's name, and its
+  product from `-p` or from the products of its clone (`review.product_for_open`); it never makes a product. It
+  takes the next round under the `fcntl` lock `reviews.lock` in the state folder and creates the ref in a
+  transaction on the condition that it does not exist; it is refused while a review of that product and branch is
+  open, one named before 1.5.0 among them, whichever clone opened it, so of two opens at once one makes the review.
+  The holders that `-i` and `-c` name gain the review in the same transaction, by one commit on `main` made with
+  `state.applied` and `state.committed`. A name never changes; a review named before 1.5.0 keeps its name, and no
+  review is named so any more (rules 114, 344).
+- A review is named in full, by its branch, or by its branch and round, and one opened before 1.5.0 by its id or its
+  words, through `issues.lookup` on the review refs of both families whose names follow a rule, read or not:
+  `PRODUCT:BRANCH:1` as `PRODUCT:BRANCH`, a branch alone or `BRANCH:N` in the one product that has it (rule 346);
+  `REPO/N` names nothing, in words that say how a review is named. Without `-r`, a command takes the open review of
+  the current branch for its clone's product, so every clone of a product, and every worktree of each, shares the
+  review of a branch; `review.open_in` is the one expression of those reviews, which the view of a linked file takes
+  too. Where none of the clone's products has one, it takes the one open review of that branch, of any
+  product, whose recorded head the clone holds (rules 344, 360, 433 and 434). Every reader of review refs reads both
+  families: `state.REVIEW_PREFIXES`, `state.named_reviews` and `state.review_ref` (rule 343).
 - Products, projects and issues live only in the state repository, the bare git repository `state.git` in the state
   folder, as Markdown files on its branch `main`. CoDuck reads them from the commit `main` points at, never from a
   worktree, and changes them only by a new commit on `main`, on the condition of the branch's old value, made again
@@ -195,7 +210,8 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   while the run prepares; what the script then does on the network is the script's own business. To say what a
   block can run on, the server asks `uv` which Pythons are installed, offline, and systemd whether it can make a
   scope: neither runs anything of a review. Reading a review runs none of its code and fetches nothing, and
-  neither does any command; in a partial clone, one made with a filter, git itself fetches what the clone lacks when
+  neither does any command but the three that run git or gh as the user typed them, whose git and gh reach the
+  network as the user asked; in a partial clone, one made with a filter, git itself fetches what the clone lacks when
   it is read, which is the user's choice of clone and not CoDuck's doing. The view of a file that a text links on github.com (`links.linked_view`) reads only the
   objects and the configuration of the clones of the registry, writes nothing, and names a remote by its name: no
   answer or refusal holds a remote's URL or repeats the address (rule 165). Besides a run, CoDuck reaches the network only through git: when the server pushes the
@@ -257,11 +273,16 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   own. The remote of the state repository is git's own key `remote.origin.url`, in the
   state repository's own configuration alone.
 - Addresses are compared in one place: `issues.origin_key` reads an address of a host as its host and path, without
-  regard to case and without the scheme, a user, a password, a port, the slashes at either end and a closing `.git`,
-  and a local path as the repository it resolves to, and `issues.one_repository` compares two. Finding a review's
+  regard to case and without the scheme, a user, a password, a port, the query and the fragment of a URL with a
+  scheme, the slashes at either end and a closing `.git`, so that an address and what `issues.without_secrets` keeps
+  of it compare as one, and a local path as the repository it resolves to, and `issues.one_repository` compares two.
+  Finding a review's
   product from its clone's remotes (`issues.products_for`) and refusing a remote that is a product's origin both
-  call it, so the two can never disagree. An origin or a URL that CoDuck copies into a review's record is stored
-  without its credentials (`issues.without_secrets`), since the record is pushed.
+  call it, so the two can never disagree. The registry of clones takes precedence over the remotes: where it names a
+  product for a clone, the remotes are not read. An origin or a URL that CoDuck copies into a review's record is stored
+  without its credentials (`issues.without_secrets`), since the record is pushed; so is the URL a product that
+  `coduck clone` makes takes its origin and its title from, and every URL a message of `coduck clone` names, its
+  query and its fragment left out with them, where a token can sit.
 - Every write records its side: the `role` of each event, the `Role` trailer of each review ref commit and the
   `Role` trailer of each commit on `main` of the state repository, `reviewer` for the server and for a message that
   a command posts for the reviewer with `-w`, and `agent` for every other write of a command; a migration, and the
@@ -307,7 +328,11 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
 
 ## Layout
 
-- `src/coduck/git.py`: the only module that runs git. It keeps one `git cat-file` open in its batch command mode for
+- `src/coduck/git.py`: the only module that runs git. `git.passed` and `git.clone_passed` run git as the user typed
+  it, for the wrapper commands alone, with none of the options of `git.run`, `git.worktrees` lists the worktrees of
+  a repo, which they read before and after it, and `git.own_repository` says whether a folder is the top of a
+  repository of its own, as the clone `coduck clone` registers must be. It keeps one `git cat-file` open in its batch
+  command mode for
   each repository a process reads (`Batch`, rule 426), which every reader of objects shares; the facts a process
   remembers while a command or the server runs (`remembering`, rule 425), each beside a stat of its folder, of the
   file HEAD there and of its configuration file, and asked of git again when one of them differs: the variables that
@@ -323,7 +348,7 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   can import `state` without a circle: a module imports only those before it in the order
   `git`, `common`, `names`, `model`, `tasks`, `state`, `clones`, `assets`, `pins`, `issues`, `review`, `links`,
   `comments`,
-  `watch`, `remote`, `migrations`, `runs`, `server`, `cli`.
+  `watch`, `remote`, `migrations`, `runs`, `server`, `wrappers`, `cli`.
 - `src/coduck/names.py`: the names of reviews named by their branch, `PRODUCT:BRANCH` for the first round and
   `PRODUCT:BRANCH:N` for a later one: a name made and read back (`name_for`, `parts`), git's rules for a branch name,
   held here with no git run (`is_branch`), whether a text is a review's name of either form (`is_review_name`), the
@@ -342,13 +367,17 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   alone, and none of the names of `common` that run git, which `tests/test_seam.py` checks, and the code that reads
   git builds its inputs and acts on its answers.
 - `src/coduck/clones.py`: the registry of clones of this machine, `clones.json` in the state folder: the clones of
-  a product (`of`), adding one under the lock (`add`, and `added` for a holder of the lock), read and written whole.
+  a product (`of`) and the products of a clone (`products_of`), adding one under the lock (`add`, and `added` for a
+  holder of the lock) and taking one out (`drop`), read and written whole, a file this version cannot read being
+  empty for a reader (`read`) and refused for a write (`writable`).
 - `src/coduck/review.py`: a review in the state repository: its place, its ref, this machine's clone of it
   (`clone_of`, by the order of `chosen`, which the listing takes from each clone's branches read once in a
-  `Registry`), finding it by a name, an id, words or a branch (`found`), as the open review of a branch for the
-  clone's products (`here`) or as one with no clone here (`moved`); opening one, named by its product, branch and
-  round, under the lock, with its product found from the clone's remotes (`product_found`); its product, its labels
-  and its clone in the registry (`change_product`, `change_labels`, `register`); the versions of its ref, by action
+  `Registry`), finding it by a name, an id, words or a branch (`found`), as the open review of a branch of a clone's
+  product (`here`), and the clone a command reads its code in (`command_clone`); the products of a clone
+  (`clone_products`) and the product of an open (`product_for_open`); opening one, named by its product, branch and
+  round, under the lock; its product and its labels (`change_product`, `change_labels`); the registry's writes of a
+  command (`register_clone`, `unregister_clone`); the remote the ready signal checks (`remotes_holding`, with
+  `model.ready_remote`); the versions of its ref, by action
   id or commit (`version_of`, `in_chain`, `check_version`); events, anchors in their three forms and
   how they move, threads in the order they were opened (`opened_threads`), edits, notes, drafts, the listing and its
   version, the state of a review and what is new for the reviewer, the state as the ref records it, which the
@@ -412,6 +441,9 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   or since a time (`since`), the line of a change (`line`) with the fields of its issue or review, the filters, and
   the loop (`run`), whose pause between two reads of the signal, `PAUSE`, and the seconds after which it looks at
   the refs though the signal held, `FALLBACK`, are read from the module at each turn.
+- `src/coduck/wrappers.py`: the three commands that run git or gh as the user typed them and then open a review or
+  register a clone: finding the new worktree or clone, the product a clone makes, and the two calls of gh; the one
+  module that runs gh. No module of the server imports it (rule 468).
 - `src/coduck/cli.py`: the command, also run as `python -m coduck`.
 - `src/coduck/server.py`: the HTTP server and its routes, with what the watch keeps (`Watch`) and the answer of a
   write (`written`).
@@ -602,13 +634,24 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   must read after each of its commits. `tests/landingcases.py` is the table of the landing rules of the model: for
   each kind of write of a review, a part and the review as it is where the part would apply, with what its rule
   answers; the sixteen combinations of the branch relation and the state relation for an approval and for a done;
-  the merges of a description; the refusals of the requests and the remote branch a ready signal checks; and a
-  replay after a done, each part judged as it was made and as the replay built the review.
+  the merges of a description; the refusals of the requests; and a replay after a done, each part judged as it was
+  made and as the replay built the review.
+  `tests/readycases.py` is the table of the remote branch a ready signal checks, rules 456 to 458: what the caller
+  read in the clone (the remote `-o` names, the remote the record names, the branch's upstream and the remotes whose
+  branch holds the approved commit), with the remote `model.ready_remote` chooses and whether the record follows it,
+  or the words of the refusal. A test that gives the ready signal first sets the clone's record of the remote branch
+  with `gitfixtures.pushed`, as a plain push leaves it, since the signal is refused until a remote branch holds the
+  approved commit and CoDuck never pushes.
   `tests/gitstarts.py` is the one stand-in for git of the tests: first on the path of a command or a server under
   test, it notes each start of git with its process id, its parent's and its arguments and then becomes git as that
   same process, as it was asked, or refuses the one git command a test names (`Starts.refuse`); and it counts the
   starts of one process in one operation, which `tests/oracle/test_git_starts.py` holds to the bounds of rule 429;
   it counts a server's starts on a server whose pusher's thread does not run, so that they are the route's alone.
+  `tests/ghfixtures.py` is the stand-in for gh, the only gh a test runs (rule 455): an executable `gh` in a folder of
+  the test that notes each start with its arguments and its folder, answers `pr checkout` and `pr view` from a
+  scenario by running git alone on the test's folders and ends with 64 for anything else; behind it the PATH of the
+  command holds a folder with a link to git and nothing else, and `isolated` in `tests/conftest.py` takes gh's
+  tokens out of every test's environment and points `GH_CONFIG_DIR` into its home.
   `tests/latencyfixtures.py` holds what the tests of latency and of the batch of cat-file share besides it: when a
   process has read git and waits for its next look (`settled`, from the log of `tests/gitstarts.py`), and the signal
   of a change as the state folder holds it.
@@ -681,15 +724,18 @@ reviews of the repo it runs in along.
 Tests enforce these, except where a line says otherwise.
 
 - **No double hyphen** anywhere in `src/` and `tests/`, in code, comments, CSS, JavaScript or text. The exceptions:
-  string literals that are no docstrings in `src/coduck/git.py` and `tests/gitfixtures.py`, which hold the
-  arguments passed to git; the two lines of three hyphens around the front matter of `SKILL.md`; and the vendored
+  string literals that are no docstrings in `src/coduck/git.py`, `src/coduck/wrappers.py`, `tests/gitfixtures.py`
+  and `tests/ghfixtures.py`, which hold the arguments passed to git and gh; the two lines of three hyphens around the
+  front matter of `SKILL.md`; and the vendored
   libraries. In `deploy/`, another tool's long option may stand in a command line inside a fenced block, or in a
   line of a shell file that is no comment, when the paragraph just above the block, or the comment just above the
   line, holds the words "long option" and says why. Build such a string in a test as `"-" * 3`.
 - **`README.md` and this file** are checked for double hyphens by no test: hold them to the same rule by hand.
   Write Markdown lists where a table would need a row of hyphens, and describe a header's lines of three hyphens in
   words.
-- **The command has no long options.** Options are single letters or plain words, and help is `-h` only.
+- **The command has no long options.** Options are single letters or plain words, and help is `-h` only. What
+  follows `add` in `coduck worktree add` and `checkout` in `coduck pr checkout` is git's and gh's, passed as given,
+  long options among them.
 - **The page's test hooks** are `data-cd` attributes. Keep them when you change the page, and give a new control
   one.
 - **Headers are read twice**, by `tasks.py` for the command and by `core.js` for the page, and both are tested on
@@ -698,8 +744,10 @@ Tests enforce these, except where a line says otherwise.
 ## Things that are easy to get wrong
 
 - Every git call goes through `git.py`, which runs git with hooks and replacement objects off and a pinned diff
-  format, so that a repo's own configuration cannot change what a review reads or writes. Do not call git from
-  another module.
+  format, so that a repo's own configuration cannot change what a review reads or writes. The one exception is
+  `git.passed` and `git.clone_passed`, which run the user's own `git worktree add` and `git clone` as typed, with the
+  user's hooks, settings, environment and terminal; read nothing from their output. Do not call git from another
+  module.
 - The batch of a repository (`git.Batch`, rule 426) is given an object's full id, with a path after a colon or none,
   and never a ref's name, which a git of its own reads, so that no reader sees a ref the batch holds an old copy of.
   It answers for the repository as it is: it is ended and started anew when its folder was replaced or a pack it
@@ -716,7 +764,9 @@ Tests enforce these, except where a line says otherwise.
 - Within an operation (`git.operation`, which `cli.main` enters for every command and `server.py` for every request)
   the refs under `git.KNOWN` are listed once and followed by the operation's own writes through `update_ref` and
   `transaction`; a write that fails forgets them, so that a compare and swap reads them again, and so does every lock
-  taken (`git.forget_refs`), since what was read before the lock is not what it protects. A write that must see what
+  taken (`git.forget_refs`), since what was read before the lock is not what it protects. git and gh run as the user
+  typed them forget the refs and the configuration of every repository (`git.forget_all`), since they may have
+  changed any of them. A write that must see what
   another process wrote meanwhile reads its refs with `git.read_anew`, as `comments.write` reads main and the
   comments ref at each try. A command that reads again and again, as `serve`, `wait`, `watch` and the `wait` of
   comments do, or that reads refs again to check what it wrote, as `migrate` does, is no one operation
@@ -751,6 +801,15 @@ Tests enforce these, except where a line says otherwise.
   `Merge-Base` trailers, read from the record and never from a clone. A note is a fact about the review: it changes
   no state and is new for no one, and it moves the time of the review's last activity. The ready signal is marked
   for the reviewer until either side writes again, an author's note included.
+- A ready is refused until a remote branch that the clone of the command knows, `refs/remotes/R/B` as the last push
+  or fetch left it, holds the approved commit: CoDuck never pushes or fetches for it, so a plain `git push R B` is
+  enough. Which remote it checks is chosen in one place, `model.ready_remote`, from what `review.chosen_remote` reads
+  in the clone: `-o`, the record's remote, the branch's upstream of its own name, the one remote that holds it. A
+  URL of the record, or an upstream given as a URL, that no remote of the clone is ends the choice with a refusal,
+  whether the upstream was set before the open or after, since no remote branch of the clone can show a push there.
+  The remote it checked is recorded in a commit `remote` just before the `ready`, in the same compare and swap (the
+  `before` of `review.update`), and a refused ready records none, so a ready records no remote of the upstream first
+  as the other writes of the author's side do; a head it recorded first stays.
 - A thread follows its lines by git's plain line diff from the commit it was written on to the head, and a thread on
   a text of the state repository, the description or a thing's file, from the blob of the text it was written on,
   where that blob is a text of the ref's history, to the text now (rule 353). There is no

@@ -153,6 +153,7 @@ def test_a_projects_reviews_form_no_group_and_keep_its_chip(repo, coduck, server
         server.post_all(name, "approve").expect_ok()
     for name, path in ready.items():
         server.post_all(name, "approve").expect_ok()
+        g.pushed(path)
         coduck.ok(path, "ready")
     for name in finished:
         server.done(name).expect_ok()
@@ -237,6 +238,7 @@ def test_one_review_of_a_project_is_no_group(repo, coduck, server, note, page, i
     for number in (8, 9):
         n[number], _ = opened(repo, coduck, note, f"plain-{number}")
     server.post_all(n[3], "approve").expect_ok()
+    g.pushed(spread[3])
     coduck.ok(spread[3], "ready")
     for number in (4, 7):
         server.done(n[number]).expect_ok()
@@ -407,8 +409,10 @@ def test_the_menu_groups_a_projects_reviews(repo, coduck, server, note, page, is
     n[7], _ = opened(repo, coduck, note, "finished", DOCS)
     for number, path in ready.items():
         server.post_all(n[number], "approve").expect_ok()
+        g.pushed(path)
         coduck.ok(path, "ready")
     server.post_all(elsewhere, "approve").expect_ok()
+    g.pushed(other.worktree)
     coduck.ok(other.worktree, "ready")
     server.done(n[7]).expect_ok()
     opening = [(DOCS, [n[1], n[2]]), n[3], n[4]]

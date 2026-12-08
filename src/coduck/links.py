@@ -142,13 +142,15 @@ def branch_of(resolved: Resolved, remote: str) -> str | None:
     return None
 
 
-def linked_view(address: str) -> dict:
+def linked_view(address: str, cat: issues.Catalog | None = None) -> dict:
     """Rules 157 to 165: what CoDuck shows of a file that an address on github.com names. A repository no clone of a
-    review knows answers known false. Where the ref is a branch with an open review in a clone that knows it, the
-    review and the path, rule 159; else the file of the first clone by path that holds the ref and a file at the path,
-    with the ref read, its commit, the clone and the remote, and its text, none for a binary file, rule 160. Refused
-    with a sentence for each clone that holds no such ref or file, rule 163, and refused without repeating it for an
-    address of another shape, rule 155."""
+    review knows answers known false. Where the ref is a branch with an open review of a product of a clone that
+    knows it, the review a command run in that clone takes, the review and the path, rule 159; else the file of the
+    first clone by path that holds the ref and a file at the path, with the ref read, its commit, the clone and the
+    remote, and its text, none for a binary file, rule 160. Refused with a sentence for each clone that holds no such
+    ref or file, rule 163, and refused without repeating it for an address of another shape, rule 155. The catalog
+    the products of the clones are read with is the one given, as the server keeps it, or else one read when first
+    needed, once for every clone."""
     named = github_file(address)
     if named is None:
         raise common.Malformed(NOT_A_FILE)
@@ -159,8 +161,11 @@ def linked_view(address: str) -> dict:
     tried = [(clone, remote, resolved(clone, remote, named.segments)) for clone, remote in pairs]
     for clone, remote, result in tried:
         branch = None if isinstance(result, str) else branch_of(result, remote)
-        under = [] if branch is None else review.open_in(found, branch, clone)
-        if under and isinstance(result, Resolved):
+        if branch is None or not isinstance(result, Resolved):
+            continue
+        cat = review.catalog_of(cat)
+        under = review.open_in(found, branch, review.clone_products(clone, cat)[0])
+        if len(under) == 1:
             return {"review": under[0], "path": result.path}
     for clone, remote, result in tried:
         if isinstance(result, Resolved) and result.kind is not None:

@@ -255,6 +255,7 @@ def board_reviews(repo, coduck, note, server, isolated) -> dict[str, str]:
     server.post_all(approved, "approve").expect_ok()
     g.wait_past(g.committer_time(store, g.review_ref(approved)))
     server.post_all(ready, "approve").expect_ok()
+    g.pushed(ready_tree)
     coduck.ok(ready_tree, "ready")
     return {"needs-input": needs, "approved": approved, "ready": ready, "done": done, "named": named}
 

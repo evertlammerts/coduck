@@ -105,6 +105,7 @@ def test_page_shows_the_state_of_a_review(repo, coduck, server, note, page):
 
     expect_status(chip, "approved", "Approved")
 
+    g.pushed(repo.worktree)
     coduck.ok(repo.worktree, "ready")
 
     expect_status(chip, "ready", "Ready")
@@ -139,6 +140,7 @@ def test_row_shows_the_state_and_what_is_new(repo, coduck, server, note, page, i
     for n, path in worktrees.items():
         names[n] = rp.opened(coduck, path, note, f"# Add {path.name}\n")
     server.post_all(names[2], "approve").expect_ok()
+    g.pushed(worktrees[2])
     coduck.ok(worktrees[2], "ready")
     # Open, the latest activity first: review 3 was answered after review 4 was approved, which was after review 2 was
     # said ready, and review 1 has only a draft.
@@ -400,6 +402,7 @@ def test_a_composer_that_posts_at_once_can_mark_the_review_not_ready(repo, coduc
     name = rp.opened(coduck, repo.worktree, note)
     tid = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=g.head(repo.worktree), body="Say which status.")
     server.post_all(name, "approve").expect_ok()
+    g.pushed(repo.worktree)
     coduck.ok(repo.worktree, "ready")
     chip = page.locator("[data-cd=status]")
     conv = page.locator('[data-cd=composer][data-key="conv"]')
@@ -538,6 +541,7 @@ def test_a_plain_message_leaves_a_ready_review_in_ready(repo, coduck, server, no
     g.restamp(repo.worktree, int(time.time()) - HOUR)
     name = rp.opened(coduck, repo.worktree, note)
     server.post_all(name, "approve").expect_ok()
+    g.pushed(repo.worktree)
     coduck.ok(repo.worktree, "ready")
     mark = row(page, name).locator("[data-cd=new-mark]")
     status = row(page, name).locator("[data-cd=status]")

@@ -6,6 +6,7 @@ object and no ref, but for what pull writes into it."""
 
 from __future__ import annotations
 
+import ast
 import json
 import threading
 from collections.abc import Callable
@@ -202,6 +203,7 @@ def test_each_action_writes_only_into_the_store(apart):
     root, worktree = apart.repo.root, apart.repo.worktree
     g.create_branch(root, "release", "main")
     head = g.head(worktree)
+    g.pushed(worktree)
     clone = held(root)
 
     anchor = review.agent_anchor(place, review.load(place).review, f"doc.md:{TROUBLESHOOTING}", False)
@@ -252,6 +254,7 @@ def test_each_action_writes_only_into_the_store(apart):
     made, files = wrote(apart, "base", lambda: review.change_base(place, agent, "release"))
     assert made["base"] == json.loads(files["review.json"])["base"] == "release"
     wrote(apart, "post", lambda: review.post_all(place, eva, "approve", None))
+    wrote(apart, "remote", lambda: review.set_remote(place, agent, g.ORIGIN, g.BRANCH))
     _, files = wrote(apart, "ready", lambda: review.ready(place, agent))
     assert events(files, "conversation")[-1]["type"] == "ready"
 
@@ -596,3 +599,83 @@ def test_the_model_imports_no_module_that_runs_git():
     assert {name.partition(".")[0] for name in imported} & {"subprocess", "os", "pty", "multiprocessing"} == set()
     assert "settings" in running
     assert [path for path in sorted(reached) if any(path == f or path.startswith(f"{f}.") for f in forbidden)] == []
+
+
+# What runs git as the user typed it, for the wrapper commands alone, rule 468.
+AS_TYPED = {"passed", "clone_passed"}
+MODULES = Path(review.__file__).parent
+
+
+def module_tree(name: str) -> ast.Module:
+    return ast.parse((MODULES / f"{name}.py").read_text())
+
+
+def imported_modules(name: str) -> set[str]:
+    """The modules of CoDuck that the module named imports, anywhere in its file and in any form of import."""
+    found: set[str] = set()
+    for node in ast.walk(module_tree(name)):
+        if isinstance(node, ast.Import):
+            found |= {alias.name.split(".")[1] for alias in node.names if alias.name.startswith("coduck.")}
+        elif isinstance(node, ast.ImportFrom):
+            source = f"coduck.{node.module}" if node.level and node.module else "coduck" if node.level else node.module or ""
+            if source == "coduck":
+                found |= {alias.name for alias in node.names}
+            elif source.startswith("coduck."):
+                found.add(source.split(".")[1])
+    return {module for module in found if (MODULES / f"{module}.py").is_file()}
+
+
+def reached_modules(name: str) -> set[str]:
+    """The module named and every module of CoDuck it imports, itself or through another."""
+    seen: set[str] = set()
+    waiting = [name]
+    while waiting:
+        module = waiting.pop()
+        if module not in seen:
+            seen.add(module)
+            waiting += imported_modules(module)
+    return seen
+
+
+def named_as_typed(name: str) -> set[str]:
+    """Which of git.passed and git.clone_passed the module named names: through a name an import binds to coduck.git,
+    in the dotted form coduck.git, or by a name an import from coduck.git binds; in git.py itself, by its own name
+    outside the two functions."""
+    tree = module_tree(name)
+    as_git: set[str] = set()
+    as_function: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            source = f"coduck.{node.module}" if node.level and node.module else "coduck" if node.level else node.module or ""
+            for alias in node.names:
+                if source == "coduck" and alias.name == "git":
+                    as_git.add(alias.asname or alias.name)
+                elif source == "coduck.git" and alias.name in AS_TYPED:
+                    as_function[alias.asname or alias.name] = alias.name
+    if name == "git":
+        as_function |= {function: function for function in AS_TYPED}
+    inside = {id(node) for function in ast.walk(tree) if name == "git" and isinstance(function, ast.FunctionDef) and function.name in AS_TYPED for node in ast.walk(function)}
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if id(node) in inside:
+            continue
+        if isinstance(node, ast.Attribute) and node.attr in AS_TYPED:
+            held = node.value
+            if (isinstance(held, ast.Name) and held.id in as_git) or (isinstance(held, ast.Attribute) and held.attr == "git" and isinstance(held.value, ast.Name) and held.value.id == "coduck"):
+                found.add(node.attr)
+        elif isinstance(node, ast.Name) and node.id in as_function:
+            found.add(as_function[node.id])
+    return found
+
+
+def test_the_server_never_reaches_what_runs_git_or_gh_as_typed():
+    """Rule 468: only a person or an agent runs the wrapper commands. The command reaches wrappers, which names both
+    git.passed and git.clone_passed; the server imports wrappers neither itself nor through any module it imports, and
+    no module it reaches names either, git.py outside the two functions among them."""
+    served = reached_modules("server")
+
+    assert "wrappers" in reached_modules("cli")
+    assert named_as_typed("wrappers") == AS_TYPED
+    assert "cli" not in served
+    assert "wrappers" not in served
+    assert {module: named for module in sorted(served) if (named := named_as_typed(module))} == {}

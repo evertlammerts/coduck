@@ -34,6 +34,7 @@ def test_the_feed_holds_pins_then_open_and_ready_then_the_latest_issues(repo, co
     ready = g.branch_worktree(repo, "ready", {"ready.txt": "ready\n"}, "Add ready")
     readied = rp.opened(coduck, ready, note, "# Add ready\n")
     server.post_all(readied, "approve").expect_ok()
+    g.pushed(ready)
     coduck.ok(ready, "ready")
     for name in PINNED:
         server.put(f"/api/pins/{name}", {}).expect_ok()

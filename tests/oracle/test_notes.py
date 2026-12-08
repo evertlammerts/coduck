@@ -151,6 +151,7 @@ def test_a_note_changes_no_state_and_is_new_for_no_one(repo, coduck, server, iso
     coduck.ok(approved, "note", note(PULL_REQUEST))
     server.post(notes_url(names[2]), {"text": WAITS}).expect_ok()
     still_approved = read(2)
+    g.pushed(approved)
     coduck.ok(approved, "ready")
     nid = added_id(coduck.ok(approved, "note", note("Merged upstream.")))
     server.put(notes_url(names[2], nid), {"text": "Merged upstream, see owner/demo#7."}).expect_ok()

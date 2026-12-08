@@ -347,6 +347,7 @@ def test_an_attach_is_no_news_for_wait_and_ends_no_approval(repo, coduck, server
     store = sf.state_path(isolated)
     name = opened(repo, coduck, note)
     server.post_all(name, "approve").expect_ok()
+    g.pushed(repo.worktree)
     coduck.ok(repo.worktree, "ready")
     tip = g.commit_of(store, g.review_ref(name))
     waiting = coduck.spawn(repo.worktree, "wait", "-s", tip, "-t", "4")

@@ -92,10 +92,10 @@ def test_register_takes_a_clone_of_something_else_and_the_branch_reads_as_gone(r
     clone = other.git_dir.resolve()
     move_away(repo, tmp_path)
 
-    registered = coduck(other.worktree, "register", "-r", name)
+    registered = coduck(other.worktree, "register")
     shown = coduck.ok(tmp_path, "show", "-r", name).out.split("\n")
 
-    assert (registered.status, registered.out, registered.err) == (0, f"review {name} is in the clone {clone}\n", "")
+    assert (registered.status, registered.out, registered.err) == (0, f"clone {clone} is a clone of product {PRODUCT} on this machine\n", "")
     assert str(clone) in json.loads((isolated.state / "coduck" / "clones.json").read_text())["clones"][PRODUCT]
     assert shown[3:5] == ["no clone on this machine", "head gone, merge base none"]
 
@@ -124,7 +124,7 @@ def test_the_refusal_without_r_names_the_first_ref_a_clone_keeps_of_the_branch_f
     g.detach(repo.worktree)
     detached = coduck(repo.worktree, "show")
 
-    assert (plain.status, plain.err) == (1, f"coduck: branch {g.BRANCH} has no open review in this clone\n")
+    assert (plain.status, plain.err) == (1, f"coduck: branch {g.BRANCH} has no open review of product {PRODUCT}\n")
     assert (kept.status, kept.err) == (1, f"coduck: {rc.kept_in_the_clone(g.BRANCH, 'refs/coduck/5')}\n")
     assert str(in_the_model.value) == rc.kept_in_the_clone(g.BRANCH, "refs/coduck/5")
     assert (of_the_former_prefix.status, of_the_former_prefix.err) == (1, f"coduck: {rc.kept_in_the_clone(g.BRANCH, f'{g.FORMER_REFS}2')}\n")
@@ -319,7 +319,7 @@ def test_every_setting_is_read_in_the_state_repository_and_none_in_a_clone(repo,
     record = g.read_review(store, name)
 
     assert (as_global.status, as_global.err) == (1, "coduck: the name that -n gives, global name, is the name of coduck.webuser, Global Name, ignoring case: the server writes as coduck.webuser, so a command writes under another name\n")
-    assert (as_clone.status, as_clone.err) == (1, f"coduck: branch {g.BRANCH} has no open review in this clone\n")
+    assert (as_clone.status, as_clone.err) == (1, f"coduck: this clone fits no product, so its branch {g.BRANCH} names no review here; name the review with -r REVIEW, or the clone's product once with coduck register -p PRODUCT\n")
     assert not nothing_made
     assert g.commit_info(store, g.history(store, g.review_ref(name))[-1]).author_name == "store-agent"
     assert (unnamed.status, unnamed.err) == (1, "coduck: -w posts the message as the reviewer, under the name that coduck.webuser or else user.name gives, and git sets neither for the state repository\n")

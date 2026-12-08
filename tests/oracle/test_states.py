@@ -147,6 +147,7 @@ def test_a_change_ends_an_approval(repo, coduck, server, isolated, note):
     after_ready = {what for what in changes if what[1].endswith("after the ready signal")}
 
     approved, ended, refused = {}, {}, {}
+    g.pushed(repo.worktree)
     for what, (setup, change) in changes.items():
         if setup is not None:
             setup()
@@ -312,6 +313,7 @@ def test_ready_needs_an_approval_and_ends_with_it(repo, coduck, server, isolated
     tid = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=g.head(repo.worktree), body="Say which status.")
     approve(server, store, name)
 
+    g.pushed(repo.worktree)
     coduck.ok(repo.worktree, "ready")
     ready = status(server, name)
     server.act_ok(name, "direct", "resolve", thread=tid)
@@ -357,6 +359,7 @@ def test_a_review_is_new_for_the_reviewer_since_their_last_write(repo, coduck, s
 
     assert approved == nothing_yet == ([], None)
 
+    g.pushed(repo.worktree)
     coduck.ok(repo.worktree, "ready")
     said_ready = acted(store, name)
     ready = new(server, name)
@@ -404,6 +407,7 @@ def test_the_ready_reason_lasts_until_the_authors_next_write(repo, coduck, serve
     name = open_early(repo, coduck, note)
     store = sf.state_path(isolated)
     approve(server, store, name)
+    g.pushed(repo.worktree)
     coduck.ok(repo.worktree, "ready")
     said_ready = acted(store, name)
 
@@ -451,6 +455,7 @@ def test_show_says_the_state_of_the_review(repo, coduck, server, isolated, note)
     shown = [coduck.ok(repo.worktree, "show").out.splitlines()[2]]
     approve(server, store, name)
     shown.append(coduck.ok(repo.worktree, "show").out.splitlines()[2])
+    g.pushed(repo.worktree)
     coduck.ok(repo.worktree, "ready")
     shown.append(coduck.ok(repo.worktree, "show").out.splitlines()[2])
     as_json = json.loads(coduck.ok(repo.worktree, "show", "-j").out)
@@ -587,6 +592,7 @@ def test_list_prints_the_state_of_each_open_review(repo, coduck, server, isolate
         names[kind] = coduck.opened(coduck(path, "open", note(f"# Add {kind}\n")))
         approve(server, store, names[kind])
         if kind == "ready":
+            g.pushed(path)
             coduck.ok(path, "ready")
     server.done(names["done"]).expect_ok()
 
@@ -623,6 +629,7 @@ def test_ready_records_one_event_and_one_commit(repo, coduck, server, isolated, 
     name = open_early(repo, coduck, note)
     store = sf.state_path(isolated)
     approve(server, store, name)
+    g.pushed(repo.worktree)
     before = version(store, name)
     waiting = coduck.spawn(repo.worktree, "wait", "-s", before, "-t", "30")
 
@@ -631,7 +638,8 @@ def test_ready_records_one_event_and_one_commit(repo, coduck, server, isolated, 
     assert (said.status, said.out, said.err) == (0, f"review {name} is ready\n", "")
     head, start = g.head(repo.worktree), g.merge_base(repo.root, "main", "feature")
     commit = g.commit_info(store, g.review_ref(name))
-    assert (commit.parents, commit.author_name, st.without_action(commit.message)) == ([before], SESSION, f"ready by {SESSION}\n\nHead: {head}\nMerge-Base: {start}\n" + lines(side_trailers("agent")))
+    remote = g.commit_info(store, f"{g.review_ref(name)}~1")
+    assert (commit.parents, remote.parents, commit.author_name, st.without_action(commit.message)) == ([remote.sha], [before], SESSION, f"ready by {SESSION}\n\nHead: {head}\nMerge-Base: {start}\n" + lines(side_trailers("agent")))
     assert g.changed_paths(store, g.review_ref(name)) == {"threads/conversation.jsonl"}
     (signal,) = events_of(store, name, "ready")
     assert g.read_review(store, name).threads["conversation"][-1] == signal
@@ -648,6 +656,7 @@ def test_ready_twice_changes_nothing(repo, coduck, server, isolated, note):
     name = open_early(repo, coduck, note)
     store = sf.state_path(isolated)
     approve(server, store, name)
+    g.pushed(repo.worktree)
     coduck.ok(repo.worktree, "ready")
     refs = g.refs(store, g.STORED)
 
@@ -708,6 +717,7 @@ def test_a_message_without_the_mark_ends_neither_an_approval_nor_the_ready_signa
     for what, write in writes(APPROVED).items():
         write()
         found[(APPROVED, what)] = status(server, name)
+    g.pushed(repo.worktree)
     said = coduck(repo.worktree, "ready")
     for what, write in writes(READY).items():
         write()
@@ -740,6 +750,7 @@ def test_a_message_with_the_mark_ends_an_approval_and_the_ready_signal(repo, cod
         for what, mark in marks(step).items():
             approve(server, store, name)
             if step == READY:
+                g.pushed(repo.worktree)
                 coduck.ok(repo.worktree, "ready")
             before = status(server, name)
             mark()
@@ -841,6 +852,7 @@ def test_ready_is_refused_after_the_mark_until_a_new_approval(repo, coduck, serv
     refused_as = (1, "", f"coduck: review {name} needs input; {NEEDS_INPUT_REFUSAL}\n")
 
     found = {}
+    g.pushed(repo.worktree)
     for what, mark in marks.items():
         approve(server, store, name)
         coduck.ok(repo.worktree, "ready")

@@ -19,10 +19,10 @@ def stored_older(name: str, form: int) -> str:
     return f"review {name} is in format {form}, which this version of CoDuck does not read"
 
 
-def kept_in_the_clone(branch: str, ref: str) -> str:
-    """How a command without -r refuses where the store holds no review of the branch in this clone and the clone
-    still keeps one, under ref, as versions before 1.0.0 kept it."""
-    return f"branch {branch} has no open review in this clone, which still keeps {ref} from before 1.0.0; run coduck migrate"
+def kept_in_the_clone(branch: str, ref: str, product: str = "1-coduck") -> str:
+    """How a command without -r refuses where the store holds no open review of the branch in the product of the clone
+    and the clone still keeps one, under ref, as versions before 1.0.0 kept it."""
+    return f"branch {branch} has no open review of product {product}, which this clone still keeps {ref} from before 1.0.0; run coduck migrate"
 
 
 # a repo's name, the letters its reviews' ids take in the migration: the name casefolded and without anything outside

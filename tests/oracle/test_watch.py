@@ -384,6 +384,7 @@ def test_a_reviews_news_is_printed_and_its_notes_are_not(repo, coduck, server, w
     seen.append((running.next(), review_line(store, name, "reply", AGENT, "agent", "needs-input", ["page"], thread="conversation")))
     server.post_all(name, "approve").expect_ok()
     seen.append((running.next(), review_line(store, name, "post", REVIEWER, "reviewer", "approved", ["page"])))
+    g.pushed(repo.worktree)
     coduck.ok(repo.worktree, "ready")
     seen.append((running.next(), review_line(store, name, "ready", AGENT, "agent", "ready", ["page"])))
     server.done(name).expect_ok()

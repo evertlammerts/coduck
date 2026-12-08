@@ -2,9 +2,9 @@
 clock. `model.lands` judges one part of an entry of the log on the review as it is where the part would apply, the
 same when a write is made and in a replay, and answers LANDS, NOTHING, MERGE or HELD with its reason; `model.merged`
 answers for a description merged by lines; `model.approval_request` and `model.done_request` say whether an action
-may be made at all, by the branch relation and what this machine holds, and `model.ready_remote` which remote branch a
-ready checks. The cases are the
-tables of `tests/landingcases.py`; none of these tests needs a repository."""
+may be made at all, by the branch relation and what this machine holds; `tests/oracle/test_model_ready.py` holds
+`model.ready_remote`, which remote branch a ready checks. The cases are the tables of `tests/landingcases.py`; none of
+these tests needs a repository."""
 
 import copy
 import importlib
@@ -129,21 +129,6 @@ def test_a_done_is_refused_in_branch_relations_2_and_4(model, case):
     relation = model.relation(lc.HEAD, None, lambda a, b: a == b) if branch is None else getattr(model, RELATION_NAMES[branch])
 
     assert model.done_request(relation) == case.refusal
-
-
-@pytest.mark.parametrize("case", lc.READY_REMOTES, ids=[case.name for case in lc.READY_REMOTES])
-def test_ready_is_refused_until_the_remote_branch_holds_the_approved_commit(model, case):
-    """Rule 373, with rules 456 and 457 of the commands: the remote a ready checks is the one -o names, else the one
-    the record names, else the branch's upstream, else the one remote whose branch holds the approved commit, two
-    such refused with their names; a ready is refused until the branch it checks holds that commit, whatever the
-    branch relation, with words that say what to push."""
-
-    def remote_branch(given):
-        return model.RemoteBranch(*given) if isinstance(given, tuple) else given
-
-    answer = model.ready_remote(remote_branch(case.given), remote_branch(case.recorded), remote_branch(case.upstream), case.holding, name=lc.NAME, branch=lc.BRANCH, approved=lc.HEAD)
-
-    assert (answer if isinstance(answer, str) else (answer.remote, answer.branch, answer.record)) == case.answer
 
 
 @pytest.mark.parametrize("merge", lc.MERGES, ids=[merge.name for merge in lc.MERGES])

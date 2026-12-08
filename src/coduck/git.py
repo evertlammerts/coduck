@@ -18,6 +18,7 @@ import selectors
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -371,6 +372,15 @@ def forget_refs() -> None:
     held = current()
     if held is not None:
         held.refs.clear()
+
+
+def forget_all() -> None:
+    """Forgets everything the operation read of every repository, its refs and its configuration, as after git or gh
+    ran as the user typed it, which may have changed any of them."""
+    held = current()
+    if held is not None:
+        held.refs.clear()
+        held.config.clear()
 
 
 def common_dir(cwd: Path) -> Path:
@@ -1613,6 +1623,78 @@ def worktree_of(git_dir: Path, branch: str) -> Path | None:
         if fields.get("branch") == f"refs/heads/{branch}" and "worktree" in fields and Path(fields["worktree"]).is_dir():
             return Path(fields["worktree"])
     return None
+
+
+@dataclass(frozen=True)
+class Worktree:
+    """A worktree as git worktree list names it: its folder, the commit its HEAD is at, None before the first commit
+    of its branch, and the short name of its branch, None where its HEAD is detached or it is a bare repo's folder."""
+
+    path: Path
+    head: str | None
+    branch: str | None
+
+
+def worktrees(git_dir: Path) -> list[Worktree]:
+    """Rule 444: every worktree of the repo, in git's order, read from git worktree list in its porcelain form."""
+    out = text(run(["worktree", "list", "--porcelain", "-z"], git_dir=git_dir))
+    found = []
+    for entry in out.split("\0\0"):
+        fields = dict(line.partition(" ")[::2] for line in entry.split("\0") if line)
+        if "worktree" in fields:
+            head, branch = fields.get("HEAD", ""), fields.get("branch", "")
+            # git names the head of a branch with no commit yet by an id of zeros.
+            found.append(Worktree(Path(fields["worktree"]), head if head.strip("0") else None, branch.removeprefix("refs/heads/") if branch.startswith("refs/heads/") else None))
+    return found
+
+
+def own_repository(folder: Path) -> Path | None:
+    """Rule 447: the shared git directory, resolved, of the repository whose top folder is the folder and whose git
+    directory is its own, its main worktree's; None where the folder is no such top, as a folder inside another
+    repository, a linked worktree of one, or a folder of no repository."""
+    proc = run(["rev-parse", "--path-format=absolute", "--show-toplevel", "--absolute-git-dir", "--git-common-dir"], cwd=folder, check=False)
+    found = text(proc).split("\n")
+    if proc.returncode != 0 or len(found) < 3:
+        return None
+    top, own, common = (Path(line).resolve() for line in found[:3])
+    return common if top == folder.resolve() and own == common else None
+
+
+def passed(args: list[str], cwd: Path) -> int:
+    """Rules 443 and 468: git with the arguments as the user typed them, run in cwd as the user's own git runs, for
+    the wrapper commands alone: with none of the options of run, the whole environment, this process's standard
+    input, output and error, the repo's hooks and no time limit, waited for as waited waits. What the operation read
+    of any repository is forgotten after, since git may have changed any of it."""
+    sys.stdout.flush()
+    sys.stderr.flush()
+    try:
+        proc = subprocess.Popen(["git", *args], cwd=cwd)
+    except FileNotFoundError as error:
+        raise not_found(error, os.environ) from None
+    try:
+        return waited(proc)
+    finally:
+        forget_all()
+
+
+def clone_passed(url: str, folder: str | None, cwd: Path) -> int:
+    """Rule 446: git clone of the URL, into the folder where one is given, run as passed runs git, both after git's
+    end of options marker, so that neither is read as an option."""
+    return passed(["clone", "--", url, *([] if folder is None else [folder])], cwd)
+
+
+def waited(proc: subprocess.Popen) -> int:
+    """The exit code of a process that shares this one's terminal, waited for until it ends, also through an
+    interrupt, which the terminal sends to both: 128 and the number of the signal that ended it, and 130 once an
+    interrupt reached this process meanwhile, so that nothing is made after it whatever the process answered."""
+    interrupted = False
+    while True:
+        try:
+            code = proc.wait()
+        except KeyboardInterrupt:
+            interrupted = True
+            continue
+        return 130 if interrupted else code if code >= 0 else 128 - code
 
 
 def toplevel(cwd: Path) -> Path:

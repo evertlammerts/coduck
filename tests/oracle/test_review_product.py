@@ -3,6 +3,8 @@
 product, which is news for no one and ends nothing; a product whose file is gone shows as no such product."""
 
 import json
+import re
+import shlex
 
 import pytest
 
@@ -13,7 +15,16 @@ from conftest import AGENT, PRODUCT, REVIEWER
 
 NAME = "1-coduck:feature"
 PAGE = "2-the-page"
-NO_PRODUCT = "no product has an origin that is a remote of this clone; name the product with -p"
+
+
+def no_product(remotes: list[tuple[str, str]], folder: str) -> str:
+    """Rule 435: how an open refuses a clone that fits no product, with the command that makes one from its remote
+    origin, else its first remote, titled by the URL's last segment, or for a clone with no remote, by its folder."""
+    if not remotes:
+        return f"no product fits this clone: it has no remote, and no product was named for it on this machine; name the product with -p once (coduck products list lists them), or make one with: coduck products new -t {shlex.quote(folder)}, and name it with -p"
+    url = dict(remotes).get("origin", remotes[0][1])
+    title = re.split("[/:]", url.rstrip("/").removesuffix("/.git").removesuffix(".git"))[-1]
+    return f"no product fits this clone: no product has an origin that is a remote of it, and none was named for it on this machine; name the product with -p once (coduck products list lists them), or make one from this clone with: coduck products new -o {url} -t {shlex.quote(title)}"
 
 
 def with_remotes(repo, remotes: list[tuple[str, str]]) -> None:
@@ -61,7 +72,7 @@ def test_none_or_two_fitting_ask_for_p(repo, coduck, isolated, note, remotes, or
     with_remotes(repo, remotes)
     store = sf.state_path(isolated)
     before = g.refs(store)
-    refused = NO_PRODUCT if not fits else f"{fits[0][0]} and {fits[1][0]} both have an origin that is a remote of this clone; name the product with -p"
+    refused = no_product(remotes, repo.root.name) if not fits else f"{fits[0][0]} and {fits[1][0]} both have an origin that is a remote of this clone; name the product with -p"
     name = f"{next(iter(origins))}:{g.BRANCH}"
 
     made = coduck(repo.worktree, "open", note(g.DESCRIPTION))

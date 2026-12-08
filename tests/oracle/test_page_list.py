@@ -174,6 +174,7 @@ def test_list_follows_changes_in_place_and_keeps_the_cursor(repo, coduck, server
     expect(unread).to_contain_text("3 new")
 
     server.post_all(name, "approve").expect_ok()
+    g.pushed(repo.worktree)
     coduck.ok(repo.worktree, "ready")
 
     expect_rows(section(page, "rest"), [name])
@@ -257,9 +258,11 @@ def test_open_holds_the_ready_reviews_and_done_shows_the_finished(repo, coduck, 
     # after the sixth.
     g.wait_past(g.committer_time(store, g.review_ref(second)))
     server.post_all(sixth, "approve").expect_ok()
+    g.pushed(sixth_path)
     coduck.ok(sixth_path, "ready")
     g.wait_past(g.committer_time(store, g.review_ref(sixth)))
     server.post_all(other_second, "approve").expect_ok()
+    g.pushed(other_second_path)
     coduck.ok(other_second_path, "ready")
 
     page.goto(server.url("/reviews"))

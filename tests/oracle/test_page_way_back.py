@@ -393,6 +393,7 @@ def test_from_the_feed_the_way_back_opens_the_feed_at_the_row(repo, coduck, note
     rp.branch_review(repo, coduck, note, "notes-tidy", "Tidy the notes")
     ready, worktree = rp.branch_review(repo, coduck, note, "guide-links", "Link the guide")
     server.post_all(ready, "approve").expect_ok()
+    g.pushed(worktree)
     coduck.ok(worktree, "ready")
     tab.goto(server.url("/projects"))
     panel = pf.open_feed(tab)

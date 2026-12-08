@@ -64,6 +64,9 @@ BROWSERS = os.environ.get("PLAYWRIGHT_BROWSERS_PATH") or str(
 )
 
 
+GH_TOKENS = ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN")
+
+
 @dataclass(frozen=True)
 class Isolation:
     home: Path
@@ -99,6 +102,10 @@ def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Isolation:
     monkeypatch.setenv("GIT_AUTHOR_EMAIL", "agent@example.invalid")
     monkeypatch.setenv("GIT_COMMITTER_NAME", "Oracle Agent")
     monkeypatch.setenv("GIT_COMMITTER_EMAIL", "agent@example.invalid")
+    # Rule 455: a real gh, should a test ever start one, finds neither a token nor the user's configuration.
+    for name in GH_TOKENS:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("GH_CONFIG_DIR", str(home / ".config" / "gh"))
     return Isolation(home=home, state=state)
 
 

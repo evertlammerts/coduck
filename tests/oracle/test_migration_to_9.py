@@ -291,6 +291,7 @@ def test_an_approval_of_before_holds_after_the_base_is_shortened(repo, coduck, n
     opened = {kind: coduck.opened(coduck(path, "open", *kinds.get(kind, ()), note(f"# Review {kind}\n"))) for kind, path in worktrees.items()}
     for name in opened.values():
         server.post_all(name, "approve", "Fine.").expect_ok()
+    g.pushed(worktrees["ready"])
     coduck.ok(worktrees["ready"], "ready")
     coduck.ok(worktrees["rebased"], "base", "release")
     server.stop()

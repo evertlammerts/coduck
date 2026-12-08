@@ -60,7 +60,7 @@ def test_a_clone_that_lacks_the_merge_base_fails_no_listing(repo, coduck, server
     g.git(tmp_path, "clone", "-q", DEPTH, "1", "-b", g.BRANCH, f"file://{repo.root}", str(shallow))
     g.git(shallow, "checkout", "-q", "-d")
     g.git(shallow, "branch", "-q", "-D", g.BRANCH)
-    coduck.ok(shallow, "register", "-r", name)
+    coduck.ok(shallow, "register", "-p", sf.REVIEWED_PRODUCT)
     shutil.rmtree(repo.root.parent)
 
     answer = server.get("/api/reviews")

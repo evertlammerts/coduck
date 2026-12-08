@@ -8,6 +8,7 @@ import time
 
 from playwright.sync_api import expect
 
+import gitfixtures as g
 import pagefixtures as pf
 import reviewpage as rp
 import statefixtures as sf
@@ -61,6 +62,7 @@ def test_the_feed_groups_reviews_without_a_project_by_product(repo, coduck, note
     for branch in ("ready-one", "ready-two"):
         name, worktree = rp.branch_review(repo, coduck, note, branch, f"Add {branch}")
         server.post_all(name, "approve").expect_ok()
+        g.pushed(worktree)
         coduck.ok(worktree, "ready")
         ready[branch] = name
     tab.goto(server.url("/reviews"))

@@ -197,7 +197,11 @@ def test_a_malformed_review_name_names_no_review(repo, coduck, isolated, note):
 
 
 def test_pull_by_name_still_needs_its_worktree(repo, coduck, server, isolated, note, tmp_path):
-    other = g.make_repo(tmp_path / "others", "other")
+    # A fork's remote alone makes it no clone of the review's product, so pull reads the code elsewhere.
+    other = g.make_repo(tmp_path / "others", "other", origin="https://example.test/ada/coduck-fork")
+    # Made in the same second as the fixture's repo its branch would be the very commit the review records.
+    g.restamp(other.worktree, sf.T0)
+    g.prune_unreachable(other.root)
     name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     edited = g.NOTES_ON_BRANCH + "epsilon\n"
@@ -211,7 +215,7 @@ def test_pull_by_name_still_needs_its_worktree(repo, coduck, server, isolated, n
 
     assert [r.status for r in refused] == [1, 1, 1]
     assert [r.out for r in refused] == ["", "", ""]
-    assert [r.err for r in refused] == [f"coduck: review {name} is of {g.BRANCH}; pull runs in the worktree that has it checked out\n"] * 3
+    assert [r.err for r in refused] == [f"coduck: review {name} is of {g.BRANCH}; pull runs in a worktree that has it checked out\n"] * 3
     assert g.rev_parse(store, g.review_ref(name)) == before
     assert g.read_review(store, name).edits[edit]["state"] == "pending"
     assert [g.status(path) for path in (repo.root, repo.worktree, other.worktree)] == ["", "", ""]
@@ -227,7 +231,7 @@ def test_pull_by_name_still_needs_its_worktree(repo, coduck, server, isolated, n
     in_bare = coduck(shared, "pull", "-r", shared_name)
 
     assert (in_bare.status, in_bare.out) == (1, "")
-    assert in_bare.err == f"coduck: review {shared_name} is of notes; pull runs in the worktree that has it checked out\n"
+    assert in_bare.err == f"coduck: review {shared_name} is of notes; pull runs in a worktree that has it checked out\n"
 
     pulled = coduck(outside, "-C", repo.worktree, "pull", *named)
 

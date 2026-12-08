@@ -7,6 +7,7 @@ import json
 import time
 from datetime import UTC, datetime
 
+import ghfixtures as gh
 import gitfixtures as g
 import statefixtures as sf
 import storedfixtures as st
@@ -170,6 +171,7 @@ def test_a_message_posted_for_the_reviewer_is_the_reviewers_write(repo, coduck, 
     assert waiting(coduck, repo.worktree, *AS_FORK) == []
 
     server.post_all(name, "approve").expect_ok()
+    g.pushed(repo.worktree)
     coduck.ok(repo.worktree, *AS_SESSION, "ready")
     said_ready = state(server, name)
     before = version(store, name)
@@ -226,6 +228,7 @@ def test_a_message_posted_for_the_reviewer_is_no_look_at_the_review(repo, coduck
     assert new(server, name) == (["updated"], second(described_at))
 
     server.post_all(name, "approve").expect_ok()
+    g.pushed(repo.worktree)
     coduck.ok(repo.worktree, *AS_SESSION, "ready")
     said_ready = acted(store, name)
     ready = status(server, name), new(server, name)
@@ -276,7 +279,7 @@ def test_a_finished_review_takes_a_reply_posted_for_the_reviewer_and_no_thread(r
     assert g.read_review(store, name).review["state"] == "done"
 
 
-def test_only_messages_can_be_posted_for_the_reviewer(repo, coduck, server, isolated, note):
+def test_only_messages_can_be_posted_for_the_reviewer(repo, coduck, server, isolated, note, tmp_path):
     name = coduck.opened(coduck(repo.worktree, *AS_SESSION, "open", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     tid = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=g.head(repo.worktree), body="Say which status.")
@@ -313,12 +316,18 @@ def test_only_messages_can_be_posted_for_the_reviewer(repo, coduck, server, isol
         "remote": (repo.worktree, ()),
         "watch": (repo.worktree, ()),
         "attach": (repo.worktree, ("issue", "1", "crash.png")),
+        "worktree": (repo.worktree, ("add", str(tmp_path / "made-here"), "-b", "made-here")),
+        "clone": (tmp_path, (str(repo.root), str(tmp_path / "cloned-here"))),
+        "pr": (repo.worktree, ("checkout", "7")),
+        "head": (repo.worktree, ()),
     }
     (commands,) = [action.choices for action in cli.parser()._actions if isinstance(action, argparse._SubParsersAction)]
     refs_before = (g.refs(repo.root), g.refs(store))
     status_before = g.status(repo.worktree)
+    # With git alone on the PATH no gh can start, whatever a command does before it refuses -w.
+    alone = {"PATH": str(gh.only_git(tmp_path / "git-alone"))}
 
-    refused = {command: coduck(cwd, *AS_SESSION, command, "-w", *args, timeout=20) for command, (cwd, args) in others.items()}
+    refused = {command: coduck(cwd, *AS_SESSION, command, "-w", *args, timeout=20, env=alone) for command, (cwd, args) in others.items()}
     before_the_name = coduck(repo.worktree, *AS_SESSION, "-w", "reply", "conversation", note("Before the command's name."))
     by_the_page = [server.act(name, mode, "reply", thread="conversation", body="Through a name.", through=SESSION).status for mode in ("direct", "scratch")]
 
@@ -415,6 +424,7 @@ def test_migration_to_format_4_changes_only_the_format(repo, coduck, server, iso
         coduck.ok(path, *AS_SESSION, "reply", threads[n], note("Yes."))
     server.act_ok(stored[1], "scratch", "edit", path="notes.txt", commit=g.head(repo.worktree), text=g.NOTES_ON_BRANCH + "epsilon\n")
     server.post_all(stored[1], "approve", "Fine.").expect_ok()
+    g.pushed(repo.worktree)
     coduck.ok(repo.worktree, *AS_SESSION, "ready")
     server.post(f"/api/reviews/{stored[1]}/notes", {"text": "Waits for review demo/2."}).expect_ok()
     server.done(stored[2]).expect_ok()

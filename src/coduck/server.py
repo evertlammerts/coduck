@@ -258,7 +258,7 @@ class Handler(BaseHTTPRequestHandler):
                 at, path = span_of(query), review.path_of(paths[0])
                 return reply(review.file_view(review.place_of(name), path, at))
             case "GET", ["api", "linked"]:
-                return reply(links.linked_view(linked_query(url.query)))
+                return reply(links.linked_view(linked_query(url.query), issues.current()))
             case "GET", ["api", "reviews", name, "tree"]:
                 folder, head = tree_query(url.query)
                 return reply(review.tree_view(review.place_of(name), folder, head))

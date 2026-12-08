@@ -13,9 +13,10 @@ import json
 import os
 import re
 import secrets
+import shlex
 import tempfile
 import threading
-from collections.abc import Callable, Generator, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from functools import partial
@@ -143,11 +144,14 @@ def ref(name: str) -> str:
 
 
 class Found:
-    """Rules 360 and 427: this machine's clone of a review by its record, found as clone_of finds it when it is first
-    asked for, so that what needs no code reads no clone."""
+    """Rules 360, 427 and 434: this machine's clone of a review by its record, found when it is first asked for, so
+    that what needs no code reads no clone: for a command run in cwd as command_clone finds it, and else, as for the
+    server, as clone_of finds it."""
 
-    def __init__(self, record: dict) -> None:
+    def __init__(self, record: dict, cwd: Path | None = None, cat: issues.Catalog | None = None) -> None:
         self.record = record
+        self.cwd = cwd
+        self.cat = cat
         self.lock = threading.Lock()
         self.asked = False
         self.clone: Path | None = None
@@ -155,7 +159,8 @@ class Found:
     def __call__(self) -> Path | None:
         with self.lock:
             if not self.asked:
-                self.clone, self.asked = clone_of(self.record), True
+                self.clone = clone_of(self.record) if self.cwd is None else command_clone(self.record, self.cwd, self.cat)
+                self.asked = True
             return self.clone
 
 
@@ -256,10 +261,11 @@ def review_clones(records: Mapping[str, dict], read: Registry) -> dict[str, Path
     return {name: read.clone(record) for name, record in records.items()}
 
 
-def place_of(name: str) -> Place:
-    """Rules 114, 343 and 360: the place of the review named in full, by a name of either form, in the state
-    repository, with this machine's clone of it, None where it has none. Refused when there is no such review, and,
-    as load refuses it, when this version does not read it."""
+def place_of(name: str, cwd: Path | None = None, cat: issues.Catalog | None = None) -> Place:
+    """Rules 114, 343, 360 and 434: the place of the review named in full, by a name of either form, in the state
+    repository, with the clone its code is read in: for a command run in cwd the one command_clone finds, and else, as
+    for the server, this machine's clone of it, None where it has none. Refused when there is no such review, and, as
+    load refuses it, when this version does not read it."""
     where = store.repository()
     tip = None if where is None or not names.is_review_name(name) else git.ref_commit(where, ref(name))
     if where is None or tip is None:
@@ -267,16 +273,17 @@ def place_of(name: str) -> Place:
     found = records_of(where, {name: tip})[name]
     if isinstance(found, str):
         raise common.Refused(f"review {name} {found}")
-    return Place(where, ref(name), f"review {name}", Found(found))
+    return Place(where, ref(name), f"review {name}", Found(found, cwd, cat))
 
 
-def found(given: str, cat: issues.Catalog | None = None) -> Place:
-    """Rules 116 and 346: the place of the review a name given on the command line names: in full, else the one
+def found(given: str, cat: issues.Catalog | None = None, cwd: Path | None = None) -> Place:
+    """Rules 116, 346 and 434: the place of the review a name given on the command line names: in full, else the one
     review whose id it is, else the one whose words it is, else the one a branch names, with or without its round,
-    among the review refs whose names follow a rule, as issues.lookup finds them. Several at one step are refused
-    with their names, and nothing named is refused in words that say how a review is named, so that an address of a
-    version before 1.0.0, as REPO/N, names nothing and says so."""
-    return place_of(issues.lookup(catalog_of(cat), "review", given))
+    among the review refs whose names follow a rule, as issues.lookup finds them, with the clone a command run in cwd
+    reads its code in. Several at one step are refused with their names, and nothing named is refused in words that
+    say how a review is named, so that an address of a version before 1.0.0, as REPO/N, names nothing and says so."""
+    cat = catalog_of(cat)
+    return place_of(issues.lookup(cat, "review", given), cwd, cat)
 
 
 def remotes_of(clone: Path) -> list[tuple[str, str]]:
@@ -285,36 +292,84 @@ def remotes_of(clone: Path) -> list[tuple[str, str]]:
     return [(key.removeprefix("remote.").removesuffix(".url"), url) for key, url in git.configured_by(REMOTE_URL, git_dir=clone)]
 
 
-def product_found(clone: Path, cat: issues.Catalog | None = None) -> tuple[str, dict]:
-    """Rule 118: the product whose origin fits a remote of the clone, with that remote and its URL, as the record keeps
-    them in found, the first in the order of the clone's remotes where it fits several; refused when no product fits
-    and when several do, so that the opener names the product."""
-    fits = issues.products_for(catalog_of(cat), remotes_of(clone))
-    products = issues.unique(product for product, _, _ in fits)
+def clone_products(clone: Path, cat: issues.Catalog | None = None) -> tuple[list[str], bool]:
+    """Rule 431: the products of the clone, its shared git directory: those whose lists in the registry hold it and
+    whose file is on main, in the order of the registry, with True; where there are none, those whose origin is one
+    repository with the URL of a remote of the clone, in the order of names, with False. A product the registry names
+    whose file is gone counts for nothing, and the remotes are read only where the registry names none, so that a
+    registered clone costs no git process here."""
+    cat = catalog_of(cat)
+    registered = [product for product in clones.products_of(clone) if product in cat.things["product"]]
+    if registered:
+        return registered, True
+    return issues.unique(product for product, _, _ in issues.products_for(cat, remotes_of(clone))), False
+
+
+def product_for_open(clone: Path, cat: issues.Catalog | None, given: str | None) -> tuple[str, dict | None]:
+    """Rule 439: the product an open in the clone, its shared git directory, is for, and what the record keeps of how
+    it was found: with given, as -p gives it, the product it names, in full, by its id or by its words, whatever the
+    clone's remotes say; without, of the products of the clone, rule 431, the one the registry names, or of several
+    it names the one whose origin is a remote of the clone; where it names none, the one product whose origin is a
+    remote of the clone, with that remote and its URL, the first in the order of the clone's remotes where it fits
+    several, which only then the record keeps in found. Refused where none fits, in no_product's words, and where
+    several do, so that the opener names the product with -p. It never makes a product."""
+    cat = catalog_of(cat)
+    if given is not None:
+        return issues.lookup(cat, "product", given), None
+    products, registered = clone_products(clone, cat)
+    if registered and len(products) == 1:
+        return products[0], None
+    fits = issues.products_for(cat, remotes_of(clone)) if products else []
+    if registered:
+        fitting = [product for product in issues.unique(product for product, _, _ in fits) if product in products]
+        if len(fitting) != 1:
+            raise common.Refused(f"{issues.joined(products)} are {'both' if len(products) == 2 else 'all'} products of this clone on this machine; name the product with -p")
+        return fitting[0], None
     if not products:
-        raise common.Refused("no product has an origin that is a remote of this clone; name the product with -p")
+        raise common.Refused(no_product(clone))
     if len(products) > 1:
         raise common.Refused(f"{issues.joined(products)} {'both' if len(products) == 2 else 'all'} have an origin that is a remote of this clone; name the product with -p")
-    product, remote, url = fits[0]
-    return product, {"remote": remote, "url": url}
+    _, remote, url = fits[0]
+    return products[0], {"remote": remote, "url": url}
 
 
-def open_of(records: Mapping[str, dict | str], branch: str) -> dict[str, dict]:
-    """The open reviews of the branch among the records, of any product, by name."""
-    return {name: record for name, record in records.items() if isinstance(record, dict) and record["state"] == "open" and record["branch"] == branch}
+def last_segment(url: str) -> str:
+    """Rules 435 and 448: the last segment of a URL or a path, the title a product made from it takes: what follows
+    its last slash or colon, without its closing slashes, a closing /.git and a closing .git, so that both
+    https://example.test/ada/pond.git and /srv/git/pond/.git give pond."""
+    kept = url.rstrip("/").removesuffix("/.git").removesuffix(".git")
+    return re.split(r"[/:]", kept)[-1]
 
 
-def open_in(records: Mapping[str, dict | str], branch: str, clone: Path) -> list[str]:
-    """Rules 159 and 360: the names of the open reviews of the branch among the records whose clone on this machine
-    is the clone, a shared git directory."""
-    return [name for name, record in open_of(records, branch).items() if clone_of(record) == clone]
+def no_product(clone: Path) -> str:
+    """Rule 435: why an open, a register and a wrapper command without -p refuse a clone, its shared git directory,
+    that fits no product, with the command that would make one: from the URL of its remote origin, or else of its
+    first remote, without credentials, and a title of its last segment; or, for a clone with no remote, a title of
+    the name of its folder. No command runs it: making a product is the user's."""
+    remotes = remotes_of(clone)
+    if not remotes:
+        title = shlex.quote(last_segment(str(clone)))
+        return f"no product fits this clone: it has no remote, and no product was named for it on this machine; name the product with -p once (coduck products list lists them), or make one with: coduck products new -t {title}, and name it with -p"
+    url = issues.without_secrets(next((url for name, url in remotes if name == "origin"), remotes[0][1]))
+    return f"no product fits this clone: no product has an origin that is a remote of it, and none was named for it on this machine; name the product with -p once (coduck products list lists them), or make one from this clone with: coduck products new -o {shlex.quote(url)} -t {shlex.quote(last_segment(url))}"
 
 
-def products_of(clone: Path, cat: issues.Catalog | None = None) -> set[str]:
-    """Rule 360: the products a clone, its shared git directory, is a clone of: those the registry names it among,
-    and those whose origin is a remote of the clone."""
-    registered = {product for product, paths in clones.read().items() if str(clone) in paths}
-    return registered | {product for product, _, _ in issues.products_for(catalog_of(cat), remotes_of(clone))}
+def open_of(records: Mapping[str, dict | str], branch: str, products: Collection[str] | None = None) -> dict[str, dict]:
+    """The open reviews of the branch among the records, of the products given, or of any product, by name."""
+    return {name: record for name, record in records.items() if isinstance(record, dict) and record["state"] == "open" and record["branch"] == branch and (products is None or record["product"] in products)}
+
+
+def open_in(records: Mapping[str, dict | str], branch: str, products: Collection[str]) -> list[str]:
+    """Rules 159, 431 and 433: the names of the open reviews of the branch among the records in one of the products of
+    a clone, as clone_products gives them, in the order of names, whichever clone of the product opened them: the
+    reviews a command without -r run in that clone takes the one of."""
+    return sorted(open_of(records, branch, products), key=issues.order)
+
+
+def holds_head(clone: Path, record: dict) -> bool:
+    """Rules 360, 433 and 434: whether the clone holds the head the review recorded, by which a clone of no product
+    of the review finds the review and reads its code; a review with no recorded head is held by no clone so."""
+    return bool(record.get("head")) and git.object_type(clone, record["head"]) == "commit"
 
 
 def checked_out(cwd: Path) -> str:
@@ -325,26 +380,72 @@ def checked_out(cwd: Path) -> str:
     return branch
 
 
-def here(cwd: Path, before: Sequence[str]) -> Place:
-    """Rules 116, 344 and 360: the open review of the branch checked out in cwd for a product that the clone cwd is
-    in is a clone of, as products_of finds them, whichever clone of the product opened it; where there is none, the
-    open review of a branch of that name, of any product, whose recorded head the clone holds, since a commit names
-    the code whatever product lists the clone. Refused when HEAD is detached, when there is none and when several
-    fit. Where the clone still keeps a review of the branch as versions before 1.0.0 kept one, numbered under one of
-    the prefixes before, which the migration names, the refusal names its ref and says to migrate it."""
+def here(cwd: Path, before: Sequence[str], cat: issues.Catalog | None = None) -> Place:
+    """Rules 116, 344, 433 and 434: the open review of the branch checked out in cwd in a product of the clone cwd is
+    in, as clone_products finds them, whichever clone of the product opened it, a review opened before 1.5.0 among
+    them by its record's product and branch, so that every clone of a product and every worktree of each shares it;
+    where there is none, rule 360, the one open review of a branch of that name, of any product, whose recorded head
+    the clone holds, since a commit names the code whatever product lists the clone, as for a review whose product is
+    gone from main. Its code is read in that clone. Refused when HEAD is detached, when products of the clone each
+    have one, when several fit by their recorded head, and, where none fits, as the clone fits no product or as none
+    is open. Where the clone still keeps a review of the branch as versions before 1.0.0 kept one, numbered under one
+    of the prefixes before, which the migration names, the refusal names its ref and says to migrate it."""
     branch = checked_out(cwd)
     clone = git.common_dir(cwd)
-    candidates = open_of(records_of(store.path(), tips()), branch)
-    products = products_of(clone) if candidates else set()
-    fits = sorted((name for name, record in candidates.items() if record["product"] in products), key=issues.order)
+    cat = catalog_of(cat)
+    products = clone_products(clone, cat)[0]
+    records = records_of(store.path(), tips())
+    fits = open_in(records, branch, products)
     if not fits:
-        fits = sorted((name for name, record in candidates.items() if record.get("head") and git.object_type(clone, record["head"]) == "commit"), key=issues.order)
+        held = sorted((name for name, record in open_of(records, branch).items() if holds_head(clone, record)), key=issues.order)
+        if len(held) > 1:
+            raise common.Refused(f"branch {branch} has {len(held)} open reviews this clone may be of: {issues.joined(held)}; name the review with -r")
+        if held:
+            return place_of(held[0], cwd, cat)
+    if not products:
+        raise common.Refused(f"this clone fits no product, so its branch {branch} names no review here; name the review with -r REVIEW, or the clone's product once with coduck register -p PRODUCT")
     if not fits:
         kept = kept_before(clone, branch, before)
-        raise common.Refused(f"branch {branch} has no open review in this clone" + ("" if kept is None else f", which still keeps {kept} from before 1.0.0; run coduck migrate"))
+        named = f"product {products[0]}" if len(products) == 1 else f"products {issues.joined(products)}"
+        raise common.Refused(f"branch {branch} has no open review of {named}" + ("" if kept is None else f", which this clone still keeps {kept} from before 1.0.0; run coduck migrate"))
     if len(fits) > 1:
-        raise common.Refused(f"branch {branch} has {len(fits)} open reviews this clone may be of: {issues.joined(fits)}; name the review with -r")
-    return place_of(fits[0])
+        opened = open_of(records, branch, products)
+        held = issues.joined([opened[name]["product"] for name in fits])
+        raise common.Refused(f"branch {branch} has an open review in each of products {held}: {issues.joined(fits)}; name the review with -r")
+    return place_of(fits[0], cwd, cat)
+
+
+def clone_found(place: Place) -> Path | None:
+    """Rule 432: the clone the place reads its code in, found now, so that a command that reads no code, as wait does,
+    puts the clone it runs in in the registry where it finds its review there, and refuses a registry it cannot read,
+    as every command does."""
+    return place.clone
+
+
+def clone_at(cwd: Path) -> Path | None:
+    """The clone cwd is in, its shared git directory, None where cwd is in none."""
+    try:
+        return git.common_dir(cwd)
+    except git.GitError:
+        return None
+
+
+def command_clone(record: dict, cwd: Path, cat: issues.Catalog | None = None) -> Path | None:
+    """Rule 434: the clone a command run in cwd reads the review's code in: the clone cwd is in, where it has the
+    review's branch as a local branch and is one of the clones of the review's product, by clone_products, which then
+    enters the registry among the product's clones, rule 432, or fits no product of the review and has its recorded
+    head on that branch, as here found the review from it, which enters no registry; elsewhere, and outside every clone, this
+    machine's clone of the review, as clone_of chooses it, as for the server, rule 360."""
+    clone = clone_at(cwd)
+    tip = None if clone is None else git.ref_commit(clone, LOCAL + record["branch"])
+    if clone is not None and tip is not None:
+        if record["product"] in clone_products(clone, cat)[0]:
+            clones.add(record["product"], clone)
+            return clone
+        # A branch of the same name in a clone of something else is another branch, though the clone may hold the commit.
+        if holds_head(clone, record) and git.is_ancestor(clone, record["head"], tip):
+            return clone
+    return clone_of(record)
 
 
 def kept_before(clone: Path, branch: str, before: Sequence[str]) -> str | None:
@@ -354,19 +455,6 @@ def kept_before(clone: Path, branch: str, before: Sequence[str]) -> str | None:
     numbered = sorted((at, int(number), ref, tip) for ref, tip in found.items() for at, prefix in enumerate(before) if (number := ref.removeprefix(prefix)) != ref and number.isascii() and number.isdigit())
     records = git.read_blobs(clone, [f"{tip}:review.json" for *_, tip in numbered])
     return next((ref for (_, _, ref, _), data in zip(numbered, records, strict=True) if (record := issues.record_object(data)) is not None and record.get("branch") == branch), None)
-
-
-def moved(cwd: Path) -> Place:
-    """Rules 120 and 360: the open review of the branch checked out in cwd that has no clone on this machine, as
-    after its folder moved, refused when HEAD is detached, when there is none, and when there are several, which a
-    name must tell apart."""
-    branch = checked_out(cwd)
-    fits = [name for name, record in open_of(records_of(store.path(), tips()), branch).items() if clone_of(record) is None]
-    if not fits:
-        raise common.Refused(f"branch {branch} has no open review whose clone is missing")
-    if len(fits) > 1:
-        raise common.Refused(f"branch {branch} has open reviews whose clones are missing: {issues.joined(fits)}; name the review with -r")
-    return place_of(fits[0])
 
 
 def record_of(place: Place, data: bytes) -> dict:
@@ -570,32 +658,37 @@ def update(
     change: Callable[[Snapshot], Mapping[str, bytes | None]],
     read: Callable[[Place], Snapshot] = load,
     over: Mapping[str, object] | Callable[[Snapshot], Mapping[str, object]] | None = None,
+    before: Callable[[Snapshot], tuple[str, dict, dict] | None] | None = None,
 ) -> str:
     """Adds one commit to the review's ref, made by change from the ref's newest commit as read gives it, named by
     one action id however often it is made, and made over what over gives, or what it reads of the commit the change
     is made on, rule 351; and makes it again from the new newest commit whenever another writer moved the ref first.
     Before a write of the author's side, the commits that first_writes gives come first, each of its own, rules 354
-    and 357, and the change is made on the last of them, so that its commit names the recorded span; the ref is set
-    to them all at once. Those first commits are entries of their own, so they stay when the change is then refused,
-    and the refusal is raised once the ref holds them. A change of nothing adds no commit of its own."""
-    ids = [common.action_id() for _ in range(3)]
+    and 357; then the one that before gives from the review as they leave it, in the form first_writes gives one, as
+    the remote a ready records, rule 458 of the commands, or none for None; the change is made on the last of them,
+    so that its commit names the recorded span; the ref is set to them all at once. The first commits are entries of
+    their own, so they stay when before or the change is then refused, and the refusal is raised once the ref holds
+    them; the commit of before does not. A change of nothing adds no commit of its own."""
+    ids = [common.action_id() for _ in range(4)]
     refused: list[common.Refused] = []
 
     def make() -> tuple[str | None, str]:
         refused.clear()
         current = read(place)
         top = current
-        for (kind, record, made_over), made in zip(first_writes(place, current.review) if writes_first(by, action) else [], ids, strict=False):
+        for (kind, record, made_over), made in zip(first_writes(place, current.review, action != READY) if writes_first(by, action) else [], ids, strict=False):
             top = built(place, top, {"review.json": dump(record)}, kind, by, made, made_over)
         try:
-            changes = change(top)
+            fact = None if before is None else before(top)
+            ahead = top if fact is None else built(place, top, {"review.json": dump(fact[1])}, fact[0], by, ids[2], fact[2])
+            changes = change(ahead)
         except common.Refused as refusal:
             if top is current:
                 raise
             refused.append(refusal)
             return current.commit, top.commit
-        made_over = over if over is None or isinstance(over, Mapping) else over(top)
-        return current.commit, built(place, top, changes, action, by, ids[-1], made_over).commit if changes else top.commit
+        made_over = over if over is None or isinstance(over, Mapping) else over(ahead)
+        return current.commit, built(place, ahead, changes, action, by, ids[-1], made_over).commit if changes else ahead.commit
 
     version = store.version_at(place.store, swapped(place.store, place.ref, make))
     if refused:
@@ -615,14 +708,15 @@ def first_written(place: Place, by: common.Writer, record: dict) -> dict:
     return found[-1][1] if found else record
 
 
-def first_writes(place: Place, record: dict) -> list[tuple[str, dict, dict]]:
+def first_writes(place: Place, record: dict, remote: bool = True) -> list[tuple[str, dict, dict]]:
     """What a write of the author's side records first, each as the action, the record after it and what it is made
-    over: where the record names no remote, the one the branch's upstream in this machine's clone names, rule 357;
-    then, on an open review, the head the branch moved to there, with its merge base, where moved_head finds one, rule
-    354."""
+    over: where the record names no remote, and remote holds, the one the branch's upstream in this machine's clone
+    names, rule 357, which a ready leaves to the remote it checks, so that a ready refused records none, rule 458 of
+    the commands; then, on an open review, the head the branch moved to there, with its merge base, where moved_head
+    finds one, rule 354."""
     found: list[tuple[str, dict, dict]] = []
     clone = place.clone
-    upstream = None if clone is None or "remote" in record else upstream_of(clone, record["branch"])
+    upstream = None if clone is None or not remote or "remote" in record else upstream_of(clone, record["branch"])
     if upstream is not None:
         found.append((REMOTE, record | {"remote": upstream}, {"remote": None}))
         record = found[-1][1]
@@ -798,11 +892,60 @@ def upstream_of(clone: Path, branch: str) -> dict | None:
     return None if url is None else {"url": issues.without_secrets(url), "branch": branch}
 
 
+def holds(clone: Path, tip: str | None, commit: str) -> bool:
+    """Whether the commit of the clone given, None for none, is the commit or a descendant of it."""
+    return tip is not None and (tip == commit or git.is_ancestor(clone, commit, tip))
+
+
+def remotes_holding(clone: Path, branch: str, commit: str) -> list[str]:
+    """Rule 456 of the commands: the remotes of the clone, in the order of its configuration, whose record of the
+    branch of the same name, refs/remotes/REMOTE/BRANCH as the clone's last push or fetch left it, holds the commit,
+    read from the clone's remote tracking branches in one listing and never by a push or a fetch."""
+    tips = git.refs(clone, "refs/remotes/")
+    remotes = dict.fromkeys(remote for remote, _ in remotes_of(clone))
+    return [remote for remote in remotes if holds(clone, tips.get(f"refs/remotes/{remote}/{branch}"), commit)]
+
+
+def chosen_remote(clone: Path, record: dict, given: str | None, name: str) -> model.ReadyRemote:
+    """Rules 456, 457 and 459 of the commands: the remote branch the ready signal of the review named name checks in
+    the clone, and whether the record follows it, as model.ready_remote chooses from what the clone holds: the remote
+    given with -o, with the review's branch; the remote the record names, as a remote of the clone that is that
+    repository, one whose branch holds the approved commit before the others; the branch's upstream where upstream_of
+    takes it, found the same way; each of the two as its URL alone where no remote of the clone is that repository;
+    and the remotes whose branch of the review's name holds the approved commit, the recorded head of a review that
+    reads approved. Refused in the model's words."""
+    branch, approved = record["branch"], record["head"]
+    remotes = remotes_of(clone)
+    holding = remotes_holding(clone, branch, approved)
+
+    def at(remote: str, there: str) -> model.RemoteBranch:
+        held = remote in holding if there == branch else holds(clone, git.ref_commit(clone, f"refs/remotes/{remote}/{there}"), approved)
+        return model.RemoteBranch(remote, there, held)
+
+    def of(url: str, there: str) -> model.RemoteBranch | None:
+        fitting = [at(remote, there) for remote in dict.fromkeys(remote for remote, found in remotes if issues.one_repository(found, url))]
+        return next((one for one in fitting if one.holds), fitting[0] if fitting else None)
+
+    named, upstream = record.get("remote"), upstream_of(clone, branch)
+    chosen = model.ready_remote(
+        None if given is None else at(given, branch) if any(remote == given for remote, _ in remotes) else given,
+        None if named is None else of(named["url"], named["branch"]) or named["url"],
+        None if upstream is None else of(upstream["url"], branch) or upstream["url"],
+        holding,
+        name=name,
+        branch=branch,
+        approved=approved,
+    )
+    if isinstance(chosen, str):
+        raise common.Refused(chosen)
+    return chosen
+
+
 def open_review(
     clone: Path,
     branch: str,
     base: str,
-    description: str,
+    description: str | None,
     by: common.Writer,
     product: str,
     labels: Sequence[str] = (),
@@ -810,9 +953,10 @@ def open_review(
     holders: Sequence[tuple[str, str]] = (),
     base_remote: str | None = None,
 ) -> str:
-    """Rules 114, 118, 119, 121, 340, 344, 354, 356, 357 and 360: opens a review of the local branch of the clone, its
-    shared git directory, against the base, a branch name, of the remote whose URL base_remote gives, or of the clone
-    itself where it gives none, for the product of the state repository named in full,
+    """Rules 114, 118, 119, 121, 340, 344, 354, 356, 357, 360 and 438: opens a review of the local branch of the clone,
+    its shared git directory, against the base, a branch name, of the remote whose URL base_remote gives, or of the
+    clone itself where it gives none, with the description given, or with None an empty one and the branch's name as
+    its title until a description gives one, for the product of the state repository named in full,
     with the labels given, and, where the product was found from a remote of the clone, that remote's URL, which the
     record keeps without credentials, as it keeps the URL of the clone's remote origin when it has one; with the span
     the clone gives now as the one it records, and the branch's upstream as the remote it names for the ready signal
@@ -827,14 +971,15 @@ def open_review(
         raise common.Refused(f"branch {branch} cannot be reviewed against itself")
     if git.ref_commit(clone, LOCAL + branch) is None:
         raise common.Refused(f"branch {branch} has no commits")
-    title = title_of(description)
+    title = branch if description is None else title_of(description)
+    description = description or ""
     urls = [value for _, value in git.configured([ORIGIN], git_dir=clone)]
     kept = issues.unique(map(issues.label_value, labels))
     upstream = upstream_of(clone, branch)
     fields: dict[str, object] = {"product": issues.name_value(product)} | ({"labels": kept} if kept else {})
     fields |= ({"origin": issues.without_secrets(urls[0])} if urls else {}) | ({} if found is None else {"found": {"url": issues.without_secrets(found["url"])}})
     where = store.make()
-    clones.read()
+    clones.writable()
     failure = None
     with clones.held():
         for _ in range(common.ATTEMPTS):
@@ -2345,8 +2490,9 @@ def replaced_by(edits: list[dict], eid: str) -> list[str]:
 
 
 def pull(place: Place, worktree: Path, by: common.Writer) -> list[dict]:
-    """Applies the review's pending edits to the worktree, which must be one of the review's clone, and its index,
-    oldest first, and marks each taken, making no commit: rule 5. An edit that clashes leaves git's conflict markers,
+    """Applies the review's pending edits to the worktree, which must be one of the clone the command reads its code
+    in, a clone of its product with the branch checked out there, rule 434, and its index, oldest first, and marks
+    each taken, making no commit: rule 5. An edit that clashes leaves git's conflict markers,
     counts as taken and ends the pull; one git cannot apply at all, or whose base file git cannot write into the
     clone, stays pending. Says what became of each edit, and which edits each one replaced, oldest first. The base
     file of each edit it applies is written into the clone's objects, the one write of a review into them, rule 111.
@@ -2355,7 +2501,7 @@ def pull(place: Place, worktree: Path, by: common.Writer) -> list[dict]:
     check_open(start.review, "pull")
     clone = code_of(place, start.review)
     if git.worktree_repo(worktree) != clone or git.current_branch(worktree) != start.review["branch"]:
-        raise common.Refused(f"{place.shown} is of {start.review['branch']}; pull runs in the worktree that has it checked out")
+        raise common.Refused(f"{place.shown} is of {start.review['branch']}; pull runs in a worktree that has it checked out")
     top = git.toplevel(worktree)
     operation = git.operation_in_progress(top)
     if operation is not None:
@@ -2422,8 +2568,9 @@ def change_base(place: Place, by: common.Writer, name: str) -> dict:
     base read there, in one commit with a base event in the conversation that names both bases by their names, with
     fromRemote and toRemote where a remote's branch is meant: rules 15 and 356. Made over the recorded span and the
     base the record held when it was read, it is refused, by the landing rule of base, where the record holds others
-    by the time it is written. The base it has already changes nothing. Refused while no clone of this machine has
-    the review's code, rule 360, and for a local base of the branch's own name, the branch itself."""
+    by the time it is written, and on a finished review, rule 461. The base it has already changes nothing. Refused
+    while no clone of this machine has the review's code, rule 360, and for a local base of the branch's own name,
+    the branch itself."""
     first = load(place).review
     clone = code_of(place, first)
     found = branch_ref(clone, name)
@@ -2434,7 +2581,6 @@ def change_base(place: Place, by: common.Writer, name: str) -> dict:
 
     def change(current: Snapshot) -> dict[str, bytes]:
         record = current.review
-        check_open(record, "base")
         if found == LOCAL + record["branch"]:
             raise common.Malformed(f"branch {record['branch']} cannot be reviewed against itself")
         if (to, remote) == (record["base"], record.get("baseRemote")):
@@ -2474,16 +2620,22 @@ def record_head(place: Place, by: common.Writer, over: Mapping[str, object] | No
     return {"version": update(place, by, HEAD, change, over=made_over), "head": between.head, "mergeBase": between.start}
 
 
+def remote_named(url: str, branch: str) -> dict:
+    """Rule 357: the remote a record names for the ready signal, the URL given without credentials and the name of the
+    review's branch there; refused where the URL is no one line without white space or the branch no branch name."""
+    if not url or common.CONTROL.search(url) or any(c.isspace() for c in url):
+        raise common.Malformed("the remote's URL is one line without white space")
+    if not names.is_branch(branch):
+        raise common.Malformed(f"{branch} is no name of a branch")
+    return {"url": issues.without_secrets(url), "branch": branch}
+
+
 def set_remote(place: Place, by: common.Writer, url: str, branch: str) -> dict:
     """Rule 357: records the remote the review names for the ready signal, its URL without credentials and the name
     of the review's branch there, by the action remote, one of FACTS, made over the remote the record names when it
     is read and judged by the landing rule of remote: refused in its words where the record names another by the time
     it is written; the remote it names already changes nothing. Answers the new version and the remote."""
-    if not url or common.CONTROL.search(url) or any(c.isspace() for c in url):
-        raise common.Malformed("the remote's URL is one line without white space")
-    if not names.is_branch(branch):
-        raise common.Malformed(f"{branch} is no name of a branch")
-    remote = {"url": issues.without_secrets(url), "branch": branch}
+    remote = remote_named(url, branch)
     over = {"remote": load(place).review.get("remote")}
     part = model.Part(REMOTE, {"remote": remote}, over)
 
@@ -2549,14 +2701,33 @@ def change_labels(place: Place, by: common.Writer, add: Sequence[str] = (), remo
     return {"version": update(place, by, LABELS, change), "labels": after}
 
 
-def register(place: Place, clone: Path) -> dict:
-    """Rules 120 and 360: adds the clone, the shared git directory of the folder the command runs in, to the
-    registry, among the clones of the review's product, on an open or a finished review alike, as after its folder
-    moved; it commits nothing. Which clone that is, is the user's: one that holds neither the review's branch nor its
-    recorded head is taken as any other, and the review reads its code in another clone of its product, or as one
-    whose branch is gone. A clone the registry names already stays where it is. Answers the clone."""
-    clones.add(load(place).review["product"], clone)
-    return {"clone": str(clone)}
+def register_clone(clone: Path, product: str | None, cat: issues.Catalog | None = None) -> list[str]:
+    """Rules 436 and 437: puts the clone, a shared git directory, in the registry, among the clones of the product
+    named in full, or else of the one product whose origin is a remote of the clone, and answers the products it is
+    a clone of on this machine now; where the remotes fit none and the registry names the clone, the products it
+    names, writing nothing. Refused where the remotes fit several, and where they fit none and the registry names the
+    clone for none, in no_product's words. It commits nothing: which clone a user names for a product is the user's."""
+    if product is not None:
+        clones.add(product, clone)
+        return [product]
+    cat = catalog_of(cat)
+    fits = issues.unique(name for name, _, _ in issues.products_for(cat, remotes_of(clone)))
+    if len(fits) > 1:
+        raise common.Refused(f"{issues.joined(fits)} {'both' if len(fits) == 2 else 'all'} have an origin that is a remote of this clone; name the product with -p")
+    if fits:
+        clones.add(fits[0], clone)
+        return fits
+    named = clones.products_of(clone)
+    if not named:
+        raise common.Refused(no_product(clone))
+    return named
+
+
+def unregister_clone(clone: Path, product: str | None) -> list[str]:
+    """Rule 436: takes the clone, a shared git directory, out of the registry, out of the list of the product named
+    in full or out of every list, and answers the products whose lists held it. A clone whose remotes fit a product
+    stays that product's clone by them, rule 431. It commits nothing."""
+    return clones.drop(clone, product)
 
 
 def through_of(named: Mapping[str, str]) -> str | None:
@@ -2814,29 +2985,44 @@ def state_of(git_dir: Path, current: Snapshot, chain: list[Change]) -> str | Non
     return status_of(current.review, current.files.get(DESCRIPTION), chain, conversation, held)
 
 
-def ready(place: Place, by: common.Writer) -> dict:
+def ready(place: Place, by: common.Writer, given: str | None = None) -> dict:
     """The ready signal of the author's side, rule 52: one ready event in the conversation of a review that the
-    review machine reads approved, after the head its branch moved to is recorded, rule 354. A review that is ready
-    already changes nothing, and any other is refused, and so is every review while no clone of this machine has its
-    code, rule 360. Its commit is made over the approving Post all, by its action id or, of before, its commit, rule
-    351."""
+    review machine reads approved, after the head its branch moved to is recorded, rule 354, once a remote branch that
+    the clone of the review knows holds the approved commit, the remote chosen_remote chooses with the remote -o
+    gives, rules 456 and 457 of the commands. Where the record named no remote, or -o names another, the remote
+    checked is recorded by the action remote, one commit just before the ready, and a ready refused records none,
+    rule 458. A review that is ready already gets no second ready, and with -o records that remote alone; any other is
+    refused, and so is every review while no clone of this machine has its branch, rules 360 and 437. Its commit is
+    made over the approving Post all, by its action id or, of before, its commit, rule 351."""
     approval: list[str | None] = [None]
+    already: list[bool] = [False]
 
-    def change(current: Snapshot) -> dict[str, bytes]:
-        check_open(current.review, READY)
-        code_of(place, current.review)
+    def checked(current: Snapshot) -> tuple[str, dict, dict] | None:
+        record = current.review
+        check_open(record, READY)
+        clone = code_of(place, record)
         chain = changes(place.store, {place.ref: current.commit})[place.ref]
         found = state_of(place.store, current, chain)
-        if found == READY:
-            return {}
-        if found != APPROVED:
+        if found not in (APPROVED, READY):
             raise common.Refused(f"{place.shown} needs input; the ready signal is given on a review that is approved, and refused on any other")
-        read = model.reading(current.review, chain, current.threads().get(CONVERSATION, []))
+        read = model.reading(record, chain, current.threads().get(CONVERSATION, []))
         approving = chain[max(at for at, verdict in read.verdicts.items() if verdict == "approve")]
-        approval[0] = approving.action_id or approving.sha
-        return appended(current.files, CONVERSATION, event(READY, by))
+        approval[0], already[0] = approving.action_id or approving.sha, found == READY
+        if already[0] and given is None:
+            return None
+        if git.ref_commit(clone, LOCAL + record["branch"]) is None:
+            raise common.Refused(no_clone(place, record))
+        chosen = chosen_remote(clone, record, given, store.review_name(place.ref) or place.ref)
+        if not chosen.record:
+            return None
+        remote = remote_named(next(url for name, url in remotes_of(clone) if name == chosen.remote), chosen.branch)
+        made_over = {"remote": record.get("remote")}
+        return (REMOTE, record | {"remote": remote}, made_over) if judged(place, model.Part(REMOTE, {"remote": remote}, made_over), record) else None
 
-    return {"version": update(place, by, READY, change, over=lambda _: {"approval": approval[0]})}
+    def change(current: Snapshot) -> dict[str, bytes]:
+        return {} if already[0] else appended(current.files, CONVERSATION, event(READY, by))
+
+    return {"version": update(place, by, READY, change, over=lambda _: {"approval": approval[0]}, before=checked)}
 
 
 def acted_at(chain: list[Change]) -> int:

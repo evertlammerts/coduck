@@ -373,6 +373,8 @@ def test_open_records_the_origin_without_its_credentials(repo, coduck, server, i
     # A rewrite of the URL that git applies when it fetches is not what the clone's configuration says.
     g.git(repo.root, "config", "remote.origin.url", "https://ada:example-token@example.test/coduck.git")
     g.git(repo.root, "config", "url.https://example.invalid/owner/.insteadOf", "https://example.test/")
+    # The opens with -p put the clone in the registry; out of it again, the clone's remotes find the product.
+    coduck.ok(repo.worktree, "register", "-d")
     fitted = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     found = g.read_review(store, fitted).review
     server.done(fitted).expect_ok()
@@ -424,6 +426,7 @@ def test_the_commands_name_the_review_in_their_output(repo, coduck, server, isol
     }
     server.post(f"/api/reviews/{name}/base", {"base": "main"}).expect_ok()
     server.post_all(name, "approve").expect_ok()
+    g.pushed(repo.worktree)
     outputs["ready"] = coduck(repo.worktree, "ready")
     added = coduck(repo.worktree, "note", note("Landed as example/coduck#9."))
     nid = added.out.split(" ")[2] if added.status == 0 else ""

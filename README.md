@@ -836,10 +836,12 @@ runs in. After that:
 - a finished review records no head: commits made after a done belong to the branch's next review.
 
 A commit `head` is news for no one and no write of the reviewer's, and it moves the review's last activity. A write
-of the author's side where the record names no remote for the ready signal, in a clone where the branch's upstream is
-the branch of the same name on a remote, records that remote's URL and the branch first, in a commit `remote`, as
-the open does; a remote of the branch's upstream that is the branch it started from, as `git worktree add -b`
-sets, names none, and neither does the product's origin by itself.
+of the author's side but `coduck ready`, where the record names no remote for the ready signal, in a clone where the
+branch's upstream is the branch of the same name on a remote, records that remote's URL and the branch first, in a
+commit `remote`, as the open does; a remote of the branch's upstream that is the branch it started from, as
+`git worktree add -b` sets, names none, and neither does the product's origin by itself. `coduck ready` records
+instead the remote it checked, just before its `ready`, and a ready that is refused records none (see
+[Saying it is ready](#saying-it-is-ready)).
 
 What the page and `coduck show` show of the code is the span of this machine's clone: the branch there and its base,
 where the clone has the branch as a local branch, else the recorded span, where a clone holds its commits, and a
@@ -1490,7 +1492,8 @@ CoDuck reads such a file from a clone on this machine that a review names, open 
 as its configuration holds them now, is that repository on github.com, compared as a product's origin is. The ref
 is the longest run of the address's first segments that the clone holds: the tracking branch of that remote, then a
 tag, then a local branch; `HEAD` is that remote's HEAD as the clone knows it, and a full commit id is that commit;
-the rest is the path. When the ref is a branch with an open review in that clone, the view goes on to that review's
+the rest is the path. When the ref is a branch with an open review of a product of that clone, the review a command
+run in that clone takes (see [The registry of clones](#the-registry-of-clones)), the view goes on to that review's
 file, at `/reviews/NAME/blob/PATH`. Otherwise it shows the file of the first such clone by path that holds it, read
 only, naming the repository, the ref, the commit, the clone and its remote, with Open on github.com: a Markdown
 file rendered, opening at the heading the address names, other text highlighted, a binary file as "Binary file, not
@@ -1578,13 +1581,16 @@ list the keys act as they always did.
 ## The command
 
 Run `coduck` in a worktree of a clone. A command that works on a review takes the open review of the branch that
-is checked out, for a product the clone is a clone of, whichever of its clones opened it, or the review that `-r
-REVIEW` names, from any folder (see [How a review is named](#how-a-review-is-named)). A clone is a clone of the
-products the [registry of clones](#the-registry-of-clones) names it for and of those whose origin is one of its
-remotes; where none of them has an open review of the branch, the command takes the one open review of a branch of
-that name, of any product, whose recorded head the clone holds, as after the review's product changed. Without `-r`,
-a branch with no open review there is refused, as `branch split-height has no open review in this clone`, and so is
-a detached `HEAD`. `coduck -C DIR COMMAND` runs any
+is checked out, of the clone's product, whichever clone of it the command runs in (see [The registry of
+clones](#the-registry-of-clones)), or the review that `-r REVIEW` names, from any folder (see [How a review is
+named](#how-a-review-is-named)). The products of a clone are those the registry of clones names it for, or, where it
+names none, those whose origin is one of its remotes; where none of them has an open review of the branch, the
+command takes the one open review of a branch of that name, of any product, whose recorded head the clone holds, as
+after the review's product changed. Without `-r`, a branch with no open review is refused, as `branch split-height
+has no open review of product 3-coduck`, and so are a detached `HEAD`, a clone that fits no product, as `this clone
+fits no product, so its branch split-height names no review here; name the review with -r REVIEW, or the clone's
+product once with coduck register -p PRODUCT`, and a branch with an open review in each of two products of the
+clone, which names both. `coduck -C DIR COMMAND` runs any
 command as if CoDuck was started in DIR: the clone, the worktree and every FILE that is not absolute are found from
 DIR, and a DIR that is no folder is refused. `coduck -n NAME COMMAND` runs any command under NAME, see
 [Names](#names). Where a command reads text from FILE, `-` reads standard input. There are no long options: help
@@ -1593,7 +1599,9 @@ usage error exits 2. Every command that writes to a review says in its output wh
 commands of products, projects and issues, `products`, `projects`, `issues` and `problems`, need no repo and take
 no `-r`; see [The commands of the state repository](#the-commands-of-the-state-repository). Neither does `watch`,
 which prints the changes of issues and reviews as they happen; see [Watching issues and
-reviews](#watching-issues-and-reviews).
+reviews](#watching-issues-and-reviews). `coduck worktree add`, `coduck clone` and `coduck pr checkout` run git or gh
+with the arguments given and then open a review or put a clone in the registry; see [Starting from a worktree, a
+clone or a pull request](#starting-from-a-worktree-a-clone-or-a-pull-request).
 
 ### How a review is named
 
@@ -1666,58 +1674,95 @@ Two sessions under two names can work on one review, and each one's writes, note
 
 ### Opening and describing
 
-- `coduck open [-b BASE] [-p PRODUCT] [-l LABEL] [-i PROJECT] [-c ISSUE] FILE` opens a review of the current
-  branch in the state repository, with FILE as its description, for the clone it runs in. The title is the
-  first line of the description that is not empty, without its leading `#` marks; a description without one is
-  refused. Keep the title to a few words that name the change, at most 60 characters: a longer one is not refused,
-  but the page cuts it in the review bar. Without `-b` the base is the branch that origin's `HEAD` names, else
-  `main`, else `master`. BASE is a local branch (`-b feature-x`) or a remote tracking branch (`-b origin/main`),
-  by its short name or its full ref, and the review records it by its name, `feature-x` and `main`, and for a remote
-  tracking branch the address of its remote too; one of a remote that has no address is refused. The
-  review is named by its product, its branch and its round (see [How a review is named](#how-a-review-is-named)),
-  and the clone goes into the [registry of clones](#the-registry-of-clones). A branch of the product that has an open
-  review already, whichever clone opened it, a branch with no commits, the base itself and a detached `HEAD` are
-  refused, the first as `branch split-height has an open review already: review NAME`.
-- **The product** is the one product whose origin is a remote of the clone, compared by the host and the path of
-  their addresses as [What a URL must be](#the-remote-of-the-state-repository) says for a remote; the review records
-  that remote's URL as how the product was found. Where no product's origin is a remote of the clone, `open`
-  refuses with `no product has an origin that is a remote of this clone; name the product with -p`, and where
-  several are, it names them: `1-x and 2-y both have an origin that is a remote of this clone; name the product with
-  -p`. `-p PRODUCT` names the product, in full, by its id or by its words, whatever the remotes say.
+- `coduck open [-b BASE] [-p PRODUCT] [-l LABEL] [-i PROJECT] [-c ISSUE] [FILE]` opens a review of the current
+  branch in the state repository, with FILE as its description, and puts the clone it runs in in the [registry of
+  clones](#the-registry-of-clones) of the product. Without FILE the description is empty and the title is the
+  branch's name until `describe` gives one; with FILE the title is the first line of the description that is not
+  empty, without its leading `#` marks, and a FILE without one is refused. Keep the title to a few words that name
+  the change, at most 60 characters: a longer one is not refused, but the page cuts it in the review bar. Without
+  `-b` the base is the branch that origin's `HEAD` names, else `main`, else `master`. BASE is a local branch
+  (`-b feature-x`) or a remote tracking branch (`-b origin/main`), by its short name or its full ref, recorded by the
+  branch's name, `feature-x` and `main`, and for a remote tracking branch with the address of its remote too; one of
+  a remote that has no address is refused. The review is named by its product, its branch and its round (see [How a
+  review is named](#how-a-review-is-named)). A branch with an open review already, whichever clone opened it, a
+  branch with no commits, the base itself and a detached `HEAD` are refused, the first as `branch split-height has an
+  open review already: review 3-coduck:split-height`.
+- **The product** is the one `-p PRODUCT` names, in full, by its id or by its words, whatever the remotes say; the
+  registry then keeps it for the clone, so that the next open there needs no `-p`. Without `-p` it is the product the
+  registry names for the clone, or where it names several, the one of them whose origin is a remote of the clone;
+  where it names none, the one product whose origin is a remote of the clone, compared by the host and the path of
+  their addresses as [What a URL must be](#the-remote-of-the-state-repository) says, and the review records that
+  remote's URL as how the product was found. Where no product fits, `open` refuses with `no product fits this clone:
+  ...` and the command that would make one from the clone, `coduck products new -o URL -t TITLE`; where several do,
+  it names them, as `1-x and 2-y both have an origin that is a remote of this clone; name the product with -p`.
+  `open` never makes a product.
 - `-l LABEL` gives the review a label, once per label; a label is any one line, whether or not the product offers
   it, and a backport is a label. `-i PROJECT` names the review at the end of the project's `reviews`, and `-c ISSUE`
   at the end of the issue's, once per project or issue, each named as the commands of the state repository name
   them, in the same step that makes the review.
 - It prints the review's name, its branch and its product, then what names it: `opened review
-  12-keep-the-split-as-tall-as-its-column of split-height for product 3-coduck, in project 4-the-split-view, a part
-  of issue 9-split-height`.
+  3-coduck:split-height of split-height for product 3-coduck, in project 4-the-split-view, a part of issue
+  9-split-height`.
 - `coduck describe [-r REVIEW] FILE` replaces the description, and with it the title; the name stays. The reviewer
   can edit the description too, so read it with `show` first.
-- `coduck base [-r REVIEW] BASE` changes the base, recorded as `open` records it, with the merge base of the
-  recorded head and that base, and prints `review NAME is against BASE`, BASE by its name. The change shows in the
-  conversation. It is made over the recorded span and the base, and refused where another write changed them
+- `coduck base [-r REVIEW] BASE` changes the base, records it by the branch's name as `open` records it, with the
+  merge base of the recorded head and that base, and prints `review NAME is against BASE`, as `review
+  3-coduck:split-height is against main`. The change shows in the conversation. It is made over the recorded span and the base, and refused where another write changed them
   meanwhile: "the base or the recorded head of review NAME changed meanwhile; change the base again".
 
-### Product, labels and the clone
+### Starting from a worktree, a clone or a pull request
 
-- `coduck product [-r REVIEW] PRODUCT` gives the review another product, named in full, by its id or by its words,
-  and prints `product of review NAME: PRODUCT`. A review named by its product and its branch, as `1-coduck:feature`,
-  keeps its product and refuses: `review NAME is named by its product, which it keeps; open a review of the branch
-  for the other product`.
+Three commands run git or gh exactly as you would, with the arguments given, your settings, hooks and environment,
+and their words on your terminal, and then do what CoDuck adds. Only you or an agent run them; the server never does.
+CoDuck's own options stand before the word of git's or gh's command, everything after it is theirs, and CoDuck reads
+none of it.
+
+- `coduck worktree [-b BASE] [-p PRODUCT] [-l LABEL] [-i PROJECT] [-c ISSUE] add ARGUMENT ...` runs `git worktree
+  add ARGUMENT ...` and opens a review of the new worktree's branch, as `open` without FILE does: `coduck worktree -l
+  page add ../split-height -b split-height`. It finds the product, the base, the projects and the issues, checks the
+  labels and that the registry of clones can be written, all before git runs, so a wrong option makes no worktree;
+  it finds the new worktree from `git worktree list` before and after.
+  When git fails it opens nothing and exits with git's code; when the branch has an open review already it says so
+  and exits 0; when the new worktree has a detached `HEAD`, or the open is refused after git, it keeps the worktree,
+  says why and exits 1.
+- `coduck clone [-p PRODUCT | -t TITLE] URL [DIR]` runs `git clone URL [DIR]` and puts the new clone in the
+  registry: of the product `-p` names, else of the one product whose origin it fits; where none has that origin, it
+  makes the product first, with the title `-t` gives or else the last segment of the URL, as `pond` for
+  `https://example.test/ada/pond.git`, and the URL as its origin, and prints `created product 7-pond with origin
+  https://example.test/ada/pond.git`. The title, the origin and every line it prints name the URL without its
+  credentials, its query and its fragment. It prints `clone PATH is a clone of product 7-pond on this machine`, PATH
+  the git directory of the folder git made, which must be the top of a repository of its own; where it cannot tell
+  which folder git made, it says so, keeps the clone and registers nothing. Name the
+  product with `-p` when you clone a fork, or the fork becomes a product of its own. git's own options do not go
+  through it: clone with git and run `coduck register`.
+- `coduck pr [-p PRODUCT] [-l LABEL] [-i PROJECT] [-c ISSUE] checkout ARGUMENT ...` runs `gh pr checkout ARGUMENT
+  ...`, then `gh pr view` of the branch gh checked out, and opens its review: against the pull request's base, with
+  its title and text as the description, and its address as a note; the remote it names for the ready signal is the
+  upstream gh set, where that is the branch of its own name. The base is the branch of the remote of the clone that
+  is the pull request's repository, as the clone last fetched it, and never a local branch of that name; where the
+  clone has no such remote, or has not fetched that branch, it says so and opens nothing. It needs gh on the PATH
+  and refuses before anything else without it. When the branch has an open review already, it only checks out and
+  says so.
+
+### Product, labels and the clones of a product
+
+- `coduck product [-r REVIEW] PRODUCT` gives a review opened before 1.5.0 another product, named in full, by its id
+  or by its words, and prints `product of review NAME: PRODUCT`; a review named by its product and branch keeps its
+  product and refuses: `review NAME is named by its product, which it keeps; open a review of the branch for the
+  other product`.
 - `coduck label [-r REVIEW] LABEL ...` adds labels at the end of the review's labels, and `coduck label [-r REVIEW]
   -d LABEL ...` takes them out; each prints the labels after it, as `labels of review NAME: page, backport`, or
   `none`. A label the review holds already is not added again, and one it does not hold is refused when it is to be
   taken out.
-- `coduck register [-r REVIEW]` puts the clone it runs in into the [registry of clones](#the-registry-of-clones),
-  among the clones of the review's product, as after the clone's folder moved, and prints `review NAME is in the
-  clone PATH`; it commits nothing. Without `-r` it takes the open review of the branch checked out there that has no
-  clone on this machine, and refuses when there is none, as `branch split-height has no open review whose clone is
-  missing`, or several. It takes any clone it is given: one that holds neither the review's branch nor its recorded
-  head leaves the review reading its code in another clone of its product, or as one whose branch is gone.
-- A change of the product and of the labels is one commit on the review, with an event in the conversation, `NAME
-  changed the product from P to Q at TIME` and `NAME added the labels a, b at TIME` or `took out the labels`. None of
-  them changes the state of the review, is new for the reviewer or wakes a waiting caller. A finished review takes
-  them as an open one does.
+- `coduck register [-p PRODUCT] [-d]` puts the clone it runs in in the [registry of clones](#the-registry-of-clones)
+  for the product `-p` names, or else for the one product whose origin is a remote of it, and prints `clone PATH is
+  a clone of product P on this machine`; with `-d` it takes the clone out, for the product `-p` names or for every
+  one, and prints `clone PATH is no longer a clone of product P on this machine`, or, where it was in none of those
+  lists, `clone PATH is not in the registry for product P` with `-p` and `clone PATH is in the registry for no
+  product` without. It commits nothing.
+- `product` and `label` are one commit each, with an event in the conversation, `NAME changed the product from P to
+  Q at TIME` and `NAME added the labels a, b at TIME` or `took out the labels`; neither changes the state of the
+  review, is new for the reviewer or wakes a waiting caller, and a finished review takes them as an open one does.
 
 Which projects and issues name a review is in their files, never in the review: `coduck projects add PROJECT reviews
 REVIEW`, `coduck issues add ISSUE reviews REVIEW` and `remove` in place of `add` change it, as `open -i` and `-c`
@@ -1725,34 +1770,46 @@ do (see [The commands of the state repository](#the-commands-of-the-state-reposi
 
 ### The registry of clones
 
-Which folder holds a product's code is a fact of one machine, so no review's record names it: each machine keeps
-its registry of clones, `clones.json` in the state folder, `{"format": 1, "clones": {"PRODUCT": ["/the/git/directory",
-...]}}`, each product's clones by their shared git directories, as `/home/ada/src/coduck/.git`, in the order they
-were added. `coduck open` adds the clone it runs in, `coduck register` the clone it runs in, and `coduck migrate`
-the clone each review of format 8 named, as it brings the review to format 9; nothing else writes it, and it is never
-pushed. A file this version cannot read is refused as a whole, never repaired.
+A clone is a git repository on this machine that holds a product's code, named by its shared git directory, as
+`/home/ada/src/coduck/.git`; its worktrees share it. Which folder holds a product's code is a fact of one machine,
+so no review's record names it: each state repository keeps a registry of clones on this machine, `clones.json` in
+its folder, `{"format": 1, "clones": {"PRODUCT": ["/the/git/directory", ...]}}`, which no other machine reads and
+which is never pushed: for each product, its clones in the order they came in. A clone comes in when a review is
+opened in it, when a command finds its review there, with `coduck register`, with `coduck clone`, and when `coduck
+migrate` brings older reviews along; the server and a listing never add one. The products of a clone are those the
+registry names for it, or where it names none, those whose origin is a remote of it, so a clone the registry names
+costs no read of its remotes. A file this version cannot read counts as an empty registry for every reader, and
+every write refuses it, writing nothing: `the registry of clones PATH cannot be read: WHY; mend it or take it away`.
+So does a command run in a clone that finds its review there, since it would add the clone; the same command run
+outside every clone, and the server, read on.
 
-This machine's clone of a review is, of the clones of its product that have the review's branch as a local branch,
-the first whose branch holds the head the review recorded, else the first of them; where none has the branch, the
-first that holds its recorded head, else the first clone of any other product, in the registry's order, that holds
-its recorded head. The review reads its branch, its base and its code there. Where there is no
-such clone, the review reads as one whose branch is gone, with no commits and no changes, every thread on lines or
-on a file outdated with no place; `show` prints `no clone on this machine`, and the page says so. What needs no code
-still works: messages, resolve and reopen, describe, notes, the product, the labels and Done, which keeps the span
-the review recorded. What needs code is refused, a new thread on lines or on a file, an edit, a change of base and
-`pull` among them, with `no clone of product P on this machine has branch B of review NAME; run the command in a
-clone that has it, or put such a clone in the registry with coduck register`. Every clone of a product shares its
-reviews: a command without `-r` takes the open review of its branch, whichever clone opened it.
+A command reads its review's code in the clone it runs in, where that clone has its branch as a local branch and is
+one of its product's, or fits no product of the review and holds the head the review recorded, as a fork's clone
+whose branch is the review's does; such a clone enters no registry. Elsewhere, as the server does, this machine's
+clone of a review is, of the clones of its product that have the review's branch as a local branch, the first whose
+branch holds the head the review recorded, else the first of them; where none has the branch, the first that holds
+its recorded head, else the first clone of any other product, in the registry's order, that holds its recorded head,
+which shows the code by the span the review recorded. The review reads its branch, its base and its code there. A
+clone whose folder is gone is passed over and leaves the registry at its next change; moved, it is found again by
+its remotes at the next command run in it, or by `coduck register -p PRODUCT` where its remotes fit no product.
+Where no clone of this machine has the review's branch or holds its recorded head, the review reads as one whose
+branch is gone, with no commits and no changes, every thread on lines or on a file outdated with no place; `show`
+prints `no clone on this machine`, and the page says so. What needs no code still works: messages, resolve and
+reopen, describe, notes, the labels and Done, which keeps the span the review recorded. What needs code is refused,
+a new thread on lines or on a file, an edit, a change of base and `pull` among them, with `no clone of product P on
+this machine has branch B of review NAME; run the command in a clone that has it, or put such a clone in the
+registry with coduck register`, and so is `head` where no clone of this machine has the branch. Two clones of one
+product share the reviews of their branches.
 
 ### Reading and waiting
 
 - `coduck show [-r REVIEW] [-u] [-j]` prints the head of the review, the description, the notes with their ids,
   oldest first, every thread and the pending edits, and last the line `version: <id>`. The head is these lines, the
-  last four only where they say something:
+  labels, the projects and the address of before only where they say something:
 
   ```text
   Keep the split as tall as its column
-  12-keep-the-split-as-tall-as-its-column, product 3-coduck (CoDuck), opened by split-session at 2026-12-04T10:00:00+00:00
+  3-coduck:split-height, product 3-coduck (CoDuck), opened by split-session at 2026-12-04T10:00:00+00:00
   split-height into main, open, needs-input
   clone /home/ada/src/coduck/.git
   labels: page, backport
@@ -1763,9 +1820,12 @@ reviews: a command without `-r` takes the open review of its branch, whichever c
 
   The title; the name, the product with its title, or `no such product` where its file is gone, and who opened the
   review when; the branch into the base, the state and, while it is open, `needs-input`, `approved` or `ready`
-  (`status` in its JSON); this machine's clone of it, as `clone PATH`, or `no clone on this machine`; the labels; every project the review belongs to,
-  one that holds it only through an issue followed by that issue; the address of before of a review made before
-  1.0.0; and the head and merge base it compares. A note's
+  (`status` in its JSON); the clone this machine reads its code in, as `clone PATH`, or `no clone on this machine`;
+  the labels; every project the review belongs to, one that holds it only through an issue followed by that issue;
+  the address of before of a review made before 1.0.0; and the head and merge base it compares, and, where the head
+  here is not the head the review recorded, the line `recorded head <commit>, merge base <commit>; the head here is
+  ahead of it` (or `is behind it`, `has diverged from it`, `cannot be compared with it here`), or `no head
+  recorded`. A note's
   first line is `note <id> by NAME at TIME`, with `, changed by NAME at TIME` once it was changed, and its Markdown
   follows, indented. A message that a session posted for the reviewer shows its author as
   `REVIEWER (through NAME)`, NAME being that session. The conversation shows the ready signal as
@@ -1785,7 +1845,9 @@ reviews: a command without `-r` takes the open review of its branch, whichever c
   took out the labels c at TIME`, or both joined by `and`. With `-j` it prints JSON: `review` is the record, beside
   it stand `name`, `product` with its `name` and `title`, `labels`, `projects`, every project the review belongs to,
   `through`, those it belongs to through an issue with the issues, `partOf`, the issues and projects that name it,
-  `clone` with its `path`, null where this machine has none, and for a review made before 1.0.0 `formerly`; each
+  `clone`, the clone this machine reads its code in, with its `path`, null where this machine has none, `recorded`,
+  the head and merge base the review recorded, and `relation`, how the head here stands to it, and for a review made
+  before 1.0.0 `formerly`; each
   thread has `position`, where its lines are while it is current, `{}` for a current thread on a file as a whole, and
   `place`, where it sits, the two equal for a current thread on lines; an event that a session posted for the reviewer
   has `through`, `notes` holds the notes and `specs` the run specifications.
@@ -1793,8 +1855,8 @@ reviews: a command without `-r` takes the open review of its branch, whichever c
   written to the review after VERSION (a message, a verdict, a resolve or reopen, an edit or its withdrawal, a new
   description, a change of base, the ready signal), or anyone has marked it done, the caller included, since two
   sessions can share a name. A message that a session posted for the reviewer was written by that session's name:
-  it is news for every other name and none for that session. A note, a run specification, a change of the product,
-  the labels or the clone, and a migration are no news. It prints what arrived and the new version and exits 0.
+  it is news for every other name and none for that session. A note, a run specification, a change of the product or
+  the labels, a head or a remote the review records, and a migration are no news. It prints what arrived and the new version and exits 0.
   Without `-t` it has no time limit; with `-t`, after SECONDS it prints `no news on review NAME since <id>` and
   exits 1. VERSION is the full id of one of the review's versions, as `show` prints it; a version from before a
   migration counts too, since the migration adds its commit after it. Without `-s`, wait counts from the caller's
@@ -1863,7 +1925,7 @@ is the reviewer's is refused with `-w` as without it. The page never posts throu
 marks them taken, and commits nothing. Commit what it applied at once; only the commit puts the change on the
 branch. The convention is a commit message that starts with the editor's name in square brackets.
 
-Pull runs in a worktree of the review's clone that has the review's branch checked out, so with `-r REVIEW` from
+Pull runs in a worktree of a clone of the review's product that has the review's branch checked out, so with `-r REVIEW` from
 another folder, point it at that worktree with `-C`; anywhere else, a folder in no repo and a worktree of another
 repo included, it is refused and says where it runs. Before the edit's change it writes the old text of the file
 into the clone's objects, so that git's three way merge finds it. It needs no uncommitted change to a tracked file,
@@ -1888,14 +1950,35 @@ An edit still pending when the review is marked done is never taken in.
 
 ### Saying it is ready
 
-`coduck ready [-r REVIEW]` gives the ready signal on an approved review: nothing more is in flight. It writes a
-`ready` event in the conversation, in one commit named `ready`, and prints `review NAME is ready`. It is given on a
-review that is approved, as [The state of a review](#the-state-of-a-review) has it, and refused, with exit 1, on any
-other, so also after a message with the mark needs input until the reviewer approves again; on a review that is
-ready already it writes nothing and exits 0. It is news for the reviewer and ends nothing. As every write of the
-author's side, it records first a head the branch moved to, which ends the approval. After it, another recorded
-head, a new description or base, or a message with the mark needs input takes the review back to needs input; a
-message without the mark, by either side, leaves it ready.
+`coduck ready [-r REVIEW] [-o REMOTE]` gives the ready signal on an approved review: nothing more is in flight, and
+the approved commit is at a remote. It writes a `ready` event in the conversation, in one commit named `ready`, and
+prints `review NAME is ready`. It is given on a review that is approved, as
+[The state of a review](#the-state-of-a-review) has it, and whose approved commit, the head the approval saw, a
+remote branch of the clone it reads the code in holds, `refs/remotes/REMOTE/BRANCH` as your last push or fetch left it: CoDuck never
+pushes or fetches, so push the branch first; a plain `git push REMOTE BRANCH`, which sets no upstream, is enough. The
+remote it checks is the one `-o` names; else the one the review names, a remote of the clone that is the repository
+of the URL the review records; else the branch's upstream, where that is the branch of its own name on a remote; else
+the one remote whose branch of that name holds the approved commit. Where the review named none, or `-o` names
+another, the review names the remote it checked from then on, by its URL, in a commit `remote` just before the
+`ready`. It is refused, with exit 1, on any other review, so also after a message with the mark needs input until the
+reviewer approves again, and with `push the branch first: ...` where the remote branch lacks the approved commit, or
+names the remotes when two hold it and asks for `-o`; where the URL the review names, or the branch's upstream given
+as a URL, is no remote of the clone, it says so and asks for a remote of it or `-o`; a refused ready records no
+remote. As every write of the
+author's side, it records first a head the branch moved to, which ends the approval and stays when the ready is then
+refused. On a review that is ready already it writes nothing and exits 0, but with `-o` it records that remote where
+its branch holds the approved commit. It is news for the reviewer and ends nothing. After it, another head recorded
+for the branch, a new description or base, or a message with the mark needs input takes the review back to needs
+input; a message without the mark, by either side, leaves it ready.
+
+### Recording the head
+
+`coduck head [-r REVIEW]` records the head of the review's branch, as the clone it reads the code in has it, as the
+head the review recorded, with its merge base, and prints `review NAME records head <commit>`. Your next write records
+a branch that moved ahead and a rebased one; a branch reset to an earlier commit is recorded by `head` alone, which
+records whatever the branch holds. On the recorded head it writes nothing and prints `review NAME has head <commit>
+recorded already`; it is refused on a finished review, and where the recorded head or the base moved meanwhile, on
+another machine. It is news for no one, and ends an approval as every other head the review records does.
 
 ### Notes
 

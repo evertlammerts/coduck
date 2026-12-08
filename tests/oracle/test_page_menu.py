@@ -151,6 +151,7 @@ def test_the_menu_lists_open_and_ready_reviews(repo, coduck, server, note, page,
     other_review = rp.opened(coduck, other.worktree, note, "# Change the other repo\n")
     server.post_all(approved_review, "approve").expect_ok()
     server.post_all(ready_review, "approve").expect_ok()
+    g.pushed(ready)
     coduck.ok(ready, "ready")
     server.done(finished_review).expect_ok()
 
@@ -336,6 +337,7 @@ def test_the_menu_follows_a_changed_listing_while_open(repo, coduck, server, not
 
     expect(menu_row(page, other).locator("[data-cd=status]")).to_have_attribute("data-status", "approved")
 
+    g.pushed(second)
     coduck.ok(second, "ready")
 
     expect_groups(page, [first], [other])

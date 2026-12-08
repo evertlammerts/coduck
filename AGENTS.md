@@ -237,8 +237,25 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   times, the version of the package, the tries of a compare and swap and the trailers of a commit's message. It
   imports `git` alone, and the other modules take these names from it, never from `review.py`, so that `review.py`
   can import `state` without a circle: a module imports only those before it in the order
-  `git`, `common`, `tasks`, `state`, `assets`, `pins`, `issues`, `review`, `links`, `comments`, `watch`, `remote`,
-  `migrations`, `runs`, `server`, `cli`.
+  `git`, `common`, `names`, `model`, `tasks`, `state`, `assets`, `pins`, `issues`, `review`, `links`, `comments`,
+  `watch`, `remote`, `migrations`, `runs`, `server`, `cli`.
+- `src/coduck/names.py`: the names of reviews named by their branch, `PRODUCT:BRANCH` for the first round and
+  `PRODUCT:BRANCH:N` for a later one: a name made and read back (`name_for`, `parts`), git's rules for a branch name,
+  held here with no git run (`is_branch`), whether a text is a review's name of either form (`is_review_name`), the
+  ref of such a name under `refs/coduck/branches/` and the name of such a ref (`ref_of`, `name_of`), the round a new
+  review of a branch takes (`next_round`), what a short form of a name stands for (`in_full`, `by_branch`), and the
+  branch name of a base given as a full ref (`base_name`), which the migration reads. It imports no other module of
+  CoDuck, so that nothing it loads runs git, and so holds the rule of a name of before 1.5.0 itself, the rule of
+  `issues.NAME`, which `tests/test_names_rule_more.py` keeps the same.
+- `src/coduck/model.py`: the model of what a write does when several instances share one state repository, as
+  functions of values: how two commits stand to each other (`relation`), what the sync does next for one ref of the
+  state repository (`sync_step`, on the table `SYNC`), whether one part of a write lands where it would apply
+  (`lands`, on the table `RULES`, and `merged` for a text merged by lines), what a request checks before a write is
+  made at all (`approval_request`, `done_request`, `ready_remote`), and the state of a review, read from its own
+  record and history by walking the history through the table `TRANSITIONS` (`review_state`), with every word they
+  give the user in `WORDS`. The model runs no git and reads no file, no clock and no setting: it imports `common`
+  alone, and none of the names of `common` that run git, which `tests/test_seam.py` checks, and the code that reads
+  git builds its inputs and acts on its answers.
 - `src/coduck/review.py`: a review in the state repository: its place, its ref, finding it by a name, an id or
   words (`found`), as the open review of a branch in a clone (`here`) or as one whose clone moved (`moved`);
   opening one under the lock, with its product found from the clone's remotes (`product_found`); its product, its
@@ -459,13 +476,24 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
   of names, words, titles, headers as read, header writes, lookups, boards and the broken set;
   `tests/statefixtures.py` builds state repositories. `tests/reviewcases.py` is the table of the names of reviews:
   the names titles give, the letters of migrated ids, lookups, the next id and records of format 7 with the records
-  of format 8 that `to_8` makes of them. `tests/migrationcases.py` holds the forms of epic and task files, links,
+  of format 8 that `to_8` makes of them. `tests/namecases.py` is the table of the names of reviews by their branch:
+  names with their product, branch and round, the names of before and texts that are no names, the branches git
+  takes and those it refuses, which `tests/test_names_more.py` holds to `git check-ref-format` itself, the refs of
+  names and the refs no name maps to, and the round a new review takes. `tests/migrationcases.py` holds the forms of
+  epic and task files, links,
   map files and the remotes that fit a product's origin, which the tests of the migration read, and
   `tests/filecases.py` the cases of a thread on a file as a whole following its path. `tests/pagefixtures.py`
   holds what the tests of the pages of products, projects and issues share: a Chromium of each test's own and a tab
   that fails the test on any error the page raises, the example state, the state of 500 issues, and the helpers
   that find the `data-cd` hooks. `tests/listcases.py` is the table of the list bar on Issues, and
-  `tests/boardcases.py` the table of a project's board in its two layouts.
+  `tests/boardcases.py` the table of a project's board in its two layouts. `tests/machinecases.py` holds the tables
+  of the model's machines, which its tests read with no repository: the relations of two commits, the next step of
+  the sync of one ref with its transitions, and reviews made write by write, each with the state the review machine
+  must read after each of its commits. `tests/landingcases.py` is the table of the landing rules of the model: for
+  each kind of write of a review, a part and the review as it is where the part would apply, with what its rule
+  answers; the sixteen combinations of the branch relation and the state relation for an approval and for a done;
+  the merges of a description; the refusals of the requests and the remote branch a ready signal checks; and a
+  replay after a done, each part judged as it was made and as the replay built the review.
 
 ## The specification
 

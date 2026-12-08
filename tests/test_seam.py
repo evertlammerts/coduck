@@ -549,3 +549,46 @@ def test_the_server_writes_under_the_web_user_of_the_store_and_the_page_shows_th
     assert (written.parents, written.author_name, written.message.partition("\n")[0]) == ([before], "Store Eva", "reply by Store Eva")
     assert events(texts(apart, written.sha), "conversation")[-1]["author"] == "Store Eva"
     assert shown["reviewer"] == "Store Eva"
+
+
+def test_the_model_imports_no_module_that_runs_git():
+    """Rule 365: of CoDuck's modules the model imports common alone, and common imports git, so the model reaches git
+    neither by an import of its own nor through common: it imports no module that starts a process, and names neither
+    common's git nor a function or class of common that runs git, itself or through another of common's, under
+    whatever name an import binds it to and in the dotted form alike."""
+    import ast
+
+    folder = Path(review.__file__).parent
+    model_tree = ast.parse((folder / "model.py").read_text())
+    common_tree = ast.parse((folder / "common.py").read_text())
+    imported: set[str] = set()
+    bound: dict[str, str] = {}
+    for node in ast.walk(model_tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                imported.add(alias.name)
+                bound[alias.asname or alias.name.partition(".")[0]] = alias.name if alias.asname else alias.name.partition(".")[0]
+        elif isinstance(node, ast.ImportFrom):
+            package = ".".join(part for part in ("coduck" if node.level else "", node.module or "") if part)
+            for alias in node.names:
+                imported.add(f"coduck.{alias.name}" if package == "coduck" else package)
+                bound[alias.asname or alias.name] = f"{package}.{alias.name}"
+    reached = set(bound.values())
+    for node in ast.walk(model_tree):
+        chain: list[str] = []
+        root = node
+        while isinstance(root, ast.Attribute):
+            chain.insert(0, root.attr)
+            root = root.value
+        if chain and isinstance(root, ast.Name) and root.id in bound:
+            reached.add(".".join([bound[root.id], *chain]))
+    named = {node.name: {n.id for n in ast.walk(node) if isinstance(n, ast.Name)} for node in common_tree.body if isinstance(node, ast.FunctionDef | ast.ClassDef)}
+    running = {"git"}
+    while more := {name for name, names in named.items() if names & running} - running:
+        running |= more
+    forbidden = ["coduck.git", *(f"coduck.common.{name}" for name in running)]
+
+    assert {name for name in imported if name.partition(".")[0] == "coduck"} <= {"coduck.common"}
+    assert {name.partition(".")[0] for name in imported} & {"subprocess", "os", "pty", "multiprocessing"} == set()
+    assert "settings" in running
+    assert [path for path in sorted(reached) if any(path == f or path.startswith(f"{f}.") for f in forbidden)] == []

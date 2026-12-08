@@ -5,9 +5,9 @@ show, the search and the feed of the page and what its poll watches, and every c
 snapshot of main that `state.write` turns into one commit, or `state.write_many` into one commit with others, and
 makes again from the new main when another writer moved it first. Every change takes names in full; the command
 finds them with lookup first. The server reads the catalog of main's commit once and keeps it until main or a review
-ref moves. The catalog also knows the reviews of the state repository, rules 115 and 121: their names, what their
-records say of them, which of them this version cannot read, and which projects and issues name each one; and the
-product a clone's remotes give a review, rule 118."""
+ref moves, and then makes the next one from it and what moved, rule 428. The catalog also knows the reviews of the
+state repository, rules 115 and 121: their names, what their records say of them, which of them this version cannot
+read, and which projects and issues name each one; and the product a clone's remotes give a review, rule 118."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ import re
 import threading
 import unicodedata
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property
 from pathlib import Path
 from types import MappingProxyType
@@ -458,6 +458,13 @@ class Catalog:
             found[name] = sorted(boards, key=order)
         return found
 
+    @cached_property
+    def attached(self) -> dict[str, store.Stamp]:
+        """Rule 271: the stamps of the newest attach of a file to each thing along the catalog's commit, as
+        assets.attached_at reads them, a function of that commit alone; none before the first write."""
+        where = store.repository()
+        return {} if where is None or self.version is None else assets.attached_at(where, self.version)
+
 
 def named_by(things: dict[str, Thing], key: str) -> dict[str, list[str]]:
     """Each item of the list key of the usable things, with the names of the things that hold it, by name."""
@@ -611,18 +618,32 @@ def catalog_reviews(snapshot: store.Snapshot, taken: set[str]) -> tuple[dict[str
     problem of the group review for every other review ref: one whose name follows no rule, one whose tip holds no
     review.json, or one in another format. Every name that follows the rule goes into taken, read or not, so that a
     review this version cannot read is still named and refused with its reason."""
+    return reviews_read(snapshot.reviews, lambda name: catalog_review(name, snapshot.records.get(name)), taken)
+
+
+def reviews_read(names: Iterable[str], entry: Callable[[str], dict | Problem], taken: set[str]) -> tuple[dict[str, dict], list[Problem]]:
+    """The reviews and the problems of catalog_reviews, of the names given, each name's as entry gives it, in the
+    order of names."""
     reviews: dict[str, dict] = {}
     refused: list[Problem] = []
-    for name in sorted(snapshot.reviews, key=order):
-        named = is_review_name(name)
-        if named:
+    for name in sorted(names, key=order):
+        if is_review_name(name):
             taken.add(name)
-        found = review_record(name, snapshot.records.get(name))
-        if isinstance(found, str):
-            refused.append(Problem(store.review_ref(name), None, f"review {name} {found}", "review", "review", name if named else None))
+        found = entry(name)
+        if isinstance(found, Problem):
+            refused.append(found)
         else:
-            reviews[name] = review_summary(found)
+            reviews[name] = found
     return reviews, refused
+
+
+def catalog_review(name: str, data: bytes | None) -> dict | Problem:
+    """Rules 115 and 117: what the catalog knows of one review ref, by the rest of its name and the bytes of the record
+    at its tip, None where it holds none: the review's summary, or the problem of a ref this version does not read."""
+    found = review_record(name, data)
+    if isinstance(found, str):
+        return Problem(store.review_ref(name), None, f"review {name} {found}", "review", "review", name if is_review_name(name) else None)
+    return review_summary(found)
 
 
 def catalog(snapshot: store.Snapshot, stamps: bool = True) -> Catalog:
@@ -721,6 +742,150 @@ def reread(cat: Catalog, snapshot: store.Snapshot) -> Catalog:
     for thing in again:
         with_references(things, thing)
     return Catalog(snapshot.commit, things, {}, cat.taken, cat.unwritable, cat.strays, cat.tips, cat.reviews, cat.refused, snapshot.version)
+
+
+# The most commits a move of main may bring for the server's catalog to follow it, rule 428; a longer one, as a
+# history brought in by hand, is read anew.
+FOLLOWED = 50
+FOLDER_MODE = "040000"
+type Entries = dict[str, tuple[str, str]]
+
+
+def followed(cat: Catalog, where: Path, main: str, tips: Mapping[str, str]) -> Catalog | None:
+    """Rule 428: the catalog with stamps of the commit main of the state repository at where and of the review refs
+    given by name with their tips, made from cat, the catalog with stamps of an earlier commit and earlier tips, as a
+    catalog read anew holds it: the things of the files the move of main changed read again, from the trees of the
+    two commits and the blobs that changed, with their stamps and the attaches from one log of the new commits, and
+    the records of the review refs that moved. None where only a catalog read anew can say: a move of main that is no
+    line of at most FOLLOWED commits from cat's, each the one parent of the next, since only along such a line is the
+    log of the new commits the newest part of the log of all of them, and one that touches anything in a kind's
+    folder but a thing's file, at its end or at any commit on the way, since a folder that came and went leaves the
+    stamps of its files in that log."""
+    things, stamps, taken, version, attaches = cat.things, cat.stamps, cat.taken, cat.main_version, cat.__dict__.get("attached")
+    if main != cat.version:
+        commit = None if cat.version is None else line_to(where, cat.version, main)
+        if cat.version is None or commit is None:
+            return None
+        log = git.line_log(where, main, [*store.KINDS, assets.ROOT], start=cat.version)
+        touched = {path for *_, changes in log for _, path in changes if path.partition("/")[0] in store.KINDS}
+        moved = None if any(thing_of(path) is None for path in touched) else moved_things(where, cat.version, main, {path.partition("/")[0] for path in touched})
+        if moved is None:
+            return None
+        things, taken = with_moved(cat, where, moved[0])
+        stamps = followed_stamps(cat.stamps, log, moved[1])
+        version = store.version_in(main, ("commit", commit))
+        attaches = None if attaches is None else {**attaches, **assets.attaches_in(log)}
+    reviews, refused = cat.reviews, cat.refused
+    if list(tips.items()) != list(cat.tips.items()):
+        moved_tips = {name: tip for name, tip in tips.items() if cat.tips.get(name) != tip}
+        records = dict(zip(moved_tips, git.read_blobs(where, [f"{tip}:review.json" for tip in moved_tips.values()]), strict=True))
+        problems = {problem.path: problem for problem in cat.refused}
+        taken = {**taken, "review": set()}
+
+        def entry(name: str) -> dict | Problem:
+            if name in records:
+                return catalog_review(name, records[name])
+            return cat.reviews[name] if name in cat.reviews else problems[store.review_ref(name)]
+
+        reviews, refused = reviews_read(tips, entry, taken["review"])
+    found = Catalog(main, things, stamps, taken, cat.unwritable, cat.strays, dict(tips), reviews, refused, version)
+    if attaches is not None:
+        found.__dict__["attached"] = attaches
+    return found
+
+
+def line_to(where: Path, old: str, new: str) -> bytes | None:
+    """Rule 428: the object of the commit new, read from the batch, where new follows old by a line of at most
+    FOLLOWED commits, each the one parent of the next; None for any other move of main, as one back, one past a merge
+    or one onto a history made anew."""
+    at, first = new, None
+    for _ in range(FOLLOWED):
+        (found,) = git.read_objects(where, [at])
+        if found is None or found[0] != "commit":
+            return None
+        first = found[1] if first is None else first
+        parents = [line.removeprefix(b"parent ").decode() for line in found[1].partition(b"\n\n")[0].split(b"\n") if line.startswith(b"parent ")]
+        if len(parents) != 1:
+            return None
+        if parents[0] == old:
+            return first
+        at = parents[0]
+    return None
+
+
+def moved_things(where: Path, old: str, new: str, touched: set[str]) -> tuple[dict[tuple[str, str], tuple[str, str] | None], dict[str, Entries]] | None:
+    """Rule 428: what a move of main from old to new changed of the things, read from the batch: each thing's file
+    that differs, by the thing's kind and name, as its mode and object id in new or None where new holds none; and the
+    entries in new of each kind's folder whose tree differs or that touched names, by folder. None where the move
+    changes anything else in a kind's folder, or a kind's folder that is no folder, which only a catalog read anew
+    can say."""
+    before, after = git.tree_modes(where, [f"{old}:", f"{new}:"])
+    if before is None or after is None:
+        return None
+    folders = [folder for folder in store.KINDS if before.get(folder) != after.get(folder) or folder in touched]
+    names = [f"{commit}:{folder}" for folder in folders for commit, root in ((old, before), (new, after)) if folder in root]
+    trees = dict(zip(names, git.tree_modes(where, names), strict=True))
+    # A kind's entry that is no folder reads as no tree.
+    if any(tree is None for tree in trees.values()):
+        return None
+    changed: dict[tuple[str, str], tuple[str, str] | None] = {}
+    held: dict[str, Entries] = {}
+    for folder in folders:
+        was, now = trees.get(f"{old}:{folder}") or {}, trees.get(f"{new}:{folder}") or {}
+        held[folder] = now
+        for name in sorted(was.keys() | now.keys()):
+            if was.get(name) != now.get(name):
+                found = thing_of(f"{folder}/{name}")
+                if found is None or any(entry is not None and entry[0] == FOLDER_MODE for entry in (was.get(name), now.get(name))):
+                    return None
+                changed[found] = now.get(name)
+    return changed, held
+
+
+def with_moved(cat: Catalog, where: Path, changed: Mapping[tuple[str, str], tuple[str, str] | None]) -> tuple[dict[str, dict[str, Thing]], dict[str, set[str]]]:
+    """Rule 428: the things and the names taken of cat with the things' files changed as given, by kind and name,
+    each read again or gone; the references of the things read again checked, and where the move made or took away
+    a thing, those of every thing, since a reference or its hint that led nowhere may lead somewhere then, in the
+    order of their paths as a catalog read anew holds them."""
+    paths = {(kind, name): f"{FOLDERS[kind]}/{name}.md" for kind, name in changed}
+    plain = {paths[key]: entry[1] for key, entry in changed.items() if entry is not None and entry[0] in git.PLAIN_MODES}
+    data = store.contents(where, plain)
+    things = {kind: dict(held) for kind, held in cat.things.items()}
+    taken = {kind: set(held) for kind, held in cat.taken.items()}
+    again: set[tuple[str, str]] = set()
+    for (kind, name), entry in changed.items():
+        path = paths[kind, name]
+        if entry is None:
+            things[kind].pop(name, None)
+            taken[kind].discard(name)
+        else:
+            things[kind][name] = read_thing(kind, name, path, store.Entry(entry[0], "commit" if entry[0] == "160000" else "blob", entry[1]), data.get(path, b""))
+            taken[kind].add(name)
+            again.add((kind, name))
+    if any(things[kind].keys() != cat.things[kind].keys() for kind in KINDS):
+        # A usable thing's problems are those of its references alone, which are checked again here.
+        things = {kind: {name: held[name] if (kind, name) in again or not held[name].usable else replace(held[name], problems=[]) for name in sorted(held, key=lambda name: held[name].path)} for kind, held in things.items()}
+        again = {(kind, name) for kind, held in things.items() for name, thing in held.items() if thing.usable}
+    for kind, name in sorted(again):
+        with_references(things, things[kind][name])
+    return things, taken
+
+
+def followed_stamps(stamps: Mapping[str, tuple[store.Stamp, store.Stamp]], log: Sequence[tuple[str, str, int, str, Sequence[tuple[str, str]]]], held: Mapping[str, Entries]) -> dict[str, tuple[store.Stamp, store.Stamp]]:
+    """Rule 428: the stamps of a catalog, when and by whom each file of the three folders was created and last
+    changed, after a move along a line whose new commits the log gives, newest first: a commit of the log is newer
+    than every commit before the move, so it decides where it touched a file. A file is kept while it is there: in a
+    folder of held, those of the folders the move touched, by its entries there, and elsewhere as before the move."""
+    created, changed = store.stamps_of(log)
+    was_created = {path: pair[0] for path, pair in stamps.items()} | created
+    was_changed = {path: pair[1] for path, pair in stamps.items()} | changed
+
+    def there(path: str) -> bool:
+        folder, _, name = path.partition("/")
+        found = held[folder].get(name) if folder in held and "/" not in name else ("", "")
+        return found is not None and found[0] != FOLDER_MODE
+
+    return {path: (was_created[path], was_changed[path]) for path in was_created if there(path)}
 
 
 class Ambiguous(common.Refused):
@@ -866,22 +1031,36 @@ type Said = Mapping[str, store.Stamp]
 UNSAID: Said = MappingProxyType({})
 
 
+@dataclass
+class Commented:
+    """The stamps of the newest commits of the comments refs read last, by commit, kept by where the state repository
+    is: a cache of what commits hold, which no write makes stale, since a write makes another commit, rule 428."""
+
+    lock: threading.Lock = field(default_factory=threading.Lock)
+    where: Path | None = None
+    stamps: dict[str, store.Stamp] = field(default_factory=dict)
+
+
+COMMENTED = Commented()
+
+
 def commented(where: Path | None) -> dict[str, store.Stamp]:
     """Rules 200 and 202: by the rest of the name of each comments ref, issues/NAME or projects/NAME, when, by whom and
     on which side its newest commit was written, a comment, a reply, a resolve or a reopen, by its author time, its
-    author and its Role trailer, as a change of a file is stamped; from one listing of the refs and one read of their
-    newest commits, which reads no file of them, so that a ref this version cannot read counts too. None while there
-    is no state repository. Read for each request and never kept in the catalog, since main and the review refs alone
-    decide that."""
+    author and its Role trailer, as a change of a file is stamped; from one listing of the refs, the operation's,
+    rule 427, and one read of those newest commits the process did not read before, rule 428, which reads no file of
+    them, so that a ref this version cannot read counts too. None while there is no state repository. Never kept in
+    the catalog, since main and the review refs alone decide that."""
     heads = {} if where is None else git.refs(where, COMMENTS)
     if where is None or not heads:
         return {}
-    stamps = git.commit_stamps(where, sorted(set(heads.values())))
-    found = {}
-    for name, sha in heads.items():
-        author, at, message = stamps[sha]
-        found[name.removeprefix(COMMENTS)] = store.stamped(author, at, message)
-    return found
+    tips = set(heads.values())
+    with COMMENTED.lock:
+        known = COMMENTED.stamps if COMMENTED.where == where else {}
+        read = git.commit_stamps(where, sorted(tips - known.keys()))
+        held = {sha: known[sha] if sha in known else store.stamped(*read[sha]) for sha in tips}
+        COMMENTED.where, COMMENTED.stamps = where, held
+    return {name.removeprefix(COMMENTS): held[sha] for name, sha in heads.items()}
 
 
 def newest(stamps: Iterable[store.Stamp | None]) -> store.Stamp | None:
@@ -1238,14 +1417,13 @@ VIEWS: dict[str, Callable[[Catalog, str, Said], dict]] = {"issue": issue_view, "
 GROUPS = {"issue": ISSUE_STATES, "project": PROJECT_STATES}
 
 
-def said_of(kinds: Iterable[str]) -> dict[str, store.Stamp]:
+def said_of(kinds: Iterable[str], cat: Catalog) -> dict[str, store.Stamp]:
     """Rules 200 and 271: by FOLDER/NAME, the newest of the stamp of a thing's comments ref and of the newest commit
-    that attached a file to it, read once for a request whose rows or view are of the kinds, and none where none of
-    them has an activity."""
+    along the catalog's commit that attached a file to it, read once for a request whose rows or view are of the
+    kinds, and none where none of them has an activity."""
     if not set(kinds) & set(GROUPS):
         return {}
-    where = store.repository()
-    return newest_by_thing(commented(where), assets.attached(where))
+    return newest_by_thing(commented(store.repository()), cat.attached)
 
 
 def newest_by_thing(*stamps: Mapping[str, store.Stamp]) -> dict[str, store.Stamp]:
@@ -1263,7 +1441,7 @@ def listing(kind: str, cat: Catalog | None = None) -> dict:
     those that cannot be read last, each state newest created first; then by name."""
     if cat is None:
         cat = catalog(store.read())
-    said = said_of([kind])
+    said = said_of([kind], cat)
     rows = [ROWS[kind](cat, name, said) for name in sorted(cat.things[kind], key=order)]
     if kind in GROUPS:
         groups = GROUPS[kind]
@@ -1276,7 +1454,7 @@ def one(kind: str, name: str, cat: Catalog | None = None) -> dict:
     """Rule 95: the view of one thing, named in full."""
     if cat is None:
         cat = catalog(store.read())
-    return {"version": cat.main_version, kind: VIEWS[kind](cat, name, said_of([kind]))}
+    return {"version": cat.main_version, kind: VIEWS[kind](cat, name, said_of([kind], cat))}
 
 
 def problems_view(cat: Catalog | None = None) -> dict:
@@ -1301,14 +1479,18 @@ MEMO = Memo()
 
 
 def current() -> Catalog:
-    """The catalog of what main and the review refs hold now, with stamps, read once for each commit main points at
-    and each state of the review refs, under a lock so that readers at once read it once; refused as a read is."""
+    """The catalog of what main and the review refs hold now, with stamps, made once for each commit main points at
+    and each state of the review refs: from the one held before as followed makes it, rule 428, or else read anew;
+    under a lock so that readers at once make it once; refused as a read is."""
     with MEMO.lock:
         version = store.version()
         where = store.repository()
-        key = (store.path(), version, None if where is None else reviews_digest(store.reviews_of(where)))
+        tips = {} if where is None else store.reviews_of(where)
+        key = (store.path(), version, None if where is None else reviews_digest(tips))
         if MEMO.held is None or MEMO.key != key:
-            MEMO.held = catalog(store.read())
+            kept = MEMO.held if MEMO.key is not None and MEMO.key[0] == key[0] else None
+            found = None if kept is None or where is None or version is None else followed(kept, where, version, tips)
+            MEMO.held = catalog(store.read()) if found is None else found
             MEMO.key = (key[0], MEMO.held.version, reviews_digest(MEMO.held.tips))
         return MEMO.held
 
@@ -1337,7 +1519,7 @@ def search(cat: Catalog, query: str) -> dict:
     first, then by name, and products by name; at most SEARCHED of each kind."""
     words = query.casefold().split()
     found: dict = {"version": cat.main_version}
-    said = said_of(KINDS)
+    said = said_of(KINDS, cat)
     for kind in KINDS:
         things = [thing for thing in by_name(cat.things[kind]) if thing.usable and all(word in f"{thing.name} {thing.title}".casefold() for word in words)]
         if kind in STATES:
@@ -1353,7 +1535,7 @@ def feed(cat: Catalog, pinned: Sequence[str], pins_problem: str | None = None) -
     and those with none last, then by name, each pinned name with the row of its project, or None where it names no
     project, and why the pins could not be read, None when they could. An issue that cannot be read has no state, so
     it is not open."""
-    said = said_of(GROUPS)
+    said = said_of(GROUPS, cat)
     inbox = [thing for thing in by_name(cat.things["issue"]) if thing.value("state") == "inbox"]
     outside = [thing for thing in by_name(cat.things["issue"]) if thing.value("state") in OPEN and thing.value("state") != "inbox"]
     latest = sorted(outside, key=lambda thing: at_of(issue_activity(cat, thing, said)), reverse=True)[:LATEST]

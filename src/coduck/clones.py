@@ -14,7 +14,7 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 
-from coduck import common
+from coduck import common, git
 
 FORMAT = 1
 # Held while an open names its review and creates its ref, and while the registry changes.
@@ -59,6 +59,7 @@ def held() -> Generator[None]:
     lock.parent.mkdir(parents=True, exist_ok=True)
     with lock.open("a") as file:
         fcntl.flock(file, fcntl.LOCK_EX)
+        git.forget_refs()
         yield
 
 

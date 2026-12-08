@@ -122,7 +122,7 @@ def main_moved_at_the_write(folder: Path, state: Path, file: str) -> tuple[dict[
     time a command reads a comments ref, which it does as it writes; also that commit and the file that marks that the
     move ran."""
     new, old = main_with(state, {ISSUE_PATH: file})
-    env, marker = stepping_git(folder, state, "show-ref", [[REAL_GIT, "update-ref", "refs/heads/main", new, old]])
+    env, marker = stepping_git(folder, state, "for-each-ref", [[REAL_GIT, "update-ref", "refs/heads/main", new, old]])
     return env, new, marker
 
 

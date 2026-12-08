@@ -14,13 +14,15 @@ import os
 import re
 import secrets
 import tempfile
+import threading
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
+from functools import partial
 from itertools import chain, pairwise
 from pathlib import Path, PurePosixPath
 
-from coduck import assets, clones, common, git, issues, model, names
+from coduck import clones, common, git, issues, model, names
 from coduck import state as store
 
 PREFIX = store.REVIEWS
@@ -58,6 +60,7 @@ HEADING = re.compile(r"#{1,6}(?=[ \t]|$)")
 # dots and spaces after it, or a colon and anything.
 GIT_FOLDER = re.compile(r"(?:\.git|git~1)[. ]*(?::.*)?", re.IGNORECASE | re.ASCII | re.DOTALL)
 ORIGIN = "remote.origin.url"
+REMOTE_URL = re.compile(r"remote\..+\.url", re.DOTALL)
 FINISHED_SPAN = {"done": ("doneBase", "doneHead"), "merged": ("mergedBase", "mergedHead"), "closed": ("closedBase", "closedHead")}
 NOTE = "note"
 NOTE_LENGTH = 10_000
@@ -139,17 +142,39 @@ def ref(name: str) -> str:
     return store.review_ref(name)
 
 
+class Found:
+    """Rules 360 and 427: this machine's clone of a review by its record, found as clone_of finds it when it is first
+    asked for, so that what needs no code reads no clone."""
+
+    def __init__(self, record: dict) -> None:
+        self.record = record
+        self.lock = threading.Lock()
+        self.asked = False
+        self.clone: Path | None = None
+
+    def __call__(self) -> Path | None:
+        with self.lock:
+            if not self.asked:
+                self.clone, self.asked = clone_of(self.record), True
+            return self.clone
+
+
 @dataclass(frozen=True)
 class Place:
     """Where one review is kept and where its code is, rules 111 and 120: the git directory that holds its ref, the
     store, the ref, the words a message names it by, and the git directory of this machine's clone of it, which
-    holds its branch and base, None where it has none, rule 360. Every read and write of the ref, its
-    commits, trees and blobs goes to the store, and every read of the branch, the base and the code to the clone."""
+    holds its branch and base, None where it has none, rule 360, given or found when first asked for. Every read and
+    write of the ref, its commits, trees and blobs goes to the store, and every read of the branch, the base and the
+    code to the clone."""
 
     store: Path
     ref: str
     shown: str
-    clone: Path | None
+    held: Path | None | Found
+
+    @property
+    def clone(self) -> Path | None:
+        return self.held() if isinstance(self.held, Found) else self.held
 
 
 def catalog_of(cat: issues.Catalog | None) -> issues.Catalog:
@@ -172,6 +197,12 @@ def records_of(where: Path, held: Mapping[str, str]) -> dict[str, dict | str]:
 
 
 def clone_of(record: dict) -> Path | None:
+    """Rule 360: this machine's clone of a review, as chosen finds it in the registry, with each clone's local branch
+    of the review read by itself."""
+    return chosen(record, clones.read(), git.is_repository, lambda clone: git.ref_commit(clone, LOCAL + record["branch"]))
+
+
+def chosen(record: dict, registry: Mapping[str, Sequence[str]], held: Callable[[Path], bool], tip_of: Callable[[Path], str | None]) -> Path | None:
     """Rule 360: this machine's clone of a review: of the clones of its product in the registry, in the order they
     were added, that have the review's branch as a local branch, the first whose branch holds its recorded head, the
     head itself or a descendant of it, else the first of them, so that a clone registered first that keeps an old
@@ -179,24 +210,50 @@ def clone_of(record: dict) -> Path | None:
     them that holds the recorded head, else the first clone of any other product, in the registry's order of products
     and clones, that holds the recorded head, since a commit names the code whatever product lists the clone; else
     None, where the review reads as one whose branch is gone. A review with no recorded head finds no clone of another
-    product."""
-    registry = clones.read()
+    product. Whether git reads a repository at a clone, and the commit a clone's local branch of the review points
+    at, None where it has none, are held's and tip_of's to say, so that clone_of and the listing choose alike."""
     own = [Path(path) for path in registry.get(record["product"], [])]
-    held = [clone for clone in own if git.is_repository(clone)]
-    branched = [(clone, tip) for clone in held if (tip := git.ref_commit(clone, LOCAL + record["branch"])) is not None]
+    present = [clone for clone in own if held(clone)]
+    branched = [(clone, tip) for clone in present if (tip := tip_of(clone)) is not None]
     head = record.get("head")
     if head is None or len(branched) == 1:
         return branched[0][0] if branched else None
     if branched:
-        return next((clone for clone, tip in branched if git.is_ancestor(clone, head, tip)), branched[0][0])
-    others = (clone for product, paths in registry.items() if product != record["product"] for path in paths if git.is_repository(clone := Path(path)))
-    return next((clone for clone in chain(held, others) if git.object_type(clone, head) == "commit"), None)
+        return next((clone for clone, tip in branched if tip == head or git.is_ancestor(clone, head, tip)), branched[0][0])
+    others = (clone for product, paths in registry.items() if product != record["product"] for path in paths if held(clone := Path(path)))
+    return next((clone for clone in chain(present, others) if git.object_type(clone, head) == "commit"), None)
 
 
-def review_clones(records: Mapping[str, dict]) -> dict[str, Path | None]:
-    """Rule 360: the clone each review, given by name with its record, is read in on this machine, as clone_of finds
-    it: the one source of the clones that the listing reads and that its version watches, so that the two agree."""
-    return {name: clone_of(record) for name, record in records.items()}
+class Registry:
+    """Rules 360 and 428: this machine's clones as one listing reads them: the registry, read once, and of each clone
+    whether git reads a repository there and its branches, local and remote, each asked once when first needed, so
+    that every review's clone is chosen from them in memory and the listing's git starts do not grow with its
+    reviews."""
+
+    def __init__(self, registry: Mapping[str, Sequence[str]]) -> None:
+        self.registry = registry
+        self.present: dict[Path, bool] = {}
+        self.refs: dict[Path, dict[str, str]] = {}
+
+    def held(self, clone: Path) -> bool:
+        if clone not in self.present:
+            self.present[clone] = git.is_repository(clone)
+        return self.present[clone]
+
+    def branches(self, clone: Path) -> dict[str, str]:
+        if clone not in self.refs:
+            self.refs[clone] = git.refs(clone, *BRANCHES)
+        return self.refs[clone]
+
+    def clone(self, record: dict) -> Path | None:
+        return chosen(record, self.registry, self.held, lambda clone: self.branches(clone).get(LOCAL + record["branch"]))
+
+
+def review_clones(records: Mapping[str, dict], read: Registry) -> dict[str, Path | None]:
+    """Rule 360: the clone each review, given by name with its record, is read in on this machine, as clone_of would
+    find it, from the clones as read holds them: the one source of the clones that the listing reads and that its
+    version watches, so that the two agree."""
+    return {name: read.clone(record) for name, record in records.items()}
 
 
 def place_of(name: str) -> Place:
@@ -210,7 +267,7 @@ def place_of(name: str) -> Place:
     found = records_of(where, {name: tip})[name]
     if isinstance(found, str):
         raise common.Refused(f"review {name} {found}")
-    return Place(where, ref(name), f"review {name}", clone_of(found))
+    return Place(where, ref(name), f"review {name}", Found(found))
 
 
 def found(given: str, cat: issues.Catalog | None = None) -> Place:
@@ -224,9 +281,8 @@ def found(given: str, cat: issues.Catalog | None = None) -> Place:
 
 def remotes_of(clone: Path) -> list[tuple[str, str]]:
     """The remotes of the clone, its shared git directory, as their names and URLs, in the order its configuration
-    gives them, every URL of a remote that has several."""
-    keys = {f"remote.{name}.url": name for name in git.remotes(clone)}
-    return [(keys[key], url) for key, url in git.configured(list(keys), git_dir=clone)] if keys else []
+    gives them, every URL of a remote that has several, read from the clone's configuration alone, rule 425."""
+    return [(key.removeprefix("remote.").removesuffix(".url"), url) for key, url in git.configured_by(REMOTE_URL, git_dir=clone)]
 
 
 def product_found(clone: Path, cat: issues.Catalog | None = None) -> tuple[str, dict]:
@@ -492,13 +548,14 @@ def built(
     """The commit that commit_change makes, with the files of its tree."""
     blobs = dict(parent.blobs) if parent else {}
     files = dict(parent.files) if parent else {}
+    written = {path: data for path, data in changes.items() if data is not None}
+    for path, sha in zip(written, git.hash_blobs(place.store, list(written.values())), strict=True):
+        blobs[path] = sha
+        files[path] = written[path]
     for path, data in changes.items():
         if data is None:
             blobs.pop(path, None)
             files.pop(path, None)
-        else:
-            blobs[path] = git.hash_blob(place.store, data)
-            files[path] = data
     record = json.loads(files["review.json"])
     between = recorded_of(record) if named_base(record) else span(place.clone, record)
     named = (("Head", between.head), ("Merge-Base", between.start), ("Action", action_id or common.action_id()), ("Role", by.role), ("Through", by.through), ("Coduck", common.package_version()))
@@ -608,6 +665,7 @@ def swapped(git_dir: Path, name: str, make: Callable[[], tuple[str | None, str]]
             return new
         try:
             git.update_ref(git_dir, name, new, old)
+            common.signal()
             return new
         except git.GitError as error:
             failure = error
@@ -810,6 +868,7 @@ def open_review(
                     raise common.Refused(f"could not create the ref of review {name}: {error}") from None
                 common.pause()
                 continue
+            common.signal()
             clones.added(product, clone)
             return name
     raise common.Refused(f"could not create a review ref: {failure}")
@@ -1914,6 +1973,7 @@ def save_drafts(opening: str, drafts: list[dict]) -> None:
             os.unlink(out.name)
             raise
     os.replace(out.name, path)
+    common.signal()
     folder = os.open(path.parent, os.O_RDONLY)
     try:
         os.fsync(folder)
@@ -1928,6 +1988,7 @@ def held_drafts(opening: str) -> Generator[list[dict]]:
     lock.parent.mkdir(parents=True, exist_ok=True)
     with lock.open("a") as held:
         fcntl.flock(held, fcntl.LOCK_EX)
+        git.forget_refs()
         drafts = read_drafts(opening)
         before = json.dumps(drafts)
         yield drafts
@@ -2693,7 +2754,7 @@ def recorded_status(where: Path, tip: str, record: dict) -> str | None:
     return status_of(record, description, chain, events, held_at(where, machine_reads(record, chain, events)))
 
 
-def new_of(record: dict, chain: list[Change], drafted: list[int], branch: list[int], head: str | None) -> dict[str, int]:
+def new_of(record: dict, chain: list[Change], drafted: list[int], branch: Callable[[], list[int]], head: str | None) -> dict[str, int]:
     """What is new for the reviewer in an open review since their last write on it, any commit of the reviewer's side
     that is no project change, no note, no migration and none of FACTS, rule 51: each reason with the time it is new
     since, in the order unreviewed, messages, commits, updated, ready, drafts. A message a command posted for the
@@ -2703,8 +2764,9 @@ def new_of(record: dict, chain: list[Change], drafted: list[int], branch: list[i
     new when its head is another than the one that write recorded, since the first branch commit at or after the
     write, or since the write when the head moved without one; a branch gone then and now is nothing new. The ready
     signal is new while it is the author's side's newest write, none of FACTS counted, rules 118 to 120. drafted holds
-    the times of the reviewer's drafts, branch the committer times of the commits from the merge base to the head, in
-    seconds since the epoch, and head the branch's head now. A finished review has nothing new."""
+    the times of the reviewer's drafts, branch gives the committer times of the commits from the merge base to the
+    head, in seconds since the epoch, asked for only where the head moved since that write, rule 428, and head is
+    the branch's head now. A finished review has nothing new."""
     if record["state"] != "open":
         return {}
     reviewers = record["reviewers"]
@@ -2719,7 +2781,7 @@ def new_of(record: dict, chain: list[Change], drafted: list[int], branch: list[i
         unanswered = [c for c in chain[written[-1] + 1 :] if c.side(reviewers) == common.AGENT]
         times = {
             "messages": [c.at for c in unanswered if c.action in MESSAGES],
-            "commits": [min([at for at in branch if at >= last.at], default=last.at)] if head != last.head else [],
+            "commits": [min([at for at in branch() if at >= last.at], default=last.at)] if head != last.head else [],
             "updated": [c.at for c in theirs if c.action in UPDATES],
             "ready": [theirs[-1].at] if theirs and theirs[-1].action == READY else [],
         }
@@ -2732,6 +2794,16 @@ def new_of(record: dict, chain: list[Change], drafted: list[int], branch: list[i
 def branch_times(git_dir: Path, between: Span) -> list[int]:
     """The committer time of each commit of the branch in the span, from the merge base to the head."""
     return git.committer_times(git_dir, between.start, between.head) if between.start and between.head else []
+
+
+def recorded_times(clone: Path | None, record: dict, head: str | None) -> list[int]:
+    """Rule 428: branch_times of an open review in its clone, from the merge base its record holds to the head shown,
+    since the listing reads no merge base of its own; none where the clone lacks that merge base, as a shallow one
+    can."""
+    start = record["mergeBase"]
+    if record["state"] != "open" or clone is None or head is None or not start or git.object_type(clone, start) != "commit":
+        return []
+    return branch_times(clone, Span(start, head))
 
 
 def state_of(git_dir: Path, current: Snapshot, chain: list[Change]) -> str | None:
@@ -2789,17 +2861,19 @@ def drafted_times(opening: str) -> list[int]:
 def listed(where: Path, cat: issues.Catalog, tips: Mapping[str, str], records: Mapping[str, dict]) -> dict[str, dict]:
     """The listing's entry of each review given by name with its tip and its record, rules 111, 120 and 121: its ref,
     commits and files read in the store, its branch and the commits of the code in this machine's clone of it, and
-    what names it in the catalog. Read with a few git calls for all of them, one of them for what the commits that the
-    review machine reads of every open review hold, a few for each clone and two for each open review whose branch is
-    there. It shows the head as span shows it, rule 355, and gives the recorded span, how the head shown stands to
-    it, and the full ref the base resolves to, read from the clone's refs. A review with no clone here reads as one
-    whose branch is gone. A review one of whose files cannot be read, as
-    listed_parts reads them, is the entry of its name and of that refusal, and the others are listed all the same.
-    Its activity is the newest of its newest commit that moves it, its branch head, its drafts and, rule 271, the
-    newest attach of a file to it."""
+    what names it in the catalog. Read with a few git calls whatever the number of reviews, rule 428: the history of
+    the review refs, and each clone's branches once, from which every review's clone is chosen, rule 360, and the
+    remotes of a clone only where a review's base names a remote; of one review alone, the commits of its branch from
+    the merge base its record holds, only where its head is another than the reviewer's last write recorded, the one
+    case new_of reads them, and how its head stands to the recorded one where the two differ. It shows the head as
+    span shows it, rule 355, and gives the recorded span, how the head shown stands to it, and the full ref the base
+    resolves to, read from the clone's refs. A review with no clone here reads as one whose branch is gone. A review
+    one of whose files cannot be read, as listed_parts reads them, is the entry of its name and of that refusal, and
+    the others are listed all the same. Its activity is the newest of its newest commit that moves it, its branch
+    head, its drafts and, rule 271, the newest attach of a file to it along the catalog's commit."""
     if not tips:
         return {}
-    attached = assets.attached(where)
+    attached = cat.attached
     chains = changes(where, tips)
     folders = ("threads", "edits", "notes")
     trees = git.tree_entries(where, [f"{tip}:{folder}" for tip in tips.values() for folder in folders])
@@ -2809,40 +2883,36 @@ def listed(where: Path, cat: issues.Catalog, tips: Mapping[str, str], records: M
         contents.append({DESCRIPTION: f"{tip}:{DESCRIPTION}"} | {f"threads/{k}": v for k, v in thread_tree.items()} | {f"edits/{k}": v for k, v in edit_tree.items() if k.endswith(".json")} | {f"notes/{k}": v for k, v in note_tree.items()})
     blobs = iter(git.read_blobs(where, [blob for files in contents for blob in files.values()]))
     files = {name: {path: next(blobs) or b"" for path in found} for name, found in zip(tips, contents, strict=True)}
-    clones = review_clones(records)
-    present = {clone: clone is not None for clone in set(clones.values())}
-    branches = {clone: {} if clone is None else git.refs(clone, *BRANCHES) for clone in present}
-    remotes = {clone: remotes_of(clone) for clone in present if clone is not None}
+    read = Registry(clones.read())
+    found_in = review_clones(records, read)
+    present = {clone: clone is not None for clone in set(found_in.values())}
+    branches = {clone: {} if clone is None else read.branches(clone) for clone in present}
+    remotes: dict[Path, list[tuple[str, str]]] = {}
     heads: dict[str, str | None] = {}
     bases: dict[str, str | None] = {}
     for name, record in records.items():
-        kept, clone, local = recorded(record), clones[name], branches[clones[name]].get(LOCAL + record["branch"])
+        kept, clone, local = recorded(record), found_in[name], branches[found_in[name]].get(LOCAL + record["branch"])
         # Rule 355: a clone that lacks the branch shows the recorded span.
         heads[name] = kept[1] if kept is not None else local if local is not None else record["head"]
-        candidates = [] if clone is None else base_candidates(remotes[clone], record["base"], record.get("baseRemote"))
+        if clone is not None and record.get("baseRemote") is not None and clone not in remotes:
+            remotes[clone] = remotes_of(clone)
+        candidates = [] if clone is None else base_candidates(remotes.get(clone, []), record["base"], record.get("baseRemote"))
         bases[name] = next((ref for ref in candidates if ref in branches[clone]), None)
-    times = {clone: {} if clone is None else git.commit_times(clone, sorted({head for name in tips if clones[name] == clone and (head := heads[name])})) for clone in present}
+    times = {clone: {} if clone is None else git.commit_times(clone, sorted({head for name in tips if found_in[name] == clone and (head := heads[name])})) for clone in present}
     parts: dict[str, tuple[dict[str, list[dict]], list[dict], list[dict]]] = {}
     entries: dict[str, dict] = {}
     for name, found in files.items():
         try:
-            parts[name] = listed_parts(Place(where, ref(name), f"review {name}", clones[name] if present[clones[name]] else None), found)
+            parts[name] = listed_parts(Place(where, ref(name), f"review {name}", found_in[name] if present[found_in[name]] else None), found)
         except common.Refused as refused:
             entries[name] = {"name": name, "refused": str(refused)}
     held = held_at(where, [sha for name in parts if records[name]["state"] == "open" for sha in machine_reads(records[name], chains[name], parts[name][0].get(CONVERSATION, []))])
     for name, (threads, edits, notes) in parts.items():
-        tip, record, chain, found, clone = tips[name], records[name], chains[name], files[name], clones[name]
+        tip, record, chain, found, clone = tips[name], records[name], chains[name], files[name], found_in[name]
         head = heads[name] if heads[name] in times[clone] else None
         drafted = drafted_times(version_of(chain[0]))
-        branch: list[int] = []
         based = bases[name]
-        if record["state"] == "open" and clone is not None and head is not None and (LOCAL + record["branch"]) not in branches[clone]:
-            # The recorded span as span shows it: a clone that lacks the merge base, as a shallow one can, gives none.
-            start = record["mergeBase"] if record["mergeBase"] and git.object_type(clone, record["mergeBase"]) == "commit" else None
-            branch = branch_times(clone, Span(start, head))
-        elif record["state"] == "open" and clone is not None and head is not None and based is not None:
-            branch = branch_times(clone, Span(git.merge_base(clone, branches[clone][based], head), head))
-        new = new_of(record, chain, drafted, branch, head)
+        new = new_of(record, chain, drafted, partial(recorded_times, clone, record, head), head)
         added = attached.get(f"reviews/{name}")
         entries[name] = {
             "name": name,
@@ -2921,7 +2991,7 @@ def listing_version() -> dict:
     clones, and each clone a review is read in, as review_clones gives it, with every clone the registry names of
     the review's product, whose branch can make clone_of take it, with whether git reads a repository there and, for
     one of an open review, its branch refs; and the reviewer's drafts files with their times of last write, which
-    drafts without a time of their own count from."""
+    drafts without a time of their own count from. Each clone is read once, as the listing reads it, rule 428."""
     digest = hashlib.sha256()
     where = store.repository()
     if where is not None:
@@ -2930,14 +3000,15 @@ def listing_version() -> dict:
         registry = clones.read()
         digest.update(json.dumps([sorted(heads.items()), sorted(settings.items()), sorted(registry.items())]).encode() + b"\n")
         records = {name: record for name, record in records_of(where, store.named_reviews(heads)).items() if isinstance(record, dict)}
-        read_in = review_clones(records)
+        read = Registry(registry)
+        read_in = review_clones(records, read)
         wanted: dict[str, bool] = {}
         for name, record in records.items():
             for clone in [*registry.get(record["product"], []), *([] if read_in[name] is None else [str(read_in[name])])]:
                 wanted[clone] = wanted.get(clone, False) or record["state"] == "open"
         for clone, live in sorted(wanted.items()):
-            present = git.is_repository(Path(clone))
-            refs = git.refs(Path(clone), *BRANCHES) if present and live else {}
+            present = read.held(Path(clone))
+            refs = read.branches(Path(clone)) if present and live else {}
             digest.update(json.dumps([clone, present, sorted(refs.items())]).encode() + b"\n")
     folder = common.state_dir() / "drafts"
     for file in sorted(folder.glob("*.json")) if folder.is_dir() else []:

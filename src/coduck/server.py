@@ -12,6 +12,8 @@ import signal
 import socket
 import socketserver
 import sys
+import threading
+import time
 from collections.abc import Callable
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -22,6 +24,7 @@ from coduck import (
     assets,
     comments,
     common,
+    git,
     issues,
     links,
     pins,
@@ -47,6 +50,8 @@ COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml"}
 # The pieces in which a body that is refused unread is taken off the connection, so that none is held whole.
 PIECE = 64 * 1024
+# Seconds the watch answers from memory while the signal holds, so that a ref moved by hand is seen, rule 423.
+FALLBACK = 3
 
 
 class Failure(Exception):
@@ -56,6 +61,33 @@ class Failure(Exception):
         super().__init__(reason)
         self.status = status
         self.fields = fields or {}
+
+
+class Watch:
+    """Rules 423 and 424: what GET /api/state/watch answers, the digests and the signal of a change, the part that
+    costs git kept for the state folder while the signal and the pusher's stamp hold the values read before them, and
+    for FALLBACK seconds at most, so that a poll of a state that did not move starts no git, a setting or a push,
+    which move no signal, shows at once, and a ref moved by hand within FALLBACK seconds. The pins' digest, read from
+    a file with no git, is read at every poll, so a pins file written by hand shows at once too. The server's threads
+    share it under its lock, so that a move read by one poll is read by one git listing."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.kept: tuple[tuple, float, dict] | None = None
+
+    def answer(self) -> dict:
+        with self.lock:
+            # Read before the digests, so that a write this value misses moved its ref after they were read.
+            folder, moved, at = common.state_dir(), common.signalled(), time.monotonic()
+            if self.kept is not None and self.kept[0] == (folder, moved, remote.PUSHER.stamp()) and at - self.kept[1] < FALLBACK:
+                return self.kept[2] | {"pins": pins.digest()}
+            told, stamp = remote.PUSHER.digest()
+            found = issues.watch() | {"remote": told, "signal": moved}
+            self.kept = ((folder, moved, stamp), at, found)
+            return found
+
+
+WATCH = Watch()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -104,7 +136,9 @@ class Handler(BaseHTTPRequestHandler):
             data = self.rfile.read(length)
             if len(data) != length:
                 raise Failure(400, "the request body is shorter than its Content-Length")
-            kind, body, *more = self.route(method, data)
+            # Rule 425: each request reads the settings and its refs anew, once.
+            with git.operation():
+                kind, body, *more = self.route(method, data)
             headers = more[0] if more else {}
             status = 200
             if method != "GET":
@@ -239,15 +273,15 @@ class Handler(BaseHTTPRequestHandler):
                 action = review.action_of(fields)
                 place = review.place_of(name)
                 if mode == "scratch":
-                    return reply(review.add_draft(place, state.reviewer(), action))
-                return reply(review.act(place, state.reviewer(), action["kind"], action, marked))
+                    return written(review.add_draft(place, state.reviewer(), action))
+                return written(review.act(place, state.reviewer(), action["kind"], action, marked))
             case "PUT", ["api", "reviews", name, "drafts", draft]:
                 action = review.action_of(json_object(data))
                 place = review.place_of(name)
-                return reply(review.change_draft(place, state.reviewer(), draft, action))
+                return written(review.change_draft(place, state.reviewer(), draft, action))
             case "DELETE", ["api", "reviews", name, "drafts", draft]:
                 review.drop_draft(review.place_of(name), draft)
-                return reply({})
+                return written({})
             case "POST", ["api", "reviews", name, "post"]:
                 fields = json_object(data)
                 verdict, summary, marked = fields.pop("verdict", None), fields.pop("summary", None), mark_of(fields)
@@ -255,34 +289,34 @@ class Handler(BaseHTTPRequestHandler):
                     raise Failure(400, "Post all takes a verdict, approve or comment, an optional summary and, with comment, an optional needsInput")
                 summary = None if summary is None else review.text_of(summary, "summary")
                 place = review.place_of(name)
-                return reply(review.post_all(place, state.reviewer(), verdict, summary, marked))
+                return written(review.post_all(place, state.reviewer(), verdict, summary, marked))
             case "POST", ["api", "reviews", name, "done"]:
                 if json_object(data):
                     raise Failure(400, "done takes nothing; where the work landed goes into a note")
                 place = review.place_of(name)
-                return reply(review.done(place, state.reviewer()))
+                return written(review.done(place, state.reviewer()))
             case "POST", ["api", "reviews", name, "notes"]:
                 text = note_of(data)
                 place = review.place_of(name)
-                return reply(review.add_note(place, state.reviewer(), text))
+                return written(review.add_note(place, state.reviewer(), text))
             case "PUT", ["api", "reviews", name, "notes", note]:
                 text = note_of(data)
                 place = review.place_of(name)
-                return reply(review.change_note(place, state.reviewer(), note, text))
+                return written(review.change_note(place, state.reviewer(), note, text))
             case "DELETE", ["api", "reviews", name, "notes", note]:
                 place = review.place_of(name)
-                return reply(review.remove_note(place, state.reviewer(), note))
+                return written(review.remove_note(place, state.reviewer(), note))
             case "POST", ["api", "reviews", name, "specs"]:
                 fields = review.spec_of(json_object(data))
                 place = review.place_of(name)
-                return reply(review.add_spec(place, state.reviewer(), fields))
+                return written(review.add_spec(place, state.reviewer(), fields))
             case "PUT", ["api", "reviews", name, "specs", spec]:
                 fields = review.spec_of(json_object(data))
                 place = review.place_of(name)
-                return reply(review.change_spec(place, state.reviewer(), spec, fields))
+                return written(review.change_spec(place, state.reviewer(), spec, fields))
             case "DELETE", ["api", "reviews", name, "specs", spec]:
                 place = review.place_of(name)
-                return reply(review.remove_spec(place, state.reviewer(), spec))
+                return written(review.remove_spec(place, state.reviewer(), spec))
             case "POST", ["api", "reviews", name, "base"]:
                 fields = json_object(data)
                 if set(fields) != {"base"}:
@@ -291,22 +325,22 @@ class Handler(BaseHTTPRequestHandler):
                 if not base or "\0" in base:
                     raise Failure(400, "the base is the short or full name of a branch")
                 place = review.place_of(name)
-                return reply(review.change_base(place, state.reviewer(), base))
+                return written(review.change_base(place, state.reviewer(), base))
             case "POST", ["api", "reviews", name, "head"]:
                 place = review.place_of(name)
-                return reply(review.record_head(place, state.reviewer(), head_over(json_object(data))))
+                return written(review.record_head(place, state.reviewer(), head_over(json_object(data))))
             case "PUT", ["api", "reviews", name, "product"]:
                 product = product_of(json_object(data))
                 place = review.place_of(name)
-                return reply(review.change_product(place, state.reviewer(), product, issues.current()))
+                return written(review.change_product(place, state.reviewer(), product, issues.current()))
             case "POST", ["api", "reviews", name, "labels"]:
                 add, remove = labels_of(json_object(data))
                 place = review.place_of(name)
-                return reply(review.change_labels(place, state.reviewer(), add, remove))
+                return written(review.change_labels(place, state.reviewer(), add, remove))
             case "GET", ["api", "state", "version"]:
                 return reply({"version": state.main_version()})
             case "GET", ["api", "state", "watch"]:
-                return reply(issues.watch() | {"remote": remote.PUSHER.digest()})
+                return reply(WATCH.answer())
             case "GET", ["api", "remote"]:
                 return reply(remote.PUSHER.view())
             case "PUT", ["api", "remote"]:
@@ -342,37 +376,37 @@ class Handler(BaseHTTPRequestHandler):
                 fields = json_object(data)
                 if set(fields) != {"name", "page", "query"}:
                     raise Failure(400, "a pin of a view takes its name, its page and its query")
-                return reply({"views": pins.pin_view(fields["name"], fields["page"], fields["query"])})
+                return written({"views": pins.pin_view(fields["name"], fields["page"], fields["query"])})
             case "PUT", ["api", "pins", "views", name]:
                 fields = json_object(data)
                 if set(fields) != {"name"}:
                     raise Failure(400, "a rename of a view takes its new name")
-                return reply({"views": pins.rename_view(name, fields["name"])})
+                return written({"views": pins.rename_view(name, fields["name"])})
             case "DELETE", ["api", "pins", "views", name]:
-                return reply({"views": pins.unpin_view(name)})
+                return written({"views": pins.unpin_view(name)})
             case "GET", ["api", "pins", "stars"]:
                 return reply({"stars": pins.stars()})
             case "PUT", ["api", "pins", "stars", folder, name] if folder in pins.STARRED:
                 if json_object(data):
                     raise Failure(400, "a star takes nothing but the kind and the name of what it marks, in its address")
                 issues.found_reference(issues.current(), pins.STARRED[folder], name)
-                return reply({"stars": pins.star(folder, name)})
+                return written({"stars": pins.star(folder, name)})
             case "DELETE", ["api", "pins", "stars", folder, name] if folder in pins.STARRED:
-                return reply({"stars": pins.unstar(folder, name)})
+                return written({"stars": pins.unstar(folder, name)})
             case "PUT", ["api", "pins", name]:
                 if json_object(data):
                     raise Failure(400, "a pin takes nothing but the name of its project, in its address")
                 issues.found_thing(issues.current(), "project", name)
-                return reply({"pins": pins.pin(name)})
+                return written({"pins": pins.pin(name)})
             case "DELETE", ["api", "pins", name]:
-                return reply({"pins": pins.unpin(name)})
+                return written({"pins": pins.unpin(name)})
             case "POST", [_, folder, name, _] if is_upload(parts):
                 kind = assets.OWNERS[folder]
                 given = upload_name(url.query)
                 issues.found_owner(issues.current(), kind, name)
-                return reply(assets.attach(state.reviewer(), kind, name, given, data, self.headers.get("Content-Type")))
+                return written(assets.attach(state.reviewer(), kind, name, given, data, self.headers.get("Content-Type")))
             case "POST", ["api", "changes"]:
-                return reply(changed_many(json_object(data)))
+                return written(changed_many(json_object(data)))
             case "GET", ["api", "comments"]:
                 return reply(comments.summary(issues.current()))
             case "GET", ["api", folder, name, "comments"] if folder in comments.FOLDERS:
@@ -382,17 +416,17 @@ class Handler(BaseHTTPRequestHandler):
                     raise Failure(409, str(refused), {"digest": refused.digest}) from None
             case "POST", ["api", folder, name, "comments"] if folder in comments.FOLDERS:
                 action = comments.action_of(json_object(data))
-                return reply(comments.act(state.reviewer(), comments.FOLDERS[folder], name, action, issues.current()))
+                return written(comments.act(state.reviewer(), comments.FOLDERS[folder], name, action, issues.current()))
             case "GET", ["api", folder] if folder in issues.KIND_OF:
                 return reply(issues.listing(issues.KIND_OF[folder], issues.current()))
             case "GET", ["api", folder, name] if folder in issues.KIND_OF:
                 return view_reply(issues.KIND_OF[folder], name)
             case "POST", ["api", folder] if folder in issues.KIND_OF:
-                return reply(created(issues.KIND_OF[folder], json_object(data)))
+                return written(created(issues.KIND_OF[folder], json_object(data)))
             case "PUT", ["api", folder, name, field] if folder in issues.KIND_OF and field in issues.SETS[issues.KIND_OF[folder]]:
-                return reply(changed_value(issues.KIND_OF[folder], name, field, json_object(data)))
+                return written(changed_value(issues.KIND_OF[folder], name, field, json_object(data)))
             case "POST", ["api", folder, name, field] if folder in issues.KIND_OF and field in issues.LISTS[issues.KIND_OF[folder]]:
-                return reply(changed_list(issues.KIND_OF[folder], name, field, json_object(data)))
+                return written(changed_list(issues.KIND_OF[folder], name, field, json_object(data)))
         raise Failure(404, f"nothing at {method} {url.path}")
 
 
@@ -801,6 +835,12 @@ def named(kind: str, given: str) -> dict:
 
 def reply(data: object) -> tuple[str, bytes]:
     return "application/json", json.dumps(data).encode()
+
+
+def written(data: dict) -> tuple[str, bytes]:
+    """Rule 421: the answer of a write of a ref, the drafts or the pins, beside what it answers, with the value the
+    signal of a change holds once the write is made."""
+    return reply(data | {"signal": common.signalled()})
 
 
 def static(parts: list[str]) -> tuple[str, bytes]:

@@ -181,6 +181,7 @@ def seed(
         if fresh.exists():
             shutil.rmtree(fresh)
         g.git(path, "config", "remote.origin.url", str(g.init_bare(fresh)))
+    g.move_signal(path)
     return commit
 
 
@@ -189,7 +190,7 @@ def hand_commit(path: Path, files: Mapping[str, File | None], message: str = "Ch
     theirs, None taking a file away, and every other entry stays. Answers the commit."""
     old = g.commit_of(path, MAIN)
     commit = make_commit(path, tree_of(path, with_files(path, entries_at(path, old), files)), [old], message, author, when)
-    g.git(path, "update-ref", MAIN, commit, old)
+    g.update_ref(path, MAIN, commit, old)
     return commit
 
 
@@ -203,7 +204,10 @@ def clone(path: Path, dest: Path) -> Path:
 def push(clone: Path, force: bool = False, refspec: str = "main") -> subprocess.CompletedProcess[str]:
     """Pushes the clone's main, or the refspec given, to the state repository it was cloned from, forced with force;
     answers how git ended, refused or not."""
-    return g.git_run(clone, "push", "-q", *(["-f"] if force else []), "origin", refspec)
+    proc = g.git_run(clone, "push", "-q", *(["-f"] if force else []), "origin", refspec)
+    if proc.returncode == 0:
+        g.move_signal(Path(g.git(clone, "config", "remote.origin.url").strip()))
+    return proc
 
 
 def main(path: Path) -> str | None:

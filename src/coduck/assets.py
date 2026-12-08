@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from urllib.parse import quote
 
@@ -166,16 +166,26 @@ def attach(by: common.Writer, kind: str, name: str, given: str | None, data: byt
 
 
 def attached(where: Path | None) -> dict[str, store.Stamp]:
-    """Rules 271 and 347: by FOLDER/NAME, FOLDER the one OWNERS names for the thing's kind, so reviews for a review of
-    either family, the stamp of the newest commit on main that added a file to the folder of that thing,
-    from one log of main's history under ROOT, merges left out as the history of a thing's file leaves them out; a
-    file changed after it was added moves nothing. None while there is no state repository or no main. Read for each
-    request beside the comments, never kept in the catalog."""
+    """Rules 271 and 347: the stamps of the newest attaches along the commit main points at, as attached_at reads
+    them; none while there is no state repository or no main."""
     main = None if where is None else git.ref_commit(where, store.MAIN)
-    if where is None or main is None:
-        return {}
+    return {} if where is None or main is None else attached_at(where, main)
+
+
+def attached_at(where: Path, commit: str) -> dict[str, store.Stamp]:
+    """Rules 271 and 347: by FOLDER/NAME, FOLDER the one OWNERS names for the thing's kind, so reviews for a review of
+    either family, the stamp of the newest commit along the commit of main that added a file to the folder of that
+    thing, from one log of its history under ROOT, merges left out as the history of a thing's file leaves them out;
+    a file changed after it was added moves nothing. A function of that commit alone, so the server's catalog keeps
+    it with the commit, rule 428."""
+    return attaches_in(git.file_log(where, commit, [ROOT]))
+
+
+def attaches_in(log: Sequence[tuple[str, str, int, str, Sequence[tuple[str, str]]]]) -> dict[str, store.Stamp]:
+    """By FOLDER/NAME, the stamp of the newest commit of the log, given newest first as git.file_log gives it, that
+    added a file to the folder of that thing; every other path of the log is passed over."""
     found: dict[str, store.Stamp] = {}
-    for _, author, when, message, changes in git.file_log(where, main, [ROOT]):
+    for _, author, when, message, changes in log:
         for status, path in changes:
             owner = owner_of(path) if status == "A" else None
             if owner is not None:

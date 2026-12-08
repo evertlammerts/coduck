@@ -77,13 +77,22 @@ def test_link_says_the_commit_and_a_head_the_clone_does_not_know(coduck, tmp_pat
 
 DOUBLE = "-" * 2
 # A git on the path that logs, for each command, its arguments and, for cat-file, the names a batch read sends on its
-# standard input, which it passes on.
+# standard input, which it passes on; a batch kept open, rule 426, sends each read in one write, logged as it comes.
 NAMING_GIT = """#!{python}
 import os
 import subprocess
 import sys
 
 args = sys.argv[1:]
+if "cat-file" in args and "{double}batch-command" in args:
+    kept = subprocess.Popen([{git!r}, *args], stdin=subprocess.PIPE)
+    while data := os.read(0, 1 << 16):
+        with open({log!r}, "a") as out:
+            out.write(repr((args, data)) + "\\n")
+        kept.stdin.write(data)
+        kept.stdin.flush()
+    kept.stdin.close()
+    sys.exit(kept.wait())
 data = sys.stdin.buffer.read() if "cat-file" in args else None
 with open({log!r}, "a") as out:
     out.write(repr((args, data)) + "\\n")
@@ -97,15 +106,17 @@ def naming_git(tmp_path: Path) -> tuple[dict[str, str], Path]:
     real = next(Path(folder) / "git" for folder in os.environ["PATH"].split(os.pathsep) if (Path(folder) / "git").is_file())
     folder, log = tmp_path / "naming-bin", tmp_path / "git-names.log"
     folder.mkdir()
-    (folder / "git").write_text(NAMING_GIT.format(python=sys.executable, log=str(log), git=str(real)))
+    (folder / "git").write_text(NAMING_GIT.format(python=sys.executable, log=str(log), git=str(real), double=DOUBLE))
     (folder / "git").chmod(0o755)
     return {"PATH": f"{folder}{os.pathsep}{os.environ['PATH']}"}, log
 
 
 def batches(log: Path, clone: str) -> list[list[str]]:
-    """The names each batch read of cat-file sent to git in the clone, in the order they were sent."""
+    """The names each batch read of cat-file sent to git in the clone, in the order they were sent, without the word
+    of a batch kept open that says what to read of each."""
     calls = [ast.literal_eval(line) for line in log.read_text().splitlines()]
-    return [data.decode().split("\0")[:-1] for args, data in calls if "cat-file" in args and f"{DOUBLE}git-dir={clone}" in args and data]
+    sent = [(f"{DOUBLE}batch-command" in args, data.decode().split("\0")[:-1]) for args, data in calls if "cat-file" in args and f"{DOUBLE}git-dir={clone}" in args and data]
+    return [[name.partition(" ")[2] for name in names] if kept else names for kept, names in sent]
 
 
 def test_an_address_never_asks_git_for_more_than_the_objects_it_names(repo, coduck, start_server, note, tmp_path):

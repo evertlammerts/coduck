@@ -602,19 +602,23 @@ def test_a_failed_push_is_said_and_the_next_change_pushes_again(kind, coduck, st
 def test_nothing_is_forced_and_a_refused_ref_is_named_while_the_others_go(how, coduck, start_server, isolated, note, tmp_path):
     store, remote, git, server = serving(coduck, start_server, isolated, tmp_path, soon=30)
     first = sf.head(store)
+    alone = None
     if how == "ahead":
         theirs = rf.commit_on(remote, first, "Pushed to the remote by hand")
         coduck.ok(tmp_path, "issues", "new", "-p", "1-coduck", "-t", "Written after the remote moved on")
+        # The command's write moves the signal, which the pusher follows at once, so main is refused alone first.
+        alone = rf.until_view(server, lambda found: rf.failed(found) and found["last"]["refused"] != [], SLACK, "the refusal of main alone")["last"]
     else:
         server.post("/api/issues", {"title": "Pushed, then written over by hand", "product": "1-coduck"}).expect_ok()
         rf.landed(remote, store, SLACK, "the push of the issue")
         theirs = sf.head(store)
-        rf.commit_on(store, first, "Main written over by hand")
+        with g.by_hand():
+            rf.commit_on(store, first, "Main written over by hand")
     summary = "[rejected] (fetch first)" if how == "ahead" else "[rejected] (non-fast-forward)"
 
     server.new_comment("issues", ISSUE, "Goes while main is refused.")
     ours = g.refs(store)
-    told = rf.until_view(server, lambda found: rf.failed(found) and found["last"]["refused"] != [], SLACK, "the refusal")
+    told = rf.until_view(server, lambda found: rf.failed(found) and found["last"]["refused"] != [] and found["last"] != alone, SLACK, "the refusal")
 
     assert told["last"]["refused"] == [[MAIN, summary]]
     assert (told["last"]["sent"], told["last"]["error"]) == (1, None)

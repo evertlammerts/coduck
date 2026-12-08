@@ -1,8 +1,9 @@
 """The watch of issues and reviews, rules 203 to 210: one line of JSON for each change of an issue or a review that
-the filters keep, as it happens, read from the refs of the state repository that moved, about once a second: main,
-the comments refs of issues and the review refs. A change of an issue is a commit on main that changed its file, or a
-commit on its comments ref; a change of a review is a commit on its ref that wait counts as news. The watch writes
-nothing, reads the state repository alone, and runs until it is interrupted or its output is closed."""
+the filters keep, as it happens, read from the refs of the state repository that moved, within a quarter of a second
+of a write of CoDuck's and within three seconds of one by hand: main, the comments refs of issues and the review
+refs. A change of an issue is a commit on main that changed its file, or a commit on its comments ref; a change of a
+review is a commit on its ref that wait counts as news. The watch writes nothing, reads the state repository alone,
+and runs until it is interrupted or its output is closed."""
 
 from __future__ import annotations
 
@@ -21,8 +22,10 @@ from typing import TextIO
 from coduck import assets, common, git, issues, review
 from coduck import state as store
 
-# Seconds between two looks at the refs, read at each turn so that a test can set it.
-PAUSE = 1.0
+# Seconds between two reads of the signal of a change, and after which the refs are looked at though it held, for a
+# ref moved by hand, rule 423; both read at each turn so that a test can set them.
+PAUSE = 0.25
+FALLBACK = 3.0
 # The kinds a watch takes with -k, by the word the command takes.
 KINDS = {"issues": "issue", "reviews": "review"}
 ISSUE_COMMENTS = f"{issues.COMMENTS}issues/"
@@ -275,17 +278,24 @@ def told(out: TextIO, found: Iterator[dict]) -> bool:
 
 
 def run(filters: Filters, out: TextIO) -> int:
-    """Rules 203 and 209: prints the lines of the changes since filters.since, when it gives a time, then of each
-    change as it happens, looking at the refs every PAUSE seconds, until it is interrupted, which answers 130, or its
-    output is closed, which answers 0. A state repository that cannot be read is refused as a read refuses it; one
-    that is not there yet is watched for."""
+    """Rules 203, 209 and 423: prints the lines of the changes since filters.since, when it gives a time, then of each
+    change as it happens, until it is interrupted, which answers 130, or its output is closed, which answers 0. It
+    reads the signal of a change every PAUSE seconds and looks at the refs when it moved, and every FALLBACK seconds
+    for a ref moved by hand. A state repository that cannot be read is refused as a read refuses it; one that is not
+    there yet is watched for."""
     try:
+        # Read before the refs, so that a write this value misses moved its ref after they were listed.
+        moved, looked = common.signalled(), time.monotonic()
         where = store.repository()
         held = tips(where)
         if where is not None and filters.since is not None and not told(out, lines(where, since(where, filters.since, held), filters)):
             return CLOSED
         while not closed(out):
             time.sleep(PAUSE)
+            signalled = common.signalled()
+            if signalled == moved and time.monotonic() - looked < FALLBACK:
+                continue
+            moved, looked = signalled, time.monotonic()
             where = where or store.repository()
             now = tips(where)
             if where is not None and now != held and not told(out, lines(where, changes(where, held, now), filters)):

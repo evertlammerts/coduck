@@ -4,8 +4,9 @@ pushes there of main, the comments refs and the review refs of both families, as
 named, so that the user's git configuration decides how the remote is reached, credentials included. CoDuck owns no
 credentials and checks nothing of a URL but its form and the origins of products. Only the server pushes, besides the
 test of a setting, never forcing. The pusher fetches nothing; only coduck migrate fetches the remote, for its step
-to format 9, rule 361. A failed push is said, and no push is tried again for its own sake. SOON, TIMEOUT and
-TEST are read from this module each time they are used, so that whoever starts a server may set them on it first."""
+to format 9, rule 361. A failed push is said, and no push is tried again for its own sake. SOON, LOOK, TIMEOUT
+and TEST are read from this module each time they are used, so that whoever starts a server may set them on it
+first."""
 
 from __future__ import annotations
 
@@ -28,6 +29,8 @@ REMOTE = "origin"
 PUSHED = (state.MAIN, issues.COMMENTS, *state.REVIEW_PREFIXES)
 # Seconds after a change, by anyone, within which a push starts.
 SOON = 5
+# Seconds between two reads of the signal of a change, after which a command's write is pushed at once, rule 423.
+LOOK = 0.25
 # Seconds after which a push still going is stopped and counts as failed.
 TIMEOUT = 300
 # Seconds the test push of a new setting may take.
@@ -93,6 +96,10 @@ class Outcome:
 
     def words(self) -> str:
         return self.error or "; ".join(f"{ref}: {why}" for ref, why in self.refused)
+
+
+# What the digest of the remote is made of, rule 423: a writing of the configuration, the URL and the last outcome.
+Stamp = tuple[tuple[int, int, int] | None, str | None, Outcome | None]
 
 
 def failure(words: str) -> Outcome:
@@ -164,7 +171,8 @@ def set_url(value: str | None) -> str | None:
 
 class Pusher:
     """Rule 112: the server's pushes of the state repository to its remote, from a thread of their own. It looks every
-    SOON seconds, and at once when poked after a write of the server, and pushes when the refs of PUSHED changed since
+    SOON seconds, at once when poked after a write of the server, and within LOOK seconds of a move of the signal of
+    a change, as a command's write makes it, rule 423, and pushes when the refs of PUSHED changed since
     its last push, or once for a new setting, for Try again and when the server starts: in one push, never two at
     once, every ref the remote has not taken. A failed push is said and not tried again for its own sake: the next
     change brings what it did not. The configuration is read, and acted on, under the lock, so that no push starts
@@ -293,28 +301,47 @@ class Pusher:
             self.follow()
             return self.told()
 
-    def digest(self) -> str | None:
+    def digest(self) -> tuple[str | None, Stamp]:
         """Sixteen hex digits that move with the URL the configuration holds and the outcome of the last push, None
-        while there is no remote."""
+        while there is no remote, with the stamp they were made from, taken in the same step, rule 423, its writing of
+        the configuration read before the configuration itself, so that a move of either after it is another stamp."""
         with self.lock:
+            seen = written()
             self.follow()
+            made: Stamp = (seen, self.url, self.last)
             if self.url is None:
-                return None
+                return None, made
             told = json.dumps([self.url, None if self.last is None else self.last.as_dict()])
-        return hashlib.sha256(told.encode(errors="surrogateescape")).hexdigest()[:16]
+        return hashlib.sha256(told.encode(errors="surrogateescape")).hexdigest()[:16], made
+
+    def stamp(self) -> Stamp:
+        """Rule 423: what the digest is made of, read with no git: what tells one writing of the configuration from
+        another, and the URL and the outcome of the last push that the pusher holds, so that the watch, which answers
+        from memory while the signal holds, reads the digest again whenever one of them moved, since neither a
+        setting nor a push moves the signal."""
+        with self.lock:
+            return written(), self.url, self.last
 
     def work(self) -> None:
+        """Rule 423: looks at once, then again when poked, when the signal of a change moved, which it reads every
+        LOOK seconds, or SOON seconds after the look before."""
         while True:
             self.wake.clear()
             if self.ending:
                 return
+            # Read before the look, so that a write this value misses moved its ref after the look read them.
+            moved = common.signalled()
             try:
                 self.look()
             except Exception:
                 LOG.exception("the pusher could not look at the state repository")
-                # Waits SOON whatever woke it meanwhile, so that a look that keeps failing never loops.
+                # Waits for what comes after the failure alone, so that a look that keeps failing never loops.
                 self.wake.clear()
-            self.wake.wait(SOON)
+                moved = common.signalled()
+            due = time.monotonic() + SOON
+            while not self.wake.wait(max(0.0, min(LOOK, due - time.monotonic()))):
+                if time.monotonic() >= due or common.signalled() != moved:
+                    break
 
     def look(self) -> None:
         """One look: under the lock, reads the setting and the refs, and starts a push when the refs changed since the

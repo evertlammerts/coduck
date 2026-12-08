@@ -107,5 +107,5 @@ def follow(case: Case, isolated: sf.Isolated, coduck, cwd: Path) -> None:
     else:
         old = sf.head(path)
         info = g.commit_info(path, old)
-        g.git(path, "update-ref", sf.MAIN, sf.make_commit(path, info.tree, info.parents, "Bring in the files again\n", sf.HAND, sf.T1), old)
+        g.update_ref(path, sf.MAIN, sf.make_commit(path, info.tree, info.parents, "Bring in the files again\n", sf.HAND, sf.T1), old)
         g.prune_unreachable(path)

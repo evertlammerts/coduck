@@ -263,7 +263,7 @@ def test_watch_moves_with_a_comment(coduck, server, isolated, note, tmp_path):
     server.new_comment("projects", PROJECT, "And this one, on the project?")
     third = server.get("/api/state/watch").expect_ok().json
 
-    assert set(before) == {"version", "comments", "reviews", "pins", "remote"}
+    assert set(before) == {"version", "comments", "reviews", "pins", "remote", "signal"}
     assert {key: before[key] for key in ("version", "comments", "reviews", "pins")} == {"version": main, "comments": None, "reviews": None, "pins": None}
     assert (first["version"], first["pins"], bool(HEX16.fullmatch(first["comments"] or ""))) == (main, None, True)
     assert (second["version"], second["pins"]) == (main, None)

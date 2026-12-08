@@ -140,7 +140,7 @@ def version() -> str | None:
     if where is None:
         return None
     commit = main_of(where)
-    found = git.listed(where, [commit, "format"]).get("format")
+    found = git.tree_listing(where, commit).get("format")
     readable(where, None if found is None else Entry(*found))
     return commit
 
@@ -166,10 +166,14 @@ def version_in(commit: str, found: tuple[str, bytes] | None) -> str:
 
 def main_of(where: Path) -> str:
     """Rule 90: the commit main points at, refused for a repository without main."""
-    commit = git.ref_commit(where, MAIN)
-    if commit is None:
+    return main_in(where, {MAIN: commit} if (commit := git.ref_commit(where, MAIN)) is not None else {})
+
+
+def main_in(where: Path, refs: Mapping[str, str]) -> str:
+    """Rule 90: the commit main points at among the refs of the repository given, refused where they hold no main."""
+    if MAIN not in refs:
         raise Unreadable(f"the state repository {where} has no branch main")
-    return commit
+    return refs[MAIN]
 
 
 def contents(where: Path, blobs: Mapping[str, str]) -> dict[str, bytes]:
@@ -269,10 +273,11 @@ def make() -> Path:
         git.init_bare(building)
         for key, value in SETTINGS.items():
             git.set_config(building, key, value)
-        blobs = {"README.md": git.hash_blob(building, README.encode()), "format": git.hash_blob(building, f"{FORMAT}\n".encode())}
+        blobs = dict(zip(("README.md", "format"), git.hash_blobs(building, [README.encode(), f"{FORMAT}\n".encode()]), strict=True))
         first = git.commit_tree(building, git.tree_with(building, None, blobs), [], message(MADE, MAKER), MAKER.name)
         git.update_ref(building, MAIN, first, None)
         os.rename(building, where)
+        git.forget(where)
         return where
     except OSError:
         if not os.path.lexists(where):
@@ -311,7 +316,7 @@ def subject_of(made: Made) -> str:
 
 def written_tree(where: Path, commit: str, files: Mapping[str, bytes]) -> str:
     """The tree of the commit with the files written in it, every other entry kept; refused where a file cannot go."""
-    blobs = {name: git.hash_blob(where, data) for name, data in files.items()}
+    blobs = dict(zip(files, git.hash_blobs(where, list(files.values())), strict=True))
     try:
         return git.tree_with(where, commit, blobs)
     except ValueError as error:
@@ -352,6 +357,7 @@ def write_many(by: common.Writer, changes: Sequence[Change]) -> dict:
         commit = committed(current, done, by, action)
         try:
             git.update_ref(path(), MAIN, commit, current.commit)
+            common.signal()
             return {"version": action, "results": done.results}
         except git.GitError as error:
             failure = error
@@ -410,12 +416,20 @@ def history(snapshot: Snapshot) -> dict[str, tuple[Stamp, Stamp]]:
     has no entry."""
     if snapshot.commit is None:
         return {}
+    created, changed = stamps_of(git.file_log(path(), snapshot.commit, list(KINDS)))
+    return {name: (created[name], changed[name]) for name in created if name in snapshot.entries}
+
+
+def stamps_of(log: Sequence[tuple[str, str, int, str, Sequence[tuple[str, str]]]]) -> tuple[dict[str, Stamp], dict[str, Stamp]]:
+    """Rule 93: by path in the three folders, the stamp of the newest commit of the log, given newest first as
+    git.file_log gives it, that added the path, and that of the newest that touched it."""
     created: dict[str, Stamp] = {}
     changed: dict[str, Stamp] = {}
-    for _, author, when, said, changes in git.file_log(path(), snapshot.commit, list(KINDS)):
+    for _, author, when, said, changes in log:
         stamp = stamped(author, when, said)
         for status, name in changes:
-            changed.setdefault(name, stamp)
-            if status == "A":
-                created.setdefault(name, stamp)
-    return {name: (created[name], changed[name]) for name in created if name in snapshot.entries}
+            if name.partition("/")[0] in KINDS:
+                changed.setdefault(name, stamp)
+                if status == "A":
+                    created.setdefault(name, stamp)
+    return created, changed

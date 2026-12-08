@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import math
 import os
@@ -31,6 +32,8 @@ from coduck import (
 
 SKILL = Path(__file__).resolve().parent / "SKILL.md"
 POLL_SECONDS = 2
+# Seconds between two reads of the signal of a change by wait, rule 423.
+LOOK_SECONDS = 0.25
 STATE_COMMANDS = ("products", "projects", "issues", "problems")
 KEPT = "Products, projects and issues are Markdown files in CoDuck's state repository, state.git in its state folder, which the first change makes."
 AS_JSON = "print JSON, as the server answers it"
@@ -213,7 +216,7 @@ def parser() -> argparse.ArgumentParser:
     watching = command(
         "watch",
         "print each change of issues and reviews",
-        "Print one line of JSON for each change of an issue or a review that the filters keep, as it happens, and run until stopped: exit 130 on an interrupt, 0 once its output is closed, and 1 when it cannot read the state repository. It looks at main, the comments refs of issues and the review refs about once a second, reads the state repository alone and writes nothing. A line holds at, the time of the change's commit; kind, issue or review; name, the thing's full name; event; by, the name the change was made under, as wait reads it; role, reviewer, agent or null; commit, the commit's id; subject, the first line of its message; and for an issue its state, product and labels, for a review its status, as its ref records it, product and labels, as the thing is when the line is printed, also for a line -s prints of an older change, null where it cannot be read. The filters are judged on the thing as it is then too. The events of an issue are file, a commit on main that changed its file, one line for each issue it changed, a merge by what it changed against its first parent and the commits it merged not at all, with action, the first word of a commit CoDuck made and null for one made by hand; comment, reply, resolve and reopen, with thread; and attach, a file a commit on main added to its folder of attached files, one line for each file, with asset, its address. Those of a review are open and the word of each action that wait counts as news, with thread where the action is on one, and attach as for an issue. The lines of one commit share its commit, so a line is known by its commit, its name, its event and, for an attach, its asset together. Changes made under the caller's name are left out.",
+        "Print one line of JSON for each change of an issue or a review that the filters keep, as it happens, and run until stopped: exit 130 on an interrupt, 0 once its output is closed, and 1 when it cannot read the state repository. It looks at main, the comments refs of issues and the review refs within a quarter of a second of a change CoDuck made and within three seconds of one made by hand, reads the state repository alone and writes nothing. A line holds at, the time of the change's commit; kind, issue or review; name, the thing's full name; event; by, the name the change was made under, as wait reads it; role, reviewer, agent or null; commit, the commit's id; subject, the first line of its message; and for an issue its state, product and labels, for a review its status, as its ref records it, product and labels, as the thing is when the line is printed, also for a line -s prints of an older change, null where it cannot be read. The filters are judged on the thing as it is then too. The events of an issue are file, a commit on main that changed its file, one line for each issue it changed, a merge by what it changed against its first parent and the commits it merged not at all, with action, the first word of a commit CoDuck made and null for one made by hand; comment, reply, resolve and reopen, with thread; and attach, a file a commit on main added to its folder of attached files, one line for each file, with asset, its address. Those of a review are open and the word of each action that wait counts as news, with thread where the action is on one, and attach as for an issue. The lines of one commit share its commit, so a line is known by its commit, its name, its event and, for an attach, its asset together. Changes made under the caller's name are left out.",
         named=False,
     )
     watching.add_argument("-k", dest="kinds", action="append", choices=tuple(watch.KINDS), metavar="KIND", help="watch issues or reviews alone, once per kind (default: both)")
@@ -847,7 +850,7 @@ def news_lines(item: dict, head: Callable[[dict], str] = heading) -> list[str]:
 
 
 def wait(place: review.Place, caller: str, since: str | None, timeout: int | None) -> int:
-    """Returns 0 once the review holds news for caller after since, checking every two seconds, and 1 once the
+    """Returns 0 once the review holds news for caller after since, checking as waited does, and 1 once the
     timeout runs out, when there is one. It reads the state repository alone, so a clone that moves meanwhile ends
     no wait."""
     deadline = math.inf if timeout is None else time.monotonic() + timeout
@@ -871,16 +874,28 @@ def wait(place: review.Place, caller: str, since: str | None, timeout: int | Non
 
 def waited(news: Callable[[], tuple[str | None, list[dict]]], deadline: float, head: Callable[[dict], str] = heading) -> bool:
     """Prints the news that news finds with the version it answers, each thread headed by head, and answers True as
-    soon as there is any, checking every two seconds; answers False once the deadline, a time.monotonic(), passes."""
+    soon as there is any; answers False once the deadline, a time.monotonic(), passes. Rule 423: it asks news again
+    when the signal of a change moved, which it reads every LOOK_SECONDS, every POLL_SECONDS for a ref moved by hand,
+    and once more at the deadline where it slept since it last asked, so that news the signal did not tell of is never
+    answered as none."""
     while True:
+        # Read before the news, so that a write this value misses moved its ref after news read it.
+        moved, asked = common.signalled(), time.monotonic()
         version, found = news()
         if found:
             print("\n".join([line for item in found for line in news_lines(item, head)] + [f"version: {version}"]))
             return True
-        left = deadline - time.monotonic()
-        if left <= 0:
-            return False
-        time.sleep(min(POLL_SECONDS, left))
+        slept = False
+        while True:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                if slept:
+                    break
+                return False
+            time.sleep(min(LOOK_SECONDS, left))
+            slept = True
+            if time.monotonic() - asked >= POLL_SECONDS or common.signalled() != moved:
+                break
 
 
 def list_reviews(args: argparse.Namespace) -> int:
@@ -1012,7 +1027,7 @@ def comment_writer(args: argparse.Namespace) -> common.Writer:
 
 def comment_wait(kind: str, name: str, caller: str, since: str | None, deadline: float) -> int:
     """Returns 0 once the comments on the thing hold news for caller after since, or else after the caller's own last
-    write, or from the first comment when the caller made none, checking every two seconds; 1 once the deadline
+    write, or from the first comment when the caller made none, checking as waited does; 1 once the deadline
     passes."""
     if since is None:
         start = comments.own_last(kind, name, caller)
@@ -1296,7 +1311,17 @@ def state_new(kind: str, by: common.Writer, args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     try:
-        return run(args)
+        with git.remembering(), contextlib.nullcontext() if is_loop(args) else git.operation():
+            return run(args)
     except (common.Refused, git.GitError, OSError) as error:
         print(f"coduck: {error}", file=sys.stderr)
         return 1
+    finally:
+        git.end_batches()
+
+
+def is_loop(args: argparse.Namespace) -> bool:
+    """Rule 427: whether the command reads again and again, as the server, wait and watch do, or reads refs again to
+    check what it wrote, as the migration does, so that it reads its refs and settings anew each time and is no one
+    operation."""
+    return args.command in ("serve", "wait", "watch", "migrate") or getattr(args, "verb", None) == "wait"

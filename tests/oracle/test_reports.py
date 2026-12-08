@@ -305,7 +305,8 @@ def test_wait_without_a_limit_outlasts_the_old_default(repo, coduck, server, not
         status = cli.main(["wait", "-s", version])
 
     assert status == 0
-    assert len(looks) == 3
+    # Ending the command's reader of git objects sleeps too, in shorter steps, once the wait is over.
+    assert [seconds for seconds in looks if seconds == cli.LOOK_SECONDS] == [cli.LOOK_SECONDS] * 3
     assert "Eva answers decades later." in capsys.readouterr().out
 
 

@@ -7,17 +7,24 @@ takes edits in where the agent runs it.
 
 from __future__ import annotations
 
+import atexit
+import contextlib
 import functools
+import hashlib
 import os
 import re
+import select
 import selectors
+import shutil
 import signal
 import subprocess
 import tempfile
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Generator, Mapping, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import IO
 
 OBJECT_TYPES = {"blob", "tree", "commit", "tag"}
 # A command with a time limit is asked to end first, and killed with its whole group this many seconds later.
@@ -84,6 +91,22 @@ def run(
 ) -> subprocess.CompletedProcess[bytes]:
     """Runs git and waits for it to end. With a timeout, or stop, git runs in a session of its own and is stopped with
     its group, raising Stopped, once the timeout has passed or stop is set."""
+    command = invocation(git_dir)
+    environment = environment_of(env)
+    try:
+        if timeout is None and stop is None:
+            proc = subprocess.run([*command, *args], cwd=cwd, input=input, stdin=subprocess.DEVNULL if input is None else None, capture_output=True, env=environment, check=False)
+        else:
+            proc = bounded([*command, *args], args[0], cwd, input, environment, timeout, stop)
+    except FileNotFoundError as error:
+        raise not_found(error, environment) from None
+    if check and proc.returncode != 0:
+        raise GitError(proc.stderr.decode(errors="replace").strip() or f"git {args[0]} exited with {proc.returncode}")
+    return proc
+
+
+def invocation(git_dir: Path | None) -> list[str]:
+    """git with the options every run of it takes, and the git directory where one is named."""
     # Neither the repo's hooks, its replacement objects, its diff settings nor its encodings may steer what CoDuck
     # writes or reads; the authors of review ref commits are screen names, so they must come back as they were written.
     command = [
@@ -99,19 +122,12 @@ def run(
         "-c",
         "i18n.commitEncoding=UTF-8",
     ]
-    if git_dir is not None:
-        command.append(f"--git-dir={git_dir}")
-    environment = {**{name: value for name, value in os.environ.items() if name not in ignored_variables()}, **(env or {})}
-    try:
-        if timeout is None and stop is None:
-            proc = subprocess.run([*command, *args], cwd=cwd, input=input, stdin=subprocess.DEVNULL if input is None else None, capture_output=True, env=environment, check=False)
-        else:
-            proc = bounded([*command, *args], args[0], cwd, input, environment, timeout, stop)
-    except FileNotFoundError as error:
-        raise not_found(error, environment) from None
-    if check and proc.returncode != 0:
-        raise GitError(proc.stderr.decode(errors="replace").strip() or f"git {args[0]} exited with {proc.returncode}")
-    return proc
+    return command if git_dir is None else [*command, f"--git-dir={git_dir}"]
+
+
+def environment_of(env: Mapping[str, str] | None) -> dict[str, str]:
+    """The environment git runs in: this process's without the variables that name a repo, and env over it."""
+    return {**{name: value for name, value in os.environ.items() if name not in ignored_variables()}, **(env or {})}
 
 
 def bounded(argv: list[str], name: str, cwd: Path | None, input: bytes | None, env: dict[str, str], timeout: float | None, stop: threading.Event | None) -> subprocess.CompletedProcess[bytes]:
@@ -209,9 +225,163 @@ def text(proc: subprocess.CompletedProcess[bytes]) -> str:
     return proc.stdout.decode(errors="surrogateescape")
 
 
+# Rule 425: the facts a process remembers while a command or the server runs, by kind and path, each beside the stat of
+# the folder it was asked of and of its configuration, and of a repository only that one is there, so that a folder
+# replaced, removed, made a repository later or configured anew is asked of git again.
+FACTS: dict[tuple[str, str], tuple[tuple[int, ...], object]] = {}
+FACTS_LOCK = threading.Lock()
+REMEMBERING = [0]
+# Rule 427: the refs one operation lists in one for-each-ref of each repository it reads, those under these prefixes.
+KNOWN = ("refs/heads/", "refs/remotes/", "refs/coduck/")
+GLOB = re.compile(r"[*?\[\\]")
+
+
+@contextlib.contextmanager
+def remembering() -> Generator[None]:
+    """Rule 425: while a command or the server runs, each fact of FACTS is asked of git once a path; it is all
+    forgotten when the last of them ends."""
+    with FACTS_LOCK:
+        REMEMBERING[0] += 1
+    try:
+        yield
+    finally:
+        with FACTS_LOCK:
+            REMEMBERING[0] -= 1
+            if not REMEMBERING[0]:
+                FACTS.clear()
+
+
+def remembered(kind: str, path: Path) -> object | None:
+    """What the process remembers of the path, None for nothing: always so outside remembering, and once the folder
+    there is not the one it was asked of, which forgets it."""
+    key = (kind, os.path.abspath(path))
+    with FACTS_LOCK:
+        if not REMEMBERING[0] or key not in FACTS:
+            return None
+        if FACTS[key][0] != stat_of(key[1]):
+            del FACTS[key]
+            return None
+        return FACTS[key][1]
+
+
+def remember(kind: str, path: Path, value: object) -> None:
+    key = (kind, os.path.abspath(path))
+    with FACTS_LOCK:
+        if REMEMBERING[0]:
+            FACTS[key] = (stat_of(key[1]), value)
+
+
+def stat_of(path: str) -> tuple[int, ...]:
+    """Which folder is at the path and which file HEAD in it, by device and inode, and its file config as it is now,
+    by device, inode, size and the times it was written and changed, read with no git; empty where nothing is at the
+    path, and -1 for a file that is not there."""
+    try:
+        folder = os.stat(path)
+    except OSError:
+        return ()
+    found: tuple[int, ...] = (folder.st_dev, folder.st_ino)
+    for name, whole in (("HEAD", False), ("config", True)):
+        try:
+            held = os.stat(os.path.join(path, name))
+        except OSError:
+            found += (-1,)
+            continue
+        found += (held.st_dev, held.st_ino) + ((held.st_size, held.st_mtime_ns, held.st_ctime_ns) if whole else ())
+    return found
+
+
+@dataclass
+class Operation:
+    """Rules 425 and 427: what one operation, a command or one request of the server, reads once and passes down: the
+    refs of each repository under KNOWN, by its real path, kept in step with the operation's own writes and forgotten
+    when a write fails, so that a compare and swap reads them again; and the configuration of each git directory, until
+    the operation changes it."""
+
+    refs: dict[str, dict[str, str]] = field(default_factory=dict)
+    config: dict[str, list[tuple[str, str]]] = field(default_factory=dict)
+
+
+LOCAL = threading.local()
+
+
+@contextlib.contextmanager
+def operation() -> Generator[Operation]:
+    """Rule 427: one operation of the thread that runs it; within one already, that one goes on."""
+    held = getattr(LOCAL, "operation", None)
+    if held is not None:
+        yield held
+        return
+    LOCAL.operation = Operation()
+    try:
+        yield LOCAL.operation
+    finally:
+        LOCAL.operation = None
+
+
+def current() -> Operation | None:
+    """The operation the thread runs, or None outside one."""
+    return getattr(LOCAL, "operation", None)
+
+
+def covered(name: str) -> bool:
+    return GLOB.search(name) is None and name.startswith(KNOWN)
+
+
+def known_refs(git_dir: Path) -> dict[str, str] | None:
+    """Rule 427: the refs under KNOWN of the repository, listed once in the thread's operation; None outside one."""
+    held = current()
+    if held is None:
+        return None
+    key = os.path.realpath(git_dir)
+    if key not in held.refs:
+        held.refs[key] = listing(git_dir, KNOWN)
+    return held.refs[key]
+
+
+def noted(git_dir: Path, changes: Mapping[str, str | None] | None) -> None:
+    """Keeps the operation's refs of the repository in step with a write it made, each ref to its new commit or None
+    where it was deleted, or forgets them all, with None, after a write that failed or one that may have moved any."""
+    held = current()
+    key = os.path.realpath(git_dir)
+    if held is None or key not in held.refs:
+        return
+    if changes is None:
+        del held.refs[key]
+        return
+    for name, new in changes.items():
+        if covered(name) and new is None:
+            held.refs[key].pop(name, None)
+        elif covered(name) and new is not None:
+            held.refs[key][name] = new
+
+
+def forget(git_dir: Path) -> None:
+    """Forgets what the operation read of the repository, its refs and its configuration, as after a change of it
+    that the operation cannot follow."""
+    held = current()
+    if held is not None:
+        key = os.path.realpath(git_dir)
+        held.refs.pop(key, None)
+        held.config.pop(key, None)
+
+
+def forget_refs() -> None:
+    """Forgets the refs the operation read of every repository, as a lock taken must: refs read before it are not
+    what it protects, since another process may have written while this one waited for it."""
+    held = current()
+    if held is not None:
+        held.refs.clear()
+
+
 def common_dir(cwd: Path) -> Path:
-    """The shared git directory of the repo that cwd is in."""
-    return Path(text(run(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=cwd)).removesuffix("\n")).resolve()
+    """The shared git directory of the repo that cwd is in, rule 425, asked once a folder while a command runs."""
+    found = remembered("common", cwd)
+    if isinstance(found, Path):
+        return found
+    found = Path(text(run(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=cwd)).removesuffix("\n")).resolve()
+    remember("common", cwd, found)
+    remember("repository", found, True)
+    return found
 
 
 def worktree_repo(cwd: Path) -> Path | None:
@@ -234,16 +404,31 @@ def current_branch(cwd: Path) -> str | None:
 
 
 def is_repository(git_dir: Path) -> bool:
-    return run(["rev-parse", "--git-dir"], git_dir=git_dir, check=False).returncode == 0
+    """Whether git reads a repository at the git directory, rule 425, asked once a path while a command or the server
+    runs, and never where nothing is there."""
+    if not os.path.lexists(git_dir):
+        return False
+    if remembered("repository", git_dir) is True:
+        return True
+    found = run(["rev-parse", "--git-dir"], git_dir=git_dir, check=False).returncode == 0
+    if found:
+        remember("repository", git_dir, True)
+    return found
 
 
 def is_bare(git_dir: Path) -> bool | None:
     """Whether the git directory is a bare repo's, or None when there is none there: no file HEAD, which every git
     directory holds. Where there is one and git cannot read it, as for a setting it cannot read, git's own words are
-    raised."""
+    raised. Rule 425: a bare repo is asked once a path while a command or the server runs."""
+    if remembered("bare", git_dir) is True:
+        return True
     proc = run(["rev-parse", "--is-bare-repository"], git_dir=git_dir, check=False)
     if proc.returncode == 0:
-        return text(proc).strip() == "true"
+        bare = text(proc).strip() == "true"
+        if bare:
+            remember("bare", git_dir, True)
+            remember("repository", git_dir, True)
+        return bare
     if (git_dir / "HEAD").is_file():
         raise GitError(proc.stderr.decode(errors="replace").strip() or f"git rev-parse exited with {proc.returncode}")
     return None
@@ -257,6 +442,7 @@ def init_bare(path: Path) -> None:
 
 def set_config(git_dir: Path, key: str, value: str) -> None:
     """Sets the key to the value in the repo's own configuration, in place of every value it had there."""
+    forget(git_dir)
     run(["config", "--local", "--replace-all", key, value], git_dir=git_dir)
 
 
@@ -274,6 +460,7 @@ def own_config(git_dir: Path, key: str) -> str | None:
 def unset_config(git_dir: Path, key: str) -> None:
     """Takes every value of the key out of the repo's own configuration, and nothing else; a key that is not there
     is no error."""
+    forget(git_dir)
     proc = run(["config", "--local", "--unset-all", key], git_dir=git_dir, check=False)
     # git config ends with 5 when the key has no value to take out.
     if proc.returncode not in (0, 5):
@@ -282,9 +469,37 @@ def unset_config(git_dir: Path, key: str) -> None:
 
 def configured(keys: list[str], *, cwd: Path | None = None, git_dir: Path | None = None) -> list[tuple[str, str]]:
     """Every value git's configuration gives the keys, with its key, in the order git reads them, where git runs, in
-    cwd or in the named git directory, from every layer but the one of a single worktree."""
+    cwd or in the named git directory, from every layer but the one of a single worktree. Within an operation, rule
+    425, the configuration of a git directory is read whole once, by configuration."""
+    if git_dir is not None and cwd is None and current() is not None:
+        wanted = set(keys)
+        return [(key, value) for key, value in configuration(git_dir) if key in wanted]
     pattern = "^(" + "|".join(re.escape(key) for key in keys) + ")$"
-    proc = run(["config", "-z", "--show-scope", "--get-regexp", pattern], cwd=cwd, git_dir=git_dir, check=False)
+    return config_entries(run(["config", "-z", "--show-scope", "--get-regexp", pattern], cwd=cwd, git_dir=git_dir, check=False))
+
+
+def configured_by(pattern: re.Pattern[str], *, git_dir: Path) -> list[tuple[str, str]]:
+    """Every value git's configuration gives a key that the whole pattern matches, as configured reads them."""
+    found = configuration(git_dir) if current() is not None else config_entries(run(["config", "-z", "--show-scope", "--list"], git_dir=git_dir, check=False))
+    return [(key, value) for key, value in found if pattern.fullmatch(key)]
+
+
+def configuration(git_dir: Path) -> list[tuple[str, str]]:
+    """Every key and value git's configuration gives in the git directory, as configured reads them, in their order;
+    within an operation, rule 425, read once and kept until the operation changes the repo's own configuration."""
+    held = current()
+    key = os.path.realpath(git_dir)
+    if held is not None and key in held.config:
+        return held.config[key]
+    found = config_entries(run(["config", "-z", "--show-scope", "--list"], git_dir=git_dir, check=False))
+    if held is not None:
+        held.config[key] = found
+    return found
+
+
+def config_entries(proc: subprocess.CompletedProcess[bytes]) -> list[tuple[str, str]]:
+    """The keys and values git config gives with their scopes, but those of a single worktree; none where git found
+    none."""
     if proc.returncode == 1:
         return []
     if proc.returncode != 0:
@@ -324,20 +539,379 @@ def symbolic_target(git_dir: Path, ref: str) -> str | None:
 
 
 def refs(git_dir: Path, *prefixes: str) -> dict[str, str]:
-    """Every ref under the prefixes, with the object it points at."""
+    """Every ref under the prefixes, with the object it points at; within an operation, rule 427, from the refs it
+    listed once where the prefixes are under KNOWN."""
+    known = known_refs(git_dir) if prefixes and all(covered(prefix) for prefix in prefixes) else None
+    if known is None:
+        return listing(git_dir, prefixes)
+    return {name: sha for name, sha in known.items() if any(name == prefix or name.startswith(prefix if prefix.endswith("/") else f"{prefix}/") for prefix in prefixes)}
+
+
+def listing(git_dir: Path, prefixes: Sequence[str]) -> dict[str, str]:
+    """Every ref under the prefixes, with the object it points at, read now in one for-each-ref."""
     out = text(run(["for-each-ref", "--format=%(refname)%00%(objectname)", *prefixes], git_dir=git_dir))
     return dict(line.split("\0", 1) for line in out.split("\n") if line)
 
 
+def read_anew(git_dir: Path, names: Sequence[str]) -> dict[str, str]:
+    """The refs named in full that exist, with the object each points at, read now in one for-each-ref past what the
+    operation read once, which then follows them, rule 427: for a write that must see what another process wrote
+    meanwhile."""
+    found = {name: sha for name, sha in listing(git_dir, names).items() if name in names}
+    noted(git_dir, {name: found.get(name) for name in names})
+    return found
+
+
 def ref_commit(git_dir: Path, ref: str) -> str | None:
     """What the full ref name points at, or None when there is no such ref; no other revision syntax is read. When
-    git cannot read the repo at all, as when it is gone or holds a setting git cannot read, git's error is raised."""
+    git cannot read the repo at all, as when it is gone or holds a setting git cannot read, git's error is raised.
+    Within an operation, rule 427, a ref under KNOWN is read from the refs it listed once."""
+    known = known_refs(git_dir) if covered(ref) else None
+    if known is not None:
+        return known.get(ref)
     proc = run(["show-ref", "--verify", "--hash", ref], git_dir=git_dir, check=False)
     if proc.returncode == 0:
         return text(proc).strip()
     # show-ref fails alike for a missing ref and a repo git cannot read, so the repo itself is asked.
     run(["rev-parse", "--git-dir"], git_dir=git_dir)
     return None
+
+
+# Rule 426: what a batch is given, an object's full id with a path after a colon or none, so it never reads a ref.
+OBJECT_NAME = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})(?::.*)?", re.DOTALL)
+# A batch sends at most this many bytes of requests before it reads their answers, less than a pipe holds on any
+# system, so that it never waits to write while git waits to write an answer it has not read.
+CHUNK = 4096
+# The batches a process keeps open at once; the one used longest ago ends when one more starts.
+LIVE = 16
+# Seconds a request of a batch may wait on git before the batch is stopped, read from the module at each request.
+READ_SECONDS = 60
+# The clock of a batch's time limit, taken once as the module loads, as subprocess takes its own, so that a test that
+# replaces time.monotonic moves no limit of git's.
+CLOCK = time.monotonic
+# What a batch keeps of git's words, the last of them, to say why it ended.
+WORDS = 1 << 16
+
+
+class Died(Exception):
+    """A batch's git ended, or answered what cannot be read."""
+
+
+class Retired(Exception):
+    """A batch that was ended for good, by the cap of LIVE or with the process's batches, which a reader asks anew."""
+
+
+def identity_of(git_dir: Path) -> tuple[int, int] | None:
+    """Which folder is at the path, by its device and inode, read with no git; None where there is none."""
+    try:
+        held = os.stat(git_dir)
+    except OSError:
+        return None
+    return held.st_dev, held.st_ino
+
+
+def packs_of(git_dir: Path) -> tuple[int, frozenset[str]]:
+    """When the repository's folder of packs last changed, and the names of the packs in it, read with no git; -1 and
+    none where there is no such folder."""
+    folder = git_dir / "objects" / "pack"
+    try:
+        changed = os.stat(folder).st_mtime_ns
+        names = frozenset(name for name in os.listdir(folder) if name.endswith(".pack"))
+    except OSError:
+        return -1, frozenset()
+    return changed, names
+
+
+class Batch:
+    """Rule 426: one git cat-file kept open in its batch command mode for a repository, which reads objects by their
+    full ids, with a path after a colon or none, and never a ref's name. Each request runs under the batch's lock, so
+    that threads share it; git finds an object written after it started, loose or in a new pack, as it looks again
+    for one it misses. It answers for the repository as it is: kept beside the identity of its folder and the packs
+    that folder held, it is ended and started anew when the folder was replaced or a pack it may have opened is gone,
+    since git keeps a pack it opened and would go on answering from it; a pack added restarts nothing. A request waits
+    on git READ_SECONDS at most, after which the batch is killed and the request raises Stopped. A batch that died,
+    or answered what cannot be read, is dropped and started once more for the request, and a second failure raises
+    GitError with git's words. It keeps no file: git's words come through a pipe read as they come. It ends when the
+    process ends, or with end, and once retired it starts no more."""
+
+    def __init__(self, git_dir: Path) -> None:
+        self.git_dir = Path(os.path.realpath(git_dir))
+        self.lock = threading.Lock()
+        self.proc: subprocess.Popen[bytes] | None = None
+        self.identity: tuple[int, int] | None = None
+        self.packs: tuple[int, frozenset[str]] = (-1, frozenset())
+        self.held = bytearray()
+        self.words = bytearray()
+        self.deaf = False
+        self.retired = False
+
+    @property
+    def pid(self) -> int | None:
+        """The process id of the batch's git while it runs."""
+        proc = self.proc
+        return None if proc is None else proc.pid
+
+    def contents(self, names: Sequence[str]) -> list[tuple[str, bytes] | None]:
+        """The type and content of each named object, None for a name that names none."""
+        return [None if found is None else (found[1], found[2]) for found in self.asked("contents", names)]
+
+    def info(self, names: Sequence[str]) -> list[tuple[str, str] | None]:
+        """The id and type of each named object, None for a name that names none."""
+        return [None if found is None else (found[0], found[1]) for found in self.asked("info", names)]
+
+    def asked(self, command: str, names: Sequence[str]) -> list[tuple[str, str, bytes] | None]:
+        if any(not OBJECT_NAME.fullmatch(name) or "\0" in name for name in names):
+            raise ValueError("a batch reads objects by their full ids, with a path after a colon or none, and no NUL")
+        lines = [f"{command} {name}\0".encode(errors="surrogateescape") for name in names]
+        with self.lock:
+            seconds = READ_SECONDS
+            deadline = CLOCK() + seconds
+            if self.proc is not None and not self.fits():
+                self.drop()
+            for attempt in range(2):
+                if self.retired:
+                    raise Retired
+                try:
+                    if self.proc is None:
+                        self.start()
+                    return self.exchange(lines, command == "contents", deadline, seconds)
+                except Died:
+                    words = self.drop()
+                    if attempt:
+                        raise GitError(words or f"git cat-file in {self.git_dir} ended") from None
+                except BaseException:
+                    self.drop()
+                    raise
+        raise AssertionError("unreachable")
+
+    def fits(self) -> bool:
+        """Whether the batch's git still reads the repository as it is: the same folder, none of whose packs that
+        it may have opened is gone. The packs are listed only when their folder changed, and a new one is taken in."""
+        if identity_of(self.git_dir) != self.identity:
+            return False
+        try:
+            changed = os.stat(self.git_dir / "objects" / "pack").st_mtime_ns
+        except OSError:
+            changed = -1
+        if changed == self.packs[0]:
+            return True
+        now = packs_of(self.git_dir)
+        if not self.packs[1] <= now[1]:
+            return False
+        self.packs = now
+        return True
+
+    def start(self) -> None:
+        # Read before git starts, so that a pack gone after this was read is one the next request misses.
+        self.identity, self.packs = identity_of(self.git_dir), packs_of(self.git_dir)
+        try:
+            self.proc = subprocess.Popen([*invocation(self.git_dir), "cat-file", "--batch-command", "-Z"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=environment_of(None))
+        except FileNotFoundError as error:
+            raise not_found(error, environment_of(None)) from None
+        assert self.proc.stdin is not None and self.proc.stdout is not None and self.proc.stderr is not None
+        for stream in (self.proc.stdin, self.proc.stdout, self.proc.stderr):
+            os.set_blocking(stream.fileno(), False)
+        self.held.clear()
+        self.words.clear()
+        self.deaf = False
+        with BATCHES_LOCK:
+            STARTED.add(self)
+
+    def exchange(self, lines: list[bytes], with_content: bool, deadline: float, seconds: float) -> list[tuple[str, str, bytes] | None]:
+        found: list[tuple[str, str, bytes] | None] = []
+        at = 0
+        while at < len(lines):
+            end, size = at + 1, len(lines[at])
+            while end < len(lines) and size + len(lines[end]) <= CHUNK:
+                size += len(lines[end])
+                end += 1
+            self.sent(b"".join(lines[at:end]), deadline, seconds)
+            for _ in range(at, end):
+                found.append(self.answer(with_content, deadline, seconds))
+            at = end
+        return found
+
+    def sent(self, data: bytes, deadline: float, seconds: float) -> None:
+        assert self.proc is not None and self.proc.stdin is not None
+        view = memoryview(data)
+        while view:
+            self.ready(self.proc.stdin.fileno(), True, deadline, seconds)
+            try:
+                view = view[os.write(self.proc.stdin.fileno(), view) :]
+            except BlockingIOError:
+                continue
+            except OSError as error:
+                raise Died from error
+
+    def answer(self, with_content: bool, deadline: float, seconds: float) -> tuple[str, str, bytes] | None:
+        while (end := self.held.find(b"\0")) < 0:
+            self.more(deadline, seconds)
+        header = bytes(self.held[:end]).decode(errors="surrogateescape")
+        del self.held[: end + 1]
+        fields = header.rsplit(" ", 2)
+        if len(fields) == 3 and fields[1] in OBJECT_TYPES and fields[2].isdigit():
+            if not with_content:
+                return fields[0], fields[1], b""
+            size = int(fields[2]) + 1
+            while len(self.held) < size:
+                self.more(deadline, seconds)
+            data = bytes(self.held[:size])
+            del self.held[:size]
+            if data[-1:] != b"\0":
+                raise Died
+            return fields[0], fields[1], data[:-1]
+        if header.endswith((" missing", " ambiguous")):
+            return None
+        raise Died
+
+    def more(self, deadline: float, seconds: float) -> None:
+        """Takes in what git answers next, and its words beside it, so that neither pipe fills."""
+        assert self.proc is not None and self.proc.stdout is not None
+        self.ready(self.proc.stdout.fileno(), False, deadline, seconds)
+        try:
+            data = os.read(self.proc.stdout.fileno(), 1 << 16)
+        except BlockingIOError:
+            return
+        if not data:
+            raise Died
+        self.held += data
+
+    def ready(self, fd: int, writing: bool, deadline: float, seconds: float) -> None:
+        """Waits until git can take more on fd or has more on it, taking in its words meanwhile; past the deadline the
+        batch is killed and Stopped raised, as for a git that did not end within its time."""
+        assert self.proc is not None and self.proc.stderr is not None
+        errors = self.proc.stderr.fileno()
+        while True:
+            left = deadline - CLOCK()
+            if left <= 0:
+                raise Stopped("cat-file", seconds)
+            watched = ([] if self.deaf else [errors]) + ([] if writing else [fd])
+            readable, writable, _ = select.select(watched, [fd] if writing else [], [], left)
+            if errors in readable:
+                self.heard()
+            if (writing and fd in writable) or (not writing and fd in readable):
+                return
+
+    def heard(self) -> None:
+        assert self.proc is not None and self.proc.stderr is not None
+        try:
+            data = os.read(self.proc.stderr.fileno(), 1 << 16)
+        except BlockingIOError:
+            return
+        except OSError:
+            data = b""
+        if not data:
+            self.deaf = True
+        self.words = (self.words + data)[-WORDS:]
+
+    def drop(self) -> str:
+        """Ends the batch's git at once, as one that died, timed out or can no longer be read in step, and answers its
+        words."""
+        if self.proc is not None:
+            if self.proc.poll() is None:
+                self.proc.kill()
+            self.closed(GRACE)
+        words = self.words.decode(errors="replace").strip()
+        self.words.clear()
+        return words
+
+    def end(self, deadline: float | None = None) -> None:
+        """Rule 426: retires the batch and closes its input, so that its git ends, waits for it within GRACE and kills
+        it after; a batch whose lock a stalled request holds past GRACE is killed without it, so that ending never
+        waits on it."""
+        self.retired = True
+        until = CLOCK() + GRACE if deadline is None else deadline
+        if self.lock.acquire(timeout=max(0.0, until - CLOCK())):
+            try:
+                if self.proc is not None and self.proc.stdin is not None:
+                    closing(self.proc.stdin)
+                    self.closed(max(0.0, until - CLOCK()))
+                self.drop()
+            finally:
+                self.lock.release()
+            return
+        proc = self.proc
+        if proc is not None:
+            with contextlib.suppress(OSError):
+                proc.kill()
+
+    def closed(self, seconds: float) -> None:
+        assert self.proc is not None
+        try:
+            self.proc.wait(seconds)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+            try:
+                self.proc.wait(GRACE)
+            except subprocess.TimeoutExpired:
+                pass
+        while self.proc.stderr is not None and not self.proc.stderr.closed and not self.deaf and len(self.words) < WORDS:
+            before = len(self.words)
+            self.heard()
+            if len(self.words) == before:
+                break
+        for stream in (self.proc.stdin, self.proc.stdout, self.proc.stderr):
+            if stream is not None:
+                closing(stream)
+        with BATCHES_LOCK:
+            STARTED.discard(self)
+        self.proc = None
+        self.held.clear()
+
+
+def closing(stream: IO[bytes]) -> None:
+    with contextlib.suppress(OSError, ValueError):
+        stream.close()
+
+
+# The batch of each repository, by its real path, the one used last at the end, and every batch whose git runs.
+BATCHES: dict[str, Batch] = {}
+STARTED: set[Batch] = set()
+BATCHES_LOCK = threading.Lock()
+
+
+def batch(git_dir: Path) -> Batch:
+    """Rule 426: the one batch of the repository in this process, started at its first read."""
+    key = os.path.realpath(git_dir)
+    with BATCHES_LOCK:
+        found = BATCHES.pop(key, None) or Batch(Path(key))
+        BATCHES[key] = found
+        retired = [BATCHES.pop(name) for name in list(BATCHES)[:-LIVE]]
+    for old in retired:
+        old.end()
+    return found
+
+
+def batched[T](git_dir: Path, read: Callable[[Batch], T]) -> T:
+    """What read gives of the repository's batch, asked of the batch anew where the one it got was retired meanwhile."""
+    for _ in range(LIVE + 1):
+        try:
+            return read(batch(git_dir))
+        except Retired:
+            continue
+    raise GitError(f"every batch of {git_dir} was ended while it was asked")
+
+
+def end_batches() -> None:
+    """Rule 426: retires and ends every batch of the process within GRACE in all, the input of each whose lock is free
+    closed first, and one that a stalled request holds killed."""
+    with BATCHES_LOCK:
+        running = list(STARTED)
+        BATCHES.clear()
+    deadline = CLOCK() + GRACE
+    for one in running:
+        one.retired = True
+        if one.lock.acquire(blocking=False):
+            try:
+                if one.proc is not None and one.proc.stdin is not None:
+                    closing(one.proc.stdin)
+            finally:
+                one.lock.release()
+    for one in running:
+        one.end(deadline)
+
+
+atexit.register(end_batches)
 
 
 def batch_input(names: list[str]) -> bytes:
@@ -351,9 +925,11 @@ def batch_input(names: list[str]) -> bytes:
 
 def read_objects(git_dir: Path, names: list[str]) -> list[tuple[str, bytes] | None]:
     """The type and content of each named object, as an object id or as <commit>:<path>; None for a name that names
-    no object."""
+    no object. Names that are full ids, with a path or none, are read from the repository's batch, rule 426."""
     if not names:
         return []
+    if all(OBJECT_NAME.fullmatch(name) for name in names):
+        return batched(git_dir, lambda one: one.contents(names))
     out = run(["cat-file", "--batch", "-Z"], git_dir=git_dir, input=batch_input(names)).stdout
     found: list[tuple[str, bytes] | None] = []
     at = 0
@@ -372,9 +948,12 @@ def read_objects(git_dir: Path, names: list[str]) -> list[tuple[str, bytes] | No
 
 def object_ids(git_dir: Path, names: list[str]) -> list[tuple[str, str] | None]:
     """The id and the type of each named object, as git names one, a ref, an id or <rev>^{commit} among them, read in
-    one batch without the content; None for a name that names no object."""
+    one batch without the content; None for a name that names no object. Names that are full ids, with a path or
+    none, are read from the repository's batch, rule 426, and a ref's name by a git of its own."""
     if not names:
         return []
+    if all(OBJECT_NAME.fullmatch(name) for name in names):
+        return batched(git_dir, lambda one: one.info(names))
     out = run(["cat-file", "--batch-check=%(objectname) %(objecttype)", "-Z"], git_dir=git_dir, input=batch_input(names)).stdout
     found: list[tuple[str, str] | None] = []
     for line in out.decode(errors="surrogateescape").split("\0")[: len(names)]:
@@ -423,26 +1002,60 @@ def commit_times(git_dir: Path, commits: list[str]) -> dict[str, int]:
     return found
 
 
+def kind_of(mode: str) -> str:
+    """The type of the object a tree entry of the mode names, as ls-tree gives it."""
+    return "tree" if mode == "040000" else "commit" if mode == "160000" else "blob"
+
+
+def walked(git_dir: Path, tree: str, recursive: bool, folders: bool) -> dict[str, tuple[str, str, str]]:
+    """Rule 426: what ls-tree lists of a commit's or a tree's tree, by path in its order, as each entry's mode, type
+    and object id, read from the batch one depth at a time: one level, or with recursive every depth, its folders
+    among them with folders."""
+    root = f"{tree}:"
+    trees: dict[str, dict[str, tuple[str, str]]] = {}
+    asked = [root]
+    while asked:
+        for name, entries in zip(asked, tree_modes(git_dir, asked), strict=True):
+            if entries is None:
+                raise GitError(f"git cannot read the tree {name.removesuffix(':')} in {git_dir}")
+            trees[name] = entries
+        asked = sorted({sha for entries in trees.values() for mode, sha in entries.values() if mode == "040000"} - trees.keys()) if recursive else []
+    found: dict[str, tuple[str, str, str]] = {}
+
+    def listed_in(name: str, prefix: str) -> None:
+        for entry, (mode, sha) in trees[name].items():
+            kind = kind_of(mode)
+            if kind != "tree" or not recursive or folders:
+                found[prefix + entry] = (mode, kind, sha)
+            if kind == "tree" and recursive:
+                listed_in(sha, f"{prefix}{entry}/")
+
+    listed_in(root, "")
+    return found
+
+
 def list_tree(git_dir: Path, commit: str) -> dict[str, str]:
     """Every file of the commit's tree, by path, as its blob id."""
-    out = text(run(["ls-tree", "-r", "-z", "--full-tree", commit], git_dir=git_dir))
-    files = {}
-    for entry in out.split("\0"):
-        if entry:
-            meta, _, path = entry.partition("\t")
-            files[path] = meta.split()[2]
-    return files
+    return {path: sha for path, (_, _, sha) in tree_items(git_dir, commit).items()}
 
 
 def tree_entry(git_dir: Path, commit: str, path: str) -> tuple[str, str, str] | None:
     """The mode, type and object id of the exact path in the commit's tree, or None when it holds no such path."""
-    out = text(run(["ls-tree", "-z", "--full-tree", commit, "--", path], git_dir=git_dir))
-    for entry in out.split("\0"):
-        meta, _, found = entry.partition("\t")
-        if found == path:
-            mode, kind, sha = meta.split()
-            return mode, kind, sha
-    return None
+    if not OBJECT_NAME.fullmatch(commit):
+        found = listed(git_dir, [commit, "--", path])
+        return found.get(path)
+    folder, _, name = path.rpartition("/")
+    if not name or not walkable(path):
+        return None
+    (entries,) = tree_modes(git_dir, [f"{commit}:{folder}"])
+    entry = None if entries is None else entries.get(name)
+    return None if entry is None else (entry[0], kind_of(entry[0]), entry[1])
+
+
+def walkable(path: str) -> bool:
+    """Whether every segment of the path can be the name of an entry of a tree: not empty, . or .., which git would
+    read as a step in a folder."""
+    return all(segment not in ("", ".", "..") for segment in path.split("/"))
 
 
 PLAIN_MODES = ("100644", "100755")
@@ -451,30 +1064,51 @@ PLAIN_MODES = ("100644", "100755")
 def files_at(git_dir: Path, commit: str | None, paths: list[str]) -> dict[str, bytes | bool | None]:
     """What the commit holds at each path: the bytes of a plain file; None where it holds nothing and a file could
     be added; False for anything else, which is a folder, a link, a submodule, a path below a file, or any path when
-    there is no commit."""
+    there is no commit. The folders on the way are read from the batch, rule 426."""
     if commit is None or not paths:
         return dict.fromkeys(paths, False)
-    above = {path: ["/".join(path.split("/")[:depth]) for depth in range(1, path.count("/") + 1)] for path in paths}
-    asked = sorted({*paths, *(folder for folders in above.values() for folder in folders)})
-    # With -t git also lists a folder it goes into for another asked path, which it leaves out otherwise.
-    out = text(run(["ls-tree", "-t", "-z", "--full-tree", commit, "--", *asked], git_dir=git_dir))
-    entries = {}
-    for entry in out.split("\0"):
-        meta, _, path = entry.partition("\t")
-        if entry:
-            entries[path] = meta.split()
-    plain = [path for path in paths if path in entries and entries[path][0] in PLAIN_MODES]
-    contents = dict(zip(plain, read_blobs(git_dir, [entries[path][2] for path in plain]), strict=True))
+    if not OBJECT_NAME.fullmatch(commit):
+        # A ref's name or a short id is read by a git of its own, never the batch, which then walks the tree's id.
+        (found,) = object_ids(git_dir, [f"{commit}^{{tree}}"])
+        if found is None:
+            raise GitError(f"{commit} names no commit or tree in {git_dir}")
+        commit = found[0]
+    walked_paths = [path for path in paths if walkable(path)]
+    folders = sorted({"/".join(path.split("/")[:depth]) for path in walked_paths for depth in range(path.count("/") + 1)})
+    trees = dict(zip(folders, tree_modes(git_dir, [f"{commit}:{folder}" for folder in folders]), strict=True))
+    if trees.get("", {}) is None:
+        raise GitError(f"git cannot read the tree of {commit} in {git_dir}")
+    entries: dict[str, tuple[str, str] | bool | None] = {}
+    for path in walked_paths:
+        segments = path.split("/")
+        held: tuple[str, str] | bool | None = None
+        for depth, segment in enumerate(segments):
+            level = trees.get("/".join(segments[:depth]))
+            held = None if level is None else level.get(segment)
+            if held is None or depth == len(segments) - 1:
+                break
+            if held[0] != "040000":
+                held = False
+                break
+        entries[path] = held
+    plain = {path: held[1] for path, held in entries.items() if isinstance(held, tuple) and held[0] in PLAIN_MODES}
+    contents = dict(zip(plain, read_blobs(git_dir, list(plain.values())), strict=True))
     found: dict[str, bytes | bool | None] = {}
     for path in paths:
-        if path in entries:
-            found[path] = contents[path] if path in contents and contents[path] is not None else False
+        held = entries.get(path, False)
+        if isinstance(held, tuple):
+            data = contents.get(path)
+            found[path] = False if data is None else data
         else:
-            found[path] = False if any(folder in entries and entries[folder][1] != "tree" for folder in above[path]) else None
+            found[path] = held
     return found
 
 
 def object_type(git_dir: Path, sha: str) -> str | None:
+    """The type of the object, None where there is none; a full id is read from the batch, rule 426."""
+    if OBJECT_NAME.fullmatch(sha) and ":" not in sha:
+        (found,) = batched(git_dir, lambda one: one.info([sha]))
+        return None if found is None else found[1]
     proc = run(["cat-file", "-t", sha], git_dir=git_dir, check=False)
     return text(proc).strip() if proc.returncode == 0 else None
 
@@ -483,25 +1117,62 @@ def hash_blob(git_dir: Path, data: bytes) -> str:
     return text(run(["hash-object", "-w", "--stdin"], git_dir=git_dir, input=data)).strip()
 
 
+def hash_blobs(git_dir: Path, contents: Sequence[bytes]) -> list[str]:
+    """Rule 427: writes each content as a blob of the repository, in one git hash-object over temporary files named on
+    its standard input, as it is and with no filter of the attributes, and answers their ids in the order given. The
+    files stand in a folder of CoDuck's own in the git directory, removed after, so that a write needs no room but
+    the repository's."""
+    if not contents:
+        return []
+    where = Path(os.path.abspath(git_dir))
+    folder = tempfile.mkdtemp(prefix="coduck-blobs-", dir=where)
+    try:
+        for number, data in enumerate(contents):
+            with open(os.path.join(folder, str(number)), "wb") as out:
+                out.write(data)
+        # Named from inside the folder, so that no character of the path to the repository reaches the list of names.
+        names = "".join(f"{number}\n" for number in range(len(contents))).encode()
+        ids = text(run(["hash-object", "-w", "--no-filters", "--stdin-paths"], cwd=Path(folder), git_dir=where, input=names)).split()
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    if len(ids) != len(contents):
+        raise GitError(f"git hash-object answered {len(ids)} ids for {len(contents)} blobs")
+    return ids
+
+
 def blob_id(git_dir: Path, data: bytes) -> str:
     """The id the bytes would have as a blob of the repository, which writes nothing."""
     return text(run(["hash-object", "--stdin"], git_dir=git_dir, input=data)).strip()
 
 
 def write_tree(git_dir: Path, files: Mapping[str, str], mode: str = "100644") -> str:
-    """A tree holding each path's blob id with the given file mode, and the folders the paths need."""
-    entries: list[str] = []
-    folders: dict[str, dict[str, str]] = {}
+    """A tree holding each path's blob id with the given file mode, and the folders the paths need, written as
+    built_tree writes a planned level."""
+    level: Level = {}
     for path, blob in files.items():
-        head, _, rest = path.partition("/")
-        if rest:
-            folders.setdefault(head, {})[rest] = blob
-        else:
-            entries.append(f"{mode} blob {blob}\t{path}")
-    for name, inside in folders.items():
-        entries.append(f"040000 tree {write_tree(git_dir, inside, mode)}\t{name}")
-    listing = "".join(f"{entry}\0" for entry in entries).encode(errors="surrogateescape")
-    return text(run(["mktree", "-z"], git_dir=git_dir, input=listing)).strip()
+        *folders, name = path.split("/")
+        place = level
+        for folder in folders:
+            inner = place.setdefault(folder, {})
+            assert isinstance(inner, dict)
+            place = inner
+        place[name] = (mode, "blob", blob)
+    return built_tree(git_dir, level)
+
+
+def tree_text(entries: Mapping[str, tuple[str, str, str]]) -> tuple[bytes, str | None]:
+    """What git mktree reads for one tree, its entries in git's order, with the id git gives that tree, reckoned from
+    the length of the ids it holds, None for an empty one."""
+    def order(name: str) -> bytes:
+        return name.encode(errors="surrogateescape") + (b"/" if int(entries[name][0], 8) == 0o40000 else b"")
+
+    names = sorted(entries, key=order)
+    listing = "".join(f"{entries[name][0]} {entries[name][1]} {entries[name][2]}\t{name}\0" for name in names).encode(errors="surrogateescape")
+    if not names:
+        return listing, None
+    body = b"".join(f"{int(entries[name][0], 8):o} ".encode() + name.encode(errors="surrogateescape") + b"\0" + bytes.fromhex(entries[name][2]) for name in names)
+    reckoning = hashlib.sha256 if len(entries[names[0]][2]) == 64 else hashlib.sha1
+    return listing, reckoning(f"tree {len(body)}\0".encode() + body).hexdigest()
 
 
 def listed(git_dir: Path, args: list[str]) -> dict[str, tuple[str, str, str]]:
@@ -518,23 +1189,22 @@ def listed(git_dir: Path, args: list[str]) -> dict[str, tuple[str, str, str]]:
 def tree_items(git_dir: Path, commit: str) -> dict[str, tuple[str, str, str]]:
     """Every entry of the commit's tree at every depth but its folders, by path, as its mode, type and object id: a
     file, a link or a submodule."""
-    return listed(git_dir, ["-r", commit])
+    return walked(git_dir, commit, True, False) if OBJECT_NAME.fullmatch(commit) else listed(git_dir, ["-r", commit])
 
 
 def tree_with_folders(git_dir: Path, commit: str) -> dict[str, tuple[str, str, str]]:
     """Every entry of the commit's tree at every depth, its folders among them, an empty one too, by path, as its
     mode, type and object id."""
-    return listed(git_dir, ["-r", "-t", commit])
+    return walked(git_dir, commit, True, True) if OBJECT_NAME.fullmatch(commit) else listed(git_dir, ["-r", "-t", commit])
 
 
 def tree_listing(git_dir: Path, tree: str) -> dict[str, tuple[str, str, str]]:
     """The entries of one level of a tree or of a commit's tree, by name, as their mode, type and object id."""
-    return listed(git_dir, [tree])
+    return walked(git_dir, tree, False, False) if OBJECT_NAME.fullmatch(tree) else listed(git_dir, [tree])
 
 
 def make_tree(git_dir: Path, entries: Mapping[str, tuple[str, str, str]]) -> str:
-    listing = "".join(f"{mode} {kind} {sha}\t{name}\0" for name, (mode, kind, sha) in entries.items()).encode(errors="surrogateescape")
-    return text(run(["mktree", "-z"], git_dir=git_dir, input=listing)).strip()
+    return built_tree(git_dir, dict(entries))
 
 
 NOT_PLAIN = {"120000": "a link", "160000": "a submodule", "040000": "a folder"}
@@ -591,11 +1261,29 @@ def first_path(wanted: Wanted, here: str) -> str:
 
 
 def built_tree(git_dir: Path, level: Level) -> str:
-    """The tree of a planned level, each folder planned below it written first."""
-    entries: dict[str, tuple[str, str, str]] = {}
-    for name, entry in level.items():
-        entries[name] = entry if isinstance(entry, tuple) else ("040000", "tree", built_tree(git_dir, entry))
-    return make_tree(git_dir, entries)
+    """Rule 427: the tree of a planned level, written with every folder planned below it in one git mktree in its
+    batch mode, each folder before the tree that holds it. The id of each is reckoned first, so that a tree can name
+    the folders below it before git has answered, and git's answer must be that id."""
+    listings: list[bytes] = []
+    reckoned: list[str | None] = []
+
+    def made(planned: Level) -> str | None:
+        entries: dict[str, tuple[str, str, str]] = {}
+        for name, entry in planned.items():
+            inner = entry if isinstance(entry, tuple) else made(entry)
+            if inner is None:
+                raise ValueError(f"{name} is not written: a folder holds at least one entry")
+            entries[name] = inner if isinstance(inner, tuple) else ("040000", "tree", inner)
+        listing, sha = tree_text(entries)
+        listings.append(listing)
+        reckoned.append(sha)
+        return sha
+
+    made(level)
+    given = text(run(["mktree", "-z", "--batch"], git_dir=git_dir, input=b"".join(listing + b"\0" for listing in listings))).split()
+    if len(given) != len(listings) or any(sha is not None and sha != found for sha, found in zip(reckoned, given, strict=False)):
+        raise GitError(f"git mktree answered {' '.join(given)} for the trees reckoned as {' '.join(map(str, reckoned))}")
+    return given[-1]
 
 
 def commit_tree(git_dir: Path, tree: str, parents: list[str], message: str, name: str, author: str | None = None, when: int | None = None, dates: tuple[str, str] | None = None) -> str:
@@ -625,7 +1313,12 @@ def commit_dates(git_dir: Path, commits: list[str]) -> dict[str, tuple[str, str]
 
 def update_ref(git_dir: Path, ref: str, new: str, old: str | None) -> None:
     """Points ref itself, never a ref it names, at new only while it still points at old, or while it does not exist when old is None."""
-    run(["update-ref", "--no-deref", ref, new, old or ""], git_dir=git_dir)
+    try:
+        run(["update-ref", "--no-deref", ref, new, old or ""], git_dir=git_dir)
+    except GitError:
+        noted(git_dir, None)
+        raise
+    noted(git_dir, {ref: new})
 
 
 def transaction(git_dir: Path, lines: list[str]) -> None:
@@ -633,7 +1326,19 @@ def transaction(git_dir: Path, lines: list[str]) -> None:
     exist, update REF NEW OLD, delete REF OLD or verify REF OLD, which each need REF to hold OLD. No ref is followed
     to a ref it names, so a symbolic ref is changed itself."""
     script = "start\n" + "".join(f"{line}\n" for line in lines) + "prepare\ncommit\n"
-    run(["update-ref", "--no-deref", "--stdin"], git_dir=git_dir, input=script.encode(errors="surrogateescape"))
+    try:
+        run(["update-ref", "--no-deref", "--stdin"], git_dir=git_dir, input=script.encode(errors="surrogateescape"))
+    except GitError:
+        noted(git_dir, None)
+        raise
+    changes: dict[str, str | None] = {}
+    for line in lines:
+        verb, name, *values = line.split(" ")
+        if verb in ("create", "update"):
+            changes[name] = values[0]
+        elif verb == "delete":
+            changes[name] = None
+    noted(git_dir, changes)
 
 
 def move_refs(git_dir: Path, moves: list[tuple[str, str, str, str]]) -> None:
@@ -659,6 +1364,7 @@ def fetch_refs(git_dir: Path, repository: str, refspecs: list[str]) -> None:
     anywhere; refuses to run without refspecs, since git would then fetch what the configuration says."""
     if not refspecs:
         raise ValueError("git fetch runs only with the refspecs to fetch named")
+    noted(git_dir, None)
     run([*FETCHING, "--refmap=", "--", repository, *refspecs], git_dir=git_dir)
 
 

@@ -9,11 +9,13 @@ import importlib
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -110,6 +112,40 @@ def git(cwd: Path, *args: str, input: str | None = None, env: dict[str, str] | N
     if proc.returncode != 0:
         raise GitError(f"git {' '.join(args)} in {cwd} exited with {proc.returncode}: {proc.stderr.strip()}")
     return proc.stdout
+
+
+# Whether the helpers that move a ref of the test's state repository move its signal of a change too, the last value
+# holding, which by_hand sets for its block.
+SIGNALLING = [True]
+
+
+def move_signal(cwd: Path) -> None:
+    """Moves the signal of a change, the file changed beside the state repository, as the CoDuck process that a helper
+    stands for does once it moved a ref there, rule 422; nothing where cwd is another repository, where the test has
+    no state folder of its own, or within by_hand."""
+    folder = os.environ.get("XDG_STATE_HOME")
+    if not SIGNALLING[-1] or not folder:
+        return
+    store = Path(folder) / "coduck" / "state.git"
+    if store.is_dir() and Path(cwd).resolve() == store.resolve():
+        (store.parent / "changed").write_text(f"{secrets.token_hex(8)}\n")
+
+
+@contextmanager
+def by_hand() -> Generator[None]:
+    """Within it, the helpers move the refs of the state repository as a hand does, which moves no signal, rule 422:
+    for a test of the fallbacks that find such a move, rule 423."""
+    SIGNALLING.append(False)
+    try:
+        yield
+    finally:
+        SIGNALLING.pop()
+
+
+def update_ref(cwd: Path, *args: str) -> None:
+    """Runs git update-ref with the arguments in cwd, then moves the signal where cwd is the state repository."""
+    git(cwd, "update-ref", *args)
+    move_signal(cwd)
 
 
 def line_number(text: str, needle: str) -> int:
@@ -576,6 +612,7 @@ def commit_of_version(cwd: Path, ref: str, version: str) -> str:
 
 def fetch_bundle(cwd: Path, bundle: Path) -> None:
     git(cwd, "fetch", "--quiet", str(bundle), "refs/coduck/*:refs/coduck/*")
+    move_signal(cwd)
 
 
 def bundle_heads(cwd: Path, bundle: Path) -> list[str]:
@@ -731,7 +768,7 @@ def rewrite_review(cwd: Path, number: int | str, record: dict | str, when: int |
     entries = [line for line in git(cwd, "ls-tree", old).splitlines() if line.partition("\t")[2] != "review.json"]
     tree = git(cwd, "mktree", input="".join(f"{line}\n" for line in [*entries, f"100644 blob {blob}\treview.json"])).strip()
     commit = git(cwd, "commit-tree", tree, "-p", old, input=message, env=None if when is None else dated(when)).strip()
-    git(cwd, "update-ref", ref, commit, old)
+    update_ref(cwd, ref, commit, old)
     return commit
 
 
@@ -747,7 +784,7 @@ def rewrite_files(cwd: Path, number: int | str, files: Mapping[str, str | None],
         else:
             tree[path] = hash_text(cwd, text)
     commit = git(cwd, "commit-tree", nested_tree(cwd, tree), "-p", old, input=message).strip()
-    git(cwd, "update-ref", ref, commit, old)
+    update_ref(cwd, ref, commit, old)
     return commit
 
 
@@ -841,7 +878,7 @@ def rewrite_history(cwd: Path, number: int | str, record: Callable[[dict], dict]
     ref = review_ref(number)
     old = commit_of(cwd, ref)
     tip = remade(cwd, ref, record, lambda logged, described: [event(e) for e in logged], lambda text: "\n".join(reword(kept) for kept in text.split("\n") if line(kept)))
-    git(cwd, "update-ref", ref, tip, old)
+    update_ref(cwd, ref, tip, old)
     return tip
 
 
@@ -908,8 +945,8 @@ def as_kept_before(cwd: Path, number: int, form: int = 5) -> str:
     of the current one. Returns the new tip."""
     AS_FORMAT[form](cwd, number)
     tip = rewrite_history(cwd, number, lambda record: record, lambda event: event, lambda line: True, lambda line: FORMER_VERSION_TRAILER + line.removeprefix("Coduck: ") if line.startswith("Coduck: ") else line)
-    git(cwd, "update-ref", f"{FORMER_REFS}{number}", tip, "")
-    git(cwd, "update-ref", "-d", f"refs/coduck/{number}", tip)
+    update_ref(cwd, f"{FORMER_REFS}{number}", tip, "")
+    update_ref(cwd, "-d", f"refs/coduck/{number}", tip)
     return tip
 
 
@@ -1048,7 +1085,7 @@ def as_format_7(store: Path, name: str, clone: Path, number: int, project: str |
     ref = review_ref(name)
     tip = commit_of(store, ref)
     git(clone, "fetch", "--quiet", "--no-tags", str(store), f"{ref}:{review_ref(number)}")
-    git(store, "update-ref", "-d", ref, tip)
+    update_ref(store, "-d", ref, tip)
     repo = Path(git(clone, "rev-parse", "--path-format=absolute", "--git-common-dir").strip())
     repo_name = repo.parent.name if repo.name == ".git" else repo.name
     remotes = remotes_by_url(clone)
@@ -1084,8 +1121,8 @@ def moved_before(store: Path, name: str, old: str | None, record: Callable[[dict
     tip = commit_of(store, ref)
     old = name_before(store, json.loads(git(store, "cat-file", "blob", f"{tip}:review.json"))["title"]) if old is None else old
     moved = remade(store, ref, record, events, opened_as(name, old, message))
-    git(store, "update-ref", review_ref(old), moved, "")
-    git(store, "update-ref", "-d", ref, tip)
+    update_ref(store, review_ref(old), moved, "")
+    update_ref(store, "-d", ref, tip)
     return old
 
 
@@ -1094,7 +1131,7 @@ def comments_as_format_1(store: Path, ref: str) -> str:
     (message_before_9), each thread's log as it was. Answers the new tip."""
     tip = commit_of(store, ref)
     made = remade(store, ref, lambda record: record | {"format": 1}, lambda events, described: events, message_before_9, "comments.json")
-    git(store, "update-ref", ref, made, tip)
+    update_ref(store, ref, made, tip)
     return made
 
 

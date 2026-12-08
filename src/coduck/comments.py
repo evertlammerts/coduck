@@ -362,8 +362,10 @@ def write(by: common.Writer, kind: str, name: str, change: Change) -> str:
 
     def make() -> tuple[str | None, str]:
         nonlocal seen
-        current = read(kind, name)
-        main = store.main_of(where)
+        # Each try takes main and the comments as they are then, not as the operation read them at its start.
+        heads = git.read_anew(where, [ref(kind, name), store.MAIN])
+        current = read_at(kind, name, heads.get(ref(kind, name)))
+        main = store.main_in(where, heads)
         found = git.tree_entry(where, main, path)
         if found is None or found[1] == "tree":
             raise common.NotFound(f"there is no {kind} {name}")
@@ -371,7 +373,7 @@ def write(by: common.Writer, kind: str, name: str, change: Change) -> str:
         if seen is not None and (current is None or not git.is_ancestor(where, seen, current.commit)):
             raise common.Refused(f"the comments on {kind} {name} were replaced while this was written; nothing is written")
         seen = None if current is None else current.commit
-        blobs = ({} if current is None else dict(current.blobs)) | {file: git.hash_blob(where, data) for file, data in files.items()}
+        blobs = ({} if current is None else dict(current.blobs)) | dict(zip(files, git.hash_blobs(where, list(files.values())), strict=True))
         return seen, git.commit_tree(where, git.write_tree(where, blobs), [] if seen is None else [seen], store.message(subject, by, action), by.name)
 
     return review.swapped(where, ref(kind, name), make)

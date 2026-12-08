@@ -150,7 +150,7 @@ def commit_on(path: Path, parent: str, message: str) -> str:
     """A commit made in the repository at path alone, with the tree of the parent, which main then points at."""
     tree = g.git(path, "rev-parse", f"{parent}^{{tree}}").strip()
     made = sf.make_commit(path, tree, [parent], message, sf.HAND, sf.T2)
-    g.git(path, "update-ref", MAIN, made, g.commit_of(path, MAIN))
+    g.update_ref(path, MAIN, made, g.commit_of(path, MAIN))
     return made
 
 

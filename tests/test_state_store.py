@@ -92,9 +92,10 @@ def main_commit() -> str | None:
 
 
 def leftovers() -> list[str]:
-    """What is in the state folder beside the state repository."""
+    """What is in the state folder beside the state repository and the signal of a change, the file changed that
+    every write leaves there, rule 422."""
     folder = state.path().parent
-    return sorted(path.name for path in folder.iterdir() if path != state.path()) if folder.is_dir() else []
+    return sorted(path.name for path in folder.iterdir() if path != state.path() and path.name != "changed") if folder.is_dir() else []
 
 
 def entries(rev: str, where: Path | None = None) -> dict[str, tuple[str, str, str]]:

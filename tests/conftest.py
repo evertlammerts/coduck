@@ -473,6 +473,8 @@ class Response:
     status: int
     body: bytes
     headers: dict[str, str]
+    # The signal of a change that a write answers, rule 421, which answered takes out of the body.
+    signal: str | None = None
 
     @property
     def ok(self) -> bool:
@@ -491,6 +493,22 @@ class Response:
         if not self.ok:
             raise AssertionError(f"the server answered {self.status}: {self.body!r}")
         return self
+
+
+def answered(method: str, status: int, body: bytes, headers: dict[str, str]) -> Response:
+    """The answer to a request. Of a write, every method but GET, whose body is a JSON object, the field signal of rule
+    421 is taken out of the body and kept on the answer, so that what a test expects of the rest stands as it was; the
+    body is written again as the server writes JSON. A GET's answer and a body that is no JSON object stay as they
+    came."""
+    if method != "GET":
+        try:
+            found = json.loads(body)
+        except ValueError:
+            found = None
+        if isinstance(found, dict) and "signal" in found:
+            signal = found.pop("signal")
+            return Response(status, json.dumps(found).encode(), headers, signal)
+    return Response(status, body, headers)
 
 
 NO_HOST = object()
@@ -592,7 +610,7 @@ class Server:
             conn.putheader("Content-Length", str(len(data)))
             conn.endheaders(data)
             resp = conn.getresponse()
-            return Response(resp.status, resp.read(), dict(resp.getheaders()))
+            return answered(method, resp.status, resp.read(), dict(resp.getheaders()))
         finally:
             conn.close()
 

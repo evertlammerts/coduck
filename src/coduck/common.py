@@ -11,6 +11,7 @@ import re
 import secrets
 import time
 from collections.abc import Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import cache
@@ -37,6 +38,8 @@ TRAILERS = {"Head": COMMIT, "Merge-Base": COMMIT, "Action": ACTION_ID, "Role": r
 REVIEWER = "reviewer"
 AGENT = "agent"
 CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+# The signal of a change, rule 422, in the state folder beside the state repository.
+SIGNAL = "changed"
 
 
 class Refused(Exception):
@@ -100,7 +103,9 @@ def settings(keys: list[str]) -> dict[str, str]:
     coduck.rundisk, and git's user.name: the git configuration of the state repository, with git's own layers, its own
     configuration, then the user's global one and the system's. The configuration of a clone, or of the folder a command
     runs in, is never read. Before the state repository exists git reads through its path, a git directory that names
-    nothing yet, the global and system layers alone, so a read makes nothing."""
+    nothing yet, the global and system layers alone, so a read makes nothing. Rule 425: within one operation, a command
+    or one request of the server, git reads the configuration once, so that a change of any layer reaches the next
+    command and the next request."""
     return git.settings(keys, git_dir=state_repository())
 
 
@@ -152,6 +157,25 @@ def seconds(when: str) -> int:
 
 def state_dir(name: str = "coduck") -> Path:
     return Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / name
+
+
+def signal() -> None:
+    """Rule 422: writes the signal of a change anew, the file changed beside the state repository, as one line of
+    sixteen hex digits drawn at random, once a ref of the state repository or a file of the reviewer's moved. It is
+    written in place with no fsync, since a reader that finds it half written reads a change, which costs one read
+    too many; where it cannot be written it stays as it was, since the write it follows is made already and the
+    fallbacks of its readers find that write, rule 423."""
+    with suppress(OSError):
+        (state_dir() / SIGNAL).write_text(f"{secrets.token_hex(8)}\n", encoding="ascii")
+
+
+def signalled() -> str | None:
+    """Rule 423: what the signal of a change holds, one read of a small file and no git, None where there is none or
+    it cannot be read, so that a reader only compares it with what it read before and never fails for it."""
+    try:
+        return (state_dir() / SIGNAL).read_text(encoding="ascii", errors="replace").strip()
+    except OSError:
+        return None
 
 
 @cache

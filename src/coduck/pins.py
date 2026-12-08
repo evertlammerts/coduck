@@ -18,7 +18,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from coduck import common
+from coduck import common, git
 
 FORMAT = 1
 # The format of a file that holds a pinned view, rule 151, and of one that holds a star, rule 191.
@@ -193,6 +193,7 @@ def save(pins: Pins) -> None:
             os.unlink(out.name)
             raise
     os.replace(out.name, where)
+    common.signal()
     folder = os.open(where.parent, os.O_RDONLY)
     try:
         os.fsync(folder)
@@ -209,6 +210,7 @@ def held() -> Generator[Pins]:
     lock = os.open(folder / "pins.lock", os.O_RDWR | os.O_CREAT, 0o600)
     try:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        git.forget_refs()
         pins = both()
         before = pins.copy()
         yield pins

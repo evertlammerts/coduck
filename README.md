@@ -1799,8 +1799,10 @@ reviews: a command without `-r` takes the open review of its branch, whichever c
   exits 1. VERSION is the full id of one of the review's versions, as `show` prints it; a version from before a
   migration counts too, since the migration adds its commit after it. Without `-s`, wait counts from the caller's
   own last change, or from the opening when the caller made none. It never reads standard input, so it can run in
-  the background. It reads the state repository alone, so a clone that moves meanwhile ends no wait. A failure of
-  git ends it with git's own message.
+  the background. It reads the state repository alone, so a clone that moves meanwhile ends no wait. It sees a
+  change that CoDuck made within a quarter of a second, by the signal of a change (see [Where things are
+  kept](#where-things-are-kept)), and one made by hand within two seconds; at its time limit it reads once more, so
+  that what came meanwhile is never answered as no news. A failure of git ends it with git's own message.
 - `coduck list [-j] [-a] [-p PRODUCT]` prints the open reviews, and with `-a` the finished ones too, by id, one line
   each with the review's name, its state (`needs-input`, `approved` or `ready`, or how a finished one finished), its
   product, its branch into its base, its first project by the order of names and its title, a column that no row
@@ -1969,9 +1971,11 @@ thing, a FILE it cannot read and a state repository it cannot write, and 2 for a
 `coduck watch [-k KIND] [-p PRODUCT] [-i PROJECT] [-l LABEL] [-s TIME] [-a]` prints one line for each change of an
 issue or a review, as it happens, and runs until it is stopped: it exits 130 on an interrupt, as Ctrl-C, 0 once its
 standard output is closed, and 1, with the refusal on standard error, when it cannot read the state repository. It
-looks at the refs that moved about once a second, `main`, the comments refs of issues and the review refs, reads the
-state repository alone and writes nothing. A state repository that is not there yet is watched for. For a session
-that looks after a product's issues, run it as a background command whose lines you are told of:
+looks at the refs that moved, `main`, the comments refs of issues and the review refs, within a quarter of a second
+of a change that CoDuck made, by the signal of a change (see [Where things are kept](#where-things-are-kept)), and
+within three seconds of one made by hand; it reads the state repository alone and writes nothing. A state
+repository that is not there yet is watched for. For a session that looks after a product's issues, run it as a
+background command whose lines you are told of:
 
 ```sh
 coduck -n backlog-session watch -p 1-coduck -k issues
@@ -2286,7 +2290,8 @@ Until there is one, the page says so in a notice under the bar (see [The top bar
   The test of a new setting sends the same, so a first push of many reviews or attached files over a slow link may
   not fit in its 15 seconds; `deploy/install.md` says how to push once by hand first.
 - **When.** Only the server pushes, besides the test of a setting: once when it starts, at once after a write of its
-  own, and within five seconds of a change a command made, all that changed in one push; the server makes one
+  own, within a quarter of a second of a change a command made, which moves the signal of a change, and within five
+  seconds of a ref moved by hand, all that changed in one push; the server makes one
   push at a time, and the test of a new setting runs beside it, as two settings at once run two tests, which do
   each other no harm, since none of them forces.
   With no server running nothing is pushed, and the next server pushes what came meanwhile.
@@ -2748,7 +2753,8 @@ kept](#how-comments-are-kept) for what they write.
   issue's file is no news. Without `-s` it counts from the caller's own last write there, or else from the first
   comment, and waits for one when there is none yet. Without `-t` it has no time limit; with `-t`, after SECONDS it
   prints `no news on issue NAME since <id>`, without `since` when it counted from the first comment, and exits 1. It
-  never reads standard input.
+  never reads standard input. It sees a comment within a quarter of a second, and a change of the comments made by
+  hand within two seconds, and reads once more at its time limit, as `coduck wait` does.
 
 `-w` on `comment` and `reply` posts for the reviewer, as on a review (see [Posting for the
 reviewer](#posting-for-the-reviewer)): under the reviewer's name, `coduck.webuser` or else `user.name` as git gives
@@ -3367,8 +3373,14 @@ The next server pushes the new commits at its start, each a fast forward of what
   needs (`key`), the folders of runs (`runs/`), each server's in a folder of its own with its lock beside it, which
   hold a run's folder while it goes, the [registry of clones](#the-registry-of-clones), `clones.json`,
   `reviews.lock`, which `coduck open` holds while it names a review and creates its ref and every add to the registry
-  holds, and `repos`, the
-  list of registered repos of the versions before 1.0.0, which nothing writes now and only `coduck migrate` reads.
+  holds, `repos`, the
+  list of registered repos of the versions before 1.0.0, which nothing writes now and only `coduck migrate` reads,
+  and `changed`, the signal of a change: one line of 16 hex digits drawn at random, written anew after every write
+  that the server or a command makes to a review, to `main`, to the comments, to the drafts or to the pins, an open
+  among them, so that the server, the pusher, `coduck wait` and `coduck watch` read this one small file and ask git
+  only when it moved, or after a few seconds, for a change made by hand. `coduck migrate` and the first commit that
+  makes the state repository move no signal and are found the same way. It holds nothing else, and a lost or broken
+  one only slows them down to those few seconds.
 - **The pins** are the reviewer's alone and outside git: `pins.json` holds `{"format": 1, "projects": [...]}`, the
   names of the pinned projects in the order they were pinned, readable by its user alone. While a view is pinned it
   is in format 2, `{"format": 2, "projects": [...], "views": [{"name", "page", "query"}, ...]}`, the views in the
@@ -3424,7 +3436,10 @@ server as a user service, upgrading it, and setting the names.
 The page reads and writes through a JSON API under `/api/`, behind the guard above: every request names this
 server in its `Host` header, and every request but a GET carries `X-Coduck: 1`. A refused request is answered with
 `{"error": REASON}` and 400 for a malformed request, 404 for what is not there, 409 for what CoDuck refuses and
-413 for a body of more than 64 MiB.
+413 for a body of more than 64 MiB. Every write of a review, of its drafts, of `main`, of the comments, of the pins,
+the views and the stars, and every upload, answers `signal` beside what its route below names: the value the
+signal of a change (see [Where things are kept](#where-things-are-kept)) holds once the write is made, as `GET
+/api/state/watch` answers it. The routes of the remote and of runs do not.
 
 The routes of reviews name a review by its name in full, NAME; `GET /api/names/reviews/TEXT` (below) turns a short
 form into it. A name that is no review answers 404, a review this version cannot read 409, and a write that needs
@@ -3742,13 +3757,16 @@ The routes of [attached files](#attached-files) upload a file and serve one:
 
 The page reads these besides, and keeps the pins, the views and the stars with the routes under `/api/pins`:
 
-- `GET /api/state/watch` answers `{"version", "comments", "reviews", "pins", "remote"}`: the version of `main`,
-  sixteen hex digits that change with every write to a comments ref of the state repository, sixteen that change
-  with every write to a review, sixteen that change with the bytes of the pins file, and sixteen that change with the
-  remote's URL and the outcome of the last push, each null while there is none; for a pins file that
-  cannot be read at all, as a folder in its place, they are `0000000000000000`. Every page asks it every three
-  seconds while it is in view, to know when to read again; a move of `remote` alone reads the remote again, and no
-  view.
+- `GET /api/state/watch` answers `{"version", "comments", "reviews", "pins", "remote", "signal"}`: the version of
+  `main`, sixteen hex digits that change with every write to a comments ref of the state repository, sixteen that
+  change with every write to a review, sixteen that change with the bytes of the pins file, and sixteen that change
+  with the remote's URL and the outcome of the last push, each null while there is none; for a pins file that
+  cannot be read at all, as a folder in its place, they are `0000000000000000`; and the signal of a change as it
+  read it, null while there is none. While the signal holds the value of its last answer, and neither the remote's
+  setting nor the outcome of a push changed, it answers what it read from the refs again from memory, asking git
+  nothing, for three seconds at most, so a ref moved by hand shows within three seconds; the pins' digest is read
+  at every request. Every page asks it every three seconds while it is in view, to know when to read again; a move
+  of `remote` alone reads the remote again, and no view.
 - `GET /api/remote` answers the server's view of the remote, `{"url", "last", "pending"}`: `url` as the
   configuration holds it now, or null; `last` null before the first push for that setting, or `{"at", "ok", "sent",
   "refused", "error"}`, when the push ended, whether every ref reached the remote, how many refs it sent that the

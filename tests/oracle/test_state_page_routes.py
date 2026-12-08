@@ -99,7 +99,7 @@ def test_watch_moves_with_main_and_pins(server, isolated, example_state):
     server.delete("/api/pins/2-pins-on-the-box").expect_ok()
     back = server.get("/api/state/watch").expect_ok().json
 
-    assert (nothing.status, set(nothing.json)) == (200, {"version", "comments", "reviews", "pins", "remote"})
+    assert (nothing.status, set(nothing.json)) == (200, {"version", "comments", "reviews", "pins", "remote", "signal"})
     assert apart(nothing.json) == {"version": example_state.commits[-2], "comments": None, "reviews": None, "pins": None}
     assert apart(moved) == {"version": example_state.version, "comments": None, "reviews": None, "pins": None}
     assert (pinned["version"], pinned["comments"]) == (example_state.version, None)
@@ -109,14 +109,15 @@ def test_watch_moves_with_main_and_pins(server, isolated, example_state):
 
 
 def apart(watched: dict) -> dict:
-    """The watch without the digest of the remote, which the pushes to a seeded store's remote move meanwhile."""
-    return {key: value for key, value in watched.items() if key != "remote"}
+    """The watch without the digest of the remote, which the pushes to a seeded store's remote move meanwhile, and
+    without the signal of a change, which every write draws anew at random, rule 422."""
+    return {key: value for key, value in watched.items() if key not in ("remote", "signal")}
 
 
 def test_watch_before_the_state_repository_is_made(server, isolated):
     answer = server.get("/api/state/watch")
 
-    assert (answer.status, answer.json) == (200, {"version": None, "comments": None, "reviews": None, "pins": None, "remote": None})
+    assert (answer.status, answer.json) == (200, {"version": None, "comments": None, "reviews": None, "pins": None, "remote": None, "signal": None})
     assert not sf.state_path(isolated).exists()
 
 

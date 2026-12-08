@@ -20,7 +20,7 @@ import assetcases as ac
 import gitfixtures as g
 import statefixtures as sf
 import storedfixtures as st
-from conftest import AGENT, REVIEWER, VERSION, Response, rival_git
+from conftest import AGENT, REVIEWER, VERSION, Response, answered, rival_git
 from statecases import F, Link, Submodule
 
 ISSUE = ac.ISSUE
@@ -63,7 +63,7 @@ def upload(server, folder: str, name: str, data: bytes, given: str | None = "cra
         conn.putheader("Content-Length", str(len(data)))
         conn.endheaders(data)
         answer = conn.getresponse()
-        return Response(answer.status, answer.read(), dict(answer.getheaders()))
+        return answered("POST", answer.status, answer.read(), dict(answer.getheaders()))
     finally:
         conn.close()
 

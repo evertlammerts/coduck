@@ -215,7 +215,7 @@ def test_the_pins_schema_is_valid_shipped_and_holds_what_coduck_writes_and_reads
         assert package.read("coduck/stored/pins/3/pins.schema.json") == STARS_SCHEMA.read_bytes()
 
 
-def test_the_catalog_is_read_once_per_version_and_anew_after_a_commit(isolated, monkeypatch):
+def test_the_catalog_is_read_once_and_followed_after_a_commit(isolated, monkeypatch):
     sf.seed(isolated, PRODUCTS | {"issues/1-a.md": sf.issue("A")})
     path = sf.state_path(isolated)
     seeded = sf.main(path)
@@ -232,7 +232,7 @@ def test_the_catalog_is_read_once_per_version_and_anew_after_a_commit(isolated, 
     moved = sf.hand_commit(path, {"issues/2-b.md": sf.issue("B")})
     after, last = issues.current(), issues.current()
 
-    assert reads == [(seeded, True), (moved, True)]
+    assert reads == [(seeded, True)]
     assert first is second is third
     assert after is last
     assert (first.version, sorted(first.things["issue"])) == (seeded, ["1-a"])

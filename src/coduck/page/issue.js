@@ -6,7 +6,7 @@
 // and the comments from comments.js. Offers mount, refresh and keys.
 import { esc, plural } from "./state.js";
 import { viewAt, rows, stars, loops, text, add, remove, move, create, href, pathOf, idOf, newest } from "./things.js";
-import { wrote, failed, IC, isOpen, pill, dot, chip, num, head, star, starClicked, facts, sideHead, problemBox, renderText, keepPlace, failedRead, readWorked, nameHint, formError, productField, on, pick, dialog, editText, menu, closeMenu, closesOwn } from "./ui.js";
+import { wrote, failed, IC, isOpen, pill, dot, chip, num, head, star, starClicked, facts, sideHead, problemBox, renderText, keepPlace, timeless, timesNow, failedRead, readWorked, nameHint, formError, productField, on, pick, dialog, editText, menu, closeMenu, closesOwn } from "./ui.js";
 import { commentsFor, wireComments } from "./comments.js";
 
 export { mount, refresh, keys };
@@ -30,6 +30,9 @@ let listed = new Map();
 // Rule 186: whether the reviewer starred the issue, or the refusal of a pins file CoDuck cannot read; a read that
 // failed otherwise keeps what was read before.
 let starred = { on: false, problem: null };
+// What the page shows, from what it read: a refresh that read the same draws nothing, so that the one after a post,
+// which drew its comment at once, keeps the selection and the controls under the reader.
+let shown = "";
 
 // The view is read before the redraw, which is one step; only the newest read draws. Answers whether this read is
 // the one to draw.
@@ -90,8 +93,11 @@ async function refresh() {
     drawn = true;
     return;
   }
-  keepPlace(root, draw);
+  if (shownOf(pageHtml()) !== shown) keepPlace(root, draw);
+  else timesNow(root);
 }
+
+const shownOf = (html) => JSON.stringify([timeless(html), v.unreadable ? null : v.text, talk.drawnFrom()]);
 
 
 const ref = (n) => {
@@ -100,14 +106,18 @@ const ref = (n) => {
 };
 const children = () => (v.board || []).map((c) => c.name);
 
+const pageHtml = () => `<div class="ck-wrap issue-page">${problemBox(v)}${blockedHtml()}${headHtml()}<div class="issue-grid"><div class="issue-main">${textHtml()}${fieldsHtml()}<div class="issue-comments comments-slot"></div></div><aside class="issue-side" aria-label="What it names and what names it">${sidesHtml()}</aside></div></div>`;
+
 function draw() {
   document.title = `${idOf(v.name)}: ${v.title}: CoDuck`;
-  root.innerHTML = `<div class="ck-wrap issue-page">${problemBox(v)}${blockedHtml()}${headHtml()}<div class="issue-grid"><div class="issue-main">${textHtml()}${fieldsHtml()}<div class="issue-comments comments-slot"></div></div><aside class="issue-side" aria-label="What it names and what names it">${sidesHtml()}</aside></div></div>`;
+  const html = pageHtml();
+  root.innerHTML = html;
   const slot = root.querySelector("[data-f=text-body]");
   if (slot) slot.replaceWith(textBody());
   talk.paint(root, { fold: v.unreadable ? null : v.text, text: v.unreadable ? null : v.text });
   const details = root.querySelector("[data-cd=fields]");
   if (details) details.addEventListener("toggle", () => (fieldsOpen = details.open));
+  shown = shownOf(html);
 }
 
 // ==== the head, the notices, the text and the header

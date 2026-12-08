@@ -433,7 +433,7 @@ def test_no_field_of_a_things_page_saves_or_posts_while_its_upload_runs(server, 
     save = tab.locator(cd("text-save"))
     field.fill("Kept.")
     held = rp.held(tab, "POST", ROUTE)
-    paste(field, [file_of("crash.png", "image/png", CRASH)], len("Kept."))
+    paste_taken(field, [file_of("crash.png", "image/png", CRASH)], len("Kept."))
     rp.pumped(tab, lambda: held.seen >= 1, what="the second upload sent")
 
     expect(save).to_be_disabled()

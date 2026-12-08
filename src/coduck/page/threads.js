@@ -193,7 +193,7 @@ function messageShell(m, o) {
 
 function stateEventHtml(e) {
   const what = { resolve: "resolved the thread", reopen: "reopened the thread", apply: `applied the suggestion of message ${e.message + 1} as a pending edit` }[e.type];
-  return `<div class="th-event">${e.type === "reopen" ? I.comment : I.check}<span><b>${esc(e.author)}</b> ${what}</span><time title="${esc(fmtDate(e.at))}">${R.relTime(e.at)}</time></div>`;
+  return `<div class="th-event">${e.type === "reopen" ? I.comment : I.check}<span><b>${esc(e.author)}</b> ${what}</span><time datetime="${esc(e.at)}" title="${esc(fmtDate(e.at))}">${R.relTime(e.at)}</time></div>`;
 }
 
 const lineRows = (lines, first) => lines.map((text, i) => `<div class="od-line"><span class="od-n">${first + i}</span><span class="od-t">${esc(text) || " "}</span></div>`).join("");

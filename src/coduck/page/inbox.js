@@ -6,7 +6,7 @@
 // comments of the issue shown from comments.js and the way back from way.js. Offers mount, refresh, keys, key.
 import { esc, plural } from "./state.js";
 import { rows, view, viewAt, set, add, remove, create, comment, change, readAgain, href, newest } from "./things.js";
-import { IC, chip, person, num, nameBox, help, fact, time, problemBox, labelsEditor, renderText, empty, matchesWords, pick, finder, closesOwn, keepFocus, keepPlace, dialog, toast, wrote, unwritten, failed, commit, pending, inTurn, productField, failedRead, readWorked, nameHint, formError, labelsFieldHtml, labelsField, on } from "./ui.js";
+import { IC, chip, person, num, nameBox, help, fact, time, problemBox, labelsEditor, renderText, empty, matchesWords, pick, finder, closesOwn, keepFocus, keepPlace, dialog, toast, wrote, unwritten, failed, commit, pending, inTurn, productField, failedRead, readWorked, nameHint, formError, labelsFieldHtml, labelsField, timesNow, on } from "./ui.js";
 import { listSearch, listBar, readParams, writeParams, passes, counts, NO_PRODUCT, productKey, rowCheck, selectAll, checked, toggleCheck, clearChecks, openAction, stateAction, labelAction, projectAction, parentAction } from "./listbar.js";
 import { commentsFor, wireComments, threadMarks, readMarks } from "./comments.js";
 import { record, opens, taken } from "./way.js";
@@ -415,6 +415,7 @@ function wantComments(name) {
   const c = commentsFor("issue", name);
   c.read().then((got) => {
     if (!got || gen !== viewGen) return;
+    const was = c.drawnFrom();
     const failure = c.take(got);
     // A read that failed is no answer to compare with the text: the next poll reads again.
     talkFails = !!failure;
@@ -424,7 +425,9 @@ function wantComments(name) {
     }
     told.set(name, gen);
     if (f.issue !== name) return;
-    repaintComments();
+    // A read that brought what is drawn draws nothing, so that the one after a post keeps what the reader is on.
+    if (c.drawnFrom() !== was) repaintComments();
+    else timesNow(el.detail);
     oneCommit(name);
   });
 }

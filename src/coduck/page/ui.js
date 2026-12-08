@@ -12,7 +12,7 @@ import { CoDuck as R } from "./core.js";
 import { esc, plural, fmtDate, cssEsc, STATE, STATUSES } from "./state.js";
 import { rows, set, add, remove, change, changes, drawn, readAgain, href, pathOf, idOf, nameFor, above, below, newest, star as starWrite, attach as attachTo } from "./things.js";
 
-export { commit, MOST, pending, inTurn, wrote, unwritten, failed, failedLine, failedRead, readWorked, edited, problemsMark, look, productField, closesOwn, controlOf, keepFocus, IC, ISSUE_STATES, OPEN_STATES, PROJECT_STATES, MEANS, isOpen, words, matchesWords, ago, time, productWords, nameHint, formError, readFailed, labelsFieldHtml, labelsField, num, nameBox, help, pill, dot, chip, person, issueRow, issueLine, star, starClicked, empty, stub, head, fact, facts, sideHead, problemBox, labelsEditor, renderText, menu, closeMenu, menuOpen, finder, pick, stateMenu, dialog, closeDialog, dialogOpen, toast, editTitle, editText, keepPlace, copy, attachButton, attachFiles, pickFiles, uploadingIn, on, listen, escape };
+export { commit, MOST, pending, inTurn, wrote, unwritten, failed, failedLine, failedRead, readWorked, edited, problemsMark, look, productField, closesOwn, controlOf, keepFocus, IC, ISSUE_STATES, OPEN_STATES, PROJECT_STATES, MEANS, isOpen, words, matchesWords, ago, time, timeless, timesNow, productWords, nameHint, formError, readFailed, labelsFieldHtml, labelsField, num, nameBox, help, pill, dot, chip, person, issueRow, issueLine, star, starClicked, empty, stub, head, fact, facts, sideHead, problemBox, labelsEditor, renderText, menu, closeMenu, menuOpen, finder, pick, stateMenu, dialog, closeDialog, dialogOpen, toast, editTitle, editText, keepPlace, copy, attachButton, attachFiles, pickFiles, uploadingIn, on, listen, escape };
 
 function svg(body, size) {
   const s = size || 14;
@@ -98,6 +98,15 @@ function ago(iso) {
 const productWords = (p) => (p && p.title != null ? p.title : "no product");
 // A time as ago words it, or with clock as the time of day, for what happened or happens within minutes.
 const time = (iso, clock) => (iso ? `<time data-cd="time" datetime="${esc(iso)}" title="${esc(fmtDate(iso))}">${esc(clock ? CLOCK.format(new Date(iso)) : ago(iso))}</time>` : "");
+// What a view drew without the words of its times, which step as the clock goes by, for a view that draws nothing
+// when a refresh read what it drew; timesNow brings up to now in place, in a root that holds no time of day, the
+// words of those times and of the times of messages and their lines of a resolve or a reopen, which threads.js draws
+// with relTime and no hook.
+const timeless = (html) => html.replace(/(<time data-cd="time"[^>]*>)[^<]*/g, "$1");
+function timesNow(root) {
+  for (const t of root.querySelectorAll("time[data-cd=time]")) t.textContent = ago(t.getAttribute("datetime"));
+  for (const t of root.querySelectorAll("time[datetime]:not([data-cd])")) t.textContent = R.relTime(t.getAttribute("datetime"));
+}
 
 const num = (name) => `<span class="ck-num" data-cd="num" title="Its name: ${esc(name)}">${esc(idOf(name))}</span>`;
 const nameBox = (name) => `<button type="button" class="ck-namecopy" data-do="copy" data-cd="name-copy" data-name="${esc(name)}" data-text="${esc(name)}" title="Copy the name"><code class="ck-namebox">${esc(name)}</code>${IC.copy}</button>`;

@@ -6,7 +6,7 @@
 // and the way back from way.js. Offers mount, refresh, keys, key.
 import { esc, plural } from "./state.js";
 import { viewAt, rows, set, text, add, remove, href, idOf, newest } from "./things.js";
-import { wrote, failed, IC, ISSUE_STATES, OPEN_STATES, pill, chip, num, head, facts, help, empty, problemBox, renderText, editText, keepPlace, readFailed, failedRead, readWorked, on, pick, closesOwn } from "./ui.js";
+import { wrote, failed, IC, ISSUE_STATES, OPEN_STATES, pill, chip, num, head, facts, help, empty, problemBox, renderText, editText, keepPlace, timeless, timesNow, readFailed, failedRead, readWorked, on, pick, closesOwn } from "./ui.js";
 import { progressHtml, blockedHtml, pinButton, wirePins, pinsTold } from "./projects.js";
 import { readBoard, boardQuery, setBoard, wireBoard, boardHtml, boardKey, onlyBlocked, boardOrigin, landBoard, boardNames, moreMark } from "./board.js";
 import { commentsFor, wireComments, readMarks } from "./comments.js";
@@ -38,6 +38,8 @@ let reopening = false;
 let fetchAll = null;
 let talk = null;
 let counts = {};
+// What the brief was last drawn from, or nothing while another tab or no brief is drawn.
+let shown = "";
 // Rule 197: the row the way back left, brought into sight on the first draw; the review it left stays marked.
 let landing = null;
 let marked = null;
@@ -159,10 +161,16 @@ async function reload(again) {
   const failure = take(data);
   if (failure && drawnBefore) failedRead(root, failure, true);
   else readWorked();
-  if (again) redraw();
-  else draw();
+  if (!again) draw();
+  else if (tab === "brief" && !v.unreadable && briefKey(`${headHtml()}${tabsHtml()}${briefHtml()}`) === shown) timesNow(root);
+  else redraw();
   land();
 }
+
+// The brief, which holds the comments, as it was drawn from what was read: a refresh that read the same draws it not
+// again, so that the one after a post, which drew its comment at once, keeps the selection and the controls under
+// the reader. The board and the reviews draw again on every change, as every list does.
+const briefKey = (html) => JSON.stringify([timeless(html), v.text, talk.drawnFrom()]);
 
 // The first draw may be the watch's, whose read overtook the one of mount.
 function land() {
@@ -211,6 +219,7 @@ const reviewCount = () => named().length + through.size;
 
 function draw() {
   document.title = `${idOf(v.name)}: ${v.title}: CoDuck`;
+  shown = "";
   if (v.unreadable) {
     root.innerHTML = `<div class="ck-wrap project-page">${problemBox(v)}${head("project", v, {
       state: pill.project(null, { name: v.name }),
@@ -224,10 +233,12 @@ function draw() {
   // An editor open when the page is drawn again is opened again by keepPlace, with its caret, its scroll and the focus.
   reopening = !!typed;
   const body = tab === "board" ? boardHtml() : tab === "brief" ? briefHtml() : reviewsHtml();
-  root.innerHTML = `<div class="ck-wrap project-page${v.state === "closed" ? " project-isclosed" : ""}">${headHtml()}${tabsHtml()}<div class="project-body project-${tab}">${body}</div></div>`;
+  const top = `${headHtml()}${tabsHtml()}`;
+  root.innerHTML = `<div class="ck-wrap project-page${v.state === "closed" ? " project-isclosed" : ""}">${top}<div class="project-body project-${tab}">${body}</div></div>`;
   if (tab === "brief") {
     placeBrief();
     talk.paint(root, { text: v.text || "" });
+    shown = briefKey(`${top}${body}`);
   }
   syncUrl();
 }

@@ -1249,10 +1249,13 @@ was last active.
   paragraph or the item that holds the words, up to the last line of its own words, without the blocks nested in
   it. Either way it quotes the words on one line, cut
   at 300 characters. It sits after the last block that holds one of its lines, and the words are marked in the
-  text. Opening the composer of a passage closes those of other passages that hold no words. The button shows only
-  while the text and the comments shown were read at one commit of `main`; when they were not, the page reads both
-  again. A commit that leaves the text as it was, as a change of another issue, takes no button away, in the
-  inbox's preview too.
+  text. Opening the composer of a passage closes those of other passages that hold no words. The button shows, and a
+  thread on lines sits under its block, only while the text and the comments shown were read at one commit of
+  `main`; when they were not, the buttons are off, those threads stand in the comments section, and the page reads
+  both again. That holds for a moment after a commit by anyone, and after a post whose read of the comments names a
+  newer commit than the text shown, until the text's own read answers; once both are of one commit the buttons are
+  back, so a commit that leaves the text as it was, as a change of another issue, takes no button away for longer,
+  in the inbox's preview too.
 - **As `main` changes**, a thread on lines follows them as a review's thread follows its branch: while they are
   unchanged it sits where they are, and once one of them changes it is outdated and sits at its place, where the
   diff put them, or in the comments section when it has none. A comment on lines that changed since the page read
@@ -1284,15 +1287,23 @@ was last active.
   message, and marks it until your next click or key; a long text unfolds when the thread sits in it. When the thing
   holds no such thread or message, the page says so, as "This issue holds no thread 5be07d21.", and shows the thing.
 
-A message at the foot of the window names each write, as "the comments ref of issue 448-keep-the-anchor: a new
-comment", "a reply", "thread resolved" or "thread opened again". A post that is refused says why in its composer
-and keeps what you wrote. The page follows comments written anywhere, by a command too, without a reload, and keeps
-what you are writing, the caret and the focus. When a first read of the comments fails, the section says so with
-the server's words; when a later one fails, the threads and the marks on rows stay as they were, a message at the
-foot of the window says so once for a run of failures, and the page reads again on the next poll. When the comments
-ref cannot be read, the section says why in the server's words and shows no thread, no button of a block and no
-empty composer; a composer that holds words stays, with them, and the threads come back without a reload once the
-ref can be read again.
+A post, a Resolve and an Open again show in their place once the server has answered the write and the page has read
+its watch after it, drawn from one read of the comments made then, without waiting for the page to read again the
+rest of what it shows; the words of a post leave its field in that same moment. While a post is on its way, its
+button says Sending and nothing more is posted from it, by a click or by Ctrl or Cmd with Enter, and the button of
+its paragraph pressed again leaves it as it is; what you type in its field meanwhile stays there after the post. A
+message at the foot of the window names each write once, as "the comments ref of issue 448-keep-the-anchor: a new
+comment", "a reply", "thread resolved" or "thread opened again", once the comments the page read hold it: with their
+draw where they are shown, and at once where they are not, as after the inbox moved on to another issue; messages
+given at one moment show as the last of them. When the read after a write fails, the words of the post leave its
+field all the same, since the server holds them: the page says that the read failed, and names the write once a
+later read shows it. A post that is refused says why in its composer and keeps what you wrote. The page follows
+comments written anywhere, by a command too, without a reload, and keeps what you are writing, the caret and the
+focus. When a first read of the comments fails, the section says so with the server's words; when a later one fails,
+the threads and the marks on rows stay as they were, a message at the foot of the window says so once for a run of
+failures, and the page reads again on the next poll. When the comments ref cannot be read, the section says why in
+the server's words and shows no thread, no button of a block and no empty composer; a composer that holds words
+stays, with them, and the threads come back without a reload once the ref can be read again.
 
 ### Products
 

@@ -12,7 +12,7 @@ import { CoDuck as R } from "./core.js";
 import { esc, plural, lineWords, messagesOf } from "./state.js";
 import { messageShell, messageLink, stateEventHtml, outdatedHtml, messageNumbers } from "./threads.js";
 import { comments as readComments, summary, comment, readAgain, href, newest, FOLDER } from "./things.js";
-import { IC, toast, copy, failed, failedLine, edited, on, attachButton, uploadingIn } from "./ui.js";
+import { IC, toast, copy, failed, failedLine, failedRead, edited, on, attachButton, uploadingIn } from "./ui.js";
 
 export { commentsFor, wireComments, threadMarks, readMarks, keptUpload };
 
@@ -53,25 +53,51 @@ function commentsFor(kind, name) {
 function made(kind, name, id) {
   const c = { kind, name, id, got: null, problem: null, failure: null, textAt: undefined, source: null, composers: new Map([["new", { text: "", error: null }]]), whole: false, mark: null, scrolled: false };
   restore(c);
-  const ask = newest(() => readComments(kind, name));
-  c.read = () =>
-    ask().then(
-      (got) => (got ? { view: got } : null),
-      (err) => (err.status === 409 ? { problem: err } : { failure: err }),
+  // Each read is numbered as it begins, and take drops the answer of one that began before the read it kept last, so
+  // that the read a post makes at once is never undone by an older one that answers after it.
+  let began = 0;
+  let took = 0;
+  // The toasts the writes owe, each given once, in the order written, by the first draw of comments kept from its
+  // read at once or from a later read, which hold its write; a read that failed holds nothing.
+  let owed = [];
+  const numbered = (read) => {
+    const n = (began += 1);
+    return read.then(
+      (got) => (got ? { view: got, n } : null),
+      (err) => (err.status === 409 ? { problem: err, n } : { failure: err, n }),
     );
+  };
+  const ask = newest(() => readComments(kind, name));
+  c.read = () => numbered(ask());
+  // The read after a write of the page's own, which no later read makes answer null.
+  c.readNow = () => numbered(readComments(kind, name));
   // Keeps what read() answered, with the version of main of the text read beside it, and gives the failure of a
   // refresh, which keeps what was read before, for the view to say. Comments of another commit than the text are read
   // again, with the text.
   c.take = (a, at) => {
     if (at !== undefined) c.textAt = at;
-    if (!a) return null;
-    if (a.view) Object.assign(c, { got: a.view, problem: null, failure: null });
-    else if (a.problem) Object.assign(c, { got: null, problem: a.problem, failure: null });
-    else if (c.got || c.problem) return a.failure;
-    else c.failure = a.failure;
+    if (!a || a.n < took) return null;
+    if (a.failure) {
+      if (c.got || c.problem) return a.failure;
+      c.failure = a.failure;
+      return null;
+    }
+    took = a.n;
+    Object.assign(c, a.view ? { got: a.view, problem: null, failure: null } : { got: null, problem: a.problem, failure: null });
     if (a.view && at !== undefined && a.view.main !== at) readAgain();
     return null;
   };
+  c.owe = (words, from) => {
+    owed.push({ words, from });
+  };
+  // The words of the toasts owed whose writes the comments kept hold, each answered once.
+  c.paid = () => {
+    const due = c.got ? owed.filter((o) => took >= o.from) : [];
+    owed = owed.filter((o) => !due.includes(o));
+    return due.map((o) => o.words);
+  };
+  // What the comments are drawn from as read, for a view that draws nothing when a refresh read the same.
+  c.drawnFrom = () => JSON.stringify([c.got, c.problem && c.problem.message, c.failure && c.failure.message, c.textAt]);
   c.open = () => (c.got ? c.got.threads.filter((t) => t.state === "open").length : null);
   c.address = (thread, message) => {
     c.mark = thread ? { thread, message: message == null ? null : message } : null;
@@ -156,7 +182,7 @@ function wireComments(redraw) {
     s.text = el.value;
     store(c, el.dataset.key, s);
     const submit = el.closest("[data-cd=composer]").querySelector("[data-cd=cmp-submit]");
-    if (submit) submit.disabled = uploadingIn(s.text);
+    if (submit) submit.disabled = !!s.sending || uploadingIn(s.text);
   });
   on("cmp-submit", click(post));
   on(
@@ -219,17 +245,33 @@ function keptUpload(placeholder, put) {
   return false;
 }
 
-// One action as one commit on the thing's comments ref; the page draws it when the watch tells every view.
-function act(c, action) {
-  return comment(c.kind, c.name, action).then(() => toast(`the comments ref of ${esc(c.kind)} <code>${esc(c.name)}</code>: ${DONE[action.kind]}`));
+// One action as one commit on the thing's comments ref.
+const act = (c, action) => comment(c.kind, c.name, action).then(() => shown(c, action));
+
+// What a write committed is drawn from the comments read as soon as the write and its read of the watch have
+// answered, not when the view has read again all it shows, and only then said; done changes the composers first, so
+// that one draw shows both. When that read fails, the write is said by the first draw of comments that hold it, and
+// the failure as every failed read is.
+async function shown(c, action, done) {
+  const a = await c.readNow();
+  const failure = c.take(a);
+  if (done) done();
+  c.owe(`the comments ref of ${esc(c.kind)} <code>${esc(c.name)}</code>: ${DONE[action.kind]}`, a.n);
+  redrawHost(c);
+  // What the page holds is said also where the thing is not shown, as after the inbox moved on.
+  const due = c.paid();
+  for (const words of due) toast(words);
+  if (!due.length && failure) failedRead(null, failure, true);
 }
 
-// A post of white space alone sends nothing. A composer whose field still holds what it posted is emptied, or closed
-// for a reply or a passage; one written in meanwhile keeps what it holds. A refusal keeps the text, with its words.
+// A post of white space alone sends nothing. While a post is on its way its composer says so and posts nothing more.
+// Once it is written, a composer whose field still holds what it posted is emptied, or closed for a reply or a
+// passage, in the draw that shows the comment; one written in meanwhile keeps what it holds. A refusal keeps the
+// text, with its words.
 function post(c, el) {
   const key = el.dataset.key;
   const s = c.composers.get(key);
-  if (!s) return;
+  if (!s || s.sending) return;
   const body = s.text;
   if (!body.trim()) {
     const field = fieldOf(c, key);
@@ -243,21 +285,23 @@ function post(c, el) {
     action = { kind: "thread", body, anchor: { startLine: at(s.lines[0]), endLine: at(s.lines[1]), commit: s.commit } };
     if (s.quote) action.quote = s.quote;
   }
-  return act(c, action).then(
-    () => {
-      s.error = null;
-      if (c.composers.get(key) !== s || s.text !== body) return;
-      if (key === "new") {
-        s.text = "";
-        store(c, key, s);
-      } else close(c, key);
-      // The field drawn now, of this thing alone, is emptied too, so that the redraw to come keeps nothing of it.
-      const field = fieldOf(c, key);
-      if (field) field.value = "";
-    },
+  Object.assign(s, { sending: true, error: null });
+  redrawHost(c);
+  return comment(c.kind, c.name, action).then(
+    () =>
+      shown(c, action, () => {
+        s.sending = false;
+        if (c.composers.get(key) !== s || s.text !== body) return;
+        if (key === "new") {
+          s.text = "";
+          store(c, key, s);
+        } else close(c, key);
+        // The field drawn now, of this thing alone, is emptied too, so that the redraw keeps nothing of it.
+        const field = fieldOf(c, key);
+        if (field) field.value = "";
+      }),
     (err) => {
-      s.error = err.message;
-      s.status = err.status;
+      Object.assign(s, { sending: false, error: err.message, status: err.status });
       redrawHost(c);
     },
   );
@@ -281,7 +325,9 @@ function openPassage(c, el, e) {
   const key = `passage ${p.lines[0]}-${p.lines[1]}`;
   for (const [other, s] of [...c.composers]) if (other.startsWith("passage ") && other !== key && !s.text) close(c, other);
   const was = c.composers.get(key);
-  const s = { text: was ? was.text : "", error: null, lines: p.lines, quote: p.quote, commit: c.got.main, textLine: c.got.textLine };
+  // A composer on its way stays as it is; another takes the quote and the commit of this press, so that words
+  // selected again comment on the text as it is now.
+  const s = was && was.sending ? was : Object.assign(was || { text: "" }, { error: null, lines: p.lines, quote: p.quote, commit: c.got.main, textLine: c.got.textLine });
   c.composers.set(key, s);
   store(c, key, s);
   c.whole = true;
@@ -451,9 +497,9 @@ function target(c) {
 // Draws the comments into a scope a view has just drawn, or drew before: its .comments-slot gets the section, and its
 // text body the threads on lines under their blocks. o.text is the text the body was rendered from; o.fold the text
 // of an issue, which folds when it is long; o.at the version of main the text was read at, where the view reads the
-// text apart from the comments. A passage takes
-// comments only while the text and the comments are of one commit, and the threads of a text being edited stand in
-// the section.
+// text apart from the comments. A passage takes comments, and a thread on lines sits under its block, only while the
+// text and the comments are of one commit, since its lines are those of the comments' commit; until then, and while
+// the text is being edited, the threads on lines stand in the section. Last it gives the toast a write owes.
 function paint(c, scope, o) {
   if (o.at !== undefined) c.textAt = o.at;
   if (o.text !== undefined) c.source = o.text == null ? null : o.text.split("\n");
@@ -470,7 +516,7 @@ function paint(c, scope, o) {
   const loose = [];
   for (const t of c.got ? [...c.got.threads].sort(byTime) : []) {
     const at = placeOf(t);
-    const b = at && placed ? blockOf(blocks, toText(at)) : null;
+    const b = at && open ? blockOf(blocks, toText(at)) : null;
     if (!b) loose.push(t);
     else under.set(b, [...(under.get(b) || []), t]);
   }
@@ -516,6 +562,7 @@ function paint(c, scope, o) {
       if (el) el.scrollIntoView({ block: "center" });
     });
   }
+  for (const words of c.paid()) toast(words);
 }
 
 // Ctrl or Cmd with Enter posts what the composer holds, as its button does.
@@ -613,8 +660,9 @@ function composerHtml(c, key, s) {
   const again = s.error && passage && s.status === 400 ? '<p class="ck-hint comments-again">To comment on the text as it is now, select the words again and press the button of their paragraph.</p>' : "";
   const error = s.error ? `<p class="notice fail comments-err" data-cd="cmp-error">${esc(s.error)}</p>${again}` : "";
   const cancel = key === "new" ? "" : `<button type="button" class="btn sm" data-cd="cmp-cancel" data-do="cmp-cancel" ${mine}>Cancel</button>`;
+  const sending = s.sending ? ' data-state="sending" aria-busy="true"' : "";
   // The parser drops the first line break after the opening tag of a textarea, so one is given to it.
-  return `<div class="composer comments-cmp" data-cd="composer" data-thread="${reply ? esc(s.thread) : ""}" ${mine}>${error}<textarea class="cmp-text" data-cd="cmp-text" data-do="cmp-text" ${mine} data-keep="${esc(keepOf(c, key))}" data-attach="${esc(thing)}" rows="3" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}">\n${esc(s.text)}</textarea><div class="cmp-foot">${attachButton(thing, `data-do="attach" ${mine}`)}<span class="cmp-hint">Markdown. Kept in the comments ref of the ${esc(c.kind)}, not in its file.</span><span class="grow"></span>${cancel}<button type="button" class="btn sm primary" data-cd="cmp-submit" data-do="cmp-submit" ${mine}${uploadingIn(s.text) ? " disabled" : ""}>${reply ? "Reply" : "Comment"}</button></div></div>`;
+  return `<div class="composer comments-cmp" data-cd="composer" data-thread="${reply ? esc(s.thread) : ""}" ${mine}${sending}>${error}<textarea class="cmp-text" data-cd="cmp-text" data-do="cmp-text" ${mine} data-keep="${esc(keepOf(c, key))}" data-attach="${esc(thing)}" rows="3" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}">\n${esc(s.text)}</textarea><div class="cmp-foot">${attachButton(thing, `data-do="attach" ${mine}`)}<span class="cmp-hint">Markdown. Kept in the comments ref of the ${esc(c.kind)}, not in its file.</span><span class="grow"></span>${cancel}<button type="button" class="btn sm primary" data-cd="cmp-submit" data-do="cmp-submit" ${mine}${s.sending || uploadingIn(s.text) ? " disabled" : ""}>${s.sending ? "Sending" : reply ? "Reply" : "Comment"}</button></div></div>`;
 }
 
 function threadHtml(c, t, aim) {

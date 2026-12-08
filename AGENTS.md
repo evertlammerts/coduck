@@ -414,8 +414,16 @@ read the output against `README.md`. A new command also goes into `COMMANDS` in 
     mounts the one view of the address and calls its `refresh` after every change the watch hears of, by anyone,
     and after a read that answered another version of `main` than the watch last told, or got no answer; the view
     draws again in place with `keepPlace`, which keeps the focused control and the open editors, and never
-    reloads. A read that fails once the view has drawn leaves it as it is, with one toast for a run of failures
-    (`failedRead` in `ui.js`). Every request of `things.js` fails after 20 seconds without an answer.
+    reloads. The page of an issue, the tab Brief of a project and the comments of the inbox's preview draw nothing
+    when a refresh read what they drew, so that the refresh after a post, which drew its comment at once, keeps the
+    selection and the control under the reader. The page of an issue and the Brief compare the HTML they drew,
+    without the words of the times that `time` of `ui.js` draws (`timeless`), since those step as the clock goes by,
+    and the comments they read (`drawnFrom` in `comments.js`); the inbox's preview compares the comments it read. A
+    refresh that draws nothing brings up to now in place (`timesNow`) the words of the times that `time` draws and of
+    those that `threads.js` draws for messages and for their lines of a resolve or a reopen. A read that fails once
+    the view has drawn leaves it as it is, with
+    one toast for a run of failures (`failedRead` in `ui.js`). Every request of `things.js` fails after 20 seconds
+    without an answer.
   - Controls of the review page carry `data-act`, which `app.js` dispatches to `ACT` in `actions.js` from its
     listeners on the document, but for those of its facts and Part of (the product's Change, the labels, the copy of
     the name, the help marks, Add to an issue, Add to a project and the crosses), which carry `data-do` and write
@@ -655,11 +663,26 @@ Tests enforce these, except where a line says otherwise.
   and `data-key`, its field's `data-keep` is `cmp KIND NAME KEY`, and its field is looked up by that identity, so
   that the press-once rule, `keepPlace` and a post on one issue never take the composer of another for its own,
   also where the inbox's preview moves from one issue to the next.
+- A post of a comment or a reply, a Resolve and an Open again are drawn from the comments read once the write and
+  the page's watch read after it have answered (`readNow` in `comments.js`), never from the view's refresh that the
+  write starts, and only then said in the toast; the composer keeps its words until that draw, which empties it.
+  When that read fails the composer is emptied all the same, since the server holds the words, and the failure is
+  said as every failed read is. Each write owes its toast (`owe` and `paid`), and every toast owed is kept until it
+  is given, once, in the order written: by the first draw of comments that hold its write, those kept from its read
+  or a later one, or, when its own read was kept, right after that read also where its thing is not shown; toasts
+  given at one moment show as the last of them. `take` drops the
+  answer of a read that began before the one it kept last, and only a read whose comments or refusal it keeps counts,
+  never one that failed, so that an older read that answers late cannot take the post away again. While a post is on
+  its way its composer carries `data-state="sending"` and its button says Sending and is off, through every redraw
+  and a press of its paragraph's button, which leaves a composer on its way as it is; its field stays open to
+  typing, and what is typed there meanwhile stays after the post.
 - What is typed in a composer and not sent is kept for the tab in session storage, one entry per composer,
   `coduck.comment KIND NAME|KEY`, until it is posted or cancelled; a redraw, a reload, a link and the inbox moving
   on all read it back from there. A refused why of the inbox's Cancel goes there too, as the text of a new comment.
-- The text and the comments a page shows are of one commit of `main`: `passage-comment` is offered only while the
-  comments' `main` is the version the text was read at, and when the two differ both are read again. A passage is
+- The text and the comments a page shows are of one commit of `main`: `passage-comment` is offered, and a thread on
+  lines sits under its block, only while the comments' `main` is the version the text was read at, since a thread's
+  lines are those of the comments' commit; until then such threads stand in the section, and when the two differ
+  both are read again. The composers of passages stay under their blocks either way. A passage is
   posted on the lines, the `main` and the `textLine` of the comments it was opened with.
 - A comment on a passage is judged on the innermost block that holds the selected words, by that block's own
   words: its rendered text outside the blocks nested in it, and its own lines, from its first line to its last line

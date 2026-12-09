@@ -13,7 +13,7 @@ import { esc, S, I, plural, baseRef, reviewUrl, apiUrl, cssEsc, fmtDate, getJson
 import { updateFeed, searchAgain } from "./shell.js";
 import { keysLine, step, listSearch, listBar, listFacets, facetsFolded, listSections, pageOf, PER, readParams, queryOf, writeParams, pinnedViews, pinnedOf, viewPin, viewPinClicked, passes, counts, NO_PRODUCT, NO_PROJECT, productKey } from "./listbar.js";
 import { rows, stars, listed, watch, idOf, newest } from "./things.js";
-import { IC, pill, chip, num, help, star, starClicked, keepPlace, matchesWords, on, listen } from "./ui.js";
+import { IC, relationWords, pill, chip, num, help, star, starClicked, keepPlace, matchesWords, on, listen } from "./ui.js";
 import { record, opens, taken } from "./way.js";
 
 export { choiceOf, loadListing, pollListing, reviewsMenuHtml, groupsOf, shortAge, patchTitle, patchList, renderList, REVIEWS_KEYS, listKey, keptBy };
@@ -75,9 +75,14 @@ async function readListing() {
 }
 
 // Waiting times and idle marks age with no change to the listing, so the feed is drawn again at every poll and the
-// list patched at least once a minute.
+// list patched at least once a minute. Rule 487: a poll asked while one is under way follows it, since what that one
+// reads may be older than the move of the signal that asked.
+let listAgain = false;
 async function pollListing() {
-  if (S.listPolling || (document.hidden && S.name)) return;
+  if (S.listPolling) {
+    listAgain = true;
+    return;
+  }
   S.listPolling = true;
   try {
     const now = await getJson("/api/version");
@@ -98,6 +103,10 @@ async function pollListing() {
     }
   } finally {
     S.listPolling = false;
+    if (listAgain) {
+      listAgain = false;
+      pollListing();
+    }
   }
 }
 
@@ -122,7 +131,8 @@ function menuGroupHtml(item) {
 
 function menuRowHtml(r) {
   const mark = r.new.length ? `<span class="wait" data-cd="new-mark" data-reason="${esc(r.new[0])}" title="${esc(newTitle(r))}">${I.clock}<span class="wait-t">${esc(newText(r))}</span></span>` : "";
-  const state = r.status === "approved" ? pill.review(r.state, r.status) : "";
+  // Rule 464: the feed draws the state of an approved review, and of one whose code here is not the recorded head.
+  const state = r.status === "approved" || (r.state === "open" && relationWords(r.relation, r.head, r.recorded && r.recorded.head)) ? pill.review(r.state, r.status, r.relation, r.head, r.recorded && r.recorded.head) : "";
   const inner = `${mark}${state}<span class="rv-t" data-cd="menu-title" title="${esc(r.title)}">${esc(r.title)}</span><span class="rv-where" data-cd="menu-where" title="${esc(r.name)}">${esc(idOf(r.name))}</span>`;
   const attrs = `class="rv-row" data-cd="menu-row" data-review="${esc(r.name)}" data-name="${esc(r.name)}"`;
   if (r.name === S.name) return `<span ${attrs} aria-current="page">${inner}</span>`;
@@ -322,7 +332,7 @@ function listRowHtml(r) {
   if (r.labels.length) meta.push(`<span class="ck-labels">${r.labels.map((l) => chip.label(l, { offered: offeredOf(r), href: labelHref(l), filter: true })).join("")}</span>`);
   const mark = r.state === "open" ? `<span class="wait" data-cd="new-mark" hidden>${I.clock}<span class="wait-t"></span></span>` : "";
   const href = reviewUrl(r.name);
-  return `<div class="cd-row" data-cd="row" data-name="${esc(r.name)}" data-review="${esc(r.name)}" data-keep="review:${esc(r.name)}" data-href="${href}"${r.name === cursor ? ' aria-current="true"' : ""}>${star("review", r.name, { on: starred.names.has(r.name), problem: starred.problem })}<div class="r-top">${pill.review(r.state, r.status)}<a class="r-t" href="${href}">${esc(r.title)}</a>${num(r.name)}</div><div class="r-side">${mark}<span class="when"></span></div><div class="r-meta">${meta.join("")}</div>${partHtml(r)}${cloneHtml(r)}${rowNoteHtml(r)}</div>`;
+  return `<div class="cd-row" data-cd="row" data-name="${esc(r.name)}" data-review="${esc(r.name)}" data-keep="review:${esc(r.name)}" data-href="${href}"${r.name === cursor ? ' aria-current="true"' : ""}>${star("review", r.name, { on: starred.names.has(r.name), problem: starred.problem })}<div class="r-top">${pill.review(r.state, r.status, r.relation, r.head, r.recorded && r.recorded.head)}<a class="r-t" href="${href}">${esc(r.title)}</a>${num(r.name)}</div><div class="r-side">${mark}<span class="when"></span></div><div class="r-meta">${meta.join("")}</div>${partHtml(r)}${cloneHtml(r)}${rowNoteHtml(r)}</div>`;
 }
 
 function partHtml(r) {

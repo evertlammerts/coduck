@@ -3,7 +3,7 @@ import { esc, CONVERSATION, S, I, plural, baseName, short, threadUrl, apiUrl, fi
 import { rerender, focusComposer, refreshPlace, reload, HELD, write, act, syncFinish } from "./review.js";
 import { canSave, saveEditor, heldHtml } from "./edits.js";
 import { STOPPED_BY_SAVE, stripHtml, syncCaret, closeText, abandonRuns } from "./runs.js";
-import { attachButton, uploadingIn } from "./ui.js";
+import { IC, attachButton, uploadingIn } from "./ui.js";
 
 export { itemsFor, wholeHtml, knows, sitting, placeComposers, followLines, forgetOtherReads, placeTheRest, marked, itemHtml, looseHtml, draftTools, whenHtml, messageLink, numberAttrs, addressed, messageNumbers, messageShell, stateEventHtml, outdatedHtml, copyLinkHtml, freshIn, newDot, newSince, threadHtml, draftContext, draftThreadHtml, composerHtml, syncButtons, composer, endedHtml, postModalHtml, forgetMark, reconcile, seen, submitComposer, openNewComment, openWholeComment, insertSuggestion, copyCode, replaceComposer, syncSubmit, placeOfComposer, postAll, tookUpload };
 
@@ -163,8 +163,15 @@ function wholeHtml(path, inView = false) {
 // Where a thread or a draft is in its file, as its head says it.
 const placeLabel = (anchor, at) => (isWhole(anchor) ? `The whole file${anchor.side === "old" ? ", as the merge base has it" : ""}` : locLabel(anchor.side, at.startLine, at.endLine));
 
+// Rule 486: on a finished review, which takes no draft, a draft is deleted, and a drafted reply posted as a message.
 function draftTools(id) {
-  return `<span class="grow"></span><button type="button" class="btn xs" data-act="draft-edit" data-id="${esc(id)}">Edit</button><button type="button" class="btn xs danger" data-act="draft-delete" data-id="${esc(id)}">Delete</button>`;
+  const remove = `<button type="button" class="btn xs danger" data-act="draft-delete" data-id="${esc(id)}">Delete</button>`;
+  if (finished()) {
+    const d = draftById(id);
+    const post = !d || d.kind !== "reply" ? "" : S.posted.has(id) ? '<span class="draft-posted" data-cd="draft-posted">Posted as a message; the draft stays until you delete it.</span>' : `<button type="button" class="btn xs" data-act="draft-post-now" data-cd="draft-post-now" data-id="${esc(id)}" title="Post its text at once as a message, and then delete the draft">Post as a message</button>`;
+    return `<span class="grow"></span>${post}${remove}`;
+  }
+  return `<span class="grow"></span><button type="button" class="btn xs" data-act="draft-edit" data-id="${esc(id)}">Edit</button>${remove}`;
 }
 
 const timeOf = (at) => `<time datetime="${esc(at)}" title="${esc(fmtDate(at))}">${R.relTime(at)}</time>`;
@@ -342,6 +349,7 @@ const canMark = () => !finished() && (S.rv.status === "approved" || S.rv.status 
 const offersMark = (c) => canMark() && modeNow() === "direct" && c.kind in SUBMIT;
 
 function submitLabel(c) {
+  if (c.sending) return "Sending";
   if (c.kind === "draft") return "Update draft";
   return SUBMIT[c.kind][modeNow() === "scratch" ? 0 : 1];
 }
@@ -425,7 +433,10 @@ function composerHtml(c) {
   const block = (kind, label) => `<button type="button" class="btn xs ghost" data-act="cmp-block" data-kind="${kind}" data-key="${k}" data-cd="insert-${kind}" title="Put an empty ${label} block that runs into the text; Shift Enter in it runs it">${I.plus}${label}</button>`;
   const blocks = `<span class="cmp-blocks"><span class="muted">Code that runs:</span>${block("sql", "SQL")}${block("python", "Python")}</span>`;
   const strip = c.tab === "write" ? `<div class="cd-run-strip" data-cd="run-strip" data-key="${k}">${stripHtml(c.key)}</div>` : "";
-  return `<div class="composer kind-${c.kind}${scratch}" data-cd="composer" data-key="${k}"><div class="cmp-tabs">${tab("write", "Write")}${tab("preview", "Preview")}<span class="grow"></span><span class="cmp-tools">${blocks}${copy}${suggest}</span></div>${ctx}${area}${runsNot}${strip}${foot}</div>`;
+  // Rule 488: a composer on its way says so through every redraw, and a refusal stands in it beside the text it kept.
+  const sending = c.sending ? ' data-state="sending" aria-busy="true"' : "";
+  const error = c.error ? `<p class="notice fail cmp-error" data-cd="composer-error">${esc(c.error)}</p>` : "";
+  return `<div class="composer kind-${c.kind}${scratch}" data-cd="composer" data-key="${k}"${sending}><div class="cmp-tabs">${tab("write", "Write")}${tab("preview", "Preview")}<span class="grow"></span><span class="cmp-tools">${blocks}${copy}${suggest}</span></div>${ctx}${error}${area}${runsNot}${strip}${foot}</div>`;
 }
 
 const canSubmit = (c) => !c.sending && !!c.text.trim() && !(finished() && starts(c)) && !uploadingIn(c.text);
@@ -441,6 +452,18 @@ function markHtml(c) {
 function syncButtons(c) {
   for (const btn of document.querySelectorAll(`[data-act="cmp-submit"][data-key="${cssEsc(c.key)}"], [data-act="cmp-mark"][data-key="${cssEsc(c.key)}"], [data-act="editor-save"][data-key="${cssEsc(c.key)}"]`)) {
     btn.disabled = btn.dataset.act === "editor-save" ? !canSave(c) : !canSubmit(c);
+    if (btn.dataset.act === "cmp-submit") btn.textContent = submitLabel(c);
+  }
+  for (const el of document.querySelectorAll(`.composer[data-key="${cssEsc(c.key)}"]`)) {
+    if (c.sending) {
+      el.dataset.state = "sending";
+      el.setAttribute("aria-busy", "true");
+    } else {
+      delete el.dataset.state;
+      el.removeAttribute("aria-busy");
+    }
+    const error = el.querySelector("[data-cd=composer-error]");
+    if (error && !c.error) error.remove();
   }
 }
 
@@ -491,7 +514,7 @@ function forgetMark() {
 
 function canPost() {
   const c = S.comp.get("summary");
-  return !finished() && !unsavedDrafts().length && !(c && uploadingIn(c.text)) && (S.rv.drafts.length > 0 || S.verdict === "approve" || !!(c && c.text.trim()));
+  return !finished() && !S.posting && !unsavedDrafts().length && !(c && uploadingIn(c.text)) && (S.rv.drafts.length > 0 || S.verdict === "approve" || !!(c && c.text.trim()));
 }
 
 // A dialog left open while the review was finished elsewhere keeps what was typed in it, to be copied.
@@ -509,14 +532,37 @@ function postModalHtml() {
   const unsaved = unsavedDrafts().map((c) => draftWhere(draftById(c.draft)));
   const held = unsaved.length ? `<p class="notice" data-cd="post-held">Update or cancel the draft you are editing first: ${esc(unsaved.join(", "))}.</p>` : "";
   const intro = `${endedHtml("post-finished", "Post all")}${held}<p class="muted">${n ? `${plural(n, "draft")} will post together, in one commit:` : "No drafts. You can still post a summary or approve."}</p>`;
-  const verdict = (v, title, text) => `<button type="button" class="verdict${S.verdict === v ? " on" : ""}" role="radio" aria-checked="${S.verdict === v}" data-act="verdict" data-val="${v}" data-cd="verdict" data-verdict="${v}"><span class="radio"></span><span><b>${title}</b><span class="muted">${text}</span></span></button>`;
+  // Rule 463: Approve is off while the view says an approval would be refused, and a choice of it made before becomes
+  // Comment, so that what posts is what the dialog shows.
+  const refused = S.rv.refusals ? S.rv.refusals.approve : null;
+  if (refused && S.verdict === "approve") S.verdict = "comment";
+  const verdict = (v, title, text, off) => `<button type="button" class="verdict${S.verdict === v ? " on" : ""}${off ? " off" : ""}" role="radio" aria-checked="${S.verdict === v}"${off ? ' aria-disabled="true"' : ""} data-act="verdict" data-val="${v}" data-cd="verdict" data-verdict="${v}"><span class="radio"></span><span><b>${title}</b><span class="muted">${text}</span></span></button>`;
   const marking = canMark() ? verdict(MARK, MARK_LABEL, "Post them and the summary, and mark that the review needs input.") : "";
+  const waits = refused ? `<p class="notice refused" data-cd="verdict-refused">${IC.alert}<span>Approve waits: ${esc(refused)}.</span></p>` : "";
   const c = composer("summary", { kind: "summary" });
   const open = S.verdict === "approve" ? unresolvedItems() : [];
   const links = open.map((x) => `<li><button type="button" class="link pl-where" data-act="post-goto-thread" data-cd="unresolved-thread" ${x.hook} title="Close the dialog and show the thread">${esc(x.where)}</button><span class="pl-ex">${esc(excerpt(x.body, 70))}</span></li>`).join("");
   const ask = open.length ? `<div class="notice ask" data-cd="unresolved"><p>${open.length === 1 ? "1 thread is" : `${open.length} threads are`} not resolved. Approve anyway, or look at them first:</p><ul class="post-list">${links}</ul></div>` : "";
-  const unread = S.stale && S.postError ? `<p class="notice fail" data-cd="post-error">${esc(S.postError)}</p>` : "";
-  return `<div class="modal-back" data-act="modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="Post your review"><header class="modal-head"><h2>Post your review</h2><button type="button" class="icon-btn" data-act="modal-close" title="Close">${I.x}</button></header><div class="modal-body">${intro}${n ? `<ul class="post-list">${list}</ul>` : ""}<div class="fld">Summary <span class="muted">optional</span></div>${composerHtml(c)}<div class="fld">Verdict</div><div class="verdicts" role="radiogroup">${verdict("comment", "Comment", "Post the drafts and the summary, no verdict.")}${verdict("approve", "Approve", "Post them and approve the branch.")}${marking}</div>${ask}${unread}</div><footer class="modal-foot"><button type="button" class="btn" data-act="modal-close">Cancel</button><button type="button" class="btn primary" data-act="post-submit" data-cd="post-confirm"${canPost() ? "" : " disabled"}>${open.length ? "Approve anyway" : "Post review"}</button></footer></div></div>`;
+  // Rules 474 and 481: a refusal keeps the dialog open with the server's words, and one for a drafted description
+  // that met another change in the same lines offers its mending instead.
+  const mend = S.postError && S.postConflict ? `<div class="notice post-conflict" data-cd="post-conflict"><span>The description changed since you drafted yours, in the same lines. Mend your draft, then post.</span><button type="button" class="btn xs" data-act="post-mend" data-cd="post-mend" title="Close the dialog and open your drafted description with both changes marked">Mend the description</button></div>` : "";
+  const unread = S.postError && (S.stale || S.postRefused) && !S.postConflict ? `<p class="notice fail" data-cd="post-error">${esc(S.postError)}</p>` : "";
+  const sending = S.posting ? ' data-state="sending"' : "";
+  return `<div class="modal-back" data-act="modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="Post your review"${sending}><header class="modal-head"><h2>Post your review</h2><button type="button" class="icon-btn" data-act="modal-close" title="Close">${I.x}</button></header><div class="modal-body">${intro}${n ? `<ul class="post-list">${list}</ul>` : ""}<div class="fld">Summary <span class="muted">optional</span></div>${composerHtml(c)}<div class="fld">Verdict</div><div class="verdicts" role="radiogroup">${verdict("comment", "Comment", "Post the drafts and the summary, no verdict.")}${verdict("approve", "Approve", "Post them and approve the branch.", !!refused)}${marking}</div>${waits}${ask}${mend}${unread}</div><footer class="modal-foot"><button type="button" class="btn" data-act="modal-close">Cancel</button><button type="button" class="btn primary" data-act="post-submit" data-cd="post-confirm"${sending}${canPost() ? "" : " disabled"}>${postLabel()}</button></footer></div></div>`;
+}
+
+const postLabel = () => (S.posting ? "Sending" : S.verdict === "approve" && unresolvedItems().length ? "Approve anyway" : "Post review");
+
+// Rule 488: Post all says Sending while it is on its way, drawn in place, so that the summary keeps its caret.
+function drawPosting() {
+  const post = document.querySelector('[data-act="post-submit"]');
+  if (!post) return;
+  for (const el of [post, post.closest(".modal")].filter(Boolean)) {
+    if (S.posting) el.dataset.state = "sending";
+    else delete el.dataset.state;
+  }
+  post.textContent = postLabel();
+  post.disabled = !canPost();
 }
 
 // An editor whose draft went (posted or dropped, here or in another tab) keeps the text it holds: an editor of a
@@ -584,6 +630,7 @@ function submitComposer(key, withMark = false) {
   const d = c && c.kind === "draft" ? draftById(c.draft) : null;
   if (!c || !canSubmit(c) || (c.kind === "draft" && !d)) return;
   c.sending = true;
+  c.error = null;
   const stopped = abandonRuns(JSON.stringify(["comp", key]));
   syncButtons(c);
   const body = c.text;
@@ -602,17 +649,30 @@ function submitComposer(key, withMark = false) {
     if (starts(c)) run = () => act(Object.assign({ kind: "thread", anchor: c.anchor, body }, mark), mode);
     else run = () => act(Object.assign({ kind: "reply", thread: c.thread, body }, mark), mode);
   }
-  write(run, () => {
-    if (stopped) toast(STOPPED_BY_SAVE);
-    if (S.comp.get(key) !== c || (d && c.text !== body)) return;
-    if (c.text.startsWith(body) && c.text !== body) c.text = c.text.slice(body.length);
-    else if (c.text !== body) return;
-    else if (key === "conv") {
-      c.text = "";
-      c.tab = "write";
-    } else S.comp.delete(key);
-    if (mode === "scratch" && !d && !stopped) toast("Saved as a draft until Post all.");
-  }).finally(() => {
+  // Rule 488: the draw that shows the write ends the composer's busy state, and a refusal stays in the composer.
+  write(
+    run,
+    () => {
+      c.sending = false;
+      if (stopped) toast(STOPPED_BY_SAVE);
+      if (S.comp.get(key) !== c || (d && c.text !== body)) return;
+      if (c.text.startsWith(body) && c.text !== body) c.text = c.text.slice(body.length);
+      else if (c.text !== body) return;
+      else if (key === "conv") {
+        c.text = "";
+        c.tab = "write";
+      } else S.comp.delete(key);
+      if (mode === "scratch" && !d && !stopped) toast("Saved as a draft until Post all.");
+    },
+    {
+      refused: (err) => {
+        c.sending = false;
+        if (S.comp.get(key) !== c || !document.querySelector(`.composer[data-key="${cssEsc(key)}"]`)) return false;
+        c.error = err.message;
+        return true;
+      },
+    },
+  ).finally(() => {
     c.sending = false;
     syncButtons(c);
   });
@@ -739,10 +799,19 @@ function showedNow() {
   return Object.assign({ description: S.rv.descriptionBlob, head: S.rv.recorded.head, base: S.rv.review.base, marks: S.rv.marks }, S.rv.review.baseRemote ? { baseRemote: S.rv.review.baseRemote } : {});
 }
 
+// Rule 488: each Post all owns its Sending, so that the end of one never frees the control while another is under
+// way or queued, and none is sent while one is.
+let postsMade = 0;
+
 function postAll() {
   if (!canPost() || S.posting) return;
-  S.posting = true;
-  S.postError = null;
+  const mine = (postsMade += 1);
+  S.posting = mine;
+  const ended = () => {
+    if (S.posting === mine) S.posting = false;
+  };
+  Object.assign(S, { postError: null, postRefused: false, postConflict: null });
+  drawPosting();
   const c = S.comp.get("summary");
   const summary = c && c.text.trim() ? c.text : null;
   const withMark = S.verdict === MARK;
@@ -761,15 +830,37 @@ function postAll() {
         try {
           await reload();
         } catch (err) {
+          ended();
           S.postError = `The review could not be read again, so nothing was posted: ${err.message}. Reload the page before you post.`;
           if (S.modal !== "post") toast(S.postError);
           return HELD;
         }
       }
-      return approved && unresolvedItems().map((x) => x.id).join(" ") !== asked ? HELD : send("POST", "/post", approved ? Object.assign({}, body, { showed: showedNow() }) : body);
+      if (approved && unresolvedItems().map((x) => x.id).join(" ") !== asked) {
+        ended();
+        return HELD;
+      }
+      try {
+        return await send("POST", "/post", approved ? Object.assign({}, body, { showed: showedNow() }) : body);
+      } catch (err) {
+        if (!err.status) throw err;
+        // Rules 474 and 481: a refusal keeps the dialog open with the server's words, and the review is read again
+        // at once, so that the dialog shows what came in before the reviewer posts again; it says Sending until then.
+        const conflict = err.body && typeof err.body.conflict === "string" && err.body.draft ? { draft: err.body.draft, conflict: err.body.conflict, value: err.body.value } : null;
+        Object.assign(S, { postError: err.message, postRefused: true, postConflict: conflict });
+        if (S.modal !== "post") toast(err.message);
+        try {
+          await reload();
+        } catch {
+          S.stale = true;
+        }
+        ended();
+        return HELD;
+      }
     },
     () => {
       const stopped = [abandonRuns(JSON.stringify(["comp", "summary"])), ...sent.map(([x]) => abandonRuns(JSON.stringify(["comp", x.key])))].some(Boolean);
+      ended();
       S.modal = null;
       S.verdict = "comment";
       if (c && S.comp.get("summary") === c && c.text === summaryText) S.comp.delete("summary");
@@ -777,6 +868,7 @@ function postAll() {
       toast(`Review posted${n ? ` with ${plural(n, "draft")}` : ""}${approved ? ", approved" : withMark ? ", marked as needing input" : ""}.${stopped ? ` ${STOPPED_BY_SAVE}` : ""}`);
     },
   ).finally(() => {
-    S.posting = false;
+    ended();
+    drawPosting();
   });
 }

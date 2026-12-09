@@ -12,6 +12,7 @@ from playwright.sync_api import expect
 import gitfixtures as g
 import listcases as cases
 import pagefixtures as pf
+import pinsfixtures as pinsf
 import reviewpage as rp
 import statefixtures as sf
 from pagefixtures import cd
@@ -98,12 +99,11 @@ def test_the_reviews_bar_follows_a_pin_made_elsewhere_and_a_pins_file_it_cannot_
     expect(pin).to_have_text("Pinned")
     expect(pin).to_have_attribute("data-name", "Page reviews")
 
-    path = pf.pins_path(isolated)
-    path.write_text(UNREADABLE)
+    pinsf.written_in(isolated, UNREADABLE)
 
     expect(pin).to_be_disabled()
     expect(pin).to_have_text("Pin this view")
-    expect(pin).to_have_attribute("title", f"the pins file {path} holds what this version cannot read; move it away")
+    expect(pin).to_have_attribute("title", pinsf.UNREADABLE_WORDS)
     rp.expect_shown(rp.section(tab, "rest"), [first])
 
 

@@ -50,7 +50,7 @@ FRAME = re.compile(rb"([0-9a-f]{1,16}) ([0-9a-f]{64}) ")
 SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 # How a part of each family of refs makes its commit on a parent, None for a ref that does not exist yet:
 # (git_dir, entry, part, parent) -> commit, raising common.Refused, its words the reason, where the part does not
-# land there. review.py, state.py and comments.py register theirs as they load.
+# land there. review.py, state.py, comments.py and pins.py register theirs as they load.
 APPLY: dict[str, Callable[[Path, dict, dict, str | None], str]] = {}
 # What a module does, by family, for an entry whose step recovery finishes, after its refs moved and before its
 # mark, also where a ref held its commit already, as taking a Post all's drafts out: (entry) -> None, idempotent.

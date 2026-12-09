@@ -2,8 +2,8 @@
 # Backs up every state repository of CoDuck on this machine, for a timer to run, each by coduck backup: default, the
 # state folder's own, into FOLDER/state, and each other, NAME, into FOLDER/state/repositories/NAME, as the state
 # folder holds them. Each gets one git bundle, state.bundle, of its branch main, every ref under refs/coduck/, its
-# reviews and the comments on its issues and projects, and the copies of what its remote holds, from which a fetch
-# restores them all; beside it the log of actions, the drafts, the registry of clones, the pins, the letter of this
+# reviews, the comments on its issues and projects and its pins, and the copies of what its remote holds, from which a
+# fetch restores them all; beside it the log of actions, the drafts, the registry of clones, the letter of this
 # instance and the URL of the remote, all of one moment, since coduck backup holds the lock that every write takes. A
 # clone holds no review, so no clone is bundled. Without a state repository there is nothing to back up, which is no
 # failure; a failure is said on standard error, with exit 1, after every other state repository was backed up.

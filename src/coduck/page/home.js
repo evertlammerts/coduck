@@ -192,7 +192,7 @@ function reviewRow(list, r, card) {
   where.push(waits(r));
   const keep = keyOf(list, "review", r.name);
   const cls = ["ck-line", "home-line", r.state === "open" ? "" : "closed", marked("review", r.name).trim()].filter(Boolean).join(" ");
-  return `<div class="${cls}" data-cd="review-line" data-name="${esc(r.name)}" data-state="${esc(r.state)}" data-keep="${esc(keep)}" data-href="${esc(to)}"${cursor === keep ? ' aria-current="true"' : ""}>${star("review", r.name, { on: isStarred("review", r.name), problem: d.problem })}${pill.review(r.state, r.status)}<a class="ck-line-t" href="${esc(to)}" data-cd="row-title" title="${esc(r.title)}">${esc(r.title)}</a>${num(r.name)}<span class="ck-line-where">${where.join("")}</span><span class="ck-line-when" data-cd="when" title="Latest activity ${esc(fmtDate(r.activity))}">${time(r.activity)}</span></div>`;
+  return `<div class="${cls}" data-cd="review-line" data-name="${esc(r.name)}" data-state="${esc(r.state)}" data-keep="${esc(keep)}" data-href="${esc(to)}"${cursor === keep ? ' aria-current="true"' : ""}>${star("review", r.name, { on: isStarred("review", r.name), problem: d.problem })}${pill.review(r.state, r.status, r.relation, r.head, r.recorded && r.recorded.head)}<a class="ck-line-t" href="${esc(to)}" data-cd="row-title" title="${esc(r.title)}">${esc(r.title)}</a>${num(r.name)}<span class="ck-line-where">${where.join("")}</span><span class="ck-line-when" data-cd="when" title="Latest activity ${esc(fmtDate(r.activity))}">${time(r.activity)}</span></div>`;
 }
 
 // ==== the lists

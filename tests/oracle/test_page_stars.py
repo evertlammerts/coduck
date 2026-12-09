@@ -1,16 +1,17 @@
 """Rules 186 to 190 in the page: a star is the reviewer's own mark on an issue or a review, a control first in each
 row of the two lists, after the box on Issues, and after the title on the page of an issue and of a review. A click
 sets it or takes it away, and so does s on the row under the cursor; the row moves between Starred and Everything
-else. A star writes the pins file alone, commits nothing and makes no toast, and every tab follows it without a
-reload. A finished review and a closed issue keep their star and stand under Starred while the state shows them; a
-pins file this version cannot read disables every star; a double click writes once. Driven through the data-cd
-hooks."""
+else. A star writes the pins ref alone, moves no version of main or of a review and makes no toast, and every tab
+follows it without a reload. A finished review and a closed issue keep their star and stand under Starred while the
+state shows them; pins this version cannot read disable every star; a double click writes once. Driven through the
+data-cd hooks."""
 
 from collections.abc import Sequence
 
 from playwright.sync_api import Locator, Page, expect
 
 import pagefixtures as pf
+import pinsfixtures as pins
 import reviewpage as rp
 import statefixtures as sf
 from pagefixtures import cd
@@ -268,7 +269,7 @@ def test_a_finished_review_and_a_closed_issue_keep_their_star(repo, coduck, note
     assert pf.stars_of(server) == {"issues": [KEPT, CLOSED, INBOXED], "reviews": [done]}
 
 
-# A pins file of format 3 this version cannot read: its stars lack the reviews.
+# Pins of format 3 that this version cannot read: their stars lack the reviews.
 BROKEN = '{"format": 3, "projects": [], "views": [], "stars": {"issues": ["3-say-why-a-write-failed"]}}'
 
 
@@ -276,10 +277,8 @@ def test_an_unreadable_pins_file_disables_every_star(repo, coduck, note, server,
     state = rp.seeded(isolated)
     newest = issues_of(state, ISSUES)
     first = rp.opened(coduck, repo.worktree, note)
-    path = pf.pins_path(isolated)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(BROKEN)
-    words = f"the pins file {path} holds what this version cannot read; move it away"
+    pins.written_in(isolated, BROKEN)
+    words = pins.UNREADABLE_WORDS
 
     tab.goto(server.url("/issues"))
 
@@ -307,7 +306,7 @@ def test_an_unreadable_pins_file_disables_every_star(repo, coduck, note, server,
 
     expect(star_of(rp.head(tab), "review", first)).to_be_disabled()
     expect(star_of(rp.head(tab), "review", first)).to_have_attribute("title", words)
-    assert path.read_text() == BROKEN
+    assert pins.text(sf.state_path(isolated)) == BROKEN
 
 
 def test_a_double_click_on_a_star_writes_once(repo, coduck, note, server, isolated, tab):

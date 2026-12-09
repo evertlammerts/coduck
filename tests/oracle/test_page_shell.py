@@ -134,7 +134,7 @@ def test_the_settings_menu_holds_products_problems_and_shortcuts(server, example
 
     expect(settings).to_be_visible()
     expect(cog).to_have_attribute("aria-expanded", "true")
-    assert items.evaluate_all("(found) => found.map((el) => el.dataset.item)") == ["products", "remote", "problems", "keys"]
+    assert items.evaluate_all("(found) => found.map((el) => el.dataset.item)") == ["products", "remote", "held", "problems", "keys"]
     products = settings.locator(cd("settings-item", item="products"))
     problems = settings.locator(cd("settings-item", item="problems"))
     keys = settings.locator(cd("settings-item", item="keys"))

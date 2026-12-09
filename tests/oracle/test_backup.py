@@ -259,7 +259,12 @@ def test_a_restore_with_a_pending_entry_pushes_it_at_the_next_turn(repo, coduck,
     monkeypatch.setenv("XDG_STATE_HOME", str(there))
     kept = (g.git(restored, "config", "remote.origin.url").strip(), lf.pending_ids(ref))
     server = start_server(None, rf.quick(soon=1))
-    until(lambda: rf.refs_of(bare).get(ref) == tip and lf.pending_ids(ref) == [], timeout=30, what="the push of the restored review and the entries leaving the log")
+    # The entries leave the log just before the transaction that moves the copy, so the copy is waited for too.
+    until(
+        lambda: rf.refs_of(bare).get(ref) == tip and lf.pending_ids(ref) == [] and g.refs(restored, lf.copy_of(ref)).get(lf.copy_of(ref)) == tip,
+        timeout=30,
+        what="the push of the restored review, the entries leaving the log and the copy at the pushed commit",
+    )
     server.stop()
 
     assert len(pending) == 2

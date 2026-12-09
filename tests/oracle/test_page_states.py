@@ -181,6 +181,8 @@ def test_row_shows_the_state_and_what_is_new(repo, coduck, server, note, page, i
     page.keyboard.press("j")
     expect(row(page, names[3])).to_have_attribute("aria-current", "true")
 
+    # The rows stand by the second of their last activity, and the page now draws within the second of the write above.
+    g.wait_past(int(time.time()))
     coduck.ok(worktrees[4], "reply", "conversation", note("Pushed upstream as owner/demo#7."))
 
     expect_rows(section(page, "rest"), [names[4], names[3], names[2], names[1]])

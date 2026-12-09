@@ -1,6 +1,7 @@
 """Review refs under rival writers, ids, their base, git's push, and the server's reading of reviews and page
 files."""
 
+import hashlib
 import re
 import shutil
 import socket
@@ -194,6 +195,7 @@ def test_review_without_its_branch_still_shows_its_description(repo, coduck, ser
         "head": head,
         "mergeBase": start,
         "drafts": drafts_digest([]),
+        "remote": hashlib.sha256(b"[]").hexdigest()[:16],
     }
 
 

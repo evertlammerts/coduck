@@ -13,6 +13,7 @@ from playwright.sync_api import expect
 import gitfixtures as g
 import listcases as cases
 import pagefixtures as pf
+import pinsfixtures as pinsf
 import reviewpage as rp
 import statefixtures as sf
 from pagefixtures import REST, STARRED, cd
@@ -753,9 +754,7 @@ def test_a_view_of_1_1_0_opens_as_pinned_and_no_page_is_part_of_a_view(repo, cod
     )
     first = rp.opened(coduck, repo.worktree, note, g.DESCRIPTION, "-l", "page")
     # As 1.1.0 wrote it: format 2, and the Reviews list's view with done, the Done window of 1.1.0.
-    pins = sf.pins_file(isolated)
-    pins.parent.mkdir(parents=True, exist_ok=True)
-    pins.write_text(json.dumps(sf.pins_of([], [("Core work", "issues", "label=core"), ("Old page reviews", "reviews", "label=page&done=all")])))
+    pinsf.written_in(isolated, json.dumps(sf.pins_of([], [("Core work", "issues", "label=core"), ("Old page reviews", "reviews", "label=page&done=all")])))
     issues_pin, reviews_pin = pf.view_pin(tab), pf.view_pin(tab, "reviews")
     count = tab.locator(cd("page-count"))
 

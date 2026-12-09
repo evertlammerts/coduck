@@ -182,8 +182,9 @@ function fieldValue(key, value) {
 
 // ==== the side column: one section per relation
 
-// A review the issue names, in the state its head shows, how far an open one is from the listing.
-const reviewState = (r) => pill.review(r.state, listed.has(r.name) ? listed.get(r.name).status : null);
+// A review the issue names, in the state its head shows, how far an open one is and how its code here stands from the
+// listing.
+const reviewState = (r) => (listed.has(r.name) ? pill.review(r.state, listed.get(r.name).status, listed.get(r.name).relation, listed.get(r.name).head, (listed.get(r.name).recorded || {}).head) : pill.review(r.state, null));
 const titled = (to, r, meta) => `<div class="ck-tl"><a class="issue-r-t" href="${esc(to)}" title="${esc(r.title)}">${esc(r.title)}</a>${num(r.name)}</div>${meta ? `<div class="issue-r-m">${meta}</div>` : ""}`;
 const sideRow = (side, n, lead, body, tools) => `<div class="issue-r" data-cd="side-row" data-name="${esc(n)}" data-keep="row:${esc(side)}:${esc(n)}"><span class="issue-r-lead">${lead}</span><div class="issue-r-b">${body}</div><span class="issue-r-tools">${tools || ""}</span></div>`;
 const adder = (hook, label, title) => `<button type="button" class="btn xs" data-do="${hook}" data-cd="${hook}" title="${esc(title)}">${IC.plus}${esc(label)}</button>`;

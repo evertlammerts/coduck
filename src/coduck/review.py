@@ -826,11 +826,14 @@ def approval_now(place: Place, current: Snapshot) -> tuple[str | None, str | Non
 
 class Conflict(issues.Stale):
     """Rule 371: a description changed on both sides in the same lines: the words of rule 370 with git's merged text,
-    the description now, the merged text with git's markers and, for a drafted describe, the draft's id."""
+    the description now, the merged text with git's markers and, for a drafted describe, the draft's id. A replay that
+    holds it keeps the merged text and the description it was merged with (shows), rule 475, so that its mending is
+    made over that description and merged with what came after it."""
 
     def __init__(self, words: str, conflict: str, value: str, draft: str | None = None) -> None:
         super().__init__(words, value, conflict)
         self.draft = draft
+        self.shows = {"conflict": conflict, "value": value}
 
 
 def merged_describe(place: Place, part: Mapping, description: str) -> dict:
@@ -4167,12 +4170,16 @@ def drafts_digest(drafts: list[dict]) -> str:
 def version_view(name: str) -> dict:
     """What a page compares to learn that it shows an old state of the review named in full: the review's version,
     the span and the drafts, with the review's opening version, under which the page keeps what it last showed of
-    the review, rule 352."""
+    the review, rule 352; and a digest of the clone's records of the remote branch the record names, which a fetch
+    moves with no write to the review while the branch relation and the refusals of an open review follow them, rule
+    487, read from the refs of the clone that the span of an open review listed already."""
     place = place_of(name)
     current = load(place)
     between = span(place.clone, current.review)
     opening = opening_of(place.store, current)
-    return {"opening": opening, "version": store.version_at(place.store, current.commit), "head": between.head, "mergeBase": between.start, "drafts": drafts_digest(drafts_of(place, current))}
+    named = current.review.get("remote")
+    remote = [] if place.clone is None or named is None or current.review["state"] != "open" else sorted((ref, sha) for ref, sha in git.refs(place.clone, "refs/remotes/").items() if ref.endswith(f"/{named['branch']}"))
+    return {"opening": opening, "version": store.version_at(place.store, current.commit), "head": between.head, "mergeBase": between.start, "drafts": drafts_digest(drafts_of(place, current)), "remote": hashlib.sha256(json.dumps(remote).encode()).hexdigest()[:16]}
 
 
 def check_had(place: Place, current: Snapshot, version: str, between: Span) -> str:

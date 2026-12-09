@@ -1,7 +1,7 @@
-"""Rules 143 to 151, the server's side: the views of Issues the reviewer pins are kept beside the projects in pins.json
-in the state folder, outside git, in format 2 while one is pinned and in format 1 while none is; the routes under
-/api/pins/views pin, rename and unpin them under the lock of the file, refuse two of one name or one query, and refuse
-a file this version cannot read, as the routes of the pins of projects do."""
+"""Rules 143 to 151, the server's side: the views of Issues the reviewer pins are kept beside the projects in the pins
+ref of the state repository, rule 415, in format 2 while one is pinned and in format 1 while none is; the routes under
+/api/pins/views pin, rename and unpin them under the one write lock, refuse two of one name or one query, and refuse
+pins this version cannot read, as the routes of the pins of projects do."""
 
 import fcntl
 import json
@@ -15,6 +15,7 @@ import pytest
 from jsonschema import Draft202012Validator
 
 import gitfixtures as g
+import pinsfixtures as pins
 import statefixtures as sf
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -32,10 +33,6 @@ def at(name: str) -> str:
     return f"/api/pins/views/{quote(name, safe='')}"
 
 
-def unreadable(isolated) -> str:
-    return f"the pins file {sf.pins_file(isolated)} holds what this version cannot read; move it away"
-
-
 def valid(form: int, held: object) -> bool:
     return not list(Draft202012Validator(json.loads(SCHEMAS[form].read_text())).iter_errors(held))
 
@@ -45,7 +42,15 @@ def stored(view: dict) -> tuple[str, str, str]:
 
 
 def held(isolated) -> dict:
-    return json.loads(sf.pins_file(isolated).read_text())
+    found = pins.held_in(isolated)
+    assert found is not None, "the pins ref is there"
+    return found
+
+
+def told(answer) -> tuple[int, object]:
+    """The status and the body of an answer, the version a write of the pins answers taken out, rule 421."""
+    body = answer.json
+    return answer.status, {key: value for key, value in body.items() if key != "version"} if isinstance(body, dict) else body
 
 
 @pytest.fixture
@@ -74,7 +79,7 @@ def test_a_view_is_pinned_renamed_and_unpinned(server, isolated, projects):
         server.views(),
     ]
 
-    assert [(a.status, a.json) for a in answers] == [
+    assert [told(a) for a in answers] == [
         (200, {"views": []}),
         (200, {"views": [CLOSED]}),
         (200, {"views": [CLOSED, BUGS]}),
@@ -109,24 +114,22 @@ def test_the_file_keeps_format_1_until_a_view_and_returns_to_it(server, isolated
     assert with_the_other == sf.pins_of(["1-the-feed"], [stored(BUGS)])
     assert after_the_last == sf.pins_of(["1-the-feed"])
     assert [valid(1, before_a_view), valid(2, with_a_view), valid(2, with_the_other), valid(1, after_the_last)] == [True] * 4
-    assert sf.open_to_others(sf.pins_file(isolated)) == []
 
 
 def test_a_pins_file_of_1_0_0_is_read_as_it_is(server, isolated, projects):
-    path = sf.pins_file(isolated)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    store = sf.state_path(isolated)
     # Written by hand, as 1.0.0 reads it: its keys in another order, on one line, with no line end.
-    written = b'{"projects": ["2-pins-on-the-box", "1-the-feed"], "format": 1}'
-    path.write_bytes(written)
+    written = '{"projects": ["2-pins-on-the-box", "1-the-feed"], "format": 1}'
+    pins.written(store, written)
 
     views = server.views()
-    pins = server.get("/api/pins")
+    pinned = server.get("/api/pins")
     feed = server.get("/api/feed").expect_ok().json
 
     assert (views.status, views.json) == (200, {"views": []})
-    assert (pins.status, pins.json) == (200, {"pins": ["2-pins-on-the-box", "1-the-feed"]})
+    assert (pinned.status, pinned.json) == (200, {"pins": ["2-pins-on-the-box", "1-the-feed"]})
     assert ([row["name"] for row in feed["pins"]], feed["pinsProblem"]) == (["2-pins-on-the-box", "1-the-feed"], None)
-    assert path.read_bytes() == written
+    assert pins.text(store) == written
 
     server.post("/api/pins/views", CLOSED).expect_ok()
 
@@ -134,16 +137,15 @@ def test_a_pins_file_of_1_0_0_is_read_as_it_is(server, isolated, projects):
 
 
 def test_a_format_2_file_without_a_view_reads_as_no_view(server, isolated, projects):
-    path = sf.pins_file(isolated)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    written = json.dumps(sf.pins_of(["1-the-feed"], [])).encode()
-    path.write_bytes(written)
+    store = sf.state_path(isolated)
+    written = json.dumps(sf.pins_of(["1-the-feed"], []))
+    pins.written(store, written)
 
-    views, pins = server.views(), server.get("/api/pins")
+    views, pinned = server.views(), server.get("/api/pins")
 
-    assert [(views.status, views.json), (pins.status, pins.json)] == [(200, {"views": []}), (200, {"pins": ["1-the-feed"]})]
+    assert [(views.status, views.json), (pinned.status, pinned.json)] == [(200, {"views": []}), (200, {"pins": ["1-the-feed"]})]
     assert valid(2, json.loads(written))
-    assert path.read_bytes() == written
+    assert pins.text(store) == written
 
 
 def test_pins_of_projects_keep_the_views_and_answer_as_before(server, isolated, projects):
@@ -160,7 +162,7 @@ def test_pins_of_projects_keep_the_views_and_answer_as_before(server, isolated, 
     server.post("/api/pins/views", BUGS).expect_ok()
     with_projects = held(isolated)
 
-    assert [(a.status, a.json) for a in answers] == [
+    assert [told(a) for a in answers] == [
         (200, {"pins": ["1-the-feed"]}),
         (200, {"pins": ["1-the-feed", "2-pins-on-the-box"]}),
         (200, {"pins": ["1-the-feed", "2-pins-on-the-box"]}),
@@ -175,8 +177,8 @@ def test_pins_of_projects_keep_the_views_and_answer_as_before(server, isolated, 
 def test_two_views_of_one_name_or_one_query_are_refused(server, isolated, projects):
     server.post("/api/pins/views", CLOSED).expect_ok()
     server.post("/api/pins/views", BUGS).expect_ok()
-    path = sf.pins_file(isolated)
-    before = path.read_bytes()
+    store = sf.state_path(isolated)
+    before = pins.tip(store)
     taken = f"a view named {CLOSED['name']} is pinned already"
     twin = f"this view is pinned already, as {CLOSED['name']}"
 
@@ -189,7 +191,7 @@ def test_two_views_of_one_name_or_one_query_are_refused(server, isolated, projec
     ]
 
     assert [(a.status, a.json) for a in refused] == [(409, {"error": taken}), (409, {"error": taken}), (409, {"error": twin}), (409, {"error": taken}), (409, {"error": taken})]
-    assert path.read_bytes() == before
+    assert pins.tip(store) == before
 
     # Names are compared exactly, and labels chosen in another order make another query.
     other_case = server.post("/api/pins/views", {"name": CLOSED["name"].lower(), "page": "issues", "query": "label=docs"})
@@ -216,7 +218,7 @@ def test_a_view_names_its_page_and_one_name_serves_both_pages(server, isolated, 
     renamed = reviews | {"name": "My reviews"}
 
     # The same query on the other page is another view; a name serves one view of either page.
-    assert [(a.status, a.json) for a in answers] == [
+    assert [told(a) for a in answers] == [
         (200, {"views": [reviews]}),
         (409, {"error": "a view named Mine is pinned already"}),
         (200, {"views": [reviews, issues]}),
@@ -245,7 +247,7 @@ MALFORMED = (
 @pytest.mark.parametrize(("name", "page", "query", "words"), MALFORMED)
 def test_a_malformed_name_or_query_is_refused(server, isolated, projects, name, page, query, words):
     renamed_from = server.post("/api/pins/views", {"name": "Kept", "page": "issues", "query": "label=kept"}).expect_ok()
-    before = sf.pins_file(isolated).read_bytes()
+    before = pins.tip(sf.state_path(isolated))
 
     pinned = server.post("/api/pins/views", {"name": name, "page": page, "query": query})
     renamed = server.put(at("Kept"), {"name": name}) if words == NAME_WORDS else None
@@ -253,12 +255,12 @@ def test_a_malformed_name_or_query_is_refused(server, isolated, projects, name, 
     assert renamed_from.status == 200
     assert (pinned.status, pinned.json) == (400, {"error": words})
     assert renamed is None or (renamed.status, renamed.json) == (400, {"error": words})
-    assert sf.pins_file(isolated).read_bytes() == before
+    assert pins.tip(sf.state_path(isolated)) == before
 
 
 def test_the_routes_of_views_take_their_fields_alone(server, isolated, projects):
     server.post("/api/pins/views", CLOSED).expect_ok()
-    before = sf.pins_file(isolated).read_bytes()
+    before = held(isolated)
 
     refused = [
         server.post("/api/pins/views", CLOSED | {"name": "With more", "pinned": "2026-12-03"}),
@@ -273,23 +275,25 @@ def test_the_routes_of_views_take_their_fields_alone(server, isolated, projects)
 
     assert [a.status for a in refused] == [400, 400, 400, 400, 400, 400, 404]
     assert [a.status for a in boundary] == [200, 200]
-    assert json.loads(before)["views"] == [CLOSED]
+    assert before is not None and before["views"] == [CLOSED]
     assert [v["name"] for v in server.views().json["views"]] == [CLOSED["name"], "b" * 80, "Everything"]
 
 
-def test_a_view_commits_nothing_and_moves_the_watch(server, isolated, projects):
+def test_a_view_is_one_commit_on_the_pins_ref_and_moves_the_watch(server, isolated, projects):
     store = sf.state_path(isolated)
-    refs = g.refs(store)
+    refs = g.refs(store, (sf.MAIN, "refs/coduck/"))
     watched = [server.get("/api/state/watch").expect_ok().json]
 
     for write in (lambda: server.post("/api/pins/views", CLOSED), lambda: server.put(at(CLOSED["name"]), {"name": "Renamed"}), lambda: server.delete(at("Renamed"))):
         write().expect_ok()
         watched.append(server.get("/api/state/watch").expect_ok().json)
 
-    assert g.refs(store) == refs
+    # Rule 419: each write is one commit on the pins ref, and no version of main, a review or a comments ref moves.
+    assert {ref: sha for ref, sha in g.refs(store, (sf.MAIN, "refs/coduck/")).items() if ref != pins.REF} == refs
+    assert pins.subjects(store) == [f"pin view {CLOSED['name']}", f"rename view {CLOSED['name']} to Renamed", "unpin view Renamed"]
     assert len({w["version"] for w in watched}) == 1
     assert watched[0]["pins"] is None
-    assert len({w["pins"] for w in watched}) == 4
+    assert [w["pins"] for w in watched[1:]] == [g.version_of(store, commit) for commit in pins.chain(store)]
     assert sf.files_at(store).get("pins.json") is None
 
 
@@ -322,10 +326,9 @@ def test_two_pins_at_once_lose_neither(server, isolated, projects):
 
 @pytest.mark.parametrize(("text", "schema_refuses"), [pytest.param(text, refuses, id=case) for case, text, refuses in sf.BROKEN_PINS])
 def test_an_unreadable_pins_file_is_refused_by_every_route_of_views(server, isolated, projects, text, schema_refuses):
-    path = sf.pins_file(isolated)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text)
-    words = unreadable(isolated)
+    store = sf.state_path(isolated)
+    pins.written(store, text)
+    words = pins.UNREADABLE_WORDS
 
     answers = [
         server.views(),
@@ -339,7 +342,7 @@ def test_an_unreadable_pins_file_is_refused_by_every_route_of_views(server, isol
 
     assert [(a.status, a.json) for a in answers] == [(409, {"error": words})] * len(answers)
     assert (feed["pins"], feed["pinsProblem"]) == ([], words)
-    assert path.read_text() == text
+    assert pins.text(store) == text
     if schema_refuses is not None:
         assert valid(2, json.loads(text)) != schema_refuses
 

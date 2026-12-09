@@ -30,7 +30,7 @@ function route() {
     if (word === "thread" && id && (number === undefined || /^\d{1,6}$/.test(number)) && !rest.length) return { ...at, params: { name, thread: { thread: id, message: number === undefined ? null : Number(number) }, blob: null } };
     if (word === "blob" && id) return { ...at, params: { name, thread: null, blob: more.slice(1).join("/") } };
   }
-  const lists = { projects: ["projects", "projects"], issues: ["issues", "issues"], inbox: ["inbox", "inbox"], products: ["products", "settings"], problems: ["problems", "settings"], linked: ["linked", ""] };
+  const lists = { projects: ["projects", "projects"], issues: ["issues", "issues"], inbox: ["inbox", "inbox"], products: ["products", "settings"], problems: ["problems", "settings"], held: ["held", "settings"], linked: ["linked", ""] };
   const one = { projects: ["project", "projects", "project"], issues: ["issue", "issues", "issue"], products: ["products", "settings", "product"] };
   if (lists[top] && name === undefined) return { view: lists[top][0], nav: lists[top][1], page: lists[top][0], params: {} };
   if (one[top] && name && !more.length) return { view: one[top][0], nav: one[top][1], page: one[top][2], kind: one[top][2], params: { name } };

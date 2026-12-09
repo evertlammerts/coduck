@@ -2,15 +2,15 @@
 // commit main points at and the review refs it holds, the watch that follows a change made anywhere, its remote, and
 // the addresses of things. A review is a kind beside the others: rows("review") are the entries of the listing, and
 // set, add and remove change its product and labels.
-// Takes CoDuck from core.js and POLL_MS and nameSegment from state.js. Offers rows, view, viewAt, feed, pins, views,
-// viewHref, stars, star, pinView, renameView, unpinView, search, lookup, problems, loops, comments, summary, about,
+// Takes CoDuck from core.js and WATCH_SHOWN_MS, WATCH_HIDDEN_MS, nameSegment and getJson from state.js. Offers rows,
+// view, viewAt, feed, pins, views, viewHref, stars, star, pinView, renameView, unpinView, search, lookup, problems, loops, comments, summary, about,
 // readAgain, listed, write, set, text, add, remove, move, create, pin, comment, attach, change, changes, remote,
-// setRemote, dropRemote, pushAgain, watch, watchRemote, drawn, newest, href, pathOf, idOf, words, nextId, nameFor,
+// setRemote, dropRemote, pushAgain, held, retryHeld, dropHeld, heldToDrafts, watch, watchRemote, watchSignal, watchLost, drawn, newest, href, pathOf, idOf, words, nextId, nameFor,
 // above, below, FOLDER.
 import { CoDuck as R } from "./core.js";
-import { POLL_MS, nameSegment } from "./state.js";
+import { WATCH_SHOWN_MS, WATCH_HIDDEN_MS, nameSegment, getJson } from "./state.js";
 
-export { rows, view, viewAt, feed, pins, views, viewHref, stars, star, pinView, renameView, unpinView, search, lookup, problems, loops, comments, summary, about, readAgain, listed, write, set, text, add, remove, move, create, pin, comment, attach, change, changes, remote, setRemote, dropRemote, pushAgain, watch, watchRemote, drawn, newest, href, pathOf, idOf, words, nextId, nameFor, above, below, FOLDER };
+export { rows, view, viewAt, feed, pins, views, viewHref, stars, star, pinView, renameView, unpinView, search, lookup, problems, loops, comments, summary, about, readAgain, listed, write, set, text, add, remove, move, create, pin, comment, attach, change, changes, remote, setRemote, dropRemote, pushAgain, held, retryHeld, dropHeld, heldToDrafts, watch, watchRemote, watchSignal, watchLost, drawn, newest, href, pathOf, idOf, words, nextId, nameFor, above, below, FOLDER };
 
 const FOLDER = { issue: "issues", project: "projects", product: "products", review: "reviews" };
 
@@ -113,14 +113,9 @@ function href(kind, name, params) {
   return query ? `${path}?${query}` : path;
 }
 
-// An answer that is no success throws an error with the status, the server's words and its whole body. A request
-// that has no answer within the limit fails as one the server did not answer, so that nothing waits on it for ever;
-// the limit is a timer of the page's own, as AbortSignal.timeout keeps a clock of its own.
-const LIMIT_MS = 20000;
-async function request(method, path, body) {
-  const stop = new AbortController();
-  const limit = setTimeout(() => stop.abort(), LIMIT_MS);
-  const options = { method, headers: {}, signal: stop.signal };
+// A request answers as getJson does, within its limit.
+function request(method, path, body) {
+  const options = { method, headers: {} };
   if (method !== "GET") options.headers["X-Coduck"] = "1";
   // A file goes as its bytes, with the type it carries.
   if (body instanceof Blob) options.body = body;
@@ -128,22 +123,7 @@ async function request(method, path, body) {
     options.headers["Content-Type"] = "application/json";
     options.body = JSON.stringify(body);
   }
-  // The page cannot know whether a change that got no answer was written.
-  const late = () => new Error(`the server did not answer within ${LIMIT_MS / 1000} seconds; if this was a change, it may have been written`);
-  try {
-    let resp;
-    try {
-      resp = await fetch(path, options);
-    } catch (err) {
-      throw stop.signal.aborted ? late() : err;
-    }
-    const answer = await resp.json().catch(() => null);
-    if (stop.signal.aborted) throw late();
-    if (!resp.ok) throw Object.assign(new Error((answer && answer.error) || `${resp.status} ${resp.statusText}`), { status: resp.status, body: answer });
-    return answer;
-  } finally {
-    clearTimeout(limit);
-  }
+  return getJson(path, options);
 }
 
 // What a read answered stays until main, the comments or the pins move, which empties it all: an answer read before
@@ -224,8 +204,14 @@ const loops = () => read("/api/loops").then((a) => ({ loops: a.loops, more: a.mo
 // version cannot read is refused with 409, which is their answer: the watch tells when the ref changes.
 const comments = (kind, name) => read(`/api/${FOLDER[kind]}/${nameSegment(name)}/comments`, [404, 409], "main");
 const summary = () => read("/api/comments");
-// The state repository as a whole: its version, where it is, its format and how many problems it holds.
-const about = () => read("/api/state");
+// The state repository as a whole: its version, its name, where it is, its format and how many problems it holds. A
+// read that fails has the watchers of the remote hear at the next answer of the watch, since the top bar reads it
+// when the remote moves, which it may never do again.
+const about = () =>
+  read("/api/state").catch((err) => {
+    remoteMissed = true;
+    throw err;
+  });
 
 // The full name a short form names, or an error with status 404 (none fits) or 409 (several, in body.names). One
 // the server did not answer counts as a read it missed, so the next answered poll tells every watcher.
@@ -244,6 +230,10 @@ const lookup = (kind, given) =>
 // value, says that main moved since the page read it, and every watcher hears of it.
 let writing = 0;
 let writes = 0;
+// The digest of the watch that the version a write answers is, for a watch read after the write that failed: the
+// pins' for a write of the pins, rule 418, and main's for one of main; a review, a comments ref and the held actions
+// answer a version of their own that no digest is.
+const digestOf = (path) => (path.startsWith("/api/pins") ? "pins" : /^\/api\/(reviews|held)(\/|$)|\/comments$/.test(path) ? null : "version");
 async function write(method, path, body) {
   writing += 1;
   writes += 1;
@@ -258,12 +248,15 @@ async function write(method, path, body) {
     const before = last;
     try {
       last = await request("GET", "/api/state/watch");
+      if (found()) miss();
       tellRemote(before, last);
     } catch {
-      if (last && answer && "version" in answer && !path.startsWith("/api/reviews/")) last = { ...last, version: answer.version };
+      const key = digestOf(path);
+      if (last && answer && "version" in answer && key) last = { ...last, [key]: answer.version };
+      if (last && answer && "signal" in answer) last = { ...last, signal: answer.signal };
     }
     const moved = (key) => !before || !last || last[key] !== before[key];
-    changed({ version: moved("version"), comments: !!before && moved("comments"), pins: before ? moved("pins") : path.startsWith("/api/pins"), reviews: before ? moved("reviews") : path.startsWith("/api/reviews/"), own: true });
+    changed({ version: moved("version"), comments: !!before && moved("comments"), pins: before ? moved("pins") : path.startsWith("/api/pins"), reviews: before ? moved("reviews") : path.startsWith("/api/reviews/"), remote: !!before && moved("remote"), held: !!before && moved("held"), signal: moved("signal"), own: true });
     return answer;
   } finally {
     writing -= 1;
@@ -321,12 +314,33 @@ const setRemote = (url) => request("PUT", "/api/remote", { url });
 const dropRemote = () => request("DELETE", "/api/remote");
 const pushAgain = () => request("POST", "/api/remote/push", {});
 
-// The watch asks what main, the comments, the pins, the review refs and the remote are now, at the pace of the
-// review's poll and only while the page is seen; a watcher hears {version, comments, pins, reviews, own}, each true
-// when that moved, and a watcher of the remote hears, with no change, that the remote's digest moved, and never makes
-// a view read again.
+// Rules 390 and 467 to 470: the entries held back, newest first, which move with the log of actions and apart from
+// main, so that no read of them is kept; Try again, a drop and a held Post all's way back to drafts are writes. A
+// read that fails is a read missed, of the views and of the watchers of the remote, since the digest it followed is
+// told no second time.
+const held = () =>
+  request("GET", "/api/held").then(
+    (a) => a.held,
+    (err) => {
+      miss();
+      remoteMissed = true;
+      throw err;
+    },
+  );
+const heldAt = (id) => `/api/held/${encodeURIComponent(id)}`;
+const retryHeld = (id) => write("POST", heldAt(id), {});
+const dropHeld = (id) => write("DELETE", heldAt(id));
+const heldToDrafts = (id) => write("POST", `${heldAt(id)}/drafts`, {});
+
+// Rule 487: the watch asks what main, the comments, the pins, the review refs, the remote, the held actions and the
+// signal of a change are now, every WATCH_SHOWN_MS while the page is seen and every WATCH_HIDDEN_MS while it is
+// hidden or the watch is lost, one request at a time. A watcher hears {version, comments, pins, reviews, remote,
+// held, signal, own}, each true when that moved, whenever anything but the signal and the remote moved; a watcher of
+// the signal hears that the signal moved, for the reads that follow it and no digest; a watcher of the remote hears,
+// with no change, that the remote's digest or the held actions moved, and never makes a view read again.
 const watchers = new Set();
 const remoteWatchers = new Set();
+const signalWatchers = new Set();
 let last = null;
 let timer = 0;
 let asking = false;
@@ -340,43 +354,97 @@ function watchRemote(fn) {
   start();
   return () => remoteWatchers.delete(fn);
 }
+function watchSignal(fn) {
+  signalWatchers.add(fn);
+  start();
+  return () => signalWatchers.delete(fn);
+}
 function start() {
   if (timer) return;
-  timer = setInterval(poll, POLL_MS);
+  answeredAt = shownAt = Date.now();
   document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) shownAt = Date.now();
+    pace();
     if (!document.hidden) poll();
   });
+  pace();
   poll();
+}
+// Each tick sets the next one, so that the pace follows the tab and the watch as they change.
+function pace() {
+  clearTimeout(timer);
+  timer = setTimeout(
+    () => {
+      lose();
+      pace();
+      poll();
+    },
+    document.hidden || lostSince !== null ? WATCH_HIDDEN_MS : WATCH_SHOWN_MS,
+  );
 }
 // The first answer of the watch tells the watchers of the remote too, since they have read nothing yet.
 function tellRemote(before, now) {
-  if (before && !remoteMissed && now.remote === before.remote) return;
+  if (before && !remoteMissed && now.remote === before.remote && now.held === before.held) return;
   remoteMissed = false;
   for (const fn of remoteWatchers) setTimeout(fn);
 }
 
+// Rule 489: the watch is lost when it has not answered for LOST_MS while the tab is shown, whether its polls failed or
+// a write held them, counted from its last answer or from when the tab was shown last, since a hidden tab's timers run
+// as the browser lets them; it is found by its next answer, after which every watcher hears that everything moved. A
+// watcher of the loss hears the time of the last answer, or null once found.
+const LOST_MS = 5000;
+const lostWatchers = new Set();
+let answeredAt = 0;
+let shownAt = 0;
+let lostSince = null;
+function watchLost(fn) {
+  lostWatchers.add(fn);
+  return () => lostWatchers.delete(fn);
+}
+function lose() {
+  if (lostSince !== null || document.hidden || Date.now() - Math.max(answeredAt, shownAt) < LOST_MS) return;
+  lostSince = answeredAt;
+  for (const fn of lostWatchers) fn(lostSince);
+}
+// Answers whether the watch was lost.
+function found() {
+  answeredAt = Date.now();
+  if (lostSince === null) return false;
+  lostSince = null;
+  for (const fn of lostWatchers) fn(null);
+  pace();
+  return true;
+}
+
+const EVERYTHING = { version: true, comments: true, pins: true, reviews: true, remote: true, held: true, signal: true, own: false };
 async function poll() {
-  if (asking || writing || document.hidden) return;
+  if (asking || writing) return;
   asking = true;
   const since = writes;
   const mine = (polls += 1);
   try {
     const now = await request("GET", "/api/state/watch");
-    if (writing || since !== writes) return;
+    const back = found();
+    if (writing || since !== writes) {
+      if (back) miss();
+      return;
+    }
     const before = last;
     last = now;
-    tellRemote(before, now);
+    tellRemote(back ? null : before, now);
     const behind = !before && [...answered].some((v) => v !== now.version);
     const older = !before && [...digests].some((d) => d !== now.comments);
     answered.clear();
     digests.clear();
-    if (missedAt !== null && mine > missedAt) {
+    const moved = (key) => !!before && now[key] !== before[key];
+    if (back || (missedAt !== null && mine > missedAt)) {
       missedAt = null;
-      changed({ version: true, comments: true, pins: true, reviews: true, own: false });
+      changed(EVERYTHING);
     } else if (behind || older) {
-      changed({ version: behind, comments: older, pins: false, reviews: false, own: false });
-    } else if (before && ["version", "comments", "pins", "reviews"].some((key) => now[key] !== before[key])) {
-      changed({ version: now.version !== before.version, comments: now.comments !== before.comments, pins: now.pins !== before.pins, reviews: now.reviews !== before.reviews, own: false });
+      changed({ version: behind, comments: older, pins: false, reviews: false, remote: false, held: false, signal: false, own: false });
+    } else if (["version", "comments", "pins", "reviews", "held", "signal"].some(moved)) {
+      changed({ version: moved("version"), comments: moved("comments"), pins: moved("pins"), reviews: moved("reviews"), remote: moved("remote"), held: moved("held"), signal: moved("signal"), own: false });
     }
   } catch {
     // The next poll asks again; a server that is away for a moment loses the page nothing.
@@ -387,7 +455,8 @@ async function poll() {
 
 // Each watcher runs in a turn of its own, so that one that fails keeps none of the others from hearing; what it
 // throws or rejects with still reaches the page's errors. A watcher counts as running until the promise it gives
-// settles, as a view's refresh does once it has drawn or its read has failed.
+// settles, as a view's refresh does once it has drawn or its read has failed. The watchers of the signal are polls of
+// their own, which no write waits for.
 let running = 0;
 let idle = [];
 function done() {
@@ -396,7 +465,10 @@ function done() {
   for (const resolve of idle) resolve();
   idle = [];
 }
+const VIEWED = ["version", "comments", "pins", "reviews", "held", "own"];
 function changed(change, keep = false) {
+  if (change.signal) for (const fn of signalWatchers) setTimeout(fn);
+  if (!VIEWED.some((key) => change[key])) return;
   if (!keep) cache.clear();
   for (const fn of watchers) {
     running += 1;

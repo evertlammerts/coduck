@@ -7,6 +7,7 @@ object and no ref, but for what pull writes into it."""
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
 import os
 import sys
@@ -132,7 +133,7 @@ def test_the_view_reads_the_review_from_the_store_and_the_code_from_the_clone(ap
     assert doc["hunks"] != []
     assert review.file_view(place, "doc.md", review.Span(start, head)) == doc
     assert (calc["head"], calc["text"]) == (head, g.CALC_ON_BRANCH)
-    assert review.version_view(name_of(apart)) == {"opening": g.version_of(apart.store, opening), "version": g.version_of(apart.store, opening), "head": head, "mergeBase": start, "drafts": review.drafts_digest([])}
+    assert review.version_view(name_of(apart)) == {"opening": g.version_of(apart.store, opening), "version": g.version_of(apart.store, opening), "head": head, "mergeBase": start, "drafts": review.drafts_digest([]), "remote": hashlib.sha256(b"[]").hexdigest()[:16]}
     assert (review.head_of(place), review.tip_of(place).commit) == (opening, opening)
     assert_untouched(root, clone)
     assert_untouched(apart.store, store)

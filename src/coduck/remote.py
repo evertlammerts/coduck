@@ -1,8 +1,8 @@
 """The state repository's remote, rules 112 and 113: its URL, the key remote.origin.url of the state repository's own
 configuration, which the command and the server set, once a test push went through, and take away; and the server's
-pushes there of main, the comments refs and the review refs of both families, as git push origin with the refs
-named, so that the user's git configuration decides how the remote is reached, credentials included. CoDuck owns no
-credentials and checks nothing of a URL but its form and the origins of products. Only the server pushes, besides the
+pushes there of main, the comments refs, the review refs of both families and the pins ref, as git push origin with
+the refs named, so that the user's git configuration decides how the remote is reached, credentials included. CoDuck
+owns no credentials and checks nothing of a URL but its form and the origins of products. Only the server pushes, besides the
 test of a setting, never forcing. The server's sync, the pusher's turn, rules 386 to 389, 397 and 398, records the
 heads that moved ahead, fetches the remote into refs/incoming/ at the pace of rule 430, takes in what other
 instances wrote, replays what is pending on what the remote holds, and pushes; a push refused because the remote
@@ -35,9 +35,9 @@ from coduck import actions, common, git, issues, model, review, state
 LOG = logging.getLogger("coduck")
 KEY = "remote.origin.url"
 REMOTE = "origin"
-# The refs that are the record of the state repository, main, the comments and the reviews of both families, rule
-# 343; every other ref of it, a branch or a tag made by hand among them, stays on this machine.
-PUSHED = (state.MAIN, issues.COMMENTS, *state.REVIEW_PREFIXES)
+# The refs that are the record of the state repository, main, the comments, the reviews of both families, rule 343,
+# and the pins, rule 415; every other ref of it, a branch or a tag made by hand among them, stays on this machine.
+PUSHED = (state.MAIN, issues.COMMENTS, *state.REVIEW_PREFIXES, actions.PINS)
 # Seconds after a change, by anyone, within which a push starts.
 SOON = 5
 # Seconds between two reads of the signal of a change, after which a command's write is pushed at once, rule 423.
@@ -271,20 +271,20 @@ class Synced:
 
     def to_push(self, every: bool) -> dict[str, str]:
         """Rule 388: every ref whose step is to push, with its local tip, and with every, as for a start, Try again or a
-        new setting, every ref the remote holds as it is too, which costs a push nothing; of the refs of PUSHED alone,
-        since the pins ref is taken in and never written here."""
+        new setting, every ref the remote holds as it is too, which costs a push nothing; of the refs of PUSHED
+        alone."""
         wanted = (model.PUSH, model.LOOK) if every else (model.PUSH,)
         return {ref: self.tips[ref] for ref, step in self.steps.items() if step in wanted and ref in self.tips and ref.startswith(PUSHED)}
 
 
 def listed(where: Path) -> dict[str, str]:
     """The refs of the sync, rule 386, with their copies and their incoming refs, read now in one listing."""
-    return git.listing(where, [*PUSHED, actions.PINS, actions.FETCHED, actions.INCOMING])
+    return git.listing(where, [*PUSHED, actions.FETCHED, actions.INCOMING])
 
 
 def synced_refs(tips: Mapping[str, str]) -> list[str]:
-    """Rule 386: main, the review refs of both families and the comments refs, here or at the remote as the last fetch
-    saw it; every other head the remote holds is fetched and never read."""
+    """Rule 386: main, the review refs of both families, the comments refs and the pins ref, here or at the remote as
+    the last fetch saw it; every other head the remote holds is fetched and never read."""
     here = {name for name in tips if actions.family(name) in actions.SYNCED}
     there = {"refs/" + name.removeprefix(actions.INCOMING) for name in tips if name.startswith(actions.INCOMING)}
     return sorted(ref for ref in here | there if actions.family(ref) in actions.SYNCED)
@@ -584,7 +584,7 @@ class Pusher:
             return True
         try:
             where = state.repository()
-            tips = {} if where is None else git.refs(where, *PUSHED, actions.PINS, actions.FETCHED)
+            tips = {} if where is None else git.refs(where, *PUSHED, actions.FETCHED)
         except (common.Refused, git.GitError):
             return False
         locals_ = {ref: tip for ref, tip in tips.items() if actions.family(ref) in actions.SYNCED}

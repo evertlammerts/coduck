@@ -9,6 +9,7 @@ import json
 import shutil
 import subprocess
 import tempfile
+import time
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -155,7 +156,13 @@ LOG_FILES = ("actions.log", "actions.log.new")
 def started_over(path: Path) -> None:
     """Takes the state repository at path away with its log of actions, as a person who starts over does, so that no
     log is left that names a repository no longer there."""
-    shutil.rmtree(path)
+    # A server of the test may write a ref there in the same moment, which leaves a folder that is not empty.
+    for _ in range(50):
+        shutil.rmtree(path, ignore_errors=True)
+        if not path.exists():
+            break
+        time.sleep(0.02)
+    assert not path.exists(), f"{path} could not be taken away"
     for name in LOG_FILES:
         (path.parent / name).unlink(missing_ok=True)
 
@@ -466,7 +473,8 @@ def open_to_others(path: Path) -> list[str]:
 
 
 def pins_file(isolated: Isolated) -> Path:
-    """The reviewer's pins, beside the state repository and outside git."""
+    """The pins file that a version before 1.5.0 kept beside the state repository, which the migration of rule 417
+    brings into the pins ref."""
     return isolated.state / "coduck" / "pins.json"
 
 

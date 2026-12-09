@@ -1,14 +1,15 @@
-"""Rule 124: the page of a review from 1.0.0, as the mockup draws it. Its first line holds the state, the title, the
-id, Scratch and Direct and Post all, and stays while the body scrolls, and from 1.4.0 so does the tab row under it,
-with the tabs and the steps (rule 310); the facts under the two hold the product with Change
-and a help that says how it was found, the author, the counts, the branch into its base, the name with its copy
-control and its help, and the line of a missing clone; from 1.3.0 the labels with Add label stand in the column of
-Overview, in its order of rule 235: Notes, Your review, Labels, Part of, Files changed, Open threads, Commits. The
-column's Part of adds the review to issues and projects and takes it out, writing their files, and shows a project
-reached through an issue without a cross; there are two tabs. A change of product or labels is an event of the
-conversation and ends no approval. Each control writes once per activation, keeps an open menu and what is typed
-through a redraw, says when its write fails and keeps what was typed, and a read answered late never replaces a newer
-one. Driven through the data-cd hooks."""
+"""Rule 124: the page of a review from 1.0.0, as the mockup draws it. Its first line holds the state, from 1.5.0 the
+mark of how the code here stands to the recorded head after it (rule 460), the title, the id, Scratch and Direct and
+Post all, and stays while the body scrolls, and from 1.4.0 so does the tab row under it, with the tabs and the steps
+(rule 310); the facts under the two hold the product with Change and a help that says how it was found, the author,
+the counts, the branch into its base, the name with its copy control and its help, and the line that says when no
+clone of this machine holds the branch or the review's recorded head (rule 465); from 1.3.0 the labels with Add
+label stand in the column of Overview, in its order of rule 235: Notes, Your review, Labels, Part of, Files changed,
+Open threads, Commits. The column's Part of adds the review to issues and projects and takes it out, writing their
+files, and shows a project reached through an issue without a cross; there are two tabs. A change of product or
+labels is an event of the conversation and ends no approval. Each control writes once per activation, keeps an open
+menu and what is typed through a redraw, says when its write fails and keeps what was typed, and a read answered late
+never replaces a newer one. Driven through the data-cd hooks."""
 
 import re
 

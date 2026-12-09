@@ -31,6 +31,7 @@ from playwright.sync_api import Locator, Page, expect
 
 import gitfixtures as g
 import pagefixtures as pf
+import pinsfixtures as pinsf
 import reviewpage as rp
 import statefixtures as sf
 from pagefixtures import cd
@@ -412,9 +413,7 @@ def test_the_cards_stand_by_activity_and_a_closed_one_says_so(server, isolated, 
 
 def test_a_pin_of_no_project_and_of_an_unreadable_one_has_no_card(server, isolated, tab):
     built(isolated, server, pins=(), views=(), files={"projects/6-no-state.md": pf.NO_STATE_PROJECT})
-    path = pf.pins_path(isolated)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text('{"format": 1, "projects": ["77-gone", "6-no-state"]}')
+    pinsf.written_in(isolated, '{"format": 1, "projects": ["77-gone", "6-no-state"]}')
     home(tab, server)
 
     expect(section(tab, "projects").locator(cd("empty"))).to_have_text(NOTHING_PINNED)
@@ -717,11 +716,9 @@ def test_a_star_on_home_moves_its_row_in_every_list_that_holds_it(server, isolat
 
 def test_an_unreadable_pins_file_leaves_home_drawn_with_its_refusal(server, isolated, tab):
     built(isolated, server, pins=(), views=(), starred=())
-    path = pf.pins_path(isolated)
-    path.parent.mkdir(parents=True, exist_ok=True)
     broken = '{"format": 3, "projects": [], "views": [], "stars": {"issues": ["1-check-the-release-notes"]}}'
-    path.write_text(broken)
-    words = f"the pins file {path} holds what this version cannot read; move it away"
+    pinsf.written_in(isolated, broken)
+    words = pinsf.UNREADABLE_WORDS
     home(tab, server)
 
     expect(section(tab, "projects").locator(cd("pins-problem"))).to_have_text(words)
@@ -735,7 +732,7 @@ def test_an_unreadable_pins_file_leaves_home_drawn_with_its_refusal(server, isol
         star = row_of(others(tab, "issue"), name).locator(cd("star"))
         expect(star).to_be_disabled()
         expect(star).to_have_attribute("title", words)
-    assert path.read_text() == broken
+    assert pinsf.text(sf.state_path(isolated)) == broken
 
 
 def test_j_k_enter_and_s_on_home(server, isolated, tab):

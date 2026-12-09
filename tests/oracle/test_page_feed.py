@@ -10,6 +10,7 @@ from playwright.sync_api import expect
 
 import gitfixtures as g
 import pagefixtures as pf
+import pinsfixtures as pinsf
 import reviewpage as rp
 import statefixtures as sf
 from pagefixtures import cd
@@ -38,7 +39,7 @@ def test_the_feed_holds_pins_then_open_and_ready_then_the_latest_issues(repo, co
     coduck.ok(ready, "ready")
     for name in PINNED:
         server.put(f"/api/pins/{name}", {}).expect_ok()
-    (isolated.state / "coduck" / "pins.json").write_text(json.dumps({"format": 1, "projects": [*PINNED, "77-gone", "6-no-state"]}))
+    pinsf.written_in(isolated, json.dumps({"format": 1, "projects": [*PINNED, "77-gone", "6-no-state"]}))
 
     panel = open_feed(tab, server)
 
@@ -128,9 +129,7 @@ TYPO = '{"format": 1, "projects": ["1-the-feed",]}'
 
 
 def test_an_unreadable_pins_file_shows_its_refusal_and_leaves_the_counts(server, isolated, example_state, tab):
-    path = isolated.state / "coduck" / "pins.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(TYPO)
+    pinsf.written_in(isolated, TYPO)
     bar = pf.app_bar(tab)
     tab.goto(server.url("/issues"))
 
@@ -141,12 +140,12 @@ def test_an_unreadable_pins_file_shows_its_refusal_and_leaves_the_counts(server,
     panel = tab.locator(cd("menu-panel"))
     pins = panel.locator(cd("feed-pins"))
 
-    expect(pins.locator(cd("pins-problem"))).to_have_text(f"the pins file {path} holds what this version cannot read; move it away")
+    expect(pins.locator(cd("pins-problem"))).to_have_text(pinsf.UNREADABLE_WORDS)
     expect(pins.locator(cd("feed-pin"))).to_have_count(0)
     expect(panel.locator(cd("feed-issues")).locator(cd("feed-issue"))).to_have_count(10)
     expect(panel.locator(cd("feed-issues"))).to_have_attribute("data-n", str(OPEN))
     expect(panel).not_to_contain_text("Loading")
-    assert path.read_text() == TYPO
+    assert pinsf.text(sf.state_path(isolated)) == TYPO
 
 
 def test_a_failed_feed_says_what_failed_in_place_of_loading(server, example_state, tab):

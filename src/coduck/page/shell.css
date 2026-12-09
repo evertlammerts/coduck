@@ -63,6 +63,21 @@
   display: block;
 }
 
+/* Rule 489: the mark of a lost watch, left of the search. */
+.ck-lost {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border: 1px solid #d4a72c;
+  border-radius: 999px;
+  background: #fff8c5;
+  color: #7d4e00;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
 /* The feed button, the inbox and the settings: an icon with a small number of what waits. */
 .ck-feedbtn,
 .ck-ibtn {
@@ -509,11 +524,45 @@
   flex: none;
 }
 
-.ck-remote-fail {
-  margin: -6px 0 14px;
-  color: #8a4b08;
-  font-size: 13px;
+/* Rules 483 and 484: the state repository's name in the dialog, and the lines of how the sync stands. */
+.ck-remote-state {
+  margin: 0 0 12px;
+  font-size: 13.5px;
   overflow-wrap: anywhere;
+}
+
+.ck-remote-state code {
+  font-size: 0.92em;
+}
+
+.sync-lines {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 14px;
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+
+.sync-lines dt {
+  color: #59636e;
+  font-weight: 600;
+}
+
+.sync-lines dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.sync-lines dd.warn {
+  color: #8a4b08;
+}
+
+.sync-retry {
+  margin: 0 0 8px;
+}
+
+.ck-hint.sync-log {
+  margin: 0 0 14px;
 }
 
 /* Rule 144: a pinned view in the feed, its name opening Issues at its address, with Rename and Unpin beside it. */

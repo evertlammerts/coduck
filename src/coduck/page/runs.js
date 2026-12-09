@@ -558,7 +558,7 @@ async function runRequest(method, url, body, late) {
   const timer = setTimeout(() => (late ? late() : ended.abort()), ANSWER_MS);
   if (!late) options.signal = ended.signal;
   try {
-    return await getJson(url, options);
+    return await getJson(url, options, null);
   } catch (err) {
     if (ended.signal.aborted) throw new Error(`no answer within ${ANSWER_MS / 1000} s`);
     throw err;

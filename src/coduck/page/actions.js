@@ -1,12 +1,13 @@
-import { S, threadUrl, fileIndex, docOf, newKey, send, toast, modeNow, threadById, draftById, firstEvent, messagesOf, toggle } from "./state.js";
-import { openNoteEditor, saveNote, removeNote, renderNotes, renderModal, baseShown, changeBase, focusBaseInput, markDone, focusDone, renderChrome, rerender, focusComposer, refreshPlace, write, act, syncFinish, hidePush, showPushed } from "./review.js";
+import { S, short, threadUrl, fileIndex, docOf, newKey, send, toast, modeNow, threadById, draftById, firstEvent, messagesOf, toggle } from "./state.js";
+import { openNoteEditor, saveNote, removeNote, renderNotes, renderModal, baseShown, changeBase, focusBaseInput, markDone, focusDone, renderChrome, rerender, focusComposer, refreshPlace, reload, HELD, write, act, syncFinish, hidePush, showPushed } from "./review.js";
 import { openDiagram, closeDiagram, fitDiagram, fillCard, renderTree, foldDir, setWholeTree, openFromTree, showFromBadge, setFile, changedFile, isViewed, keepMark, ownFold, inView, showInView, followMark, endFollow } from "./files.js";
 import { marked, draftContext, composer, seen, submitComposer, openNewComment, openWholeComment, insertSuggestion, copyCode, replaceComposer, placeOfComposer, postAll } from "./threads.js";
-import { saveEditor, openFileEditor, openDescriptionEditor } from "./edits.js";
+import { saveEditor, openFileEditor, openDescriptionEditor, mendHeld } from "./edits.js";
 import { copyOutput, chooseRun, RUN, RUN_DIALOGS, refreshScript, refreshBatch, runBlock, confirmRun, answeredYes, cancelRun, closeText, postReply, keepAsEdit, cancelOther, insertBlock, showPart } from "./runs.js";
 import { loadRuntimes, chosenFor, closeRunDialog, openPicker, pickedScript, addTyped, openSpec, saveSpec, saveKey, giveUpKey } from "./picker.js";
 import { navigate, switchTab, gotoFile, gotoThread, copyLink, gotoDraft } from "./app.js";
 import { closeFeed } from "./shell.js";
+import { held as heldNow, dropHeld } from "./things.js";
 import { pickFiles } from "./ui.js";
 
 export { ACT };
@@ -260,12 +261,12 @@ const ACT = {
   resolve: (el) => {
     const mode = modeNow();
     S.threadOpen.delete(el.dataset.id);
-    write(() => act({ kind: "resolve", thread: el.dataset.id }, mode));
+    write(() => act({ kind: "resolve", thread: el.dataset.id }, mode), null, { control: el });
   },
   reopen: (el) => {
     const mode = modeNow();
     S.threadOpen.delete(el.dataset.id);
-    write(() => act({ kind: "reopen", thread: el.dataset.id }, mode));
+    write(() => act({ kind: "reopen", thread: el.dataset.id }, mode), null, { control: el });
   },
   "open-reply": (el) => {
     const t = threadById(el.dataset.id);
@@ -290,6 +291,28 @@ const ACT = {
         for (const c of editors) if (S.comp.get(c.key) === c) S.comp.delete(c.key);
         if (editors.some((c) => c.key === S.modal)) S.modal = null;
       },
+      { control: el },
+    );
+  },
+  // Rule 486: a drafted reply on a finished review is posted as a message at once, and its draft is deleted only once
+  // the message landed, so that a refused post loses nothing; a draft posted once is posted no more by this load,
+  // whether its delete or the read after it failed, and its press stays one until the draw.
+  "draft-post-now": (el) => {
+    const d = draftById(el.dataset.id);
+    if (!d || d.kind !== "reply" || S.posted.has(d.id)) return;
+    write(
+      async () => {
+        await act({ kind: "reply", thread: d.thread, body: d.body }, "direct");
+        S.posted.add(d.id);
+        try {
+          await send("DELETE", `/drafts/${encodeURIComponent(d.id)}`);
+        } catch (err) {
+          return err;
+        }
+        return null;
+      },
+      (kept) => toast(kept ? `Posted as a message, but the draft stays: ${kept.message}` : "Posted as a message, and the draft is deleted."),
+      { control: el },
     );
   },
   "cmp-tab": (el) => {
@@ -330,7 +353,7 @@ const ACT = {
   },
   withdraw: (el) => {
     const mode = modeNow();
-    write(() => act({ kind: "withdraw", edit: el.dataset.id }, mode), () => toast(mode === "scratch" ? "Withdraw saved as a draft until Post all." : "The edit is withdrawn."));
+    write(() => act({ kind: "withdraw", edit: el.dataset.id }, mode), () => toast(mode === "scratch" ? "Withdraw saved as a draft until Post all." : "The edit is withdrawn."), { control: el });
   },
   apply: (el) => {
     if (el.disabled) return;
@@ -341,7 +364,7 @@ const ACT = {
     // Rule 358: an apply names its message by the message's id, and a message of before, which carries none, by its place.
     const named = messagesOf(threadById(thread))[index];
     const message = named && named.id ? named.id : index;
-    write(() => act({ kind: "apply", thread, message }, mode), () => toast(mode === "scratch" ? "Apply saved as a draft until Post all." : "Applied as a pending edit for the agent to take in.")).finally(() => {
+    write(() => act({ kind: "apply", thread, message }, mode), () => toast(mode === "scratch" ? "Apply saved as a draft until Post all." : "Applied as a pending edit for the agent to take in."), { control: el }).finally(() => {
       el.disabled = false;
     });
   },
@@ -380,9 +403,94 @@ const ACT = {
   "modal-bg": (el, e) => {
     if (e.target === el) ACT["modal-close"]();
   },
+  // Rule 463: a verdict the view says would be refused chooses nothing.
   verdict: (el) => {
+    if (el.getAttribute("aria-disabled") === "true") return;
     S.verdict = el.dataset.val;
     renderModal();
+  },
+  // Rule 474: the drafted description a Post all was refused for, opened as the mending editor on the conflict it met.
+  "post-mend": () => {
+    const found = S.postConflict;
+    if (!found) return;
+    const d = draftById(found.draft);
+    Object.assign(S, { modal: null, postError: null, postRefused: false, postConflict: null });
+    openDescriptionEditor({ conflict: found.conflict, value: found.value, draft: found.draft, mine: d ? d.text : found.conflict });
+  },
+  // Rule 473: the mending editor takes back the text as the reader saved it, and keeps its strip.
+  "conflict-mine": (el) => {
+    const c = S.comp.get(el.dataset.key);
+    if (!c || c.mine == null || c.sending) return;
+    c.text = c.mine;
+    rerender();
+    focusComposer(c.key, { start: 0, end: 0 });
+  },
+  // Rule 475: Mend it opens the mending editor on the held description's conflict text.
+  "describe-mend": (el) => {
+    const entry = S.held.find((e) => e.id === el.dataset.id);
+    if (entry) mendHeld(entry);
+  },
+  // Rules 469 and 475: Drop it asks first, inside the line, and only its second press drops the held entry; the line
+  // goes once a read begun after the drop's answer no longer holds it.
+  "describe-drop": (el) => {
+    const { id, step } = el.dataset;
+    if (S.descDropping) return;
+    if (step !== "confirm") {
+      S.descDrop = step === "keep" ? null : id;
+      rerender();
+      return;
+    }
+    S.descDropping = id;
+    rerender();
+    dropHeld(id)
+      .then(
+        async () => {
+          S.held = await heldNow().catch(() => S.held.filter((e) => e.id !== id));
+          S.descDrop = null;
+          return "Dropped.";
+        },
+        (err) => err.message,
+      )
+      .then((said) => {
+        S.descDropping = null;
+        rerender();
+        toast(said);
+      });
+  },
+  // Rule 462: the branch's head here recorded as the review's, made over the recorded span and the base the page
+  // shows; a refusal, as when another head was recorded meanwhile, says why, and the review is read again either way.
+  "record-head": () => {
+    if (S.recordingHead || !S.rv) return;
+    const rv = S.rv;
+    const over = Object.assign({ head: rv.recorded.head, mergeBase: rv.recorded.mergeBase, base: rv.review.base }, rv.review.baseRemote ? { baseRemote: rv.review.baseRemote } : {});
+    S.recordingHead = true;
+    renderChrome();
+    write(
+      async () => {
+        try {
+          return await send("POST", "/head", { over });
+        } catch (err) {
+          S.recordingHead = false;
+          toast(err.message);
+          try {
+            await reload();
+          } catch {
+            S.stale = true;
+          }
+          return HELD;
+        }
+      },
+      // The branch can move before the request runs, so the head named is the one the read after the answer gives,
+      // and where that read failed none is named.
+      (_, unread) => {
+        S.recordingHead = false;
+        toast(unread ? `The head is recorded, but the page could not refresh: ${unread.message}` : `The review reads ${short(S.rv.recorded.head)} now.`);
+      },
+    ).finally(() => {
+      if (!S.recordingHead) return;
+      S.recordingHead = false;
+      renderChrome();
+    });
   },
   "post-submit": () => postAll(),
   "open-base": () => {

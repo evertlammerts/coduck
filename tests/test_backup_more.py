@@ -88,8 +88,9 @@ def test_the_script_backs_up_default_and_each_named_one_whichever_is_current(cod
 
 
 def test_a_backup_into_a_folder_of_an_earlier_backup_holds_only_what_its_own_state_repository_holds(coduck, isolated, tmp_path):
-    """team holds a letter, a log, a registry, pins and drafts, default none of them: backed up after team into the
-    same folder, default leaves there none of team's."""
+    """team holds a letter, a log, a registry and drafts, default none of them, and team a pins file a version before
+    1.5.0 left, which no backup copies, since the pins are in the bundle: backed up after team into the same folder,
+    default leaves there none of team's."""
     remote = jf.shared(coduck, isolated, tmp_path)
     second = jf.machine(coduck, tmp_path)
     sf.seed(second, {"products/1-a-tool.md": sf.product("A tool")}, remote=False)
@@ -105,7 +106,7 @@ def test_a_backup_into_a_folder_of_an_earlier_backup_holds_only_what_its_own_sta
     of_team = sorted(files_in(folder))
     second.ok("backup", folder, "default")
 
-    assert of_team == ["actions.log", "clones.json", "drafts/0f0f.json", "letter", "pins.json", "remote", "state.bundle"]
+    assert of_team == ["actions.log", "clones.json", "drafts/0f0f.json", "letter", "remote", "state.bundle"]
     assert sorted(files_in(folder)) == ["remote", "state.bundle"]
     assert (folder / "remote").read_text() == ""
 

@@ -218,12 +218,20 @@ The upgrade to 1.0.0 from an earlier version has a section of its own below; fol
    A release that changes how reviews or comments are stored brings the step that rewrites them, and the migration
    takes it: one commit on each review and each ref of comments in the older form, which it names in a line such as
    `brought 12 reviews to format 9 and 2 refs of comments to format 2 in the state repository`, after it fetched
-   the remote, where there is one, to compare it. With nothing to rewrite it writes nothing and prints `every review
-   of the clones is in the state repository` and `every review and every ref of comments of the state repository is
-   in the format this version reads`. Where the remote holds one of those refs at another commit, it refuses, writes
-   nothing and exits 1, naming the ref: install the older version again and start its server so that it pushes, or
-   mend the ref by hand, then run `coduck migrate` again. Until it ran, the new version refuses the reviews and
-   comments of the older form.
+   the remote, where there is one, to compare it. With nothing to rewrite it rewrites nothing and prints `every
+   review of the clones is in the state repository` and `every review and every ref of comments of the state
+   repository is in the format this version reads`. Where the remote holds one of those refs at another commit, it
+   refuses, writes nothing and exits 1, naming the ref: install the older version again and start its server so that
+   it pushes, or mend the ref by hand, then run `coduck migrate` again. Until it ran, the new version refuses the
+   reviews and comments of the older form. Upgrading to 1.5.0 or later, it last brings in each pinned project,
+   pinned view and star of the `pins.json` that the older version left in `~/.local/state/coduck/`, as a pin made
+   now, and says so in a line such as `brought 3 pinned projects, 2 pinned views and 4 stars of PATH into the state
+   repository; the file is left as it was`; a file it cannot read it names, and brings nothing of. It does so only
+   while nothing but the migration wrote the pins, so a run after one that stopped finishes it; once you pinned,
+   unpinned, starred or renamed anything, every later upgrade's migration reads no pins file and says `the pins are
+   in the state repository already, so the pins file PATH is left as it was and not read`, so it brings back
+   nothing you unpinned since. It leaves the file as it was, so the older version, installed again, finds its pins
+   there as it left them.
 
 4. When the new version's `deploy/coduck.service` differs from your unit, write the unit again as in step 3 of the
    first install and reload the user manager. Then start the server again. The systemctl lines pass the same long
@@ -240,8 +248,10 @@ The upgrade to 1.0.0 from an earlier version has a section of its own below; fol
 
 5. Write the skill of the new version where agents read it, as under "The skill for agents".
 
-The reviews, products, projects and issues live in the state repository, and the drafts, the pins and the stars
-beside it in `~/.local/state/coduck/`, so an upgrade or a restart loses none of them. Going back from 1.2.0 to 1.1.0
+The reviews, products, projects and issues live in the state repository, and from 1.5.0 the pins and the stars too,
+in its ref `refs/coduck/pins/home`; the drafts live beside it in `~/.local/state/coduck/`, so an upgrade or a restart
+loses none of them. A pin or a star made with 1.5.0 or later is in that ref alone: an older version installed again
+shows the pins of its own `pins.json`, as they were when it last wrote them. Going back from 1.2.0 to 1.1.0
 after a star was set leaves a pins file 1.1.0 cannot read: it says so where the pinned projects would be, until the
 file is moved away or the stars are taken away with 1.2.0 first. Going back from 1.1.0 to 1.0.0 after a view was
 pinned does the same, until the views are unpinned with 1.1.0 first.
@@ -549,15 +559,17 @@ coduck-backup FOLDER
 - It backs up the state repository `default`, the one the state folder itself holds, into `FOLDER/state/`, and each
   other one, NAME, that `coduck switch` lists, as one a join made, into `FOLDER/state/repositories/NAME/`, as the state
   folder holds them, whichever of them is current. For each it writes `state.bundle`, one git bundle of its branch
-  `main`, of every ref under `refs/coduck/`, its reviews and its comments refs, and of the copies under
-  `refs/fetched/` of what its remote holds, and says so, as `wrote main of the state repository, its 12 reviews and
+  `main`, of every ref under `refs/coduck/`, its reviews, its comments refs and its pins ref, which holds the pinned
+  projects, the pinned views and the stars, and of the copies under `refs/fetched/` of what its remote holds, and
+  says so, as `wrote main of the state repository, its 12 reviews and
   its 2 refs of comments to FOLDER/state/state.bundle`, or for another one `wrote main of the state repository team
   to FOLDER/state/repositories/team/state.bundle`. Beside each bundle it copies whole the files of that state
   repository's folder that git does not hold: the log of actions `actions.log`, which holds every write the remote
-  has not taken yet, the reviewer's drafts `drafts/`, the registry of clones `clones.json`, the pins `pins.json` and
-  the letter of this instance `letter`, which a state repository this machine joined has, where each is; it takes out
-  of the backup's folder each of them that the state repository lacks, so that the folder holds that one state
-  repository and nothing an earlier backup left there; and it writes the remote's URL into `remote`, empty where there
+  has not taken yet, the reviewer's drafts `drafts/`, the registry of clones `clones.json` and the letter of this
+  instance `letter`, which a state repository this machine joined has, where each is; it takes out
+  of the backup's folder each of them that the state repository lacks, and the `pins.json` that a backup of a version
+  before 1.5.0 left, so that the folder holds that one state repository and nothing an earlier backup left there;
+  and it writes the remote's URL into `remote`, empty where there
   is none. All of one state repository is of one moment: `coduck backup` holds the lock that every write to it takes
   while it runs, so a write that comes meanwhile waits for it. git replaces a bundle only once the new one is whole,
   so a bundle that fails leaves the one before it. It is a copy beside the remote, as the state repository was at the
@@ -618,9 +630,12 @@ place of `BUNDLE`. For NAME, the first line names its folder instead,
 `place=~/.local/state/coduck/repositories/NAME &&`, and `BUNDLE` is `FOLDER/state/repositories/NAME/state.bundle`.
 What the folder holds already of a state repository, as of the instance the restore replaces, goes aside first, whole,
 into `before-restore` in that folder, so that afterwards the folder holds of a state repository exactly what the
-backup holds: a letter, a log of actions, a registry of clones, pins or drafts that the backup lacks do not stay
-behind to join the restored one. Each line ends in `&&`, so that they are one command, which ends at the first that
-fails, before anything after it; the second `mkdir` fails, and nothing moves, where `before-restore` is there already,
+backup holds: a letter, a log of actions, a registry of clones, a pins file or drafts that the backup lacks do not
+stay behind to join the restored one. A backup of 1.5.0 or later holds the pins and the stars in its bundle, in the
+pins ref, and they come back with it. A backup made before 1.5.0 holds them in `pins.json` beside its bundle, which
+the lines put back; `coduck migrate`, which such a backup needs anyway, then brings that file in as pins, as an
+upgrade does. Each line ends in `&&`, so that they are one command, which ends at the first that fails, before
+anything after it; the second `mkdir` fails, and nothing moves, where `before-restore` is there already,
 as after an earlier restore: look into it, and take it away before you restore again. `git init` names a bare
 repository and its permissions with long options, which have no short form:
 
@@ -652,20 +667,20 @@ backup=$(dirname BUNDLE) &&
 - The second makes `before-restore` in it, readable by you alone, and fails where it is there, so that nothing an
   earlier restore set aside is ever written over.
 - The line in parentheses moves into `before-restore` each of these that the folder holds: the state repository
-  `state.git`, the log of actions `actions.log`, the registry of clones `clones.json`, the pins `pins.json`, the
-  letter of this instance `letter` and the drafts `drafts/`. It ends the restore at the first it cannot move. Nothing
-  else of the folder moves, as the key, `current` and the other state repositories that the state folder holds beside
-  `default`.
+  `state.git`, the log of actions `actions.log`, the registry of clones `clones.json`, the pins file `pins.json` that
+  a version before 1.5.0 left, the letter of this instance `letter` and the drafts `drafts/`. It ends the restore at
+  the first it cannot move. Nothing else of the folder moves, as the key, `current` and the other state repositories
+  that the state folder holds beside `default`.
 - The third `mkdir` makes the place of the state repository, readable by you alone.
 - `git init` makes an empty bare repository there, with `main` as its branch and its files readable by you alone.
 - `cd` goes into it, so that the lines after it work there.
-- `git fetch` makes `main`, every ref under `refs/coduck/`, the reviews and the comments refs, and the copies under
-  `refs/fetched/` of what the remote held, as the bundle holds them.
+- `git fetch` makes `main`, every ref under `refs/coduck/`, the reviews, the comments refs and the pins ref, and the
+  copies under `refs/fetched/` of what the remote held, as the bundle holds them.
 - The three `git config` lines give the state repository the settings CoDuck gives one it makes: it refuses a push
   that does not fast forward and one that deletes a ref, and keeps a log of the changes of `main`.
 - The last seven lines put back, into the folder of the state repository, each file the backup copied from it,
-  where the backup holds it: the log of actions, the registry of clones, the pins, the letter of this instance and
-  the drafts; and give the state repository its remote again where the backup had one. Each line fails where its copy
+  where the backup holds it: the log of actions, the registry of clones, the pins file of a backup made before
+  1.5.0, the letter of this instance and the drafts; and give the state repository its remote again where the backup had one. Each line fails where its copy
   fails, so a log of actions that could not be put back ends the restore there, before anything after it. The first
   command that works on the state repository after that finishes from the log what a write left undone, so that every
   ref is what the remote took with the writes of the log on it; the server's next push sends what the remote has not

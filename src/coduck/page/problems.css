@@ -232,3 +232,191 @@
   color: #8a94a3;
   font-size: 12px;
 }
+
+/* Rules 467 to 471: the view Held back, a card for each action written here that did not land, and the words that
+   nothing is held. */
+.held-page {
+  max-width: 980px;
+}
+
+.held-lede {
+  max-width: 760px;
+  margin: 12px 0 16px;
+  color: #59636e;
+}
+
+.held-card {
+  margin: 0 0 14px;
+  padding: 12px 16px;
+  border: 1px solid #d0d7de;
+  border-radius: 8px;
+  background: #fff;
+  scroll-margin-top: 16px;
+}
+
+.held-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.held-kind {
+  border: 1px solid #d0d7de;
+  background: #f6f8fa;
+  color: #1f2328;
+}
+
+.held-thing {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.held-when {
+  color: #59636e;
+  font-size: 12px;
+}
+
+.held-why {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 10px 0 8px;
+  padding: 8px 10px;
+  border: 1px solid #f2cc60;
+  border-radius: 6px;
+  background: #fff8c5;
+  color: #4d2d00;
+  font-size: 13px;
+}
+
+.held-why .ic {
+  flex: none;
+  margin-top: 3px;
+}
+
+.held-why > div {
+  min-width: 0;
+}
+
+.held-why p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.held-why p + p {
+  margin-top: 4px;
+}
+
+.held-sub {
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+}
+
+.held-conflict {
+  margin: 6px 0 0;
+  padding: 10px 14px;
+  border: 1px solid #eceff3;
+  border-radius: 8px;
+  background: #f6f8fa;
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.held-text {
+  padding: 8px 12px;
+  border-left: 3px solid #d0d7de;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.held-drafts-list {
+  margin: 6px 0 0;
+  padding: 0;
+  border: 1px solid #eadfb4;
+  border-radius: 6px;
+  background: #fffdf3;
+  list-style: none;
+}
+
+.held-drafts-list li {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 220px) minmax(0, 1fr);
+  gap: 10px;
+  padding: 7px 12px;
+  font-size: 13px;
+}
+
+.held-drafts-list li + li {
+  border-top: 1px solid #f0e7c4;
+}
+
+.held-dk {
+  color: #7d4e00;
+  font-weight: 600;
+}
+
+.held-dw {
+  color: #59636e;
+  overflow-wrap: anywhere;
+}
+
+.held-dt {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.held-tools {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.held-ask {
+  margin-top: 10px;
+}
+
+.held-none {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 18px 0 0;
+  padding: 14px 16px;
+  border: 1px solid #a8dbb4;
+  border-radius: 10px;
+  background: #eefaf1;
+  color: #116329;
+  font-size: 14px;
+}
+
+.held-none > .ic {
+  margin-top: 3px;
+}
+
+/* Rules 472 and 486: a review's line of its own held actions, and the notice of drafts on a review done elsewhere,
+   both in its facts. */
+.rv-facts .rv-held {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 0;
+  color: #7d4e00;
+  font-size: 12.5px;
+}
+
+.rv-facts .rv-held .ic {
+  flex: none;
+}
+
+.rv-facts .drafts-on-done {
+  margin: 8px 0 0;
+}
+
+.draft-posted {
+  margin-right: 6px;
+  color: #59636e;
+  font-size: 12px;
+}

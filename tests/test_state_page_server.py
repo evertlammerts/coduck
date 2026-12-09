@@ -1,19 +1,17 @@
 """The server side of the page for products, projects and issues where the oracle tests do not reach it: the lock of
-the pins file with two writers at once, a pins file edited by hand and one this version cannot read, the schema of
-the pins file and that the package ships it, the memo of the catalog, the order and the caps of the search, the
+the pins with two writers at once, pins edited by hand and pins this version cannot read, the schema of the pins and
+that the package ships it, the memo of the catalog, the order and the caps of the search, the
 loops, the blocked issues a project row counts, the newest of the inbox, what the watch digests, a save of a title or
 a text over the value it was opened with, and the list routes, which read no query."""
 
 from __future__ import annotations
 
 import fcntl
-import hashlib
 import http.client
 import json
 import os
 import shutil
 import socket
-import stat
 import subprocess
 import threading
 import time
@@ -24,6 +22,7 @@ import pytest
 from jsonschema import Draft202012Validator
 
 import gitfixtures as g
+import pinsfixtures as pinsf
 import statecases as cases
 import statefixtures as sf
 from coduck import comments, common, issues, pins
@@ -41,16 +40,13 @@ PAUSE = 0.3
 LIMIT = 20
 
 
-def pins_file(isolated) -> Path:
-    return isolated.state / "coduck" / "pins.json"
+# The reviewer, as the server writes for the reviewer.
+WRITER = common.Writer("Eva", common.REVIEWER)
 
 
-def unreadable(isolated) -> str:
-    return f"the pins file {pins_file(isolated)} holds what this version cannot read; move it away"
-
-
-def digest16(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()[:16]
+def bare(found: dict) -> dict:
+    """What a write of the pins answers, the version it answers taken out, rule 421."""
+    return {key: value for key, value in found.items() if key != "version"}
 
 
 def started(*calls) -> list[threading.Thread]:
@@ -68,7 +64,7 @@ def ended(threads: list[threading.Thread]) -> bool:
     return not any(thread.is_alive() for thread in threads)
 
 
-# Pins files a hand may leave that this version cannot read, by what is wrong with them.
+# Pins a hand may leave that this version cannot read, by what is wrong with them.
 UNREADABLE_PINS = {
     "no JSON": b'{"format": 1, "projects": ["1-p"]',
     "a comma too many": b'{"format": 1, "projects": ["1-p",]}',
@@ -96,9 +92,9 @@ def test_a_second_writer_of_the_pins_waits_for_the_lock(isolated):
     answers = []
 
     try:
-        writer = started(lambda: answers.append(pins.pin("1-p")))
+        writer = started(lambda: answers.append(pins.pin(WRITER, "1-p")["pins"]))
         time.sleep(PAUSE)
-        waited = writer[0].is_alive() and not pins_file(isolated).exists()
+        waited = writer[0].is_alive() and pinsf.tip(sf.state_path(isolated)) is None
     finally:
         os.close(held)
 
@@ -109,18 +105,18 @@ def test_a_second_writer_of_the_pins_waits_for_the_lock(isolated):
 
 
 def test_two_writers_at_once_lose_no_pin(isolated, monkeypatch):
-    pins.pin("1-p")
-    reading = pins.read
+    pins.pin(WRITER, "1-p")
+    reading = pins.content
 
-    def slow() -> list[str]:
-        found = reading()
+    def slow(where: Path, commit: str | None) -> pins.Pins:
+        found = reading(where, commit)
         time.sleep(PAUSE)
         return found
 
-    monkeypatch.setattr(pins, "read", slow)
-    writers = started(lambda: pins.pin("2-q"), lambda: pins.pin("3-r"), lambda: pins.unpin("1-p"))
+    monkeypatch.setattr(pins, "content", slow)
+    writers = started(lambda: pins.pin(WRITER, "2-q"), lambda: pins.pin(WRITER, "3-r"), lambda: pins.unpin(WRITER, "1-p"))
     finished = ended(writers)
-    monkeypatch.setattr(pins, "read", reading)
+    monkeypatch.setattr(pins, "content", reading)
 
     assert finished
     assert sorted(pins.read()) == ["2-q", "3-r"]
@@ -128,18 +124,17 @@ def test_two_writers_at_once_lose_no_pin(isolated, monkeypatch):
 
 def test_a_pins_file_edited_by_hand_is_read_as_written_and_rewritten_only_by_a_change(server, isolated):
     sf.seed(isolated, PRODUCTS | {"projects/1-p.md": sf.project("P"), "projects/2-q.md": sf.project("Q"), "projects/3-r.md": sf.project("R")})
-    path = pins_file(isolated)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    store = sf.state_path(isolated)
     by_hand = b'{\n    "projects": [ "2-q", "9-gone", "1-p" ],\n    "format": 1\n}\n'
-    path.write_bytes(by_hand)
+    pinsf.written(store, by_hand)
 
     read = server.get("/api/pins").expect_ok().json
     feed = server.get("/api/feed").expect_ok().json
-    again = server.put("/api/pins/1-p", {}).expect_ok().json
-    untouched = path.read_bytes()
-    added = server.put("/api/pins/3-r", {}).expect_ok().json
-    dropped = server.delete("/api/pins/9-gone").expect_ok().json
-    written = json.loads(path.read_bytes())
+    again = bare(server.put("/api/pins/1-p", {}).expect_ok().json)
+    untouched = pinsf.data(store)
+    added = bare(server.put("/api/pins/3-r", {}).expect_ok().json)
+    dropped = bare(server.delete("/api/pins/9-gone").expect_ok().json)
+    written = pinsf.held(store)
 
     assert read == {"pins": ["2-q", "9-gone", "1-p"]}
     assert [(pin["name"], None if pin["project"] is None else pin["project"]["title"]) for pin in feed["pins"]] == [("2-q", "Q"), ("9-gone", None), ("1-p", "P")]
@@ -147,16 +142,14 @@ def test_a_pins_file_edited_by_hand_is_read_as_written_and_rewritten_only_by_a_c
     assert added == {"pins": ["2-q", "9-gone", "1-p", "3-r"]}
     assert dropped == {"pins": ["2-q", "1-p", "3-r"]}
     assert written == {"format": 1, "projects": ["2-q", "1-p", "3-r"]}
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
 
 
 def test_a_pins_file_this_version_cannot_read_is_refused_by_the_pins_alone_and_left_as_it_is(server, isolated):
     sf.seed(isolated, PRODUCTS | {"projects/1-p.md": sf.project("P"), "issues/1-a.md": sf.issue("A"), "issues/2-b.md": sf.issue("B", state="todo")})
-    path = pins_file(isolated)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    refused = (409, {"error": unreadable(isolated)})
+    store = sf.state_path(isolated)
+    refused = (409, {"error": pinsf.UNREADABLE_WORDS})
     fine = server.get("/api/feed").expect_ok().json
-    told = (200, fine | {"pinsProblem": unreadable(isolated)})
+    told = (200, fine | {"pinsProblem": pinsf.UNREADABLE_WORDS})
 
     def asked() -> tuple:
         pinned = [(answer.status, answer.json) for answer in (server.get("/api/pins"), server.put("/api/pins/1-p", {}), server.delete("/api/pins/1-p"))]
@@ -165,32 +158,27 @@ def test_a_pins_file_this_version_cannot_read_is_refused_by_the_pins_alone_and_l
 
     found = {}
     for case, data in UNREADABLE_PINS.items():
-        path.write_bytes(data)
-        found[case] = (asked(), path.read_bytes() == data)
-    path.chmod(0)
-    try:
-        locked = asked()
-    finally:
-        path.chmod(0o600)
-    path.unlink()
-    path.mkdir()
+        pinsf.written(store, data)
+        found[case] = (asked(), pinsf.data(store) == data)
+    pinsf.committed(store, pinsf.a_folder(store))
     folder = asked()
 
     assert (fine["inbox"], fine["open"], [row["name"] for row in fine["latest"]], fine["pins"], fine["pinsProblem"]) == (1, 1, ["2-b"], [], None)
     assert {case: (pinned, feed, kept) for case, ((pinned, feed, _), kept) in found.items()} == dict.fromkeys(UNREADABLE_PINS, ([refused] * 3, told, True))
-    assert [watch for (_, _, watch), _ in found.values()] == [(200, digest16(data)) for data in UNREADABLE_PINS.values()]
-    assert locked == folder == ([refused] * 3, told, (200, "0" * 16))
+    # Rule 418: the watch gives every pins ref it cannot read one fixed digest.
+    assert [watch for (_, _, watch), _ in found.values()] == [(200, pinsf.UNREADABLE)] * len(UNREADABLE_PINS)
+    assert folder == ([refused] * 3, told, (200, pinsf.UNREADABLE))
 
 
 def test_the_pins_schema_is_valid_shipped_and_holds_what_coduck_writes_and_reads(isolated, tmp_path):
     schema = json.loads(SCHEMA.read_text())
     Draft202012Validator.check_schema(schema)
     validator = Draft202012Validator(schema)
-    pins.pin("1-p")
-    pins.pin("2-q")
-    pins.unpin("1-p")
-    pins.pin("1-p")
-    written = json.loads(pins_file(isolated).read_bytes())
+    pins.pin(WRITER, "1-p")
+    pins.pin(WRITER, "2-q")
+    pins.unpin(WRITER, "1-p")
+    pins.pin(WRITER, "1-p")
+    written = pinsf.held(sf.state_path(isolated))
     invalid = {case for case, data in UNREADABLE_PINS.items() if case not in NO_JSON and list(validator.iter_errors(json.loads(data)))}
     uv = shutil.which("uv")
     assert uv, "the check builds the package with uv"
@@ -478,7 +466,7 @@ def test_the_feed_holds_the_ten_latest_open_issues_outside_the_inbox_by_name_whe
     assert (found["latest"][0]["activity"]["by"], found["latest"][0]["activity"]["role"], found["latest"][1]["activity"]) == ("ada", common.REVIEWER, sf.stamp(sf.T2))
 
 
-def test_the_watch_digests_the_comments_refs_and_the_pins_bytes(isolated):
+def test_the_watch_digests_the_comments_refs_and_the_pins_ref(isolated):
     before = issues.watch()
     sf.seed(isolated, PRODUCTS)
     path = sf.state_path(isolated)
@@ -492,11 +480,12 @@ def test_the_watch_digests_the_comments_refs_and_the_pins_bytes(isolated):
     moved = sf.hand_commit(path, {"issues/1-a.md": sf.issue("A")})
     g.git(path, "update-ref", "refs/coduck/comments/issues/1-a", moved)
     answered = issues.watch()
-    pins.pin("1-p")
+    pins.pin(WRITER, "1-p")
     pinned = issues.watch()
-    pins.unpin("1-p")
-    pins.pin("1-p")
+    pins.unpin(WRITER, "1-p")
+    pins.pin(WRITER, "1-p")
     again = issues.watch()
+    versions = [g.version_of(path, commit) for commit in pinsf.chain(path)]
     # The check after every test reads each ref under refs/coduck/ as a review or as comments, and these are neither.
     for ref in ("refs/coduck/comments/issues/1-a", "refs/coduck/other"):
         g.git(path, "update-ref", "-d", ref)
@@ -508,8 +497,9 @@ def test_the_watch_digests_the_comments_refs_and_the_pins_bytes(isolated):
     assert elsewhere == commented
     assert answered["version"] == moved
     assert answered["comments"] not in (None, commented["comments"])
-    assert pinned["pins"] is not None and len(pinned["pins"]) == 16
-    assert again == pinned
+    # Rule 418: the digest of the pins is the version of the pins ref, so a pin made again moves it on.
+    assert [pinned["pins"], again["pins"]] == [versions[0], versions[-1]] and len(versions) == 3
+    assert again == pinned | {"pins": again["pins"]}
 
 
 def test_a_stamp_says_which_side_wrote_its_commit_and_the_history_is_one_log(isolated, monkeypatch):
@@ -841,34 +831,35 @@ STARS_SCHEMA = ROOT / "src" / "coduck" / "stored" / "pins" / "3" / "pins.schema.
 def test_views_are_pinned_renamed_and_unpinned_beside_the_projects_in_formats_1_and_2(server, isolated):
     sf.seed(isolated, PRODUCTS | {"projects/1-p.md": sf.project("P")})
     first, second = Draft202012Validator(json.loads(SCHEMA.read_text())), Draft202012Validator(json.loads(VIEWS_SCHEMA.read_text()))
+    store = sf.state_path(isolated)
     server.put("/api/pins/1-p", {}).expect_ok()
-    in_format_1 = pins_file(isolated).read_bytes()
+    in_format_1 = pinsf.data(store)
 
     pinned = server.post("/api/pins/views", {"name": "  Closed page issues  ", "page": "issues", "query": "state=closed&label=page"}).expect_ok().json
-    written = pins_file(isolated).read_bytes()
-    in_format_2 = json.loads(written)
+    written = pinsf.data(store)
+    in_format_2 = json.loads(written or b"null")
     same_name = server.put("/api/pins/views/Closed%20page%20issues", {"name": "Closed page issues"}).expect_ok().json
-    untouched = pins_file(isolated).read_bytes()
-    renamed = server.put("/api/pins/views/Closed%20page%20issues", {"name": "Page / closed"}).expect_ok().json
+    untouched = pinsf.data(store)
+    renamed = bare(server.put("/api/pins/views/Closed%20page%20issues", {"name": "Page / closed"}).expect_ok().json)
     projects = server.get("/api/pins").expect_ok().json
-    unpinned = server.delete("/api/pins/views/Page%20%2F%20closed").expect_ok().json
+    unpinned = bare(server.delete("/api/pins/views/Page%20%2F%20closed").expect_ok().json)
 
-    assert pinned == {"views": [{"name": "Closed page issues", "page": "issues", "query": "state=closed&label=page"}]}
+    assert bare(pinned) == {"views": [{"name": "Closed page issues", "page": "issues", "query": "state=closed&label=page"}]}
     assert in_format_2 == {"format": 2, "projects": ["1-p"], "views": [{"name": "Closed page issues", "page": "issues", "query": "state=closed&label=page"}]}
     assert list(second.iter_errors(in_format_2)) == []
     assert (same_name, untouched) == (pinned, written)
     assert renamed == {"views": [{"name": "Page / closed", "page": "issues", "query": "state=closed&label=page"}]}
     assert projects == {"pins": ["1-p"]}
     assert unpinned == {"views": []}
-    assert pins_file(isolated).read_bytes() == in_format_1
-    assert list(first.iter_errors(json.loads(in_format_1))) == []
+    assert pinsf.data(store) == in_format_1
+    assert list(first.iter_errors(json.loads(in_format_1 or b"null"))) == []
 
 
 def test_the_routes_of_views_refuse_what_they_do_not_take(server, isolated):
     name_rule = "a view's name is one line of 1 to 80 characters, neither . nor .."
     query_rule = "a view's query is what follows the ? of the address of its page, one line of at most 2000 characters without #"
     server.post("/api/pins/views", {"name": "Open", "page": "issues", "query": "state=open"}).expect_ok()
-    before = pins_file(isolated).read_bytes()
+    before = pinsf.tip(sf.state_path(isolated))
 
     answers = [
         server.post("/api/pins/views", {"page": "issues", "name": " ", "query": "q=a"}),
@@ -911,7 +902,7 @@ def test_the_routes_of_views_refuse_what_they_do_not_take(server, isolated):
         (400, "a view's page is issues or reviews"),
         (400, "a view's page is issues or reviews"),
     ]
-    assert pins_file(isolated).read_bytes() == before
+    assert pinsf.tip(sf.state_path(isolated)) == before
     on_the_other_page = server.post("/api/pins/views", {"page": "reviews", "name": "Open reviews", "query": "state=open"}).expect_ok().json["views"]
     every = server.post("/api/pins/views", {"page": "issues", "name": "Every issue", "query": ""}).expect_ok().json["views"]
     assert on_the_other_page == [{"name": "Open", "page": "issues", "query": "state=open"}, {"name": "Open reviews", "page": "reviews", "query": "state=open"}]
@@ -920,15 +911,14 @@ def test_the_routes_of_views_refuse_what_they_do_not_take(server, isolated):
 
 
 def test_a_view_named_with_dots_by_hand_is_read_and_shown(server, isolated):
-    path = pins_file(isolated)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    sf.seed(isolated, PRODUCTS, remote=False)
     written = json.dumps({"format": 2, "projects": [], "views": [{"name": "..", "page": "issues", "query": "state=closed"}]}).encode()
-    path.write_bytes(written)
+    pinsf.written_in(isolated, written)
 
     shown = server.get("/api/pins/views")
 
     assert (shown.status, shown.json) == (200, {"views": [{"name": "..", "page": "issues", "query": "state=closed"}]})
-    assert path.read_bytes() == written
+    assert pinsf.data(sf.state_path(isolated)) == written
 
 
 def test_the_server_starts_without_asking_the_resolver_for_its_name(monkeypatch):

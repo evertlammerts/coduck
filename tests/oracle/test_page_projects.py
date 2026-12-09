@@ -3,13 +3,12 @@ state and its blocked count and no review column; the pinned projects as tiles a
 box so that every browser shows them; a new project, open; and the sort by creation; through the page's data-cd
 hooks."""
 
-import json
-import stat
 from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import expect
 
 import pagefixtures as pf
+import pinsfixtures as pinsf
 import statefixtures as sf
 from pagefixtures import cd
 
@@ -37,8 +36,8 @@ def segments(scope) -> list[tuple[str, str]]:
     return [tuple(pair) for pair in scope.locator(cd("progress-seg")).evaluate_all("(found) => found.map((el) => [el.dataset.state, el.dataset.n])")]
 
 
-def pins_file(isolated) -> dict:
-    return json.loads((isolated.state / "coduck" / "pins.json").read_text())
+def pins_file(isolated) -> dict | None:
+    return pinsf.held_in(isolated)
 
 
 def query(page) -> dict[str, list[str]]:
@@ -217,9 +216,7 @@ def test_a_pin_is_kept_on_the_box_across_browsers(server, example_state, tab, ch
 
     expect(pin).to_have_attribute("aria-pressed", "true")
     expect(pf.toast(tab)).to_contain_text("Pinned The search: it shows at the top of Projects and in the feed.")
-    path = isolated.state / "coduck" / "pins.json"
     assert pins_file(isolated) == {"format": 1, "projects": ["3-the-search"]}
-    assert stat.S_IMODE(path.stat().st_mode) & 0o077 == 0
     assert sf.main(example_state.path) == example_state.version
     tab.evaluate("() => { window.keptAcrossPolls = true; }")
 
@@ -412,10 +409,8 @@ OTHER_FORMAT = '{"format": 2, "projects": ["1-the-feed"]}'
 
 
 def test_pins_that_cannot_be_read_leave_every_project_and_say_why_in_place_of_the_tiles(server, example_state, tab, isolated):
-    path = isolated.state / "coduck" / "pins.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(OTHER_FORMAT)
-    refusal = f"the pins file {path} holds what this version cannot read; move it away"
+    pinsf.written_in(isolated, OTHER_FORMAT)
+    refusal = pinsf.UNREADABLE_WORDS
     pins = tab.locator(cd("pins"))
 
     tab.goto(server.url("/projects"))
@@ -429,4 +424,4 @@ def test_pins_that_cannot_be_read_leave_every_project_and_say_why_in_place_of_th
     row(tab, "3-the-search").locator(cd("pin")).click()
 
     expect(pf.toast(tab)).to_contain_text(refusal)
-    assert path.read_text() == OTHER_FORMAT
+    assert pinsf.text(sf.state_path(isolated)) == OTHER_FORMAT

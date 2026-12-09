@@ -112,7 +112,7 @@ def test_the_notice_without_a_remote_closes_for_the_session(server, isolated, ta
     expect(shown).to_be_visible()
     expect(shown).to_have_attribute("data-why", "none")
     expect(shown).to_contain_text("Nothing is backed up.")
-    expect(shown).to_contain_text(f"The state repository at {store} {NO_REMOTE}")
+    expect(shown).to_contain_text(f"The state repository default at {store} {NO_REMOTE}")
     expect(shown.locator(cd("remote-setup"))).to_have_text("Set up a remote")
     expect(cog_count(tab)).to_have_attribute("data-n", "1")
     expect(cog_count(tab)).to_be_visible()
@@ -288,7 +288,7 @@ def test_try_again_in_the_notice_and_in_the_dialog_pushes_and_the_failure_goes(c
     coduck.ok(tmp_path, "issues", "new", "-p", "1-coduck", "-t", "Written while the remote takes no pushes again")
     expect(notice(tab)).to_have_attribute("data-why", "failed", timeout=FOLLOWS)
     box = open_dialog(tab)
-    expect(box.locator(cd("remote-retry"))).to_have_text("Try again")
+    expect(box.locator(cd("remote-retry"))).to_have_text("Fetch and push now")
     rf.accepting(remote)
     box.locator(cd("remote-retry")).click()
 
@@ -366,7 +366,7 @@ def test_the_settings_row_says_the_state_of_the_remote(coduck, server, isolated,
     tab.goto(server.url("/issues"))
     open_settings(tab)
 
-    pf.expect_attrs(tab.locator(cd("settings-menu")).locator(cd("settings-item")), "data-item", ["products", "remote", "problems", "keys"])
+    pf.expect_attrs(tab.locator(cd("settings-menu")).locator(cd("settings-item")), "data-item", ["products", "remote", "held", "problems", "keys"])
     row = remote_row(tab)
     expect(row).to_have_attribute("data-state", "none")
     expect(row).to_contain_text("Remote")

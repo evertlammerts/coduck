@@ -321,6 +321,10 @@ kbd {
   display: none;
 }
 
+.topbar.no-relation-words .rv-rel-w {
+  display: none;
+}
+
 .topbar.no-title .top-t {
   flex: 0 1 auto;
   width: auto;
@@ -832,6 +836,34 @@ a.rv-row:hover {
   font-size: 12.5px;
 }
 
+/* Rule 460: the mark after the state's pill, where the code here is not the code the state reads. */
+.rv-rel {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border: 1px solid #d4a72c;
+  border-radius: 999px;
+  background: #fff8c5;
+  color: #7d4e00;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.rv-rel .ic {
+  width: 13px;
+  height: 13px;
+}
+
+.rv-rel.nocode {
+  border-color: #d0d7de;
+  background: #f6f8fa;
+  color: #59636e;
+}
+
 .rv-title {
   display: flex;
   flex: 0 1 auto;
@@ -893,9 +925,163 @@ a.rv-row:hover {
   color: #8a94a3;
 }
 
+/* Rule 461: the sentence of how the code here stands, which wraps under the branch where the line has no room. */
+.rv-branch {
+  row-gap: 4px;
+}
+
+.rv-relsent {
+  min-width: 0;
+  margin-left: 8px;
+  color: #7d4e00;
+  font-size: 12.5px;
+  line-height: 20px;
+}
+
+.rv-relsent .btn {
+  margin-left: 8px;
+}
+
+.rv-relsent.nocode {
+  color: #59636e;
+}
+
+.rv-relsent code {
+  font-size: 11.5px;
+}
+
 .rv-facts .rv-clone,
 .rv-facts .addr-missing {
   margin: 2px 0 0;
+}
+
+/* Rule 463: why Approve or Done waits, beside it, before either is tried. */
+.refused {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: #7d4e00;
+  font-size: 13px;
+}
+
+.refused .ic {
+  flex: none;
+  margin-top: 3px;
+}
+
+.notice.refused {
+  margin: 10px 0 0;
+}
+
+.modal-foot > .refused {
+  margin-right: auto;
+  max-width: 60%;
+}
+
+.modal-foot > .refused ~ .btn {
+  align-self: center;
+}
+
+.verdict.off {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+/* Rules 473 to 476: the strip over the mending editor, each conflict's two sides in its preview, and a change of the
+   description held back, on its card. */
+.cf-strip,
+.desc-held {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 10px 14px 0;
+  padding: 9px 12px;
+  border: 1px solid #f2cc60;
+  border-radius: 6px;
+  background: #fff8c5;
+  color: #4d2d00;
+  font-size: 13px;
+}
+
+.cf-strip code {
+  font-size: 11.5px;
+}
+
+.cf-strip + .editor {
+  margin-top: 10px;
+  border-top: 1px solid #e6e9ed;
+}
+
+.desc-held {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.desc-held > .desc-held-said {
+  flex: 1 1 320px;
+}
+
+.desc-held .ic {
+  flex: none;
+  align-self: flex-start;
+  margin-top: 3px;
+}
+
+.desc-held-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.desc-held-tools.asking {
+  flex-basis: 100%;
+}
+
+.desc-held-ask {
+  font-weight: 600;
+}
+
+.notice.post-conflict {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0 0;
+}
+
+.post-conflict > span {
+  flex: 1;
+}
+
+.cf-box {
+  margin: 8px 0;
+  border: 1px solid #d4a72c;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.cf-side {
+  padding: 4px 12px;
+}
+
+.cf-side + .cf-side {
+  border-top: 1px dashed #d4a72c;
+}
+
+.cf-side[data-side="mine"] {
+  background: #f0f7ff;
+}
+
+.cf-side[data-side="theirs"] {
+  background: #fbf3e6;
+}
+
+.cf-cap {
+  color: #59636e;
+  font-size: 11.5px;
+  font-weight: 600;
 }
 
 /* Rule 121: Part of, the issues and projects that name the review. */

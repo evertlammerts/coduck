@@ -21,6 +21,7 @@ import gitfixtures as g
 import gitstarts as gs
 import joinfixtures as jf
 import logfixtures as lf
+import pinsfixtures as pf
 import remotefixtures as rf
 import statefixtures as sf
 import syncfixtures as sync
@@ -388,13 +389,14 @@ def test_a_pins_ref_taken_in_from_the_remote_is_no_problem(isolated, repo, coduc
     """Rules 386 and 387: the pins ref the fetch takes and the sync takes in reads as what it is, at its copy and at
     what the remote holds, and no command or view names it a problem."""
     _first, second, remote = sync.pair(isolated, repo, coduck, start_server, tmp_path)
-    g.git(remote, "update-ref", "refs/coduck/pins/reviewer", g.commit_of(remote, sf.MAIN))
+    theirs = pf.written(remote, json.dumps(sf.pins_of([sync.PROJECT]), indent=2) + "\n")
     second.serve()
     sync.turned(second, remote)
 
     problems = second.run("problems", cwd=tmp_path)
 
-    assert second.tip("refs/coduck/pins/reviewer") == g.commit_of(remote, sf.MAIN)
+    assert second.tip(pf.REF) == theirs
+    assert pf.read(second.served())["pins"] == [sync.PROJECT]
     assert (problems.status, "pins" in problems.out + problems.err) == (0, False), problems.out + problems.err
     assert second.view()["problems"] == []
 

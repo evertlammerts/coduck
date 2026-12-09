@@ -206,7 +206,7 @@ def parser() -> argparse.ArgumentParser:
     migrating = command(
         "migrate",
         "bring the reviews of the clones into the state repository",
-        "Bring every review that a clone still keeps into the state repository: those of every repo of the list that versions before 1.0.0 kept, and of the clone this command runs in, a review that a version before format 6 kept under refs/redline/ among them, after the list and the drafts of the state folder of those versions are taken over. FILE maps a project name of those reviews to a product, one PROJECT PRODUCT per line, * for the reviews no line and no remote of their clone gives a product. It writes everything into the state repository in one step, checks it, and only then removes the reviews from the clones. Then it brings every review and every ref of comments of the state repository in an older format to the format this version reads, with every server of it stopped: where the state repository has a remote, it first fetches it and refuses while the remote holds one of those refs at another commit. Run again, it does what is left. Exit 1 when it refused anything.",
+        "Bring every review that a clone still keeps into the state repository: those of every repo of the list that versions before 1.0.0 kept, and of the clone this command runs in, a review that a version before format 6 kept under refs/redline/ among them, after the list and the drafts of the state folder of those versions are taken over. FILE maps a project name of those reviews to a product, one PROJECT PRODUCT per line, * for the reviews no line and no remote of their clone gives a product. It writes everything into the state repository in one step, checks it, and only then removes the reviews from the clones. Then it brings every review and every ref of comments of the state repository in an older format to the format this version reads, with every server of it stopped: where the state repository has a remote, it first fetches it and refuses while the remote holds one of those refs at another commit. Last, while nothing but the migration wrote the pins, it brings in the pinned projects, the pinned views and the stars of the pins file pins.json of a version before 1.5.0, where it can be read, each as a pin made now; it leaves the file as it was, and once a person pinned, unpinned, starred or renamed anything it reads the file no more. Run again, it does what is left. Exit 1 when it refused anything.",
         named=False,
     )
     migrating.add_argument("-m", dest="map", metavar="FILE", help="the map of project names to products")
@@ -253,7 +253,7 @@ def parser() -> argparse.ArgumentParser:
     holding = command(
         "held",
         "list, try again or drop the actions held back",
-        "List every action of this machine that the remote of the state repository has not taken in and that could not land on what came in, newest first, each with why; try one again with -t, or drop one with -d. A dropped action is gone for good.",
+        "List every action of this machine that the remote of the state repository has not taken in and that could not land on what came in, newest first, each with why and, for a change of main or of the pins, what it asked for; try one again with -t, or drop one with -d. A dropped action is gone for good.",
         named=False,
     )
     holding.usage = "coduck held [-h] [-j] [-t ID | -d ID]"
@@ -264,7 +264,7 @@ def parser() -> argparse.ArgumentParser:
     backing = command(
         "backup",
         "back up the state repository into a folder",
-        "Back up the state repository NAME, by default the current one, as one moment's state into DIR: a git bundle of main, every ref under refs/coduck/ and the copies of the remote's refs, as state.bundle; the log of actions, the drafts, the registry of clones, the pins and the letter of this machine, where each is, copied whole under their own names, and each the state repository lacks taken out of DIR, so that nothing an earlier backup wrote there stays; and the URL of the remote, in remote, empty where there is none. It holds the lock every write takes for its whole run, so no write lands between the bundle and the files. Without a state repository it writes nothing.",
+        "Back up the state repository NAME, by default the current one, as one moment's state into DIR: a git bundle of main, every ref under refs/coduck/, the pins among them, and the copies of the remote's refs, as state.bundle; the log of actions, the drafts, the registry of clones and the letter of this machine, where each is, copied whole under their own names, and each the state repository lacks taken out of DIR, so that nothing an earlier backup wrote there stays; and the URL of the remote, in remote, empty where there is none. It holds the lock every write takes for its whole run, so no write lands between the bundle and the files. Without a state repository it writes nothing.",
         named=False,
     )
     backing.add_argument("folder", metavar="DIR", help="the folder to write the backup into, made where it is missing")
@@ -1114,6 +1114,8 @@ def held_command(args: argparse.Namespace) -> int:
         shows = item["shows"]
         if item["kind"] == "post":
             lines.append(f"  a Post all of {drafts_of(shows, entry)} drafts, verdict {shows.get('verdict')}")
+        elif isinstance(shows.get("words"), str):
+            lines.append(f"  {shows['words']}")
         blocks.append("\n".join(lines))
     found = actions.counts()
     print("\n\n".join([*blocks]) + ("\n" if blocks else "") + f"pending: {found['pending']}, held back: {found['held']}, log: {found['bytes']} bytes")
@@ -1140,11 +1142,13 @@ def backup_command(folder: Path) -> int:
         actions.copied_to(folder / actions.FILE)
         if not actions.path().is_file():
             (folder / actions.FILE).unlink(missing_ok=True)
-        for file in ("clones.json", "letter", "pins.json"):
+        for file in ("clones.json", "letter"):
             if (home / file).is_file():
                 copied(home / file, folder / file)
             else:
                 (folder / file).unlink(missing_ok=True)
+        # A backup of a version before 1.5.0 copied the pins file, whose pins this one holds in the bundle.
+        (folder / "pins.json").unlink(missing_ok=True)
         if (home / "drafts").is_dir():
             kept = folder / ".drafts.new"
             shutil.rmtree(kept, ignore_errors=True)

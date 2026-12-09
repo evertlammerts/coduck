@@ -1,7 +1,7 @@
 """Rules 186 to 191, the server's side: a star is the reviewer's mark on one issue or one review, kept beside the
-projects and the views in pins.json, outside git, in format 3 while a star is set; the routes under /api/pins/stars
-set it and take it away under the lock of the file, refuse what names nothing, and refuse a file this version cannot
-read, as the routes of the pins and the views do."""
+projects and the views in the pins ref of the state repository, rule 415, in format 3 while a star is set; the routes
+under /api/pins/stars set it and take it away under the one write lock, refuse what names nothing, and refuse pins
+this version cannot read, as the routes of the pins and the views do."""
 
 import fcntl
 import json
@@ -14,6 +14,7 @@ import pytest
 from jsonschema import Draft202012Validator
 
 import gitfixtures as g
+import pinsfixtures as pins
 import statefixtures as sf
 from statecases import F
 
@@ -40,15 +41,19 @@ def stars(issues: list[str], reviews: list[str]) -> dict:
 
 
 def held(isolated) -> dict:
-    return json.loads(sf.pins_file(isolated).read_text())
+    found = pins.held_in(isolated)
+    assert found is not None, "the pins ref is there"
+    return found
 
 
 def valid(form: int, found: object) -> bool:
     return not list(Draft202012Validator(json.loads(SCHEMAS[form].read_text())).iter_errors(found))
 
 
-def unreadable(isolated) -> str:
-    return f"the pins file {sf.pins_file(isolated)} holds what this version cannot read; move it away"
+def told(answer) -> tuple[int, object]:
+    """The status and the body of an answer, the version a write of the pins answers taken out, rule 421."""
+    body = answer.json
+    return answer.status, {key: value for key, value in body.items() if key != "version"} if isinstance(body, dict) else body
 
 
 @pytest.fixture
@@ -75,7 +80,7 @@ def test_a_star_is_set_and_taken_away_on_an_issue_and_a_review(server, isolated,
         server.get("/api/pins/stars"),
     ]
 
-    assert [(a.status, a.json) for a in answers] == [
+    assert [told(a) for a in answers] == [
         (200, NO_STARS),
         (200, stars([SPLIT], [])),
         (200, stars([SPLIT], [review])),
@@ -92,9 +97,9 @@ def test_a_star_is_set_and_taken_away_on_an_issue_and_a_review(server, isolated,
     assert held(isolated) == sf.pins_of([], stars=([OTHER], []))
 
 
-def test_a_star_commits_nothing_and_moves_the_watch(server, isolated, review):
+def test_a_star_is_one_commit_on_the_pins_ref_and_moves_the_watch(server, isolated, review):
     store = sf.state_path(isolated)
-    refs = g.refs(store)
+    refs = g.refs(store, (sf.MAIN, "refs/coduck/"))
     watched = [server.get("/api/state/watch").expect_ok().json]
 
     writes = (
@@ -107,11 +112,13 @@ def test_a_star_commits_nothing_and_moves_the_watch(server, isolated, review):
         write().expect_ok()
         watched.append(server.get("/api/state/watch").expect_ok().json)
 
-    assert g.refs(store) == refs
+    # Rule 419: each write is one commit on the pins ref, and no version of main, a review or a comments ref moves.
+    assert {ref: sha for ref, sha in g.refs(store, (sf.MAIN, "refs/coduck/")).items() if ref != pins.REF} == refs
+    assert pins.subjects(store) == [f"star issue {SPLIT}", f"star review {review}", f"unstar issue {SPLIT}", f"unstar review {review}"]
     assert len({w["version"] for w in watched}) == 1
     assert len({w["reviews"] for w in watched}) == 1
     assert watched[0]["pins"] is None
-    assert len({w["pins"] for w in watched}) == 5
+    assert [w["pins"] for w in watched[1:]] == [g.version_of(store, commit) for commit in pins.chain(store)]
 
 
 def test_the_file_takes_format_3_with_a_star_and_goes_back_to_2_or_1(server, isolated, review):
@@ -138,20 +145,18 @@ def test_the_file_takes_format_3_with_a_star_and_goes_back_to_2_or_1(server, iso
     ]
     assert [valid(found["format"], found) for found in steps] == [True] * len(steps)
     assert [valid(3, found) for found in steps] == [False, True, False, False, True, False]
-    assert sf.open_to_others(sf.pins_file(isolated)) == []
 
 
 def test_a_pins_file_of_1_1_0_is_read_as_it_is(server, isolated, review):
-    path = sf.pins_file(isolated)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    store = sf.state_path(isolated)
     # Written by hand, as 1.1.0 reads it: its keys in another order, on one line, with no line end.
-    written = json.dumps({"views": [VIEW], "projects": ["1-the-feed"], "format": 2}).encode()
-    path.write_bytes(written)
+    written = json.dumps({"views": [VIEW], "projects": ["1-the-feed"], "format": 2})
+    pins.written(store, written)
 
     read = [server.get("/api/pins/stars"), server.views(), server.get("/api/pins")]
 
     assert [(a.status, a.json) for a in read] == [(200, NO_STARS), (200, {"views": [VIEW]}), (200, {"pins": ["1-the-feed"]})]
-    assert path.read_bytes() == written
+    assert pins.text(store) == written
 
     server.put(star("issues", SPLIT), {}).expect_ok()
 
@@ -171,7 +176,7 @@ def test_pins_and_views_keep_the_stars(server, isolated, review):
     ]
     feed = server.get("/api/feed").expect_ok().json
 
-    assert [(a.status, a.json) for a in answers] == [
+    assert [told(a) for a in answers] == [
         (200, {"pins": ["1-the-feed"]}),
         (200, {"views": [VIEW]}),
         (200, {"views": [VIEW | {"name": "Mine on the parser"}]}),
@@ -209,13 +214,13 @@ def test_no_such_thing_no_star_a_body_and_another_kind_are_refused(server, isola
         "another kind": (404, {"error": "nothing at PUT /api/pins/stars/projects/1-the-feed"}),
         "no star": (404, {"error": f"issue {SPLIT} is not starred"}),
     }
-    assert not sf.pins_file(isolated).exists()
+    assert pins.tip(store) is None
 
 
 def test_an_issue_that_cannot_be_read_can_be_starred(server, isolated, review):
     starred = server.put(star("issues", BAD), {})
 
-    assert (starred.status, starred.json) == (200, stars([BAD], []))
+    assert told(starred) == (200, stars([BAD], []))
     assert held(isolated) == sf.pins_of([], stars=([BAD], []))
 
 
@@ -264,15 +269,14 @@ def test_a_star_of_a_review_whose_ref_is_gone_stays(server, isolated, review):
     assert (again.status, again.json) == (404, {"error": f"there is no review {review}"})
     assert back.json == stars([OTHER], [review])
     # Nothing but its route takes away the star of an issue whose file is gone.
-    assert (taken.status, taken.json) == (200, stars([], [review]))
+    assert told(taken) == (200, stars([], [review]))
 
 
 @pytest.mark.parametrize(("text", "schema_refuses"), [pytest.param(text, refuses, id=case) for case, text, refuses in sf.BROKEN_STARS])
 def test_an_unreadable_pins_file_is_refused_by_every_route_of_stars(server, isolated, review, text, schema_refuses):
-    path = sf.pins_file(isolated)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text)
-    words = unreadable(isolated)
+    store = sf.state_path(isolated)
+    pins.written(store, text)
+    words = pins.UNREADABLE_WORDS
 
     answers = [
         server.get("/api/pins/stars"),
@@ -286,7 +290,7 @@ def test_an_unreadable_pins_file_is_refused_by_every_route_of_stars(server, isol
 
     assert [(a.status, a.json) for a in answers] == [(409, {"error": words})] * len(answers)
     assert (feed["pins"], feed["pinsProblem"]) == ([], words)
-    assert path.read_text() == text
+    assert pins.text(store) == text
     if schema_refuses is not None:
         assert valid(3, json.loads(text)) != schema_refuses
 

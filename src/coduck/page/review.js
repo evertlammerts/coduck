@@ -8,8 +8,8 @@ import { RUN, STOPPED_BY_SAVE, readerOwns, noteOwner, sweepRuns, abandonRuns, ot
 import { pickerHtml, specHtml, trustHtml, keyHtml } from "./picker.js";
 import { ACT } from "./actions.js";
 import { flash, switchTab, taking } from "./app.js";
-import { rows, stars, set, add, remove, watch, idOf, newest } from "./things.js";
-import { IC, pill, chip, num, help, time, star, starClicked, sideHead, facts, labelsEditor, on, pick, closesOwn, wrote, failed, toast as tell, attachButton, uploadingIn } from "./ui.js";
+import { rows, stars, set, add, remove, watch, idOf, newest, held as heldEntries } from "./things.js";
+import { IC, RELATION_WORDS, relationWords, pill, chip, num, help, time, star, starClicked, sideHead, facts, labelsEditor, on, pick, closesOwn, wrote, failed, toast as tell, attachButton, uploadingIn } from "./ui.js";
 
 export { TABS, wireReview, topHtml, cloneMissing, baseShown, syncNoteEditor, openNoteEditor, saveNote, removeNote, missingSpanHtml, renderOverview, renderNotes, canChangeBase, renderModal, changeBase, focusBaseInput, markDone, focusDone, renderChrome, fitTopbar, renderBody, renderReview, scroller, nameOf, panePoints, keepPanes, rerender, focusComposer, refreshPlace, renderFailure, shownOf, reload, queued, HELD, write, act, syncFinish, hidePush, showPushed };
 
@@ -42,7 +42,50 @@ function topbarHtml() {
   const n = rv.drafts.length;
   const post = `<button type="button" class="btn primary post" data-act="open-post" data-cd="post-all" title="Post your drafts together, with a summary and a verdict">Post all<span class="post-n${n ? "" : " zero"}">${n}</span></button>`;
   const done = `<span class="mode-note" data-cd="finished">${STATE[rv.review.state]}: messages post at once</span>`;
-  return `<header class="topbar rv-head" data-cd="review-head" data-name="${esc(S.name)}">${pill.review(rv.review.state, rv.status)}${title}<span class="grow"></span>${finished() ? done : mode + post}</header>`;
+  return `<header class="topbar rv-head" data-cd="review-head" data-name="${esc(S.name)}">${pill.review(rv.review.state, rv.status)}${relationHtml()}${title}<span class="grow"></span>${finished() ? done : mode + post}</header>`;
+}
+
+// Rule 460, the rows of its table where the branch here is the recorded head: the remote branch keeps an approval
+// from being made. Its first rows are RELATION_WORDS, which the lists share.
+const BRANCH_WORDS = { behind: "Remote branch is ahead", diverged: "Remote branch parted" };
+
+// Rule 460: how the code here stands, by the first row of its table that holds, or null where nothing is to be said,
+// as on a finished review, which shows the span it recorded.
+function relationShown() {
+  const rv = S.rv;
+  if (finished()) return null;
+  const branch = rv.branch ? rv.branch.relation : null;
+  const words = relationWords(rv.relation, rv.head, rv.recorded.head);
+  if (words) return { relation: rv.relation, branch, words, nocode: words === RELATION_WORDS.none };
+  if (rv.relation === "same" && BRANCH_WORDS[branch]) return { relation: rv.relation, branch, words: BRANCH_WORDS[branch] };
+  return null;
+}
+
+// The refusal's words as a sentence of their own.
+const sentenceOf = (words) => (words ? `${words.charAt(0).toUpperCase()}${words.slice(1)}${/[.!?]$/.test(words) ? "" : "."}` : "");
+
+// Rule 461: the sentence of how the code here stands, each commit by its first seven digits, as HTML for the branch
+// line and as text for the mark's title.
+function relationSentence(shown, html) {
+  const rv = S.rv;
+  const code = html ? (text) => `<code>${esc(text)}</code>` : (text) => text;
+  const [here, held] = [code(short(rv.head)), code(short(rv.recorded.head))];
+  if (shown.relation === "ahead") return `The branch here is at ${here}, after the recorded head ${held}. The review reads ${held} until the head is recorded, which the server does within seconds.`;
+  if (shown.relation === "behind") return `The branch here is at ${here}, before the recorded head ${held}. Fetch the branch to read what the review records.`;
+  if (shown.relation === "diverged") return `The branch here is at ${here}, which is neither the recorded head ${held} nor after it, as after a rebase. The review reads ${held}.`;
+  if (shown.relation === "none" && !rv.recorded.head) return "The review has no recorded head yet; the server records the branch's head within seconds.";
+  if (shown.relation === "none" && rv.head) return `The branch here is at ${here}. The recorded head ${held} is not on this machine: fetch the branch to read what the review records.`;
+  if (shown.relation === "none") return `No clone of this machine holds the recorded head ${held}, so the review shows no changes.`;
+  const refused = sentenceOf(rv.refusals.approve || rv.refusals.done);
+  return html ? esc(refused) : refused;
+}
+
+// Rule 460: the mark after the state's pill, which keeps its icon when its words give way.
+function relationHtml() {
+  const shown = relationShown();
+  if (!shown) return "";
+  const said = esc(relationSentence(shown, false));
+  return `<span class="rv-rel${shown.nocode ? " nocode" : ""}" data-cd="review-relation" data-relation="${esc(shown.relation)}" data-branch="${esc(shown.branch || "")}" data-said="${said}" title="${said}">${I.branch}<span class="rv-rel-w">${esc(shown.words)}</span></span>`;
 }
 
 // The facts under the first line, which scroll with the body: the product, the author, the counts, the branch, the
@@ -70,7 +113,22 @@ function factsHtml() {
     finished() && rv.review.finished ? `<span class="ck-hpart" data-cd="review-finished">${esc(rv.review.state)} ${time(rv.review.finished)}</span>` : "",
   ].filter(Boolean);
   const missing = S.missing ? `<p class="notice addr-missing" data-cd="address-missing">${esc(S.missing)}</p>` : "";
-  return `<section class="rv-facts ck-hmeta" data-cd="review-facts"><div class="ck-hline">${line.join(' <span class="ck-hsep" aria-hidden="true"></span> ')}</div>${branchHtml()}${nameHtml()}${cloneHtml()}${missing}${othersHtml()}</section>`;
+  return `<section class="rv-facts ck-hmeta" data-cd="review-facts"><div class="ck-hline">${line.join(' <span class="ck-hsep" aria-hidden="true"></span> ')}</div>${branchHtml()}${nameHtml()}${cloneHtml()}${heldLineHtml()}${doneDraftsHtml()}${missing}${othersHtml()}</section>`;
+}
+
+// Rule 472: the entries held back whose thing is the review shown, with a link to the first of them.
+function heldLineHtml() {
+  const here = S.held.filter((e) => e.thing && e.thing.kind === "review" && e.thing.name === S.name);
+  if (!here.length) return "";
+  const one = here.length === 1;
+  return `<p class="rv-held" data-cd="review-held" data-n="${here.length}">${IC.alert}<span>${plural(here.length, "action")} you wrote on this review did not land. <a href="/held#held-${esc(here[0].id)}" data-cd="review-held-show">${one ? "Show it" : "Show them"}</a></span></p>`;
+}
+
+// Rule 486: the drafts of the reader's on a review that was marked done elsewhere, which Done here would not allow.
+function doneDraftsHtml() {
+  const n = S.rv.drafts.length;
+  if (!finished() || !n) return "";
+  return `<p class="notice drafts-on-done" data-cd="drafts-on-done">This review was marked done on another instance while you had ${plural(n, "draft")} here. They stay until you drop them, and a drafted reply can still be posted as a message.</p>`;
 }
 
 // Rule 465: the clone of this machine the review's code is read in, which the view names, or none.
@@ -93,12 +151,17 @@ function productNote() {
   return `Named when the review was opened. CoDuck reads its code in ${clonePath()}.`;
 }
 
-// The branch into its base with Change base.
+// The branch into its base with Change base, and rules 461 and 462: how the code here stands wherever the first line
+// marks it, with Record this head where the branch here parted from the recorded head.
 function branchHtml() {
   const rv = S.rv;
   const change = finished() || cloneMissing() ? "" : `<button type="button" class="btn xs" data-act="open-base" data-cd="change-base" title="Review the branch against another base">Change base</button>`;
   const about = help(`The branch under review and its base. CoDuck reads their commits in ${clonePath()}.`, "About the branch");
-  return `<div class="ck-hline rv-branch" data-cd="review-branch"><span class="ck-hpart">${I.branch}<code class="ref" data-cd="branch" title="${esc(rv.review.branch)}">${esc(rv.review.branch)}</code> <span>into</span> ${baseRef(baseShown())}${change}${about}</span></div>`;
+  const shown = relationShown();
+  const sending = S.recordingHead ? ' data-state="sending" disabled' : "";
+  const record = shown && shown.relation === "diverged" ? `<button type="button" class="btn xs" data-act="record-head" data-cd="record-head"${sending} title="Record the branch's head here as the review's head: the review then reads it, which ends an approval of another head">${S.recordingHead ? "Sending" : "Record this head"}</button>` : "";
+  const said = shown ? `<span class="rv-relsent${shown.nocode ? " nocode" : ""}" data-cd="branch-relation" data-relation="${esc(shown.relation)}">${relationSentence(shown, true)}${record}</span>` : "";
+  return `<div class="ck-hline rv-branch" data-cd="review-branch"><span class="ck-hpart">${I.branch}<code class="ref" data-cd="branch" title="${esc(rv.review.branch)}">${esc(rv.review.branch)}</code> <span>into</span> ${baseRef(baseShown())}${change}${about}</span>${said}</div>`;
 }
 
 // Rule 236: the labels stand in the column of Overview alone, with Add label, which offers the product's labels.
@@ -190,10 +253,28 @@ function wireReview() {
   // The star follows the pins file, which no poll of the review reads.
   on("star", starClicked);
   watch((change) => (S.shown && change.pins ? starAgain() : undefined));
+  // Rules 472 and 475: the held entries follow the log of actions, which no read of the review follows.
+  askHeld = newest(heldEntries);
+  watch((change) => (change.held ? heldAgain() : undefined));
+  heldAgain();
 }
 
 async function starAgain() {
   if (await readStar()) renderChrome();
+}
+
+let askHeld = null;
+// A read that fails keeps the entries read before; the review is drawn again only when they changed.
+async function heldAgain() {
+  let list;
+  try {
+    list = await askHeld();
+  } catch {
+    return;
+  }
+  if (!list || JSON.stringify(list) === JSON.stringify(S.held)) return;
+  S.held = list;
+  if (S.shown) rerender();
 }
 
 // A read of the review begun now, drawn when no read begun later was drawn first.
@@ -225,16 +306,36 @@ function descHtml() {
   const rv = S.rv;
   const c = S.comp.get("desc");
   const drafted = rv.drafts.filter((d) => d.kind === "describe");
+  // Rule 486: a draft on a finished review is deleted, never edited.
+  const editDraft = finished() ? "" : '<button type="button" class="btn xs" data-act="edit-description">Edit</button>';
   const note = drafted
     .map((d) => {
       const change = `<div class="desc-draft" data-cd="describe-draft-change">${patchHtml(d.patch)}<div class="desc-draft-ren prose" data-cd="describe-draft-text">${draftPreview(d)}</div></div>`;
-      return `<div class="th-event pending" data-cd="describe-draft"><span class="lbl lbl-draft">Draft</span><span>A new description is drafted and replaces this one when you post: its changes, then the text as it will read</span><span class="grow"></span><button type="button" class="btn xs" data-act="edit-description">Edit</button><button type="button" class="btn xs danger" data-act="draft-delete" data-id="${esc(d.id)}">Delete</button></div>${change}`;
+      return `<div class="th-event pending" data-cd="describe-draft"><span class="lbl lbl-draft">Draft</span><span>A new description is drafted and replaces this one when you post: its changes, then the text as it will read</span><span class="grow"></span>${editDraft}<button type="button" class="btn xs danger" data-act="draft-delete" data-id="${esc(d.id)}">Delete</button></div>${change}`;
     })
     .join("");
   const edit = c || finished() ? "" : `<span class="grow"></span><button type="button" class="btn sm" data-act="edit-description" data-cd="edit-description" title="Edit the description">${I.pencil}Edit</button>`;
   const head = `<header class="desc-head"><span class="av av-agent sm" title="Agent">${I.bot}</span><span class="who">${esc(rv.review.author)}</span><span class="muted">wrote the description</span>${edit}</header>`;
   if (c) return `<section class="desc-card editing">${head}${editorHtml(c)}${editorFootHtml(c)}</section>`;
-  return `<section class="desc-card">${head}${note}<div class="ren-inner desc-inner"></div></section>`;
+  return `<section class="desc-card">${head}${heldDescHtml()}${note}<div class="ren-inner desc-inner"></div></section>`;
+}
+
+// Rule 475: a change of the description that a replay held back, above the text for as long as it is held, with
+// Mend it and Drop it, which asks first as the held page does.
+function heldDescHtml() {
+  const held = S.held.filter((e) => e.kind === "describe" && e.thing && e.thing.kind === "review" && e.thing.name === S.name);
+  return held
+    .map((e) => {
+      const id = esc(e.id);
+      const dropping = S.descDropping === e.id;
+      const asking = S.descDrop === e.id;
+      const tools =
+        asking
+          ? `<span class="desc-held-ask">Drop it for good? It is written nowhere, here or at the remote.</span><button type="button" class="btn xs" data-act="describe-drop" data-step="keep" data-id="${id}" data-cd="held-drop-keep"${dropping ? " disabled" : ""}>Keep it</button><button type="button" class="btn xs danger" data-act="describe-drop" data-step="confirm" data-id="${id}" data-cd="held-drop-confirm"${dropping ? ' data-state="sending" disabled' : ""}>${dropping ? "Sending" : "Drop"}</button>`
+          : `<button type="button" class="btn xs primary" data-act="describe-mend" data-cd="describe-mend" data-id="${id}" title="Open the editor on your change and the other one, marked where they meet">Mend it</button><button type="button" class="btn xs" data-act="describe-drop" data-cd="describe-drop" data-id="${id}" title="Drop your change of the description for good">Drop it</button>`;
+      return `<div class="desc-held" data-cd="describe-held" data-id="${id}">${IC.alert}<span class="desc-held-said"><b>Your change of the description, written here at ${esc(fmtDate(e.at))}, did not land:</b> a change at the remote touched the same lines.</span><span class="desc-held-tools${asking ? " asking" : ""}">${tools}</span></div>`;
+    })
+    .join("");
 }
 
 // Rendered with its source lines and a place of its own, so that a refresh keeps the text read in it in place.
@@ -264,9 +365,15 @@ function finishHtml() {
   const held = finishHeld();
   const what = `Mark the review done once its work has landed, upstream or with a merge outside CoDuck, or is dropped. It leaves the open sections of your list, frees <code class="ref">${esc(rv.review.branch)}</code> for a new review, and ends the agent's wait. Say where the work landed in a note, before or after.`;
   const discard = summaryTyped() ? ' <button type="button" class="btn xs" data-act="summary-discard" data-cd="summary-discard">Discard the summary</button>' : "";
-  const button = `<span class="grow"></span><button type="button" class="btn primary" data-act="open-done" data-cd="done"${held ? " disabled" : ""}>${I.check}Done</button>`;
+  const refused = doneRefused();
+  const button = `${refusedHtml("done-refused", "Done", refused)}<span class="grow"></span><button type="button" class="btn primary" data-act="open-done" data-cd="done"${held || refused ? " disabled" : ""}>${I.check}Done</button>`;
   return `<section class="finish" data-cd="finish"><h3 class="fin-h">${I.check}Done</h3><p class="fin-p">${what}</p>${held ? `<p class="notice" data-cd="finish-held">${held}${discard}</p>` : ""}<div class="fin-actions">${button}</div></section>`;
 }
+
+// Rule 463: the words a done of the review would be refused with, which the view gives for its own reads.
+const doneRefused = () => (finished() || !S.rv.refusals ? null : S.rv.refusals.done);
+// Rule 463: why Approve or Done waits, said before either is tried.
+const refusedHtml = (hook, what, words) => (words ? `<span class="refused" data-cd="${hook}">${IC.alert}<span>${what} waits: ${esc(words)}.</span></span>` : "");
 
 function tlMsgHtml(m, o) {
   const keep = o.keep ? ` data-keep="${esc(o.keep)}"` : "";
@@ -418,10 +525,11 @@ function noteModalHtml() {
   const preview = ed.text.trim() ? R.renderBody(ed.text, [], { newTab: true, textKey: ["note-edit"], assets: true }) : '<p class="muted">Nothing to preview.</p>';
   const error = ed.error ? `<p class="notice fail ne-error" data-cd="note-error">${esc(ed.error)}</p>` : "";
   const head = `<div class="ne-head"><span class="nt-ic">${I.note}</span><b>${title}</b><span class="muted">on review ${esc(S.name)}</span><span class="grow"></span><button type="button" class="icon-btn" data-act="modal-close" title="Close without saving">${I.x}</button></div>`;
-  const area = `<textarea class="cmp-text mono ne-text" data-cd="note-text" data-attach="reviews/${esc(S.name)}" spellcheck="false" placeholder="A fact about the review: a link, where the work went, what it waits for."${ed.sending ? " disabled" : ""}>${esc(ed.text)}</textarea>`;
+  const area = `<textarea class="cmp-text mono ne-text" data-cd="note-text" data-attach="reviews/${esc(S.name)}" spellcheck="false" placeholder="A fact about the review: a link, where the work went, what it waits for.">${esc(ed.text)}</textarea>`;
   const cols = `<div class="ne-cols"><div class="ne-col"><div class="de-cap">Markdown</div>${area}</div><div class="ne-col"><div class="de-cap">Preview</div><div class="ne-preview prose" data-cd="note-preview">${preview}</div></div></div>`;
-  const foot = `<div class="ne-foot">${attachButton(`reviews/${S.name}`, 'data-act="attach"', "btn")}<span class="cmp-hint">Saves at once, also in Scratch mode. A note asks nobody for an answer and wakes nobody.</span><span class="grow"></span><button type="button" class="btn" data-act="modal-close">Cancel</button><button type="button" class="btn nt-save" data-act="note-save" data-cd="note-save"${canSaveNote() ? "" : " disabled"}>Save note</button></div>`;
-  return `<div class="modal-back" data-act="modal-bg"><div class="modal nt-modal" role="dialog" aria-modal="true" aria-label="${title}" data-cd="note-editor"><div class="nt-editor ne-split">${head}${cols}${error}${foot}</div></div></div>`;
+  const foot = `<div class="ne-foot">${attachButton(`reviews/${S.name}`, 'data-act="attach"', "btn")}<span class="cmp-hint">Saves at once, also in Scratch mode. A note asks nobody for an answer and wakes nobody.</span><span class="grow"></span><button type="button" class="btn" data-act="modal-close">Cancel</button><button type="button" class="btn nt-save" data-act="note-save" data-cd="note-save"${canSaveNote() ? "" : " disabled"}>${ed.sending ? "Sending" : "Save note"}</button></div>`;
+  const sending = ed.sending ? ' data-state="sending" aria-busy="true"' : "";
+  return `<div class="modal-back" data-act="modal-bg"><div class="modal nt-modal" role="dialog" aria-modal="true" aria-label="${title}" data-cd="note-editor"${sending}><div class="nt-editor ne-split">${head}${cols}${error}${foot}</div></div></div>`;
 }
 
 const canSaveNote = () => !!S.noteEdit && !S.noteEdit.sending && !!S.noteEdit.text.trim() && S.noteEdit.text !== S.noteEdit.base && !uploadingIn(S.noteEdit.text);
@@ -446,17 +554,21 @@ function openNoteEditor(n) {
   }
 }
 
-// A note is written at once in both comment modes, rule 56, and its dialog keeps what was typed until it lands.
+// A note is written at once in both comment modes, rule 56, and its dialog keeps what was typed until it lands. Rule
+// 488: the dialog stays open to typing while the note goes, and closes in the draw that shows the note, unless more
+// was typed meanwhile, which stays in it as a change of the note saved.
 function saveNote() {
   const ed = S.noteEdit;
   if (!canSaveNote()) return;
   ed.sending = true;
   const stopped = abandonRuns(JSON.stringify(["note-edit"]));
   ed.error = null;
+  const sent = ed.text;
   renderModal();
   queued(async () => {
+    let made;
     try {
-      await (ed.id ? send("PUT", `/notes/${encodeURIComponent(ed.id)}`, { text: ed.text }) : send("POST", "/notes", { text: ed.text }));
+      made = await (ed.id ? send("PUT", `/notes/${encodeURIComponent(ed.id)}`, { text: sent }) : send("POST", "/notes", { text: sent }));
     } catch (err) {
       ed.sending = false;
       ed.error = err.message;
@@ -467,10 +579,6 @@ function saveNote() {
       } else toast(err.message);
       return;
     }
-    if (S.noteEdit === ed) {
-      S.noteEdit = null;
-      if (S.modal === "note") S.modal = null;
-    }
     let failed = null;
     try {
       await reload();
@@ -478,6 +586,11 @@ function saveNote() {
       S.stale = true;
       failed = err;
     }
+    ed.sending = false;
+    if (S.noteEdit === ed && ed.text === sent) {
+      S.noteEdit = null;
+      if (S.modal === "note") S.modal = null;
+    } else Object.assign(ed, { id: ed.id || (made && made.note) || null, base: sent });
     rerender();
     toast(failed ? `Note saved, but the page could not refresh: ${failed.message}` : stopped ? STOPPED_BY_SAVE : "Note saved. It wakes no waiting agent and asks nobody for an answer.");
   });
@@ -541,8 +654,9 @@ function doneModalHtml() {
   const pending = n ? `<p class="notice" data-cd="done-pending">${plural(n, "pending edit")} of yours will never be taken in.</p>` : "";
   const why = held ? `<p class="notice" data-cd="done-held">${held}</p>` : "";
   const error = S.doneError ? `<p class="notice fail" data-cd="done-error">${esc(S.doneError)}</p>` : "";
-  const go = !held && !S.doneSending && !finished();
-  return `<div class="modal-back" data-act="modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="Mark the review done"><header class="modal-head"><h2>Mark the review done</h2><button type="button" class="icon-btn" data-act="modal-close" title="Close">${I.x}</button></header><div class="modal-body">${endedHtml("done-finished", "Done")}${intro}${pending}${why}${error}</div><footer class="modal-foot"><button type="button" class="btn" data-act="modal-close">Cancel</button><button type="button" class="btn primary" data-act="done-submit" data-cd="done-confirm"${go ? "" : " disabled"}>Mark done</button></footer></div></div>`;
+  const refused = doneRefused();
+  const go = !held && !refused && !S.doneSending && !finished();
+  return `<div class="modal-back" data-act="modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="Mark the review done"><header class="modal-head"><h2>Mark the review done</h2><button type="button" class="icon-btn" data-act="modal-close" title="Close">${I.x}</button></header><div class="modal-body">${endedHtml("done-finished", "Done")}${intro}${pending}${why}${error}</div><footer class="modal-foot">${refusedHtml("done-refused", "Done", refused)}<button type="button" class="btn" data-act="modal-close">Cancel</button><button type="button" class="btn primary" data-act="done-submit" data-cd="done-confirm"${go ? "" : " disabled"}>Mark done</button></footer></div></div>`;
 }
 
 function renderModal() {
@@ -706,20 +820,26 @@ function renderChrome() {
   fitTopbar();
 }
 
-// Rule 57: as room runs out, the first line gives way in this order: the title down to 12 characters, the word
-// Comments, and then the rest of the title. No floor is wider than the title's whole text, which is measured with
-// nothing given way.
-const GIVE_WAY = ["no-label", "no-title"];
+// Rules 57 and 460: as room runs out, the first line gives way in this order: the title down to 12 characters, the
+// word Comments, the words of the mark of the relation, which then lead its title, and then the rest of the title.
+// No floor is wider than the title's whole text, which is measured with nothing given way.
+const GIVE_WAY = ["no-label", "no-relation-words", "no-title"];
 function fitTopbar() {
   const bar = document.querySelector("#chrome .topbar");
   if (!bar) return;
   bar.classList.remove(...GIVE_WAY);
+  const mark = bar.querySelector(".rv-rel");
+  if (mark) mark.title = mark.dataset.said;
   const title = bar.querySelector(".top-t");
   if (title) title.style.minWidth = "";
   if (title) title.style.minWidth = `min(12ch, ${title.scrollWidth}px)`;
+  // The heading shrinks below its title at 12 characters and its id, which then run over what follows it; a pixel
+  // of rounding is no overflow.
+  const heading = bar.querySelector(".rv-title");
   for (const step of GIVE_WAY) {
-    if (bar.scrollWidth <= bar.clientWidth) return;
+    if (bar.scrollWidth <= bar.clientWidth && (!heading || heading.scrollWidth <= heading.clientWidth + 1)) return;
     bar.classList.add(step);
+    if (step === "no-relation-words" && mark) mark.title = `${mark.textContent}: ${mark.dataset.said}`;
     if (step === "no-title" && title) title.style.minWidth = "0px";
   }
 }
@@ -967,6 +1087,9 @@ async function reload() {
   S.rv = rv;
   forgetMark();
   S.seen = shownOf(rv, rv.draftsDigest);
+  // Rule 487: the clone's record of the remote branch, which the view gives as its branch relation and refusals and
+  // the version as this digest, read before the view.
+  S.seenRemote = seen.remote;
   // A composer whose place request failed has the next poll read again, as a file that could not be read does.
   S.stale = S.files.some((f) => f.error) || composersOf("comment", (c) => !knows(c, rv)).length > 0;
   followLines();
@@ -996,30 +1119,82 @@ function queued(task) {
 
 // A write that landed retires what it sent after the refresh, so that a text field still shown until the redraw
 // stays bound to the page's state; when the reload fails, the next poll reloads whatever the version says. A run
-// that answers HELD sent nothing, so there is nothing to refresh or retire.
+// that answers HELD sent nothing, so there is nothing to refresh or retire. Rule 488: a refusal is a toast, and
+// o.refused gives it to the control that wrote too, which keeps its words beside it and answers whether it is drawn;
+// o.control, the control a click wrote with, stays pressed until the draw that shows what it wrote. done hears the
+// failure of the read after the write, or null, so that it says nothing of what that read did not show.
 const HELD = Symbol("held");
-function write(run, done) {
+function write(run, done, o = {}) {
+  const key = o.control ? pressKey(o.control) : null;
+  if (key !== null) {
+    if (pressed.has(key)) return Promise.resolve();
+    press(key, o.control.dataset.act);
+  }
   return queued(async () => {
     let made;
     try {
       made = await run();
     } catch (err) {
+      unpress(key);
+      if ((o.refused && o.refused(err)) || key !== null) rerender();
       toast(err.message);
       return;
     }
     if (made === HELD) {
+      unpress(key);
       rerender();
       return;
     }
+    let unread = null;
     try {
       await reload();
     } catch (err) {
       S.stale = true;
+      unread = err;
       toast(`Saved, but the page could not refresh: ${err.message}`);
     }
-    if (done) done(made);
+    if (done) done(made, unread);
+    unpress(key);
     rerender();
   });
+}
+
+// Rule 488: a control whose one click writes says Sending and is off through every redraw while its write goes, and
+// so is the control a redraw puts in its place, as Reopen in the place of Resolve once another read saw the write
+// land, so that a second press meant for the first never lands on the second. A control is known by what it does and
+// where: its action, or the actions that share its place, its data-id, and the thread and message it stands in.
+const SAME_PLACE = { resolve: ["resolve", "reopen"], reopen: ["resolve", "reopen"] };
+const pressed = new Map();
+let pressWatch = null;
+function pressKey(el) {
+  const thread = el.closest("[data-thread]");
+  const message = el.closest("[data-mi]");
+  return [(SAME_PLACE[el.dataset.act] || [el.dataset.act]).join("/"), el.dataset.id || "", thread ? thread.dataset.thread : "", message ? message.dataset.mi : ""].join(" ");
+}
+function markPressed() {
+  const acts = new Set([...pressed.values()].flat());
+  if (!acts.size) return;
+  for (const el of document.querySelectorAll([...acts].map((a) => `#app [data-act="${a}"]`).join(", "))) {
+    if (!pressed.has(pressKey(el)) || el.dataset.state === "sending") continue;
+    el.dataset.state = "sending";
+    el.disabled = true;
+    // The redraw that ends the press draws the control's own words again.
+    el.textContent = "Sending";
+  }
+}
+function press(key, act) {
+  pressed.set(key, SAME_PLACE[act] || [act]);
+  markPressed();
+  if (pressWatch) return;
+  pressWatch = new MutationObserver(markPressed);
+  pressWatch.observe(document.getElementById("app"), { childList: true, subtree: true });
+}
+function unpress(key) {
+  if (key === null) return;
+  pressed.delete(key);
+  if (pressed.size || !pressWatch) return;
+  pressWatch.disconnect();
+  pressWatch = null;
 }
 
 function act(action, mode) {

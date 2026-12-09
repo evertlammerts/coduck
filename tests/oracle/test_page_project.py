@@ -11,6 +11,7 @@ from playwright.sync_api import expect
 
 import boardcases as bc
 import pagefixtures as pf
+import pinsfixtures as pinsf
 import statefixtures as sf
 from pagefixtures import cd
 
@@ -858,9 +859,7 @@ def test_a_write_whose_watch_never_answers_ends_and_frees_its_control(server, ex
 
 
 def test_a_projects_page_draws_beside_pins_that_cannot_be_read_and_its_pin_says_why(server, example_state, isolated, tab):
-    path = isolated.state / "coduck" / "pins.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text('{"format": 2, "projects": ["1-the-feed"]}')
+    pinsf.written_in(isolated, '{"format": 2, "projects": ["1-the-feed"]}')
     head = tab.locator(cd("head", kind="project", name="1-the-feed"))
 
     tab.goto(server.url("/projects/1-the-feed"))
@@ -871,8 +870,8 @@ def test_a_projects_page_draws_beside_pins_that_cannot_be_read_and_its_pin_says_
 
     head.locator(cd("pin")).click()
 
-    expect(pf.toast(tab)).to_contain_text(f"the pins file {path} holds what this version cannot read; move it away")
-    assert path.read_text() == '{"format": 2, "projects": ["1-the-feed"]}'
+    expect(pf.toast(tab)).to_contain_text(pinsf.UNREADABLE_WORDS)
+    assert pinsf.text(sf.state_path(isolated)) == '{"format": 2, "projects": ["1-the-feed"]}'
 
 
 # ==== the third round of fixes

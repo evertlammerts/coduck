@@ -232,36 +232,60 @@ Every page has the same bar at its top. From left to right:
 - **The inbox icon** goes to [the inbox](#the-inbox), and is marked there. Its number counts the issues in the
   inbox, and shows no number while the inbox is empty.
 - **The cog** opens the settings menu: Products, with how many there are, which goes to
-  [Products](#products); Remote, which says "not set up", "set up" with the remote's URL and when the last push
-  went through, or "the last push failed" with when it failed, and opens the remote's dialog (see [The
-  remote of the state repository](#the-remote-of-the-state-repository)); Problems, with how many there are, or
-  "none", which goes to [Problems](#problems); and Keyboard shortcuts, which opens the dialog of [Help and
-  keys](#help-and-keys). Its number counts what needs attention: 1 while the state repository holds problems, 1
-  more while it has no remote, and 1 more while the last push to its remote failed, and its tooltip says what; while
-  nothing needs attention, it shows no number. While there is no state repository yet, the remote counts for
-  nothing. The cog is marked on Products and on Problems.
+  [Products](#products); Remote, which names the state repository and says "not set up", "set up" with the remote's
+  URL and when the last push went through, or "failing" with "the last push failed; 2 changes wait" or with "the
+  last fetch failed", and opens the remote's dialog (see [The remote of the state
+  repository](#the-remote-of-the-state-repository)); Held back, with how many actions written here did not land, or
+  "none", which goes to [Held back](#held-back); Problems, with how many there are, or "none", which goes to
+  [Problems](#problems); and Keyboard shortcuts, which opens the dialog of [Help and keys](#help-and-keys). Its
+  number counts what needs attention: 1 while the state repository holds problems, 1 more while it has no remote, 1
+  more while the last push to its remote or the last fetch from it failed, and 1 more while any action is held
+  back, and its tooltip says what, as "2 actions held back"; while nothing needs attention, it shows no number.
+  While there is no state repository yet, the remote counts for nothing. The cog is marked on Products, on Problems
+  and on Held back.
 
 A click on a number is a click on its icon. The numbers follow every change without a reload, also one a command
-made: while a page is in view it asks the server every three seconds whether the state repository, the pins or its
-remote changed.
+made: while a page is in view it asks the server twice a second whether the state repository, the pins or its
+remote changed, and every three seconds while it is hidden, so a change made on this machine shows within a second,
+and one made on another instance as soon as the server's fetch brings it, within 10 seconds while a page is open.
+When the server has not answered for five seconds, the bar shows "Not following changes" left of the search, whose
+tooltip says since when the page has heard nothing; the page keeps what it shows and what you typed, asks every
+three seconds meanwhile, and reads everything again once the server answers.
 
-Under the bar, every page shows a notice while the state repository exists and has no remote: "Nothing is backed
-up. The state repository at PATH has no remote, so your products, projects, issues and reviews are on this machine
-alone.", with Set up a remote, which opens the remote's dialog. While the last push to the remote failed, it shows
-"The last push to URL failed at TIME: WORDS. The next change is pushed as ever." instead, WORDS being what git said,
-or for each ref the remote refused, the ref and git's words for why, with Try again, which pushes at once. As soon as
-a push goes through, it goes. The cross closes the notice for the browser tab: it stays closed through a reload and
-on the other pages of the tab, another tab shows it, and the cog still counts it. Closing the notice of no remote
-leaves the notice of a failure to show, and a closed notice of a failure stays closed while the pushes to that URL
-fail, Try again among them, and shows again for a failure once the page has seen a push go through, or for another
-URL: a tab that was hidden while a push went through and the next failed sees the last outcome alone, and keeps
-the notice closed, while the cog still counts it.
+Under the bar, every page shows one notice at a time, so that the bar never grows by more than one. While actions
+written on this instance did not land (see [Held back](#held-back)), it says "**2 actions you wrote here did not
+land.** The state changed at the remote before they reached it; each waits for you to try it again or drop it.",
+with Show them, which goes to Held back; its cross closes it for the browser tab until a newer action is held
+back, and the notices below show meanwhile. While the state repository exists and has no remote: "Nothing is backed
+up. The state repository NAME at PATH has no remote, so your products, projects, issues and reviews are on this
+machine alone.", with Set up a remote, which opens the remote's dialog. While the last push to the remote failed, it
+shows "The last push to URL failed at TIME: WORDS. 2 changes wait here and go with the next push that reaches it."
+instead, WORDS being what git said, or for each ref the remote refused, the ref and git's words for why; while the
+last fetch failed and the push did not, "The last fetch from URL failed at TIME: WORDS. Changes made on other
+instances show here once a fetch reaches it."; both with Try again, which fetches and pushes at once. As soon as a
+push and a fetch go through, it goes. The cross closes the notice for the browser tab: it stays closed through a
+reload and on the other pages of the tab, another tab shows it, and the cog still counts it. Closing the notice of
+no remote leaves the notice of a failure to show, and a closed notice of a failure stays closed while the pushes to
+that URL or the fetches from it fail, Try again among them, and shows again for a failure once the page has seen a
+push and a fetch go through, or for another URL: a tab that was hidden while a push went through and the next
+failed sees the last outcome alone, and keeps the notice closed, while the cog still counts it.
 
-The remote's dialog says what a remote is and takes its URL: Set up the remote, or with a remote Change the remote,
-sends it to the server, which first pushes to it as a test; the dialog says so while the test goes, and closes once
-the remote is set. A URL the server refuses, the test's failure among them, keeps the dialog open with the words of
-the refusal. With a remote, the dialog shows its URL and Take the remote away, and after a failed push git's words
-and Try again.
+The remote's dialog names the state repository and where it is, as "The state repository default, at PATH.", says
+what a remote is and takes its URL: Set up the remote, or with a remote Change the remote, sends it to the server,
+which first pushes to it as a test; the dialog says so while the test goes, and closes once the remote is set. A URL
+the server refuses, the test's failure among them, keeps the dialog open with the words of the refusal. With a
+remote, the dialog shows its URL and Take the remote away, and how the sync stands, in four lines:
+
+- Push: "Pushed 2 minutes ago, in 0.4 seconds", or "The push at TIME failed: WORDS";
+- Fetch: "Fetched just now, in 0.3 seconds; the next fetch comes within 10 seconds while a page is open, and within
+  2 minutes otherwise", "The fetch at TIME could not reach the remote: WORDS", or before the first "Not fetched yet";
+- Waiting: "2 changes written here wait to be pushed.", or "Everything written here is at the remote.";
+- Held back, while any is: "2 actions did not land: Show them", which goes to Held back.
+
+A small last line says the size of the log of actions, as "The log of actions holds 3 entries, 4.6 kB.". After a
+failed push or fetch, Fetch and push now fetches and pushes at once, and says so. The address and its lines follow
+the sync while the dialog is open, another remote set or the remote taken away elsewhere among it, and what is typed
+in its field stays.
 
 Typing in the search opens a list under the field with what has every word typed, in any case, in its title or its
 name: at most six issues, then four projects, four reviews and three products. Issues and projects come open first,
@@ -270,6 +294,37 @@ a review is also found by its branch. A product, a project, an issue or a review
 found. The arrow keys move in the list, Enter opens the line marked, a click opens a
 line, and Escape closes the list; when nothing has the words, it says "Nothing matches."
 
+### Held back
+
+An action written on this instance is held back when the state at the remote no longer lets it land: a change of a
+note that another instance changed meanwhile, a resolve of a thread that got a reply, an approval of a review whose
+description changed. The server's sync fetched what the other instances wrote, made this instance's writes again on
+it, and kept back those that could not land; such an action is applied nowhere, here or at the remote, until it is
+tried again.
+
+Held back, at `/held`, from the notice under the bar, the settings, the remote's dialog and a review's facts,
+lists them newest first, a card each: its kind (Post all, Description, Reply, New thread, Resolve, Note and the
+like), its thing as a link to its page, when it was written and when it was held, why, in the server's words, and
+what it held, as text and never as Markdown, so that nothing in it runs or links: a message's text, a Post all's
+verdict, summary and drafts, a description's text with git's markers around the lines both sides changed, which
+stands there once while the reason gives its first line. Each card
+has:
+
+- **Try again**, which makes the action again on the state now: one that lands leaves the list, with "It landed,
+  and goes to the remote with the next push."; one that is held again stays with its new reason, and the toast
+  says "Still held back:" and why;
+- **Drop**, which first asks inside the card, "Drop it for good? It is written nowhere, here or at the remote.",
+  with Keep it and Drop; only the second press drops it;
+- for a Post all, first, **Back to drafts**, which puts its drafts back on the review, to read again and post, and
+  takes the card away.
+
+The page is no dialog: Escape and a click beside a card close nothing. It follows the held actions as they change,
+another tab's Drop among them, in place: the card at the top of the window stays there, and an open question stays
+open until its card leaves. With none held it says "Nothing is held back. Everything you wrote here landed, or waits
+to be pushed." A review's page names its own held actions in its facts, and a held description shows on its card,
+where it is mended (see [Editing files and the description](#editing-files-and-the-description)). `coduck held`
+lists the same, and tries one again or drops one.
+
 ### The feed
 
 The feed button opens a panel over the left edge of the page, in these parts:
@@ -277,12 +332,12 @@ The feed button opens a panel over the left edge of the page, in these parts:
 - **Pinned projects**: a tile for each project you pinned, in the order you pinned them, with its title and its
   product, which opens the project; see [Projects](#projects). A pin of a name that is no project, or of a project
   CoDuck cannot read, is left out here and shows on Projects alone. With no pin, the part says "No project is
-  pinned. Pin one in Projects or on its page." When the pins file cannot be read, the part says why in place of the
+  pinned. Pin one in Projects or on its page." When the pins cannot be read, the part says why in place of the
   tiles, and the rest of the feed shows as ever.
 - **Pinned views**: while a view of [Issues](#issues) or of [the review list](#the-review-list) is pinned, the views
   of both together, in the order you pinned them, each by its name after the icon of its page's tab, which opens
   that page at the view's address, with a pencil that renames it and a cross that unpins it. None shows while the
-  pins file cannot be read.
+  pins cannot be read.
 - **Open and Ready**: the open reviews that need input or are approved, and those whose author said that nothing
   more is in flight, each part the latest activity first. Each part says how many reviews it holds, or that it holds
   none. Two or more reviews whose first project is one stand together in a part under that project's name in small
@@ -350,7 +405,7 @@ its board." or "The view keeps no review now."
 A row that opens a thing is where its [way back](#the-way-back) leads, as "Home: Core work", with every item of its
 list, past what Home shows too; the way back unfolds the list's section and shows the list as far as the row. Home
 follows every change without a reload and keeps your place, the cursor, the folds and what Show more opened. In a
-window narrower than 1100 pixels a card's two lists stand one under the other. While the pins file cannot be read,
+window narrower than 1100 pixels a card's two lists stand one under the other. While the pins cannot be read,
 every star is disabled, no list has a starred part, Pinned projects says why, and Reviews and Issues hold their last
 list alone.
 
@@ -416,9 +471,13 @@ Under the top bar a review has a bar of its own, the review bar, of two lines, w
 scrolls. Its first line holds the state's pill ("Needs input", "Approved" or "Ready" for an open review, and how it
 finished for one that is not), the title and the review's id, its [star](#stars), Star or Starred, and at the right
 the comment mode, under the word Comments, and Post all with the number of drafts; a finished review shows that its
-messages post at once in their place. The title's tooltip holds it whole. In a narrow window the first line gives
-way in this order: the title down to 12 characters, cut with an ellipsis, the word Comments, and then the rest of
-the title; the mode switch and Post all stay whole.
+messages post at once in their place. The title's tooltip holds it whole. Right after the state's pill of an open
+review stands a mark wherever the code here is not the code the review records, or the remote branch keeps an
+approval from being made, as "Not the recorded head" (see [The state of a review](#the-state-of-a-review) for each of
+its words); its tooltip holds the sentence of the branch line, so that "Approved" never reads as an approval of the
+code on screen. In a narrow window the first line gives way in this order: the title down to 12 characters, cut with
+an ellipsis, the word Comments, the words of the mark, which keeps its icon and puts its words first in its tooltip,
+and then the rest of the title; the mode switch and Post all stay whole.
 
 Its second line, the tab row, holds the two tabs, Overview and Files changed with the number of files changed, and
 at the right the steps, the same on both tabs: File tree, which shows the file tree again while it is hidden on Files
@@ -439,13 +498,30 @@ Below the bar, and scrolling with the page, come the review's facts:
   and its round, as `1-coduck:feature`, keeps its product: it has no Change, and the question mark says that a review
   of the branch for another product is opened with the command.
 - **The branch line**: the branch into its base, Change base, which a finished review and one with no clone on this
-  machine do not offer, and a question mark that names the clone where CoDuck reads the commits.
+  machine do not offer, and a question mark that names the clone where CoDuck reads the commits. Wherever the first
+  line has its mark, the branch line says the same in a sentence that names the commits by their first seven digits,
+  as "The branch here is at 9f8e7d6, which is neither the recorded head c3d4e5f nor after it, as after a rebase. The
+  review reads c3d4e5f.", or gives why an approval waits on the remote branch. Where the branch here parted from the
+  recorded head, and there alone, the sentence ends with Record this head, which records the branch's head here as
+  the review's head: the review then reads it, which ends an approval of another head, and the page says "The review
+  reads 9f8e7d6 now.". Where another head was recorded meanwhile, it is refused in the server's words, and the page
+  reads the review again either way. A branch that moved ahead needs no button, since the server records it within
+  seconds.
 - **The name** in small type, which a click copies, with a question mark that says it never changes; for a review
   named by its branch, that it is named by its product, its branch and its round, the first round with no number,
   and for a review made before 1.0.0, "Made from the review REPO/N".
 - While no clone of this machine holds the review's branch or its recorded head: "No clone of this machine holds the
   branch B or the review's recorded head, so the review shows no changes. Run coduck register in a clone that has
   the branch to put it in the registry."
+- While actions you wrote on this review are held back: "2 actions you wrote on this review did not land. Show
+  them", which opens [Held back](#held-back) at the first of them.
+- On a finished review that still holds drafts of yours, as one marked done on another instance while you drafted
+  here: "This review was marked done on another instance while you had 2 drafts here. They stay until you drop them,
+  and a drafted reply can still be posted as a message." Each draft keeps Delete and offers no Edit, a drafted
+  withdrawal of an edit and a drafted edit of a file among them, and a drafted reply, in a thread or in the
+  conversation, has Post as a message, which posts its text at once, once however often it is pressed, and then
+  deletes the draft; where that delete fails, the draft stays with "Posted as a message; the draft stays until you
+  delete it." in the place of Post as a message.
 
 Under the facts stands what the tab shown holds, of the two tabs of the bar's second line:
 
@@ -478,8 +554,8 @@ A message from the author's side shows a robot as its icon, whose tooltip says A
 side the initial of the reviewer's name in a circle. The description and the line that names who opened the review
 carry the robot too, and no word beside a name repeats which side it is.
 
-The page checks the review every three seconds and shows new replies and commits without a reload, keeping the
-text you are reading in place.
+The page shows a new reply within a second and a new commit on the branch within three seconds, without a reload,
+keeping the text you are reading in place.
 
 In a card that shows the changes only, each change has three unchanged lines around it and the other unchanged
 lines are folded. A fold says how many lines it hides and opens twenty lines at a time from either side, or whole.
@@ -550,13 +626,27 @@ The mode switch in the review bar reads Comments: Scratch or Direct. The browser
   "Approve anyway". A thread counts as the review will hold it once the drafts are posted: a drafted resolve
   resolves it, and a drafted reopen and a drafted new thread are not resolved. When a write still on its way
   brings a thread the dialog did not name, Post review asks again before it posts. Approving with open threads is
-  allowed.
+  allowed. While an approval would be refused, Approve is off and the dialog says why under the verdicts, as
+  "Approve waits: the remote branch holds commits this clone's branch lacks: fetch the branch and read them before
+  you approve."; it waits as `coduck` refuses an approval, while the remote branch holds commits the branch here
+  lacks, while the two parted, and while the branch here is at another commit than the review records. Comment and
+  the mark still post. The dialog follows every read of the review, so a fetch of the branch turns Approve on at
+  the next one.
 - **Direct** posts each action at once. On a review that is approved or ready, a composer of a comment, a reply or
   a message in the conversation has a second button beside its submit, Comment and mark not ready, which posts the
   message with the mark needs input. Ctrl or Cmd with Enter posts it without the mark.
 
 A change of base, of the product or of the labels, a change of Part of, a note and Done act at once in both modes.
 Drafts are kept on the server's disk, outside git, and survive a reload and a restart.
+
+While Post all is on its way its button says Sending and is off, and the summary stays open to typing. A Post all
+the server refuses, as one whose approval meets a review that changed since the page read it, keeps its dialog open
+with the server's words, and the page reads the review again at once, so that the dialog and the review show what
+came in before you post again. One refused because your drafted description met another change of the same lines
+says "The description changed since you drafted yours, in the same lines. Mend your draft, then post.", with Mend
+the description, which closes the dialog and opens your draft in the mending editor (see [Editing files and the
+description](#editing-files-and-the-description)); its Update draft keeps the mended text as the draft, made over
+the description as it is now.
 
 ### Threads
 
@@ -706,7 +796,28 @@ An edit made on top of an earlier pending edit of the same file replaces it. The
 other files, make a suggestion.
 
 The description has an Edit button too. A change to it takes effect as soon as it is posted, since the description
-is part of the review and not a file of the branch.
+is part of the review and not a file of the branch. While a save is on its way, the editor's button says Sending
+and is off, and the text stays open to typing.
+
+A change of the description is made over the text its editor opened on, and a drafted one keeps that text through
+every update of the draft. Where the description changed meanwhile, the two changes are merged by lines: where they
+touch other lines, the merged text is saved and shown at once; where they touch the same lines, nothing is saved,
+and the editor becomes the mending editor. Its text holds both changes between git's markers, your lines between
+`<<<<<<< this instance` and `=======` and the other change's between `=======` and `>>>>>>> the remote`, with the
+caret at the first marker; above it a strip says so, with Put back my text, which gives back the text as you saved
+it. What you type while the save is on its way stays: where the answer's markers were made from an older text than
+the editor holds by then, the page saves what it holds again, over the same text, before it shows any markers. Save waits until no line starts with `<<<<<<<` or `>>>>>>>` and a space, and the preview shows each conflict as a
+frame of its two sides, one above the other, each labelled as its marker is. Saving makes the mended text the
+description, made over the description as it is now, so that a third change meets it in the same way.
+
+A change of the description written here that the sync held back, because a change at the remote touched the same
+lines (see [Held back](#held-back)), shows on the description's card for as long as it is held: "Your change of the
+description, written here at TIME, did not land: a change at the remote touched the same lines.", with Mend it and
+Drop it. Mend it opens the mending editor on both changes, made over the description your change met, so that a
+change made on another instance since is merged in and never undone; its save is made at once in both modes, since
+it ends a write that was posted already, and the held change is dropped once the save has landed, so that a save that is
+refused leaves it held. Drop it asks first, "Drop it for good? It is written nowhere, here or at the remote.", with
+Keep it and Drop.
 
 ### Markdown views
 
@@ -818,6 +929,30 @@ which threads `coduck show -u` lists does not depend on it.
 open, so that later changes, such as a fix for a check that fails upstream, come back in the same review, and the
 review needs input again. The page has no control for the ready signal: it is the author's.
 
+Since the state is read from the review and the code from this machine's clone, the page says, wherever an open
+review's state stands, when the code here is not the code the state reads. In a review's first line the mark after
+the state's pill says, for the first of these that holds:
+
+- **No code here**: this machine has neither the review's branch nor its recorded head, so the review shows no
+  changes.
+- **Behind the recorded head**: the branch here is at a commit before the recorded head, as when another machine
+  recorded a newer one; fetch the branch to read it.
+- **Not the recorded head**: the branch here is at a commit that is neither the recorded head nor after it, as after
+  a rebase, and Record this head, on the branch line, makes it the review's head; or the branch here stands beside a
+  recorded head this machine does not have, as one another machine recorded and this clone has not fetched, and the
+  branch line says to fetch it.
+- **Head not recorded yet**: the branch here comes after the recorded head, or the review records no head yet; the
+  server records it within seconds.
+- **Remote branch is ahead**: the branch here is the recorded head, but the remote branch holds commits it lacks, so
+  an approval and Done wait until the branch is fetched.
+- **Remote branch parted**: the branch here is the recorded head, but it and the remote branch parted, so an
+  approval and Done wait until the branch is reconciled.
+
+Where none holds there is no mark, and a finished review has none, since it shows the span it recorded. The lists,
+the Reviews list, the feed, Home, an issue's and a project's reviews and the picker of reviews, carry the first four
+after the word of an open review's state, in small type, as "Approved · not the recorded head"; how the remote branch
+stands is the review page's alone.
+
 ### The head the review records
 
 A review records the span it is about, the recorded head and its merge base with the base (`head` and `mergeBase`
@@ -907,12 +1042,18 @@ open the review. Notes do not show on the Files changed tab.
 
 **Done**, under the conversation on the Overview tab, ends a review once its work has landed or is dropped. It
 takes no note: add a note at any time, also after Done, to say where the work landed. Done is refused while the
-reviewer has drafts, and held back while text is typed and not saved, so that nothing written is lost. Pending
+reviewer has drafts, and held back while text is typed and not saved, so that nothing written is lost. Done and Mark
+done in its dialog are off, too, while the remote branch holds commits the branch here lacks or parted from it, and
+say why beside them, as "Done waits: the remote branch holds commits this clone's branch lacks: fetch the branch
+before you mark the review done."; a fetch of the branch turns them on at the next read of the review. Pending
 edits do not stop it, and the dialog says how many will never be taken in. A done review takes only messages, in
 its threads and its conversation, notes, run specifications and a change of its product, labels or clone; it cannot
 be opened again. Its branch is free for a new review, which gets a new name. The changes it covered are the span it
 recorded (see [The head the review records](#the-head-the-review-records)), which it keeps showing after its branch
 moves on, lands or is deleted; commits made after Done belong to the branch's next review.
+
+A review marked done on another instance while you had drafts on it here keeps them, and its facts say so: each can
+be deleted, and a drafted reply posted as a message, but none edited, and there is no Post all.
 
 CoDuck does not merge. How a branch lands is ordinary git work outside it.
 
@@ -1055,8 +1196,10 @@ filters shown are those of a pinned view, each read as the list reads an address
 click unpins that view; so a view pinned with 1.1.0 reads Pinned when it opens, and shows the issues of projects
 too, which `project=none` leaves out. Opening a view does what opening its address does: a product that is gone is
 left out, a label no issue holds stays chosen, and the view itself stays as it was pinned. The pinned views are kept
-with the pins of projects in `pins.json` in the state folder; pinning, renaming and unpinning commit nothing, and
-every open page follows them. While the pins file cannot be read, Pin this view is disabled, its tooltip saying why.
+with the pins of projects in the pins ref of the state repository (see [Where things are kept](#where-things-are-kept));
+pinning, renaming and unpinning each make one commit there and move no version of `main` or of a review, and every
+open page follows them, on every instance of the state repository once the sync brought them. While the pins cannot
+be read, Pin this view is disabled, its tooltip saying why.
 
 ### Stars
 
@@ -1065,10 +1208,11 @@ list, and Star or Starred after the title on the issue's page and in the review 
 away, and so does `s` on the row under the cursor. A starred issue or review stands under Starred in its list while
 the filters keep it, also once it is closed or finished; one the filters hide stands in neither section.
 
-A star writes nothing to git and moves no version: the stars are kept with the pins in `pins.json` in the state
-folder, so every browser shows the same ones, and every open page follows a star set elsewhere at its next poll. A
-star of a name that the list lacks, as of a review whose ref is gone, stays in the file and shows nowhere, and the
-thing shows starred again once it is listed again. While the pins file cannot be read, both lists show every row
+A star moves no version of `main` or of a review: the stars are kept with the pins in the pins ref of the state
+repository, one commit for each star set or taken away, so every browser and every instance of the state repository
+shows the same ones, and every open page follows a star set elsewhere at its next poll. A star of a name that the
+list lacks, as of a review whose ref is gone, stays in the pins and shows nowhere, and the thing shows starred again
+once it is listed again. While the pins cannot be read, both lists show every row
 under Everything else, Starred says why in the place of its rows, and every star is disabled, its tooltip saying
 why.
 
@@ -1202,12 +1346,13 @@ its first problem.
 
 **Pins.** The pin on a row pins the project, and a second click takes the pin away. Pinned projects stand as tiles
 at the top of Projects, in the order you pinned them, and in [the feed](#the-feed), and they stay in the list too.
-The pins are yours and kept by the server, in the file `pins.json` of the state folder (see [Where things are
-kept](#where-things-are-kept)), so that every browser shows the same ones; nothing of them is written to git. A pin
-of a name that is no project, as of a project whose file was taken away by hand, shows as a tile "not found" with a
-pin to take it away, and a pinned project CoDuck cannot read as "cannot be read". When the pins file itself cannot
-be read, as after a slip in a hand edit, Projects and a project's page still show every project; Projects says why
-in place of the tiles, and a pin says the same when pressed, until the file is mended or moved away. A project's pin
+The pins are yours and kept in the state repository, in its pins ref (see [Where things are
+kept](#where-things-are-kept)), so that every browser and every instance of the state repository shows the same
+ones; a pin is one commit there and moves no version of `main`. A pin of a name that is no project, as of a project
+whose file was taken away by hand, shows as a tile "not found" with a pin to take it away, and a pinned project
+CoDuck cannot read as "cannot be read". When the pins themselves cannot be read, as after a slip in a commit made by
+hand or pins a newer version wrote, Projects and a project's page still show every project; Projects says why in
+place of the tiles, and a pin says the same when pressed, until the pins ref is mended. A project's pin
 is a push pin drawn tilted; a pinned view has the same pin with a list at its foot, on Pin this view, before the
 feed's Pinned views and on the heads of Home's lists of views.
 
@@ -1459,6 +1604,8 @@ These are the addresses of the page:
 - `/reviews/NAME`, a review; `/reviews/NAME/thread/ID` and `/reviews/NAME/thread/ID/K`, a thread and a comment in it
   (see [Threads](#threads)); `/reviews/NAME/blob/PATH`, a file of the review, at its card or read only;
 - `/issues`, `/inbox`, `/projects`, `/products` and `/problems`;
+- `/held`, the actions written here that did not land (see [Held back](#held-back)), and `/held#held-ID` at one of
+  them;
 - `/issues/NAME`, `/projects/NAME` and `/products/NAME`, one thing;
 - `/issues/NAME/thread/ID`, `/issues/NAME/thread/ID/K`, `/projects/NAME/thread/ID` and
   `/projects/NAME/thread/ID/K`, a thread of comments and a message in it (see [Comments on issues and
@@ -2145,8 +2292,9 @@ and commits say: its line carries what can be read and null for the rest, and no
   link, no plain file, or readable by other users, the command is refused and says why. It reads no repo and no
   setting. It is yours alone: an agent never runs it.
 - `coduck migrate [-m FILE]` brings into the state repository every review that a clone still keeps from a version
-  before 1.0.0, and then the reviews and the comments of the state repository to the formats this version reads; see
-  [Moving in from before 1.0.0](#moving-in-from-before-100) and [The step to format 9](#the-step-to-format-9).
+  before 1.0.0, then the reviews and the comments of the state repository to the formats this version reads, and
+  last the pins and the stars of the pins file of a version before 1.5.0; see [Moving in from before
+  1.0.0](#moving-in-from-before-100) and [The step to format 9](#the-step-to-format-9).
 - `coduck remote` prints the remote of the state repository, as `remote: URL`, or `no remote`. `coduck remote URL`
   first pushes what there is to URL as a test, within 15 seconds, then sets it, making the state repository when
   there is none, and prints `the state repository pushes to URL`; when the test fails it sets nothing and exits 1
@@ -2157,7 +2305,8 @@ and commits say: its line carries what can be read and null for the rest, and no
   repository](#the-remote-of-the-state-repository).
 - `coduck held [-j] [-t ID | -d ID]` lists what this machine wrote that the remote has not taken in and that could
   not land on what came in, newest first, each write whole as `held ID: KIND on THING, made by NAME at TIME` with its
-  reason indented under it, and last `pending: N, held back: M, log: B bytes`; `-t ID` tries one again and prints
+  reason indented under it and, for a change of `main` or of the pins, what it asked for under that, as `rename view
+  Core to Core work` or `pin view Mine, of issues at ?label=bug`, and last `pending: N, held back: M, log: B bytes`; `-t ID` tries one again and prints
   `ID landed: KIND on THING`, or refuses with its reason; `-d ID` drops one for good and prints
   `dropped ID: KIND on THING`; `-j` prints JSON as the server answers it.
 - `coduck join NAME URL` makes the state repository NAME on this machine from the remote at URL, makes it the
@@ -2170,10 +2319,11 @@ and commits say: its line carries what can be read and null for the rest, and no
   is started again.
 - `coduck backup DIR [NAME]` backs up the state repository NAME, by default the current one, into DIR as one
   moment's state, holding the lock every write takes while it runs: `state.bundle`, a git bundle of `main`, every ref
-  under `refs/coduck/` and the copies of what the remote holds under `refs/fetched/`; the log of actions
-  `actions.log`, the drafts, the registry of clones, the pins and the letter of this instance, copied whole where the
-  state repository has them and taken out of DIR where it has none, so that DIR holds that one state repository and
-  nothing an earlier backup left there; and `remote`, the remote's URL, empty where there is none. See
+  under `refs/coduck/`, the pins ref among them, and the copies of what the remote holds under `refs/fetched/`; the
+  log of actions `actions.log`, the drafts, the registry of clones and the letter of this instance, copied whole where the
+  state repository has them and taken out of DIR where it has none, as is the `pins.json` that a backup of a version
+  before 1.5.0 left, so that DIR holds that one state repository and nothing an earlier backup left there; and
+  `remote`, the remote's URL, empty where there is none. See
   [Backup and restore](#backup-and-restore).
 
 ## Runnable blocks and their outputs
@@ -3448,8 +3598,8 @@ repository to format 9 and format 2, the formats this version reads. Stop every 
 first, so that none writes while it runs. Its steps, in this order:
 
 1. It reads which reviews are in format 8 and which refs of comments are in format 1. With none, it prints `every
-   review and every ref of comments of the state repository is in the format this version reads` and writes
-   nothing.
+   review and every ref of comments of the state repository is in the format this version reads`, writes none of
+   them and goes on with the pins, step 6.
 2. Where the state repository has a remote, it fetches the remote's branches, its reviews, its comments and its pins
    into `refs/incoming/` of the state repository, a place of their own that nothing else reads and that each run
    empties first, and refuses, writing nothing more, while the remote holds one of the refs it would change at
@@ -3480,11 +3630,30 @@ first, so that none writes while it runs. Its steps, in this order:
    refs/remotes/upstream/main is read as the local branch main, since no remote of this machine names it; coduck
    base mends it`, then what it did, as `brought 2 reviews to format 9 and 1 ref of comments to format 2 in the
    state repository`.
+6. Last, unless it refused anything, it brings in the pins of a version before 1.5.0, which kept them in the file
+   `pins.json` beside the state repository, while nothing but the migration wrote the pins: while the pins ref,
+   `refs/coduck/pins/home`, is not there or every commit of it is one the migration made. Where the file can be
+   read, it makes each pinned project, each pinned view and each star of it, in the file's order, as a pin or a
+   star made now on the page, each a write of its own that the server's next push brings to the remote where there
+   is one; one that is set already writes nothing, so a run after one that stopped goes on where it stopped, and a
+   run after a whole one changes nothing. A name that is no project, issue or review is brought in as it stands.
+   One that does not land is named in a line of its own with the reason, as `the pinned view Open work of PATH is
+   not brought in: a view named Open work is pinned already`, and the rest go on. Then it prints what it wrote, as
+   `brought 3 pinned projects, 2 pinned views and 4 stars of PATH into the state repository; the file is left as
+   it was`, PATH the file's path. A file this version cannot read it names, as `the pins file PATH holds what this
+   version cannot read, so no pin or star of it is brought into the state repository; it is left as it was`. As
+   soon as a person pinned, unpinned, starred or renamed anything, here or on another instance, every later run
+   reads no pins file and prints, where one is there, `the pins are in the state repository already, so the pins
+   file PATH is left as it was and not read`, so an upgrade brings back nothing you unpinned or unstarred since;
+   with no file it prints nothing of the pins. The file always stays as it was, and nothing else of this version
+   reads it. A copy of the state that migrates on its own before it meets the remote has no pins ref yet, so it
+   brings its file in, and the sync then adds its pins as another instance's.
 
 Nothing of a history is rewritten: every thread's log, edit, note and run specification stays byte for byte as it
-was, and so does every anchor that names a `commit`. Run again, it writes nothing. A run stopped before its
-transaction leaves `main`, every review and every ref of comments as it was, and the next run does it all again.
-The next server pushes the new commits at its start, each a fast forward of what the remote holds.
+was, and so does every anchor that names a `commit`. Run again, it writes no review and no ref of comments. A run
+stopped before its transaction leaves `main`, every review and every ref of comments as it was, and the next run
+does it all again. The next server pushes the new commits at its start, each a fast forward of what the remote
+holds.
 
 ## Where things are kept
 
@@ -3494,15 +3663,15 @@ The next server pushes the new commits at its start, each a fast forward of what
   specifications, each commit with the name of whoever acted as its author and the branch head and merge base it
   covered; products, projects and issues, one Markdown file each on `main`; and the comments on each issue and each
   project that has them, in a ref of its own, `refs/coduck/comments/issues/NAME` or
-  `refs/coduck/comments/projects/NAME`; see [How a review is stored](#how-a-review-is-stored), [Products, projects
-  and issues](#products-projects-and-issues) and [How comments are kept](#how-comments-are-kept). Its own
-  configuration holds the URL of its remote, when it has one, and the settings, when they are set there.
+  `refs/coduck/comments/projects/NAME`; and the pinned projects, the pinned views and the stars, in the ref
+  `refs/coduck/pins/home`; see [How a review is stored](#how-a-review-is-stored), [Products, projects
+  and issues](#products-projects-and-issues), [How comments are kept](#how-comments-are-kept) and the pins below. Its
+  own configuration holds the URL of its remote, when it has one, and the settings, when they are set there.
 - **In the clone**: the branch under review, its base and its commits, which the review reads; nothing of the review.
-- **On its remote**, when it has one: a copy of `main`, of the reviews and of the comments refs as the last push
-  that went through sent them.
+- **On its remote**, when it has one: a copy of `main`, of the reviews, of the comments refs and of the pins ref as
+  the last push that went through sent them.
 - **On the server's disk**, under `~/.local/state/coduck/`, or `$XDG_STATE_HOME/coduck/` when that is set: the
-  reviewer's drafts (`drafts/`), the reviewer's pinned projects and views and the stars (`pins.json`), the key that running code
-  needs (`key`), the folders of runs (`runs/`), each server's in a folder of its own with its lock beside it, which
+  reviewer's drafts (`drafts/`), the key that running code needs (`key`), the folders of runs (`runs/`), each server's in a folder of its own with its lock beside it, which
   hold a run's folder while it goes, the [registry of clones](#the-registry-of-clones), `clones.json`, the log of
   actions, `actions.log`, which holds every write of this machine that the remote has not taken yet, and `write.lock`,
   the one lock that every write takes, of a review, of `main`, of the comments, of the drafts, of the registry and of
@@ -3515,26 +3684,36 @@ The next server pushes the new commits at its start, each a fast forward of what
   makes the state repository move no signal and are found the same way. It holds nothing else, and a lost or broken
   one only slows them down to those few seconds. These are the files of the state repository `default`, which the
   state folder itself is; every other state repository that `coduck join` brings to this machine has its own
-  `state.git`, drafts, pins, registry, log of actions, lock, letter and signal in `repositories/NAME/` there, while
+  `state.git`, drafts, registry, log of actions, lock, letter and signal in `repositories/NAME/` there, while
   the key, the folders of runs, `repos` and `current`, the one line that names the current state repository, are
-  the machine's.
-- **The pins** are the reviewer's alone and outside git: `pins.json` holds `{"format": 1, "projects": [...]}`, the
-  names of the pinned projects in the order they were pinned, readable by its user alone. While a view is pinned it
-  is in format 2, `{"format": 2, "projects": [...], "views": [{"name", "page", "query"}, ...]}`, the views in the
-  order they were pinned, no two of one name and no two of one page of one query. While a star is set it is in
-  format 3, `{"format": 3, "projects": [...], "views": [...], "stars": {"issues": [...], "reviews": [...]}}`, the
-  views maybe none, and the full names of the issues and the reviews starred, each once, in the order starred. It is
-  written in the lowest format that holds what it holds: when the last star is taken away it is in format 2 again, or
-  in format 1 when no view is pinned either, so a file no star touched stays one that CoDuck 1.1.0 reads, and one no
-  view touched one that 1.0.0 reads. CoDuck 1.2.0 reads all three formats; the schemas are
-  `src/coduck/stored/pins/1/`, `src/coduck/stored/pins/2/` and `src/coduck/stored/pins/3/`. The server replaces the
-  file at once, under the one write lock, `write.lock` beside it, so that a reader finds the old pins or the new
-  ones and two pins or stars at once both land. A name that is no project stays in the file until it is unpinned, and a star on a
-  name that names no issue or review until its star is taken away. A pins file this version cannot read, as one in
-  another format, one with a slip from a hand edit, a folder in its place or a file its user may not read, is left as
-  it is and stops nothing but the pins and the stars: the page shows every project and says why, with the file's
-  path, where the pinned projects would be, and pinning and starring refuse until the file is mended or moved away.
-  The backup copies it whole beside the bundle.
+  the machine's. A `pins.json` that a version before 1.5.0 left there stays as it was, and nothing reads it but
+  `coduck migrate`, which brings its pins into the state repository while nothing but the migration wrote the pins,
+  and reads it no more once a person changed them.
+- **The pins** are the reviewer's, and live in the state repository: the ref `refs/coduck/pins/home`, whose tree holds
+  one file, `pins.json`. It holds `{"format": 1, "projects": [...]}`, the names of the pinned projects in the order
+  they were pinned. While a view is pinned it is in format 2, `{"format": 2, "projects": [...], "views": [{"name",
+  "page", "query"}, ...]}`, the views in the order they were pinned, no two of one name and no two of one page of one
+  query. While a star is set it is in format 3, `{"format": 3, "projects": [...], "views": [...], "stars":
+  {"issues": [...], "reviews": [...]}}`, the views maybe none, and the full names of the issues and the reviews
+  starred, each once, in the order starred. It is written in the lowest format that holds what it holds: when the
+  last star is taken away it is in format 2 again, or in format 1 when no view is pinned either. CoDuck reads all
+  three formats; the schemas are `src/coduck/stored/pins/1/`, `src/coduck/stored/pins/2/` and
+  `src/coduck/stored/pins/3/`. Each pin, unpin, pin of a view, rename and unpin of a view, star and removal of a star
+  is an entry of the log of actions and one commit on the ref, whose subject names it, as `pin project NAME`,
+  `rename view OLD to NEW` or `unstar issue NAME`; it moves no version of `main`, of a review or of a comments ref,
+  and the sync pushes it, fetches it and takes it in as it does the other refs, so a pin made on one instance shows on
+  every other. Pins made on two instances while apart all land, in the order they reach the remote: a pin or a star
+  set on both, or an unpin of what the other took away already, changes nothing; a view pinned on both under one
+  name, with another page or query, is held back on the second with the words "a view named NAME is pinned already",
+  as is a rename of a view the other renamed or unpinned meanwhile, and `coduck held` lists it, tries it again with
+  `-t ID` once the name is free or drops it with `-d ID`; a view of the same page and query under another name
+  changes nothing. A name that is no project stays until it is unpinned, and a star on a name that names no
+  issue or review until its star is taken away. Pins this version cannot read, as pins of a newer version or a
+  commit made by hand with a slip, are left as they are and stop nothing but the pins and the stars: the page shows
+  every project and says why where the pinned projects would be, and pinning and starring refuse, in the words "the
+  pins ref refs/coduck/pins/home holds what this version cannot read: upgrade CoDuck if a newer version wrote it, else
+  mend it by hand", until the ref is mended; nothing overwrites it, and a pin made on another instance meanwhile is
+  held back with those words. The backup bundles the ref, and a restore brings the pins back with it.
 - **In the browser**: the comment mode, what the browser last showed of each review, the key, once the page asked
   for it, and for each review the authors whose code you said may run. The outputs of a run that are yours alone
   live in the page's memory and are gone when you reload it.
@@ -3610,7 +3789,9 @@ the reviewer's side:
   `{"base", "head"}`: the id of the object git holds at the file's path in the merge base and in the head, null where
   that commit holds nothing there, and for a submodule the commit it names; an entry of `unchangedFiles` has none.
   `?seenVersion=` and `&seenHead=` name what the page last showed, for what is new since. `GET /api/reviews/NAME/version` answers `{"opening", "version", "head",
-  "mergeBase", "drafts"}`, and `GET /api/reviews/NAME/news` the counts of what is new since what was seen,
+  "mergeBase", "drafts", "remote"}`, `remote` sixteen hex digits that change when a fetch moves the clone's record of
+  the remote branch the review names, which changes what the page says of the branch and whether Approve and Done
+  wait, and `GET /api/reviews/NAME/news` the counts of what is new since what was seen,
   `{"commits", "actions"}`.
 - `GET /api/reviews/NAME/file?path=PATH`, with `&mergeBase=` and `&head=` for the state the page read, answers a
   file's diff, with `blobs` for a file the review changes, `GET /api/reviews/NAME/blob?path=PATH` a file of the head
@@ -3911,14 +4092,14 @@ The page reads these besides, and keeps the pins, the views and the stars with t
 
 - `GET /api/state/watch` answers `{"version", "comments", "reviews", "pins", "remote", "signal"}`: the version of
   `main`, sixteen hex digits that change with every write to a comments ref of the state repository, sixteen that
-  change with every write to a review, sixteen that change with the bytes of the pins file, and sixteen that change
-  with the remote's URL and the outcome of the last push, each null while there is none; for a pins file that
-  cannot be read at all, as a folder in its place, they are `0000000000000000`; and the signal of a change as it
-  read it, null while there is none. While the signal holds the value of its last answer, and neither the remote's
-  setting nor the outcome of a push changed, it answers what it read from the refs again from memory, asking git
-  nothing, for three seconds at most, so a ref moved by hand shows within three seconds; the pins' digest is read
-  at every request. Every page asks it every three seconds while it is in view, to know when to read again; a move
-  of `remote` alone reads the remote again, and no view.
+  change with every write to a review, the version of the pins ref, and sixteen that change with the remote's URL
+  and the outcome of the last push, each null while there is none; for pins this version cannot read the pins'
+  digest is `0000000000000000`; and the signal of a change as it read it, null while there is none. While the
+  signal holds the value of its last answer, and neither the remote's setting nor the outcome of a push changed, it
+  answers what it read from the refs again from memory, asking git nothing, for three seconds at most, so a ref
+  moved by hand shows within three seconds. Every page asks it twice a second while it is in view and every three seconds while it is
+  hidden, one request at a time, to know when to read again; a move of `remote` alone reads the remote again, and
+  no view, and a move of `signal` alone reads the version of the review shown and the listing's again, and no view.
 - `GET /api/remote` answers the server's view of the remote, `{"url", "last", "pending", "fetched", "waiting",
   "held", "log", "problems"}`: `url` as the configuration holds it now, or null; `last` null before the first push
   for that setting, or `{"at", "ok", "sent", "refused", "error", "seconds"}`, when the push ended, whether every ref
@@ -3942,7 +4123,7 @@ The page reads these besides, and keeps the pins, the views and the stars with t
   issues the inbox holds, how many problems there are, how many issues are open outside the inbox (proposed, todo, in
   progress and paused), the rows of the ten of them with the newest `activity`, newest first, those with none last,
   then by name, for each pinned name `{"name", "project"}`, with the project's row, or null for a name that is no
-  project, and `pinsProblem`, null, or the words of the refusal below when the pins file cannot be read, with
+  project, and `pinsProblem`, null, or the words of the refusal below when the pins cannot be read, with
   `pins` empty then. An issue that cannot be read has no state, so it is not open.
 - `GET /api/search?q=WORDS` answers `{"version", "issues", "projects", "products"}`, the rows of the things whose
   name and title, joined by a space, hold every word of WORDS, ignoring case: at most six issues and four projects,
@@ -3960,25 +4141,28 @@ The page reads these besides, and keeps the pins, the views and the stars with t
   at most 100 loops, and `more` true when there are others.
 - `GET /api/pins` answers `{"pins"}`, the names pinned, in the order they were pinned.
 - `PUT /api/pins/NAME` with `{}` pins the project NAME at the end, unless it is pinned already, and answers
-  `{"pins"}`; a name that is no project answers 404, and a body other than `{}` 400.
-- `DELETE /api/pins/NAME` takes NAME out of the pins and answers `{"pins"}`; a name that is not pinned answers 404.
+  `{"pins", "version"}`, `version` that of the pins ref once the write is made; a name that is no project answers
+  404, and a body other than `{}` 400.
+- `DELETE /api/pins/NAME` takes NAME out of the pins and answers `{"pins", "version"}`; a name that is not pinned
+  answers 404.
 - `GET /api/pins/views` answers `{"views"}`, the views pinned of Issues and of the Reviews list, each `{"name",
   "page", "query"}`, in the order they were pinned: `page` is `issues` or `reviews`, and the query what follows the
   `?` of the view's address on that page.
 - `POST /api/pins/views` with `{"name", "page", "query"}` pins a view at the end, `PUT /api/pins/views/NAME` with
   `{"name"}` renames the view NAME in its place, and `DELETE /api/pins/views/NAME` unpins it; each answers
-  `{"views"}`. NAME is one part of the address, its slashes encoded. A name is one line of 1 to 80 characters,
+  `{"views", "version"}`. NAME is one part of the address, its slashes encoded. A name is one line of 1 to 80 characters,
   neither `.` nor `..`, which a browser drops from an address, kept without the white space at its ends, a page
   `issues` or `reviews`, and a query one line of at most 2000 characters without `#`, kept as it is; others answer
   400, and so does a body with another field. A name that another view has, of either page, answers 409, "a view
   named NAME is pinned already", and so does a query that another view of the same page has, "this view is pinned
-  already, as NAME"; a view that is not pinned answers 404. A pin of a project keeps the views and the stars, and a
+  already, as NAME"; the same view pinned again, of its name, page and query, and a rename to the name it has
+  change nothing; a view that is not pinned answers 404. A pin of a project keeps the views and the stars, and a
   pin of a view keeps the projects and the stars.
 - `GET /api/pins/stars` answers `{"stars": {"issues", "reviews"}}`, the full names of the issues and of the reviews
   starred, each in the order starred; two empty lists before the first star.
 - `PUT /api/pins/stars/issues/NAME` and `PUT /api/pins/stars/reviews/NAME` with `{}` star the issue or the review
   NAME at the end, unless it is starred already, and `DELETE` on the same address takes the star away; each answers
-  `{"stars"}`, and keeps the projects and the views. A PUT takes a name in full: an issue whose file is on `main`,
+  `{"stars", "version"}`, and keeps the projects and the views. A PUT takes a name in full: an issue whose file is on `main`,
   readable or not, and a review this version reads; another answers 404, "there is no issue NAME" or "there is no
   review NAME". A PUT with a body other than `{}` answers 400, "a star takes nothing but the kind and the name of what
   it marks, in its address"; a DELETE reads no body, as every DELETE of the pins does, and answers 404 for a star that
@@ -3986,9 +4170,12 @@ The page reads these besides, and keeps the pins, the views and the stars with t
   longer names a thing stays until its DELETE. Any other kind than `issues` and `reviews` answers 404, as an address
   of nothing does.
 
-A pins file this version cannot read, whatever keeps it from being read, answers 409 on every route of pins, of views
-and of stars, in the words "the pins file PATH holds what this version cannot read; move it away"; the feed and the
-watch answer all the same, as above. A pin or a star writes nothing in git and changes no version.
+Pins this version cannot read, a pins ref whose tree holds anything but `pins.json` in a format it reads, answer 409
+on every route of pins, of views and of stars, in the words "the pins ref refs/coduck/pins/home holds what this
+version cannot read: upgrade CoDuck if a newer version wrote it, else mend it by hand"; the feed and the watch
+answer all the same, as above. A pin or a star is one commit on the pins ref, an entry of the log of actions, and
+changes no version of `main`, of a review or of a comments ref; one that changes nothing writes nothing and answers
+the version the pins ref has.
 
 A change to what a thing holds already writes nothing and answers the version that is there. The rows and views:
 
@@ -4040,9 +4227,9 @@ repository](#the-remote-of-the-state-repository)), and a backup is another: `dep
 timer can run, backs up every state repository of the machine, whichever is current, each by `coduck backup DIR
 NAME`: `default`, the one the state folder itself holds, into `FOLDER/state/`, and each other one, NAME, as a join
 made it, into `FOLDER/state/repositories/NAME/`, as the state folder holds them. Each folder gets `state.bundle`, one
-git bundle of `main`, of every ref under `refs/coduck/` and of the copies under `refs/fetched/` of what the remote
-holds, and beside it the log of actions, the reviewer's drafts, the registry of clones, the pins, the letter of this
-instance and the remote's URL, all of one moment, since `coduck backup` holds the lock every write to that state
+git bundle of `main`, of every ref under `refs/coduck/`, the pins ref among them, and of the copies under
+`refs/fetched/` of what the remote holds, and beside it the log of actions, the reviewer's drafts, the registry of
+clones, the letter of this instance and the remote's URL, all of one moment, since `coduck backup` holds the lock every write to that state
 repository takes while it runs; a file the state repository lacks is taken out of its folder, so that nothing of an
 earlier backup stays there. The script then says what each bundle holds, as `wrote main of the state repository, its
 12 reviews and its 2 refs of comments to PATH`, or `wrote main of the state repository team to PATH` for another one.
@@ -4053,8 +4240,10 @@ it, so a backup of the log keeps it too.
 timer, and how to restore a state repository from its bundle or from the remote, with its reviews.
 
 The restore of `deploy/install.md` makes a new state repository in an empty place, `default` or a named one, fetches
-every ref into it and puts its files back beside it, the letter among them, so that a joined instance makes ids of its
-own letter again; restore a state repository's backup on the one machine whose disk it replaces, since two instances
+every ref into it, so that the pins and the stars come back with the pins ref, and puts its files back beside it, the
+letter among them, so that a joined instance makes ids of its own letter again; a backup made before 1.5.0 holds
+the pins in `pins.json` beside its bundle, which the restore puts back and `coduck migrate` then brings in as pins.
+Restore a state repository's backup on the one machine whose disk it replaces, since two instances
 that hold one letter make the same ids. A fetch without `+` moves a ref that is there already only forward, and refuses
 one whose commits have parted from the bundle's, so a bundle made later than the restored copy can be fetched in on
 top of it. A state repository this machine joined comes back from its remote by `coduck join` again, which takes a new

@@ -7,7 +7,6 @@ page through."""
 from __future__ import annotations
 
 import html
-import json
 import time
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -26,6 +25,7 @@ from playwright.sync_api import (
     sync_playwright,
 )
 
+import pinsfixtures as pins
 import statefixtures as sf
 from statecases import F
 
@@ -647,15 +647,9 @@ def drag(page: Page, source: Locator, target: Locator, at: float = 0.5) -> None:
 # ==== pinned views of Issues, from 1.1.0
 
 
-def pins_path(isolated) -> Path:
-    """The reviewer's pins file in the test's own state folder."""
-    return isolated.state / "coduck" / "pins.json"
-
-
 def pins_held(isolated) -> dict | None:
-    """What the pins file holds, None while there is none."""
-    path = pins_path(isolated)
-    return json.loads(path.read_text()) if path.exists() else None
+    """What the pins ref of the test's own state repository holds, rule 415, None while there is none."""
+    return pins.held_in(isolated)
 
 
 def pin_view(server, page: str, name: str, query: str) -> None:

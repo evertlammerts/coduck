@@ -1,6 +1,6 @@
 import { CoDuck as R } from "./core.js";
 
-export { esc, MINUS, NAV_OFFSET, HEAD_ROOM, PANE_OFFSET, BADGE_ROOM, HOVER_BAND, POLL_MS, CONVERSATION, STATUS, STATE, STATUSES, S, I, LOGO, plural, baseName, dirName, short, shortRef, baseRef, nameSegment, reviewUrl, threadUrl, apiUrl, blobUrl, linkedUrl, fileIndex, fileOf, isMd, cssEsc, docOf, isWhole, newKey, wholeKey, fmtDate, lineWords, locLabel, excerpt, getJson, send, readSeen, markSeen, seenQuery, toast, toastToo, isReviewer, mine, avatar, agentTag, throughTag, FINISHED_TAKES, finished, modeNow, threadById, draftById, draftsOn, openThreads, firstEvent, messagesOf, textOf, composersOf, andList, toggle };
+export { esc, MINUS, NAV_OFFSET, HEAD_ROOM, PANE_OFFSET, BADGE_ROOM, HOVER_BAND, POLL_MS, WATCH_SHOWN_MS, WATCH_HIDDEN_MS, CONVERSATION, STATUS, STATE, STATUSES, S, I, LOGO, plural, baseName, dirName, short, shortRef, baseRef, nameSegment, reviewUrl, threadUrl, apiUrl, blobUrl, linkedUrl, fileIndex, fileOf, isMd, cssEsc, docOf, isWhole, newKey, wholeKey, fmtDate, lineWords, locLabel, excerpt, getJson, send, readSeen, markSeen, seenQuery, toast, toastToo, isReviewer, mine, avatar, agentTag, throughTag, FINISHED_TAKES, finished, modeNow, threadById, draftById, draftsOn, openThreads, firstEvent, messagesOf, textOf, composersOf, andList, toggle };
 
 const esc = R.escapeHtml;
 const MINUS = "−";
@@ -10,6 +10,9 @@ const PANE_OFFSET = 40;
 const BADGE_ROOM = 24;
 const HOVER_BAND = 24;
 const POLL_MS = 3000;
+// Rule 487: the pace of the watch while the tab is shown and while it is hidden.
+const WATCH_SHOWN_MS = 500;
+const WATCH_HIDDEN_MS = 3000;
 const CONVERSATION = "conversation";
 const STATUS = { A: "Added", M: "Modified", D: "Deleted", T: "Type changed" };
 const STATE = { open: "Open", done: "Done", merged: "Merged", closed: "Closed" };
@@ -31,6 +34,10 @@ const S = {
   listing: null,
   name: null,
   rv: null,
+  // Rules 472 and 475: every entry of GET /api/held, as the review page read it last.
+  held: [],
+  // Rule 486: the drafts this load posted as a message, which are posted no more while a read still shows them.
+  posted: new Set(),
   files: [],
   blob: null,
   tab: "overview",
@@ -61,7 +68,16 @@ const S = {
   busy: 0,
   posting: false,
   postError: null,
+  // Rules 474 and 481: a Post all the server refused shows its words, and one refused for a drafted description the
+  // conflict its draft met, {draft, conflict, value}, while postError holds the words.
+  postRefused: false,
+  postConflict: null,
+  recordingHead: false,
+  // Rule 475: the held description whose Drop question is open, and the one whose drop is on its way, by entry id.
+  descDrop: null,
+  descDropping: null,
   seen: null,
+  seenRemote: null,
   stale: false,
   doneError: null,
   doneSending: false,
@@ -194,11 +210,40 @@ function excerpt(body, max) {
   return t.length > n ? t.slice(0, n - 1).trimEnd() + "…" : t;
 }
 
-async function getJson(url, options) {
-  const resp = await fetch(url, options);
-  const body = await resp.json().catch(() => null);
-  if (!resp.ok) throw Object.assign(new Error((body && body.error) || `${resp.status} ${resp.statusText}`), { status: resp.status, body });
-  return body;
+// An answer that is no success throws an error with the status, the server's words and its whole body. Rule 488: a
+// request of the page that has no answer within the limit, LIMIT_MS unless its caller asks for another or for none
+// (null), fails as one the server did not answer, so that nothing waits on it for ever; the limit is a timer of the
+// page's own, as AbortSignal.timeout keeps a clock of its own. A signal the caller gives ends the request as well.
+const LIMIT_MS = 20000;
+async function getJson(url, options, limit = LIMIT_MS) {
+  const stop = new AbortController();
+  const given = options && options.signal;
+  if (given && given.aborted) stop.abort();
+  else if (given) given.addEventListener("abort", () => stop.abort(), { once: true });
+  let timedOut = false;
+  const timer =
+    limit === null
+      ? 0
+      : setTimeout(() => {
+          timedOut = true;
+          stop.abort();
+        }, limit);
+  // The page cannot know whether a change that got no answer was written.
+  const late = () => new Error(`the server did not answer within ${limit / 1000} seconds; if this was a change, it may have been written`);
+  try {
+    let resp;
+    try {
+      resp = await fetch(url, { ...options, signal: stop.signal });
+    } catch (err) {
+      throw timedOut ? late() : err;
+    }
+    const body = await resp.json().catch(() => null);
+    if (timedOut) throw late();
+    if (!resp.ok) throw Object.assign(new Error((body && body.error) || `${resp.status} ${resp.statusText}`), { status: resp.status, body });
+    return body;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function send(method, path, body) {

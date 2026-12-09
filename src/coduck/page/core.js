@@ -840,6 +840,42 @@ function renderMarkdownPlain(text, doc, more) {
   return mdPlain.render(text || "", fileEnv(text, doc, more));
 }
 
+// Rule 476: a text with git's markers in its parts, in order: runs of lines outside every conflict, {text}, and each
+// conflict, {sides}, the side of its opening marker and that of its closing one, each {label, text} with the label
+// its marker gives. A base section, as git's diff3 style writes, is no side, and a marker that no other closes is a
+// line of text.
+function conflicts(text) {
+  const lines = (text || "").split("\n");
+  const bare = (i) => lines[i].replace(/\r$/, "");
+  const marker = (i, mark) => {
+    const found = new RegExp(`^${mark}{7}(?: (.*))?$`).exec(bare(i));
+    return found ? found[1] || "" : null;
+  };
+  const after = (from, test) => {
+    for (let i = from; i < lines.length; i += 1) if (test(i)) return i;
+    return -1;
+  };
+  const parts = [];
+  let plain = [];
+  for (let i = 0; i < lines.length; ) {
+    const mine = marker(i, "<");
+    const middle = mine == null ? -1 : after(i + 1, (j) => bare(j) === "=======");
+    const end = middle < 0 ? -1 : after(middle + 1, (j) => marker(j, ">") != null);
+    if (end < 0) {
+      plain.push(lines[i]);
+      i += 1;
+      continue;
+    }
+    if (plain.join("\n")) parts.push({ text: plain.join("\n") });
+    plain = [];
+    const base = after(i + 1, (j) => j >= middle || marker(j, "\\|") != null);
+    parts.push({ sides: [{ label: mine, text: lines.slice(i + 1, base).join("\n") }, { label: marker(end, ">"), text: lines.slice(middle + 1, end).join("\n") }] });
+    i = end + 1;
+  }
+  if (plain.join("\n")) parts.push({ text: plain.join("\n") });
+  return parts;
+}
+
 // The fence is longer than any run of backticks in the lines, so lines that hold a fence of their own stay inside;
 // the lines can be more than a call takes arguments, so they are not spread into one.
 function suggestionBlock(lines) {
@@ -1021,6 +1057,7 @@ const CoDuck = {
   linkFiles,
   renderMarkdown,
   renderMarkdownPlain,
+  conflicts,
   leafBlocks,
   lineRange,
   blockForLine,

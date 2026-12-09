@@ -335,7 +335,7 @@ def test_a_star_and_a_reviews_list_keep_a_name_as_it_is(repo, coduck, server, is
     assert sf.file_at(store, "issues/1-height.md") == sf.issue("Height", state="todo", reviews=[name])
     assert sf.file_at(store, "projects/1-split.md") == sf.project("Split", reviews=[name, first])
     assert server.review(name)["partOf"] == {"issues": ["1-height"], "projects": ["1-split"]}
-    assert (starred.status, starred.json) == (200, {"stars": {"issues": [], "reviews": [name]}})
+    assert (starred.status, starred.json["stars"]) == (200, {"issues": [], "reviews": [name]})
     assert server.get("/api/pins/stars").json == {"stars": {"issues": [], "reviews": [name]}}
 
 

@@ -1567,13 +1567,14 @@ def feed(cat: Catalog, pinned: Sequence[str], pins_problem: str | None = None) -
 
 
 def watch() -> dict:
-    """What a page polls: the commit main points at, and sixteen hex digits that change with the comments refs, with
-    the review refs and with the bytes of the pins file, each None while there is none, from one listing of refs."""
+    """What a page polls: the commit main points at, sixteen hex digits that change with the comments refs and with
+    the review refs, and the version of the pins ref, rule 418, each None while there is none, from one listing of
+    refs."""
     where = store.repository()
-    heads = {} if where is None else git.refs(where, store.MAIN, COMMENTS, *store.REVIEW_PREFIXES)
+    heads = {} if where is None else git.refs(where, store.MAIN, COMMENTS, *store.REVIEW_PREFIXES, pins.REF)
     reviews = store.named_reviews(heads)
     main = heads.get(store.MAIN)
-    return {"version": None if main is None or where is None else store.version_at(where, main), "comments": comments_digest(heads), "reviews": reviews_digest(reviews), "pins": pins.digest()}
+    return {"version": None if main is None or where is None else store.version_at(where, main), "comments": comments_digest(heads), "reviews": reviews_digest(reviews), "pins": pins.digest(where, heads.get(pins.REF))}
 
 
 def digest_of(heads: Mapping[str, str]) -> str | None:

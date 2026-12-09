@@ -13,7 +13,7 @@ import { route, resolve, nothingHtml } from "./router.js";
 import { mountShell, registerKeys, overPage } from "./shell.js";
 import { listen, attachFiles } from "./ui.js";
 import "./issuefinder.js";
-import { watch, href } from "./things.js";
+import { watch, watchSignal, href } from "./things.js";
 import { drawWay } from "./way.js";
 import * as Home from "./home.js";
 import * as Issues from "./issues.js";
@@ -23,6 +23,7 @@ import * as Projects from "./projects.js";
 import * as Project from "./project.js";
 import * as Products from "./products.js";
 import * as Problems from "./problems.js";
+import * as Held from "./held.js";
 import * as Linked from "./linked.js";
 
 export { flash, reveal, navigate, switchTab, gotoFile, gotoThread, copyLink, gotoDraft, taking, takingOn };
@@ -685,19 +686,35 @@ const ENTER = {
 window.addEventListener("resize", fitTopbar);
 
 // The poll is the one place the pair is written: only a tab that stayed visible while it learned that it shows what
-// is current may write, so that an older tab never writes an older pair over a newer one.
-async function poll() {
-  if (S.busy || document.hidden) return;
+// is current may write, so that an older tab never writes an older pair over a newer one. Rule 487: it runs every
+// POLL_MS while the tab is shown, with the runs of others, for a branch moved in a clone, which moves no signal, and
+// whenever the watch's signal moved, also while the tab is hidden. One read of the version runs at a time, and a move
+// of the signal heard while one runs reads once more right after it, since that one may be older than the move.
+let versionAsked = false;
+let versionAgain = false;
+async function poll(runs = true) {
+  if (S.busy || (runs && document.hidden)) {
+    if (!runs) heardSignal();
+    return;
+  }
   if (!S.shown) {
     if (S.failed) recover();
     return;
   }
+  if (versionAsked) {
+    if (!runs) versionAgain = true;
+    return;
+  }
+  versionAsked = true;
   const hides = S.hides;
-  listRuns();
+  if (runs) listRuns();
   try {
     const now = await getJson(`${apiUrl(S.name)}/version`);
-    if (S.busy) return;
-    if (S.stale || shownOf(now, now.drafts) !== S.seen) {
+    if (S.busy) {
+      if (!runs) heardSignal();
+      return;
+    }
+    if (S.stale || shownOf(now, now.drafts) !== S.seen || now.remote !== S.seenRemote) {
       await queued(async () => {
         const shownBefore = shownState();
         await reload();
@@ -707,10 +724,32 @@ async function poll() {
     if (!document.hidden && S.hides === hides && !S.stale) markSeen();
   } catch {
     // The next poll tries again; a server that is down for a moment loses the page nothing.
+  } finally {
+    versionAsked = false;
+    if (versionAgain) {
+      versionAgain = false;
+      heardSignal();
+    }
   }
 }
 
-const shownState = () => JSON.stringify([S.seen, S.files.map((f) => f.error || null), composersOf("comment", () => true).map((c) => !!sitting(c))]);
+// A move of the signal heard while a write or a reload runs is read once they ended, since what they read may be
+// older than the move.
+let signalWaits = false;
+function heardSignal() {
+  if (!S.busy) {
+    poll(false);
+    return;
+  }
+  if (signalWaits) return;
+  signalWaits = true;
+  queued(() => {}).finally(() => {
+    signalWaits = false;
+    heardSignal();
+  });
+}
+
+const shownState = () => JSON.stringify([S.seen, S.seenRemote, S.files.map((f) => f.error || null), composersOf("comment", () => true).map((c) => !!sitting(c))]);
 
 async function recover() {
   try {
@@ -748,7 +787,7 @@ function firstRender() {
 }
 
 // In the order the shortcuts dialog lists the keys of the other pages.
-const VIEWS = { home: Home, projects: Projects, project: Project, issues: Issues, issue: Issue, inbox: Inbox, products: Products, problems: Problems, linked: Linked };
+const VIEWS = { home: Home, projects: Projects, project: Project, issues: Issues, issue: Issue, inbox: Inbox, products: Products, problems: Problems, held: Held, linked: Linked };
 const REVIEW_KEYS = {
   title: "A review",
   rows: [
@@ -759,7 +798,7 @@ const REVIEW_KEYS = {
     ["v", "mark the file in view viewed, or unmark it"],
   ],
 };
-const TITLES = { home: "Home", issues: "Issues", issue: "Issue", inbox: "Inbox", projects: "Projects", project: "Project", products: "Products", product: "Product", problems: "Problems", linked: "A linked file" };
+const TITLES = { home: "Home", issues: "Issues", issue: "Issue", inbox: "Inbox", projects: "Projects", project: "Project", products: "Products", product: "Product", problems: "Problems", held: "Held back", linked: "A linked file" };
 
 // The address picks the one view this load shows, under the app bar of every page.
 async function start() {
@@ -778,9 +817,7 @@ async function startView(at) {
   app.innerHTML = `<main class="ck-main" id="ck-main" data-view="${at.view}"></main>`;
   const root = app.firstElementChild;
   listen(root);
-  setInterval(() => {
-    if (!document.hidden) pollListing();
-  }, POLL_MS);
+  followListing();
   loadListing().catch(() => {});
   document.title = `${TITLES[at.page] || "Nothing here"}: CoDuck`;
   if (at.view === "nothing") {
@@ -801,14 +838,23 @@ async function startView(at) {
 
 function startList() {
   renderList();
-  setInterval(pollListing, POLL_MS);
+  followListing();
+}
+
+// Rule 487: the listing's version is read every POLL_MS while the tab is shown, for a branch moved in a clone, which
+// moves no signal, and whenever the watch's signal moved.
+function followListing() {
+  setInterval(() => {
+    if (!document.hidden) pollListing();
+  }, POLL_MS);
+  watchSignal(pollListing);
 }
 
 // Rule 116: an id or the words alone name the review in the address, which the page then names in full.
 async function startReview(at) {
   const app = document.getElementById("app");
   // The feed reads the listing whatever the address names, a review of no such name too.
-  setInterval(pollListing, POLL_MS);
+  followListing();
   loadListing().catch(() => {});
   const name = await resolve("review", at.params.name, app, at.tail);
   if (!name) return;
@@ -820,6 +866,7 @@ async function startReview(at) {
   listen(app);
   wireReview();
   setInterval(poll, POLL_MS);
+  watchSignal(heardSignal);
   try {
     await reload();
     firstRender();

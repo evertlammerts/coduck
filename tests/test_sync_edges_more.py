@@ -113,7 +113,7 @@ def test_a_reply_made_again_and_taken_between_the_listing_and_the_seeding_is_tol
 
 RESTORING = "## Restoring the state repository from the backup"
 # What of a state repository's folder the backup holds and the restore puts back, beside the state repository.
-KEPT = ("actions.log", "clones.json", "pins.json", "letter", "drafts")
+KEPT = ("actions.log", "clones.json", "letter", "drafts")
 ASIDE = "before-restore"
 
 
@@ -135,7 +135,7 @@ def restored(home: Path, bundle: Path, cwd: Path) -> subprocess.CompletedProcess
 
 def test_a_restore_over_an_instance_leaves_the_place_holding_what_the_backup_holds_alone(coduck, isolated, tmp_path):
     """The backup of a state repository of ids of digits, restored over the place of an instance that holds a letter,
-    a log, a registry, pins and drafts of its own: the place holds of them exactly what the backup holds, the
+    a log, a registry and drafts of its own: the place holds of them exactly what the backup holds, the
     instance's own moved aside whole beside the state repository, and the restored state repository makes ids of
     digits; a second restore stops at that folder and changes nothing."""
     rf.seeded(isolated)
@@ -145,7 +145,7 @@ def test_a_restore_over_an_instance_leaves_the_place_holding_what_the_backup_hol
     home = tmp_path / "machine"
     place = home / ".local" / "state" / "coduck"
     g.init_bare(place / "state.git")
-    for path, text in {"letter": "b\n", "actions.log": "the log of the instance replaced\n", "clones.json": '{"format": 1, "clones": {}}\n', "pins.json": '{"format": 1, "projects": []}\n', "drafts/0f0f.json": "[]\n"}.items():
+    for path, text in {"letter": "b\n", "actions.log": "the log of the instance replaced\n", "clones.json": '{"format": 1, "clones": {}}\n', "drafts/0f0f.json": "[]\n"}.items():
         (place / path).parent.mkdir(parents=True, exist_ok=True)
         (place / path).write_text(text)
     before = files_in(place)

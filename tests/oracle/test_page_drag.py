@@ -7,6 +7,7 @@ import pytest
 from playwright.sync_api import expect, sync_playwright
 
 import gitfixtures as g
+import storedfixtures as st
 
 expect.set_options(timeout=10_000)
 
@@ -184,6 +185,8 @@ def test_a_click_and_a_shift_click_take_lines_as_before(repo, server, page, revi
 def test_a_drag_stays_on_its_side_and_starts_only_on_a_number(repo, server, page, review):
     merge_base = g.merge_base(repo.root, "main", "feature")
     g.commit_files(repo.worktree, {"doc.md": g.DOC_ON_BRANCH.replace("- one item\n- another item\n", "")}, "Drop the list")
+    # Until the head is recorded the branch line says so, which moves the rows the drag is aimed at.
+    st.record_head(server, review).expect_ok()
     open_files(page, server, review)
     doc = card(page, "doc.md")
     doc.locator("[data-cd=layout][data-layout=sbs]").click()

@@ -41,7 +41,7 @@ PAGE = Path(__file__).resolve().parent / "page"
 HOSTS = ("localhost", "127.0.0.1")
 MAX_BODY = 64 * 1024 * 1024
 SEARCH_LENGTH = 200
-STATE_PAGES = ("projects", "issues", "products", "inbox", "problems")
+STATE_PAGES = ("projects", "issues", "products", "inbox", "problems", "held")
 ONE_THING_PAGES = ("projects", "issues", "products")
 NAMED = issues.KIND_OF | {"reviews": "review"}
 IDLE_SECONDS = 30
@@ -69,9 +69,9 @@ class Watch:
     """Rules 423 and 424: what GET /api/state/watch answers, the digests and the signal of a change, the part that
     costs git kept for the state folder while the signal and the pusher's stamp hold the values read before them, and
     for FALLBACK seconds at most, so that a poll of a state that did not move starts no git, a setting or a push,
-    which move no signal, shows at once, and a ref moved by hand within FALLBACK seconds. The pins' digest and the
-    digest of the held entries, rule 390, read from files with no git, are read at every poll, so a pins file written
-    by hand shows at once too. The server's threads
+    which move no signal, shows at once, and a ref moved by hand within FALLBACK seconds. The pins' digest is of the
+    pins ref, rule 418, kept with the other digests of refs; the digest of the held entries, rule 390, read from the
+    log with no git, is read at every poll. The server's threads
     share it under its lock, so that a move read by one poll is read by one git listing."""
 
     def __init__(self) -> None:
@@ -83,7 +83,7 @@ class Watch:
             # Read before the digests, so that a write this value misses moved its ref after they were read.
             folder, moved, at = common.repository_dir(), common.signalled(), time.monotonic()
             if self.kept is not None and self.kept[0] == (folder, moved, remote.PUSHER.stamp()) and at - self.kept[1] < FALLBACK:
-                return self.kept[2] | {"pins": pins.digest(), "held": actions.held_digest()}
+                return self.kept[2] | {"held": actions.held_digest()}
             told, stamp = remote.PUSHER.digest()
             found = issues.watch() | {"remote": told, "signal": moved}
             self.kept = ((folder, moved, stamp), at, found)
@@ -392,30 +392,30 @@ class Handler(BaseHTTPRequestHandler):
                 fields = json_object(data)
                 if set(fields) != {"name", "page", "query"}:
                     raise Failure(400, "a pin of a view takes its name, its page and its query")
-                return written({"views": pins.pin_view(fields["name"], fields["page"], fields["query"])})
+                return written(pins.pin_view(state.reviewer(), fields["name"], fields["page"], fields["query"]))
             case "PUT", ["api", "pins", "views", name]:
                 fields = json_object(data)
                 if set(fields) != {"name"}:
                     raise Failure(400, "a rename of a view takes its new name")
-                return written({"views": pins.rename_view(name, fields["name"])})
+                return written(pins.rename_view(state.reviewer(), name, fields["name"]))
             case "DELETE", ["api", "pins", "views", name]:
-                return written({"views": pins.unpin_view(name)})
+                return written(pins.unpin_view(state.reviewer(), name))
             case "GET", ["api", "pins", "stars"]:
                 return reply({"stars": pins.stars()})
             case "PUT", ["api", "pins", "stars", folder, name] if folder in pins.STARRED:
                 if json_object(data):
                     raise Failure(400, "a star takes nothing but the kind and the name of what it marks, in its address")
                 issues.found_reference(issues.current(), pins.STARRED[folder], name)
-                return written({"stars": pins.star(folder, name)})
+                return written(pins.star(state.reviewer(), folder, name))
             case "DELETE", ["api", "pins", "stars", folder, name] if folder in pins.STARRED:
-                return written({"stars": pins.unstar(folder, name)})
+                return written(pins.unstar(state.reviewer(), folder, name))
             case "PUT", ["api", "pins", name]:
                 if json_object(data):
                     raise Failure(400, "a pin takes nothing but the name of its project, in its address")
                 issues.found_thing(issues.current(), "project", name)
-                return written({"pins": pins.pin(name)})
+                return written(pins.pin(state.reviewer(), name))
             case "DELETE", ["api", "pins", name]:
-                return written({"pins": pins.unpin(name)})
+                return written(pins.unpin(state.reviewer(), name))
             case "POST", [_, folder, name, _] if is_upload(parts):
                 kind = assets.OWNERS[folder]
                 given = upload_name(url.query)

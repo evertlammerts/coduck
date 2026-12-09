@@ -1241,6 +1241,24 @@ textarea.ck-input {
   height: 11px;
 }
 
+/* Rule 464: how the code here stands, after the state's word, where it is not the recorded head. */
+.ck-rstate {
+  align-items: center;
+}
+
+.ck-rel {
+  margin-left: 6px;
+  color: #9a6700;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 19px;
+  white-space: nowrap;
+}
+
+.ck-rel::before {
+  content: "\00b7\00a0";
+}
+
 /* The view of a linked file, at /linked. */
 .linked-head h1 code {
   font-size: 0.85em;

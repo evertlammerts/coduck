@@ -1,5 +1,5 @@
 """The routes of the page for products, projects and issues: the addresses that serve the page, the feed, the watch
-the pages poll, the search, names resolved as the command resolves them, the pins and their file, the loops, and the
+the pages poll, the search, names resolved as the command resolves them, the pins and their ref, the loops, and the
 blocked issues a project row counts."""
 
 import json
@@ -9,7 +9,9 @@ from pathlib import Path
 import pytest
 from jsonschema import Draft202012Validator
 
+import gitfixtures as g
 import pagefixtures as pf
+import pinsfixtures as pinsf
 import statefixtures as sf
 from statecases import F
 
@@ -22,8 +24,10 @@ NOT_SERVED = ["/reviews/", "/issues/", "/projects/", "/products/", "/issues/14/x
 HEX16 = re.compile(r"[0-9a-f]{16}")
 
 
-def pins_file(isolated) -> Path:
-    return isolated.state / "coduck" / "pins.json"
+def told(answer) -> tuple[int, object]:
+    """The status and the body of an answer, the version a write of the pins answers taken out, rule 421."""
+    body = answer.json
+    return answer.status, {key: value for key, value in body.items() if key != "version"} if isinstance(body, dict) else body
 
 
 def rows(server, folder: str) -> dict[str, dict]:
@@ -56,7 +60,7 @@ def test_feed_counts_the_inbox_and_problems_and_holds_the_latest_and_pins(server
     server.put("/api/pins/2-pins-on-the-box", {}).expect_ok()
     server.put("/api/pins/1-the-feed", {}).expect_ok()
     pinned = server.get("/api/feed").expect_ok().json
-    pins_file(isolated).write_text(json.dumps({"format": 1, "projects": ["77-gone", "1-the-feed"]}))
+    pinsf.written_in(isolated, json.dumps({"format": 1, "projects": ["77-gone", "1-the-feed"]}))
     gone = server.get("/api/feed").expect_ok().json["pins"]
     projects = rows(server, "projects")
 
@@ -98,14 +102,15 @@ def test_watch_moves_with_main_and_pins(server, isolated, example_state):
     again = server.get("/api/state/watch").expect_ok().json
     server.delete("/api/pins/2-pins-on-the-box").expect_ok()
     back = server.get("/api/state/watch").expect_ok().json
+    versions = [g.version_of(sf.state_path(isolated), commit) for commit in pinsf.chain(sf.state_path(isolated))]
 
     assert (nothing.status, set(nothing.json)) == (200, {"version", "comments", "reviews", "pins", "remote", "held", "signal"})
     assert apart(nothing.json) == {"version": example_state.commits[-2], "comments": None, "reviews": None, "pins": None, "held": None}
     assert apart(moved) == {"version": example_state.version, "comments": None, "reviews": None, "pins": None, "held": None}
     assert (pinned["version"], pinned["comments"]) == (example_state.version, None)
-    assert HEX16.fullmatch(pinned["pins"] or "")
-    assert HEX16.fullmatch(again["pins"] or "") and again["pins"] != pinned["pins"]
-    assert apart(back) == apart(pinned)
+    # Rule 418: the digest of the pins is the version of the pins ref, so an unpin moves it on, never back.
+    assert [pinned["pins"], again["pins"], back["pins"]] == versions
+    assert apart(back) == apart(pinned) | {"pins": back["pins"]}
 
 
 def apart(watched: dict) -> dict:
@@ -214,7 +219,7 @@ def test_pins_are_added_in_order_and_removed(server, isolated, example_state):
         server.get("/api/pins"),
     ]
 
-    assert [(answer.status, answer.json) for answer in answers] == [
+    assert [told(answer) for answer in answers] == [
         (200, {"pins": []}),
         (200, {"pins": ["2-pins-on-the-box"]}),
         (200, {"pins": ["2-pins-on-the-box", "1-the-feed"]}),
@@ -233,32 +238,29 @@ def test_pins_are_added_in_order_and_removed(server, isolated, example_state):
     assert sf.main(sf.state_path(isolated)) == example_state.version
 
 
-def test_pins_file_form_is_private_and_valid(server, isolated, example_state):
+def test_the_pins_form_is_valid(server, isolated, example_state):
     schema = json.loads(PINS_SCHEMA.read_text())
     server.put("/api/pins/3-the-search", {}).expect_ok()
     server.put("/api/pins/1-the-feed", {}).expect_ok()
 
-    held = json.loads(pins_file(isolated).read_text())
+    held = pinsf.held_in(isolated)
 
     assert held == {"format": 1, "projects": ["3-the-search", "1-the-feed"]}
     Draft202012Validator.check_schema(schema)
     assert list(Draft202012Validator(schema).iter_errors(held)) == []
     assert [error.message for error in Draft202012Validator(schema).iter_errors({"format": 2, "projects": []})] != []
-    assert sf.open_to_others(pins_file(isolated)) == []
     assert sf.files_at(sf.state_path(isolated)).get("pins.json") is None
 
 
 @pytest.mark.parametrize("held", [json.dumps({"format": 2, "projects": ["1-the-feed"]}), "{", json.dumps(["1-the-feed"]), json.dumps({"format": 1, "projects": "1-the-feed"})])
 def test_a_pins_file_in_another_format_is_refused(held, server, isolated, example_state):
-    path = pins_file(isolated)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(held)
-    words = f"the pins file {path} holds what this version cannot read; move it away"
+    pinsf.written_in(isolated, held)
+    words = pinsf.UNREADABLE_WORDS
 
     answers = [server.get("/api/pins"), server.put("/api/pins/3-the-search", {}), server.delete("/api/pins/1-the-feed")]
 
     assert [(answer.status, answer.json) for answer in answers] == [(409, {"error": words})] * 3
-    assert path.read_text() == held
+    assert pinsf.text(sf.state_path(isolated)) == held
 
 
 def test_loops_are_listed_once_each(server, example_state):

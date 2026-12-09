@@ -30,8 +30,9 @@ into `others` in `tests/oracle/test_through.py`.
   the write again from a new read, judged anew, as a new entry; the migration's commits alone are no entries
   (`review.update`). Nothing of a review is in a clone: no ref, no object, no file; the review names the commits of its
   branch as text alone, in its trailers and anchors. In git, the server writes nothing but review refs, commits on
-  `main` of the state repository, commits on its comments refs, the copies of the remote's refs and what the remote was
-  last seen to hold (`refs/fetched/`, `refs/incoming/`), the refs it takes in from the remote and, in the state
+  `main` of the state repository, commits on its comments refs and on its pins ref, the copies of the remote's refs
+  and what the remote was last seen to hold (`refs/fetched/`, `refs/incoming/`), the refs it takes in from the
+  remote and, in the state
   repository's own configuration, the one key `remote.origin.url`: it never merges, pushes, fetches or moves a branch of
   a repo it reviews. Three commands, and no route of the server, make something in a clone, and only by running git or
   gh as the user typed them: `coduck worktree add`, `coduck clone` and `coduck pr checkout` (`src/coduck/wrappers.py`).
@@ -166,11 +167,12 @@ into `others` in `tests/oracle/test_through.py`.
   SHA-256, and the payload, JSON that names its kind and the log's format, 1; the first record is the header, which
   names the state repository by the first commit of its `main`. Recovery runs first for every holder of the lock: it
   cuts a torn tail, a last record with no newline, and finishes a step whose last record is not the mark, building its
-  refs again from their copies and the log (`actions.APPLY`, which `state.py`, `review.py` and `comments.py` fill as
-  they load, makes a part's commit on a parent, the same commit from the same entry and parent). A whole record that
-  cannot be read, or a log of another state repository or another format, stops every record being written, with words
-  that name the file and the record, and reads go on; nothing after it is ever dropped. The local ref of anything is its
-  copy under `refs/fetched/`, what the remote took, with the parts pending on it applied in the log's order (rule 383);
+  refs again from their copies and the log (`actions.APPLY`, which `state.py`, `review.py`, `comments.py` and `pins.py`
+  fill as they load, makes a part's commit on a parent, the same commit from the same entry and parent). A whole
+  record that cannot be read, or a log of another state repository or another format, stops every record being
+  written, with words that name the file and the record, and reads go on; nothing after it is ever dropped. The
+  local ref of anything is its copy under `refs/fetched/`, what the remote took, with the parts pending on it
+  applied in the log's order (rule 383);
   an entry leaves the log once the remote is seen to hold a commit with its action id, or, where no remote is set, once
   its mark is written. A ref with a commit no entry made between its copy and its tip is never built again, and `coduck
   problems` names it. The records of one step are one unit (rule 384 (a)): the records one call of `actions.written`
@@ -226,21 +228,25 @@ into `others` in `tests/oracle/test_through.py`.
 - Git is the only record of the state; the log of actions holds only what the remote has not taken yet. The server keeps
   no database, queue or change feed; the page and `coduck wait` read the review refs, the `wait` of issues and projects
   reads the comments refs, `coduck watch` reads `main`, the comments refs of issues and the review refs that moved, and
-  the page reads `main` of the state repository, its review refs, its comments refs, the bytes of the pins file and the
-  server's digest of the remote to know when a page must read again. The only state the server keeps outside git is the
-  reviewer's drafts, keyed by a review's opening version, the registry of clones, the reviewer's pins and stars, the key
-  that guards runs, and the folders of runs while they go, under `~/.local/state/coduck/` (`XDG_STATE_HOME` moves it),
+  the page polls the server's watch twice a second while its tab is shown and every three seconds while it is hidden,
+  which answers the signal of a change and the digests of `main`, the comments refs, the review refs, the pins ref, the
+  remote and the held actions, to know when a page must read again; the page reads the version of the review it shows
+  and the listing's version when the signal moved, and every three seconds while its tab is shown, for a branch moved
+  in a clone, which moves no signal. The only state the server keeps outside git is the
+  reviewer's drafts, keyed by a review's opening version, the registry of clones, the key that guards runs, and the
+  folders of runs while they go, under `~/.local/state/coduck/` (`XDG_STATE_HOME` moves it),
   beside `write.lock`, which holds nothing, the log of actions, `repos`, the list of registered repos of the versions
   before 1.0.0, which nothing writes and only the migration reads, and `changed`, the signal of a change, which is no
   record. That folder is the machine's (`common.state_dir`): the key, the folders of runs, `repos` and `current`, one
   line that names the current state repository, `default` where there is none, are its own, and every other file is of a
   state repository: of `default` in the folder itself, so that nothing of before moves, and of every other in
   `repositories/NAME/` (`common.repository_dir`, rules 405 to 407), from which every path of a state repository is
-  taken, so that the log, the lock, the signal, the drafts, the pins, the registry and the letter of one are never read
-  for another. Every command and the server read `current` once as they start (`common.chosen`, which `cli.main` enters)
+  taken, so that the log, the lock, the signal, the drafts, the registry and the letter of one are never read for
+  another. Every command and the server read `current` once as they start (`common.chosen`, which `cli.main` enters)
   and work on that one alone, a server for its life, whatever `coduck switch` writes meanwhile; `backup DIR NAME` works
-  on NAME, and leaves in DIR of the files of a state repository's folder only those NAME holds, so that DIR holds one
-  state repository of one moment whatever an earlier backup wrote there, and a join that builds a folder before it
+  on NAME, and leaves in DIR of the files of a state repository's folder only those NAME holds, taking out the
+  `pins.json` a backup of a version before 1.5.0 copied, so that DIR holds one state repository of one moment
+  whatever an earlier backup wrote there, and a join that builds a folder before it
   renames it into place points every path at it (`common.located`). A `current` that names no state repository here
   refuses what needs one, and `switch` mends it. A run lives in the server's memory: nothing of it is written to git,
   its folder is removed when it ends, and what the server remembers of finished runs (the last twenty, for the page to
@@ -250,9 +256,9 @@ into `others` in `tests/oracle/test_through.py`.
   stores.
 - The signal of a change, rule 422, is a hint and never a record: `changed` in the state folder, one line of 16 hex
   digits drawn at random, which `common.signal` writes anew in place, with no `fsync`, once a ref of the state
-  repository, the drafts, the registry or the pins moved: by every holder of the write lock that wrote, as it releases
+  repository, the drafts or the registry moved: by every holder of the write lock that wrote, as it releases
   it, after the mark of the log of actions (`actions.locked`), which every write of a ref holds, and also in
-  `review.swapped`, in `pins.save`, in `review.save_drafts` and in `clones.save`; `coduck migrate` and the first commit
+  `review.swapped`, in `review.save_drafts` and in `clones.save`; `coduck migrate` and the first commit
   of `state.make` move refs and write none, and the fallbacks find them. It never fails the write it follows: one that
   cannot be written is left as it is. `common.signalled` reads it, None where it cannot, and a reader only compares it
   with the value it read before. Each reader reads it before what it guards, so that a write it misses moved its ref
@@ -264,33 +270,50 @@ into `others` in `tests/oracle/test_through.py`.
   change that digest and move no signal, and a signal for them would wake every `wait` a second time after each write.
   `remote.Pusher.digest` answers the digest with the stamp it was made from, in one step under the pusher's lock, so
   that its own read of the configuration costs no second read of git. The memory holds only what costs a git start, the
-  versions and digests read from refs; what is read from a file of the state folder with no git, as the pins' digest, is
-  read at every poll and never kept, so that a file written by hand, which moves no signal, shows at once. `wait` reads
+  versions and digests read from refs; what is read from a file of the state folder with no git, as the digest of the
+  entries held back, is read at every poll and never kept, so that a file written by hand, which moves no signal,
+  shows at once. `wait` reads
   it every `cli.LOOK_SECONDS` and asks git again every `cli.POLL_SECONDS`, and once more at its time limit where it
   slept since it last asked, so that news the signal did not tell of is never answered as none; `coduck watch` reads it
   every `watch.PAUSE` and looks at the refs every `watch.FALLBACK`; the pusher reads it every `remote.LOOK` and looks
   every `SOON` seconds. Every write route of a review, the drafts, `main`, the comments, the pins, the views and the
   stars, and the upload, answers `signal` beside what it answers, through `server.written` (rule 421); the routes of the
   remote and of runs do not.
-- The pins are the reviewer's and live outside git: `pins.json` in the state folder holds
-  `{"format": 1, "projects": [...]}`, the names in the order they were pinned, readable by the user alone; while
-  a view is pinned, `{"format": 2, "projects": [...], "views": [{"name", "page", "query"}, ...]}`, the views of
-  Issues and of the Reviews list in the order they were pinned, no two of one name and no two of one page of one
-  query; and while a star is set, `{"format": 3, "projects": [...], "views": [...], "stars": {"issues": [...],
+- The pins are the reviewer's and live in the state repository, in the ref `refs/coduck/pins/home` (`pins.REF`, rule
+  415), whose tree holds `pins.json` alone: `{"format": 1, "projects": [...]}`, the names in the order they were
+  pinned; while a view is pinned, `{"format": 2, "projects": [...], "views": [{"name", "page", "query"}, ...]}`, the
+  views of Issues and of the Reviews list in the order they were pinned, no two of one name and no two of one page of
+  one query; and while a star is set, `{"format": 3, "projects": [...], "views": [...], "stars": {"issues": [...],
   "reviews": [...]}}`, the full names starred of each kind, each once, in the order starred. It is written in format
-  3 while a star is set, else in format 2 while a view is pinned, else in format 1, so a file no star touched stays
-  one that 1.1.0 reads and one no view touched one that 1.0.0 reads, and `pins_in` reads the three formats and
-  nothing else. A view's query is the text after the `?` of its page's address, which the server keeps without
-  reading it.
-  `src/coduck/pins.py` changes it only under the write lock, `write.lock` beside it, and replaces it at once, by a
-  temporary file, `fsync` and a rename, so that a reader finds the old pins or the new ones and two writes at once
-  lose no pin. It reads only what the schema of the file allows, and of that not a file with two views of one name or
-  two views of one page with one query, which the schema cannot say, and refuses anything else as a whole, whatever
-  keeps it from being read (a slip in a hand edit, a folder in its place, no permission), repairing nothing; a name
-  that is no project stays until it is unpinned, and a star on a name the listing lacks until its star is taken
-  away. A pin or a star commits nothing and moves no version. The pins stop nothing else: the routes of pins, views
-  and stars refuse such a file, but the feed answers its refusal as `pinsProblem` with no pins, the watch gives it a
-  fixed digest, and Projects and a project's page draw without the pins.
+  3 while a star is set, else in format 2 while a view is pinned, else in format 1, so pins no star touched stay what
+  1.1.0 reads and pins no view touched what 1.0.0 reads, and `pins_in` reads the three formats and nothing else. A
+  view's query is the text after the `?` of its page's address, which the server keeps without reading it.
+  Every pin, unpin, pin of a view, rename and unpin of a view, star and removal of a star is an entry of the log of
+  actions and one commit on the pins ref, whose subject names it (`pin project NAME`, `pin view NAME`, `rename view
+  OLD to NEW`, `unpin view NAME`, `star review NAME`, `unstar issue NAME`), made by `pins.write` under the write lock
+  on the pins at the ref's tip and judged by the landing rules of `model.Pins` when it is made and on a replay (rule
+  416), whose applier, `pins.replayed`, builds the same commit again from the same entry and parent: a pin and a star
+  always land, and so do an unpin and the removal of a star, each NOTHING where it is set or gone already; a pin of a
+  view is held back where a view holds its name by then, and is NOTHING where a view holds its page and query, under
+  any name; a rename is made over the old name and lands while a view of that name is pinned and no other holds the
+  new one, is NOTHING where a view holds the new name and none the old one, as after the same rename made on
+  another instance, and else is held back, in the words its write is refused with when it is made now. Made now, a
+  write that changes nothing writes nothing and answers the version the ref has, but an unpin or a removal of what
+  is not set, and a pin of a view whose page and query another view holds under another name, are refused in the
+  words they had.
+  A pin or a star moves no version of `main`, of a review or of a comments ref; the watch's pins digest, the version
+  of the pins ref (rule 418), moves, and every write of the pins answers that version. It reads only what the schema
+  of `pins.json` allows, and of that not two views of one name or two views of one page with one query, which the
+  schema cannot say, and refuses anything else as a whole, a tree with anything but `pins.json` as a plain file
+  among it, in the words `pins.UNREADABLE_WORDS`, repairing nothing; a name that is no project stays until it is
+  unpinned, and a star on a name the listing lacks until its star is taken away. The pins stop nothing else: the
+  routes of pins, views and stars refuse such a ref, but the feed answers its refusal as `pinsProblem` with no pins,
+  the watch gives it the digest `pins.UNREADABLE`, and Projects and a project's page draw without the pins; a replay
+  holds an entry of the pins back on such a ref, in those words, so that nothing overwrites it. An entry of the pins
+  shows, as a change of `main` does, its words (`pins.words_of`): its subject and, for a pin of a view, the view's
+  page and query, which `GET /api/held`, `coduck held` and the page give, so that the writer of a held one can tell
+  what it asked for. A `pins.json` in the state folder, left by a version before 1.5.0, is read by the migration's
+  step alone, and only while nothing but the migration wrote the pins (rule 417).
 - `coduck watch` writes nothing and reads the state repository alone: it lists the refs it watches when the signal of a
   change moved and every three seconds, reads the new commits of those that moved with git (`old..new`), and builds its
   lines from the catalog. A commit a replay made again keeps its action id, so the watch reads each ref and action id
@@ -366,8 +389,9 @@ into `others` in `tests/oracle/test_through.py`.
   nothing to push, and writes the key only when that went through; otherwise it is refused with git's words and
   nothing changes.
 - Besides that test, only the server pushes, from the sync, the turn of the pusher's thread in `src/coduck/remote.py`
-  (`Pusher.look`, rules 386 to 389, 397 and 398): `git push origin` with `main`, each comments ref and each review
-  ref named as `SHA:REF`, never forcing, deleting or sending tags, at a turn that runs once when it starts, at once
+  (`Pusher.look`, rules 386 to 389, 397 and 398): `git push origin` with `main`, each comments ref, each review ref
+  and the pins ref named as `SHA:REF`, never forcing, deleting or sending tags, at a turn that runs once when it
+  starts, at once
   after a write of the server, within `LOOK` seconds of a move of the signal of a change, within `SOON` seconds of
   the turn before and when a fetch is due, one turn at a time; a test of a new setting runs beside it, and two
   settings at once run two tests, which harm nothing since none forces. A turn records first the heads that moved
@@ -485,7 +509,15 @@ into `others` in `tests/oracle/test_through.py`.
   then read as a local branch and named in the output for `coduck base` to mend; it puts the clone
   of each record into this machine's registry; it writes every ref in one transaction, each on the condition of the
   commit the plan read; and it checks what it wrote. It rewrites nothing of a history and never pushes. Run again,
-  it does what is left.
+  it does what is left. Last, unless it refused anything, it brings the pins file in (`pinned`, rule 417), only
+  while nothing but the migration wrote the pins, the pins ref absent or each of its commits by `MIGRATOR`, which
+  `pins_by_migration` reads in one `git.authored`: where `pins.json` beside the state repository can be read, one
+  entry of the log for each pinned project, pinned view and star, in the file's order, each made by `pins.write` as
+  a pin of the page is, so a run after one that stopped goes on where it stopped; an item its landing rule refuses is
+  named in a line of its own and the rest go on, while a broken log stops them all; a file this version cannot read
+  it names in its lines. Once a person wrote the pins, here or on another instance, a run reads no pins file and
+  says so where one is there, so an upgrade brings back nothing unpinned since. The file stays as it was, and
+  nothing but this step reads it.
 - Through format 5 CoDuck was named redline: a review was the ref `refs/redline/<number>`, its commits named the
   version in the trailer `Redline`, and the state folder was `~/.local/state/redline/`. A review still under that
   ref is in an older format; only a migration reads it, and moves it. The old name stands in `migrations.py` (the
@@ -573,7 +605,8 @@ into `others` in `tests/oracle/test_through.py`.
   clone reads it as (`resolved`), the view of the file the page shows (`linked_view`), and the address that
   `coduck link` prints (`address`).
 - `src/coduck/migrations.py`: the steps of formats 1 to 7, which run in a clone, the step to format 8 (`to_8`), the
-  step to format 9 inside the state repository (`in_store`, with `to_9` for a review's record), and
+  step to format 9 inside the state repository (`in_store`, with `to_9` for a review's record and `pinned` for the
+  pins file of before 1.5.0), and
   `coduck migrate`: the clones of the list of registered repos of before 1.0.0, the map file, the plan, the reader of
   epic and task files, the build and the one transaction in the state repository, its checks, and taking the
   reviews out of the clones; and the names of before, the ref and state folder of formats 1 to 5 and that list.
@@ -582,7 +615,7 @@ into `others` in `tests/oracle/test_through.py`.
   with them; the tests do. This folder holds the formats of a review and nothing else.
 - `src/coduck/stored/<what>/<format>/`: the JSON Schemas of what CoDuck stores besides reviews, as
   `stored/pins/1/pins.schema.json`, `stored/pins/2/pins.schema.json` and `stored/pins/3/pins.schema.json` for the
-  three formats of the pins file, and
+  three formats of `pins.json` in the pins ref, and
   `stored/comments/1/` and `stored/comments/2/`, each with `comments.schema.json` and
   `event.schema.json`, for the `comments.json` of a comments ref and one event of a thread's log there in the two
   formats of comments, 2 the current one. The package
@@ -632,9 +665,11 @@ into `others` in `tests/oracle/test_through.py`.
   (`take_in`), which a join calls too; and the pusher, the server's thread whose turn is the sync, with Try again, the
   view the page reads and the digest of the watch; and `coduck join` (`join`), the folder of a state repository built
   from its remote and the letter this instance takes there (rules 401 and 408).
-- `src/coduck/pins.py`: the reviewer's pins, the file `pins.json` in the state folder: the projects and the views
-  pinned and the issues and reviews starred, read, written under its lock, pinned, renamed, unpinned, starred and
-  their stars taken away.
+- `src/coduck/pins.py`: the reviewer's pins in the pins ref of the state repository: what a commit of it holds
+  (`content`), the projects and the views pinned and the issues and reviews starred at its tip, each change of them
+  an entry of the log of actions (`entry_of`, made under the lock by `write`), pinned, renamed, unpinned, starred
+  and its star taken away, its commit (`built`), built again by the applier of the pins (`replayed`), and the
+  watch's digest of the ref (`digest`).
 - `src/coduck/watch.py`: `coduck watch`: the refs it watches (`tips`), the commits of those that moved (`changes`)
   or since a time (`since`), the line of a change (`line`) with the fields of its issue or review, the filters, and
   the loop (`run`), whose pause between two reads of the signal, `PAUSE`, and the seconds after which it looks at
@@ -659,7 +694,9 @@ into `others` in `tests/oracle/test_through.py`.
     the top bar and starts that one view, and nothing goes from one view to another without a load. The top bar is
     `header#appbar.appbar` in `index.html`, outside `#app`, and `shell.js` draws it on every page. The Reviews list
     and a review draw `#app`. A review keeps its own bar under the top bar, in `#chrome`: its first line,
-    `.topbar`, and under it the tab row, `nav.tabs` (`review-tabs`), which is no `.topbar`; both stay, and the facts
+    `.topbar`, which holds after the state's pill the mark of how the code here stands to the recorded head
+    (`review-relation`), whose words give way after the word Comments (`fitTopbar`), and under it the tab row,
+    `nav.tabs` (`review-tabs`), which is no `.topbar`; both stay, and the facts
     scroll with the body, in `#rv-top` at the top of `#ov` on Overview and of `#col` on Files changed.
     `renderChrome` draws the bar from the page's state alone, the words of the last step from `S.navWords`, and
     nothing before the review is read, since it also runs when the stars answer. Every other view draws into
@@ -671,8 +708,9 @@ into `others` in `tests/oracle/test_through.py`.
     address of the page of a product, a project or an issue, read by `thingPage` before the path and marked
     `thing-link`, which open in a tab of their own from a review's text, headers and
     checkboxes, aligned scrolling, copies of drawn diagrams, the reviewer's
-    waiting changes laid over the files of the head, and the short form of a name, `idOf`, the id of a name or, for a
-    review named by its branch, what follows its product) and offers it as one object, `CoDuck`, also `window.CoDuck`.
+    waiting changes laid over the files of the head, the short form of a name, `idOf`, the id of a name or, for a
+    review named by its branch, what follows its product, and `conflicts`, the reader of git's markers in a text,
+    which gives each conflict its two sides) and offers it as one object, `CoDuck`, also `window.CoDuck`.
     `blocks.js` holds runnable blocks and the `output v1` block, DuckDB's drawn table read into cells and the
     comparison of outputs, reached through `CoDuck`.
   - The page itself: `state.js` (the state, icons, small helpers, requests, the toast, and the addresses of a
@@ -683,9 +721,13 @@ into `others` in `tests/oracle/test_through.py`.
     Everything else with the stars of their rows and their labels that add themselves to the filters, and `keptBy`;
     the reviews of the feed, grouped by first project and, for a review in no project, by
     product, by `groupsOf`, which groups the feed's latest issues in `shell.js` too; the count of what is new on the
-    feed button, and the keys of the list), `review.js` (reading and writing a review, its first line with its star,
-    the tab row with its steps and the words of the last one, its facts with the product and the name, the line of
-    no clone here, the order of the files, the tree's (`treeOrder`), which the cards and Overview's list follow, the
+    feed button, and the keys of the list), `review.js` (reading and writing a review, its first line with its star
+    and the mark of the relation, the tab row with its steps and the words of the last one, its facts with the
+    product and the name, the sentence of the relation on the branch line with Record this head, the line of no
+    clone here, the words beside Done while the view says it would be refused, a change of the description held
+    back, on its card, the line of its own held actions, read from `S.held`, every held entry as the page read it last,
+    read again when the watch's `held` moves, and the notice of drafts on a review done elsewhere, the order of the
+    files, the tree's (`treeOrder`), which the cards and Overview's list follow, the
     Overview and its column, whose sections each carry `data-sec` in the order notes, yours, labels, part, files,
     threads, commits, with the labels
     there alone and Part of, the notes, the dialogs, the redraw that keeps the reader's place), `files.js` (Files
@@ -700,7 +742,10 @@ into `others` in `tests/oracle/test_through.py`.
     draws with too:
     the shell of a message and its time, the line of a resolve or a reopen, the lines an outdated thread was written
     on and the numbers of a thread's messages), `edits.js` (edits, what waits on a file
-    and the editor of a whole text), `runs.js` and `picker.js` (running blocks: the runs; what a block runs on and its
+    and the editor of a whole text, which becomes the mending editor of the description where a save met another
+    change of the same lines, with git's markers in its text, each conflict's two sides in its preview and Save off
+    while a marker line remains, and mends a held change of the description, `mendHeld`), `runs.js` and `picker.js`
+    (running blocks: the runs; what a block runs on and its
     dialogs), `actions.js` (what each control does), `app.js` (the events, the one listener on every page that opens
     the view of a linked file, those on every page of a paste, a dragover and a drop in a box of a text of the state
     repository, the keys of a review and moving through its changes, threads and files, the poll, the start, and
@@ -708,8 +753,13 @@ into `others` in `tests/oracle/test_through.py`.
   - The top bar and the pages of products, projects and issues: `things.js` (the requests to the routes of the
     state repository, their answers kept until `main`, the reviews, the comments or the pins move, the writes,
     `changes`, many changes as one commit, `attach`, the upload of a file, which is no write, so that the watch goes
-    on while the file is sent, the watch that polls `/api/state/watch`, the reads and writes of the
-    remote, which follow the watch's `remote` alone and make no view read again, the pinned views of Issues and of
+    on while the file is sent, the watch that polls `/api/state/watch` twice a second while the tab is shown and
+    every three seconds while it is hidden or the watch is lost, one request at a time, and tells the views what
+    moved, the watchers of the signal (`watchSignal`) that the signal moved, and those of a lost watch (`watchLost`)
+    that it has not answered for five seconds and that it answers again, the reads and writes of the
+    remote, which follow the watch's `remote` alone and make no view read again, the held actions, which no read
+    keeps, with their writes (`held`, `retryHeld`, `dropHeld`, `heldToDrafts`), a read of them or of the state
+    repository that failed being read again at the next answer of the watch, the pinned views of Issues and of
     the Reviews list and the stars of issues and reviews (`stars` and `star`), which follow the pins, and
     `viewHref`, the address a view opens, `drawn`, which resolves once every
     view has drawn what the page read after the last write, and the addresses of things; a review is a kind there,
@@ -718,15 +768,20 @@ into `others` in `tests/oracle/test_through.py`.
     `/reviews` and that query), `/reviews/NAME` and its threads and files and `/linked` among them, and a name given
     by its id or its words turned into the full name, or the notice that none or several fit), `shell.js` (the top bar,
     the feed with the pinned views of both pages and their rename and unpin, the settings menu with the row of the
-    remote, the notice under the bar and the remote's dialog, the search, the keyboard shortcuts dialog with `?`, the
-    keys of the page shown, and
+    remote, which names the state repository, and the row Held back, the notice under the bar, one at a time, that
+    of held actions before those of the remote, and the remote's dialog with the state repository's name and the
+    lines of the last push, the last fetch, what waits, what is held and the size of the log, which follow the sync
+    while it is open (`syncLines`), the mark of a lost watch left of the search
+    (`drawLost`), the search, the keyboard shortcuts dialog with `?`, the keys of the page shown, and
     Escape, which closes the shell's own popovers first and leaves a key that an input method composes to it, and
     `showFeed`, the way back that opens the feed at the row
     of the page), `way.js` (the way back: `record` and `opens`, the origin a view keeps when one of its rows opens a
     thing, `drawWay`, the line of an issue's and a review's page with N of M, `taken`, the return that the view at its
     address takes once, with the label of the line it left, to bring its row back in that list, and `here`, the
     thing the page shows), `ui.js` (every piece the views share, as pills, chips, heads, rows, the problem box and
-    the labels editor, the pill of a review's state, an open review's small link `chip.reviewLink`, and every shared
+    the labels editor, the pill of a review's state with the mark of how the code here stands to the recorded head
+    (`pill.review` and `RELATION_WORDS`, the words the review's first line shares), an open review's small link
+    `chip.reviewLink`, and every shared
     behaviour: menus, a menu under a rectangle of the window in the place of its control (`menu` with `o.at`),
     finders and pickers, the picker of reviews among them, a finder that swallows the second press
     of a double click on the choice it closed,
@@ -760,13 +815,17 @@ into `others` in `tests/oracle/test_through.py`.
     `issue.js` (with its column, the labels first,
     its Reviews and its star), `inbox.js`, `projects.js` (with the pins), `project.js` (with its tab Reviews and the
     issues on the board that name each review), `products.js` (the list and one
-    product), `problems.js` (with the reviews CoDuck cannot read) and `linked.js` (the view of a linked file at
+    product), `problems.js` (with the reviews CoDuck cannot read), `held.js` (the actions written here that did not
+    land, at `/held`, a card each with Try again, Drop and its question, and Back to drafts, styled in
+    `problems.css`; a page, so that nothing on it closes by accident) and `linked.js` (the view of a linked file at
     `/linked`, which reads once, when it opens, and goes on to a review's file or to github.com in its own place in
     the history).
   - A view offers `mount(root, params)`, `refresh(change)` and `keys`, the literal table of its keys for the
     shortcuts dialog, and may offer `key(event)`, which gets the keys no field, menu or dialog took. `app.js`
     mounts the one view of the address and calls its `refresh` after every change the watch hears of, by anyone,
-    and after a read that answered another version of `main` than the watch last told, or got no answer; the view
+    but a move of the signal or of the remote alone, which no read of a view follows, and after a read that answered
+    another version of `main` than the watch last told, or got no answer; so a poll whose answer moved nothing reads
+    nothing more and draws nothing. The view
     draws again in place with `keepPlace`, which keeps the focused control and the open editors, and never
     reloads. The page of an issue, the tab Brief of a project and the comments of the inbox's preview draw nothing
     when a refresh read what they drew, so that the refresh after a post, which drew its comment at once, keeps the
@@ -776,8 +835,11 @@ into `others` in `tests/oracle/test_through.py`.
     refresh that draws nothing brings up to now in place (`timesNow`) the words of the times that `time` draws and of
     those that `threads.js` draws for messages and for their lines of a resolve or a reopen. A read that fails once
     the view has drawn leaves it as it is, with
-    one toast for a run of failures (`failedRead` in `ui.js`). Every request of `things.js` fails after 20 seconds
-    without an answer.
+    one toast for a run of failures (`failedRead` in `ui.js`). Every request of the page goes through `getJson` of
+    `state.js`, those of `things.js` and of a review alike, and fails after 20 seconds without an answer, so that a
+    write or the read after it that gets none says so and frees the queue of the review's writes; a caller may ask
+    for another limit or for none, as the requests of runs do, which keep their own six seconds through the signal
+    they give, which ends a request too, and wait for a start however long it takes.
   - Controls of the review page carry `data-act`, which `app.js` dispatches to `ACT` in `actions.js` from its
     listeners on the document, but for those of its facts and Part of (the product's Change, the labels, the copy of
     the name, the help marks, Add to an issue, Add to a project and the crosses), which carry `data-do` and write
@@ -867,6 +929,17 @@ into `others` in `tests/oracle/test_through.py`.
   `tests/latencyfixtures.py` holds what the tests of latency and of the batch of cat-file share besides it: when a
   process has read git and waits for its next look (`settled`, from the log of `tests/gitstarts.py`), and the signal
   of a change as the state folder holds it.
+  `tests/latencypage.py` holds what the page tests of the poll and of the draw of a write share, rules 487 to 490:
+  the tab hidden and shown again as a browser hides it, the page's own clock paused and moved on while its requests
+  run, what the page asks of the server counted by path with what waits for its answer, a watch kept from
+  answering, and what the page draws and toasts as it draws it.
+  `tests/heldpage.py` holds what the page tests of held back actions and of the remote's sync share, rules 466 to
+  472 and 483 to 486: a review that the first of two instances on one remote opened and both hold (`served`);
+  writes the second makes while it is cut off from the remote over what the first changes meanwhile, so that its
+  replay holds them back for real (`held_back`, and with it `notes_held` and `resolve_held`); one instance alone on
+  a remote it can be cut off from (`alone`), and a Try again of its server whose fetch alone cannot reach the remote
+  (`fetch_failed_alone`); and the hooks of the notices under the app bar, the settings, the page `/held` and the
+  remote's dialog.
   `tests/entryfixtures.py` holds what the tests of the entries of `main` and of the comments refs share: a state
   repository whose remote no push reaches, so that every write stays pending in the log of actions, its copy of
   `main` at its first commit; a commit of `main` another instance made, brought in under `refs/incoming/`; another
@@ -910,6 +983,13 @@ into `others` in `tests/oracle/test_through.py`.
   given; what `current` holds; every file of a folder with its bytes and its times, so that a test tells that a
   command wrote nothing there; and the lines `coduck switch` prints. A test that makes another state repository
   current makes it in its own state folder and runs `coduck switch` there alone.
+  `tests/pinsfixtures.py` holds what the tests of the pins share, rules 415 to 419: what the pins ref holds, read
+  from it, with the text and the subject of each of its commits; a commit made on it by hand, its tree `pins.json`
+  alone or one given, and the ref taken away by hand, each moving the signal as another CoDuck process would; the
+  words of pins this version cannot read and the digest the watch gives them; a restore from a backup's bundle as
+  `deploy/install.md` says; and what a server answers of the pins, the views and the stars. A test that needs pins
+  of a version before 1.5.0, or pins a hand left, writes them there with `written`, since this version reads no
+  pins file but in its migration.
   The helpers of `tests/gitfixtures.py`, `tests/statefixtures.py` and `tests/remotefixtures.py` that move a ref of
   the state repository by hand stand for another CoDuck process, and move the signal of a change as it would
   (`gitfixtures.move_signal`, `update_ref`); a test of the fallbacks that find a move by hand makes its moves within
@@ -963,10 +1043,12 @@ builds anything, and after every test nothing of a run may be left: no process, 
 
 After every test, every review ref the test left in a repo must be valid in the schemas of its format, those of the
 state repository and those an older version left in a clone alike, every comments ref in the schemas of comments of
-its format, under `src/coduck/stored/comments/`, and nothing may be kept where it does not belong: no review of
-format 8 or later in a clone, and no ref under `refs/coduck/` of the state repository that is no review, under
+its format, under `src/coduck/stored/comments/`, every pins ref the one of rule 415, `refs/coduck/pins/home`, whose
+tree holds `pins.json` alone in a format CoDuck reads, and nothing may be kept where it does not belong: no review
+of format 8 or later in a clone, and no ref under `refs/coduck/` of the state repository that is no review, under
 `refs/coduck/reviews/` or `refs/coduck/branches/`, no comments ref and no pins ref (rule 415). A test that writes an
-invalid review or comments ref on purpose opts out by name, in `INVALID_ON_PURPOSE` in `tests/conftest.py`.
+invalid review or comments ref on purpose opts out by name, in `INVALID_ON_PURPOSE` in `tests/conftest.py`, and one
+that leaves pins this version cannot read in `UNREADABLE_PINS_ON_PURPOSE`.
 
 The tests run in a home and a state folder of their own. When you try CoDuck by hand, do the same: set
 `XDG_STATE_HOME` to a scratch folder, work in a scratch repo, and run the checkout's own command there by its full
@@ -1018,7 +1100,10 @@ Tests enforce these, except where a line says otherwise.
   where the description is another text by then, the two are merged by lines with `git.merge_file`, outside the model,
   and a merge with conflicts is refused with 409, `conflict` (git's merged text with its markers) and `value` (the
   description now), and for a drafted describe of a Post all its `draft` (rule 371); a clean merge is judged again,
-  so that one that gives the description as it is writes nothing. An approval carries `showed`,
+  so that one that gives the description as it is writes nothing. A replay that holds such a describe keeps the same
+  two in its held entry's `shows`, `conflict` and `value` (`review.Conflict.shows`), and the page's mending of it is
+  made over that `value`, never over the description it shows by then, so that a change made since on another
+  instance is merged in and not undone (rule 475). An approval carries `showed`,
   the four values the page showed (the description's blob, the recorded head, the base, with `baseRemote` for a
   remote's branch, and the number of marks needs input), which the route requires and nothing fills in (rules 370 and
   373). A drafted resolve or reopen keeps the number of messages its thread held when it was drafted, and Post all
@@ -1212,7 +1297,8 @@ Tests enforce these, except where a line says otherwise.
   one of `state.ACTIONS`; a commit made by hand may say anything. A change of many things has one action, so the
   joined subjects of its changes start with that word too. The first word of a commit on a comments ref is
   `comment`, `reply`, `resolve` or `reopen`, or `migrate` for the migration's step to format 2, and no such commit
-  is ever made on `main`.
+  is ever made on `main`. The first word of a commit on the pins ref is `pin`, `unpin`, `rename`, `star` or
+  `unstar`, the kind of its entry, the migration's included, which brings a pins file of before in as pins.
 - The page writes no header of a state file: the server does, through `tasks.with_field`.
 - Every command reads the screen names, and the server and the runs every setting, through `common.settings`,
   never in the clone or the folder they run in; the commands of the state repository that write nothing leave `-n`
@@ -1248,6 +1334,22 @@ Tests enforce these, except where a line says otherwise.
   its way its composer carries `data-state="sending"` and its button says Sending and is off, through every redraw
   and a press of its paragraph's button, which leaves a composer on its way as it is; its field stays open to
   typing, and what is typed there meanwhile stays after the post.
+- That is the case of comments of the rule of every write of the page (rule 488): while it goes, its composer or
+  control carries `data-state="sending"` and its button says Sending and is off, through every redraw, and its field
+  stays open to typing; once it is answered, which gives `version` and the signal and no view, the page reads at
+  once what it moved, and a read begun before that answer never replaces what that read drew; it is drawn in one
+  turn, its result in place, the text it sent taken out of its box and what was typed after it kept, the busy state
+  ended, and then its toast; and the refresh that its signal starts draws nothing where it read what is drawn and
+  never tells the writer's own message, comment or reply as news. A refusal leaves the text in its box with the
+  refusal's words beside it. On a review the read is `reload`, run in the queue of `queued` after the write, so that
+  no poll's reload runs beside it; a composer of a message keeps the refusal in `composer-error`, and the note's
+  dialog stays open to typing while its note goes and keeps what was typed meanwhile as a change of the note saved.
+  A control of one click, Resolve, Reopen, Withdraw, Apply and a draft's Delete, hands itself to `write` of
+  `review.js` (`o.control`), which keeps it pressed, `data-state="sending"`, off and saying Sending, through every
+  redraw until the
+  draw that shows what it wrote, and so the control a redraw puts in its place, Reopen in Resolve's once another read
+  saw the resolve land, so that a second click meant for the first does nothing; `pressKey` knows a control across
+  redraws by its action or the actions that share its place, its `data-id` and the thread and message it stands in.
 - What is typed in a composer and not sent is kept for the tab in session storage, one entry per composer,
   `coduck.comment KIND NAME|KEY`, until it is posted or cancelled; a redraw, a reload, a link and the inbox moving
   on all read it back from there. A refused why of the inbox's Cancel goes there too, as the text of a new comment.
@@ -1293,9 +1395,16 @@ Tests enforce these, except where a line says otherwise.
   so, and `tests/test_page_home_more.py` holds them on a long branch.
 - The Reviews list draws itself again in place on every change, as every list of the list pattern does, keeping the
   reader's place, an open menu, the focus and what is typed; no bar waits for a click before the rows move.
-- The page of a review reads it again when the watch hears of a change of `main` or of the review refs, or of a
-  write of its own, and drops a read that answers after a newer one was drawn; the pages of issues and projects read
-  again on a change of the review refs too, since they show the titles and states of reviews.
+- The page of a review reads its version when the watch's signal moved, also while its tab is hidden, and every three
+  seconds while the tab is shown, for its branch, whose moves in a clone move no signal, the poll's reads of it one at
+  a time (the read of the version that `reload` makes itself runs beside them), and reads the review again when that
+  version moved, its `remote` among it, the digest of the clone's record of the remote
+  branch, which a fetch moves with no write and which the branch relation and the refusals follow; a move of the
+  signal heard while a write, a reload or a read of the version runs is read once they ended. It reads
+  the review again too when the watch hears of a change of `main` or of a write of its own through `things.js`, draws
+  its own write from the read after the write's answer, and drops a read that answers after a newer one was drawn;
+  the pages of issues and projects read again on a change of the review refs too, since they show the titles and
+  states of reviews.
 - A message of a thread on a file as a whole shows a suggestion block as code (`renderBody` with `asCode`), with no
   Apply, and the server refuses to apply one: the thread has no lines to replace.
 - The way back keeps nothing on the server: the origin and the return live in the tab's session storage as

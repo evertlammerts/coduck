@@ -35,6 +35,9 @@ def signal_of(state: Path) -> str | None:
     path = state / "coduck" / "changed"
     if not path.exists():
         return None
-    text = path.read_text()
+    # It is written in place, so a read that meets a write in progress finds it half written and reads again.
+    deadline = time.monotonic() + 2
+    while not SIGNAL.fullmatch((text := path.read_text()).removesuffix("\n")) and time.monotonic() < deadline:
+        time.sleep(0.01)
     assert SIGNAL.fullmatch(text.removesuffix("\n")), f"the signal holds {text!r}, not one line of sixteen hex digits"
     return text.removesuffix("\n")

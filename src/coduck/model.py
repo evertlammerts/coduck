@@ -79,6 +79,9 @@ class Part:
     - ready: over approval, the action id of the approving Post all, or the commit of one of before.
     On the comments of an issue or a project, rule 392, comment makes thread, reply takes inputs thread, and resolve
     and reopen take inputs thread and over messages, as on a review.
+    On the pins ref, rule 416, pin and unpin of a project take inputs project; pin of a view inputs view, its name,
+    page and query; unpin of a view inputs view; rename inputs name, the new name, and over view, the name it was
+    made over; star and unstar inputs issue or review, the name of the thing they mark.
     What else a write holds, a message's body or an anchor, its caller reads and the rules do not."""
 
     kind: str
@@ -121,6 +124,18 @@ class Comments:
     exists: bool = True
     on_main: bool = True
     threads: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Pins:
+    """The pins ref as it is where a part would apply, rules 369 and 416: whether it exists, the names of the projects
+    pinned, the views pinned, each a mapping of its name, page and query, and the names starred by the kind of thing
+    a star marks, issue or review, each in the order it was set."""
+
+    exists: bool = True
+    projects: Sequence[str] = ()
+    views: Sequence[Mapping[str, str]] = ()
+    stars: Mapping[str, Sequence[str]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -246,6 +261,9 @@ WORDS = {
     "remote changed": "the remote of review {name} changed meanwhile",
     # Rule 392: why a part on the comments of an issue or a project is held back.
     "no thing": "there is no {name}",
+    # Rule 416: why a part on the pins ref is held back, in the words its write is refused with when it is made now.
+    "view taken": "a view named {view} is pinned already",
+    "no view": "no view named {view} is pinned",
     # Rule 371: the two sides of a text merged by lines, as git's markers name them.
     "ours": "this instance",
     "base": "the text both sides started from",
@@ -549,6 +567,63 @@ def kept_rules(kind: str, word: str) -> dict[str, Rule]:
     }
 
 
+# Rule 416: the kinds of thing a star marks, by which its part names the thing.
+STARRED = ("issue", "review")
+
+
+def starred_of(part: Part) -> tuple[str, str]:
+    kind = next(kind for kind in STARRED if kind in part.inputs)
+    return kind, part.inputs[kind]
+
+
+def project_pinned(part: Part, now: Pins) -> bool:
+    return part.inputs["project"] in now.projects
+
+
+def project_gone(part: Part, now: Pins) -> bool:
+    return part.inputs["project"] not in now.projects
+
+
+def star_set(part: Part, now: Pins) -> bool:
+    kind, name = starred_of(part)
+    return name in now.stars.get(kind, ())
+
+
+def star_gone(part: Part, now: Pins) -> bool:
+    return not star_set(part, now)
+
+
+def view_held(part: Part, now: Pins) -> bool:
+    """A view holds the page and the query of the view the part pins, under its name or another."""
+    return any((view["page"], view["query"]) == (part.inputs["page"], part.inputs["query"]) for view in now.views)
+
+
+def view_gone(part: Part, now: Pins) -> bool:
+    return all(view["name"] != part.inputs["view"] for view in now.views)
+
+
+def renamed_already(part: Part, now: Pins) -> bool:
+    """A view holds the name the rename asks for and none the name it was made over, as after the same rename made
+    elsewhere, or the rename is to the name the view has."""
+    held = {view["name"] for view in now.views}
+    return part.inputs["name"] in held and (part.inputs["name"] == part.over["view"] or part.over["view"] not in held)
+
+
+def name_free(key: str, mover: str | None = None) -> Check:
+    """No view holds the name the part's inputs give under key, but for the view the part renames, named by its over
+    under mover."""
+
+    def check(part: Part, now: Pins) -> str | None:
+        name, moved = part.inputs[key], part.over.get(mover) if mover is not None else None
+        return None if all(view["name"] != name or view["name"] == moved for view in now.views) else said("view taken", view=name)
+
+    return check
+
+
+def view_pinned(part: Part, now: Pins) -> str | None:
+    return None if any(view["name"] == part.over["view"] for view in now.views) else said("no view", view=part.over["view"])
+
+
 THREAD = Rule(needs=(is_open("no new thread"), free("thread", "thread")))
 # The recorded span and the base that a change of base and a head are made over.
 SPAN = ("head", "mergeBase", "base")
@@ -583,14 +658,32 @@ RULES: dict[tuple[type, str], Rule] = {
     (Comments, "reply"): Rule(needs=(has_thread,), on_absent=True),
     (Comments, "resolve"): Rule(needs=(has_thread, messages_held), nothing=in_state(True), on_absent=True),
     (Comments, "reopen"): Rule(needs=(has_thread, messages_held), nothing=in_state(False), on_absent=True),
+    # Rule 416: the pins, which a first pin makes: a pin and a star always land, an unpin and the removal of a star
+    # too, each NOTHING where it is set or gone already; a pin of a view needs its name free and is NOTHING where a
+    # view holds its page and query; a rename needs the view it was made over and its new name free, and is NOTHING
+    # where a view holds its new name and none its old one. Made now, the writes of pins.py refuse what is not pinned.
+    (Pins, "pin project"): Rule(nothing=project_pinned, on_absent=True),
+    (Pins, "unpin project"): Rule(nothing=project_gone, on_absent=True),
+    (Pins, "pin view"): Rule(needs=(name_free("view"),), nothing=view_held, on_absent=True),
+    (Pins, "rename"): Rule(needs=(view_pinned, name_free("name", "view")), nothing=renamed_already, on_absent=True),
+    (Pins, "unpin view"): Rule(nothing=view_gone, on_absent=True),
+    (Pins, "star"): Rule(nothing=star_set, on_absent=True),
+    (Pins, "unstar"): Rule(nothing=star_gone, on_absent=True),
 }
+
+# Rule 416: the kinds of a part on the pins ref whose row is of a project or of a view, by what its inputs name.
+PINNED = ("pin", "unpin")
 
 
 def row_of(part: Part) -> str:
-    return f"{part.kind} {part.inputs['action']}" if part.kind in (NOTE, SPEC) else part.kind
+    if part.kind in (NOTE, SPEC):
+        return f"{part.kind} {part.inputs['action']}"
+    if part.kind in PINNED:
+        return f"{part.kind} {'view' if 'view' in part.inputs else 'project'}"
+    return part.kind
 
 
-def lands(part: Part, now: Review | Comments) -> Landing:
+def lands(part: Part, now: Review | Comments | Pins) -> Landing:
     """Rule 369: what the landing rule of the part's kind answers on the thing as it is where the part would apply.
     The same function judges a write when it is made, on the local ref, and a part in a replay, on the ref as the
     replay has built it so far. A part of no kind the log holds, as register, migrate or project, is refused, and so

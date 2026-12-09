@@ -23,8 +23,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import IO
 
+from coduck import actions, common, git, issues, names, pins, remote, review, tasks
 from coduck import clones as registry
-from coduck import common, git, issues, names, remote, review, tasks
 from coduck import state as store
 
 
@@ -1932,6 +1932,11 @@ REFSPECS = [f"+{prefix}*:{INCOMING}{prefix.removeprefix('refs/')}*" for prefix i
 # The hex digits of an action id, rule 380.
 ACTION_DIGITS = 32
 IN_FORMAT = "every review and every ref of comments of the state repository is in the format this version reads"
+# The pins of a version before 1.5.0, rule 417: the file beside the state repository that the migration alone reads,
+# and only while nothing but the migration wrote the pins.
+PINS_FILE = "pins.json"
+PINS_UNREADABLE = "the pins file {path} holds what this version cannot read, so no pin or star of it is brought into the state repository; it is left as it was"
+PINS_IN = "the pins are in the state repository already, so the pins file {path} is left as it was and not read"
 
 
 @dataclass(frozen=True)
@@ -2073,10 +2078,14 @@ def differing(older: Sequence[Older], there: Mapping[str, str]) -> list[str]:
 
 
 def copied(where: Path, there: Mapping[str, str]) -> None:
-    """Rule 361: sets the copy of each ref the remote holds, under FETCHED, to the commit the remote holds, in one
-    transaction."""
-    if there:
-        git.transaction(where, [f"update {FETCHED}{ref.removeprefix('refs/')} {tip}" for ref, tip in there.items()])
+    """Rule 361: sets the copy of each ref the remote holds that this state repository holds too, under FETCHED, to the
+    commit the remote holds, in one transaction. A ref the remote alone holds, as pins another instance made first,
+    gets no copy, so that the sync takes it in as a ref new at the remote (rule 387), where a copy with no ref here
+    would read as a ref a hand took away (rule 383)."""
+    here = git.refs(where, *FAMILIES)
+    kept = {ref: tip for ref, tip in there.items() if ref in here}
+    if kept:
+        git.transaction(where, [f"update {FETCHED}{ref.removeprefix('refs/')} {tip}" for ref, tip in kept.items()])
 
 
 def registered(older: Sequence[Older]) -> None:
@@ -2097,22 +2106,98 @@ def problems_after(where: Path, made: Mapping[str, str]) -> list[str]:
     return problems
 
 
+def pins_kept(path: Path) -> pins.Pins | None:
+    """Rule 417, reading alone: what the pins file at path holds, as pins.pins_in reads the pins, None where there is
+    none; refused where it holds what this version cannot read or anything else keeps it from being read, as a folder
+    in its place or no permission."""
+    try:
+        data = path.read_bytes()
+    except FileNotFoundError:
+        return None
+    except OSError:
+        raise common.Refused(PINS_UNREADABLE.format(path=path)) from None
+    return pins.pins_in(data)
+
+
+def pins_written(where: Path, kept: pins.Pins, path: Path) -> tuple[dict[str, int], list[str]]:
+    """Rule 417: the content of the pins file at path as entries of the log, one for each pinned project, pinned view
+    and star, in the file's order, each made and landing as a pin of the page does (rule 416): one set already writes
+    nothing, and one its landing rule refuses is named with the refusal's words while the rest go on. A broken log
+    refuses every write, so it stops them all. Answers how many of the projects, the views and the stars it wrote,
+    each counted where the pins ref moved, and a line for each item it did not bring in."""
+    wanted = [("project", f"pinned project {name}", "pin", {"project": name}) for name in kept.projects]
+    wanted += [("view", f"pinned view {view['name']}", "pin", {"view": view["name"], "page": view["page"], "query": view["query"]}) for view in kept.views]
+    wanted += [("star", f"star on {pins.STARRED[folder]} {name}", "star", {pins.STARRED[folder]: name}) for folder, starred in kept.stars.items() for name in starred]
+    made = dict.fromkeys(("project", "view", "star"), 0)
+    left = []
+    for what, item, verb, inputs in wanted:
+        before = git.ref_commit(where, pins.REF)
+        try:
+            pins.write(MIGRATOR, verb, inputs)
+        except actions.Broken:
+            raise
+        except common.Refused as refused:
+            left.append(f"the {item} of {path} is not brought in: {refused}")
+            continue
+        made[what] += git.ref_commit(where, pins.REF) != before
+    return made, left
+
+
+def pins_by_migration(where: Path) -> bool:
+    """Rule 417: whether the pins ref holds nothing but what the migration wrote: there is none, or the migration is
+    the writer of each of its commits, so that no person pinned, unpinned, starred or renamed anything yet, here or on
+    another instance."""
+    tip = git.ref_commit(where, pins.REF)
+    if tip is None:
+        return True
+    written = [(author, common.trailers(message)) for _, author, message in git.authored(where, tip)]
+    return all(common.Writer(author, named.get("Role"), named.get("Through")) == MIGRATOR for author, named in written)
+
+
+def pinned(where: Path, lines: list[str]) -> Report:
+    """Rule 417, the last part of the step to format 9: while nothing but the migration wrote the pins, brings the
+    pins file beside the state repository in where it can be read, so that a run after one that stopped goes on where
+    it stopped, names each item that does not land, and says how many of its pins and stars it wrote, or names a file
+    this version cannot read; once a person wrote the pins, reads no file and says so where one is there; says nothing
+    where there is none. The file is left as it was. Answers the lines given with its own, or with a refusal of the
+    writes of the pins."""
+    path = common.repository_dir() / PINS_FILE
+    if not path.exists(follow_symlinks=False):
+        return Report(lines, [])
+    if not pins_by_migration(where):
+        return Report([*lines, PINS_IN.format(path=path)], [])
+    try:
+        kept = pins_kept(path)
+    except common.Refused:
+        return Report([*lines, PINS_UNREADABLE.format(path=path)], [])
+    if kept is None:
+        return Report(lines, [])
+    try:
+        made, left = pins_written(where, kept, path)
+    except (common.Refused, git.GitError) as error:
+        return Report(lines, [str(error)])
+    counts = f"{counted(made['project'], 'pinned project')}, {counted(made['view'], 'pinned view')} and {counted(made['star'], 'star')}"
+    return Report([*lines, *left, f"brought {counts} of {path} into the state repository; the file is left as it was"], [])
+
+
 def in_store(lines: list[str]) -> Report:
     """Rule 361: the step to format 9 inside the state repository, with every server of it stopped. Plans by reading
-    alone the reviews of format 8 and the comments refs of format 1, and with none says so and writes nothing. Where a
+    alone the reviews of format 8 and the comments refs of format 1, and with none says so and rewrites none. Where a
     remote is set, fetches it and refuses, writing nothing more, while the remote holds one of those refs at another
     commit, and else sets the copy of each ref the remote holds to it. Builds the commit of each ref, objects alone,
     puts the clone of each record into the registry, writes the
     state repository in one transaction of an update of every ref on the condition of the commit the plan read,
     planned and built again on what the refs hold when one moved meanwhile, and checks it. Nothing of a history is
-    rewritten. Answers the lines given with its own, a line for each review whose remote's branch it reads as a local
-    branch and the summary, and the refusals."""
+    rewritten. Last, unless it refused anything, it brings the pins file in while nothing but the migration wrote the
+    pins, rule 417. Answers the lines given with
+    its own, a line for each review whose remote's branch it reads as a local branch, the summary and the line of the
+    pins, and the refusals."""
     where = store.repository()
     if where is None:
         return Report(lines, [])
     older = older_in(where)
     if not older:
-        return Report([*lines, IN_FORMAT], [])
+        return pinned(where, [*lines, IN_FORMAT])
     if remote.configured() is not None:
         there = at_remote(where)
         refused = differing(older, there)
@@ -2138,7 +2223,7 @@ def in_store(lines: list[str]) -> Report:
         common.pause()
         older = older_in(where)
         if not older:
-            return Report([*lines, IN_FORMAT], [])
+            return pinned(where, [*lines, IN_FORMAT])
     if failure is not None:
         return Report(lines, [f"could not write the step to format {NINE} into the state repository {where}: {failure}"])
     problems = problems_after(where, made)
@@ -2147,4 +2232,4 @@ def in_store(lines: list[str]) -> Report:
     local = [f"review {store.review_name(one.ref)}: its base {one.record['base']} is read as the local branch {records[one.ref]['base']}, since no remote of this machine names it; coduck base mends it" for one in older if one.path == "review.json" and read_as_local(one.record, records[one.ref])]
     reviews = sum(one.path == "review.json" for one in older)
     brought = ([f"{counted(reviews, 'review')} to format {NINE}"] if reviews else []) + ([f"{counted(len(older) - reviews, 'ref')} of comments to format {COMMENTS_NOW}"] if len(older) > reviews else [])
-    return Report([*lines, *local, f"brought {' and '.join(brought)} in the state repository"], [])
+    return pinned(where, [*lines, *local, f"brought {' and '.join(brought)} in the state repository"])

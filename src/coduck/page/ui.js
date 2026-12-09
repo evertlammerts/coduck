@@ -12,7 +12,7 @@ import { CoDuck as R } from "./core.js";
 import { esc, plural, fmtDate, cssEsc, STATE, STATUSES } from "./state.js";
 import { rows, set, add, remove, change, changes, drawn, readAgain, href, pathOf, idOf, nameFor, above, below, newest, star as starWrite, attach as attachTo } from "./things.js";
 
-export { commit, MOST, pending, inTurn, wrote, unwritten, failed, failedLine, failedRead, readWorked, edited, problemsMark, look, productField, closesOwn, controlOf, keepFocus, IC, ISSUE_STATES, OPEN_STATES, PROJECT_STATES, MEANS, isOpen, words, matchesWords, ago, time, timeless, timesNow, productWords, nameHint, formError, readFailed, labelsFieldHtml, labelsField, num, nameBox, help, pill, dot, chip, person, issueRow, issueLine, star, starClicked, empty, stub, head, fact, facts, sideHead, problemBox, labelsEditor, renderText, menu, closeMenu, menuOpen, finder, pick, stateMenu, dialog, closeDialog, dialogOpen, toast, editTitle, editText, keepPlace, copy, attachButton, attachFiles, pickFiles, uploadingIn, swap, on, listen, escape };
+export { commit, MOST, pending, inTurn, wrote, unwritten, failed, failedLine, failedRead, readWorked, edited, problemsMark, look, productField, closesOwn, controlOf, keepFocus, IC, ISSUE_STATES, OPEN_STATES, PROJECT_STATES, MEANS, isOpen, words, matchesWords, ago, time, timeless, timesNow, productWords, nameHint, formError, readFailed, labelsFieldHtml, labelsField, num, nameBox, help, RELATION_WORDS, relationWords, pill, dot, chip, person, issueRow, issueLine, star, starClicked, empty, stub, head, fact, facts, sideHead, problemBox, labelsEditor, renderText, menu, closeMenu, menuOpen, finder, pick, stateMenu, dialog, closeDialog, dialogOpen, toast, editTitle, editText, keepPlace, copy, attachButton, attachFiles, pickFiles, uploadingIn, swap, on, listen, escape };
 
 function svg(body, size) {
   const s = size || 14;
@@ -117,6 +117,13 @@ const help = (html, label) => `<button type="button" class="ck-help" data-cd="he
 const dot = (state) => `<i class="ck-dot ${look(state)}" title="${esc(state || "cannot be read")}"></i>`;
 
 // o.menu makes the pill the button that opens the state menu of the thing named; o.name only marks whose it is.
+// Rule 460: the words of how the code here stands to the recorded head, wherever it is not that head; the first line
+// of a review and the lists share them.
+const RELATION_WORDS = { none: "No code here", behind: "Behind the recorded head", diverged: "Not the recorded head", ahead: "Head not recorded yet" };
+// A branch here whose recorded head this machine lacks is not the recorded head, as one that parted from it is, and
+// one of a review that records no head yet is a head not recorded yet; only with no branch here is there no code here.
+const relationWords = (relation, head, recorded) => RELATION_WORDS[relation === "none" && head ? (recorded ? "diverged" : "ahead") : relation];
+
 const pill = {
   issue(state, o) {
     const opts = o || {};
@@ -142,13 +149,17 @@ const pill = {
     return `<span class="ck-pstate ${look}" ${attrs} title="${esc(title)}">${esc(label)}</span>`;
   },
   // A review's state: for an open review how far it is (status, as the listing gives it), else how it ended. The
-  // state of an open review holds the status, as the review list has always drawn it.
-  review(state, status) {
+  // state of an open review holds the status, as the review list has always drawn it. Rule 464: relation, as the
+  // listing gives it with the head shown here and the recorded head, marks an open review whose code here is not the
+  // recorded head.
+  review(state, status, relation, head, recorded) {
     const open = state === "open";
     const is = open ? (STATUSES[status] ? status : "needs-input") : state;
     const [label, title] = open ? STATUSES[is] : [STATE[state] || state || "cannot be read", `The review is ${state || "not readable"}`];
     const inner = open ? `<span class="state ${esc(is)}" data-cd="status" data-status="${esc(is)}" title="${esc(title)}">${is === "needs-input" ? "" : IC.check}${esc(label)}</span>` : `<span class="state ${esc(is || "")}" title="${esc(title)}">${esc(label)}</span>`;
-    return `<span class="ck-rstate" data-cd="review-state" data-state="${esc(is || "")}">${inner}</span>`;
+    const words = open && relationWords(relation, head, recorded);
+    const mark = words ? `<span class="ck-rel" data-cd="relation-mark" data-relation="${esc(relation)}" title="${esc(words)}">${esc(words.toLowerCase())}</span>` : "";
+    return `<span class="ck-rstate" data-cd="review-state" data-state="${esc(is || "")}">${inner}${mark}</span>`;
   },
 };
 
@@ -609,7 +620,7 @@ const pick = {
     if (!found) return null;
     const at = (r) => Date.parse(r.activity || "") || 0;
     const list = found[0].filter((r) => !r.refused && !skip.has(r.name)).sort((a, b) => at(b) - at(a));
-    const item = (r) => ({ value: r.name, part: r.state === "open" ? null : "Finished", words: `${r.name} ${r.title} ${productWords(r.product)} ${r.branch}`, html: `${pill.review(r.state, r.status)}<span class="t" title="${esc(r.title)}">${esc(r.title)}</span>${num(r.name)}<span class="muted-sm">${esc(productWords(r.product))}</span>` });
+    const item = (r) => ({ value: r.name, part: r.state === "open" ? null : "Finished", words: `${r.name} ${r.title} ${productWords(r.product)} ${r.branch}`, html: `${pill.review(r.state, r.status, r.relation, r.head, r.recorded && r.recorded.head)}<span class="t" title="${esc(r.title)}">${esc(r.title)}</span>${num(r.name)}<span class="muted-sm">${esc(productWords(r.product))}</span>` });
     const items = [...list.filter((r) => r.state === "open"), ...list.filter((r) => r.state !== "open")].map(item);
     return finder(anchor, { id: "review", caption: o.caption, placeholder: o.placeholder || "Find a review", items, ordered: true, typed: o.typed, again: o.again, onPick: o.onPick, cls: "ck-pick-review" });
   },

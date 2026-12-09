@@ -311,7 +311,8 @@ function placeBrief() {
 function reviewRow(r, by, tools) {
   const right = tools ? `<div class="ck-row-side">${tools}</div>` : "";
   if (!r.here) return `<div class="ck-row project-rrow bad" data-cd="review-row" data-name="${esc(r.name)}" data-keep="review:${esc(r.name)}"><div class="ck-row-body"><div class="ck-row-meta">${chip.review(r.name)}<span>${NOT_HERE}</span>${by}</div></div>${right}</div>`;
-  const state = pill.review(r.state, listed.has(r.name) ? listed.get(r.name).status : null);
+  const entry = listed.get(r.name);
+  const state = pill.review(r.state, entry ? entry.status : null, entry ? entry.relation : null, entry ? entry.head : null, entry && entry.recorded ? entry.recorded.head : null);
   const title = `<a class="ck-row-t" href="${esc(href("review", r.name))}" title="${esc(r.title)}">${esc(r.title)}</a>${num(r.name)}`;
   return `<div class="ck-row project-rrow${r.state === "open" ? "" : " closed"}" data-cd="review-row" data-name="${esc(r.name)}" data-keep="review:${esc(r.name)}"${r.name === marked ? ' aria-current="true"' : ""}><div class="ck-row-state">${state}</div><div class="ck-row-body"><div class="ck-row-top ck-tl">${title}</div><div class="ck-row-meta">${chip.product(r.product)}${by}</div></div>${right}</div>`;
 }

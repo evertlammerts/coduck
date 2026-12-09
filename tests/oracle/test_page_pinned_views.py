@@ -2,7 +2,7 @@
 view, which pins the view as the address holds it under a name; a pinned view shows in the feed under Pinned views and
 opens Issues at its address, where the bar reads Pinned and unpins it; a view is renamed and unpinned from the feed; a
 second view of one name is refused and the dialog keeps what was typed; a view opens as its address does, whatever of
-it is gone; a pin in one tab shows in another without a reload; an unreadable pins file leaves Issues and the feed
+it is gone; a pin in one tab shows in another without a reload; pins that cannot be read leave Issues and the feed
 drawn. Rules 151a to 151d: the Reviews list pins its views as Issues does, a view names its page, one name serves one
 view of either page, and the feed lists the views of both pages in the order pinned, each opening on its page. Rule
 234: a pinned project and a pinned view each have a pin of their own, drawn alike at every place. Driven through the
@@ -15,6 +15,7 @@ from playwright.sync_api import expect
 import gitfixtures as g
 import listcases as cases
 import pagefixtures as pf
+import pinsfixtures as pins
 import reviewpage as rp
 import statefixtures as sf
 from pagefixtures import cd
@@ -27,7 +28,7 @@ EVERY = [cases.H, cases.G, cases.F_, cases.B, cases.A]
 REVIEWS_VIEW = "Page reviews"
 REVIEWS_QUERY = f"product={rp.PRODUCT}&label=page"
 ICON = "(el) => { const icon = el.querySelector('svg'); return icon ? icon.innerHTML : null; }"
-# A pins file in format 2 that this version cannot read: a view of the inbox, a page no view names.
+# Pins in format 2 that this version cannot read: a view of the inbox, a page no view names.
 BROKEN = '{"format": 2, "projects": [], "views": [{"name": "Core issues", "page": "inbox", "query": "label=core"}]}'
 
 
@@ -285,10 +286,8 @@ def test_a_pin_in_one_tab_shows_in_another_without_a_reload(server, isolated, ch
 
 def test_an_unreadable_pins_file_leaves_issues_and_the_feed_drawn(server, isolated, tab):
     cases.seed(isolated)
-    path = pf.pins_path(isolated)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(BROKEN)
-    words = f"the pins file {path} holds what this version cannot read; move it away"
+    pins.written_in(isolated, BROKEN)
+    words = pins.UNREADABLE_WORDS
     pin = pf.view_pin(tab)
 
     tab.goto(server.url("/issues"))
@@ -303,7 +302,7 @@ def test_an_unreadable_pins_file_leaves_issues_and_the_feed_drawn(server, isolat
     expect(panel.locator(cd("pins-problem"))).to_have_count(1)
     expect(panel.locator(cd("feed-views"))).to_have_count(0)
     expect(panel.locator(cd("feed-issues")).locator(cd("feed-issue"))).to_have_count(len(EVERY))
-    assert path.read_text() == BROKEN
+    assert pins.text(sf.state_path(isolated)) == BROKEN
 
 
 # ==== views of the Reviews list (rules 151a to 151d)

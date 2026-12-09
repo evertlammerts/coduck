@@ -6,6 +6,7 @@ import contextlib
 import fcntl
 import functools
 import http.client
+import importlib
 import itertools
 import json
 import os
@@ -190,6 +191,52 @@ def comments_problems(git_dir: Path) -> list[str]:
     return [problem for name, tip in gitfixtures.refs(git_dir, COMMENTS).items() for problem in comment_problems(git_dir, name, tip)]
 
 
+# The one pins ref of rule 415.
+PINS_REF = PINS + "home"
+# Tests that leave a pins ref this version cannot read on purpose, to see CoDuck refuse it and leave it as it is.
+UNREADABLE_PINS_ON_PURPOSE = {
+    "test_an_unreadable_pins_file_is_refused_by_every_route_of_views",
+    "test_an_unreadable_pins_file_is_refused_by_every_route_of_stars",
+    "test_an_unreadable_pins_file_disables_every_star",
+    "test_an_unreadable_pins_file_leaves_issues_and_the_feed_drawn",
+    "test_an_unreadable_pins_file_shows_its_refusal_and_leaves_the_counts",
+    "test_an_unreadable_pins_file_leaves_home_drawn_with_its_refusal",
+    "test_a_projects_page_draws_beside_pins_that_cannot_be_read_and_its_pin_says_why",
+    "test_pins_that_cannot_be_read_leave_every_project_and_say_why_in_place_of_the_tiles",
+    "test_a_pins_file_in_another_format_is_refused",
+    "test_a_pins_file_this_version_cannot_read_is_refused_by_the_pins_alone_and_left_as_it_is",
+    "test_the_reviews_bar_follows_a_pin_made_elsewhere_and_a_pins_file_it_cannot_read",
+    "test_a_pin_replayed_over_pins_this_version_cannot_read_is_held_and_overwrites_nothing",
+}
+
+
+def pins_problems(git_dir: Path) -> list[str]:
+    """Rule 415: what makes a ref under refs/coduck/pins/ of the repo other than the pins ref, read at its tip: a name
+    other than refs/coduck/pins/home, a tree that holds anything but pins.json, and a pins.json that pins.pins_in does
+    not read or that the schema of the format it names refuses."""
+    refused = importlib.import_module("coduck.common").Refused
+    reader = importlib.import_module("coduck.pins").pins_in
+    problems = []
+    for name, tip in gitfixtures.refs(git_dir, PINS).items():
+        if name != PINS_REF:
+            problems.append(f"{git_dir} holds {name}, and the pins live in {PINS_REF} alone")
+        files = gitfixtures.tree_files(git_dir, tip)
+        if set(files) != {"pins.json"}:
+            problems.append(f"{name} holds {sorted(files)}, not pins.json alone")
+        if "pins.json" not in files:
+            continue
+        (text,) = gitfixtures.blobs(git_dir, [files["pins.json"]])
+        try:
+            reader(text.encode())
+        except refused as error:
+            problems.append(f"{name} pins.json is not read: {error}")
+            continue
+        form = int(json.loads(text)["format"])
+        schema = STORED / "pins" / str(form) / "pins.schema.json"
+        problems += [f"{name} pins.json: {error.message}" for error in Draft202012Validator(json.loads(schema.read_text())).iter_errors(json.loads(text))]
+    return problems
+
+
 def comment_problems(git_dir: Path, name: str, commit: str) -> list[str]:
     """What makes one commit of the comments ref named name invalid: a file other than comments.json and the logs of
     threads, a comments.json that names another thing than the ref does, and what the schemas of its format refuse
@@ -307,15 +354,16 @@ def reviews_are_valid(request: pytest.FixtureRequest, tmp_path: Path, isolated: 
     """After every test, every review ref left in a repo the test made is valid in its format's schemas, those of the
     state repository under refs/coduck/reviews/ and refs/coduck/branches/, format 9 by schema/9/ among them, and those
     a migration left in a clone under refs/coduck/N alike, and every ref of comments on an issue or a project in the
-    schemas of comments of its format, format 2 by stored/comments/2/ among them; and nothing is kept where it does
-    not belong (placement_problems)."""
+    schemas of comments of its format, format 2 by stored/comments/2/ among them; every pins ref is the one of rule
+    415, holding what it holds (pins_problems); and nothing is kept where it does not belong (placement_problems)."""
     yield
     if request.node.originalname in INVALID_ON_PURPOSE:
         return
     store = statefixtures.state_path(isolated)
     # The seeded remote holds copies of the state repository's refs, among them one a test damaged by hand and removed.
     checked = [git_dir for git_dir in git_dirs(tmp_path) if git_dir != tmp_path / statefixtures.SEEDED_REMOTE]
-    problems = [problem for git_dir in checked for problem in review_problems(git_dir) + comments_problems(git_dir) + placement_problems(git_dir, store)]
+    pins = request.node.originalname not in UNREADABLE_PINS_ON_PURPOSE
+    problems = [problem for git_dir in checked for problem in review_problems(git_dir) + comments_problems(git_dir) + (pins_problems(git_dir) if pins else []) + placement_problems(git_dir, store)]
     assert problems == []
 
 

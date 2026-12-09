@@ -172,7 +172,7 @@ def test_backup_script_runs_the_coduck_of_the_home_and_fails_where_there_is_none
     alone = subprocess.run([bash, str(DEPLOY / "backup.sh"), str(tmp_path / "alone")], stdin=subprocess.DEVNULL, capture_output=True, text=True, env=os.environ | {"PATH": str(tools)}, timeout=60, check=False)
 
     assert (ran.returncode, ran.stdout, ran.stderr) == (0, f"wrote main of the state repository to {bundle_of_the_store(tmp_path / 'bundles')}\n", "")
-    assert ran_by.read_text() == f"backup {tmp_path / 'bundles' / 'state'}\n"
+    assert ran_by.read_text() == f"backup {tmp_path / 'bundles' / 'state'} default\n"
     assert (alone.returncode, alone.stdout) == (1, "")
     assert failures(alone) == [f"FAILED bundle of the state repository {state}"]
     assert not bundle_of_the_store(tmp_path / "alone").exists()
@@ -347,8 +347,9 @@ def test_a_restore_replaces_no_newer_comment_without_saying_so(word, coduck, not
     g.git(target, "update-ref", rf.ISSUE_REF, newer, older)
 
     ran = restored(isolated, tmp_path, word, source)
+    kept = [path for path in (target, target.parent / "before-restore" / "state.git") if path.is_dir() and g.rev_parse(path, rf.ISSUE_REF) == newer]
 
-    assert g.refs(target, rf.ISSUE_REF)[rf.ISSUE_REF] == newer or ran.returncode != 0, ran.stdout + ran.stderr
+    assert kept or ran.returncode != 0, ran.stdout + ran.stderr
 
 
 def test_deploy_files_keep_double_hyphens_to_the_stated_exceptions():

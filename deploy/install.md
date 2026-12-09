@@ -480,12 +480,15 @@ command writes, so allow that folder to it.
 ## The remote of the state repository
 
 The server pushes the state repository, its `main`, its reviews and its comments refs, to a remote of its own within
-seconds of every change, never forcing. Only `coduck migrate` fetches from it, into `refs/incoming/` of the state
-repository, to compare it with the state repository before the step to format 9, and takes nothing of it in. The
-remote is an ordinary git remote of yours elsewhere, private unless you decide otherwise: an empty private repository
-at a git host, or a bare repository on another disk. Never use the repository of a product's code, which CoDuck
-refuses. Set it with the command, an address of the example host in place of yours, or in the page, with the cog's
-Remote:
+seconds of every change, never forcing, and fetches from it what other instances of yours pushed there, every 10 seconds
+while a page is open and every 2 minutes otherwise, into `refs/incoming/` of the state repository, a place of its own;
+it then takes in what came and makes what this machine wrote meanwhile again on it. `coduck join` fetches it too, while
+it makes a state repository of it on another machine: to build that state repository, where an earlier run did not, then
+before each try to take a letter there and once more to see that the remote took it. `coduck migrate` fetches it to
+compare it with the state repository before the step to format 9; no other command fetches. The remote is an ordinary
+git remote of yours elsewhere, private unless you decide otherwise: an empty private repository at a git host, or a bare
+repository on another disk. Never use the repository of a product's code, which CoDuck refuses. Set it with the command,
+an address of the example host in place of yours, or in the page, with the cog's Remote:
 
 ```sh
 coduck remote git@example.test:you/coduck-state.git
@@ -514,46 +517,58 @@ state repository shows that git can reach the remote and sends what the server w
 git -C ~/.local/state/coduck/state.git push URL main "refs/coduck/*:refs/coduck/*"
 ```
 
-A failed push loses nothing: the state repository is the record. CoDuck shows git's error and does not try the push
-again by itself: the next change, by anyone, is pushed as any change is and takes along what the failed push did not
-bring, and Try again, in the page's notice or the remote's dialog, pushes at once. While pushes fail, what was
-written since the last push that went through is on this machine alone, and the bundles of the backup script are
-the only other copy. A ref the remote holds commits of that the state repository lacks, as after a push there from
-somewhere else, is refused by git on every push while the other refs go; settle it with git.
+A failed push loses nothing: every write waits in the log of actions until the remote takes it. CoDuck shows git's
+words. A push that could not reach the remote goes again after the next fetch that reaches it, and a ref the remote's
+own rule refused, as a hook's, goes again with the next change of any ref here, a write of this machine or one taken in
+from another instance, and never for its own sake; Try again, in the page's notice or the remote's dialog, fetches and
+pushes at once. While pushes fail, what was written since the last push that went through is on this machine alone, and
+the bundles of the backup script are the only other copy. A ref the remote refuses because it moved, as after a push
+there from another instance, is fetched at once, what this machine wrote is made again on what came in, in the order it
+was written, and the ref is pushed again.
 
-Two machines on one remote are not supported. Each pushes its own `main`, reviews and comments refs: once their
-histories part, git refuses every push of `main` from the one that pushes second, and of each review or comments ref
-that both changed, while refs that only one of them has land beside the other's. Nothing local changes, and that
-machine's page says on every failed push what git refused.
+Several machines of yours share one state repository through this remote: the first sets it, and every other joins
+it with `coduck join NAME URL`, which takes a letter for the ids that machine makes, so that two machines never make
+one id. Each server pushes what its machine wrote and takes in what the others pushed. Where two machines changed
+the same thing while apart, the one that pushes second makes its writes again on what came in: each lands, or is
+held back with its reason, which `coduck held` and the page list, for you to try again or drop; nothing is lost and
+nothing is forced. A ref a hand rewrote at the remote, or took away here, is never taken in, and `coduck problems`
+and the page name it, for you to mend with git.
 
 ## Backing up the state repository
 
-`deploy/backup.sh` in CoDuck's repository backs up the state repository, and is made for a timer to run. The package
-does not hold it: take it from the repository, which the package's page on PyPI links to, at the tag of the version
-you installed, put it in a place of your own, such as `~/.local/bin/coduck-backup`, and make it executable. It needs
-bash, git and the `coduck` command, at `~/.local/bin/coduck` as the install leaves it, else on the path, since it runs
-`coduck backup FOLDER/state`. It takes the folder of the backup:
+`deploy/backup.sh` in CoDuck's repository backs up every state repository of this machine, and is made for a timer to
+run. The package does not hold it: take it from the repository, which the package's page on PyPI links to, at the tag
+of the version you installed, put it in a place of your own, such as `~/.local/bin/coduck-backup`, and make it
+executable. It needs bash, git and the `coduck` command, at `~/.local/bin/coduck` as the install leaves it, else on
+the path, since it runs `coduck backup DIR NAME` for each state repository. It takes the folder of the backup:
 
 ```sh
 coduck-backup FOLDER
 ```
 
-- When the state repository exists, it writes `FOLDER/state/state.bundle`, one git bundle of its branch `main`, of
-  every ref under `refs/coduck/`, its reviews and its comments refs, and of the copies under `refs/fetched/` of what
-  its remote holds, and says so, as `wrote main of the state repository, its 12 reviews and its 2 refs of comments to
-  FOLDER/state/state.bundle`. Beside the bundle, in `FOLDER/state/`, it copies whole the files of the state folder
-  that git does not hold: the log of actions `actions.log`, which holds every write the remote has not taken yet, the
-  reviewer's drafts `drafts/`, the registry of clones `clones.json` and the pins `pins.json`, where each is; and it
-  writes the remote's URL into `remote`, empty where there is none. All of it is of one moment: `coduck backup` holds
-  the lock that every write takes while it runs, so a write that comes meanwhile waits for it. git replaces the file only
-  once the new bundle is whole, so a bundle that fails leaves the one before it. It is a copy beside the remote, as
-  the state repository was at the hour it ran, also of what a failing push has not sent. It holds the files attached
-  to things, which are on `main`, and is written whole each run, so it grows with every file attached: nothing
-  attached is ever deleted, and nothing shrinks the history of `main` (see "Attached files" in CoDuck's README).
-- A state repository it cannot bundle is a failure: it says so on standard error and exits 1. While there is no
-  state repository, as before the first change, it says that there is nothing to back up and exits 0.
+- It backs up the state repository `default`, the one the state folder itself holds, into `FOLDER/state/`, and each
+  other one, NAME, that `coduck switch` lists, as one a join made, into `FOLDER/state/repositories/NAME/`, as the state
+  folder holds them, whichever of them is current. For each it writes `state.bundle`, one git bundle of its branch
+  `main`, of every ref under `refs/coduck/`, its reviews and its comments refs, and of the copies under
+  `refs/fetched/` of what its remote holds, and says so, as `wrote main of the state repository, its 12 reviews and
+  its 2 refs of comments to FOLDER/state/state.bundle`, or for another one `wrote main of the state repository team
+  to FOLDER/state/repositories/team/state.bundle`. Beside each bundle it copies whole the files of that state
+  repository's folder that git does not hold: the log of actions `actions.log`, which holds every write the remote
+  has not taken yet, the reviewer's drafts `drafts/`, the registry of clones `clones.json`, the pins `pins.json` and
+  the letter of this instance `letter`, which a state repository this machine joined has, where each is; it takes out
+  of the backup's folder each of them that the state repository lacks, so that the folder holds that one state
+  repository and nothing an earlier backup left there; and it writes the remote's URL into `remote`, empty where there
+  is none. All of one state repository is of one moment: `coduck backup` holds the lock that every write to it takes
+  while it runs, so a write that comes meanwhile waits for it. git replaces a bundle only once the new one is whole,
+  so a bundle that fails leaves the one before it. It is a copy beside the remote, as the state repository was at the
+  hour it ran, also of what a failing push has not sent. It holds the files attached to things, which are on `main`,
+  and is written whole each run, so it grows with every file attached: nothing attached is ever deleted, and nothing
+  shrinks the history of `main` (see "Attached files" in CoDuck's README).
+- A state repository it cannot bundle is a failure: it says so on standard error, backs up the others all the same,
+  and exits 1. While there is no state repository, as before the first change, it says that there is nothing to back
+  up and exits 0.
 - A relative path for the folder is read from the folder it starts in.
-- It takes nothing else of `~/.local/state/coduck/`: not the key, and no clone, which holds no review.
+- It takes nothing else of `~/.local/state/coduck/`: not the key, not `current`, and no clone, which holds no review.
 
 To run it every hour, give it a service and a timer of your user's manager, with your folder in place of the example
 one in the `ExecStart` line. The service, as `~/.config/systemd/user/coduck-backup.service`:
@@ -596,54 +611,89 @@ with your object storage's own client.
 
 ## Restoring the state repository from the backup
 
-Stop the server, and move away what is at `~/.local/state/coduck/state.git`, if anything. The lines below restore
-into an empty place alone: each ends in `&&`, so that they are one command, which ends at the first that fails, and
-the first `mkdir` of the state repository fails when something is there. `git init` names a bare repository and its
-permissions with long options, which have no short form:
+The backup holds each state repository in a folder of its own: `default`, the one the state folder itself holds, in
+`FOLDER/state/`, and each other one, NAME, in `FOLDER/state/repositories/NAME/`. Restore one at a time, with the
+server stopped. The lines below restore `default`, with the full path of its bundle, `FOLDER/state/state.bundle`, in
+place of `BUNDLE`. For NAME, the first line names its folder instead,
+`place=~/.local/state/coduck/repositories/NAME &&`, and `BUNDLE` is `FOLDER/state/repositories/NAME/state.bundle`.
+What the folder holds already of a state repository, as of the instance the restore replaces, goes aside first, whole,
+into `before-restore` in that folder, so that afterwards the folder holds of a state repository exactly what the
+backup holds: a letter, a log of actions, a registry of clones, pins or drafts that the backup lacks do not stay
+behind to join the restored one. Each line ends in `&&`, so that they are one command, which ends at the first that
+fails, before anything after it; the second `mkdir` fails, and nothing moves, where `before-restore` is there already,
+as after an earlier restore: look into it, and take it away before you restore again. `git init` names a bare
+repository and its permissions with long options, which have no short form:
 
 ```sh
-mkdir -p ~/.local/state/coduck &&
-mkdir -m 700 ~/.local/state/coduck/state.git &&
-git init -q --bare -b main --shared=0600 ~/.local/state/coduck/state.git &&
-cd ~/.local/state/coduck/state.git &&
+place=~/.local/state/coduck &&
+aside="$place/before-restore" &&
+mkdir -p "$place" &&
+mkdir -m 700 "$aside" &&
+( for name in state.git actions.log clones.json pins.json letter drafts; do [ ! -e "$place/$name" ] || mv "$place/$name" "$aside" || exit; done ) &&
+mkdir -m 700 "$place/state.git" &&
+git init -q --bare -b main --shared=0600 "$place/state.git" &&
+cd "$place/state.git" &&
 git fetch -q BUNDLE main:main "refs/coduck/*:refs/coduck/*" "refs/fetched/*:refs/fetched/*" &&
 git config receive.denyNonFastForwards true &&
 git config receive.denyDeletes true &&
 git config core.logAllRefUpdates true &&
 backup=$(dirname BUNDLE) &&
-{ [ ! -f "$backup/actions.log" ] || cp "$backup/actions.log" ..; } &&
-{ [ ! -f "$backup/clones.json" ] || cp "$backup/clones.json" ..; } &&
-{ [ ! -f "$backup/pins.json" ] || cp "$backup/pins.json" ..; } &&
-{ [ ! -d "$backup/drafts" ] || cp -R "$backup/drafts" ..; } &&
+{ [ ! -f "$backup/actions.log" ] || cp "$backup/actions.log" "$place"; } &&
+{ [ ! -f "$backup/clones.json" ] || cp "$backup/clones.json" "$place"; } &&
+{ [ ! -f "$backup/pins.json" ] || cp "$backup/pins.json" "$place"; } &&
+{ [ ! -f "$backup/letter" ] || cp "$backup/letter" "$place"; } &&
+{ [ ! -d "$backup/drafts" ] || cp -R "$backup/drafts" "$place"; } &&
 { [ ! -s "$backup/remote" ] || git config remote.origin.url "$(cat "$backup/remote")"; }
 ```
 
-- The first `mkdir` makes the state folder where there is none.
-- The second makes the folder of the state repository, readable by you alone.
+- The first line names the folder of the state repository: the state folder for `default`, `repositories/NAME/` in
+  it for NAME. The second names `before-restore` in that folder.
+- The first `mkdir` makes that folder where there is none, and the state folder with it.
+- The second makes `before-restore` in it, readable by you alone, and fails where it is there, so that nothing an
+  earlier restore set aside is ever written over.
+- The line in parentheses moves into `before-restore` each of these that the folder holds: the state repository
+  `state.git`, the log of actions `actions.log`, the registry of clones `clones.json`, the pins `pins.json`, the
+  letter of this instance `letter` and the drafts `drafts/`. It ends the restore at the first it cannot move. Nothing
+  else of the folder moves, as the key, `current` and the other state repositories that the state folder holds beside
+  `default`.
+- The third `mkdir` makes the place of the state repository, readable by you alone.
 - `git init` makes an empty bare repository there, with `main` as its branch and its files readable by you alone.
 - `cd` goes into it, so that the lines after it work there.
 - `git fetch` makes `main`, every ref under `refs/coduck/`, the reviews and the comments refs, and the copies under
-  `refs/fetched/` of what the remote held, as the bundle holds them, the bundle's path, `FOLDER/state/state.bundle` of
-  the backup, in place of `BUNDLE`.
+  `refs/fetched/` of what the remote held, as the bundle holds them.
 - The three `git config` lines give the state repository the settings CoDuck gives one it makes: it refuses a push
   that does not fast forward and one that deletes a ref, and keeps a log of the changes of `main`.
-- The last six lines put back, beside the state repository, each file the backup copied from the folder, where the
-  backup holds it: the log of actions, the registry of clones, the pins and the drafts; and give the state repository
-  its remote again where the backup had one. Each line fails where its copy fails, so a log of actions that could not
-  be put back ends the restore there, before anything after it. The first command after that finishes from the log what a write left
-  undone, so that every ref is what the remote took with the writes of the log on it; the server's next push sends
-  what the remote has not taken, and what was held back stays held back.
+- The last seven lines put back, into the folder of the state repository, each file the backup copied from it,
+  where the backup holds it: the log of actions, the registry of clones, the pins, the letter of this instance and
+  the drafts; and give the state repository its remote again where the backup had one. Each line fails where its copy
+  fails, so a log of actions that could not be put back ends the restore there, before anything after it. The first
+  command that works on the state repository after that finishes from the log what a write left undone, so that every
+  ref is what the remote took with the writes of the log on it; the server's next push sends what the remote has not
+  taken, and what was held back stays held back.
+- The letter is the one this instance took when it joined, so that the ids it makes are its own (`b1`, `b2`); without
+  it the restored instance would make ids of digits, which meet those of the instance the state repository started
+  on. The backup of a state repository whose ids are digits holds no letter, and the restored one has none either: a
+  letter the folder held before is in `before-restore`. Restore a state repository's backup on one machine only, the
+  one whose disk it replaces: two instances that hold one letter make the same ids.
 
-Start the server again; `coduck list -a`, `coduck issues list -a`, `coduck problems` and `coduck issues comments
-ISSUE` show what came back. What was written after the bundle was made is lost. A bundle of an earlier version holds
-no reviews, and the same lines restore what it holds.
+For NAME, `coduck switch NAME` then makes it the current state repository where it should be. Start the server
+again; `coduck list -a`, `coduck issues list -a`, `coduck problems` and `coduck issues comments ISSUE` show what came
+back. What was written after the bundle was made is not in the restored state repository: where the restore replaced
+one, it is in `before-restore`, as it was, until you take that folder away. A bundle of an earlier version holds no
+reviews, and the same lines restore what it holds.
 
 ## Restoring the state repository from its remote
 
-The remote holds what the last push that went through sent, often newer than the last bundle. Stop the server,
-move away what is at `~/.local/state/coduck/state.git`, if anything, and restore from the remote as from a bundle,
-with its URL in place of `REMOTE`, into an empty place alone, as there. CoDuck itself never takes in what the remote
-holds, so you run the fetch once, by hand. `git init` names a bare repository and its permissions with long options,
+The remote holds what the last push that went through sent, often newer than the last bundle. Stop the server, move away
+what is at `~/.local/state/coduck/state.git` and the log of actions beside it, `~/.local/state/coduck/actions.log`, if
+anything, and restore the state repository `default` from the remote as from a bundle, with its URL in place of
+`REMOTE`, into an empty place alone. The log goes with the state repository it was written for: what it held that the
+remote had not taken is not restored, and a bundle of the backup made later may hold it, as below. The server takes in
+what the remote holds only into a state repository that is there, so the first fetch is yours, by hand. A state
+repository that this machine joined, NAME, comes back from its remote by `coduck join NAME URL` instead, once its folder
+`~/.local/state/coduck/repositories/NAME/` is moved away: the join makes it anew from the remote and takes a new letter,
+since `main` names the instance that was lost as the holder of the letter it had, and what that instance wrote that the
+remote had not taken is in its backup alone. `git init` names a bare repository and its permissions with long options,
 which have no short form:
 
 ```sh
@@ -658,9 +708,9 @@ git config core.logAllRefUpdates true &&
 coduck remote REMOTE
 ```
 
-These are the lines of the restore from the backup, but that the fetch sets `main`, the reviews and the comments
-refs to what the remote holds, and that `coduck remote REMOTE` gives the state repository its remote again, after a
-test push that finds the remote up to date.
+These are the lines with which the restore from the backup makes the state repository, but that the fetch sets
+`main`, the reviews and the comments refs to what the remote holds, and that `coduck remote REMOTE` gives the state
+repository its remote again, after a test push that finds the remote up to date.
 
 Then start the server again. What was written after the last push that went through is not on the remote; a bundle
 of the backup made later may hold it. With the server stopped, fetch it into the restored state repository, the

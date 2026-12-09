@@ -42,10 +42,12 @@ def test_a_signal_that_cannot_be_written_or_read_fails_nothing(coduck, isolated,
     unreadable = common.signalled()
     (folder / common.SIGNAL).rmdir()
     (folder / common.SIGNAL).write_text("")
-    half_written = common.signalled()
+    half_written = [common.signalled(), common.signalled()]
 
     assert rf.refs_of(store)[rf.MAIN] != before[rf.MAIN]
-    assert (unreadable, half_written) == (None, "")
+    assert unreadable is None
+    # Two reads of a signal found half written must differ, or a poll between two writes answers from memory.
+    assert None not in half_written and "" not in half_written and half_written[0] != half_written[1]
 
 
 def test_the_watch_reads_its_keys_before_its_digests_and_answers_from_memory_while_they_hold(isolated, monkeypatch, tmp_path):

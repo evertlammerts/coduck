@@ -48,6 +48,18 @@ def test_a_process_has_the_folder_it_works_in(children, tmp_path):
     assert until(lambda: system.working_folder(child.pid)) == tmp_path.resolve()
 
 
+def test_a_process_is_found_by_its_command_line_until_it_ends(children, tmp_path):
+    script = tmp_path / "sleeps.py"
+    script.write_text("import time\ntime.sleep(60)\n")
+    argv = [sys.executable, str(script), "fetch", "an-argument"]
+    child = start(children, argv=argv)
+
+    assert until(lambda: system.arguments().get(child.pid) == argv)
+    os.killpg(child.pid, 9)
+    child.wait()
+    assert child.pid not in system.arguments()
+
+
 def test_a_process_that_does_not_exist_has_no_folder_and_no_state():
     child = subprocess.Popen([sys.executable, "-c", "pass"])
     child.wait()

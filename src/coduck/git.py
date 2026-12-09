@@ -1487,14 +1487,15 @@ def fetch_objects(store: Path, source: Path, refs: list[str]) -> None:
     run([*FETCHING, "--", str(source), *refs], git_dir=store)
 
 
-def fetch_refs(git_dir: Path, repository: str, refspecs: list[str]) -> None:
+def fetch_refs(git_dir: Path, repository: str, refspecs: list[str], *, timeout: float | None = None, stop: threading.Event | None = None) -> None:
     """Fetches from the repository, a remote's name or a URL, by the refspecs given on the command line alone, with
     the options of fetch_objects, so that no setting is written and no refspec of the configuration maps a ref
-    anywhere; refuses to run without refspecs, since git would then fetch what the configuration says."""
+    anywhere; refuses to run without refspecs, since git would then fetch what the configuration says. With a timeout
+    or stop, the fetch runs as run runs a command with a time limit."""
     if not refspecs:
         raise ValueError("git fetch runs only with the refspecs to fetch named")
     noted(git_dir, None)
-    run([*FETCHING, "--refmap=", "--", repository, *refspecs], git_dir=git_dir)
+    run([*FETCHING, "--refmap=", "--", repository, *refspecs], git_dir=git_dir, timeout=timeout, stop=stop)
 
 
 def bundle(git_dir: Path, file: Path, refs: list[str]) -> None:

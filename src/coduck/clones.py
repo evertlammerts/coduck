@@ -20,7 +20,7 @@ FORMAT = 1
 
 
 def path() -> Path:
-    return common.state_dir() / "clones.json"
+    return common.repository_dir() / "clones.json"
 
 
 def loaded() -> tuple[dict[str, list[str]], str | None]:

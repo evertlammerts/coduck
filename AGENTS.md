@@ -26,16 +26,17 @@ into `others` in `tests/oracle/test_through.py`.
 - A review lives only in the state repository, as the ref `refs/coduck/branches/PRODUCT/BRANCH/@N` (rule 342), or
   `refs/coduck/reviews/NAME` for one opened before 1.5.0, and changes only by the commit of an entry of the log of
   actions, one new commit on that ref for each entry, set under the one write lock by compare and swap
-  (`review.written`), which on a clash by hand cuts the unanswered entry out of the log (`actions.withdrawn`) and
-  makes the write again from a new read, judged anew, as a new entry; the migration's commits alone are no entries
-  (`review.update`). Nothing of a review is in a clone: no ref, no object, no file; the review names the
-  commits of its branch as text alone, in its trailers and anchors. In git, the server writes nothing but review
-  refs, commits on `main` of the state repository, commits on its comments refs and, in the state repository's own
-  configuration, the one key `remote.origin.url`: it never merges, pushes, fetches or moves a branch of a repo it
-  reviews. Three commands, and no route of the server, make something in a clone, and only by running git or gh as
-  the user typed them: `coduck worktree add`, `coduck clone` and `coduck pr checkout` (`src/coduck/wrappers.py`).
-  `coduck pull` writes the worktree it runs in and its index, and marks the edits taken in the review; it
-  commits nothing.
+  (`review.written`), which on a clash by hand cuts the unanswered entry out of the log (`actions.withdrawn`) and makes
+  the write again from a new read, judged anew, as a new entry; the migration's commits alone are no entries
+  (`review.update`). Nothing of a review is in a clone: no ref, no object, no file; the review names the commits of its
+  branch as text alone, in its trailers and anchors. In git, the server writes nothing but review refs, commits on
+  `main` of the state repository, commits on its comments refs, the copies of the remote's refs and what the remote was
+  last seen to hold (`refs/fetched/`, `refs/incoming/`), the refs it takes in from the remote and, in the state
+  repository's own configuration, the one key `remote.origin.url`: it never merges, pushes, fetches or moves a branch of
+  a repo it reviews. Three commands, and no route of the server, make something in a clone, and only by running git or
+  gh as the user typed them: `coduck worktree add`, `coduck clone` and `coduck pr checkout` (`src/coduck/wrappers.py`).
+  `coduck pull` writes the worktree it runs in and its index, and marks the edits taken in the review; it commits
+  nothing.
 - Every function of `review.py` works on the review's place, `review.Place`: the store, always the state
   repository, the ref, and the clone, the git directory that holds the branch, which `review.clone_of` finds in this
   machine's registry of clones (rule 360). A read or write of the review ref, its commits, trees and blobs goes to the
@@ -103,6 +104,27 @@ into `others` in `tests/oracle/test_through.py`.
   that made it, and from its part the line of what it was made over, so that the same entry on the same parent is
   the same commit whichever version builds it and whatever its changes write then. Reads write nothing; the first
   change makes the repository.
+- The id of a product, a project or an issue is made once, in the entry of its create, under the write lock, and no
+  replay changes it (rule 404). The instance a state repository started on makes ids of digits alone, and every
+  instance that joined it later its letter and a number, `b1`, one more than the highest of exactly that letter
+  (`issues.next_id`), so that two instances never make one id (rules 400 and 402). The letter is the file `letter` of
+  the state repository's folder, which `common.letter_of` reads: none for digits, a letter from `b` to `z`, or
+  `pending` and the instance's id while a join has not taken it, and then nothing is created (rule 403). On `main`,
+  `instances/LETTER` names by its id the instance that took each letter; no older version reads it. `coduck join NAME
+  URL` (`remote.join`, rule 408) builds the folder of NAME whole beside its place, the remote fetched and taken in
+  and the letter pending, makes it durable and renames it into place, makes NAME current, and takes the letter last
+  (rule 401): the first free one, by one commit `make instance LETTER` pushed straight to the remote's `main` outside
+  the log and moving no ref here, made again on what came in where `main` moved, and found again by the instance's
+  id after a stop. So a second run of the same join finishes one that stopped anywhere, a race lost leaves no ref at
+  a commit no entry made, and no letter is held by two instances or by none. Its folder beside the place of NAME is
+  named `.join.NAME.PID.` and what `tempfile` draws, and a join of NAME first takes away each such folder whose
+  process runs no more, never one of a join at work. A join writes nothing of another state repository of the
+  machine; each of its rounds checks what the fetch brought before it takes any of it in, and takes in nothing and
+  takes no letter from a remote whose `main` this version does not read or starts at another first commit than the
+  one taken in; it confirms a push of its letter by the next fetch, the last round's too; it checks the URL against
+  the origins of the products of the current state repository where one can be read, and with none goes on; and it
+  prints a URL, git's words about it among them, without the user, password, query and fragment of the URL given or
+  of the one the folder keeps.
 - CoDuck never deletes, renames or moves a file of the state repository. A commit it makes changes only the files
   its action names, and in a file only the field, the title or the text it names: every other byte, a field it does
   not know among them, stays as it was. Once a file is on `main` under `assets/`, CoDuck never changes, renames,
@@ -138,97 +160,118 @@ into `others` in `tests/oracle/test_through.py`.
   `src/coduck/actions.py` alone reads or writes it. Every write of the server and of every command is an entry there
   first, appended and made durable (an `fsync` of the file, and of the folder where the file is new) before any ref it
   names moves, under the one write lock, an `fcntl` lock on `write.lock` beside it, which every write, every write of
-  the drafts, of the registry and of the pins, the pusher's acceptance, a replay and recovery take
-  (`actions.locked()`, taken once by a thread however often it nests); the write then moves its refs, through
-  `git.update_ref` or `git.transaction` alone, and writes the mark `applied`. Each record is one line: the length of
-  its payload in hex, its SHA-256, and the payload, JSON that names its kind and the log's format, 1; the first record
-  is the header, which names the state repository by the first commit of its `main`. Recovery runs first for every
-  holder of the lock: it cuts a torn tail, a last record with no newline, and finishes a step whose last record is not
-  the mark, building its refs again from their copies and the log (`actions.APPLY`, which `state.py`, `review.py` and
-  `comments.py` fill as they load, makes a part's commit on a parent, the same commit from the same entry and parent).
-  A whole record that cannot be read, or a log of another state repository or another format, stops every record
-  being written, with words that name the file and the record, and reads go on; nothing after it is ever dropped. The
-  local ref of anything is its copy under `refs/fetched/`, what the remote took, with the parts pending on it applied
-  in the log's order (rule 383); an entry leaves the log once the remote is seen to hold a commit with its action id,
-  or, where no remote is set, once its mark is written. A ref with a commit no entry made between its copy and its
-  tip is never built again, and `coduck problems` names it. The records of one step are one unit (rule 384 (a)): the
-  records one call of `actions.written` appends go into the file as one frame, a record `step` that holds them, which
-  the reader reads back as the records it holds, so that a stop inside the append leaves a torn tail; a log of the
-  older form, a step's records each in a frame of its own, is read as it stands, every whole record a record of the
-  step, since recovery finishes a step from any part of it. An acceptance is one record `accepted` that names every
-  part it accepts, read from the whole chain between the copy and the commit the remote took; it sets the copy and
-  `refs/incoming/` of each ref at once, and so does recovery after a stopped acceptance, which also accepts every
-  pending entry that commit holds, so the ref reads as the remote's either way; a copy is put only at a commit the
-  state repository holds, and moves only forward (e). A mark that cannot be appended refuses nothing: the write
-  stands, and the next holder's recovery writes it (b). Once a step's records may be in the file, as after a rename of
-  the log or an fsync that failed, a failure cuts them back out, durable, and refuses the write; where the cut fails
-  too, the process says that the log may hold a write it refused and writes or recovers no more there
-  (`actions.POISONED`, (c)); so does a holder whose withdrawal of its unmarked entry fails, in the place of its own
-  refusal.
-  A ref is durable before its mark (f): `git.settled` makes durable the folder of each loose ref git moved and every
-  folder git made on its way to it, and a folder whose fsync fails fails the step with `git.NotDurable`, which no
-  compare and swap retries, its entry left for recovery, which makes durable before it marks the folders of every
-  ref its step moved, the copies and `refs/incoming/` among them. A replay
-  moves no ref whose rebuilt tip is the tip it has, puts no copy at a commit that is no descendant of it, and checks
-  before its record that every ref it judged is its incoming tip with the parts that landed applied (g). The log is
-  rewritten only by `actions.log.new`, `fsync`, a rename and an `fsync` of the folder, between two steps and never
-  inside one (d): once it holds no live entry, by the next append, and past 1,000 records only where it holds more
-  dead records than live ones; one whose header names another state repository is written anew so while it holds
-  nothing to apply, and otherwise stops every write. Every command and the server read the log as they start, with no
-  lock, and take the lock for
-  recovery only where it ends in a torn tail or a step with no mark. An entry that does not land on what the remote
-  holds is held back, with what its refusal carried beyond its words (a refusal's `shows`, else its `conflict`, git's
-  merged text, which `GET /api/held` gives as `shows.conflict`), listed by `GET /api/held` and `coduck held`, with the
-  watch's digest `held`, tried again (`retried`) or dropped (`dropped`) by the user alone; a held Post all goes back
-  to drafts by a record `back` first (`actions.back`), then its drafts, then its drop, a stop between them finished by
-  recovery through `actions.RESTORE`. Recovery runs `actions.FINISHED` of each entry of the step it finishes, after
-  its refs moved and before its mark, as the drafts a Post all consumed taken out. Every entry is made by
-  `actions.entry`, its time the committer date of git's environment where it is set, read as git reads it, a form
-  the reader does not know asked of git (`git.committer_seconds`) and one git refuses refused, else the clock (rule
-  358). A
-  write whose compare and swap met a move by hand withdraws its entry (`actions.withdrawn`) and appends a new one in
-  the same hold.
-- Git is the only record of the state; the log of actions holds only what the remote has not taken yet. The server
-  keeps no database, queue or change feed; the page
-  and `coduck wait` read the review refs, the `wait` of issues and projects reads the comments refs, `coduck watch`
-  reads `main`, the comments refs of issues and the review refs that moved, and the page reads `main` of the state
-  repository, its review refs, its comments refs, the bytes of the pins file and the server's digest of the remote
-  to know when a page must read again. The only state the server keeps outside git is
-  the reviewer's drafts, keyed by a review's opening version, the registry of clones, the reviewer's pins and stars,
-  the key that guards runs, and the folders of runs while they go, under `~/.local/state/coduck/` (`XDG_STATE_HOME`
-  moves it), beside `write.lock`, which holds nothing, the log of actions, `repos`, the list of registered repos of
-  the versions
-  before 1.0.0, which nothing writes
-  and only the migration reads, and `changed`, the signal of a change, which is no record. A run lives in
-  the server's memory: nothing of it is written to git, its folder is removed when it ends, and what the server
-  remembers of finished runs (the last twenty, for the page to read) is gone when the server stops. So is the
-  outcome of the last push to the remote, which a new server learns again with its first push. The browser
-  keeps the key, the authors whose code the reader agreed to run, the reader's private results and the files the
-  reader marked viewed, in local storage as `coduck.viewed.OPENING`, none of which the server stores.
+  the drafts, of the registry and of the pins, the pusher's acceptance, a replay and recovery take (`actions.locked()`,
+  taken once by a thread however often it nests); the write then moves its refs, through `git.update_ref` or
+  `git.transaction` alone, and writes the mark `applied`. Each record is one line: the length of its payload in hex, its
+  SHA-256, and the payload, JSON that names its kind and the log's format, 1; the first record is the header, which
+  names the state repository by the first commit of its `main`. Recovery runs first for every holder of the lock: it
+  cuts a torn tail, a last record with no newline, and finishes a step whose last record is not the mark, building its
+  refs again from their copies and the log (`actions.APPLY`, which `state.py`, `review.py` and `comments.py` fill as
+  they load, makes a part's commit on a parent, the same commit from the same entry and parent). A whole record that
+  cannot be read, or a log of another state repository or another format, stops every record being written, with words
+  that name the file and the record, and reads go on; nothing after it is ever dropped. The local ref of anything is its
+  copy under `refs/fetched/`, what the remote took, with the parts pending on it applied in the log's order (rule 383);
+  an entry leaves the log once the remote is seen to hold a commit with its action id, or, where no remote is set, once
+  its mark is written. A ref with a commit no entry made between its copy and its tip is never built again, and `coduck
+  problems` names it. The records of one step are one unit (rule 384 (a)): the records one call of `actions.written`
+  appends go into the file as one frame, a record `step` that holds them, which the reader reads back as the records it
+  holds, so that a stop inside the append leaves a torn tail; a log of the older form, a step's records each in a frame
+  of its own, is read as it stands, every whole record a record of the step, since recovery finishes a step from any
+  part of it. An acceptance is one record `accepted` that names every part it accepts, read from the whole chain between
+  the copy and the commit the remote took; it sets the copy and `refs/incoming/` of each ref in one transaction, and so
+  does recovery after a stopped acceptance, which also accepts every pending entry that commit holds, so the ref reads
+  as the remote's either way; a copy is put only at a commit the state repository holds, and moves only forward (e).
+  What the remote is seen to hold, `refs/incoming/`, a fetch moves outside every lock, so no step under the lock fails
+  because a fetch moved it: an acceptance and recovery move it on to the commit the remote took only where that comes
+  after it, never back past what a fetch brought, each move on the condition of the tip just read, and the transaction
+  is made again on what a fetch moved meanwhile (`actions.forwarded`); the migration empties it by deletes that name no
+  tip. A mark that cannot be appended refuses nothing: the write stands, and the next holder's recovery writes it (b).
+  Once a step's records may be in the file, as after a rename of the log or an fsync that failed, a failure cuts them
+  back out, durable, and refuses the write; where the cut fails too, the process says that the log may hold a write it
+  refused and writes or recovers no more there (`actions.POISONED`, (c)); so does a holder whose withdrawal of its
+  unmarked entry fails, in the place of its own refusal. A ref is durable before its mark (f): `git.settled` makes
+  durable the folder of each loose ref git moved and every folder git made on its way to it, and a folder whose fsync
+  fails fails the step with `git.NotDurable`, which no compare and swap retries, its entry left for recovery, which
+  makes durable before it marks the folders of every ref its step moved, the copies and `refs/incoming/` among them. A
+  replay moves no ref whose rebuilt tip is the tip it has, puts no copy at a commit that is no descendant of it, and
+  checks before its record that every ref it judged is its incoming tip with the parts that landed applied (g); it
+  builds again in the same step every ref with parts pending, also one whose incoming tip did not move or that the
+  remote lacks, on its copy, so that a part that reads another ref, as a comment's anchor reads `main`, reads it as the
+  replay built it (rule 389). Its record names the refs it judged, by their copies, and the other refs it built again
+  (`others`), and recovery of a stopped replay finishes it as it would have ended: every ref it judged built on the copy
+  its record names and every other one built again on its copy with every part pending on it, also a ref no live part is
+  on any more, as one whose head of the server's it dropped, and one whose commits carry their ids already, as a comment
+  whose anchor reads the text of `main` that the replay merged. Taking in (`actions.take_in`, rule 387) is a step of its
+  own: one record `taken`, durable, that names the incoming tip it puts each copy and each local ref at and the pending
+  parts that tip carries, which it accepts, then one transaction, then the mark; it takes in only a ref whose incoming
+  tip descends from its copy and from its local tip, or that is new here, and whose incoming chain carries every part
+  pending on it, and the first taking in of a state repository with no log, as a join's, writes the log, whose header
+  names the first commit of the incoming `main`. An entry nobody asked for, the head the server records (rule 354),
+  carries `actions.UNASKED`, and a replay or recovery where it does not land drops it, in the record `replayed`'s
+  `dropped` or a record `dropped`, rather than hold it back. The log is rewritten only by `actions.log.new`, `fsync`, a
+  rename and an `fsync` of the folder, between two steps and never inside one (d): once it holds no live entry, by the
+  next append, and past 1,000 records only where it holds more dead records than live ones; one whose header names
+  another state repository is written anew so while it holds nothing to apply, and otherwise stops every write. Every
+  command and the server read the log as they start, with no lock, and take the lock for recovery only where it ends in
+  a torn tail or a step with no mark. An entry that does not land on what the remote holds is held back, with what its
+  refusal carried beyond its words (a refusal's `shows`, else its `conflict`, git's merged text, which `GET /api/held`
+  gives as `shows.conflict`), listed by `GET /api/held` and `coduck held`, with the watch's digest `held`, tried again
+  (`retried`) or dropped (`dropped`) by the user alone; a held Post all goes back to drafts by a record `back` first
+  (`actions.back`), then its drafts, then its drop, a stop between them finished by recovery through `actions.RESTORE`.
+  Recovery runs `actions.FINISHED` of each entry of the step it finishes, after its refs moved and before its mark, as
+  the drafts a Post all consumed taken out. Every entry is made by `actions.entry`, its time the committer date of git's
+  environment where it is set, read as git reads it, a form the reader does not know asked of git
+  (`git.committer_seconds`) and one git refuses refused, else the clock (rule 358). A write whose compare and swap met a
+  move by hand withdraws its entry (`actions.withdrawn`) and appends a new one in the same hold.
+- Git is the only record of the state; the log of actions holds only what the remote has not taken yet. The server keeps
+  no database, queue or change feed; the page and `coduck wait` read the review refs, the `wait` of issues and projects
+  reads the comments refs, `coduck watch` reads `main`, the comments refs of issues and the review refs that moved, and
+  the page reads `main` of the state repository, its review refs, its comments refs, the bytes of the pins file and the
+  server's digest of the remote to know when a page must read again. The only state the server keeps outside git is the
+  reviewer's drafts, keyed by a review's opening version, the registry of clones, the reviewer's pins and stars, the key
+  that guards runs, and the folders of runs while they go, under `~/.local/state/coduck/` (`XDG_STATE_HOME` moves it),
+  beside `write.lock`, which holds nothing, the log of actions, `repos`, the list of registered repos of the versions
+  before 1.0.0, which nothing writes and only the migration reads, and `changed`, the signal of a change, which is no
+  record. That folder is the machine's (`common.state_dir`): the key, the folders of runs, `repos` and `current`, one
+  line that names the current state repository, `default` where there is none, are its own, and every other file is of a
+  state repository: of `default` in the folder itself, so that nothing of before moves, and of every other in
+  `repositories/NAME/` (`common.repository_dir`, rules 405 to 407), from which every path of a state repository is
+  taken, so that the log, the lock, the signal, the drafts, the pins, the registry and the letter of one are never read
+  for another. Every command and the server read `current` once as they start (`common.chosen`, which `cli.main` enters)
+  and work on that one alone, a server for its life, whatever `coduck switch` writes meanwhile; `backup DIR NAME` works
+  on NAME, and leaves in DIR of the files of a state repository's folder only those NAME holds, so that DIR holds one
+  state repository of one moment whatever an earlier backup wrote there, and a join that builds a folder before it
+  renames it into place points every path at it (`common.located`). A `current` that names no state repository here
+  refuses what needs one, and `switch` mends it. A run lives in the server's memory: nothing of it is written to git,
+  its folder is removed when it ends, and what the server remembers of finished runs (the last twenty, for the page to
+  read) is gone when the server stops. So is the outcome of the last push to the remote, which a new server learns again
+  with its first push. The browser keeps the key, the authors whose code the reader agreed to run, the reader's private
+  results and the files the reader marked viewed, in local storage as `coduck.viewed.OPENING`, none of which the server
+  stores.
 - The signal of a change, rule 422, is a hint and never a record: `changed` in the state folder, one line of 16 hex
   digits drawn at random, which `common.signal` writes anew in place, with no `fsync`, once a ref of the state
-  repository, the drafts, the registry or the pins moved: by every holder of the write lock that wrote, as it
-  releases it, after the mark of the log of actions (`actions.locked`), which every write of a ref holds, and also in
-  `review.swapped`, in `pins.save`, in `review.save_drafts` and in `clones.save`; `coduck migrate`
-  and the first commit of `state.make` move refs and write none, and the fallbacks find them. It never fails the
-  write it follows: one that cannot be written is left as it is. `common.signalled` reads it, None where it cannot,
-  and a reader only compares it with the value it read before. Each reader reads it before what it guards, so that a
-  write it misses moved its ref after that was read, and has a fallback for a ref moved by hand, which moves no
-  signal (rule 423): the server's watch (`server.Watch`) answers from memory for `server.FALLBACK` seconds at most,
-  while two keys hold: the signal, and `remote.Pusher.stamp`, what the remote's digest is made of, read with no git
-  (the stat of the state repository's configuration and the URL and last outcome the pusher holds), since a setting
-  of the remote and the end of a push change that digest and move no signal, and a signal for them would wake every
-  `wait` a second time after each write. `remote.Pusher.digest` answers the digest with the stamp it was made from,
-  in one step under the pusher's lock, so that its own read of the configuration costs no second read of git. The
-  memory holds only what costs a git start, the versions and digests read from refs; what is read from a file of
-  the state folder with no git, as the pins' digest, is read at every poll and never kept, so that a file written
-  by hand, which moves no signal, shows at once.
-  `wait` reads it every `cli.LOOK_SECONDS` and asks git again every `cli.POLL_SECONDS`, and once more at its time
-  limit where it slept since it last asked, so that news the signal did not tell of is never answered as none;
-  `coduck watch` reads it every `watch.PAUSE` and looks at the refs every `watch.FALLBACK`; the pusher reads it
-  every `remote.LOOK` and looks every `SOON` seconds. Every write route of a review, the drafts, `main`, the
-  comments, the pins, the views and the stars, and the upload, answers `signal` beside what it answers, through
-  `server.written` (rule 421); the routes of the remote and of runs do not.
+  repository, the drafts, the registry or the pins moved: by every holder of the write lock that wrote, as it releases
+  it, after the mark of the log of actions (`actions.locked`), which every write of a ref holds, and also in
+  `review.swapped`, in `pins.save`, in `review.save_drafts` and in `clones.save`; `coduck migrate` and the first commit
+  of `state.make` move refs and write none, and the fallbacks find them. It never fails the write it follows: one that
+  cannot be written is left as it is. `common.signalled` reads it, None where it cannot, and a reader only compares it
+  with the value it read before. Each reader reads it before what it guards, so that a write it misses moved its ref
+  after that was read, and has a fallback for a ref moved by hand, which moves no signal (rule 423): the server's watch
+  (`server.Watch`) answers from memory for `server.FALLBACK` seconds at most, while two keys hold: the signal, and
+  `remote.Pusher.stamp`, what the remote's digest is made of, read with no git (the stat of the state repository's
+  configuration, the URL, the last outcomes of a push and of a fetch and the problems the pusher holds, and the stamp of
+  the log of actions, whose counts the digest gives), since a setting of the remote and the end of a push or a fetch
+  change that digest and move no signal, and a signal for them would wake every `wait` a second time after each write.
+  `remote.Pusher.digest` answers the digest with the stamp it was made from, in one step under the pusher's lock, so
+  that its own read of the configuration costs no second read of git. The memory holds only what costs a git start, the
+  versions and digests read from refs; what is read from a file of the state folder with no git, as the pins' digest, is
+  read at every poll and never kept, so that a file written by hand, which moves no signal, shows at once. `wait` reads
+  it every `cli.LOOK_SECONDS` and asks git again every `cli.POLL_SECONDS`, and once more at its time limit where it
+  slept since it last asked, so that news the signal did not tell of is never answered as none; `coduck watch` reads it
+  every `watch.PAUSE` and looks at the refs every `watch.FALLBACK`; the pusher reads it every `remote.LOOK` and looks
+  every `SOON` seconds. Every write route of a review, the drafts, `main`, the comments, the pins, the views and the
+  stars, and the upload, answers `signal` beside what it answers, through `server.written` (rule 421); the routes of the
+  remote and of runs do not.
 - The pins are the reviewer's and live outside git: `pins.json` in the state folder holds
   `{"format": 1, "projects": [...]}`, the names in the order they were pinned, readable by the user alone; while
   a view is pinned, `{"format": 2, "projects": [...], "views": [{"name", "page", "query"}, ...]}`, the views of
@@ -248,13 +291,20 @@ into `others` in `tests/oracle/test_through.py`.
   away. A pin or a star commits nothing and moves no version. The pins stop nothing else: the routes of pins, views
   and stars refuse such a file, but the feed answers its refusal as `pinsProblem` with no pins, the watch gives it a
   fixed digest, and Projects and a project's page draw without the pins.
-- `coduck watch` writes nothing and reads the state repository alone: it lists the refs it watches when the signal
-  of a change moved and every three seconds, reads the new commits of those that moved with git, and builds its
-  lines from the catalog. It names a change's author as `wait` does (`review.poster`) and leaves out the actions of
-  `review.NO_NEWS`, as `wait` does; no other reader of those exists. It ends on an interrupt with 130 and on a
-  closed output with 0, and leaves no process behind: beside the batch of `cat-file` it reads objects through
-  (`git.Batch`), it runs one git at a time; an interrupt ends the git that runs, and the batch ends as every
-  command's does, from `cli.main` and from `atexit`.
+- `coduck watch` writes nothing and reads the state repository alone: it lists the refs it watches when the signal of a
+  change moved and every three seconds, reads the new commits of those that moved with git (`old..new`), and builds its
+  lines from the catalog. A commit a replay made again keeps its action id, so the watch reads each ref and action id
+  once, a commit of an entry that changed nothing not at all, one made by hand as ever, and forgets an id only from the
+  look after the one whose read of the log of actions no longer held its entry, the log being read before the refs are
+  listed, since only then the refs it holds hold that commit as the remote took it (`watch.Seen`, rule 394). As it
+  starts, after what `-s` prints, it counts as read the action id of every commit that a listed ref holds at its
+  listed tip and its copy, read then, lacks, whatever the log holds by then, so that a write made before it started is
+  told no second time when a replay makes it again, also where the remote took the write made again before the watch
+  counted (`Seen.seed`, rule 209); the next look keeps those ids, as ids the log held. It names a
+  change's author as `wait` does (`review.poster`) and leaves out the actions of `review.NO_NEWS`, as `wait` does; no
+  other reader of those exists. It ends on an interrupt with 130 and on a closed output with 0, and leaves no process
+  behind: beside the batch of `cat-file` it reads objects through (`git.Batch`), it runs one git at a time; an interrupt
+  ends the git that runs, and the batch ends as every command's does, from `cli.main` and from `atexit`.
 - A change of a value (a title, a state, a product or an origin), a text or a list may name the value or the list it
   was made over (`over`), and is refused when the thing holds another by then, for a list another sequence of items
   where the change would change it; a text over another text is merged by lines with it (`git.merge_file`, the sides
@@ -290,20 +340,22 @@ into `others` in `tests/oracle/test_through.py`.
   the two. The projects of an issue through its parents (`boards_of`) are part of it.
 - A thread's log only grows, and no write is lost: every write is a ref update on the condition of the ref's old
   value, tried again on a clash.
-- The server listens on 127.0.0.1 only. It runs code from a review in one case alone: a run that a person asked
-  for in the page, where it starts DuckDB or a Python interpreter on what the page sent. Only for such a run does
-  CoDuck itself reach the network, through `uv`, which may fetch a release or the packages of a run specification
-  while the run prepares; what the script then does on the network is the script's own business. To say what a
-  block can run on, the server asks `uv` which Pythons are installed, offline, and systemd whether it can make a
-  scope: neither runs anything of a review. Reading a review runs none of its code and fetches nothing, and
-  neither does any command but the three that run git or gh as the user typed them, whose git and gh reach the
-  network as the user asked; in a partial clone, one made with a filter, git itself fetches what the clone lacks when
-  it is read, which is the user's choice of clone and not CoDuck's doing. The view of a file that a text links on github.com (`links.linked_view`) reads only the
-  objects and the configuration of the clones of the registry, writes nothing, and names a remote by its name: no
-  answer or refusal holds a remote's URL or repeats the address (rule 165). Besides a run, CoDuck reaches the network only through git: when the server pushes the
-  state repository to its remote, when `coduck remote URL` or the server tests a new remote, and when `coduck
-  migrate` fetches that remote to compare it with the state repository before the step to format 9. The server pushes
-  the state repository, and setting a remote pushes it once as its test; nothing else pushes.
+- The server listens on 127.0.0.1 only. It runs code from a review in one case alone: a run that a person asked for in
+  the page, where it starts DuckDB or a Python interpreter on what the page sent. Only for such a run does CoDuck itself
+  reach the network, through `uv`, which may fetch a release or the packages of a run specification while the run
+  prepares; what the script then does on the network is the script's own business. To say what a block can run on, the
+  server asks `uv` which Pythons are installed, offline, and systemd whether it can make a scope: neither runs anything
+  of a review. Reading a review runs none of its code and fetches nothing, and neither does any command but the three
+  that run git or gh as the user typed them, whose git and gh reach the network as the user asked; in a partial clone,
+  one made with a filter, git itself fetches what the clone lacks when it is read, which is the user's choice of clone
+  and not CoDuck's doing. The view of a file that a text links on github.com (`links.linked_view`) reads only the
+  objects and the configuration of the clones of the registry, writes nothing, and names a remote by its name: no answer
+  or refusal holds a remote's URL or repeats the address (rule 165). Besides a run, CoDuck reaches the network only
+  through git: when the server pushes the state repository to its remote and fetches from it, when `coduck remote URL`
+  or the server tests a new remote, when `coduck migrate` fetches that remote to compare it with the state repository
+  before the step to format 9, and when `coduck join` fetches the remote it joins and pushes the commit that takes its
+  letter. The server pushes the state repository, setting a remote pushes it once as its test, and a join pushes that
+  one commit; nothing else pushes.
 - The state repository's remote is an ordinary git remote: the key `remote.origin.url` of its own configuration,
   which `coduck remote` and the routes of the remote write and take away, changing no other key. CoDuck reads no
   other setting of the remote and owns no credentials: what git's configuration and environment hold, credentials,
@@ -313,23 +365,53 @@ into `others` in `tests/oracle/test_through.py`.
   pushes what there is to the URL within `TEST` seconds, or runs `git ls-remote` while the state repository holds
   nothing to push, and writes the key only when that went through; otherwise it is refused with git's words and
   nothing changes.
-- Besides that test, only the server pushes, from the pusher in `src/coduck/remote.py`: `git push origin` with
-  `main`, each comments ref and each review ref named as `SHA:REF`, never forcing, deleting or sending tags, once
-  when it starts, at once after a write of the server, within `LOOK` seconds of a move of the signal of a change and
-  within `SOON` seconds of a change by hand, all that changed in one push, one push at a time;
-  a test of a new setting runs beside it, and two settings at once run two tests, which harm nothing since none
-  forces. Nothing fetches from the remote but `coduck migrate`, which fetches its refs into `refs/incoming/` of the
-  state repository to compare them before the step to format 9 and takes nothing of them in. A failed push is said,
-  with git's words, and no push is tried again
-  for its own sake: the next change, Try again, a new setting or a start pushes, and takes along what an earlier
-  push did not bring. The
-  pusher reads the configuration and decides to push under its lock, so that no push starts for a remote taken away
-  meanwhile. A push is stopped with its process group after `TIMEOUT`, when the server ends and when the server sets
-  the remote anew, and a test of a new setting after `TEST` and when the server ends; nothing of their groups is
-  left running once they have ended, and no wait on their processes is without a bound. `SOON`, `LOOK`, `TIMEOUT`
-  and `TEST` are read from the module each time they are used and copied nowhere while it loads, as a default
-  argument would copy them, and `remote.py` imports neither `server.py` nor `cli.py`: the tests set them on the
-  module before a server starts.
+- Besides that test, only the server pushes, from the sync, the turn of the pusher's thread in `src/coduck/remote.py`
+  (`Pusher.look`, rules 386 to 389, 397 and 398): `git push origin` with `main`, each comments ref and each review
+  ref named as `SHA:REF`, never forcing, deleting or sending tags, at a turn that runs once when it starts, at once
+  after a write of the server, within `LOOK` seconds of a move of the signal of a change, within `SOON` seconds of
+  the turn before and when a fetch is due, one turn at a time; a test of a new setting runs beside it, and two
+  settings at once run two tests, which harm nothing since none forces. A turn records first the heads that moved
+  ahead in this machine's clones (`review.recorded_heads`, rule 354), with or without a remote; where one is set, it
+  fetches (`remote.fetch`, rule 386): `git fetch origin` with the refspecs of `remote.REFSPECS` on its command line,
+  into `refs/incoming/` alone, with no setting, tag, `FETCH_HEAD`, prune or maintenance, every `FETCH_SHOWN` seconds
+  while the server answered a page within `SHOWN` seconds, every `FETCH_IDLE` seconds otherwise, at once when it
+  starts and on Try again (rule 430); then, under the write lock and with no network, it reads each ref's step,
+  `model.sync_step` of the local tip against the incoming tip, takes in and replays (`remote.take_in`, through
+  `actions.take_in` and `actions.replay`), and outside both locks pushes every ref whose step is to push, all in one
+  push, every ref at a start, Try again or a new setting. Each ref of a push ends by git's porcelain words
+  (`remote.outcome_of`): taken, recorded accepted; refused because the remote moved, which fetches and replays at
+  once, at most `common.ATTEMPTS` rounds in one turn, after which the next turn, `SOON` seconds later, fetches and
+  goes on (rule 397); refused by the remote's own rule, said with git's words and pushed again only after the next
+  change of any local ref, written here or taken in (a taking in or a replay that moves a ref clears every ref's
+  outcome, `remote.take_in`), Try again, a new setting or a start; a push that fails as a whole, pushed again also
+  after the next fetch
+  that reaches the remote. A fetch that cannot reach the remote ends no turn: the push says for itself whether the
+  remote is there. A turn that cannot run, where the state repository is in another format or the log stops every
+  write, says why and waits `SOON` seconds for the next, never a fetch that came due meanwhile; a clone git cannot
+  read costs the heads of its own reviews alone, and the server's log says each such failure once (`Pusher.say`).
+  The words of a failed fetch or push reach the view, the page, a command and the log without the user, password,
+  query and fragment of any URL in them (`remote.unsecret`). The pusher's thread takes every path of a state
+  repository from the folder of the one its server started on (`common.located`) until it has ended, also once the
+  server's own hold of it ended before a turn did. A turn with nothing to take in or replay reads the steps without
+  the write lock, and the write lock is never held across the network. A ref a hand rewrote at
+  the remote, one that holds a commit no entry made while the remote moved on, and one a hand took away here that
+  has a copy, is never taken in, since the sync undoes no move of a hand, and the view and `coduck problems` name it
+  (`actions.remote_problems`). The view, `GET /api/remote`, gives the URL, the last push
+  and the last fetch with how long each took, `pending`, true while a push goes or is about to start, the counts of
+  the log, and those problems. Besides the sync, two commands fetch and no other: `coduck migrate` fetches into
+  `refs/incoming/` to compare before the step to format 9, and `coduck join` fetches the remote it joins. The pusher
+  reads the configuration and decides to start a turn under its lock, so that no turn starts for a remote taken
+  away meanwhile. A fetch or a push is stopped with its process group after `TIMEOUT`, when the server ends and when
+  the server sets the remote anew, and a test of a new setting after `TEST` and when the server ends; nothing of
+  their groups is left running once they have ended, and no wait on their processes is without a bound. `SOON`,
+  `LOOK`, `TIMEOUT`, `TEST`, `FETCH_SHOWN`, `FETCH_IDLE` and `SHOWN` are read from the module each time they are
+  used and copied nowhere while it loads, as a default argument would copy them, and `remote.py` imports neither
+  `server.py` nor `cli.py`: the tests set them on the module before a server starts.
+- An approval and a done check the request before they are made (rule 373), under the lock, on the review as the
+  write read it, in this machine's clone of the review, the command's own for a command: `review.approval_refused`,
+  through `review.refusals_of`, the one source of the view's `refusals` too, so that the two never disagree, refuses
+  an approval in the words of `model.approval_request`, and `review.done_refused` a done on an open review in those
+  of `model.done_request`, by the branch relation alone.
 - A file attached to a thing is a plain file on `main` at `assets/FOLDER/NAME/FILE`, or, for a review named by its
   branch, at `assets/branches/`, the path of its ref after `refs/coduck/branches/` and FILE, whose address encodes
   each segment (rule 347), which its path alone ties to its thing, of 1 to 5,242,880 bytes; the state repository stays
@@ -369,15 +451,14 @@ into `others` in `tests/oracle/test_through.py`.
   without its credentials (`issues.without_secrets`), since the record is pushed; so is the URL a product that
   `coduck clone` makes takes its origin and its title from, and every URL a message of `coduck clone` names, its
   query and its fragment left out with them, where a token can sit.
-- Every write records its side: the `role` of each event, the `Role` trailer of each review ref commit and the
-  `Role` trailer of each commit on `main` of the state repository, `reviewer` for the server and for a message that
-  a command posts for the reviewer with `-w`, and `agent` for every other write of a command; a migration, and the
-  commit that makes the state repository, write for neither side and record none. A message posted for the
+- Every write records its side: the `role` of each event, the `Role` trailer of each review ref commit and the `Role`
+  trailer of each commit on `main` of the state repository, `reviewer` for the server and for a message that a command
+  posts for the reviewer with `-w`, and `agent` for every other write of a command; a migration, the commit that makes
+  the state repository and the one that takes a letter, write for neither side and record none. A message posted for the
   reviewer also records the name the command runs under, `through` on its events and the trailer `Through` on its
-  commit, and `wait` and `show -u` count it as that name's own.
-  Whatever tells the two sides apart reads that side and compares no name with a setting. The one reading by name
-  is of a write from before sides were recorded: it is the reviewer's when its author is among the `reviewers` that
-  the review's migration pinned.
+  commit, and `wait` and `show -u` count it as that name's own. Whatever tells the two sides apart reads that side and
+  compares no name with a setting. The one reading by name is of a write from before sides were recorded: it is the
+  reviewer's when its author is among the `reviewers` that the review's migration pinned.
 - A review's stored form has a format, the `format` of `review.json`, 9 today. Any change to what a valid stored
   review is makes a new format, with a step in `src/coduck/migrations.py` and the schemas of the new format under
   `src/coduck/schema/<format>/`. Readers know the current format only and hold no fallback for an older one: a review
@@ -425,11 +506,14 @@ into `others` in `tests/oracle/test_through.py`.
   name a repository, the shared git directory of a folder, where a repository is and that the state repository is
   bare; and what one operation, a command or one request of the server, reads once (`operation`, rule 427): the refs
   of each repository and the configuration of each git directory.
-- `src/coduck/common.py`: what every module shares: the refusals, the state folder and the path of the state
+- `src/coduck/common.py`: what every module shares: the refusals, the state folder of the machine (`state_dir`),
+  its state repositories (`repositories`, `is_repository`), the current one, read once as a command starts
+  (`current`, `chosen`, `make_current`), the folder of each (`repository_dir`, `located`) and the path of the state
   repository in it, the signal of a change there, written and read (`signal`, `signalled`), the settings, read there
   alone (`settings`), the screen names and the writer with its side,
   times, the version of the package, the tries of a compare and swap, and a commit's message: the action id that
-  names a write, the one line of what it was made over and the trailers. It
+  names a write, the one line of what it was made over and the trailers; the letter of this instance as its state
+  repository's folder holds it (`letter_of`), and a file written anew durably (`durably_written`). It
   imports `git` alone, and the other modules take these names from it, never from `review.py`, so that `review.py`
   can import `state` without a circle: a module imports only those before it in the order
   `git`, `common`, `names`, `model`, `tasks`, `actions`, `state`, `clones`, `assets`, `pins`, `issues`, `review`,
@@ -458,9 +542,11 @@ into `others` in `tests/oracle/test_through.py`.
   the write lock with recovery first (`locked`), an entry appended (`append`) and the mark (`applied`), how a part's
   commit is made (`APPLY`, by the family of its ref) and what a step building refs has built so far (`built`), the
   readers (`pending`, `held`, `held_items`, `counts`), the one maker of an entry (`entry`), what each family does
-  once recovery finished an entry or a way back to drafts (`FINISHED`, `RESTORE`), and the records of later steps: a
-  push the remote took (`accepted`), a replay on what the remote holds (`replay`), a try again (`retry`), the first
-  step of a way back to drafts (`back`) and a drop (`drop`). It imports
+  once recovery finished an entry or a way back to drafts, or a replay held an entry back (`FINISHED`, `RESTORE`,
+  `HELD`), and the records of later steps: a
+  push the remote took (`accepted`), a taking in of what the remote holds (`take_in`), a replay on it (`replay`), a
+  try again (`retry`), the first step of a way back to drafts (`back`) and a drop (`drop`); and what the sync reads
+  of the log (`ref_states`, `remote_problems`). It imports
   `git`, `common` and `names` alone, and none of the modules whose parts it builds, so that `state.py`, which comes
   after it, writes through it. A process that lives reads at each hold only what was appended to the log since it
   last read it, where the file is the one it read, only grew and still holds its last record where it read it
@@ -541,10 +627,11 @@ into `others` in `tests/oracle/test_through.py`.
   (`judged`) and an entry of the log, and the one commit each writes (`built`), which the applier of the comments
   refs builds again (`replayed`), the summary that the page's rows count from, and what the `wait` of issues and
   projects reads.
-- `src/coduck/remote.py`: the remote of the state repository: its URL, checked, tested, set and taken away, each
-  ref a push or a test took recorded accepted in the log of actions, and the
-  pusher, the server's thread that pushes `main`, the comments refs and the review refs there, with Try again, the
-  view the page reads and the digest of the watch.
+- `src/coduck/remote.py`: the remote of the state repository: its URL, checked, tested, set and taken away, each ref a
+  push or a test took recorded accepted in the log of actions; the fetch (`fetch`) and the taking in with the replay
+  (`take_in`), which a join calls too; and the pusher, the server's thread whose turn is the sync, with Try again, the
+  view the page reads and the digest of the watch; and `coduck join` (`join`), the folder of a state repository built
+  from its remote and the letter this instance takes there (rules 401 and 408).
 - `src/coduck/pins.py`: the reviewer's pins, the file `pins.json` in the state folder: the projects and the views
   pinned and the issues and reviews starred, read, written under its lock, pinned, renamed, unpinned, starred and
   their stars taken away.
@@ -720,7 +807,9 @@ into `others` in `tests/oracle/test_through.py`.
     that holds the top bar above `#app`. A new stylesheet must be linked, and where it stands in that order decides
     which rule wins.
 - `src/coduck/SKILL.md`: the skill for agents, shipped in the package.
-- `deploy/`: the user service, the install and upgrade steps, and the backup script.
+- `deploy/`: the user service, the install and upgrade steps, and the backup script, which backs up every state
+  repository of the machine by `coduck backup DIR NAME`, `default` into `FOLDER/state/` and each other one into
+  `FOLDER/state/repositories/NAME/`, as the state folder holds them, whichever is current.
 - `tests/oracle/`: the tests that state the behavior CoDuck must have, one file per group of rules. `tests/`:
   tests of the implementation. `tests/gitfixtures.py` builds the temporary repos. `tests/statecases.py` is the table
   of names, words, titles, headers as read, header writes, lookups, boards and the broken set;
@@ -790,6 +879,37 @@ into `others` in `tests/oracle/test_through.py`.
   pending parts applied, rule 383; and a stand-in for git on the path of a process under test that notes each ref
   it moves, with a copy of the log as the move starts, and stops that process by a kill just before or just after a
   ref move, or holds it there, so that a test reaches every place between a record and its mark.
+  `tests/syncfixtures.py` holds what the tests of the sync share, rules 386 to 398 and 430: two instances of one
+  state repository on one remote, a bare repository of the test's folder (`pair`), each with a state folder of its
+  own, a clone of the reviewed repository and a git first on its path that notes each fetch, push and ref update and
+  cuts the instance off from the remote while its URL stays set (`offline`, `online`), and a server where a test
+  starts one, whose limits, the pace of the fetch among them, are set on the modules before it reads them (`Pace`);
+  the wait until an instance has nothing left to do with the remote, every ref its copy, its incoming ref and the
+  remote's alike (`at_rest`, and `turned`, which asks for a turn by Try again first); and what two instances read of
+  a review, of `main` and of a comments ref (`reads_alike`). Since a turn of the server records a head that moved
+  ahead (rule 354), a test that commits on a review's branch and then approves it or marks it done with no write of
+  the author's between records the head first (`syncfixtures.head_first`), and one that reads a review's record after
+  such a commit while a server runs moves the branch as no turn records it, behind its recorded head or rewritten, or
+  starts its server with `syncfixtures.ASKED`, whose turns come only when something asks for one.
+  `tests/synccasefixtures.py` holds what the cases of two instances that meet share beside it: the entries an
+  instance made since a moment, by their action ids, which a rewrite of its log does not lose (`known`,
+  `made_since`); the action ids each ref of the remote carries; the promise of the sync, that every write landed
+  once or is held back with exactly its words, that nothing waits, and that both instances read alike
+  (`promised`); and the stopper of `tests/logfixtures.py` put in front of an instance's own git (`stopper_of`,
+  `stopped_server`), so that its server can be held at a ref move while it reaches the remote only through the
+  git that can cut it off.
+  `tests/joinfixtures.py` holds what the tests of joining a state repository and of the letters of its instances
+  share: another machine, a state folder of its own that `coduck join` and the commands of the test run in, read for
+  the folder, the letter and `current` that a join leaves there; the first instance, the test's own state folder,
+  whose state `coduck remote` pushed to a bare repository of the test's folder; a remote made by plumbing; and the
+  commits that take a letter, `make instance LETTER`. A test of a stop of the join kills it with the stand-in for git
+  of `tests/logfixtures.py`, which watches its fetch, its push and its ref moves there.
+  `tests/repositoryfixtures.py` holds what the tests of the state repositories of a machine share: the folder of
+  each in the test's own state folder, the state folder itself for `default` and `repositories/NAME/` for every
+  other; a second state repository made there by the layout of rule 405, with its remote's URL and its letter where
+  given; what `current` holds; every file of a folder with its bytes and its times, so that a test tells that a
+  command wrote nothing there; and the lines `coduck switch` prints. A test that makes another state repository
+  current makes it in its own state folder and runs `coduck switch` there alone.
   The helpers of `tests/gitfixtures.py`, `tests/statefixtures.py` and `tests/remotefixtures.py` that move a ref of
   the state repository by hand stand for another CoDuck process, and move the signal of a change as it would
   (`gitfixtures.move_signal`, `update_ref`); a test of the fallbacks that find a move by hand makes its moves within
@@ -845,8 +965,8 @@ After every test, every review ref the test left in a repo must be valid in the 
 state repository and those an older version left in a clone alike, every comments ref in the schemas of comments of
 its format, under `src/coduck/stored/comments/`, and nothing may be kept where it does not belong: no review of
 format 8 or later in a clone, and no ref under `refs/coduck/` of the state repository that is no review, under
-`refs/coduck/reviews/` or `refs/coduck/branches/`, and no comments ref. A test that writes an invalid review or
-comments ref on purpose opts out by name, in `INVALID_ON_PURPOSE` in `tests/conftest.py`.
+`refs/coduck/reviews/` or `refs/coduck/branches/`, no comments ref and no pins ref (rule 415). A test that writes an
+invalid review or comments ref on purpose opts out by name, in `INVALID_ON_PURPOSE` in `tests/conftest.py`.
 
 The tests run in a home and a state folder of their own. When you try CoDuck by hand, do the same: set
 `XDG_STATE_HOME` to a scratch folder, work in a scratch repo, and run the checkout's own command there by its full
@@ -907,7 +1027,12 @@ Tests enforce these, except where a line says otherwise.
   entry stays for the next holder's recovery, which takes them out (`actions.FINISHED["review"]`, `review.consumed`),
   so that no draft is lost and none is posted twice. A held one goes back to drafts in one step that recovery
   finishes: the record `back` first, then the drafts put back by their ids, then the drop (`review.drafts_back`,
-  `actions.RESTORE["review"]`, `review.restored`, rules 390 and 395).
+  `actions.RESTORE["review"]`, `review.restored`, rules 390 and 395), among the drafts of the review its ref holds
+  then (`review.restored_under`), whichever came first of the return and the join below. An open a replay holds back
+  because its ref
+  holds a review of another opening version, opened on another instance, brings the drafts kept under its version
+  to that review's, after them in their order, and its drafts file goes, in the same step under the lock, also at
+  recovery (`actions.HELD["review"]`, `review.joined`, rule 395).
 - Every git call goes through `git.py`, which runs git with hooks and replacement objects off and a pinned diff
   format, so that a repo's own configuration cannot change what a review reads or writes, and with
   `core.fsync=committed,reference` and `core.fsyncMethod=fsync` (`git.DURABLE`), so that the objects and the ref files
@@ -949,7 +1074,10 @@ Tests enforce these, except where a line says otherwise.
   `coduck.webuser`; with `-w`, `reply` and `comment` write as `coduck.webuser` through the command's name, those of
   issues and projects as the web user of the state repository. News for a waiting caller is every commit on the
   review ref by another name, a commit's name being its `Through` trailer when it has one beside `Role: reviewer`
-  and its author otherwise, plus a Done by anyone, and never a migration or a note; for the `wait` of issues and
+  and its author otherwise, plus a Done by anyone, and never a migration, a note or a commit of an entry that
+  changed nothing;
+  where a replay built the ref again after the version waited from, the news are the commits after the two part but
+  those whose action ids the chain up to that version holds (`review.news`, rule 394); for the `wait` of issues and
   projects it is every commit on the comments ref by another name, read the same way, and never a change of the
   thing's file on `main`. The state of a review and what is new for the reviewer come from the side each write
   recorded and from the word that names each commit's action in its message, so the names of the actions are part
@@ -960,7 +1088,9 @@ Tests enforce these, except where a line says otherwise.
   signal (`remote`), are in the first two, and `register` and `remote` in the third too: they change no state, are
   news for no one, end no approval and no mark of the ready signal, and are no look of the reviewer's. The recorded
   head (`head`) is in the first two and in no other: it is news for no one and no look of the reviewer's, but it
-  ends an approval and moves the review's last activity. A
+  ends an approval and, where a person recorded it, moves the review's last activity; one the server recorded by
+  itself, for neither side (rule 354), does not, since the commit time of the branch's head counts already
+  (`review.acted_at`), so that every instance reads the same activity. A
   message the reviewer posted through a session answers the author's messages and is no look at the
   review: what else is new for the reviewer counts from their last write of their own.
 - A review has no turn. Its state (needs input, approved, ready) says how far it is, read by the review machine,
@@ -986,7 +1116,10 @@ Tests enforce these, except where a line says otherwise.
   no remote of the upstream first as the other writes of the author's side do; a head it recorded first stays.
 - A thread follows its lines by git's plain line diff from the commit it was written on to the head, and a thread on
   a text of the state repository, the description or a thing's file, from the blob of the text it was written on,
-  where that blob is a text of the ref's history, to the text now (rule 353). There is no
+  where that blob is a text of the ref's history, to the text now (rule 353). Where a thread's part is applied on a
+  ref whose history lacks the text it was written on, as after a replay that merged it, its anchor is written moved
+  by that diff to the text there, naming that text's blob, or as written where its lines are gone
+  (`review.anchor_where_applied`, `comments.anchor_on_main`, `review.moved_on_text`). There is no
   matching by likeness, no diff that ignores white space and no rename detection, on purpose. An outdated thread
   sits where that same diff put its lines, its `place`, while its `position` stays empty: what needs exact lines,
   a suggestion for one, reads `position` only. A thread on a file as a whole follows its path and no lines: its

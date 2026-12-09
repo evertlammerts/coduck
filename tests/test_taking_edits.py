@@ -273,7 +273,9 @@ def test_apply_is_refused_where_no_one_suggestion_fits(repo, coduck, server, iso
         "two": server.new_thread(name, path="calc.py", side="new", lines=(12, 12), commit=head, body=f"{block}\n\n{block}"),
         "same": server.new_thread(name, path="notes.txt", side="new", lines=(4, 4), commit=head, body="```suggestion\ndelta\n```"),
     }
-    g.commit_files(repo.worktree, {"doc.md": g.DOC_ON_BRANCH.replace(LAST_PARAGRAPH, "Reworded by the agent.")}, "Reword")
+    # The branch rewritten, which no turn of the server records (rule 354), so that nothing but the applies could move
+    # the review's ref.
+    g.replace_last_commit(repo.worktree, {"doc.md": g.DOC_ON_BRANCH.replace(LAST_PARAGRAPH, "Reworded by the agent.")}, "Reword")
     ref_before = g.rev_parse(store, g.review_ref(name))
 
     statuses = {kind: server.act(name, "direct", "apply", thread=tid, message=0).status for kind, tid in threads.items()}

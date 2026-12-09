@@ -267,7 +267,7 @@ def test_each_kind_of_write_lands_or_is_refused_at_once_by_its_rule(bench, case)
     added = [entry for entry in entries() if entry["id"] not in {e["id"] for e in logged}]
     made = made_since(bench, before)
     if row.verdict == lc.HELD:
-        words = words_of(row, bench)
+        words = words_of(row, bench) if case.request is None else case.request
         assert (answer.made, answer.words) == (False, words)
         assert answer.status in (None, MALFORMED if words == lc.LOAD_AGAIN else REFUSED)
         assert (made, added) == ([], [])
@@ -385,6 +385,32 @@ def test_a_description_changed_on_both_sides_in_the_same_lines_is_held_with_gits
     assert (bench.tip(), [e["id"] for e in entries()]) == (before, [e["id"] for e in logged])
     assert [d["id"] for d in bench.server.drafts(bench.name)] == [draft]
     assert lf.held_ids() == []
+
+
+def test_a_command_that_meets_the_same_conflict_is_refused_with_the_same_text(bench, tmp_path):
+    """A describe of the command is made over the description it read, so it meets a conflict on a replay alone: on a
+    description another instance changed in the same lines it is held back, and its try again refused, with the text a
+    describe of the page made now is refused with, git's merged text with this instance's side and the remote's."""
+    bench.open()
+    ref = g.review_ref(bench.name)
+    theirs = lf.instance_commit(bench.store, bench.tip() or "", {g.DESCRIPTION_FILE: lc.RIVAL_DESCRIPTION}, "describe by Ada", "Ada", "reviewer")
+    described_by_the_author(bench, lc.NEW_DESCRIPTION)
+    eid = lf.action_of(bench.store, bench.tip() or "")
+    lf.fetched(bench.store, ref, theirs)
+    reason = f"{lc.BOTH_SIDES}\n{lc.CONFLICT}"
+
+    ran = lf.replay(tmp_path, [ref])
+    (held,) = lf.actions().held_items()
+    listed = bench.command("held")
+    again = bench.command("held", "-t", eid)
+    page = bench.server.act(bench.name, "direct", "describe", text=lc.NEW_DESCRIPTION, over=lc.DESCRIPTION)
+
+    assert (ran.status, ran.err) == (0, "")
+    assert (held["id"], held["kind"], held["reasons"], held["shows"].get("conflict")) == (eid, "describe", [reason], lc.CONFLICT)
+    assert "\n".join(f"  {line}" for line in reason.rstrip("\n").split("\n")) in listed.out
+    assert (page.status, page.json["error"], page.json["conflict"]) == (REFUSED, reason, lc.CONFLICT)
+    assert (again.status, again.out, again.err.rstrip("\n")) == (1, "", f"coduck: {eid} is held back again: {page.json['error']}".rstrip("\n"))
+    assert (description(bench), bench.tip()) == (lc.RIVAL_DESCRIPTION, theirs)
 
 
 # Rule 395: the drafts a Post all consumes leave the drafts file under the same lock as its entry.

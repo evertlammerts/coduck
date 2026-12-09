@@ -247,9 +247,10 @@ def test_a_through_trailer_counts_only_beside_the_reviewers_role(repo, coduck, i
     store = sf.state_path(isolated)
     record = g.read_review(store, name).review
     before = version(store, name)
-    # Commits by other hands, whose trailers no CoDuck wrote.
-    for trailers in (f"Role: agent\nThrough: {FORK}\n", f"Through: {FORK}\n"):
-        g.rewrite_review(store, name, record, message=f"rewrite by other hands\n\n{trailers}")
+    # Commits by other hands, whose trailers no CoDuck wrote, each changing the record, since a commit that changes
+    # nothing is news for no one (rule 389).
+    for n, trailers in enumerate((f"Role: agent\nThrough: {FORK}\n", f"Through: {FORK}\n"), start=1):
+        g.rewrite_review(store, name, record | {"title": f"{record['title']}, rewritten {n}"}, message=f"rewrite by other hands\n\n{trailers}")
 
     from_before = coduck(repo.worktree, *AS_FORK, "wait", "-s", before, "-t", "2")
     from_its_own = coduck(repo.worktree, *AS_FORK, "wait", "-t", "2")
@@ -322,6 +323,8 @@ def test_only_messages_can_be_posted_for_the_reviewer(repo, coduck, server, isol
         "head": (repo.worktree, ()),
         "held": (repo.worktree, ()),
         "backup": (repo.worktree, (str(tmp_path / "backed-up"),)),
+        "switch": (repo.worktree, ()),
+        "join": (repo.worktree, ("team", str(tmp_path / "remotes" / "joined.git"))),
     }
     (commands,) = [action.choices for action in cli.parser()._actions if isinstance(action, argparse._SubParsersAction)]
     refs_before = (g.refs(repo.root), g.refs(store))

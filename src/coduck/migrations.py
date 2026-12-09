@@ -2051,14 +2051,16 @@ def raised(where: Path, older: Older, dates: tuple[str, str]) -> tuple[str, dict
 def at_remote(where: Path) -> dict[str, str]:
     """Step 1 of rule 361: fetches the state repository's remote by REFSPECS and answers main and every ref of the
     state repository's families that the remote holds, by its name there, with the commit it holds. The fetch starts
-    from an empty INCOMING, so that a ref an earlier run fetched and the remote has lost since reads as lacking."""
+    from an empty INCOMING, so that a ref an earlier run fetched and the remote has lost since reads as lacking. A
+    fetch that fails is refused with git's words, without the credentials of any URL in them (remote.unsecret)."""
     left = git.refs(where, INCOMING)
     if left:
-        git.transaction(where, [f"delete {ref} {tip}" for ref, tip in left.items()])
+        # A server's fetch moves these refs outside every lock, so a delete names no tip that it may have moved.
+        git.transaction(where, [f"delete {ref}" for ref in left])
     try:
         git.fetch_refs(where, remote.REMOTE, REFSPECS)
     except git.GitError as error:
-        raise common.Refused(f"could not fetch the remote of the state repository to compare it with this one: {error}") from None
+        raise common.Refused(f"could not fetch the remote of the state repository to compare it with this one: {remote.unsecret(str(error), git.own_config(where, remote.KEY))}") from None
     there = {f"refs/{ref.removeprefix(INCOMING)}": tip for ref, tip in git.refs(where, INCOMING).items()}
     return {ref: tip for ref, tip in there.items() if ref == store.MAIN or ref.startswith(FAMILIES[1:])}
 

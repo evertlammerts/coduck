@@ -4,7 +4,8 @@ test push to the URL went through, and take it away. A URL is refused when it is
 product; CoDuck owns no credentials and checks nothing else, and git refuses or takes the rest. The server pushes main, the review refs and the comments refs with git push origin, so that the user's git configuration
 applies, never forcing, once when it starts and soon after every change, one push for all that changed. A failed
 push is said with git's words and tried again for no reason of its own: by the next change, by Try again, by a new
-URL or by a new start. Nothing is ever fetched. Every remote is a bare repository or a folder in the test's own
+URL or by a new start; one refused because the remote moved fetches and replays at once, rule 388. Only the server's
+sync fetches, into refs/incoming/, rule 386. Every remote is a bare repository or a folder in the test's own
 folder, git reaches nothing but paths of this machine, and a git on the path stands in for a remote that hangs."""
 
 import re
@@ -17,6 +18,7 @@ import gitfixtures as g
 import remotefixtures as rf
 import runfixtures
 import statefixtures as sf
+import syncfixtures as sync
 from remotefixtures import ISSUE, KEY, MAIN, NOT_SET, PROJECT, SLACK, SOON
 
 ISSUE_REF, PROJECT_REF = rf.ISSUE_REF, rf.PROJECT_REF
@@ -217,7 +219,7 @@ def test_setting_a_remote_pushes_to_it_first_and_writes_the_key_after(coduck, st
     server = start_server(git.env, argv=rf.quick(soon=1))
     put = server.put("/api/remote", {"url": str(other)})
     assert put.status == 200, put.body
-    assert set(put.json) == {"url", "last", "pending"}
+    assert set(put.json) == {"url", "last", "pending", "fetched", "waiting", "held", "log", "problems"}
     assert (put.json["url"], put.json["pending"]) == (str(other), False)
     assert {key: put.json["last"][key] for key in ("ok", "sent", "refused", "error")} == {"ok": True, "sent": 2, "refused": [], "error": None}
     assert rf.TIME.fullmatch(put.json["last"]["at"])
@@ -303,7 +305,7 @@ def test_setting_the_url_that_is_set_runs_the_test_again(coduck, isolated, tmp_p
 def test_the_remote_view(coduck, start_server, isolated, note, tmp_path):
     server = start_server(argv=rf.quick(soon=1))
     nothing = server.get("/api/remote")
-    assert (nothing.status, nothing.json) == (200, rf.NOTHING)
+    assert (nothing.status, rf.of_the_remote(nothing.json)) == (200, rf.NOTHING)
     assert not sf.state_path(isolated).exists()
     store = rf.seeded(isolated)
     coduck.ok(tmp_path, "issues", "comment", ISSUE, note("Goes with main."))
@@ -316,8 +318,8 @@ def test_the_remote_view(coduck, start_server, isolated, note, tmp_path):
     assert (put.json["url"], put.json["last"]["ok"], put.json["last"]["sent"]) == (str(remote), True, 2)
     coduck.ok(tmp_path, "issues", "new", "-p", "1-coduck", "-t", "One write after the first push")
     one = rf.until_view(server, lambda found: rf.went(found) and found["last"]["sent"] == 1 and not found["pending"], 1 + SLACK, "the push of one write")
-    assert set(one) == {"url", "last", "pending"}
-    assert set(one["last"]) == {"at", "ok", "sent", "refused", "error"}
+    assert set(one) == {"url", "last", "pending", "fetched", "waiting", "held", "log", "problems"}
+    assert set(one["last"]) == {"at", "ok", "sent", "refused", "error", "seconds"}
     assert (one["url"], one["last"]["refused"], one["last"]["error"]) == (str(remote), [], None)
     assert rf.refs_of(remote) == rf.pushable(store)
 
@@ -326,10 +328,10 @@ def test_the_remote_view(coduck, start_server, isolated, note, tmp_path):
     assert {key: again["last"][key] for key in ("ok", "sent", "refused", "error")} == {"ok": True, "sent": 0, "refused": [], "error": None}
 
     deleted = server.delete("/api/remote")
-    assert (deleted.status, deleted.json) == (200, rf.NOTHING)
+    assert (deleted.status, rf.of_the_remote(deleted.json)) == (200, rf.NOTHING)
     assert unset(store)
-    assert rf.view(server) == rf.NOTHING
-    assert (server.delete("/api/remote").status, rf.view(server)) == (200, rf.NOTHING)
+    assert rf.of_the_remote(rf.view(server)) == rf.NOTHING
+    assert (server.delete("/api/remote").status, rf.of_the_remote(rf.view(server))) == (200, rf.NOTHING)
     assert rf.state_files(isolated) == files
 
 
@@ -598,48 +600,106 @@ def test_a_failed_push_is_said_and_the_next_change_pushes_again(kind, coduck, st
     assert (mended["pending"], mended["last"]["refused"], mended["last"]["error"]) == (False, [], None)
 
 
-@pytest.mark.parametrize("how", ["ahead", "diverged"])
-def test_nothing_is_forced_and_a_refused_ref_is_named_while_the_others_go(how, coduck, start_server, isolated, note, tmp_path):
-    store, remote, git, server = serving(coduck, start_server, isolated, tmp_path, soon=30)
-    first = sf.head(store)
-    alone = None
-    if how == "ahead":
-        theirs = rf.commit_on(remote, first, "Pushed to the remote by hand")
-        coduck.ok(tmp_path, "issues", "new", "-p", "1-coduck", "-t", "Written after the remote moved on")
-        # The command's write moves the signal, which the pusher follows at once, so main is refused alone first.
-        alone = rf.until_view(server, lambda found: rf.failed(found) and found["last"]["refused"] != [], SLACK, "the refusal of main alone")["last"]
-    else:
-        server.post("/api/issues", {"title": "Pushed, then written over by hand", "product": "1-coduck"}).expect_ok()
-        rf.landed(remote, store, SLACK, "the push of the issue")
-        theirs = sf.head(store)
-        with g.by_hand():
-            rf.commit_on(store, first, "Main written over by hand")
-    summary = "[rejected] (fetch first)" if how == "ahead" else "[rejected] (non-fast-forward)"
+# An update hook that refuses main alone, as a remote's own rule for one ref does.
+DECLINING_MAIN = "#!/bin/sh\nif [ \"$1\" = refs/heads/main ]; then echo 'main takes no pushes here' >&2; exit 1; fi\nexit 0\n"
+DECLINED_MAIN = "[remote rejected] (hook declined)"
 
-    server.new_comment("issues", ISSUE, "Goes while main is refused.")
-    ours = g.refs(store)
-    told = rf.until_view(server, lambda found: rf.failed(found) and found["last"]["refused"] != [] and found["last"] != alone, SLACK, "the refusal")
 
-    assert told["last"]["refused"] == [[MAIN, summary]]
-    assert (told["last"]["sent"], told["last"]["error"]) == (1, None)
-    assert rf.refs_of(remote) == {MAIN: theirs, ISSUE_REF: ours[ISSUE_REF]}
-    assert g.refs(store) == ours
-    if how == "ahead":
-        assert not g.has_object(store, theirs)
+def pushed_refs(git: rf.Git, since: int) -> list[str]:
+    """The refs every push since the one numbered since sent, in their order."""
+    return [spec.partition(":")[2] for push in git.pushes()[since:] for spec in push.refspecs]
 
-    server.new_comment("projects", PROJECT, "Goes too, while main is still refused.")
-    again = rf.until_view(server, lambda found: rf.failed(found) and found["last"]["sent"] == 1 and PROJECT_REF in rf.refs_of(remote), SLACK, "the next change")
 
-    assert again["last"]["refused"] == [[MAIN, summary]]
-    assert rf.refs_of(remote)[MAIN] == theirs
-    assert {ref: g.refs(store)[ref] for ref in ours} == ours
+def never_forced(git: rf.Git) -> None:
     for push in git.pushes():
         assert push.repository == "origin"
         assert [spec for spec in push.refspecs if not REFSPEC.fullmatch(spec)] == []
         assert [arg for arg in push.args if arg in FORCING or arg.startswith(LONG + "force")] == []
 
 
-def test_nothing_is_ever_fetched(coduck, start_server, isolated, note, tmp_path):
+def test_nothing_is_forced_and_a_refused_ref_is_named_while_the_others_go(coduck, start_server, isolated, note, tmp_path):
+    """Rule 388: a ref the remote's own rule refuses is said with git's words, while the others go, and is sent again
+    with the next change, never forced."""
+    store = rf.seeded(isolated)
+    remote = rf.bare(tmp_path)
+    coduck.ok(tmp_path, "remote", remote, env=rf.configured())
+    first = sf.head(store)
+    git = rf.logging_git(tmp_path)
+    hook = remote / "hooks" / "update"
+    hook.write_text(DECLINING_MAIN)
+    hook.chmod(0o755)
+    coduck.ok(tmp_path, "issues", "new", "-p", "1-coduck", "-t", "Written before the server started")
+    coduck.ok(tmp_path, "issues", "comment", ISSUE, note("Goes while main is refused."))
+    server = start_server(git.env, argv=rf.quick(soon=30))
+    told = rf.until_view(server, lambda found: rf.failed(found) and found["last"]["refused"] != [], SLACK, "the refusal")
+    ours = g.refs(store)
+
+    assert told["last"]["refused"] == [[MAIN, DECLINED_MAIN]]
+    assert (told["last"]["sent"], told["last"]["error"]) == (1, None)
+    assert rf.refs_of(remote) == {MAIN: first, ISSUE_REF: ours[ISSUE_REF]}
+
+    server.new_comment("projects", PROJECT, "Goes too, while main is still refused.")
+    again = rf.until_view(server, lambda found: rf.failed(found) and found["last"]["sent"] == 1 and PROJECT_REF in rf.refs_of(remote), SLACK, "the next change")
+
+    assert again["last"]["refused"] == [[MAIN, DECLINED_MAIN]]
+    assert rf.refs_of(remote)[MAIN] == first
+    assert {ref: g.refs(store)[ref] for ref in ours} == ours
+    never_forced(git)
+
+
+def test_a_ref_written_over_here_by_hand_is_named_a_problem_and_never_sent_while_the_others_go(coduck, start_server, isolated, note, tmp_path):
+    """Rules 368 and 388: a local ref that a hand wrote over, so that it no longer descends from what the remote holds,
+    is a problem the remote's view names; it is never built again or sent, and the others go."""
+    store = rf.seeded(isolated)
+    remote = rf.bare(tmp_path)
+    coduck.ok(tmp_path, "remote", remote, env=rf.configured())
+    first = sf.head(store)
+    git = rf.logging_git(tmp_path)
+    server = start_server(git.env, argv=rf.quick(soon=30))
+    server.post("/api/issues", {"title": "Pushed, then written over by hand", "product": "1-coduck"}).expect_ok()
+    rf.landed(remote, store, SLACK, "the push of the issue")
+    theirs = sf.head(store)
+    pushes = len(git.pushes())
+    with g.by_hand():
+        rf.commit_on(store, first, "Main written over by hand")
+
+    server.new_comment("issues", ISSUE, "Goes while main is a problem.")
+    rf.until_view(server, lambda found: MAIN in [problem["ref"] for problem in found["problems"]] and ISSUE_REF in rf.refs_of(remote), SLACK, "the problem and the comment")
+    ours = g.refs(store)
+    server.new_comment("projects", PROJECT, "Goes too.")
+    rf.until(lambda: PROJECT_REF in rf.refs_of(remote), timeout=SLACK, what="the next change")
+    time.sleep(2)
+
+    assert MAIN not in pushed_refs(git, pushes)
+    assert (rf.refs_of(remote)[MAIN], g.refs(store)[MAIN]) == (theirs, ours[MAIN])
+    assert MAIN in [problem["ref"] for problem in rf.view(server)["problems"]]
+    never_forced(git)
+
+
+def test_a_push_refused_because_the_remote_moved_fetches_replays_and_goes(coduck, start_server, isolated, note, tmp_path):
+    """Rule 388: a ref the remote refuses because another hand moved it there is fetched and built again on what the
+    remote holds, and goes then, never forced."""
+    store = rf.seeded(isolated)
+    remote = rf.bare(tmp_path)
+    coduck.ok(tmp_path, "remote", remote, env=rf.configured())
+    git = rf.logging_git(tmp_path)
+    server = start_server(git.env, argv=rf.quick(soon=30))
+    rf.until_view(server, rf.went, SLACK, "the push at the start")
+    theirs = rf.commit_on(remote, sf.head(store), "Pushed to the remote by hand")
+
+    coduck.ok(tmp_path, "issues", "new", "-p", "1-coduck", "-t", "Written after the remote moved on")
+    server.new_comment("issues", ISSUE, "Goes beside main.")
+    rf.until(lambda: g.is_ancestor(remote, theirs, rf.refs_of(remote)[MAIN]) and rf.refs_of(remote)[MAIN] != theirs and rf.holds(remote, rf.pushable(store)), timeout=SLACK, what="main built again on the remote's and pushed")
+
+    assert [push.code for push in git.pushes() if any(spec.endswith(":" + MAIN) for spec in push.refspecs)][-1] == 0
+    assert g.is_ancestor(store, theirs, sf.head(store))
+    never_forced(git)
+
+
+def test_only_the_servers_sync_fetches_and_into_refs_incoming_alone(coduck, start_server, isolated, note, tmp_path):
+    """Rule 386: the server's sync fetches origin by the refspecs on its command line into refs/incoming/, where a
+    branch of the remote's own stays, never prunes, whatever the settings say, and writes no setting and no
+    FETCH_HEAD."""
     store = rf.seeded(isolated)
     remote = rf.bare(tmp_path)
     coduck.ok(tmp_path, "remote", remote)
@@ -650,17 +710,19 @@ def test_nothing_is_ever_fetched(coduck, start_server, isolated, note, tmp_path)
     g.git(remote, "update-ref", "refs/heads/elsewhere", theirs)
 
     coduck.ok(tmp_path, "issues", "new", "-p", "1-coduck", "-t", "Written after the remote moved on")
-    server.new_comment("issues", ISSUE, "Never fetched back.")
-    rf.until_view(server, lambda found: rf.failed(found) and found["last"]["refused"] != [], SLACK, "the refusal")
-    tried_before = len(git.ended())
+    server.new_comment("issues", ISSUE, "Fetched back, built again and pushed.")
+    rf.until(lambda: rf.holds(remote, rf.pushable(store)) and g.is_ancestor(store, theirs, sf.head(store)), timeout=SLACK, what="the push after the fetch")
     server.post("/api/remote/push", {}).expect_ok()
-    rf.until(lambda: len(git.ended()) > tried_before, timeout=SLACK, what="the push of Try again")
+    rf.until_view(server, lambda found: found["fetched"] is not None and found["fetched"]["ok"] and not found["pending"], SLACK, "the fetch of Try again")
 
     calls = git.calls()
-    assert sorted({call["sub"] for call in calls} & FETCHING) == []
+    fetches = [call["args"] for call in calls if call["sub"] == "fetch"]
+    assert fetches != []
+    assert sorted({call["sub"] for call in calls} & FETCHING) == ["fetch"]
+    assert [args for args in fetches if args[args.index(LONG) + 1 :] != ["origin", *sync.REFSPECS]] == []
     assert [call["args"] for call in calls if call["sub"] == "remote" and {"update", "prune"} & set(call["args"])] == []
-    assert not g.has_object(store, theirs)
     assert set(g.refs(store)) == {MAIN, ISSUE_REF}
+    assert g.refs(store, "refs/incoming/heads/") == {"refs/incoming/heads/main": rf.refs_of(remote)[MAIN], "refs/incoming/heads/elsewhere": theirs}
     assert not (store / "FETCH_HEAD").exists()
     assert [key for key in rf.config_of(store) if key.startswith("remote.")] == [KEY]
 
@@ -780,7 +842,7 @@ def test_a_remote_taken_away_is_pushed_to_no_more(coduck, start_server, isolated
     _store, remote, git, server = serving(coduck, start_server, isolated, tmp_path)
 
     coduck.ok(tmp_path, "remote", "-d")
-    rf.until_view(server, lambda found: found == rf.NOTHING, 1 + SLACK, "the view without a remote")
+    rf.until_view(server, lambda found: rf.of_the_remote(found) == rf.NOTHING, 1 + SLACK, "the view without a remote")
     pushed, kept = len(git.pushes()), rf.refs_of(remote)
     coduck.ok(tmp_path, "issues", "new", "-p", "1-coduck", "-t", "Written after the remote was taken away")
     server.new_comment("issues", ISSUE, "Goes nowhere.")
@@ -803,7 +865,7 @@ def test_a_removal_while_the_pusher_looks_leads_to_no_push(coduck, start_server,
     time.sleep(3)
 
     assert rf.refs_of(remote) == kept
-    assert rf.view(server) == rf.NOTHING
+    assert rf.of_the_remote(rf.view(server)) == rf.NOTHING
 
 
 def test_a_state_repository_that_cannot_be_read_makes_no_busy_loop(coduck, start_server, isolated, tmp_path):

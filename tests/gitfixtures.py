@@ -5,6 +5,7 @@ The one test file where git's long options may appear, and only in the argument 
 
 from __future__ import annotations
 
+import fcntl
 import importlib
 import json
 import os
@@ -18,6 +19,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+
+import system
 
 BRANCH = "feature"
 
@@ -344,6 +347,10 @@ def merge_into_branch(worktree: Path, ref: str) -> str:
 def commit_staged(worktree: Path, message: str) -> str:
     git(worktree, "commit", "--quiet", f"--message={message}")
     return head(worktree)
+
+
+def pack_refs(cwd: Path) -> None:
+    git(cwd, "pack-refs", "--all")
 
 
 def replace_last_commit(worktree: Path, files: Mapping[str, str | None], message: str) -> str:
@@ -1091,16 +1098,54 @@ def opened_as(name: str, now: str, message: Callable[[str], str | None] = lambda
     return reworded
 
 
+def fetching(store: Path) -> list[int]:
+    """The processes that fetch into the repository at store now, as the sync of a server does, rule 386, found by
+    the git directory and the command on their command lines."""
+    named, where = "-" * 2 + "git-dir=", store.resolve()
+    return [pid for pid, argv in system.arguments().items() if "fetch" in argv and any(arg.startswith(named) and Path(arg.removeprefix(named)).resolve() == where for arg in argv)]
+
+
+def taken_out(store: Path, ref: str, tip: str) -> None:
+    """Takes the review ref out of the state repository as a version before 1.5.0 never had it there, rules 383 and
+    387: once a server's push of it, where the remote took pushes of the store, was accepted, or ten seconds passed,
+    the ref at a remote of the store that is a repository of this machine; then, once every fetch into the store that
+    may have listed it there has ended, under the one lock, the ref with its copy and its incoming ref, so that the
+    sync of a server finds nothing to take back in."""
+    copy = "refs/fetched/" + ref.removeprefix("refs/")
+    # Where the remote took a push, a server may be about to push the review or to record that its push was taken.
+    pushed = rev_parse(store, "refs/fetched/heads/main") is not None
+    deadline = time.monotonic() + 10
+    while pushed and rev_parse(store, copy) != rev_parse(store, ref) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    remote = Path(git_run(store, "config", "remote.origin.url").stdout.strip() or store / "no-remote")
+    if (remote / "HEAD").is_file() and rev_parse(remote, ref) is not None:
+        git(remote, "update-ref", "-d", ref)
+    # A fetch that listed the remote's refs before the ref went there writes its incoming ref as it ends, rule 387.
+    deadline = time.monotonic() + 60
+    for pid in fetching(store):
+        while system.alive(pid):
+            assert time.monotonic() < deadline, f"the fetch {pid} into {store} did not end within 60 seconds"
+            time.sleep(0.02)
+    with open(store.parent / "write.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        for side in REMOTES_SIDE:
+            kept = side + ref.removeprefix("refs/")
+            if rev_parse(store, kept) is not None:
+                git(store, "update-ref", "-d", kept)
+        update_ref(store, "-d", ref, tip)
+
+
 def as_format_7(store: Path, name: str, clone: Path, number: int, project: str | None = None) -> str:
     """Moves the review named name out of the state repository at store into the clone as review number, in the form
     CoDuck 0.22.0 kept it: every commit's review.json in format 7, with the clone's repo name and the project given,
     and without what format 8 and format 9 added, its base a full ref of the clone (full_ref); every thread's log and
     message as before format 9 (events_before_9, message_before_9); and the opening's message naming the number. The
-    store keeps no ref of it. Answers the new tip."""
+    store keeps no ref of it, nor a copy or an incoming ref, and a remote of the store that is a repository of this
+    machine none either. Answers the new tip."""
     ref = review_ref(name)
     tip = commit_of(store, ref)
     git(clone, "fetch", "--quiet", "--no-tags", str(store), f"{ref}:{review_ref(number)}")
-    update_ref(store, "-d", ref, tip)
+    taken_out(store, ref, tip)
     repo = Path(git(clone, "rev-parse", "--path-format=absolute", "--git-common-dir").strip())
     repo_name = repo.parent.name if repo.name == ".git" else repo.name
     remotes = remotes_by_url(clone)

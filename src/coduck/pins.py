@@ -36,7 +36,7 @@ STARRED = {"issues": "issue", "reviews": "review"}
 
 
 def path() -> Path:
-    return common.state_dir() / "pins.json"
+    return common.repository_dir() / "pins.json"
 
 
 def unreadable() -> common.Refused:

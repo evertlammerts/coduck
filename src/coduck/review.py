@@ -135,7 +135,7 @@ LANGUAGES = {
 def drafts_file(opening: str) -> Path:
     """The reviewer's drafts on the review whose opening version is opening, rules 352 and 394, the version of its
     first commit, which no later write changes."""
-    return common.state_dir() / "drafts" / f"{opening}.json"
+    return common.repository_dir() / "drafts" / f"{opening}.json"
 
 
 def ref(name: str) -> str:
@@ -924,17 +924,28 @@ def consumed(entry: Mapping, durable: bool = False) -> None:
 
 def restored(entry: Mapping, durable: bool = False) -> None:
     """Rules 390 and 395: the drafts a Post all's entry consumed put back among the reviewer's drafts of its review,
-    each as it was, in their order, before those made since, but one that is there already, so that putting them back
-    twice puts them back once. Where durable, as recovery asks, the drafts file and its folder are made durable also
+    the one its ref holds now (restored_under), each as it was, in their order, before those made since, but one that
+    is there already, so that putting them back twice puts them back once. Where durable, as recovery asks, the drafts file and its folder are made durable also
     where nothing changed."""
     named = entry.get("drafts")
     if not isinstance(named, Mapping) or not named:
         return
-    with held_drafts(named["opening"]) as drafts:
+    opening = restored_under(entry, named)
+    with held_drafts(opening) as drafts:
         there = {draft.get("id") for draft in drafts}
         drafts[:0] = [draft for draft in named["items"] if draft.get("id") not in there]
     if durable:
-        drafts_synced(named["opening"])
+        drafts_synced(opening)
+
+
+def restored_under(entry: Mapping, named: Mapping) -> str:
+    """Rules 390 and 395: the opening version whose drafts the drafts of a held Post all go back to: that of the
+    review its ref holds now, another than the one it was posted on where its open was held because another instance
+    opened the review, whose drafts joined that one's, and the one it was posted on where the ref holds none."""
+    ref = entry["parts"][0]["ref"]
+    where = store.path()
+    tip = git.read_anew(where, [ref]).get(ref)
+    return named["opening"] if tip is None else store.version_at(where, git.root_commit(where, tip))
 
 
 def drafts_synced(opening: str) -> None:
@@ -951,6 +962,34 @@ def drafts_synced(opening: str) -> None:
             os.close(handle)
 
 
+def joined(entry: Mapping) -> None:
+    """Rules 389 and 395: once a replay held back an open because its review exists, its ref holding a review of
+    another opening version, the reviewer's drafts kept under the open's version join, in their order, those of the
+    review that exists, after them, under the lock the replay holds; a draft that is there already is passed over and
+    the open's drafts file is taken away after, so that joining twice, as recovery may, joins once and loses none.
+    Both files and their folder are made durable also where nothing changed, since a step that stopped may have
+    changed them and not made them durable."""
+    part = next((part for part in entry["parts"] if part.get("kind") == "open"), None)
+    if part is None:
+        return
+    where = store.path()
+    tip = git.read_anew(where, [part["ref"]]).get(part["ref"])
+    if tip is None:
+        return
+    opening = store.version_at(where, git.root_commit(where, tip))
+    if opening == entry["id"]:
+        return
+    with held_drafts(opening) as there:
+        known = {draft.get("id") for draft in there}
+        there.extend(draft for draft in read_drafts(entry["id"]) if draft.get("id") not in known)
+    drafts_synced(opening)
+    left = drafts_file(entry["id"])
+    if left.exists():
+        left.unlink()
+        common.signal()
+    drafts_synced(entry["id"])
+
+
 def drafts_back(eid: str) -> dict:
     """Rule 390: a held Post all put back among the reviewer's drafts of its review, each as it was, and its entry
     dropped from the log, under the one lock, as one step: the record back first, durable, so that the next holder of
@@ -962,7 +1001,7 @@ def drafts_back(eid: str) -> dict:
         if entry.get("kind") != "post":
             raise common.Malformed(f"action {eid} is no Post all, so it holds no drafts to put back")
         named = entry.get("drafts") or {}
-        there = {draft.get("id") for draft in read_drafts(named["opening"])} if named else set()
+        there = {draft.get("id") for draft in read_drafts(restored_under(entry, named))} if named else set()
         actions.back(eid)
         restored(entry)
         actions.drop(eid)
@@ -2390,9 +2429,44 @@ def with_mark(files: Mapping[str, bytes], entry: Mapping, part: Mapping, changes
 
 def thread_changes(place: Place, files: Mapping[str, bytes], entry: Mapping, part: Mapping, now: model.Review) -> dict[str, bytes | None]:
     inputs, made = part["inputs"], part["made"]
-    opening = entry_event("open", entry, anchor=inputs["anchor"], **({"lines": inputs["lines"]} if "lines" in inputs else {}))
+    opening = entry_event("open", entry, anchor=anchor_where_applied(place, files, inputs["anchor"]), **({"lines": inputs["lines"]} if "lines" in inputs else {}))
     message = entry_event("message", entry, id=made["message"], body=inputs["body"])
     return with_mark(files, entry, part, appended(files, made["thread"], opening, message))
+
+
+def anchor_where_applied(place: Place, files: Mapping[str, bytes], anchor: dict) -> dict:
+    """Rule 353: the anchor a thread on the description writes where its part is applied, when it is made and on
+    replay, the review's ref there being the one the write or the replay has built so far: as written where its text
+    is the description there or a text of the ref's history, from which every instance follows its lines alike; else,
+    as after a replay that merged the description, moved to the description there by moved_on_text."""
+    text = files.get(DESCRIPTION)
+    if "path" in anchor or "blob" not in anchor or text is None:
+        return anchor
+    try:
+        if git.blob_named(text.decode(), anchor["blob"]) == anchor["blob"]:
+            return anchor
+    except UnicodeDecodeError:
+        pass
+    parent = actions.built(place.ref)
+    if parent is not None and anchor["blob"] in git.path_blobs(place.store, parent, DESCRIPTION):
+        return anchor
+    # The description may be one a drafted describe of the same Post all made, whose blob is no object yet.
+    (now,) = git.hash_blobs(place.store, [text])
+    return moved_on_text(place.store, anchor, now)
+
+
+def moved_on_text(git_dir: Path, anchor: dict, now: str) -> dict:
+    """Rule 353: an anchor on a text by its blob, a text the ref's history lacks where it applies, moved to the text
+    whose blob now is, an object of git_dir: its lines moved by git's line diff from its text to that one, naming now,
+    which the history holds there; or as written where the diff takes them away or the text it names is no object
+    there, so that the thread reads outdated."""
+    if now == anchor["blob"]:
+        return anchor
+    (found,) = git.object_ids(git_dir, [anchor["blob"]])
+    if found is None or found[1] != "blob":
+        return anchor
+    moved = follow(parse_hunks(git.blob_patch(git_dir, anchor["blob"], now)), anchor["startLine"], anchor["endLine"])
+    return anchor if moved is None else anchor | moved | {"blob": now}
 
 
 def reply_changes(place: Place, files: Mapping[str, bytes], entry: Mapping, part: Mapping, now: model.Review) -> dict[str, bytes | None]:
@@ -2679,6 +2753,10 @@ def post_all(place: Place, by: common.Writer, verdict: str, summary: str | None,
 
         def make(current: Snapshot, entry: dict) -> dict:
             over = {} if showed is None else {"showed": shown_over(showed)}
+            if verdict == "approve":
+                refused = approval_refused(place, current.review)
+                if refused is not None:
+                    raise common.Refused(refused)
             if current.review["state"] != "open":
                 return part_of(place, "post", {"verdict": verdict, "drafts": []}, over)
             files, built_now, parts = dict(current.files), now_of(place, current), []
@@ -2867,10 +2945,14 @@ def done(place: Place, by: common.Writer) -> dict:
     """Ends the review, recording when and the span it covered, the recorded span, rule 359, which it shows from then
     on; a done of the author's side records the head the branch moved to first, rule 354. Where the work landed is a
     note's business, rule 56. Refused while the reviewer has drafts, under the one lock, so that none lands meanwhile;
-    an edit of theirs still pending is never taken in."""
+    an edit of theirs still pending is never taken in. Refused on an open review in branch relations 2 and 4, rule
+    373."""
     with without_drafts(place):
 
         def make(current: Snapshot, _: dict) -> dict:
+            refused = done_refused(place, current.review) if current.review["state"] == "open" else None
+            if refused is not None:
+                raise common.Refused(refused)
             return part_of(place, "done", over={"state": "open"})
 
         return {"version": written(place, by, "done", make)[0]}
@@ -3038,6 +3120,65 @@ def record_head(place: Place, by: common.Writer, over: Mapping[str, object] | No
 
     version = written(place, by, HEAD, make)[0]
     return {"version": version, "head": spans[0].head, "mergeBase": spans[0].start}
+
+
+def ahead_of(clone: Path, head: str | None, held: str | None) -> bool:
+    """Rule 354, its second bullet: whether a branch's head in a clone is a head the server records: one that is not
+    the recorded head and comes after it, or any where the record has none."""
+    if head is None or head == held:
+        return False
+    return held is None or (git.object_type(clone, held) == "commit" and git.is_ancestor(clone, held, head))
+
+
+def recorded_heads(by: common.Writer, unreadable: Callable[[str], None] | None = None) -> list[str]:
+    """Rule 354, its second bullet: what the server's sync records at each turn, as by, for neither side: for each
+    open review whose local branch in this machine's clone of it, rule 360, comes after its recorded head, or that
+    has none, the head with its merge base, as an entry of its own nobody asked for (actions.UNASKED), so that a
+    replay where it does not land drops it rather than hold it back. A branch behind, rebased or reset records
+    nothing, and nor does one a write recorded meanwhile or one that moved between its two reads; a part that does
+    not land now is dropped too, since the next turn reads again. A clone git cannot read costs the heads of its own
+    reviews alone, and is told to unreadable with git's words. Answers the names of the reviews whose head it
+    recorded."""
+    where = store.repository()
+    if where is None:
+        return []
+    records = records_of(where, store.reviews_of(where))
+    read = Registry(clones.read())
+    made: list[str] = []
+    for name, record in records.items():
+        if not isinstance(record, dict) or record["state"] != "open":
+            continue
+        clone: Path | None = None
+        try:
+            clone = read.clone(record)
+            if clone is None or not ahead_of(clone, read.branches(clone).get(LOCAL + record["branch"]), record["head"]):
+                continue
+        except git.GitError as error:
+            if unreadable is not None:
+                unreadable(f"the head of review {name} is not recorded, since a clone of product {record['product']} cannot be read: {error}")
+            continue
+        place = Place(where, ref(name), f"review {name}", clone)
+
+        def make(current: Snapshot, entry: dict, clone: Path = clone, place: Place = place) -> dict | None:
+            record = current.review
+            head = git.ref_commit(clone, LOCAL + record["branch"])
+            if record["state"] != "open" or not ahead_of(clone, head, record["head"]):
+                return None
+            between = recorded_span(clone, record["branch"], record["base"], record.get("baseRemote"))
+            if between.head != head:
+                return None
+            entry[actions.UNASKED] = True
+            return part_of(place, HEAD, {"head": between.head, "mergeBase": between.start}, span_over(record))
+
+        try:
+            if written(place, by, HEAD, make)[1] is not None:
+                made.append(name)
+        except git.GitError as error:
+            if unreadable is not None:
+                unreadable(f"the head of review {name} is not recorded, since the clone {clone} cannot be read: {error}")
+        except common.Refused:
+            continue
+    return made
 
 
 def head_changes(place: Place, files: Mapping[str, bytes], entry: Mapping, part: Mapping, now: model.Review) -> dict[str, bytes | None]:
@@ -3241,10 +3382,10 @@ def named_commit(chain: Sequence[Change], version: str | None) -> str | None:
     return next((change.sha for change in reversed(chain) if version is not None and version in (change.action_id, change.sha)), None)
 
 
-def arrived(git_dir: Path, before: str | None, after: str) -> dict:
+def arrived(git_dir: Path, before: str | None, after: str, paths: list[str] | None = None) -> dict:
     """What a commit on a review ref added to the one before it, or a first commit, before None, to nothing: thread
-    events, edits, a description and a state."""
-    paths = [path for _, path in git.changed_paths(git_dir, before, after)]
+    events, edits, a description and a state; paths, where given, the paths it changed."""
+    paths = [path for _, path in git.changed_paths(git_dir, before, after)] if paths is None else paths
     old = dict.fromkeys(paths) if before is None else dict(zip(paths, git.read_blobs(git_dir, [f"{before}:{p}" for p in paths]), strict=True))
     new = dict(zip(paths, git.read_blobs(git_dir, [f"{after}:{p}" for p in paths]), strict=True))
     threads = []
@@ -3270,14 +3411,25 @@ def news(place: Place, since: str | None, caller: str, head: str | None = None) 
     """Each commit of the chain of the place's ref that ends at head, its newest commit when head is None, after
     since, or from its first without since, that another name than caller wrote, as poster reads it, with what it
     added, and a Done by anyone: two sessions can share a name, so the one that waits cannot always be told from the
-    one that ended the review. A migration and a note are no news."""
+    one that ended the review. A migration and a note are no news, and neither is a commit of an entry that changed
+    nothing, as a part that a replay found to change nothing makes, rule 389; a commit made by hand is news as ever. Where since is no ancestor of head, since a replay
+    built the ref again after it, the news are the commits after the two part, but those whose action ids the chain
+    up to since holds, which the replay made again, rule 394."""
     found = []
-    before = since
-    for sha, author, message in git.authored(place.store, head_of(place) if head is None else head, since):
+    tip = head_of(place) if head is None else head
+    before, made = since, set()
+    chain = git.authored(place.store, tip, since)
+    if chain and since is not None and not git.is_ancestor(place.store, since, tip):
+        made = {named for _, _, message in git.authored(place.store, since) if (named := common.trailers(message).get("Action"))}
+        before = git.merge_base(place.store, since, tip)
+    for sha, author, message in chain:
         subject = message.partition("\n")[0]
         action = subject.partition(" ")[0]
-        if action not in NO_NEWS and (poster(author, message) != caller or action == "done"):
-            found.append({"commit": sha, "subject": subject} | arrived(place.store, before, sha))
+        named = common.trailers(message).get("Action")
+        if action not in NO_NEWS and (poster(author, message) != caller or action == "done") and named not in made:
+            paths = [path for _, path in git.changed_paths(place.store, before, sha)]
+            if paths or named is None:
+                found.append({"commit": sha, "subject": subject} | arrived(place.store, before, sha, paths))
         before = sha
     return found
 
@@ -3492,13 +3644,16 @@ CHANGES: dict[str, Callable[[Place, Mapping[str, bytes], Mapping, Mapping, model
 actions.APPLY["review"] = applied_part
 actions.FINISHED["review"] = partial(consumed, durable=True)
 actions.RESTORE["review"] = partial(restored, durable=True)
+actions.HELD["review"] = joined
 
 
 def acted_at(chain: list[Change]) -> int:
     """The review's own last write, rules 46, 73 and 358: the newest time among the commits of the review ref that
     move its activity, none of NO_ACTIVITY, since a commit made again on another instance keeps the time it was made
-    at, which can be older than the commit before it."""
-    return max(c.at for c in chain if c.action not in NO_ACTIVITY)
+    at, which can be older than the commit before it; and no head the server recorded by itself, for neither side,
+    rule 354, whose time is the moment a server saw the branch, which the commit time of the branch's head counts
+    already, so that every instance reads the same activity."""
+    return max(c.at for c in chain if c.action not in NO_ACTIVITY and not (c.action == HEAD and c.role is None))
 
 
 def drafted_times(opening: str) -> list[int]:
@@ -3665,7 +3820,7 @@ def listing_version() -> dict:
             present = read.held(Path(clone))
             refs = read.branches(Path(clone)) if present and live else {}
             digest.update(json.dumps([clone, present, sorted(refs.items())]).encode() + b"\n")
-    folder = common.state_dir() / "drafts"
+    folder = common.repository_dir() / "drafts"
     for file in sorted(folder.glob("*.json")) if folder.is_dir() else []:
         digest.update(json.dumps([file.name, file.stat().st_mtime_ns]).encode() + file.read_bytes() + b"\n")
     return {"version": digest.hexdigest()[:16]}
@@ -3860,20 +4015,43 @@ def code_view(place: Place, current: Snapshot, between: Span) -> dict:
     record, clone = current.review, place.clone
     based = None if clone is None else resolved_base(clone, record)
     branch = branch_relation(clone, record)
-    relation = model.AHEAD if branch is None else branch[0]
-    holds = clone is not None and record["head"] is not None and git.object_type(clone, record["head"]) == "commit"
-    name = store.review_name(place.ref) or place.ref
-    approve = model.approval_request(record["state"] == "open", holds, between.head == record["head"], relation, name=name, head=record["head"])
+    approve, done_refused = refusals_of(place, record, between, branch)
     conversation = current.threads().get(CONVERSATION, [])
     return {
         "baseRef": None if based is None else based[0],
         "recorded": {"head": record["head"], "mergeBase": record["mergeBase"]},
         "relation": relation_of(clone, between.head, record["head"]),
         "branch": None if branch is None else {"relation": branch[0].name, "remote": branch[1]},
-        "refusals": {"approve": approve, "done": model.done_request(relation)},
+        "refusals": {"approve": approve, "done": done_refused},
         "descriptionBlob": current.blobs.get(DESCRIPTION),
         "marks": sum(1 for event in conversation if event["type"] == NEEDS_INPUT),
     }
+
+
+def refusals_of(place: Place, record: dict, between: Span, branch: tuple[model.Relation, str | None] | None) -> tuple[str | None, str | None]:
+    """Rule 373: the words an approval and a done of the review are refused with, None where nothing refuses, for its
+    record, the shown span and the branch relation as branch_relation reads it: one source for the view's refusals
+    and the checks of the requests themselves, so that the two never disagree."""
+    clone = place.clone
+    relation = model.AHEAD if branch is None else branch[0]
+    holds = clone is not None and record["head"] is not None and git.object_type(clone, record["head"]) == "commit"
+    name = store.review_name(place.ref) or place.ref
+    approve = model.approval_request(record["state"] == "open", holds, between.head == record["head"], relation, name=name, head=record["head"])
+    return approve, model.done_request(relation)
+
+
+def approval_refused(place: Place, record: dict) -> str | None:
+    """Rule 373: what an approval made now checks before it is made, on the record as the write read it under the
+    lock, in this machine's clone of the review, rule 367: refusals_of for the span it shows there and its branch
+    relation."""
+    return refusals_of(place, record, span(place.clone, record), branch_relation(place.clone, record))[0]
+
+
+def done_refused(place: Place, record: dict) -> str | None:
+    """Rules 373 and 375: what a done made now checks before it is made, as refusals_of reads it: the branch relation
+    alone, in this machine's clone of the review, the command's own for a command, rule 367, a done needing no code."""
+    branch = branch_relation(place.clone, record)
+    return model.done_request(model.AHEAD if branch is None else branch[0])
 
 
 def facts_of(place: Place, record: dict, cat: issues.Catalog) -> dict:

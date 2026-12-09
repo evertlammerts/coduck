@@ -47,7 +47,7 @@ LAYOUT = [
     "src/coduck/page/list.css",
     "src/coduck/page/runs.css",
 ]
-COMMANDS = ["open", "base", "describe", "product", "label", "show", "reply", "resolve", "reopen", "comment", "pull", "wait", "ready", "note", "done", "list", "serve", "register", "skill", "version", "migrate", "link", "key", "products", "projects", "issues", "problems", "remote", "watch", "attach", "worktree", "clone", "pr", "head", "held", "backup"]
+COMMANDS = ["open", "base", "describe", "product", "label", "show", "reply", "resolve", "reopen", "comment", "pull", "wait", "ready", "note", "done", "list", "serve", "register", "skill", "version", "migrate", "link", "key", "products", "projects", "issues", "problems", "remote", "watch", "attach", "worktree", "clone", "pr", "head", "held", "backup", "switch", "join"]
 # The commands that 1.0.0 took away, with no stand in.
 GONE = ["project", "bundle", "push"]
 # The verbs of the commands that keep products, projects and issues in the state repository.

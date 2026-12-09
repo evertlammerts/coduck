@@ -43,6 +43,9 @@ PINS = "refs/coduck/pins/"
 KINDS = ("header", "entry", "taken", "replayed", "accepted", "retried", "held", "back", "dropped", "applied", "step")
 # Rule 384, item 11: past this many records the log is written anew with its live entries alone.
 REWRITE = 1000
+# Rule 354: the key of an entry nobody asked for, as the head the server records, which a replay or recovery drops
+# where it does not land, rather than holding it back for the user.
+UNASKED = "unasked"
 FRAME = re.compile(rb"([0-9a-f]{1,16}) ([0-9a-f]{64}) ")
 SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 # How a part of each family of refs makes its commit on a parent, None for a ref that does not exist yet:
@@ -55,6 +58,10 @@ FINISHED: dict[str, Callable[[dict], None]] = {}
 # What a module does, by family, for a held entry whose way back to drafts stopped before its drop: (entry) -> None,
 # idempotent, as putting a held Post all's drafts back.
 RESTORE: dict[str, Callable[[dict], None]] = {}
+# What a module does, by family, for an entry a replay held back, after the refs moved and before the mark, also
+# where recovery finishes that replay: (entry) -> None, idempotent, as joining a held open's drafts to the review
+# that exists, rule 395.
+HELD: dict[str, Callable[[dict], None]] = {}
 
 
 class Broken(common.Refused):
@@ -71,7 +78,7 @@ class HeldAgain(common.Refused):
 
 
 def folder() -> Path:
-    return common.state_dir()
+    return common.repository_dir()
 
 
 def path() -> Path:
@@ -212,6 +219,9 @@ class Log:
                 for eid, reasons in payload.get("held", {}).items():
                     if eid in found:
                         found[eid].reasons, found[eid].held_at, found[eid].shows = list(reasons), payload["at"], payload.get("shows", {}).get(eid)
+                for eid in payload.get("dropped", []):
+                    if eid in found:
+                        found[eid].gone = True
             elif kind == "applied" and payload.get("alone"):
                 for item in found.values():
                     if item.pending:
@@ -346,7 +356,7 @@ def shaped(value: dict) -> bool:
     if kind in ("retried", "dropped", "back"):
         return isinstance(value.get("id"), str)
     if kind in ("replayed", "taken"):
-        return isinstance(value.get("copies"), dict)
+        return isinstance(value.get("copies"), dict) and isinstance(value.get("dropped", []), list) and isinstance(value.get("others", []), list)
     if kind == "step":
         return isinstance(value.get("records"), list) and len(value["records"]) > 1
     return True
@@ -617,8 +627,9 @@ def copies_now() -> dict[str, str]:
 
 
 def first_commit() -> str:
-    """The first commit of main, which names the state repository in the log's header."""
-    tip = git.ref_commit(store(), MAIN)
+    """The first commit of main, which names the state repository in the log's header; of the main the remote holds
+    where there is no main here yet, as in a join before its first taking in, rule 387."""
+    tip = git.ref_commit(store(), MAIN) or git.ref_commit(store(), incoming_of(MAIN))
     if tip is None:
         raise common.Refused(f"the state repository {store()} has no main, so its log of actions cannot be started")
     return git.root_commit(store(), tip)
@@ -770,8 +781,9 @@ def recovered(hold: Hold) -> None:
     made durable; where the last record is not the mark, the step after the mark is finished: every copy its
     records name is put at the commit they name, with what the remote is seen to hold, every ref they name, and after
     a replay or a take in every ref with parts of the log, is built again from its copy and the log, all of them moved
-    in one transaction and made durable, each entry of the step finished by its family (FINISHED), a way back to
-    drafts finished and dropped, and the mark written."""
+    in one transaction and made durable, each entry of the step finished by its family (FINISHED), each entry a replay
+    or the rebuild held back still held seen to by its family (HELD), a way back to drafts finished and dropped, and
+    the mark written."""
     log = hold.log
     if POISONED:
         hold.broken = POISONED[0]
@@ -803,6 +815,10 @@ def recovered(hold: Hold) -> None:
     refs: set[str] = set()
     entered: list[str] = []
     backs: list[str] = []
+    held_by_replay: list[str] = []
+    # The refs a stopped replay built on what the remote held, and those it built again on their copies with it.
+    judged: set[str] | None = None
+    others: set[str] = set()
     every = False
     for payload in unfinished:
         kind = payload["kind"]
@@ -821,35 +837,47 @@ def recovered(hold: Hold) -> None:
         elif kind in ("replayed", "taken"):
             named.update(payload["copies"])
             every = True
+            held_by_replay.extend(payload.get("held", {}))
             if kind == "taken":
                 taken.update(payload["copies"])
+            else:
+                judged = (judged or set()) | set(payload["copies"])
+                others.update(payload.get("others", []))
     if every:
         refs.update(part["ref"] for item in live.values() for part in item.open_parts())
     held_here = commits_here([*named.values(), *taken.values()])
     named = {ref: commit for ref, commit in named.items() if commit in held_here}
     taken = {ref: commit for ref, commit in taken.items() if commit in held_here}
+    if judged is not None:
+        # Rule 384, item 8: a stopped replay is finished as it would have ended, every ref it judged built on the copy
+        # its record names and every other it built built again on its copy with every part pending on it, also a
+        # ref no live part is on any more and one whose commits carry their ids already, since a part may read
+        # another ref as the replay built it.
+        judged &= set(named)
+        refs |= judged | others
     known = git.read_anew(store(), sorted({*refs, *taken, *(copy_of(ref) for ref in {*refs, *named})}))
     holds = {ref: carried_by(commit, known.get(copy_of(ref))) for ref, commit in seen_remote.items() if ref in named}
     missed = [{"id": item.id, "ref": ref, "commit": named[ref]} for ref, ids in holds.items() for item in live.values() if item.pending and item.id in ids and ref in {part["ref"] for part in item.open_parts()}]
     for part in missed:
         live[part["id"]].accepted.add(part["ref"])
     lines = [moved(copy_of(ref), known.get(copy_of(ref)), commit) for ref, commit in named.items() if known.get(copy_of(ref)) != commit]
-    lines += [f"update {incoming_of(ref)} {commit}" for ref, commit in seen_remote.items() if ref in named]
-    copies = {ref: known[copy_of(ref)] for ref in refs if copy_of(ref) in known} | {ref: commit for ref, commit in named.items()}
+    copies ={ref: known[copy_of(ref)] for ref in refs if copy_of(ref) in known} | {ref: commit for ref, commit in named.items()}
     tips = {ref: known.get(ref) for ref in refs} | {ref: commit for ref, commit in taken.items()}
-    lines += [f"update {ref} {commit} {known.get(ref, '')}".rstrip() for ref, commit in taken.items() if known.get(ref) != commit and ref not in refs]
-    moves, held, shows = rebuilt(log, live, refs, tips, copies)
-    verdicts = ([{"kind": "accepted", "parts": missed}] if missed else []) + [held_record(eid, reasons, shows.get(eid)) for eid, reasons in held.items()]
+    moves, held, shows = rebuilt(log, live, refs, tips, copies, judged)
+    lines += [f"update {ref} {commit} {known.get(ref, '')}".rstrip() for ref, commit in taken.items() if known.get(ref) != commit and ref not in moves]
+    verdicts = ([{"kind": "accepted", "parts": missed}] if missed else []) + [{"kind": "dropped", "id": eid} if live[eid].entry.get(UNASKED) else held_record(eid, reasons, shows.get(eid)) for eid, reasons in held.items()]
     if verdicts:
         written(hold, verdicts)
     lines += [moved(ref, known.get(ref), new) for ref, new in moves.items()]
-    if lines:
-        git.transaction(store(), lines)
+    forwarded(lines, {ref: commit for ref, commit in seen_remote.items() if ref in named})
     git.settled(store(), sorted({*refs, *taken, *(copy_of(ref) for ref in named), *(incoming_of(ref) for ref in seen_remote if ref in named)}), upward=True)
     now = hold.log.live()
     for eid in entered:
         if eid in now and now[eid].pending:
             finished(now[eid].entry)
+    for eid in dict.fromkeys([*held_by_replay, *held]):
+        if eid in now and not now[eid].pending:
+            held_back(now[eid].entry)
     gone = []
     for eid in backs:
         if eid in now and now[eid].back:
@@ -883,6 +911,14 @@ def finished(entry: dict) -> None:
     for family_name in families(entry):
         if family_name in FINISHED:
             FINISHED[family_name](entry)
+
+
+def held_back(entry: dict) -> None:
+    """What each family of an entry's parts does once a replay held the entry back and the refs moved, before the
+    mark (HELD)."""
+    for family_name in families(entry):
+        if family_name in HELD:
+            HELD[family_name](entry)
 
 
 def commits_here(commits: Sequence[str]) -> set[str]:
@@ -1149,9 +1185,77 @@ def problems() -> list[tuple[str, str]]:
         ids = [item.id for item in live.values() if item.pending for part in item.open_parts() if part["ref"] == ref]
         onto = {item.id for item in live.values() for part in item.open_parts() if part["ref"] == ref}
         if planned(ref, known.get(ref), known.get(copy_of(ref)), ids, onto, logged) is None:
-            thing = thing_of(ref)
-            said = ref if thing is None else f"{thing['kind']} {thing['name']}"
-            found.append((ref, f"{said} holds a commit that no entry of the log of actions made among the {len(ids)} pending on it, so CoDuck never builds it again; mend it by hand"))
+            found.append((ref, f"{said_of(ref)} holds a commit that no entry of the log of actions made among the {len(ids)} pending on it, so CoDuck never builds it again; mend it by hand"))
+    if not os.path.isdir(store()):
+        return found
+    named = {ref for ref, _ in found}
+    tips = git.listing(store(), [MAIN, REVIEWS, names.PREFIX, COMMENTS, PINS, FETCHED, INCOMING])
+    return found + [(ref, words) for ref, words in remote_problems(tips, live, logged) if ref not in named]
+
+
+# The families of refs the sync fetches and takes in, rule 386.
+SYNCED = ("main", "review", "comments", "pins")
+
+
+def said_of(ref: str) -> str:
+    """A ref of the state repository as words name it: the thing it holds, or the ref itself."""
+    thing = thing_of(ref)
+    return ref if thing is None else f"{thing['kind']} {thing['name']}"
+
+
+def rewritten_words(ref: str) -> str:
+    """Rules 368 and 387: the words of a ref a hand rewrote at the remote."""
+    return f"{said_of(ref)} was rewritten by hand at the remote: what the remote holds of it no longer comes after what this instance last took from it, so CoDuck takes nothing of it in; mend it by hand"
+
+
+def unlogged_words(ref: str) -> str:
+    """Rule 368: the words of a ref that holds a commit no entry made while the remote moved on past it."""
+    return f"{said_of(ref)} holds a commit that no entry of the log of actions made, and the remote moved on past it, so CoDuck neither pushes it nor takes in what the remote holds; mend it by hand"
+
+
+def gone_words(ref: str) -> str:
+    """Rules 368 and 383: the words of a ref a hand took away here while the remote holds it."""
+    return f"{said_of(ref)} was taken away here by hand while the remote holds it, so CoDuck takes nothing of it in; mend it by hand"
+
+
+def remote_problems(tips: Mapping[str, str], live: Mapping[str, Live], logged: set[str]) -> list[tuple[str, str]]:
+    """Rule 368, the two rows PROBLEM of state D, of the refs the remote was last seen to hold, by the tips given of
+    the local refs, their copies and their incoming refs: a ref a hand rewrote at the remote, whose incoming tip is no
+    descendant of its copy, and one with no part pending that holds a commit no entry made while neither it nor the
+    incoming tip descends from the other; and a ref a hand took away here, which has a copy, rule 383."""
+    found = []
+    for name, incoming in sorted(tips.items()):
+        ref = "refs/" + name.removeprefix(INCOMING)
+        if not name.startswith(INCOMING) or family(ref) not in SYNCED:
+            continue
+        copy, tip = tips.get(copy_of(ref)), tips.get(ref)
+        if tip is None and copy is not None:
+            found.append((ref, gone_words(ref)))
+            continue
+        if copy is not None and copy != incoming and not git.is_ancestor(store(), copy, incoming):
+            found.append((ref, rewritten_words(ref)))
+            continue
+        if tip is None or tip in (incoming, copy) or git.is_ancestor(store(), tip, incoming) or git.is_ancestor(store(), incoming, tip):
+            continue
+        onto = {item.id for item in live.values() for part in item.open_parts() if part["ref"] == ref}
+        if not any(item.pending and item.id in onto for item in live.values()) and planned(ref, tip, copy, [], onto, logged) is None:
+            found.append((ref, unlogged_words(ref)))
+    return found
+
+
+def ref_states(tips: Mapping[str, tuple[str | None, str | None]]) -> dict[str, tuple[bool, bool]]:
+    """Rule 368: of each ref given with its local tip and its copy, whether parts of the log are pending on it, and
+    whether a commit between its copy and its tip carries no action id of the log, made by hand or by the migration,
+    as planned reads it; from the log as the holder of the lock holds it, else as the file holds it."""
+    hold = getattr(LOCAL, "hold", None)
+    log = read() if hold is None else hold.log
+    live = log.live()
+    logged = {record.payload["entry"]["id"] for record in log.records if record.payload["kind"] == "entry"}
+    found = {}
+    for ref, (tip, copy) in tips.items():
+        ids = [item.id for item in live.values() if item.pending for part in item.open_parts() if part["ref"] == ref]
+        onto = {item.id for item in live.values() for part in item.open_parts() if part["ref"] == ref}
+        found[ref] = (bool(ids), tip is not None and tip != copy and planned(ref, tip, copy, ids, onto, logged) is None)
     return found
 
 
@@ -1252,10 +1356,11 @@ def accepted(taken: Mapping[str, str]) -> None:
     """Rules 384, items 10 and (a) and (e), and 388: the remote took each commit given for its ref, by a push it
     reported as sent or up to date: under the lock, one record accepted, durable, that names every pending part on
     each ref whose commit the pushed one holds, read from the whole chain between the copy and that commit, or the ref
-    alone where it holds none; then one transaction that puts each copy, and what the remote is seen to hold, at the
-    commit; then the mark. An entry none of whose parts is pending or held leaves. A copy moves only forward: a commit
-    that is no descendant of the copy, as a slower push's, is passed over, and so is one the state repository does not
-    hold, as one of a state repository made anew meanwhile."""
+    alone where it holds none; then one transaction that puts each copy at the commit, and what the remote is seen to
+    hold of each ref there too where that comes after it (forwarded); then the mark. An entry none of whose parts
+    is pending or held leaves. A copy moves only forward: a commit that is no descendant of the copy, as a slower
+    push's, is passed over, and so is one the state repository does not hold, as one of a state repository made anew
+    meanwhile."""
     with locked():
         hold = holding()
         if hold.broken is not None:
@@ -1272,12 +1377,77 @@ def accepted(taken: Mapping[str, str]) -> None:
             ids = [item.id for item in live.values() if item.pending and any(part["ref"] == ref for part in item.open_parts())]
             carried = {action_in(message) for _, _, message in git.line_of(store(), commit, stop=old)} if ids else set()
             parts += [{"id": eid, "ref": ref, "commit": commit} for eid in ids if eid in carried] or [{"id": None, "ref": ref, "commit": commit}]
-            lines += [moved(copy_of(ref), old, commit), f"update {incoming_of(ref)} {commit}"]
-        if not parts:
+            lines.append(moved(copy_of(ref), old, commit))
+        if parts:
+            written(hold, [{"kind": "accepted", "parts": parts}])
+        forwarded(lines, {ref: commit for ref, commit in taken.items() if commit in here})
+        if parts:
+            applied()
+
+
+def forwarded(lines: Sequence[str], commits: Mapping[str, str]) -> None:
+    """Rules 386 and 388: one transaction of the lines given and of what the remote is seen to hold of each ref of
+    commits put at the commit given, one the remote took, where it holds none or an ancestor of it, never back past
+    what a fetch brought meanwhile. A fetch moves those refs outside the lock, so each of their moves names the tip it
+    read, and where a fetch moved one first, or held its lock, they are read again and the transaction is made again,
+    at most common.ATTEMPTS times; the lines given name refs no fetch moves."""
+    wanted = {incoming_of(ref): commit for ref, commit in commits.items()}
+    for attempt in range(common.ATTEMPTS):
+        now = git.read_anew(store(), sorted(wanted))
+        ahead = [moved(name, now.get(name), commit) for name, commit in wanted.items() if now.get(name) != commit and (now.get(name) is None or git.is_ancestor(store(), now[name], commit))]
+        if not lines and not ahead:
             return
-        written(hold, [{"kind": "accepted", "parts": parts}])
+        try:
+            git.transaction(store(), [*lines, *ahead])
+            return
+        except git.GitError:
+            if attempt + 1 == common.ATTEMPTS:
+                raise
+            common.pause()
+
+
+def take_in(refs: Sequence[str]) -> list[str]:
+    """Rule 387: sets each ref given and its copy to its incoming tip, what the last fetch saw the remote hold, where
+    that tip differs from the copy, descends from it, since a copy moves only forward, and is the local tip or a
+    descendant of it, or the ref is new here, with no copy, since one a hand took away here stays away (rule 383), and
+    where the incoming chain carries the action id of every part pending
+    on the ref, which it records accepted; any other ref given is left alone. Under the lock, as one step: one record
+    taken, durable, with the commit it puts each copy at and the parts it accepts, then one transaction of the refs
+    and the copies, then the mark. The first taking in of a state repository with no log, as a join's, writes the
+    log, whose header names the first commit of the incoming main. Answers the refs it took in."""
+    with locked():
+        hold = holding()
+        if hold.broken is not None:
+            raise Broken(hold.broken)
+        if hold.log.records and foreign(hold.log) and kept_here(hold.log):
+            raise Broken(foreign_words(hold.log))
+        live = hold.log.live()
+        known = git.read_anew(store(), sorted({name for ref in refs for name in (ref, copy_of(ref), incoming_of(ref))}))
+        copies: dict[str, str] = {}
+        carried: dict[str, list[str]] = {}
+        lines: list[str] = []
+        for ref in refs:
+            incoming, copy, tip = known.get(incoming_of(ref)), known.get(copy_of(ref)), known.get(ref)
+            if incoming is None or incoming == copy or (copy is not None and not git.is_ancestor(store(), copy, incoming)):
+                continue
+            if (tip is None and copy is not None) or (tip is not None and tip != incoming and not git.is_ancestor(store(), tip, incoming)):
+                continue
+            ids = [item.id for item in live.values() if item.pending and any(part["ref"] == ref for part in item.open_parts())]
+            held = {action_in(message) for _, _, message in git.line_of(store(), incoming, stop=copy)} if ids else set()
+            if not set(ids) <= held:
+                continue
+            for eid in ids:
+                carried.setdefault(eid, []).append(ref)
+            copies[ref] = incoming
+            lines.append(moved(copy_of(ref), copy, incoming))
+            if tip != incoming:
+                lines.append(moved(ref, tip, incoming))
+        if not copies:
+            return []
+        written(hold, [{"kind": "taken", "copies": copies, "accepted": carried, "at": common.now()}])
         git.transaction(store(), lines)
         applied()
+        return sorted(copies)
 
 
 def replay(refs: Sequence[str]) -> dict[str, list[str]]:
@@ -1285,7 +1455,11 @@ def replay(refs: Sequence[str]) -> dict[str, list[str]]:
     every pending entry whose action id a commit of an incoming chain carries is recorded accepted; a ref with a
     commit no entry made between its copy and its tip is left alone; every other ref starts from its incoming tip,
     and every pending entry is taken in the log's order and judged as a whole on the refs as the replay built them so
-    far, landing or held back with its reasons. A ref whose incoming tip is no descendant of its copy is left alone,
+    far, landing or held back with its reasons, or dropped where nobody asked for it (UNASKED), rule 354. Every ref
+    with parts pending that is not given, or has no incoming ref, is built again with them on its copy in the same
+    step, so that a part that reads another ref, as a comment's anchor reads the text main holds, reads it as the
+    replay built it, rule 389. A ref whose incoming tip is no descendant of its copy is left
+    alone,
     since a copy moves only forward, and a ref whose rebuilt tip is the tip it has does not move. Before its record it
     checks that every ref it judged is its incoming tip with the parts that landed on it applied, in the log's order.
     Its outcome is written once: one record replayed, durable, with the commit it puts each copy at and every
@@ -1320,7 +1494,9 @@ def replay(refs: Sequence[str]) -> dict[str, list[str]]:
                 if not local <= logged:
                     continue
             judged.add(ref)
-        others = {part["ref"] for item in live.values() if item.pending for part in item.open_parts() if any(other["ref"] in judged for other in item.open_parts())} - judged
+        linked = {part["ref"] for item in live.values() if item.pending for part in item.open_parts() if any(other["ref"] in judged for other in item.open_parts())}
+        pending_on = {part["ref"] for item in live.values() if item.pending for part in item.open_parts()}
+        others = (linked | (pending_on - set(chosen))) - judged
         more = git.read_anew(store(), sorted({*others, *(copy_of(ref) for ref in others)}))
         tips = {ref: known.get(ref) for ref in judged} | {ref: more.get(ref) for ref in others}
         starts = {ref: incoming[incoming_of(ref)] for ref in judged} | {ref: more.get(copy_of(ref)) for ref in others}
@@ -1331,12 +1507,17 @@ def replay(refs: Sequence[str]) -> dict[str, list[str]]:
             return {}
         for ref in sorted(judged):
             built_on(ref, moves.get(ref, tips.get(ref)), copies[ref], landed.get(ref, []))
-        written(hold, [{"kind": "replayed", "copies": copies, "accepted": passed, "held": verdicts, "at": common.now()} | ({"shows": shows} if shows else {})])
+        dropped = [eid for eid in verdicts if live[eid].entry.get(UNASKED)]
+        verdicts = {eid: reasons for eid, reasons in verdicts.items() if eid not in dropped}
+        shows = {eid: shown for eid, shown in shows.items() if eid not in dropped}
+        written(hold, [{"kind": "replayed", "copies": copies, "others": sorted(others), "accepted": passed, "held": verdicts, "at": common.now()} | ({"shows": shows} if shows else {}) | ({"dropped": dropped} if dropped else {})])
         current = {**known, **more}
         lines = [moved(copy_of(ref), current.get(copy_of(ref)), commit) for ref, commit in copies.items() if current.get(copy_of(ref)) != commit]
         lines += [moved(ref, current.get(ref), new) for ref, new in moves.items()]
         if lines:
             git.transaction(store(), lines)
+        for eid in verdicts:
+            held_back(live[eid].entry)
         applied()
         return verdicts
 
@@ -1371,8 +1552,12 @@ def started() -> None:
     """Rule 383: what every command and the server do as they start: where the log, read with no lock, ends in a
     torn tail or a step with no mark, recovery under the lock, so that a stop between a record and its mark is
     finished by the next process; a log that ends in its mark costs a read of the file alone and waits for no holder
-    of the lock. One that cannot be finished leaves a read to go on, and the next write meets it."""
-    log = read()
+    of the lock. One that cannot be finished leaves a read to go on, and the next write meets it; so does a current
+    that names no state repository, rule 407, which what needs one refuses."""
+    try:
+        log = read()
+    except common.Refused:
+        return
     if log.broken is not None or (log.torn is None and not log.unfinished()):
         return
     try:

@@ -473,7 +473,9 @@ def test_every_try_of_a_write_needs_the_things_file_on_main_as_it_stands_then(ve
 
 
 def test_a_write_whose_ref_vanished_or_was_replaced_meanwhile_writes_nothing(coduck, server, start_server, isolated, note, tmp_path):
-    path = seeded(isolated)
+    # With a remote, the sync would replay the comments ref the hand deleted or replaced between the test's own steps.
+    sf.seed(isolated, FILES, remote=False)
+    path = sf.state_path(isolated)
     ref = sf.comments_ref("issues", ISSUE)
     tid = server.new_comment("issues", ISSUE, "A thread on the issue.")
     deleting = stepping_git(tmp_path / "deleting-a-reply", path, "update-ref", [[REAL_GIT, "update-ref", "-d", ref]])[0]

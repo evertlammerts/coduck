@@ -166,7 +166,7 @@ def parser() -> argparse.ArgumentParser:
     command(
         "head",
         "record the head of the branch",
-        "Record the head of the review's branch, as the clone this command reads the review's code in has it, with its merge base, as the head the review recorded, whatever the branch holds: a rebase, a reset or a head behind the recorded one. The next write of the author's side records a branch that moved ahead and a rebased one; a branch reset to an earlier commit is recorded by head alone. On the recorded head it writes nothing; a finished review refuses it. It is news for no one.",
+        "Record the head of the review's branch, as the clone this command reads the review's code in has it, with its merge base, as the head the review recorded, whatever the branch holds: a rebase, a reset or a head behind the recorded one. The server records a branch that moved ahead within seconds, and the next write of the author's side a rebased one; a branch reset to an earlier commit is recorded by head alone. On the recorded head it writes nothing; a finished review refuses it. It is news for no one.",
     )
     noting = command("note", "add, change or remove a note", "Add a note to the review: a fact about it that nobody needs to answer, such as where its pull request is, in Markdown of at most 10000 characters. With -e, change note ID; with -d, remove it. A review of any state takes notes. A note changes no state, is new for no one and wakes no waiting caller.")
     noting.usage = "coduck note [-h] [-r REVIEW] (FILE | -e ID FILE | -d ID)"
@@ -243,7 +243,7 @@ def parser() -> argparse.ArgumentParser:
     remoting = command(
         "remote",
         "show, set or take away the remote of the state repository",
-        "Show the remote of the state repository, set it to URL, or take it away with -d. The remote is the key remote.origin.url of the state repository's own configuration, an ordinary git remote: git's own means, as an ssh key or a credential helper, let it push there. Setting it first pushes what there is to URL as a test, within 15 seconds, and sets nothing when the test fails, which says git's words. The origin of a product is refused. The server then pushes main, the comments refs and the review refs there within seconds of every change, never forcing, and fetches nothing from it.",
+        "Show the remote of the state repository, set it to URL, or take it away with -d. The remote is the key remote.origin.url of the state repository's own configuration, an ordinary git remote: git's own means, as an ssh key or a credential helper, let it push there. Setting it first pushes what there is to URL as a test, within 15 seconds, and sets nothing when the test fails, which says git's words. The origin of a product is refused. The server then pushes main, the comments refs and the review refs there within seconds of every change, never forcing, and fetches what other instances pushed there, every 10 seconds while a page is open and every 2 minutes otherwise.",
         named=False,
     )
     remoting.usage = "coduck remote [-h] [-d | URL]"
@@ -264,11 +264,26 @@ def parser() -> argparse.ArgumentParser:
     backing = command(
         "backup",
         "back up the state repository into a folder",
-        "Back up the state repository as one moment's state into DIR: a git bundle of main, every ref under refs/coduck/ and the copies of the remote's refs, as state.bundle; the log of actions, the drafts, the registry of clones, the pins and the letter of this machine, where each is, copied whole under their own names; and the URL of the remote, in remote, empty where there is none. It holds the lock every write takes for its whole run, so no write lands between the bundle and the files. Without a state repository it writes nothing.",
+        "Back up the state repository NAME, by default the current one, as one moment's state into DIR: a git bundle of main, every ref under refs/coduck/ and the copies of the remote's refs, as state.bundle; the log of actions, the drafts, the registry of clones, the pins and the letter of this machine, where each is, copied whole under their own names, and each the state repository lacks taken out of DIR, so that nothing an earlier backup wrote there stays; and the URL of the remote, in remote, empty where there is none. It holds the lock every write takes for its whole run, so no write lands between the bundle and the files. Without a state repository it writes nothing.",
         named=False,
     )
     backing.add_argument("folder", metavar="DIR", help="the folder to write the backup into, made where it is missing")
-    backing.add_argument("name", nargs="?", default="default", metavar="NAME", help="the state repository to back up (default: default, the one this machine has)")
+    backing.add_argument("name", nargs="?", metavar="NAME", help="the state repository to back up, as coduck switch lists them (default: the current one)")
+    switching = command(
+        "switch",
+        "show or change the current state repository",
+        "Without NAME, list the state repositories on this machine, the current one marked; with NAME, make it the current one, which every command works on from then on. A server started before keeps serving the one it started on.",
+        named=False,
+    )
+    switching.add_argument("name", nargs="?", metavar="NAME", help="the state repository to make current")
+    joining = command(
+        "join",
+        "join a state repository from its remote",
+        "Make the state repository NAME on this machine from the remote at URL, as another instance of it: fetch everything, make NAME the current state repository, and take a letter for the ids this instance makes. A join that stopped is finished by running it again. A server started before keeps serving the one it started on.",
+        named=False,
+    )
+    joining.add_argument("name", metavar="NAME", help="the name of the state repository on this machine: a to z, digits and single hyphens, at most 40 characters, and not default")
+    joining.add_argument("url", metavar="URL", help="the remote, as git takes it: an address, or the path of a bare repository on this machine")
     return top
 
 
@@ -529,7 +544,11 @@ def run(args: argparse.Namespace) -> int:
     if args.command == "held":
         return held_command(args)
     if args.command == "backup":
-        return backup_command(Path(args.folder), args.name)
+        return backup_command(Path(args.folder))
+    if args.command == "switch":
+        return switch_command(args.name)
+    if args.command == "join":
+        return join_command(args.name, args.url)
     if args.command == "comment" and (len(args.rest) > 2 or (len(args.rest) == 2 and args.rest[0] != "old")):
         args.usage.error("give the message FILE, after the word old for the merge base")
     if args.command == "note":
@@ -1101,32 +1120,39 @@ def held_command(args: argparse.Namespace) -> int:
     return 0
 
 
-def backup_command(folder: Path, name: str) -> int:
-    """Rule 412: backs up the state repository as one moment's state, under the write lock for the whole run: a bundle
-    of main, every ref under refs/coduck/ and the copies under refs/fetched/, the files of its folder that git does
-    not hold, each copied whole by a new file and a rename, and the remote's URL."""
-    if name != "default":
-        raise common.Refused(f"there is no state repository {name} on this machine; the one it has is default")
+def backup_command(folder: Path) -> int:
+    """Rule 412: backs up the state repository the command works on, the one NAME names or else the current one, as
+    one moment's state, under the write lock for the whole run: a bundle of main, every ref under refs/coduck/ and the
+    copies under refs/fetched/, the files of its folder that git does not hold, each copied whole by a new file and a
+    rename, and the remote's URL. Each of those files the state repository lacks is taken out of the folder, where an
+    earlier backup, of it or of another state repository, left one, so that the folder holds one state repository of
+    one moment."""
     where = state.repository()
     if where is None:
         print(f"nothing to back up: there is no state repository at {state.path()}")
         return 0
     folder = folder.resolve()
     folder.mkdir(parents=True, exist_ok=True)
-    home = common.state_dir()
+    home = common.repository_dir()
     with actions.locked():
         refs = [ref for ref in (actions.MAIN, *sorted(git.listing(where, ["refs/coduck/", actions.FETCHED]))) if ref == actions.MAIN or ref.startswith(("refs/coduck/", actions.FETCHED))]
         git.bundle(where, folder / "state.bundle", refs)
         actions.copied_to(folder / actions.FILE)
+        if not actions.path().is_file():
+            (folder / actions.FILE).unlink(missing_ok=True)
         for file in ("clones.json", "letter", "pins.json"):
             if (home / file).is_file():
                 copied(home / file, folder / file)
+            else:
+                (folder / file).unlink(missing_ok=True)
         if (home / "drafts").is_dir():
             kept = folder / ".drafts.new"
             shutil.rmtree(kept, ignore_errors=True)
             shutil.copytree(home / "drafts", kept)
             shutil.rmtree(folder / "drafts", ignore_errors=True)
             os.replace(kept, folder / "drafts")
+        else:
+            shutil.rmtree(folder / "drafts", ignore_errors=True)
         url = git.own_config(where, remote.KEY)
         (folder / ".remote.new").write_text("" if url is None else f"{url}\n", encoding="utf-8")
         os.replace(folder / ".remote.new", folder / "remote")
@@ -1138,6 +1164,63 @@ def copied(source: Path, target: Path) -> None:
     new = target.with_name(f".{target.name}.new")
     shutil.copyfile(source, new)
     os.replace(new, target)
+
+
+def switch_command(name: str | None) -> int:
+    """Rules 407, 409 and 410, and rule 466 of the commands: without NAME, a line for each state repository of this
+    machine, default first and the others by name, the current one marked, with its remote and its ids; with NAME,
+    makes it current, by a new file and a rename of current, and says what a server started before serves. It reads
+    no screen name."""
+    try:
+        was = common.current()
+    except common.Refused:
+        was = None
+    if name is None:
+        columns([(f"{'*' if each == was else ' '} {each}", *repository_line(each)) for each in common.repositories()])
+        return 0
+    if not common.is_repository(name):
+        raise common.Refused(common.no_repository(name))
+    if name == was:
+        print(f"the current state repository is {name} already")
+        return 0
+    common.make_current(name)
+    print(f"the current state repository is {name}")
+    if was is not None:
+        print(f"a server started before serves {was} until it is started again")
+    return 0
+
+
+def repository_line(name: str) -> tuple[str, str]:
+    """Rule 466 of the commands: the remote's URL of the state repository NAME, without its credentials, or no
+    remote, and its ids as its letter reads, rule 403."""
+    folder = common.repository_dir(name)
+    store = folder / "state.git"
+    try:
+        url = git.own_config(store, remote.KEY) if os.path.lexists(store) else None
+    except git.GitError as error:
+        url, shown = None, f"no remote read: {error}"
+    else:
+        url = None if url is None else issues.without_secrets(url)
+        shown = "no remote" if url is None else url
+    try:
+        found = common.letter_of(folder)
+    except common.Refused as refusal:
+        return shown, str(refusal)
+    if found.letter is None:
+        return shown, f"letter pending: run coduck join {name} {url or 'URL'} again"
+    return shown, f"instance {found.letter}" if found.letter else "ids of digits"
+
+
+def join_command(name: str, url: str) -> int:
+    """Rules 401 and 408, and rule 465 of the commands: makes the state repository NAME on this machine from the
+    remote at URL, makes it current and takes its letter, or finishes a join that stopped, and, where it made another
+    state repository current than the one that was, says that a server started before serves that one. It reads no
+    screen name, and names the URL without its credentials."""
+    letter, was = remote.join(name, url)
+    print(f"joined {name} from {issues.without_secrets(url)} as instance {letter}; it is the current state repository now")
+    if was is not None:
+        print(f"a server started before serves {was} until it is started again")
+    return 0
 
 
 COMMENT_VERBS = ("comments", "comment", "reply", "resolve", "reopen", "wait")
@@ -1573,10 +1656,12 @@ def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(given)
     wrapper_usage(args, passed)
     try:
-        with git.remembering(), contextlib.nullcontext() if is_loop(args) else git.operation():
+        with common.chosen(args.name if args.command == "backup" else None), git.remembering(), contextlib.nullcontext() if is_loop(args) else git.operation():
             if args.command == "pr":
                 wrappers.gh_on_path()
-            actions.started()
+            # A join writes nothing of the state repository that is current as it starts, its recovery among them.
+            if args.command != "join":
+                actions.started()
             return run(args)
     except (common.Refused, git.GitError, OSError) as error:
         print(f"coduck: {error}", file=sys.stderr)
@@ -1587,6 +1672,6 @@ def main(argv: list[str] | None = None) -> int:
 
 def is_loop(args: argparse.Namespace) -> bool:
     """Rule 427: whether the command reads again and again, as the server, wait and watch do, or reads refs again to
-    check what it wrote, as the migration does, so that it reads its refs and settings anew each time and is no one
-    operation."""
-    return args.command in ("serve", "wait", "watch", "migrate") or getattr(args, "verb", None) == "wait"
+    check what it wrote, as the migration does, or what each fetch brought, as a join does, so that it reads its refs
+    and settings anew each time and is no one operation."""
+    return args.command in ("serve", "wait", "watch", "migrate", "join") or getattr(args, "verb", None) == "wait"

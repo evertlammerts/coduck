@@ -498,7 +498,8 @@ MOVED = fc.BEFORE.replace("The page reads", "Two paragraphs come first now.\n\nT
 
 
 def test_an_outdated_one_sits_at_its_place(coduck, server, isolated, tab, tmp_path):
-    written_on = sf.seed(isolated, fc.FILES)
+    # With a remote, a fetch brings the commit that is made unknown back from what was pushed.
+    written_on = sf.seed(isolated, fc.FILES, remote=False)
     path = sf.state_path(isolated)
     placed = server.new_comment("issues", fc.ISSUE, "Placed where its lines went.", anchor=span(fc.LINES, text_at(path, written_on, fc.PATH)), quote="follows them through main")
     sf.hand_commit(path, {f"issues/{fc.OTHER}.md": sf.issue("Another issue", state="in progress")})

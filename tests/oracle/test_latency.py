@@ -270,6 +270,8 @@ def test_a_drafts_write_moves_the_signal(opened, isolated):
         assert watched.status == 200, watched.body
         found.append((signal_now(isolated), watched.json["signal"]))
 
+    # The push of the server's start moves the signal too, rule 422, as it records what the remote accepted.
+    o.server.settled()
     kept()
     draft = o.server.act_ok(o.name, "scratch", "reply", thread="conversation", body="Eva drafts a reply.").json["id"]
     kept()

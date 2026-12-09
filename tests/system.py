@@ -46,6 +46,26 @@ def ps() -> list[tuple[int, int, str]]:
     return rows
 
 
+def arguments() -> dict[int, list[str]]:
+    """The command line of every process, by pid, a process whose command line cannot be read left out; where there is
+    no /proc, as ps prints it, split at its spaces."""
+    found: dict[int, list[str]] = {}
+    if on_proc():
+        for entry in PROC.iterdir():
+            try:
+                raw = (entry / "cmdline").read_bytes() if entry.name.isdigit() else b""
+            except OSError:
+                continue
+            if raw:
+                found[int(entry.name)] = raw.decode(errors="surrogateescape").removesuffix("\0").split("\0")
+        return found
+    for line in run("ps", "-axww", "-o", "pid=,args=").splitlines():
+        pid, _, args = line.strip().partition(" ")
+        if pid.isdigit() and args:
+            found[int(pid)] = args.split()
+    return found
+
+
 def working_folder(pid: int) -> Path | None:
     """The folder a process works in, None when it does not exist or its folder cannot be read."""
     if on_proc():

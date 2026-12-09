@@ -81,7 +81,7 @@ class Watch:
     def answer(self) -> dict:
         with self.lock:
             # Read before the digests, so that a write this value misses moved its ref after they were read.
-            folder, moved, at = common.state_dir(), common.signalled(), time.monotonic()
+            folder, moved, at = common.repository_dir(), common.signalled(), time.monotonic()
             if self.kept is not None and self.kept[0] == (folder, moved, remote.PUSHER.stamp()) and at - self.kept[1] < FALLBACK:
                 return self.kept[2] | {"pins": pins.digest(), "held": actions.held_digest()}
             told, stamp = remote.PUSHER.digest()
@@ -127,6 +127,7 @@ class Handler(BaseHTTPRequestHandler):
                 if length is not None and length <= MAX_BODY:
                     self.discard(length)
                 raise
+            remote.PUSHER.shown()
             if length is None:
                 raise Failure(400, "a request carries at most one Content-Length, and it is a number")
             if upload and not self.headers.get_all("Content-Length"):
@@ -639,10 +640,10 @@ def view_reply(kind: str, name: str) -> tuple[str, bytes]:
 
 
 def state_view() -> dict:
-    """Rule 96: the state repository as a whole: the commit main points at, where it is, its format and how many
-    problems it holds."""
+    """Rules 96 and 407: the state repository as a whole: the commit main points at, its name on this machine, the one
+    the server serves for its life, where it is, its format and how many problems it holds."""
     cat = issues.current()
-    return {"version": cat.main_version, "path": str(state.path()), "format": state.FORMAT, "problems": len(cat.problems)}
+    return {"version": cat.main_version, "name": common.current(), "path": str(state.path()), "format": state.FORMAT, "problems": len(cat.problems)}
 
 
 def search_query(query: str) -> str:

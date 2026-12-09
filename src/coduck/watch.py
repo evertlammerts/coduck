@@ -15,11 +15,11 @@ import select
 import sys
 import time
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TextIO
 
-from coduck import assets, common, git, issues, review
+from coduck import actions, assets, common, git, issues, review
 from coduck import state as store
 
 # Seconds between two reads of the signal of a change, and after which the refs are looked at though it held, for a
@@ -105,6 +105,66 @@ def since(where: Path, when: int, held: Mapping[str, str]) -> list[Commit]:
     line it read misses no change."""
     found = [(commit.at, place, step, commit) for place, (ref, sha) in enumerate(in_order(held)) for step, commit in enumerate(log_of(where, ref, None, sha)) if commit.at >= when]
     return [commit for *_, commit in sorted(found, key=lambda entry: entry[:3])]
+
+
+@dataclass
+class Seen:
+    """Rule 394: the ref and the action id of each commit the watch read whose entry may still be in the log of
+    actions, so that a commit a replay made again is read once, and the ids of the entries the log held at the last
+    look, with those the seeding counted as read after it, None where the log could not be read."""
+
+    keys: set[tuple[str, str]] = field(default_factory=set)
+    live: set[str] | None = None
+
+    def look(self) -> None:
+        """Before the refs are listed: forgets the commits whose entries had left the log by the look before, when
+        the remote held them and the refs then listed held them too, so that no commit made again of them can come
+        after; then reads which entries the log holds now."""
+        if self.live is not None:
+            self.keys = {key for key in self.keys if key[1] in self.live}
+        log = actions.read()
+        self.live = None if log.broken is not None else set(log.live())
+
+    def seed(self, where: Path | None, held: Mapping[str, str]) -> None:
+        """Rules 209 and 394: as the watch starts, after what -s prints, counts as read the action id of every commit
+        that a ref it listed holds at its listed tip and the ref's copy, read now, lacks, so that a watch that starts
+        from now, or from the time -s gives, tells none of them when a replay makes it again, also where a replay made
+        it again and the remote took it after the refs were listed, its entry gone from the log by then; the next look
+        keeps those ids, so that they are forgotten only from the look after one whose read of the log no longer held
+        their entries."""
+        if where is None or not held:
+            return
+        copies = git.refs(where, actions.FETCHED)
+        if not copies:
+            # With no copy nothing was ever sent or fetched, so no replay makes a commit again.
+            return
+        made: set[str] = set()
+        for ref, tip in held.items():
+            copy = copies.get(actions.copy_of(ref))
+            if copy == tip:
+                continue
+            for _, _, message in git.line_of(where, tip, stop=copy):
+                if (action := actions.action_in(message)) is not None:
+                    self.keys.add((ref, action))
+                    made.add(action)
+        if self.live is not None:
+            self.live |= made
+
+
+def unseen(commits: list[Commit], seen: Seen) -> list[Commit]:
+    """Rule 394: the commits the watch has not read yet, adding the ref and the action id of each to seen: none that
+    a replay made again, whose ref and action id it read before, and none of an entry that changed nothing, as a part
+    a replay found to change nothing makes; a commit with no Action, as one made by hand, is never one made again and
+    is read as ever."""
+    found = []
+    for commit in commits:
+        action = common.trailers(commit.message).get("Action")
+        if action is not None:
+            if (commit.ref, action) in seen.keys or (commit.ref != store.MAIN and not commit.paths):
+                continue
+            seen.keys.add((commit.ref, action))
+        found.append(commit)
+    return found
 
 
 def subject_of(message: str) -> str:
@@ -287,9 +347,12 @@ def run(filters: Filters, out: TextIO) -> int:
         # Read before the refs, so that a write this value misses moved its ref after they were listed.
         moved, looked = common.signalled(), time.monotonic()
         where = store.repository()
+        seen = Seen()
+        seen.look()
         held = tips(where)
-        if where is not None and filters.since is not None and not told(out, lines(where, since(where, filters.since, held), filters)):
+        if where is not None and filters.since is not None and not told(out, lines(where, unseen(since(where, filters.since, held), seen), filters)):
             return CLOSED
+        seen.seed(where, held)
         while not closed(out):
             time.sleep(PAUSE)
             signalled = common.signalled()
@@ -297,8 +360,9 @@ def run(filters: Filters, out: TextIO) -> int:
                 continue
             moved, looked = signalled, time.monotonic()
             where = where or store.repository()
+            seen.look()
             now = tips(where)
-            if where is not None and now != held and not told(out, lines(where, changes(where, held, now), filters)):
+            if where is not None and now != held and not told(out, lines(where, unseen(changes(where, held, now), seen), filters)):
                 return CLOSED
             held = now
         return CLOSED

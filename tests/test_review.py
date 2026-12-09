@@ -495,7 +495,8 @@ def test_serve_refuses_a_port_outside_the_range_as_a_usage_error(coduck, tmp_pat
 
 
 def test_drafts_belong_to_the_review_that_opened_them_not_to_its_name(coduck, server, note, isolated, tmp_path):
-    sf.seed(isolated, sf.REVIEWED, message=sf.MADE_FOR_REVIEWS)
+    # With a remote, the sync would hold the second open back, since the remote holds the review the hand took away.
+    sf.seed(isolated, sf.REVIEWED, message=sf.MADE_FOR_REVIEWS, remote=False)
     store = sf.state_path(isolated)
     first = g.make_repo(tmp_path / "a")
     name = coduck.opened(coduck(first.worktree, "open", note(g.DESCRIPTION)))

@@ -6,6 +6,7 @@ clone; and the span a done freezes."""
 import json
 
 import gitfixtures as g
+import gitstarts as gs
 import statefixtures as sf
 import storedfixtures as st
 from conftest import AGENT, REVIEWER
@@ -88,8 +89,9 @@ def test_a_head_recorded_over_a_base_changed_meanwhile_is_held_back(repo, coduck
     on_the_remote = coduck.opened(coduck(second, "open", "-b", "origin/main", note("# Add an unrelated file\n")))
     shown = st.head_over(server.review(name))
     coduck.ok(repo.worktree, "base", "stable")
-    later = g.commit_files(repo.worktree, FIFTH, "Add a fifth note")
-    g.commit_files(second, {"extra.txt": "more\n"}, "Add more")
+    # Branches rewritten, which no turn of the server records (rule 354), so that the head stays for the request.
+    later = g.replace_last_commit(repo.worktree, FIFTH, "Add a fifth note")
+    g.replace_last_commit(second, {"extra.txt": "more\n"}, "Add more")
     before = [g.commit_of(store, g.review_ref(n)) for n in (name, on_the_remote)]
     without_its_remote = {key: value for key, value in st.head_over(server.review(on_the_remote)).items() if key != "baseRemote"}
 
@@ -110,9 +112,11 @@ def test_a_head_is_news_for_no_one(repo, coduck, server, isolated, note):
     server.act_ok(name, "direct", "reply", thread="conversation", body="A first look.")
     seen = server.entry(name)
     version = coduck.version(repo.worktree)
-    g.commit_files(repo.worktree, FIFTH, "Add a fifth note")
+    # The branch rewritten each time, which no turn of the server records (rule 354): the explicit head and the
+    # author's write record it.
+    g.replace_last_commit(repo.worktree, FIFTH, "Add a fifth note")
     st.record_head(server, name).expect_ok()
-    g.commit_files(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\nzeta\n"}, "Add a sixth note")
+    g.replace_last_commit(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\nzeta\n"}, "Add a sixth note")
     coduck.ok(repo.worktree, "label", "page")
 
     waits = [coduck(repo.worktree, *named, "wait", "-s", version, "-t", "1") for named in ((), ("-n", "another-session"))]
@@ -129,7 +133,9 @@ def test_the_state_reads_the_recorded_head_and_the_code_shows_the_clones_branch(
     name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     first = g.head(repo.worktree)
     server.post_all(name, "approve").expect_ok()
-    later = g.commit_files(repo.worktree, {"extra.txt": "extra\n"}, "Add a file")
+    # The branch rewritten, which no turn of the server records (rule 354), so that the recorded head stays until the
+    # author's next write.
+    later = g.replace_last_commit(repo.worktree, {"extra.txt": "extra\n"}, "Add a file")
 
     view, entry = server.review(name), server.entry(name)
     shown = json.loads(coduck.ok(repo.worktree, "show", "-j").out)
@@ -160,7 +166,9 @@ def test_a_machine_without_the_branch_shows_the_recorded_span(repo, coduck, serv
     assert (entry["head"], entry["status"]) == (first, APPROVED)
 
 
-def test_every_view_says_how_the_shown_head_stands_to_the_recorded_one(repo, coduck, server, isolated, note):
+def test_every_view_says_how_the_shown_head_stands_to_the_recorded_one(repo, coduck, start_server, isolated, note):
+    # A server without the turns of its sync, which would record the branch ahead below before it is read (rule 354).
+    server = start_server(argv=gs.quiet_server())
     name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     first, start = g.head(repo.worktree), g.merge_base(repo.root, "main", g.BRANCH)
     second = g.branch_worktree(repo, "second", {"extra.txt": "extra\n"}, "Add an unrelated file")
@@ -267,8 +275,10 @@ def test_done_records_the_recorded_span(repo, coduck, server, isolated, note):
     first = g.head(repo.worktree)
     second = g.branch_worktree(repo, "second", {"extra.txt": "extra\n"}, "Add an unrelated file")
     by_the_author = coduck.opened(coduck(second, "open", note("# Add an unrelated file\n")))
-    g.commit_files(repo.worktree, FIFTH, "Add a fifth note")
-    moved = g.commit_files(second, {"extra.txt": "more\n"}, "Add more")
+    # Branches that no turn of the server records (rule 354): one behind its recorded head, and one whose last commit
+    # was replaced, which a write of the author records first.
+    g.drop_last_commit(repo.worktree)
+    moved = g.replace_last_commit(second, {"extra.txt": "more\n"}, "Add more")
 
     server.done(by_the_server).expect_ok()
     coduck.ok(second, "done")

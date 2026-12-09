@@ -162,11 +162,13 @@ def kinds_of(form: int) -> tuple[str, ...]:
 def review_problems(git_dir: Path, ref_names: list[str] | None = None) -> list[str]:
     """What makes the review refs of the repo, or the ones named, invalid in their format's schemas, each read at its
     tip. A ref of comments on an issue or a project is no review, and is left to comments_problems."""
-    tips = {name: sha for name, sha in (gitfixtures.refs(git_dir, "refs/coduck/") | gitfixtures.refs(git_dir, gitfixtures.FORMER_REFS)).items() if not name.startswith(COMMENTS)}
+    tips = {name: sha for name, sha in (gitfixtures.refs(git_dir, "refs/coduck/") | gitfixtures.refs(git_dir, gitfixtures.FORMER_REFS)).items() if not name.startswith((COMMENTS, PINS))}
     return [problem for name in (tips if ref_names is None else ref_names) for problem in commit_problems(git_dir, name, tips[name])]
 
 
 COMMENTS = "refs/coduck/comments/"
+# The pins ref of rule 415, which is no review and which the fetch of rule 386 takes with the reviews.
+PINS = "refs/coduck/pins/"
 STORED = Path(__file__).resolve().parents[1] / "src" / "coduck" / "stored"
 # The kind of thing that each folder of comments refs holds the comments of, as comments.json names it.
 COMMENTED = {"issues": "issue", "projects": "project"}
@@ -273,11 +275,11 @@ def git_dirs(folder: Path) -> list[Path]:
 
 def placement_problems(git_dir: Path, store: Path) -> list[str]:
     """Rule 114: what is kept where it does not belong. In the state repository, a ref under refs/coduck/ that is no
-    review, under refs/coduck/reviews/ or refs/coduck/branches/ (rule 343), and no comments ref; anywhere else, a
+    review, under refs/coduck/reviews/ or refs/coduck/branches/ (rule 343), no comments ref and no pins ref (rule 415); anywhere else, a
     review in format 8 or later, which only the state repository keeps, but in a bare copy of it, as a backup restores
     or a fetch from its bundle makes, under those two prefixes. A clone is never bare, so nothing of a review may
     stand in one."""
-    found = {name: sha for name, sha in gitfixtures.refs(git_dir, "refs/coduck/").items() if not name.startswith(COMMENTS)}
+    found = {name: sha for name, sha in gitfixtures.refs(git_dir, "refs/coduck/").items() if not name.startswith((COMMENTS, PINS))}
     if git_dir == store:
         return [f"the state repository holds {name}, which is no review and no comments" for name in found if not name.startswith(gitfixtures.STORED)]
     if found and gitfixtures.is_bare(git_dir):

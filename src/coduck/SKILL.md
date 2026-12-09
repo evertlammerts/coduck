@@ -273,11 +273,11 @@ the state of the review or wakes a waiting session.
 
 An open review needs input, is approved, or is ready; `coduck list` and `coduck -n NAME show` print the state. It
 is approved from the reviewer's approval until one of these ends it: another head recorded for the branch than the
-one the approval saw (a new commit on the branch is recorded at your next write to the review, and a rebase too,
-before the write itself; a reset to an earlier commit only with `coduck -n NAME head`, since a branch behind the
-recorded head records nothing by itself), a new description or base, or a message with the mark needs input, by
-either side (yours with `-i`; the reviewer's from the page). The end of an approval takes an approved or ready review
-back to needs input. A message without the mark ends nothing, whoever writes it: a reply, a new thread, a message in
+one the approval saw (a new commit on the branch is recorded within seconds by the server, or at your next write to
+the review, before the write itself; a rebase at your next write; a reset to an earlier commit only with `coduck -n
+NAME head`, since a branch behind the recorded head records nothing by itself), a new description or base, or a
+message with the mark needs input, by either side (yours with `-i`; the reviewer's from the page). The end of an
+approval takes an approved or ready review back to needs input. A message without the mark ends nothing, whoever writes it: a reply, a new thread, a message in
 the conversation, a review the reviewer posts with the verdict Comment. Nor does a resolve or a reopen, a note, a run
 specification, `pull`, a change of the product or the labels, or the ready signal. The conversation shows each mark
 as a line, `NAME marked the review as needing input at TIME`.
@@ -454,6 +454,8 @@ in every backup for good, also when the link leaves the text. So attach no secre
   repository, unless the user asks you to.
 - Make a product, with `coduck products new` or with a `coduck clone` of an origin no product has, unless the user
   asks you to; when a clone fits no product, ask the user which product it is.
+- Run `coduck join` or `coduck switch`, which add or change the state repository this machine works on, unless the
+  user asks you to.
 - Drop or try again an action held back that you did not make, unless the user asks you to.
 - Run `coduck key`, or start, read or stop a run of a code block. The key it prints lets whoever holds it run code
   as the user, and it is the reviewer's, for the page alone. A run happens only when the reviewer presses Run in the

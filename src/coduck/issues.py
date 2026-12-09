@@ -101,9 +101,12 @@ def words_of(name: str) -> str:
     return name[len(id_of(name) or name) + 1 :]
 
 
-def next_id(names: Iterable[str]) -> str:
-    """Rule 91: one more than the highest id of digits alone among the names that follow the rule, or 1."""
-    return str(1 + max((int(found) for name in names if (found := id_of(name)) is not None and found.isdigit()), default=0))
+def next_id(names: Iterable[str], letter: str = "") -> str:
+    """Rules 91 and 402: the letter and one more than the highest number among the ids of exactly that letter of the
+    names that follow the rule, the empty letter meaning digits alone, so that an id of another letter never counts;
+    or the letter and 1."""
+    numbers = (int(found[len(letter) :]) for name in names if (found := id_of(name)) is not None and found.rstrip("0123456789") == letter)
+    return f"{letter}{1 + max(numbers, default=0)}"
 
 
 def order(name: str) -> tuple[str, int, str]:
@@ -1757,13 +1760,25 @@ def made_title(title: object, text: str, source: str) -> tuple[str | None, str]:
 
 
 def fresh_name(cat: Catalog, kind: str, words: str, name: str | None) -> str:
-    """Rules 91 and 391: the name of a new thing of the kind, the next id and the words of its title; or the name an
-    entry made, which a replay takes while no thing of the kind holds its id, and holds back otherwise."""
+    """Rules 91, 391, 402 and 404: the name of a new thing of the kind, the next id of this instance's letter and the
+    words of its title, made once, under the write lock, into the entry; or the name an entry made, which a replay
+    takes while no thing of the kind holds its id, and holds back otherwise."""
     if name is None:
-        return name_for(next_id(cat.taken[kind]), words)
+        return name_for(next_id(cat.taken[kind], instance_letter()), words)
     if id_of(name) in {id_of(held) for held in cat.taken[kind]}:
         raise common.Refused(f"{kind} {name} exists: it was made on another instance")
     return name
+
+
+def instance_letter() -> str:
+    """Rules 402 and 403: the letter of the ids this instance makes, read from its state repository's folder at each
+    create, empty for digits; refused while a join has not taken it, since an id made then could meet another
+    instance's."""
+    found = common.letter_of(common.repository_dir())
+    if found.letter is None:
+        url = git.own_config(store.path(), "remote.origin.url")
+        raise common.Refused(f"this instance has not taken its letter yet; run coduck join {common.current()} {'URL' if url is None else without_secrets(url)} again")
+    return found.letter
 
 
 def create_product(by: common.Writer, title: str | None, text: str, origin: str | None = None, labels: Iterable[str] = (), source: str = DEFAULT_SOURCE) -> dict:

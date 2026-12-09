@@ -40,7 +40,8 @@ def test_a_head_recorded_before_a_refused_write_stays_recorded(repo, coduck, ser
     name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     start = g.merge_base(repo.root, "main", g.BRANCH)
     server.post_all(name, "approve").expect_ok()
-    later = g.commit_files(repo.worktree, FIFTH, "Add a fifth note")
+    # The branch rewritten, which no turn of the server records and the author's write records first (rule 354).
+    later = g.replace_last_commit(repo.worktree, FIFTH, "Add a fifth note")
     message = [note("A message.")] if args[0] == "reply" else []
 
     refused = coduck(repo.worktree, *args, *message)

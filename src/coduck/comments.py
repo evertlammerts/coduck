@@ -368,7 +368,7 @@ def write(by: common.Writer, kind: str, name: str, verb: str, inputs: dict) -> d
             shows = {"body": inputs["body"]} if "body" in inputs else None
             entry = store.entry(by, subject_of(kind, name, verb, part), [part], shows)
             store.logged(entry)
-            commit = built(where, entry, part, current, True)
+            commit = built(where, entry, part, current, True, main)
             try:
                 git.update_ref(where, refname, commit, seen)
             except git.GitError as error:
@@ -409,6 +409,16 @@ def on_main(where: Path, main: str, path: str) -> bool:
     return found is not None and found[1] != "tree"
 
 
+def anchor_on_main(where: Path, main: str | None, anchor: dict) -> dict:
+    """Rule 353: the anchor a thread on lines of the thing's file writes where its part applies, main the commit of
+    main there: as written where its text is a text of the file along main, from which every instance follows its
+    lines alike; else, as after a replay that merged the file, moved to the file at main by review.moved_on_text."""
+    found = None if main is None else git.tree_entry(where, main, anchor["path"])
+    if main is None or found is None or found[1] != "blob" or anchor["blob"] == found[2] or anchor["blob"] in git.path_blobs(where, main, anchor["path"]):
+        return anchor
+    return review.moved_on_text(where, anchor, found[2])
+
+
 def messages_in(files: Mapping[str, bytes], tid: str) -> int:
     """How many messages a thread holds, which a resolve and a reopen are made over, rule 392."""
     return sum(1 for event in review.parse_events(files.get(review.thread_file(tid))) if event["type"] == "message")
@@ -433,12 +443,13 @@ def now_of(kind: str, name: str, current: review.Snapshot | None, file_on_main: 
     return model.Comments(f"{kind} {name}", current is not None, file_on_main, threads)
 
 
-def built(where: Path, entry: Mapping[str, Any], part: Mapping[str, Any], current: review.Snapshot | None, file_on_main: bool) -> str:
-    """Rules 358, 389 and 392: the commit of the entry's part on the thing's comments made on current, the ref's
+def built(where: Path, entry: Mapping[str, Any], part: Mapping[str, Any], current: review.Snapshot | None, file_on_main: bool, main: str | None = None) -> str:
+    """Rules 353, 358, 389 and 392: the commit of the entry's part on the thing's comments made on current, the ref's
     commit or None before the first: judged by its landing rule, refused in the words of its reason where it does not
     land, and with its tree unchanged where it lands as nothing; its events at the entry's time by the entry's writer,
-    a new thread under the id the entry made, the first comment making comments.json. The same entry on the same
-    commit makes the same commit."""
+    a new thread under the id the entry made, its anchor on lines moved to the thing's file at main, the commit of
+    main where it applies, where main's history lacks the text it was written on, as after a replay that merged it,
+    the first comment making comments.json. The same entry on the same commit and main makes the same commit."""
     kind, name = thing_of(part["ref"])
     verb, inputs, by, at = entry["kind"], part["inputs"], store.writer_of(entry), entry["at"]
     landing = model.lands(model.Part(verb, inputs, part["over"], part["made"]), now_of(kind, name, current, file_on_main))
@@ -448,6 +459,8 @@ def built(where: Path, entry: Mapping[str, Any], part: Mapping[str, Any], curren
     changes: dict[str, bytes] = {}
     if landing.verdict == model.LANDS and verb == "comment":
         on = {key: inputs[key] for key in ("anchor", "lines", "quote") if key in inputs}
+        if "blob" in on.get("anchor", {}):
+            on["anchor"] = anchor_on_main(where, main, on["anchor"])
         first = {"comments.json": review.dump(record(kind, name))} if current is None else {}
         changes = first | review.appended(files, part["made"]["thread"], review.event("open", by, when=at, **on), review.event("message", by, when=at, body=inputs["body"]))
     elif landing.verdict == model.LANDS:
@@ -459,11 +472,11 @@ def built(where: Path, entry: Mapping[str, Any], part: Mapping[str, Any], curren
 
 
 def replayed(where: Path, entry: dict, part: dict, parent: str | None) -> str:
-    """Rules 389 and 392: the commit of an entry's part on the comments of a thing made on the parent, as built makes
-    it, the thing's file read on main as the replay has built it."""
+    """Rules 353, 389 and 392: the commit of an entry's part on the comments of a thing made on the parent, as built
+    makes it, the thing's file read on main as the replay has built it."""
     kind, name = thing_of(part["ref"])
-    main = store.built_tip(store.MAIN)
-    return built(where, entry, part, read_at(kind, name, parent), main is not None and on_main(where, main, f"{issues.FOLDERS[kind]}/{name}.md"))
+    main, path = store.built_tip(store.MAIN), f"{issues.FOLDERS[kind]}/{name}.md"
+    return built(where, entry, part, read_at(kind, name, parent), main is not None and on_main(where, main, path), main)
 
 
 store.applier("comments", replayed)

@@ -73,7 +73,8 @@ def test_a_reviews_status_is_the_one_its_ref_records_and_reads_no_clone(coduck, 
     sf.seed(isolated, sf.REVIEWED)
     name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
     server.post_all(name, "approve").expect_ok()
-    g.commit_files(repo.worktree, {"notes.md": "A later head.\n"}, "Move the head after the approval")
+    # A head that replaces the approved one is no descendant of it, so the server's turn never records it, rule 354.
+    g.replace_last_commit(repo.worktree, {"notes.md": "Another head.\n"}, "Move the head after the approval")
     where = store.repository()
     assert where is not None
 

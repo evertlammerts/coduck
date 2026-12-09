@@ -295,6 +295,8 @@ def held(git_dir: Path) -> tuple:
 
 
 def test_reading_fetches_and_writes_nothing(repo, coduck, start_server, isolated, note, tmp_path):
+    # With no remote of the state repository, no fetch or push of the server's sync runs beside the reads, rule 386.
+    sf.seed(isolated, sf.REVIEWED, remote=False)
     first, second = linked(tmp_path, coduck, note, "one"), linked(tmp_path, coduck, note, "two", branch="docs")
     env, log = logging_git(tmp_path)
     server = start_server(env)

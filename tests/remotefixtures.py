@@ -35,7 +35,10 @@ TEST = 15
 SLACK = 5
 TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\+00:00")
 HEX16 = re.compile(r"[0-9a-f]{16}")
-NOTHING = {"url": None, "last": None, "pending": False}
+# The pusher's view without a remote, but for what it says of the log of actions, which it says with or without one,
+# rule 398 (LOGGED).
+NOTHING = {"url": None, "last": None, "pending": False, "fetched": None, "problems": []}
+LOGGED = ("waiting", "held", "log")
 NOT_SET = "the remote was not set: "
 
 ISSUE = "19-push-the-state"
@@ -161,6 +164,11 @@ def seconds(at: str) -> float:
 def view(server) -> dict:
     """The pusher's view, as GET /api/remote answers it."""
     return server.get("/api/remote").expect_ok().json
+
+
+def of_the_remote(found: dict) -> dict:
+    """The pusher's view but what it says of the log of actions, LOGGED, which a view without a remote gives too."""
+    return {key: value for key, value in found.items() if key not in LOGGED}
 
 
 def watched(server) -> str | None:

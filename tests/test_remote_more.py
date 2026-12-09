@@ -292,12 +292,12 @@ def test_taking_the_remote_away_stops_a_push_in_flight_and_shows_no_outcome(codu
 
     deleted = server.delete("/api/remote")
 
-    assert (deleted.status, deleted.json) == (200, rf.NOTHING)
+    assert (deleted.status, rf.of_the_remote(deleted.json)) == (200, rf.NOTHING)
     assert [runfixtures.gone(pid) for pid in hung] == [True, True]
     git.unhang()
     time.sleep(3)
     assert len(git.pushes()) == 1
-    assert rf.view(server) == rf.NOTHING
+    assert rf.of_the_remote(rf.view(server)) == rf.NOTHING
 
 
 def test_an_outcome_for_the_remote_before_never_shows_for_a_new_one(start_server, isolated, tmp_path):

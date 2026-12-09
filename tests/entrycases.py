@@ -21,9 +21,13 @@ the branch's upstream set to the branch of its own name on origin; replied, a re
 Most writes are of the reviewer, by the server's routes; those named command are the author's, by coduck in the
 review's worktree. A write may make more than the row's part, each an entry and a commit of its own: first names
 the kinds of those it makes before the row's, as the remote a ready records first, and then those after it, as the
-author's reply after the remote it records first."""
+author's reply after the remote it records first. Where a request check of rule 373 refuses the write made now
+before its row's rule judges it, as one of an approval on a done review, request holds the check's words, which
+`tests/landingcases.py` gives too; the row's words stay those of a replay."""
 
 from typing import NamedTuple
+
+import landingcases as lc
 
 
 class EntryCase(NamedTuple):
@@ -33,12 +37,14 @@ class EntryCase(NamedTuple):
     kind: str | None = None
     first: tuple[str, ...] = ()
     then: tuple[str, ...] = ()
+    request: str | None = None
 
 
-def case(row: str, write: str, *steps: str, kind: str | None = None, first: tuple[str, ...] = (), then: tuple[str, ...] = ()) -> EntryCase:
+def case(row: str, write: str, *steps: str, kind: str | None = None, first: tuple[str, ...] = (), then: tuple[str, ...] = (), request: str | None = None) -> EntryCase:
     """A case: the name of the row of landingcases.LANDINGS, the write and the steps before it; kind where the commit's
-    subject word is not the row's, as the command's comment is for a thread."""
-    return EntryCase(row, steps, write, kind, first, then)
+    subject word is not the row's, as the command's comment is for a thread; request where a request check refuses the
+    write made now with words of its own."""
+    return EntryCase(row, steps, write, kind, first, then, request)
 
 
 SHOWED = ("description", "head", "base", "marks")
@@ -93,7 +99,7 @@ CASES = [
     case("an approval over another description is held", "approve showing another description"),
     case("an approval over another base is held", "approve showing another base"),
     case("an approval that missed a mark needs input is held", "approve showing no mark", "mark"),
-    case("an approval on a done review is held", "approve", "done"),
+    case("an approval on a done review is held", "approve", "done", request=lc.DONE_NO_APPROVAL),
     case("an approval that sends nothing of what the page showed is held", "approve showing nothing"),
     *[case(f"an approval that sends what the page showed but its {left} is held", f"approve without its {left}") for left in SHOWED],
     case("a Post all on a done review is held", "post comment", "done"),

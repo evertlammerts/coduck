@@ -1,6 +1,7 @@
-"""What every module of CoDuck shares: the refusals, the state folder and the state repository's path in it, the
-settings, read there alone, the screen names and the writer with its side, times, the version of the package, the
-tries of a compare and swap, and the trailers of a commit's message."""
+"""What every module of CoDuck shares: the refusals, the state folder of the machine, the state repositories in it
+with the current one and the folder of each, the settings, read in the current one alone, the screen names and the
+writer with its side, times, the version of the package, the tries of a compare and swap, and the trailers of a
+commit's message."""
 
 from __future__ import annotations
 
@@ -10,8 +11,8 @@ import random
 import re
 import secrets
 import time
-from collections.abc import Mapping, Sequence
-from contextlib import suppress
+from collections.abc import Generator, Mapping, Sequence
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import cache
@@ -38,8 +39,15 @@ TRAILERS = {"Head": COMMIT, "Merge-Base": COMMIT, "Action": ACTION_ID, "Role": r
 REVIEWER = "reviewer"
 AGENT = "agent"
 CONTROL = re.compile(r"[\x00-\x1f\x7f]")
-# The signal of a change, rule 422, in the state folder beside the state repository.
+# The signal of a change, rule 422, in the state repository's folder beside its state.git.
 SIGNAL = "changed"
+SIGNAL_FORM = re.compile(r"[0-9a-f]{16}")
+# Rules 405 to 407: the file of the machine that names the current state repository, the folder that holds every
+# state repository but default, which is the state folder itself, and the form of a name.
+CURRENT = "current"
+REPOSITORIES = "repositories"
+DEFAULT_REPOSITORY = "default"
+REPOSITORY_NAME = re.compile(r"(?=[a-z0-9-]{1,40}\Z)[a-z0-9]+(?:-[a-z0-9]+)*")
 
 
 class Refused(Exception):
@@ -94,8 +102,8 @@ def caller_name(names: Names, given: str | None) -> str:
 
 
 def state_repository() -> Path:
-    """Where the state repository is, in the state folder, whether or not anything is there yet."""
-    return state_dir() / "state.git"
+    """Where the current state repository is, in its folder, whether or not anything is there yet."""
+    return repository_dir() / "state.git"
 
 
 def settings(keys: list[str]) -> dict[str, str]:
@@ -156,26 +164,152 @@ def seconds(when: str) -> int:
 
 
 def state_dir(name: str = "coduck") -> Path:
+    """Rule 405: the state folder of the machine, which holds the key of runs, the folders of runs, current, the list
+    repos and the state repositories."""
     return Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / name
 
 
+# The state repository a command or the server works on, read from current as it started (rule 407): the state
+# folder it was read in, the name, and why current names no state repository of the machine, else None.
+CHOSEN: list[tuple[Path, str, str | None]] = []
+
+
+def is_repository(name: str, home: Path | None = None) -> bool:
+    """Rules 405 and 407: whether NAME is a state repository of this machine: default, which the state folder always
+    is, or a folder of that name under repositories/."""
+    if not REPOSITORY_NAME.fullmatch(name):
+        return False
+    return name == DEFAULT_REPOSITORY or ((home or state_dir()) / REPOSITORIES / name).is_dir()
+
+
+def repositories() -> list[str]:
+    """Rule 407: the state repositories of this machine, default first and the others by name."""
+    try:
+        found = sorted(entry.name for entry in (state_dir() / REPOSITORIES).iterdir() if entry.name != DEFAULT_REPOSITORY and REPOSITORY_NAME.fullmatch(entry.name) and entry.is_dir())
+    except OSError:
+        found = []
+    return [DEFAULT_REPOSITORY, *found]
+
+
+def current_named(home: Path) -> tuple[str, str | None]:
+    """Rule 407: the name that current in the state folder home holds, one line, default where there is no such file,
+    with why it names no state repository of this machine where it does not, else None."""
+    where = home / CURRENT
+    try:
+        name = where.read_text(encoding="utf-8").removesuffix("\n")
+    except FileNotFoundError:
+        return DEFAULT_REPOSITORY, None
+    except (OSError, UnicodeError) as error:
+        return "", f"the current state repository cannot be read from {where}: {getattr(error, 'strerror', None) or error}; coduck switch NAME makes one current"
+    if is_repository(name, home):
+        return name, None
+    return name, f"{where} names {name!r}, which is no state repository on this machine; coduck switch lists them, and coduck switch NAME makes one current"
+
+
+def current() -> str:
+    """Rule 407: the name of the current state repository: the one the command or the server that runs chose as it
+    started, and outside one the one current names now; refused where current names none of this machine."""
+    home = state_dir()
+    if CHOSEN and CHOSEN[0][0] == home:
+        _, name, problem = CHOSEN[0]
+    else:
+        name, problem = current_named(home)
+    if problem is not None:
+        raise Refused(problem)
+    return name
+
+
+@contextmanager
+def chosen(name: str | None = None) -> Generator[None]:
+    """Rules 407 and 410: reads current once, as a command or the server starts, so that it works on that state
+    repository alone until it ends, whatever a switch writes meanwhile, or on the one a command names, as backup DIR
+    NAME does, rule 412. Where that is none of this machine, what needs a state repository is refused and the rest
+    runs."""
+    home = state_dir()
+    if name is None:
+        CHOSEN[:] = [(home, *current_named(home))]
+    else:
+        CHOSEN[:] = [(home, name, None if is_repository(name, home) else no_repository(name))]
+    try:
+        yield
+    finally:
+        CHOSEN.clear()
+
+
+def no_repository(name: str) -> str:
+    return f"there is no state repository {name} on this machine; coduck switch lists them"
+
+
+# The folders that every path of a state repository is taken from for the rest of a block, the innermost last.
+LOCATED: list[Path] = []
+
+
+@contextmanager
+def located(folder: Path) -> Generator[None]:
+    """Rule 408: makes repository_dir() with no name answer folder until the block ends, current() staying as it is,
+    as a join that fetches and takes in inside the folder it builds before it renames it into place needs."""
+    LOCATED.append(folder)
+    try:
+        yield
+    finally:
+        LOCATED.pop()
+
+
+def make_current(name: str) -> None:
+    """Rules 407 to 409: makes NAME the current state repository of the machine, by a new file, made durable, and a
+    rename of current, so that a command that starts meanwhile reads the old name or the new one."""
+    home = state_dir()
+    home.mkdir(parents=True, exist_ok=True)
+    new = home / f".{CURRENT}.{secrets.token_hex(8)}.new"
+    try:
+        with open(new, "x", encoding="utf-8") as file:
+            file.write(f"{name}\n")
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(new, home / CURRENT)
+    finally:
+        with suppress(FileNotFoundError):
+            new.unlink()
+    handle = os.open(home, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(handle)
+    finally:
+        os.close(handle)
+
+
+def repository_dir(name: str | None = None) -> Path:
+    """Rule 405: the folder of the state repository NAME on this machine, by default the current one: the state
+    folder itself for default, so that nothing of before moves, and repositories/NAME/ in it for every other, whether
+    or not anything is there yet. Every path of a state repository is taken from it, and those of the machine from
+    state_dir."""
+    if name is None and LOCATED:
+        return LOCATED[-1]
+    named = current() if name is None else name
+    if not REPOSITORY_NAME.fullmatch(named):
+        raise Refused(f"{named} is no name of a state repository: a to z, digits and single hyphens, at most 40 characters")
+    home = state_dir()
+    return home if named == DEFAULT_REPOSITORY else home / REPOSITORIES / named
+
+
 def signal() -> None:
-    """Rule 422: writes the signal of a change anew, the file changed beside the state repository, as one line of
+    """Rule 422: writes the signal of a change anew, the file changed in the state repository's folder, as one line of
     sixteen hex digits drawn at random, once a ref of the state repository or a file of the reviewer's moved. It is
     written in place with no fsync, since a reader that finds it half written reads a change, which costs one read
     too many; where it cannot be written it stays as it was, since the write it follows is made already and the
     fallbacks of its readers find that write, rule 423."""
-    with suppress(OSError):
-        (state_dir() / SIGNAL).write_text(f"{secrets.token_hex(8)}\n", encoding="ascii")
+    with suppress(OSError, Refused):
+        (repository_dir() / SIGNAL).write_text(f"{secrets.token_hex(8)}\n", encoding="ascii")
 
 
 def signalled() -> str | None:
     """Rule 423: what the signal of a change holds, one read of a small file and no git, None where there is none or
-    it cannot be read, so that a reader only compares it with what it read before and never fails for it."""
+    it cannot be read, so that a reader only compares it with what it read before and never fails for it. One found
+    half written reads as a value no other read gives, so that two such reads never pass for a signal that held."""
     try:
-        return (state_dir() / SIGNAL).read_text(encoding="ascii", errors="replace").strip()
-    except OSError:
+        found = (repository_dir() / SIGNAL).read_text(encoding="ascii", errors="replace").strip()
+    except (OSError, Refused):
         return None
+    return found if SIGNAL_FORM.fullmatch(found) else f"half written {secrets.token_hex(8)}"
 
 
 @cache
@@ -216,3 +350,59 @@ def commit_message(subject: str, over: Mapping[str, object], named: Sequence[tup
     value, in their order."""
     trailers = "".join(f"{name}: {value}\n" for name, value in named if value)
     return f"{subject}\n\n{json.dumps({'over': dict(over)}, ensure_ascii=False)}\n" + (f"\n{trailers}" if trailers else "")
+
+
+# Rules 401 and 403: the file of a state repository's folder that holds this instance's letter, the letters an
+# instance after the first takes, in the order they are taken, since the first instance stands for a, and the word of
+# a letter that a join has not taken yet.
+LETTER = "letter"
+LETTERS = "bcdefghijklmnopqrstuvwxyz"
+PENDING = "pending"
+
+
+@dataclass(frozen=True)
+class Letter:
+    """Rule 403: what the letter file of a state repository's folder says: the letter of the ids this instance makes,
+    empty for ids of digits, as where there is no such file; or, while a join has not taken it yet, no letter and the
+    instance's id, 32 hex digits."""
+
+    letter: str | None
+    pending: str | None = None
+
+
+def letter_of(folder: Path) -> Letter:
+    """Rule 403: the letter file of the folder: none, one line of a letter from b to z, or one line of pending and the
+    instance's id; refused for anything else, which no CoDuck writes."""
+    where = folder / LETTER
+    try:
+        line = where.read_text(encoding="utf-8").removesuffix("\n")
+    except FileNotFoundError:
+        return Letter("")
+    except (OSError, UnicodeError) as error:
+        raise Refused(f"the letter of this instance cannot be read from {where}: {getattr(error, 'strerror', None) or error}") from None
+    word, _, instance = line.partition(" ")
+    if len(line) == 1 and line in LETTERS:
+        return Letter(line)
+    if word == PENDING and ACTION_ID.fullmatch(instance):
+        return Letter(None, instance)
+    raise Refused(f"{where} holds {line!r}, which is neither a letter from b to z nor pending and an instance id of 32 hex digits")
+
+
+def durably_written(where: Path, text: str) -> None:
+    """Writes the file anew with the text, by a new file made durable, a rename and an fsync of its folder, so that a
+    reader finds the old text or the new one and a loss of power keeps the new one once this returns."""
+    new = where.with_name(f".{where.name}.{secrets.token_hex(8)}.new")
+    try:
+        with open(new, "x", encoding="utf-8") as file:
+            file.write(text)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(new, where)
+    finally:
+        with suppress(FileNotFoundError):
+            new.unlink()
+    handle = os.open(where.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(handle)
+    finally:
+        os.close(handle)

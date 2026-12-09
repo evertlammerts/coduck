@@ -830,13 +830,20 @@ runs in. After that:
   its ancestors and the clone holds the recorded head, or where the review records none; so new commits and a rebase
   are recorded at the author's next write, also one that is then refused, as a `coduck ready` that the new head takes
   back to needs input, and a branch here that is behind the recorded head, or a clone that lacks it, records nothing;
+- the server records within seconds, at each turn of its sync, as a commit `head` of its own written as `coduck`
+  for neither side, the head of the branch in this machine's clone of each open review where that head comes after
+  the recorded head, or where the review records none; a rebased branch and one behind the recorded head it leaves
+  to the author's next write and to `head`, and where its commit does not land on what another instance wrote, it
+  drops it rather than hold it back, since nobody asked for it and the next turn reads again;
 - the page's Record this head, `POST /api/reviews/NAME/head`, records the branch's head in this machine's clone
   whatever it holds, made over the recorded span and the base the page showed, and is refused where they changed
   meanwhile;
 - a finished review records no head: commits made after a done belong to the branch's next review.
 
-A commit `head` is news for no one and no write of the reviewer's, and it moves the review's last activity. A write
-of the author's side but `coduck ready`, where the record names no remote for the ready signal, in a clone where the
+A commit `head` is news for no one and no write of the reviewer's. One a person records, by a write of the author's
+side, `coduck head` or Record this head, moves the review's last activity; one the server records by itself does
+not, since the commit time of the branch's head counts already, so that every instance reads the same activity. A
+write of the author's side but `coduck ready`, where the record names no remote for the ready signal, in a clone where the
 branch's upstream is the branch of the same name on a remote, records that remote's URL and the branch first, in a
 commit `remote`, as the open does; a remote of the branch's upstream that is the branch it started from, as
 `git worktree add -b` sets, names none, and neither does the product's origin by itself. `coduck ready` records
@@ -1976,10 +1983,10 @@ input; a message without the mark, by either side, leaves it ready.
 ### Recording the head
 
 `coduck head [-r REVIEW]` records the head of the review's branch, as the clone it reads the code in has it, as the
-head the review recorded, with its merge base, and prints `review NAME records head <commit>`. Your next write records
-a branch that moved ahead and a rebased one; a branch reset to an earlier commit is recorded by `head` alone, which
-records whatever the branch holds. On the recorded head it writes nothing and prints `review NAME has head <commit>
-recorded already`; it is refused on a finished review, and where the recorded head or the base moved meanwhile, on
+head the review recorded, with its merge base, and prints `review NAME records head <commit>`. The server records a
+branch that moved ahead within seconds, and your next write records a rebased one; a branch reset to an earlier
+commit is recorded by `head` alone, which records whatever the branch holds. On the recorded head it writes nothing
+and prints `review NAME has head <commit> recorded already`; it is refused on a finished review, and where the recorded head or the base moved meanwhile, on
 another machine. It is news for no one, and ends an approval as every other head the review records does.
 
 ### Notes
@@ -2153,10 +2160,20 @@ and commits say: its line carries what can be read and null for the rest, and no
   reason indented under it, and last `pending: N, held back: M, log: B bytes`; `-t ID` tries one again and prints
   `ID landed: KIND on THING`, or refuses with its reason; `-d ID` drops one for good and prints
   `dropped ID: KIND on THING`; `-j` prints JSON as the server answers it.
-- `coduck backup DIR` backs up the state repository into DIR as one moment's state, holding the lock every write
-  takes while it runs: `state.bundle`, a git bundle of `main`, every ref under `refs/coduck/` and the copies of what
-  the remote holds under `refs/fetched/`; the log of actions `actions.log`, the drafts, the registry of clones and
-  the pins, copied whole; and `remote`, the remote's URL, empty where there is none. See
+- `coduck join NAME URL` makes the state repository NAME on this machine from the remote at URL, makes it the
+  current one, takes a letter for the ids it makes, and prints `joined NAME from URL as instance b; it is the current
+  state repository now`. A join that stopped before it took its letter says so, creates nothing until it has one, and
+  is finished by running the same command again.
+- `coduck switch [NAME]` lists the state repositories on this machine, the current one marked `*`, each with its
+  remote and its letter (`ids of digits`, `instance b`, or a letter still pending); with NAME it makes that one
+  current and prints `the current state repository is NAME`. A server keeps serving the one it started on until it
+  is started again.
+- `coduck backup DIR [NAME]` backs up the state repository NAME, by default the current one, into DIR as one
+  moment's state, holding the lock every write takes while it runs: `state.bundle`, a git bundle of `main`, every ref
+  under `refs/coduck/` and the copies of what the remote holds under `refs/fetched/`; the log of actions
+  `actions.log`, the drafts, the registry of clones, the pins and the letter of this instance, copied whole where the
+  state repository has them and taken out of DIR where it has none, so that DIR holds that one state repository and
+  nothing an earlier backup left there; and `remote`, the remote's URL, empty where there is none. See
   [Backup and restore](#backup-and-restore).
 
 ## Runnable blocks and their outputs
@@ -2387,25 +2404,38 @@ Until there is one, the page says so in a notice under the bar (see [The top bar
   pushed, and nothing else of the remote is touched, such as the refs an archive of an earlier version left there.
   The test of a new setting sends the same, so a first push of many reviews or attached files over a slow link may
   not fit in its 15 seconds; `deploy/install.md` says how to push once by hand first.
-- **When.** Only the server pushes, besides the test of a setting: once when it starts, at once after a write of its
+- **When.** Only the server pushes, besides the test of a setting and the one commit with which `coduck join` takes
+  its letter: once when it starts, at once after a write of its
   own, within a quarter of a second of a change a command made, which moves the signal of a change, and within five
   seconds of a ref moved by hand, all that changed in one push; the server makes one
   push at a time, and the test of a new setting runs beside it, as two settings at once run two tests, which do
   each other no harm, since none of them forces.
   With no server running nothing is pushed, and the next server pushes what came meanwhile.
-- **A failed push** loses nothing: the state repository is the record, and a push only copies it. The server keeps
-  the outcome of the last push in memory, with git's words as git gave them, and the page shows them in its notice
-  and counts one on the cog. CoDuck does not try a failed push again by itself: the next change, by anyone, is
-  pushed as any change is, and takes along what the failed push did not bring, and Try again, in the notice or the
-  remote's dialog, pushes at once. As soon as a push goes through, the notice and the count go. A push that has not
-  ended after five minutes is stopped, with every process it started, and counts as failed. A ref the remote holds
-  commits of that the state repository lacks, as after a push there from somewhere else, is refused by git on
-  every push while the other refs go; settle it with git. While pushes fail, what was written since the last push
-  that went through is on this machine alone.
-- **Nothing is fetched** but by `coduck migrate`, which fetches what the remote holds into `refs/incoming/`, a place
-  of its own, to compare it before [the step to format 9](#the-step-to-format-9): CoDuck never takes in the
-  remote's commits, so nothing there can change or delete what the state repository holds. Two machines on one
-  remote are not supported; see `deploy/install.md` for what then happens.
+- **A failed push** loses nothing: every write waits in the log of actions until the remote takes it. The server
+  keeps the outcome of the last push in memory, with git's words as git gave them, but the user and password of a
+  URL in them, and the page shows them in its notice and counts one on the cog; as soon as a push goes through, the
+  notice and the count go. A push that has not ended after five minutes is stopped, with every process it started,
+  and counts as failed. A ref a push could not bring because the remote could not be reached goes again after the
+  next fetch that reaches it; a ref the remote's own rule refused, as a hook's, goes again with the next change of
+  any ref here, a write of this machine or one taken in from another instance, which takes along what the failed
+  push did not bring, and never for its own sake; and Try again, in the notice or the remote's dialog, fetches and
+  pushes at once. A ref the remote refuses because it moved, as after a push there from another
+  instance, is fetched at once, what this instance wrote is made again on what came in, and the ref is pushed again,
+  at most 50 rounds in one turn, the next turn going on after its pause where the remote kept moving. While pushes
+  fail, what was written since the last push that went through is on this machine alone.
+- **The fetch.** The server fetches `main`, the review refs of both families, the comments refs and the pins ref
+  from the remote into `refs/incoming/`, a place of its own, by refspecs on its command line: no setting is written,
+  no tag and no `FETCH_HEAD`, nothing under `refs/coduck/`, and nothing is pruned, so nothing the remote lacks is
+  ever deleted here. It fetches every 10 seconds while a page was open within the last minute, every 2 minutes
+  otherwise, at once on Try again and when it starts, and at once after a push refused because the remote moved.
+  It then takes in what other instances wrote: a ref the remote holds ahead of this one is set to it, and where this
+  instance wrote to a ref meanwhile, its writes are made again on what came in, in the order they were made, each
+  by its landing rule, or held back with the reason, as `coduck held` lists them. A ref a hand rewrote at the
+  remote, one that holds a commit no write of CoDuck made while the remote moved on, and one a hand took away here
+  while the remote holds it, are said, in the remote's view and by `coduck problems`, and never taken in. Besides
+  the server, two commands fetch: `coduck join`, from the remote it joins, and `coduck migrate`, into
+  `refs/incoming/` too, to compare what the remote holds before [the step to format 9](#the-step-to-format-9); no
+  other command does.
 
 To restore the state repository from its remote, see `deploy/install.md`.
 
@@ -3483,7 +3513,11 @@ The next server pushes the new commits at its start, each a fast forward of what
   among them, so that the server, the pusher, `coduck wait` and `coduck watch` read this one small file and ask git
   only when it moved, or after a few seconds, for a change made by hand. `coduck migrate` and the first commit that
   makes the state repository move no signal and are found the same way. It holds nothing else, and a lost or broken
-  one only slows them down to those few seconds.
+  one only slows them down to those few seconds. These are the files of the state repository `default`, which the
+  state folder itself is; every other state repository that `coduck join` brings to this machine has its own
+  `state.git`, drafts, pins, registry, log of actions, lock, letter and signal in `repositories/NAME/` there, while
+  the key, the folders of runs, `repos` and `current`, the one line that names the current state repository, are
+  the machine's.
 - **The pins** are the reviewer's alone and outside git: `pins.json` holds `{"format": 1, "projects": [...]}`, the
   names of the pinned projects in the order they were pinned, readable by its user alone. While a view is pinned it
   is in format 2, `{"format": 2, "projects": [...], "views": [{"name", "page", "query"}, ...]}`, the views in the
@@ -3525,7 +3559,7 @@ the same port number on both ends. Besides git, it starts programs only to run a
 in the page, with the key that `coduck key` prints, and to say what a block can run on: it asks uv, with the
 network off, which Pythons it has, and systemd once whether it can make a scope of the user's own; neither runs
 anything of a review. CoDuck itself reaches the network only through git, which the server runs to push the state
-repository to its remote, and the server or `coduck remote URL` to test a new remote (see [The remote of the state
+repository to its remote and to fetch from it, and the server or `coduck remote URL` to test a new remote (see [The remote of the state
 repository](#the-remote-of-the-state-repository)), and
 through uv, which fetches what a run needs while it prepares; what a block's script does on the network, as a SQL
 block's `INSTALL` of an extension, is the script's own; what git fetches into a partial clone when it is read is the
@@ -3885,12 +3919,18 @@ The page reads these besides, and keeps the pins, the views and the stars with t
   nothing, for three seconds at most, so a ref moved by hand shows within three seconds; the pins' digest is read
   at every request. Every page asks it every three seconds while it is in view, to know when to read again; a move
   of `remote` alone reads the remote again, and no view.
-- `GET /api/remote` answers the server's view of the remote, `{"url", "last", "pending"}`: `url` as the
-  configuration holds it now, or null; `last` null before the first push for that setting, or `{"at", "ok", "sent",
-  "refused", "error"}`, when the push ended, whether every ref reached the remote, how many refs it sent that the
-  remote lacked, each ref the remote refused as `[REF, WORDS]` with git's words, and git's words for a push that
-  failed as a whole, or null; and `pending`, true while a push goes or is about to start. Without a remote it is
-  `{"url": null, "last": null, "pending": false}`, and a read makes no state repository.
+- `GET /api/remote` answers the server's view of the remote, `{"url", "last", "pending", "fetched", "waiting",
+  "held", "log", "problems"}`: `url` as the configuration holds it now, or null; `last` null before the first push
+  for that setting, or `{"at", "ok", "sent", "refused", "error", "seconds"}`, when the push ended, whether every ref
+  reached the remote, how many refs it sent that the remote lacked, each ref the remote refused as `[REF, WORDS]`
+  with git's words, git's words for a push that failed as a whole, or null, and how many seconds it took;
+  `pending`, true while a push goes or is about to start; `fetched` null before the first fetch for that setting,
+  or `{"at", "ok", "error", "seconds"}`, when the last fetch ended, whether it reached the remote, git's words where
+  it did not, and how many seconds it took; `waiting`, how many writes of this machine the remote has not taken
+  yet; `held`, how many are held back; `log`, `{"entries", "bytes"}`, the entries the log of actions holds and its
+  size; and `problems`, each ref the sync can neither take in nor build again as `{"ref", "words"}`. Without a
+  remote `url`, `last` and `fetched` are null, `pending` is false and `problems` empty, and a read makes no state
+  repository.
 - `PUT /api/remote` with `{"url": URL}` and nothing else sets the remote as `coduck remote URL` does, its test
   included: it answers 400 for white space or a control character, 409 for the origin of a product and for a test
   that failed, `{"error": "the remote was not set: WORDS"}`, and otherwise the view, whose
@@ -3997,32 +4037,42 @@ files; a comment moves no version of `main`, and neither a comment nor an attach
 Everything CoDuck keeps in git is in the state repository: the reviews, the products, projects and issues, the comments
 and the attached files. Its remote is one copy (see [The remote of the state
 repository](#the-remote-of-the-state-repository)), and a backup is another: `deploy/backup.sh FOLDER`, a script that a
-timer can run, runs `coduck backup FOLDER/state`, which writes `state/state.bundle` in the folder, one git bundle of
-`main`, of every ref under `refs/coduck/` and of the copies under `refs/fetched/` of what the remote holds, and beside
-it the log of actions, the reviewer's drafts, the registry of clones, the pins and the remote's URL, all of one
-moment, since it holds the lock every write takes while it runs; the script then says what the bundle holds, as
-`wrote main of the state repository, its 12 reviews and its 2 refs of comments to PATH`. It bundles no clone, since a
-clone holds no review, and it takes nothing else of the state folder: not the key. Written while the remote cannot be
-reached, a write is in the log of actions until the remote takes it, so a backup of the log keeps it too.
+timer can run, backs up every state repository of the machine, whichever is current, each by `coduck backup DIR
+NAME`: `default`, the one the state folder itself holds, into `FOLDER/state/`, and each other one, NAME, as a join
+made it, into `FOLDER/state/repositories/NAME/`, as the state folder holds them. Each folder gets `state.bundle`, one
+git bundle of `main`, of every ref under `refs/coduck/` and of the copies under `refs/fetched/` of what the remote
+holds, and beside it the log of actions, the reviewer's drafts, the registry of clones, the pins, the letter of this
+instance and the remote's URL, all of one moment, since `coduck backup` holds the lock every write to that state
+repository takes while it runs; a file the state repository lacks is taken out of its folder, so that nothing of an
+earlier backup stays there. The script then says what each bundle holds, as `wrote main of the state repository, its
+12 reviews and its 2 refs of comments to PATH`, or `wrote main of the state repository team to PATH` for another one.
+It bundles no clone, since a clone holds no review, and it takes nothing else of the state folder: not the key and
+not `current`. Written while the remote cannot be reached, a write is in the log of actions until the remote takes
+it, so a backup of the log keeps it too.
 [deploy/install.md](https://github.com/evertlammerts/coduck/blob/main/deploy/install.md) describes the script and its
-timer, and how to restore the state repository from the bundle or from the remote, with its reviews.
+timer, and how to restore a state repository from its bundle or from the remote, with its reviews.
 
-The restore of `deploy/install.md` makes a new state repository in an empty place and fetches every ref into it. A
-fetch without `+` moves a ref that is there already only forward, and refuses one whose commits have parted from the
-bundle's, so a bundle made later than the restored copy can be fetched in on top of it. A bundle that a version before
-1.0.0 wrote of a clone's review refs, `refs/coduck/N`, is fetched back into that clone, and `coduck migrate` then
-brings its reviews in.
+The restore of `deploy/install.md` makes a new state repository in an empty place, `default` or a named one, fetches
+every ref into it and puts its files back beside it, the letter among them, so that a joined instance makes ids of its
+own letter again; restore a state repository's backup on the one machine whose disk it replaces, since two instances
+that hold one letter make the same ids. A fetch without `+` moves a ref that is there already only forward, and refuses
+one whose commits have parted from the bundle's, so a bundle made later than the restored copy can be fetched in on
+top of it. A state repository this machine joined comes back from its remote by `coduck join` again, which takes a new
+letter. A bundle that a version before 1.0.0 wrote of a clone's review refs, `refs/coduck/N`, is fetched back into that
+clone, and `coduck migrate` then brings its reviews in.
 
 ## What CoDuck does not do
 
 - It does not merge, push or fetch branches, and it never writes to a branch or a worktree, except for
   `coduck pull`, which writes the worktree it runs in and the old text of each edit into the clone's objects, and
-  for its own state repository. The one push is that of the state repository's `main`, reviews and comments refs to
-  its remote: the server's, and the test of a new remote.
-- It takes in nothing from the remote of the state repository, and does not bring the state of two machines
-  together. The one fetch from that remote is `coduck migrate`'s, into `refs/incoming/`, which compares the remote
-  with the state repository before [the step to format 9](#the-step-to-format-9) and keeps a copy of what the remote
-  holds under `refs/fetched/`, and moves none of the state repository's own refs by it.
+  for its own state repository. It pushes only the state repository's `main`, reviews and comments refs to its
+  remote: the server, the test of a new remote, and `coduck join`, for the one commit that takes its letter.
+- It brings the state of two machines together only through the remote of the state repository, and never by a
+  merge of histories: the server fetches what other instances pushed there, takes it in, and makes what this
+  instance wrote meanwhile again on it, each write landing or held back with its reason (see [The remote of the
+  state repository](#the-remote-of-the-state-repository)); it never forces a push, never prunes, and deletes
+  nothing at the remote or here. Besides the server, only `coduck join` and `coduck migrate`, before [the step to
+  format 9](#the-step-to-format-9), fetch from that remote; no other command does.
 - It has one reviewer and no accounts: whoever reaches the page writes as `coduck.webuser`.
 - It reviews branches of repos on the machine the server runs on.
 - It runs a code block only when someone asks for it in the page, never for a command and never on reading; it

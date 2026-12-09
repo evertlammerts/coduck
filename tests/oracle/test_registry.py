@@ -569,7 +569,10 @@ def test_the_new_commands_that_write_no_review_read_no_names(repo, coduck, isola
         "head": coduck(repo.worktree, "head", env=equal_names),
         "register": coduck(repo.worktree, "register", env=equal_names),
     }
-    not_reading = {command: coduck(tmp_path, command, env=equal_names) for command in ("list", "remote")}
+    not_reading = {command: coduck(tmp_path, command, env=equal_names) for command in ("list", "remote", "switch")}
+    joined = g.init_bare(tmp_path / "remotes" / "joined.git")
+    g.git(store, "push", "-q", str(joined), "refs/heads/main")
+    not_reading["join"] = coduck(tmp_path, "join", "team", joined, env=equal_names)
 
     assert {command: (r.status, r.out, CLIUSER in r.err) for command, r in reading.items()} == dict.fromkeys(reading, (1, "", True)), {c: r.err for c, r in reading.items()}
     assert ((tmp_path / "made-here").exists(), (tmp_path / "cloned-here").exists(), stand_in.starts()) == (False, False, [])

@@ -83,9 +83,9 @@ def made_again(store: Path, commit: str, parent: str) -> str:
 def test_a_reply_made_again_and_taken_between_the_listing_and_the_seeding_is_told_no_second_time(later, isolated, repo, coduck, note, monkeypatch):
     sf.seed(isolated, sf.REVIEWED)
     store = sf.state_path(isolated)
-    ref = g.review_ref(coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION))))
+    ref = g.review_ref(coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION))))
     opened = g.commit_of(store, ref)
-    coduck.ok(repo.worktree, "reply", "conversation", note("Written while this machine was offline."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("Written while this machine was offline."))
     replied = g.commit_of(store, ref)
     g.git(store, "update-ref", actions.copy_of(ref), opened)
     log = Log([g.version_of(store, replied)])
@@ -139,9 +139,9 @@ def test_a_restore_over_an_instance_leaves_the_place_holding_what_the_backup_hol
     instance's own moved aside whole beside the state repository, and the restored state repository makes ids of
     digits; a second restore stops at that folder and changes nothing."""
     rf.seeded(isolated)
-    coduck.ok(tmp_path, "issues", "new", "-p", "1-coduck", "-t", "Written before the backup")
+    coduck.ok(tmp_path, "issue", "new", "-p", "1-coduck", "-t", "Written before the backup")
     backup = tmp_path / "backup"
-    coduck.ok(tmp_path, "backup", str(backup))
+    coduck.ok(tmp_path, "state", "backup", str(backup))
     home = tmp_path / "machine"
     place = home / ".local" / "state" / "coduck"
     g.init_bare(place / "state.git")
@@ -154,7 +154,7 @@ def test_a_restore_over_an_instance_leaves_the_place_holding_what_the_backup_hol
     after = files_in(place)
     again = restored(home, backup / "state.bundle", tmp_path)
     left = files_in(place)
-    making = coduck(tmp_path, "issues", "new", "-p", "1-coduck", "-t", "Count the rows", env={"HOME": str(home), "XDG_STATE_HOME": None})
+    making = coduck(tmp_path, "issue", "new", "-p", "1-coduck", "-t", "Count the rows", env={"HOME": str(home), "XDG_STATE_HOME": None})
 
     assert ran.returncode == 0, ran.stderr
     assert {path: data for path, data in after.items() if path.split("/")[0] in KEPT} == {path: data for path, data in files_in(backup).items() if path.split("/")[0] in KEPT}
@@ -189,12 +189,12 @@ if not os.path.exists(mark):
 
 
 def alone(isolated, repo: g.Repo, coduck, start_server, tmp_path: Path) -> tuple[sync.Instance, Path]:
-    """One instance of the state repository of syncfixtures on a bare repository of the test's folder, which coduck
-    remote set, with a git of its own on its path and no server yet; answers it and the remote."""
+    """One instance of the state repository of syncfixtures on a bare repository of the test's folder, set by
+    coduck state remote set, with a git of its own on its path and no server yet; answers it and the remote."""
     sf.seed(isolated, dict(sync.FILES), remote=False)
     remote = g.init_bare(tmp_path / "remotes" / "state.git")
     instance = sync.Instance("first", isolated.state, repo, sync.net(tmp_path / "first-git", remote), coduck, start_server)
-    instance.ok("remote", remote, cwd=tmp_path)
+    instance.ok("state", "remote", "set", remote, cwd=tmp_path)
     return instance, remote
 
 
@@ -208,12 +208,12 @@ def declining_under(remote: Path, prefix: str) -> None:
 def test_a_replay_that_moves_main_sends_again_the_review_the_remotes_rule_declined(isolated, repo, coduck, start_server, note, tmp_path):
     instance, remote = alone(isolated, repo, coduck, start_server, tmp_path)
     instance.serve(sync.NO_FETCH_BY_PACE)
-    ref = g.review_ref(sync.CoDuck.opened(instance.run("open", note(g.DESCRIPTION))))
+    ref = g.review_ref(sync.CoDuck.opened(instance.run("review", "new", note(g.DESCRIPTION))))
     sync.at_rest(instance, remote)
     instance.served().stop()
     declining_under(remote, g.BRANCHES)
-    instance.ok("reply", "conversation", note("Pending on the review, which the remote declines."))
-    instance.ok("issues", "set", ISSUE, "state", "in progress")
+    instance.ok("review", "reply", "conversation", note("Pending on the review, which the remote declines."))
+    instance.ok("issue", "set", ISSUE, "state", "in progress")
     real = shutil.which("git")
     assert real is not None
     instance.net.before("push", [sys.executable, "-c", MOVED_ONCE, real, str(remote), str(tmp_path / "moved")])

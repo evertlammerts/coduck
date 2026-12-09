@@ -80,7 +80,7 @@ def without(found: dict, *names: str) -> dict:
 
 @pytest.mark.parametrize("form", FORMER_FORMATS)
 def test_a_review_kept_under_the_former_name_is_refused_until_migrated(repo, coduck, server, note, isolated, form):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     head = g.head(repo.worktree)
     tid = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status.")
@@ -92,13 +92,13 @@ def test_a_review_kept_under_the_former_name_is_refused_until_migrated(repo, cod
     refs_before, stored_before = g.refs(repo.root), g.refs(store)
 
     commands = [
-        coduck(repo.worktree, "show"),
-        coduck(repo.worktree, "reply", tid, note("Status 1.")),
-        coduck(repo.worktree, "wait", "-t", "1"),
-        coduck(repo.worktree, "pull"),
-        coduck(repo.worktree, "done"),
+        coduck(repo.worktree, "review", "show"),
+        coduck(repo.worktree, "review", "reply", tid, note("Status 1.")),
+        coduck(repo.worktree, "review", "wait", "-t", "1"),
+        coduck(repo.worktree, "review", "pull"),
+        coduck(repo.worktree, "review", "done"),
     ]
-    by_number = coduck(repo.worktree, "show", "-r", "1")
+    by_number = coduck(repo.worktree, "review", "show", "-r", "1")
     answers = [
         server.get(f"/api/reviews/{name}"),
         server.get(f"/api/reviews/{name}/version"),
@@ -114,7 +114,7 @@ def test_a_review_kept_under_the_former_name_is_refused_until_migrated(repo, cod
     assert (g.refs(repo.root), g.refs(store)) == (refs_before, stored_before)
     assert review_problems(repo.git_dir) == []
 
-    migrated = coduck(repo.worktree, "migrate")
+    migrated = coduck(repo.worktree, "state", "migrate")
     moved = f"{repo.name}1-{WORDS}"
 
     assert (migrated.status, migrated.out, migrated.err) == (0, f"{moved_line(repo, 1, moved)}\n{summary(1, 1)}\n{to_9(1)}\n", "")
@@ -134,10 +134,10 @@ def test_a_review_kept_under_the_former_name_is_refused_until_migrated(repo, cod
     assert g.trailers(store, added[-1])[-1].startswith("Action: ")
     assert review_problems(repo.git_dir) == review_problems(store) == []
     assert without(server.entry(moved), *RENAMED) == listed_before
-    assert coduck(repo.worktree, "show").status == 0
-    coduck.ok(repo.worktree, "reply", tid, note("Status 1."))
-    coduck.ok(repo.worktree, "pull")
-    opened = coduck.opened(coduck(second, "open", note("# Add second\n")))
+    assert coduck(repo.worktree, "review", "show").status == 0
+    coduck.ok(repo.worktree, "review", "reply", tid, note("Status 1."))
+    coduck.ok(repo.worktree, "review", "pull")
+    opened = coduck.opened(coduck(second, "review", "new", note("# Add second\n")))
     assert sorted(g.stored(store)) == sorted([moved, opened])
     assert [name for name in g.refs(repo.root) if name.startswith(("refs/coduck/", g.FORMER_REFS))] == []
 
@@ -145,19 +145,19 @@ def test_a_review_kept_under_the_former_name_is_refused_until_migrated(repo, cod
 def test_migrate_moves_every_review_once(repo, coduck, server, note, isolated, tmp_path):
     store = sf.state_path(isolated)
     other = g.make_repo(tmp_path / "others", "other")
-    first = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    first = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     second = g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add second")
-    second_name = coduck.opened(coduck(second, "open", note("# Add second\n")))
+    second_name = coduck.opened(coduck(second, "review", "new", note("# Add second\n")))
     server.done(second_name).expect_ok()
     kept_before(store, first, repo, 1, 5)
     kept_before(store, second_name, repo, 2, 3)
     # Opened once the review of the branch feature of the product left the store, rule 344.
-    other_name = coduck.opened(coduck(other.worktree, "open", note("# Change the other repo\n")))
+    other_name = coduck.opened(coduck(other.worktree, "review", "new", note("# Change the other repo\n")))
     list_clones(isolated, repo.git_dir, other.git_dir)
 
-    once = coduck(tmp_path, "migrate")
+    once = coduck(tmp_path, "state", "migrate")
     refs_after = {r.name: g.refs(r.root) for r in (repo, other)} | {"store": g.refs(store)}
-    again = coduck(tmp_path, "migrate")
+    again = coduck(tmp_path, "state", "migrate")
     moved = [f"{repo.name}1-{WORDS}", f"{repo.name}2-add-second"]
 
     assert (once.status, once.out, once.err) == (0, f"{moved_line(repo, 1, moved[0])}\n{moved_line(repo, 2, moved[1])}\n{summary(2, 1)}\n{to_9(2)}\n", "")
@@ -171,17 +171,17 @@ def test_migrate_moves_every_review_once(repo, coduck, server, note, isolated, t
 @pytest.mark.parametrize("twin", ["the review", "no review"])
 def test_migrate_refuses_a_number_kept_under_both_names_and_moves_nothing(repo, coduck, server, note, isolated, tmp_path, twin):
     store = sf.state_path(isolated)
-    first = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    first = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     second = g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add second")
-    second_name = coduck.opened(coduck(second, "open", note("# Add second\n")))
+    second_name = coduck.opened(coduck(second, "review", "new", note("# Add second\n")))
     tips = {number: kept_before(store, name, repo, number, 5) for number, name in ((1, first), (2, second_name))}
     former, current = kept(2)
     g.git(repo.root, "update-ref", current, tips[2] if twin == "the review" else g.head(repo.worktree), "")
     refs_before = (g.refs(repo.root), g.refs(store))
     twice = f"review 2 of {repo.name} is kept twice, under {former} and under {current}: delete the ref that is not the review, then migrate again"
 
-    migrated = coduck(repo.worktree, "migrate")
-    shown = coduck(repo.worktree, "show")
+    migrated = coduck(repo.worktree, "state", "migrate")
+    shown = coduck(repo.worktree, "review", "show")
 
     assert (migrated.status, migrated.out) == (1, "")
     assert migrated.err == f"coduck: cannot migrate the reviews of {repo.name}: {twice}\n"
@@ -189,7 +189,7 @@ def test_migrate_refuses_a_number_kept_under_both_names_and_moves_nothing(repo, 
     assert (g.refs(repo.root), g.refs(store)) == refs_before
 
     g.git(repo.root, "update-ref", "-d", current)
-    again = coduck(repo.worktree, "migrate")
+    again = coduck(repo.worktree, "state", "migrate")
 
     assert (again.status, again.out, again.err) == (0, f"{moved_line(repo, 1, f'{repo.name}1-{WORDS}')}\n{moved_line(repo, 2, f'{repo.name}2-add-second')}\n{summary(2, 1)}\n{to_9(2)}\n", "")
 
@@ -200,15 +200,15 @@ def test_a_step_that_refuses_moves_no_review_of_the_repo(coduck, note, isolated,
     # The clone names its owner, whose name is no setting of CoDuck's, and the state repository names no web user.
     other = g.make_repo(tmp_path / "others", "other")
     names_of_the_repos = git_config({CLIUSER: AGENT})
-    first = coduck.opened(coduck(other.worktree, "open", note("# Change the other repo\n"), env=names_of_the_repos))
+    first = coduck.opened(coduck(other.worktree, "review", "new", note("# Change the other repo\n"), env=names_of_the_repos))
     second = g.branch_worktree(other, "second", {"second.txt": "second\n"}, "Add second")
-    second_name = coduck.opened(coduck(second, "open", note("# Add second\n"), env=names_of_the_repos))
+    second_name = coduck.opened(coduck(second, "review", "new", note("# Add second\n"), env=names_of_the_repos))
     kept_before(store, first, other, 1, 5)
     kept_before(store, second_name, other, 2, 1)
     list_clones(isolated, other.git_dir)
     refs_before = (g.refs(other.root), g.refs(store))
 
-    migrated = coduck(tmp_path, "migrate", env=names_of_the_repos)
+    migrated = coduck(tmp_path, "state", "migrate", env=names_of_the_repos)
 
     assert (migrated.status, migrated.out) == (1, "")
     assert migrated.err.startswith("coduck: cannot migrate the reviews of other: ") and WEBUSER in migrated.err
@@ -216,15 +216,15 @@ def test_a_step_that_refuses_moves_no_review_of_the_repo(coduck, note, isolated,
 
 
 def test_a_numbered_ref_under_the_former_name_that_is_no_review_is_passed_over(repo, coduck, server, note, isolated):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     stray = f"{g.FORMER_REFS}7"
     g.git(repo.root, "update-ref", stray, g.head(repo.worktree), "")
     refs_before = (g.refs(repo.root), g.refs(store))
 
-    shown = coduck(repo.worktree, "show")
-    missing = coduck(repo.worktree, "show", "-r", "7")
-    migrated = coduck(repo.worktree, "migrate")
+    shown = coduck(repo.worktree, "review", "show")
+    missing = coduck(repo.worktree, "review", "show", "-r", "7")
+    migrated = coduck(repo.worktree, "state", "migrate")
 
     assert shown.status == 0, shown.err
     assert (missing.status, missing.err) == (1, f"coduck: there is no review 7: {NAMED_HOW}\n")
@@ -234,7 +234,7 @@ def test_a_numbered_ref_under_the_former_name_that_is_no_review_is_passed_over(r
 
 
 def test_reviews_fetched_from_a_bundle_of_an_older_version_are_migrated(repo, coduck, server, note, isolated, tmp_path):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     tid = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=g.head(repo.worktree), body="Say which status.")
     listed_before = without(server.entry(name), *RENAMED)
@@ -246,8 +246,8 @@ def test_reviews_fetched_from_a_bundle_of_an_older_version_are_migrated(repo, co
     assert server.reviews() == {"reviews": []}
 
     g.git(repo.root, "fetch", "-q", str(bundle), f"{g.FORMER_REFS}*:{g.FORMER_REFS}*")
-    refused = coduck(repo.worktree, "show")
-    coduck.ok(repo.worktree, "migrate")
+    refused = coduck(repo.worktree, "review", "show")
+    coduck.ok(repo.worktree, "state", "migrate")
     moved = f"{repo.name}1-{WORDS}"
 
     assert (refused.status, refused.err) == (1, refused_kept())
@@ -259,12 +259,12 @@ def test_migrate_takes_over_the_former_state_folder(repo, coduck, server, note, 
     store = sf.state_path(isolated)
     other = g.make_repo(tmp_path / "others", "other")
     late = g.make_repo(tmp_path / "lates", "late")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     tid = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=g.head(repo.worktree), body="Say which status.")
     server.act_ok(name, "scratch", "reply", thread=tid, body="A draft from before.")
     kept_before(store, name, repo, 1, 5)
     # Opened once the review of the branch feature of the product left the store, rule 344.
-    other_name = coduck.opened(coduck(other.worktree, "open", note("# Change the other repo\n")))
+    other_name = coduck.opened(coduck(other.worktree, "review", "new", note("# Change the other repo\n")))
     kept_before(store, other_name, other, 1, 5)
     current, former = isolated.state / "coduck", isolated.state / g.FORMER_STATE
     # What the versions under the former name kept in their state folder: the registered repos, the drafts and the key.
@@ -281,7 +281,7 @@ def test_migrate_takes_over_the_former_state_folder(repo, coduck, server, note, 
     (current / "drafts").mkdir()
     (current / "drafts" / "held.json").write_text("{}\n")
 
-    migrated = coduck(tmp_path, "migrate")
+    migrated = coduck(tmp_path, "state", "migrate")
     moved = (f"{repo.name}1-{WORDS}", "other1-change-the-other-repo")
 
     assert (migrated.status, migrated.err) == (0, "")
@@ -292,7 +292,7 @@ def test_migrate_takes_over_the_former_state_folder(repo, coduck, server, note, 
     assert isolated.repos_file.read_text() == f"{late.git_dir}\n{repo.git_dir}\n{other.git_dir}\n"
     assert [d["body"] for d in server.drafts(moved[0])] == ["A draft from before."]
 
-    again = coduck(tmp_path, "migrate")
+    again = coduck(tmp_path, "state", "migrate")
 
     assert (again.status, again.out, again.err) == (0, NOTHING_LEFT + IN_FORMAT, "")
 
@@ -307,7 +307,7 @@ def test_the_former_state_folder_gives_way_to_what_the_current_one_holds(repo, c
     (current / "drafts").mkdir()
     (current / "drafts" / "same.json").write_text('{"current": true}\n')
 
-    migrated = coduck(tmp_path, "migrate")
+    migrated = coduck(tmp_path, "state", "migrate")
 
     assert (migrated.status, migrated.err) == (0, "")
     assert migrated.out.splitlines()[:3] == [
@@ -322,13 +322,13 @@ def test_the_former_state_folder_gives_way_to_what_the_current_one_holds(repo, c
 
 def test_migrate_finds_the_clones_of_the_former_folder_where_the_current_one_lists_none(repo, coduck, note, isolated, tmp_path):
     store = sf.state_path(isolated)
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     current, former = isolated.state / "coduck", isolated.state / g.FORMER_STATE
     kept_before(store, name, repo, 1, 5)
     former.mkdir()
     (former / "repos").write_text(f"{repo.git_dir}\n")
 
-    migrated = coduck(tmp_path, "migrate")
+    migrated = coduck(tmp_path, "state", "migrate")
 
     assert (migrated.status, migrated.out, migrated.err) == (0, f"took over the registered repos and the drafts of {former}\n{moved_line(repo, 1, f'{repo.name}1-{WORDS}')}\n{summary(1, 1)}\n{to_9(1)}\n", "")
     assert (current / "repos").read_text() == f"{repo.git_dir}\n"

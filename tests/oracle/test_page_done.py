@@ -58,7 +58,7 @@ def finished_at(isolated, name: str, when: int) -> None:
 
 
 def test_page_marks_a_review_done(repo, coduck, server, note, page, isolated):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server.act_ok(name, "direct", "edit", path="notes.txt", commit=g.head(repo.worktree), text=g.NOTES_ON_BRANCH + "epsilon\n")
     draft = server.act_ok(name, "scratch", "reply", thread="conversation", body="Not posted yet.").json["id"]
     page.goto(rp.address(server, name))
@@ -92,11 +92,11 @@ def test_page_marks_a_review_done(repo, coduck, server, note, page, isolated):
 def test_list_shows_done_reviews_under_the_state_done(repo, coduck, server, note, page, isolated):
     store = sf.state_path(isolated)
     now = int(time.time())
-    first = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    first = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     names = {}
     for branch_name, title in [("second", "Add second"), ("third", "Add third"), ("fourth", "Add fourth"), ("fifth", "Add fifth"), ("sixth", "Add sixth")]:
         path = g.branch_worktree(repo, branch_name, {f"{branch_name}.txt": f"{branch_name}\n"}, title)
-        names[branch_name] = coduck.opened(coduck(path, "open", note(f"# {title}\n")))
+        names[branch_name] = coduck.opened(coduck(path, "review", "new", note(f"# {title}\n")))
     start = g.commit_of(repo.root, "main")
     server.done(names["second"]).expect_ok()
     server.done(names["third"]).expect_ok()
@@ -161,7 +161,7 @@ def pumped(page, check, timeout: float = 10) -> None:
 
 
 def test_done_waits_for_a_save_on_its_way_and_asks_again(repo, coduck, server, note, page, isolated):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     tid = server.new_thread(name, path="doc.md", side="new", lines=(21, 22), commit=g.head(repo.worktree), body="```suggestion\nIt fails loudly.\n```")
     page.goto(rp.address(server, name))
     page.locator("[data-cd=mode] [data-mode=direct]").click()
@@ -205,7 +205,7 @@ def test_done_waits_for_a_save_on_its_way_and_asks_again(repo, coduck, server, n
 
 
 def test_the_done_dialog_says_when_the_review_is_finished_elsewhere(repo, coduck, server, note, page, isolated):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     page.goto(rp.address(server, name))
     page.locator("[data-cd=done]").click()
 
@@ -218,7 +218,7 @@ def test_the_done_dialog_says_when_the_review_is_finished_elsewhere(repo, coduck
 
 
 def test_a_done_or_a_change_of_base_refused_after_its_dialog_closed_says_why(repo, coduck, server, note, page, isolated):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     g.create_branch(repo.root, "stable", "main")
     page.goto(rp.address(server, name))
     toast = page.locator("#toast")
@@ -248,7 +248,7 @@ def test_a_done_or_a_change_of_base_refused_after_its_dialog_closed_says_why(rep
 
 
 def test_a_done_whose_refresh_fails_shows_the_review_finished_and_says_so(repo, coduck, server, note, page, isolated):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     answered: list[bool] = []
     refused: list[str] = []
 
@@ -280,7 +280,7 @@ def test_a_done_whose_refresh_fails_shows_the_review_finished_and_says_so(repo, 
 
 
 def test_the_page_takes_the_review_as_done_the_moment_done_lands(repo, coduck, server, note, page, isolated):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     sent: list[str] = []
     refreshes: list = []
 
@@ -317,8 +317,8 @@ def test_the_page_takes_the_review_as_done_the_moment_done_lands(repo, coduck, s
 def test_post_all_and_change_base_dialogs_take_nothing_once_the_review_is_finished(repo, coduck, server, note, page, isolated):
     store = sf.state_path(isolated)
     second = g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add second")
-    first_name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
-    second_name = coduck.opened(coduck(second, "open", note("# Add second\n")))
+    first_name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
+    second_name = coduck.opened(coduck(second, "review", "new", note("# Add second\n")))
     g.create_branch(repo.root, "stable", "main")
     page.goto(rp.address(server, first_name))
     page.locator("[data-cd=post-all]").click()

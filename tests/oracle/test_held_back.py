@@ -54,7 +54,7 @@ def held_notes(bench: Bench, count: int = 1) -> Held:
     ref = g.review_ref(name)
     notes = []
     for n in range(count):
-        added = bench.ok("note", bench.note(FIRST if count == 1 else f"{FIRST} {n + 1}")).out
+        added = bench.ok("review", "note", "add", bench.note(FIRST if count == 1 else f"{FIRST} {n + 1}")).out
         found = re.fullmatch(rf"added note (\S+) to review {re.escape(name)}\n", added)
         assert found is not None, added
         notes.append(found[1])
@@ -66,7 +66,7 @@ def held_notes(bench: Bench, count: int = 1) -> Held:
     theirs = lf.instance_commit(bench.store, before, files, "note by Ada", "Ada", "reviewer")
     ids = []
     for nid in notes:
-        bench.ok("note", "-e", nid, bench.note(MINE))
+        bench.ok("review", "note", "edit", nid, bench.note(MINE))
         ids.append(action_of(bench.store, bench.tip(ref)))
     lf.fetched(bench.store, ref, theirs)
     ran = lf.replay(bench.tmp_path, [ref])
@@ -89,8 +89,8 @@ def test_a_held_back_action_is_listed_with_its_reason_by_the_command_and_the_ser
     held = held_notes(bench)
     (entry,) = lf.actions().held()
 
-    listed = bench.run("held", cwd=tmp_path)
-    as_json = bench.run("held", "-j", cwd=tmp_path)
+    listed = bench.run("held", "list", cwd=tmp_path)
+    as_json = bench.run("held", "list", "-j", cwd=tmp_path)
     answer = server.get("/api/held").expect_ok().json
     watching = server.get("/api/state/watch").expect_ok().json.get("held")
 
@@ -120,7 +120,7 @@ def test_tried_again_a_held_action_lands_once_its_reason_is_gone(benches, start_
 
     again = server.post(f"/api/held/{eid}")
     still = (g.refs(bench.store, "refs/") == refs, lf.held_ids())
-    bench.ok("note", "-e", nid, bench.note(FIRST))
+    bench.ok("review", "note", "edit", nid, bench.note(FIRST))
     restored = action_of(bench.store, bench.tip(held.ref))
     landed = server.post(f"/api/held/{eid}")
 
@@ -149,13 +149,13 @@ def test_a_dropped_action_leaves_the_log_and_writes_nothing(benches, start_serve
 
     dropped = server.delete(f"/api/held/{eid}")
     gone = server.delete(f"/api/held/{eid}")
-    listed = bench.run("held", cwd=tmp_path)
+    listed = bench.run("held", "list", cwd=tmp_path)
 
     assert dropped.status == 200, dropped.body
     assert g.refs(bench.store, "refs/") == refs
     assert lf.held_ids() == []
     assert eid not in lf.pending_ids(held.ref)
-    assert (gone.status, gone.json["error"]) == (404, f"there is no held action {eid}; coduck held lists them")
+    assert (gone.status, gone.json["error"]) == (404, f"there is no held action {eid}; coduck held list lists them")
     assert (listed.status, listed.out, listed.err) == (0, counts(0, 0), "")
     assert lf.ref_problems(bench.store) == []
 
@@ -177,7 +177,7 @@ def test_a_held_post_all_goes_back_to_drafts(benches, start_server, tmp_path):
     ran = lf.replay(tmp_path, [ref])
     (entry,) = lf.actions().held()
     drafts_held = server.drafts(name)
-    listed = bench.run("held", cwd=tmp_path)
+    listed = bench.run("held", "list", cwd=tmp_path)
     counted = counts(0, 1)
 
     back = server.post(f"/api/held/{posted}/drafts")
@@ -208,11 +208,11 @@ def test_an_open_whose_holders_part_is_held_is_tried_again_whole(benches, tmp_pa
     lf.fetched(bench.store, MAIN, theirs)
     ran = lf.replay(tmp_path, [MAIN])
     (entry,) = lf.actions().held()
-    listed = bench.run("held", cwd=tmp_path)
+    listed = bench.run("held", "list", cwd=tmp_path)
     held_refs = (g.rev_parse(bench.store, ref), bench.tip(MAIN))
 
-    made = bench.ok("issues", "new", "-p", "1-coduck", "-s", "todo", "-t", "Keep the open whole", cwd=tmp_path)
-    again = bench.run("held", "-t", open_id, cwd=tmp_path)
+    made = bench.ok("issue", "new", "-p", "1-coduck", "-s", "todo", "-t", "Keep the open whole", cwd=tmp_path)
+    again = bench.run("held", "retry", open_id, cwd=tmp_path)
 
     assert (ran.status, ran.err) == (0, "")
     assert lf.entry_id(entry) == open_id
@@ -231,10 +231,10 @@ def test_an_open_whose_holders_part_is_held_is_tried_again_whole(benches, tmp_pa
 def test_held_prints_each_held_action_newest_first_with_its_reason_and_the_counts(benches, tmp_path):
     bench = benches()
     held = held_notes(bench, 2)
-    bench.ok("reply", "conversation", bench.note("Pending while two are held."))
+    bench.ok("review", "reply", "conversation", bench.note("Pending while two are held."))
     made = {lf.entry_id(entry): entry["at"] for entry in lf.actions().held()}
 
-    listed = bench.run("held", cwd=tmp_path)
+    listed = bench.run("held", "list", cwd=tmp_path)
 
     lines = [f"held {eid}: note on review {held.name}, made by {AGENT} at {made[eid]}\n  {reason(nid)}\n" for nid, eid in reversed(list(zip(held.notes, held.ids, strict=True)))]
     assert (listed.status, listed.err) == (0, "")
@@ -248,9 +248,9 @@ def test_held_t_says_whether_the_action_landed_or_is_held_again(benches, tmp_pat
     (nid,), (eid,) = held.notes, held.ids
     others = git_config({CLIUSER: "someone-else", WEBUSER: REVIEWER})
 
-    again = bench.run("held", "-t", eid, env=others, cwd=tmp_path)
-    bench.ok("note", "-e", nid, bench.note(FIRST))
-    landed = bench.run("held", "-t", eid, env=others, cwd=tmp_path)
+    again = bench.run("held", "retry", eid, env=others, cwd=tmp_path)
+    bench.ok("review", "note", "edit", nid, bench.note(FIRST))
+    landed = bench.run("held", "retry", eid, env=others, cwd=tmp_path)
 
     assert (again.status, again.out, again.err) == (1, "", f"coduck: {eid} is held back again: {reason(nid)}\n")
     assert (landed.status, landed.out, landed.err) == (0, f"{eid} landed: note on review {held.name}\n", "")
@@ -264,14 +264,14 @@ def test_held_d_drops_and_an_unknown_id_is_refused(benches, tmp_path):
     (eid,) = held.ids
     refs = g.refs(bench.store, "refs/")
 
-    dropped = bench.run("held", "-d", eid, cwd=tmp_path)
-    again = bench.run("held", "-d", eid, cwd=tmp_path)
-    unknown = bench.run("held", "-t", NONE, cwd=tmp_path)
-    usage = [bench.run("held", *args, cwd=tmp_path) for args in (("-t", eid, "-d", eid), ("-j", "-t", eid), ("-j", "-d", eid))]
+    dropped = bench.run("held", "drop", eid, cwd=tmp_path)
+    again = bench.run("held", "drop", eid, cwd=tmp_path)
+    unknown = bench.run("held", "retry", NONE, cwd=tmp_path)
+    usage = [bench.run("held", *args, cwd=tmp_path) for args in (("retry", eid, "drop", eid), ("retry", "-j", eid), ("drop", "-j", eid))]
 
     assert (dropped.status, dropped.out, dropped.err) == (0, f"dropped {eid}: note on review {held.name}\n", "")
-    assert (again.status, again.out, again.err) == (1, "", f"coduck: there is no held action {eid}; coduck held lists them\n")
-    assert (unknown.status, unknown.out, unknown.err) == (1, "", f"coduck: there is no held action {NONE}; coduck held lists them\n")
+    assert (again.status, again.out, again.err) == (1, "", f"coduck: there is no held action {eid}; coduck held list lists them\n")
+    assert (unknown.status, unknown.out, unknown.err) == (1, "", f"coduck: there is no held action {NONE}; coduck held list lists them\n")
     assert [(result.status, result.out) for result in usage] == [(2, "")] * 3
     assert g.refs(bench.store, "refs/") == refs
     assert lf.held_ids() == []

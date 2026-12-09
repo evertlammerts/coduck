@@ -17,7 +17,7 @@ BODY = "Is this file still needed?"
 
 
 def open_review(coduck, worktree, note) -> str:
-    return coduck.opened(coduck.ok(worktree, "open", note(DESCRIPTION)))
+    return coduck.opened(coduck.ok(worktree, "review", "new", note(DESCRIPTION)))
 
 
 def follow_branch(repo: g.Repo) -> tuple[Path, str]:
@@ -57,7 +57,7 @@ def test_a_thread_on_a_file_as_a_whole_is_kept_without_lines(repo, coduck, serve
     head = g.head(repo.worktree)
     store = sf.state_path(isolated)
 
-    tid = commented(coduck(repo.worktree, "comment", "notes.txt", note(BODY)), name)
+    tid = commented(coduck(repo.worktree, "review", "comment", "notes.txt", note(BODY)), name)
     kept = g.read_review(store, name)
     opening, message = kept.threads[tid]
     thread = server.thread(name, tid)
@@ -74,9 +74,9 @@ def test_a_path_with_a_colon_is_a_file_unless_lines_follow(repo, coduck, server,
     name = open_review(coduck, repo.worktree, note)
     head = g.head(repo.worktree)
 
-    on_the_file = commented(coduck(repo.worktree, "comment", "notes:old.txt", note("A colon in a name.")), name)
-    on_a_line = commented(coduck(repo.worktree, "comment", "notes.txt:2", note("One line.")), name)
-    on_lines = commented(coduck(repo.worktree, "comment", "notes.txt:2-3", note("Two lines.")), name)
+    on_the_file = commented(coduck(repo.worktree, "review", "comment", "notes:old.txt", note("A colon in a name.")), name)
+    on_a_line = commented(coduck(repo.worktree, "review", "comment", "notes.txt:2", note("One line.")), name)
+    on_lines = commented(coduck(repo.worktree, "review", "comment", "notes.txt:2-3", note("Two lines.")), name)
 
     assert server.thread(name, on_the_file)["anchor"] == whole("notes:old.txt", "new", head)
     assert server.thread(name, on_a_line)["anchor"] == Server.anchor("notes.txt", "new", (2, 2), head)
@@ -106,7 +106,7 @@ def test_it_follows_its_path_by_the_table(repo, coduck, server, note, side, path
     for step in steps:
         change(repo, worktree, step)
     thread = server.thread(name, tid)
-    shown = coduck.ok(worktree, "show").out
+    shown = coduck.ok(worktree, "review", "show").out
 
     assert (thread["position"], thread["place"], thread["outdated"]) == ({} if current else None, None, not current)
     assert thread["anchor"] == whole(path, side, written_on)
@@ -117,10 +117,10 @@ def test_a_thread_on_a_deleted_file_sits_on_the_old_side(repo, coduck, server, n
     worktree, base = follow_branch(repo)
     name = open_review(coduck, worktree, note)
 
-    tid = commented(coduck(worktree, "comment", fc.OLD_PATH, "old", note(BODY)), name)
+    tid = commented(coduck(worktree, "review", "comment", fc.OLD_PATH, "old", note(BODY)), name)
     kept = g.read_review(sf.state_path(isolated), name).threads[tid][0]
     thread = server.thread(name, tid)
-    shown = coduck.ok(worktree, "show").out
+    shown = coduck.ok(worktree, "review", "show").out
 
     assert kept["anchor"] == whole(fc.OLD_PATH, "old", base)
     assert "lines" not in kept
@@ -139,10 +139,10 @@ def test_old_takes_only_a_file_the_branch_deletes(repo, coduck, server, note, is
     not_deleted = "the merge base has no file {path}, or the head still holds it: old takes a file the branch deletes"
 
     refused = {
-        "a file the head still holds, with old": coduck(worktree, "comment", fc.NEW_PATH, "old", note(BODY)),
-        "a file the merge base never had, with old": coduck(worktree, "comment", "never.txt", "old", note(BODY)),
-        "a file the branch deletes, without old": coduck(worktree, "comment", fc.OLD_PATH, note(BODY)),
-        "a file that is nowhere": coduck(worktree, "comment", "never.txt", note(BODY)),
+        "a file the head still holds, with old": coduck(worktree, "review", "comment", fc.NEW_PATH, "old", note(BODY)),
+        "a file the merge base never had, with old": coduck(worktree, "review", "comment", "never.txt", "old", note(BODY)),
+        "a file the branch deletes, without old": coduck(worktree, "review", "comment", fc.OLD_PATH, note(BODY)),
+        "a file that is nowhere": coduck(worktree, "review", "comment", "never.txt", note(BODY)),
     }
     answers = [
         server.act(name, "direct", "thread", anchor=whole(fc.NEW_PATH, "old", base), body=BODY),
@@ -168,7 +168,7 @@ def test_a_folder_takes_no_thread_as_a_whole(repo, coduck, server, note, isolate
     store = sf.state_path(isolated)
     before = g.commit_of(store, g.review_ref(name))
 
-    refused = coduck(repo.worktree, "comment", "docs", note(BODY))
+    refused = coduck(repo.worktree, "review", "comment", "docs", note(BODY))
     answer = server.act(name, "direct", "thread", anchor=whole("docs", "new", g.head(repo.worktree)), body=BODY)
 
     assert (refused.status, refused.err) == (1, "coduck: the head has no file docs; for a file the branch deletes, put old before FILE\n")
@@ -181,7 +181,7 @@ def test_a_file_without_changes_takes_one_and_gets_a_card(repo, coduck, server, 
     name = open_review(coduck, worktree, note)
     before = server.review(name)
 
-    tid = commented(coduck(worktree, "comment", fc.UNCHANGED, note(BODY)), name)
+    tid = commented(coduck(worktree, "review", "comment", fc.UNCHANGED, note(BODY)), name)
     after = server.review(name)
 
     assert [f["path"] for f in before["files"]] == ["doc.md"]
@@ -196,7 +196,7 @@ def test_a_binary_file_takes_one(repo, coduck, server, note):
     name = open_review(coduck, repo.worktree, note)
     head = g.head(repo.worktree)
 
-    from_the_command = commented(coduck(repo.worktree, "comment", "logo.bin", note(BODY)), name)
+    from_the_command = commented(coduck(repo.worktree, "review", "comment", "logo.bin", note(BODY)), name)
     from_the_page = server.new_thread(name, path="logo.bin", side="new", lines=None, commit=head, body="Smaller, please.")
 
     assert [f["binary"] for f in server.review(name)["files"] if f["path"] == "logo.bin"] == [True]
@@ -211,8 +211,8 @@ def test_show_prints_it_as_on_the_file(repo, coduck, server, note, isolated):
     on_old = server.new_thread(name, path=fc.OLD_PATH, side="old", lines=None, commit=base, body=BODY)
     threads = g.read_review(sf.state_path(isolated), name).threads
 
-    shown = coduck.ok(worktree, "show").out
-    waiting = coduck.ok(worktree, "show", "-u").out
+    shown = coduck.ok(worktree, "review", "show").out
+    waiting = coduck.ok(worktree, "review", "show", "-u").out
 
     for tid, path, old in ((on_new, fc.NEW_PATH, False), (on_old, fc.OLD_PATH, True)):
         opening, message = threads[tid]

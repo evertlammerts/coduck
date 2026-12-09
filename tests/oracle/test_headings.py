@@ -131,7 +131,7 @@ def review_of(repo, coduck, note, paths) -> str:
     g.commit_on_main(repo, {path: LANGUAGES[path][0] for path in paths}, "Add files in several languages")
     g.merge_into_branch(repo.worktree, "main")
     g.commit_files(repo.worktree, {path: LANGUAGES[path][1] for path in paths}, "Change a line of each")
-    return coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    return coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
 
 
 def shown(server, name: str, path: str) -> list[dict]:
@@ -208,7 +208,7 @@ def test_only_the_shown_diff_uses_the_shipped_attributes(repo, coduck, server, n
     attributes.write_text("*.txt text eol=crlf\n")
 
     assert headings(shown(server, name, "page.py")) == ["def render(self):"]
-    pulled = coduck(repo.worktree, "pull")
+    pulled = coduck(repo.worktree, "review", "pull")
 
     assert pulled.status == 0, pulled.err
     assert (repo.worktree / "notes.txt").read_bytes() == (g.NOTES_ON_BRANCH + "epsilon\n").replace("\n", "\r\n").encode()
@@ -242,7 +242,7 @@ def test_no_algorithm_setting_moves_a_thread_or_a_count(repo, coduck, note, star
         g.git(repo.root, "checkout", "-q", "main")
         g.detach(repo.root)
     g.merge_into_branch(repo.worktree, "main")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     plain_server, set_server = start_server(), start_server(git_config(NAMES | settings))
     tid = plain_server.new_thread(name, path="moved.py", side="new", lines=(5, 5), commit=g.head(repo.worktree), body="On the third step.")
     g.commit_files(repo.worktree, {"moved.py": stepped(MOVED[1])}, "Rework the method")

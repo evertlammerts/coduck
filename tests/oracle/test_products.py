@@ -14,11 +14,11 @@ def test_a_product_with_nothing_is_its_title_alone(coduck, isolated, note, tmp_p
     sf.seed(isolated, {})
     path = sf.state_path(isolated)
 
-    made = coduck(tmp_path, "products", "new", "-t", "CoDuck")
-    from_a_file = coduck(tmp_path, "products", "new", note("# Café crème\n\nA product of the kitchen.\n"))
+    made = coduck(tmp_path, "product", "new", "-t", "CoDuck")
+    from_a_file = coduck(tmp_path, "product", "new", note("# Café crème\n\nA product of the kitchen.\n"))
     sf.hand_commit(path, {"products/3-empty.md": ""}, when=None)
-    shown = coduck(tmp_path, "products", "show", "3")
-    listed = coduck(tmp_path, "products", "list")
+    shown = coduck(tmp_path, "product", "show", "3")
+    listed = coduck(tmp_path, "product", "list")
     files = sf.files_at(path)
 
     assert sf.outcome(made) == (0, "created product 1-coduck\n", "")
@@ -30,19 +30,19 @@ def test_a_product_with_nothing_is_its_title_alone(coduck, isolated, note, tmp_p
 
 
 def test_origin_and_labels_make_and_drop_the_header(coduck, isolated, tmp_path):
-    coduck.ok(tmp_path, "products", "new", "-t", "CoDuck")
+    coduck.ok(tmp_path, "product", "new", "-t", "CoDuck")
     path = sf.state_path(isolated)
 
     results = []
     files = []
-    for args in (("set", "1", "origin", CODUCK), ("add", "1", "labels", "defect", "feature"), ("set", "-d", "1", "origin"), ("remove", "1", "labels", "defect", "feature")):
-        results.append(coduck(tmp_path, "products", *args))
+    for args in (("set", "1", "origin", CODUCK), ("add", "1", "labels", "defect", "feature"), ("unset", "1", "origin"), ("remove", "1", "labels", "defect", "feature")):
+        results.append(coduck(tmp_path, "product", *args))
         files.append(sf.file_at(path, "products/1-coduck.md"))
     written = sf.head(path)
-    refused = coduck(tmp_path, "products", "set", "1", "origin", "x", "y")
-    usage = [coduck(tmp_path, "products", "set", *args) for args in (("-d", "1", "title"), ("1", "title"), ("1", "origin"), ("1", "labels", "x"))]
-    with_both = coduck(tmp_path, "products", "new", "-o", "https://example.test/coduck-page", "-l", "page", "-l", "command", "-t", "CoDuck's page")
-    shown = coduck(tmp_path, "products", "show", "2")
+    refused = coduck(tmp_path, "product", "set", "1", "origin", "x", "y")
+    usage = [coduck(tmp_path, "product", *args) for args in (("unset", "1", "title"), ("set", "1", "title"), ("set", "1", "origin"), ("set", "1", "labels", "x"))]
+    with_both = coduck(tmp_path, "product", "new", "-o", "https://example.test/coduck-page", "-l", "page", "-l", "command", "-t", "CoDuck's page")
+    shown = coduck(tmp_path, "product", "show", "2")
 
     assert [sf.outcome(result) for result in results] == [
         (0, f"origin of product 1-coduck: {CODUCK}\n", ""),
@@ -85,7 +85,7 @@ def test_labels_offered_and_in_use(coduck, server, isolated, tmp_path):
     product = server.get("/api/products/1-coduck").expect_ok().json["product"]
     issue = server.get("/api/issues/1-a").expect_ok().json["issue"]
     elsewhere = server.get("/api/issues/3-c").expect_ok().json["issue"]
-    shown = coduck(tmp_path, "products", "show", "coduck")
+    shown = coduck(tmp_path, "product", "show", "coduck")
     lines = shown.out.split("\n")
 
     assert product["labels"] == ["defect", "feature"]
@@ -103,10 +103,10 @@ def test_issues_and_projects_need_a_product_that_exists(coduck, server, isolated
     before = sf.main(path)
 
     results = [
-        coduck(tmp_path, "issues", "new", "-p", "99", "-t", "X"),
-        coduck(tmp_path, "projects", "new", "-p", "nothing", "-t", "X"),
-        coduck(tmp_path, "issues", "set", "1", "product", "99"),
-        coduck(tmp_path, "projects", "new", "-p", "issues/1-a.md", "-t", "X"),
+        coduck(tmp_path, "issue", "new", "-p", "99", "-t", "X"),
+        coduck(tmp_path, "project", "new", "-p", "nothing", "-t", "X"),
+        coduck(tmp_path, "issue", "set", "1", "product", "99"),
+        coduck(tmp_path, "project", "new", "-p", "issues/1-a.md", "-t", "X"),
     ]
     answers = [
         server.post("/api/issues", {"title": "X", "product": "99-gone"}),
@@ -138,10 +138,10 @@ def test_a_product_that_cannot_be_read_shows_by_its_file_name_and_keeps_its_issu
     product = server.get("/api/products/3-broken").expect_ok().json["product"]
     issue = server.get("/api/issues/1-a").expect_ok().json["issue"]
     project = server.get("/api/projects/1-p").expect_ok().json["project"]
-    problems = coduck(tmp_path, "problems")
-    shown = coduck(tmp_path, "products", "show", "3")
-    listed = coduck(tmp_path, "issues", "list")
-    refused = [coduck(tmp_path, "products", *args) for args in (("add", "3", "labels", "y"), ("set", "3", "title", "Mended"), ("set", "-d", "3", "origin"))]
+    problems = coduck(tmp_path, "state", "problems")
+    shown = coduck(tmp_path, "product", "show", "3")
+    listed = coduck(tmp_path, "issue", "list")
+    refused = [coduck(tmp_path, "product", *args) for args in (("add", "3", "labels", "y"), ("set", "3", "title", "Mended"), ("unset", "3", "origin"))]
 
     assert (product["title"], product["unreadable"], product["issues"], product["projects"]) == ("3-broken", True, {"open": 1, "closed": 0}, {"open": 1, "closed": 0})
     assert (issue["product"], issue["offered"], issue["problems"], issue["unreadable"]) == ({"name": "3-broken", "title": "3-broken"}, [], [], False)

@@ -2,7 +2,7 @@
 folder of the test, the state folder itself for the state repository default and repositories/NAME/ for every other;
 another state repository made there by the layout rule 405 gives, as a join leaves it, with its remote's URL and its
 letter where given; what current holds; every file of a folder with its bytes and its times, to tell that a command
-wrote nothing; and the lines coduck switch prints."""
+wrote nothing; and the lines coduck state list and coduck state switch print."""
 
 from __future__ import annotations
 
@@ -103,17 +103,18 @@ def bundled(cwd: Path, bundle: Path) -> dict[str, str]:
 
 
 def listed(rows: Sequence[tuple[str, str, str]], current: str) -> str:
-    """Rule 466 of the commands: what coduck switch with no name prints for the rows given, each a state repository's
+    """Rule 466 of the commands: what coduck state list prints for the rows given, each a state repository's
     name, its remote's URL or no remote, and its ids, in the order given: a star for the current one and a space for
-    every other, a space, then the three columns as coduck list pads them."""
+    every other, a space, then the three columns as coduck review list pads them."""
     return sf.aligned([(f"{'*' if name == current else ' '} {name}", url, ids) for name, url, ids in rows])
 
 
 def switched(name: str, old: str) -> str:
-    """Rules 409 and 410, and rule 466 of the commands: what coduck switch NAME prints once it made NAME current."""
+    """Rules 409 and 410, and rule 466 of the commands: what coduck state switch NAME prints once it made NAME
+    current."""
     return f"the current state repository is {name}\na server started before serves {old} until it is started again\n"
 
 
 def unknown(name: str) -> str:
-    """Rule 466 of the commands: the refusal of coduck switch for a name that is no state repository here."""
-    return f"coduck: there is no state repository {name} on this machine; coduck switch lists them\n"
+    """Rule 466 of the commands: the refusal of coduck state switch for a name that is no state repository here."""
+    return f"coduck: there is no state repository {name} on this machine; coduck state list lists them\n"

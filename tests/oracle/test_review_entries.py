@@ -50,7 +50,7 @@ class Bench:
     ids: dict[str, str] = field(default_factory=dict)
 
     def open(self) -> None:
-        name = self.coduck.opened(self.coduck(self.worktree, "open", self.note(lc.DESCRIPTION)))
+        name = self.coduck.opened(self.coduck(self.worktree, "review", "new", self.note(lc.DESCRIPTION)))
         assert name == lc.NAME
 
     @property
@@ -129,7 +129,7 @@ STEPS = {
     "drafted reply": lambda b: b.server.act_ok(b.name, "scratch", "reply", thread=CONVERSATION, body="Drafted."),
     "edit": lambda b: b.ids.update(edit=b.server.act_ok(b.name, "direct", "edit", path="notes.txt", commit=g.head(b.worktree), text=EDITED).json["edit"]),
     "withdrawn": lambda b: b.server.act_ok(b.name, "direct", "withdraw", edit=b.ids["edit"]),
-    "taken": lambda b: b.coduck.ok(b.worktree, "pull"),
+    "taken": lambda b: b.coduck.ok(b.worktree, "review", "pull"),
     "described": lambda b: b.server.act_ok(b.name, "direct", "describe", text=lc.NEW_DESCRIPTION, over=lc.DESCRIPTION),
     "note": lambda b: b.ids.update(note=b.server.post(f"{b.at}/notes", {"text": "Measured once."}).expect_ok().json["note"]),
     "note changed": lambda b: b.server.put(f"{b.at}/notes/{b.ids['note']}", {"text": "Measured twice."}).expect_ok(),
@@ -140,13 +140,13 @@ STEPS = {
     "labelled": lambda b: b.server.labels(b.name, add=["slow"]).expect_ok(),
     "approved": lambda b: b.server.post_all(b.name, "approve").expect_ok(),
     "pushed": lambda b: g.pushed(b.worktree),
-    "ready": lambda b: b.coduck.ok(b.worktree, "ready"),
+    "ready": lambda b: b.coduck.ok(b.worktree, "review", "ready"),
     "moved": lambda b: g.commit_files(b.worktree, {"notes.txt": EDITED}, "Add zeta"),
     "named before": named_before,
     "other product": other_product,
     "producted": lambda b: b.server.product(b.name, lc.OTHER_PRODUCT).expect_ok(),
     "upstream": upstream,
-    "replied": lambda b: b.coduck.ok(b.worktree, "reply", CONVERSATION, b.text("Pushed.")),
+    "replied": lambda b: b.coduck.ok(b.worktree, "review", "reply", CONVERSATION, b.text("Pushed.")),
 }
 
 
@@ -168,14 +168,14 @@ def head_over(bench: Bench, **changed: object) -> Response:
 
 
 WRITES = {
-    "command open": lambda b: b.command("open", b.text(lc.DESCRIPTION)),
+    "command open": lambda b: b.command("review", "new", b.text(lc.DESCRIPTION)),
     "thread": lambda b: b.server.act(b.name, "direct", "thread", anchor=anchor(b), body="Why alpha?"),
     "thread marked": lambda b: b.server.act(b.name, "direct", "thread", anchor=anchor(b), body="Why alpha?", needsInput=True),
-    "command comment": lambda b: b.command("comment", "-r", b.name, "notes.txt:1", b.text("Why alpha?")),
+    "command comment": lambda b: b.command("review", "comment", "-r", b.name, "notes.txt:1", b.text("Why alpha?")),
     "reply": lambda b: b.server.act(b.name, "direct", "reply", thread=CONVERSATION, body="Seen."),
     "reply marked": lambda b: b.server.act(b.name, "direct", "reply", thread=CONVERSATION, body="Seen.", needsInput=True),
     "reply to the thread": lambda b: b.server.act(b.name, "direct", "reply", thread=b.ids["thread"], body="Seen."),
-    "command reply": lambda b: b.command("reply", CONVERSATION, b.text("Done.")),
+    "command reply": lambda b: b.command("review", "reply", CONVERSATION, b.text("Done.")),
     "resolve": lambda b: b.server.act(b.name, "direct", "resolve", thread=b.ids["thread"]),
     "reopen": lambda b: b.server.act(b.name, "direct", "reopen", thread=b.ids["thread"]),
     "apply": lambda b: b.server.act(b.name, "direct", "apply", thread=b.ids["thread"], message=0),
@@ -183,7 +183,7 @@ WRITES = {
     "edit replacing": lambda b: b.server.act(b.name, "direct", "edit", path="notes.txt", commit=g.head(b.worktree), text=EDITED + "eta\n", replaces=[b.ids["edit"]]),
     "withdraw": lambda b: b.server.act(b.name, "direct", "withdraw", edit=b.ids["edit"]),
     "describe": lambda b: b.server.act(b.name, "direct", "describe", text=lc.NEW_DESCRIPTION, over=lc.DESCRIPTION),
-    "command describe": lambda b: b.command("describe", b.text(lc.NEW_DESCRIPTION)),
+    "command describe": lambda b: b.command("review", "text", b.text(lc.NEW_DESCRIPTION)),
     "post comment": lambda b: b.server.post_all(b.name, "comment", "Looked at it."),
     "approve": lambda b: b.server.post_all(b.name, "approve"),
     "approve showing another head": lambda b: b.server.approve(b.name, showing(b, head=g.commit_of(b.repo.root, "main"))),
@@ -199,12 +199,12 @@ WRITES = {
     "spec change": lambda b: b.server.put(f"{b.at}/specs/{b.ids['spec']}", lc.NEW_RUN),
     "spec remove": lambda b: b.server.delete(f"{b.at}/specs/{b.ids['spec']}"),
     "done": lambda b: b.server.done(b.name),
-    "command pull": lambda b: b.command("pull"),
+    "command pull": lambda b: b.command("review", "pull"),
     "base": lambda b: b.server.post(f"{b.at}/base", {"base": RELEASE}),
     "product": lambda b: b.server.product(b.name, lc.OTHER_PRODUCT),
     "label": lambda b: b.server.labels(b.name, add=["slow"]),
     "label out": lambda b: b.server.labels(b.name, remove=["slow"]),
-    "command ready": lambda b: b.command("ready", "-r", b.name),
+    "command ready": lambda b: b.command("review", "ready", "-r", b.name),
     "head": lambda b: head_over(b),
     "head over another head": lambda b: head_over(b, head=g.commit_of(b.repo.root, "main")),
     "head over another base": lambda b: head_over(b, base=RELEASE),
@@ -295,7 +295,7 @@ def test_an_approval_of_a_review_against_a_remotes_branch_sends_its_remote_and_l
     g.fetched(repo.root, "origin/main", fetched)
     worktree = g.branch_worktree(repo, BRANCH, {"notes.txt": NOTES}, "Add epsilon", start=g.BRANCH)
     bench = Bench(repo, coduck, note, start_server(argv=gs.quiet_server()), worktree, sf.state_path(isolated))
-    name = coduck.opened(coduck(worktree, "open", "-b", "origin/main", note(lc.DESCRIPTION)))
+    name = coduck.opened(coduck(worktree, "review", "new", "-b", "origin/main", note(lc.DESCRIPTION)))
     shown = showed_of(bench.view())
     before = bench.tip()
 
@@ -319,7 +319,7 @@ def test_a_head_recorded_before_an_authors_write_is_an_entry_of_its_own_that_sta
     g.pushed(bench.worktree)
     before, logged = bench.tip(), entries()
 
-    ready = bench.command("ready")
+    ready = bench.command("review", "ready")
 
     added = [entry for entry in entries() if entry["id"] not in {e["id"] for e in logged}]
     assert ready.status == 1 and ready.err.strip(), ready
@@ -336,7 +336,7 @@ def test_a_head_recorded_before_an_authors_write_is_an_entry_of_its_own_that_sta
 
 
 def described_by_the_author(bench: Bench, text: str) -> None:
-    bench.coduck.ok(bench.worktree, "describe", bench.text(text))
+    bench.coduck.ok(bench.worktree, "review", "text", bench.text(text))
 
 
 def description(bench: Bench) -> str | None:
@@ -401,8 +401,8 @@ def test_a_command_that_meets_the_same_conflict_is_refused_with_the_same_text(be
 
     ran = lf.replay(tmp_path, [ref])
     (held,) = lf.actions().held_items()
-    listed = bench.command("held")
-    again = bench.command("held", "-t", eid)
+    listed = bench.command("held", "list")
+    again = bench.command("held", "retry", eid)
     page = bench.server.act(bench.name, "direct", "describe", text=lc.NEW_DESCRIPTION, over=lc.DESCRIPTION)
 
     assert (ran.status, ran.err) == (0, "")

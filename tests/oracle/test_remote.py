@@ -1,6 +1,7 @@
 """Rule 112: the state repository pushes itself to its remote. The remote is the key remote.origin.url of the state
-repository's own configuration, the one key CoDuck writes there: coduck remote and the routes set it only after a
-test push to the URL went through, and take it away. A URL is refused when it is no single line or the origin of a
+repository's own configuration, the one key CoDuck writes there: coduck state remote set and the routes set it only
+after a test push to the URL went through, and coduck state remote remove and the routes take it away. A URL is
+refused when it is no single line or the origin of a
 product; CoDuck owns no credentials and checks nothing else, and git refuses or takes the rest. The server pushes main, the review refs and the comments refs with git push origin, so that the user's git configuration
 applies, never forcing, once when it starts and soon after every change, one push for all that changed. A failed
 push is said with git's words and tried again for no reason of its own: by the next change, by Try again, by a new
@@ -55,9 +56,9 @@ def serving(coduck, start_server, isolated, tmp_path, note=None, soon: int = 1, 
     through: the store, the remote, the git and the server."""
     store = rf.seeded(isolated)
     if note is not None:
-        coduck.ok(tmp_path, "issues", "comment", ISSUE, note("Goes with main."))
+        coduck.ok(tmp_path, "issue", "comment", ISSUE, note("Goes with main."))
     remote = rf.bare(tmp_path)
-    coduck.ok(tmp_path, "remote", remote, env=rf.configured())
+    coduck.ok(tmp_path, "state", "remote", "set", remote, env=rf.configured())
     git = rf.logging_git(tmp_path)
     server = start_server(git.env, argv=rf.quick(soon=soon, **limits))
     rf.until_view(server, rf.went, SLACK, "the push at the start")
@@ -69,35 +70,35 @@ def serving(coduck, start_server, isolated, tmp_path, note=None, soon: int = 1, 
 
 def test_remote_sets_shows_and_takes_away_the_url(coduck, isolated, note, tmp_path):
     store = rf.seeded(isolated)
-    coduck.ok(tmp_path, "issues", "comment", ISSUE, note("Goes with main."))
+    coduck.ok(tmp_path, "issue", "comment", ISSUE, note("Goes with main."))
     seeded, before = sf.main(store), rf.config_of(store)
     remote, other = rf.bare(tmp_path), rf.bare(tmp_path, "other.git")
 
-    assert sf.outcome(coduck(tmp_path, "remote")) == (0, "no remote\n", "")
+    assert sf.outcome(coduck(tmp_path, "state", "remote", "show")) == (0, "no remote\n", "")
 
-    assert sf.outcome(coduck(tmp_path, "remote", remote)) == (0, f"the state repository pushes to {remote}\n", "")
+    assert sf.outcome(coduck(tmp_path, "state", "remote", "set", remote)) == (0, f"the state repository pushes to {remote}\n", "")
     assert rf.config_of(store) == before | {KEY: str(remote)}
     assert g.git(store, "remote", "-v") == f"origin\t{remote} (fetch)\norigin\t{remote} (push)\n"
     assert rf.refs_of(remote) == rf.pushable(store)
-    assert sf.outcome(coduck(tmp_path, "remote")) == (0, f"remote: {remote}\n", "")
+    assert sf.outcome(coduck(tmp_path, "state", "remote", "show")) == (0, f"remote: {remote}\n", "")
 
-    assert sf.outcome(coduck(tmp_path, "remote", other)) == (0, f"the state repository pushes to {other}\n", "")
+    assert sf.outcome(coduck(tmp_path, "state", "remote", "set", other)) == (0, f"the state repository pushes to {other}\n", "")
     assert rf.config_of(store) == before | {KEY: str(other)}
     assert rf.refs_of(other) == rf.pushable(store)
 
-    assert sf.outcome(coduck(tmp_path, "remote", "-d")) == (0, "the state repository has no remote\n", "")
+    assert sf.outcome(coduck(tmp_path, "state", "remote", "remove")) == (0, "the state repository has no remote\n", "")
     assert rf.config_of(store) == before
-    assert sf.outcome(coduck(tmp_path, "remote", "-d")) == (0, "the state repository has no remote\n", "")
-    assert sf.outcome(coduck(tmp_path, "remote")) == (0, "no remote\n", "")
+    assert sf.outcome(coduck(tmp_path, "state", "remote", "remove")) == (0, "the state repository has no remote\n", "")
+    assert sf.outcome(coduck(tmp_path, "state", "remote", "show")) == (0, "no remote\n", "")
     assert rf.config_of(store) == before
     assert sf.main(store) == seeded
 
 
-@pytest.mark.parametrize("given", ["d and a url", "two urls"])
-def test_remote_takes_one_url_or_d_alone(given, coduck, isolated, tmp_path):
-    args = ["-d", tmp_path / "state.git"] if given == "d and a url" else [tmp_path / "one.git", tmp_path / "two.git"]
+@pytest.mark.parametrize("given", ["remove and a url", "two urls"])
+def test_remote_set_takes_one_url_and_remove_none(given, coduck, isolated, tmp_path):
+    args = ["remove", tmp_path / "state.git"] if given == "remove and a url" else ["set", tmp_path / "one.git", tmp_path / "two.git"]
 
-    refused = coduck(tmp_path, "remote", *args)
+    refused = coduck(tmp_path, "state", "remote", *args)
 
     assert "invalid choice" not in refused.err
     assert (refused.status, refused.out) == (2, "")
@@ -110,7 +111,7 @@ def test_a_url_with_white_space_or_a_control_character_is_refused(value, coduck,
     words = ORIGIN_WORDS.format(value)
     git = rf.logging_git(tmp_path)
 
-    refused = coduck(tmp_path, "remote", value, env=git.env)
+    refused = coduck(tmp_path, "state", "remote", "set", value, env=git.env)
     answer = start_server(git.env).put("/api/remote", {"url": value})
 
     assert sf.outcome(refused) == (1, "", f"coduck: {words}\n")
@@ -151,7 +152,7 @@ def test_a_remote_that_is_a_products_origin_is_refused(form, coduck, start_serve
     git = rf.logging_git(tmp_path)
     words = PRODUCT_WORDS.format(url, product)
 
-    refused = coduck(tmp_path, "remote", url, env=git.env)
+    refused = coduck(tmp_path, "state", "remote", "set", url, env=git.env)
     answer = start_server(git.env).put("/api/remote", {"url": url})
 
     assert sf.outcome(refused) == (1, "", f"coduck: {words}\n")
@@ -166,7 +167,7 @@ def test_coduck_checks_nothing_else_and_leaves_the_rest_to_git(coduck, isolated,
     work.mkdir()
     beside = ["https://example.test/ada/coduck-state.git", "https://example.test/eva/coduck", "git@example.test:ada/coduck-state.git", "../no-such-backup.git"]
 
-    refused = [coduck(work, "remote", url, env=rf.configured()) for url in beside]
+    refused = [coduck(work, "state", "remote", "set", url, env=rf.configured()) for url in beside]
 
     assert [(found.status, found.out, found.err.startswith(f"coduck: {NOT_SET}")) for found in refused] == [(1, "", True)] * len(beside)
     assert [found.err for found in refused if "is the origin of product" in found.err or "relative" in found.err] == []
@@ -178,7 +179,7 @@ def test_a_store_of_another_format_takes_no_remote(coduck, isolated, tmp_path):
     remote = rf.bare(tmp_path)
     words = f"coduck: the state repository {store} is in format 2, written by a newer CoDuck; this version reads and writes format 1 alone\n"
 
-    refused = [coduck(tmp_path, "remote", remote), coduck(tmp_path, "remote"), coduck(tmp_path, "remote", "-d")]
+    refused = [coduck(tmp_path, "state", "remote", "set", remote), coduck(tmp_path, "state", "remote", "show"), coduck(tmp_path, "state", "remote", "remove")]
 
     assert [sf.outcome(found) for found in refused] == [(1, "", words)] * 3
     assert unset(store)
@@ -190,12 +191,12 @@ def test_a_url_with_a_user_name_and_a_password_is_taken_as_git_takes_it(coduck, 
     remote = rf.bare(tmp_path)
     rewritten = rf.configured({f"url.{remote}.insteadOf": rf.PASSWORD_URL})
 
-    set_it = coduck(tmp_path, "remote", rf.PASSWORD_URL, env=rewritten)
+    set_it = coduck(tmp_path, "state", "remote", "set", rf.PASSWORD_URL, env=rewritten)
 
     assert sf.outcome(set_it) == (0, f"the state repository pushes to {rf.PASSWORD_URL}\n", "")
     assert rf.config_of(store)[KEY] == rf.PASSWORD_URL
     assert rf.refs_of(remote) == rf.pushable(store)
-    assert sf.outcome(coduck(tmp_path, "remote", env=rewritten)) == (0, f"remote: {rf.PASSWORD_URL}\n", "")
+    assert sf.outcome(coduck(tmp_path, "state", "remote", "show", env=rewritten)) == (0, f"remote: {rf.PASSWORD_URL}\n", "")
     server = start_server(rewritten, argv=rf.quick())
     assert rf.until_view(server, rf.went, SLACK, "the push at the start")["url"] == rf.PASSWORD_URL
     holders = [path for path in isolated.state.rglob("*") if path.is_file() and rf.PASSWORD.encode() in path.read_bytes()]
@@ -207,11 +208,11 @@ def test_a_url_with_a_user_name_and_a_password_is_taken_as_git_takes_it(coduck, 
 
 def test_setting_a_remote_pushes_to_it_first_and_writes_the_key_after(coduck, start_server, isolated, note, tmp_path):
     store = rf.seeded(isolated)
-    coduck.ok(tmp_path, "issues", "comment", ISSUE, note("Goes with main."))
+    coduck.ok(tmp_path, "issue", "comment", ISSUE, note("Goes with main."))
     remote, other = rf.bare(tmp_path), rf.bare(tmp_path, "other.git")
     git = rf.logging_git(tmp_path)
 
-    set_it = coduck(tmp_path, "remote", remote, env=git.env)
+    set_it = coduck(tmp_path, "state", "remote", "set", remote, env=git.env)
 
     assert sf.outcome(set_it) == (0, f"the state repository pushes to {remote}\n", "")
     assert [(push.repository, sorted(push.refspecs)) for push in git.pushes()] == [(str(remote), sorted(f"{sha}:{ref}" for ref, sha in rf.pushable(store).items()))]
@@ -246,7 +247,7 @@ def failing_remote(tmp_path, kind: str):
 def test_a_remote_whose_test_fails_is_not_set_and_the_one_before_stays(kind, coduck, start_server, isolated, tmp_path):
     store = rf.seeded(isolated)
     before = rf.bare(tmp_path, "before.git")
-    coduck.ok(tmp_path, "remote", before, env=rf.configured())
+    coduck.ok(tmp_path, "state", "remote", "set", before, env=rf.configured())
     target = failing_remote(tmp_path, kind)
     git = rf.logging_git(tmp_path)
     server = start_server(git.env, argv=rf.quick(soon=1, test=2))
@@ -254,7 +255,7 @@ def test_a_remote_whose_test_fails_is_not_set_and_the_one_before_stays(kind, cod
     if kind == "hangs":
         git.hang()
 
-    refused = rf.command(tmp_path, "remote", target, test=2, env=git.env)
+    refused = rf.command(tmp_path, "state", "remote", "set", target, test=2, env=git.env)
 
     assert (refused.status, refused.out) == (1, "")
     assert refused.err.startswith(f"coduck: {NOT_SET}")
@@ -274,10 +275,10 @@ def test_a_state_repository_with_nothing_to_push_is_tested_with_a_look_at_the_re
     remote, gone = rf.bare(tmp_path), tmp_path / "remotes" / "gone.git"
     git = rf.logging_git(tmp_path)
 
-    refused = coduck(tmp_path, "remote", gone, env=git.env)
+    refused = coduck(tmp_path, "state", "remote", "set", gone, env=git.env)
     assert (refused.status, refused.err.startswith(f"coduck: {NOT_SET}"), NO_REPOSITORY in refused.err) == (1, True, True)
     assert not store.exists()
-    set_it = coduck(tmp_path, "remote", remote, env=git.env)
+    set_it = coduck(tmp_path, "state", "remote", "set", remote, env=git.env)
 
     assert sf.outcome(set_it) == (0, f"the state repository pushes to {remote}\n", "")
     assert tried(git) == ["ls-remote", "ls-remote"]
@@ -289,10 +290,10 @@ def test_setting_the_url_that_is_set_runs_the_test_again(coduck, isolated, tmp_p
     store = rf.seeded(isolated)
     remote = rf.bare(tmp_path)
     git = rf.logging_git(tmp_path)
-    coduck.ok(tmp_path, "remote", remote, env=git.env)
+    coduck.ok(tmp_path, "state", "remote", "set", remote, env=git.env)
     shutil.rmtree(remote)
 
-    again = coduck(tmp_path, "remote", remote, env=git.env)
+    again = coduck(tmp_path, "state", "remote", "set", remote, env=git.env)
 
     assert (again.status, again.err.startswith(f"coduck: {NOT_SET}"), NO_REPOSITORY in again.err) == (1, True, True)
     assert len(git.pushes()) == 2
@@ -308,7 +309,7 @@ def test_the_remote_view(coduck, start_server, isolated, note, tmp_path):
     assert (nothing.status, rf.of_the_remote(nothing.json)) == (200, rf.NOTHING)
     assert not sf.state_path(isolated).exists()
     store = rf.seeded(isolated)
-    coduck.ok(tmp_path, "issues", "comment", ISSUE, note("Goes with main."))
+    coduck.ok(tmp_path, "issue", "comment", ISSUE, note("Goes with main."))
     remote = rf.bare(tmp_path)
     files = rf.state_files(isolated)
 
@@ -316,7 +317,7 @@ def test_the_remote_view(coduck, start_server, isolated, note, tmp_path):
 
     assert put.status == 200, put.body
     assert (put.json["url"], put.json["last"]["ok"], put.json["last"]["sent"]) == (str(remote), True, 2)
-    coduck.ok(tmp_path, "issues", "new", "-p", "1-coduck", "-t", "One write after the first push")
+    coduck.ok(tmp_path, "issue", "new", "-p", "1-coduck", "-t", "One write after the first push")
     one = rf.until_view(server, lambda found: rf.went(found) and found["last"]["sent"] == 1 and not found["pending"], 1 + SLACK, "the push of one write")
     assert set(one) == {"url", "last", "pending", "fetched", "waiting", "held", "log", "problems"}
     assert set(one["last"]) == {"at", "ok", "sent", "refused", "error", "seconds"}
@@ -367,7 +368,7 @@ def test_a_remote_is_set_with_a_url_alone(given, server, isolated, tmp_path):
 def test_try_again_pushes_at_once_without_a_change(coduck, start_server, isolated, tmp_path):
     store, remote, git, server = serving(coduck, start_server, isolated, tmp_path)
     rf.declining(remote)
-    coduck.ok(tmp_path, "issues", "new", "-p", "1-coduck", "-t", "Written while the remote takes no pushes")
+    coduck.ok(tmp_path, "issue", "new", "-p", "1-coduck", "-t", "Written while the remote takes no pushes")
     rf.until_view(server, rf.failed, 1 + SLACK, "the failed push")
     rf.accepting(remote)
     pushed = len(git.pushes())
@@ -400,7 +401,7 @@ def test_try_again_without_a_remote_is_refused(server, isolated):
 def test_the_server_pushes_main_and_comments_refs_soon_after_a_write(coduck, start_server, isolated, tmp_path):
     store = rf.seeded(isolated)
     remote = rf.bare(tmp_path)
-    coduck.ok(tmp_path, "remote", remote)
+    coduck.ok(tmp_path, "state", "remote", "set", remote)
     server = start_server()
 
     server.post("/api/issues", {"title": "Pushed soon after it is written", "product": "1-coduck"}).expect_ok()
@@ -413,11 +414,11 @@ def test_the_server_pushes_main_and_comments_refs_soon_after_a_write(coduck, sta
 def test_a_write_of_a_command_is_pushed_too(coduck, start_server, isolated, note, tmp_path):
     store = rf.seeded(isolated)
     remote = rf.bare(tmp_path)
-    coduck.ok(tmp_path, "remote", remote)
+    coduck.ok(tmp_path, "state", "remote", "set", remote)
     start_server()
 
-    coduck.ok(tmp_path, "issues", "new", "-p", "1-coduck", "-t", "Written by a command")
-    coduck.ok(tmp_path, "projects", "comment", PROJECT, note("Written by a command too."))
+    coduck.ok(tmp_path, "issue", "new", "-p", "1-coduck", "-t", "Written by a command")
+    coduck.ok(tmp_path, "project", "comment", PROJECT, note("Written by a command too."))
     written = time.monotonic()
 
     rf.landed(remote, store, SOON + SLACK, "the push of the command's writes")
@@ -428,7 +429,7 @@ def test_a_write_of_a_command_is_pushed_too(coduck, start_server, isolated, note
 def test_a_write_of_the_server_is_pushed_at_once(coduck, start_server, isolated, tmp_path):
     store = rf.seeded(isolated)
     remote = rf.bare(tmp_path)
-    coduck.ok(tmp_path, "remote", remote)
+    coduck.ok(tmp_path, "state", "remote", "set", remote)
     server = start_server(argv=rf.quick(soon=60))
     rf.until_view(server, rf.went, SLACK, "the push at the start")
 
@@ -441,11 +442,11 @@ def test_only_the_server_pushes_and_the_next_server_pushes_what_came(coduck, sta
     store = rf.seeded(isolated)
     remote = rf.bare(tmp_path)
     git = rf.logging_git(tmp_path)
-    coduck.ok(tmp_path, "remote", remote, env=git.env)
+    coduck.ok(tmp_path, "state", "remote", "set", remote, env=git.env)
     set_up = rf.refs_of(remote)
 
-    coduck.ok(tmp_path, "issues", "new", "-p", "1-coduck", "-t", "Written while no server runs", env=git.env)
-    coduck.ok(tmp_path, "issues", "comment", ISSUE, note("Written while no server runs."), env=git.env)
+    coduck.ok(tmp_path, "issue", "new", "-p", "1-coduck", "-t", "Written while no server runs", env=git.env)
+    coduck.ok(tmp_path, "issue", "comment", ISSUE, note("Written while no server runs."), env=git.env)
 
     assert len(git.pushes()) == 1
     assert rf.refs_of(remote) == set_up
@@ -456,15 +457,15 @@ def test_only_the_server_pushes_and_the_next_server_pushes_what_came(coduck, sta
 def test_a_burst_of_writes_is_one_push(coduck, start_server, isolated, note, tmp_path):
     store = rf.seeded(isolated)
     remote = rf.bare(tmp_path)
-    coduck.ok(tmp_path, "remote", remote)
+    coduck.ok(tmp_path, "state", "remote", "set", remote)
     git = rf.logging_git(tmp_path)
     git.hold()
     started = sf.head(store)
     server = start_server(git.env, argv=rf.quick(soon=1, timeout=30))
     until_pushes(git, 1, SLACK, "the push at the start, held")
 
-    coduck.ok(tmp_path, "issues", "new", "-p", "1-coduck", "-t", "The first of a burst")
-    coduck.ok(tmp_path, "issues", "comment", ISSUE, note("The second of a burst."))
+    coduck.ok(tmp_path, "issue", "new", "-p", "1-coduck", "-t", "The first of a burst")
+    coduck.ok(tmp_path, "issue", "comment", ISSUE, note("The second of a burst."))
     server.new_comment("projects", PROJECT, "The third of a burst, by the server.")
     assert rf.view(server)["pending"] is True
     time.sleep(3)
@@ -489,7 +490,7 @@ def test_the_server_pushes_to_origin_where_git_sends_it(setting, coduck, start_s
     url = str(named) if setting == "a push address" else "https://example.test/ada/coduck-state.git"
     settings = {"remote.origin.pushurl": str(elsewhere)} if setting == "a push address" else {f"url.{elsewhere}.insteadOf": url}
     git = rf.logging_git(tmp_path, settings)
-    coduck.ok(tmp_path, "remote", url, env=git.env)
+    coduck.ok(tmp_path, "state", "remote", "set", url, env=git.env)
     set_up = len(git.pushes())
 
     server = start_server(git.env, argv=rf.quick(soon=1))
@@ -508,10 +509,10 @@ def test_no_other_ref_of_the_store_is_pushed(coduck, start_server, isolated, not
     g.git(store, "update-ref", "refs/heads/scratch", g.lone_commit(store, "A branch made by hand"))
     g.git(store, "update-ref", "refs/tags/v1", first)
     g.git(store, "update-ref", "refs/remotes/elsewhere/main", first)
-    coduck.ok(tmp_path, "issues", "comment", ISSUE, note("Goes beside main."))
+    coduck.ok(tmp_path, "issue", "comment", ISSUE, note("Goes beside main."))
     remote = rf.bare(tmp_path)
 
-    coduck.ok(tmp_path, "remote", remote)
+    coduck.ok(tmp_path, "state", "remote", "set", remote)
     server = start_server(argv=rf.quick(soon=1))
     rf.until_view(server, rf.went, SLACK, "the push at the start")
     server.new_comment("projects", PROJECT, "Goes beside main too.")
@@ -527,7 +528,7 @@ ARCHIVED = "refs/coduck/demo/20261201T101500Z-1-words"
 def test_the_archives_refs_on_the_remote_are_left_alone(repo, coduck, start_server, isolated, note, tmp_path):
     remote = rf.bare(tmp_path)
     store = rf.seeded(isolated, sf.REVIEWED)
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     record = {"format": 7, "reviewers": [], "repo": "demo", "branch": g.BRANCH, "base": "refs/heads/main", "title": "Words", "author": "old-session", "opened": "2026-12-01T10:15:00+00:00", "state": "open"}
     archived = g.review_7(remote, 1, record, "# Words\n")[-1]
     g.git(remote, "update-ref", ARCHIVED, archived, "")
@@ -535,7 +536,7 @@ def test_the_archives_refs_on_the_remote_are_left_alone(repo, coduck, start_serv
     g.git(remote, "update-ref", "refs/heads/elsewhere", g.lone_commit(remote, "A branch of the remote's own"))
     kept = rf.refs_of(remote)
 
-    coduck.ok(tmp_path, "remote", remote)
+    coduck.ok(tmp_path, "state", "remote", "set", remote)
     server = start_server(argv=rf.quick(soon=1))
     server.new_comment("issues", ISSUE, "Pushed beside the archive.")
     rf.until(lambda: rf.holds(remote, rf.pushable(store)), timeout=SLACK, what="the push of the comment")
@@ -574,7 +575,7 @@ def test_a_failed_push_is_said_and_the_next_change_pushes_again(kind, coduck, st
     store, remote, git, server = serving(coduck, start_server, isolated, tmp_path)
     break_remote(remote, kind)
 
-    coduck.ok(tmp_path, "issues", "new", "-p", "1-coduck", "-t", "Written while the remote is away")
+    coduck.ok(tmp_path, "issue", "new", "-p", "1-coduck", "-t", "Written while the remote is away")
     told = rf.until_view(server, rf.failed, 1 + SLACK, "the failed push")
     kept = rf.pushable(store)
     pushed = len(git.pushes())
@@ -593,7 +594,7 @@ def test_a_failed_push_is_said_and_the_next_change_pushes_again(kind, coduck, st
     assert rf.view(server) == told
 
     mend_remote(remote, kind)
-    coduck.ok(tmp_path, "issues", "comment", ISSUE, note("Written after the remote came back."))
+    coduck.ok(tmp_path, "issue", "comment", ISSUE, note("Written after the remote came back."))
 
     rf.landed(remote, store, 1 + SLACK, "the next change, with what the failed push did not bring")
     mended = rf.until_view(server, rf.went, SLACK, "the push that went through")
@@ -622,14 +623,14 @@ def test_nothing_is_forced_and_a_refused_ref_is_named_while_the_others_go(coduck
     with the next change, never forced."""
     store = rf.seeded(isolated)
     remote = rf.bare(tmp_path)
-    coduck.ok(tmp_path, "remote", remote, env=rf.configured())
+    coduck.ok(tmp_path, "state", "remote", "set", remote, env=rf.configured())
     first = sf.head(store)
     git = rf.logging_git(tmp_path)
     hook = remote / "hooks" / "update"
     hook.write_text(DECLINING_MAIN)
     hook.chmod(0o755)
-    coduck.ok(tmp_path, "issues", "new", "-p", "1-coduck", "-t", "Written before the server started")
-    coduck.ok(tmp_path, "issues", "comment", ISSUE, note("Goes while main is refused."))
+    coduck.ok(tmp_path, "issue", "new", "-p", "1-coduck", "-t", "Written before the server started")
+    coduck.ok(tmp_path, "issue", "comment", ISSUE, note("Goes while main is refused."))
     server = start_server(git.env, argv=rf.quick(soon=30))
     told = rf.until_view(server, lambda found: rf.failed(found) and found["last"]["refused"] != [], SLACK, "the refusal")
     ours = g.refs(store)
@@ -652,7 +653,7 @@ def test_a_ref_written_over_here_by_hand_is_named_a_problem_and_never_sent_while
     is a problem the remote's view names; it is never built again or sent, and the others go."""
     store = rf.seeded(isolated)
     remote = rf.bare(tmp_path)
-    coduck.ok(tmp_path, "remote", remote, env=rf.configured())
+    coduck.ok(tmp_path, "state", "remote", "set", remote, env=rf.configured())
     first = sf.head(store)
     git = rf.logging_git(tmp_path)
     server = start_server(git.env, argv=rf.quick(soon=30))
@@ -681,13 +682,13 @@ def test_a_push_refused_because_the_remote_moved_fetches_replays_and_goes(coduck
     remote holds, and goes then, never forced."""
     store = rf.seeded(isolated)
     remote = rf.bare(tmp_path)
-    coduck.ok(tmp_path, "remote", remote, env=rf.configured())
+    coduck.ok(tmp_path, "state", "remote", "set", remote, env=rf.configured())
     git = rf.logging_git(tmp_path)
     server = start_server(git.env, argv=rf.quick(soon=30))
     rf.until_view(server, rf.went, SLACK, "the push at the start")
     theirs = rf.commit_on(remote, sf.head(store), "Pushed to the remote by hand")
 
-    coduck.ok(tmp_path, "issues", "new", "-p", "1-coduck", "-t", "Written after the remote moved on")
+    coduck.ok(tmp_path, "issue", "new", "-p", "1-coduck", "-t", "Written after the remote moved on")
     server.new_comment("issues", ISSUE, "Goes beside main.")
     rf.until(lambda: g.is_ancestor(remote, theirs, rf.refs_of(remote)[MAIN]) and rf.refs_of(remote)[MAIN] != theirs and rf.holds(remote, rf.pushable(store)), timeout=SLACK, what="main built again on the remote's and pushed")
 
@@ -702,14 +703,14 @@ def test_only_the_servers_sync_fetches_and_into_refs_incoming_alone(coduck, star
     FETCH_HEAD."""
     store = rf.seeded(isolated)
     remote = rf.bare(tmp_path)
-    coduck.ok(tmp_path, "remote", remote)
+    coduck.ok(tmp_path, "state", "remote", "set", remote)
     git = rf.logging_git(tmp_path, {"fetch.prune": "true", "remote.origin.prune": "true"})
     server = start_server(git.env, argv=rf.quick(soon=1))
     rf.until_view(server, rf.went, SLACK, "the push at the start")
     theirs = rf.commit_on(remote, sf.head(store), "Pushed to the remote by hand")
     g.git(remote, "update-ref", "refs/heads/elsewhere", theirs)
 
-    coduck.ok(tmp_path, "issues", "new", "-p", "1-coduck", "-t", "Written after the remote moved on")
+    coduck.ok(tmp_path, "issue", "new", "-p", "1-coduck", "-t", "Written after the remote moved on")
     server.new_comment("issues", ISSUE, "Fetched back, built again and pushed.")
     rf.until(lambda: rf.holds(remote, rf.pushable(store)) and g.is_ancestor(store, theirs, sf.head(store)), timeout=SLACK, what="the push after the fetch")
     server.post("/api/remote/push", {}).expect_ok()
@@ -730,7 +731,7 @@ def test_only_the_servers_sync_fetches_and_into_refs_incoming_alone(coduck, star
 def test_a_push_that_hangs_is_stopped_and_not_tried_again_for_its_own_sake(coduck, start_server, isolated, tmp_path):
     store = rf.seeded(isolated)
     remote = rf.bare(tmp_path)
-    coduck.ok(tmp_path, "remote", remote)
+    coduck.ok(tmp_path, "state", "remote", "set", remote)
     git = rf.logging_git(tmp_path)
     git.hang()
     server = start_server(git.env, argv=rf.quick(soon=1, timeout=3))
@@ -758,7 +759,7 @@ def test_a_push_that_hangs_is_stopped_and_not_tried_again_for_its_own_sake(coduc
 
 def test_the_server_stops_a_push_in_flight_when_it_stops(coduck, start_server, isolated, tmp_path):
     rf.seeded(isolated)
-    coduck.ok(tmp_path, "remote", rf.bare(tmp_path))
+    coduck.ok(tmp_path, "state", "remote", "set", rf.bare(tmp_path))
     git = rf.logging_git(tmp_path)
     git.hang()
     server = start_server(git.env, argv=rf.quick(soon=1, timeout=300))
@@ -778,7 +779,7 @@ def test_nothing_of_a_push_is_left_running_once_its_git_has_ended(coduck, start_
     git = rf.logging_git(tmp_path)
     git.linger()
 
-    coduck.ok(tmp_path, "remote", remote, env=git.env)
+    coduck.ok(tmp_path, "state", "remote", "set", remote, env=git.env)
     assert [runfixtures.gone(pid) for pid in git.lingered()] == [True]
     server = start_server(git.env, argv=rf.quick(soon=1))
     rf.until_view(server, rf.went, SLACK, "the push at the start")
@@ -791,7 +792,7 @@ def test_nothing_of_a_push_is_left_running_once_its_git_has_ended(coduck, start_
 def test_a_push_leaves_nothing_in_a_temporary_folder(coduck, start_server, isolated, tmp_path):
     rf.seeded(isolated)
     remote = rf.bare(tmp_path)
-    coduck.ok(tmp_path, "remote", remote)
+    coduck.ok(tmp_path, "state", "remote", "set", remote)
     temporary = tmp_path / "server-tmp"
     temporary.mkdir()
     server = start_server(rf.configured() | {"TMPDIR": str(temporary)}, argv=rf.quick(soon=1))
@@ -807,7 +808,7 @@ def test_a_push_leaves_nothing_in_a_temporary_folder(coduck, start_server, isola
 def test_a_restart_pushes_again_after_a_failed_push(coduck, start_server, isolated, tmp_path):
     store, remote, _git, server = serving(coduck, start_server, isolated, tmp_path)
     rf.declining(remote)
-    coduck.ok(tmp_path, "issues", "new", "-p", "1-coduck", "-t", "Written while the remote takes no pushes")
+    coduck.ok(tmp_path, "issue", "new", "-p", "1-coduck", "-t", "Written while the remote takes no pushes")
     rf.until_view(server, rf.failed, 1 + SLACK, "the failed push")
     rf.accepting(remote)
 
@@ -821,13 +822,13 @@ def test_a_restart_pushes_again_after_a_failed_push(coduck, start_server, isolat
 def test_a_new_url_never_shows_the_outcome_of_the_one_before(coduck, start_server, isolated, tmp_path):
     store, remote, git, server = serving(coduck, start_server, isolated, tmp_path)
     rf.declining(remote)
-    coduck.ok(tmp_path, "issues", "new", "-p", "1-coduck", "-t", "Written while the remote takes no pushes")
+    coduck.ok(tmp_path, "issue", "new", "-p", "1-coduck", "-t", "Written while the remote takes no pushes")
     rf.until_view(server, rf.failed, 1 + SLACK, "the failed push")
     other = rf.bare(tmp_path, "other.git")
     pushed = len(git.pushes())
     git.hold()
 
-    coduck.ok(tmp_path, "remote", other, env=rf.configured())
+    coduck.ok(tmp_path, "state", "remote", "set", other, env=rf.configured())
     until_pushes(git, pushed + 1, 1 + SLACK, "the push of the server to the new URL, held")
     held = [rf.view(server) for _ in range(5)]
     git.release()
@@ -841,10 +842,10 @@ def test_a_new_url_never_shows_the_outcome_of_the_one_before(coduck, start_serve
 def test_a_remote_taken_away_is_pushed_to_no_more(coduck, start_server, isolated, tmp_path):
     _store, remote, git, server = serving(coduck, start_server, isolated, tmp_path)
 
-    coduck.ok(tmp_path, "remote", "-d")
+    coduck.ok(tmp_path, "state", "remote", "remove")
     rf.until_view(server, lambda found: rf.of_the_remote(found) == rf.NOTHING, 1 + SLACK, "the view without a remote")
     pushed, kept = len(git.pushes()), rf.refs_of(remote)
-    coduck.ok(tmp_path, "issues", "new", "-p", "1-coduck", "-t", "Written after the remote was taken away")
+    coduck.ok(tmp_path, "issue", "new", "-p", "1-coduck", "-t", "Written after the remote was taken away")
     server.new_comment("issues", ISSUE, "Goes nowhere.")
     time.sleep(3)
 
@@ -857,10 +858,10 @@ def test_a_removal_while_the_pusher_looks_leads_to_no_push(coduck, start_server,
     git.hold("for-each-ref")
     held = git.held("for-each-ref")
 
-    coduck.ok(tmp_path, "issues", "new", "-p", "1-coduck", "-t", "Written just before the remote was taken away")
+    coduck.ok(tmp_path, "issue", "new", "-p", "1-coduck", "-t", "Written just before the remote was taken away")
     rf.until(lambda: git.held("for-each-ref") > held, timeout=1 + SLACK, what="the look of the pusher, held")
     kept = rf.refs_of(remote)
-    coduck.ok(tmp_path, "remote", "-d")
+    coduck.ok(tmp_path, "state", "remote", "remove")
     git.release("for-each-ref")
     time.sleep(3)
 
@@ -871,7 +872,7 @@ def test_a_removal_while_the_pusher_looks_leads_to_no_push(coduck, start_server,
 def test_a_state_repository_that_cannot_be_read_makes_no_busy_loop(coduck, start_server, isolated, tmp_path):
     store, remote, git, server = serving(coduck, start_server, isolated, tmp_path)
     rf.declining(remote)
-    coduck.ok(tmp_path, "issues", "new", "-p", "1-coduck", "-t", "Written while the remote takes no pushes")
+    coduck.ok(tmp_path, "issue", "new", "-p", "1-coduck", "-t", "Written while the remote takes no pushes")
     rf.until_view(server, rf.failed, 1 + SLACK, "the failed push")
     sf.hand_commit(store, {"format": "2\n"})
     time.sleep(2)
@@ -892,7 +893,7 @@ def test_the_watch_digests_the_remote(coduck, start_server, isolated, tmp_path):
     store = rf.seeded(isolated)
     assert rf.watched(server) is None
     remote = rf.bare(tmp_path)
-    coduck.ok(tmp_path, "remote", remote, env=rf.configured())
+    coduck.ok(tmp_path, "state", "remote", "set", remote, env=rf.configured())
     git.hold()
 
     rf.until(lambda: len(git.pushes()) >= 1, timeout=1 + SLACK, what="the push of the server to the URL, held")
@@ -908,14 +909,14 @@ def test_the_watch_digests_the_remote(coduck, start_server, isolated, tmp_path):
     assert rf.watched(server) == pushed
 
     rf.declining(remote)
-    coduck.ok(tmp_path, "issues", "new", "-p", "1-coduck", "-t", "Written while the remote takes no pushes")
+    coduck.ok(tmp_path, "issue", "new", "-p", "1-coduck", "-t", "Written while the remote takes no pushes")
     rf.until(lambda: rf.watched(server) not in (set_up, pushed), timeout=1 + SLACK, what="the digest after the push failed")
     failing = rf.watched(server)
     time.sleep(1.2)
     server.post("/api/remote/push", {}).expect_ok()
     rf.until(lambda: rf.watched(server) != failing, timeout=SLACK, what="the digest after Try again failed too")
 
-    coduck.ok(tmp_path, "remote", "-d")
+    coduck.ok(tmp_path, "state", "remote", "remove")
     rf.until(lambda: rf.watched(server) is None, timeout=1 + SLACK, what="the digest without a remote")
     assert store.exists()
 

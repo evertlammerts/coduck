@@ -93,7 +93,7 @@ def test_a_name_hard_in_an_address_is_one_segment_on_every_way_through_the_page(
     assert name == f"1-coduck:{branch}"
     review = f"/reviews/{segment}"
     tid = server.new_thread(name, path=NULLS, side="new", lines=(1, 1), commit=g.head(worktree), body="Which arrays are null?")
-    coduck.ok(worktree, "reply", "conversation", note(f"See {server.url(f'{review}/thread/{tid}')} first."))
+    coduck.ok(worktree, "review", "reply", "conversation", note(f"See {server.url(f'{review}/thread/{tid}')} first."))
     asked = rp.requests(tab)
     tab.goto(server.url("/reviews"))
 

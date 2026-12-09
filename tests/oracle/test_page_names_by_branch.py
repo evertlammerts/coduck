@@ -285,9 +285,9 @@ def test_a_picture_attached_to_a_review_named_by_its_branch_shows_in_its_text(re
     worktree = g.branch_worktree(repo, BRANCH, {NULLS: "Fix the null arrays.\n"}, TITLE)
     name = rp.opened(coduck, worktree, note, f"# {TITLE}\n\nThe screen, linked by hand:\n\n![by hand]({by_hand})\n")
     (tmp_path / "shot.png").write_bytes(SHOT)
-    line = coduck.ok(worktree, "attach", "review", name, tmp_path / "shot.png").out.strip()
+    line = coduck.ok(worktree, "review", "attach", "-r", name, tmp_path / "shot.png").out.strip()
     assert line == "![shot.png](/assets/branches/1-coduck/fix/null-arrays/%401/shot.png)"
-    coduck.ok(worktree, "reply", "conversation", note(f"The screen as attached:\n\n{line}"))
+    coduck.ok(worktree, "review", "reply", "conversation", note(f"The screen as attached:\n\n{line}"))
 
     tab.goto(address_of(server, FIRST_AT))
 
@@ -305,7 +305,7 @@ def test_the_short_form_of_a_review_named_by_its_branch_is_its_branch_and_round(
     rounds(repo, coduck, note, server, "-c", ISSUE)
     to_second = server.url(f"/reviews/{SECOND_AT}/thread/conversation")
     to_default = server.url(f"/reviews/{DEFAULT}/thread/conversation")
-    coduck.ok(repo.worktree, "reply", "conversation", note(f"See {to_second} and {to_default}."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note(f"See {to_second} and {to_default}."))
     assert default == DEFAULT
 
     tab.goto(address_of(server, SECOND_AT))
@@ -399,7 +399,7 @@ def test_a_review_with_no_clone_on_this_machine_says_so(repo, coduck, note, serv
 
     expect(rp.head(tab)).to_have_attribute("data-name", FIRST)
     expect(missing).to_contain_text(NO_CLONE.format(branch=BRANCH))
-    expect(missing).to_contain_text("coduck register")
+    expect(missing).to_contain_text("coduck product register")
     expect(missing).not_to_contain_text(clone)
     for scope in (rp.product(tab), rp.facts(tab).locator(cd("review-branch"))):
         told = rp.help_of(tab, scope)
@@ -417,7 +417,7 @@ def test_a_review_with_no_clone_on_this_machine_says_so(repo, coduck, note, serv
 
 def test_a_seen_mark_with_an_action_id_reads_back(repo, coduck, note, server, tab):
     name = rp.opened(coduck, repo.worktree, note)
-    coduck.ok(repo.worktree, "reply", "conversation", note("A first word from the agent."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("A first word from the agent."))
     view = server.review(name)
     assert ACTION.fullmatch(view["version"]) and ACTION.fullmatch(view["opening"])
     key = f"coduck.seen.{view['opening']}"
@@ -435,7 +435,7 @@ def test_a_seen_mark_with_an_action_id_reads_back(repo, coduck, note, server, ta
     expect(unread).to_have_count(0)
     assert queries(asked, news) == []
 
-    coduck.ok(repo.worktree, "reply", "conversation", note("A second word from the agent."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("A second word from the agent."))
 
     expect(unread).to_contain_text("1 new")
     assert {"seenVersion": [view["version"]], "seenHead": [view["head"]]} in queries(asked, news)
@@ -449,7 +449,7 @@ def test_a_seen_mark_with_an_action_id_reads_back(repo, coduck, note, server, ta
 def test_the_marks_of_a_review_are_kept_by_its_opening_version(repo, coduck, note, server, isolated, tab):
     name = rp.opened(coduck, repo.worktree, note)
     store, ref = rp.store(isolated), names.ref_of(name)
-    coduck.ok(repo.worktree, "reply", "conversation", note("A word after the open."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("A word after the open."))
     opened = g.history(store, ref)[-1]
     opening = action_of(store, opened)
     assert server.review(name)["opening"] == opening != opened

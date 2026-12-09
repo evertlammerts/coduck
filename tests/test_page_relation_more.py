@@ -97,7 +97,7 @@ def test_a_post_all_refused_lets_no_other_go_until_its_read_is_drawn(repo, coduc
     def meanwhile(route) -> None:
         if route.request.method == "POST" and not told:
             told.append(True)
-            coduck.ok(repo.worktree, "describe", note(g.DESCRIPTION + "\nThe guide also gains an index.\n"))
+            coduck.ok(repo.worktree, "review", "text", note(g.DESCRIPTION + "\nThe guide also gains an index.\n"))
         route.fallback()
 
     tab.route(lambda url: url.endswith(f"{path}/post"), meanwhile)

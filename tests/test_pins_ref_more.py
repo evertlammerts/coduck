@@ -45,13 +45,13 @@ def test_a_pins_ref_the_remote_alone_holds_gets_no_copy_from_the_migration_and_i
     the remote and names no problem; a copy beside no ref reads as a ref a hand took away here."""
     sf.seed(isolated, FILES, remote=False)
     store = sf.state_path(isolated)
-    g.as_format_8(store, coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION))), repo.root)
+    g.as_format_8(store, coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION))), repo.root)
     remote = g.init_bare(tmp_path / "remotes" / "state.git")
     g.git(store, "config", "remote.origin.url", str(remote))
     g.git(store, "push", "-q", str(remote), f"{sf.MAIN}:{sf.MAIN}", "refs/coduck/*:refs/coduck/*")
     theirs = pf.written(remote, json.dumps(sf.pins_of([PROJECT]), indent=2) + "\n")
 
-    migrated = coduck(tmp_path, "migrate", timeout=120)
+    migrated = coduck(tmp_path, "state", "migrate", timeout=120)
     copy = g.rev_parse(store, lf.copy_of(pf.REF))
     server = start_server()
     sync.until(lambda: pf.tip(store) == theirs, what="the pins ref of the remote taken in")
@@ -95,7 +95,7 @@ def test_the_test_push_of_a_new_remote_takes_the_pins_ref(server, isolated, codu
     server.stop()
     remote = g.init_bare(tmp_path / "remotes" / "state.git")
 
-    coduck.ok(tmp_path, "remote", str(remote))
+    coduck.ok(tmp_path, "state", "remote", "set", str(remote))
 
     assert pf.tip(remote) == pf.tip(store) is not None
     assert g.rev_parse(store, lf.copy_of(pf.REF)) == pf.tip(store)
@@ -146,7 +146,7 @@ def test_a_held_pin_of_a_view_and_a_held_rename_say_what_they_asked(pair):
     second.online()
     sc.promised(first, second, remote, made, {made[0]["id"]: [f"no view named {CORE['name']} is pinned"], made[1]["id"]: ["a view named Mine is pinned already"]})
     shows = {item["id"]: item["shows"] for item in second.held()}
-    listed = second.ok("held").out
+    listed = second.ok("held", "list").out
 
     words = [f"rename view {CORE['name']} to Core work", "pin view Mine, of issues at ?label=bug"]
     assert shows == {entry["id"]: {"words": said} for entry, said in zip(made, words, strict=True)}
@@ -163,7 +163,7 @@ def test_a_backup_into_the_folder_of_a_backup_of_before_takes_its_pins_file_out(
     folder.mkdir()
     (folder / pf.FILE).write_text(json.dumps(sf.pins_of([OTHER])) + "\n")
 
-    coduck.ok(tmp_path, "backup", str(folder))
+    coduck.ok(tmp_path, "state", "backup", str(folder))
 
     assert not (folder / pf.FILE).exists()
     assert (folder / "state.bundle").is_file()
@@ -171,17 +171,17 @@ def test_a_backup_into_the_folder_of_a_backup_of_before_takes_its_pins_file_out(
 
 def test_a_backup_of_before_restored_by_the_guide_brings_its_pins_back_through_migrate(server, isolated, coduck, start_server, tmp_path):
     """Rules 412 and 417: a backup made before 1.5.0 holds the pins in pins.json beside its bundle, which holds no pins
-    ref; the restore of deploy/install.md puts that file back, and coduck migrate then brings it in as pins."""
+    ref; the restore of deploy/install.md puts that file back, and coduck state migrate then brings it in as pins."""
     sf.seed(isolated, FILES, remote=False)
     folder = tmp_path / "backup"
-    coduck.ok(tmp_path, "backup", str(folder))
+    coduck.ok(tmp_path, "state", "backup", str(folder))
     pinned = sf.pins_of([PROJECT], [(CORE["name"], CORE["page"], CORE["query"])])
     (folder / pf.FILE).write_text(json.dumps(pinned, indent=2) + "\n")
     home = tmp_path / "restoring"
 
     store = pf.restored(folder / "state.bundle", home)
     kept = (store.parent / pf.FILE).read_text() if (store.parent / pf.FILE).is_file() else None
-    migrated = coduck(tmp_path, "migrate", env={"HOME": str(home), "XDG_STATE_HOME": None}, timeout=120)
+    migrated = coduck(tmp_path, "state", "migrate", env={"HOME": str(home), "XDG_STATE_HOME": None}, timeout=120)
     again = start_server({"XDG_STATE_HOME": str(home / ".local" / "state")})
 
     assert kept == (folder / pf.FILE).read_text()

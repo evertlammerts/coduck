@@ -178,7 +178,7 @@ def test_an_older_read_of_the_stars_never_undoes_a_newer_one_on_a_reviews_head(r
     rp.pumped(tab, lambda: old.route is not None, what="the read of the stars after another tab's star held")
 
     pf.unstar(server, "reviews", name)
-    coduck.ok(repo.root.parent / f"{repo.name}-branch-1", "reply", "conversation", note("A word that moves the review."))
+    coduck.ok(repo.root.parent / f"{repo.name}-branch-1", "review", "reply", "conversation", note("A word that moves the review."))
 
     expect(rp.conversation(tab)).to_contain_text("A word that moves the review.")
     old.release()
@@ -262,7 +262,7 @@ def test_a_reload_that_lands_late_keeps_the_newest_star_of_a_reviews_head(repo, 
     answered: list[int] = []
     tab.on("response", lambda response: answered.append(reads.seen) if urlsplit(response.url).path == "/api/pins/stars" else None)
     reads = pf.hold(tab, lambda method, url: method == "GET" and urlsplit(url).path == f"/api/reviews/{name}", count=20)
-    coduck.ok(repo.root.parent / f"{repo.name}-branch-1", "reply", "conversation", note("A word that moves the review."))
+    coduck.ok(repo.root.parent / f"{repo.name}-branch-1", "review", "reply", "conversation", note("A word that moves the review."))
     rp.pumped(tab, lambda: any(answered), what="the reload's read of the review held, and its read of the stars answered")
 
     pf.star(server, "reviews", name)

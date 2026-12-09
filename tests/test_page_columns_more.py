@@ -80,7 +80,7 @@ BOARD_FILES = {
 
 def test_named_by_follows_the_order_of_the_board_not_of_the_names(repo, coduck, note, server, isolated, tab):
     rp.seeded(isolated, BOARD_FILES)
-    name = coduck.opened(coduck(repo.worktree, "open", "-i", BOARD, "-c", A, "-c", C, note("# Rows and titles\n\nBoth at once.\n")))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", "-i", BOARD, "-c", A, "-c", C, note("# Rows and titles\n\nBoth at once.\n")))
     tab.goto(server.url(f"/projects/{BOARD}?tab=reviews"))
 
     by = tab.locator(cd("reviews-section", section="named")).locator(cd("review-row", name=name)).locator(cd("review-issues"))
@@ -91,7 +91,7 @@ def test_named_by_follows_the_order_of_the_board_not_of_the_names(repo, coduck, 
 
 def test_a_board_line_follows_a_review_that_finishes_without_a_reload(repo, coduck, note, server, isolated, tab):
     rp.seeded(isolated, BOARD_FILES)
-    name = coduck.opened(coduck(repo.worktree, "open", "-c", A, note("# Answer the rows\n\nFrom the server.\n")))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", "-c", A, note("# Answer the rows\n\nFrom the server.\n")))
     line = tab.locator(cd("board-row", name=A)).locator(cd("issue-reviews"))
     tab.goto(server.url(f"/projects/{BOARD}"))
     pf.expect_names(line.locator(cd("review-link")), [name])

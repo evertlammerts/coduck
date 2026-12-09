@@ -2,7 +2,7 @@
 main of the state repository at assets/FOLDER/NAME/FILE, added by one commit and never changed by CoDuck; its name
 is made from the name given, its size is at most 5,242,880 bytes, and it is the latest activity of its thing. The
 server takes it as the bytes of an upload, refusing a length over the limit before the body comes, and serves it at
-the same address, as an image for four suffixes and to download for every other; `coduck attach` writes it from a
+the same address, as an image for four suffixes and to download for every other; `coduck THING attach` writes it from a
 file and prints the Markdown that links it. The format of the state repository stays 1."""
 
 import http.client
@@ -103,7 +103,7 @@ def rows(server, folder: str) -> dict[str, dict]:
 
 
 def opened(repo, coduck, note) -> str:
-    return coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    return coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
 
 
 def answer(folder: str, name: str, file: str, version: str | None, wrote: bool = True) -> dict:
@@ -131,7 +131,7 @@ def test_a_given_name_is_made_into_one_that_follows_the_rule(server, coduck, iso
         folder = tmp_path / "given" / name
         folder.mkdir(parents=True)
         (folder / str(given)).write_bytes(f"the bytes of {name}".encode())
-        attached[name] = coduck(folder, "attach", "project", name, str(given))
+        attached[name] = coduck(folder, "project", "attach", name, str(given))
 
     assert {name: (found.status, (found.json or {}).get("name")) for name, found in uploaded.items()} == {name: (200, made) for name, (_, _, made) in by_route.items()}
     assert {name: (found.status, found.out, found.err) for name, found in attached.items()} == {name: (0, ac.markdown("projects", name, made) + "\n", "") for name, (_, _, made) in by_command.items()}
@@ -163,7 +163,7 @@ def test_bytes_the_folder_holds_already_attach_nothing_and_answer_that_file(serv
     held = sf.head(store)
     by_route = upload(server, "issues", ISSUE, PICTURE, given="Another name.png")
     (tmp_path / "again.png").write_bytes(PICTURE)
-    by_command = coduck(tmp_path, "attach", "issue", "12", "again.png")
+    by_command = coduck(tmp_path, "issue", "attach", "12", "again.png")
     unchanged = sf.main(store)
     # Other bytes under that name are a new file, and so are those bytes in another thing's folder.
     elsewhere = upload(server, "issues", OTHER, PICTURE, given="crash.png")
@@ -190,7 +190,7 @@ def test_exactly_the_limit_is_taken_and_one_byte_more_or_an_empty_file_is_refuse
     files = {"full.bin": b"c" * ac.LIMIT, "over.bin": b"d" * (ac.LIMIT + 1), "empty.bin": b""}
     for file, data in files.items():
         (tmp_path / file).write_bytes(data)
-    by_command = {file: coduck(tmp_path, "attach", "issue", OTHER, file) for file in files}
+    by_command = {file: coduck(tmp_path, "issue", "attach", OTHER, file) for file in files}
 
     assert (at_the_limit.status, at_the_limit.json["name"]) == (200, "full.bin")
     assert len(blob(store, f"assets/issues/{ISSUE}/full.bin")) == ac.LIMIT
@@ -210,9 +210,9 @@ def test_an_attach_is_one_commit_that_adds_one_file_with_its_subject_author_and_
     (tmp_path / "crash.png").write_bytes(PICTURE)
     (tmp_path / "plan.pdf").write_bytes(b"%PDF an invented plan\n")
     steps = [
-        (lambda: coduck.ok(tmp_path, "attach", "issue", "12", "crash.png"), f"assets/issues/{ISSUE}/crash.png", PICTURE, AGENT, "agent", f"attach crash.png to issue {ISSUE}"),
+        (lambda: coduck.ok(tmp_path, "issue", "attach", "12", "crash.png"), f"assets/issues/{ISSUE}/crash.png", PICTURE, AGENT, "agent", f"attach crash.png to issue {ISSUE}"),
         (lambda: upload(server, "projects", PROJECT, NOTES, given="Notes.TXT").expect_ok(), f"assets/projects/{PROJECT}/notes.txt", NOTES, REVIEWER, "reviewer", f"attach notes.txt to project {PROJECT}"),
-        (lambda: coduck.ok(tmp_path, "-n", SESSION, "attach", "product", "1", "plan.pdf"), f"assets/products/{PRODUCT}/plan.pdf", b"%PDF an invented plan\n", SESSION, "agent", f"attach plan.pdf to product {PRODUCT}"),
+        (lambda: coduck.ok(tmp_path, "-n", SESSION, "product", "attach", "1", "plan.pdf"), f"assets/products/{PRODUCT}/plan.pdf", b"%PDF an invented plan\n", SESSION, "agent", f"attach plan.pdf to product {PRODUCT}"),
     ]
     seen, wanted = [], []
 
@@ -237,7 +237,7 @@ def test_a_thing_takes_assets_while_its_file_or_its_ref_is_there_read_or_not(rep
     g.git(store, "update-ref", g.review_ref(older), g.commit_of(store, g.review_ref(name)), "")
     record = g.read_review(store, name).review
     g.rewrite_review(store, older, {k: v for k, v in record.items() if k not in g.OF_THE_STORE + g.OF_FORMAT_9} | {"format": 7, "repo": repo.name, "base": g.full_ref(record["base"])})
-    gone = coduck.opened(coduck(g.branch_worktree(repo, "second", {"extra.txt": "extra\n"}, "Add an unrelated file"), "open", note("# Add an unrelated file\n")))
+    gone = coduck.opened(coduck(g.branch_worktree(repo, "second", {"extra.txt": "extra\n"}, "Add an unrelated file"), "review", "new", note("# Add an unrelated file\n")))
     kept = upload(server, "reviews", gone, PICTURE, given="kept.png").expect_ok().json["link"]
     g.git(store, "update-ref", "-d", g.review_ref(gone), g.commit_of(store, g.review_ref(gone)))
     sf.hand_commit(store, {"issues/15-taken-away.md": None})
@@ -255,13 +255,13 @@ def test_a_thing_takes_assets_while_its_file_or_its_ref_is_there_read_or_not(rep
     }
     answers = {key: upload(server, *key, PICTURE, given="crash.png") for key in refused}
     other_folder = upload(server, "notes", ISSUE, PICTURE, given="crash.png")
-    by_command = coduck(tmp_path, "attach", "review", gone, "flame.svg")
+    by_command = coduck(tmp_path, "review", "attach", "-r", gone, "flame.svg")
     served = server.get(kept)
 
     assert {key: (found.status, found.json["name"]) for key, found in taken.items()} == dict.fromkeys(taken, (200, "notes.txt"))
     assert {key: (found.status, found.json) for key, found in answers.items()} == {key: (404, {"error": words}) for key, words in refused.items()}
     assert (other_folder.status, other_folder.json) == (404, {"error": f"nothing at POST /api/notes/{ISSUE}/assets"})
-    assert (by_command.status, by_command.out, by_command.err) == (1, "", f"coduck: there is no review {gone}: a review is named in full, by its branch, or by its branch and round, and one opened before 1.5.0 by its id or by its words, as coduck list prints them\n")
+    assert (by_command.status, by_command.out, by_command.err) == (1, "", f"coduck: there is no review {gone}: a review is named in full, by its branch, or by its branch and round, and one opened before 1.5.0 by its id or by its words, as coduck review list prints them\n")
     # The folder of a review whose ref a hand deleted stays, and its files are served where a text links them.
     assert (served.status, served.body) == (200, PICTURE)
 
@@ -287,7 +287,7 @@ def test_attaching_is_activity_of_its_issue_its_projects_and_its_review_and_a_ch
     issues, projects = rows(server, "issues"), rows(server, "projects")
     g.wait_past(g.author_time(store, sf.MAIN))
     (tmp_path / "plan.pdf").write_bytes(b"%PDF the plan of the pager\n")
-    coduck.ok(tmp_path, "attach", "project", "2", "plan.pdf")
+    coduck.ok(tmp_path, "project", "attach", "2", "plan.pdf")
     on_pager = sf.stamp(g.author_time(store, sf.MAIN), AGENT, "agent")
     pager = rows(server, "projects")["2-the-pager"]
     g.wait_past(g.author_time(store, sf.MAIN))
@@ -328,7 +328,7 @@ def test_the_watch_prints_an_attach_to_an_issue_and_to_a_review_and_nothing_for_
         upload(server, "products", PRODUCT, NOTES, given="notes.txt").expect_ok()
         sf.hand_commit(store, {f"assets/issues/{ISSUE}/crash.png": b"changed by hand"}, when=None)
         (tmp_path / "flame.svg").write_bytes(SVG)
-        coduck.ok(tmp_path, "attach", "review", name, "flame.svg")
+        coduck.ok(tmp_path, "review", "attach", "-r", name, "flame.svg")
         link = ac.address_of("reviews", name, "flame.svg")
         seen.append((running.next(), line(store, sf.MAIN, "review", name, "attach", AGENT, "agent", asset=link, status="needs-input", product=PRODUCT, labels=[])))
         sf.hand_commit(store, {f"assets/issues/{ISSUE}/by-hand.txt": "Added by hand.\n"}, when=None)
@@ -348,13 +348,13 @@ def test_an_attach_is_no_news_for_wait_and_ends_no_approval(repo, coduck, server
     name = opened(repo, coduck, note)
     server.post_all(name, "approve").expect_ok()
     g.pushed(repo.worktree)
-    coduck.ok(repo.worktree, "ready")
+    coduck.ok(repo.worktree, "review", "ready")
     tip = g.commit_of(store, g.review_ref(name))
-    waiting = coduck.spawn(repo.worktree, "wait", "-s", tip, "-t", "4")
+    waiting = coduck.spawn(repo.worktree, "review", "wait", "-s", tip, "-t", "4")
     (tmp_path / "flame.svg").write_bytes(SVG)
 
     upload(server, "reviews", name, PICTURE).expect_ok()
-    coduck.ok(tmp_path, "attach", "review", name, "flame.svg")
+    coduck.ok(tmp_path, "review", "attach", "-r", name, "flame.svg")
     woke = coduck.finish(waiting, timeout=20)
 
     assert (woke.status, woke.out) == (1, "")
@@ -376,21 +376,21 @@ def test_the_command_prints_the_markdown_and_refuses_in_words(repo, coduck, isol
     made = "screenshot-2026-12-04-at-10.15.32.png"
 
     printed = {
-        "an image, the issue by its id": coduck(tmp_path, "attach", "issue", "12", shot),
-        "under another name, the review by its id": coduck(tmp_path, "-n", SESSION, "attach", "review", g.BRANCH, "flame.svg"),
-        "the same bytes, the issue by its words": coduck(tmp_path, "attach", "issue", "the-board-forgets-its-filter", "copy.png"),
+        "an image, the issue by its id": coduck(tmp_path, "issue", "attach", "12", shot),
+        "under another name, the review by its id": coduck(tmp_path, "-n", SESSION, "review", "attach", "-r", g.BRANCH, "flame.svg"),
+        "the same bytes, the issue by its words": coduck(tmp_path, "issue", "attach", "the-board-forgets-its-filter", "copy.png"),
     }
     after = sf.main(store)
     refused = {
-        "too big": coduck(tmp_path, "attach", "issue", "12", "dump.parquet"),
-        "empty": coduck(tmp_path, "attach", "issue", "12", "empty.txt"),
-        "no such issue": coduck(tmp_path, "attach", "issue", "99", shot),
+        "too big": coduck(tmp_path, "issue", "attach", "12", "dump.parquet"),
+        "empty": coduck(tmp_path, "issue", "attach", "12", "empty.txt"),
+        "no such issue": coduck(tmp_path, "issue", "attach", "99", shot),
     }
-    no_file = coduck(tmp_path, "attach", "issue", "12", "gone.png")
+    no_file = coduck(tmp_path, "issue", "attach", "12", "gone.png")
     wrong = {
-        "a kind of no thing": coduck(tmp_path, "attach", "thing", "12", shot),
-        "no file": coduck(tmp_path, "attach", "issue", "12"),
-        "an option of its own": coduck(tmp_path, "attach", "-w", "issue", "12", shot),
+        "a kind of no thing": coduck(tmp_path, "thing", "attach", "12", shot),
+        "no file": coduck(tmp_path, "issue", "attach", "12"),
+        "an option of its own": coduck(tmp_path, "issue", "attach", "-w", "12", shot),
     }
 
     assert {what: (found.status, found.out, found.err) for what, found in printed.items()} == {
@@ -414,7 +414,7 @@ def test_the_command_prints_the_markdown_and_refuses_in_words(repo, coduck, isol
 def branch_review(repo, coduck, note, branch: str) -> str:
     """A review of a branch of its own, opened in its own worktree."""
     worktree = g.branch_worktree(repo, branch, {"extra.txt": "extra\n"}, "Add an unrelated file")
-    return coduck.opened(coduck(worktree, "open", note("# Add an unrelated file\n")))
+    return coduck.opened(coduck(worktree, "review", "new", note("# Add an unrelated file\n")))
 
 
 def files_under(store: Path, folder: str) -> dict[str, bytes]:
@@ -426,7 +426,7 @@ def test_a_file_attached_to_a_review_named_by_its_branch_lives_under_the_path_of
     sf.seed(isolated, FILES)
     store = sf.state_path(isolated)
     name = branch_review(repo, coduck, note, "fix/null-arrays")
-    shorter = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    shorter = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     old = g.named_before(store, branch_review(repo, coduck, note, "second"))
     folder = f"assets/branches/{PRODUCT}/fix/null-arrays/@1"
     link = f"/assets/branches/{PRODUCT}/fix/null-arrays/%401"
@@ -434,7 +434,7 @@ def test_a_file_attached_to_a_review_named_by_its_branch_lives_under_the_path_of
     (tmp_path / "flame.svg").write_bytes(SVG)
 
     uploaded = upload(server, "reviews", quote(name, safe=""), PICTURE, given="shot.png")
-    attached = coduck(tmp_path, "attach", "review", "fix/null-arrays", "flame.svg")
+    attached = coduck(tmp_path, "review", "attach", "-r", "fix/null-arrays", "flame.svg")
     on_review = datetime.fromtimestamp(g.author_time(store, sf.MAIN), UTC)
     subject = g.commit_info(store, sf.MAIN).message.partition("\n")[0]
     beside = [upload(server, "reviews", thing, NOTES, given="notes.txt") for thing in (shorter, old)]
@@ -567,8 +567,8 @@ def test_two_uploads_of_one_name_at_once_take_two_names(coduck, start_server, is
         (tmp_path / folder).mkdir()
         (tmp_path / folder / "crash.png").write_bytes(data)
     # Each rival attaches just before the server's first update of main, so the server's upload is made again.
-    other_env, other_ran = rival_git(tmp_path / "other", tmp_path, "attach", "issue", ISSUE, tmp_path / "other" / "crash.png")
-    same_env, same_ran = rival_git(tmp_path / "same", tmp_path, "attach", "issue", OTHER, tmp_path / "same" / "crash.png")
+    other_env, other_ran = rival_git(tmp_path / "other", tmp_path, "issue", "attach", ISSUE, tmp_path / "other" / "crash.png")
+    same_env, same_ran = rival_git(tmp_path / "same", tmp_path, "issue", "attach", OTHER, tmp_path / "same" / "crash.png")
 
     other_bytes = upload(start_server(other_env), "issues", ISSUE, PICTURE)
     same_bytes = upload(start_server(same_env), "issues", OTHER, PICTURE)
@@ -602,7 +602,7 @@ def test_two_uploads_of_one_name_at_once_take_two_names(coduck, start_server, is
 def test_an_upload_while_another_writer_moves_main_loses_neither(start_server, isolated, tmp_path):
     sf.seed(isolated, FILES)
     store = sf.state_path(isolated)
-    env, ran = rival_git(tmp_path, tmp_path, "issues", "set", ISSUE, "state", "paused")
+    env, ran = rival_git(tmp_path, tmp_path, "issue", "set", ISSUE, "state", "paused")
 
     found = upload(start_server(env), "issues", ISSUE, PICTURE)
     attach = g.commit_info(store, sf.MAIN)
@@ -715,20 +715,20 @@ def test_the_download_serves_only_a_plain_file_at_exactly_that_path_of_main(serv
 
 
 def test_a_state_repository_with_assets_stays_in_format_1(server, coduck, isolated, tmp_path):
-    made = coduck(tmp_path, "products", "new", "-t", "CoDuck")
+    made = coduck(tmp_path, "product", "new", "-t", "CoDuck")
     store = sf.state_path(isolated)
     readme = blob(store, "README.md")
-    coduck.ok(tmp_path, "issues", "new", "-p", "1", "-t", "The board forgets its filter")
+    coduck.ok(tmp_path, "issue", "new", "-p", "1", "-t", "The board forgets its filter")
     (tmp_path / "crash.png").write_bytes(PICTURE)
-    coduck.ok(tmp_path, "attach", "issue", "1", "crash.png")
+    coduck.ok(tmp_path, "issue", "attach", "1", "crash.png")
     top = sorted(path.partition("/")[0] for path in sf.entries_at(store))
     folders = sorted({path.split("/")[1] for path in sf.entries_at(store) if path.startswith("assets/")})
-    problems = coduck(tmp_path, "problems")
+    problems = coduck(tmp_path, "state", "problems")
     # What a hand puts under assets is that hand's: it is no problem of CoDuck's, nor is a file in the place of assets.
     sf.hand_commit(store, {"assets/stray.png": b"directly in assets", "assets/notes/1-x/stray.png": b"under no folder of things", "assets/issues/1-the-board-forgets-its-filter/My Shot.PNG": b"", "assets/issues/99-gone/kept.png": b"of an issue that is gone"})
-    with_strays = [coduck(tmp_path, "problems"), server.get("/api/problems").expect_ok().json["problems"]]
+    with_strays = [coduck(tmp_path, "state", "problems"), server.get("/api/problems").expect_ok().json["problems"]]
     sf.hand_commit(store, {path: None for path in sf.entries_at(store) if path.startswith("assets/")} | {"assets": "A file where the folder goes.\n"})
-    with_a_file = [coduck(tmp_path, "problems"), server.get("/api/problems").expect_ok().json["problems"]]
+    with_a_file = [coduck(tmp_path, "state", "problems"), server.get("/api/problems").expect_ok().json["problems"]]
 
     assert made.status == 0
     assert (blob(store, "format"), blob(store, "README.md")) == (b"1\n", readme)

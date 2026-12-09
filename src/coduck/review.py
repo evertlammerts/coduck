@@ -333,6 +333,12 @@ def product_for_open(clone: Path, cat: issues.Catalog | None, given: str | None)
     return products[0], {"remote": remote, "url": url}
 
 
+# How a refusal says to name the product: an open, a worktree, a pull request and a clone take it with -p, and
+# product register after its verb, rule 504.
+WITH_P = "with -p"
+BY_REGISTER = "with coduck product register PRODUCT"
+
+
 def last_segment(url: str) -> str:
     """Rules 435 and 448: the last segment of a URL or a path, the title a product made from it takes: what follows
     its last slash or colon, without its closing slashes, a closing /.git and a closing .git, so that both
@@ -341,17 +347,18 @@ def last_segment(url: str) -> str:
     return re.split(r"[/:]", kept)[-1]
 
 
-def no_product(clone: Path) -> str:
-    """Rule 435: why an open, a register and a wrapper command without -p refuse a clone, its shared git directory,
-    that fits no product, with the command that would make one: from the URL of its remote origin, or else of its
-    first remote, without credentials, and a title of its last segment; or, for a clone with no remote, a title of
-    the name of its folder. No command runs it: making a product is the user's."""
+def no_product(clone: Path, how: str = WITH_P) -> str:
+    """Rule 435: why an open, a register and a wrapper command that name no product refuse a clone, its shared git
+    directory, that fits no product, saying how the command names one, and with the command that would make one: from
+    the URL of its remote origin, or else of its first remote, without credentials, and a title of its last segment;
+    or, for a clone with no remote, a title of the name of its folder. No command runs it: making a product is the
+    user's."""
     remotes = remotes_of(clone)
     if not remotes:
         title = shlex.quote(last_segment(str(clone)))
-        return f"no product fits this clone: it has no remote, and no product was named for it on this machine; name the product with -p once (coduck products list lists them), or make one with: coduck products new -t {title}, and name it with -p"
+        return f"no product fits this clone: it has no remote, and no product was named for it on this machine; name the product {how} once (coduck product list lists them), or make one with: coduck product new -t {title}, and name it {how}"
     url = issues.without_secrets(next((url for name, url in remotes if name == "origin"), remotes[0][1]))
-    return f"no product fits this clone: no product has an origin that is a remote of it, and none was named for it on this machine; name the product with -p once (coduck products list lists them), or make one from this clone with: coduck products new -o {shlex.quote(url)} -t {shlex.quote(last_segment(url))}"
+    return f"no product fits this clone: no product has an origin that is a remote of it, and none was named for it on this machine; name the product {how} once (coduck product list lists them), or make one from this clone with: coduck product new -o {shlex.quote(url)} -t {shlex.quote(last_segment(url))}"
 
 
 def open_of(records: Mapping[str, dict | str], branch: str, products: Collection[str] | None = None) -> dict[str, dict]:
@@ -403,11 +410,11 @@ def here(cwd: Path, before: Sequence[str], cat: issues.Catalog | None = None) ->
         if held:
             return place_of(held[0], cwd, cat)
     if not products:
-        raise common.Refused(f"this clone fits no product, so its branch {branch} names no review here; name the review with -r REVIEW, or the clone's product once with coduck register -p PRODUCT")
+        raise common.Refused(f"this clone fits no product, so its branch {branch} names no review here; name the review with -r REVIEW, or the clone's product once with coduck product register PRODUCT")
     if not fits:
         kept = kept_before(clone, branch, before)
         named = f"product {products[0]}" if len(products) == 1 else f"products {issues.joined(products)}"
-        raise common.Refused(f"branch {branch} has no open review of {named}" + ("" if kept is None else f", which this clone still keeps {kept} from before 1.0.0; run coduck migrate"))
+        raise common.Refused(f"branch {branch} has no open review of {named}" + ("" if kept is None else f", which this clone still keeps {kept} from before 1.0.0; run coduck state migrate"))
     if len(fits) > 1:
         opened = open_of(records, branch, products)
         held = issues.joined([opened[name]["product"] for name in fits])
@@ -1742,7 +1749,7 @@ def code_of(place: Place, record: dict) -> Path:
 
 def no_clone(place: Place, record: dict) -> str:
     """Rule 437 of the commands: why what needs the review's branch is refused where no clone of this machine has it."""
-    return f"no clone of product {record['product']} on this machine has branch {record['branch']} of {place.shown}; run the command in a clone that has it, or put such a clone in the registry with coduck register"
+    return f"no clone of product {record['product']} on this machine has branch {record['branch']} of {place.shown}; run the command in a clone that has it, or put such a clone in the registry with coduck product register"
 
 
 def agent_anchor(place: Place, record: dict, where: str, old: bool) -> dict:
@@ -1919,9 +1926,9 @@ def commit_over_pulled(git_dir: Path, current: Snapshot, files: Mapping[str, byt
         if taken == replaced and at_head is not False and left is not False and at_head == left:
             continue
         if taken == replaced and awaits_commit(edit_record(files, taken), at_head, files.get(f"edits/{taken}.base"), head):
-            raise common.Refused(f"this change of {path} was built on edit {taken}, which coduck pull took in and the branch does not hold yet; it can be posted once that edit is committed")
+            raise common.Refused(f"this change of {path} was built on edit {taken}, which coduck review pull took in and the branch does not hold yet; it can be posted once that edit is committed")
         which = f"edit {replaced}" if taken == replaced else f"edit {replaced}, replaced since by edit {taken}"
-        raise common.Refused(f"this change of {path} was built on {which}, which coduck pull took in, and the branch does not hold the file as that edit left it; drop it and make the change again")
+        raise common.Refused(f"this change of {path} was built on {which}, which coduck review pull took in, and the branch does not hold the file as that edit left it; drop it and make the change again")
     return head
 
 
@@ -3289,13 +3296,13 @@ def register_clone(clone: Path, product: str | None, cat: issues.Catalog | None 
     cat = catalog_of(cat)
     fits = issues.unique(name for name, _, _ in issues.products_for(cat, remotes_of(clone)))
     if len(fits) > 1:
-        raise common.Refused(f"{issues.joined(fits)} {'both' if len(fits) == 2 else 'all'} have an origin that is a remote of this clone; name the product with -p")
+        raise common.Refused(f"{issues.joined(fits)} {'both' if len(fits) == 2 else 'all'} have an origin that is a remote of this clone; name the product {BY_REGISTER}")
     if fits:
         clones.add(fits[0], clone)
         return fits
     named = clones.products_of(clone)
     if not named:
-        raise common.Refused(no_product(clone))
+        raise common.Refused(no_product(clone, BY_REGISTER))
     return named
 
 

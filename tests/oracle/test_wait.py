@@ -10,22 +10,22 @@ TROUBLESHOOTING = (21, 22)
 
 
 def test_wait_returns_at_once_on_news_after_the_given_version(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     before = coduck.version(repo.worktree)
-    shown = coduck(repo.worktree, "show", "-j")
+    shown = coduck(repo.worktree, "review", "show", "-j")
     assert before == g.version_of(store, g.review_ref(name))
     server.act_ok(name, "direct", "reply", thread="conversation", body="Eva answered before the agent waited.")
 
-    news = coduck(repo.worktree, "wait", "-s", before, "-t", "1")
+    news = coduck(repo.worktree, "review", "wait", "-s", before, "-t", "1")
 
     assert json.loads(shown.out)["version"] == before
     assert news.status == 0, news.err
     assert "Eva answered before the agent waited." in news.out
 
     after = coduck.version(repo.worktree)
-    nothing_new = coduck(repo.worktree, "wait", "-s", after, "-t", "1")
-    from_own_last = coduck(repo.worktree, "wait", "-t", "1")
+    nothing_new = coduck(repo.worktree, "review", "wait", "-s", after, "-t", "1")
+    from_own_last = coduck(repo.worktree, "review", "wait", "-t", "1")
 
     assert after == g.version_of(store, g.review_ref(name)) != before
     assert nothing_new.status == 1, nothing_new.err
@@ -34,9 +34,9 @@ def test_wait_returns_at_once_on_news_after_the_given_version(repo, coduck, serv
 
 
 def test_wait_returns_on_the_reviewers_reply(repo, coduck, server, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     version = coduck.version(repo.worktree)
-    waiting = coduck.spawn(repo.worktree, "wait", "-s", version, "-t", "30")
+    waiting = coduck.spawn(repo.worktree, "review", "wait", "-s", version, "-t", "30")
 
     server.act_ok(name, "direct", "reply", thread="conversation", body="Eva has a question.")
     woke = coduck.finish(waiting, timeout=20)
@@ -46,9 +46,9 @@ def test_wait_returns_on_the_reviewers_reply(repo, coduck, server, note):
 
 
 def test_wait_returns_on_a_pending_edit(repo, coduck, server, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     head = g.head(repo.worktree)
-    waiting_for_edit = coduck.spawn(repo.worktree, "wait", "-s", coduck.version(repo.worktree), "-t", "30")
+    waiting_for_edit = coduck.spawn(repo.worktree, "review", "wait", "-s", coduck.version(repo.worktree), "-t", "30")
 
     server.act_ok(name, "direct", "edit", path="notes.txt", commit=head, text=g.NOTES_ON_BRANCH + "epsilon\n")
     edit_news = coduck.finish(waiting_for_edit, timeout=20)
@@ -58,14 +58,14 @@ def test_wait_returns_on_a_pending_edit(repo, coduck, server, note):
 
 
 def test_wait_ignores_own_events(repo, coduck, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     before = coduck.version(repo.worktree)
-    coduck.ok(repo.worktree, "reply", "conversation", note("The agent talks to itself."))
-    coduck.ok(repo.worktree, "comment", "calc.py:13", note("And asks itself a question."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("The agent talks to itself."))
+    coduck.ok(repo.worktree, "review", "comment", "calc.py:13", note("And asks itself a question."))
 
-    from_version = coduck(repo.worktree, "wait", "-s", before, "-t", "3")
-    from_own_last = coduck(repo.worktree, "wait", "-t", "3")
+    from_version = coduck(repo.worktree, "review", "wait", "-s", before, "-t", "3")
+    from_own_last = coduck(repo.worktree, "review", "wait", "-t", "3")
 
     assert g.version_of(store, g.review_ref(name)) != before
     assert from_version.status == 1, from_version.err
@@ -74,11 +74,11 @@ def test_wait_ignores_own_events(repo, coduck, isolated, note):
 
 
 def test_wait_never_reads_stdin(repo, coduck, note):
-    coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     read_end, write_end = os.pipe()
     os.write(write_end, b"left for nobody\n")
     try:
-        waiting = coduck.spawn(repo.worktree, "wait", "-t", "3", stdin=read_end)
+        waiting = coduck.spawn(repo.worktree, "review", "wait", "-t", "3", stdin=read_end)
         result = coduck.finish(waiting, timeout=30)
         os.set_blocking(read_end, False)
         try:
@@ -94,14 +94,14 @@ def test_wait_never_reads_stdin(repo, coduck, note):
 
 
 def test_page_and_wait_see_the_same_state_after_a_server_restart(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     head = g.head(repo.worktree)
     tid = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Before the restart.")
-    coduck.ok(repo.worktree, "reply", tid, note("The agent answers before the restart."))
+    coduck.ok(repo.worktree, "review", "reply", tid, note("The agent answers before the restart."))
     version = coduck.version(repo.worktree)
     before = server.review(name)
-    waiting = coduck.spawn(repo.worktree, "wait", "-s", version, "-t", "30")
+    waiting = coduck.spawn(repo.worktree, "review", "wait", "-s", version, "-t", "30")
 
     server.restart()
 

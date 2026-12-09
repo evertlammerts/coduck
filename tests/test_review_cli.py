@@ -21,7 +21,7 @@ from coduck import common, issues, migrations, review
 from conftest import AGENT, NAMES, PRODUCT, git_config
 
 NAME = f"{PRODUCT}:{g.BRANCH}"
-NAMED_HOW = "a review is named in full, by its branch, or by its branch and round, and one opened before 1.5.0 by its id or by its words, as coduck list prints them"
+NAMED_HOW = "a review is named in full, by its branch, or by its branch and round, and one opened before 1.5.0 by its id or by its words, as coduck review list prints them"
 
 
 def copied(store: Path, source: str, names: list[str]) -> None:
@@ -38,13 +38,13 @@ def move_away(repo: g.Repo, tmp_path: Path) -> None:
 
 
 def test_list_rows_go_by_id_and_refused_refs_show_unless_p_names_a_product(repo, coduck, isolated, note, tmp_path):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     copied(sf.state_path(isolated), name, ["10-later", "2-second", "Bad_Name"])
 
-    listed = coduck(tmp_path, "list")
-    of_the_product = coduck(tmp_path, "list", "-p", "coduck")
-    as_json = json.loads(coduck.ok(tmp_path, "list", "-j").out)["reviews"]
-    of_the_product_as_json = json.loads(coduck.ok(tmp_path, "list", "-j", "-p", PRODUCT).out)["reviews"]
+    listed = coduck(tmp_path, "review", "list")
+    of_the_product = coduck(tmp_path, "review", "list", "-p", "coduck")
+    as_json = json.loads(coduck.ok(tmp_path, "review", "list", "-j").out)["reviews"]
+    of_the_product_as_json = json.loads(coduck.ok(tmp_path, "review", "list", "-j", "-p", PRODUCT).out)["reviews"]
 
     assert listed.status == 0, listed.err
     assert [line.split()[0] for line in listed.out.splitlines()] == [name, "2-second", "10-later", "Bad_Name:"]
@@ -55,14 +55,14 @@ def test_list_rows_go_by_id_and_refused_refs_show_unless_p_names_a_product(repo,
 
 
 def test_show_prints_where_a_migrated_review_came_from_and_the_events_of_labels(repo, coduck, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", "-l", "page", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", "-l", "page", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     g.rewrite_review(store, name, g.read_review(store, name).review | {"formerly": "demo/4"})
-    coduck.ok(repo.worktree, "label", "bug", "slow")
-    emptied = coduck(repo.worktree, "label", "-d", "page", "bug", "slow")
+    coduck.ok(repo.worktree, "review", "add", "labels", "bug", "slow")
+    emptied = coduck(repo.worktree, "review", "remove", "labels", "page", "bug", "slow")
     events = [e for e in g.read_review(store, name).threads["conversation"] if e["type"] == "labels"]
 
-    lines = coduck.ok(repo.worktree, "show").out.split("\n")
+    lines = coduck.ok(repo.worktree, "review", "show").out.split("\n")
 
     assert (emptied.status, emptied.out) == (0, f"labels of review {name}: none\n")
     assert lines[3:6] == [f"clone {repo.git_dir.resolve()}", "formerly demo/4", f"head {g.head(repo.worktree)}, merge base {g.merge_base(repo.root, 'main', g.BRANCH)}"]
@@ -71,19 +71,19 @@ def test_show_prints_where_a_migrated_review_came_from_and_the_events_of_labels(
 
 
 def test_a_wait_reads_the_state_repository_alone_and_a_moved_clone_ends_none(repo, coduck, note, tmp_path):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     version = coduck.version(repo.worktree)
     move_away(repo, tmp_path)
 
-    waited = coduck(tmp_path, "wait", "-r", g.BRANCH, "-s", version, "-t", "1")
-    nothing = coduck(tmp_path, "wait", "-r", "demo/1", "-t", "0")
+    waited = coduck(tmp_path, "review", "wait", "-r", g.BRANCH, "-s", version, "-t", "1")
+    nothing = coduck(tmp_path, "review", "wait", "-r", "demo/1", "-t", "0")
 
     assert (waited.status, waited.out, waited.err) == (1, "", f"no news on review {name} since {version}\n")
     assert (nothing.status, nothing.err) == (1, f"coduck: there is no review demo/1: {NAMED_HOW}\n")
 
 
 def test_register_takes_a_clone_of_something_else_and_the_branch_reads_as_gone(repo, coduck, isolated, note, tmp_path):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     other = g.make_repo(tmp_path / "elsewhere", "other")
     g.rename_branch(other.root, g.BRANCH, "topic")
     # Made in the same second, its head would be the review's: another time and a prune leave it no commit of the review.
@@ -92,8 +92,8 @@ def test_register_takes_a_clone_of_something_else_and_the_branch_reads_as_gone(r
     clone = other.git_dir.resolve()
     move_away(repo, tmp_path)
 
-    registered = coduck(other.worktree, "register")
-    shown = coduck.ok(tmp_path, "show", "-r", name).out.split("\n")
+    registered = coduck(other.worktree, "product", "register")
+    shown = coduck.ok(tmp_path, "review", "show", "-r", name).out.split("\n")
 
     assert (registered.status, registered.out, registered.err) == (0, f"clone {clone} is a clone of product {PRODUCT} on this machine\n", "")
     assert str(clone) in json.loads((isolated.state / "coduck" / "clones.json").read_text())["clones"][PRODUCT]
@@ -108,21 +108,21 @@ def kept_review(repo: g.Repo, number: int, branch: str) -> None:
 def test_the_refusal_without_r_names_the_first_ref_a_clone_keeps_of_the_branch_from_before(repo, coduck, note):
     before = (migrations.CLONE_REFS, migrations.FORMER_REF_PREFIX)
     kept_review(repo, 3, "other")
-    plain = coduck(repo.worktree, "show")
+    plain = coduck(repo.worktree, "review", "show")
     for number in (10, 5, 2):
         kept_review(repo, number, g.BRANCH)
     tip = g.commit_of(repo.root, "refs/coduck/2")
     g.git(repo.root, "update-ref", f"{g.FORMER_REFS}2", tip, "")
     g.git(repo.root, "update-ref", "-d", "refs/coduck/2", tip)
 
-    kept = coduck(repo.worktree, "reply", "conversation", note("Anyone here?"))
+    kept = coduck(repo.worktree, "review", "reply", "conversation", note("Anyone here?"))
     with pytest.raises(common.Refused) as in_the_model:
         review.here(repo.worktree, before)
     for number in (10, 5):
         g.git(repo.root, "update-ref", "-d", f"refs/coduck/{number}")
-    of_the_former_prefix = coduck(repo.worktree, "show")
+    of_the_former_prefix = coduck(repo.worktree, "review", "show")
     g.detach(repo.worktree)
-    detached = coduck(repo.worktree, "show")
+    detached = coduck(repo.worktree, "review", "show")
 
     assert (plain.status, plain.err) == (1, f"coduck: branch {g.BRANCH} has no open review of product {PRODUCT}\n")
     assert (kept.status, kept.err) == (1, f"coduck: {rc.kept_in_the_clone(g.BRANCH, 'refs/coduck/5')}\n")
@@ -132,7 +132,7 @@ def test_the_refusal_without_r_names_the_first_ref_a_clone_keeps_of_the_branch_f
 
 
 def test_a_description_anchor_is_placed_only_on_lines_of_a_text_the_description_had(repo, coduck, server, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     head = g.head(repo.worktree)
     state = server.get(f"/api/reviews/{name}/version").expect_ok().json
     blob = server.review(name)["descriptionBlob"]
@@ -150,17 +150,17 @@ def test_a_description_anchor_is_placed_only_on_lines_of_a_text_the_description_
 
 
 def test_a_review_with_a_thread_edit_or_note_that_is_no_json_is_one_refused_entry_of_the_listing(repo, coduck, server, isolated, note, tmp_path):
-    names = [coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))]
+    names = [coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))]
     for branch in ("thread", "edit", "note"):
         worktree = g.branch_worktree(repo, branch, {f"{branch}.txt": f"{branch}\n"}, f"Add {branch}")
-        names.append(coduck.opened(coduck(worktree, "open", note(f"# Add {branch}\n"))))
+        names.append(coduck.opened(coduck(worktree, "review", "new", note(f"# Add {branch}\n"))))
     store = sf.state_path(isolated)
     broken = {names[1]: "threads/1a2b3c4d.jsonl", names[2]: "edits/1a2b3c4d.json", names[3]: "notes/1a2b3c4d.json"}
     for name, path in broken.items():
         g.rewrite_files(store, name, {path: '{"type": "message"}\nnot json\n' if path.startswith("threads/") else "not json"})
 
     listing = server.reviews()["reviews"]
-    listed = coduck(tmp_path, "list")
+    listed = coduck(tmp_path, "review", "list")
     removed = server.delete(f"/api/reviews/{names[3]}/notes/1a2b3c4d")
     for name, path in broken.items():
         g.rewrite_files(store, name, {path: None})
@@ -178,10 +178,10 @@ def test_a_review_with_a_thread_edit_or_note_that_is_no_json_is_one_refused_entr
 
 
 def test_a_state_repository_git_cannot_read_is_refused_in_gits_own_words(repo, coduck, isolated, note, tmp_path):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    coduck.ok(repo.worktree, "review", "new", note(g.DESCRIPTION))
     unreadable = git_config(NAMES | {"core.bare": "not-a-boolean"})
 
-    listed = coduck(tmp_path, "list", env=unreadable)
+    listed = coduck(tmp_path, "review", "list", env=unreadable)
 
     assert listed.status == 1
     assert listed.err.startswith(f"coduck: git cannot read the state repository {sf.state_path(isolated)}: "), listed.err
@@ -189,15 +189,15 @@ def test_a_state_repository_git_cannot_read_is_refused_in_gits_own_words(repo, c
 
 
 def test_a_review_of_the_store_below_format_8_is_refused_without_advice_wherever_it_shows(repo, coduck, server, isolated, note, tmp_path):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     record = g.read_review(store, name).review
     g.rewrite_review(store, name, {key: value for key, value in record.items() if key not in g.OF_THE_STORE + g.OF_FORMAT_9} | {"format": 7, "repo": repo.name, "base": g.full_ref(record["base"])})
     refused = rc.stored_older(name, 7)
 
-    shown = coduck(tmp_path, "show", "-r", g.BRANCH)
-    listed = coduck(tmp_path, "list")
-    problems = coduck(tmp_path, "problems")
+    shown = coduck(tmp_path, "review", "show", "-r", g.BRANCH)
+    listed = coduck(tmp_path, "review", "list")
+    problems = coduck(tmp_path, "state", "problems")
     answered = server.get(f"/api/reviews/{name}")
 
     assert issues.format_problem({"format": 3}) == "is in format 3, which this version of CoDuck does not read"
@@ -209,7 +209,7 @@ def test_a_review_of_the_store_below_format_8_is_refused_without_advice_wherever
 
 
 def test_the_routes_of_product_and_labels_refuse_another_shape(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     before = g.commit_of(store, g.review_ref(name))
     product = "a change of the product of a review takes its value, the name of a product in full"
@@ -239,7 +239,7 @@ def test_the_routes_of_product_and_labels_refuse_another_shape(repo, coduck, ser
 
 def test_the_names_route_hints_the_review_an_id_names(repo, coduck, server, isolated, note):
     # Named before 1.5.0, since only a name of before has an id, rule 346.
-    name = g.named_before(sf.state_path(isolated), coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION))))
+    name = g.named_before(sf.state_path(isolated), coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION))))
 
     found = server.get("/api/names/reviews/1-the-guide")
 
@@ -247,14 +247,14 @@ def test_the_names_route_hints_the_review_an_id_names(repo, coduck, server, isol
 
 
 def test_the_help_of_b_and_move_names_the_reviews_beside_the_issues_and_the_children(coduck, tmp_path):
-    helped = {(kind, verb): " ".join(coduck.ok(tmp_path, kind, verb, "-h").out.split()) for kind in ("projects", "issues") for verb in ("add", "move")}
+    helped = {(kind, verb): " ".join(coduck.ok(tmp_path, kind, verb, "-h").out.split()) for kind in ("project", "issue") for verb in ("add", "move")}
 
-    assert "-b ITEM place the items before ITEM (default: at the end), with issues or reviews only" in helped["projects", "add"]
-    assert "-b ITEM place the items before ITEM (default: at the end), with children or reviews only" in helped["issues", "add"]
-    assert "coduck projects move [-h] [-b ITEM] PROJECT FIELD ITEM" in helped["projects", "move"]
-    assert "FIELD issues or reviews" in helped["projects", "move"]
-    assert "coduck issues move [-h] [-b ITEM] ISSUE FIELD ITEM" in helped["issues", "move"]
-    assert "or a review before another of its reviews" in helped["issues", "move"]
+    assert "-b ITEM place the items before ITEM (default: at the end), with issues or reviews only" in helped["project", "add"]
+    assert "-b ITEM place the items before ITEM (default: at the end), with children or reviews only" in helped["issue", "add"]
+    assert "coduck project move [-h] [-b ITEM] PROJECT FIELD ITEM" in helped["project", "move"]
+    assert "FIELD issues or reviews" in helped["project", "move"]
+    assert "coduck issue move [-h] [-b ITEM] ISSUE FIELD ITEM" in helped["issue", "move"]
+    assert "or a review before another of its reviews" in helped["issue", "move"]
 
 
 def test_the_page_answers_the_addresses_of_a_review_and_no_other(server):
@@ -270,7 +270,7 @@ def test_the_page_answers_the_addresses_of_a_review_and_no_other(server):
 
 def test_a_run_carries_its_reviews_name_and_its_limits_from_the_state_repository(repo, coduck, start_server, note, isolated, tmp_path):
     rf.standin_duckdb(isolated.home / ".duckdb" / "cli" / "1.5.6" / "duckdb")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     g.git(sf.state_path(isolated), "config", "coduck.runseconds", "30")
     g.git(repo.root, "config", "coduck.runseconds", "7")
     server = start_server(rf.run_environment(tmp_path))
@@ -304,22 +304,22 @@ def test_every_setting_is_read_in_the_state_repository_and_none_in_a_clone(repo,
     g.git(repo.root, "config", "coduck.webuser", "Clone Eva")
     store = sf.state_path(isolated)
 
-    as_global = coduck(repo.worktree, "-n", "global name", "show", env=env)
-    as_clone = coduck(repo.worktree, "-n", "clone eva", "show", env=env)
+    as_global = coduck(repo.worktree, "-n", "global name", "review", "show", env=env)
+    as_clone = coduck(repo.worktree, "-n", "clone eva", "review", "show", env=env)
     nothing_made = store.exists()
-    coduck.ok(tmp_path, "products", "new", "-o", g.ORIGIN, "-t", "CoDuck", env=env)
+    coduck.ok(tmp_path, "product", "new", "-o", g.ORIGIN, "-t", "CoDuck", env=env)
     g.git(store, "config", "coduck.cliuser", "store-agent")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION), env=env))
-    unnamed = coduck(repo.worktree, "reply", "-w", "conversation", note("For the reviewer."), env={**env, "GIT_CONFIG_GLOBAL": str(nameless)})
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION), env=env))
+    unnamed = coduck(repo.worktree, "review", "reply", "-w", "conversation", note("For the reviewer."), env={**env, "GIT_CONFIG_GLOBAL": str(nameless)})
     server = start_server(env)
     server.act_ok(name, "direct", "reply", thread="conversation", body="As the global name.")
     g.git(store, "config", "coduck.webuser", "Store Eva")
     server.act_ok(name, "direct", "reply", thread="conversation", body="As the store's name.")
-    coduck.ok(repo.worktree, "reply", "-w", "conversation", note("Posted for the reviewer."), env=env)
+    coduck.ok(repo.worktree, "review", "reply", "-w", "conversation", note("Posted for the reviewer."), env=env)
     record = g.read_review(store, name)
 
     assert (as_global.status, as_global.err) == (1, "coduck: the name that -n gives, global name, is the name of coduck.webuser, Global Name, ignoring case: the server writes as coduck.webuser, so a command writes under another name\n")
-    assert (as_clone.status, as_clone.err) == (1, f"coduck: this clone fits no product, so its branch {g.BRANCH} names no review here; name the review with -r REVIEW, or the clone's product once with coduck register -p PRODUCT\n")
+    assert (as_clone.status, as_clone.err) == (1, f"coduck: this clone fits no product, so its branch {g.BRANCH} names no review here; name the review with -r REVIEW, or the clone's product once with coduck product register PRODUCT\n")
     assert not nothing_made
     assert g.commit_info(store, g.history(store, g.review_ref(name))[-1]).author_name == "store-agent"
     assert (unnamed.status, unnamed.err) == (1, "coduck: -w posts the message as the reviewer, under the name that coduck.webuser or else user.name gives, and git sets neither for the state repository\n")
@@ -332,15 +332,15 @@ def test_every_setting_is_read_in_the_state_repository_and_none_in_a_clone(repo,
 
 
 def test_show_u_marks_an_answered_thread_on_a_file_as_a_whole_and_only_the_answered_in_json(repo, coduck, server, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
-    whole = coduck.ok(repo.worktree, "comment", "notes.txt", note("Is this file still needed?")).out.strip().rsplit(" ", 1)[-1]
-    waiting = coduck.ok(repo.worktree, "comment", "calc.py:13", note("Refuse an empty list?")).out.strip().rsplit(" ", 1)[-1]
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
+    whole = coduck.ok(repo.worktree, "review", "comment", "notes.txt", note("Is this file still needed?")).out.strip().rsplit(" ", 1)[-1]
+    waiting = coduck.ok(repo.worktree, "review", "comment", "calc.py:13", note("Refuse an empty list?")).out.strip().rsplit(" ", 1)[-1]
     server.act_ok(name, "direct", "reply", thread=whole, body="It goes in the next round.")
     server.act_ok(name, "direct", "resolve", thread=whole)
     server.act_ok(name, "direct", "reply", thread=waiting, body="Yes, with a message.")
 
-    shown = coduck.ok(repo.worktree, "show", "-u").out.split("\n")
-    as_json = {t["id"]: t.get("answered") for t in json.loads(coduck.ok(repo.worktree, "show", "-u", "-j").out)["threads"]}
+    shown = coduck.ok(repo.worktree, "review", "show", "-u").out.split("\n")
+    as_json = {t["id"]: t.get("answered") for t in json.loads(coduck.ok(repo.worktree, "review", "show", "-u", "-j").out)["threads"]}
 
     assert f"thread {whole} on notes.txt as a whole, resolved, shown for the answer after your last write" in shown
     assert f"thread {waiting} on calc.py, line 13, open, now line 13" in shown

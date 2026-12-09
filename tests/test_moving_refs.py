@@ -13,7 +13,7 @@ from coduck import git as coduck_git
 def kept_before(repo, coduck, note, isolated, worktree, number: int, form: int, text: str = g.DESCRIPTION) -> str:
     """Opens a review of the branch checked out in the worktree and makes it review number of the clone as a version
     before format 6 kept it, in the format given; answers its tip."""
-    name = coduck.opened(coduck(worktree, "open", note(text)))
+    name = coduck.opened(coduck(worktree, "review", "new", note(text)))
     g.as_format_7(sf.state_path(isolated), name, repo.root, number)
     return g.as_kept_before(repo.root, number, form)
 

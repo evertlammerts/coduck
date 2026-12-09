@@ -86,7 +86,7 @@ class Pace:
     def argv(self) -> list[str]:
         limits = {"SOON": self.soon, "TIMEOUT": self.timeout, "TEST": self.test, "SHOWN": self.shown, "FETCH_SHOWN": self.fetch_shown, "FETCH_IDLE": self.fetch_idle}
         bounds = {} if self.attempts is None else {"ATTEMPTS": self.attempts}
-        return [sys.executable, "-c", PACED, json.dumps(limits), json.dumps(bounds), "serve", "-p", "0"]
+        return [sys.executable, "-c", PACED, json.dumps(limits), json.dumps(bounds), "server", "run", "-p", "0"]
 
 
 # A pace whose fetches come only at the server's start, on Try again and after a push refused because the remote moved.
@@ -415,18 +415,18 @@ def cloned(repo: g.Repo, parent: Path) -> g.Repo:
 def pair(isolated, repo: g.Repo, coduck: CoDuck, start_server: Callable[..., Server], tmp_path: Path, files: Mapping[str, str] | None = None, settings: Mapping[str, str] | None = None) -> tuple[Instance, Instance, Path]:
     """Two instances of one state repository on one remote, a bare repository in the test's folder: the first in the
     test's own state folder with the repo of the test as its clone, its state of FILES, or of the files given, set to
-    the remote by coduck remote, whose test push the remote takes; the second in a state folder of its own, joined to
-    that remote, with a clone of the repo of its own in the registry of its state repository. Each runs git through a
-    git of its own on its path, with the git settings given beyond the screen names. Neither has a server yet.
+    the remote by coduck state remote set, whose test push the remote takes; the second in a state folder of its own,
+    joined to that remote, with a clone of the repo of its own in the registry of its state repository. Each runs git
+    through a git of its own on its path, with the git settings given beyond the screen names. Neither has a server yet.
     Answers the two and the remote."""
     sf.seed(isolated, dict(files or FILES), remote=False)
     remote = g.init_bare(tmp_path / "remotes" / "state.git")
     first = Instance("first", isolated.state, repo, net(tmp_path / "first-git", remote), coduck, start_server, dict(settings or {}))
-    first.ok("remote", remote, cwd=tmp_path)
+    first.ok("state", "remote", "set", remote, cwd=tmp_path)
     second_state = tmp_path / "second" / "state"
     joined(remote, second_state)
     second = Instance("second", second_state, cloned(repo, tmp_path / "second" / "repos"), net(tmp_path / "second-git", remote), coduck, start_server, dict(settings or {}))
-    second.ok("register", cwd=second.repo.root)
+    second.ok("product", "register", cwd=second.repo.root)
     return first, second, remote
 
 
@@ -586,7 +586,7 @@ THREAD = ("id", "anchor", "state", "events")
 
 def review_read(instance: Instance, name: str) -> dict:
     """What the instance's command reads of the review, show -j in its clone, but the facts of its clone."""
-    shown = json.loads(instance.ok("show", "-r", name, "-j", cwd=instance.repo.root).out)
+    shown = json.loads(instance.ok("review", "show", "-r", name, "-j", cwd=instance.repo.root).out)
     read = {key: shown[key] for key in SHARED if key in shown}
     read["threads"] = [{key: thread[key] for key in THREAD} for thread in shown["threads"]]
     return read
@@ -599,7 +599,7 @@ def main_read(instance: Instance) -> dict:
 
 def comments_read(instance: Instance, folder: str, name: str) -> dict:
     """What the instance's command reads of the comments on the issue or the project, folder issues or projects."""
-    return json.loads(instance.ok(folder, "comments", name, "-j", cwd=instance.repo.root).out)
+    return json.loads(instance.ok(folder.removesuffix("s"), "comments", name, "-j", cwd=instance.repo.root).out)
 
 
 def reads_alike(first: Instance, second: Instance, reviews: Sequence[str] = (), comments: Sequence[tuple[str, str]] = ()) -> None:

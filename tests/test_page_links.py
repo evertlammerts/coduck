@@ -71,7 +71,7 @@ def linked(repo, coduck, note):
     (repo.worktree / "docs" / "mode.md").chmod(0o755)
     g.git(repo.worktree, "add", "docs/mode.md")
     g.commit_files(repo.worktree, {"docs/guide.md": GUIDE_ON_BRANCH, "old.md": None}, "Reword the guide, drop the old notes, make the mode file executable")
-    return coduck.opened(coduck(repo.worktree, "open", note(DESCRIPTION)))
+    return coduck.opened(coduck(repo.worktree, "review", "new", note(DESCRIPTION)))
 
 
 @dataclass
@@ -121,7 +121,7 @@ def elsewhere(text: str, href: str) -> dict:
 
 
 def test_relative_links_resolve_against_the_documents_folder(linked, repo, coduck, note, server, watched):
-    coduck.ok(repo.worktree, "reply", "conversation", note("Start at [step 1](docs/guide.md#step-1), as owner/repo#9 asks.\n"))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("Start at [step 1](docs/guide.md#step-1), as owner/repo#9 asks.\n"))
     page = watched.page
     page.goto(server.url(f"/reviews/{linked}"))
     description = page.locator(".desc-inner .cd-md")
@@ -185,7 +185,7 @@ def test_comments_resolve_links_against_the_folder_of_the_file_they_are_on(linke
     head = g.head(repo.worktree)
     server.new_thread(linked, path="docs/guide.md", side="new", lines=(CHANGED_LINE, CHANGED_LINE), commit=head, body="Posted: [the setup](setup.md).")
     server.act_ok(linked, "scratch", "thread", anchor=server.anchor("docs/guide.md", "new", (5, 5), head), body="Drafted: [the setup](setup.md).")
-    coduck.ok(repo.worktree, "reply", "conversation", note("In the conversation: [the setup](setup.md).\n"))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("In the conversation: [the setup](setup.md).\n"))
     page = watched.page
     page.goto(server.url(f"/reviews/{linked}"))
     conversation = page.locator(".tl-body", has_text="In the conversation")

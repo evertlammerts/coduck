@@ -26,8 +26,8 @@ from coduck import state as store
 # ref moved by hand, rule 423; both read at each turn so that a test can set them.
 PAUSE = 0.25
 FALLBACK = 3.0
-# The kinds a watch takes with -k, by the word the command takes.
-KINDS = {"issues": "issue", "reviews": "review"}
+# The kinds a watch takes with -k, named as their things, rule 518.
+KINDS = ("issue", "review")
 ISSUE_COMMENTS = f"{issues.COMMENTS}issues/"
 COMMENT_EVENTS = ("comment", "reply", "resolve", "reopen")
 # The actions of a review that are on one thread: a new thread, named comment by the command, and those that name one.
@@ -44,7 +44,7 @@ class Filters:
     them too; and the time, in seconds since the epoch, from which the changes before now are printed first, None to
     start from now."""
 
-    kinds: frozenset[str] = frozenset(KINDS.values())
+    kinds: frozenset[str] = frozenset(KINDS)
     products: frozenset[str] = frozenset()
     projects: frozenset[str] = frozenset()
     labels: frozenset[str] = frozenset()

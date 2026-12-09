@@ -482,16 +482,16 @@ class CoDuck:
 
     @staticmethod
     def opened(result: Result) -> str:
-        """The name of the review that `open` opened, which its output gives as `opened review NAME of BRANCH for
-        product PRODUCT`, then the projects and the issues that name it."""
-        assert result.status == 0, f"coduck open exited with {result.status}: {result.err.strip()}"
+        """The name of the review that `review new` opened, which its output gives as `opened review NAME of BRANCH
+        for product PRODUCT`, then the projects and the issues that name it."""
+        assert result.status == 0, f"coduck review new exited with {result.status}: {result.err.strip()}"
         found = OPENED.fullmatch(result.out)
-        assert found is not None, f"open printed {result.out!r}, which names no review in the form of a name"
+        assert found is not None, f"review new printed {result.out!r}, which names no review in the form of a name"
         return found["name"]
 
     def version(self, cwd: Path, *args: object) -> str:
-        """The review's version, which `show` prints on its last line as `version: <sha>`."""
-        last = self.ok(cwd, "show", *args).out.rstrip("\n").rsplit("\n", 1)[-1]
+        """The review's version, which `review show` prints on its last line as `version: <sha>`."""
+        last = self.ok(cwd, "review", "show", *args).out.rstrip("\n").rsplit("\n", 1)[-1]
         assert last.startswith("version: "), f"show ends with {last!r}, not with the review's version"
         return last.removeprefix("version: ")
 
@@ -577,7 +577,7 @@ def answered(method: str, status: int, body: bytes, headers: dict[str, str]) -> 
 NO_HOST = object()
 
 
-SERVE = [sys.executable, "-m", "coduck", "serve", "-p", "0"]
+SERVE = [sys.executable, "-m", "coduck", "server", "run", "-p", "0"]
 
 
 def showed_of(view: Mapping) -> dict:
@@ -591,7 +591,7 @@ def showed_of(view: Mapping) -> dict:
 
 
 class Server:
-    """A `coduck serve -p 0` process, or another command line that serves as it does, and a small JSON client for
+    """A `coduck server run -p 0` process, or another command line that serves as it does, and a small JSON client for
     it."""
 
     def __init__(self, folder: Path, env: dict[str, str | None] | None = None, argv: list[str] | None = None) -> None:
@@ -622,18 +622,18 @@ class Server:
         deadline = time.monotonic() + 20
         while "\n" not in out_path.read_text():
             if self.proc.poll() is not None:
-                raise RuntimeError(f"coduck serve exited with {self.proc.returncode}: {err_path.read_text().strip()}")
+                raise RuntimeError(f"coduck server run exited with {self.proc.returncode}: {err_path.read_text().strip()}")
             if time.monotonic() > deadline:
                 # Python's fault handler answers SIGABRT with the stack of every thread, which says where it hangs.
                 self.proc.send_signal(signal.SIGABRT)
                 with contextlib.suppress(subprocess.TimeoutExpired):
                     self.proc.wait(timeout=10)
-                raise RuntimeError(f"coduck serve printed no first line within 20 seconds: {err_path.read_text().strip()}")
+                raise RuntimeError(f"coduck server run printed no first line within 20 seconds: {err_path.read_text().strip()}")
             time.sleep(0.05)
         self.first_line = out_path.read_text().split("\n", 1)[0]
         match = re.fullmatch(r"listening on http://127\.0\.0\.1:(\d+)/", self.first_line)
         if match is None:
-            raise RuntimeError(f"unexpected first line from coduck serve: {self.first_line!r}")
+            raise RuntimeError(f"unexpected first line from coduck server run: {self.first_line!r}")
         self.port = int(match.group(1))
 
     def stop(self) -> None:
@@ -929,7 +929,7 @@ def rival_git(tmp_path: Path, cwd: Path, *rival: object) -> tuple[dict[str, str]
 
 @pytest.fixture
 def start_server(tmp_path: Path):
-    """Starts a server with environment overrides, and the command line given in place of `coduck serve -p 0`;
+    """Starts a server with environment overrides, and the command line given in place of `coduck server run -p 0`;
     every server it starts is stopped after the test."""
     servers: list[Server] = []
 

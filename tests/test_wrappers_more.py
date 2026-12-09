@@ -84,7 +84,7 @@ def test_a_token_before_the_host_is_not_in_the_refusal_of_a_folder_it_cannot_tel
     made = coduck(work, "clone", url, env=rewritten(tmp_path, url, bare))
 
     assert made.status == 1
-    assert made.err.endswith("coduck: git cloned https://example.test/ducks/pond.git, and coduck cannot tell into which folder; run coduck register in the clone\n")
+    assert made.err.endswith("coduck: git cloned https://example.test/ducks/pond.git, and coduck cannot tell into which folder; run coduck product register in the clone\n")
     assert g.head(work / "pond") == g.commit_of(bare, "main")
     assert holding(isolated, made, TOKEN) == []
     assert registry(isolated) is None
@@ -104,7 +104,7 @@ def test_a_folder_inside_another_repository_is_never_taken_for_the_new_clone(rep
     made = coduck(repo.root, "clone", "-p", PRODUCT, bare, env={"GIT_TEMPLATE_DIR": str(template)})
 
     assert made.status == 1, made.out
-    assert made.err.endswith(f"coduck: git cloned {bare}, and coduck cannot tell into which folder; run coduck register in the clone\n")
+    assert made.err.endswith(f"coduck: git cloned {bare}, and coduck cannot tell into which folder; run coduck product register in the clone\n")
     assert (repo.root / "stray").is_dir()
     assert g.head(repo.root / "pond") == g.commit_of(bare, "main")
     assert registry(isolated) is None
@@ -123,7 +123,7 @@ def test_a_wrong_label_or_registry_ends_worktree_add_before_git_makes_a_worktree
     options = ("-l", " ") if wrong == "a label of space" else ()
     if wrong != "a label of space":
         unreadable_registry(isolated)
-    refused = coduck(repo.worktree, "open", *options, note(g.DESCRIPTION))
+    refused = coduck(repo.worktree, "review", "new", *options, note(g.DESCRIPTION))
     assert refused.status == 1, refused.out
     before = (g.refs(repo.root, "refs/heads/"), g.worktrees(repo.root))
 
@@ -155,7 +155,7 @@ def test_a_wrong_label_or_registry_ends_pr_checkout_before_gh_runs(repo, coduck,
     options = ("-l", " ") if wrong == "a label of space" else ()
     if wrong != "a label of space":
         unreadable_registry(isolated)
-    refused = coduck(repo.worktree, "open", *options, note(g.DESCRIPTION))
+    refused = coduck(repo.worktree, "review", "new", *options, note(g.DESCRIPTION))
     assert refused.status == 1, refused.out
     stand_in = playing(tmp_path, pulled(repo))
 

@@ -491,7 +491,7 @@ def test_typing_an_open_menu_and_the_place_survive_a_run_of_changes(repo, coduck
 
     for n, key in enumerate(" asks twice a second"):
         if n % 2 == 0 and len(replies) < 10:
-            replies.append(coduck.spawn(repo.worktree, "reply", "conversation", note(f"Reply {len(replies) + 1} of ten.")))
+            replies.append(coduck.spawn(repo.worktree, "review", "reply", "conversation", note(f"Reply {len(replies) + 1} of ten.")))
         tab.keyboard.type(key)
         typed += key
         tab.wait_for_timeout(100)

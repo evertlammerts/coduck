@@ -10,7 +10,7 @@ DESCRIPTION = "# Show the whole tree\n\nEvery folder of the head.\n"
 
 
 def opened(coduck, worktree, note) -> str:
-    return coduck.opened(coduck.ok(worktree, "open", note(DESCRIPTION)))
+    return coduck.opened(coduck.ok(worktree, "review", "new", note(DESCRIPTION)))
 
 
 def with_a_link_and_a_submodule(worktree) -> str:

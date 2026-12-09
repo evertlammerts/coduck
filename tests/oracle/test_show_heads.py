@@ -33,28 +33,28 @@ def recorded_line(head: str, start: str, relation: str) -> str:
 
 def test_show_says_how_the_head_here_stands_to_the_recorded_one(repo, coduck, isolated, note, tmp_path):
     store = sf.state_path(isolated)
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     first, start = g.head(repo.worktree), g.merge_base(repo.root, "main", g.BRANCH)
 
     def shown(folder=repo.worktree) -> list[str]:
-        return head_block(coduck.ok(folder, "show").out)
+        return head_block(coduck.ok(folder, "review", "show").out)
 
     found = {"same": shown()}
     later = g.commit_files(repo.worktree, FIFTH, "Add a fifth note")
     found["ahead"] = shown()
-    coduck.ok(repo.worktree, "reply", "conversation", note("A fifth note is in."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("A fifth note is in."))
     g.drop_last_commit(repo.worktree)
     found["behind"] = shown()
     other = g.commit_files(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH + "zeta\n"}, "Add another note")
     found["diverged"] = shown()
-    as_json = json.loads(coduck.ok(repo.worktree, "show", "-j").out)
+    as_json = json.loads(coduck.ok(repo.worktree, "review", "show", "-j").out)
     twin = second_clone(repo, tmp_path, "twin")
     elsewhere = g.commit_files(twin, {"twin.txt": "the twin's own\n"}, "Add the twin's own file")
     record = g.read_review(store, name).review
     # As another machine records a head that this clone never fetched.
     g.rewrite_review(store, name, record | {"head": elsewhere})
     found["none"] = shown()
-    in_the_twin = coduck.ok(twin, "show").out.split("\n")
+    in_the_twin = coduck.ok(twin, "review", "show").out.split("\n")
     g.rewrite_review(store, name, record | {"head": None, "mergeBase": None})
     found["unrecorded"] = shown()
 
@@ -70,16 +70,16 @@ def test_show_says_how_the_head_here_stands_to_the_recorded_one(repo, coduck, is
     # Each clone with the branch shows its own code, and the twin's head is the one recorded.
     assert f"clone {git_dir_of(twin)}" in in_the_twin
     assert head_block("\n".join(in_the_twin)) == [head_line(elsewhere, start)]
-    assert f"clone {clone_of(repo)}" in coduck.ok(repo.worktree, "show").out.split("\n")
+    assert f"clone {clone_of(repo)}" in coduck.ok(repo.worktree, "review", "show").out.split("\n")
 
 
 def test_show_says_no_clone_on_this_machine(repo, coduck, isolated, note, tmp_path):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     first, start = g.head(repo.worktree), g.merge_base(repo.root, "main", g.BRANCH)
     shutil.move(repo.root, tmp_path / "moved")
 
-    shown = coduck.ok(tmp_path, "show", "-r", name).out
-    as_json = json.loads(coduck.ok(tmp_path, "show", "-r", name, "-j").out)
+    shown = coduck.ok(tmp_path, "review", "show", "-r", name).out
+    as_json = json.loads(coduck.ok(tmp_path, "review", "show", "-r", name, "-j").out)
 
     assert shown.split("\n")[3] == "no clone on this machine"
     assert head_block(shown) == [head_line(None, None), recorded_line(first, start, "none")]
@@ -88,19 +88,19 @@ def test_show_says_no_clone_on_this_machine(repo, coduck, isolated, note, tmp_pa
 
 def test_base_prints_the_name_it_records(repo, coduck, server, isolated, note, tmp_path):
     store = sf.state_path(isolated)
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     main = g.commit_of(repo.root, "main")
     g.fetched(repo.root, "origin/main", main)
     g.create_branch(repo.root, "partial", main)
     twin = second_clone(repo, tmp_path, "twin")
     g.fetched(twin, "origin/stable", main)
 
-    printed = {base: coduck(repo.worktree, "base", base) for base in ("origin/main", "partial", "refs/heads/main")}
-    of_the_repo = coduck(repo.worktree, "base", "origin/stable")
-    of_the_twin = coduck(twin, "base", "origin/stable")
+    printed = {base: coduck(repo.worktree, "review", "set", "base", base) for base in ("origin/main", "partial", "refs/heads/main")}
+    of_the_repo = coduck(repo.worktree, "review", "set", "base", "origin/stable")
+    of_the_twin = coduck(twin, "review", "set", "base", "origin/stable")
     record = g.read_review(store, name).review
     server.done(name).expect_ok()
-    finished = coduck(twin, "base", "-r", name, "main")
+    finished = coduck(twin, "review", "set", "-r", name, "base", "main")
 
     assert {base: sf.outcome(r) for base, r in printed.items()} == {
         "origin/main": (0, f"review {name} is against main\n", ""),

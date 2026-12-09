@@ -139,7 +139,7 @@ def test_a_batch_that_dies_is_started_again_once(objects, log):
 
 
 def opened(repo: g.Repo, coduck: CoDuck, note: Callable[[str], Path]) -> str:
-    return coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    return coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
 
 
 def run(coduck: CoDuck, cwd: Path, log: gs.Starts, *args: str) -> int:
@@ -151,21 +151,21 @@ def run(coduck: CoDuck, cwd: Path, log: gs.Starts, *args: str) -> int:
 
 def shown(repo, coduck, start_server, log, note, tmp_path) -> int:
     opened(repo, coduck, note)
-    return run(coduck, repo.worktree, log, "show")
+    return run(coduck, repo.worktree, log, "review", "show")
 
 
 def listed(repo, coduck, start_server, log, note, tmp_path) -> int:
-    return run(coduck, tmp_path, log, "issues", "list", "-a")
+    return run(coduck, tmp_path, log, "issue", "list", "-a")
 
 
 def refused(repo, coduck, start_server, log, note, tmp_path) -> int:
     opened(repo, coduck, note)
-    return run(coduck, repo.worktree, log, "reply", "no-such-thread", str(note("Nobody reads this.")))
+    return run(coduck, repo.worktree, log, "review", "reply", "no-such-thread", str(note("Nobody reads this.")))
 
 
 def interrupted(repo, coduck, start_server, log, note, tmp_path) -> int:
     opened(repo, coduck, note)
-    proc = subprocess.Popen(coduck.command("wait", "-t", "60"), cwd=repo.worktree, env=environment(log.env), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+    proc = subprocess.Popen(coduck.command("review", "wait", "-t", "60"), cwd=repo.worktree, env=environment(log.env), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
     try:
         lf.settled(log, proc.pid, 0.3)
         proc.send_signal(signal.SIGINT)

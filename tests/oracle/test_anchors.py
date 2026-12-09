@@ -8,7 +8,7 @@ TROUBLESHOOTING = (21, 22)
 
 
 def test_anchor_follows_lines_shifted_by_an_insert_above(repo, coduck, server, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     head = g.head(repo.worktree)
     tid = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status.")
     g.commit_files(
@@ -26,7 +26,7 @@ def test_anchor_follows_lines_shifted_by_an_insert_above(repo, coduck, server, n
 
 
 def test_anchor_outdated_when_its_line_changes(repo, coduck, server, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     head = g.head(repo.worktree)
     tid = server.new_thread(name, path="calc.py", side="new", lines=(2, 2), commit=head, body="Why not use sum?")
     renamed = g.CALC_ON_BRANCH.replace("def add(a, b):", "def plus(a, b):")
@@ -44,7 +44,7 @@ def test_anchor_outdated_when_its_line_changes(repo, coduck, server, note):
 
 
 def test_reindented_line_is_outdated(repo, coduck, server, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     head = g.head(repo.worktree)
     line = g.line_number(g.CALC_ON_BRANCH, "return sum(values)")
     tid = server.new_thread(name, path="calc.py", side="new", lines=(line, line), commit=head, body="What of an empty list?")
@@ -61,7 +61,7 @@ def test_reindented_line_is_outdated(repo, coduck, server, note):
 
 
 def test_rewrapped_paragraph_is_outdated(repo, coduck, server, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     head = g.head(repo.worktree)
     tid = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status.")
     rewrapped = g.DOC_ON_BRANCH.replace(
@@ -78,7 +78,7 @@ def test_rewrapped_paragraph_is_outdated(repo, coduck, server, note):
 
 
 def test_renamed_file_outdates_its_threads(repo, coduck, server, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     head = g.head(repo.worktree)
     on_notes = server.new_thread(name, path="notes.txt", side="new", lines=(4, 4), commit=head, body="Why delta?")
     on_doc = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status.")
@@ -94,7 +94,7 @@ def test_renamed_file_outdates_its_threads(repo, coduck, server, note):
 
 
 def test_anchor_follows_its_lines_through_a_rebase(repo, coduck, server, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     head = g.head(repo.worktree)
     tid = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status.")
     on_changed_lines = server.new_thread(name, path="doc.md", side="new", lines=(1, 1), commit=head, body="A good title.")
@@ -113,7 +113,7 @@ def test_anchor_follows_its_lines_through_a_rebase(repo, coduck, server, note):
 
 
 def test_anchor_outdated_when_its_commit_no_longer_exists(repo, coduck, server, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     head = g.head(repo.worktree)
     tid = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status.")
     g.replace_last_commit(repo.worktree, {"extra.txt": "extra\n"}, "Edit the guide, the calculator and the notes, and add a file")
@@ -130,7 +130,7 @@ def test_anchor_outdated_when_its_commit_no_longer_exists(repo, coduck, server, 
 
 
 def test_old_side_anchor_outdated_when_the_base_moves(repo, coduck, server, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     written_against = g.merge_base(repo.root, "main", "feature")
     removed = g.line_number(g.DOC, "Run the command in a worktree.")
     tid = server.new_thread(name, path="doc.md", side="old", lines=(removed, removed), commit=written_against, body="Why drop this?")
@@ -149,7 +149,7 @@ def test_old_side_anchor_outdated_when_the_base_moves(repo, coduck, server, note
 
 
 def test_old_side_anchor_outdated_when_its_lines_come_back(repo, coduck, server, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     written_against = g.merge_base(repo.root, "main", "feature")
     removed = g.line_number(g.DOC, "Run the command in a worktree.")
     tid = server.new_thread(name, path="doc.md", side="old", lines=(removed, removed), commit=written_against, body="Why drop this?")
@@ -167,14 +167,14 @@ def test_old_side_anchor_outdated_when_its_lines_come_back(repo, coduck, server,
 
 
 def test_outdated_open_thread_counts_as_open(repo, coduck, server, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     head = g.head(repo.worktree)
     tid = server.new_thread(name, path="calc.py", side="new", lines=(2, 2), commit=head, body="Why not use sum?")
     g.commit_files(repo.worktree, {"calc.py": g.CALC_ON_BRANCH.replace("return a + b", "return b + a")}, "Swap the operands")
 
     thread = server.thread(name, tid)
     listed = server.entry(name)
-    waiting = coduck(repo.worktree, "show", "-u")
+    waiting = coduck(repo.worktree, "review", "show", "-u")
 
     assert thread["outdated"] is True
     assert thread["state"] == "open"
@@ -188,14 +188,14 @@ def test_outdated_open_thread_counts_as_open(repo, coduck, server, note):
 
 
 def test_description_thread_follows_the_same_rule(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     written_on = server.review(name)["descriptionBlob"]
     line = g.line_number(g.DESCRIPTION, "The notes gain a fourth item.")
     tid = server.new_thread(name, path=None, side="new", lines=(line, line), blob=written_on, body="Say which item.")
     assert "path" not in g.read_review(store, name).threads[tid][0]["anchor"]
     longer = g.DESCRIPTION.replace("calculator a mean.\n", "calculator a mean.\n\nThe guide also gains a version line.\n")
-    coduck.ok(repo.worktree, "describe", note(longer))
+    coduck.ok(repo.worktree, "review", "text", note(longer))
 
     shifted = server.thread(name, tid)
 
@@ -203,7 +203,7 @@ def test_description_thread_follows_the_same_rule(repo, coduck, server, isolated
     assert shifted["position"] == {"startLine": line + 2, "endLine": line + 2}
     assert shifted["anchor"] == Server.anchor(None, "new", (line, line), blob=written_on)
 
-    coduck.ok(repo.worktree, "describe", note(longer.replace("a fourth item.", "a fifth item.")))
+    coduck.ok(repo.worktree, "review", "text", note(longer.replace("a fourth item.", "a fifth item.")))
 
     changed = server.thread(name, tid)
 

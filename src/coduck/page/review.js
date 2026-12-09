@@ -146,7 +146,7 @@ const eventsOf = (type) => (threadById(CONVERSATION) || { events: [] }).events.f
 // changed since; the record names no clone, so the clone is the one this machine reads the code in.
 function productNote() {
   const found = S.rv.review.found;
-  if (eventsOf("product").length) return `The product was changed since the review was opened, here or with <code>coduck product</code>. CoDuck reads its code in ${clonePath()}.`;
+  if (eventsOf("product").length) return `The product was changed since the review was opened, here or with <code>coduck review set product</code>. CoDuck reads its code in ${clonePath()}.`;
   if (found) return `Found when the review was opened from a remote of its clone, whose address <code>${esc(found.url)}</code> is the origin of this product. CoDuck reads its code in ${clonePath()}.`;
   return `Named when the review was opened. CoDuck reads its code in ${clonePath()}.`;
 }
@@ -179,7 +179,7 @@ function nameHtml() {
 
 function cloneHtml() {
   if (!cloneMissing()) return "";
-  return `<p class="notice rv-clone" data-cd="clone-missing">No clone of this machine holds the branch <code>${esc(S.rv.review.branch)}</code> or the review's recorded head, so the review shows no changes. Run <code>coduck register</code> in a clone that has the branch to put it in the registry.</p>`;
+  return `<p class="notice rv-clone" data-cd="clone-missing">No clone of this machine holds the branch <code>${esc(S.rv.review.branch)}</code> or the review's recorded head, so the review shows no changes. Run <code>coduck product register</code> in a clone that has the branch to put it in the registry.</p>`;
 }
 
 // Rule 121: the issues and projects that name the review, each with a cross that takes it out of that file, and the

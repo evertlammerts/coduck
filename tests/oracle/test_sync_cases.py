@@ -44,7 +44,7 @@ def pair(isolated, repo, coduck, start_server, tmp_path) -> tuple[Instance, Inst
 
 def opened(instance: Instance, note, description: str = g.DESCRIPTION) -> str:
     """Opens a review of the branch of the instance's clone by its command, and answers its name."""
-    return CoDuck.opened(instance.run("open", note(description)))
+    return CoDuck.opened(instance.run("review", "new", note(description)))
 
 
 def named(words: str, name: str) -> str:
@@ -104,7 +104,7 @@ def test_a_resolve_that_missed_a_message_at_the_remote_is_held_back_and_says_a_m
     before = sc.known(second)
     second.served().act_ok(name, "direct", "resolve", thread=thread)
     made = sc.made_since(second, before)
-    first.ok("reply", thread, note("The title changes once more."))
+    first.ok("review", "reply", thread, note("The title changes once more."))
     sync.at_rest(first, remote)
 
     second.online()
@@ -132,7 +132,7 @@ def test_a_reply_after_a_resolve_lands_the_thread_stays_resolved_and_shows_answe
     before = sc.known(second)
     second.served().act_ok(name, "direct", "reply", thread=thread, body="It reads well here.")
     made = sc.made_since(second, before)
-    first.ok("resolve", thread)
+    first.ok("review", "resolve", thread)
     sync.at_rest(first, remote)
 
     second.online()
@@ -141,7 +141,7 @@ def test_a_reply_after_a_resolve_lands_the_thread_stays_resolved_and_shows_answe
     found = reads((first, second), name)
     assert [(thread_of(read, thread)["state"], messages(read, thread)) for read in found] == [("resolved", [QUESTION, "It reads well here."])] * 2
     for instance in (first, second):
-        waiting = json.loads(instance.ok("show", "-r", name, "-u", "-j", cwd=instance.repo.root).out)["threads"]
+        waiting = json.loads(instance.ok("review", "show", "-r", name, "-u", "-j", cwd=instance.repo.root).out)["threads"]
         assert [(found_thread["id"], found_thread.get("answered")) for found_thread in waiting] == [(thread, True)], instance.name
 
 
@@ -154,7 +154,7 @@ def test_a_description_changed_on_both_sides_in_other_lines_lands_merged(pair, n
     before = sc.known(second)
     second.served().act_ok(name, "direct", "describe", text=lc.NEW_DESCRIPTION, over=lc.DESCRIPTION)
     made = sc.made_since(second, before)
-    first.ok("describe", note(lc.OTHER_DESCRIPTION))
+    first.ok("review", "text", note(lc.OTHER_DESCRIPTION))
     sync.at_rest(first, remote)
 
     second.online()
@@ -173,7 +173,7 @@ def test_a_description_changed_on_two_instances_in_the_same_lines_is_held_with_g
     before = sc.known(second)
     second.served().act_ok(name, "direct", "describe", text=lc.NEW_DESCRIPTION, over=lc.DESCRIPTION)
     made = sc.made_since(second, before)
-    first.ok("describe", note(lc.RIVAL_DESCRIPTION))
+    first.ok("review", "text", note(lc.RIVAL_DESCRIPTION))
     sync.at_rest(first, remote)
     reason = f"{lc.BOTH_SIDES}\n{lc.CONFLICT}"
 
@@ -199,9 +199,9 @@ def test_after_a_done_at_the_remote_local_messages_land(pair, note):
     server.act_ok(name, "direct", "reply", thread=CONVERSATION, body="Read it all.")
     server.act_ok(name, "direct", "reply", thread=thread, body="It reads well here.")
     server.act_ok(name, "direct", "reply", thread=CONVERSATION, body="Which way should the guide go?", needsInput=True)
-    second.ok("reply", "-r", name, CONVERSATION, note("Answered from the second machine."))
+    second.ok("review", "reply", "-r", name, CONVERSATION, note("Answered from the second machine."))
     made = sc.made_since(second, before)
-    first.ok("done")
+    first.ok("review", "done")
     sync.at_rest(first, remote)
 
     second.online()
@@ -229,7 +229,7 @@ def test_after_a_done_at_the_remote_a_local_edit_thread_description_and_approval
     server.new_thread(name, path="doc.md", side="new", lines=None, commit=head, body=QUESTION)
     server.act_ok(name, "direct", "describe", text=g.DESCRIPTION + "\nOne more line.\n", over=g.DESCRIPTION)
     made = sc.made_since(second, before)
-    first.ok("done")
+    first.ok("review", "done")
     sync.at_rest(first, remote)
     reasons = {"post": lc.NO_POST, "edit": lc.NO_EDIT, "thread": lc.NO_NEW_THREAD, "describe": lc.KEEPS_DESCRIPTION}
 
@@ -253,7 +253,7 @@ def test_a_done_on_both_sides_is_one_done(pair, note):
     before = sc.known(second)
     second.served().done(name).expect_ok()
     made = sc.made_since(second, before)
-    first.ok("done")
+    first.ok("review", "done")
     sync.at_rest(first, remote)
     finished = g.read_review(first.store, name).review["finished"]
 
@@ -270,9 +270,9 @@ def test_a_done_on_both_sides_is_one_done(pair, note):
 
 
 def test_an_edit_that_replaces_an_edit_taken_in_meanwhile_is_held_back(pair, note):
-    """Rules 370 and 376: an edit made offline that replaces a pending edit meets that edit taken in by coduck pull on
-    the other instance meanwhile; it is held back with words that say the edit was taken in, and the review keeps the
-    edit taken and no other."""
+    """Rules 370 and 376: an edit made offline that replaces a pending edit meets that edit taken in by coduck review
+    pull on the other instance meanwhile; it is held back with words that say the edit was taken in, and the review
+    keeps the edit taken and no other."""
     first, second, remote = pair
     name = served(pair, note)
     replaced = first.served().act_ok(name, "direct", "edit", path="notes.txt", commit=g.head(first.repo.worktree), text=EDITED).json["edit"]
@@ -281,7 +281,7 @@ def test_an_edit_that_replaces_an_edit_taken_in_meanwhile_is_held_back(pair, not
     before = sc.known(second)
     second.served().act_ok(name, "direct", "edit", path="notes.txt", commit=g.head(second.repo.worktree), text=EDITED + "eta\n", replaces=[replaced])
     made = sc.made_since(second, before)
-    first.ok("pull")
+    first.ok("review", "pull")
     sync.at_rest(first, remote)
 
     second.online()
@@ -301,7 +301,7 @@ def test_a_change_of_base_over_a_base_changed_meanwhile_is_held_back(pair, note)
     before = sc.known(second)
     second.served().post(f"{second.served().at(name)}/base", {"base": "stable"}).expect_ok()
     made = sc.made_since(second, before)
-    first.ok("base", "release")
+    first.ok("review", "set", "base", "release")
     sync.at_rest(first, remote)
 
     second.online()
@@ -322,7 +322,7 @@ def test_a_ready_whose_approval_ended_at_the_remote_is_held_back(pair, note):
     second.offline()
     before = sc.known(second)
     g.pushed(second.repo.worktree)
-    second.ok("ready", "-r", name)
+    second.ok("review", "ready", "-r", name)
     made = sc.made_since(second, before)
     first.served().act_ok(name, "direct", "reply", thread=CONVERSATION, body="Which way should the guide go?", needsInput=True)
     sync.at_rest(first, remote)
@@ -364,7 +364,7 @@ def test_labels_added_on_both_sides_are_all_there(pair, note):
     before = sc.known(second)
     second.served().labels(name, add=["slow", "docs"]).expect_ok()
     made = sc.made_since(second, before)
-    first.ok("label", "slow", "page")
+    first.ok("review", "add", "labels", "slow", "page")
     sync.at_rest(first, remote)
 
     second.online()
@@ -388,12 +388,12 @@ def test_the_same_review_opened_offline_on_two_instances_meets_in_one_ref(pair, 
     second.offline()
     name = opened(first, note)
     ref = g.review_ref(name)
-    first.ok("reply", CONVERSATION, note("Said on the first machine."))
+    first.ok("review", "reply", CONVERSATION, note("Said on the first machine."))
     before = sc.known(second)
     theirs = opened(second, note)
-    second.ok("reply", CONVERSATION, note("Said on the second machine."))
+    second.ok("review", "reply", CONVERSATION, note("Said on the second machine."))
     thread = second.served().new_thread(name, path="doc.md", side="new", lines=None, commit=g.head(second.repo.worktree), body=QUESTION)
-    second.ok("note", note("Noted on the second machine."))
+    second.ok("review", "note", "add", note("Noted on the second machine."))
     made = sc.made_since(second, before)
     apart = set(g.history(first.store, ref)) & set(g.history(second.store, ref))
 
@@ -417,7 +417,7 @@ def test_a_rebase_of_unpushed_commits_ends_the_approval_once_recorded_and_keeps_
     reviewer threaded on it, edited it and approved it. Until the author's next write records the new head the review
     reads approved; then it needs input on both instances. The thread stays placed where the commit it was written on
     still exists, is outdated on the machine that never had it and, once git prunes it, here too, with the text of its
-    lines; the pending edit survives, since it keeps its own base text, and coduck pull takes it in."""
+    lines; the pending edit survives, since it keeps its own base text, and coduck review pull takes it in."""
     first, second, remote = pair
     name = served(pair, note)
     later = g.commit_files(first.repo.worktree, FIFTH, "Add a fifth note")
@@ -432,12 +432,12 @@ def test_a_rebase_of_unpushed_commits_ends_the_approval_once_recorded_and_keeps_
     time.sleep(3)
     before_the_write = [read["status"] for read in reads((first, second), name)], server.review(name)["recorded"]["head"]
     placed = [(view["position"], view["outdated"]) for view in (server.thread(name, thread), there.thread(name, thread))]
-    first.ok("reply", CONVERSATION, note("Squashed the fifth note with a file."))
+    first.ok("review", "reply", CONVERSATION, note("Squashed the fifth note with a file."))
     sync.both_at_rest(first, second, remote)
     after_the_write = reads((first, second), name)
     g.prune_unreachable(first.repo.root)
     pruned = server.thread(name, thread)
-    first.ok("pull")
+    first.ok("review", "pull")
     sync.both_at_rest(first, second, remote)
 
     assert before_the_write == (["approved", "approved"], later)
@@ -460,7 +460,7 @@ def test_a_thread_on_a_commit_this_machine_lacks_shows_outdated_with_its_lines(p
     sync.both_at_rest(first, second, remote)
 
     here, there = first.served().thread(name, thread), second.served().thread(name, thread)
-    shown = thread_of(json.loads(second.ok("show", "-r", name, "-j", cwd=second.repo.root).out), thread)
+    shown = thread_of(json.loads(second.ok("review", "show", "-r", name, "-j", cwd=second.repo.root).out), thread)
 
     assert not g.has_object(second.repo.root, later)
     assert (here["position"], here["outdated"]) == ({"startLine": 5, "endLine": 5}, False)
@@ -478,9 +478,9 @@ def test_issues_made_offline_on_two_instances_are_two_issues(pair):
     sync.both_at_rest(first, second, remote)
     first.offline()
     second.offline()
-    made_here = first.ok("issues", "new", "-p", "1-coduck", "-t", "Made on the first machine").out
+    made_here = first.ok("issue", "new", "-p", "1-coduck", "-t", "Made on the first machine").out
     before = sc.known(second)
-    made_there = second.ok("issues", "new", "-p", "1-coduck", "-t", "Made on the second machine").out
+    made_there = second.ok("issue", "new", "-p", "1-coduck", "-t", "Made on the second machine").out
     made = sc.made_since(second, before)
 
     first.online()
@@ -510,10 +510,10 @@ def test_a_head_recorded_on_two_machines_holds_the_second_back(pair, note):
     second.served().stop()
     there = g.commit_files(second.repo.worktree, OTHER_FIFTH, "Add zeta")
     before = sc.known(second)
-    second.ok("reply", "-r", name, CONVERSATION, note("Zeta is in here."))
+    second.ok("review", "reply", "-r", name, CONVERSATION, note("Zeta is in here."))
     made = sc.made_since(second, before)
     here = g.commit_files(first.repo.worktree, FIFTH, "Add a fifth note")
-    first.ok("reply", CONVERSATION, note("A fifth note is in."))
+    first.ok("review", "reply", CONVERSATION, note("A fifth note is in."))
     sync.at_rest(first, remote)
 
     second.serve()
@@ -537,7 +537,7 @@ def test_a_change_of_base_over_a_head_recorded_meanwhile_is_held_back(pair, note
     second.served().post(f"{second.served().at(name)}/base", {"base": "stable"}).expect_ok()
     made = sc.made_since(second, before)
     later = g.commit_files(first.repo.worktree, FIFTH, "Add a fifth note")
-    first.ok("reply", CONVERSATION, note("A fifth note is in."))
+    first.ok("review", "reply", CONVERSATION, note("A fifth note is in."))
     sync.at_rest(first, remote)
 
     second.online()
@@ -593,7 +593,7 @@ def test_a_post_all_and_a_replay_at_once_both_finish(held, pair, note, tmp_path)
     before = sc.known(second)
     server.post(f"{server.at(name)}/notes", {"text": "Noted while cut off."}).expect_ok()
     (noted,) = sc.made_since(second, before)
-    first.ok("reply", CONVERSATION, note("Answered on the first machine."))
+    first.ok("review", "reply", CONVERSATION, note("Answered on the first machine."))
     sync.at_rest(first, remote)
     theirs = sync.remote_refs(remote)[ref]
     sync.quiet(second.net, 0.5)
@@ -647,7 +647,7 @@ def test_every_write_taking_in_and_replay_moves_the_signal(pair, note):
     sync.turned(second, remote)
 
     before_taking = lat.signal_of(second.state)
-    first.ok("reply", CONVERSATION, note("Answered on the first machine."))
+    first.ok("review", "reply", CONVERSATION, note("Answered on the first machine."))
     sync.at_rest(first, remote)
     replied = sync.remote_refs(remote)[ref]
     sync.turned(second, remote)
@@ -655,11 +655,11 @@ def test_every_write_taking_in_and_replay_moves_the_signal(pair, note):
     took = taken_at(second, replied)
 
     second.offline()
-    second.ok("note", "-r", name, note("Noted while cut off."))
+    second.ok("review", "note", "add", "-r", name, note("Noted while cut off."))
     time.sleep(1)
     sync.quiet(second.net, 0.5)
     before_replay = lat.signal_of(second.state)
-    first.ok("reply", CONVERSATION, note("Answered once more on the first machine."))
+    first.ok("review", "reply", CONVERSATION, note("Answered once more on the first machine."))
     sync.at_rest(first, remote)
     theirs = sync.remote_refs(remote)[ref]
     pushes = len(second.net.pushes())
@@ -748,7 +748,7 @@ def test_a_branch_the_remote_lacks_counts_as_ahead(pair, note):
     sync.tracking(first.repo)
     name = served(pair, note)
     head = g.head(first.repo.worktree)
-    second.ok("register", "-d", cwd=second.repo.root)
+    second.ok("product", "unregister", cwd=second.repo.root)
     here, there = first.served(), second.served()
     no_code = named(lc.NO_CODE, name).replace(lc.HEAD, head)
 
@@ -782,14 +782,14 @@ def test_ready_is_refused_until_the_remote_branch_holds_the_approved_commit(rela
     words that say to push the branch, and nothing is written."""
     store = sf.state_path(isolated)
     sync.tracking(repo)
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server.post_all(name, "approve").expect_ok()
     approved = g.head(repo.worktree)
     remote_branch_at(repo.root, approved, relation)
     view = server.review(name)
     before = g.refs(store, g.STORED)
 
-    said = coduck(repo.worktree, "ready")
+    said = coduck(repo.worktree, "review", "ready")
     after = server.review(name)
 
     assert (view["status"], view["branch"]) == ("approved", {"relation": RELATIONS[relation], "remote": f"origin/{g.BRANCH}"})

@@ -1076,7 +1076,7 @@ def test_a_link_to_an_issues_address_opens_its_page_from_an_issues_text_and_comm
 
 def test_a_link_to_an_issues_address_opens_its_page_in_a_new_tab_from_a_review(repo, coduck, note, server, example_state, tab):
     review = rp.opened(coduck, repo.worktree, note, f"# Keep the pins\n\nThe work of [the lock](/issues/{LOCK}).\n")
-    coduck.ok(repo.worktree, "reply", "conversation", note(f"It needs [the lock first](/issues/{LOCK})."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note(f"It needs [the lock first](/issues/{LOCK})."))
     tab.goto(rp.address(server, review))
     described = tab.locator(".desc-inner").locator(cd("thing-link", kind="issue", name=LOCK))
     replied = rp.conversation(tab).locator(cd("thing-link", kind="issue", name=LOCK))
@@ -1119,9 +1119,9 @@ def test_a_reply_by_the_command_keeps_the_finder_open_with_its_rows(place, repo,
     expect_finder(tab, PINS)
 
     if place == "a review's composer":
-        coduck.ok(repo.worktree, "reply", "conversation", note("An answer that arrives while the reviewer types."))
+        coduck.ok(repo.worktree, "review", "reply", "conversation", note("An answer that arrives while the reviewer types."))
     else:
-        coduck.ok(tmp_path, "issues", "comment", INBOXED, note("An answer that arrives while the reviewer types."))
+        coduck.ok(tmp_path, "issue", "comment", INBOXED, note("An answer that arrives while the reviewer types."))
 
     expect(shown).to_contain_text("An answer that arrives while the reviewer types.")
     tab.wait_for_timeout(300)

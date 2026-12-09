@@ -31,10 +31,10 @@ def made_temporaries(isolated) -> list[str]:
 
 
 def test_reads_before_the_first_write_find_nothing_and_make_nothing(coduck, server, isolated, tmp_path):
-    reads = {args: coduck(tmp_path, *args) for args in [("issues", "list"), ("issues", "list", "-a"), ("issues", "inbox"), ("projects", "list", "-a"), ("products", "list")]}
-    problems = coduck(tmp_path, "problems")
-    as_json = coduck(tmp_path, "problems", "-j")
-    shown = coduck(tmp_path, "issues", "show", "1")
+    reads = {args: coduck(tmp_path, *args) for args in [("issue", "list"), ("issue", "list", "-a"), ("issue", "inbox"), ("project", "list", "-a"), ("product", "list")]}
+    problems = coduck(tmp_path, "state", "problems")
+    as_json = coduck(tmp_path, "state", "problems", "-j")
+    shown = coduck(tmp_path, "issue", "show", "1")
     answers = {route: server.get(route) for route in ("/api/state/version", "/api/issues", "/api/projects", "/api/products", "/api/problems")}
 
     assert {args: sf.outcome(result) for args, result in reads.items()} == dict.fromkeys(reads, (0, "", ""))
@@ -53,7 +53,7 @@ def test_reads_before_the_first_write_find_nothing_and_make_nothing(coduck, serv
 
 
 def test_the_first_write_makes_a_bare_repository_on_main(coduck, isolated, tmp_path):
-    made = coduck(tmp_path, "products", "new", "-t", "CoDuck")
+    made = coduck(tmp_path, "product", "new", "-t", "CoDuck")
     path = sf.state_path(isolated)
     history = sf.log(path)
     first = sf.files_at(path, history[-1].sha) if history else {}
@@ -86,10 +86,10 @@ def test_a_write_is_one_commit_on_main_with_its_author_and_trailers(coduck, isol
     path = sf.state_path(isolated)
     before = sf.main(path)
 
-    reported = coduck(tmp_path, "-n", "diff-session", "issues", "new", "-p", "coduck", "-l", "defect", "-", input=REPORT)
+    reported = coduck(tmp_path, "-n", "diff-session", "issue", "new", "-p", "coduck", "-l", "defect", "-", input=REPORT)
     report = g.commit_info(path, sf.MAIN)
     report_trailers = g.trailers(path, sf.MAIN)
-    triaged = coduck(tmp_path, "issues", "set", "1", "state", "todo")
+    triaged = coduck(tmp_path, "issue", "set", "1", "state", "todo")
     triage = g.commit_info(path, sf.MAIN)
 
     assert sf.outcome(reported) == (0, "created issue 1-a-diff-of-1e5-lines-or-more-hangs-the-page, inbox\n", "")
@@ -126,9 +126,9 @@ def test_names_are_read_in_the_state_repository(coduck, start_server, repo, isol
     g.git(repo.root, "config", "coduck.cliuser", "repo-agent")
     g.git(repo.root, "config", "coduck.webuser", "Repo Reviewer")
 
-    by_global = coduck(repo.worktree, "issues", "new", "-p", "coduck", "-t", "First", env=env)
+    by_global = coduck(repo.worktree, "issue", "new", "-p", "coduck", "-t", "First", env=env)
     g.git(path, "config", "coduck.cliuser", "state-agent")
-    by_the_repository = coduck(repo.worktree, "issues", "new", "-p", "coduck", "-t", "Second", env=env)
+    by_the_repository = coduck(repo.worktree, "issue", "new", "-p", "coduck", "-t", "Second", env=env)
     serving = start_server(env)
     server_by_global = serving.post("/api/issues", {"title": "Third", "product": "1-coduck"})
     g.git(path, "config", "coduck.webuser", "State Reviewer")
@@ -140,9 +140,9 @@ def test_names_are_read_in_the_state_repository(coduck, start_server, repo, isol
 
 
 def test_a_name_equal_to_the_web_user_is_refused_before_anything_is_made(coduck, isolated, tmp_path):
-    refused = [coduck(tmp_path, "-n", name, *args) for name in (REVIEWER, REVIEWER.upper()) for args in (("products", "new", "-t", "CoDuck"), ("issues", "new", "-p", "coduck", "-t", "X"))]
-    reading = coduck(tmp_path, "-n", REVIEWER, "issues", "list")
-    malformed_reading = coduck(tmp_path, "-n", "an <agent>", "products", "list")
+    refused = [coduck(tmp_path, "-n", name, *args) for name in (REVIEWER, REVIEWER.upper()) for args in (("product", "new", "-t", "CoDuck"), ("issue", "new", "-p", "coduck", "-t", "X"))]
+    reading = coduck(tmp_path, "-n", REVIEWER, "issue", "list")
+    malformed_reading = coduck(tmp_path, "-n", "an <agent>", "product", "list")
 
     assert [(r.status, r.out) for r in refused] == [(1, "")] * 4
     assert [r.err for r in refused if "-n" not in r.err or WEBUSER not in r.err] == []
@@ -157,8 +157,8 @@ def test_reads_take_main_and_not_a_clone_with_changes(coduck, isolated, tmp_path
     g.commit_files(work, {"issues/1-x.md": sf.issue("In the clone", state="paused"), "issues/2-y.md": sf.issue("Only in the clone")}, "Change it in the clone")
     elsewhere = sf.push(work, refspec="HEAD:refs/heads/elsewhere")
 
-    shown = coduck(tmp_path, "issues", "show", "1")
-    listed = coduck(tmp_path, "issues", "list", "-a")
+    shown = coduck(tmp_path, "issue", "show", "1")
+    listed = coduck(tmp_path, "issue", "list", "-a")
 
     assert elsewhere.returncode == 0, elsewhere.stderr
     assert (shown.status, shown.out.split("\n")[:3]) == (0, ["issue 1-x: On main", "product: 1-coduck (CoDuck)", "state: todo"])
@@ -174,8 +174,8 @@ def test_hand_edits_pushed_from_a_clone_are_read_and_kept(coduck, isolated, tmp_
     by_hand = g.commit_files(work, {"issues/1-x.md": edited}, "Triage by hand")
     pushed = sf.push(work)
 
-    shown = coduck(tmp_path, "issues", "show", "1")
-    changed = coduck(tmp_path, "issues", "add", "1", "labels", "c")
+    shown = coduck(tmp_path, "issue", "show", "1")
+    changed = coduck(tmp_path, "issue", "add", "1", "labels", "c")
 
     assert pushed.returncode == 0, pushed.stderr
     assert (shown.status, shown.out.split("\n")[:4]) == (0, ["issue 1-x: X, by hand", "product: 1-coduck (CoDuck)", "state: todo", "labels: a, b"])
@@ -185,10 +185,10 @@ def test_hand_edits_pushed_from_a_clone_are_read_and_kept(coduck, isolated, tmp_
 
 
 def test_a_push_that_would_drop_a_write_is_refused(coduck, isolated, tmp_path):
-    coduck.ok(tmp_path, "products", "new", "-t", "CoDuck")
+    coduck.ok(tmp_path, "product", "new", "-t", "CoDuck")
     path = sf.state_path(isolated)
     work = sf.clone(path, tmp_path / "browse")
-    coduck.ok(tmp_path, "issues", "new", "-p", "coduck", "-t", "Written by CoDuck")
+    coduck.ok(tmp_path, "issue", "new", "-p", "coduck", "-t", "Written by CoDuck")
     written = sf.main(path)
     g.commit_files(work, {"notes.txt": "A note by hand.\n"}, "Add a note by hand")
 
@@ -210,7 +210,7 @@ def test_concurrent_commands_both_land(coduck, isolated, tmp_path):
     sf.seed(isolated, sf.PRODUCTS)
     path = sf.state_path(isolated)
 
-    running = [coduck.spawn(tmp_path, "-n", f"session-{n}", "issues", "new", "-p", "coduck", "-t", f"Issue of session {n}") for n in range(3)]
+    running = [coduck.spawn(tmp_path, "-n", f"session-{n}", "issue", "new", "-p", "coduck", "-t", f"Issue of session {n}") for n in range(3)]
     results = [coduck.finish(proc, timeout=60) for proc in running]
     names = [result.out.removeprefix("created issue ").split(",")[0] for result in results]
 
@@ -223,9 +223,9 @@ def test_concurrent_commands_both_land(coduck, isolated, tmp_path):
 def test_a_clash_on_main_is_retried(coduck, isolated, tmp_path):
     sf.seed(isolated, sf.PRODUCTS)
     path = sf.state_path(isolated)
-    env, marker = rival_git(tmp_path, tmp_path, "issues", "new", "-p", "coduck", "-t", "The rival's issue")
+    env, marker = rival_git(tmp_path, tmp_path, "issue", "new", "-p", "coduck", "-t", "The rival's issue")
 
-    mine = coduck(tmp_path, "issues", "new", "-p", "coduck", "-t", "My issue", env=env)
+    mine = coduck(tmp_path, "issue", "new", "-p", "coduck", "-t", "My issue", env=env)
 
     assert sf.outcome(mine) == (0, "created issue 2-my-issue, inbox\n", "")
     assert marker.exists()
@@ -236,9 +236,9 @@ def test_a_clash_on_main_is_retried(coduck, isolated, tmp_path):
 def test_concurrent_additions_to_one_list_both_land(coduck, isolated, tmp_path):
     sf.seed(isolated, sf.PRODUCTS | {"issues/1-x.md": sf.issue("X"), "issues/2-a.md": sf.issue("A"), "issues/3-b.md": sf.issue("B")})
     path = sf.state_path(isolated)
-    env, marker = rival_git(tmp_path, tmp_path, "issues", "add", "1", "children", "3")
+    env, marker = rival_git(tmp_path, tmp_path, "issue", "add", "1", "children", "3")
 
-    mine = coduck(tmp_path, "issues", "add", "1", "children", "2", env=env)
+    mine = coduck(tmp_path, "issue", "add", "1", "children", "2", env=env)
 
     assert sf.outcome(mine) == (0, "children of issue 1-x: 3-b, 2-a\n", "")
     assert marker.exists()
@@ -249,9 +249,9 @@ def test_concurrent_additions_to_one_list_both_land(coduck, isolated, tmp_path):
 def test_a_set_and_an_add_on_one_file_both_land(coduck, isolated, tmp_path):
     sf.seed(isolated, sf.PRODUCTS | {"issues/1-x.md": sf.issue("X")})
     path = sf.state_path(isolated)
-    env, marker = rival_git(tmp_path, tmp_path, "issues", "set", "1", "state", "todo")
+    env, marker = rival_git(tmp_path, tmp_path, "issue", "set", "1", "state", "todo")
 
-    mine = coduck(tmp_path, "issues", "add", "1", "labels", "defect", env=env)
+    mine = coduck(tmp_path, "issue", "add", "1", "labels", "defect", env=env)
 
     assert sf.outcome(mine) == (0, "labels of issue 1-x: defect\n", "")
     assert marker.exists()
@@ -299,7 +299,7 @@ def test_two_first_writes_make_one_repository(coduck, isolated, tmp_path):
     # Rule 382: under the one lock no CoDuck writer makes the repository while another makes it, but a hand can.
     env, marker = hand_makes(tmp_path, sf.state_path(isolated))
 
-    mine = coduck(tmp_path, "products", "new", "-t", "My product", env=env)
+    mine = coduck(tmp_path, "product", "new", "-t", "My product", env=env)
     path = sf.state_path(isolated)
 
     assert sf.outcome(mine) == (0, "created product 2-my-product\n", "")
@@ -309,7 +309,7 @@ def test_two_first_writes_make_one_repository(coduck, isolated, tmp_path):
 
 
 def test_first_writes_at_once_make_one_repository(coduck, isolated, tmp_path):
-    running = [coduck.spawn(tmp_path, "products", "new", "-t", f"Product {n}") for n in range(3)]
+    running = [coduck.spawn(tmp_path, "product", "new", "-t", f"Product {n}") for n in range(3)]
     results = [coduck.finish(proc, timeout=60) for proc in running]
     path = sf.state_path(isolated)
     subjects = sf.subjects(path)
@@ -327,12 +327,12 @@ def test_a_folder_that_is_no_repository_is_refused(coduck, server, isolated, tmp
     (path / "notes.txt").write_text("Mine.\n")
     message = f"{path} is no git repository, so CoDuck keeps no state there: move it away, and the next change makes the state repository"
 
-    in_a_folder = [coduck(tmp_path, *args) for args in (("issues", "list"), ("problems",), ("products", "new", "-t", "CoDuck"))]
+    in_a_folder = [coduck(tmp_path, *args) for args in (("issue", "list"), ("state", "problems"), ("product", "new", "-t", "CoDuck"))]
     answers = [server.get("/api/issues"), server.post("/api/products", {"title": "CoDuck"})]
     left = sorted(item.name for item in path.iterdir())
     shutil.rmtree(path)
     path.write_text("A file where the repository goes.\n")
-    in_a_file = [coduck(tmp_path, *args) for args in (("issues", "list"), ("products", "new", "-t", "CoDuck"))]
+    in_a_file = [coduck(tmp_path, *args) for args in (("issue", "list"), ("product", "new", "-t", "CoDuck"))]
 
     assert [sf.outcome(result) for result in in_a_folder] == [(1, "", f"coduck: {message}\n")] * 3
     assert [(answer.status, answer.json) for answer in answers] == [(409, {"error": message})] * 2
@@ -346,7 +346,7 @@ def test_a_repository_with_a_worktree_is_refused(coduck, server, isolated, tmp_p
     g.init_repo(path)
     message = f"{path} is a git repository with a worktree; the state repository is bare, so that no checkout lags behind what CoDuck writes"
 
-    results = [coduck(tmp_path, *args) for args in (("issues", "list"), ("problems",), ("products", "new", "-t", "CoDuck"))]
+    results = [coduck(tmp_path, *args) for args in (("issue", "list"), ("state", "problems"), ("product", "new", "-t", "CoDuck"))]
     answers = [server.get("/api/products"), server.post("/api/products", {"title": "CoDuck"})]
 
     assert [sf.outcome(result) for result in results] == [(1, "", f"coduck: {message}\n")] * 3
@@ -360,7 +360,7 @@ def test_a_newer_format_is_neither_read_nor_written(coduck, server, isolated, tm
     before = sf.main(path)
     message = f"the state repository {path} is in format 2, written by a newer CoDuck; this version reads and writes format 1 alone"
 
-    results = [coduck(tmp_path, *args) for args in (("issues", "list"), ("products", "show", "1"), ("problems",), ("issues", "new", "-p", "1", "-t", "Y"), ("issues", "set", "1", "state", "todo"))]
+    results = [coduck(tmp_path, *args) for args in (("issue", "list"), ("product", "show", "1"), ("state", "problems"), ("issue", "new", "-p", "1", "-t", "Y"), ("issue", "set", "1", "state", "todo"))]
     answers = [server.get("/api/issues"), server.get("/api/state"), server.post("/api/issues", {"title": "Y", "product": "1-coduck"}), server.put("/api/issues/1-x/state", {"value": "todo"})]
 
     assert [sf.outcome(result) for result in results] == [(1, "", f"coduck: {message}\n")] * 5
@@ -374,7 +374,7 @@ def test_a_missing_or_unreadable_format_is_refused(coduck, server, isolated, tmp
     no_format = f"the state repository {path} holds no file format, so CoDuck cannot tell its format and reads and writes nothing there"
     no_number = f"the file format of the state repository {path} holds 'one', which is no format: a format is a whole number from 1 up"
     no_main = f"the state repository {path} has no branch main"
-    reads_and_writes = (("products", "list"), ("products", "new", "-t", "CoDuck"))
+    reads_and_writes = (("product", "list"), ("product", "new", "-t", "CoDuck"))
 
     without = [coduck(tmp_path, *args) for args in reads_and_writes] + [server.get("/api/products")]
     sf.hand_commit(path, {"format": "one"})
@@ -396,23 +396,23 @@ def test_coduck_never_deletes_renames_or_moves_a_file(coduck, server, isolated, 
     sf.seed(isolated, cases.BROKEN, format=None)
     path = sf.state_path(isolated)
     commands = [
-        ("products", "new", "-t", "Second product"),
-        ("products", "set", "1", "title", "Renamed product"),
-        ("products", "set", "-d", "1", "origin"),
-        ("products", "add", "1", "labels", "extra"),
-        ("products", "text", "1", note("A new text of the product.\n")),
-        ("projects", "new", "-p", "1", "-t", "A second project"),
-        ("projects", "add", "1", "issues", "7"),
-        ("projects", "move", "-b", "1", "1", "issues", "7"),
-        ("projects", "remove", "1", "issues", "2"),
-        ("projects", "set", "1", "state", "closed"),
-        ("issues", "new", "-c", "1", "-i", "1", "-t", "A child in a project"),
-        ("issues", "set", "1", "title", "A valid issue, renamed"),
-        ("issues", "add", "1", "children", "2", "10"),
-        ("issues", "move", "1", "children", "2"),
-        ("issues", "remove", "1", "children", "10"),
-        ("issues", "remove", "i7", "blocked-by", "2"),
-        ("issues", "text", "1", note("A new text of the issue.\n")),
+        ("product", "new", "-t", "Second product"),
+        ("product", "set", "1", "title", "Renamed product"),
+        ("product", "unset", "1", "origin"),
+        ("product", "add", "1", "labels", "extra"),
+        ("product", "text", "1", note("A new text of the product.\n")),
+        ("project", "new", "-p", "1", "-t", "A second project"),
+        ("project", "add", "1", "issues", "7"),
+        ("project", "move", "-b", "1", "1", "issues", "7"),
+        ("project", "remove", "1", "issues", "2"),
+        ("project", "set", "1", "state", "closed"),
+        ("issue", "new", "-c", "1", "-i", "1", "-t", "A child in a project"),
+        ("issue", "set", "1", "title", "A valid issue, renamed"),
+        ("issue", "add", "1", "children", "2", "10"),
+        ("issue", "move", "1", "children", "2"),
+        ("issue", "remove", "1", "children", "10"),
+        ("issue", "remove", "i7", "blocked-by", "2"),
+        ("issue", "text", "1", note("A new text of the issue.\n")),
     ]
     results = [coduck(tmp_path, *args) for args in commands]
     answers = [
@@ -434,7 +434,7 @@ def test_nothing_is_written_beside_main(coduck, server, repo, isolated, tmp_path
     status_before = g.status(repo.worktree)
     refs_before = g.refs(repo.root)
 
-    for args in (("products", "new", "-t", "CoDuck"), ("issues", "new", "-p", "coduck", "-t", "From a worktree"), ("issues", "set", "1", "state", "todo"), ("problems",), ("issues", "list")):
+    for args in (("product", "new", "-t", "CoDuck"), ("issue", "new", "-p", "coduck", "-t", "From a worktree"), ("issue", "set", "1", "state", "todo"), ("state", "problems"), ("issue", "list")):
         coduck(repo.worktree, *args)
     server.post("/api/issues", {"title": "From the page", "product": "1-coduck"}).expect_ok()
     path = sf.state_path(isolated)
@@ -455,7 +455,7 @@ def test_the_repository_takes_nothing_from_the_users_templates_and_starts_on_mai
     user = tmp_path / "user.gitconfig"
     user.write_text(f"[init]\n\tdefaultBranch = trunk\n\ttemplateDir = {templates}\n")
 
-    made = coduck(tmp_path, "products", "new", "-t", "CoDuck", env={"GIT_CONFIG_GLOBAL": str(user)})
+    made = coduck(tmp_path, "product", "new", "-t", "CoDuck", env={"GIT_CONFIG_GLOBAL": str(user)})
     path = sf.state_path(isolated)
 
     assert sf.outcome(made) == (0, "created product 1-coduck\n", "")

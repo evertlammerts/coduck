@@ -46,7 +46,7 @@ def served(pair: Pair, note, description: str = g.DESCRIPTION, pace: Pace = SHOW
     first, second, remote = pair
     first.serve()
     second.serve(pace)
-    name = CoDuck.opened(first.run("open", note(description)))
+    name = CoDuck.opened(first.run("review", "new", note(description)))
     sync.at_rest(first, remote)
     sync.turned(second, remote)
     return name
@@ -119,12 +119,13 @@ def resolve_held(pair: Pair, name: str) -> tuple[str, dict]:
 
 def alone(isolated, repo: g.Repo, coduck: CoDuck, start_server: Callable[..., Server], tmp_path: Path) -> tuple[Instance, Path]:
     """One instance of the state repository of syncfixtures' FILES, in the test's own state folder with the repo of
-    the test as its clone, on a remote that is a bare repository in the test's folder, set by coduck remote, whose test
-    push it takes; its git can cut it off from the remote. It has no server yet. Answers it and the remote."""
+    the test as its clone, on a remote that is a bare repository in the test's folder, set by coduck state remote set,
+    whose test push it takes; its git can cut it off from the remote. It has no server yet. Answers it and the
+    remote."""
     sf.seed(isolated, dict(sync.FILES), remote=False)
     remote = g.init_bare(tmp_path / "remotes" / "state.git")
     instance = Instance("first", isolated.state, repo, sync.net(tmp_path / "first-git", remote), coduck, start_server)
-    instance.ok("remote", remote, cwd=tmp_path)
+    instance.ok("state", "remote", "set", remote, cwd=tmp_path)
     return instance, remote
 
 

@@ -33,10 +33,10 @@ def named_in_show(result) -> str:
 
 
 def test_a_title_changed_later_changes_no_name(repo, coduck, server, isolated, note, tmp_path):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
 
-    coduck.ok(repo.worktree, "describe", note("# Guide and calculator, shorter\n\nLess to read.\n"))
+    coduck.ok(repo.worktree, "review", "text", note("# Guide and calculator, shorter\n\nLess to read.\n"))
     by_the_agent = g.read_review(store, name).review["title"]
     server.act_ok(name, "direct", "describe", text="# Guide, calculator and notes\n\nAs the reviewer put it.\n")
 
@@ -44,8 +44,8 @@ def test_a_title_changed_later_changes_no_name(repo, coduck, server, isolated, n
     assert list(g.stored(store)) == [name]
     assert server.review(name)["review"]["title"] == "Guide, calculator and notes"
     assert server.entry(name)["title"] == "Guide, calculator and notes"
-    assert named_in_show(coduck(tmp_path, "show", "-r", "feature")) == name
-    assert sf.outcome(coduck(tmp_path, "show", "-r", "guide-calculator-and-notes")) == (1, "", f"coduck: {cases.nothing('guide-calculator-and-notes').message}\n")
+    assert named_in_show(coduck(tmp_path, "review", "show", "-r", "feature")) == name
+    assert sf.outcome(coduck(tmp_path, "review", "show", "-r", "guide-calculator-and-notes")) == (1, "", f"coduck: {cases.nothing('guide-calculator-and-notes').message}\n")
 
 
 FOUND = [pytest.param(*case[1:], id=case[0]) for case in cases.LOOKUPS if not isinstance(case[3], cases.Refused)]
@@ -55,9 +55,9 @@ NOTHING = [pytest.param(*case[1:], id=case[0]) for case in cases.LOOKUPS if isin
 
 @pytest.mark.parametrize(("names", "given", "expected"), FOUND)
 def test_r_takes_the_name_the_id_or_the_words(repo, coduck, server, isolated, note, tmp_path, names, given, expected):
-    copied(sf.state_path(isolated), coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION))), names)
+    copied(sf.state_path(isolated), coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION))), names)
 
-    shown = coduck(tmp_path, "show", "-r", given)
+    shown = coduck(tmp_path, "review", "show", "-r", given)
     found = server.get(f"/api/names/reviews/{given}")
 
     assert named_in_show(shown) == expected
@@ -68,10 +68,10 @@ def test_r_takes_the_name_the_id_or_the_words(repo, coduck, server, isolated, no
 @pytest.mark.parametrize(("names", "given", "refused"), SEVERAL)
 def test_r_refuses_what_fits_several(repo, coduck, server, isolated, note, tmp_path, names, given, refused):
     store = sf.state_path(isolated)
-    copied(store, coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION))), names)
+    copied(store, coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION))), names)
     before = g.refs(store)
 
-    commands = [coduck(tmp_path, "show", "-r", given), coduck(repo.worktree, "reply", "-r", given, "conversation", note("To which one?"))]
+    commands = [coduck(tmp_path, "review", "show", "-r", given), coduck(repo.worktree, "review", "reply", "-r", given, "conversation", note("To which one?"))]
     found = server.get(f"/api/names/reviews/{given}")
 
     assert [sf.outcome(r) for r in commands] == [(1, "", f"coduck: {refused.message}\n")] * 2
@@ -82,10 +82,10 @@ def test_r_refuses_what_fits_several(repo, coduck, server, isolated, note, tmp_p
 @pytest.mark.parametrize(("names", "given", "refused"), NOTHING)
 def test_r_repo_n_names_nothing(repo, coduck, server, isolated, note, tmp_path, names, given, refused):
     store = sf.state_path(isolated)
-    copied(store, coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION))), names)
+    copied(store, coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION))), names)
     before = g.refs(store)
 
-    commands = [coduck(tmp_path, "show", "-r", given), coduck(repo.worktree, "reply", "-r", given, "conversation", note("Anyone?")), coduck(repo.worktree, "wait", "-r", given, "-t", "0")]
+    commands = [coduck(tmp_path, "review", "show", "-r", given), coduck(repo.worktree, "review", "reply", "-r", given, "conversation", note("Anyone?")), coduck(repo.worktree, "review", "wait", "-r", given, "-t", "0")]
     found = server.get(f"/api/names/reviews/{given}")
 
     assert [sf.outcome(r) for r in commands] == [(1, "", f"coduck: {refused.message}\n")] * 3
@@ -94,7 +94,7 @@ def test_r_repo_n_names_nothing(repo, coduck, server, isolated, note, tmp_path, 
 
 
 def test_an_address_of_before_reaches_no_review(repo, coduck, server, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
 
     answers = {path: server.get(path) for path in (f"/api/reviews/{repo.name}/1", f"/api/reviews/{repo.name}/1/version", "/api/reviews/1", f"/api/reviews/{name}/version")}
 
@@ -102,15 +102,15 @@ def test_an_address_of_before_reaches_no_review(repo, coduck, server, note):
 
 
 def test_without_r_the_open_review_of_the_branch_in_this_clone(repo, coduck, server, isolated, note, tmp_path):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     twin = g.make_repo(tmp_path / "twins", "twin")
     plain = g.branch_worktree(repo, "plain", {"plain.txt": "plain\n"}, "Add a plain file")
 
-    in_the_twin = coduck(twin.worktree, "show")
-    coduck.ok(twin.worktree, "reply", "conversation", note("From the second clone."))
-    in_plain = coduck(plain, "show")
-    opened_in_the_twin = coduck(twin.worktree, "open", note("# The twin's own change\n"))
-    coduck.ok(repo.worktree, "reply", "conversation", note("From the first clone."))
+    in_the_twin = coduck(twin.worktree, "review", "show")
+    coduck.ok(twin.worktree, "review", "reply", "conversation", note("From the second clone."))
+    in_plain = coduck(plain, "review", "show")
+    opened_in_the_twin = coduck(twin.worktree, "review", "new", note("# The twin's own change\n"))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("From the first clone."))
 
     assert named_in_show(in_the_twin) == name
     assert sf.outcome(in_plain) == (1, "", f"coduck: branch plain has no open review of product {sf.REVIEWED_PRODUCT}\n")
@@ -121,12 +121,12 @@ def test_without_r_the_open_review_of_the_branch_in_this_clone(repo, coduck, ser
 
     server.done(name).expect_ok()
 
-    assert sf.outcome(coduck(repo.worktree, "show")) == (1, "", f"coduck: branch {g.BRANCH} has no open review of product {sf.REVIEWED_PRODUCT}\n")
-    assert named_in_show(coduck(repo.worktree, "show", "-r", name)) == name
+    assert sf.outcome(coduck(repo.worktree, "review", "show")) == (1, "", f"coduck: branch {g.BRANCH} has no open review of product {sf.REVIEWED_PRODUCT}\n")
+    assert named_in_show(coduck(repo.worktree, "review", "show", "-r", name)) == name
 
 
 def test_a_ref_whose_name_follows_no_rule_is_a_problem(repo, coduck, server, isolated, note, tmp_path):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     tip = g.commit_of(store, g.review_ref(name))
     g.git(store, "update-ref", g.review_ref("Bad_Name"), tip, "")
@@ -136,12 +136,12 @@ def test_a_ref_whose_name_follows_no_rule_is_a_problem(repo, coduck, server, iso
     g.rewrite_review(store, "6-older", {key: value for key, value in record.items() if key not in g.OF_THE_STORE} | {"format": 7, "repo": repo.name})
     bad = ["Bad_Name", "5-empty", "6-older"]
 
-    problems = coduck(tmp_path, "problems")
-    as_json = json.loads(coduck(tmp_path, "problems", "-j").out)
+    problems = coduck(tmp_path, "state", "problems")
+    as_json = json.loads(coduck(tmp_path, "state", "problems", "-j").out)
     listing = server.reviews()["reviews"]
-    printed = coduck(tmp_path, "list")
-    shown = coduck(repo.worktree, "show")
-    replied = coduck(repo.worktree, "reply", "conversation", note("The others stop nothing."))
+    printed = coduck(tmp_path, "review", "list")
+    shown = coduck(repo.worktree, "review", "show")
+    replied = coduck(repo.worktree, "review", "reply", "conversation", note("The others stop nothing."))
 
     assert problems.status == 1
     lines = problems.out.splitlines()
@@ -158,4 +158,4 @@ def test_a_ref_whose_name_follows_no_rule_is_a_problem(repo, coduck, server, iso
     assert rows[2] == f"6-older: {cases.stored_older('6-older', 7)}"
     assert named_in_show(shown) == name
     assert replied.status == 0, replied.err
-    assert sf.outcome(coduck(tmp_path, "show", "-r", "Bad_Name")) == (1, "", f"coduck: {cases.nothing('Bad_Name').message}\n")
+    assert sf.outcome(coduck(tmp_path, "review", "show", "-r", "Bad_Name")) == (1, "", f"coduck: {cases.nothing('Bad_Name').message}\n")

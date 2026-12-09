@@ -36,7 +36,7 @@ def test_the_feed_holds_pins_then_open_and_ready_then_the_latest_issues(repo, co
     readied = rp.opened(coduck, ready, note, "# Add ready\n")
     server.post_all(readied, "approve").expect_ok()
     g.pushed(ready)
-    coduck.ok(ready, "ready")
+    coduck.ok(ready, "review", "ready")
     for name in PINNED:
         server.put(f"/api/pins/{name}", {}).expect_ok()
     pinsf.written_in(isolated, json.dumps({"format": 1, "projects": [*PINNED, "77-gone", "6-no-state"]}))

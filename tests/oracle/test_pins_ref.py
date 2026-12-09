@@ -111,7 +111,7 @@ def test_the_bundle_of_a_backup_holds_the_pins_ref_and_a_restore_brings_the_pins
     server.settled()
     dest = tmp_path / "backup"
 
-    coduck.ok(tmp_path, "backup", str(dest))
+    coduck.ok(tmp_path, "state", "backup", str(dest))
     bundled = {ref: sha for sha, ref in (line.split(" ", 1) for line in g.git(store, "bundle", "list-heads", str(dest / "state.bundle")).splitlines() if line)}
     restored = pins.restored(dest / "state.bundle", tmp_path / "restoring")
     again = start_server({"XDG_STATE_HOME": str(tmp_path / "restoring" / ".local" / "state")})
@@ -236,7 +236,7 @@ def test_a_view_pinned_under_one_name_on_two_instances_holds_the_second_back(pai
     second.online()
     sc.promised(first, second, remote, made, {made[0]["id"]: [reason]})
     (item,) = second.held()
-    listed = second.ok("held").out
+    listed = second.ok("held", "list").out
     met = views_of(first, second)
     # The writer acts on the reason: the view that holds the name takes another, and the pin tried again lands.
     there.put(at("Mine"), {"name": "Mine on the page"}).expect_ok()
@@ -329,7 +329,7 @@ def test_the_watch_digest_of_the_pins_follows_the_pins_ref(server, isolated):
 
 
 def test_migrate_brings_the_pins_file_in_as_pins_and_leaves_the_file(coduck, isolated, start_server, tmp_path):
-    """Rule 417: coduck migrate writes what a pins file of 1.4.0 holds as entries of the log, one for each pinned
+    """Rule 417: coduck state migrate writes what a pins file of 1.4.0 holds as entries of the log, one for each pinned
     project, pinned view and star, in the file's order, each one commit on the pins ref as a pin made now makes it;
     the file stays as it was and no reader takes it after; a second run adds nothing twice; and a state repository
     that joins the remote starts with those pins."""
@@ -369,7 +369,7 @@ def test_migrate_brings_the_pins_file_in_as_pins_and_leaves_the_file(coduck, iso
 
 @pytest.mark.parametrize("text", [None, pm.UNREADABLE], ids=["no pins file", "a pins file this version cannot read"])
 def test_a_first_pin_makes_the_ref(text, coduck, isolated, start_server, tmp_path):
-    """Rule 417: a state repository with no pins file, or with one this version cannot read, which coduck migrate
+    """Rule 417: a state repository with no pins file, or with one this version cannot read, which coduck state migrate
     names and leaves, has no pins ref after the migration; its first pin makes the ref, one commit with no parent
     whose tree holds pins.json alone, and the file stays as it was."""
     sf.seed(isolated, jf.FILES, remote=False)

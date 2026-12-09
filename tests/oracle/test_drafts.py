@@ -21,7 +21,7 @@ SUGGESTION = "Guard the empty list:\n\n```suggestion\n    return sum(values) / m
 
 
 def test_drafts_are_not_in_git(repo, coduck, server, note, isolated):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     head = g.head(repo.worktree)
     to_reply = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status.")
@@ -51,14 +51,14 @@ def test_drafts_are_not_in_git(repo, coduck, server, note, isolated):
     assert review["description"] == g.DESCRIPTION
     assert [r["drafts"] for r in server.reviews()["reviews"]] == [len(actions)]
     assert any(path.is_file() for path in isolated.drafts_dir.iterdir())
-    shown = coduck(repo.worktree, "show")
+    shown = coduck(repo.worktree, "review", "show")
     assert shown.status == 0, shown.err
     for drafted in ("max(len(values), 1)", "Draft reply.", "Draft conversation message.", "A drafted paragraph.", "epsilon"):
         assert drafted not in shown.out
 
 
 def test_scratch_resolve_and_edit_wait_for_post_all(repo, coduck, server, note, isolated):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     head = g.head(repo.worktree)
     tid = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status.")
@@ -84,7 +84,7 @@ def test_scratch_resolve_and_edit_wait_for_post_all(repo, coduck, server, note, 
 
 
 def test_post_all_writes_drafts_summary_and_verdict_in_one_commit(repo, coduck, server, note, isolated):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     head = g.head(repo.worktree)
     to_reply = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status.")
@@ -126,7 +126,7 @@ def test_post_all_writes_drafts_summary_and_verdict_in_one_commit(repo, coduck, 
 
 
 def test_post_all_empties_the_drafts(repo, coduck, server, note, isolated):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     head = g.head(repo.worktree)
     server.act_ok(name, "scratch", "reply", thread="conversation", body="First drafted words.")
@@ -146,13 +146,13 @@ def test_post_all_empties_the_drafts(repo, coduck, server, note, isolated):
 
 
 def test_wait_wakes_once_for_post_all(repo, coduck, server, note, isolated):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     head = g.head(repo.worktree)
     server.act_ok(name, "scratch", "reply", thread="conversation", body="First drafted words.")
     server.act_ok(name, "scratch", "thread", anchor=Server.anchor("doc.md", "new", TROUBLESHOOTING, head), body="Second drafted words.")
     before = coduck.version(repo.worktree)
-    waiting = coduck.spawn(repo.worktree, "wait", "-s", before, "-t", "30")
+    waiting = coduck.spawn(repo.worktree, "review", "wait", "-s", before, "-t", "30")
 
     posted = server.post_all(name, "comment", summary="Third, the summary.")
     woke = coduck.finish(waiting, timeout=20)
@@ -165,7 +165,7 @@ def test_wait_wakes_once_for_post_all(repo, coduck, server, note, isolated):
 
 
 def test_direct_mode_writes_each_action_at_once(repo, coduck, server, note, isolated):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     head = g.head(repo.worktree)
     edited = g.NOTES_ON_BRANCH + "epsilon\n"
@@ -197,7 +197,7 @@ def test_direct_mode_writes_each_action_at_once(repo, coduck, server, note, isol
 
 
 def test_drafts_survive_a_server_restart(repo, coduck, server, note, isolated):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     head = g.head(repo.worktree)
     server.act_ok(name, "scratch", "thread", anchor=Server.anchor("doc.md", "new", TROUBLESHOOTING, head), body="Kept across a restart.")
@@ -217,7 +217,7 @@ def test_drafts_survive_a_server_restart(repo, coduck, server, note, isolated):
 
 
 def test_draft_file_is_never_half_written(repo, coduck, server, note, isolated):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
 
     def body(n: int) -> str:
         return f"BEGIN-{n} " + "x" * 400_000 + f" END-{n}"
@@ -259,7 +259,7 @@ def test_draft_file_is_never_half_written(repo, coduck, server, note, isolated):
 
 
 def test_drafts_can_be_changed_and_dropped(repo, coduck, server, note, isolated):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     head = g.head(repo.worktree)
     anchor = Server.anchor("doc.md", "new", TROUBLESHOOTING, head)
@@ -285,9 +285,9 @@ def test_drafts_can_be_changed_and_dropped(repo, coduck, server, note, isolated)
 
 
 def test_webuser_defaults_to_user_name_and_follows_git_config(repo, coduck, start_server, note, isolated, tmp_path):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
-    without_a_name = coduck(tmp_path, "serve", "-p", "0", env=git_config({CLIUSER: AGENT}), timeout=20)
+    without_a_name = coduck(tmp_path, "server", "run", "-p", "0", env=git_config({CLIUSER: AGENT}), timeout=20)
     user = tmp_path / "user.gitconfig"
     user.write_text("[user]\n\tname = Global Name\n")
     by_user_name = start_server({"GIT_CONFIG_GLOBAL": str(user)} | git_config({CLIUSER: AGENT}))
@@ -325,11 +325,11 @@ def test_cliuser_follows_git_config(repo, coduck, note, isolated, tmp_path):
     user = tmp_path / "user.gitconfig"
     user.write_text("[coduck]\n\tcliuser = global-agent\n")
     from_files = {"GIT_CONFIG_GLOBAL": str(user)} | git_config({WEBUSER: REVIEWER})
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION), env=from_files))
-    coduck.ok(repo.worktree, "reply", "conversation", note("As the user's setting."), env=from_files)
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION), env=from_files))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("As the user's setting."), env=from_files)
     g.git(store, "config", CLIUSER, "store-agent")
-    coduck.ok(repo.worktree, "reply", "conversation", note("As the state repository's setting."), env=from_files)
-    coduck.ok(repo.worktree, "reply", "conversation", note("As the setting of the environment."), env={"GIT_CONFIG_GLOBAL": str(user)} | git_config(NAMES))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("As the state repository's setting."), env=from_files)
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("As the setting of the environment."), env={"GIT_CONFIG_GLOBAL": str(user)} | git_config(NAMES))
 
     review = g.read_review(store, name)
     assert review.review["author"] == "global-agent"
@@ -349,8 +349,8 @@ def test_state_dir_follows_xdg_state_home(repo, coduck, start_server, note, isol
     in_the_home = Isolation(home=other_home, state=other_home / ".local" / "state")
     sf.seed(in_the_home, sf.REVIEWED, message=sf.MADE_FOR_REVIEWS)
 
-    with_xdg = coduck(repo.worktree, "open", note(g.DESCRIPTION))
-    without_xdg = coduck(other.worktree, "open", note(g.DESCRIPTION), env={"XDG_STATE_HOME": None, "HOME": str(other_home)})
+    with_xdg = coduck(repo.worktree, "review", "new", note(g.DESCRIPTION))
+    without_xdg = coduck(other.worktree, "review", "new", note(g.DESCRIPTION), env={"XDG_STATE_HOME": None, "HOME": str(other_home)})
 
     name, other_name = coduck.opened(with_xdg), coduck.opened(without_xdg)
     assert list(g.stored(sf.state_path(isolated))) == [name]

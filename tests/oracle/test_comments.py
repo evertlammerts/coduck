@@ -96,7 +96,7 @@ def test_a_comment_starts_a_thread_in_its_ref(coduck, isolated, note, tmp_path):
     path = seeded(isolated)
     main = sf.head(path)
 
-    made = coduck(tmp_path, "issues", "comment", "19", note("The wait in the page test never returns."))
+    made = coduck(tmp_path, "issue", "comment", "19", note("The wait in the page test never returns."))
     assert made.status == 0, made.err
     threads = sf.comment_threads(path, "issues", ISSUE)
     files = sf.comment_files(path, "issues", ISSUE)
@@ -123,12 +123,12 @@ def test_a_comment_on_lines_keeps_lines_and_the_text_they_were_written_on(coduck
     path = seeded(isolated)
     main = sf.head(path)
 
-    on_text = coduck(tmp_path, "issues", "comment", "-l", "7-8", "19", note("This is where the wait gives up."))
-    on_header = coduck(tmp_path, "issues", "comment", "-l", "3", "19", note("Should this be in progress?"))
-    at_the_end = coduck(tmp_path, "issues", "comment", "-l", "9-10", "19", note("The last line of the file."))
+    on_text = coduck(tmp_path, "issue", "comment", "-l", "7-8", "19", note("This is where the wait gives up."))
+    on_header = coduck(tmp_path, "issue", "comment", "-l", "3", "19", note("Should this be in progress?"))
+    at_the_end = coduck(tmp_path, "issue", "comment", "-l", "9-10", "19", note("The last line of the file."))
     server.put(f"/api/issues/{ISSUE}/state", {"value": "in progress"}).expect_ok()
     moved = sf.head(path)
-    after_a_change = coduck(tmp_path, "issues", "comment", "-l", "7-8", "19", note("Main moved on before this one."))
+    after_a_change = coduck(tmp_path, "issue", "comment", "-l", "7-8", "19", note("Main moved on before this one."))
     assert [result.status for result in (on_text, on_header, at_the_end, after_a_change)] == [0] * 4, on_text.err
     threads = sf.comment_threads(path, "issues", ISSUE)
     tids = {body: sf.thread_with(threads, body) for body in ("This is where the wait gives up.", "Should this be in progress?", "The last line of the file.", "Main moved on before this one.")}
@@ -154,8 +154,8 @@ def test_a_comment_on_lines_keeps_lines_and_the_text_they_were_written_on(coduck
 def test_lines_outside_the_file_are_refused(coduck, isolated, note, tmp_path):
     path = seeded(isolated)
 
-    refused = {lines: coduck(tmp_path, "issues", "comment", "-l", lines, "19", note("Past the end.")) for lines in ("9-11", "11-12")}
-    on_the_project = coduck(tmp_path, "projects", "comment", "-l", "10-11", "1", note("Past the end of the brief."))
+    refused = {lines: coduck(tmp_path, "issue", "comment", "-l", lines, "19", note("Past the end.")) for lines in ("9-11", "11-12")}
+    on_the_project = coduck(tmp_path, "project", "comment", "-l", "10-11", "1", note("Past the end of the brief."))
 
     assert {lines: sf.outcome(result) for lines, result in refused.items()} == {
         "9-11": (1, "", f"coduck: issues/{ISSUE}.md has 10 lines; lines 9 to 11 are not in it\n"),
@@ -167,15 +167,15 @@ def test_lines_outside_the_file_are_refused(coduck, isolated, note, tmp_path):
 
 def test_reply_resolve_reopen(coduck, isolated, note, tmp_path):
     path = seeded(isolated)
-    coduck.ok(tmp_path, "issues", "comment", "19", note("The wait reads no ref before the first comment."))
+    coduck.ok(tmp_path, "issue", "comment", "19", note("The wait reads no ref before the first comment."))
     (tid,) = sf.comment_threads(path, "issues", ISSUE)
     before = sf.comment_tip(path, "issues", ISSUE)
 
-    replied = coduck(tmp_path, "issues", "reply", "19", tid, note("It reads main alone, which no comment moves."))
-    resolved = coduck(tmp_path, "issues", "resolve", "19", tid)
-    reopened = coduck(tmp_path, "issues", "reopen", "wait-misses-a-comment", tid)
+    replied = coduck(tmp_path, "issue", "reply", "19", tid, note("It reads main alone, which no comment moves."))
+    resolved = coduck(tmp_path, "issue", "resolve", "19", tid)
+    reopened = coduck(tmp_path, "issue", "reopen", "wait-misses-a-comment", tid)
     written = sf.comment_tip(path, "issues", ISSUE)
-    missing = [coduck(tmp_path, "issues", "reply", "19", NOTHING, note("To no thread.")), coduck(tmp_path, "issues", "resolve", "19", NOTHING), coduck(tmp_path, "issues", "reopen", "19", NOTHING)]
+    missing = [coduck(tmp_path, "issue", "reply", "19", NOTHING, note("To no thread.")), coduck(tmp_path, "issue", "resolve", "19", NOTHING), coduck(tmp_path, "issue", "reopen", "19", NOTHING)]
     log = sf.log(path, ISSUE_REF)
 
     assert [sf.outcome(result) for result in (replied, resolved, reopened)] == [
@@ -199,19 +199,19 @@ def test_comments_prints_threads_and_u_those_waiting(coduck, server, isolated, n
     path = seeded(isolated)
     main = sf.head(path)
     whole = server.new_comment("issues", ISSUE, "Does the wait start before the ref exists?")
-    coduck.ok(tmp_path, "issues", "comment", "-l", "7-8", "19", note("This is where the wait gives up."))
+    coduck.ok(tmp_path, "issue", "comment", "-l", "7-8", "19", note("This is where the wait gives up."))
     on_lines = sf.thread_with(sf.comment_threads(path, "issues", ISSUE), "This is where the wait gives up.")
     server.comment("issues", ISSUE, "reply", thread=on_lines, body="Then it should wait for the first comment.\n\nAnd say so in its help.").expect_ok()
     answered = server.new_comment("issues", ISSUE, "Is there a test of the first comment?")
-    coduck.ok(tmp_path, "issues", "reply", "19", answered, note("The test of wait starts before the first comment."))
+    coduck.ok(tmp_path, "issue", "reply", "19", answered, note("The test of wait starts before the first comment."))
     resolved = server.new_comment("issues", ISSUE, "The title could name the command.")
     server.comment("issues", ISSUE, "resolve", thread=resolved).expect_ok()
     server.post(f"/api/issues/{ISSUE}/labels", {"add": ["wait"]}).expect_ok()
 
-    shown = coduck(tmp_path, "issues", "comments", "19")
-    waiting = coduck(tmp_path, "issues", "comments", "-u", "19")
-    for_another = coduck(tmp_path, "-n", "other-session", "issues", "comments", "-u", "19")
-    none_yet = coduck(tmp_path, "issues", "comments", "20")
+    shown = coduck(tmp_path, "issue", "comments", "19")
+    waiting = coduck(tmp_path, "issue", "show", "-u", "19")
+    for_another = coduck(tmp_path, "-n", "other-session", "issue", "show", "-u", "19")
+    none_yet = coduck(tmp_path, "issue", "comments", "20")
     threads = sf.comment_threads(path, "issues", ISSUE)
     tip = g.commit_of(path, ISSUE_REF)
     heads = {
@@ -236,11 +236,11 @@ def test_comments_prints_threads_and_u_those_waiting(coduck, server, isolated, n
 def test_comments_j_is_the_servers_view(coduck, server, isolated, note, tmp_path):
     seeded(isolated)
     server.new_comment("issues", ISSUE, "Does the wait start before the ref exists?")
-    coduck.ok(tmp_path, "issues", "comment", "-l", "7-8", "19", note("This is where the wait gives up."))
-    coduck.ok(tmp_path, "projects", "comment", "-l", "9-10", "1", note("Say what a thread on a project is for."))
+    coduck.ok(tmp_path, "issue", "comment", "-l", "7-8", "19", note("This is where the wait gives up."))
+    coduck.ok(tmp_path, "project", "comment", "-l", "9-10", "1", note("Say what a thread on a project is for."))
     asked = {("issues", ISSUE): "19", ("projects", PROJECT): "1", ("issues", OTHER): "20"}
 
-    printed = {key: coduck(tmp_path, key[0], "comments", "-j", given) for key, given in asked.items()}
+    printed = {key: coduck(tmp_path, key[0].removesuffix("s"), "comments", "-j", given) for key, given in asked.items()}
 
     assert {key: result.status for key, result in printed.items()} == dict.fromkeys(asked, 0)
     assert {key: json.loads(result.out) for key, result in printed.items()} == {key: server.comments(*key) for key in asked}
@@ -252,19 +252,19 @@ def test_w_posts_for_the_reviewer_through_the_caller(coduck, server, isolated, n
     asked = server.new_comment("issues", ISSUE, "Should wait print the lines of a thread?")
     before = sf.comment_tip(path, "issues", ISSUE)
 
-    replied = coduck(tmp_path, "-n", FORK, "issues", "reply", "-w", "19", asked, note("Yes, as we agreed."))
+    replied = coduck(tmp_path, "-n", FORK, "issue", "reply", "-w", "19", asked, note("Yes, as we agreed."))
     replied_commit = g.commit_info(path, ISSUE_REF)
-    started = coduck(tmp_path, "-n", FORK, "issues", "comment", "-w", "-l", "7-8", "19", note("Wait here, as we agreed."))
+    started = coduck(tmp_path, "-n", FORK, "issue", "comment", "-w", "-l", "7-8", "19", note("Wait here, as we agreed."))
     started_commit = g.commit_info(path, ISSUE_REF)
     threads = sf.comment_threads(path, "issues", ISSUE)
     tid = sf.thread_with(threads, "Wait here, as we agreed.")
     tip = g.commit_of(path, ISSUE_REF)
-    fork_waits = coduck(tmp_path, "-n", FORK, "issues", "wait", "-s", before, "-t", "1", "19")
-    agent_waits = coduck(tmp_path, "issues", "wait", "-s", before, "-t", "1", "19")
-    fork_shown = coduck(tmp_path, "-n", FORK, "issues", "comments", "-u", "19")
-    agent_shown = coduck(tmp_path, "issues", "comments", "-u", "19")
+    fork_waits = coduck(tmp_path, "-n", FORK, "issue", "wait", "-s", before, "-t", "1", "19")
+    agent_waits = coduck(tmp_path, "issue", "wait", "-s", before, "-t", "1", "19")
+    fork_shown = coduck(tmp_path, "-n", FORK, "issue", "show", "-u", "19")
+    agent_shown = coduck(tmp_path, "issue", "show", "-u", "19")
     view = {thread["id"]: thread for thread in server.comments("issues", ISSUE)["threads"]}
-    no_message = {verb: coduck(tmp_path, "-n", FORK, "issues", verb, "-w", *args) for verb, args in (("resolve", ("19", asked)), ("reopen", ("19", asked)), ("comments", ("19",)), ("wait", ("-t", "0", "19")))}
+    no_message = {verb: coduck(tmp_path, "-n", FORK, "issue", verb, "-w", *args) for verb, args in (("resolve", ("19", asked)), ("reopen", ("19", asked)), ("comments", ("19",)), ("wait", ("-t", "0", "19")))}
     posted = {"author": REVIEWER, "role": "reviewer", "through": FORK}
 
     assert sf.outcome(replied) == (0, f"reply in thread {asked} of issue {ISSUE}\n", "")
@@ -292,24 +292,24 @@ def test_w_posts_for_the_reviewer_through_the_caller(coduck, server, isolated, n
 
 def test_w_needs_a_web_user_and_n_names_no_web_user(coduck, isolated, note, tmp_path):
     path = seeded(isolated)
-    coduck.ok(tmp_path, "issues", "comment", "19", note("A thread to answer."))
+    coduck.ok(tmp_path, "issue", "comment", "19", note("A thread to answer."))
     (tid,) = sf.comment_threads(path, "issues", ISSUE)
     before = sf.comment_tip(path, "issues", ISSUE)
     nameless = git_config({CLIUSER: AGENT})
 
     without_a_web_user = [
-        coduck(tmp_path, "-n", FORK, "issues", "comment", "-w", "19", note("For the reviewer."), env=nameless),
-        coduck(tmp_path, "-n", FORK, "issues", "reply", "-w", "19", tid, note("For the reviewer."), env=nameless),
-        coduck(tmp_path, "-n", FORK, "projects", "comment", "-w", "1", note("For the reviewer."), env=nameless),
+        coduck(tmp_path, "-n", FORK, "issue", "comment", "-w", "19", note("For the reviewer."), env=nameless),
+        coduck(tmp_path, "-n", FORK, "issue", "reply", "-w", "19", tid, note("For the reviewer."), env=nameless),
+        coduck(tmp_path, "-n", FORK, "project", "comment", "-w", "1", note("For the reviewer."), env=nameless),
     ]
     as_the_web_user = [
-        coduck(tmp_path, "-n", "eva", "issues", "comment", "19", note("Under the reviewer's name.")),
-        coduck(tmp_path, "-n", "eva", "issues", "reply", "19", tid, note("Under the reviewer's name.")),
-        coduck(tmp_path, "-n", "eva", "issues", "resolve", "19", tid),
-        coduck(tmp_path, "-n", "eva", "projects", "comment", "1", note("Under the reviewer's name.")),
+        coduck(tmp_path, "-n", "eva", "issue", "comment", "19", note("Under the reviewer's name.")),
+        coduck(tmp_path, "-n", "eva", "issue", "reply", "19", tid, note("Under the reviewer's name.")),
+        coduck(tmp_path, "-n", "eva", "issue", "resolve", "19", tid),
+        coduck(tmp_path, "-n", "eva", "project", "comment", "1", note("Under the reviewer's name.")),
     ]
     refused_at = sf.comment_tip(path, "issues", ISSUE)
-    plain = coduck(tmp_path, "issues", "reply", "19", tid, note("Without a web user the agent still answers."), env=nameless)
+    plain = coduck(tmp_path, "issue", "reply", "19", tid, note("Without a web user the agent still answers."), env=nameless)
 
     assert [sf.outcome(result) for result in without_a_web_user] == [(1, "", f"coduck: {NO_WEB_USER}\n")] * 3
     assert [sf.outcome(result) for result in as_the_web_user] == [(1, "", f"coduck: {AS_THE_WEB_USER}\n")] * 4
@@ -322,19 +322,19 @@ def test_w_needs_a_web_user_and_n_names_no_web_user(coduck, isolated, note, tmp_
 def test_wait_returns_on_a_comment_by_another_name(coduck, server, isolated, note, tmp_path):
     path = seeded(isolated)
 
-    first = coduck.spawn(tmp_path, "issues", "wait", "-t", "30", "19")
+    first = coduck.spawn(tmp_path, "issue", "wait", "-t", "30", "19")
     tid = server.new_comment("issues", ISSUE, "Does the wait start before the ref exists?")
     woke = coduck.finish(first, timeout=20)
     asked = g.commit_of(path, ISSUE_REF)
-    coduck.ok(tmp_path, "issues", "reply", "19", tid, note("It starts before, and now it wakes."))
+    coduck.ok(tmp_path, "issue", "reply", "19", tid, note("It starts before, and now it wakes."))
     answered = sf.comment_tip(path, "issues", ISSUE)
-    after_its_own = coduck(tmp_path, "issues", "wait", "-t", "1", "19")
-    after_its_own_given = coduck(tmp_path, "issues", "wait", "-s", asked, "-t", "1", "19")
-    second = coduck.spawn(tmp_path, "issues", "wait", "-s", answered, "-t", "30", "wait-misses-a-comment")
+    after_its_own = coduck(tmp_path, "issue", "wait", "-t", "1", "19")
+    after_its_own_given = coduck(tmp_path, "issue", "wait", "-s", asked, "-t", "1", "19")
+    second = coduck.spawn(tmp_path, "issue", "wait", "-s", answered, "-t", "30", "wait-misses-a-comment")
     server.comment("issues", ISSUE, "reply", thread=tid, body="Good. Resolve it once the test is in.").expect_ok()
     woke_again = coduck.finish(second, timeout=20)
     tip = g.commit_of(path, ISSUE_REF)
-    never_wrote = coduck(tmp_path, "-n", "other-session", "issues", "wait", "-t", "1", "19")
+    never_wrote = coduck(tmp_path, "-n", "other-session", "issue", "wait", "-t", "1", "19")
 
     assert woke.status == 0, woke.err
     assert ("Does the wait start before the ref exists?" in woke.out, last_line(woke.out)) == (True, f"version: {g.version_of(path, asked)}")
@@ -347,21 +347,21 @@ def test_wait_returns_on_a_comment_by_another_name(coduck, server, isolated, not
 
 def test_wait_times_out(coduck, isolated, note, tmp_path):
     seeded(isolated)
-    coduck.ok(tmp_path, "issues", "comment", "19", note("A note to self."))
+    coduck.ok(tmp_path, "issue", "comment", "19", note("A note to self."))
 
-    after_its_own = coduck(tmp_path, "issues", "wait", "-t", "1", "19")
-    with_no_ref = coduck(tmp_path, "issues", "wait", "-t", "1", "20")
-    on_the_project = coduck(tmp_path, "projects", "wait", "-t", "1", "1")
+    after_its_own = coduck(tmp_path, "issue", "wait", "-t", "1", "19")
+    with_no_ref = coduck(tmp_path, "issue", "wait", "-t", "1", "20")
+    on_the_project = coduck(tmp_path, "project", "wait", "-t", "1", "1")
 
     assert [(result.status, result.out) for result in (after_its_own, with_no_ref, on_the_project)] == [(1, "")] * 3
 
 
 def test_wait_does_not_wake_on_a_change_of_the_issue_file(coduck, server, isolated, note, tmp_path):
     path = seeded(isolated)
-    coduck.ok(tmp_path, "issues", "comment", "19", note("Waiting for the reviewer."))
+    coduck.ok(tmp_path, "issue", "comment", "19", note("Waiting for the reviewer."))
 
-    with_a_ref = coduck.spawn(tmp_path, "issues", "wait", "-t", "4", "19")
-    without_one = coduck.spawn(tmp_path, "issues", "wait", "-t", "4", "20")
+    with_a_ref = coduck.spawn(tmp_path, "issue", "wait", "-t", "4", "19")
+    without_one = coduck.spawn(tmp_path, "issue", "wait", "-t", "4", "20")
     server.put(f"/api/issues/{ISSUE}/state", {"value": "in progress"}).expect_ok()
     server.put(f"/api/issues/{OTHER}/title", {"value": "The summary counts each thread twice"}).expect_ok()
     sf.hand_commit(path, {f"issues/{ISSUE}.md": sf.issue(TITLE, state="in progress", text=TEXT + "\n\nA paragraph written by hand."), f"issues/{OTHER}.md": sf.issue(OTHER_TITLE, state="complete")}, when=None)
@@ -375,13 +375,13 @@ def test_a_thread_follows_its_lines_through_main(case, coduck, server, isolated,
     sf.seed(isolated, fc.FILES)
     path = sf.state_path(isolated)
     written_on = text_at(path, sf.head(path), fc.PATH)
-    coduck.ok(tmp_path, "issues", "comment", "-l", f"{fc.LINES[0]}-{fc.LINES[1]}", fc.ISSUE, note("Keep these two lines together."))
+    coduck.ok(tmp_path, "issue", "comment", "-l", f"{fc.LINES[0]}-{fc.LINES[1]}", fc.ISSUE, note("Keep these two lines together."))
     (tid,) = sf.comment_threads(path, "issues", fc.ISSUE)
 
     fc.follow(case, isolated, coduck, tmp_path)
     view = server.comments("issues", fc.ISSUE)
     (thread,) = view["threads"]
-    head = coduck.ok(tmp_path, "issues", "comments", fc.ISSUE).out.split("\n")[1]
+    head = coduck.ok(tmp_path, "issue", "comments", fc.ISSUE).out.split("\n")[1]
     where = f"now {words(case.position)}" if case.position else f"outdated, placed at {words(case.place)}" if case.place else "outdated"
 
     assert sf.file_at(path, fc.PATH) == case.after
@@ -398,21 +398,21 @@ def test_comments_on_a_project(coduck, server, isolated, note, tmp_path):
     path = seeded(isolated)
     main = sf.head(path)
 
-    on_lines = coduck(tmp_path, "projects", "comment", "-l", "9-10", "1", note("Say what a thread on a project is for."))
-    whole = coduck(tmp_path, "projects", "comment", "comments-everywhere", note("Which issues come first?"))
+    on_lines = coduck(tmp_path, "project", "comment", "-l", "9-10", "1", note("Say what a thread on a project is for."))
+    whole = coduck(tmp_path, "project", "comment", "comments-everywhere", note("Which issues come first?"))
     assert [result.status for result in (on_lines, whole)] == [0] * 2, on_lines.err
     threads = sf.comment_threads(path, "projects", PROJECT)
     first, second = (sf.thread_with(threads, body) for body in ("Say what a thread on a project is for.", "Which issues come first?"))
     before = sf.comment_tip(path, "projects", PROJECT)
-    waiting = coduck.spawn(tmp_path, "projects", "wait", "-s", before, "-t", "30", "1")
+    waiting = coduck.spawn(tmp_path, "project", "wait", "-s", before, "-t", "30", "1")
     server.comment("projects", PROJECT, "reply", thread=second, body="The ones the board names first.").expect_ok()
     woke = coduck.finish(waiting, timeout=20)
-    replied = coduck(tmp_path, "projects", "reply", "1", second, note("Then the board decides."))
-    resolved = coduck(tmp_path, "projects", "resolve", "1", second)
-    reopened = coduck(tmp_path, "projects", "reopen", "1", second)
-    coduck.ok(tmp_path, "projects", "resolve", "1", second)
-    no_thread = coduck(tmp_path, "projects", "reply", "1", NOTHING, note("To no thread."))
-    shown = coduck(tmp_path, "projects", "comments", "1")
+    replied = coduck(tmp_path, "project", "reply", "1", second, note("Then the board decides."))
+    resolved = coduck(tmp_path, "project", "resolve", "1", second)
+    reopened = coduck(tmp_path, "project", "reopen", "1", second)
+    coduck.ok(tmp_path, "project", "resolve", "1", second)
+    no_thread = coduck(tmp_path, "project", "reply", "1", NOTHING, note("To no thread."))
+    shown = coduck(tmp_path, "project", "comments", "1")
     threads = sf.comment_threads(path, "projects", PROJECT)
     tip = g.commit_of(path, PROJECT_REF)
     heads = {first: f"thread {first} on lines 9 to 10, open, now lines 9 to 10", second: f"thread {second} on the project, resolved"}
@@ -463,7 +463,7 @@ def test_a_comment_on_nothing_is_refused(coduck, isolated, note, tmp_path):
         ("projects", "9"): "there is no project 9",
     }
 
-    refused = {(folder, given, verb): coduck(tmp_path, folder, verb, *arguments(given)) for folder, given in named for verb, arguments in verbs.items()}
+    refused = {(folder, given, verb): coduck(tmp_path, folder.removesuffix("s"), verb, *arguments(given)) for folder, given in named for verb, arguments in verbs.items()}
 
     assert {key: sf.outcome(result) for key, result in refused.items()} == {(folder, given, verb): (1, "", f"coduck: {named[(folder, given)]}\n") for folder, given in named for verb in verbs}
     assert g.refs(path, sf.COMMENTS) == {}
@@ -473,14 +473,14 @@ def test_a_comment_on_nothing_is_refused(coduck, isolated, note, tmp_path):
 def test_a_thing_that_cannot_be_read_takes_comments(coduck, server, isolated, note, tmp_path):
     path = seeded(isolated, {"issues/i1-no-state.md": NO_STATE, "issues/i2-no-text.md": b"# A title\n\n\0\n"})
 
-    whole = coduck(tmp_path, "issues", "comment", "i1", note("Its header needs a state."))
-    on_lines = coduck(tmp_path, "issues", "comment", "-l", "1-3", "i1", note("This header has no state line."))
-    no_text = coduck(tmp_path, "issues", "comment", "i2", note("This file holds a NUL byte."))
+    whole = coduck(tmp_path, "issue", "comment", "i1", note("Its header needs a state."))
+    on_lines = coduck(tmp_path, "issue", "comment", "-l", "1-3", "i1", note("This header has no state line."))
+    no_text = coduck(tmp_path, "issue", "comment", "i2", note("This file holds a NUL byte."))
     assert [result.status for result in (whole, on_lines, no_text)] == [0] * 3, whole.err
     threads = sf.comment_threads(path, "issues", "i1-no-state")
     first, second = (sf.thread_with(threads, body) for body in ("Its header needs a state.", "This header has no state line."))
     (third,) = sf.comment_threads(path, "issues", "i2-no-text")
-    shown = coduck(tmp_path, "issues", "comments", "i1")
+    shown = coduck(tmp_path, "issue", "comments", "i1")
     view = server.comments("issues", "i1-no-state")
 
     assert [sf.outcome(result) for result in (whole, on_lines, no_text)] == [
@@ -499,14 +499,14 @@ def test_concurrent_comments_both_land(coduck, isolated, note, tmp_path):
     for folder in ("first", "second"):
         (tmp_path / folder).mkdir()
 
-    rival, first_ran = rival_git(tmp_path / "first", tmp_path, "issues", "comment", ISSUE, note("The rival's comment."))
-    mine = coduck(tmp_path, "issues", "comment", ISSUE, note("My comment."), env=rival)
+    rival, first_ran = rival_git(tmp_path / "first", tmp_path, "issue", "comment", ISSUE, note("The rival's comment."))
+    mine = coduck(tmp_path, "issue", "comment", ISSUE, note("My comment."), env=rival)
     assert mine.status == 0, mine.err
     started = sf.comment_threads(path, "issues", ISSUE)
     log = sf.log(path, ISSUE_REF)
     tid = sf.thread_with(started, "My comment.")
-    rival, second_ran = rival_git(tmp_path / "second", tmp_path, "issues", "reply", ISSUE, tid, note("The rival's reply."))
-    answer = coduck(tmp_path, "issues", "reply", ISSUE, tid, note("My reply."), env=rival)
+    rival, second_ran = rival_git(tmp_path / "second", tmp_path, "issue", "reply", ISSUE, tid, note("The rival's reply."))
+    answer = coduck(tmp_path, "issue", "reply", ISSUE, tid, note("My reply."), env=rival)
     threads = sf.comment_threads(path, "issues", ISSUE)
 
     assert (first_ran.exists(), second_ran.exists()) == (True, True)
@@ -523,21 +523,21 @@ def test_comments_write_nothing_on_main(coduck, server, isolated, note, tmp_path
     refs_before = g.refs(path)
     files_before = sf.files_at(path)
 
-    coduck.ok(tmp_path, "issues", "comment", "19", note("On the whole issue."))
-    coduck.ok(tmp_path, "issues", "comment", "-l", "7-8", "19", note("On its lines."))
+    coduck.ok(tmp_path, "issue", "comment", "19", note("On the whole issue."))
+    coduck.ok(tmp_path, "issue", "comment", "-l", "7-8", "19", note("On its lines."))
     tid = sf.thread_with(sf.comment_threads(path, "issues", ISSUE), "On its lines.")
-    coduck.ok(tmp_path, "issues", "reply", "19", tid, note("A reply."))
-    coduck.ok(tmp_path, "issues", "resolve", "19", tid)
-    coduck.ok(tmp_path, "issues", "reopen", "19", tid)
-    coduck.ok(tmp_path, "-n", FORK, "issues", "reply", "-w", "19", tid, note("For the reviewer."))
+    coduck.ok(tmp_path, "issue", "reply", "19", tid, note("A reply."))
+    coduck.ok(tmp_path, "issue", "resolve", "19", tid)
+    coduck.ok(tmp_path, "issue", "reopen", "19", tid)
+    coduck.ok(tmp_path, "-n", FORK, "issue", "reply", "-w", "19", tid, note("For the reviewer."))
     server.new_comment("issues", ISSUE, "From the page.")
     server.new_comment("issues", ISSUE, "On lines, from the page.", anchor={"startLine": 7, "endLine": 8, "blob": text_at(path, before, f"issues/{ISSUE}.md")}, quote="never wakes")
     server.comment("issues", ISSUE, "reply", thread=tid, body="A reply from the page.").expect_ok()
     server.comment("issues", ISSUE, "resolve", thread=tid).expect_ok()
     server.comment("issues", ISSUE, "reopen", thread=tid).expect_ok()
-    coduck.ok(tmp_path, "projects", "comment", "1", note("On the project."))
+    coduck.ok(tmp_path, "project", "comment", "1", note("On the project."))
     server.new_comment("projects", PROJECT, "On the project, from the page.")
-    for shown in (("issues", "comments", "19"), ("issues", "comments", "-u", "19"), ("issues", "comments", "-j", "19"), ("projects", "comments", "1")):
+    for shown in (("issue", "comments", "19"), ("issue", "show", "-u", "19"), ("issue", "comments", "-j", "19"), ("project", "comments", "1")):
         coduck.ok(tmp_path, *shown)
     server.get("/api/comments").expect_ok()
 
@@ -550,13 +550,13 @@ def test_comments_write_nothing_on_main(coduck, server, isolated, note, tmp_path
 
 def test_the_ref_only_grows(coduck, server, isolated, note, tmp_path):
     path = seeded(isolated)
-    coduck.ok(tmp_path, "issues", "comment", "19", note("On the whole issue."))
+    coduck.ok(tmp_path, "issue", "comment", "19", note("On the whole issue."))
     (whole,) = sf.comment_threads(path, "issues", ISSUE)
     server.comment("issues", ISSUE, "reply", thread=whole, body="A reply from the page.").expect_ok()
-    coduck.ok(tmp_path, "issues", "comment", "-l", "7-8", "19", note("On its lines."))
-    coduck.ok(tmp_path, "issues", "resolve", "19", whole)
+    coduck.ok(tmp_path, "issue", "comment", "-l", "7-8", "19", note("On its lines."))
+    coduck.ok(tmp_path, "issue", "resolve", "19", whole)
     server.comment("issues", ISSUE, "reopen", thread=whole).expect_ok()
-    coduck.ok(tmp_path, "-n", FORK, "issues", "reply", "-w", "19", whole, note("For the reviewer."))
+    coduck.ok(tmp_path, "-n", FORK, "issue", "reply", "-w", "19", whole, note("For the reviewer."))
 
     commits = list(reversed(g.history(path, ISSUE_REF)))
     versions = [sf.comment_files(path, "issues", ISSUE, sha) for sha in commits]
@@ -579,7 +579,7 @@ def test_the_ref_only_grows(coduck, server, isolated, note, tmp_path):
 def test_the_comments_schemas_refuse_what_no_comment_holds(coduck, server, isolated, note, tmp_path):
     path = seeded(isolated)
     main = sf.head(path)
-    coduck.ok(tmp_path, "-n", FORK, "issues", "comment", "-w", "-l", "7-8", "19", note("For the reviewer."))
+    coduck.ok(tmp_path, "-n", FORK, "issue", "comment", "-w", "-l", "7-8", "19", note("For the reviewer."))
     server.new_comment("issues", ISSUE, "On the whole issue.")
     quoted = server.new_comment("issues", ISSUE, "On a passage.", anchor={"startLine": 7, "endLine": 8, "blob": text_at(path, main, f"issues/{ISSUE}.md")}, quote="never wakes")
     server.comment("issues", ISSUE, "resolve", thread=quoted).expect_ok()

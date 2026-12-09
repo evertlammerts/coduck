@@ -55,7 +55,7 @@ def linked(tmp_path: Path, coduck, note, name: str = "demo", remote: str = "orig
     g.set_remote_head(repo.root, remote, "main")
     if branch != g.BRANCH:
         g.git(repo.worktree, "branch", "-m", branch)
-    review = coduck.opened(coduck(repo.worktree, "open", "-p", PRODUCT, note(f"# Write the docs of {name}\n")))
+    review = coduck.opened(coduck(repo.worktree, "review", "new", "-p", PRODUCT, note(f"# Write the docs of {name}\n")))
     return Linked(repo, str(repo.git_dir.resolve()), review, start, files, later)
 
 
@@ -96,7 +96,7 @@ def test_a_file_is_read_from_a_clone_a_review_names(repo, coduck, server, note, 
 
 
 def test_a_remote_added_after_the_review_opened_counts(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     clone = str(repo.git_dir.resolve())
     unknown = answer(server, at("doc.md"))
     g.git(repo.root, "config", "remote.fork.url", f"{g.GITHUB}{lc.OWNER}/{lc.REPO}.git")
@@ -201,7 +201,7 @@ def test_two_clones_review_first_then_the_first_by_path(repo, coduck, server, no
     g.fetched(second.repo.root, "origin/main", second.later)
     topic = g.branch_worktree(second.repo, "topic", {"topic.txt": "a topic\n"}, "Start a topic")
     g.fetched(second.repo.root, "origin/topic", g.head(topic))
-    under_review = coduck.opened(coduck(topic, "open", "-p", PRODUCT, note("# Write the topic\n")))
+    under_review = coduck.opened(coduck(topic, "review", "new", "-p", PRODUCT, note("# Write the topic\n")))
     g.fetched(first.repo.root, "origin/topic", first.files)
 
     by_path = answer(server, at("README.md"))
@@ -319,7 +319,7 @@ def test_a_clone_no_review_names_is_never_read(repo, coduck, server, note, tmp_p
     unreviewed = g.github_clone(tmp_path / "clones", "unreviewed", lc.OWNER, lc.REPO)
     g.fetched(unreviewed.root, "origin/main", g.head(unreviewed.worktree))
     g.set_remote_head(unreviewed.root, "origin", "main")
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    coduck.ok(repo.worktree, "review", "new", note(g.DESCRIPTION))
 
     found = [answer(server, at("doc.md")), answer(server, at("doc.md", "HEAD"))]
 

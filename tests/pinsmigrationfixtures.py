@@ -2,7 +2,7 @@
 state repository, with every kind of pin and star in it, and what each entry the migration writes of it leaves on the
 pins ref, in the file's order; a pins file this version cannot read; the file as it stands, so that a test tells that
 nothing wrote it; the commits of the pins ref, oldest first, with what each holds; what a server answers of the pins;
-and the lines of coduck migrate, of which the design leaves the words of the pins to the build."""
+and the lines of coduck state migrate, of which the design leaves the words of the pins to the build."""
 
 from __future__ import annotations
 
@@ -75,12 +75,12 @@ def unreadable(path: Path) -> str:
 
 
 def outcome(*lines: str) -> tuple[int, str, str]:
-    """What coduck migrate ends with when it writes the lines given and refuses nothing."""
+    """What coduck state migrate ends with when it writes the lines given and refuses nothing."""
     return 0, "".join(f"{line}\n" for line in lines), ""
 
 
 def migrate(coduck: CoDuck, cwd: Path, env: dict[str, str | None] | None = None) -> Result:
-    return coduck(cwd, "migrate", env=env, timeout=120)
+    return coduck(cwd, "state", "migrate", env=env, timeout=120)
 
 
 def left_by_1_4_0(folder: Path, text: str) -> Path:

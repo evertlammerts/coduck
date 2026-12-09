@@ -46,7 +46,7 @@ def seeded(isolated, files: Mapping[str, str] | None = None) -> pf.State:
 
 def opened(coduck, worktree: Path, note, description: str = g.DESCRIPTION, *options: str) -> str:
     """Opens a review of the worktree's branch with the options given, and answers its name."""
-    return coduck.opened(coduck(worktree, "open", *options, note(description)))
+    return coduck.opened(coduck(worktree, "review", "new", *options, note(description)))
 
 
 def branch_review(repo: g.Repo, coduck, note, branch: str, title: str, *options: str, files: Mapping[str, str | bytes | None] | None = None) -> tuple[str, Path]:

@@ -27,14 +27,14 @@ def test_open_records_the_base_as_a_branch_name(repo, coduck, isolated, note):
     worktrees = [g.branch_worktree(repo, f"topic-{n}", {f"topic-{n}.txt": f"{n}\n"}, f"Add topic {n}") for n in range(len(names))]
     refs_before = (g.refs(repo.root), g.refs(store))
 
-    refused = {name: coduck(repo.worktree, "open", "-b", name, note(g.DESCRIPTION)) for name in ("nowhere", "main^", "HEAD", "v1", "refs/tags/v1")}
-    of_no_remote = coduck(repo.worktree, "open", "-b", "unnamed/release", note(g.DESCRIPTION))
+    refused = {name: coduck(repo.worktree, "review", "new", "-b", name, note(g.DESCRIPTION)) for name in ("nowhere", "main^", "HEAD", "v1", "refs/tags/v1")}
+    of_no_remote = coduck(repo.worktree, "review", "new", "-b", "unnamed/release", note(g.DESCRIPTION))
 
     assert {name: r.status for name, r in refused.items() if r.status != 1 or name not in r.err} == {}
     assert sf.outcome(of_no_remote) == (1, "", "coduck: unnamed/release is the branch of no remote of this clone with a URL, so the review cannot name whose branch it is; add the remote or name another base\n")
     assert (g.refs(repo.root), g.refs(store)) == refs_before
 
-    opened = [coduck(path, "open", "-b", name, note(f"# Topic {n}\n")) for n, (path, name) in enumerate(zip(worktrees, names, strict=True))]
+    opened = [coduck(path, "review", "new", "-b", name, note(f"# Topic {n}\n")) for n, (path, name) in enumerate(zip(worktrees, names, strict=True))]
 
     assert [r.status for r in opened] == [0] * len(names), [r.err for r in opened]
     assert [base_of(store, coduck.opened(r)) for r in opened] == [("main", None), ("main", None), ("main", g.ORIGIN), ("release", UPSTREAM), ("topic-0", None)]
@@ -47,13 +47,13 @@ def test_default_base_is_origins_head_else_main_else_master(repo, coduck, isolat
     g.set_remote_head(repo.root, "origin", "trunk")
     worktrees = [repo.worktree] + [g.branch_worktree(repo, name, {f"{name}.txt": f"{name}\n"}, f"Add {name}") for name in ("second", "third", "fourth")]
 
-    from_origin = coduck(worktrees[0], "open", note(g.DESCRIPTION))
+    from_origin = coduck(worktrees[0], "review", "new", note(g.DESCRIPTION))
     g.set_remote_head(repo.root, "origin", None)
-    from_main = coduck(worktrees[1], "open", note("# Add second\n"))
+    from_main = coduck(worktrees[1], "review", "new", note("# Add second\n"))
     g.rename_branch(repo.root, "main", "master")
-    from_master = coduck(worktrees[2], "open", note("# Add third\n"))
+    from_master = coduck(worktrees[2], "review", "new", note("# Add third\n"))
     g.rename_branch(repo.root, "master", "stable")
-    without_a_default = coduck(worktrees[3], "open", note("# Add fourth\n"))
+    without_a_default = coduck(worktrees[3], "review", "new", note("# Add fourth\n"))
 
     assert [r.status for r in (from_origin, from_main, from_master)] == [0, 0, 0], [r.err for r in (from_origin, from_main, from_master)]
     names = [coduck.opened(r) for r in (from_origin, from_main, from_master)]
@@ -66,7 +66,7 @@ def test_default_base_is_origins_head_else_main_else_master(repo, coduck, isolat
 def test_changing_the_base_is_recorded_and_moves_the_diff(repo, coduck, server, isolated, note):
     store = sf.state_path(isolated)
     followup = g.branch_worktree(repo, "followup", {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\n"}, "Add a fifth note", start="feature")
-    name = coduck.opened(coduck(followup, "open", note("# Add a fifth note\n")))
+    name = coduck.opened(coduck(followup, "review", "new", note("# Add a fifth note\n")))
     removed = g.line_number(g.DOC, REMOVED)
     on_main = g.merge_base(repo.root, "main", "followup")
     tid = server.new_thread(name, path="doc.md", side="old", lines=(removed, removed), commit=on_main, body="Why drop this?")
@@ -74,7 +74,7 @@ def test_changing_the_base_is_recorded_and_moves_the_diff(repo, coduck, server, 
     assert {f["path"] for f in server.review(name)["files"]} == {"doc.md", "calc.py", "notes.txt"}
     assert [t["outdated"] for t in server.review(name)["threads"] if t["id"] == tid] == [False]
 
-    changed = coduck(followup, "base", "feature")
+    changed = coduck(followup, "review", "set", "base", "feature")
 
     assert changed.status == 0, changed.err
     assert g.commit_info(store, g.review_ref(name)).parents == [before]
@@ -94,9 +94,9 @@ def test_changing_the_base_is_recorded_and_moves_the_diff(repo, coduck, server, 
     assert [r["base"] for r in server.reviews()["reviews"]] == ["feature"]
 
     after = g.rev_parse(store, g.review_ref(name))
-    again = coduck(followup, "base", "refs/heads/feature")
-    onto_itself = coduck(followup, "base", "followup")
-    nowhere = coduck(followup, "base", "nowhere")
+    again = coduck(followup, "review", "set", "base", "refs/heads/feature")
+    onto_itself = coduck(followup, "review", "set", "base", "followup")
+    nowhere = coduck(followup, "review", "set", "base", "nowhere")
 
     assert again.status == 0, again.err
     assert (onto_itself.status, nowhere.status) == (1, 1)
@@ -107,7 +107,7 @@ def test_changing_the_base_is_recorded_and_moves_the_diff(repo, coduck, server, 
 def test_a_remote_tracking_base_is_reviewed(repo, coduck, server, note):
     fetched = g.commit_of(repo.root, "main")
     g.fetched(repo.root, "origin/main", fetched)
-    name = coduck.opened(coduck(repo.worktree, "open", "-b", "origin/main", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", "-b", "origin/main", note(g.DESCRIPTION)))
     removed = g.line_number(g.DOC, REMOVED)
     tid = server.new_thread(name, path="doc.md", side="old", lines=(removed, removed), commit=fetched, body="Why drop this?")
     read = server.review(name)
@@ -135,14 +135,14 @@ def test_a_review_whose_base_is_gone_shows_its_description_until_the_base_change
     g.create_branch(repo.root, "to-delete", "main")
     g.fetched(repo.root, "origin/gone", g.commit_of(repo.root, "main"))
     second = g.branch_worktree(repo, "second", {"extra.txt": "extra\n"}, "Add an unrelated file")
-    names = [coduck.opened(coduck(repo.worktree, "open", "-b", "to-delete", note(g.DESCRIPTION))), coduck.opened(coduck(second, "open", "-b", "origin/gone", note("# Add an unrelated file\n")))]
+    names = [coduck.opened(coduck(repo.worktree, "review", "new", "-b", "to-delete", note(g.DESCRIPTION))), coduck.opened(coduck(second, "review", "new", "-b", "origin/gone", note("# Add an unrelated file\n")))]
     g.delete_branch(repo.root, "to-delete")
     g.git(repo.root, "update-ref", "-d", "refs/remotes/origin/gone")
 
     gone = [server.review(name) for name in names]
-    shown = coduck(repo.worktree, "show")
-    coduck.ok(repo.worktree, "base", "main")
-    coduck.ok(second, "base", "main")
+    shown = coduck(repo.worktree, "review", "show")
+    coduck.ok(repo.worktree, "review", "set", "base", "main")
+    coduck.ok(second, "review", "set", "base", "main")
     back = [server.review(name) for name in names]
 
     assert [(v["description"], v["mergeBase"], v["commits"], v["files"]) for v in gone] == [

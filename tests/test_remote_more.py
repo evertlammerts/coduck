@@ -106,10 +106,10 @@ def test_a_run_with_a_time_limit_gives_git_its_input(tmp_path):
 
 def test_setting_a_remote_pushes_what_there_is_first(isolated, note, coduck, tmp_path):
     store = rf.seeded(isolated)
-    coduck.ok(tmp_path, "issues", "comment", ISSUE, note("Goes with the test push."))
+    coduck.ok(tmp_path, "issue", "comment", ISSUE, note("Goes with the test push."))
     remote = rf.bare(tmp_path)
 
-    set_up = rf.command(tmp_path, "remote", remote, env=rf.configured())
+    set_up = rf.command(tmp_path, "state", "remote", "set", remote, env=rf.configured())
 
     assert sf.outcome(set_up) == (0, f"the state repository pushes to {remote}\n", "")
     assert rf.refs_of(remote) == rf.pushable(store)
@@ -120,9 +120,9 @@ def test_with_no_state_repository_the_test_asks_the_remote_for_its_refs(isolated
     remote = rf.bare(tmp_path)
     git = rf.logging_git(tmp_path)
 
-    gone = rf.command(tmp_path, "remote", tmp_path / "remotes" / "gone.git", env=git.env)
+    gone = rf.command(tmp_path, "state", "remote", "set", tmp_path / "remotes" / "gone.git", env=git.env)
     assert not sf.state_path(isolated).exists()
-    set_up = rf.command(tmp_path, "remote", remote, env=git.env)
+    set_up = rf.command(tmp_path, "state", "remote", "set", remote, env=git.env)
 
     assert (gone.status, gone.out) == (1, "")
     assert gone.err.startswith(f"coduck: {rf.NOT_SET}") and NO_REPOSITORY in gone.err
@@ -136,12 +136,12 @@ def test_with_no_state_repository_the_test_asks_the_remote_for_its_refs(isolated
 def test_a_test_that_fails_sets_nothing_and_says_gits_words(kind, isolated, tmp_path):
     store = rf.seeded(isolated)
     first = rf.bare(tmp_path, "first.git")
-    assert rf.command(tmp_path, "remote", first, env=rf.configured()).status == 0
+    assert rf.command(tmp_path, "state", "remote", "set", first, env=rf.configured()).status == 0
     other = tmp_path / "remotes" / "other.git"
     if kind == "declines":
         rf.declining(other)
 
-    refused = rf.command(tmp_path, "remote", other, env=rf.configured())
+    refused = rf.command(tmp_path, "state", "remote", "set", other, env=rf.configured())
 
     assert (refused.status, refused.out) == (1, "")
     assert refused.err.startswith(f"coduck: {rf.NOT_SET}")
@@ -154,7 +154,7 @@ def test_a_test_that_hangs_is_stopped_within_its_limit(isolated, tmp_path):
     git = rf.logging_git(tmp_path)
     git.hang()
 
-    refused = rf.command(tmp_path, "remote", rf.bare(tmp_path), test=2, env=git.env)
+    refused = rf.command(tmp_path, "state", "remote", "set", rf.bare(tmp_path), test=2, env=git.env)
 
     assert sf.outcome(refused) == (1, "", f"coduck: {rf.NOT_SET}the test push did not end within 2 seconds, so it was stopped\n")
     assert [runfixtures.gone(pid) for pid in git.hung()] == [True, True]
@@ -209,7 +209,7 @@ def test_a_products_origin_is_refused_in_any_case_and_any_spelling_of_its_path(i
         str(linked): "4-a-local-tool",
     }
 
-    refused = {url: rf.command(tmp_path, "remote", url, env=rf.configured()) for url in refusals}
+    refused = {url: rf.command(tmp_path, "state", "remote", "set", url, env=rf.configured()) for url in refusals}
 
     assert {url: sf.outcome(found) for url, found in refused.items()} == {url: (1, "", f"coduck: {PRODUCT_WORDS.format(url, product)}\n") for url, product in refusals.items()}
     assert rf.KEY not in rf.config_of(store)
@@ -242,12 +242,12 @@ def test_a_failed_push_is_not_tried_again_but_the_next_change_and_try_again_push
     store = rf.seeded(isolated)
     remote = rf.bare(tmp_path)
     git = rf.logging_git(tmp_path)
-    assert rf.command(tmp_path, "remote", remote, env=git.env).status == 0
+    assert rf.command(tmp_path, "state", "remote", "set", remote, env=git.env).status == 0
     server = start_server(git.env, argv=rf.quick(soon=1))
     rf.until_view(server, rf.went, SLACK, "the push at the start")
     rf.declining(remote)
 
-    coduck.ok(tmp_path, "issues", "comment", ISSUE, note("Refused by the remote."))
+    coduck.ok(tmp_path, "issue", "comment", ISSUE, note("Refused by the remote."))
     told = rf.until_view(server, rf.failed, 1 + SLACK, "the refused push")
     tried = len(git.pushes())
     rf.accepting(remote)
@@ -257,7 +257,7 @@ def test_a_failed_push_is_not_tried_again_but_the_next_change_and_try_again_push
     assert told["last"]["refused"] == [[ISSUE_REF, DECLINED]]
     assert told["pending"] is False
 
-    coduck.ok(tmp_path, "issues", "new", "-p", "1-coduck", "-t", "The next change brings what the push before did not")
+    coduck.ok(tmp_path, "issue", "new", "-p", "1-coduck", "-t", "The next change brings what the push before did not")
     rf.landed(remote, store, 1 + SLACK, "the push of the next change")
     rf.until_view(server, rf.went, SLACK, "the push that went through")
 
@@ -283,7 +283,7 @@ def test_try_again_without_a_remote_is_refused(server, isolated):
 def test_taking_the_remote_away_stops_a_push_in_flight_and_shows_no_outcome(coduck, start_server, isolated, tmp_path):
     rf.seeded(isolated)
     stuck = rf.bare(tmp_path, "stuck.git")
-    assert rf.command(tmp_path, "remote", stuck, env=rf.configured()).status == 0
+    assert rf.command(tmp_path, "state", "remote", "set", stuck, env=rf.configured()).status == 0
     git = rf.logging_git(tmp_path)
     git.hang()
     server = start_server(git.env, argv=rf.quick(soon=1, timeout=300))
@@ -302,7 +302,7 @@ def test_taking_the_remote_away_stops_a_push_in_flight_and_shows_no_outcome(codu
 
 def test_an_outcome_for_the_remote_before_never_shows_for_a_new_one(start_server, isolated, tmp_path):
     store = rf.seeded(isolated)
-    assert rf.command(tmp_path, "remote", rf.bare(tmp_path, "first.git"), env=rf.configured()).status == 0
+    assert rf.command(tmp_path, "state", "remote", "set", rf.bare(tmp_path, "first.git"), env=rf.configured()).status == 0
     git = rf.logging_git(tmp_path)
     git.hang()
     server = start_server(git.env, argv=rf.quick(soon=1, timeout=300))
@@ -322,7 +322,7 @@ def test_an_outcome_for_the_remote_before_never_shows_for_a_new_one(start_server
 
 def test_a_look_that_fails_waits_before_the_next(coduck, start_server, isolated, tmp_path):
     store = rf.seeded(isolated)
-    assert rf.command(tmp_path, "remote", rf.bare(tmp_path), env=rf.configured()).status == 0
+    assert rf.command(tmp_path, "state", "remote", "set", rf.bare(tmp_path), env=rf.configured()).status == 0
     git = rf.logging_git(tmp_path)
     start_server(git.env, argv=rf.quick(soon=1))
     rf.until(lambda: len(git.ended()) >= 1, timeout=SLACK, what="the push at the start")
@@ -340,7 +340,7 @@ def test_a_look_that_fails_waits_before_the_next(coduck, start_server, isolated,
 
 def test_a_push_that_leaves_a_process_behind_leaves_nothing_running(coduck, start_server, isolated, tmp_path):
     rf.seeded(isolated)
-    assert rf.command(tmp_path, "remote", rf.bare(tmp_path), env=rf.configured()).status == 0
+    assert rf.command(tmp_path, "state", "remote", "set", rf.bare(tmp_path), env=rf.configured()).status == 0
     git = rf.logging_git(tmp_path)
     git.linger()
 
@@ -364,11 +364,11 @@ def test_the_notice_band_takes_no_height_with_a_remote(server, example_state, ta
 def test_try_again_in_the_notice_pushes_now(coduck, start_server, isolated, note, tab, tmp_path):
     store = rf.seeded(isolated)
     remote = rf.bare(tmp_path)
-    assert rf.command(tmp_path, "remote", remote, env=rf.configured()).status == 0
+    assert rf.command(tmp_path, "state", "remote", "set", remote, env=rf.configured()).status == 0
     server = start_server(rf.configured(), argv=rf.quick(soon=1))
     rf.until_view(server, rf.went, SLACK, "the push at the start")
     rf.declining(remote)
-    coduck.ok(tmp_path, "issues", "comment", ISSUE, note("Refused by the remote."))
+    coduck.ok(tmp_path, "issue", "comment", ISSUE, note("Refused by the remote."))
     tab.goto(server.url("/issues"))
     notice = tab.locator(cd("remote-notice"))
     expect(notice).to_have_attribute("data-why", "failed", timeout=(1 + 2 * SLACK) * 1000)
@@ -403,7 +403,7 @@ def test_a_refused_setting_keeps_the_dialog_with_gits_words(server, isolated, ta
 
 def test_a_removal_that_answers_late_closes_no_other_dialog(coduck, server, isolated, tab, tmp_path):
     rf.seeded(isolated)
-    assert rf.command(tmp_path, "remote", rf.bare(tmp_path), env=rf.configured()).status == 0
+    assert rf.command(tmp_path, "state", "remote", "set", rf.bare(tmp_path), env=rf.configured()).status == 0
     held = []
     tab.route("**/api/remote", lambda route: held.append(route) if route.request.method == "DELETE" else route.continue_())
     tab.goto(server.url("/issues"))

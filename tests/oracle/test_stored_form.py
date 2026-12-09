@@ -27,13 +27,13 @@ def record_of(store, name: str) -> dict:
 
 def test_a_review_opened_now_is_in_format_9_and_valid_in_its_schemas(repo, coduck, server, isolated, note):
     store = sf.state_path(isolated)
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     tid = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=g.head(repo.worktree), body=SUGGESTION)
-    coduck.ok(repo.worktree, "reply", tid, note("Shorter it is."))
+    coduck.ok(repo.worktree, "review", "reply", tid, note("Shorter it is."))
     server.act_ok(name, "direct", "reply", thread="conversation", body="One more thought.")
-    coduck.ok(repo.worktree, "comment", "calc.py:13", note("Refuse an empty list?"))
+    coduck.ok(repo.worktree, "review", "comment", "calc.py:13", note("Refuse an empty list?"))
     server.act_ok(name, "direct", "apply", thread=tid, message=0)
-    coduck.ok(repo.worktree, "note", note("Pull request example/coduck#7."))
+    coduck.ok(repo.worktree, "review", "note", "add", note("Pull request example/coduck#7."))
     review = g.read_review(store, name)
     messages = [event for events in review.threads.values() for event in events if event["type"] == "message"]
     (applied,) = [event for event in review.threads[tid] if event["type"] == "apply"]
@@ -53,8 +53,8 @@ def test_the_record_names_no_path_no_full_ref_and_no_remotes_name(repo, coduck, 
     g.fetched(repo.root, "origin/main", main)
     second = g.branch_worktree(repo, "second", {"extra.txt": "extra\n"}, "Add an unrelated file")
     names = [
-        coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION))),
-        coduck.opened(coduck(second, "open", "-b", "refs/remotes/origin/main", note("# Add an unrelated file\n"))),
+        coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION))),
+        coduck.opened(coduck(second, "review", "new", "-b", "refs/remotes/origin/main", note("# Add an unrelated file\n"))),
     ]
     texts = [g.read_blob(store, g.review_ref(name), "review.json") or "" for name in names]
     records = [{key: value for key, value in json.loads(text).items() if key != "opened"} for text in texts]
@@ -72,19 +72,19 @@ def test_the_record_names_no_path_no_full_ref_and_no_remotes_name(repo, coduck, 
 def test_every_commit_coduck_writes_names_its_action_and_what_it_was_made_over(repo, coduck, server, isolated, note, tmp_path):
     store = sf.state_path(isolated)
     seeded = sf.main(store)
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     tid = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=g.head(repo.worktree), body="Say which status.")
-    coduck.ok(repo.worktree, "reply", tid, note("It exits with 1."))
+    coduck.ok(repo.worktree, "review", "reply", tid, note("It exits with 1."))
     server.act_ok(name, "direct", "resolve", thread=tid)
-    coduck.ok(repo.worktree, "reopen", tid)
+    coduck.ok(repo.worktree, "review", "reopen", tid)
     g.commit_files(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\n"}, "Add a fifth note")
-    coduck.ok(repo.worktree, "describe", note(g.DESCRIPTION + "\nThe notes gain a fifth item too.\n"))
+    coduck.ok(repo.worktree, "review", "text", note(g.DESCRIPTION + "\nThe notes gain a fifth item too.\n"))
     server.post_all(name, "approve").expect_ok()
     server.done(name).expect_ok()
-    made = coduck.ok(tmp_path, "issues", "new", "-p", "1", "-t", "Check the commits")
+    made = coduck.ok(tmp_path, "issue", "new", "-p", "1", "-t", "Check the commits")
     issue = made.out.removeprefix("created issue ").split(",")[0]
     server.changes([sf.set_change("issue", issue, "state", "todo")]).expect_ok()
-    coduck.ok(tmp_path, "issues", "comment", issue, note("Every commit names its action."))
+    coduck.ok(tmp_path, "issue", "comment", issue, note("Every commit names its action."))
     (thread,) = sf.comment_threads(store, "issues", issue)
     server.comment("issues", issue, "reply", thread=thread, body="And what it was made over.").expect_ok()
     on_review = g.history(store, g.review_ref(name))
@@ -121,21 +121,21 @@ def test_the_remote_for_ready_is_the_branchs_upstream_never_the_origin(repo, cod
     g.git(repo.root, "config", "remote.fork.url", "https://reviewer:not-a-secret@example.test/fork/coduck")
     upstream(repo, "third", "fork")
 
-    names = [coduck.opened(coduck(path, "open", note(f"# Open {path.name}\n"))) for path in (repo.worktree, second, third)]
+    names = [coduck.opened(coduck(path, "review", "new", note(f"# Open {path.name}\n"))) for path in (repo.worktree, second, third)]
 
     assert [record_of(store, name).get("remote") for name in names] == [None, {"url": g.ORIGIN, "branch": "second"}, {"url": FORK, "branch": "third"}]
 
 
 def test_a_branch_pushed_after_the_open_gets_its_remote_at_the_next_write(repo, coduck, server, isolated, note):
     store = sf.state_path(isolated)
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     upstream(repo, g.BRANCH, "origin")
 
     server.act_ok(name, "direct", "reply", thread="conversation", body="Pushed yet?")
     after_the_reviewer = record_of(store, name).get("remote")
-    coduck.ok(repo.worktree, "reply", "conversation", note("Pushed."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("Pushed."))
     after_the_author = record_of(store, name).get("remote")
-    coduck.ok(repo.worktree, "reply", "conversation", note("And again."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("And again."))
     subjects = [g.commit_info(store, sha).message.split("\n")[0] for sha in g.history(store, g.review_ref(name))[:4]]
 
     assert after_the_reviewer is None
@@ -147,7 +147,7 @@ def test_a_clone_finds_the_remote_by_its_url_whatever_it_calls_it(repo, coduck, 
     head = g.head(repo.worktree)
     upstream(repo, g.BRANCH, "origin")
     g.fetched(repo.root, f"origin/{g.BRANCH}", head)
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     as_origin = server.review(name)["branch"]["remote"]
 
     g.git(repo.root, "config", "remote.upstream.url", "ssh://git@EXAMPLE.test/coduck.git")
@@ -175,7 +175,7 @@ def test_an_upstream_that_is_where_the_branch_started_names_no_remote(repo, codu
 
     assert (g.git(repo.root, "config", "branch.topic.remote").strip(), g.git(repo.root, "config", "branch.topic.merge").strip()) == ("origin", "refs/heads/main")
 
-    names = [coduck.opened(coduck(path, "open", note(f"# Open {path.name}\n"))) for path in (started, here, pushed)]
+    names = [coduck.opened(coduck(path, "review", "new", note(f"# Open {path.name}\n"))) for path in (started, here, pushed)]
 
     assert [record_of(store, name).get("remote") for name in names] == [None, None, {"url": g.ORIGIN, "branch": "pushed"}]
 
@@ -183,6 +183,6 @@ def test_an_upstream_that_is_where_the_branch_started_names_no_remote(repo, codu
 def test_an_upstream_set_as_a_url_names_that_url(repo, coduck, isolated, note):
     upstream(repo, g.BRANCH, "https://reviewer:not-a-secret@example.test/fork/coduck.git")
 
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
 
     assert record_of(sf.state_path(isolated), name)["remote"] == {"url": f"{FORK}.git", "branch": g.BRANCH}

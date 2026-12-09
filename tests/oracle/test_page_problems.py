@@ -1,7 +1,7 @@
 """Problems: what CoDuck could not use as written in the state repository, grouped by the server's groups with a chip
 to each group, each problem linked to the thing it belongs to, the loops of children and blocked-by listed apart,
-the lines as `coduck problems` prints them, the words when nothing is wrong, and from 1.2.0 the reviews this version
-cannot read; through the page's data-cd hooks."""
+the lines as `coduck state problems` prints them, the words when nothing is wrong, and from 1.2.0 the reviews this
+version cannot read; through the page's data-cd hooks."""
 
 import re
 
@@ -136,14 +136,14 @@ def test_loops_listed(server, example_state, tab):
 
 def test_as_the_command_prints_them(coduck, server, example_state, tab, tmp_path):
     example_state.commit(MORE)
-    printed = coduck(tmp_path, "problems")
+    printed = coduck(tmp_path, "state", "problems")
     show = tab.locator(cd("show-check"))
     check = tab.locator(cd("check-text"))
 
     tab.goto(server.url("/problems"))
 
     assert printed.status == 1
-    expect(show).to_have_text("Show them as coduck problems prints them")
+    expect(show).to_have_text("Show them as coduck state problems prints them")
     expect(show).to_have_attribute("aria-expanded", "false")
     expect(check).to_be_hidden()
 
@@ -151,7 +151,7 @@ def test_as_the_command_prints_them(coduck, server, example_state, tab, tmp_path
 
     expect(check).to_be_visible()
     expect(show).to_have_attribute("aria-expanded", "true")
-    assert check.evaluate("(el) => el.textContent").split("\n") == ["$ coduck problems", *printed.out.rstrip("\n").split("\n")]
+    assert check.evaluate("(el) => el.textContent").split("\n") == ["$ coduck state problems", *printed.out.rstrip("\n").split("\n")]
 
     show.click()
 

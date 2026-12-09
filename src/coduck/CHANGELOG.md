@@ -1,0 +1,148 @@
+# Changes to CoDuck
+
+What changed in each version for someone who runs the `coduck` command, newest first. `coduck changes` prints the
+section of the version installed, and `coduck changes -s X.Y.Z` every section after version X.Y.Z.
+
+## 1.6.0, 2026-12-09
+
+Every command now names its thing first and what it does second, as `coduck review show` and `coduck issue reply`.
+Nothing stored changed: 1.5.0 and 1.6.0 read and write the same state.
+
+**The loop on a review**, in the worktree that has its branch checked out:
+
+- `coduck -n NAME review show -u` prints what waits on you, and last `version: VERSION`.
+- `coduck -n NAME review reply THREAD FILE` answers a thread, and `coduck -n NAME review pull` takes the
+  reviewer's edits into the worktree, for you to commit.
+- `coduck -n NAME review wait -s VERSION` waits for news after that version; then start again with `review show -u`.
+- `coduck -n NAME review ready` gives the ready signal, after an approval, once the branch is pushed.
+
+**The loop on an issue**, from any folder, and the same on a project with `project` in place of `issue`:
+
+- `coduck -n NAME issue show -u ISSUE` prints what waits on you in the comments on the issue, and last the version.
+- `coduck -n NAME issue reply ISSUE THREAD FILE` answers a thread.
+- `coduck -n NAME issue wait -s VERSION ISSUE` waits for news after that version.
+
+**What changed, and why:**
+
+- The thing comes first. The things are `review`, `issue`, `project`, `product`, `server` and `state`, and
+  `coduck THING -h` lists the verbs of one; `worktree add`, `pr checkout` and `clone` run git or gh as before, and
+  `watch`, `held`, `link`, `changes`, `skill` and `version` cut across things.
+- One vocabulary of verbs: the same action has the same verb on every thing that has it, `new`, `list`, `show`,
+  `text`, `set`, `unset`, `add`, `remove`, `move`, `attach`, `comments`, `comment`, `reply`, `resolve`, `reopen`
+  and `wait`, so a review is opened with `review new` and its description replaced with `review text`, as an
+  issue's text is with `issue text`.
+- A review is named by `-r REVIEW` after the verb, and by nothing in its own worktree, as before; an issue, a
+  project and a product are named first after the verb, and `-n NAME` and `-C DIR` still stand before the thing.
+- An action is a verb and never a flag: where an option chose one of several actions, each is a verb now, as
+  `review note add`, `review note edit` and `review note remove`, `held retry` and `held drop`, `state remote set`
+  and `state remote remove`, `product register` and `product unregister`, `review remove labels` and
+  `product unset PRODUCT origin`.
+- `show -u` is what waits on you everywhere: on a review, an issue and a project alike it prints only what waits on
+  the caller and ends with the version that `wait -s` takes; `comments` prints every thread and takes no `-u`, and
+  `review comments` is new, the threads of a review alone.
+- Every command that prints a thing or a list takes `-j`, and `watch -k` takes the name of a thing, `review` or
+  `issue`.
+- A spelling that is gone is refused, never run: a word that is no command exits 2 with
+  `coduck: WORD is no command; coduck -h lists them`, and only a near miss is named, as `did you mean issue?` after
+  `issues`; nothing else of the old words is known to the command.
+- What is stored did not change, so 1.5.0 and 1.6.0 read each other's state, and no address of the server changed:
+  `review text` writes the commit `describe by NAME` that the old command wrote, and the line a write prints names
+  the verb typed, as `text: review NAME`.
+- The service runs `coduck server run`: change the command of the systemd unit or of the launch agent, as
+  `deploy/install.md` says under "Upgrading", run `coduck state migrate` before the server starts again, and put
+  the backup script of 1.6.0 in place, which runs `coduck state backup DIR NAME`.
+- `coduck changes` prints what changed, from this file: the section of the version installed, or with `-s VERSION`
+  every section after VERSION.
+
+**What each command of 1.5.0 became.** `...` stands for the rest of the words, as they were. A command that is in
+no row, as `watch`, `link`, `clone`, `worktree add`, `pr checkout`, `skill` and `version`, is typed as before.
+
+| In 1.5.0 | In 1.6.0 | For example, now |
+|-|-|-|
+| `coduck open ...` | `coduck review new ...` | `coduck review new -b main -p 1-coduck -l slow description.md` |
+| `coduck product ...` | `coduck review set product ...` | `coduck review set -r 1-coduck:topic product other` |
+| `coduck label -d ...` | `coduck review remove labels ...` | `coduck review remove -r 1-coduck:topic labels slow backport` |
+| `coduck label ...` | `coduck review add labels ...` | `coduck review add labels slow backport` |
+| `coduck base ...` | `coduck review set base ...` | `coduck review set -r 1-coduck:topic base release/1.5` |
+| `coduck describe ...` | `coduck review text ...` | `coduck review text description.md` |
+| `coduck show ...` | `coduck review show ...` | `coduck review show -r 1-coduck:topic -u -j` |
+| `coduck reply ...` | `coduck review reply ...` | `coduck review reply -w -i conversation answer.md` |
+| `coduck resolve ...` | `coduck review resolve ...` | `coduck review resolve a1b2c3d4` |
+| `coduck reopen ...` | `coduck review reopen ...` | `coduck review reopen -r 1-coduck:topic a1b2c3d4` |
+| `coduck comment ...` | `coduck review comment ...` | `coduck review comment -i src/coduck/cli.py:10-12 old comment.md` |
+| `coduck pull ...` | `coduck review pull ...` | `coduck review pull` |
+| `coduck ready ...` | `coduck review ready ...` | `coduck review ready -o origin` |
+| `coduck head ...` | `coduck review head ...` | `coduck review head -r 1-coduck:topic` |
+| `coduck note -e ID ...` | `coduck review note edit ID ...` | `coduck review note edit -r 1-coduck:topic 2 note.md` |
+| `coduck note -d ID ...` | `coduck review note remove ID ...` | `coduck review note remove 2` |
+| `coduck note ...` | `coduck review note add ...` | `coduck review note add note.md` |
+| `coduck done ...` | `coduck review done ...` | `coduck review done` |
+| `coduck wait ...` | `coduck review wait ...` | `coduck review wait -s 0123abcd -t 5` |
+| `coduck register -d -p PRODUCT ...` | `coduck product unregister PRODUCT ...` | `coduck product unregister 1-coduck` |
+| `coduck register -d ...` | `coduck product unregister ...` | `coduck product unregister` |
+| `coduck register -p PRODUCT ...` | `coduck product register PRODUCT ...` | `coduck product register 1-coduck` |
+| `coduck register ...` | `coduck product register ...` | `coduck product register` |
+| `coduck list ...` | `coduck review list ...` | `coduck review list -j -a -p 1-coduck` |
+| `coduck migrate ...` | `coduck state migrate ...` | `coduck state migrate -m map.txt` |
+| `coduck serve ...` | `coduck server run ...` | `coduck server run -p 0` |
+| `coduck key ...` | `coduck server key ...` | `coduck server key` |
+| `coduck products list ...` | `coduck product list ...` | `coduck product list -j` |
+| `coduck products show ...` | `coduck product show ...` | `coduck product show -j 1-coduck` |
+| `coduck products new ...` | `coduck product new ...` | `coduck product new -o https://example.test/coduck.git -t CoDuck` |
+| `coduck products set -d ...` | `coduck product unset ...` | `coduck product unset 1-coduck origin` |
+| `coduck products set ...` | `coduck product set ...` | `coduck product set 1-coduck title CoDuck itself` |
+| `coduck products add ...` | `coduck product add ...` | `coduck product add 1-coduck labels slow` |
+| `coduck products remove ...` | `coduck product remove ...` | `coduck product remove 1-coduck labels slow` |
+| `coduck products text ...` | `coduck product text ...` | `coduck product text 1-coduck text.md` |
+| `coduck projects list ...` | `coduck project list ...` | `coduck project list -j -p 1-coduck -a` |
+| `coduck projects show ...` | `coduck project show ...` | `coduck project show -j 3-launch` |
+| `coduck projects new ...` | `coduck project new ...` | `coduck project new -p 1-coduck -l slow -t Launch` |
+| `coduck projects set ...` | `coduck project set ...` | `coduck project set 3-launch state closed` |
+| `coduck projects add ...` | `coduck project add ...` | `coduck project add -b 4-other 3-launch issues 2-wait-never-returns` |
+| `coduck projects remove ...` | `coduck project remove ...` | `coduck project remove 3-launch issues 2-wait-never-returns` |
+| `coduck projects move ...` | `coduck project move ...` | `coduck project move 3-launch issues 2-wait-never-returns` |
+| `coduck projects text ...` | `coduck project text ...` | `coduck project text 3-launch brief.md` |
+| `coduck projects comments -u ...` | `coduck project show -u ...` | `coduck project show -u -j 3-launch` |
+| `coduck projects comments ...` | `coduck project comments ...` | `coduck project comments -j 3-launch` |
+| `coduck projects comment ...` | `coduck project comment ...` | `coduck project comment -w -l 3-4 3-launch comment.md` |
+| `coduck projects reply ...` | `coduck project reply ...` | `coduck project reply 3-launch a1b2c3d4 answer.md` |
+| `coduck projects resolve ...` | `coduck project resolve ...` | `coduck project resolve 3-launch a1b2c3d4` |
+| `coduck projects reopen ...` | `coduck project reopen ...` | `coduck project reopen 3-launch a1b2c3d4` |
+| `coduck projects wait ...` | `coduck project wait ...` | `coduck project wait -s 0123abcd -t 5 3-launch` |
+| `coduck issues list ...` | `coduck issue list ...` | `coduck issue list -j -p 1-coduck -s todo -l slow -a` |
+| `coduck issues inbox ...` | `coduck issue inbox ...` | `coduck issue inbox -j -p 1-coduck` |
+| `coduck issues show ...` | `coduck issue show ...` | `coduck issue show -j 2-wait-never-returns` |
+| `coduck issues new ...` | `coduck issue new ...` | `coduck issue new -p 1-coduck -s todo -l slow -i 3-launch -t Hang` |
+| `coduck issues set ...` | `coduck issue set ...` | `coduck issue set 2-wait-never-returns state in progress` |
+| `coduck issues add ...` | `coduck issue add ...` | `coduck issue add -b 5-first 2-wait-never-returns children 6-part` |
+| `coduck issues remove ...` | `coduck issue remove ...` | `coduck issue remove 2-wait-never-returns labels slow` |
+| `coduck issues move ...` | `coduck issue move ...` | `coduck issue move -b 5-first 2-wait-never-returns children 6-part` |
+| `coduck issues text ...` | `coduck issue text ...` | `coduck issue text 2-wait-never-returns text.md` |
+| `coduck issues comments -u ...` | `coduck issue show -u ...` | `coduck issue show -u 2-wait-never-returns` |
+| `coduck issues comments ...` | `coduck issue comments ...` | `coduck issue comments -j 2-wait-never-returns` |
+| `coduck issues comment ...` | `coduck issue comment ...` | `coduck issue comment -l 3 2-wait-never-returns comment.md` |
+| `coduck issues reply ...` | `coduck issue reply ...` | `coduck issue reply -w 2-wait-never-returns a1b2c3d4 answer.md` |
+| `coduck issues resolve ...` | `coduck issue resolve ...` | `coduck issue resolve 2-wait-never-returns a1b2c3d4` |
+| `coduck issues reopen ...` | `coduck issue reopen ...` | `coduck issue reopen 2-wait-never-returns a1b2c3d4` |
+| `coduck issues wait ...` | `coduck issue wait ...` | `coduck issue wait -t 5 2-wait-never-returns` |
+| `coduck problems ...` | `coduck state problems ...` | `coduck state problems -j` |
+| `coduck attach review NAME ...` | `coduck review attach -r NAME ...` | `coduck review attach -r 1-coduck:topic shot.png` |
+| `coduck attach issue ...` | `coduck issue attach ...` | `coduck issue attach 2-wait-never-returns shot.png` |
+| `coduck attach project ...` | `coduck project attach ...` | `coduck project attach 3-launch shot.png` |
+| `coduck attach product ...` | `coduck product attach ...` | `coduck product attach 1-coduck shot.png` |
+| `coduck watch -k reviews ...` | `coduck watch -k review ...` | `coduck watch -k review -p 1-coduck` |
+| `coduck watch -k issues ...` | `coduck watch -k issue ...` | `coduck watch -k issue -a` |
+| `coduck remote -d` | `coduck state remote remove` | `coduck state remote remove` |
+| `coduck remote URL` | `coduck state remote set URL` | `coduck state remote set https://example.test/state.git` |
+| `coduck remote` | `coduck state remote show` | `coduck state remote show` |
+| `coduck held -t ID ...` | `coduck held retry ID ...` | `coduck held retry 3f2a` |
+| `coduck held -d ID ...` | `coduck held drop ID ...` | `coduck held drop 3f2a` |
+| `coduck held ...` | `coduck held list ...` | `coduck held list -j` |
+| `coduck backup ...` | `coduck state backup ...` | `coduck state backup backups/state default` |
+| `coduck switch NAME` | `coduck state switch NAME` | `coduck state switch work` |
+| `coduck switch` | `coduck state list` | `coduck state list` |
+| `coduck join ...` | `coduck state join ...` | `coduck state join work https://example.test/state.git` |
+
+## 1.5.0, 2026-12-09
+
+CoDuck 1.5.0 is installed; run `coduck skill` for the new skill. What changes for you: a review is named by its product, branch and round, `3-coduck:split-height`, then `3-coduck:split-height:2`; `-r` takes the full name, the branch, or `BRANCH:N`, and reviews opened before keep their names. Without `-r`, a command takes the open review of your branch for your clone's product, in any clone of it. `open` takes no description when you have none yet; `describe` gives it later. `coduck worktree add PATH -b BRANCH` and `coduck pr checkout N` start a worktree or a pull request with its review. Push the branch before `ready`: it is refused with "push the branch first" until a remote branch holds the approved commit; a plain `git push REMOTE BRANCH` is enough, and `-o REMOTE` names one where two hold it. A clone with only a fork's remote needs `-p PRODUCT` once; never make a product, ask the user. `coduck held` lists writes that did not land; try again or drop only your own. In a page's address, write each slash of a name as `%2F`.

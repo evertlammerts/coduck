@@ -4,7 +4,7 @@ the clone it runs in there. A review's clone is the first registered clone of it
 first that holds its recorded head, and every read of code goes there. A review with no such clone, as after the clone's
 folder moved, reads as a branch that is gone: the review shows no changes, keeps the state its history gives, takes what
 needs no code and refuses what needs code, until a command run where the clone is now, which its remotes fit, finds it
-again; `coduck register` puts the clone it runs in in the registry for the product its remotes fit and commits
+again; `coduck product register` puts the clone it runs in in the registry for the product its remotes fit and commits
 nothing, and takes any clone: one that holds neither the review's branch nor its recorded head leaves the review
 reading as one whose branch is gone, which is the user's to see and set right."""
 
@@ -21,7 +21,7 @@ TROUBLESHOOTING = (21, 22)
 
 
 def open_review(coduck, worktree: Path, note, description: str = DESCRIPTION) -> str:
-    return coduck.opened(coduck.ok(worktree, "open", note(description)))
+    return coduck.opened(coduck.ok(worktree, "review", "new", note(description)))
 
 
 def clone_of(repo: g.Repo) -> str:
@@ -40,7 +40,7 @@ def move_away(repo: g.Repo, tmp_path: Path, repair: bool = False) -> Path:
 
 
 def missing(name: str, branch: str = g.BRANCH, product: str = sf.REVIEWED_PRODUCT) -> str:
-    return f"no clone of product {product} on this machine has branch {branch} of review {name}; run the command in a clone that has it, or put such a clone in the registry with coduck register"
+    return f"no clone of product {product} on this machine has branch {branch} of review {name}; run the command in a clone that has it, or put such a clone in the registry with coduck product register"
 
 
 def registry(isolated) -> dict:
@@ -66,7 +66,7 @@ def test_the_registry_names_the_clone(repo, coduck, server, note, isolated, tmp_
     assert registry(isolated) == {"format": 1, "clones": {sf.REVIEWED_PRODUCT: [clone_of(repo), clone_of(twin)]}}
     assert [server.review(name)["clone"] for name in (here, there)] == [{"path": clone_of(repo)}, {"path": clone_of(twin)}]
     assert [server.entry(name)["clone"] for name in (here, there)] == [{"path": clone_of(repo)}, {"path": clone_of(twin)}]
-    assert f"clone {clone_of(repo)}" in coduck.ok(tmp_path, "show", "-r", here).out.split("\n")
+    assert f"clone {clone_of(repo)}" in coduck.ok(tmp_path, "review", "show", "-r", here).out.split("\n")
     assert server.review(here)["head"] == g.head(repo.worktree)
     assert server.review(there)["head"] == g.head(twin.worktree)
 
@@ -74,7 +74,7 @@ def test_the_registry_names_the_clone(repo, coduck, server, note, isolated, tmp_
 def test_a_missing_clone_shows_no_changes_and_keeps_its_state(repo, coduck, server, note, isolated, tmp_path):
     name = open_review(coduck, repo.worktree, note)
     head = g.head(repo.worktree)
-    coduck.ok(repo.worktree, "comment", f"doc.md:{TROUBLESHOOTING[0]}-{TROUBLESHOOTING[1]}", note("Say which status."))
+    coduck.ok(repo.worktree, "review", "comment", f"doc.md:{TROUBLESHOOTING[0]}-{TROUBLESHOOTING[1]}", note("Say which status."))
     server.new_thread(name, path="notes.txt", side="new", lines=None, commit=head, body="Is the list still needed?")
     server.post_all(name, "approve").expect_ok()
     assert server.entry(name)["status"] == "approved"
@@ -82,7 +82,7 @@ def test_a_missing_clone_shows_no_changes_and_keeps_its_state(repo, coduck, serv
     move_away(repo, tmp_path)
     view = server.review(name)
     entry = server.entry(name)
-    shown = coduck.ok(tmp_path, "show", "-r", name).out.split("\n")
+    shown = coduck.ok(tmp_path, "review", "show", "-r", name).out.split("\n")
 
     assert (view["head"], view["mergeBase"], view["commits"], view["files"], view["unchangedFiles"]) == (None, None, [], [], [])
     assert [(t["outdated"], t["position"], t["place"]) for t in view["threads"] if t["id"] != "conversation"] == [(True, None, None)] * 2
@@ -100,7 +100,7 @@ def test_a_missing_clone_refuses_what_needs_code_and_takes_messages_and_notes(re
     head = g.head(repo.worktree)
     agents = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status.")
     suggested = server.new_thread(name, path="notes.txt", side="new", lines=(4, 4), commit=head, body="Shorter:\n\n```suggestion\nfour\n```")
-    coduck.ok(tmp_path, "products", "new", "-t", "CoDuck's page")
+    coduck.ok(tmp_path, "product", "new", "-t", "CoDuck's page")
     # The commands run outside every clone: in the moved clone, which has the branch at the recorded head, they would
     # read the code there (rule 434 of the commands).
     move_away(repo, tmp_path, repair=True)
@@ -108,11 +108,11 @@ def test_a_missing_clone_refuses_what_needs_code_and_takes_messages_and_notes(re
     refusal = missing(name)
 
     commands = [
-        coduck(tmp_path, "comment", "-r", name, "doc.md:1", note("On a line.")),
-        coduck(tmp_path, "comment", "-r", name, "notes.txt", note("On the file.")),
-        coduck(tmp_path, "base", "-r", name, "main"),
-        coduck(tmp_path, "pull", "-r", name),
-        coduck(tmp_path, "ready", "-r", name),
+        coduck(tmp_path, "review", "comment", "-r", name, "doc.md:1", note("On a line.")),
+        coduck(tmp_path, "review", "comment", "-r", name, "notes.txt", note("On the file.")),
+        coduck(tmp_path, "review", "set", "-r", name, "base", "main"),
+        coduck(tmp_path, "review", "pull", "-r", name),
+        coduck(tmp_path, "review", "ready", "-r", name),
     ]
     answers = [
         server.act(name, "direct", "thread", anchor={"path": "doc.md", "side": "new", "startLine": 1, "endLine": 1, "commit": head}, body="On a line."),
@@ -127,13 +127,13 @@ def test_a_missing_clone_refuses_what_needs_code_and_takes_messages_and_notes(re
     assert tip(isolated, name) == before
 
     taken = [
-        coduck(tmp_path, "reply", "-r", name, "conversation", note("The checkout moved.")),
-        coduck(tmp_path, "resolve", "-r", name, agents),
-        coduck(tmp_path, "reopen", "-r", name, agents),
-        coduck(tmp_path, "describe", "-r", name, note(DESCRIPTION + "\nIt moved meanwhile.\n")),
-        coduck(tmp_path, "note", "-r", name, note("Waits for the checkout to settle.")),
-        coduck(tmp_path, "product", "-r", name, "2-coducks-page"),
-        coduck(tmp_path, "label", "-r", name, "page"),
+        coduck(tmp_path, "review", "reply", "-r", name, "conversation", note("The checkout moved.")),
+        coduck(tmp_path, "review", "resolve", "-r", name, agents),
+        coduck(tmp_path, "review", "reopen", "-r", name, agents),
+        coduck(tmp_path, "review", "text", "-r", name, note(DESCRIPTION + "\nIt moved meanwhile.\n")),
+        coduck(tmp_path, "review", "note", "add", "-r", name, note("Waits for the checkout to settle.")),
+        coduck(tmp_path, "review", "set", "-r", name, "product", "2-coducks-page"),
+        coduck(tmp_path, "review", "add", "-r", name, "labels", "page"),
     ]
     served = [
         server.act(name, "direct", "reply", thread=agents, body="Still open."),
@@ -152,7 +152,7 @@ def test_done_on_a_missing_clone_records_the_span_of_the_trailers(repo, coduck, 
     name = open_review(coduck, repo.worktree, note)
     start = g.merge_base(repo.root, "main", "feature")
     later = g.commit_files(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\n"}, "Add a fifth item")
-    coduck.ok(repo.worktree, "reply", "conversation", note("A fifth item is in."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("A fifth item is in."))
     store = sf.state_path(isolated)
     assert g.trailers(store, g.review_ref(name))[:2] == [f"Head: {later}", f"Merge-Base: {start}"]
     move_away(repo, tmp_path)
@@ -179,11 +179,11 @@ def test_register_records_a_moved_clone(repo, coduck, server, note, isolated, tm
     store = sf.state_path(isolated)
     before = tip(isolated, name)
     active = server.entry(name)["activity"]
-    unregistered = coduck(repo.worktree, "show")
+    unregistered = coduck(repo.worktree, "review", "show")
 
-    registered = coduck(repo.worktree, "register")
+    registered = coduck(repo.worktree, "product", "register")
     record = g.read_review(store, name).review
-    waited = coduck(repo.worktree, "wait", "-s", before, "-t", "1")
+    waited = coduck(repo.worktree, "review", "wait", "-s", before, "-t", "1")
     clone = str((moved / ".git").resolve())
 
     # Without -r a command takes the open review of its product and branch, whichever clone it runs in, and a clone of
@@ -197,7 +197,7 @@ def test_register_records_a_moved_clone(repo, coduck, server, note, isolated, tm
     assert server.entry(name)["activity"] == active
     assert (server.review(name)["head"], server.review(name)["clone"]) == (head, {"path": clone})
     assert server.thread(name, tid)["position"] == {"startLine": TROUBLESHOOTING[0], "endLine": TROUBLESHOOTING[1]}
-    assert f"clone {clone}" in coduck.ok(repo.worktree, "show").out.split("\n")
+    assert f"clone {clone}" in coduck.ok(repo.worktree, "review", "show").out.split("\n")
 
 
 def test_register_takes_a_clone_of_something_else(repo, coduck, server, note, isolated, tmp_path):
@@ -205,7 +205,7 @@ def test_register_takes_a_clone_of_something_else(repo, coduck, server, note, is
     head = g.head(repo.worktree)
     on_lines = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status.")
     on_file = server.new_thread(name, path="notes.txt", side="new", lines=None, commit=head, body="Is the list still needed?")
-    coduck.ok(repo.worktree, "reply", on_lines, note("Status 1, as the code says."))
+    coduck.ok(repo.worktree, "review", "reply", on_lines, note("Status 1, as the code says."))
     finished_worktree = g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add second")
     finished = open_review(coduck, finished_worktree, note, "# Add second\n")
     server.done(finished).expect_ok()
@@ -220,7 +220,7 @@ def test_register_takes_a_clone_of_something_else(repo, coduck, server, note, is
     clone = clone_of(other)
     before = {n: tip(isolated, n) for n in (name, finished)}
 
-    registered = coduck(other.worktree, "register")
+    registered = coduck(other.worktree, "product", "register")
     view = server.review(name)
 
     assert (registered.status, registered.out, registered.err) == (0, f"clone {clone} is a clone of product {sf.REVIEWED_PRODUCT} on this machine\n", "")
@@ -252,7 +252,7 @@ def test_an_open_puts_its_clone_in_the_registry(repo, coduck, isolated, note, tm
     first = open_review(coduck, repo.worktree, note)
     open_review(coduck, g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add second"), note, "# Add second\n")
     open_review(coduck, split, note, "# Keep the split in the twin\n")
-    for_the_page = coduck.opened(coduck.ok(twin.worktree, "open", "-p", "the-page", note("# The page of the twin\n")))
+    for_the_page = coduck.opened(coduck.ok(twin.worktree, "review", "new", "-p", "the-page", note("# The page of the twin\n")))
 
     # A worktree is no clone of its own, and a clone stands in the list of each product it was opened for.
     assert unopened is False
@@ -268,7 +268,7 @@ def test_a_review_reads_its_code_in_the_first_registered_clone_that_has_its_bran
     name = open_review(coduck, topics["second"], note, "# Start the topic\n")
     before = tip(isolated, name)
 
-    registered = coduck(topics["third"], "register")
+    registered = coduck(topics["third"], "product", "register")
     of_the_second = server.review(name)
     g.detach(topics["second"])
     g.delete_branch(second.root, "topic")
@@ -290,9 +290,9 @@ def test_a_review_with_no_registered_clone_reads_as_one_whose_branch_is_gone(rep
 
     view = server.review(name)
     entry = server.entry(name)
-    refused = coduck(tmp_path, "comment", "-r", name, "doc.md:1", note("On a line."))
+    refused = coduck(tmp_path, "review", "comment", "-r", name, "doc.md:1", note("On a line."))
     answered = server.act(name, "direct", "thread", anchor={"path": "doc.md", "side": "new", "startLine": 1, "endLine": 1, "commit": head}, body="On a line.")
-    replied = coduck(tmp_path, "reply", "-r", name, "conversation", note("Still here."))
+    replied = coduck(tmp_path, "review", "reply", "-r", name, "conversation", note("Still here."))
 
     assert (view["head"], view["mergeBase"], view["files"], view["clone"], entry["clone"]) == (None, None, [], None, None)
     assert [(t["outdated"], t["position"]) for t in view["threads"] if t["id"] == tid] == [(True, None)]
@@ -306,7 +306,7 @@ def test_a_review_whose_product_changed_reads_its_code_in_a_clone_that_holds_its
     sf.hand_commit(store, {"products/2-the-page.md": sf.product("The page")})
     name = g.named_before(store, open_review(coduck, repo.worktree, note))
     head = g.head(repo.worktree)
-    coduck.ok(tmp_path, "product", "-r", name, "the-page")
+    coduck.ok(tmp_path, "review", "set", "-r", name, "product", "the-page")
 
     changed = server.review(name)
     record = g.read_review(store, name).review

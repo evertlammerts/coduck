@@ -193,13 +193,13 @@ def test_a_comment_and_a_reply_on_an_issue_are_printed_as_they_happen(server, co
         return running.next(), issue_line(store, comments(ISSUE), ISSUE, event, by, role, "todo", ["core"], thread=tid)
 
     seen = [printed("comment", REVIEWER, "reviewer")]
-    coduck.ok(tmp_path, "issues", "reply", "2", tid, note("At the headings of level one alone."))
+    coduck.ok(tmp_path, "issue", "reply", "2", tid, note("At the headings of level one alone."))
     seen.append(printed("reply", AGENT, "agent"))
     server.comment("issues", ISSUE, "resolve", thread=tid).expect_ok()
     seen.append(printed("resolve", REVIEWER, "reviewer"))
-    coduck.ok(tmp_path, "issues", "reopen", "2", tid)
+    coduck.ok(tmp_path, "issue", "reopen", "2", tid)
     seen.append(printed("reopen", AGENT, "agent"))
-    coduck.ok(tmp_path, "-n", SESSION, "issues", "reply", "-w", "2", tid, note("Posted for the reviewer."))
+    coduck.ok(tmp_path, "-n", SESSION, "issue", "reply", "-w", "2", tid, note("Posted for the reviewer."))
     # A message posted for the reviewer is under the name it was posted through, as wait reads it.
     seen.append(printed("reply", SESSION, "reviewer"))
     ended = running.interrupt()
@@ -215,9 +215,9 @@ def test_a_change_of_an_issues_header_and_of_its_text_is_a_file_event_with_its_a
     running = watch("-n", WATCHER, "watch", "-s", at(store, sf.MAIN))
     seen = [(running.next(), issue_line(store, sf.MAIN, ISSUE, "file", REVIEWER, "reviewer", "todo", ["core"], action="set"))]
     steps = [
-        (["issues", "set", "2", "state", "in progress"], "in progress", ["core"], "set"),
-        (["issues", "add", "2", "labels", "page"], "in progress", ["core", "page"], "add"),
-        (["issues", "text", "2", str(note("Split at every heading of level one."))], "in progress", ["core", "page"], "set"),
+        (["issue", "set", "2", "state", "in progress"], "in progress", ["core"], "set"),
+        (["issue", "add", "2", "labels", "page"], "in progress", ["core", "page"], "add"),
+        (["issue", "text", "2", str(note("Split at every heading of level one."))], "in progress", ["core", "page"], "set"),
     ]
 
     for args, state, labels, action in steps:
@@ -274,10 +274,10 @@ def created(result) -> str:
 def test_a_new_issue_in_the_inbox_is_printed_with_its_state(coduck, watch, isolated, tmp_path):
     sf.seed(isolated, FILES)
     store = sf.state_path(isolated)
-    first = created(coduck.ok(tmp_path, "issues", "new", "-p", "1", "-t", "The pager skips a page"))
+    first = created(coduck.ok(tmp_path, "issue", "new", "-p", "1", "-t", "The pager skips a page"))
     running = watch("-n", WATCHER, "watch", "-s", at(store, sf.MAIN))
     seen = [(running.next(), issue_line(store, sf.MAIN, first, "file", AGENT, "agent", "inbox", [], action="create"))]
-    second = created(coduck.ok(tmp_path, "issues", "new", "-p", "1", "-s", "todo", "-l", "page", "-t", "The pager counts the inbox"))
+    second = created(coduck.ok(tmp_path, "issue", "new", "-p", "1", "-s", "todo", "-l", "page", "-t", "The pager counts the inbox"))
     seen.append((running.next(), issue_line(store, sf.MAIN, second, "file", AGENT, "agent", "todo", ["page"], action="create")))
     ended = running.interrupt()
 
@@ -314,7 +314,7 @@ def test_the_filters_keep_by_product_project_and_every_label(repo, coduck, serve
     sf.seed(isolated, FILTERED)
     store = sf.state_path(isolated)
     start = now()
-    name = coduck.opened(coduck(repo.worktree, "open", "-i", FEED_P, "-l", "core", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", "-i", FEED_P, "-l", "core", note(g.DESCRIPTION)))
     before = {REVIEW: review_line(store, name, "open", AGENT, "agent", "needs-input", ["core"])}
     for issue, product, labels in ((A, "1-coduck", ["core", "p1"]), (B, "1-coduck", ["core"]), (C, PAGE, ["core", "p1"]), (D, "1-coduck", ["p1"])):
         tid = server.new_comment("issues", issue, "Is this one kept?")
@@ -324,9 +324,9 @@ def test_the_filters_keep_by_product_project_and_every_label(repo, coduck, serve
     replayed = [one.take(len(kept)) for one, (_, kept, _) in zip(running, FILTERS, strict=True)]
     time.sleep(2)
     nothing_more = [one.more(0.2) for one in running]
-    coduck.ok(tmp_path, "issues", "remove", "1", "labels", "p1")
+    coduck.ok(tmp_path, "issue", "remove", "1", "labels", "p1")
     after = {A: issue_line(store, sf.MAIN, A, "file", AGENT, "agent", "todo", ["core"], action="remove")}
-    coduck.ok(tmp_path, "issues", "add", "2", "labels", "p1")
+    coduck.ok(tmp_path, "issue", "add", "2", "labels", "p1")
     after[B] = issue_line(store, sf.MAIN, B, "file", AGENT, "agent", "todo", ["core", "p1"], action="add")
     went_on = [one.take(len(kept)) for one, (_, _, kept) in zip(running, FILTERS, strict=True)]
     time.sleep(2)
@@ -358,7 +358,7 @@ def test_a_name_that_fits_none_or_several_is_refused_before_the_watch_starts(cod
     }
 
     refused = {args: coduck(tmp_path, "watch", *args, timeout=15) for args in cases}
-    kind = coduck(tmp_path, "watch", "-k", "projects", timeout=15)
+    kind = coduck(tmp_path, "watch", "-k", "project", timeout=15)
 
     assert {args: (r.status, r.out, r.err) for args, r in refused.items()} == {args: (1, "", f"coduck: {words}\n") for args, words in cases.items()}
     assert (kind.status, kind.out) == (2, "")
@@ -370,22 +370,22 @@ SPEC = {"name": "plain 3.13", "python": "3.13", "requirements": []}
 def test_a_reviews_news_is_printed_and_its_notes_are_not(repo, coduck, server, watch, isolated, note):
     sf.seed(isolated, sf.REVIEWED)
     store = sf.state_path(isolated)
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     running = watch("-n", WATCHER, "watch", "-s", at(store, g.review_ref(name)))
     seen = [(running.next(), review_line(store, name, "open", AGENT, "agent", "needs-input", []))]
 
     # A note, a run specification and a change of the labels are news for no one, so the next line is the reply's.
-    coduck.ok(repo.worktree, "note", note("The pull request is example.test/coduck/pull/7."))
+    coduck.ok(repo.worktree, "review", "note", "add", note("The pull request is example.test/coduck/pull/7."))
     server.post(f"/api/reviews/{name}/specs", SPEC).expect_ok()
     server.labels(name, add=["page"]).expect_ok()
     server.act_ok(name, "direct", "reply", thread="conversation", body="Why split the parser?")
     seen.append((running.next(), review_line(store, name, "reply", REVIEWER, "reviewer", "needs-input", ["page"], thread="conversation")))
-    coduck.ok(repo.worktree, "reply", "conversation", note("To keep each part small."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("To keep each part small."))
     seen.append((running.next(), review_line(store, name, "reply", AGENT, "agent", "needs-input", ["page"], thread="conversation")))
     server.post_all(name, "approve").expect_ok()
     seen.append((running.next(), review_line(store, name, "post", REVIEWER, "reviewer", "approved", ["page"])))
     g.pushed(repo.worktree)
-    coduck.ok(repo.worktree, "ready")
+    coduck.ok(repo.worktree, "review", "ready")
     seen.append((running.next(), review_line(store, name, "ready", AGENT, "agent", "ready", ["page"])))
     server.done(name).expect_ok()
     seen.append((running.next(), review_line(store, name, "done", REVIEWER, "reviewer", None, ["page"])))
@@ -399,13 +399,13 @@ def test_k_keeps_one_kind(repo, coduck, server, watch, isolated, note):
     sf.seed(isolated, FILES | sf.REVIEWED | {"projects/1-the-feed.md": sf.project("The feed", issues=[ISSUE])})
     store = sf.state_path(isolated)
     start = now()
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     review = review_line(store, name, "open", AGENT, "agent", "needs-input", [])
     tid = server.new_comment("issues", ISSUE, "Is this one an issue's?")
     issue = issue_line(store, comments(ISSUE), ISSUE, "comment", REVIEWER, "reviewer", "todo", ["core"], thread=tid)
     # The comments of a project are watched by no kind.
     server.new_comment("projects", "1-the-feed", "A comment on a project.")
-    kinds = {("issues",): [issue], ("reviews",): [review], ("issues", "reviews"): [issue, review], (): [issue, review]}
+    kinds = {("issue",): [issue], ("review",): [review], ("issue", "review"): [issue, review], (): [issue, review]}
     running = {kept: watch("-n", WATCHER, "watch", *(arg for kind in kept for arg in ("-k", kind)), "-s", start) for kept in kinds}
 
     seen = {kept: one.take(len(kinds[kept])) for kept, one in running.items()}
@@ -426,13 +426,13 @@ def test_the_callers_own_changes_are_left_out_and_a_prints_them(server, coduck, 
         return issue_line(store, comments(ISSUE), ISSUE, event, by, role, "todo", ["core"], thread=tid)
 
     reviewers = last("comment", REVIEWER, "reviewer")
-    coduck.ok(tmp_path, "issues", "reply", "2", tid, note("The one of the header."))
+    coduck.ok(tmp_path, "issue", "reply", "2", tid, note("The one of the header."))
     agents = last("reply", AGENT, "agent")
-    coduck.ok(tmp_path, "-n", SESSION, "issues", "reply", "2", tid, note("And the one of the text."))
+    coduck.ok(tmp_path, "-n", SESSION, "issue", "reply", "2", tid, note("And the one of the text."))
     sessions = last("reply", SESSION, "agent")
-    coduck.ok(tmp_path, "-n", SESSION, "issues", "reply", "-w", "2", tid, note("Posted for the reviewer."))
+    coduck.ok(tmp_path, "-n", SESSION, "issue", "reply", "-w", "2", tid, note("Posted for the reviewer."))
     through = last("reply", SESSION, "reviewer")
-    coduck.ok(tmp_path, "issues", "set", "10", "state", "paused")
+    coduck.ok(tmp_path, "issue", "set", "10", "state", "paused")
     agents_file = issue_line(store, sf.MAIN, OTHER, "file", AGENT, "agent", "paused", [], action="set")
     # The caller is the name of -n, or else coduck.cliuser, which is the agent's here.
     watches = {
@@ -455,7 +455,7 @@ def test_s_prints_what_happened_since_then_goes_on(server, coduck, watch, isolat
     store = sf.state_path(isolated)
     tid = server.new_comment("issues", ISSUE, "Before the time given.")
     g.wait_past(g.author_time(store, comments(ISSUE)))
-    coduck.ok(tmp_path, "issues", "set", "10", "state", "paused")
+    coduck.ok(tmp_path, "issue", "set", "10", "state", "paused")
     on_main = issue_line(store, sf.MAIN, OTHER, "file", AGENT, "agent", "paused", [], action="set")
     g.wait_past(g.author_time(store, sf.MAIN))
     server.comment("issues", ISSUE, "reply", thread=tid, body="At the time given or later.").expect_ok()
@@ -561,8 +561,8 @@ def snapshot(folder: Path) -> dict[str, tuple[int, int, bytes | None]]:
 
 def test_the_watch_writes_nothing(coduck, watch, isolated, note, tmp_path):
     sf.seed(isolated, FILES)
-    coduck.ok(tmp_path, "issues", "comment", "2", note("Read and never written."))
-    coduck.ok(tmp_path, "issues", "set", "10", "state", "paused")
+    coduck.ok(tmp_path, "issue", "comment", "2", note("Read and never written."))
+    coduck.ok(tmp_path, "issue", "set", "10", "state", "paused")
     before = snapshot(tmp_path)
 
     # Every change since the seed, read by the command of another name, which then looks a few times more.

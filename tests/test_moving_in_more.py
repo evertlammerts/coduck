@@ -1,9 +1,9 @@
-"""Rule 123, coduck migrate beyond what tests/oracle/test_moving_in.py pins: a run killed between the transaction of
-the state repository and those of the clones, a transaction of the state repository that git refuses for one of its
-refs, a record other than planned found by the checks, two clones that keep one review, a record of format 7 that
-lacks a field the migration reads, a map that cannot be read, a ref gone from its clone before it is removed, an issue
-that would not read as written, and what the migration makes of epics in forms that file does not hold. The clones are
-built in the test's own folder with reviews in format 7 as CoDuck 0.22.0 kept them, every text invented."""
+"""Rule 123, coduck state migrate beyond what tests/oracle/test_moving_in.py pins: a run killed between the transaction
+of the state repository and those of the clones, a transaction of the state repository that git refuses for one of its
+refs, a record other than planned found by the checks, two clones that keep one review, a record of format 7 that lacks
+a field the migration reads, a map that cannot be read, a ref gone from its clone before it is removed, an issue that
+would not read as written, and what the migration makes of epics in forms that file does not hold. The clones are built
+in the test's own folder with reviews in format 7 as CoDuck 0.22.0 kept them, every text invented."""
 
 import os
 import shutil
@@ -77,14 +77,14 @@ def test_a_run_killed_after_the_stores_transaction_is_finished_by_the_next(coduc
     tool, tips = two_reviews(tmp_path, isolated)
     store = sf.state_path(isolated)
 
-    killed = coduck(tmp_path, "migrate", env=killing_git(tmp_path, store), timeout=120)
+    killed = coduck(tmp_path, "state", "migrate", env=killing_git(tmp_path, store), timeout=120)
 
     assert killed.status == -signal.SIGKILL
     assert sorted(g.stored(store)) == NAMES
     assert g.refs(tool.root, "refs/coduck/") == {"refs/coduck/1": tips[0], "refs/coduck/2": tips[1]}
     written = g.refs(store)
 
-    again = coduck(tmp_path, "migrate", timeout=120)
+    again = coduck(tmp_path, "state", "migrate", timeout=120)
 
     assert (again.status, again.err) == (0, "")
     assert again.out.splitlines() == [f"tool/{n}: review {name} was copied before; removed it from its clone" for n, name in enumerate(NAMES, start=1)] + [migrations.NOTHING_LEFT, "brought 2 reviews to format 9 in the state repository"]
@@ -104,7 +104,7 @@ def test_a_store_transaction_that_git_refuses_for_one_ref_writes_none(coduck, is
     lock.parent.mkdir(parents=True)
     lock.write_text("")
 
-    refused = coduck(tmp_path, "migrate", timeout=120)
+    refused = coduck(tmp_path, "state", "migrate", timeout=120)
 
     assert (refused.status, refused.out) == (1, "")
     assert refused.err.startswith(f"coduck: could not write the reviews into the state repository {store}: "), refused.err
@@ -112,7 +112,7 @@ def test_a_store_transaction_that_git_refuses_for_one_ref_writes_none(coduck, is
     assert g.refs(tool.root, "refs/coduck/") == {"refs/coduck/1": tips[0], "refs/coduck/2": tips[1]}
 
     lock.unlink()
-    moved = coduck(tmp_path, "migrate", timeout=120)
+    moved = coduck(tmp_path, "state", "migrate", timeout=120)
 
     assert (moved.status, moved.err) == (0, "")
     assert sorted(g.stored(store)) == NAMES

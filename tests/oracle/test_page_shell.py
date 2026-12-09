@@ -325,7 +325,7 @@ def test_the_bar_follows_a_command_without_a_reload(coduck, server, example_stat
     expect(settings).to_have_attribute("data-n", "1")
     tab.evaluate("() => { window.keptAcrossPolls = true; }")
 
-    coduck.ok(tmp_path, "issues", "new", "-p", "1-coduck", "-t", "Reported from the command")
+    coduck.ok(tmp_path, "issue", "new", "-p", "1-coduck", "-t", "Reported from the command")
 
     expect(count).to_have_attribute("data-n", "9")
     expect(count).to_have_text("9")

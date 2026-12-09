@@ -51,7 +51,7 @@ def redrawn_by_a_message(page, repo, coduck, note) -> None:
     scrolled as it was."""
     top = page.evaluate(SCROLLED)
     page.evaluate("() => { window.drawnBefore = document.getElementById('col'); }")
-    coduck.ok(repo.worktree, "reply", "conversation", note("A message that the poll draws."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("A message that the poll draws."))
     page.wait_for_function("() => document.getElementById('col') && document.getElementById('col') !== window.drawnBefore", timeout=15_000)
     assert page.evaluate(SCROLLED) == top
 

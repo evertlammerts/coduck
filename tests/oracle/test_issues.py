@@ -44,9 +44,9 @@ def test_reporting_from_a_file_puts_it_in_the_inbox(coduck, isolated, note, tmp_
     sf.seed(isolated, sf.PRODUCTS)
     path = sf.state_path(isolated)
 
-    reported = coduck(tmp_path, "-n", "diff-session", "issues", "new", "-p", "coduck", "-l", "defect", note(REPORT))
+    reported = coduck(tmp_path, "-n", "diff-session", "issue", "new", "-p", "coduck", "-l", "defect", note(REPORT))
     commit = sf.head(path)
-    without_a_last_newline = coduck(tmp_path, "issues", "new", "-p", "coduck", note("# Second report\n\nNo newline at its end."))
+    without_a_last_newline = coduck(tmp_path, "issue", "new", "-p", "coduck", note("# Second report\n\nNo newline at its end."))
 
     assert sf.outcome(reported) == (0, "created issue 1-a-diff-of-1e5-lines-or-more-hangs-the-page, inbox\n", "")
     assert sf.file_at(path, "issues/1-a-diff-of-1e5-lines-or-more-hangs-the-page.md") == REPORTED
@@ -61,8 +61,8 @@ def test_reporting_from_standard_input(coduck, isolated, tmp_path):
     path = sf.state_path(isolated)
     before = sf.main(path)
 
-    reported = coduck(tmp_path, "-n", "diff-session", "issues", "new", "-p", "coduck", "-l", "defect", "-", input=REPORT)
-    no_title = coduck(tmp_path, "issues", "new", "-p", "coduck", "-", input="Words and no heading.\n")
+    reported = coduck(tmp_path, "-n", "diff-session", "issue", "new", "-p", "coduck", "-l", "defect", "-", input=REPORT)
+    no_title = coduck(tmp_path, "issue", "new", "-p", "coduck", "-", input="Words and no heading.\n")
 
     assert sf.outcome(reported) == (0, "created issue 1-a-diff-of-1e5-lines-or-more-hangs-the-page, inbox\n", "")
     assert sf.file_at(path, "issues/1-a-diff-of-1e5-lines-or-more-hangs-the-page.md") == REPORTED
@@ -74,12 +74,12 @@ def test_a_title_given_with_t_heads_the_text(coduck, isolated, note, tmp_path):
     sf.seed(isolated, sf.PRODUCTS)
     path = sf.state_path(isolated)
 
-    with_a_file = coduck(tmp_path, "issues", "new", "-p", "coduck", "-t", "Fix the wait", note("The wait never returns.\n"))
-    alone = coduck(tmp_path, "issues", "new", "-p", "coduck", "-t", "Only a title")
-    from_input = coduck(tmp_path, "issues", "new", "-p", "coduck", "-t", "From the input", "-", input="Text from the input.\n")
-    padded = coduck(tmp_path, "issues", "new", "-p", "coduck", "-t", "  Padded  ")
+    with_a_file = coduck(tmp_path, "issue", "new", "-p", "coduck", "-t", "Fix the wait", note("The wait never returns.\n"))
+    alone = coduck(tmp_path, "issue", "new", "-p", "coduck", "-t", "Only a title")
+    from_input = coduck(tmp_path, "issue", "new", "-p", "coduck", "-t", "From the input", "-", input="Text from the input.\n")
+    padded = coduck(tmp_path, "issue", "new", "-p", "coduck", "-t", "  Padded  ")
     written = sf.head(path)
-    refused = {title: coduck(tmp_path, "issues", "new", "-p", "coduck", "-t", title) for title in ("", "   ", "two\nlines", "a bell\a")}
+    refused = {title: coduck(tmp_path, "issue", "new", "-p", "coduck", "-t", title) for title in ("", "   ", "two\nlines", "a bell\a")}
 
     assert [sf.outcome(result) for result in (with_a_file, alone, from_input, padded)] == [
         (0, "created issue 1-fix-the-wait, inbox\n", ""),
@@ -109,9 +109,9 @@ def test_a_file_without_a_title_or_with_a_header_is_refused(coduck, isolated, no
     latin = tmp_path / "latin.md"
     latin.write_bytes(b"# Caf\xe9\n")
 
-    results = {file: coduck(tmp_path, "issues", "new", "-p", "coduck", file) for file in (no_title, level_two, with_a_header, nul, latin)}
-    projects = coduck(tmp_path, "projects", "new", "-p", "coduck", no_title)
-    products = coduck(tmp_path, "products", "new", with_a_header)
+    results = {file: coduck(tmp_path, "issue", "new", "-p", "coduck", file) for file in (no_title, level_two, with_a_header, nul, latin)}
+    projects = coduck(tmp_path, "project", "new", "-p", "coduck", no_title)
+    products = coduck(tmp_path, "product", "new", with_a_header)
 
     assert {file: sf.outcome(result) for file, result in results.items() if file != latin} == {
         no_title: (1, "", f"coduck: {no_title} has no heading of level one to take the title from; give the title with -t\n"),
@@ -130,15 +130,15 @@ def test_an_issue_made_in_a_project_or_under_an_issue_is_proposed_in_one_commit(
     sf.seed(isolated, sf.PRODUCTS)
     path = sf.state_path(isolated)
 
-    project = coduck(tmp_path, "projects", "new", "-p", "coducks-page", "-t", "Threads follow their lines")
-    hold = coduck(tmp_path, "issues", "new", "-i", "1", "-t", "Keep the anchor of each thread")
+    project = coduck(tmp_path, "project", "new", "-p", "coducks-page", "-t", "Threads follow their lines")
+    hold = coduck(tmp_path, "issue", "new", "-i", "1", "-t", "Keep the anchor of each thread")
     after_hold = sf.head(path)
-    test = coduck(tmp_path, "issues", "new", "-c", "1", "-t", "A test that rebases the branch mid review")
+    test = coduck(tmp_path, "issue", "new", "-c", "1", "-t", "A test that rebases the branch mid review")
     after_test = sf.head(path)
-    document = coduck(tmp_path, "issues", "new", "-i", "1", "-t", "Document how a thread moves")
-    blocked = coduck(tmp_path, "issues", "add", "3", "blocked-by", "1")
-    shown = coduck(tmp_path, "projects", "show", "1")
-    accepted = coduck(tmp_path, "issues", "set", "1", "state", "todo")
+    document = coduck(tmp_path, "issue", "new", "-i", "1", "-t", "Document how a thread moves")
+    blocked = coduck(tmp_path, "issue", "add", "3", "blocked-by", "1")
+    shown = coduck(tmp_path, "project", "show", "1")
+    accepted = coduck(tmp_path, "issue", "set", "1", "state", "todo")
     files = sf.files_at(path)
 
     assert [sf.outcome(result) for result in (project, hold, test, document, blocked)] == [
@@ -175,7 +175,7 @@ def test_an_issue_made_in_two_projects_and_under_an_issue_is_one_commit(coduck, 
     sf.seed(isolated, sf.PRODUCTS | {"projects/1-p.md": sf.project("P"), "projects/2-q.md": sf.project("Q"), "issues/1-a.md": sf.issue("A", state="todo")})
     path = sf.state_path(isolated)
 
-    made = coduck(tmp_path, "issues", "new", "-i", "1", "-i", "2", "-c", "1", "-t", "In two projects")
+    made = coduck(tmp_path, "issue", "new", "-i", "1", "-i", "2", "-c", "1", "-t", "In two projects")
 
     assert sf.outcome(made) == (0, "created issue 2-in-two-projects, proposed, in project 1-p, in project 2-q, a part of issue 1-a\n", "")
     assert sf.subjects(path)[0] == "create issue 2-in-two-projects in project 1-p in project 2-q as a part of issue 1-a"
@@ -186,12 +186,12 @@ def test_the_product_comes_from_the_project_or_parent(coduck, isolated, tmp_path
     sf.seed(isolated, sf.PRODUCTS | {"projects/1-p.md": sf.project("P", product="2-coducks-page"), "issues/1-a.md": sf.issue("A"), "issues/2-b.md": sf.issue("B", product="999-gone")})
     path = sf.state_path(isolated)
 
-    from_the_project = coduck(tmp_path, "issues", "new", "-i", "1", "-t", "From the project")
-    from_the_parent = coduck(tmp_path, "issues", "new", "-c", "1", "-t", "From the parent")
-    given = coduck(tmp_path, "issues", "new", "-p", "2", "-c", "1", "-t", "Given")
+    from_the_project = coduck(tmp_path, "issue", "new", "-i", "1", "-t", "From the project")
+    from_the_parent = coduck(tmp_path, "issue", "new", "-c", "1", "-t", "From the parent")
+    given = coduck(tmp_path, "issue", "new", "-p", "2", "-c", "1", "-t", "Given")
     written = sf.head(path)
-    from_nothing = coduck(tmp_path, "issues", "new", "-t", "From nothing")
-    from_a_parent_without_one = coduck(tmp_path, "issues", "new", "-c", "2", "-t", "From a parent without one")
+    from_nothing = coduck(tmp_path, "issue", "new", "-t", "From nothing")
+    from_a_parent_without_one = coduck(tmp_path, "issue", "new", "-c", "2", "-t", "From a parent without one")
     files = sf.files_at(path)
 
     assert [result.status for result in (from_the_project, from_the_parent, given)] == [0, 0, 0]
@@ -204,9 +204,9 @@ def test_any_state_can_be_given_and_an_unknown_one_is_refused(coduck, isolated, 
     sf.seed(isolated, sf.PRODUCTS | {"projects/1-p.md": sf.project("P"), "issues/1-a.md": sf.issue("A", state="todo")})
     path = sf.state_path(isolated)
 
-    made = {name: coduck(tmp_path, "issues", "new", *given, "-t", f"Case {n}") for n, (name, given, _) in enumerate(cases.NEW_STATE)}
+    made = {name: coduck(tmp_path, "issue", "new", *given, "-t", f"Case {n}") for n, (name, given, _) in enumerate(cases.NEW_STATE)}
     written = sf.head(path)
-    refused = coduck(tmp_path, "issues", "new", "-p", "1-coduck", "-s", "done", "-t", "Done")
+    refused = coduck(tmp_path, "issue", "new", "-p", "1-coduck", "-s", "done", "-t", "Done")
     files = sf.files_at(path)
 
     assert {name: result.status for name, result in made.items()} == dict.fromkeys(made, 0)
@@ -221,7 +221,7 @@ def test_a_new_issue_gets_the_next_id_and_words_from_its_title(coduck, isolated,
     sf.seed(isolated, sf.PRODUCTS | {f"issues/{name}.md": sf.issue(name) for name in names})
     path = sf.state_path(isolated)
 
-    made = [coduck(tmp_path, "issues", "new", "-p", "1", "-t", title) for title in ("Café crème", "!!!", "x" * 61, "CoDuck's page")]
+    made = [coduck(tmp_path, "issue", "new", "-p", "1", "-t", title) for title in ("Café crème", "!!!", "x" * 61, "CoDuck's page")]
 
     assert [sf.outcome(result) for result in made] == [
         (0, "created issue 8-cafe-creme, inbox\n", ""),
@@ -238,7 +238,7 @@ def test_ids_with_letters_do_not_count_toward_the_next(coduck, isolated, tmp_pat
     sf.seed(isolated, sf.PRODUCTS | {f"issues/{name}.md": sf.issue(name) for name in names})
     path = sf.state_path(isolated)
 
-    made = coduck(tmp_path, "issues", "new", "-p", "1", "-t", "Add an unrelated file")
+    made = coduck(tmp_path, "issue", "new", "-p", "1", "-t", "Add an unrelated file")
 
     assert sf.outcome(made) == (0, f"created issue {expected}-add-an-unrelated-file, inbox\n", "")
     assert sorted(file for file in sf.files_at(path) if file.startswith("issues/")) == sorted(f"issues/{name}.md" for name in [*names, f"{expected}-add-an-unrelated-file"])
@@ -249,8 +249,8 @@ def test_show_prints_every_field_and_the_text(coduck, isolated, tmp_path):
     path = sf.state_path(isolated)
     sf.hand_commit(path, {"issues/19-x.md": SHOWN_FILE}, author="Other Hand")
 
-    shown = coduck(tmp_path, "issues", "show", "19")
-    orphan = coduck(tmp_path, "issues", "show", "orphan")
+    shown = coduck(tmp_path, "issue", "show", "19")
+    orphan = coduck(tmp_path, "issue", "show", "orphan")
 
     assert sf.outcome(shown) == (
         0,
@@ -295,8 +295,8 @@ def test_show_prints_every_field_and_the_text(coduck, isolated, tmp_path):
 def test_show_j_is_the_servers_view(coduck, server, isolated, tmp_path):
     sf.seed(isolated, sf.PRODUCTS | AROUND_THE_SHOWN | {"issues/19-x.md": SHOWN_FILE, "issues/i1-no-state.md": NO_STATE})
 
-    shown = {name: coduck(tmp_path, *args) for name, args in [("19-x", ("issues", "show", "-j", "19")), ("i1-no-state", ("issues", "show", "-j", "i1"))]}
-    others = {route: coduck(tmp_path, *args) for route, args in [("/api/projects/3-p", ("projects", "show", "-j", "3")), ("/api/products/1-coduck", ("products", "show", "-j", "coduck"))]}
+    shown = {name: coduck(tmp_path, *args) for name, args in [("19-x", ("issue", "show", "-j", "19")), ("i1-no-state", ("issue", "show", "-j", "i1"))]}
+    others = {route: coduck(tmp_path, *args) for route, args in [("/api/projects/3-p", ("project", "show", "-j", "3")), ("/api/products/1-coduck", ("product", "show", "-j", "coduck"))]}
 
     assert [result.status for result in [*shown.values(), *others.values()]] == [0] * 4
     assert {name: json.loads(result.out) for name, result in shown.items()} == {name: server.get(f"/api/issues/{name}").json for name in shown}
@@ -326,9 +326,9 @@ def test_list_filters_and_order(coduck, isolated, tmp_path):
         ("-a", "-s", "complete", "-s", "cancelled"),
         ("-p", "1", "-p", "2"),
     ]
-    found = {args: coduck(tmp_path, "issues", "list", *args) for args in lists}
+    found = {args: coduck(tmp_path, "issue", "list", *args) for args in lists}
     sf.hand_commit(path, {"issues/i1-bad.md": f"{F}\nproduct: 1-coduck\n{F}\n# Bad one\n"}, when=sf.T2)
-    everything = coduck(tmp_path, "issues", "list", "-a")
+    everything = coduck(tmp_path, "issue", "list", "-a")
     b = ("2-b", "inbox", "2-coducks-page", "In the inbox")
     d = ("4-d", "todo", "1-coduck", "Second todo")
     a = ("1-a", "todo", "1-coduck", "First todo")
@@ -362,12 +362,12 @@ def test_inbox_lists_the_inbox_across_products(coduck, isolated, tmp_path):
         },
     )
 
-    inbox = coduck(tmp_path, "issues", "inbox")
-    of_coduck = coduck(tmp_path, "issues", "inbox", "-p", "coduck")
-    triaged = coduck(tmp_path, "issues", "set", "447", "state", "todo")
-    moved = coduck(tmp_path, "issues", "set", "451", "product", "1-coduck")
-    dropped = coduck(tmp_path, "issues", "set", "451", "state", "cancelled")
-    after = coduck(tmp_path, "issues", "inbox")
+    inbox = coduck(tmp_path, "issue", "inbox")
+    of_coduck = coduck(tmp_path, "issue", "inbox", "-p", "coduck")
+    triaged = coduck(tmp_path, "issue", "set", "447", "state", "todo")
+    moved = coduck(tmp_path, "issue", "set", "451", "product", "1-coduck")
+    dropped = coduck(tmp_path, "issue", "set", "451", "state", "cancelled")
+    after = coduck(tmp_path, "issue", "inbox")
     diff = ("447-a-diff-of-1e5-lines-or-more-hangs-the-page", "inbox", "1-coduck", "A diff of 1e5 lines (or more) hangs the page")
     planned = ("449-reported-and-planned", "inbox", "1-coduck", "Reported and planned")
     flaky = ("451-flaky-page-test", "inbox", "2-coducks-page", "Flaky page test")
@@ -387,17 +387,17 @@ def test_set_changes_one_line(coduck, isolated, tmp_path):
     path = sf.state_path(isolated)
     before = sf.file_at(path, "issues/19-x.md")
 
-    state = coduck(tmp_path, "issues", "set", "19", "state", "todo")
+    state = coduck(tmp_path, "issue", "set", "19", "state", "todo")
     after_state = sf.file_at(path, "issues/19-x.md")
-    title = coduck(tmp_path, "issues", "set", "19", "title", "The", "wait", "never", "returns")
+    title = coduck(tmp_path, "issue", "set", "19", "title", "The", "wait", "never", "returns")
     after_title = sf.file_at(path, "issues/19-x.md")
-    product = coduck(tmp_path, "issues", "set", "19", "product", "coducks-page")
+    product = coduck(tmp_path, "issue", "set", "19", "product", "coducks-page")
     after_product = sf.file_at(path, "issues/19-x.md")
-    two_words = coduck(tmp_path, "issues", "set", "19", "state", "in", "progress")
+    two_words = coduck(tmp_path, "issue", "set", "19", "state", "in", "progress")
     after_two_words = sf.file_at(path, "issues/19-x.md")
     written = sf.head(path)
-    refused = [coduck(tmp_path, "issues", "set", "19", *args) for args in (("title", " "), ("product", "99"), ("state", "done"))]
-    usage = [coduck(tmp_path, "issues", "set", "19", *args) for args in (("owner", "me"), ("state",), ("labels", "x"))]
+    refused = [coduck(tmp_path, "issue", "set", "19", *args) for args in (("title", " "), ("product", "99"), ("state", "done"))]
+    usage = [coduck(tmp_path, "issue", "set", "19", *args) for args in (("owner", "me"), ("state",), ("labels", "x"))]
 
     assert [sf.outcome(result) for result in (state, title, product, two_words)] == [
         (0, "state of issue 19-x: todo\n", ""),
@@ -431,11 +431,11 @@ def test_setting_what_is_set_writes_nothing(coduck, server, isolated, note, tmp_
     before = sf.main(path)
 
     results = [
-        coduck(tmp_path, "issues", "set", "19", "state", "inbox"),
-        coduck(tmp_path, "issues", "set", "19", "title", "Wait", "never", "returns"),
-        coduck(tmp_path, "issues", "set", "19", "product", "1-coduck"),
-        coduck(tmp_path, "issues", "add", "19", "labels", "defect"),
-        coduck(tmp_path, "issues", "text", "19", note("The text.\n")),
+        coduck(tmp_path, "issue", "set", "19", "state", "inbox"),
+        coduck(tmp_path, "issue", "set", "19", "title", "Wait", "never", "returns"),
+        coduck(tmp_path, "issue", "set", "19", "product", "1-coduck"),
+        coduck(tmp_path, "issue", "add", "19", "labels", "defect"),
+        coduck(tmp_path, "issue", "text", "19", note("The text.\n")),
     ]
     answers = [server.put("/api/issues/19-x/state", {"value": "inbox"}), server.post("/api/issues/19-x/labels", {"add": ["defect"]})]
 
@@ -455,15 +455,15 @@ def test_the_text_is_replaced_below_the_title(coduck, isolated, note, tmp_path):
     sf.seed(isolated, sf.PRODUCTS | {"issues/19-x.md": header + "# Wait never returns\n\nThe old text.\n"})
     path = sf.state_path(isolated)
 
-    replaced = coduck(tmp_path, "issues", "text", "19", note("A new text.\n\nIts second paragraph.\n"))
+    replaced = coduck(tmp_path, "issue", "text", "19", note("A new text.\n\nIts second paragraph.\n"))
     after_a_file = sf.file_at(path, "issues/19-x.md")
-    from_input = coduck(tmp_path, "issues", "text", "19", "-", input="From the input.\n")
+    from_input = coduck(tmp_path, "issue", "text", "19", "-", input="From the input.\n")
     after_input = sf.file_at(path, "issues/19-x.md")
-    emptied = coduck(tmp_path, "issues", "text", "19", note(""))
+    emptied = coduck(tmp_path, "issue", "text", "19", note(""))
     after_emptying = sf.file_at(path, "issues/19-x.md")
     written = sf.head(path)
     a_heading = note("# A new title\n\nText.\n")
-    refused = coduck(tmp_path, "issues", "text", "19", a_heading)
+    refused = coduck(tmp_path, "issue", "text", "19", a_heading)
 
     assert [sf.outcome(result) for result in (replaced, from_input, emptied)] == [(0, "issue 19-x has a new text\n", "")] * 3
     assert after_a_file == header + "# Wait never returns\n\nA new text.\n\nIts second paragraph.\n"
@@ -479,14 +479,14 @@ def test_labels_are_added_and_removed(coduck, isolated, tmp_path):
     path = sf.state_path(isolated)
     before = sf.file_at(path, "issues/19-x.md")
 
-    added = coduck(tmp_path, "issues", "add", "19", "labels", "crash", "defect")
+    added = coduck(tmp_path, "issue", "add", "19", "labels", "crash", "defect")
     after_adding = sf.file_at(path, "issues/19-x.md")
-    again = coduck(tmp_path, "issues", "add", "19", "labels", "defect", "slow page")
-    removed = coduck(tmp_path, "issues", "remove", "19", "labels", "crash")
-    emptied = coduck(tmp_path, "issues", "remove", "19", "labels", "defect", "slow page")
+    again = coduck(tmp_path, "issue", "add", "19", "labels", "defect", "slow page")
+    removed = coduck(tmp_path, "issue", "remove", "19", "labels", "crash")
+    emptied = coduck(tmp_path, "issue", "remove", "19", "labels", "defect", "slow page")
     written = sf.head(path)
-    blank = coduck(tmp_path, "issues", "add", "19", "labels", " ")
-    placed = coduck(tmp_path, "issues", "add", "-b", "crash", "19", "labels", "x")
+    blank = coduck(tmp_path, "issue", "add", "19", "labels", " ")
+    placed = coduck(tmp_path, "issue", "add", "-b", "crash", "19", "labels", "x")
     subjects = sf.subjects(path)
 
     assert [sf.outcome(result) for result in (added, again, removed, emptied)] == [
@@ -509,15 +509,15 @@ def test_children_are_added_placed_moved_and_removed(coduck, isolated, tmp_path)
     path = sf.state_path(isolated)
 
     results = [
-        coduck(tmp_path, "issues", "add", "19", "children", "13", "14"),
-        coduck(tmp_path, "issues", "add", "-b", "13", "19", "children", "15"),
-        coduck(tmp_path, "issues", "move", "19", "children", "15"),
-        coduck(tmp_path, "issues", "move", "-b", "13", "19", "children", "14"),
-        coduck(tmp_path, "issues", "remove", "19", "children", "13"),
-        coduck(tmp_path, "issues", "add", "19", "children", "19"),
+        coduck(tmp_path, "issue", "add", "19", "children", "13", "14"),
+        coduck(tmp_path, "issue", "add", "-b", "13", "19", "children", "15"),
+        coduck(tmp_path, "issue", "move", "19", "children", "15"),
+        coduck(tmp_path, "issue", "move", "-b", "13", "19", "children", "14"),
+        coduck(tmp_path, "issue", "remove", "19", "children", "13"),
+        coduck(tmp_path, "issue", "add", "19", "children", "19"),
     ]
     written = sf.head(path)
-    refused = [coduck(tmp_path, "issues", "add", "-b", "20", "19", "children", "13"), coduck(tmp_path, "issues", "add", "19", "children", "99")]
+    refused = [coduck(tmp_path, "issue", "add", "-b", "20", "19", "children", "13"), coduck(tmp_path, "issue", "add", "19", "children", "99")]
 
     assert [sf.outcome(result) for result in results] == [
         (0, "children of issue 19-x: 13-a, 14-b\n", ""),
@@ -544,13 +544,13 @@ def test_blocked_by_and_whether_an_issue_is_blocked(coduck, isolated, tmp_path):
     sf.seed(isolated, sf.PRODUCTS | {"issues/19-x.md": sf.issue("Wait never returns", state="todo"), "issues/15-z.md": sf.issue("Blocker", state="in progress")})
     path = sf.state_path(isolated)
 
-    added = coduck(tmp_path, "issues", "add", "19", "blocked-by", "15")
-    blocked_list = coduck(tmp_path, "issues", "list")
-    blocked_show = coduck(tmp_path, "issues", "show", "19")
-    blocker_show = coduck(tmp_path, "issues", "show", "15")
-    coduck.ok(tmp_path, "issues", "set", "15", "state", "complete")
-    free_list = coduck(tmp_path, "issues", "list", "-a")
-    free_show = coduck(tmp_path, "issues", "show", "19")
+    added = coduck(tmp_path, "issue", "add", "19", "blocked-by", "15")
+    blocked_list = coduck(tmp_path, "issue", "list")
+    blocked_show = coduck(tmp_path, "issue", "show", "19")
+    blocker_show = coduck(tmp_path, "issue", "show", "15")
+    coduck.ok(tmp_path, "issue", "set", "15", "state", "complete")
+    free_list = coduck(tmp_path, "issue", "list", "-a")
+    free_show = coduck(tmp_path, "issue", "show", "19")
 
     assert sf.outcome(added) == (0, "blocked-by of issue 19-x: 15-z\n", "")
     assert sf.file_at(path, "issues/19-x.md") == sf.issue("Wait never returns", state="todo", blocked_by=["15-z"])
@@ -567,12 +567,12 @@ def test_pull_requests_take_the_form_owner_repo_n(coduck, isolated, tmp_path):
     sf.seed(isolated, sf.PRODUCTS | X)
     path = sf.state_path(isolated)
 
-    added = coduck(tmp_path, "issues", "add", "19", "pull-requests", "example/coduck#1", "example/coduck-page#22")
-    removed = coduck(tmp_path, "issues", "remove", "19", "pull-requests", "example/coduck#1")
-    shown = coduck(tmp_path, "issues", "show", "19")
+    added = coduck(tmp_path, "issue", "add", "19", "pull-requests", "example/coduck#1", "example/coduck-page#22")
+    removed = coduck(tmp_path, "issue", "remove", "19", "pull-requests", "example/coduck#1")
+    shown = coduck(tmp_path, "issue", "show", "19")
     written = sf.head(path)
-    refused = [coduck(tmp_path, "issues", "add", "19", "pull-requests", value) for value in ("#136", "https://example.test/coduck/pull/1")]
-    placed = coduck(tmp_path, "issues", "add", "-b", "example/coduck-page#22", "19", "pull-requests", "example/coduck#2")
+    refused = [coduck(tmp_path, "issue", "add", "19", "pull-requests", value) for value in ("#136", "https://example.test/coduck/pull/1")]
+    placed = coduck(tmp_path, "issue", "add", "-b", "example/coduck-page#22", "19", "pull-requests", "example/coduck#2")
 
     assert [sf.outcome(result) for result in (added, removed)] == [
         (0, "pull-requests of issue 19-x: example/coduck#1, example/coduck-page#22\n", ""),
@@ -593,9 +593,9 @@ def test_an_issue_is_named_in_full_by_id_or_by_words_and_ambiguity_is_refused(co
     sf.seed(isolated, sf.PRODUCTS | {f"issues/{name}.md": sf.issue(f"Title of {name}") for name in names})
     path = sf.state_path(isolated)
 
-    named = {given: coduck(tmp_path, "issues", "show", given).out.split("\n")[0] for given in ("7", "7-other-words", "other-words", "19", "x", "19-x", "r5", "wait")}
-    refused = {given: coduck(tmp_path, "issues", "show", given) for given in ("21", "22", "same-words", "a", "R5", "issues/19-x.md", "19-")}
-    written = coduck(tmp_path, "issues", "set", "x", "state", "todo")
+    named = {given: coduck(tmp_path, "issue", "show", given).out.split("\n")[0] for given in ("7", "7-other-words", "other-words", "19", "x", "19-x", "r5", "wait")}
+    refused = {given: coduck(tmp_path, "issue", "show", given) for given in ("21", "22", "same-words", "a", "R5", "issues/19-x.md", "19-")}
+    written = coduck(tmp_path, "issue", "set", "x", "state", "todo")
 
     assert named == {
         "7": "issue 7: Title of 7",
@@ -625,17 +625,17 @@ def test_an_issue_that_cannot_be_read_is_shown_and_not_changed(coduck, isolated,
     path = sf.state_path(isolated)
     before = sf.main(path)
 
-    shown = coduck(tmp_path, "issues", "show", "i1")
+    shown = coduck(tmp_path, "issue", "show", "i1")
     changes = [
-        ("issues", "set", "i1", "state", "todo"),
-        ("issues", "set", "i1", "title", "A new title"),
-        ("issues", "add", "i1", "labels", "x"),
-        ("issues", "remove", "i1", "children", "19"),
-        ("issues", "text", "i1", note("A new text.\n")),
-        ("issues", "new", "-c", "i1", "-p", "coduck", "-t", "A part of it"),
+        ("issue", "set", "i1", "state", "todo"),
+        ("issue", "set", "i1", "title", "A new title"),
+        ("issue", "add", "i1", "labels", "x"),
+        ("issue", "remove", "i1", "children", "19"),
+        ("issue", "text", "i1", note("A new text.\n")),
+        ("issue", "new", "-c", "i1", "-p", "coduck", "-t", "A part of it"),
     ]
     refused = {args: coduck(tmp_path, *args) for args in changes}
-    listed = coduck(tmp_path, "issues", "list", "-a")
+    listed = coduck(tmp_path, "issue", "list", "-a")
 
     assert sf.outcome(shown) == (
         0,
@@ -678,14 +678,14 @@ def test_removing_what_is_not_there_is_refused(coduck, isolated, tmp_path):
     before = sf.main(path)
 
     expected = [
-        (("issues", "remove", "19", "labels", "crash"), "crash is not among the labels of issue 19-x"),
-        (("issues", "remove", "19", "children", "14-b"), "14-b is not among the children of issue 19-x"),
-        (("issues", "move", "19", "children", "14-b"), "14-b is not among the children of issue 19-x"),
-        (("issues", "remove", "19", "pull-requests", "example/coduck#1"), "example/coduck#1 is not among the pull-requests of issue 19-x"),
-        (("projects", "remove", "1", "issues", "14-b"), "14-b is not among the issues of project 1-p"),
-        (("projects", "move", "1", "issues", "14-b"), "14-b is not among the issues of project 1-p"),
-        (("issues", "move", "-b", "14-b", "19", "children", "13-a"), "14-b is not among the children of issue 19-x"),
-        (("projects", "add", "-b", "14-b", "1", "issues", "19"), "14-b is not among the issues of project 1-p"),
+        (("issue", "remove", "19", "labels", "crash"), "crash is not among the labels of issue 19-x"),
+        (("issue", "remove", "19", "children", "14-b"), "14-b is not among the children of issue 19-x"),
+        (("issue", "move", "19", "children", "14-b"), "14-b is not among the children of issue 19-x"),
+        (("issue", "remove", "19", "pull-requests", "example/coduck#1"), "example/coduck#1 is not among the pull-requests of issue 19-x"),
+        (("project", "remove", "1", "issues", "14-b"), "14-b is not among the issues of project 1-p"),
+        (("project", "move", "1", "issues", "14-b"), "14-b is not among the issues of project 1-p"),
+        (("issue", "move", "-b", "14-b", "19", "children", "13-a"), "14-b is not among the children of issue 19-x"),
+        (("project", "add", "-b", "14-b", "1", "issues", "19"), "14-b is not among the issues of project 1-p"),
     ]
 
     refused = {args: coduck(tmp_path, *args) for args, _ in expected}
@@ -705,14 +705,14 @@ def test_a_name_that_leads_nowhere_can_be_removed_as_written(coduck, isolated, t
         },
     )
     path = sf.state_path(isolated)
-    problems_before = coduck(tmp_path, "problems")
+    problems_before = coduck(tmp_path, "state", "problems")
 
     results = [
-        coduck(tmp_path, "issues", "remove", "19", "children", "99-gone"),
-        coduck(tmp_path, "issues", "remove", "19", "blocked-by", "98-nothing"),
-        coduck(tmp_path, "projects", "remove", "1", "issues", "97-lost"),
+        coduck(tmp_path, "issue", "remove", "19", "children", "99-gone"),
+        coduck(tmp_path, "issue", "remove", "19", "blocked-by", "98-nothing"),
+        coduck(tmp_path, "project", "remove", "1", "issues", "97-lost"),
     ]
-    problems_after = coduck(tmp_path, "problems")
+    problems_after = coduck(tmp_path, "state", "problems")
     files = sf.files_at(path)
 
     assert problems_before.status == 1
@@ -742,7 +742,7 @@ def test_part_of_is_read_from_the_holders(coduck, server, isolated, tmp_path):
 
     view = server.get("/api/issues/19-x").expect_ok().json["issue"]
     (row,) = [found for found in server.get("/api/issues").expect_ok().json["issues"] if found["name"] == "19-x"]
-    shown = coduck(tmp_path, "issues", "show", "19")
+    shown = coduck(tmp_path, "issue", "show", "19")
 
     assert row["partOf"] == {"projects": ["3-p", "4-q"], "issues": ["12-parent"]}
     assert view["partOf"] == {
@@ -755,14 +755,14 @@ def test_part_of_is_read_from_the_holders(coduck, server, isolated, tmp_path):
 def test_an_issue_names_reviews_in_order_and_shows_each_with_its_state(repo, coduck, server, isolated, note, tmp_path):
     sf.seed(isolated, sf.REVIEWED | X | {"issues/20-y.md": sf.issue("Another", reviews=["19-x"])})
     path = sf.state_path(isolated)
-    first = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    first = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     second_tree = g.branch_worktree(repo, "second", {"extra.txt": "extra\n"}, "Add an unrelated file")
-    second = coduck.opened(coduck(second_tree, "open", note("# Add an unrelated file\n")))
-    coduck.ok(second_tree, "done")
+    second = coduck.opened(coduck(second_tree, "review", "new", note("# Add an unrelated file\n")))
+    coduck.ok(second_tree, "review", "done")
 
-    added = coduck(tmp_path, "issues", "add", "19", "reviews", "second", "feature", "second")
-    placed = coduck(tmp_path, "issues", "move", "-b", "second", "19", "reviews", "feature")
-    shown = coduck(tmp_path, "issues", "show", "19")
+    added = coduck(tmp_path, "issue", "add", "19", "reviews", "second", "feature", "second")
+    placed = coduck(tmp_path, "issue", "move", "-b", "second", "19", "reviews", "feature")
+    shown = coduck(tmp_path, "issue", "show", "19")
     view = server.get("/api/issues/19-x").expect_ok().json["issue"]
     other = server.get("/api/issues/20-y").expect_ok().json["issue"]
 

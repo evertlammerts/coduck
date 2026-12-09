@@ -95,7 +95,7 @@ def done_with_a_drafted_reply(pair: hp.Pair, note) -> tuple[str, str]:
     first, second, remote = pair
     name = hp.served(pair, note)
     draft = second.served().act_ok(name, "scratch", "reply", thread=CONVERSATION, body=DRAFTED_REPLY).json["id"]
-    first.ok("done")
+    first.ok("review", "done")
     sync.at_rest(first, remote)
     sync.turned(second, remote)
     return name, draft
@@ -210,7 +210,7 @@ def test_on_a_review_done_elsewhere_a_drafted_withdrawal_keeps_delete_and_a_draf
     (edit,) = g.read_review(second.store, name).edits
     withdrawal = server.act_ok(name, "scratch", "withdraw", edit=edit).json["id"]
     changed = server.act_ok(name, "scratch", "edit", path="calc.py", commit=head, text=MEAN).json["id"]
-    first.ok("done")
+    first.ok("review", "done")
     sync.at_rest(first, remote)
     sync.turned(second, remote)
     tab.goto(rp.address(server, name))
@@ -235,7 +235,7 @@ def test_a_held_descriptions_card_shows_its_conflict_once(pair, note, tab):
     (described,) = hp.held_back(
         pair,
         lambda server: server.act_ok(name, "direct", "describe", text=lc.NEW_DESCRIPTION, over=lc.DESCRIPTION),
-        lambda: first.ok("describe", note(lc.RIVAL_DESCRIPTION)),
+        lambda: first.ok("review", "text", note(lc.RIVAL_DESCRIPTION)),
     )
     tab.goto(second.served().url("/held"))
     shown = hp.card(tab, described["id"])
@@ -256,13 +256,13 @@ def test_the_remote_dialog_follows_another_remote_and_one_taken_away_and_keeps_w
     field.fill(TYPED)
     other = g.init_bare(tmp_path / "remotes" / "other.git")
 
-    instance.ok("remote", other, cwd=tmp_path)
+    instance.ok("state", "remote", "set", other, cwd=tmp_path)
 
     expect(box.locator(cd("remote-url"))).to_have_text(str(other), timeout=FOLLOWS)
     expect(box.locator(cd("remote-push"))).to_be_visible()
     expect(field).to_have_value(TYPED)
 
-    instance.ok("remote", "-d", cwd=tmp_path)
+    instance.ok("state", "remote", "remove", cwd=tmp_path)
 
     expect(box.locator(cd("remote-url"))).to_have_count(0, timeout=FOLLOWS)
     expect(box.locator(cd("remote-push"))).to_have_count(0)
@@ -272,7 +272,7 @@ def test_the_remote_dialog_follows_another_remote_and_one_taken_away_and_keeps_w
 def test_a_failed_first_read_of_the_state_repository_is_read_again_at_the_next_answer_of_the_watch(coduck, start_server, isolated, tab, tmp_path):
     sf.seed(isolated, sf.PRODUCTS, remote=False)
     repositories.made(isolated, "shared", sf.PRODUCTS)
-    coduck.ok(tmp_path, "switch", "shared")
+    coduck.ok(tmp_path, "state", "switch", "shared")
     server = start_server()
     failed = pf.fail(tab, lambda method, url: method == "GET" and urlsplit(url).path == "/api/state", error=UNREAD)
 

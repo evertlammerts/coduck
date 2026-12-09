@@ -216,7 +216,7 @@ def test_the_balloon_counts_it(repo, coduck, note, server, tab):
 def test_its_address_opens_its_card(repo, coduck, note, server, tab):
     name = rp.opened(coduck, repo.worktree, note)
     tid = server.new_thread(name, path="notes.txt", side="new", lines=None, commit=g.head(repo.worktree), body=BODY)
-    coduck.ok(repo.worktree, "reply", tid, note("It is, for the fourth item."))
+    coduck.ok(repo.worktree, "review", "reply", tid, note("It is, for the fourth item."))
     tab.context.grant_permissions(["clipboard-read", "clipboard-write"])
     shown = rp.thread(rp.card(tab, "notes.txt"), tid)
 
@@ -284,7 +284,7 @@ def test_an_agents_thread_on_a_file_shows_without_a_reload_and_keeps_a_comment_b
     field = calc.locator(cd("composer")).first.locator("textarea")
     field.fill("Half a thought on the calculator")
 
-    coduck.ok(repo.worktree, "comment", "notes.txt", note("Is the list still needed?"))
+    coduck.ok(repo.worktree, "review", "comment", "notes.txt", note("Is the list still needed?"))
 
     expect(rp.whole_threads(notes)).to_contain_text("Is the list still needed?")
     expect(field).to_have_value("Half a thought on the calculator")

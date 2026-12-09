@@ -36,12 +36,12 @@ def test_every_git_coduck_starts_makes_its_objects_and_refs_durable(repo, coduck
         assert result.status == 0, result.err
         return result.out
 
-    name = coduck.opened(coduck.ok(repo.worktree, "open", note(g.DESCRIPTION)))
-    run(repo.worktree, "comment", "calc.py:13", note("Say why the mean rounds."))
-    run(tmp_path, "remote", str(bare))
-    run(repo.worktree, "show")
-    run(tmp_path, "list")
-    run(tmp_path, "issues", "new", "-p", "1-coduck", "-t", "Keep every write")
+    name = coduck.opened(coduck.ok(repo.worktree, "review", "new", note(g.DESCRIPTION)))
+    run(repo.worktree, "review", "comment", "calc.py:13", note("Say why the mean rounds."))
+    run(tmp_path, "state", "remote", "set", str(bare))
+    run(repo.worktree, "review", "show")
+    run(tmp_path, "review", "list")
+    run(tmp_path, "issue", "new", "-p", "1-coduck", "-t", "Keep every write")
     server = start_server(asking.env, rf.quick(soon=1))
     assert server.proc is not None
     pids.append(server.proc.pid)
@@ -62,7 +62,7 @@ def test_a_write_makes_its_log_and_the_folders_of_the_refs_it_moved_durable(repo
     into place is durable too."""
     from coduck import common, review
 
-    name = coduck.opened(coduck.ok(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck.ok(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     ref = g.review_ref(name)
     store = sf.state_path(isolated)
     before = g.commit_of(store, ref)
@@ -95,14 +95,14 @@ def test_a_write_runs_no_git_process_for_the_log(repo, coduck, note, isolated, s
     same git commands, as many times each, with a remote and entries pending as with no remote, none of them names
     the log, and one of them moves a ref, the ref written."""
     sf.seed(isolated, lf.FILES, remote=False)
-    name = coduck.opened(coduck.ok(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck.ok(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     ref = g.review_ref(name)
     starts = gs.Starts(tmp_path)
     server = start_server(starts.env, gs.quiet_server()) if writer == "server" else None
 
     def write(text: str) -> list[gs.Start]:
         if server is None:
-            return starts.ok(coduck, repo.worktree, "reply", "conversation", note(text))
+            return starts.ok(coduck, repo.worktree, "review", "reply", "conversation", note(text))
         return starts.during(server, lambda: server.act_ok(name, "direct", "reply", thread="conversation", body=text))
 
     write("The first answer, which reads what later ones keep.")

@@ -63,7 +63,7 @@ def store_of(isolated) -> Path:
 
 def opened(coduck, cwd: Path, note, text: str, *args: str, env: dict | None = None) -> str:
     """Opens a review of the branch checked out in cwd with the description text, and answers its name."""
-    return coduck.opened(coduck(cwd, "open", *args, note(text), env=env))
+    return coduck.opened(coduck(cwd, "review", "new", *args, note(text), env=env))
 
 
 def older(store: Path, name: str, repo, number: int, form: int = 1, project: str | None = None) -> str:
@@ -145,7 +145,7 @@ def test_a_new_review_is_in_the_current_format(repo, coduck, server, note, isola
     assert (opening["format"], opening["reviewers"], opening["product"]) == (FORMAT, [], PRODUCT)
     assert [key for key in ("repo", "project", "clone") if key in opening] == []
     assert g.read_review(store, name).review == opening
-    assert json.loads(coduck.ok(repo.worktree, "show", "-j").out)["review"]["format"] == FORMAT
+    assert json.loads(coduck.ok(repo.worktree, "review", "show", "-j").out)["review"]["format"] == FORMAT
     assert g.refs(repo.root, "refs/coduck/") == {}
 
 
@@ -153,14 +153,14 @@ def test_every_review_commit_names_the_version_that_wrote_it(repo, coduck, serve
     name = opened(coduck, repo.worktree, note, g.DESCRIPTION)
     store = store_of(isolated)
     server.act_ok(name, "direct", "reply", thread="conversation", body="A first look.")
-    coduck.ok(repo.worktree, "reply", "conversation", note("An answer."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("An answer."))
 
     assert [g.trailers(store, sha)[-1] for sha in g.history(store, g.review_ref(name))] == [f"Coduck: {VERSION}"] * 3
 
     # The interpreter the virtual environment was made from has no CoDuck installed, so it runs the source alone.
     python = Path(sys.base_prefix) / "bin" / f"python{sys.version_info.major}.{sys.version_info.minor}"
     answer = note("An answer from the source.")
-    from_source = subprocess.run([python, "-m", "coduck", "reply", "conversation", answer], cwd=repo.worktree, env=environment({"PYTHONPATH": str(SOURCE)}), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30, check=False)
+    from_source = subprocess.run([python, "-m", "coduck", "review", "reply", "conversation", answer], cwd=repo.worktree, env=environment({"PYTHONPATH": str(SOURCE)}), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30, check=False)
 
     assert from_source.returncode == 0, from_source.stderr
     assert g.trailers(store, g.review_ref(name))[-1] == "Role: agent"
@@ -181,16 +181,16 @@ def test_a_review_a_clone_keeps_in_an_older_format_is_read_once_migrated(repo, c
     status_before = g.status(repo.worktree)
 
     commands = [
-        coduck(repo.worktree, "show"),
-        coduck(repo.worktree, "show", "-u"),
-        coduck(repo.worktree, "reply", tid, note("Status 1.")),
-        coduck(repo.worktree, "wait", "-t", "1"),
-        coduck(repo.worktree, "pull"),
-        coduck(repo.worktree, "describe", note(g.DESCRIPTION)),
-        coduck(repo.worktree, "done"),
+        coduck(repo.worktree, "review", "show"),
+        coduck(repo.worktree, "review", "show", "-u"),
+        coduck(repo.worktree, "review", "reply", tid, note("Status 1.")),
+        coduck(repo.worktree, "review", "wait", "-t", "1"),
+        coduck(repo.worktree, "review", "pull"),
+        coduck(repo.worktree, "review", "text", note(g.DESCRIPTION)),
+        coduck(repo.worktree, "review", "done"),
     ]
-    by_number = coduck(repo.worktree, "show", "-r", "1")
-    of_another_branch = coduck(plain, "show")
+    by_number = coduck(repo.worktree, "review", "show", "-r", "1")
+    of_another_branch = coduck(plain, "review", "show")
 
     assert [(r.status, r.out, r.err) for r in commands] == [(1, "", kept)] * len(commands)
     assert sf.outcome(of_another_branch) == (1, "", f"coduck: branch plain has no open review of product {PRODUCT}\n")
@@ -200,16 +200,16 @@ def test_a_review_a_clone_keeps_in_an_older_format_is_read_once_migrated(repo, c
     assert g.refs(repo.root) == refs_before
     assert g.status(repo.worktree) == status_before
 
-    migrated = coduck(repo.worktree, "migrate")
+    migrated = coduck(repo.worktree, "state", "migrate")
     moved = f"demo1-{WORDS}"
 
     assert (migrated.status, migrated.err) == (0, "")
     assert migrated.out.splitlines()[0] == moved_line(repo, 1, moved)
     assert g.refs(repo.root, "refs/coduck/") == {}
-    assert coduck(repo.worktree, "show").status == 0
+    assert coduck(repo.worktree, "review", "show").status == 0
     assert server.get(f"/api/reviews/{moved}").status == 200
-    coduck.ok(repo.worktree, "reply", tid, note("Status 1."))
-    coduck.ok(repo.worktree, "pull")
+    coduck.ok(repo.worktree, "review", "reply", tid, note("Status 1."))
+    coduck.ok(repo.worktree, "review", "pull")
 
 
 def test_a_review_in_a_newer_format_is_refused(repo, coduck, server, note, isolated):
@@ -219,10 +219,10 @@ def test_a_review_in_a_newer_format_is_refused(repo, coduck, server, note, isola
     refs_before = g.refs(store)
     newer = f"review {name} is in format {FORMAT + 1}, written by a newer CoDuck"
 
-    shown = coduck(repo.worktree, "show", "-r", name)
-    replied = coduck(repo.worktree, "reply", "-r", name, "conversation", note("Hello?"))
+    shown = coduck(repo.worktree, "review", "show", "-r", name)
+    replied = coduck(repo.worktree, "review", "reply", "-r", name, "conversation", note("Hello?"))
     read = server.get(f"/api/reviews/{name}")
-    migrated = coduck(repo.worktree, "migrate")
+    migrated = coduck(repo.worktree, "state", "migrate")
 
     assert [(r.status, r.err) for r in (shown, replied)] == [(1, f"coduck: {newer}\n")] * 2
     assert (read.status, read.json["error"]) == (409, newer)
@@ -241,12 +241,12 @@ def test_a_review_in_format_7_in_the_store_is_refused_as_one_this_version_does_n
     path = f"/api/reviews/{second}"
 
     commands = [
-        coduck(tmp_path, "show", "-r", second),
-        coduck(tmp_path, "show", "-r", second, "-u"),
-        coduck(tmp_path, "reply", "-r", second, "conversation", note("Still there?")),
-        coduck(tmp_path, "note", "-r", second, note("A fact.")),
-        coduck(tmp_path, "wait", "-r", second, "-t", "1"),
-        coduck(tmp_path, "done", "-r", second),
+        coduck(tmp_path, "review", "show", "-r", second),
+        coduck(tmp_path, "review", "show", "-r", second, "-u"),
+        coduck(tmp_path, "review", "reply", "-r", second, "conversation", note("Still there?")),
+        coduck(tmp_path, "review", "note", "add", "-r", second, note("A fact.")),
+        coduck(tmp_path, "review", "wait", "-r", second, "-t", "1"),
+        coduck(tmp_path, "review", "done", "-r", second),
     ]
     answers = [
         server.get(path),
@@ -257,8 +257,8 @@ def test_a_review_in_format_7_in_the_store_is_refused_as_one_this_version_does_n
         server.done(second),
     ]
     entries = server.reviews()["reviews"]
-    printed = coduck(tmp_path, "list")
-    problems = coduck(tmp_path, "problems")
+    printed = coduck(tmp_path, "review", "list")
+    problems = coduck(tmp_path, "state", "problems")
 
     assert [(r.status, r.out, r.err) for r in commands] == [(1, "", f"coduck: {refused}\n")] * len(commands)
     assert [(a.status, a.json["error"]) for a in answers] == [(409, refused)] * len(answers)
@@ -302,7 +302,7 @@ def test_migrate_brings_every_review_of_every_clone_into_the_store(repo, coduck,
     list_clones(isolated, git_dir_of(repo), git_dir_of(other), git_dir_of(current), gone_dir)
     shutil.rmtree(tmp_path / "gones")
 
-    migrated = coduck(tmp_path, "migrate")
+    migrated = coduck(tmp_path, "state", "migrate")
     lines = migrated.out.splitlines()
 
     assert (migrated.status, migrated.err) == (0, "")
@@ -353,7 +353,7 @@ def test_migrate_pins_the_reviewer_and_what_older_reviews_lack(repo, coduck, ser
     g.delete_branch(repo.root, "branchless")
     before = {n: g.read_review(repo.root, n) for n in worktrees}
 
-    coduck.ok(repo.worktree, "migrate")
+    coduck.ok(repo.worktree, "state", "migrate")
 
     moved = {n: f"demo{n}-review-{n}" for n in worktrees}
     after = {n: g.read_review(store, moved[n]) for n in worktrees}
@@ -383,15 +383,15 @@ def test_migrate_changes_nothing_in_a_current_review(repo, coduck, server, note,
     server.done(opened(coduck, second, note, "# Add second\n")).expect_ok()
     refs_before = g.refs(store)
 
-    migrated = coduck(repo.worktree, "migrate")
+    migrated = coduck(repo.worktree, "state", "migrate")
 
     assert (migrated.status, migrated.out, migrated.err) == (0, NOTHING_LEFT + IN_FORMAT, "")
     assert g.refs(store) == refs_before
 
     older(store, first, repo, 1)
-    coduck.ok(repo.worktree, "migrate")
+    coduck.ok(repo.worktree, "state", "migrate")
     migrated_once, clone_once = g.refs(store), g.refs(repo.root)
-    again = coduck(repo.worktree, "migrate")
+    again = coduck(repo.worktree, "state", "migrate")
 
     assert (again.status, again.out, again.err) == (0, NOTHING_LEFT + IN_FORMAT, "")
     assert (g.refs(store), g.refs(repo.root)) == (migrated_once, clone_once)
@@ -402,18 +402,18 @@ def test_a_migrate_commit_is_no_news_and_no_action(repo, coduck, server, note, i
     store = store_of(isolated)
     name = opened(coduck, repo.worktree, note, g.DESCRIPTION)
     tid = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=g.head(repo.worktree), body="Say which status.")
-    coduck.ok(repo.worktree, "reply", tid, note("It exits with 1."))
+    coduck.ok(repo.worktree, "review", "reply", tid, note("It exits with 1."))
     replied = iso(g.committer_time(store, g.review_ref(name)))
     active = server.entry(name)["activity"]
     tip = older(store, name, repo, 1)
     head = g.head(repo.worktree)
     g.wait_past(g.committer_time(repo.root, tip))
 
-    coduck.ok(repo.worktree, "migrate")
+    coduck.ok(repo.worktree, "state", "migrate")
 
     moved = f"demo1-{WORDS}"
     assert g.commit_of(store, g.review_ref(moved)) != tip
-    waited = [coduck(repo.worktree, "wait", "-s", tip, "-t", "2"), coduck(repo.worktree, "wait", "-t", "2")]
+    waited = [coduck(repo.worktree, "review", "wait", "-s", tip, "-t", "2"), coduck(repo.worktree, "review", "wait", "-t", "2")]
     news = server.get(f"/api/reviews/{moved}/news?seenVersion={tip}&seenHead={head}").json
     view = server.get(f"/api/reviews/{moved}?seenVersion={tip}&seenHead={head}").json
     entry = server.entry(moved)
@@ -444,7 +444,7 @@ def test_migrate_takes_the_reviewers_name_from_the_state_repository_and_moves_no
     # A clone's own configuration names no reviewer any more, its user.name of the fixture neither.
     g.git(repo.root, "config", WEBUSER, "Clone Reviewer")
 
-    refused = coduck(tmp_path, "migrate", env=names_of_the_repos)
+    refused = coduck(tmp_path, "state", "migrate", env=names_of_the_repos)
 
     assert refused.status == 1
     assert [line.split(": ", 2)[1] for line in refused.err.splitlines()] == ["cannot migrate the reviews of demo", "cannot migrate the reviews of other"]
@@ -453,7 +453,7 @@ def test_migrate_takes_the_reviewers_name_from_the_state_repository_and_moves_no
     assert (version(repo), version(other)) == (tips["demo"], tips["other"])
 
     g.git(store, "config", WEBUSER, "Store Reviewer")
-    migrated = coduck(tmp_path, "migrate", env=names_of_the_repos)
+    migrated = coduck(tmp_path, "state", "migrate", env=names_of_the_repos)
 
     assert (migrated.status, migrated.err) == (0, "")
     assert [g.read_review(store, name).review["reviewers"] for name in sorted(sf.reviews(store))] == [["Store Reviewer"]] * 2
@@ -468,9 +468,9 @@ def test_a_migrated_review_reads_the_same_after_the_webuser_changes(repo, coduck
     g.git(repo.root, "config", WEBUSER, "Clone Reviewer")
     server = repos_names_server()
     tid = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=g.head(repo.worktree), body="Say which status.")
-    coduck.ok(repo.worktree, "reply", tid, note("It exits with 1."))
+    coduck.ok(repo.worktree, "review", "reply", tid, note("It exits with 1."))
     older(store, name, repo, 1)
-    coduck.ok(repo.worktree, "migrate")
+    coduck.ok(repo.worktree, "state", "migrate")
     moved = f"demo1-{WORDS}"
 
     def read() -> tuple:
@@ -532,14 +532,14 @@ def test_migration_takes_valid_format_1_reviews_through_every_step(repo, coduck,
     for n, path in worktrees.items():
         stored[n] = opened(coduck, path, note, f"# Review {n}\n")
         tid = server.new_thread(stored[n], path="doc.md" if n == 1 else f"b{n}.txt", side="new", lines=(1, 1), commit=g.head(path), body="Still needed?")
-        coduck.ok(path, "reply", tid, note("Yes,\u2028and it says so on a line of its own."))
+        coduck.ok(path, "review", "reply", tid, note("Yes,\u2028and it says so on a line of its own."))
     server.post_all(stored[6], "approve", "Fine.").expect_ok()
     server.done(stored[6]).expect_ok()
     head = g.head(worktrees[7])
     first = server.act_ok(stored[7], "direct", "edit", path="b7.txt", commit=head, text="b7\nmore\n").json["edit"]
     server.act_ok(stored[7], "direct", "edit", path="b7.txt", commit=head, text="b7\nmore\nstill more\n", replaces=[first])
-    coduck.ok(worktrees[7], "pull")
-    coduck.ok(repo.worktree, "-n", "fork-session", "reply", "-w", "conversation", note("Posted for the reviewer."))
+    coduck.ok(worktrees[7], "review", "pull")
+    coduck.ok(repo.worktree, "-n", "fork-session", "review", "reply", "-w", "conversation", note("Posted for the reviewer."))
     start = g.commit_of(repo.root, "main")
     for n in worktrees:
         older(store, stored[n], repo, n, project="coduck-format" if n > 1 else None)
@@ -555,7 +555,7 @@ def test_migration_takes_valid_format_1_reviews_through_every_step(repo, coduck,
     assert [g.read_review(repo.root, n).review.get("format", 1) for n in worktrees] == [1] * len(kinds)
     assert review_problems(repo.git_dir) == []
 
-    coduck.ok(repo.worktree, "migrate")
+    coduck.ok(repo.worktree, "state", "migrate")
 
     steps = {n: migrated_since(store, f"demo{n}-review-{n}", tip) for n, tip in tips.items()}
     assert {n: [g.read_review(store, f"demo{n}-review-{n}", sha).review["format"] for sha in added] for n, added in steps.items()} == {n: list(range(2, FORMAT + 1)) for n in worktrees}
@@ -572,7 +572,7 @@ def test_migration_takes_valid_format_2_reviews_through_every_step(repo, coduck,
     for n, path in worktrees.items():
         stored[n] = opened(coduck, path, note, f"# Review {n}\n")
         tid = server.new_thread(stored[n], path="doc.md" if n == 1 else f"b{n}.txt", side="new", lines=(1, 1), commit=g.head(path), body="Still needed?")
-        coduck.ok(path, "reply", tid, note("Yes."))
+        coduck.ok(path, "review", "reply", tid, note("Yes."))
     server.act_ok(stored[1], "scratch", "edit", path="notes.txt", commit=g.head(repo.worktree), text=g.NOTES_ON_BRANCH + "epsilon\n")
     server.post_all(stored[1], "approve", "Fine.").expect_ok()
     server.done(stored[2]).expect_ok()
@@ -580,8 +580,8 @@ def test_migration_takes_valid_format_2_reviews_through_every_step(repo, coduck,
     head = g.head(worktrees[3])
     first = server.act_ok(stored[3], "direct", "edit", path="b3.txt", commit=head, text="b3\nmore\n").json["edit"]
     server.act_ok(stored[3], "direct", "edit", path="b3.txt", commit=head, text="b3\nmore\nstill more\n", replaces=[first])
-    coduck.ok(worktrees[3], "pull")
-    coduck.ok(worktrees[3], "-n", "fork-session", "reply", "-w", "conversation", note("Posted for the reviewer."))
+    coduck.ok(worktrees[3], "review", "pull")
+    coduck.ok(worktrees[3], "-n", "fork-session", "review", "reply", "-w", "conversation", note("Posted for the reviewer."))
     listed_before = {n: without(server.entry(stored[n]), *RENAMED) for n in worktrees}
     tips = {n: older(store, stored[n], repo, n, form=2) for n in worktrees}
     before = {n: g.read_review(repo.root, n) for n in worktrees}
@@ -590,7 +590,7 @@ def test_migration_takes_valid_format_2_reviews_through_every_step(repo, coduck,
     assert review_problems(repo.git_dir) == []
     assert through_trailers(repo.root, [f"refs/coduck/{n}" for n in worktrees]) == []
 
-    coduck.ok(repo.worktree, "migrate")
+    coduck.ok(repo.worktree, "state", "migrate")
 
     moved = {n: f"demo{n}-review-{n}" for n in worktrees}
     after = {n: g.read_review(store, moved[n]) for n in worktrees}
@@ -615,12 +615,12 @@ def test_migration_takes_valid_format_2_reviews_through_every_step(repo, coduck,
 
 
 def test_a_migration_takes_no_news_from_an_agent_named_coduck(repo, coduck, server, note, isolated):
-    name = coduck.opened(coduck(repo.worktree, "-n", "coduck", "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "-n", "coduck", "review", "new", note(g.DESCRIPTION)))
     server.act_ok(name, "direct", "reply", thread="conversation", body="Over to you.")
     older(store_of(isolated), name, repo, 1)
-    coduck.ok(repo.worktree, "migrate")
+    coduck.ok(repo.worktree, "state", "migrate")
 
-    waited = coduck(repo.worktree, "-n", "coduck", "wait", "-t", "0")
+    waited = coduck(repo.worktree, "-n", "coduck", "review", "wait", "-t", "0")
 
     assert waited.status == 0, waited.err
     assert "Over to you." in waited.out
@@ -641,8 +641,8 @@ def test_list_and_migrate_read_no_names_where_they_start(repo, coduck, note, iso
     g.git(store, "config", WEBUSER, REVIEWER)
     unchecked = ("-n", "a <name>")
 
-    migrated = coduck(repo.worktree, *unchecked, "migrate", env=names_of_the_repos)
-    listed_here = coduck(repo.worktree, *unchecked, "list", env=names_of_the_repos)
+    migrated = coduck(repo.worktree, *unchecked, "state", "migrate", env=names_of_the_repos)
+    listed_here = coduck(repo.worktree, *unchecked, "review", "list", env=names_of_the_repos)
 
     assert (migrated.status, migrated.err) == (0, "")
     assert [g.read_review(store, name).review["reviewers"] for name in sorted(sf.reviews(store))] == [[REVIEWER]] * 2
@@ -658,7 +658,7 @@ def test_migrate_passes_over_a_ref_that_is_no_review(repo, coduck, note, isolate
     g.git(repo.root, "update-ref", "refs/coduck/2", stray)
     list_clones(isolated, git_dir_of(repo), git_dir_of(other))
 
-    migrated = coduck(tmp_path, "migrate")
+    migrated = coduck(tmp_path, "state", "migrate")
 
     assert (migrated.status, migrated.err) == (0, "")
     assert migrated.out.splitlines()[:2] == [moved_line(repo, 1, f"demo1-{WORDS}"), moved_line(other, 1, "other1-change-the-other-repo")]
@@ -686,7 +686,7 @@ def test_migrate_refuses_a_review_that_states_no_format_it_knows(coduck, note, i
         "garbled": "review 1 of garbled holds a review.json that is no JSON object",
     }
 
-    migrated = coduck(tmp_path, "migrate", timeout=30)
+    migrated = coduck(tmp_path, "state", "migrate", timeout=30)
 
     assert migrated.status == 1
     assert migrated.err.splitlines() == [f"coduck: cannot migrate the reviews of {name}: {reason}" for name, reason in reasons.items()]
@@ -731,10 +731,10 @@ def test_format_9_records_validate(repo, coduck, server, note, isolated, tmp_pat
     # A review named before 1.5.0 changes its product, rule 345.
     name = g.named_before(store, opened(coduck, repo.worktree, note, g.DESCRIPTION, "-l", "page"))
     head = g.head(repo.worktree)
-    coduck.ok(tmp_path, "products", "new", "-t", "CoDuck's page")
-    coduck.ok(repo.worktree, "product", "2-coducks-page")
-    coduck.ok(repo.worktree, "label", "bug")
-    coduck.ok(repo.worktree, "label", "-d", "page")
+    coduck.ok(tmp_path, "product", "new", "-t", "CoDuck's page")
+    coduck.ok(repo.worktree, "review", "set", "product", "2-coducks-page")
+    coduck.ok(repo.worktree, "review", "add", "labels", "bug")
+    coduck.ok(repo.worktree, "review", "remove", "labels", "page")
     whole = server.new_thread(name, path="notes.txt", side="new", lines=None, commit=head, body="Is the list needed?")
     current = g.read_review(store, name)
     record = current.review
@@ -800,7 +800,7 @@ def test_migrate_refuses_a_review_whose_history_holds_a_record_that_is_no_json(c
     tip = version(broken)
     list_clones(isolated, git_dir_of(broken), git_dir_of(plain))
 
-    migrated = coduck(tmp_path, "migrate")
+    migrated = coduck(tmp_path, "state", "migrate")
 
     assert migrated.status == 1
     assert migrated.err == "coduck: cannot migrate the reviews of broken: review 1 of broken holds a review.json that is no JSON object\n"
@@ -821,10 +821,10 @@ def test_the_steps_to_formats_7_8_and_9_change_nothing_but_the_record(repo, codu
     server.act_ok(name, "direct", "edit", path="notes.txt", commit=head, text=g.NOTES_ON_BRANCH + "epsilon\n")
     server.post(f"/api/reviews/{name}/notes", {"text": "Waits for review 2."}).expect_ok()
     server.post(f"/api/reviews/{name}/specs", {"name": "pandas", "python": "3.12", "requirements": ["duckdb", "pandas"]}).expect_ok()
-    coduck.ok(repo.worktree, "-n", "fork-session", "reply", "-w", "conversation", note("Posted for the reviewer."))
+    coduck.ok(repo.worktree, "-n", "fork-session", "review", "reply", "-w", "conversation", note("Posted for the reviewer."))
     server.post_all(name, "approve").expect_ok()
     g.pushed(repo.worktree)
-    coduck.ok(repo.worktree, "ready")
+    coduck.ok(repo.worktree, "review", "ready")
     listed_before = without(server.entry(name), *RENAMED)
     tip = older(store, name, repo, 1, form=6)
     before = g.read_review(repo.root, 1)
@@ -832,7 +832,7 @@ def test_the_steps_to_formats_7_8_and_9_change_nothing_but_the_record(repo, codu
     assert before.review["format"] == 6
     assert review_problems(repo.git_dir) == []
 
-    coduck.ok(repo.worktree, "migrate")
+    coduck.ok(repo.worktree, "state", "migrate")
 
     moved = f"demo1-{WORDS}"
     after = g.read_review(store, moved)
@@ -849,8 +849,8 @@ def test_the_steps_to_formats_7_8_and_9_change_nothing_but_the_record(repo, codu
 def test_the_schemas_of_format_7_take_the_mark_and_are_as_strict_as_format_6s(repo, coduck, server, note, isolated):
     name = opened(coduck, repo.worktree, note, g.DESCRIPTION)
     server.post_all(name, "approve").expect_ok()
-    coduck.ok(repo.worktree, "reply", "-i", "conversation", note("A check failed upstream."))
-    coduck.ok(repo.worktree, "-n", "fork-session", "reply", "-w", "-i", "conversation", note("Not yet, as we agreed."))
+    coduck.ok(repo.worktree, "review", "reply", "-i", "conversation", note("A check failed upstream."))
+    coduck.ok(repo.worktree, "-n", "fork-session", "review", "reply", "-w", "-i", "conversation", note("Not yet, as we agreed."))
     current = g.read_review(store_of(isolated), name)
     by_the_author, through_a_session = [e for e in current.threads["conversation"] if e["type"] == "needs-input"]
     strict, previous = validators(SEVEN), validators(SEVEN - 1)
@@ -889,20 +889,20 @@ def test_a_review_approved_before_the_upgrade_is_approved_again_after_it(repo, c
     for n in worktrees:
         server.post_all(stored[n], "approve").expect_ok()
     g.pushed(worktrees[2])
-    coduck.ok(worktrees[2], "ready")
+    coduck.ok(worktrees[2], "review", "ready")
     for n, path in worktrees.items():
-        coduck.ok(path, "reply", "conversation", note("Pushed upstream."))
+        coduck.ok(path, "review", "reply", "conversation", note("Pushed upstream."))
         server.act_ok(stored[n], "direct", "reply", thread="conversation", body="Thanks.")
-    coduck.ok(repo.worktree, "reopen", tid)
+    coduck.ok(repo.worktree, "review", "reopen", tid)
     server.post_all(stored[1], "comment", "One more thought.").expect_ok()
-    coduck.ok(worktrees[2], "-n", "fork-session", "reply", "-w", "conversation", note("As we agreed."))
-    coduck.ok(worktrees[3], "describe", note("# Review 3\n\nOne more paragraph.\n"))
+    coduck.ok(worktrees[2], "-n", "fork-session", "review", "reply", "-w", "conversation", note("As we agreed."))
+    coduck.ok(worktrees[3], "review", "text", note("# Review 3\n\nOne more paragraph.\n"))
     for n in (1, 2, 3):
         older(store, stored[n], repo, n, form=6)
     older(store, stored[4], repo, 4)
 
     assert server.reviews()["reviews"] == []
 
-    coduck.ok(repo.worktree, "migrate")
+    coduck.ok(repo.worktree, "state", "migrate")
 
     assert {n: server.entry(f"demo{n}-review-{n}")["status"] for n in worktrees} == {1: "approved", 2: "ready", 3: "needs-input", 4: "approved"}

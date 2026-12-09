@@ -63,7 +63,7 @@ def test_all_files_is_off_after_a_load(repo, coduck, note, server, tab):
 
     rp.expect_rows(tab, rp.TREE_ON)
 
-    coduck.ok(worktree, "comment", "README.md", note("Is the readme still true?"))
+    coduck.ok(worktree, "review", "comment", "README.md", note("Is the readme still true?"))
 
     expect(rp.tree_file(tab, "README.md").locator(cd("tree-threads"))).to_have_text("1")
     expect(rp.all_files(tab)).to_have_attribute("aria-pressed", "true")
@@ -258,7 +258,7 @@ def test_a_tree_card_stays_until_a_load(repo, coduck, note, server, tab):
     expect(rp.tree_file(tab, CLI)).to_have_attribute("data-card", "true")
     expect(rp.tree_dir(tab, "docs/")).to_have_count(0)
 
-    coduck.ok(worktree, "comment", "README.md", note("Is the readme still true?"))
+    coduck.ok(worktree, "review", "comment", "README.md", note("Is the readme still true?"))
 
     expect(rp.card(tab, "README.md")).to_be_visible()
     expect(cli.locator(".card-head")).to_be_visible()
@@ -456,7 +456,7 @@ def test_a_redraw_keeps_the_trees_scroll_and_focus(repo, coduck, note, server, t
     assert rp.focused_row(tab) == "zone/"
     assert rp.tree_scroll(tab) == pytest.approx(at, abs=2)
 
-    coduck.ok(repo.worktree, "comment", "many/f-60.txt", note("Why sixty files?"))
+    coduck.ok(repo.worktree, "review", "comment", "many/f-60.txt", note("Why sixty files?"))
 
     expect(rp.tree_file(tab, "many/f-60.txt").locator(cd("tree-threads"))).to_have_text("1")
     assert rp.focused_row(tab) == "zone/"

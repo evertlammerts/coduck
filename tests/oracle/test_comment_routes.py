@@ -49,8 +49,8 @@ def test_the_view(coduck, server, isolated, note, tmp_path):
     path = sf.state_path(isolated)
     whole = server.new_comment("issues", ISSUE, "Does the wait start before the ref exists?")
     quoted = server.new_comment("issues", ISSUE, "Is this the case the test misses?", anchor={"startLine": 7, "endLine": 8, "blob": text_at(path, written_on)}, quote="never wakes")
-    coduck.ok(tmp_path, "issues", "reply", "19", quoted, note("Yes: no test starts the wait first."))
-    coduck.ok(tmp_path, "issues", "comment", "-l", "10", "19", note("And this line says what it should do."))
+    coduck.ok(tmp_path, "issue", "reply", "19", quoted, note("Yes: no test starts the wait first."))
+    coduck.ok(tmp_path, "issue", "comment", "-l", "10", "19", note("And this line says what it should do."))
     server.comment("issues", ISSUE, "resolve", thread=whole).expect_ok()
     server.put(f"/api/issues/{ISSUE}/title", {"value": "Wait misses the first comment"}).expect_ok()
     threads = sf.comment_threads(path, "issues", ISSUE)
@@ -224,17 +224,17 @@ def test_the_summary(coduck, server, isolated, note, tmp_path):
     path = sf.state_path(isolated)
     nothing_yet = server.get("/api/comments").expect_ok().json
     server.new_comment("issues", ISSUE, "Open, and the reviewer's last word.")
-    coduck.ok(tmp_path, "issues", "comment", "19", note("Open, and the agent's last word."))
+    coduck.ok(tmp_path, "issue", "comment", "19", note("Open, and the agent's last word."))
     answered = server.new_comment("issues", ISSUE, "Answered by the agent.")
-    coduck.ok(tmp_path, "issues", "reply", "19", answered, note("The agent answers."))
-    coduck.ok(tmp_path, "issues", "comment", "19", note("Resolved, though the agent spoke last."))
+    coduck.ok(tmp_path, "issue", "reply", "19", answered, note("The agent answers."))
+    coduck.ok(tmp_path, "issue", "comment", "19", note("Resolved, though the agent spoke last."))
     resolved = sf.thread_with(sf.comment_threads(path, "issues", ISSUE), "Resolved, though the agent spoke last.")
     server.comment("issues", ISSUE, "resolve", thread=resolved).expect_ok()
-    coduck.ok(tmp_path, "-n", FORK, "issues", "comment", "-w", "19", note("Posted for the reviewer, so on the reviewer's side."))
+    coduck.ok(tmp_path, "-n", FORK, "issue", "comment", "-w", "19", note("Posted for the reviewer, so on the reviewer's side."))
     reopened = server.new_comment("projects", PROJECT, "Resolved and opened again.")
     server.comment("projects", PROJECT, "resolve", thread=reopened).expect_ok()
     server.comment("projects", PROJECT, "reopen", thread=reopened).expect_ok()
-    coduck.ok(tmp_path, "projects", "reply", "1", reopened, note("The agent answers after it opened again."))
+    coduck.ok(tmp_path, "project", "reply", "1", reopened, note("The agent answers after it opened again."))
     done = server.new_comment("projects", PROJECT, "Resolved by the reviewer.")
     server.comment("projects", PROJECT, "resolve", thread=done).expect_ok()
 
@@ -257,7 +257,7 @@ def test_watch_moves_with_a_comment(coduck, server, isolated, note, tmp_path):
     before = server.get("/api/state/watch").expect_ok().json
     tid = server.new_comment("issues", ISSUE, "Does the watch see this?")
     first = server.get("/api/state/watch").expect_ok().json
-    coduck.ok(tmp_path, "issues", "reply", "19", tid, note("It does."))
+    coduck.ok(tmp_path, "issue", "reply", "19", tid, note("It does."))
     second = server.get("/api/state/watch").expect_ok().json
     summary = server.get("/api/comments").expect_ok().json
     server.new_comment("projects", PROJECT, "And this one, on the project?")
@@ -309,7 +309,7 @@ def test_a_ref_whose_file_is_gone_is_kept_and_shown_nowhere(coduck, server, isol
 
     summary = server.get("/api/comments").expect_ok().json
     view = server.get(f"/api/issues/{OTHER}/comments")
-    shown = coduck(tmp_path, "issues", "comments", OTHER)
+    shown = coduck(tmp_path, "issue", "comments", OTHER)
     writes = [server.comment("issues", OTHER, "thread", body="On a file that is gone."), server.comment("issues", OTHER, "reply", thread=tid, body="To a thread of a file that is gone.")]
     gone = f"there is no issue {OTHER}"
     kept_after = sf.comment_tip(path, "issues", OTHER)
@@ -333,10 +333,10 @@ def test_a_comment_moves_the_latest_activity_and_no_version(coduck, server, isol
     before = {route: server.get(route).expect_ok().json for route in reads}
 
     tid = server.new_comment("issues", ISSUE, "Does a comment move the project's activity?")
-    coduck.ok(tmp_path, "issues", "reply", "19", tid, note("It does now."))
+    coduck.ok(tmp_path, "issue", "reply", "19", tid, note("It does now."))
     server.comment("issues", ISSUE, "resolve", thread=tid).expect_ok()
     on_the_issue = {route: server.get(route).expect_ok().json for route in reads}
-    coduck.ok(tmp_path, "projects", "comment", "1", note("And a comment on the project itself."))
+    coduck.ok(tmp_path, "project", "comment", "1", note("And a comment on the project itself."))
     after = {route: server.get(route).expect_ok().json for route in reads}
 
     def rows(answer: dict, folder: str) -> dict:

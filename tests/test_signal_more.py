@@ -38,7 +38,7 @@ def test_a_signal_that_cannot_be_written_or_read_fails_nothing(coduck, isolated,
     (folder / common.SIGNAL).mkdir()
     before = rf.refs_of(store)
 
-    coduck.ok(tmp_path, "issues", "new", "-p", "1-coduck", "-t", "Written while the signal cannot be")
+    coduck.ok(tmp_path, "issue", "new", "-p", "1-coduck", "-t", "Written while the signal cannot be")
     unreadable = common.signalled()
     (folder / common.SIGNAL).rmdir()
     (folder / common.SIGNAL).write_text("")
@@ -156,11 +156,11 @@ def test_the_pusher_reads_the_signal_before_it_looks(isolated, monkeypatch):
 def test_a_write_of_a_command_is_pushed_long_before_soon(coduck, start_server, isolated, tmp_path):
     store = rf.seeded(isolated)
     target = rf.bare(tmp_path)
-    coduck.ok(tmp_path, "remote", target)
+    coduck.ok(tmp_path, "state", "remote", "set", target)
     start_server(argv=rf.quick(soon=60))
     rf.landed(target, store, 1 + rf.SLACK, "the push at the start")
 
-    coduck.ok(tmp_path, "issues", "new", "-p", "1-coduck", "-t", "Written by a command")
+    coduck.ok(tmp_path, "issue", "new", "-p", "1-coduck", "-t", "Written by a command")
     written = time.monotonic()
     rf.landed(target, store, 1 + rf.SLACK, "the push of the command's write")
 
@@ -241,10 +241,10 @@ def test_a_wait_returns_at_its_time_limit_a_write_whose_signal_could_not_be_writ
 
 def test_a_wait_returns_at_its_time_limit_a_ref_moved_by_hand_in_its_last_second(repo, coduck, note, isolated, tmp_path):
     sf.seed(isolated, FILES)
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store, ref = sf.state_path(isolated), g.review_ref(name)
     log = gs.Starts(tmp_path)
-    waiting = coduck.spawn(repo.worktree, "wait", "-s", coduck.version(repo.worktree), "-t", "1", env=log.env)
+    waiting = coduck.spawn(repo.worktree, "review", "wait", "-s", coduck.version(repo.worktree), "-t", "1", env=log.env)
     lf.settled(log, waiting.pid, QUIET)
 
     old = g.commit_of(store, ref)
@@ -260,9 +260,9 @@ def test_a_wait_returns_at_its_time_limit_a_ref_moved_by_hand_in_its_last_second
 def waiting_for(kind: str, repo, coduck, server, note, tmp_path: Path, body: str) -> tuple[Path, list[str], Callable[[], object]]:
     """Where a wait of the kind runs, its arguments but its time limit, and a write of the reviewer that is its news."""
     if kind == "review":
-        name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
-        return repo.worktree, ["wait", "-s", coduck.version(repo.worktree)], lambda: server.act_ok(name, "direct", "reply", thread="conversation", body=body)
-    return tmp_path, ["issues", "wait", ISSUE], lambda: server.new_comment("issues", ISSUE, body)
+        name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
+        return repo.worktree, ["review", "wait", "-s", coduck.version(repo.worktree)], lambda: server.act_ok(name, "direct", "reply", thread="conversation", body=body)
+    return tmp_path, ["issue", "wait", ISSUE], lambda: server.new_comment("issues", ISSUE, body)
 
 
 def test_a_wait_reads_once_more_when_its_look_at_the_signal_outlasts_its_time_limit(isolated, monkeypatch, capsys):

@@ -29,9 +29,9 @@ def test_a_replay_on_what_the_local_ref_holds_keeps_every_pending_commit(benches
     bench = benches()
     store = bench.store
     copy = g.commit_of(store, lf.copy_of(MAIN))
-    bench.ok("issues", "new", "-p", "1-coduck", "-t", "First pending", cwd=tmp_path)
+    bench.ok("issue", "new", "-p", "1-coduck", "-t", "First pending", cwd=tmp_path)
     first = bench.tip(MAIN)
-    bench.ok("issues", "new", "-p", "1-coduck", "-t", "Second pending", cwd=tmp_path)
+    bench.ok("issue", "new", "-p", "1-coduck", "-t", "Second pending", cwd=tmp_path)
     local = bench.tip(MAIN)
     ids = lf.pending_ids(MAIN)
     lf.fetched(store, MAIN, first if held == "the first of two pending" else copy)
@@ -56,8 +56,8 @@ def test_an_acceptance_torn_between_two_records_applies_nothing_twice(benches, s
     server = start_server(None, rf.quick(soon=1))
     until(lambda: g.refs(store, lf.FETCHED).get(lf.copy_of(ref)) == bench.tip(ref) and lf.pending_ids(ref) == [], timeout=30, what="the push of the open")
     server.stop()
-    bench.ok("reply", "conversation", bench.note("First reply."))
-    bench.ok("reply", "conversation", bench.note("Second reply."))
+    bench.ok("review", "reply", "conversation", bench.note("First reply."))
+    bench.ok("review", "reply", "conversation", bench.note("Second reply."))
     tip = bench.tip(ref)
     one, two = lf.pending_ids(ref)
     whole = lf.framed({"format": 1, "kind": "accepted", "id": one, "ref": ref, "commit": tip})
@@ -65,11 +65,11 @@ def test_an_acceptance_torn_between_two_records_applies_nothing_twice(benches, s
     log = lf.log_file()
     log.write_bytes(log.read_bytes() + whole + torn[: len(torn) // 2])
 
-    listed = bench.run("list", cwd=tmp_path)
+    listed = bench.run("review", "list", cwd=tmp_path)
     stopper = lf.Stopper(tmp_path, log)
     stopper.arm("before")
-    stopped = bench.run("reply", "conversation", bench.note("Third reply."), env=stopper.env)
-    again = bench.run("list", cwd=tmp_path)
+    stopped = bench.run("review", "reply", "conversation", bench.note("Third reply."), env=stopper.env)
+    again = bench.run("review", "list", cwd=tmp_path)
 
     assert (listed.status, stopped.status, again.status) == (0, -9, 0), (listed.err, again.err)
     bodies = [event["body"] for event in g.read_review(store, name).threads["conversation"] if event["type"] == "message"]
@@ -89,7 +89,7 @@ def test_held_says_a_post_all_with_no_drafts_consumed_none(benches, start_server
     lf.fetched(bench.store, ref, theirs)
 
     ran = lf.replay(tmp_path, [ref])
-    listed = bench.run("held", cwd=tmp_path)
+    listed = bench.run("held", "list", cwd=tmp_path)
 
     assert (ran.status, ran.err) == (0, "")
     assert "  a Post all of 0 drafts, verdict approve\n" in listed.out

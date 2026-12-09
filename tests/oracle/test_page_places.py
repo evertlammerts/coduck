@@ -30,7 +30,7 @@ BLOCK_ABOVE = """(el) => {
 @pytest.fixture
 def name(repo, coduck, note) -> str:
     """The name of the review of the demo repo's branch, opened before the page."""
-    return coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    return coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
 
 
 @pytest.fixture
@@ -112,7 +112,7 @@ def test_page_shows_an_outdated_description_thread_at_its_place(repo, coduck, se
     line = g.line_number(g.DESCRIPTION, "The notes gain a fourth item.")
     tid = server.new_thread(name, path=None, side="new", lines=(line, line), blob=written_on, body="Say which item.")
     changed = g.DESCRIPTION.replace(f"# {g.TITLE}\n", f"# {g.TITLE}\n\nA first paragraph.\n").replace("a fourth item.", "a fifth item.")
-    coduck.ok(repo.worktree, "describe", note(changed))
+    coduck.ok(repo.worktree, "review", "text", note(changed))
 
     page.goto(server.url(f"/reviews/{name}"))
 

@@ -1,4 +1,4 @@
-"""Rule 123: coduck migrate brings every review that a clone still keeps into the state repository. It plans by
+"""Rule 123: coduck state migrate brings every review that a clone still keeps into the state repository. It plans by
 reading alone and refuses what it cannot bring before it writes anything; it copies each review with its whole history
 and adds one commit of format 8 on it, makes the projects of the reviews' project names and the issues of the epics of
 open reviews, writes all of that in one transaction of the store, checks what it wrote, and only then deletes the
@@ -172,7 +172,7 @@ def built(*repos: g.Repo) -> None:
 
 
 def migrate(coduck, cwd: Path, *args: object, env: dict | None = None):
-    return coduck(cwd, "migrate", *args, env=env, timeout=120)
+    return coduck(cwd, "state", "migrate", *args, env=env, timeout=120)
 
 
 def lines(result) -> list[str]:

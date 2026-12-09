@@ -48,11 +48,11 @@ def test_every_write_of_main_is_an_entry_whose_one_part_holds_its_changes_as_dat
     attached = tmp_path / "notes.txt"
     attached.write_bytes(b"Notes of A.\n")
 
-    coduck.ok(tmp_path, "issues", "set", "2-b", "state", "paused")
+    coduck.ok(tmp_path, "issue", "set", "2-b", "state", "paused")
     server.put("/api/issues/1-a/title", {"value": "A, mine", "over": "A"}).expect_ok()
     server.changes([sf.set_change("issue", "1-a", "state", "todo", over="inbox"), sf.set_change("issue", "2-b", "title", "B, mine", over="B")]).expect_ok()
-    created = coduck.ok(tmp_path, "issues", "new", "-p", "1", "-t", "Check the log").out.removeprefix("created issue ").split(",")[0]
-    coduck.ok(tmp_path, "attach", "issue", "1-a", "notes.txt")
+    created = coduck.ok(tmp_path, "issue", "new", "-p", "1", "-t", "Check the log").out.removeprefix("created issue ").split(",")[0]
+    coduck.ok(tmp_path, "issue", "attach", "1-a", "notes.txt")
     made = ef.after(store, MAIN, first)
     logged = lf.entries()
     created_file = sf.file_at(store, f"issues/{created}.md")
@@ -166,7 +166,7 @@ def test_an_attach_of_a_name_taken_meanwhile_is_held_back(coduck, isolated, tmp_
     store, first = offline(isolated)
     (tmp_path / "notes.txt").write_bytes(b"Mine.\n")
 
-    coduck.ok(tmp_path, "attach", "issue", "1-a", "notes.txt")
+    coduck.ok(tmp_path, "issue", "attach", "1-a", "notes.txt")
     mine = g.version_of(store, MAIN)
     theirs = ef.came_in_on_main(store, first, {"assets/issues/1-a/notes.txt": "Theirs.\n"})
     ef.replayed(tmp_path, MAIN)
@@ -180,7 +180,7 @@ def test_an_attach_of_the_same_bytes_meanwhile_changes_nothing_and_keeps_its_ver
     store, first = offline(isolated)
     (tmp_path / "notes.txt").write_bytes(b"The same notes.\n")
 
-    coduck.ok(tmp_path, "attach", "issue", "1-a", "notes.txt")
+    coduck.ok(tmp_path, "issue", "attach", "1-a", "notes.txt")
     mine = g.version_of(store, MAIN)
     theirs = ef.came_in_on_main(store, first, {"assets/issues/1-a/notes.txt": "The same notes.\n"})
     ef.replayed(tmp_path, MAIN)
@@ -253,9 +253,9 @@ def test_a_batch_that_does_not_land_is_held_back_as_a_whole(server, isolated, tm
 def test_a_change_a_command_makes_records_the_value_its_write_read_as_what_it_was_made_over(server, coduck, isolated, tmp_path):
     store, first = offline(isolated)
 
-    coduck.ok(tmp_path, "issues", "set", "1-a", "state", "todo")
-    coduck.ok(tmp_path, "issues", "set", "2-b", "state", "complete")
-    coduck.ok(tmp_path, "products", "set", "3-p", "origin", ORIGIN_Q)
+    coduck.ok(tmp_path, "issue", "set", "1-a", "state", "todo")
+    coduck.ok(tmp_path, "issue", "set", "2-b", "state", "complete")
+    coduck.ok(tmp_path, "product", "set", "3-p", "origin", ORIGIN_Q)
     made = ef.after(store, MAIN, first)
     versions = [g.version_of(store, sha) for sha in made]
     overs = [ef.made_over(store, sha) for sha in made]
@@ -278,7 +278,7 @@ def test_a_change_a_command_makes_records_the_value_its_write_read_as_what_it_wa
 def test_a_create_whose_name_was_taken_meanwhile_is_held_back(coduck, isolated, tmp_path):
     store, first = offline(isolated)
 
-    made = coduck.ok(tmp_path, "issues", "new", "-p", "1", "-t", "Check the log").out
+    made = coduck.ok(tmp_path, "issue", "new", "-p", "1", "-t", "Check the log").out
     mine = g.version_of(store, MAIN)
     theirs = ef.came_in_on_main(store, first, {"issues/3-check-the-log.md": sf.issue("Check the log", text="Made on another instance.")})
     ef.replayed(tmp_path, MAIN)
@@ -294,10 +294,10 @@ def test_the_line_of_what_a_commit_on_main_or_a_comments_ref_was_made_over_is_it
 
     server.put("/api/issues/1-a/text", {"value": TEXT.replace("Five.", "Five, changed."), "over": shown}).expect_ok()
     server.put("/api/issues/2-b/title", {"value": "B, mine", "over": "B"}).expect_ok()
-    coduck.ok(tmp_path, "issues", "set", "2-b", "state", "paused")
-    thread = coduck.ok(tmp_path, "issues", "comment", "1-a", note("Is five the last?")).out.split(" ")[1]
+    coduck.ok(tmp_path, "issue", "set", "2-b", "state", "paused")
+    thread = coduck.ok(tmp_path, "issue", "comment", "1-a", note("Is five the last?")).out.split(" ")[1]
     server.comment("issues", "1-a", "reply", thread=thread, body="It is.").expect_ok()
-    coduck.ok(tmp_path, "issues", "resolve", "1-a", thread)
+    coduck.ok(tmp_path, "issue", "resolve", "1-a", thread)
     comments = sf.comments_ref("issues", "1-a")
     on_main = ef.after(store, MAIN, first)
     on_comments = ef.after(store, comments)

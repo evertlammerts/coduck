@@ -1,8 +1,8 @@
 """What the tests of joining a state repository and of the letters of its instances share, rules 400 to 404, 408 and
-465: another machine, a state folder of its own that coduck join and the commands of the test run in, read for the
+465: another machine, a state folder of its own that coduck state join and the commands of the test run in, read for the
 folder, the letter and current a join leaves there; the first instance, whose state goes to a bare repository of the
-test's folder by coduck remote; a remote made by plumbing with the files given; the commits that take a letter; and the
-words of the join. No remote is ever reached but by a path of this machine."""
+test's folder by coduck state remote set; a remote made by plumbing with the files given; the commits that take a
+letter; and the words of the join. No remote is ever reached but by a path of this machine."""
 
 from __future__ import annotations
 
@@ -51,7 +51,7 @@ def first_line(name: str, url: object, letter: str) -> str:
 
 def again(name: str, url: object) -> str:
     """Rule 465: how the words of a join that did not finish end."""
-    return f"run coduck join {name} {url} again to finish it"
+    return f"run coduck state join {name} {url} again to finish it"
 
 
 @dataclass
@@ -122,10 +122,10 @@ class Machine:
         return result
 
     def join(self, url: object, name: str = NAME, env: Mapping[str, str | None] | None = None) -> Result:
-        return self.run("join", name, url, env=env)
+        return self.run("state", "join", name, url, env=env)
 
     def spawn_join(self, url: object, name: str = NAME, env: Mapping[str, str | None] | None = None) -> subprocess.Popen[str]:
-        return self.coduck.spawn(self.cwd, "join", name, url, env=self.env | dict(env or {}))
+        return self.coduck.spawn(self.cwd, "state", "join", name, url, env=self.env | dict(env or {}))
 
     def stopper(self, name: str = NAME) -> lf.Stopper:
         """The stand-in for git of logfixtures, in a folder of the machine's own, which watches the fetch, the push
@@ -147,7 +147,7 @@ def here(coduck: CoDuck, isolated: sf.Isolated, tmp_path: Path) -> Machine:
 
 def shared(coduck: CoDuck, isolated: sf.Isolated, tmp_path: Path, files: Mapping[str, sf.File] = FILES, name: str = "shared.git") -> Path:
     """The first instance: the default state repository of the test's own state folder with the files given, which
-    coduck remote then pushes to a bare repository of the test's folder; answers that remote."""
+    coduck state remote set then pushes to a bare repository of the test's folder; answers that remote."""
     sf.seed(isolated, files, remote=False)
     return lf.remote_set(coduck, tmp_path, tmp_path, name)
 

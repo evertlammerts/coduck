@@ -9,14 +9,14 @@ write by its name.
 The steps: done, the review marked done; thread, a thread on a line of the branch; suggestion, a thread whose
 message suggests a change of that line; resolved, that thread resolved; applied, its suggestion applied; mark, a
 message with the mark needs input; drafted reply, a reply drafted on the conversation; edit, a pending edit of a
-file; withdrawn, that edit withdrawn; taken, that edit taken in by coduck pull; described, the description changed
-to `landingcases.NEW_DESCRIPTION`; note, a note; note changed, the note's text changed as the write changes it;
-spec, a run specification; spec changed, its fields changed as the write changes them; release, a branch
-`release/1.5` beside the review's; based, the review's base changed to it; labelled, the label slow; approved, an
-approval of what the view gives; pushed, the branch pushed as git push leaves it; ready, the ready signal; moved, a
-commit on the review's branch that no write recorded; named before, the review made one named before 1.5.0; other
-product, the product `landingcases.OTHER_PRODUCT` on main; producted, the review's product changed to it; upstream,
-the branch's upstream set to the branch of its own name on origin; replied, a reply of the author by coduck reply.
+file; withdrawn, that edit withdrawn; taken, that edit taken in by coduck review pull; described, the description
+changed to `landingcases.NEW_DESCRIPTION`; note, a note; note changed, the note's text changed as the write changes it;
+spec, a run specification; spec changed, its fields changed as the write changes them; release, a branch `release/1.5`
+beside the review's; based, the review's base changed to it; labelled, the label slow; approved, an approval of what the
+view gives; pushed, the branch pushed as git push leaves it; ready, the ready signal; moved, a commit on the review's
+branch that no write recorded; named before, the review made one named before 1.5.0; other product, the product
+`landingcases.OTHER_PRODUCT` on main; producted, the review's product changed to it; upstream, the branch's upstream set
+to the branch of its own name on origin; replied, a reply of the author by coduck review reply.
 
 Most writes are of the reviewer, by the server's routes; those named command are the author's, by coduck in the
 review's worktree. A write may make more than the row's part, each an entry and a commit of its own: first names

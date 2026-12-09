@@ -80,7 +80,7 @@ def new_worktree(clone: Path, before: Sequence[git.Worktree]) -> git.Worktree | 
     known = {worktree.path for worktree in before}
     made = [worktree for worktree in git.worktrees(clone) if worktree.path not in known]
     if len(made) > 1:
-        raise common.Refused(f"git made one of the new worktrees {issues.joined([str(worktree.path) for worktree in made])}, and coduck cannot tell which, so no review was opened; run coduck open in it")
+        raise common.Refused(f"git made one of the new worktrees {issues.joined([str(worktree.path) for worktree in made])}, and coduck cannot tell which, so no review was opened; run coduck review new in it")
     return made[0] if made else None
 
 
@@ -99,7 +99,7 @@ def worktree_add(passed: list[str], by: common.Writer, product: str | None, base
     if worktree is None:
         raise common.Refused("git made no worktree that coduck can find, so no review was opened")
     if worktree.branch is None:
-        raise common.Refused(f"the new worktree {worktree.path} has a detached HEAD, so no review was opened; check out a branch there and run coduck open")
+        raise common.Refused(f"the new worktree {worktree.path} has a detached HEAD, so no review was opened; check out a branch there and run coduck review new")
     taken = open_review_of(made.product, worktree.branch)
     if taken is not None:
         print(f"branch {worktree.branch} has an open review already: review {taken}; the worktree is made and no review was opened")
@@ -131,7 +131,7 @@ def clone(url: str, folder: str | None, by: common.Writer, product: str | None, 
         print(f"coduck: git clone exited with {code}, so no product was made and no clone registered", file=sys.stderr)
         return code
     shown = issues.without_secrets(url)
-    untold = common.Refused(f"git cloned {shown}, and coduck cannot tell into which folder; run coduck register in the clone")
+    untold = common.Refused(f"git cloned {shown}, and coduck cannot tell into which folder; run coduck product register in the clone")
     if folder is None:
         added = set(os.listdir(cwd)) - before
         if len(added) != 1:
@@ -146,13 +146,13 @@ def clone(url: str, folder: str | None, by: common.Writer, product: str | None, 
         cat = issues.catalog(state.read(), stamps=False)
         fits = issues.unique(name for name, _, _ in issues.products_for(cat, remotes))
         if len(fits) > 1:
-            print(f"the clone fits {issues.joined(fits)} by their origins; coduck open names the product with -p")
+            print(f"the clone fits {issues.joined(fits)} by their origins; coduck review new names the product with -p")
             return 0
         if fits:
             named = fits[0]
         else:
             if not remotes:
-                raise common.Refused(f"git cloned {shown} into {where}, which has no remote, so no product was made and no clone registered; run coduck register in the clone")
+                raise common.Refused(f"git cloned {shown} into {where}, which has no remote, so no product was made and no clone registered; run coduck product register in the clone")
             origin = issues.without_secrets(remotes[0][1])
             made = title_from(origin, given)
             clones.writable()
@@ -198,7 +198,7 @@ def pr_checkout(passed: list[str], by: common.Writer, product: str | None, label
     head = git.ref_commit(made.clone, review.LOCAL + branch)
     oid = pull["headRefOid"]
     if head is None or COMMIT.fullmatch(oid) is None or not (oid == head or git.is_ancestor(made.clone, oid, head)):
-        raise common.Refused(f"gh pr view names pull request {pull['url']}, whose head {oid} branch {branch} does not hold, so no review was opened; open it with coduck open")
+        raise common.Refused(f"gh pr view names pull request {pull['url']}, whose head {oid} branch {branch} does not hold, so no review was opened; open it with coduck review new")
     body = pull["body"].replace("\r\n", "\n")
     name = opened(made, branch, pull_base(made.clone, pull["url"], pull["baseRefName"]), f"# {pull['title']}\n\n{body}" if body else f"# {pull['title']}\n", by)
     try:
@@ -217,10 +217,10 @@ def pull_base(clone: Path, url: str, base: str) -> tuple[str, str]:
     repository = PULL.sub("", url)
     fitting = [(name, held) for name, held in review.remotes_of(clone) if issues.one_repository(held, repository)]
     if not fitting:
-        raise common.Refused(f"the pull request is of {repository}, and no remote of this clone is that repository; add a remote for it and fetch it, then run coduck open -b REMOTE/{base}")
+        raise common.Refused(f"the pull request is of {repository}, and no remote of this clone is that repository; add a remote for it and fetch it, then run coduck review new -b REMOTE/{base}")
     found = next(((name, held) for name, held in fitting if git.ref_commit(clone, f"refs/remotes/{name}/{base}") is not None), None)
     if found is None:
-        raise common.Refused(f"the pull request's base {base} is no branch of {fitting[0][0]} that this clone knows; fetch it, then run coduck open -b {fitting[0][0]}/{base}")
+        raise common.Refused(f"the pull request's base {base} is no branch of {fitting[0][0]} that this clone knows; fetch it, then run coduck review new -b {fitting[0][0]}/{base}")
     return base, issues.without_secrets(found[1])
 
 
@@ -230,7 +230,7 @@ def viewed(folder: Path, branch: str) -> dict[str, str]:
     Refused where gh fails, runs past its time, prints no JSON object or lacks a field."""
 
     def failed(words: str) -> common.Refused:
-        return common.Refused(f"gh checked out branch {branch}, and gh pr view could not say its pull request: {words}; open the review with coduck open")
+        return common.Refused(f"gh checked out branch {branch}, and gh pr view could not say its pull request: {words}; open the review with coduck review new")
 
     try:
         proc = git.bounded(["gh", "pr", "view", "--json", ",".join(VIEW_FIELDS)], "pr view", folder, None, dict(os.environ), VIEW_SECONDS, None)

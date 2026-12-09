@@ -1,6 +1,6 @@
 // The view Problems, at /problems: what CoDuck found in the state repository and could not use as written, by the
 // server's groups with a chip to each, the thing each problem belongs to and what CoDuck does meanwhile; the loops of
-// children and of blocked-by; the lines as coduck problems prints them; or the words that nothing is wrong.
+// children and of blocked-by; the lines as coduck state problems prints them; or the words that nothing is wrong.
 // Takes esc and plural from state.js, the requests from things.js and the pieces from ui.js. Offers mount, refresh
 // and keys.
 import { esc, plural } from "./state.js";
@@ -105,10 +105,10 @@ function draw() {
   root.innerHTML = `<div class="ck-wrap"><div class="ck-head"><h1 data-cd="page-title">Problems</h1>${help(ABOUT, "About problems")}<span class="muted" data-cd="page-count">${count}</span></div>${body}${loopsHtml()}</div>`;
 }
 
-const checkWords = (open) => (open ? "Hide what <code>coduck problems</code> prints" : "Show them as <code>coduck problems</code> prints them");
+const checkWords = (open) => (open ? "Hide what <code>coduck state problems</code> prints" : "Show them as <code>coduck state problems</code> prints them");
 
 function tools(list) {
-  const text = ["$ coduck problems", ...list.map((p) => `${p.path}${p.line == null ? "" : `:${p.line}`}: ${p.words}`)].join("\n");
+  const text = ["$ coduck state problems", ...list.map((p) => `${p.path}${p.line == null ? "" : `:${p.line}`}: ${p.words}`)].join("\n");
   return `<div class="problems-tools"><button type="button" class="btn sm" data-do="show-check" data-cd="show-check" aria-expanded="${printed}">${IC.file}<span>${checkWords(printed)}</span></button><span class="muted-sm">The command reports the same problems, one per line with its file and line.</span></div><pre class="cd-code problems-check" data-cd="check-text"${printed ? "" : " hidden"}>${esc(text)}</pre>`;
 }
 

@@ -19,7 +19,7 @@ LAST_PARAGRAPH = "The last paragraph ends the guide."
 @pytest.fixture
 def name(repo, coduck, note) -> str:
     """The name of the review of the demo repo's branch, opened before the page."""
-    return coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    return coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
 
 
 @pytest.fixture
@@ -375,7 +375,7 @@ def test_a_drafted_withdraw_of_an_edit_taken_meanwhile_can_be_dropped(repo, codu
     server.act_ok(name, "direct", "edit", path="notes.txt", commit=head, text=g.NOTES_ON_BRANCH + "epsilon\n")
     (edit,) = g.read_review(store, name).edits
     server.act_ok(name, "scratch", "withdraw", edit=edit)
-    coduck.ok(repo.worktree, "pull")
+    coduck.ok(repo.worktree, "review", "pull")
     open_files(page, server, name, "scratch")
 
     drafted = page.locator("[data-cd=withdraw-draft]")
@@ -406,7 +406,7 @@ def test_a_queued_done_checks_the_hold_again_when_its_turn_comes(repo, coduck, s
     expect(page.locator("[data-cd=finish] [data-cd=done]")).to_be_enabled()
     held = Held(page, "**/api/reviews/**", lambda url: url.endswith(f"/api/reviews/{name}"))
     held.armed = True
-    coduck.ok(repo.worktree, "reply", "conversation", note("A reply that starts a refresh."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("A reply that starts a refresh."))
     wait_for(page, lambda: held.routes)
 
     page.locator("[data-cd=finish] [data-cd=done]").click()
@@ -496,7 +496,7 @@ def test_a_file_editor_cancelled_in_its_modal_leaves_no_control_behind_when_its_
 
 def test_the_base_shows_short_and_changes_in_the_page_and_by_command(repo, coduck, server, note, store, page):
     followup = g.branch_worktree(repo, "followup", {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\n"}, "Add a fifth note", start="feature")
-    followup_name = coduck.opened(coduck(followup, "open", note("# Add a fifth note\n")))
+    followup_name = coduck.opened(coduck(followup, "review", "new", note("# Add a fifth note\n")))
     page.goto(server.url(f"/reviews/{followup_name}"))
     base = page.locator("[data-cd=review-branch] [data-cd=base]")
     expect(base).to_have_text("main")
@@ -523,7 +523,7 @@ def test_the_base_shows_short_and_changes_in_the_page_and_by_command(repo, coduc
     assert [(e["type"], e["author"], e["to"]) for e in review.threads["conversation"]] == [("base", REVIEWER, "feature")]
     assert g.commit_info(store, g.review_ref(followup_name)).author_name == REVIEWER
 
-    coduck.ok(followup, "base", "main")
+    coduck.ok(followup, "review", "set", "base", "main")
 
     expect(base).to_have_text("main")
     page.locator("[data-cd=tab][data-tab=overview]").click()
@@ -536,7 +536,7 @@ def test_the_base_shows_short_and_changes_in_the_page_and_by_command(repo, coduc
 def test_a_remote_tracking_base_shows_as_one(repo, coduck, server, note, name, page):
     g.fetched(repo.root, "origin/main", g.commit_of(repo.root, "main"))
     second = g.branch_worktree(repo, "second", {"extra.txt": "extra\n"}, "Add an unrelated file")
-    second_name = coduck.opened(coduck(second, "open", "-b", "origin/main", note("# Add an unrelated file\n")))
+    second_name = coduck.opened(coduck(second, "review", "new", "-b", "origin/main", note("# Add an unrelated file\n")))
     page.goto(server.url(f"/reviews/{second_name}"))
 
     expect(page.locator("[data-cd=review-branch] [data-cd=base]")).to_have_text("origin/main")
@@ -551,7 +551,7 @@ def test_a_remote_tracking_base_shows_as_one(repo, coduck, server, note, name, p
 def test_a_review_whose_base_is_gone_says_so_until_its_base_is_changed_in_the_page(repo, coduck, server, note, store, page):
     g.create_branch(repo.root, "to-delete", "main")
     second = g.branch_worktree(repo, "second", {"extra.txt": "extra\n"}, "Add an unrelated file")
-    second_name = coduck.opened(coduck(second, "open", "-b", "to-delete", note("# Add an unrelated file\n")))
+    second_name = coduck.opened(coduck(second, "review", "new", "-b", "to-delete", note("# Add an unrelated file\n")))
     g.delete_branch(repo.root, "to-delete")
     page.goto(server.url(f"/reviews/{second_name}"))
 
@@ -571,7 +571,7 @@ def test_an_unchanged_base_field_names_the_branch_the_review_is_against(repo, co
     g.fetched(repo.root, "origin/main", main)
     g.create_branch(repo.root, "origin/main", "main")
     second = g.branch_worktree(repo, "second", {"extra.txt": "extra\n"}, "Add an unrelated file")
-    second_name = coduck.opened(coduck(second, "open", "-b", "refs/remotes/origin/main", note("# Add an unrelated file\n")))
+    second_name = coduck.opened(coduck(second, "review", "new", "-b", "refs/remotes/origin/main", note("# Add an unrelated file\n")))
     page.goto(server.url(f"/reviews/{second_name}"))
     ref_before = g.rev_parse(store, g.review_ref(second_name))
 

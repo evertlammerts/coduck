@@ -43,16 +43,16 @@ def test_a_join_says_its_url_without_credentials_and_keeps_it_as_given(coduck, i
     env = rf.configured({f"url.{remote}.insteadOf": GIVEN})
 
     stopped = second.join(GIVEN, env=env)
-    pending = second.run("issues", "new", "-p", "1", "-t", "Count the rows", env=env)
+    pending = second.run("issue", "new", "-p", "1", "-t", "Count the rows", env=env)
     rf.accepting(remote)
     finished = second.join(GIVEN, env=env)
     again = second.join(GIVEN, env=env)
 
     assert (stopped.status, stopped.out) == (1, "")
     assert stopped.err.endswith(f"; {jf.again(NAME, SHOWN)}\n"), stopped.err
-    assert sf.outcome(pending) == (1, "", f"coduck: this instance has not taken its letter yet; run coduck join {NAME} {SHOWN} again\n")
+    assert sf.outcome(pending) == (1, "", f"coduck: this instance has not taken its letter yet; run coduck state join {NAME} {SHOWN} again\n")
     assert sf.outcome(finished) == (0, jf.first_line(NAME, SHOWN, "b"), "")
-    assert sf.outcome(again) == (1, "", f"coduck: {NAME} is joined already from {SHOWN}, as instance b; coduck switch {NAME} makes it current\n")
+    assert sf.outcome(again) == (1, "", f"coduck: {NAME} is joined already from {SHOWN}, as instance b; coduck state switch {NAME} makes it current\n")
     assert TOKEN not in said(stopped, pending, finished, again)
     assert rf.config_of(second.store())["remote.origin.url"] == GIVEN
 
@@ -84,7 +84,7 @@ def test_a_second_run_says_what_a_server_serves_only_where_it_made_another_one_c
     rf.declining(remote)
     second, third = jf.machine(coduck, tmp_path), jf.machine(coduck, tmp_path, "third")
     stopped = [second.join(remote), second.join(remote), third.join(remote)]
-    third.ok("switch", "default")
+    third.ok("state", "switch", "default")
     rf.accepting(remote)
 
     current = second.join(remote)
@@ -188,14 +188,14 @@ def test_a_letter_file_that_holds_no_letter_refuses_every_create_with_what_it_ho
     join without its id."""
     remote = jf.shared(coduck, isolated, tmp_path)
     second = jf.machine(coduck, tmp_path)
-    second.ok("join", NAME, remote)
+    second.ok("state", "join", NAME, remote)
     letter = second.repository() / jf.LETTER
     held = ["a\n", "bc\n", "pending\n"]
 
     refused = []
     for text in held:
         letter.write_text(text)
-        refused.append(sf.outcome(second.run("products", "new", "-t", "A lake")))
+        refused.append(sf.outcome(second.run("product", "new", "-t", "A lake")))
 
     words = "which is neither a letter from b to z nor pending and an instance id of 32 hex digits"
     assert refused == [(1, "", f"coduck: {letter} holds {text.strip()!r}, {words}\n") for text in held]
@@ -207,11 +207,11 @@ def test_switch_lists_every_state_repository_and_the_words_of_a_letter_it_cannot
     file is refused with."""
     remote = jf.shared(coduck, isolated, tmp_path)
     second = jf.machine(coduck, tmp_path)
-    second.ok("join", NAME, remote)
+    second.ok("state", "join", NAME, remote)
     letter = second.repository() / jf.LETTER
     letter.write_text("zz\n")
 
-    listed = second.run("switch")
+    listed = second.run("state", "list")
 
     lines = listed.out.splitlines()
     assert (listed.status, listed.err, len(lines)) == (0, "", 2), listed.err
@@ -241,7 +241,7 @@ def test_a_letter_whose_push_is_accepted_in_the_last_round_is_taken(coduck, isol
     one_round = "import sys\nfrom coduck import cli, common\ncommon.ATTEMPTS = 1\nsys.exit(cli.main(sys.argv[1:]))\n"
     env = {key: value for key, value in (os.environ | second.env).items() if value is not None}
 
-    ran = subprocess.run([sys.executable, "-c", one_round, "join", NAME, str(remote)], cwd=second.cwd, env=env, capture_output=True, text=True, timeout=120, check=False)
+    ran = subprocess.run([sys.executable, "-c", one_round, "state", "join", NAME, str(remote)], cwd=second.cwd, env=env, capture_output=True, text=True, timeout=120, check=False)
 
     assert (ran.returncode, ran.stdout, ran.stderr) == (0, jf.joined(NAME, remote, "b"), "")
     assert (second.letter(), jf.held_by(remote, "b")) == ("b\n", jf.held_by(remote, "b"))

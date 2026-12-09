@@ -62,7 +62,7 @@ def review(repo, coduck, note, isolated) -> str:
     the review of the branch: its name."""
     standin_duckdb(isolated.home / ".duckdb" / "cli" / "1.5.6" / "duckdb")
     make_venv(repo.worktree / ".venv")
-    return coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    return coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
 
 
 @pytest.fixture
@@ -241,7 +241,7 @@ def test_a_third_run_is_refused(running, review, tmp_path):
 
 def test_the_runs_that_go_for_a_review_are_listed(repo, coduck, running, review, note, tmp_path):
     other = g.branch_worktree(repo, "other", {"other.txt": "other\n"}, "Add other")
-    other_review = coduck.opened(coduck(other, "open", note("# Add other\n")))
+    other_review = coduck.opened(coduck(other, "review", "new", note("# Add other\n")))
     server = running(settings={"coduck.runseconds": "30", "coduck.runmemory": "2G"})
     flag = tmp_path / "go"
     listing = f"/api/reviews/{review}/runs"
@@ -459,7 +459,7 @@ def test_a_real_duckdb_prints_for_people_whatever_the_server_sees(running, revie
 
 
 def test_leftover_folders_are_swept_at_start(repo, coduck, start_server, note, tmp_path):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    coduck.ok(repo.worktree, "review", "new", note(g.DESCRIPTION))
     root = runs_root()
     root.mkdir(parents=True, mode=0o700)
     dead, live, unlocked = root / "server-1-dead", root / "server-2-live", root / "server-3-unlocked"
@@ -529,7 +529,7 @@ def test_a_run_needs_the_key(running, review, isolated):
 
     for answer in starting + reading + stopping:
         assert answer.status == 403, answer.body
-        assert "X-Coduck-Key" in answer.json["error"] and "coduck key" in answer.json["error"]
+        assert "X-Coduck-Key" in answer.json["error"] and "coduck server key" in answer.json["error"]
     assert (texts(found), found["outcome"]) == (["keyed\n"], "finished")
     assert [s["argv"] for s in starts(program(isolated)) if s["argv"] != ["-help"]] == [["-no-agent"]]
     assert listed.status == 200
@@ -537,17 +537,17 @@ def test_a_run_needs_the_key(running, review, isolated):
 
 def test_the_key_is_the_users_alone(repo, coduck, start_server, note, tmp_path):
     standin_duckdb(Path(os.environ["HOME"]) / ".duckdb" / "cli" / "1.5.6" / "duckdb")
-    review = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
-    before = coduck(tmp_path, "key")
+    review = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
+    before = coduck(tmp_path, "server", "key")
     server = start_server(run_environment(tmp_path))
     path = state() / "key"
     made = path.lstat()
     key = path.read_text()
-    printed = coduck(tmp_path, "key")
+    printed = coduck(tmp_path, "server", "key")
     server.restart()
 
     assert (before.status, before.out) == (1, "")
-    assert "coduck serve" in before.err
+    assert "coduck server run" in before.err
     assert stat.S_ISREG(made.st_mode) and stat.S_IMODE(made.st_mode) == 0o600 and made.st_uid == os.getuid()
     assert re.fullmatch(r"[0-9a-f]{64}\n", key)
     assert (printed.status, printed.out) == (0, key)
@@ -555,14 +555,14 @@ def test_the_key_is_the_users_alone(repo, coduck, start_server, note, tmp_path):
 
     path.chmod(0o640)
     server.restart()
-    readable = (runtimes(server, review)["off"], start_run(server, review, "sql", ["echo x"], INSTALLED), coduck(tmp_path, "key"))
+    readable = (runtimes(server, review)["off"], start_run(server, review, "sql", ["echo x"], INSTALLED), coduck(tmp_path, "server", "key"))
     elsewhere = tmp_path / "elsewhere-key"
     elsewhere.write_text(key)
     elsewhere.chmod(0o600)
     path.unlink()
     path.symlink_to(elsewhere)
     server.restart()
-    linked = (runtimes(server, review)["off"], start_run(server, review, "sql", ["echo x"], INSTALLED), coduck(tmp_path, "key"))
+    linked = (runtimes(server, review)["off"], start_run(server, review, "sql", ["echo x"], INSTALLED), coduck(tmp_path, "server", "key"))
 
     for off, refused, command in (readable, linked):
         assert off is not None and str(path) in off
@@ -1047,12 +1047,12 @@ def test_a_process_that_ignores_the_end_does_not_keep_a_run(running, review, tmp
 
 
 def test_a_key_that_is_a_pipe_hangs_nothing(repo, coduck, start_server, note, tmp_path):
-    review = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    review = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     state().mkdir(parents=True, exist_ok=True)
     os.mkfifo(state() / "key", 0o600)
 
     server = start_server(run_environment(tmp_path))
-    printed = coduck(tmp_path, "key", timeout=10)
+    printed = coduck(tmp_path, "server", "key", timeout=10)
     off = runtimes(server, review)["off"]
 
     assert off is not None and f"{state() / 'key'} is no file" in off
@@ -1076,7 +1076,7 @@ def test_the_key_is_checked_first(running, review, tmp_path):
 
     assert off is not None
     assert [a.status for a in without + wrong] == [403] * 6
-    assert all("coduck key" in a.json["error"] for a in without + wrong)
+    assert all("coduck server key" in a.json["error"] for a in without + wrong)
     assert [(a.status, a.json["error"]) for a in right] == [(409, off)] * 3
 
 

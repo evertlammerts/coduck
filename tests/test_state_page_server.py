@@ -622,8 +622,8 @@ def test_a_product_that_is_no_product_is_still_named_and_the_command_says_so_as_
         "cannot be read": issues.issue_row(cat, "i1-bad")["product"],
         "a product": issues.issue_row(cat, "2-a")["product"],
     }
-    shown = [coduck(tmp_path, kind, "show", "1") for kind in ("issues", "projects")]
-    listed = coduck(tmp_path, "issues", "list", "-a")
+    shown = [coduck(tmp_path, kind, "show", "1") for kind in ("issue", "project")]
+    listed = coduck(tmp_path, "issue", "list", "-a")
 
     assert found == {
         "issue row": gone,

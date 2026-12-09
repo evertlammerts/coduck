@@ -200,10 +200,10 @@ def current_named(home: Path) -> tuple[str, str | None]:
     except FileNotFoundError:
         return DEFAULT_REPOSITORY, None
     except (OSError, UnicodeError) as error:
-        return "", f"the current state repository cannot be read from {where}: {getattr(error, 'strerror', None) or error}; coduck switch NAME makes one current"
+        return "", f"the current state repository cannot be read from {where}: {getattr(error, 'strerror', None) or error}; coduck state switch NAME makes one current"
     if is_repository(name, home):
         return name, None
-    return name, f"{where} names {name!r}, which is no state repository on this machine; coduck switch lists them, and coduck switch NAME makes one current"
+    return name, f"{where} names {name!r}, which is no state repository on this machine; coduck state list lists them, and coduck state switch NAME makes one current"
 
 
 def current() -> str:
@@ -222,8 +222,8 @@ def current() -> str:
 @contextmanager
 def chosen(name: str | None = None) -> Generator[None]:
     """Rules 407 and 410: reads current once, as a command or the server starts, so that it works on that state
-    repository alone until it ends, whatever a switch writes meanwhile, or on the one a command names, as backup DIR
-    NAME does, rule 412. Where that is none of this machine, what needs a state repository is refused and the rest
+    repository alone until it ends, whatever a switch writes meanwhile, or on the one a command names, as state backup
+    DIR NAME does, rule 412. Where that is none of this machine, what needs a state repository is refused and the rest
     runs."""
     home = state_dir()
     if name is None:
@@ -237,7 +237,7 @@ def chosen(name: str | None = None) -> Generator[None]:
 
 
 def no_repository(name: str) -> str:
-    return f"there is no state repository {name} on this machine; coduck switch lists them"
+    return f"there is no state repository {name} on this machine; coduck state list lists them"
 
 
 # The folders that every path of a state repository is taken from for the rest of a block, the innermost last.

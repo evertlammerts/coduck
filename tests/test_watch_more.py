@@ -71,7 +71,7 @@ def test_the_thread_of_a_commit_is_the_one_it_wrote_beside_the_conversation_a_ma
 
 def test_a_reviews_status_is_the_one_its_ref_records_and_reads_no_clone(coduck, server, repo, isolated, note):
     sf.seed(isolated, sf.REVIEWED)
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server.post_all(name, "approve").expect_ok()
     # A head that replaces the approved one is no descendant of it, so the server's turn never records it, rule 354.
     g.replace_last_commit(repo.worktree, {"notes.md": "Another head.\n"}, "Move the head after the approval")
@@ -313,7 +313,7 @@ def test_a_merge_on_main_is_read_by_what_it_changes_against_its_first_parent_and
 
 def test_a_review_whose_conversation_holds_what_format_8_does_not_is_watched_with_a_null_status(coduck, repo, isolated, note):
     sf.seed(isolated, sf.REVIEWED)
-    name = coduck.opened(coduck(repo.worktree, "-n", "ada", "open", "-l", "parser", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "-n", "ada", "review", "new", "-l", "parser", note(g.DESCRIPTION)))
     path = sf.state_path(isolated)
     ref = g.review_ref(name)
     tip = g.commit_of(path, ref)

@@ -65,7 +65,7 @@ MALFORMED = {
 
 
 def test_the_place_of_an_anchor_is_read_without_writing(repo, coduck, server, note, isolated):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     first = g.head(repo.worktree)
     written_on = server.review(name)["descriptionBlob"]
@@ -89,7 +89,7 @@ def test_the_place_of_an_anchor_is_read_without_writing(repo, coduck, server, no
         {"doc.md": rewritten(g.DOC_ON_BRANCH, ABOVE, SPLIT), "notes.txt": g.NOTES, "calc.py": None},
         "Add a version line, split a sentence, drop delta and the calculator",
     )
-    coduck.ok(repo.worktree, "describe", note(rewritten(g.DESCRIPTION, (f"# {g.TITLE}\n", f"# {g.TITLE}\n\nA first paragraph.\n"), ("a fourth item.", "a fifth item."))))
+    coduck.ok(repo.worktree, "review", "text", note(rewritten(g.DESCRIPTION, (f"# {g.TITLE}\n", f"# {g.TITLE}\n\nA first paragraph.\n"), ("a fourth item.", "a fifth item."))))
     gone = g.commit_files(repo.worktree, {"extra.txt": "one\n"}, "Add a file")
     g.replace_last_commit(repo.worktree, {"extra.txt": "two\n"}, "Add a file")
     g.prune_unreachable(repo.root)
@@ -155,7 +155,7 @@ def test_the_place_of_an_anchor_is_read_without_writing(repo, coduck, server, no
 
 
 def test_a_drafted_thread_has_a_place(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     first = g.head(repo.worktree)
     written_on = server.review(name)["descriptionBlob"]
     fourth = g.line_number(g.DESCRIPTION, FOURTH)
@@ -167,7 +167,7 @@ def test_a_drafted_thread_has_a_place(repo, coduck, server, isolated, note):
     }
     ids = {what: server.act_ok(name, "scratch", "thread", anchor=anchor, body=f"Drafted {what}.").json["id"] for what, anchor in drafted.items()}
     g.commit_files(repo.worktree, {"doc.md": rewritten(g.DOC_ON_BRANCH, ABOVE, SPLIT), "calc.py": None}, "Add a version line, split a sentence and drop the calculator")
-    coduck.ok(repo.worktree, "describe", note(rewritten(g.DESCRIPTION, (f"# {g.TITLE}\n", f"# {g.TITLE}\n\nA first paragraph.\n"), ("a fourth item.", "a fifth item."))))
+    coduck.ok(repo.worktree, "review", "text", note(rewritten(g.DESCRIPTION, (f"# {g.TITLE}\n", f"# {g.TITLE}\n\nA first paragraph.\n"), ("a fourth item.", "a fifth item."))))
 
     drafts = {d["id"]: d for d in server.drafts(name)}
 

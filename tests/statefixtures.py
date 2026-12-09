@@ -303,8 +303,8 @@ def outcome(result) -> tuple[int, str, str]:
 
 
 def aligned(rows: Sequence[tuple[str, ...]]) -> str:
-    """Rows as the command lists them, as `coduck list` does: every column but the last padded to its widest cell,
-    two spaces between, a line each."""
+    """Rows as the command lists them, as `coduck review list` does: every column but the last padded to its widest
+    cell, two spaces between, a line each."""
     widths = [max(len(row[i]) for row in rows) for i in range(len(rows[0]) - 1)] if rows else []
     return "".join("  ".join([*(cell.ljust(width) for cell, width in zip(row, widths, strict=False)), row[-1]]) + "\n" for row in rows)
 
@@ -436,7 +436,7 @@ def catalog(files: Mapping[str, File], format: str | None = "1\n"):
 
 
 def problem_line(problem) -> str:
-    """A problem as `coduck problems` prints it."""
+    """A problem as `coduck state problems` prints it."""
     return f"{problem.path}: {problem.words}" if problem.line is None else f"{problem.path}:{problem.line}: {problem.words}"
 
 

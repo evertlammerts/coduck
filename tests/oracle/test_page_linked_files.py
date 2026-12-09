@@ -96,8 +96,8 @@ def test_a_github_file_is_a_gh_link_in_every_kind_of_text(repo, coduck, note, se
     server.new_comment("projects", PROJECT, LINKED)
     worktree = g.branch_worktree(repo, "linked-docs", {"docs/linked.md": f"# Linked\n\n{LINKED}\n"}, "Link the usage")
     name = rp.opened(coduck, worktree, note, f"# Link the usage\n\n{LINKED}\n")
-    coduck.ok(worktree, "reply", "conversation", note(LINKED))
-    coduck.ok(worktree, "note", note(LINKED))
+    coduck.ok(worktree, "review", "reply", "conversation", note(LINKED))
+    coduck.ok(worktree, "review", "note", "add", note(LINKED))
     tid = server.new_thread(name, path="docs/linked.md", side="new", lines=(1, 1), commit=g.head(worktree), body=f"On the title: {LINKED}")
     rp.kept_on_both(repo, {"docs/kept.md": f"# Kept\n\n{LINKED}\n"}, worktree)
 
@@ -135,7 +135,7 @@ def test_other_addresses_stay_ordinary(repo, coduck, note, server, isolated, tab
     listed = "".join(f"- [{label}]({address})\n" for label, address, _ in lc.ADDRESSES)
     an_issue_linking(isolated, listed)
     name = rp.opened(coduck, repo.worktree, note)
-    coduck.ok(repo.worktree, "reply", "conversation", note(listed))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note(listed))
     tab.goto(server.url(f"/issues/{ISSUE}"))
     in_things = tab.locator(cd("text-body"))
     expect(in_things.locator("li")).to_have_count(len(lc.ADDRESSES))
@@ -158,7 +158,7 @@ def test_other_addresses_stay_ordinary(repo, coduck, note, server, isolated, tab
 def test_a_click_opens_the_view_in_a_new_tab_and_a_modified_click_goes_to_github(repo, coduck, note, server, isolated, tab, github):
     an_issue_linking(isolated, LINKED)
     name, _ = known(repo, coduck, note)
-    coduck.ok(repo.worktree, "reply", "conversation", note(LINKED))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note(LINKED))
     link = rp.gh_links(tab.locator(cd("text-body")), ADDRESS)
     tab.goto(server.url(f"/issues/{ISSUE}"))
     expect(link).to_have_attribute("href", ADDRESS)

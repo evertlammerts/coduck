@@ -36,7 +36,7 @@ function patchHtml(patch) {
 const editOf = (id) => S.rv.edits.find((e) => e.id === id) || { id, path: null, state: "gone" };
 
 // The edit under a drafted edit that Post all refuses it for, as the server does, rule 23: one the draft replaces
-// that coduck pull took in, while that edit waits for its commit and the head does not hold the file as it left it.
+// that coduck review pull took in, while that edit waits for its commit and the head does not hold the file as it left it.
 function heldBy(d) {
   if (d.kind !== "edit") return null;
   const head = headText(d.path);
@@ -46,7 +46,7 @@ function heldBy(d) {
 
 function heldHtml(d) {
   const id = heldBy(d);
-  return id ? `<p class="notice held-note" data-cd="draft-held">This draft was built on edit ${esc(id)}, which coduck pull took in and the branch does not hold yet; it can be posted once that edit is committed.</p>` : "";
+  return id ? `<p class="notice held-note" data-cd="draft-held">This draft was built on edit ${esc(id)}, which coduck review pull took in and the branch does not hold yet; it can be posted once that edit is committed.</p>` : "";
 }
 
 function editsHtml(path) {
@@ -60,7 +60,7 @@ function editsHtml(path) {
       : finished()
         ? ""
         : `<button type="button" class="btn xs" data-act="withdraw" data-cd="withdraw" data-id="${esc(e.id)}" title="Take the edit back before the agent takes it in">Withdraw</button>`;
-    return `<div class="thread editcard" data-cd="pending-edit" data-edit="${esc(e.id)}"><div class="th-head static"><span class="lbl lbl-edit">${I.pencil}Edit by ${esc(e.author)}</span><span class="th-note">${{ add: "Adds the file. ", remove: "Removes the file. " }[e.change] || ""}${finished() ? `Never taken in: the review is ${esc(S.rv.review.state)}` : "Pending: the agent takes it in with coduck pull"}</span><span class="grow"></span>${tools}</div>${patchHtml(e.patch)}</div>`;
+    return `<div class="thread editcard" data-cd="pending-edit" data-edit="${esc(e.id)}"><div class="th-head static"><span class="lbl lbl-edit">${I.pencil}Edit by ${esc(e.author)}</span><span class="th-note">${{ add: "Adds the file. ", remove: "Removes the file. " }[e.change] || ""}${finished() ? `Never taken in: the review is ${esc(S.rv.review.state)}` : "Pending: the agent takes it in with coduck review pull"}</span><span class="grow"></span>${tools}</div>${patchHtml(e.patch)}</div>`;
   });
   for (const d of S.rv.drafts.filter((x) => x.kind === "withdraw" && editOf(x.edit).path === path && editOf(x.edit).state !== "pending")) {
     boxes.push(`<div class="thread editcard draft" data-cd="withdraw-draft" data-draft="${esc(d.id)}"><div class="th-head static"><span class="lbl lbl-draft">Draft</span><span class="th-note">A withdraw of an edit that is ${esc(editOf(d.edit).state)} now; posting it changes nothing</span><span class="grow"></span><button type="button" class="btn xs danger" data-act="draft-delete" data-id="${esc(d.id)}">Delete</button></div></div>`);
@@ -264,7 +264,7 @@ function fileMark(path) {
   return R.overlay(new Map(head == null ? [] : [[path, head]]), S.rv.edits, S.rv.drafts, (p) => p === path).marks.get(path) || NO_MARK;
 }
 
-const takenNote = (path) => `coduck pull took your last change of ${path} into the worktree, and it is not committed yet; the page changes the file again once it is.`;
+const takenNote = (path) => `coduck review pull took your last change of ${path} into the worktree, and it is not committed yet; the page changes the file again once it is.`;
 
 function headText(path) {
   const f = fileOf(path);

@@ -571,14 +571,14 @@ def test_the_page_follows_a_command_and_keeps_its_place(coduck, server, example_
     top = reading.evaluate("(el) => el.getBoundingClientRect().top")
     tab.evaluate("() => { window.keptAcrossPolls = true; }")
 
-    coduck.ok(tmp_path, "issues", "add", "19", "labels", "flaky")
+    coduck.ok(tmp_path, "issue", "add", "19", "labels", "flaky")
 
     expect(labels.locator(cd("label", label="flaky"))).to_have_count(1)
     expect(fold).to_have_attribute("aria-expanded", "true")
     assert abs(reading.evaluate("(el) => el.getBoundingClientRect().top") - top) < 2
     assert tab.evaluate("() => window.keptAcrossPolls === true")
 
-    coduck.ok(tmp_path, "issues", "set", "19", "title", "Move the cog to the left")
+    coduck.ok(tmp_path, "issue", "set", "19", "title", "Move the cog to the left")
 
     expect(head(tab).locator(cd("title"))).to_have_text("Move the cog to the left")
     expect(fold).to_have_attribute("aria-expanded", "true")

@@ -5,9 +5,10 @@ pushed straight to the remote, made again on what came in when another instance 
 again by the instance's id after a stop; and it makes the ids of what it creates of that letter and a number, one more
 than the highest of exactly that letter, each kind on its own. A folder with no file letter makes ids of digits, and
 one whose join has not taken its letter creates nothing. An id is made once, in its entry, and a replay writes it as it
-was. The first instance is the test's own state folder, whose remote, a bare repository of the test's folder, coduck
-remote set; an instance that joins is a state folder of its own, which coduck join makes where the join is what a test
-reads, and which syncfixtures makes as a join leaves it where the test reads two instances that write."""
+was. The first instance is the test's own state folder, whose remote, a bare repository of the test's folder, is set
+by coduck state remote set; an instance that joins is a state folder of its own, which coduck state join makes where the
+join is what a test reads, and which syncfixtures makes as a join leaves it where the test reads two instances that
+write."""
 
 from __future__ import annotations
 
@@ -64,15 +65,15 @@ def test_the_first_instance_numbers_with_digits_and_a_joined_one_with_its_letter
     first_store, second_store = one.store, second.store
 
     first = [
-        one.run("issues", "new", "-p", "1", "-t", "Count the rows"),
-        one.run("products", "new", "-t", "A pond"),
-        one.run("projects", "new", "-p", "1", "-t", "Rows"),
+        one.run("issue", "new", "-p", "1", "-t", "Count the rows"),
+        one.run("product", "new", "-t", "A pond"),
+        one.run("project", "new", "-p", "1", "-t", "Rows"),
     ]
     joined = [
-        second.run("issues", "new", "-p", "1", "-t", "Count the columns"),
-        second.run("issues", "new", "-p", "1", "-t", "Count the cells"),
-        second.run("products", "new", "-t", "A lake"),
-        second.run("projects", "new", "-p", "1", "-t", "Columns"),
+        second.run("issue", "new", "-p", "1", "-t", "Count the columns"),
+        second.run("issue", "new", "-p", "1", "-t", "Count the cells"),
+        second.run("product", "new", "-t", "A lake"),
+        second.run("project", "new", "-p", "1", "-t", "Columns"),
     ]
 
     assert [sf.outcome(result) for result in first] == [
@@ -146,7 +147,7 @@ def test_a_letter_that_ids_on_main_use_is_passed_over(coduck, isolated, tmp_path
     second = jf.machine(coduck, tmp_path)
 
     joined = second.join(remote)
-    made = second.run("issues", "new", "-p", "1", "-t", "Count the rows")
+    made = second.run("issue", "new", "-p", "1", "-t", "Count the rows")
 
     assert sf.outcome(joined) == (0, jf.joined(NAME, remote, "f"), "")
     assert sf.outcome(made) == (0, "created issue f1-count-the-rows, inbox\n", "")
@@ -214,11 +215,11 @@ def test_an_instance_without_a_letter_file_makes_ids_of_digits(repo, coduck, iso
     """Rule 403: the first instance has no file letter; a joined one whose file was deleted makes digits too, here the
     same id the first instance made, which is the user's to mind."""
     one, second, _ = sync.pair(isolated, repo, coduck, start_server, tmp_path)
-    lettered = second.run("issues", "new", "-p", "1", "-t", "Count the columns")
+    lettered = second.run("issue", "new", "-p", "1", "-t", "Count the columns")
     (second.folder / jf.LETTER).unlink()
 
-    first = one.run("issues", "new", "-p", "1", "-t", "Count the rows")
-    unlettered = second.run("issues", "new", "-p", "1", "-t", "Count the cells")
+    first = one.run("issue", "new", "-p", "1", "-t", "Count the rows")
+    unlettered = second.run("issue", "new", "-p", "1", "-t", "Count the cells")
 
     assert not (one.folder / jf.LETTER).exists()
     assert sf.outcome(first) == (0, "created issue 20-count-the-rows, inbox\n", "")
@@ -237,12 +238,12 @@ def test_an_instance_whose_join_did_not_finish_creates_nothing_until_it_does(cod
     stopped = second.join(remote)
     store, log = second.store(), second.repository() / lf.LOG
     main_before = sf.main(store)
-    words = f"this instance has not taken its letter yet; run coduck join {NAME} {remote} again"
+    words = f"this instance has not taken its letter yet; run coduck state join {NAME} {remote} again"
 
     commands = [
-        second.run("issues", "new", "-p", "1", "-t", "Count the rows"),
-        second.run("products", "new", "-t", "A lake"),
-        second.run("projects", "new", "-p", "1", "-t", "Columns"),
+        second.run("issue", "new", "-p", "1", "-t", "Count the rows"),
+        second.run("product", "new", "-t", "A lake"),
+        second.run("project", "new", "-p", "1", "-t", "Columns"),
     ]
     server = start_server(second.env)
     routes = [
@@ -255,7 +256,7 @@ def test_an_instance_whose_join_did_not_finish_creates_nothing_until_it_does(cod
     logged_while_pending = lf.entries(log) if log.exists() else []
     rf.accepting(remote)
     finished = second.join(remote)
-    made = second.run("issues", "new", "-p", "1", "-t", "Count the rows")
+    made = second.run("issue", "new", "-p", "1", "-t", "Count the rows")
 
     assert stopped.status == 1, stopped.err
     assert jf.PENDING.fullmatch(pending or "")
@@ -277,11 +278,11 @@ def test_an_issue_made_offline_keeps_its_id_after_a_replay(repo, coduck, isolate
     the first instance reads them so after its next turn."""
     one, second, remote = sync.pair(isolated, repo, coduck, start_server, tmp_path)
     one.serve()
-    elsewhere = made_name(one.run("issues", "new", "-p", "1", "-t", "Made on the first"))
+    elsewhere = made_name(one.run("issue", "new", "-p", "1", "-t", "Made on the first"))
     sync.at_rest(one, remote)
     came = jf.by_hand_at(remote, {"issues/b5-made-by-hand.md": sf.issue("Made by hand")})
-    made = [made_name(second.run("issues", "new", "-p", "1", "-i", PROJECT, "-t", "Count the rows"))]
-    made.append(made_name(second.run("issues", "new", "-c", made[0], "-t", "Count the empty rows")))
+    made = [made_name(second.run("issue", "new", "-p", "1", "-i", PROJECT, "-t", "Count the rows"))]
+    made.append(made_name(second.run("issue", "new", "-c", made[0], "-t", "Count the empty rows")))
     entries = [entry["id"] for entry in lf.entries(second.log)]
 
     second.serve()

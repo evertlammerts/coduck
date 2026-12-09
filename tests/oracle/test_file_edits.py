@@ -18,7 +18,7 @@ def pending_edit(server, repo, name: str, path: str, text: str | None, **fields)
 
 
 def test_edit_adds_a_file(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     head = g.head(repo.worktree)
     ref = g.review_ref(name)
@@ -38,12 +38,12 @@ def test_edit_adds_a_file(repo, coduck, server, isolated, note):
     assert g.status(repo.worktree) == ""
     (shown,) = edits_of(server, name, NEW)
     assert (shown["change"], shown["after"], shown["current"]) == ("add", NEW_TEXT, True)
-    printed = coduck.ok(repo.worktree, "show", "-u").out
+    printed = coduck.ok(repo.worktree, "review", "show", "-u").out
     assert NEW in printed and "new file mode 100644" in printed
 
 
 def test_edit_removes_a_file(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     head = g.head(repo.worktree)
 
@@ -62,7 +62,7 @@ def test_edit_removes_a_file(repo, coduck, server, isolated, note):
 
 
 def test_added_file_under_a_file_is_refused(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     head = g.head(repo.worktree)
     before = g.rev_parse(store, g.review_ref(name))
@@ -77,7 +77,7 @@ def test_added_file_under_a_file_is_refused(repo, coduck, server, isolated, note
 
 
 def test_removal_of_a_missing_file_is_refused(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     head = g.head(repo.worktree)
     before = g.rev_parse(store, g.review_ref(name))
@@ -89,7 +89,7 @@ def test_removal_of_a_missing_file_is_refused(repo, coduck, server, isolated, no
 
 
 def test_drafted_add_and_remove_wait_for_post_all(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     head = g.head(repo.worktree)
     before = g.rev_parse(store, g.review_ref(name))
@@ -115,13 +115,13 @@ def test_drafted_add_and_remove_wait_for_post_all(repo, coduck, server, isolated
 
 
 def test_pull_applies_an_added_and_a_removed_file(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     added = pending_edit(server, repo, name, NEW, NEW_TEXT)
     removed = pending_edit(server, repo, name, "notes.txt", None)
     head = g.head(repo.worktree)
 
-    pulled = coduck(repo.worktree, "pull")
+    pulled = coduck(repo.worktree, "review", "pull")
 
     assert pulled.status == 0, pulled.err
     assert g.head(repo.worktree) == head
@@ -134,13 +134,13 @@ def test_pull_applies_an_added_and_a_removed_file(repo, coduck, server, isolated
 
 
 def test_pull_takes_a_removal_the_branch_already_made(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     removed = pending_edit(server, repo, name, "notes.txt", None)
     added = pending_edit(server, repo, name, NEW, NEW_TEXT)
     g.commit_files(repo.worktree, {"notes.txt": None, NEW: NEW_TEXT}, "Drop the notes and add the new file")
 
-    pulled = coduck(repo.worktree, "pull")
+    pulled = coduck(repo.worktree, "review", "pull")
 
     assert pulled.status == 0, pulled.err
     assert g.status(repo.worktree) == ""
@@ -150,13 +150,13 @@ def test_pull_takes_a_removal_the_branch_already_made(repo, coduck, server, isol
 
 
 def test_pull_leaves_a_removal_of_a_changed_file_pending(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     removed = pending_edit(server, repo, name, "notes.txt", None)
     g.commit_files(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\n"}, "Add a note")
     head = g.head(repo.worktree)
 
-    pulled = coduck(repo.worktree, "pull")
+    pulled = coduck(repo.worktree, "review", "pull")
 
     assert pulled.status == 1
     assert "notes.txt" in pulled.out + pulled.err
@@ -168,7 +168,7 @@ def test_pull_leaves_a_removal_of_a_changed_file_pending(repo, coduck, server, i
 
 
 def test_edits_say_whether_they_are_current(repo, coduck, server, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     head = g.head(repo.worktree)
     doc = g.DOC_ON_BRANCH.replace("a status other than zero.", "status 1.")
     pending_edit(server, repo, name, "doc.md", doc)
@@ -188,7 +188,7 @@ def test_edits_say_whether_they_are_current(repo, coduck, server, note):
 
 
 def test_edit_replaces_a_pending_edit_of_its_file(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     first_text = g.DOC_ON_BRANCH.replace("a status other than zero.", "status 1.")
     both_text = first_text.replace("in its own worktree.", "in a worktree of its own.")
@@ -203,7 +203,7 @@ def test_edit_replaces_a_pending_edit_of_its_file(repo, coduck, server, isolated
     assert review.edits[first]["replacedBy"] == second
     assert review.edits[second]["state"] == "pending"
 
-    pulled = coduck(repo.worktree, "pull")
+    pulled = coduck(repo.worktree, "review", "pull")
 
     assert pulled.status == 0, pulled.err
     assert (repo.worktree / "doc.md").read_text() == both_text
@@ -211,7 +211,7 @@ def test_edit_replaces_a_pending_edit_of_its_file(repo, coduck, server, isolated
 
 
 def test_replacing_an_edit_of_another_file_is_refused(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     head = g.head(repo.worktree)
     other = pending_edit(server, repo, name, "calc.py", g.CALC_ON_BRANCH + "\n# a note\n")
@@ -227,7 +227,7 @@ def test_replacing_an_edit_of_another_file_is_refused(repo, coduck, server, isol
 
 
 def test_edit_built_on_a_pulled_edit_waits_for_its_commit(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     head = g.head(repo.worktree)
     first_text = g.DOC_ON_BRANCH.replace("a status other than zero.", "status 1.")
@@ -235,7 +235,7 @@ def test_edit_built_on_a_pulled_edit_waits_for_its_commit(repo, coduck, server, 
     first = pending_edit(server, repo, name, "doc.md", first_text)
     drafted = server.act(name, "scratch", "edit", path="doc.md", commit=head, text=back_and_more, replaces=[first])
     assert drafted.ok, drafted.body
-    coduck.ok(repo.worktree, "pull")
+    coduck.ok(repo.worktree, "review", "pull")
     before = g.rev_parse(store, g.review_ref(name))
 
     direct = server.act(name, "direct", "edit", path="doc.md", commit=head, text=back_and_more, replaces=[first])
@@ -255,20 +255,20 @@ def test_edit_built_on_a_pulled_edit_waits_for_its_commit(repo, coduck, server, 
     assert review.edits[first]["state"] == "taken" and "replacedBy" not in review.edits[first]
     assert (review.edits[second]["state"], review.edits[second]["commit"]) == ("pending", committed)
 
-    pulled = coduck(repo.worktree, "pull")
+    pulled = coduck(repo.worktree, "review", "pull")
 
     assert pulled.status == 0, pulled.err
     assert (repo.worktree / "doc.md").read_text() == back_and_more
 
 
 def test_draft_built_on_a_pulled_edit_can_take_it_back_whole(repo, coduck, server, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     head = g.head(repo.worktree)
     first_text = g.DOC_ON_BRANCH.replace("a status other than zero.", "status 1.")
     first = pending_edit(server, repo, name, "doc.md", first_text)
     drafted = server.act_ok(name, "scratch", "edit", path="doc.md", commit=head, text=first_text + "\nMore.\n", replaces=[first])
     (draft,) = server.drafts(name)
-    coduck.ok(repo.worktree, "pull")
+    coduck.ok(repo.worktree, "review", "pull")
     g.commit_staged(repo.worktree, "[Eva] Say status 1")
 
     changed = server.put(f"/api/reviews/{name}/drafts/{draft['id']}", {"kind": "edit", "path": "doc.md", "commit": head, "text": g.DOC_ON_BRANCH, "replaces": [first]})
@@ -277,12 +277,12 @@ def test_draft_built_on_a_pulled_edit_can_take_it_back_whole(repo, coduck, serve
     assert drafted.ok and changed.ok, changed.body
     assert without_a_pulled_edit.status == 400
     server.post_all(name, "comment").expect_ok()
-    coduck.ok(repo.worktree, "pull")
+    coduck.ok(repo.worktree, "review", "pull")
     assert (repo.worktree / "doc.md").read_text() == g.DOC_ON_BRANCH
 
 
 def test_edit_built_on_a_pulled_edit_is_refused_when_the_branch_holds_the_file_otherwise(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     head = g.head(repo.worktree)
     first_text = g.DOC_ON_BRANCH.replace("a status other than zero.", "status 1.")
@@ -290,7 +290,7 @@ def test_edit_built_on_a_pulled_edit_is_refused_when_the_branch_holds_the_file_o
     on_the_first = g.DOC_ON_BRANCH + "\nA line more.\n"
     first = pending_edit(server, repo, name, "doc.md", first_text)
     second = pending_edit(server, repo, name, "doc.md", second_text, replaces=[first])
-    coduck.ok(repo.worktree, "pull")
+    coduck.ok(repo.worktree, "review", "pull")
     g.commit_staged(repo.worktree, "[Eva] Say status 1, in a worktree of its own")
 
     on_a_replaced_edit = server.act(name, "direct", "edit", path="doc.md", commit=head, text=on_the_first, replaces=[first])
@@ -308,7 +308,7 @@ def test_edit_built_on_a_pulled_edit_is_refused_when_the_branch_holds_the_file_o
 
 
 def test_drafted_edit_replaces_at_post_all(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     head = g.head(repo.worktree)
     first_text = g.DOC_ON_BRANCH.replace("a status other than zero.", "status 1.")
@@ -333,7 +333,7 @@ def test_drafted_edit_replaces_at_post_all(repo, coduck, server, isolated, note)
 
 
 def test_added_file_in_a_git_folder_is_refused(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     head = g.head(repo.worktree)
     before = g.rev_parse(store, g.review_ref(name))
@@ -347,7 +347,7 @@ def test_added_file_in_a_git_folder_is_refused(repo, coduck, server, isolated, n
     beside = (".github/x.md", "sub/.gitx/x.md", "sub/git~2/x.md", "sub/a.git/x.md", "sub/.g\u0131t/x.md")
     for path in beside:
         server.act_ok(name, "direct", "edit", path=path, commit=head, text="x\n")
-    pulled = coduck(repo.worktree, "pull")
+    pulled = coduck(repo.worktree, "review", "pull")
 
     assert pulled.status == 0, pulled.err
     assert g.staged_paths(repo.worktree) == sorted(beside)
@@ -357,7 +357,7 @@ def test_removal_of_a_file_that_is_no_text_is_refused(repo, coduck, server, note
     (repo.worktree / "raw.bin").write_bytes(b"\x00\x01\x02")
     g.git(repo.worktree, "add", "raw.bin")
     g.commit_staged(repo.worktree, "Add a binary file")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
 
     refused = server.act(name, "direct", "edit", path="raw.bin", commit=g.head(repo.worktree), text=None)
 
@@ -365,14 +365,14 @@ def test_removal_of_a_file_that_is_no_text_is_refused(repo, coduck, server, note
 
 
 def test_pull_of_an_added_file_the_branch_also_gained(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     clashing = pending_edit(server, repo, name, NEW, NEW_TEXT)
     blocked = pending_edit(server, repo, name, "tasks/other.md", "# Other\n")
     g.commit_files(repo.worktree, {NEW: "# Notes\n\nA file the agent added.\n"}, "Add the notes another way")
     (repo.worktree / "tasks" / "other.md").write_text("an untracked file in the way\n")
 
-    pulled = coduck(repo.worktree, "pull")
+    pulled = coduck(repo.worktree, "review", "pull")
 
     assert pulled.status == 1
     review = g.read_review(store, name)
@@ -382,13 +382,13 @@ def test_pull_of_an_added_file_the_branch_also_gained(repo, coduck, server, isol
 
 
 def test_pull_takes_a_removal_when_a_folder_took_the_files_place(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     removed = pending_edit(server, repo, name, "notes.txt", None)
     g.commit_files(repo.worktree, {"notes.txt": None}, "Drop the notes")
     g.commit_files(repo.worktree, {"notes.txt/inner.txt": "inside\n"}, "Make the notes a folder")
 
-    pulled = coduck(repo.worktree, "pull")
+    pulled = coduck(repo.worktree, "review", "pull")
 
     assert pulled.status == 0, pulled.err
     assert g.read_review(store, name).edits[removed]["state"] == "taken"
@@ -396,7 +396,7 @@ def test_pull_takes_a_removal_when_a_folder_took_the_files_place(repo, coduck, s
 
 
 def test_an_edit_is_not_current_when_its_path_is_no_plain_file_or_the_branch_is_gone(repo, coduck, server, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     head = g.head(repo.worktree)
     pending_edit(server, repo, name, NEW, NEW_TEXT)
     server.act_ok(name, "scratch", "edit", path="other/new.md", commit=head, text="y\n")
@@ -420,7 +420,7 @@ def test_a_draft_says_what_it_does_to_its_file(repo, coduck, server, note):
     (repo.worktree / "empty.md").write_text("")
     g.git(repo.worktree, "add", "empty.md")
     g.commit_staged(repo.worktree, "Add an empty file")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     head = g.head(repo.worktree)
 
     server.act_ok(name, "scratch", "edit", path="new-empty.md", commit=head, text="")
@@ -433,13 +433,13 @@ def test_a_draft_says_what_it_does_to_its_file(repo, coduck, server, note):
 
 
 def test_a_taken_edit_is_current_until_the_branch_holds_it(repo, coduck, server, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     doc = g.DOC_ON_BRANCH.replace("a status other than zero.", "status 1.")
     pending_edit(server, repo, name, "doc.md", doc)
     held = pending_edit(server, repo, name, "calc.py", g.CALC_ON_BRANCH + "\n# a note\n")
     g.commit_files(repo.worktree, {"calc.py": g.CALC_ON_BRANCH + "\n# a note\n"}, "Add the note the edit adds")
 
-    coduck.ok(repo.worktree, "pull")
+    coduck.ok(repo.worktree, "review", "pull")
 
     (taken,) = edits_of(server, name, "doc.md")
     (already,) = edits_of(server, name, "calc.py")
@@ -452,9 +452,9 @@ def test_a_taken_edit_is_current_until_the_branch_holds_it(repo, coduck, server,
 
 
 def test_a_taken_edit_waits_for_its_commit_only_until_the_branch_moves(repo, coduck, server, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     pending_edit(server, repo, name, "doc.md", g.DOC_ON_BRANCH.replace("a status other than zero.", "status 1."))
-    coduck.ok(repo.worktree, "pull")
+    coduck.ok(repo.worktree, "review", "pull")
     assert edits_of(server, name, "doc.md")[0]["current"] is True
 
     g.commit_only(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\n"}, "A commit of something else")
@@ -463,7 +463,7 @@ def test_a_taken_edit_waits_for_its_commit_only_until_the_branch_moves(repo, cod
 
 
 def test_an_added_file_is_not_current_below_a_folder_another_edit_names(repo, coduck, server, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     pending_edit(server, repo, name, "tasks", "a file named as a folder will be\n")
     pending_edit(server, repo, name, "tasks/inside.md", "inside\n")
     assert [e["current"] for path in ("tasks", "tasks/inside.md") for e in edits_of(server, name, path)] == [True, True]

@@ -25,7 +25,7 @@ def kept_before(repo: g.Repo, coduck, note, isolated) -> tuple[Path, str]:
     """A review this version opened, as 1.4.1 kept it in format 8, in a state repository without a remote."""
     sf.seed(isolated, sf.REVIEWED, remote=False)
     store = sf.state_path(isolated)
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     return store, g.as_format_8(store, name, repo.root)
 
 
@@ -51,7 +51,7 @@ def test_the_copy_of_each_ref_the_remote_holds_is_set_and_the_fetch_writes_no_se
     held = {ref: g.commit_of(store, ref) for ref in (sf.MAIN, g.review_ref(pushed))}
     configured = settings(store)
 
-    result = coduck(tmp_path, "migrate")
+    result = coduck(tmp_path, "state", "migrate")
     # An older ref of the remote holds no review, which the check after every test would name.
     g.git(remote, "update-ref", "-d", older)
 
@@ -67,7 +67,7 @@ def test_a_remote_never_pushed_to_refuses_nothing_and_leaves_no_copy(repo, coduc
     store, name = kept_before(repo, coduck, note, isolated)
     g.git(store, "config", "remote.origin.url", str(g.init_bare(tmp_path / "remotes" / "state.git")))
 
-    result = coduck(tmp_path, "migrate")
+    result = coduck(tmp_path, "state", "migrate")
 
     assert result.status == 0, result.err
     assert g.read_review(store, name).review["format"] == 9
@@ -92,7 +92,7 @@ def test_a_base_of_the_remote_that_found_the_product_keeps_its_url_and_a_finishe
     }
     tips = {case: another(store, case, name, made) for case, (made, _, _) in cases.items()}
 
-    result = coduck(tmp_path, "migrate")
+    result = coduck(tmp_path, "state", "migrate")
 
     assert result.status == 0, result.err
     for case, (_, base, span) in cases.items():
@@ -108,7 +108,7 @@ def test_a_review_of_format_8_kept_in_a_clone_is_refused_as_one_the_state_reposi
     store, name = kept_before(repo, coduck, note, isolated)
     g.git(repo.root, "fetch", "-q", str(store), f"{g.review_ref(name)}:refs/coduck/1")
 
-    result = coduck(repo.worktree, "migrate")
+    result = coduck(repo.worktree, "state", "migrate")
     g.git(repo.root, "update-ref", "-d", "refs/coduck/1")
 
     assert sf.outcome(result) == (1, "", f"coduck: cannot migrate the reviews of {repo.root.name}: review 1 of {repo.root.name} is in format 8, which only the state repository keeps\n")
@@ -122,7 +122,7 @@ def against_upstream(repo: g.Repo, coduck, note, isolated) -> tuple[Path, str]:
     store = sf.state_path(isolated)
     g.git(repo.root, "remote", "add", "upstream", UPSTREAM)
     g.git(repo.root, "update-ref", "refs/remotes/upstream/main", g.commit_of(repo.root, "main"))
-    name = coduck.opened(coduck(repo.worktree, "open", "-p", sf.REVIEWED_PRODUCT, "-b", "upstream/main", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", "-p", sf.REVIEWED_PRODUCT, "-b", "upstream/main", note(g.DESCRIPTION)))
     old = g.as_format_8(store, name, repo.root)
     record = g.read_review(store, old).review
     assert ("found" in record, record["base"]) == (False, "refs/remotes/upstream/main")
@@ -133,7 +133,7 @@ def test_a_review_opened_with_its_product_against_a_remotes_branch_keeps_the_url
     store, name = against_upstream(repo, coduck, note, isolated)
     g.git(repo.root, "remote", "set-url", "upstream", "https://token:hidden@example.test/upstream/coduck")
 
-    result = coduck(tmp_path, "migrate")
+    result = coduck(tmp_path, "state", "migrate")
 
     assert result.status == 0, result.err
     migrated = g.read_review(store, name).review
@@ -145,12 +145,12 @@ def test_a_review_whose_clone_is_gone_reads_its_remote_base_as_a_local_branch_an
     store, name = against_upstream(repo, coduck, note, isolated)
     shutil.move(repo.root.parent, tmp_path / "moved")
 
-    result = coduck(tmp_path, "migrate")
+    result = coduck(tmp_path, "state", "migrate")
 
     assert result.status == 0, result.err
     migrated = g.read_review(store, name).review
     assert (migrated["base"], migrated.get("baseRemote")) == ("main", None)
-    said = f"review {name}: its base refs/remotes/upstream/main is read as the local branch main, since no remote of this machine names it; coduck base mends it"
+    said = f"review {name}: its base refs/remotes/upstream/main is read as the local branch main, since no remote of this machine names it; coduck review set base mends it"
     assert said in result.out.splitlines()
 
 
@@ -162,10 +162,10 @@ def test_a_ref_the_remote_lost_after_a_refused_run_is_migrated_by_the_next(repo,
     g.git(store, "config", "remote.origin.url", str(remote))
     elsewhere = g.git(store, "commit-tree", f"{tip}^{{tree}}", "-p", tip, input="reply by agent\n\nRole: agent\nCoduck: 1.4.1\n").strip()
     g.git(store, "push", "-q", str(remote), f"{elsewhere}:{ref}")
-    refused = coduck(tmp_path, "migrate")
+    refused = coduck(tmp_path, "state", "migrate")
     g.git(remote, "update-ref", "-d", ref)
 
-    again = coduck(tmp_path, "migrate")
+    again = coduck(tmp_path, "state", "migrate")
 
     assert refused.status == 1, refused.out
     assert again.status == 0, again.err
@@ -186,11 +186,11 @@ def test_a_run_stopped_at_its_transaction_moves_no_ref_and_the_next_makes_what_a
     lock.parent.mkdir(parents=True, exist_ok=True)
     lock.write_text("")
 
-    stopped = coduck(tmp_path, "migrate")
+    stopped = coduck(tmp_path, "state", "migrate")
     held = g.refs(store, kept)
     lock.unlink()
-    again = coduck(tmp_path, "migrate")
-    alone = coduck(tmp_path, "migrate", env={"XDG_STATE_HOME": str(undisturbed)})
+    again = coduck(tmp_path, "state", "migrate")
+    alone = coduck(tmp_path, "state", "migrate", env={"XDG_STATE_HOME": str(undisturbed)})
 
     assert stopped.status == 1
     assert "could not write the step to format 9 into the state repository" in stopped.err
@@ -226,13 +226,13 @@ def test_a_migrated_state_is_backed_up_and_restored_ref_by_ref(repo, coduck, not
     sf.seed(isolated, sf.REVIEWED, remote=False)
     store = sf.state_path(isolated)
     server = start_server()
-    first = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    first = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server.new_thread(first, path=None, side="new", lines=(1, 1), blob=server.review(first)["descriptionBlob"], body="A shorter title?")
-    coduck.ok(repo.worktree, "reply", "conversation", note("Shortened."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("Shortened."))
     server.stop()
     old = g.as_format_8(store, first, repo.root)
-    by_branch = coduck.opened(coduck(g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add second"), "open", note("# Add second\n")))
-    assert coduck(tmp_path, "migrate").status == 0
+    by_branch = coduck.opened(coduck(g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add second"), "review", "new", note("# Add second\n")))
+    assert coduck(tmp_path, "state", "migrate").status == 0
     kept = (sf.MAIN, "refs/coduck/")
     bundle = tmp_path / "bundles" / "state" / "state.bundle"
 

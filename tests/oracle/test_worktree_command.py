@@ -112,7 +112,7 @@ def test_worktree_without_add_is_a_usage_error(repo, coduck, isolated, args):
 def test_a_wrong_option_of_coduck_ends_it_before_git_makes_a_worktree(repo, coduck, isolated, note, option):
     before = kept(repo, isolated)
     # An open refuses the same value in the same words, rule 443.
-    refused = coduck(repo.worktree, "open", option, "nothing", note(g.DESCRIPTION))
+    refused = coduck(repo.worktree, "review", "new", option, "nothing", note(g.DESCRIPTION))
     assert refused.status == 1, refused.out
 
     made = coduck(repo.root, "worktree", option, "nothing", "add", "-b", BRANCH, f"../{BRANCH}")
@@ -208,8 +208,8 @@ def test_a_worktree_on_the_branch_git_names_after_its_folder_gets_its_review(rep
 
 
 def test_a_worktree_of_a_branch_whose_review_is_done_opens_its_next_round(repo, coduck, isolated, note):
-    first = coduck.opened(coduck.ok(repo.worktree, "open", note(g.DESCRIPTION)))
-    coduck.ok(repo.worktree, "done")
+    first = coduck.opened(coduck.ok(repo.worktree, "review", "new", note(g.DESCRIPTION)))
+    coduck.ok(repo.worktree, "review", "done")
     g.remove_worktree(repo, repo.worktree)
 
     made = coduck(repo.root, "worktree", "add", "../feature-again", g.BRANCH)
@@ -226,7 +226,7 @@ def test_a_detached_worktree_is_made_and_no_review_opened(repo, coduck, isolated
     made = coduck(repo.root, "worktree", "add", f"{DOUBLE}detach", "../loose", "main")
 
     assert made.status == 1
-    assert made.err.endswith(f"coduck: the new worktree {path} has a detached HEAD, so no review was opened; check out a branch there and run coduck open\n")
+    assert made.err.endswith(f"coduck: the new worktree {path} has a detached HEAD, so no review was opened; check out a branch there and run coduck review new\n")
     assert g.worktrees(repo.root)[path] is None
     assert g.stored(store_of(isolated)) == {}
 
@@ -238,7 +238,7 @@ def test_a_worktree_another_process_adds_meanwhile_makes_it_refuse_to_guess(repo
 
     made = coduck(repo.root, "worktree", "add", "-b", BRANCH, f"../{BRANCH}")
 
-    both = [f"coduck: git made one of the new worktrees {one} and {other}, and coduck cannot tell which, so no review was opened; run coduck open in it\n" for one, other in ((made_by_hand, meanwhile), (meanwhile, made_by_hand))]
+    both = [f"coduck: git made one of the new worktrees {one} and {other}, and coduck cannot tell which, so no review was opened; run coduck review new in it\n" for one, other in ((made_by_hand, meanwhile), (meanwhile, made_by_hand))]
     assert made.status == 1
     assert [line for line in both if made.err.endswith(line)] != []
     listed = g.worktrees(repo.root)
@@ -260,7 +260,7 @@ def test_a_failing_git_ends_it_with_gits_code_and_opens_nothing(repo, coduck, is
 def test_a_branch_with_an_open_review_gets_its_worktree_and_no_second_review(repo, coduck, isolated, note, tmp_path):
     twin = g.make_repo(tmp_path / "twins", "twin")
     there = g.branch_worktree(twin, BRANCH, {"split.txt": "split\n"}, "Keep the split")
-    assert coduck.opened(coduck.ok(there, "open", note(g.DESCRIPTION))) == NAME
+    assert coduck.opened(coduck.ok(there, "review", "new", note(g.DESCRIPTION))) == NAME
     store = store_of(isolated)
     tip = g.commit_of(store, g.review_ref(NAME))
 

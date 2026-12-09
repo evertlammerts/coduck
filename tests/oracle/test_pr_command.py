@@ -148,7 +148,7 @@ def test_a_view_that_names_another_head_opens_nothing(repo, coduck, isolated, st
 
     made = coduck(repo.root, "pr", "checkout", str(NUMBER), env=stand_in.env())
 
-    assert sf.outcome(made) == (1, "", f"{SWITCHED}coduck: gh pr view names pull request {URL}, whose head {named} branch {BRANCH} does not hold, so no review was opened; open it with coduck open\n")
+    assert sf.outcome(made) == (1, "", f"{SWITCHED}coduck: gh pr view names pull request {URL}, whose head {named} branch {BRANCH} does not hold, so no review was opened; open it with coduck review new\n")
     assert g.rev_parse(repo.root, f"refs/heads/{BRANCH}") == head
     assert g.stored(sf.state_path(isolated)) == {}
 
@@ -191,8 +191,8 @@ ELSEWHERE = "https://example.test/elsewhere/coduck"
 @pytest.mark.parametrize(
     ("base", "repository", "words"),
     [
-        ("release", g.ORIGIN, "the pull request's base release is no branch of origin that this clone knows; fetch it, then run coduck open -b origin/release"),
-        ("main", ELSEWHERE, f"the pull request is of {ELSEWHERE}, and no remote of this clone is that repository; add a remote for it and fetch it, then run coduck open -b REMOTE/main"),
+        ("release", g.ORIGIN, "the pull request's base release is no branch of origin that this clone knows; fetch it, then run coduck review new -b origin/release"),
+        ("main", ELSEWHERE, f"the pull request is of {ELSEWHERE}, and no remote of this clone is that repository; add a remote for it and fetch it, then run coduck review new -b REMOTE/main"),
     ],
     ids=["no branch of the remote", "no remote of its repository"],
 )
@@ -252,7 +252,7 @@ def test_a_branch_whose_upstream_is_a_pull_ref_names_no_remote(repo, coduck, iso
 def test_a_pull_request_whose_branch_has_an_open_review_is_only_checked_out(repo, coduck, isolated, note, stand_in, tmp_path):
     twin = g.make_repo(tmp_path / "twins", "twin")
     there = g.branch_worktree(twin, BRANCH, {"split.txt": "split\n"}, "Keep the split")
-    assert coduck.opened(coduck.ok(there, "open", note(g.DESCRIPTION))) == NAME
+    assert coduck.opened(coduck.ok(there, "review", "new", note(g.DESCRIPTION))) == NAME
     store = sf.state_path(isolated)
     tip = g.commit_of(store, g.review_ref(NAME))
     head = pulled(repo)
@@ -300,7 +300,7 @@ def test_a_view_that_fails_after_the_checkout_opens_nothing_and_says_so(repo, co
     made = coduck(repo.root, "pr", "checkout", str(NUMBER), env=stand_in.env())
 
     opening = f"{SWITCHED}coduck: gh checked out branch {BRANCH}, and gh pr view could not say its pull request: "
-    closing = "; open the review with coduck open\n"
+    closing = "; open the review with coduck review new\n"
     assert (made.status, made.out) == (1, "")
     assert made.err.startswith(opening) and made.err.endswith(closing), made.err
     words = made.err.removeprefix(opening).removesuffix(closing)
@@ -317,7 +317,7 @@ def test_a_wrong_option_of_coduck_ends_it_before_gh_runs(repo, coduck, isolated,
     and refuse in the words an open refuses in."""
     head = pulled(repo)
     stand_in.play(checkout(head), view(head))
-    refused = coduck(repo.worktree, "open", option, "nothing", note(g.DESCRIPTION))
+    refused = coduck(repo.worktree, "review", "new", option, "nothing", note(g.DESCRIPTION))
     assert refused.status == 1, refused.out
 
     made = coduck(repo.root, "pr", option, "nothing", "checkout", str(NUMBER), env=stand_in.env())

@@ -1,7 +1,6 @@
 """Rules 41 to 44: a command can say who writes, the agent's side is everyone but the reviewer, and CoDuck's own
 texts name no person and no machine."""
 
-import argparse
 import itertools
 import json
 import re
@@ -10,9 +9,9 @@ import tomllib
 from datetime import UTC, datetime
 from pathlib import Path
 
+import commandcases as cc
 import gitfixtures as g
 import statefixtures as sf
-from coduck import cli
 from conftest import AGENT, CLIUSER, REVIEWER, WEBUSER, Server, git_config
 
 TROUBLESHOOTING = (21, 22)
@@ -45,7 +44,7 @@ def acted(store: Path, name: str) -> int:
 
 def waiting(coduck, cwd: Path, *before: str, named: tuple[str, ...] = ()) -> list[str]:
     """The threads that show -u lists as waiting on the caller, the options before the command's name given."""
-    return sorted(t["id"] for t in json.loads(coduck.ok(cwd, *before, "show", *named, "-u", "-j").out)["threads"])
+    return sorted(t["id"] for t in json.loads(coduck.ok(cwd, *before, "review", "show", *named, "-u", "-j").out)["threads"])
 
 
 def state(entry: dict) -> tuple[str | None, list[str]]:
@@ -71,43 +70,43 @@ def news(server, name: str, **seen: str) -> dict:
 def write_commands(repo, coduck, server, note, tmp_path: Path) -> tuple[str, list[tuple[Path, tuple]]]:
     """Arranges a review on which each kind of write command has work to do, in an order in which each succeeds, the
     open on a second branch, and answers the review's name with the commands."""
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     head = g.head(repo.worktree)
     tid = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Is this paragraph needed?")
     server.act_ok(name, "direct", "edit", path="notes.txt", commit=head, text=g.NOTES_ON_BRANCH + "epsilon\n")
     second = g.branch_worktree(repo, "second", {"notes.txt": "one\n"}, "Rewrite the notes")
     g.create_branch(repo.root, "stable", "main")
     return name, [
-        (second, ("open", note("# Rewrite the notes\n"))),
-        (repo.worktree, ("describe", note(g.DESCRIPTION + "\nOne more paragraph.\n"))),
-        (repo.worktree, ("reply", "conversation", note("A reply from the agent."))),
-        (repo.worktree, ("comment", "calc.py:13", note("A question from the agent."))),
-        (repo.worktree, ("base", "stable")),
-        (repo.worktree, ("resolve", tid)),
-        (repo.worktree, ("reopen", tid)),
-        (repo.worktree, ("pull",)),
-        (repo.worktree, ("done",)),
+        (second, ("review", "new", note("# Rewrite the notes\n"))),
+        (repo.worktree, ("review", "text", note(g.DESCRIPTION + "\nOne more paragraph.\n"))),
+        (repo.worktree, ("review", "reply", "conversation", note("A reply from the agent."))),
+        (repo.worktree, ("review", "comment", "calc.py:13", note("A question from the agent."))),
+        (repo.worktree, ("review", "set", "base", "stable")),
+        (repo.worktree, ("review", "resolve", tid)),
+        (repo.worktree, ("review", "reopen", tid)),
+        (repo.worktree, ("review", "pull")),
+        (repo.worktree, ("review", "done")),
     ]
 
 
 def test_a_command_writes_under_the_name_it_is_given(repo, coduck, server, isolated, note, tmp_path):
     outside = elsewhere(tmp_path)
     store = sf.state_path(isolated)
-    name = coduck.opened(coduck(outside, *AS_SESSION, "-C", repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(outside, *AS_SESSION, "-C", repo.worktree, "review", "new", note(g.DESCRIPTION)))
     named = ("-r", name)
     head = g.head(repo.worktree)
     tid = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Is this paragraph needed?")
     server.act_ok(name, "direct", "edit", path="notes.txt", commit=head, text=g.NOTES_ON_BRANCH + "epsilon\n")
     g.create_branch(repo.root, "stable", "main")
     steps = [
-        ("describe", repo.worktree, (*AS_SESSION, "describe", note(g.DESCRIPTION + "\nOne more paragraph.\n"))),
-        ("reply", repo.worktree, (*AS_SESSION, "reply", "conversation", note("A reply under the session's name."))),
-        ("comment", outside, (*AS_SESSION, "comment", *named, "calc.py:13", note("A question asked from elsewhere."))),
-        ("base", outside, ("-C", repo.worktree, *AS_SESSION, "base", "stable")),
-        ("resolve", repo.worktree, (*AS_SESSION, "resolve", tid)),
-        ("reopen", outside, (*AS_SESSION, "reopen", *named, tid)),
-        ("pull", outside, ("-C", repo.worktree, *AS_SESSION, "pull")),
-        ("done", outside, (*AS_SESSION, "done", *named)),
+        ("describe", repo.worktree, (*AS_SESSION, "review", "text", note(g.DESCRIPTION + "\nOne more paragraph.\n"))),
+        ("reply", repo.worktree, (*AS_SESSION, "review", "reply", "conversation", note("A reply under the session's name."))),
+        ("comment", outside, (*AS_SESSION, "review", "comment", *named, "calc.py:13", note("A question asked from elsewhere."))),
+        ("base", outside, ("-C", repo.worktree, *AS_SESSION, "review", "set", "base", "stable")),
+        ("resolve", repo.worktree, (*AS_SESSION, "review", "resolve", tid)),
+        ("reopen", outside, (*AS_SESSION, "review", "reopen", *named, tid)),
+        ("pull", outside, ("-C", repo.worktree, *AS_SESSION, "review", "pull")),
+        ("done", outside, (*AS_SESSION, "review", "done", *named)),
     ]
 
     made = []
@@ -115,7 +114,7 @@ def test_a_command_writes_under_the_name_it_is_given(repo, coduck, server, isola
         before = version(store, name)
         coduck.ok(cwd, *args)
         made.append((action, g.commit_info(store, g.review_ref(name)), before))
-    coduck.ok(repo.worktree, "reply", "-r", name, "conversation", note("Under the default name."))
+    coduck.ok(repo.worktree, "review", "reply", "-r", name, "conversation", note("Under the default name."))
 
     opening = g.commit_info(store, g.history(store, g.review_ref(name))[-1])
     assert (opening.author_name, opening.author_email, opening.committer_name) == (SESSION, "", SESSION)
@@ -135,21 +134,21 @@ def test_a_command_writes_under_the_name_it_is_given(repo, coduck, server, isola
 
 
 def test_wait_and_show_count_the_given_name_as_the_caller(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, *AS_SESSION, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, *AS_SESSION, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     opened = version(store, name)
-    coduck.ok(repo.worktree, *AS_SESSION, "reply", "conversation", note("Ready for review."))
-    coduck.ok(repo.worktree, *AS_SESSION, "comment", "calc.py:13", note("Should mean refuse an empty list?"))
+    coduck.ok(repo.worktree, *AS_SESSION, "review", "reply", "conversation", note("Ready for review."))
+    coduck.ok(repo.worktree, *AS_SESSION, "review", "comment", "calc.py:13", note("Should mean refuse an empty list?"))
     question = g.read_review(store, name).thread_with("Should mean refuse an empty list?")
 
-    from_the_opening = coduck(repo.worktree, *AS_SESSION, "wait", "-s", opened, "-t", "2")
-    from_its_own_last = coduck(repo.worktree, *AS_SESSION, "wait", "-t", "2")
+    from_the_opening = coduck(repo.worktree, *AS_SESSION, "review", "wait", "-s", opened, "-t", "2")
+    from_its_own_last = coduck(repo.worktree, *AS_SESSION, "review", "wait", "-t", "2")
 
     assert from_the_opening.status == from_its_own_last.status == 1, from_the_opening.out + from_its_own_last.out
     assert "Ready for review." not in from_the_opening.out + from_its_own_last.out
     assert waiting(coduck, repo.worktree, *AS_SESSION) == []
 
-    answering = coduck.spawn(repo.worktree, *AS_SESSION, "wait", "-s", version(store, name), "-t", "30")
+    answering = coduck.spawn(repo.worktree, *AS_SESSION, "review", "wait", "-s", version(store, name), "-t", "30")
     server.act_ok(name, "direct", "reply", thread=question, body="Yes, with a ValueError.")
     answered = coduck.finish(answering, timeout=20)
 
@@ -157,12 +156,12 @@ def test_wait_and_show_count_the_given_name_as_the_caller(repo, coduck, server, 
     assert "Yes, with a ValueError." in answered.out
     assert waiting(coduck, repo.worktree, *AS_SESSION) == [question]
 
-    coduck.ok(repo.worktree, *AS_SESSION, "reply", question, note("Done in the next commit."))
+    coduck.ok(repo.worktree, *AS_SESSION, "review", "reply", question, note("Done in the next commit."))
 
     assert waiting(coduck, repo.worktree, *AS_SESSION) == []
 
-    ending = coduck.spawn(repo.worktree, *AS_SESSION, "wait", "-s", version(store, name), "-t", "30")
-    coduck.ok(repo.worktree, *AS_SESSION, "done")
+    ending = coduck.spawn(repo.worktree, *AS_SESSION, "review", "wait", "-s", version(store, name), "-t", "30")
+    coduck.ok(repo.worktree, *AS_SESSION, "review", "done")
     ended = coduck.finish(ending, timeout=20)
 
     assert ended.status == 0, ended.err
@@ -172,13 +171,13 @@ def test_wait_and_show_count_the_given_name_as_the_caller(repo, coduck, server, 
 
 def test_another_agents_write_is_news(repo, coduck, server, isolated, note, tmp_path):
     outside = elsewhere(tmp_path)
-    name = coduck.opened(coduck(repo.worktree, *AS_SESSION, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, *AS_SESSION, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     named = ("-r", name)
     opened = version(store, name)
 
-    asked = coduck.spawn(repo.worktree, *AS_SESSION, "wait", "-s", opened, "-t", "30")
-    coduck.ok(outside, *AS_OTHER, "comment", *named, "calc.py:13", note("A question from the other session."))
+    asked = coduck.spawn(repo.worktree, *AS_SESSION, "review", "wait", "-s", opened, "-t", "30")
+    coduck.ok(outside, *AS_OTHER, "review", "comment", *named, "calc.py:13", note("A question from the other session."))
     woke = coduck.finish(asked, timeout=20)
     question = g.read_review(store, name).thread_with("A question from the other session.")
 
@@ -187,8 +186,8 @@ def test_another_agents_write_is_news(repo, coduck, server, isolated, note, tmp_
     assert waiting(coduck, repo.worktree, *AS_SESSION) == [question]
     assert waiting(coduck, outside, *AS_OTHER, named=named) == []
 
-    answered = coduck.spawn(outside, *AS_OTHER, "wait", *named, "-s", version(store, name), "-t", "30")
-    coduck.ok(repo.worktree, *AS_SESSION, "reply", question, note("Yes, with a ValueError."))
+    answered = coduck.spawn(outside, *AS_OTHER, "review", "wait", *named, "-s", version(store, name), "-t", "30")
+    coduck.ok(repo.worktree, *AS_SESSION, "review", "reply", question, note("Yes, with a ValueError."))
     other_woke = coduck.finish(answered, timeout=20)
 
     assert other_woke.status == 0, other_woke.err
@@ -197,9 +196,9 @@ def test_another_agents_write_is_news(repo, coduck, server, isolated, note, tmp_
     assert waiting(coduck, repo.worktree, *AS_SESSION) == []
 
     before_the_default = version(store, name)
-    coduck.ok(repo.worktree, "reply", "conversation", note("Under the default name."))
-    for_the_session = coduck(repo.worktree, *AS_SESSION, "wait", "-s", before_the_default, "-t", "5")
-    for_the_default = coduck(repo.worktree, "wait", "-s", opened, "-t", "5")
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("Under the default name."))
+    for_the_session = coduck(repo.worktree, *AS_SESSION, "review", "wait", "-s", before_the_default, "-t", "5")
+    for_the_default = coduck(repo.worktree, "review", "wait", "-s", opened, "-t", "5")
 
     assert for_the_session.status == 0, for_the_session.err
     assert "Under the default name." in for_the_session.out
@@ -230,7 +229,7 @@ def test_a_given_name_equal_to_the_webuser_is_refused(repo, coduck, server, isol
         coduck.ok(cwd, *AS_SESSION, *args)
         assert (g.refs(repo.root), g.refs(store)) != refs_before, args
 
-    readers = [coduck(repo.worktree, "-n", REVIEWER.lower(), *args) for args in (("show", "-r", name, "-u"), ("wait", "-r", name, "-t", "0"))]
+    readers = [coduck(repo.worktree, "-n", REVIEWER.lower(), *args) for args in (("review", "show", "-r", name, "-u"), ("review", "wait", "-r", name, "-t", "0"))]
 
     assert [(r.status, r.out) for r in readers] == [(1, "")] * 2
     assert ["-n" in r.err for r in readers] == [True, True]
@@ -240,15 +239,15 @@ def test_the_name_is_compared_with_the_webuser_of_the_state_repository_wherever_
     other = g.make_repo(tmp_path / "others", "other")
     g.git(other.worktree, "branch", "-m", "work")
     names_of_the_repos = git_config({CLIUSER: AGENT})
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION), env=names_of_the_repos))
-    coduck.ok(other.worktree, "open", note("# Change the other repo\n"), env=names_of_the_repos)
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION), env=names_of_the_repos))
+    coduck.ok(other.worktree, "review", "new", note("# Change the other repo\n"), env=names_of_the_repos)
     store = sf.state_path(isolated)
     g.git(store, "config", WEBUSER, "Ada")
     named = ("-r", name)
 
-    refused = coduck(other.worktree, "-n", "ada", "reply", *named, "conversation", note("Under the reviewer's name."), env=names_of_the_repos)
-    written = coduck(other.worktree, "-n", g.OWNER_NAME, "reply", *named, "conversation", note("Under the other repo's user name."), env=names_of_the_repos)
-    shown_in_other = coduck(other.worktree, "-n", "ada", "show", "-u", env=names_of_the_repos)
+    refused = coduck(other.worktree, "-n", "ada", "review", "reply", *named, "conversation", note("Under the reviewer's name."), env=names_of_the_repos)
+    written = coduck(other.worktree, "-n", g.OWNER_NAME, "review", "reply", *named, "conversation", note("Under the other repo's user name."), env=names_of_the_repos)
+    shown_in_other = coduck(other.worktree, "-n", "ada", "review", "show", "-u", env=names_of_the_repos)
 
     assert refused.status == 1
     assert "-n" in refused.err and "Ada" in refused.err
@@ -261,7 +260,7 @@ def test_the_name_is_compared_with_the_webuser_of_the_state_repository_wherever_
 def test_a_malformed_given_name_is_refused(repo, coduck, server, isolated, note, tmp_path):
     store = sf.state_path(isolated)
     _, commands = write_commands(repo, coduck, server, note, tmp_path)
-    readers = [coduck(repo.worktree, "-n", given, "show", "-u") for given in MALFORMED]
+    readers = [coduck(repo.worktree, "-n", given, "review", "show", "-u") for given in MALFORMED]
 
     assert [(r.status, r.out) for r in readers] == [(1, "")] * len(MALFORMED)
     assert ["-n" in r.err and "one line" in r.err for r in readers] == [True] * len(MALFORMED)
@@ -280,11 +279,11 @@ def test_a_malformed_given_name_is_refused(repo, coduck, server, isolated, note,
 
 
 def test_a_given_name_changes_nothing_for_a_command_that_writes_nothing(repo, coduck, isolated, note, tmp_path):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    coduck.ok(repo.worktree, "reply", "conversation", note("Ready for review."))
+    coduck.ok(repo.worktree, "review", "new", note(g.DESCRIPTION))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("Ready for review."))
     store = sf.state_path(isolated)
     refs_before = (g.refs(repo.root), g.refs(store))
-    commands = [("show",), ("show", "-j"), ("list",), ("skill",), ("version",)]
+    commands = [("review", "show"), ("review", "show", "-j"), ("review", "list"), ("skill",), ("version",)]
 
     plain = [coduck(repo.worktree, *args) for args in commands]
     with_a_name = [coduck(repo.worktree, *AS_SESSION, *args) for args in commands]
@@ -296,14 +295,14 @@ def test_a_given_name_changes_nothing_for_a_command_that_writes_nothing(repo, co
 
 def test_what_is_new_counts_every_name_but_the_reviewers_as_the_author(repo, coduck, server, isolated, note):
     g.restamp(repo.worktree, int(time.time()) - HOUR)
-    name = coduck.opened(coduck(repo.worktree, *AS_SESSION, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, *AS_SESSION, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     g.create_branch(repo.root, "stable", "main")
     tid = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=g.head(repo.worktree), body="Say which status.")
 
     assert state(server.entry(name)) == ("needs-input", [])
 
-    coduck.ok(repo.worktree, *AS_OTHER, "reply", tid, note("It exits with 1."))
+    coduck.ok(repo.worktree, *AS_OTHER, "review", "reply", tid, note("It exits with 1."))
     answered_at = acted(store, name)
     answered = server.entry(name)
 
@@ -311,9 +310,9 @@ def test_what_is_new_counts_every_name_but_the_reviewers_as_the_author(repo, cod
     assert since(answered) == second(answered_at)
 
     server.act_ok(name, "direct", "reply", thread=tid, body="Say so in the guide.")
-    coduck.ok(repo.worktree, *AS_SESSION, "reply", tid, note("The guide says so now."))
+    coduck.ok(repo.worktree, *AS_SESSION, "review", "reply", tid, note("The guide says so now."))
     first_answer_at = acted(store, name)
-    coduck.ok(repo.worktree, *AS_OTHER, "reply", tid, note("And so does the help."))
+    coduck.ok(repo.worktree, *AS_OTHER, "review", "reply", tid, note("And so does the help."))
     answered_by_two = server.entry(name)
 
     assert state(answered_by_two) == ("needs-input", ["messages"])
@@ -321,10 +320,10 @@ def test_what_is_new_counts_every_name_but_the_reviewers_as_the_author(repo, cod
 
     server.act_ok(name, "direct", "resolve", thread=tid)
     resolved = state(server.entry(name))
-    coduck.ok(repo.worktree, *AS_OTHER, "describe", note(g.DESCRIPTION + "\nOne more paragraph.\n"))
+    coduck.ok(repo.worktree, *AS_OTHER, "review", "text", note(g.DESCRIPTION + "\nOne more paragraph.\n"))
     described = state(server.entry(name))
     server.act_ok(name, "direct", "reply", thread="conversation", body="Review it against stable.")
-    coduck.ok(repo.worktree, *AS_SESSION, "base", "stable")
+    coduck.ok(repo.worktree, *AS_SESSION, "review", "set", "base", "stable")
     rebased = state(server.entry(name))
 
     assert resolved == ("needs-input", [])
@@ -332,7 +331,7 @@ def test_what_is_new_counts_every_name_but_the_reviewers_as_the_author(repo, cod
 
     server.post_all(name, "approve").expect_ok()
     approved = state(server.entry(name))
-    coduck.ok(repo.worktree, *AS_OTHER, "reply", "conversation", note("Pushed upstream as owner/demo#7."))
+    coduck.ok(repo.worktree, *AS_OTHER, "review", "reply", "conversation", note("Pushed upstream as owner/demo#7."))
     after_another_name = state(server.entry(name))
 
     assert approved == ("approved", [])
@@ -340,13 +339,13 @@ def test_what_is_new_counts_every_name_but_the_reviewers_as_the_author(repo, cod
 
 
 def test_news_counts_every_name_but_the_reviewers(repo, coduck, server, note):
-    name = coduck.opened(coduck(repo.worktree, *AS_SESSION, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, *AS_SESSION, "review", "new", note(g.DESCRIPTION)))
     tid = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=g.head(repo.worktree), body="Say which status.")
     seen = server.entry(name)
-    coduck.ok(repo.worktree, *AS_OTHER, "reply", tid, note("It exits with 1."))
-    coduck.ok(repo.worktree, *AS_SESSION, "comment", "calc.py:13", note("Should mean refuse an empty list?"))
+    coduck.ok(repo.worktree, *AS_OTHER, "review", "reply", tid, note("It exits with 1."))
+    coduck.ok(repo.worktree, *AS_SESSION, "review", "comment", "calc.py:13", note("Should mean refuse an empty list?"))
     server.act_ok(name, "direct", "reply", thread="conversation", body="What the reviewer writes is never new to the reviewer.")
-    coduck.ok(repo.worktree, "reply", "conversation", note("Under the default name."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("Under the default name."))
 
     since_seen = news(server, name, seenVersion=seen["version"], seenHead=seen["head"])
     never = news(server, name)
@@ -365,9 +364,9 @@ def test_a_clone_without_a_user_name_still_lists_what_is_new_its_news_and_its_vi
     names_of_the_repos = git_config({CLIUSER: AGENT})
     # Without coduck.webuser the web user's name is the user.name that git gives the state repository.
     g.git(sf.state_path(isolated), "config", "user.name", g.OWNER_NAME)
-    names = [coduck.opened(coduck(path, "open", note(text), env=names_of_the_repos)) for path, text in ((repo.worktree, g.DESCRIPTION), (other.worktree, "# Change the other repo\n"))]
+    names = [coduck.opened(coduck(path, "review", "new", note(text), env=names_of_the_repos)) for path, text in ((repo.worktree, g.DESCRIPTION), (other.worktree, "# Change the other repo\n"))]
     # Started in the first clone, the server reads no clone's names, so the other clone's lack of one is nothing to it.
-    serving = coduck.spawn(tmp_path, "-C", repo.worktree, "serve", "-p", "0", env=names_of_the_repos)
+    serving = coduck.spawn(tmp_path, "-C", repo.worktree, "server", "run", "-p", "0", env=names_of_the_repos)
     assert serving.stdout is not None
     first_line = serving.stdout.readline()
     match = re.fullmatch(r"listening on http://127\.0\.0\.1:(\d+)/\n", first_line)
@@ -402,7 +401,7 @@ def test_every_write_records_its_side(repo, coduck, server, isolated, note):
     names: dict[int, str] = {}
 
     def opened(review: int, cwd, text: str) -> None:
-        names[review] = coduck.opened(coduck(cwd, *AS_SESSION, "open", note(text)))
+        names[review] = coduck.opened(coduck(cwd, *AS_SESSION, "review", "new", note(text)))
 
     def thread() -> None:
         nonlocal tid
@@ -420,25 +419,25 @@ def test_every_write_records_its_side(repo, coduck, server, isolated, note):
     writes = [
         (agent, 1, lambda: opened(1, repo.worktree, g.DESCRIPTION)),
         (reviewer, 1, thread),
-        (agent, 1, lambda: coduck.ok(repo.worktree, *AS_SESSION, "reply", tid, note("Shorter it is."))),
+        (agent, 1, lambda: coduck.ok(repo.worktree, *AS_SESSION, "review", "reply", tid, note("Shorter it is."))),
         (reviewer, 1, lambda: server.act_ok(names[1], "direct", "resolve", thread=tid)),
-        (agent, 1, lambda: coduck.ok(repo.worktree, *AS_SESSION, "reopen", tid)),
-        (agent, 1, lambda: coduck.ok(repo.worktree, "resolve", tid)),
+        (agent, 1, lambda: coduck.ok(repo.worktree, *AS_SESSION, "review", "reopen", tid)),
+        (agent, 1, lambda: coduck.ok(repo.worktree, "review", "resolve", tid)),
         (reviewer, 1, lambda: server.act_ok(names[1], "direct", "reopen", thread=tid)),
-        (agent, 1, lambda: coduck.ok(repo.worktree, *AS_SESSION, "comment", "calc.py:13", note("Should mean refuse an empty list?"))),
+        (agent, 1, lambda: coduck.ok(repo.worktree, *AS_SESSION, "review", "comment", "calc.py:13", note("Should mean refuse an empty list?"))),
         (reviewer, 1, lambda: server.act_ok(names[1], "direct", "apply", thread=tid, message=0)),
         (reviewer, 1, withdraw),
         (reviewer, 1, lambda: server.act_ok(names[1], "direct", "edit", path="notes.txt", commit=head, text=g.NOTES_ON_BRANCH + "epsilon\n")),
-        (agent, 1, lambda: coduck.ok(repo.worktree, *AS_SESSION, "pull")),
-        (agent, 1, lambda: coduck.ok(repo.worktree, *AS_SESSION, "describe", note(g.DESCRIPTION + "\nMore.\n"))),
+        (agent, 1, lambda: coduck.ok(repo.worktree, *AS_SESSION, "review", "pull")),
+        (agent, 1, lambda: coduck.ok(repo.worktree, *AS_SESSION, "review", "text", note(g.DESCRIPTION + "\nMore.\n"))),
         (reviewer, 1, lambda: server.act_ok(names[1], "direct", "describe", text=g.DESCRIPTION)),
         (reviewer, 1, post),
-        (agent, 1, lambda: coduck.ok(repo.worktree, *AS_SESSION, "base", "stable")),
+        (agent, 1, lambda: coduck.ok(repo.worktree, *AS_SESSION, "review", "set", "base", "stable")),
         (reviewer, 1, lambda: server.post(f"/api/reviews/{names[1]}/base", {"base": "main"}).expect_ok()),
         (reviewer, 1, lambda: server.done(names[1]).expect_ok()),
-        (agent, 1, lambda: coduck.ok(repo.worktree, *AS_SESSION, "reply", "-r", names[1], "conversation", note("Thanks."))),
+        (agent, 1, lambda: coduck.ok(repo.worktree, *AS_SESSION, "review", "reply", "-r", names[1], "conversation", note("Thanks."))),
         (agent, 2, lambda: opened(2, g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add second"), "# Add second\n")),
-        (agent, 2, lambda: coduck.ok(repo.worktree, *AS_SESSION, "done", "-r", names[2])),
+        (agent, 2, lambda: coduck.ok(repo.worktree, *AS_SESSION, "review", "done", "-r", names[2])),
     ]
 
     found = []
@@ -461,9 +460,9 @@ def listed_state(server, name: str) -> tuple:
 def test_what_is_new_and_news_read_the_side_from_the_review(repo, coduck, start_server, note):
     g.restamp(repo.worktree, int(time.time()) - HOUR)
     eva = start_server()
-    name = coduck.opened(coduck(repo.worktree, "-n", "Bea", "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "-n", "Bea", "review", "new", note(g.DESCRIPTION)))
     tid = eva.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=g.head(repo.worktree), body="Say which status.")
-    coduck.ok(repo.worktree, "-n", "Bea", "reply", tid, note("It exits with 1."))
+    coduck.ok(repo.worktree, "-n", "Bea", "review", "reply", tid, note("It exits with 1."))
     # A server whose web user has the name the agent wrote under.
     bea = start_server(git_config({CLIUSER: AGENT, WEBUSER: "Bea"}))
 
@@ -479,11 +478,11 @@ def test_a_changed_webuser_changes_nothing_in_an_existing_review(repo, coduck, r
     store = sf.state_path(isolated)
     g.git(store, "config", WEBUSER, REVIEWER)
     server = repos_names_server()
-    name = coduck.opened(coduck(repo.worktree, *AS_SESSION, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, *AS_SESSION, "review", "new", note(g.DESCRIPTION)))
     tid = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=g.head(repo.worktree), body="Say which status.")
     server.post_all(name, "approve").expect_ok()
     g.wait_past(acted(store, name))
-    coduck.ok(repo.worktree, *AS_SESSION, "reply", tid, note("It exits with 1."))
+    coduck.ok(repo.worktree, *AS_SESSION, "review", "reply", tid, note("It exits with 1."))
 
     def read() -> tuple:
         view = server.review(name)
@@ -507,7 +506,7 @@ def test_a_changed_webuser_changes_nothing_in_an_existing_review(repo, coduck, r
 def test_unusable_names_still_list_states(repo, coduck, start_server, isolated, note, tmp_path):
     other = g.make_repo(tmp_path / "others", "other")
     g.git(other.worktree, "branch", "-m", "work")
-    names = [coduck.opened(coduck(path, "open", note(text))) for path, text in ((repo.worktree, g.DESCRIPTION), (other.worktree, "# Change the other repo\n"))]
+    names = [coduck.opened(coduck(path, "review", "new", note(text))) for path, text in ((repo.worktree, g.DESCRIPTION), (other.worktree, "# Change the other repo\n"))]
     store = sf.state_path(isolated)
     server = start_server(git_config({WEBUSER: REVIEWER}))
     unusable = (REVIEWER, "an <agent>")
@@ -541,9 +540,8 @@ def without_the_repository_address(text: str) -> str:
 
 
 def test_shipped_texts_name_no_person_and_no_machine(coduck, tmp_path):
-    (commands,) = [action.choices for action in cli.parser()._actions if isinstance(action, argparse._SubParsersAction)]
-    helps = {"coduck -h": coduck(tmp_path, "-h")} | {f"coduck {name} -h": coduck(tmp_path, name, "-h") for name in commands}
-    texts = {"SKILL.md": (ROOT / "src" / "coduck" / "SKILL.md").read_text(), "README.md": (ROOT / "README.md").read_text()}
+    helps = {"coduck -h": coduck(tmp_path, "-h")} | {f"coduck {' '.join(words)} -h": coduck(tmp_path, *words, "-h") for words in sorted(cc.PREFIXES)}
+    texts = {name: (ROOT / "src" / "coduck" / name).read_text() for name in ("SKILL.md", "CHANGELOG.md")} | {"README.md": (ROOT / "README.md").read_text()}
 
     assert {name: r.status for name, r in helps.items() if r.status != 0} == {}
     found = {name: personal_words(without_the_repository_address(text)) for name, text in (texts | {name: r.out for name, r in helps.items()}).items()}

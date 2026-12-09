@@ -1,5 +1,5 @@
-"""The steps that bring a review from one format to the next, rule 46, and coduck migrate, rule 123, which brings every
-review that a clone still keeps into the state repository. Through format 7 a review was the ref refs/coduck/N of the
+"""The steps that bring a review from one format to the next, rule 46, and coduck state migrate, rule 123, which brings
+every review that a clone still keeps into the state repository. Through format 7 a review was the ref refs/coduck/N of the
 clone of its branch, and formats 1 to 5 were written when CoDuck had another name, under another ref and with another
 state folder; from format 8 a review is a ref of the state repository under its name. A step is one function per
 format, keyed by the format it starts from, so that a new format adds a step and changes nothing else; the step to
@@ -30,7 +30,7 @@ from coduck import state as store
 
 @dataclass(frozen=True)
 class Report:
-    """What coduck migrate did, rule 123: the lines it prints, one per review and per thing it made and then a summary,
+    """What coduck state migrate did, rule 123: the lines it prints, one per review and per thing it made and then a summary,
     and what it refused, each a message the command prints after "coduck: " on the error output. The run exits 1 when
     it refused anything."""
 
@@ -1594,7 +1594,7 @@ def build(plan: Plan) -> Built:
     for planned in plan.reviews:
         source = planned.source
         if git.object_type(where, source.tip) != "commit":
-            raise common.Refused(f"review {source.address} changed in its clone while it was copied; run coduck migrate again")
+            raise common.Refused(f"review {source.address} changed in its clone while it was copied; run coduck state migrate again")
         place = review.Place(where, review.ref(planned.name), f"review {planned.name}", source.clone)
         tips[planned.name] = review.commit_change(place, review.snapshot(where, source.tip), {"review.json": records[planned.name]}, review.MIGRATE, MIGRATOR)
     return Built(plan, tips, chained(plan, tips, records))
@@ -1852,7 +1852,7 @@ def said(plan: Plan, removed: set[tuple[Path, int]], stayed: bool) -> list[str]:
 
 
 def migrate(map_file: Path | None, cwd: Path | None = None) -> Report:
-    """Rule 123: coduck migrate, which brings every review that a clone still keeps into the state repository, the
+    """Rule 123: coduck state migrate, which brings every review that a clone still keeps into the state repository, the
     clones being those of the list of registered repos and the one cwd is in, the folder the command runs in by
     default. A map that cannot be read is refused before anything is written. Phase 0 brings every review of every clone to format 7 in
     place; a refusal there, said per clone, stops the run before anything is written into the state repository. Phase 1 plans by reading alone and stops at any refusal; phase 2
@@ -1990,7 +1990,8 @@ def based(base: str, found: object, clone: object) -> dict:
     local branch B. refs/remotes/R/B is B with baseRemote the URL of R: the record's found.url where R is the remote
     that found the product, else the URL, without credentials, of the remote R of the record's clone, where that clone
     is on this machine and has it, R being the longest name of its remotes that the ref starts with. With neither, it
-    is what follows R's first component and no baseRemote, a local branch, which the user mends by coduck base."""
+    is what follows R's first component and no baseRemote, a local branch, which the user mends by coduck review set
+    base."""
     remote, url = (found.get("remote"), found.get("url")) if isinstance(found, dict) else (None, None)
     remote = remote if isinstance(remote, str) else None
     if remote is not None and isinstance(url, str) and base.startswith(f"refs/remotes/{remote}/"):
@@ -2074,7 +2075,7 @@ def differing(older: Sequence[Older], there: Mapping[str, str]) -> list[str]:
     """Rule 361: why the step refuses, writing nothing: each ref it would rewrite that the remote holds at another
     commit than this state repository does, in order. One the remote lacks differs in nothing, and the first push
     makes it there."""
-    return [f"{one.ref} here is not what the remote holds; start the server of the version that wrote it, so that it pushes it, or mend it by hand, then run coduck migrate again" for one in sorted(older, key=lambda one: one.ref) if there.get(one.ref, one.tip) != one.tip]
+    return [f"{one.ref} here is not what the remote holds; start the server of the version that wrote it, so that it pushes it, or mend it by hand, then run coduck state migrate again" for one in sorted(older, key=lambda one: one.ref) if there.get(one.ref, one.tip) != one.tip]
 
 
 def copied(where: Path, there: Mapping[str, str]) -> None:
@@ -2229,7 +2230,7 @@ def in_store(lines: list[str]) -> Report:
     problems = problems_after(where, made)
     if problems:
         return Report(lines, problems)
-    local = [f"review {store.review_name(one.ref)}: its base {one.record['base']} is read as the local branch {records[one.ref]['base']}, since no remote of this machine names it; coduck base mends it" for one in older if one.path == "review.json" and read_as_local(one.record, records[one.ref])]
+    local = [f"review {store.review_name(one.ref)}: its base {one.record['base']} is read as the local branch {records[one.ref]['base']}, since no remote of this machine names it; coduck review set base mends it" for one in older if one.path == "review.json" and read_as_local(one.record, records[one.ref])]
     reviews = sum(one.path == "review.json" for one in older)
     brought = ([f"{counted(reviews, 'review')} to format {NINE}"] if reviews else []) + ([f"{counted(len(older) - reviews, 'ref')} of comments to format {COMMENTS_NOW}"] if len(older) > reviews else [])
     return pinned(where, [*lines, *local, f"brought {' and '.join(brought)} in the state repository"])

@@ -50,7 +50,7 @@ def pump(page, check, timeout: float = 10):
 
 
 def test_page_file_editor_builds_on_a_pending_edit(repo, coduck, note, server, isolated, tab):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     open_files(tab, server, name, "direct")
 
     doc(tab).locator(cd("edit-file")).click()
@@ -79,7 +79,7 @@ def test_page_file_editor_builds_on_a_pending_edit(repo, coduck, note, server, i
 
 
 def test_page_does_not_open_the_editor_on_a_change_that_waits_for_its_commit(repo, coduck, note, server, isolated, tab):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     open_files(tab, server, name, "direct")
     server.act_ok(name, "direct", "edit", path="doc.md", commit=g.head(repo.worktree), text=FIRST)
@@ -88,7 +88,7 @@ def test_page_does_not_open_the_editor_on_a_change_that_waits_for_its_commit(rep
     editor = tab.locator(cd("editor"))
     expect(area(tab)).to_have_value(FIRST)
     area(tab).fill(BOTH)
-    coduck.ok(repo.worktree, "pull")
+    coduck.ok(repo.worktree, "review", "pull")
     expect(doc(tab).locator(cd("pending-edit"))).to_have_count(0)
     before = g.rev_parse(store, g.review_ref(name))
 
@@ -106,7 +106,7 @@ def test_page_does_not_open_the_editor_on_a_change_that_waits_for_its_commit(rep
 
 
 def test_page_editor_does_not_save_over_a_change_it_has_not_seen(repo, coduck, note, server, isolated, tab):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     open_files(tab, server, name, "direct")
     doc(tab).locator(cd("edit-file")).click()
     area(tab).fill(g.DOC_ON_BRANCH + TYPED)
@@ -121,7 +121,7 @@ def test_page_editor_does_not_save_over_a_change_it_has_not_seen(repo, coduck, n
 
 
 def test_page_posts_a_draft_built_on_a_pulled_edit_once_it_is_committed(repo, coduck, note, server, isolated, tab):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     open_files(tab, server, name, "direct")
     server.act_ok(name, "direct", "edit", path="doc.md", commit=g.head(repo.worktree), text=FIRST)
     (first,) = edits_of(server, name)
@@ -133,18 +133,18 @@ def test_page_posts_a_draft_built_on_a_pulled_edit_once_it_is_committed(repo, co
     tab.locator(cd("editor-save")).click()
     (draft,) = pump(tab, lambda: server.drafts(name))
     assert (draft["text"], draft["replaces"]) == (BOTH, [first["id"]])
-    coduck.ok(repo.worktree, "pull")
+    coduck.ok(repo.worktree, "review", "pull")
     g.commit_staged(repo.worktree, "[Eva] Say status 1")
 
     posted = server.post_all(name, "comment")
 
     assert posted.ok, posted.body
-    coduck.ok(repo.worktree, "pull")
+    coduck.ok(repo.worktree, "review", "pull")
     assert (repo.worktree / "doc.md").read_text() == BOTH
 
 
 def test_page_editor_does_not_save_over_a_draft_that_changed_under_it(repo, coduck, note, server, isolated, tab):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     open_files(tab, server, name, "scratch")
     doc(tab).locator(cd("edit-file")).click()
     area(tab).fill(FIRST)
@@ -168,7 +168,7 @@ def post_dialog(page):
 
 
 def test_a_draft_built_on_a_pulled_edit_says_so_until_the_branch_holds_it(repo, coduck, note, server, isolated, tab):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     open_files(tab, server, name, "direct")
     server.act_ok(name, "direct", "edit", path="doc.md", commit=g.head(repo.worktree), text=FIRST)
     (first,) = edits_of(server, name)
@@ -181,9 +181,9 @@ def test_a_draft_built_on_a_pulled_edit_says_so_until_the_branch_holds_it(repo, 
     drafted = doc(tab).locator(cd("edit-draft"))
     expect(drafted).to_have_count(1)
     expect(tab.locator(cd("draft-held"))).to_have_count(0)
-    held = f"built on edit {first['id']}, which coduck pull took in and the branch does not hold yet"
+    held = f"built on edit {first['id']}, which coduck review pull took in and the branch does not hold yet"
 
-    coduck.ok(repo.worktree, "pull")
+    coduck.ok(repo.worktree, "review", "pull")
 
     expect(drafted.locator(cd("draft-held"))).to_contain_text(held)
     tab.locator(cd("post-all")).click()
@@ -200,7 +200,7 @@ def test_a_draft_built_on_a_pulled_edit_says_so_until_the_branch_holds_it(repo, 
 
 
 def test_the_editor_opens_on_the_head_over_a_pending_edit_that_is_not_current(repo, coduck, note, server, isolated, tab):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     open_files(tab, server, name, "direct")
     server.act_ok(name, "direct", "edit", path="doc.md", commit=g.head(repo.worktree), text=FIRST)
     (first,) = edits_of(server, name)
@@ -220,7 +220,7 @@ def test_the_editor_opens_on_the_head_over_a_pending_edit_that_is_not_current(re
 
 
 def test_a_file_saved_back_as_the_head_has_it_in_scratch_drafts_a_withdraw_of_its_pending_edit(repo, coduck, note, server, isolated, tab):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     open_files(tab, server, name, "direct")
     server.act_ok(name, "direct", "edit", path="doc.md", commit=g.head(repo.worktree), text=FIRST)
     (first,) = edits_of(server, name)

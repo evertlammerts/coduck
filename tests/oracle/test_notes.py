@@ -21,7 +21,7 @@ LIMIT = 10_000
 def open_early(repo, coduck, note, *options: str) -> str:
     """Opens the review of the fixture's branch after making its one commit an hour old, and answers its name."""
     g.restamp(repo.worktree, int(time.time()) - HOUR)
-    return coduck.opened(coduck(repo.worktree, "open", *options, note(g.DESCRIPTION)))
+    return coduck.opened(coduck(repo.worktree, "review", "new", *options, note(g.DESCRIPTION)))
 
 
 def version(store, name: str) -> str:
@@ -52,7 +52,7 @@ def as_stored(record: dict, formerly: str, span: tuple[str, str]) -> dict:
 
 
 def added_id(result) -> str:
-    """The id that coduck note prints for the note it added."""
+    """The id that coduck review note add prints for the note it added."""
     words = result.out.split()
     assert words[:2] == ["added", "note"] and len(words) == 6, result.out
     return words[2]
@@ -63,12 +63,12 @@ def lines(items: list[str]) -> str:
 
 
 def test_a_note_is_added_changed_and_removed_by_either_side(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     head, start = g.head(repo.worktree), g.merge_base(repo.root, "main", "feature")
     before = version(store, name)
 
-    by_the_agent = coduck(repo.worktree, *AS_SESSION, "note", note(PULL_REQUEST))
+    by_the_agent = coduck(repo.worktree, *AS_SESSION, "review", "note", "add", note(PULL_REQUEST))
 
     assert (by_the_agent.status, by_the_agent.err) == (0, "")
     first = added_id(by_the_agent)
@@ -89,7 +89,7 @@ def test_a_note_is_added_changed_and_removed_by_either_side(repo, coduck, server
     assert {k: v for k, v in stored(store, name)[second].items() if k != "at"} == {"author": REVIEWER, "role": "reviewer", "text": WAITS, "seq": 2}
 
     changed = server.put(notes_url(name, nid=first), {"text": PULL_REQUEST + " It is merged."})
-    coduck.ok(repo.worktree, *AS_SESSION, "note", "-e", second, note(WAITS + " It landed."))
+    coduck.ok(repo.worktree, *AS_SESSION, "review", "note", "edit", second, note(WAITS + " It landed."))
 
     assert changed.status == 200, changed.body
     assert changed.json == {"version": g.version_of(store, g.history(store, g.review_ref(name))[1])}
@@ -102,14 +102,14 @@ def test_a_note_is_added_changed_and_removed_by_either_side(repo, coduck, server
     unchanged = version(store, name)
 
     same_by_the_page = server.put(notes_url(name, nid=first), {"text": PULL_REQUEST + " It is merged."})
-    same_by_the_command = coduck(repo.worktree, *AS_SESSION, "note", "-e", second, note(WAITS + " It landed."))
+    same_by_the_command = coduck(repo.worktree, *AS_SESSION, "review", "note", "edit", second, note(WAITS + " It landed."))
 
     assert (same_by_the_page.status, same_by_the_page.json) == (200, {"version": g.version_of(store, unchanged)})
     assert (same_by_the_command.status, same_by_the_command.out) == (0, f"changed note {second} of review {name}\n")
     assert (version(store, name), stored(store, name)) == (unchanged, now)
 
     removed = server.delete(notes_url(name, nid=first))
-    taken = coduck(repo.worktree, "note", "-d", second)
+    taken = coduck(repo.worktree, "review", "note", "remove", second)
 
     assert removed.status == 200, removed.body
     assert (taken.status, taken.out) == (0, f"removed note {second} from review {name}\n")
@@ -123,8 +123,8 @@ def test_a_note_is_added_changed_and_removed_by_either_side(repo, coduck, server
         server.delete(notes_url(name, nid=first)).status,
         server.put(notes_url(name, nid=second), {"text": "Again."}).status,
         server.put(notes_url(name, nid="notanid"), {"text": "Again."}).status,
-        coduck(repo.worktree, "note", "-d", first),
-        coduck(repo.worktree, "note", "-e", second, note("Again.")),
+        coduck(repo.worktree, "review", "note", "remove", first),
+        coduck(repo.worktree, "review", "note", "edit", second, note("Again.")),
     ]
 
     assert gone[:3] == [404, 404, 404]
@@ -137,7 +137,7 @@ def test_a_note_changes_no_state_and_is_new_for_no_one(repo, coduck, server, iso
     names = {1: open_early(repo, coduck, note)}
     approved = g.branch_worktree(repo, "approved", {"approved.txt": "approved\n"}, "Add approved")
     g.restamp(approved, int(time.time()) - HOUR)
-    names[2] = coduck.opened(coduck(approved, "open", note("# Add approved\n")))
+    names[2] = coduck.opened(coduck(approved, "review", "new", note("# Add approved\n")))
     server.post_all(names[2], "approve").expect_ok()
     seen = {n: (version(store, name), server.entry(name)["head"]) for n, name in names.items()}
 
@@ -146,14 +146,14 @@ def test_a_note_changes_no_state_and_is_new_for_no_one(repo, coduck, server, iso
         return entry["status"], entry["new"]
 
     server.post(notes_url(names[1]), {"text": WAITS}).expect_ok()
-    coduck.ok(repo.worktree, "note", note(PULL_REQUEST))
+    coduck.ok(repo.worktree, "review", "note", "add", note(PULL_REQUEST))
     unreviewed = read(1)
-    coduck.ok(approved, "note", note(PULL_REQUEST))
+    coduck.ok(approved, "review", "note", "add", note(PULL_REQUEST))
     server.post(notes_url(names[2]), {"text": WAITS}).expect_ok()
     still_approved = read(2)
     g.pushed(approved)
-    coduck.ok(approved, "ready")
-    nid = added_id(coduck.ok(approved, "note", note("Merged upstream.")))
+    coduck.ok(approved, "review", "ready")
+    nid = added_id(coduck.ok(approved, "review", "note", "add", note("Merged upstream.")))
     server.put(notes_url(names[2], nid), {"text": "Merged upstream, see owner/demo#7."}).expect_ok()
     server.delete(notes_url(names[2], nid)).expect_ok()
     still_ready = read(2)
@@ -170,11 +170,11 @@ def test_a_note_moves_the_activity_and_wakes_no_wait(repo, coduck, server, isola
     store = sf.state_path(isolated)
     server.act_ok(name, "direct", "reply", thread="conversation", body="Over to you.")
     since = version(store, name)
-    waiting = [coduck.spawn(repo.worktree, "wait", "-s", since, "-t", "4"), coduck.spawn(repo.worktree, "-n", SESSION, "wait", "-s", since, "-t", "4")]
+    waiting = [coduck.spawn(repo.worktree, "review", "wait", "-s", since, "-t", "4"), coduck.spawn(repo.worktree, "-n", SESSION, "review", "wait", "-s", since, "-t", "4")]
     g.wait_past(acted(store, name))
 
     server.post(notes_url(name), {"text": WAITS}).expect_ok()
-    nid = added_id(coduck.ok(repo.worktree, "note", note(PULL_REQUEST)))
+    nid = added_id(coduck.ok(repo.worktree, "review", "note", "add", note(PULL_REQUEST)))
     server.put(notes_url(name, nid=nid), {"text": PULL_REQUEST + " Merged."}).expect_ok()
     noted = acted(store, name)
 
@@ -182,9 +182,9 @@ def test_a_note_moves_the_activity_and_wakes_no_wait(repo, coduck, server, isola
     assert [(w.status, w.out) for w in woke] == [(1, ""), (1, "")]
     assert datetime.fromisoformat(server.entry(name)["activity"]) == datetime.fromtimestamp(noted, UTC)
 
-    coduck.ok(repo.worktree, "-n", SESSION, "note", "-d", nid)
+    coduck.ok(repo.worktree, "-n", SESSION, "review", "note", "remove", nid)
     server.act_ok(name, "direct", "reply", thread="conversation", body="One more thing.")
-    answered = coduck(repo.worktree, "wait", "-s", since, "-t", "5")
+    answered = coduck(repo.worktree, "review", "wait", "-s", since, "-t", "5")
 
     assert answered.status == 0, answered.err
     assert "One more thing." in answered.out
@@ -192,15 +192,15 @@ def test_a_note_moves_the_activity_and_wakes_no_wait(repo, coduck, server, isola
 
 
 def test_a_finished_review_takes_notes(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     server.done(name).expect_ok()
     record = g.read_review(store, name).review
 
     added = server.post(notes_url(name), {"text": PULL_REQUEST})
-    nid = added_id(coduck.ok(repo.worktree, "note", "-r", name, note(WAITS)))
+    nid = added_id(coduck.ok(repo.worktree, "review", "note", "add", "-r", name, note(WAITS)))
     changed = server.put(notes_url(name, nid=nid), {"text": WAITS + " It landed."})
-    coduck.ok(repo.worktree, "note", "-r", name, "-d", added.json["note"])
+    coduck.ok(repo.worktree, "review", "note", "remove", "-r", name, added.json["note"])
 
     assert (added.status, changed.status) == (200, 200), (added.body, changed.body)
     assert [n["text"] for n in stored(store, name).values()] == [WAITS + " It landed."]
@@ -209,7 +209,7 @@ def test_a_finished_review_takes_notes(repo, coduck, server, isolated, note):
 
 
 def test_a_note_must_hold_text_within_the_limit(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     nid = server.post(notes_url(name), {"text": WAITS}).json["note"]
     refs = g.refs(store, g.STORED)
@@ -217,9 +217,9 @@ def test_a_note_must_hold_text_within_the_limit(repo, coduck, server, isolated, 
 
     by_the_page = [server.post(notes_url(name), body).status for body in bodies]
     changed_by_the_page = [server.put(notes_url(name, nid=nid), body).status for body in bodies]
-    by_the_command = [coduck(repo.worktree, "note", note(text)) for text in ("", "\n\n", "x" * (LIMIT + 1))]
-    changed_by_the_command = coduck(repo.worktree, "note", "-e", nid, note(""))
-    usage = [coduck(repo.worktree, "note").status, coduck(repo.worktree, "note", "-d", nid, note(WAITS)).status, coduck(repo.worktree, "note", "-e", nid).status, coduck(repo.worktree, "note", "-e", nid, "-d", nid).status]
+    by_the_command = [coduck(repo.worktree, "review", "note", "add", note(text)) for text in ("", "\n\n", "x" * (LIMIT + 1))]
+    changed_by_the_command = coduck(repo.worktree, "review", "note", "edit", nid, note(""))
+    usage = [coduck(repo.worktree, "review", "note", "add").status, coduck(repo.worktree, "review", "note", "remove", nid, note(WAITS)).status, coduck(repo.worktree, "review", "note", "edit", nid).status, coduck(repo.worktree, "review", "note", "edit", nid, "remove", nid).status]
 
     assert by_the_page == changed_by_the_page == [400] * len(bodies)
     assert [(r.status, r.err) for r in by_the_command] == [(1, "coduck: a note holds text\n")] * 2 + [(1, f"coduck: a note holds at most {LIMIT} characters\n")]
@@ -228,7 +228,7 @@ def test_a_note_must_hold_text_within_the_limit(repo, coduck, server, isolated, 
     assert g.refs(store, g.STORED) == refs
 
     longest = server.post(notes_url(name), {"text": "x" * LIMIT})
-    markdown = coduck(repo.worktree, "note", note("# A heading\n\n- one\n- two\n\n" + "A line.\n" * 40))
+    markdown = coduck(repo.worktree, "review", "note", "add", note("# A heading\n\n- one\n- two\n\n" + "A line.\n" * 40))
 
     assert longest.status == 200, longest.body
     assert markdown.status == 0, markdown.err
@@ -236,18 +236,18 @@ def test_a_note_must_hold_text_within_the_limit(repo, coduck, server, isolated, 
 
 
 def test_show_lists_the_notes(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     tid = server.new_thread(name, path="doc.md", side="new", lines=(21, 22), commit=g.head(repo.worktree), body="Say which status.")
-    first = added_id(coduck.ok(repo.worktree, *AS_SESSION, "note", note(PULL_REQUEST + "\n\nA second paragraph.\n")))
+    first = added_id(coduck.ok(repo.worktree, *AS_SESSION, "review", "note", "add", note(PULL_REQUEST + "\n\nA second paragraph.\n")))
     g.wait_past(acted(store, name))
     second = server.post(notes_url(name), {"text": WAITS}).json["note"]
     server.put(notes_url(name, nid=first), {"text": PULL_REQUEST + " Merged.\n"}).expect_ok()
     notes = stored(store, name)
 
-    shown = coduck.ok(repo.worktree, "show").out.splitlines()
-    as_json = json.loads(coduck.ok(repo.worktree, "show", "-j").out)
-    waiting = coduck.ok(repo.worktree, "show", "-u").out
+    shown = coduck.ok(repo.worktree, "review", "show").out.splitlines()
+    as_json = json.loads(coduck.ok(repo.worktree, "review", "show", "-j").out)
+    waiting = coduck.ok(repo.worktree, "review", "show", "-u").out
 
     heads = [n for n, line in enumerate(shown) if line.startswith(("note ", "thread ", "conversation"))]
     assert [shown[n].split(" ")[0] for n in heads] == ["note", "note", "thread"]
@@ -263,15 +263,15 @@ def test_show_lists_the_notes(repo, coduck, server, isolated, note):
 def test_done_takes_no_note(repo, coduck, server, isolated, note):
     store = sf.state_path(isolated)
     second = g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add second")
-    first_name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
-    second_name = coduck.opened(coduck(second, "open", note("# Add second\n")))
+    first_name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
+    second_name = coduck.opened(coduck(second, "review", "new", note("# Add second\n")))
     names = (first_name, second_name)
     refs = g.refs(store, g.STORED)
-    waiting = coduck.spawn(repo.worktree, "wait", "-s", version(store, first_name), "-t", "30")
+    waiting = coduck.spawn(repo.worktree, "review", "wait", "-s", version(store, first_name), "-t", "30")
 
     with_a_note = [server.post(f"/api/reviews/{first_name}/done", {"note": "Landed."}).status, server.post(f"/api/reviews/{first_name}/done", {"note": None}).status]
-    with_a_file = coduck(repo.worktree, "done", note("Landed.\n"))
-    helped = coduck(repo.worktree, "done", "-h").out
+    with_a_file = coduck(repo.worktree, "review", "done", note("Landed.\n"))
+    helped = coduck(repo.worktree, "review", "done", "-h").out
 
     assert with_a_note == [400, 400]
     assert with_a_file.status == 2
@@ -279,7 +279,7 @@ def test_done_takes_no_note(repo, coduck, server, isolated, note):
     assert g.refs(store, g.STORED) == refs
 
     by_the_page = server.post(f"/api/reviews/{first_name}/done", {})
-    by_the_command = coduck(second, "done")
+    by_the_command = coduck(second, "review", "done")
 
     assert by_the_page.status == 200, by_the_page.body
     assert (by_the_command.status, by_the_command.out) == (0, f"review {second_name} is done\n")
@@ -294,9 +294,9 @@ def test_migration_turns_a_done_note_into_a_note(repo, coduck, server, isolated,
     store = sf.state_path(isolated)
     names = ["by the reviewer", "by the author", "without a note", "open", "older"]
     worktrees = {1: repo.worktree} | {n: g.branch_worktree(repo, f"b{n}", {f"b{n}.txt": f"b{n}\n"}, f"Add b{n}") for n in range(2, len(names) + 1)}
-    opened = {n: coduck.opened(coduck(path, "open", note(f"# Review {n}\n"))) for n, path in worktrees.items()}
+    opened = {n: coduck.opened(coduck(path, "review", "new", note(f"# Review {n}\n"))) for n, path in worktrees.items()}
     server.done(opened[1]).expect_ok()
-    coduck.ok(worktrees[2], *AS_SESSION, "done")
+    coduck.ok(worktrees[2], *AS_SESSION, "review", "done")
     server.done(opened[3]).expect_ok()
     server.done(opened[5]).expect_ok()
     for n in worktrees:
@@ -311,7 +311,7 @@ def test_migration_turns_a_done_note_into_a_note(repo, coduck, server, isolated,
     g.as_format_2(repo.root, 4)
     before = {n: g.read_review(repo.root, n) for n in worktrees}
 
-    coduck.ok(repo.worktree, "migrate")
+    coduck.ok(repo.worktree, "state", "migrate")
 
     moved = {n: f"{repo.name}{n}-review-{n}" for n in worktrees}
     spans = {n: (b.review["doneHead"], b.review["doneBase"]) if b.review["state"] == "done" else (g.head(worktrees[n]), g.merge_base(repo.root, "main", g.head(worktrees[n]))) for n, b in before.items()}
@@ -333,7 +333,7 @@ def test_migration_turns_a_done_note_into_a_note(repo, coduck, server, isolated,
 
 
 def test_notes_keep_the_order_they_were_added_in(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     added = [server.post(notes_url(name), {"text": text}).json["note"] for text in (PULL_REQUEST, WAITS)]
     notes = stored(store, name)
@@ -346,7 +346,7 @@ def test_notes_keep_the_order_they_were_added_in(repo, coduck, server, isolated,
     g.rewrite_files(store, name, renamed)
 
     listed_entry = server.entry(name)
-    shown = [line.split(" ")[1] for line in coduck.ok(repo.worktree, "show").out.splitlines() if line.startswith("note ")]
+    shown = [line.split(" ")[1] for line in coduck.ok(repo.worktree, "review", "show").out.splitlines() if line.startswith("note ")]
 
     assert [n["id"] for n in server.review(name)["notes"]] == ["ffffffff", "00000000"]
     assert shown == ["ffffffff", "00000000"]
@@ -359,10 +359,10 @@ def test_notes_keep_the_order_they_were_added_in(repo, coduck, server, isolated,
 
 
 def test_the_listing_carries_how_many_notes_and_the_newest(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     second = g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add second")
-    second_name = coduck.opened(coduck(second, "open", note("# Add second\n")))
+    second_name = coduck.opened(coduck(second, "review", "new", note("# Add second\n")))
     first = server.post(notes_url(name), {"text": PULL_REQUEST}).json["note"]
     g.wait_past(acted(store, name))
     later = server.post(notes_url(name), {"text": WAITS}).json["note"]
@@ -380,15 +380,15 @@ def test_the_listing_carries_how_many_notes_and_the_newest(repo, coduck, server,
 def test_a_note_that_is_no_json_refuses_its_review_and_can_be_removed(repo, coduck, server, isolated, note, tmp_path):
     other = g.make_repo(tmp_path / "others", "other")
     g.git(other.worktree, "branch", "-m", "work")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
-    other_name = coduck.opened(coduck(other.worktree, "open", note("# Change the other repo\n")))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
+    other_name = coduck.opened(coduck(other.worktree, "review", "new", note("# Change the other repo\n")))
     store = sf.state_path(isolated)
     server.post(notes_url(name), {"text": WAITS}).expect_ok()
     g.rewrite_files(store, name, {"notes/12345678.json": "{not json", "notes/0abcdef0.json": "[]"})
     reason = f"review {name} holds a note 0abcdef0 that is no JSON object"
 
     listing = server.reviews()
-    shown = coduck(repo.worktree, "show")
+    shown = coduck(repo.worktree, "review", "show")
     viewed = server.get(f"/api/reviews/{name}")
 
     assert [e for e in listing["reviews"] if "refused" in e] == [{"name": name, "refused": reason}]
@@ -396,7 +396,7 @@ def test_a_note_that_is_no_json_refuses_its_review_and_can_be_removed(repo, codu
     assert (shown.status, shown.err) == (1, f"coduck: {reason}\n")
     assert (viewed.status, viewed.json) == (409, {"error": reason})
 
-    by_the_command = coduck(repo.worktree, "note", "-d", "12345678")
+    by_the_command = coduck(repo.worktree, "review", "note", "remove", "12345678")
     by_the_page = server.delete(notes_url(name, nid="0abcdef0"))
 
     assert (by_the_command.status, by_the_page.status) == (0, 200), (by_the_command.err, by_the_page.body)
@@ -405,14 +405,14 @@ def test_a_note_that_is_no_json_refuses_its_review_and_can_be_removed(repo, codu
 
 
 def test_migration_drops_a_done_note_that_holds_no_text(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     server.done(name).expect_ok()
     g.as_format_7(store, name, repo.root, 1)
     g.as_format_2(repo.root, 1)
     g.rewrite_history(repo.root, 1, lambda record: record | ({"note": " "} if record["state"] == "done" else {}), lambda event: event, lambda line: True)
 
-    coduck.ok(repo.worktree, "migrate")
+    coduck.ok(repo.worktree, "state", "migrate")
 
     moved = f"{repo.name}1-edit-the-guide-the-calculator-and-the-notes"
     review = g.read_review(store, moved)

@@ -14,7 +14,7 @@ expect.set_options(timeout=10_000)
 @pytest.fixture
 def name(repo, coduck, note) -> str:
     """The name of the review of the demo repo's branch, opened before the page."""
-    return coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    return coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
 
 
 @pytest.fixture
@@ -73,9 +73,9 @@ def test_the_page_follows_replies_the_description_and_the_branch_head(repo, codu
     composer = page.locator('textarea[data-key="conv"]')
     composer.fill("Half a thought.")
 
-    coduck.ok(repo.worktree, "reply", "conversation", note("A reply while the page is open."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("A reply while the page is open."))
     expect(page.locator(".timeline")).to_contain_text("A reply while the page is open.")
-    coduck.ok(repo.worktree, "describe", note(g.DESCRIPTION + "\nA paragraph added later.\n"))
+    coduck.ok(repo.worktree, "review", "text", note(g.DESCRIPTION + "\nA paragraph added later.\n"))
     expect(page.locator(".desc-inner")).to_contain_text("A paragraph added later.")
     g.commit_files(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\n"}, "Add a fifth note")
     page.locator("[data-cd=tab][data-tab=files]").click()
@@ -308,7 +308,7 @@ def test_a_refresh_keeps_the_text_being_read_in_place(repo, coduck, server, note
     thread.evaluate("(el) => { const col = document.getElementById('col'); col.scrollTop += el.getBoundingClientRect().top - col.getBoundingClientRect().top - 150; }")
     before = thread.evaluate(offset)
 
-    coduck.ok(repo.worktree, "reply", above, note("".join(f"A long answer, line {n}.\n\n" for n in range(30))))
+    coduck.ok(repo.worktree, "review", "reply", above, note("".join(f"A long answer, line {n}.\n\n" for n in range(30))))
 
     expect(page.locator(f'[data-cd=thread][data-thread="{above}"]')).to_contain_text("A long answer, line 29.")
     assert abs(thread.evaluate(offset) - before) <= 2
@@ -322,7 +322,7 @@ def test_a_refresh_keeps_a_textarea_scrolled_where_it_was(repo, coduck, note, se
     before = composer.evaluate("(ta) => ta.scrollTop")
     assert before == 300
 
-    coduck.ok(repo.worktree, "reply", "conversation", note("A reply while Eva types."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("A reply while Eva types."))
 
     expect(page.locator(".timeline")).to_contain_text("A reply while Eva types.")
     assert page.locator('textarea[data-key="conv"]').evaluate("(ta) => ta.scrollTop") == before
@@ -617,7 +617,7 @@ def test_a_composer_kept_after_post_all_moved_the_description_keeps_its_anchor_a
 @pytest.mark.parametrize("side", ["new", "old"])
 def test_an_editor_of_a_drafted_thread_keeps_its_lines_when_a_change_of_base_takes_its_file_out_of_the_diff(repo, coduck, server, note, page, side):
     followup = g.branch_worktree(repo, "followup", {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\n"}, "Add a fifth note", start="feature")
-    followup_name = coduck.opened(coduck(followup, "open", note("# Add a fifth note\n")))
+    followup_name = coduck.opened(coduck(followup, "review", "new", note("# Add a fifth note\n")))
     removed = g.line_number(g.DOC, "Run the command in a worktree.")
     lines, commit, quoted = ((21, 22), g.head(followup), "When the command fails, it says why on its error output") if side == "new" else ((removed, removed), g.merge_base(repo.root, "main", "followup"), "Run the command in a worktree.")
     server.act_ok(followup_name, "scratch", "thread", anchor=server.anchor("doc.md", side, lines, commit), body="Saved on the guide.")

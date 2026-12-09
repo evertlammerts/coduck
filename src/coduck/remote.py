@@ -885,7 +885,7 @@ def rejoined(folder: Path, name: str, url: str) -> str:
     letter = common.letter_of(folder)
     if letter.pending is None:
         held = f"as instance {letter.letter}" if letter.letter else "with ids of digits"
-        raise common.Refused(f"{name} is joined already from {issues.without_secrets(url)}, {held}; coduck switch {name} makes it current")
+        raise common.Refused(f"{name} is joined already from {issues.without_secrets(url)}, {held}; coduck state switch {name} makes it current")
     return letter.pending
 
 
@@ -922,7 +922,7 @@ def installed(folder: Path, name: str, url: str) -> str:
         except OSError:
             if not os.path.lexists(folder):
                 raise
-            raise common.Refused(f"nothing was joined: another join made {name} meanwhile; run coduck join {name} {shown} again to finish it") from None
+            raise common.Refused(f"nothing was joined: another join made {name} meanwhile; run coduck state join {name} {shown} again to finish it") from None
         synced(folder.parent)
         return instance
     finally:
@@ -984,7 +984,7 @@ def taken_letter(folder: Path, name: str, url: str, instance: str) -> str:
     kept = git.own_config(there, KEY)
 
     def stopped(words: str) -> common.Refused:
-        return common.Refused(f"the join of {name} stopped before it took its letter: {scrubbed(words, url, kept)}; run coduck join {name} {shown} again to finish it")
+        return common.Refused(f"the join of {name} stopped before it took its letter: {scrubbed(words, url, kept)}; run coduck state join {name} {shown} again to finish it")
 
     with common.located(folder):
         for tried in range(common.ATTEMPTS + 1):

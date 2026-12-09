@@ -341,7 +341,7 @@ def test_a_change_of_many_things_changes_files_main_holds_and_a_new_thing_is_a_w
 
 def test_a_retry_drops_a_change_that_another_writer_made_in_the_meantime(start_server, isolated, tmp_path):
     path = seeded(isolated, sf.PRODUCTS | {"issues/1-a.md": sf.issue("A"), "issues/2-b.md": sf.issue("B")})
-    env, marker = rival_git(tmp_path, tmp_path, "issues", "add", "1-a", "labels", "crash")
+    env, marker = rival_git(tmp_path, tmp_path, "issue", "add", "1-a", "labels", "crash")
     server = start_server(env)
 
     answer = server.changes([sf.add_change("issue", "1-a", "labels", ["crash"]), sf.add_change("issue", "2-b", "labels", ["crash"])])
@@ -356,7 +356,7 @@ def test_a_retry_drops_a_change_that_another_writer_made_in_the_meantime(start_s
 
 def test_a_retry_in_which_no_change_writes_answers_the_version_of_the_other_writer(start_server, isolated, tmp_path):
     path = seeded(isolated, sf.PRODUCTS | {"issues/1-a.md": sf.issue("A"), "issues/2-b.md": sf.issue("B")})
-    env, marker = rival_git(tmp_path, tmp_path, "issues", "set", "1-a", "state", "todo")
+    env, marker = rival_git(tmp_path, tmp_path, "issue", "set", "1-a", "state", "todo")
     server = start_server(env)
 
     answer = server.changes([sf.set_change("issue", "1-a", "state", "todo"), sf.set_change("issue", "2-b", "state", "inbox")])
@@ -483,7 +483,7 @@ def test_an_undo_of_a_list_change_is_built_from_was_and_made_over_items(server, 
 
 def test_a_retry_compares_a_list_with_what_it_was_made_over_again(start_server, isolated, tmp_path):
     path = seeded(isolated, sf.PRODUCTS | {"issues/1-a.md": sf.issue("A", labels=["defect"])})
-    env, marker = rival_git(tmp_path, tmp_path, "issues", "add", "1-a", "labels", "crash")
+    env, marker = rival_git(tmp_path, tmp_path, "issue", "add", "1-a", "labels", "crash")
     server = start_server(env)
 
     answer = server.changes([over(sf.add_change("issue", "1-a", "labels", ["slow page"]), ["defect"])])
@@ -508,31 +508,31 @@ def test_every_command_writes_the_commit_it_wrote_before(coduck, note, isolated,
     path = seeded(isolated, COMMANDED)
     issue_text, brief, product_text = note("A new text.\n"), note("A new brief.\n"), note("Reviews kept in git.\n")
     commands = [
-        (AGENT, ("issues", "set", "1-a", "title", "A,", "renamed"), "title of issue 1-a: A, renamed", "set title of issue 1-a", "issues/1-a.md"),
-        (AGENT, ("issues", "set", "1", "state", "todo"), "state of issue 1-a: todo", "set state of issue 1-a to todo", "issues/1-a.md"),
-        (AGENT, ("issues", "set", "1-a", "product", "2"), "product of issue 1-a: 2-coducks-page", "set product of issue 1-a to 2-coducks-page", "issues/1-a.md"),
-        (AGENT, ("issues", "add", "1-a", "labels", "crash", "slow page"), "labels of issue 1-a: defect, crash, slow page", "add crash, slow page to labels of issue 1-a", "issues/1-a.md"),
-        (AGENT, ("issues", "add", "-b", "2", "3-c", "children", "4"), "children of issue 3-c: 1-a, 4-d, 2-b", "add 4-d to children of issue 3-c", "issues/3-c.md"),
-        (AGENT, ("issues", "add", "2-b", "blocked-by", "4-d"), "blocked-by of issue 2-b: 4-d", "add 4-d to blocked-by of issue 2-b", "issues/2-b.md"),
-        (AGENT, ("issues", "add", "2-b", "pull-requests", "example/coduck#12"), "pull-requests of issue 2-b: example/coduck#12", "add example/coduck#12 to pull-requests of issue 2-b", "issues/2-b.md"),
-        (AGENT, ("issues", "remove", "1-a", "labels", "defect"), "labels of issue 1-a: crash, slow page", "remove defect from labels of issue 1-a", "issues/1-a.md"),
-        (AGENT, ("issues", "move", "-b", "1-a", "3-c", "children", "2-b"), "children of issue 3-c: 2-b, 1-a, 4-d", "move 2-b in children of issue 3-c", "issues/3-c.md"),
-        (AGENT, ("issues", "text", "1-a", issue_text), "issue 1-a has a new text", "set text of issue 1-a", "issues/1-a.md"),
-        ("triage-session", ("-n", "triage-session", "issues", "set", "4-d", "state", "paused"), "state of issue 4-d: paused", "set state of issue 4-d to paused", "issues/4-d.md"),
-        (AGENT, ("projects", "set", "1-p", "title", "The page, renamed"), "title of project 1-p: The page, renamed", "set title of project 1-p", "projects/1-p.md"),
-        (AGENT, ("projects", "set", "1-p", "state", "closed"), "state of project 1-p: closed", "set state of project 1-p to closed", "projects/1-p.md"),
-        (AGENT, ("projects", "set", "1-p", "product", "2-coducks-page"), "product of project 1-p: 2-coducks-page", "set product of project 1-p to 2-coducks-page", "projects/1-p.md"),
-        (AGENT, ("projects", "add", "-b", "2-b", "1-p", "issues", "3-c"), "issues of project 1-p: 1-a, 3-c, 2-b", "add 3-c to issues of project 1-p", "projects/1-p.md"),
-        (AGENT, ("projects", "add", "1-p", "labels", "page"), "labels of project 1-p: planning, page", "add page to labels of project 1-p", "projects/1-p.md"),
-        (AGENT, ("projects", "remove", "1-p", "issues", "1-a"), "issues of project 1-p: 3-c, 2-b", "remove 1-a from issues of project 1-p", "projects/1-p.md"),
-        (AGENT, ("projects", "move", "1-p", "issues", "3-c"), "issues of project 1-p: 2-b, 3-c", "move 3-c in issues of project 1-p", "projects/1-p.md"),
-        (AGENT, ("projects", "text", "1-p", brief), "project 1-p has a new text", "set text of project 1-p", "projects/1-p.md"),
-        (AGENT, ("products", "set", "1-coduck", "title", "CoDuck, the tool"), "title of product 1-coduck: CoDuck, the tool", "set title of product 1-coduck", "products/1-coduck.md"),
-        (AGENT, ("products", "set", "1-coduck", "origin", "https://example.test/duck"), "origin of product 1-coduck: https://example.test/duck", "set origin of product 1-coduck to https://example.test/duck", "products/1-coduck.md"),
-        (AGENT, ("products", "set", "-d", "1-coduck", "origin"), "origin of product 1-coduck: none", "remove origin of product 1-coduck", "products/1-coduck.md"),
-        (AGENT, ("products", "add", "1-coduck", "labels", "crash"), "labels of product 1-coduck: defect, crash", "add crash to labels of product 1-coduck", "products/1-coduck.md"),
-        (AGENT, ("products", "remove", "1-coduck", "labels", "defect"), "labels of product 1-coduck: crash", "remove defect from labels of product 1-coduck", "products/1-coduck.md"),
-        (AGENT, ("products", "text", "1-coduck", product_text), "product 1-coduck has a new text", "set text of product 1-coduck", "products/1-coduck.md"),
+        (AGENT, ("issue", "set", "1-a", "title", "A,", "renamed"), "title of issue 1-a: A, renamed", "set title of issue 1-a", "issues/1-a.md"),
+        (AGENT, ("issue", "set", "1", "state", "todo"), "state of issue 1-a: todo", "set state of issue 1-a to todo", "issues/1-a.md"),
+        (AGENT, ("issue", "set", "1-a", "product", "2"), "product of issue 1-a: 2-coducks-page", "set product of issue 1-a to 2-coducks-page", "issues/1-a.md"),
+        (AGENT, ("issue", "add", "1-a", "labels", "crash", "slow page"), "labels of issue 1-a: defect, crash, slow page", "add crash, slow page to labels of issue 1-a", "issues/1-a.md"),
+        (AGENT, ("issue", "add", "-b", "2", "3-c", "children", "4"), "children of issue 3-c: 1-a, 4-d, 2-b", "add 4-d to children of issue 3-c", "issues/3-c.md"),
+        (AGENT, ("issue", "add", "2-b", "blocked-by", "4-d"), "blocked-by of issue 2-b: 4-d", "add 4-d to blocked-by of issue 2-b", "issues/2-b.md"),
+        (AGENT, ("issue", "add", "2-b", "pull-requests", "example/coduck#12"), "pull-requests of issue 2-b: example/coduck#12", "add example/coduck#12 to pull-requests of issue 2-b", "issues/2-b.md"),
+        (AGENT, ("issue", "remove", "1-a", "labels", "defect"), "labels of issue 1-a: crash, slow page", "remove defect from labels of issue 1-a", "issues/1-a.md"),
+        (AGENT, ("issue", "move", "-b", "1-a", "3-c", "children", "2-b"), "children of issue 3-c: 2-b, 1-a, 4-d", "move 2-b in children of issue 3-c", "issues/3-c.md"),
+        (AGENT, ("issue", "text", "1-a", issue_text), "issue 1-a has a new text", "set text of issue 1-a", "issues/1-a.md"),
+        ("triage-session", ("-n", "triage-session", "issue", "set", "4-d", "state", "paused"), "state of issue 4-d: paused", "set state of issue 4-d to paused", "issues/4-d.md"),
+        (AGENT, ("project", "set", "1-p", "title", "The page, renamed"), "title of project 1-p: The page, renamed", "set title of project 1-p", "projects/1-p.md"),
+        (AGENT, ("project", "set", "1-p", "state", "closed"), "state of project 1-p: closed", "set state of project 1-p to closed", "projects/1-p.md"),
+        (AGENT, ("project", "set", "1-p", "product", "2-coducks-page"), "product of project 1-p: 2-coducks-page", "set product of project 1-p to 2-coducks-page", "projects/1-p.md"),
+        (AGENT, ("project", "add", "-b", "2-b", "1-p", "issues", "3-c"), "issues of project 1-p: 1-a, 3-c, 2-b", "add 3-c to issues of project 1-p", "projects/1-p.md"),
+        (AGENT, ("project", "add", "1-p", "labels", "page"), "labels of project 1-p: planning, page", "add page to labels of project 1-p", "projects/1-p.md"),
+        (AGENT, ("project", "remove", "1-p", "issues", "1-a"), "issues of project 1-p: 3-c, 2-b", "remove 1-a from issues of project 1-p", "projects/1-p.md"),
+        (AGENT, ("project", "move", "1-p", "issues", "3-c"), "issues of project 1-p: 2-b, 3-c", "move 3-c in issues of project 1-p", "projects/1-p.md"),
+        (AGENT, ("project", "text", "1-p", brief), "project 1-p has a new text", "set text of project 1-p", "projects/1-p.md"),
+        (AGENT, ("product", "set", "1-coduck", "title", "CoDuck, the tool"), "title of product 1-coduck: CoDuck, the tool", "set title of product 1-coduck", "products/1-coduck.md"),
+        (AGENT, ("product", "set", "1-coduck", "origin", "https://example.test/duck"), "origin of product 1-coduck: https://example.test/duck", "set origin of product 1-coduck to https://example.test/duck", "products/1-coduck.md"),
+        (AGENT, ("product", "unset", "1-coduck", "origin"), "origin of product 1-coduck: none", "remove origin of product 1-coduck", "products/1-coduck.md"),
+        (AGENT, ("product", "add", "1-coduck", "labels", "crash"), "labels of product 1-coduck: defect, crash", "add crash to labels of product 1-coduck", "products/1-coduck.md"),
+        (AGENT, ("product", "remove", "1-coduck", "labels", "defect"), "labels of product 1-coduck: crash", "remove defect from labels of product 1-coduck", "products/1-coduck.md"),
+        (AGENT, ("product", "text", "1-coduck", product_text), "product 1-coduck has a new text", "set text of product 1-coduck", "products/1-coduck.md"),
     ]
 
     written = []
@@ -544,7 +544,7 @@ def test_every_command_writes_the_commit_it_wrote_before(coduck, note, isolated,
         written.append((sf.outcome(result), commit.parents, commit.author_name, commit.author_email, commit.committer_name, st.without_action(commit.message), st.without_action_trailer(g.trailers(path, commit.sha)), sf.changes(path, commit.sha)))
         expected.append(((0, f"{out}\n", ""), [before], by, "", by, f"{subject}\n\nRole: agent\nCoduck: {VERSION}\n", ["Role: agent", f"Coduck: {VERSION}"], {file: "M"}))
     last = sf.main(path)
-    again = coduck(tmp_path, "issues", "set", "1-a", "state", "todo")
+    again = coduck(tmp_path, "issue", "set", "1-a", "state", "todo")
 
     assert written == expected
     assert sf.outcome(again) == (0, "state of issue 1-a: todo\n", "")

@@ -1,7 +1,7 @@
-"""Rules 126 and 412: the backup of CoDuck's state, deploy/backup.sh, runs coduck backup, which writes one git bundle of
-the state repository, its main, every ref under refs/coduck/, reviews and comments alike, and the copies of what its
-remote holds, and no bundle of a clone, and copies beside it the files of the state folder that git does not hold
-and the remote's URL, all of one moment under the write lock; a fetch from it into a state repository made as
+"""Rules 126 and 412: the backup of CoDuck's state, deploy/backup.sh, runs coduck state backup, which writes one git
+bundle of the state repository, its main, every ref under refs/coduck/, reviews and comments alike, and the copies of
+what its remote holds, and no bundle of a clone, and copies beside it the files of the state folder that git does not
+hold and the remote's URL, all of one moment under the write lock; a fetch from it into a state repository made as
 deploy/install.md says brings back the reviews, the comments and the files, and its next turn pushes what was
 pending."""
 
@@ -52,17 +52,17 @@ def restored_as_install_says(bundle: Path, home: Path) -> Path:
 def reviewed(repo, coduck, server, note, tmp_path) -> tuple[str, str]:
     """A review with a thread, a reply, a pending edit and a note, a second one with only its description and Done,
     and an issue with a comment."""
-    first = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    first = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     second_tree = g.branch_worktree(repo, "second", {"extra.txt": "extra\n"}, "Add an unrelated file")
-    second = coduck.opened(coduck(second_tree, "open", note("# Add an unrelated file\n")))
+    second = coduck.opened(coduck(second_tree, "review", "new", note("# Add an unrelated file\n")))
     head = g.head(repo.worktree)
     tid = server.new_thread(first, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status.")
-    coduck.ok(repo.worktree, "reply", tid, note("Status 1, as the code says."))
+    coduck.ok(repo.worktree, "review", "reply", tid, note("Status 1, as the code says."))
     server.act_ok(first, "direct", "edit", path="notes.txt", commit=head, text=g.NOTES_ON_BRANCH + "epsilon\n")
-    coduck.ok(repo.worktree, "note", note("Waits for the second review."))
+    coduck.ok(repo.worktree, "review", "note", "add", note("Waits for the second review."))
     server.done(second).expect_ok()
-    coduck.ok(tmp_path, "issues", "new", "-p", PRODUCT, "-t", "Reported")
-    coduck.ok(tmp_path, "issues", "comment", "1", note("Is this reported twice?"))
+    coduck.ok(tmp_path, "issue", "new", "-p", PRODUCT, "-t", "Reported")
+    coduck.ok(tmp_path, "issue", "comment", "1", note("Is this reported twice?"))
     return first, second
 
 
@@ -70,8 +70,8 @@ def test_the_bundle_of_the_state_repository_brings_back_every_review_comment_and
     first, second = reviewed(repo, coduck, server, note, tmp_path)
     store = sf.state_path(isolated)
     bundles = tmp_path / "bundles"
-    shown_before = coduck(tmp_path, "show", "-r", first)
-    comments_before = coduck(tmp_path, "issues", "comments", "1")
+    shown_before = coduck(tmp_path, "review", "show", "-r", first)
+    comments_before = coduck(tmp_path, "issue", "comments", "1")
 
     ran = backup(isolated, bundles)
     home = tmp_path / "restoring"
@@ -79,8 +79,8 @@ def test_the_bundle_of_the_state_repository_brings_back_every_review_comment_and
     there = {"XDG_STATE_HOME": str(home / ".local" / "state")}
     # The registry of clones is this machine's and no part of the bundle, rule 360; the restore is on this machine.
     shutil.copy(isolated.state / "coduck" / "clones.json", home / ".local" / "state" / "coduck" / "clones.json")
-    shown_after = coduck(tmp_path, "show", "-r", first, env=there)
-    comments_after = coduck(tmp_path, "issues", "comments", "1", env=there)
+    shown_after = coduck(tmp_path, "review", "show", "-r", first, env=there)
+    comments_after = coduck(tmp_path, "issue", "comments", "1", env=there)
 
     assert (ran.returncode, ran.stderr) == (0, "")
     assert ran.stdout == f"wrote main of the state repository, its 2 reviews and its 1 ref of comments to {bundles / 'state' / 'state.bundle'}\n"
@@ -115,7 +115,7 @@ def test_the_bundle_holds_the_refs_of_the_state_repository_and_nothing_of_a_clon
 
 
 def test_no_clone_is_bundled_not_even_one_that_still_keeps_reviews(repo, coduck, note, isolated, tmp_path):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     # A clone of before 1.0.0 that still keeps a review, named as the bundle of the state repository's folder is.
     kept = g.make_repo(tmp_path / "others", "state")
     record = {"format": 7, "reviewers": [], "repo": "state", "branch": "feature", "base": "refs/heads/main", "title": "Kept in its clone", "author": "old-session", "opened": "2026-11-20T10:00:00+00:00", "state": "open"}
@@ -145,7 +145,7 @@ def test_the_bundle_brings_back_the_attached_files(coduck, start_server, isolate
     files = {"crash.png": b"\x89PNG\r\n\x1a\n\x00an invented picture of the board\r\n", "plan.pdf": b"%PDF an invented plan\n"}
     for file, data in files.items():
         (tmp_path / file).write_bytes(data)
-        coduck.ok(tmp_path, "attach", "issue", "12", file)
+        coduck.ok(tmp_path, "issue", "attach", "12", file)
     bundles = tmp_path / "bundles"
 
     ran = backup(isolated, bundles)
@@ -170,25 +170,25 @@ def files_under(folder: Path) -> dict[str, bytes]:
 
 
 def test_the_backup_of_a_named_state_repository_holds_its_log_its_drafts_and_its_remote(repo, coduck, start_server, note, isolated, tmp_path):
-    """Rule 412: coduck backup DIR default backs up the state repository named default, the one the state folder holds
-    and the current one, as coduck backup DIR does: a bundle of main, every ref under refs/coduck/ and the copies under
-    refs/fetched/, and no ref under refs/incoming/; whole copies of the log of actions, the reviewer's drafts and the
-    registry of clones; and the remote's URL in DIR/remote. Nothing else of the state folder goes into it, and a name
-    that is no state repository here is refused, writing nothing."""
+    """Rule 412: coduck state backup DIR default backs up the state repository named default, the one the state folder
+    holds and the current one, as coduck state backup DIR does: a bundle of main, every ref under refs/coduck/ and the
+    copies under refs/fetched/, and no ref under refs/incoming/; whole copies of the log of actions, the reviewer's
+    drafts and the registry of clones; and the remote's URL in DIR/remote. Nothing else of the state folder goes into
+    it, and a name that is no state repository here is refused, writing nothing."""
     bare = lf.remote_set(coduck, tmp_path, tmp_path)
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = start_server(None, gs.quiet_server())
     server.act_ok(name, "scratch", "reply", thread="conversation", body="A draft kept for later.")
     server.stop()
-    coduck.ok(repo.worktree, "reply", "conversation", note("Pending until a push."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("Pending until a push."))
     folder = isolated.state / "coduck"
     store = folder / "state.git"
     g.git(store, "update-ref", lf.incoming_of(sf.MAIN), g.commit_of(store, sf.MAIN))
     named, current, unknown = tmp_path / "named", tmp_path / "current", tmp_path / "unknown"
 
-    by_name = coduck(tmp_path, "backup", str(named), "default")
-    by_default = coduck(tmp_path, "backup", str(current))
-    refused = coduck(tmp_path, "backup", str(unknown), "elsewhere")
+    by_name = coduck(tmp_path, "state", "backup", str(named), "default")
+    by_default = coduck(tmp_path, "state", "backup", str(current))
+    refused = coduck(tmp_path, "state", "backup", str(unknown), "elsewhere")
 
     assert [(ran.status, ran.err) for ran in (by_name, by_default)] == [(0, "")] * 2
     for made in (named, current):
@@ -209,8 +209,8 @@ def test_a_backup_taken_while_writes_go_on_is_one_moments_state(repo, coduck, no
     and the bundle and the copied log are of one moment: neither holds the write that waited, and every entry the
     copied log holds pending on the review is a commit of the bundled review over its copy."""
     lf.remote_set(coduck, tmp_path, tmp_path)
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
-    coduck.ok(repo.worktree, "reply", "conversation", note("Pending before the backup."))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("Pending before the backup."))
     store = sf.state_path(isolated)
     ref = g.review_ref(name)
     before = g.commit_of(store, ref)
@@ -218,9 +218,9 @@ def test_a_backup_taken_while_writes_go_on_is_one_moments_state(repo, coduck, no
     stopper.arm("hold", sub="bundle")
     dest = tmp_path / "backup"
 
-    backing = coduck.spawn(tmp_path, "backup", str(dest), env=stopper.env)
+    backing = coduck.spawn(tmp_path, "state", "backup", str(dest), env=stopper.env)
     stopper.wait_held("bundle")
-    writing = coduck.spawn(repo.worktree, "reply", "conversation", note("Written while the backup bundles."))
+    writing = coduck.spawn(repo.worktree, "review", "reply", "conversation", note("Written while the backup bundles."))
     time.sleep(1)
     waited = (writing.poll() is None, g.commit_of(store, ref))
     stopper.release()
@@ -244,14 +244,14 @@ def test_a_restore_with_a_pending_entry_pushes_it_at_the_next_turn(repo, coduck,
     its remote again and its log, with the entries the remote had not taken; the first turn of a server there pushes
     them, and once the remote took them nothing is pending."""
     bare = lf.remote_set(coduck, tmp_path, tmp_path)
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
-    coduck.ok(repo.worktree, "reply", "conversation", note("Pending at the backup."))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("Pending at the backup."))
     store = sf.state_path(isolated)
     ref = g.review_ref(name)
     tip = g.commit_of(store, ref)
     pending = lf.pending_ids(ref)
     dest = tmp_path / "backup"
-    coduck.ok(tmp_path, "backup", str(dest))
+    coduck.ok(tmp_path, "state", "backup", str(dest))
     home = tmp_path / "restoring"
 
     restored = restored_as_install_says(dest / "state.bundle", home)

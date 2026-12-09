@@ -25,7 +25,7 @@ def open_early(repo, coduck, note, *options: str) -> str:
     """Opens the review of the fixture's branch after making its one commit an hour old, so that no branch commit is
     at or after a write of the reviewer's unless the test makes one, and answers its name."""
     g.restamp(repo.worktree, int(time.time()) - HOUR)
-    return coduck.opened(coduck(repo.worktree, "open", *options, note(g.DESCRIPTION)))
+    return coduck.opened(coduck(repo.worktree, "review", "new", *options, note(g.DESCRIPTION)))
 
 
 def migrated(repo, number: int, title: str) -> str:
@@ -118,24 +118,24 @@ def test_a_change_ends_an_approval(repo, coduck, server, isolated, note):
         kept = g.read_review(store, name).description
         assert kept is not None
         if side == "author":
-            coduck.ok(repo.worktree, "describe", note(next(descriptions)))
-            coduck.ok(repo.worktree, "describe", note(kept))
+            coduck.ok(repo.worktree, "review", "text", note(next(descriptions)))
+            coduck.ok(repo.worktree, "review", "text", note(kept))
         else:
             server.act_ok(name, "direct", "describe", text=next(descriptions))
             server.act_ok(name, "scratch", "describe", text=kept)
             server.post_all(name, "comment").expect_ok()
 
     changes = {
-        ("author", "a reply"): (None, lambda: coduck.ok(repo.worktree, "reply", "conversation", note("Pushed upstream."))),
-        ("author", "a new thread"): (None, lambda: coduck.ok(repo.worktree, "comment", "calc.py:13", note("Refuse an empty list?"))),
-        ("author", "a reopen"): (lambda: server.act_ok(name, "direct", "resolve", thread=tid), lambda: coduck.ok(repo.worktree, "reopen", tid)),
-        ("author", "a new description"): (None, lambda: coduck.ok(repo.worktree, "describe", note(next(descriptions)))),
-        ("author", "a new description after the ready signal"): (None, lambda: coduck.ok(repo.worktree, "describe", note(next(descriptions)))),
+        ("author", "a reply"): (None, lambda: coduck.ok(repo.worktree, "review", "reply", "conversation", note("Pushed upstream."))),
+        ("author", "a new thread"): (None, lambda: coduck.ok(repo.worktree, "review", "comment", "calc.py:13", note("Refuse an empty list?"))),
+        ("author", "a reopen"): (lambda: server.act_ok(name, "direct", "resolve", thread=tid), lambda: coduck.ok(repo.worktree, "review", "reopen", tid)),
+        ("author", "a new description"): (None, lambda: coduck.ok(repo.worktree, "review", "text", note(next(descriptions)))),
+        ("author", "a new description after the ready signal"): (None, lambda: coduck.ok(repo.worktree, "review", "text", note(next(descriptions)))),
         ("author", "a description changed and changed back"): (None, lambda: described_and_back("author")),
-        ("author", "a new base"): (None, lambda: coduck.ok(repo.worktree, "base", "stable")),
+        ("author", "a new base"): (None, lambda: coduck.ok(repo.worktree, "review", "set", "base", "stable")),
         ("reviewer", "a reply"): (None, lambda: server.act_ok(name, "direct", "reply", thread="conversation", body="One more thought.")),
         ("reviewer", "a new thread"): (None, lambda: server.new_thread(name, path="notes.txt", side="new", lines=(4, 4), commit=g.head(repo.worktree), body="Why delta?")),
-        ("reviewer", "a reopen"): (lambda: coduck.ok(repo.worktree, "resolve", tid), lambda: server.act_ok(name, "direct", "reopen", thread=tid)),
+        ("reviewer", "a reopen"): (lambda: coduck.ok(repo.worktree, "review", "resolve", tid), lambda: server.act_ok(name, "direct", "reopen", thread=tid)),
         ("reviewer", "a new description"): (None, lambda: server.act_ok(name, "direct", "describe", text=next(descriptions))),
         ("reviewer", "a new description after the ready signal"): (None, lambda: server.act_ok(name, "direct", "describe", text=next(descriptions))),
         ("reviewer", "a new description in Post all"): (None, described_in_post_all),
@@ -153,11 +153,11 @@ def test_a_change_ends_an_approval(repo, coduck, server, isolated, note):
             setup()
         approve(server, store, name)
         if what in after_ready:
-            coduck.ok(repo.worktree, "ready")
+            coduck.ok(repo.worktree, "review", "ready")
         approved[what] = status(server, name)
         change()
         ended[what] = status(server, name)
-        refused[what] = coduck(repo.worktree, "ready").status
+        refused[what] = coduck(repo.worktree, "review", "ready").status
     plain = {what for what in changes if what[1] in ("a reply", "a new thread", "a reopen") or "changed back" in what[1]}
 
     assert approved == {what: READY if what in after_ready else APPROVED for what in changes}
@@ -195,7 +195,7 @@ def test_another_head_of_the_branch_ends_an_approval(repo, coduck, server, isola
         move()
         st.record_head(server, name).expect_ok()
         dated_before[what] = g.committer_time(repo.root, "feature") < approved_at
-        refused = coduck(repo.root, "ready", "-r", name)
+        refused = coduck(repo.root, "review", "ready", "-r", name)
         found[what] = (approved, status(server, name), new(server, name), (refused.status, refused.err))
         expected[what] = (APPROVED, NEEDS_INPUT, (["commits"], second(approved_at)), refused_as)
 
@@ -209,13 +209,13 @@ def test_an_approval_holds_only_for_a_head_it_recorded(repo, coduck, server, iso
     feature, start = g.head(repo.worktree), g.merge_base(repo.root, "main", "feature")
     second_branch = g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add second")
     g.restamp(second_branch, int(time.time()) - HOUR)
-    added = coduck.opened(coduck(second_branch, "open", note("# Add second\n")))
+    added = coduck.opened(coduck(second_branch, "review", "new", note("# Add second\n")))
     g.detach(repo.worktree)
     g.delete_branch(repo.root, "feature")
     approved_at = {number: approve(server, store, name) for number, name in ((1, first), (2, added))}
     g.as_format_7(store, added, repo.root, 2)
     g.as_format_1(repo.root, 2, heads=False)
-    coduck.ok(repo.root, "migrate")
+    coduck.ok(repo.root, "state", "migrate")
     without_heads = migrated(repo, 2, "Add second")
 
     assert st.without_action_trailer(g.trailers(store, g.review_ref(first)))[:2] == [f"Head: {feature}", f"Merge-Base: {start}"]
@@ -224,7 +224,7 @@ def test_an_approval_holds_only_for_a_head_it_recorded(repo, coduck, server, iso
         return status(server, name), new(server, name)
 
     def seen_and_refused(name: str) -> tuple:
-        refused = coduck(repo.root, "ready", "-r", name)
+        refused = coduck(repo.root, "review", "ready", "-r", name)
         return *seen(name), (refused.status, refused.err)
 
     found = {"approved while the branch was gone, and it still is": seen(first)}
@@ -252,7 +252,7 @@ def test_what_is_no_change_keeps_an_approval(repo, coduck, server, isolated, not
     current = {"name": name}
     head = g.head(repo.worktree)
     tid = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body=SUGGESTION)
-    coduck.ok(repo.worktree, "comment", "calc.py:13", note("Refuse an empty list?"))
+    coduck.ok(repo.worktree, "review", "comment", "calc.py:13", note("Refuse an empty list?"))
     question = g.read_review(store, name).thread_with("Refuse an empty list?")
     server.act_ok(name, "scratch", "edit", path="notes.txt", commit=head, text=g.NOTES_ON_BRANCH + "epsilon\n")
     approve(server, store, name)
@@ -264,7 +264,7 @@ def test_what_is_no_change_keeps_an_approval(repo, coduck, server, isolated, not
     def migrate() -> None:
         g.as_format_7(store, name, repo.root, 1)
         g.as_format_1(repo.root, 1)
-        coduck.ok(repo.worktree, "migrate")
+        coduck.ok(repo.worktree, "state", "migrate")
         current["name"] = migrated(repo, 1, g.TITLE)
 
     steps = {
@@ -272,9 +272,9 @@ def test_what_is_no_change_keeps_an_approval(repo, coduck, server, isolated, not
         "the reviewer edits a file": lambda: server.act_ok(name, "direct", "edit", path="calc.py", commit=head, text=g.CALC_ON_BRANCH.replace("return a + b", "return b + a")),
         "the reviewer withdraws an edit": withdraw,
         "the reviewer resolves a thread": lambda: server.act_ok(name, "direct", "resolve", thread=tid),
-        "the author resolves a thread": lambda: coduck.ok(repo.worktree, "resolve", question),
+        "the author resolves a thread": lambda: coduck.ok(repo.worktree, "review", "resolve", question),
         "the reviewer drafts a reply": lambda: server.act_ok(name, "scratch", "reply", thread="conversation", body="A draft."),
-        "the author takes the edits in": lambda: coduck.ok(repo.worktree, "pull"),
+        "the author takes the edits in": lambda: coduck.ok(repo.worktree, "review", "pull"),
         "a migration": migrate,
     }
 
@@ -295,7 +295,7 @@ def test_an_approval_with_edits_bounces_back_when_they_are_committed(repo, coduc
     approved_at = approve(server, store, name)
 
     with_a_pending_edit = status(server, name), new(server, name)
-    coduck.ok(repo.worktree, "pull")
+    coduck.ok(repo.worktree, "review", "pull")
     pulled = status(server, name), new(server, name)
     g.wait_past(approved_at)
     g.commit_staged(repo.worktree, f"[{REVIEWER}] Add a fifth note")
@@ -314,20 +314,20 @@ def test_ready_needs_an_approval_and_ends_with_it(repo, coduck, server, isolated
     approve(server, store, name)
 
     g.pushed(repo.worktree)
-    coduck.ok(repo.worktree, "ready")
+    coduck.ok(repo.worktree, "review", "ready")
     ready = status(server, name)
     server.act_ok(name, "direct", "resolve", thread=tid)
     after_no_change = status(server, name)
-    coduck.ok(repo.worktree, "reply", "conversation", note("A check failed upstream: the fix is the next commit."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("A check failed upstream: the fix is the next commit."))
     after_a_message = status(server, name)
     approve(server, store, name)
     approved_again = status(server, name)
-    coduck.ok(repo.worktree, "ready")
+    coduck.ok(repo.worktree, "review", "ready")
     ready_again = status(server, name)
     server.post_all(name, "comment", "One more thing.").expect_ok()
     after_a_comment = status(server, name)
     g.wait_past(approve(server, store, name))
-    coduck.ok(repo.worktree, "ready")
+    coduck.ok(repo.worktree, "review", "ready")
     g.commit_files(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\n"}, "Add a fifth note")
     st.record_head(server, name).expect_ok()
     after_a_commit = status(server, name)
@@ -343,7 +343,7 @@ def test_a_review_is_new_for_the_reviewer_since_their_last_write(repo, coduck, s
     store = sf.state_path(isolated)
     opened = datetime.fromisoformat(g.read_review(store, name).review["opened"])
     g.create_branch(repo.root, "stable", "main")
-    coduck.ok(repo.worktree, "reply", "conversation", note("Ready for a look."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("Ready for a look."))
     never = new(server, name)
     drafted = server.act_ok(name, "scratch", "reply", thread="conversation", body="A drafted reply.").json
     never_with_a_draft = new(server, name)
@@ -360,7 +360,7 @@ def test_a_review_is_new_for_the_reviewer_since_their_last_write(repo, coduck, s
     assert approved == nothing_yet == ([], None)
 
     g.pushed(repo.worktree)
-    coduck.ok(repo.worktree, "ready")
+    coduck.ok(repo.worktree, "review", "ready")
     said_ready = acted(store, name)
     ready = new(server, name)
     drafted = server.act_ok(name, "scratch", "reply", thread="conversation", body="A drafted reply.").json
@@ -370,7 +370,7 @@ def test_a_review_is_new_for_the_reviewer_since_their_last_write(repo, coduck, s
     assert ready == (["ready"], second(said_ready))
     assert ready_with_a_draft == (["ready", "drafts"], second(said_ready))
 
-    coduck.ok(repo.worktree, "describe", note(g.DESCRIPTION + "\nOne more paragraph.\n"))
+    coduck.ok(repo.worktree, "review", "text", note(g.DESCRIPTION + "\nOne more paragraph.\n"))
     described_at = acted(store, name)
     updated = new(server, name)
     g.commit_files(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\n"}, "Add a fifth note", when=last - 5)
@@ -379,7 +379,7 @@ def test_a_review_is_new_for_the_reviewer_since_their_last_write(repo, coduck, s
     g.commit_files(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\nzeta\n"}, "Add a sixth note", when=last)
     st.record_head(server, name).expect_ok()
     committed = new(server, name)
-    coduck.ok(repo.worktree, "reply", "conversation", note("A check failed upstream, so the notes came in."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("A check failed upstream, so the notes came in."))
     replied = new(server, name)
     server.act_ok(name, "scratch", "reply", thread="conversation", body="A drafted answer.")
     every_reason = new(server, name)
@@ -392,10 +392,10 @@ def test_a_review_is_new_for_the_reviewer_since_their_last_write(repo, coduck, s
 
     server.post_all(name, "comment", "Seen.").expect_ok()
     seen = new(server, name)
-    coduck.ok(repo.worktree, "base", "stable")
+    coduck.ok(repo.worktree, "review", "set", "base", "stable")
     based_at = acted(store, name)
     based = new(server, name)
-    coduck.ok(repo.worktree, "comment", "calc.py:13", note("Refuse an empty list?"))
+    coduck.ok(repo.worktree, "review", "comment", "calc.py:13", note("Refuse an empty list?"))
     asked = new(server, name)
 
     assert seen == ([], None)
@@ -408,13 +408,13 @@ def test_the_ready_reason_lasts_until_the_authors_next_write(repo, coduck, serve
     store = sf.state_path(isolated)
     approve(server, store, name)
     g.pushed(repo.worktree)
-    coduck.ok(repo.worktree, "ready")
+    coduck.ok(repo.worktree, "review", "ready")
     said_ready = acted(store, name)
 
     ready = status(server, name), new(server, name)
     server.post(f"/api/reviews/{name}/notes", {"text": "Waits for review demo/2."}).expect_ok()
     after_the_reviewers_note = status(server, name), new(server, name)
-    coduck.ok(repo.worktree, "note", note("Pull request owner/demo#7."))
+    coduck.ok(repo.worktree, "review", "note", "add", note("Pull request owner/demo#7."))
     after_the_authors_note = status(server, name), new(server, name)
 
     assert ready == after_the_reviewers_note == (READY, (["ready"], second(said_ready)))
@@ -426,12 +426,12 @@ def test_a_post_all_under_another_name_in_a_migrated_review_is_the_authors(repo,
     store = sf.state_path(isolated)
     second_branch = g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add second")
     g.restamp(second_branch, int(time.time()) - HOUR)
-    names[2] = coduck.opened(coduck(second_branch, "open", note("# Add second\n")))
+    names[2] = coduck.opened(coduck(second_branch, "review", "new", note("# Add second\n")))
     # Bea's Post all, made before writes recorded their side, reads as the author's once the migration pins the reviewer.
     bea = start_server(git_config({WEBUSER: "Bea", CLIUSER: AGENT}))
     for name in names.values():
         approve(server, store, name)
-    coduck.ok(repo.worktree, "reply", "conversation", note("One more change after all."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("One more change after all."))
     for name in names.values():
         g.wait_past(acted(store, name))
         bea.act_ok(name, "scratch", "reply", thread="conversation", body="Bea had a thought.")
@@ -440,7 +440,7 @@ def test_a_post_all_under_another_name_in_a_migrated_review_is_the_authors(repo,
     for number, name in names.items():
         g.as_format_7(store, name, repo.root, number)
         g.as_format_1(repo.root, number)
-    coduck.ok(repo.worktree, "migrate")
+    coduck.ok(repo.worktree, "state", "migrate")
     moved = {number: migrated(repo, number, title) for number, title in ((1, g.TITLE), (2, "Add second"))}
 
     assert [status(server, moved[n]) for n in (1, 2)] == [APPROVED, APPROVED]
@@ -452,15 +452,15 @@ def test_show_says_the_state_of_the_review(repo, coduck, server, isolated, note)
     name = open_early(repo, coduck, note)
     store = sf.state_path(isolated)
 
-    shown = [coduck.ok(repo.worktree, "show").out.splitlines()[2]]
+    shown = [coduck.ok(repo.worktree, "review", "show").out.splitlines()[2]]
     approve(server, store, name)
-    shown.append(coduck.ok(repo.worktree, "show").out.splitlines()[2])
+    shown.append(coduck.ok(repo.worktree, "review", "show").out.splitlines()[2])
     g.pushed(repo.worktree)
-    coduck.ok(repo.worktree, "ready")
-    shown.append(coduck.ok(repo.worktree, "show").out.splitlines()[2])
-    as_json = json.loads(coduck.ok(repo.worktree, "show", "-j").out)
+    coduck.ok(repo.worktree, "review", "ready")
+    shown.append(coduck.ok(repo.worktree, "review", "show").out.splitlines()[2])
+    as_json = json.loads(coduck.ok(repo.worktree, "review", "show", "-j").out)
     server.done(name).expect_ok()
-    done = coduck.ok(repo.worktree, "show", "-r", name).out.splitlines()
+    done = coduck.ok(repo.worktree, "review", "show", "-r", name).out.splitlines()
 
     assert [line.split(", ")[1:3] for line in shown] == [["open", NEEDS_INPUT], ["open", APPROVED], ["open", READY]]
     assert as_json["status"] == READY
@@ -472,7 +472,7 @@ def test_an_open_thread_answered_before_the_reviewers_last_write_is_not_new(repo
     name = open_early(repo, coduck, note)
     store = sf.state_path(isolated)
     tid = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=g.head(repo.worktree), body="Say which status.")
-    coduck.ok(repo.worktree, "reply", tid, note("It exits with 1."))
+    coduck.ok(repo.worktree, "review", "reply", tid, note("It exits with 1."))
     answered_at = acted(store, name)
     answered = new(server, name)
     server.act_ok(name, "direct", "reply", thread="conversation", body="Looking at the rest first.")
@@ -484,10 +484,10 @@ def test_an_open_thread_answered_before_the_reviewers_last_write_is_not_new(repo
     assert server.thread(name, tid)["events"][-1]["role"] == "agent"
 
     server.act_ok(name, "direct", "resolve", thread=tid)
-    coduck.ok(repo.worktree, "reply", tid, note("One more word on a resolved thread."))
+    coduck.ok(repo.worktree, "review", "reply", tid, note("One more word on a resolved thread."))
     on_a_resolved_thread = new(server, name)
     server.act_ok(name, "direct", "reply", thread="conversation", body="Thanks.")
-    coduck.ok(repo.worktree, "reopen", tid)
+    coduck.ok(repo.worktree, "review", "reopen", tid)
     reopened_at = acted(store, name)
     reopened = new(server, name)
 
@@ -520,7 +520,7 @@ def test_any_write_of_the_reviewer_takes_the_mark_away(repo, coduck, server, not
 
     marked, cleared = {}, {}
     for what, write in writes.items():
-        coduck.ok(repo.worktree, "reply", "conversation", note(f"Before {what}."))
+        coduck.ok(repo.worktree, "review", "reply", "conversation", note(f"Before {what}."))
         marked[what] = new(server, name)[0]
         write()
         cleared[what] = new(server, name)
@@ -528,7 +528,7 @@ def test_any_write_of_the_reviewer_takes_the_mark_away(repo, coduck, server, not
     assert marked == {what: ["messages"] for what in writes}
     assert cleared == dict.fromkeys(writes, ([], None))
 
-    coduck.ok(repo.worktree, "reply", "conversation", note("Before a draft."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("Before a draft."))
     drafted = server.act_ok(name, "scratch", "reply", thread="conversation", body="A drafted reply.").json
     with_a_draft = new(server, name)[0]
     server.delete(f"/api/reviews/{name}/drafts/{drafted['id']}").expect_ok()
@@ -570,7 +570,7 @@ def test_drafts_are_new_since_the_oldest_draft(repo, coduck, server, note):
 def test_listing_carries_status_and_new(repo, coduck, server, note):
     names = [open_early(repo, coduck, note)]
     second_branch = g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add second")
-    names.append(coduck.opened(coduck(second_branch, "open", note("# Add second\n"))))
+    names.append(coduck.opened(coduck(second_branch, "review", "new", note("# Add second\n"))))
     server.done(names[1]).expect_ok()
     gone = ("turn", "reasons", "waitingSince", "approved")
 
@@ -589,14 +589,14 @@ def test_list_prints_the_state_of_each_open_review(repo, coduck, server, isolate
     for kind in ("approved", "ready", "done"):
         path = g.branch_worktree(repo, kind, {f"{kind}.txt": f"{kind}\n"}, f"Add {kind}")
         g.restamp(path, int(time.time()) - HOUR)
-        names[kind] = coduck.opened(coduck(path, "open", note(f"# Add {kind}\n")))
+        names[kind] = coduck.opened(coduck(path, "review", "new", note(f"# Add {kind}\n")))
         approve(server, store, names[kind])
         if kind == "ready":
             g.pushed(path)
-            coduck.ok(path, "ready")
+            coduck.ok(path, "review", "ready")
     server.done(names["done"]).expect_ok()
 
-    printed = coduck.ok(tmp_path, "list").out.splitlines()
+    printed = coduck.ok(tmp_path, "review", "list").out.splitlines()
 
     assert {line.split()[0]: line.split()[1] for line in printed} == {names["needs input"]: NEEDS_INPUT, names["approved"]: APPROVED, names["ready"]: READY}
 
@@ -605,19 +605,19 @@ def test_ready_is_refused_unless_approved(repo, coduck, server, isolated, note):
     name = open_early(repo, coduck, note)
     store = sf.state_path(isolated)
     finished = g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add second")
-    added = coduck.opened(coduck(finished, "open", note("# Add second\n")))
+    added = coduck.opened(coduck(finished, "review", "new", note("# Add second\n")))
     approve(server, store, added)
     server.done(added).expect_ok()
     needs_input = f"coduck: review {name} needs input; {NEEDS_INPUT_REFUSAL}\n"
 
-    unreviewed = coduck(repo.worktree, "ready")
+    unreviewed = coduck(repo.worktree, "review", "ready")
     server.post_all(name, "comment", "A first look.").expect_ok()
-    commented = coduck(repo.worktree, "ready")
+    commented = coduck(repo.worktree, "review", "ready")
     approve(server, store, name)
-    coduck.ok(repo.worktree, "reply", "-i", "conversation", note("One more change after all."))
+    coduck.ok(repo.worktree, "review", "reply", "-i", "conversation", note("One more change after all."))
     before = version(store, name)
-    changed = coduck(repo.worktree, "ready")
-    done = coduck(finished, "ready", "-r", added)
+    changed = coduck(repo.worktree, "review", "ready")
+    done = coduck(finished, "review", "ready", "-r", added)
 
     assert [(r.status, r.out, r.err) for r in (unreviewed, commented, changed)] == [(1, "", needs_input)] * 3
     assert (done.status, done.out, done.err) == (1, "", f"coduck: review {added} is done, and a done review takes no ready signal\n")
@@ -631,9 +631,9 @@ def test_ready_records_one_event_and_one_commit(repo, coduck, server, isolated, 
     approve(server, store, name)
     g.pushed(repo.worktree)
     before = version(store, name)
-    waiting = coduck.spawn(repo.worktree, "wait", "-s", before, "-t", "30")
+    waiting = coduck.spawn(repo.worktree, "review", "wait", "-s", before, "-t", "30")
 
-    said = coduck(repo.worktree, "-n", SESSION, "ready")
+    said = coduck(repo.worktree, "-n", SESSION, "review", "ready")
 
     assert (said.status, said.out, said.err) == (0, f"review {name} is ready\n", "")
     head, start = g.head(repo.worktree), g.merge_base(repo.root, "main", "feature")
@@ -648,7 +648,7 @@ def test_ready_records_one_event_and_one_commit(repo, coduck, server, isolated, 
     woke = coduck.finish(waiting, timeout=20)
     assert woke.status == 0, woke.err
     assert f"{SESSION} gave the ready signal at {signal['at']}" in woke.out
-    assert f"{SESSION} gave the ready signal at {signal['at']}" in coduck.ok(repo.worktree, "show").out
+    assert f"{SESSION} gave the ready signal at {signal['at']}" in coduck.ok(repo.worktree, "review", "show").out
     assert AGENT not in [e["author"] for e in events_of(store, name, "ready")]
 
 
@@ -657,10 +657,10 @@ def test_ready_twice_changes_nothing(repo, coduck, server, isolated, note):
     store = sf.state_path(isolated)
     approve(server, store, name)
     g.pushed(repo.worktree)
-    coduck.ok(repo.worktree, "ready")
+    coduck.ok(repo.worktree, "review", "ready")
     refs = g.refs(store, g.STORED)
 
-    again = coduck(repo.worktree, "ready")
+    again = coduck(repo.worktree, "review", "ready")
 
     assert (again.status, again.out, again.err) == (0, f"review {name} is ready\n", "")
     assert g.refs(store, g.STORED) == refs
@@ -688,7 +688,7 @@ def test_the_page_has_no_way_to_give_the_ready_signal(repo, coduck, server, isol
 
 def waiting(coduck, cwd, *named: str) -> list[str]:
     """The threads that show -u lists as waiting on the caller that the options before the command's name give."""
-    return sorted(t["id"] for t in json.loads(coduck.ok(cwd, *named, "show", "-u", "-j").out)["threads"])
+    return sorted(t["id"] for t in json.loads(coduck.ok(cwd, *named, "review", "show", "-u", "-j").out)["threads"])
 
 
 def test_a_message_without_the_mark_ends_neither_an_approval_nor_the_ready_signal(repo, coduck, server, isolated, note):
@@ -699,12 +699,12 @@ def test_a_message_without_the_mark_ends_neither_an_approval_nor_the_ready_signa
 
     def writes(step: str) -> dict:
         return {
-            "the author replies": lambda: coduck.ok(repo.worktree, "reply", tid, note(f"It exits with 1, {step}.")),
-            "the author starts a thread": lambda: coduck.ok(repo.worktree, "comment", "calc.py:13", note(f"Refuse an empty list, {step}?")),
-            "the author resolves": lambda: coduck.ok(repo.worktree, "resolve", tid),
-            "the author reopens": lambda: coduck.ok(repo.worktree, "reopen", tid),
-            "a session replies for the reviewer": lambda: coduck.ok(repo.worktree, "-n", FORK, "reply", "-w", "conversation", note(f"As we agreed, {step}.")),
-            "a session starts a thread for the reviewer": lambda: coduck.ok(repo.worktree, "-n", FORK, "comment", "-w", "calc.py:2", note(f"Why not sum, {step}?")),
+            "the author replies": lambda: coduck.ok(repo.worktree, "review", "reply", tid, note(f"It exits with 1, {step}.")),
+            "the author starts a thread": lambda: coduck.ok(repo.worktree, "review", "comment", "calc.py:13", note(f"Refuse an empty list, {step}?")),
+            "the author resolves": lambda: coduck.ok(repo.worktree, "review", "resolve", tid),
+            "the author reopens": lambda: coduck.ok(repo.worktree, "review", "reopen", tid),
+            "a session replies for the reviewer": lambda: coduck.ok(repo.worktree, "-n", FORK, "review", "reply", "-w", "conversation", note(f"As we agreed, {step}.")),
+            "a session starts a thread for the reviewer": lambda: coduck.ok(repo.worktree, "-n", FORK, "review", "comment", "-w", "calc.py:2", note(f"Why not sum, {step}?")),
             "the reviewer replies": lambda: server.act_ok(name, "direct", "reply", thread="conversation", body=f"I merged it, {step}."),
             "the reviewer starts a thread": lambda: server.new_thread(name, path="notes.txt", side="new", lines=(4, 4), commit=head, body=f"Why delta, {step}?"),
             "the reviewer resolves": lambda: server.act_ok(name, "direct", "resolve", thread=tid),
@@ -718,7 +718,7 @@ def test_a_message_without_the_mark_ends_neither_an_approval_nor_the_ready_signa
         write()
         found[(APPROVED, what)] = status(server, name)
     g.pushed(repo.worktree)
-    said = coduck(repo.worktree, "ready")
+    said = coduck(repo.worktree, "review", "ready")
     for what, write in writes(READY).items():
         write()
         found[(READY, what)] = status(server, name)
@@ -736,10 +736,10 @@ def test_a_message_with_the_mark_ends_an_approval_and_the_ready_signal(repo, cod
 
     def marks(step: str) -> dict:
         return {
-            "the author replies with -i": lambda: coduck.ok(repo.worktree, "reply", "-i", tid, note(f"Which status, {step}?")),
-            "the author starts a thread with -i": lambda: coduck.ok(repo.worktree, "comment", "-i", "calc.py:13", note(f"Refuse an empty list, {step}?")),
-            "a session replies for the reviewer with -w -i": lambda: coduck.ok(repo.worktree, "-n", FORK, "reply", "-w", "-i", "conversation", note(f"One more thing, {step}.")),
-            "a session starts a thread for the reviewer with -w -i": lambda: coduck.ok(repo.worktree, "-n", FORK, "comment", "-w", "-i", "calc.py:2", note(f"Why not sum, {step}?")),
+            "the author replies with -i": lambda: coduck.ok(repo.worktree, "review", "reply", "-i", tid, note(f"Which status, {step}?")),
+            "the author starts a thread with -i": lambda: coduck.ok(repo.worktree, "review", "comment", "-i", "calc.py:13", note(f"Refuse an empty list, {step}?")),
+            "a session replies for the reviewer with -w -i": lambda: coduck.ok(repo.worktree, "-n", FORK, "review", "reply", "-w", "-i", "conversation", note(f"One more thing, {step}.")),
+            "a session starts a thread for the reviewer with -w -i": lambda: coduck.ok(repo.worktree, "-n", FORK, "review", "comment", "-w", "-i", "calc.py:2", note(f"Why not sum, {step}?")),
             "the reviewer replies with the mark": lambda: server.act_ok(name, "direct", "reply", thread=tid, body=f"Status 2, {step}.", needsInput=True),
             "the reviewer starts a thread with the mark": lambda: server.act_ok(name, "direct", "thread", anchor=server.anchor("notes.txt", "new", (4, 4), head), body=f"Why delta, {step}?", needsInput=True),
             "the reviewer posts all with Comment and the mark": lambda: server.post_all(name, "comment", f"Not yet, {step}.", needs_input=True).expect_ok(),
@@ -751,7 +751,7 @@ def test_a_message_with_the_mark_ends_an_approval_and_the_ready_signal(repo, cod
             approve(server, store, name)
             if step == READY:
                 g.pushed(repo.worktree)
-                coduck.ok(repo.worktree, "ready")
+                coduck.ok(repo.worktree, "review", "ready")
             before = status(server, name)
             mark()
             found[(step, what)] = (before, status(server, name))
@@ -778,10 +778,10 @@ def test_the_mark_is_an_event_of_the_conversation_in_the_commit_of_its_message(r
         return commit.parents == [before], commit.message.split("\n")[0], len(made), {k: v for k, v in events[-1].items() if k != "at"}, events[-2]["type"]
 
     found = {
-        "reply -i": posted(lambda: coduck.ok(repo.worktree, "-n", SESSION, "reply", "-i", tid, note("Which status do you want?"))),
-        "comment -i": posted(lambda: coduck.ok(repo.worktree, "-n", SESSION, "comment", "-i", "calc.py:13", note("Refuse an empty list?"))),
-        "reply -w -i": posted(lambda: coduck.ok(repo.worktree, "-n", FORK, "reply", "-w", "-i", "conversation", note("Not yet, as we agreed."))),
-        "comment -w -i": posted(lambda: coduck.ok(repo.worktree, "-n", FORK, "comment", "-w", "-i", "calc.py:2", note("Why not sum?"))),
+        "reply -i": posted(lambda: coduck.ok(repo.worktree, "-n", SESSION, "review", "reply", "-i", tid, note("Which status do you want?"))),
+        "comment -i": posted(lambda: coduck.ok(repo.worktree, "-n", SESSION, "review", "comment", "-i", "calc.py:13", note("Refuse an empty list?"))),
+        "reply -w -i": posted(lambda: coduck.ok(repo.worktree, "-n", FORK, "review", "reply", "-w", "-i", "conversation", note("Not yet, as we agreed."))),
+        "comment -w -i": posted(lambda: coduck.ok(repo.worktree, "-n", FORK, "review", "comment", "-w", "-i", "calc.py:2", note("Why not sum?"))),
         "a reply in the page": posted(lambda: server.act_ok(name, "direct", "reply", thread=tid, body="Status 2.", needsInput=True)),
         "a thread in the page": posted(lambda: server.act_ok(name, "direct", "thread", anchor=server.anchor("notes.txt", "new", (4, 4), head), body="Why delta?", needsInput=True)),
         "a Post all": posted(lambda: server.post_all(name, "comment", "Not yet.", needs_input=True).expect_ok()),
@@ -808,14 +808,14 @@ def test_show_and_wait_say_who_marked_the_review(repo, coduck, server, isolated,
     store = sf.state_path(isolated)
     approve(server, store, name)
     before = version(store, name)
-    waiting_author = coduck.spawn(repo.worktree, "-n", SESSION, "wait", "-s", before, "-t", "30")
+    waiting_author = coduck.spawn(repo.worktree, "-n", SESSION, "review", "wait", "-s", before, "-t", "30")
 
     server.act_ok(name, "direct", "reply", thread="conversation", body="Not yet.", needsInput=True)
-    coduck.ok(repo.worktree, "-n", FORK, "reply", "-w", "-i", "conversation", note("Not yet, as we agreed."))
+    coduck.ok(repo.worktree, "-n", FORK, "review", "reply", "-w", "-i", "conversation", note("Not yet, as we agreed."))
     marks = events_of(store, name, NEEDS_INPUT)
     woke = coduck.finish(waiting_author, timeout=20)
-    shown = coduck.ok(repo.worktree, "show").out
-    as_json = json.loads(coduck.ok(repo.worktree, "show", "-j").out)
+    shown = coduck.ok(repo.worktree, "review", "show").out
+    as_json = json.loads(coduck.ok(repo.worktree, "review", "show", "-j").out)
     (conversation,) = [t for t in as_json["threads"] if t["id"] == "conversation"]
 
     lines = [f"  {REVIEWER} marked the review as needing input at {marks[0]['at']}", f"  {REVIEWER} (through {FORK}) marked the review as needing input at {marks[1]['at']}"]
@@ -831,9 +831,9 @@ def test_the_mark_is_no_ones_word(repo, coduck, server, note):
     tid = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=g.head(repo.worktree), body="Say which status.")
     server.act_ok(name, "direct", "reply", thread="conversation", body="Look at the guide first.")
 
-    coduck.ok(repo.worktree, "-n", SESSION, "reply", "-i", tid, note("Which status do you want?"))
+    coduck.ok(repo.worktree, "-n", SESSION, "review", "reply", "-i", tid, note("Which status do you want?"))
     after_the_authors_mark = waiting(coduck, repo.worktree, "-n", SESSION)
-    coduck.ok(repo.worktree, "-n", SESSION, "reply", "conversation", note("Seen the guide."))
+    coduck.ok(repo.worktree, "-n", SESSION, "review", "reply", "conversation", note("Seen the guide."))
     server.act_ok(name, "direct", "reply", thread=tid, body="Status 2.", needsInput=True)
     after_the_reviewers_mark = waiting(coduck, repo.worktree, "-n", SESSION)
 
@@ -846,8 +846,8 @@ def test_ready_is_refused_after_the_mark_until_a_new_approval(repo, coduck, serv
     store = sf.state_path(isolated)
     marks = {
         "the reviewer's": lambda: server.act_ok(name, "direct", "reply", thread="conversation", body="Not yet.", needsInput=True),
-        "the author's": lambda: coduck.ok(repo.worktree, "reply", "-i", "conversation", note("A check failed upstream: the fix is the next commit.")),
-        "the reviewer's through a session": lambda: coduck.ok(repo.worktree, "-n", FORK, "reply", "-w", "-i", "conversation", note("Not yet, as we agreed.")),
+        "the author's": lambda: coduck.ok(repo.worktree, "review", "reply", "-i", "conversation", note("A check failed upstream: the fix is the next commit.")),
+        "the reviewer's through a session": lambda: coduck.ok(repo.worktree, "-n", FORK, "review", "reply", "-w", "-i", "conversation", note("Not yet, as we agreed.")),
     }
     refused_as = (1, "", f"coduck: review {name} needs input; {NEEDS_INPUT_REFUSAL}\n")
 
@@ -855,15 +855,15 @@ def test_ready_is_refused_after_the_mark_until_a_new_approval(repo, coduck, serv
     g.pushed(repo.worktree)
     for what, mark in marks.items():
         approve(server, store, name)
-        coduck.ok(repo.worktree, "ready")
+        coduck.ok(repo.worktree, "review", "ready")
         mark()
         before = version(store, name)
-        refused = coduck(repo.worktree, "ready")
+        refused = coduck(repo.worktree, "review", "ready")
         wrote_nothing = version(store, name) == before
-        coduck.ok(repo.worktree, "reply", "conversation", note("The fix is in."))
-        after_a_plain_message = coduck(repo.worktree, "ready")
+        coduck.ok(repo.worktree, "review", "reply", "conversation", note("The fix is in."))
+        after_a_plain_message = coduck(repo.worktree, "review", "ready")
         approve(server, store, name)
-        said = coduck(repo.worktree, "ready")
+        said = coduck(repo.worktree, "review", "ready")
         found[what] = ((refused.status, refused.out, refused.err), wrote_nothing, (after_a_plain_message.status, after_a_plain_message.out, after_a_plain_message.err), (said.status, said.out), status(server, name))
 
     assert found == dict.fromkeys(marks, (refused_as, True, refused_as, (0, f"review {name} is ready\n"), READY))
@@ -873,17 +873,17 @@ def test_the_mark_is_taken_on_any_open_review_and_refused_on_a_finished_one(repo
     name = open_early(repo, coduck, note)
     store = sf.state_path(isolated)
     finished = g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add second")
-    added = coduck.opened(coduck(finished, "open", note("# Add second\n")))
+    added = coduck.opened(coduck(finished, "review", "new", note("# Add second\n")))
     server.done(added).expect_ok()
 
-    coduck.ok(repo.worktree, "reply", "-i", "conversation", note("A question before you look: is the guide the place?"))
+    coduck.ok(repo.worktree, "review", "reply", "-i", "conversation", note("A question before you look: is the guide the place?"))
     marked = status(server, name), [(e["author"], e["role"]) for e in events_of(store, name, NEEDS_INPUT)]
     server.act_ok(name, "direct", "reply", thread="conversation", body="It is.", needsInput=True)
     marked_again = status(server, name), len(events_of(store, name, NEEDS_INPUT))
     approve(server, store, name)
     approved = status(server, name)
     refs = g.refs(store, g.STORED)
-    refused = [coduck(finished, "reply", "-r", added, "-i", "conversation", note("Landed?")), coduck(finished, "-n", FORK, "reply", "-r", added, "-w", "-i", "conversation", note("Landed, as we agreed?"))]
+    refused = [coduck(finished, "review", "reply", "-r", added, "-i", "conversation", note("Landed?")), coduck(finished, "-n", FORK, "review", "reply", "-r", added, "-w", "-i", "conversation", note("Landed, as we agreed?"))]
     answer = server.act(added, "direct", "reply", thread="conversation", body="Landed?", needsInput=True)
 
     assert marked == (NEEDS_INPUT, [(AGENT, "agent")])
@@ -928,10 +928,10 @@ def test_a_history_whose_verdicts_and_posts_do_not_pair_up_needs_input(repo, cod
     store = sf.state_path(isolated)
     fewer = g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add second")
     g.restamp(fewer, int(time.time()) - HOUR)
-    added = coduck.opened(coduck(fewer, "open", note("# Add second\n")))
+    added = coduck.opened(coduck(fewer, "review", "new", note("# Add second\n")))
     other = g.make_repo(tmp_path / "others", "other")
     work = g.branch_worktree(other, "work", {"other.txt": "other\n"}, "Change the other repo")
-    elsewhere = coduck.opened(coduck(work, "open", note("# Change the other repo\n")))
+    elsewhere = coduck.opened(coduck(work, "review", "new", note("# Change the other repo\n")))
     for each in (name, added):
         approve(server, store, each)
     server.post_all(elsewhere, "approve").expect_ok()
@@ -942,9 +942,9 @@ def test_a_history_whose_verdicts_and_posts_do_not_pair_up_needs_input(repo, cod
     g.rewrite_files(store, added, {}, message=f"post by {REVIEWER}\n\nRole: reviewer\n")
 
     listing = server.reviews()
-    refused = {name: coduck(repo.worktree, "ready"), added: coduck(fewer, "ready")}
+    refused = {name: coduck(repo.worktree, "review", "ready"), added: coduck(fewer, "review", "ready")}
 
     assert [(r["name"], r["status"]) for r in listing["reviews"]] == [(name, NEEDS_INPUT), (added, NEEDS_INPUT), (elsewhere, APPROVED)]
     assert [server.review(each)["status"] for each in (name, added)] == [NEEDS_INPUT, NEEDS_INPUT]
-    assert [coduck.ok(path, "show").out.splitlines()[2].split(", ")[1:3] for path in (repo.worktree, fewer)] == [["open", NEEDS_INPUT]] * 2
+    assert [coduck.ok(path, "review", "show").out.splitlines()[2].split(", ")[1:3] for path in (repo.worktree, fewer)] == [["open", NEEDS_INPUT]] * 2
     assert {each: (r.status, r.err) for each, r in refused.items()} == {each: (1, f"coduck: review {each} needs input; {NEEDS_INPUT_REFUSAL}\n") for each in (name, added)}

@@ -63,7 +63,7 @@ def test_the_feed_groups_reviews_without_a_project_by_product(repo, coduck, note
         name, worktree = rp.branch_review(repo, coduck, note, branch, f"Add {branch}")
         server.post_all(name, "approve").expect_ok()
         g.pushed(worktree)
-        coduck.ok(worktree, "ready")
+        coduck.ok(worktree, "review", "ready")
         ready[branch] = name
     tab.goto(server.url("/reviews"))
     rp.expect_shown(pf.section(tab, pf.REST), [coduck_one, coduck_two, lone, docs_one, docs_two, *ready.values()])
@@ -90,12 +90,12 @@ def test_a_review_put_in_a_project_moves_from_its_products_group_in_place(repo, 
     expect_layout(feed_section(panel, "open"), [(f"product {rp.PRODUCT}", [first, second, third]), (DOCS, [docs_one, docs_two])])
     tab.evaluate("() => { window.feedBefore = document.querySelector('[data-cd=menu-panel]'); }")
 
-    coduck.ok(repo.worktree, "projects", "add", DOCS, "reviews", first)
+    coduck.ok(repo.worktree, "project", "add", DOCS, "reviews", first)
 
     expect_layout(feed_section(panel, "open"), [(f"product {rp.PRODUCT}", [second, third]), (DOCS, [docs_one, docs_two, first])])
     assert tab.evaluate("() => document.querySelector('[data-cd=menu-panel]') === window.feedBefore")
 
-    coduck.ok(repo.worktree, "projects", "add", DOCS, "reviews", second)
+    coduck.ok(repo.worktree, "project", "add", DOCS, "reviews", second)
 
     expect_layout(feed_section(panel, "open"), [third, (DOCS, [docs_one, docs_two, first, second])])
     expect(panel).to_be_visible()

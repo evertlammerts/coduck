@@ -16,7 +16,7 @@ GROUP = """(el) => {
 
 @pytest.fixture
 def name(repo, coduck, note) -> str:
-    return coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    return coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
 
 
 @pytest.fixture

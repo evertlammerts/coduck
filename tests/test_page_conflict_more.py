@@ -32,11 +32,11 @@ def held_describe(isolated, repo, coduck, start_server, tmp_path, note) -> tuple
     first, second, remote = sync.pair(isolated, repo, coduck, start_server, tmp_path)
     first.serve()
     second.serve()
-    name = CoDuck.opened(first.run("open", note(rel.DESCRIPTION)))
+    name = CoDuck.opened(first.run("review", "new", note(rel.DESCRIPTION)))
     sync.both_at_rest(first, second, remote)
     second.offline()
     second.served().act_ok(name, "direct", "describe", text=rel.NEW, over=rel.DESCRIPTION)
-    first.ok("describe", note(rel.RIVAL))
+    first.ok("review", "text", note(rel.RIVAL))
     sync.at_rest(first, remote)
     second.online()
     sync.both_at_rest(first, second, remote)
@@ -68,7 +68,7 @@ def test_drop_it_asks_first_inside_the_line_and_keep_it_leaves_the_held_descript
     expect(line.locator(cd("held-drop-confirm"))).to_have_text("Drop")
     expect(line.locator(cd("describe-mend"))).to_have_count(0)
 
-    first.ok("reply", "conversation", note("A reply that redraws the review."))
+    first.ok("review", "reply", "conversation", note("A reply that redraws the review."))
     sync.both_at_rest(first, second, remote)
 
     expect(rp.conversation(tab)).to_contain_text("A reply that redraws the review.")
@@ -109,7 +109,7 @@ BOTH_STAND = rel.MENDED.replace("Say when the base is gone.", "Say when the base
 def test_a_held_description_mended_after_another_change_keeps_that_change(held_describe, note, tab):
     first, second, remote, name, held = held_describe
     assert held["shows"]["value"] == rel.RIVAL
-    first.ok("describe", note(LATER))
+    first.ok("review", "text", note(LATER))
     sync.both_at_rest(first, second, remote)
     assert sync.review_read(second, name)["description"] == LATER
     posted = rel.sent(tab, "POST", "/actions")
@@ -139,7 +139,7 @@ def test_a_conflict_made_from_an_older_text_saves_the_box_again(repo, coduck, no
     rp.direct(tab)
     rel.edit_description(tab)
     rel.editor_text(tab).fill(rel.NEW)
-    coduck.ok(repo.worktree, "describe", note(rel.RIVAL))
+    coduck.ok(repo.worktree, "review", "text", note(rel.RIVAL))
     held = rp.held(tab, "POST", f"/api/reviews/{name}/actions")
     rel.save_button(tab).click()
     rp.pumped(tab, lambda: held.seen >= 1, what="the describe sent")
@@ -186,7 +186,7 @@ def test_a_drafted_description_on_a_review_done_elsewhere_offers_delete_alone(is
     name = hp.served(pair, note, rel.DESCRIPTION)
     server = second.served()
     server.act_ok(name, "scratch", "describe", text=rel.NEW, over=rel.DESCRIPTION)
-    first.ok("done")
+    first.ok("review", "done")
     sync.at_rest(first, remote)
     sync.turned(second, remote)
     assert server.review(name)["review"]["state"] == "done"

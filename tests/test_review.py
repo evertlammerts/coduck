@@ -25,12 +25,12 @@ NAME = "1-coduck:feature"
 
 
 def test_describe_is_made_again_on_top_of_a_rival_commit(repo, coduck, isolated, note, tmp_path):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     opened = g.rev_parse(store, g.review_ref(name))
-    env, marker = rival_git(tmp_path, repo.worktree, "describe", "-r", name, note("# The rival's title\n"))
+    env, marker = rival_git(tmp_path, repo.worktree, "review", "text", "-r", name, note("# The rival's title\n"))
 
-    result = coduck(repo.worktree, "describe", note("# The agent's title\n"), env=env)
+    result = coduck(repo.worktree, "review", "text", note("# The agent's title\n"), env=env)
 
     assert result.status == 0, result.err
     assert marker.exists()
@@ -46,12 +46,12 @@ def test_describe_is_made_again_on_top_of_a_rival_commit(repo, coduck, isolated,
 
 def test_ids_count_on_past_nine_and_ignore_other_refs(repo, coduck, isolated, note):
     store = sf.state_path(isolated)
-    first = g.commit_of(store, g.review_ref(coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))))
+    first = g.commit_of(store, g.review_ref(coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))))
     for name in [*(str(n) for n in range(2, 11)), "07", "notes"]:
         g.git(store, "update-ref", g.review_ref(name), first)
     second = g.branch_worktree(repo, "second", {"notes.txt": "one\n"}, "Rewrite the notes")
 
-    result = coduck(second, "open", note("# Rewrite the notes\n"))
+    result = coduck(second, "review", "new", note("# Rewrite the notes\n"))
 
     assert coduck.opened(result) == "1-coduck:second"
     assert g.read_review(store, "1-coduck:second").review["branch"] == "second"
@@ -59,7 +59,7 @@ def test_ids_count_on_past_nine_and_ignore_other_refs(repo, coduck, isolated, no
 
 def test_open_refuses_a_description_without_a_title(repo, coduck, isolated, note):
     for text in ("", "\n  \n", "###\n\nNo heading text above.\n"):
-        result = coduck(repo.worktree, "open", note(text))
+        result = coduck(repo.worktree, "review", "new", note(text))
 
         assert result.status == 1, text
         assert result.err.strip(), text
@@ -68,7 +68,7 @@ def test_open_refuses_a_description_without_a_title(repo, coduck, isolated, note
 
 def test_open_refuses_a_base_that_is_no_branch(repo, coduck, isolated, note):
     for base in ("nowhere", "main^", "HEAD"):
-        result = coduck(repo.worktree, "open", "-b", base, note(g.DESCRIPTION))
+        result = coduck(repo.worktree, "review", "new", "-b", base, note(g.DESCRIPTION))
 
         assert result.status == 1, base
         assert base in result.err, base
@@ -81,11 +81,11 @@ def test_a_symbolic_ref_as_the_base_names_the_branch_it_points_at(repo, coduck, 
     second = g.branch_worktree(repo, "second", {"extra.txt": "extra\n"}, "Add an unrelated file")
     third = g.branch_worktree(repo, "third", {"other.txt": "other\n"}, "Add another file")
 
-    named = coduck(repo.worktree, "open", "-b", "origin/HEAD", note(g.DESCRIPTION))
+    named = coduck(repo.worktree, "review", "new", "-b", "origin/HEAD", note(g.DESCRIPTION))
     g.git(repo.root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/gone")
-    dangling = coduck(second, "open", "-b", "origin/HEAD", note("# Add an unrelated file\n"))
-    by_default = coduck(third, "open", note("# Add another file\n"))
-    onto_itself = coduck(third, "base", "-r", coduck.opened(by_default), "refs/heads/third")
+    dangling = coduck(second, "review", "new", "-b", "origin/HEAD", note("# Add an unrelated file\n"))
+    by_default = coduck(third, "review", "new", note("# Add another file\n"))
+    onto_itself = coduck(third, "review", "set", "-r", coduck.opened(by_default), "base", "refs/heads/third")
 
     assert (named.status, dangling.status, by_default.status, onto_itself.status) == (0, 1, 0, 1), named.err + dangling.err + by_default.err
     records = [g.read_review(sf.state_path(isolated), coduck.opened(r)).review for r in (named, by_default)]
@@ -94,7 +94,7 @@ def test_a_symbolic_ref_as_the_base_names_the_branch_it_points_at(repo, coduck, 
 
 def test_the_base_changes_through_the_api_as_it_does_by_command(repo, coduck, server, isolated, note):
     followup = g.branch_worktree(repo, "followup", {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\n"}, "Add a fifth note", start="feature")
-    name = coduck.opened(coduck(followup, "open", note("# Add a fifth note\n")))
+    name = coduck.opened(coduck(followup, "review", "new", note("# Add a fifth note\n")))
     store = sf.state_path(isolated)
     version = coduck.version(followup)
     path = f"/api/reviews/{name}/base"
@@ -109,8 +109,8 @@ def test_the_base_changes_through_the_api_as_it_does_by_command(repo, coduck, se
 
     changed = server.post(path, {"base": "feature"})
     same = server.post(path, {"base": "refs/heads/feature"})
-    news = coduck(followup, "wait", "-s", version, "-t", "5")
-    shown = coduck(followup, "show")
+    news = coduck(followup, "review", "wait", "-s", version, "-t", "5")
+    shown = coduck(followup, "review", "show")
 
     assert changed.ok, changed.body
     assert changed.json == {"version": g.version_of(store, g.review_ref(name)), "base": "feature", "baseRemote": None}
@@ -123,15 +123,15 @@ def test_the_base_changes_through_the_api_as_it_does_by_command(repo, coduck, se
 
 def test_a_finished_review_keeps_its_base(repo, coduck, server, isolated, note):
     second = g.branch_worktree(repo, "second", {"extra.txt": "extra\n"}, "Add an unrelated file")
-    names = [coduck.opened(coduck(path, "open", note(text))) for path, text in ((repo.worktree, g.DESCRIPTION), (second, "# Add an unrelated file\n"))]
+    names = [coduck.opened(coduck(path, "review", "new", note(text))) for path, text in ((repo.worktree, g.DESCRIPTION), (second, "# Add an unrelated file\n"))]
     store = sf.state_path(isolated)
     g.create_branch(repo.root, "other", "main")
     server.done(names[0]).expect_ok()
-    coduck.ok(second, "done")
+    coduck.ok(second, "review", "done")
     refs_before = g.refs(store, g.STORED)
 
     by_page = [server.post(f"/api/reviews/{name}/base", {"base": "other"}).status for name in names]
-    by_command = [coduck(path, "base", "-r", name, "other") for name, path in zip(names, (repo.worktree, second), strict=True)]
+    by_command = [coduck(path, "review", "set", "-r", name, "base", "other") for name, path in zip(names, (repo.worktree, second), strict=True)]
 
     assert by_page == [409, 409]
     assert [(r.status, bool(r.err.strip())) for r in by_command] == [(1, True), (1, True)]
@@ -143,7 +143,7 @@ def test_file_view_of_added_deleted_and_binary_files(repo, coduck, server, note)
     (repo.worktree / "image.bin").write_bytes(binary)
     g.git(repo.worktree, "add", "image.bin")
     g.commit_files(repo.worktree, {"calc.py": None, "added.txt": "first\nsecond\n"}, "Add, drop and add a binary")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     base = f"/api/reviews/{name}"
 
     files = {f["path"]: f for f in server.review(name)["files"]}
@@ -177,7 +177,7 @@ def test_file_view_of_added_deleted_and_binary_files(repo, coduck, server, note)
 
 
 def test_review_without_its_branch_still_shows_its_description(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     head, start = g.head(repo.worktree), g.merge_base(repo.root, "main", "feature")
     g.detach(repo.worktree)
@@ -242,7 +242,7 @@ def test_every_module_of_the_page_is_fetched_in_the_first_round():
 
 
 def test_an_unknown_review_is_not_found(repo, coduck, server, note):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    coduck.ok(repo.worktree, "review", "new", note(g.DESCRIPTION))
 
     assert server.get("/api/reviews/2").status == 404
     assert server.get(f"/api/reviews/{repo.name}/1").status == 404
@@ -258,7 +258,7 @@ def test_a_review_in_a_submodule_records_its_git_directory_as_the_clone(coduck, 
     g.git(inside, "switch", "-q", "-c", "patch")
     g.commit_files(inside, {"notes.txt": "changed\n"}, "Change the notes")
 
-    result = coduck(inside, "open", "-p", PRODUCT, note("# Change the library's notes\n"))
+    result = coduck(inside, "review", "new", "-p", PRODUCT, note("# Change the library's notes\n"))
 
     name = coduck.opened(result)
     clone = review.clone_of(g.read_review(sf.state_path(isolated), name).review)
@@ -266,7 +266,7 @@ def test_a_review_in_a_submodule_records_its_git_directory_as_the_clone(coduck, 
 
 
 def test_title_drops_only_the_leading_heading_marks(repo, coduck, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note("\n  ## #42 Fix the parser #\n\nBody.\n")))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note("\n  ## #42 Fix the parser #\n\nBody.\n")))
 
     assert g.read_review(sf.state_path(isolated), name).review["title"] == "#42 Fix the parser #"
 
@@ -275,8 +275,8 @@ def test_command_refuses_the_reviewer_name_in_any_case_and_a_description_that_is
     latin = tmp_path / "latin.md"
     latin.write_bytes("# Café\n".encode("latin-1"))
 
-    as_reviewer = coduck(repo.worktree, "open", note(g.DESCRIPTION), env=git_config(NAMES | {CLIUSER: "eva"}))
-    not_utf8 = coduck(repo.worktree, "open", latin)
+    as_reviewer = coduck(repo.worktree, "review", "new", note(g.DESCRIPTION), env=git_config(NAMES | {CLIUSER: "eva"}))
+    not_utf8 = coduck(repo.worktree, "review", "new", latin)
 
     assert (as_reviewer.status, not_utf8.status) == (1, 1)
     assert as_reviewer.err.startswith("coduck: ")
@@ -285,7 +285,7 @@ def test_command_refuses_the_reviewer_name_in_any_case_and_a_description_that_is
 
 
 def test_file_view_reads_the_span_the_page_was_given(repo, coduck, server, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     read = server.review(name)
     g.commit_files(repo.worktree, {"notes.txt": g.NOTES}, "Drop the fourth note again")
     base = f"/api/reviews/{name}/file?path=notes.txt"
@@ -312,8 +312,8 @@ def test_commands_ignore_the_git_variables_a_hook_runs_with(repo, coduck, isolat
     }
     store = sf.state_path(isolated)
 
-    opened = coduck(repo.worktree, "open", note(g.DESCRIPTION), env=hook)
-    described = coduck(repo.worktree, "describe", note("# Described from a hook\n"), env=hook)
+    opened = coduck(repo.worktree, "review", "new", note(g.DESCRIPTION), env=hook)
+    described = coduck(repo.worktree, "review", "text", note("# Described from a hook\n"), env=hook)
 
     assert (opened.status, described.status) == (0, 0), opened.err + described.err
     assert g.read_review(store, coduck.opened(opened)).review["branch"] == "feature"
@@ -327,7 +327,7 @@ def test_open_never_writes_through_a_symbolic_review_ref(repo, coduck, isolated,
     g.git(store, "symbolic-ref", g.review_ref(NAME), "refs/heads/unrelated")
     refs = {path: path.read_bytes() for path in [store / "packed-refs", *(store / "refs").rglob("*")] if path.is_file()}
 
-    result = coduck(repo.worktree, "open", note(g.DESCRIPTION))
+    result = coduck(repo.worktree, "review", "new", note(g.DESCRIPTION))
 
     assert g.rev_parse(store, "refs/heads/unrelated") is None
     if result.status == 0:
@@ -347,23 +347,23 @@ def test_review_writes_run_no_hooks(repo, coduck, isolated, note, tmp_path):
         hook.write_text(f"#!/bin/sh\ntouch {marker}\n")
         hook.chmod(0o755)
 
-    opened = coduck(repo.worktree, "open", note(g.DESCRIPTION))
-    described = coduck(repo.worktree, "describe", note("# Described\n"))
+    opened = coduck(repo.worktree, "review", "new", note(g.DESCRIPTION))
+    described = coduck(repo.worktree, "review", "text", note("# Described\n"))
 
     assert (opened.status, described.status) == (0, 0), opened.err + described.err
     assert not marker.exists()
 
 
 def test_replacement_objects_change_nothing_a_review_reads_or_writes(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
-    coduck.ok(repo.worktree, "describe", note("# Described once\n"))
+    coduck.ok(repo.worktree, "review", "text", note("# Described once\n"))
     current = g.commit_of(store, g.review_ref(name))
     version = g.version_of(store, current)
     g.git(store, "replace", current, f"{current}^")
 
     read = server.review(name)
-    coduck.ok(repo.worktree, "describe", note("# Described twice\n"))
+    coduck.ok(repo.worktree, "review", "text", note("# Described twice\n"))
 
     assert (read["version"], read["description"]) == (version, "# Described once\n")
     assert g.git(store, "cat-file", "commit", g.review_ref(name)).count(f"parent {current}") == 1
@@ -371,7 +371,7 @@ def test_replacement_objects_change_nothing_a_review_reads_or_writes(repo, coduc
 
 def test_file_view_names_one_file_exactly(repo, coduck, server, note):
     g.commit_files(repo.worktree, {"src/a.py": "a = 1\n", "src/b.py": "b = 2\n"}, "Add two modules")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
 
     assert server.get(f"/api/reviews/{name}/file?path=src").status == 404
     assert server.get(f"/api/reviews/{name}/file?path=src/a.py").json["newText"] == "a = 1\n"
@@ -383,7 +383,7 @@ def test_file_view_numbers_empty_context_lines_under_any_diff_setting(repo, codu
     g.commit_on_main(repo, {"blank.txt": "one\n\nthree\nfour\n"}, "Add a file with an empty line")
     g.merge_into_branch(repo.worktree, "main")
     g.commit_files(repo.worktree, {"blank.txt": "ONE\n\nthree\nFOUR\n"}, "Shout the ends")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
 
     read = server.review(name)
     (hunk,) = server.get(f"/api/reviews/{name}/file?path=blank.txt").json["hunks"]
@@ -411,7 +411,7 @@ def test_an_empty_line_inside_a_hunk_is_context_and_the_final_newline_is_no_line
 
 def test_a_commit_subject_with_a_unicode_line_separator_is_one_commit(repo, coduck, server, note):
     g.commit_files(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\n"}, "Fix\u2028guide")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
 
     read = server.get(f"/api/reviews/{name}")
 
@@ -421,7 +421,7 @@ def test_a_commit_subject_with_a_unicode_line_separator_is_one_commit(repo, codu
 
 @pytest.mark.parametrize("query", ["path=%00", "path=", "path=doc.md&mergeBase=&head=", "path=doc.md&head="])
 def test_file_view_refuses_an_empty_or_nul_query_value(repo, coduck, server, note, query):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
 
     assert server.get(f"/api/reviews/{name}/file?{query}").status == 400
 
@@ -439,7 +439,7 @@ def raw_request(port: int, head: str, body: bytes = b"", *, half_close: bool = F
 
 
 def test_a_body_shorter_than_its_length_is_refused_before_the_action(repo, coduck, server, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     draft = server.act_ok(name, "scratch", "reply", thread="conversation", body="A draft the request would drop.").json["id"]
     head = f"DELETE /api/reviews/{name}/drafts/{draft} HTTP/1.1\nHost: 127.0.0.1:{server.port}\nX-Coduck: 1\nContent-Length: 10\n"
 
@@ -451,7 +451,7 @@ def test_a_body_shorter_than_its_length_is_refused_before_the_action(repo, coduc
 
 @pytest.mark.parametrize("lengths", [["Content-Length: "], ["Content-Length: 0", "Content-Length: 10"]])
 def test_an_empty_or_repeated_content_length_is_refused_before_the_action(repo, coduck, server, note, lengths):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     draft = server.act_ok(name, "scratch", "reply", thread="conversation", body="A draft the request would drop.").json["id"]
     head = "\n".join([f"DELETE /api/reviews/{name}/drafts/{draft} HTTP/1.1\nHost: 127.0.0.1:{server.port}\nX-Coduck: 1", *lengths]) + "\n"
 
@@ -490,7 +490,7 @@ def test_an_idle_connection_is_closed(monkeypatch):
 
 @pytest.mark.parametrize("port", ["65536", "x"])
 def test_serve_refuses_a_port_outside_the_range_as_a_usage_error(coduck, tmp_path, port):
-    result = coduck(tmp_path, "serve", "-p", port)
+    result = coduck(tmp_path, "server", "run", "-p", port)
 
     assert result.status == 2
     assert "Traceback" not in result.err
@@ -501,9 +501,9 @@ def test_drafts_belong_to_the_review_that_opened_them_not_to_its_name(coduck, se
     sf.seed(isolated, sf.REVIEWED, message=sf.MADE_FOR_REVIEWS, remote=False)
     store = sf.state_path(isolated)
     first = g.make_repo(tmp_path / "a")
-    name = coduck.opened(coduck(first.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(first.worktree, "review", "new", note(g.DESCRIPTION)))
     opening = g.version_of(store, g.history(store, g.review_ref(name))[-1])
-    coduck.ok(first.worktree, "describe", note("# A later description\n"))
+    coduck.ok(first.worktree, "review", "text", note("# A later description\n"))
     isolated.drafts_dir.mkdir(parents=True)
     (isolated.drafts_dir / f"{opening}.json").write_text('[{"id": "d1", "kind": "reply"}, {"id": "d2", "kind": "reply"}]')
 
@@ -513,7 +513,7 @@ def test_drafts_belong_to_the_review_that_opened_them_not_to_its_name(coduck, se
     # As a hand would take the review away, which frees its name, so that the next review of its branch takes it.
     g.git(store, "update-ref", "-d", g.review_ref(name))
     second = g.make_repo(tmp_path / "b")
-    again = coduck.opened(coduck(second.worktree, "open", note(g.DESCRIPTION)))
+    again = coduck.opened(coduck(second.worktree, "review", "new", note(g.DESCRIPTION)))
 
     assert again == name
     assert [(r["name"], r["drafts"]) for r in kept] == [(name, 2)]

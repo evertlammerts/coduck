@@ -39,7 +39,7 @@ def conflicted(page: Page, server, coduck, repo, note, name: str, mine: str = re
     rp.direct(page)
     rel.edit_description(page)
     rel.editor_text(page).fill(mine)
-    coduck.ok(repo.worktree, "describe", note(rel.RIVAL))
+    coduck.ok(repo.worktree, "review", "text", note(rel.RIVAL))
     rel.save_button(page).click()
     expect(rel.strip(page)).to_be_visible()
 
@@ -73,7 +73,7 @@ def test_a_clean_merge_saves_and_draws_the_merged_text(repo, coduck, note, serve
     rp.direct(tab)
     rel.edit_description(tab)
     rel.editor_text(tab).fill(rel.NEW)
-    coduck.ok(repo.worktree, "describe", note(rel.OTHER))
+    coduck.ok(repo.worktree, "review", "text", note(rel.OTHER))
 
     rel.save_button(tab).click()
 
@@ -145,7 +145,7 @@ def test_post_all_refused_for_a_drafted_description_opens_the_draft_with_the_con
     (draft,) = server.drafts(name)
     assert (draft["kind"], draft["text"], draft["over"]) == ("describe", rel.NEW, rel.DESCRIPTION)
     updated = rel.sent(tab, "PUT", f"/drafts/{draft['id']}")
-    coduck.ok(repo.worktree, "describe", note(rel.RIVAL))
+    coduck.ok(repo.worktree, "review", "text", note(rel.RIVAL))
     dialog = rel.open_post(tab)
 
     dialog.locator(cd("post-confirm")).click()
@@ -187,11 +187,11 @@ def held_describe(isolated, repo, coduck, start_server, tmp_path, note) -> tuple
     first, second, remote = sync.pair(isolated, repo, coduck, start_server, tmp_path)
     first.serve()
     second.serve()
-    name = CoDuck.opened(first.run("open", note(rel.DESCRIPTION)))
+    name = CoDuck.opened(first.run("review", "new", note(rel.DESCRIPTION)))
     sync.both_at_rest(first, second, remote)
     second.offline()
     second.served().act_ok(name, "direct", "describe", text=rel.NEW, over=rel.DESCRIPTION)
-    first.ok("describe", note(rel.RIVAL))
+    first.ok("review", "text", note(rel.RIVAL))
     sync.at_rest(first, remote)
     second.online()
     sync.both_at_rest(first, second, remote)
@@ -251,7 +251,7 @@ def test_a_mended_save_that_is_refused_keeps_the_entry_held(held_describe, note,
     tab.goto(rp.address(second.served(), name))
     held_line(tab).locator(cd("describe-mend")).click()
     rel.editor_text(tab).fill(rel.MENDED)
-    first.ok("describe", note(THIRD))
+    first.ok("review", "text", note(THIRD))
     sync.both_at_rest(first, second, remote)
     expect(rel.editor_text(tab)).to_have_value(rel.MENDED)
 
@@ -303,7 +303,7 @@ def test_a_drafted_describe_keeps_the_text_it_started_from_through_an_update(rep
     expect(rel.editor(tab)).to_have_count(0)
     (draft,) = server.drafts(name)
     updated = rel.sent(tab, "PUT", f"/drafts/{draft['id']}")
-    coduck.ok(repo.worktree, "describe", note(rel.OTHER))
+    coduck.ok(repo.worktree, "review", "text", note(rel.OTHER))
     expect(rel.drawn_description(tab)).to_contain_text("Say when the base or the head is gone.")
 
     rel.edit_description(tab)
@@ -338,7 +338,7 @@ def test_the_description_editor_says_sending_until_the_saved_text_is_drawn(repo,
 
     save.click()
     rp.pumped(tab, lambda: held.seen >= 1, what="the describe sent")
-    coduck.ok(repo.worktree, "reply", "conversation", note("A reply while the description goes."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("A reply while the description goes."))
     tab.wait_for_timeout(2000)
 
     expect(save).to_have_text("Sending")

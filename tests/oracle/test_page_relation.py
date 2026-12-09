@@ -369,7 +369,7 @@ def test_done_says_why_it_is_refused(repo, coduck, note, server, isolated, tab):
     expect(confirm).to_be_enabled()
 
     later = rel.remote_branch_at(repo.root, head, 2)
-    coduck.ok(repo.worktree, "reply", "conversation", note("Pushed one more commit from another clone."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("Pushed one more commit from another clone."))
 
     assert server.review(name)["refusals"]["done"] == lc.DONE_BEHIND_WORDS
     expect(rp.conversation(tab)).to_contain_text("Pushed one more commit from another clone.")
@@ -481,7 +481,7 @@ def test_an_approval_refused_because_the_review_changed_keeps_the_dialog_and_rea
         # The author changes the description between the page's read and its approval.
         if route.request.method == "POST" and not told:
             told.append(True)
-            coduck.ok(repo.worktree, "describe", note(changed))
+            coduck.ok(repo.worktree, "review", "text", note(changed))
         route.fallback()
 
     tab.route(lambda url: url.endswith(f"/api/reviews/{name}/post"), meanwhile)
@@ -524,7 +524,7 @@ def test_post_all_says_sending_until_the_review_is_drawn(repo, coduck, note, ser
 
     confirm.click()
     rp.pumped(tab, lambda: held.seen >= 1, what="the post sent")
-    coduck.ok(repo.worktree, "reply", "conversation", note("A reply while the post goes."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("A reply while the post goes."))
     tab.wait_for_timeout(2000)
 
     expect(confirm).to_have_text("Sending")

@@ -43,7 +43,7 @@ UNKNOWN = "0" * 32
 
 
 def opened(repo, coduck, note) -> str:
-    return coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    return coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
 
 
 def with_the_issue(isolated):
@@ -78,13 +78,13 @@ def test_show_wait_and_the_page_name_a_version_by_its_action(repo, coduck, serve
     after = g.version_of(store, ref)
 
     shown = coduck.version(repo.worktree)
-    as_json = json.loads(coduck.ok(repo.worktree, "show", "-j").out)
-    woke = coduck(repo.worktree, "wait", "-s", before, "-t", "10")
-    idle = coduck(repo.worktree, "wait", "-s", after, "-t", "1")
+    as_json = json.loads(coduck.ok(repo.worktree, "review", "show", "-j").out)
+    woke = coduck(repo.worktree, "review", "wait", "-s", before, "-t", "10")
+    idle = coduck(repo.worktree, "review", "wait", "-s", after, "-t", "1")
     view = server.review(name)
     version = server.get(f"/api/reviews/{name}/version").expect_ok().json
     entry = server.entry(name)
-    coduck.ok(tmp_path, "products", "new", "-t", "The page")
+    coduck.ok(tmp_path, "product", "new", "-t", "The page")
     main = server.get("/api/state/version").expect_ok().json["version"]
     server.new_comment("issues", ISSUE, "Does the wait give up too soon?")
     comments = server.comments("issues", ISSUE)
@@ -105,17 +105,17 @@ def test_a_commit_of_before_names_its_version_by_its_hash(repo, coduck, server, 
     by_hand = g.rewrite_review(store, name, g.read_review(store, name).review)
     on_main = sf.hand_commit(store, {ISSUE_PATH: ISSUE_FILE}, when=None)
     second = g.branch_worktree(repo, "second", {"extra.txt": "extra\n"}, "Add an unrelated file")
-    old = g.as_format_8(store, coduck.opened(coduck(second, "open", note("# Add an unrelated file\n"))), repo.git_dir)
+    old = g.as_format_8(store, coduck.opened(coduck(second, "review", "new", note("# Add an unrelated file\n"))), repo.git_dir)
     first = g.history(store, g.review_ref(old))[-1]
 
     shown = coduck.version(repo.worktree)
     view = server.review(name)
     main = server.get("/api/state/version").expect_ok().json["version"]
-    idle = coduck(repo.worktree, "wait", "-s", by_hand, "-t", "1")
+    idle = coduck(repo.worktree, "review", "wait", "-s", by_hand, "-t", "1")
     server.act_ok(name, "direct", "reply", thread="conversation", body="Seen.")
-    woke = coduck(repo.worktree, "wait", "-s", by_hand, "-t", "10")
+    woke = coduck(repo.worktree, "review", "wait", "-s", by_hand, "-t", "10")
     seen = server.get(f"/api/reviews/{name}?seenVersion={by_hand}").expect_ok().json
-    migrated = coduck(tmp_path, "migrate")
+    migrated = coduck(tmp_path, "state", "migrate")
     of_the_old = server.entry(old)
 
     assert (shown, view["version"], main) == (by_hand, by_hand, on_main)
@@ -133,11 +133,11 @@ def test_every_route_and_command_that_takes_a_version_takes_an_action_id(repo, c
     name = opened(repo, coduck, note)
     ref = g.review_ref(name)
     first = g.version_of(store, ref)
-    tid = thread_id(coduck(repo.worktree, "comment", "calc.py:13", note("Should mean refuse an empty list?")))
+    tid = thread_id(coduck(repo.worktree, "review", "comment", "calc.py:13", note("Should mean refuse an empty list?")))
     seen = server.get(f"/api/reviews/{name}/version").expect_ok().json
     server.act_ok(name, "direct", "reply", thread=tid, body="Yes, refuse it.")
     server.act_ok(name, "direct", "resolve", thread=tid)
-    asked = thread_id(coduck(tmp_path, "issues", "comment", "3", note("Is two minutes enough?")))
+    asked = thread_id(coduck(tmp_path, "issue", "comment", "3", note("Is two minutes enough?")))
     issue_seen = g.version_of(store, COMMENTS)
     server.comment("issues", ISSUE, "reply", thread=asked, body="Not for a slow runner.").expect_ok()
     server.comment("issues", ISSUE, "resolve", thread=asked).expect_ok()
@@ -147,11 +147,11 @@ def test_every_route_and_command_that_takes_a_version_takes_an_action_id(repo, c
     newer = server.get(f"/api/reviews/{name}?seenVersion={seen['version']}").expect_ok().json
     news = [server.get(f"/api/reviews/{name}/news?seenVersion={version}&seenHead={seen['head']}") for version in (first, seen["version"])]
     placed = server.get(f"/api/reviews/{name}/place?{urlencode(anchor | state | {'version': seen['version']})}")
-    waited = coduck(repo.worktree, "wait", "-s", seen["version"], "-t", "10")
-    issue_waited = coduck(tmp_path, "issues", "wait", "-s", issue_seen, "-t", "10", "3")
-    unanswered = json.loads(coduck.ok(repo.worktree, "show", "-u", "-j").out)["threads"]
-    issue_unanswered = json.loads(coduck.ok(tmp_path, "issues", "comments", "-u", "-j", "3").out)["threads"]
-    refused = [coduck(repo.worktree, "wait", "-s", UNKNOWN, "-t", "0"), coduck(tmp_path, "issues", "wait", "-s", UNKNOWN, "-t", "0", "3")]
+    waited = coduck(repo.worktree, "review", "wait", "-s", seen["version"], "-t", "10")
+    issue_waited = coduck(tmp_path, "issue", "wait", "-s", issue_seen, "-t", "10", "3")
+    unanswered = json.loads(coduck.ok(repo.worktree, "review", "show", "-u", "-j").out)["threads"]
+    issue_unanswered = json.loads(coduck.ok(tmp_path, "issue", "show", "-u", "-j", "3").out)["threads"]
+    refused = [coduck(repo.worktree, "review", "wait", "-s", UNKNOWN, "-t", "0"), coduck(tmp_path, "issue", "wait", "-s", UNKNOWN, "-t", "0", "3")]
     unplaced = server.get(f"/api/reviews/{name}/place?{urlencode(anchor | state | {'version': UNKNOWN})}")
 
     assert [ACTION_ID.fullmatch(v) is not None for v in (first, seen["version"], issue_seen)] == [True] * 3
@@ -194,7 +194,7 @@ def test_a_comment_on_an_issues_text_names_the_blob_of_its_text_and_follows_its_
     sf.seed(isolated, sf.REVIEWED | {ISSUE_PATH: ISSUE_FILE})
     blob = server.comments("issues", ISSUE)["blob"]
     on_lines = server.new_comment("issues", ISSUE, "Is two minutes enough?", anchor={"startLine": 7, "endLine": 8, "blob": blob})
-    by_command = thread_id(coduck(tmp_path, "issues", "comment", "-l", "10", "3", note("As long as the page waits.")))
+    by_command = thread_id(coduck(tmp_path, "issue", "comment", "-l", "10", "3", note("As long as the page waits.")))
     opening = {tid: events[0] for tid, events in sf.comment_threads(store, "issues", ISSUE).items()}
     longer = ISSUE_FILE.replace(TEXT, f"Seen on the slow runner.\n\n{TEXT}")
 
@@ -258,13 +258,13 @@ def test_a_message_carries_an_id_made_once(repo, coduck, server, isolated, note)
     store = sf.state_path(isolated)
     name = opened(repo, coduck, note)
     tid = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=g.head(repo.worktree), body=SUGGESTION)
-    coduck.ok(repo.worktree, "reply", tid, note("Shorter it is."))
+    coduck.ok(repo.worktree, "review", "reply", tid, note("Shorter it is."))
     server.act_ok(name, "direct", "reply", thread="conversation", body="A first look.")
-    coduck.ok(repo.worktree, "reply", "conversation", note("Thanks for the look."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("Thanks for the look."))
     made = {t: [e["id"] for e in events if e["type"] == "message"] for t, events in g.read_review(store, name).threads.items()}
 
     server.act_ok(name, "direct", "resolve", thread=tid)
-    coduck.ok(repo.worktree, "reply", tid, note("Resolved, then."))
+    coduck.ok(repo.worktree, "review", "reply", tid, note("Resolved, then."))
     later = {t: [e["id"] for e in events if e["type"] == "message"] for t, events in g.read_review(store, name).threads.items()}
     viewed = {t["id"]: [e["id"] for e in t["events"] if e["type"] == "message"] for t in server.review(name)["threads"]}
 
@@ -280,7 +280,7 @@ def test_an_apply_names_a_message_by_its_id_and_one_of_before_by_its_place(repo,
     name = opened(repo, coduck, note)
     head = g.head(repo.worktree)
     tid = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status.")
-    coduck.ok(repo.worktree, "reply", tid, note(SUGGESTION))
+    coduck.ok(repo.worktree, "review", "reply", tid, note(SUGGESTION))
     placed = server.new_thread(name, path="calc.py", side="new", lines=(1, 1), commit=head, body="Name it:\n\n```suggestion\ndef add(a, b):  # the sum\n```")
     before = server.new_thread(name, path="notes.txt", side="new", lines=(4, 4), commit=head, body="Shorter:\n\n```suggestion\nfour\n```")
     log = g.read_review(store, name).files[f"threads/{before}.jsonl"]
@@ -343,14 +343,14 @@ def replayed(bench: Bench, *refs: str) -> None:
 
 def shown_version(instance: sy.Instance) -> str:
     """The version show prints on its last line, in the instance's clone."""
-    return instance.ok("show").out.rstrip("\n").rsplit("\n", 1)[-1].removeprefix("version: ")
+    return instance.ok("review", "show").out.rstrip("\n").rsplit("\n", 1)[-1].removeprefix("version: ")
 
 
 def met(isolated, repo, coduck, start_server, note, tmp_path, text: str = g.DESCRIPTION) -> tuple[sy.Instance, sy.Instance, Path, str]:
     """Two instances on one remote, each with its server, the first having opened a review with the text given, which
     both hold as the remote does. Answers the two, the remote and the review's name."""
     first, second, remote = sy.pair(isolated, repo, coduck, start_server, tmp_path)
-    name = coduck.opened(first.run("open", note(text)))
+    name = coduck.opened(first.run("review", "new", note(text)))
     first.serve()
     sy.at_rest(first, remote)
     second.serve()
@@ -412,7 +412,7 @@ def watching(coduck, instance: sy.Instance, ref: str, cwd: Path) -> tuple[Printe
     commit, which it prints first, so that it looks at the refs from then on; it runs under a name of its own, since
     a watch leaves out the changes of the name it runs under."""
     since = sf.iso(g.author_time(instance.store, ref))
-    printed = Printed(coduck.spawn(cwd, "-n", "watching-session", "watch", "-k", "reviews", "-s", since, env=instance.env))
+    printed = Printed(coduck.spawn(cwd, "-n", "watching-session", "watch", "-k", "review", "-s", since, env=instance.env))
     return printed, printed.line()
 
 
@@ -422,9 +422,9 @@ def test_a_version_survives_a_replay_that_builds_its_commit_again(isolated, repo
     server = first.served()
     opening = g.version_of(first.store, ref)
     first.offline()
-    first.ok("reply", "conversation", note(OFFLINE))
+    first.ok("review", "reply", "conversation", note(OFFLINE))
     made, version = g.commit_of(first.store, ref), shown_version(first)
-    second.ok("note", "-r", name, note("Seen on the second machine."))
+    second.ok("review", "note", "add", "-r", name, note("Seen on the second machine."))
     sy.at_rest(second, remote)
 
     first.online()
@@ -449,22 +449,22 @@ def test_wait_s_takes_a_version_made_offline_after_its_replay(isolated, repo, co
     first, second, remote, name = met(isolated, repo, coduck, start_server, note, tmp_path)
     ref = g.review_ref(name)
     first.offline()
-    first.ok("reply", "conversation", note(OFFLINE))
+    first.ok("review", "reply", "conversation", note(OFFLINE))
     made = g.commit_of(first.store, ref)
     version = action_of(first.store, made)
-    waiting = coduck.spawn(first.repo.worktree, "wait", "-s", version, "-t", "60", env=first.env)
-    second.ok("note", "-r", name, note("Seen on the second machine."))
+    waiting = coduck.spawn(first.repo.worktree, "review", "wait", "-s", version, "-t", "60", env=first.env)
+    second.ok("review", "note", "add", "-r", name, note("Seen on the second machine."))
     sy.at_rest(second, remote)
 
     first.online()
     sy.turned(first, remote)
     rebuilt = g.commit_of(first.store, ref)
     still = waiting.poll() is None
-    idle = first.run("wait", "-s", version, "-t", "1")
-    gone = first.run("wait", "-s", made, "-t", "0")
+    idle = first.run("review", "wait", "-s", version, "-t", "1")
+    gone = first.run("review", "wait", "-s", made, "-t", "0")
     first.served().act_ok(name, "direct", "reply", thread="conversation", body="Read after the replay.")
     woke = coduck.finish(waiting, 30)
-    after = first.run("wait", "-s", version, "-t", "10")
+    after = first.run("review", "wait", "-s", version, "-t", "10")
 
     assert rebuilt != made and action_of(first.store, rebuilt) == version
     # The note the replay put before the version is news for no one, so the wait went on through the replay.
@@ -479,10 +479,10 @@ def test_watch_prints_a_change_made_again_once(isolated, repo, coduck, start_ser
     ref = g.review_ref(name)
     printed, opened_line = watching(coduck, first, ref, tmp_path)
     first.offline()
-    first.ok("reply", "conversation", note(OFFLINE))
+    first.ok("review", "reply", "conversation", note(OFFLINE))
     mine = printed.line()
     made = g.commit_of(first.store, ref)
-    second.ok("note", "-r", name, note("Seen on the second machine."))
+    second.ok("review", "note", "add", "-r", name, note("Seen on the second machine."))
     sy.at_rest(second, remote)
 
     first.online()
@@ -507,7 +507,7 @@ def test_watch_prints_a_reply_taken_in_between_two_of_its_looks(isolated, repo, 
     printed, _ = watching(coduck, first, ref, tmp_path)
     bodies = ["The first reply there.", "The second reply there."]
     for body in bodies:
-        second.ok("reply", "-r", name, "conversation", note(body))
+        second.ok("review", "reply", "-r", name, "conversation", note(body))
     # Restarted, the server of the second instance pushes both replies at once.
     second.serve()
     sy.at_rest(second, remote)
@@ -531,10 +531,10 @@ def test_drafts_kept_while_offline_stay_with_their_review_through_a_replay(isola
     opening = server.review(name)["opening"]
     first.offline()
     ids = drafted(server, first.repo.worktree, name)
-    first.ok("reply", "conversation", note(OFFLINE))
+    first.ok("review", "reply", "conversation", note(OFFLINE))
     made = first.tip(ref)
     before = server.drafts(name)
-    second.ok("note", "-r", name, note("Seen on the second machine."))
+    second.ok("review", "note", "add", "-r", name, note("Seen on the second machine."))
     sy.at_rest(second, remote)
 
     first.online()
@@ -563,12 +563,12 @@ def test_drafts_of_a_held_back_open_join_the_review_that_exists(isolated, repo, 
     first, second, remote = sy.pair(isolated, repo, coduck, start_server, tmp_path)
     first.offline()
     server = first.serve()
-    name = coduck.opened(first.run("open", note(g.DESCRIPTION)))
+    name = coduck.opened(first.run("review", "new", note(g.DESCRIPTION)))
     ref = g.review_ref(name)
     mine = g.version_of(first.store, ref)
     drafted(server, first.repo.worktree, name)
     before = server.drafts(name)
-    theirs = coduck.opened(second.run("open", note(g.DESCRIPTION)))
+    theirs = coduck.opened(second.run("review", "new", note(g.DESCRIPTION)))
     second.serve()
     sy.at_rest(second, remote)
 
@@ -601,7 +601,7 @@ def test_drafts_on_a_review_done_at_the_remote_stay_and_can_be_dropped_or_posted
     server = first.served()
     first.offline()
     reply, thread = drafted(server, first.repo.worktree, name)
-    done = second.run("done", "-r", name)
+    done = second.run("review", "done", "-r", name)
     sy.at_rest(second, remote)
 
     first.online()
@@ -628,10 +628,10 @@ def test_a_thread_on_the_description_follows_its_lines_through_a_merge_made_on_r
     after that change was merged with another instance's; its anchor moves by git's line diff to the merged text and
     names the blob of that text, which the review's history holds."""
     bench = benches()
-    name = bench.coduck.opened(bench.run("open", bench.note(OPENED)))
+    name = bench.coduck.opened(bench.run("review", "new", bench.note(OPENED)))
     ref = g.review_ref(name)
     theirs = lf.instance_commit(bench.store, bench.tip(ref), {g.DESCRIPTION_FILE: LONGER}, "describe by Ada", "Ada", "reviewer")
-    bench.ok("describe", bench.note(MINE))
+    bench.ok("review", "text", bench.note(MINE))
     server = start_server(None, gs.quiet_server())
     blob = server.review(name)["descriptionBlob"]
     tid = server.new_thread(name, path=None, side="new", lines=(3, 4), blob=blob, body="Say what the troubleshooting covers.")
@@ -656,11 +656,11 @@ def test_a_comment_on_an_issues_text_follows_its_lines_through_a_replay_of_main(
     store = ef.offline(isolated, sf.REVIEWED | {ISSUE_PATH: ISSUE_FILE})
     other = ef.other_instance(store, tmp_path)
     changed = ISSUE_FILE.replace("page does.", "page does, and say so.")
-    coduck.ok(tmp_path, "issues", "text", "3", note(changed.split("\n\n", 1)[1]))
+    coduck.ok(tmp_path, "issue", "text", "3", note(changed.split("\n\n", 1)[1]))
     server = start_server(None, gs.quiet_server())
     blob = server.comments("issues", ISSUE)["blob"]
     tid = server.new_comment("issues", ISSUE, "Is two minutes enough?", anchor={"startLine": 7, "endLine": 8, "blob": blob})
-    coduck.ok(tmp_path, "-n", ef.OTHER, "issues", "comment", "3", note("Seen there too."), env=other.env)
+    coduck.ok(tmp_path, "-n", ef.OTHER, "issue", "comment", "3", note("Seen there too."), env=other.env)
     longer = ISSUE_FILE.replace(TEXT, f"Seen on the slow runner.\n\n{TEXT}")
     ef.came_in_on_main(store, g.commit_of(store, lf.copy_of(sf.MAIN)), {ISSUE_PATH: longer})
     ef.came_in(store, other, COMMENTS)
@@ -684,10 +684,10 @@ def test_a_thread_whose_lines_a_merge_removed_reads_outdated_on_every_instance(i
     first, second, remote, name = met(isolated, repo, coduck, start_server, note, tmp_path, OPENED)
     server, there = first.served(), second.served()
     first.offline()
-    first.ok("describe", note(MINE))
+    first.ok("review", "text", note(MINE))
     blob = server.review(name)["descriptionBlob"]
     tid = server.new_thread(name, path=None, side="new", lines=(3, 4), blob=blob, body="Say what the troubleshooting covers.")
-    second.ok("describe", "-r", name, note(SHORTER))
+    second.ok("review", "text", "-r", name, note(SHORTER))
     sy.at_rest(second, remote)
 
     first.online()
@@ -710,12 +710,12 @@ def test_a_reply_to_a_thread_made_offline_finds_it_after_the_replay(benches, sta
     ref = g.review_ref(name)
     opened = bench.tip(ref)
     theirs = noted(bench, ref, opened)
-    tid = thread_id(bench.run("comment", "calc.py:13", bench.note("Should mean refuse an empty list?")))
+    tid = thread_id(bench.run("review", "comment", "calc.py:13", bench.note("Should mean refuse an empty list?")))
     made = [action_of(bench.store, bench.tip(ref))]
     server = start_server(None, gs.quiet_server())
     server.act_ok(name, "direct", "reply", thread=tid, body="Yes, refuse it.")
     made.append(action_of(bench.store, bench.tip(ref)))
-    bench.ok("reply", tid, bench.note("Refused it is."))
+    bench.ok("review", "reply", tid, bench.note("Refused it is."))
     made.append(action_of(bench.store, bench.tip(ref)))
     before = g.read_review(bench.store, name).threads[tid]
 
@@ -735,7 +735,7 @@ def test_an_entry_applied_twice_on_one_parent_makes_one_commit(benches, isolated
     ref = g.review_ref(name)
     opened = bench.tip(ref)
     theirs = noted(bench, ref, opened)
-    bench.ok("reply", "conversation", bench.note("Made once."))
+    bench.ok("review", "reply", "conversation", bench.note("Made once."))
     eid = action_of(bench.store, bench.tip(ref))
     twin = tmp_path / "twin"
     shutil.copytree(isolated.state, twin, symlinks=True)
@@ -746,7 +746,7 @@ def test_an_entry_applied_twice_on_one_parent_makes_one_commit(benches, isolated
     stopper.arm("after")
     stopped = lf.replay(tmp_path, [ref], env=stopper.env)
     moved = bench.tip(ref)
-    listed = bench.run("list", cwd=tmp_path)
+    listed = bench.run("review", "list", cwd=tmp_path)
 
     assert (in_twin.status, in_twin.err) == (0, "")
     assert (stopped.status, listed.status) == (-9, 0), listed.err
@@ -765,7 +765,7 @@ def test_an_apply_of_a_suggestion_made_offline_finds_its_message_after_a_replay(
     noted(bench, ref, bench.tip(ref))
     server = start_server(None, gs.quiet_server())
     tid = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=g.head(bench.repo.worktree), body="Say which status.")
-    bench.ok("reply", tid, bench.note(SUGGESTION))
+    bench.ok("review", "reply", tid, bench.note(SUGGESTION))
     (_, suggested) = [e["id"] for e in server.thread(name, tid)["events"] if e["type"] == "message"]
     edit = server.act_ok(name, "direct", "apply", thread=tid, message=suggested).json["edit"]
     before = g.read_review(bench.store, name)

@@ -209,7 +209,7 @@ def readable(where: Path, entry: Entry | None) -> None:
     if number > FORMAT:
         raise Unreadable(f"the state repository {where} is in format {number}, written by a newer CoDuck; this version reads and writes format {FORMAT} alone")
     if number < FORMAT:
-        raise Unreadable(f"the state repository {where} is in format {number}; run coduck migrate")
+        raise Unreadable(f"the state repository {where} is in format {number}; run coduck state migrate")
 
 
 def read() -> Snapshot:

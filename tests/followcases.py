@@ -71,16 +71,16 @@ class Case:
     place: tuple[int, int] | None
 
 
-LABEL = Command(("issues", "add", ISSUE, "labels", "comments"))
+LABEL = Command(("issue", "add", ISSUE, "labels", "comments"))
 
 CASES = [
     Case("unchanged", Hand({f"issues/{OTHER}.md": sf.issue("Another issue", state="in progress")}), BEFORE, (8, 9), (8, 9)),
     Case("lines inserted above", Hand({PATH: INSERTED}), INSERTED, (10, 11), (10, 11)),
     Case("a label added to the header", LABEL, sf.issue(TITLE, state="todo", labels=["comments"], text=TEXT), (10, 11), (10, 11)),
-    Case("the title changed", Command(("issues", "set", ISSUE, "title", "Threads", "follow", "their", "lines")), sf.issue("Threads follow their lines", state="todo", text=TEXT), (8, 9), (8, 9)),
+    Case("the title changed", Command(("issue", "set", ISSUE, "title", "Threads", "follow", "their", "lines")), sf.issue("Threads follow their lines", state="todo", text=TEXT), (8, 9), (8, 9)),
     Case("a line in the range edited", Hand({PATH: EDITED}), EDITED, None, (8, 9)),
     Case("the range deleted", Hand({PATH: DELETED}), DELETED, None, (7, 7)),
-    Case("the text replaced", Command(("issues", "text", ISSUE, "-"), NEW_TEXT + "\n"), sf.issue(TITLE, state="todo", text=NEW_TEXT), None, (7, 9)),
+    Case("the text replaced", Command(("issue", "text", ISSUE, "-"), NEW_TEXT + "\n"), sf.issue(TITLE, state="todo", text=NEW_TEXT), None, (7, 9)),
     Case("a merge from a clone", Merged({PATH: FROM_A_CLONE}, LABEL), sf.issue(TITLE, state="todo", labels=["comments"], text="One line from a clone.\n" + TEXT), (11, 12), (11, 12)),
     Case("the file became unreadable", Hand({PATH: UNREADABLE}), UNREADABLE, (7, 8), (7, 8)),
     # A thread names the text it was written on, which main still holds when its commit is made again, rule 353.

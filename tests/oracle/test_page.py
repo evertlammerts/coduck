@@ -93,11 +93,11 @@ def long_guide(sections: int = 40) -> str:
 
 
 def test_page_threads_at_anchors(repo, coduck, server, note, page, isolated):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     head = g.head(repo.worktree)
     on_doc = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status.")
     on_add = server.new_thread(name, path="calc.py", side="new", lines=(2, 2), commit=head, body="Why not use sum?")
-    coduck.ok(repo.worktree, "comment", "calc.py:13", note("Should mean refuse an empty list?"))
+    coduck.ok(repo.worktree, "review", "comment", "calc.py:13", note("Should mean refuse an empty list?"))
     on_mean = g.read_review(sf.state_path(isolated), name).thread_with("Should mean refuse an empty list?")
     g.commit_files(
         repo.worktree,
@@ -130,7 +130,7 @@ def test_page_threads_at_anchors(repo, coduck, server, note, page, isolated):
 
 
 def test_page_direct_and_scratch_modes(repo, coduck, server, note, page, isolated):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     head = g.head(repo.worktree)
     open_files(page, server, name)
@@ -167,7 +167,7 @@ def test_page_direct_and_scratch_modes(repo, coduck, server, note, page, isolate
 def test_page_split_alignment(repo, coduck, server, note, page):
     guide = long_guide()
     g.commit_files(repo.worktree, {"guide.md": guide}, "Add a long guide")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     open_files(page, server, name)
     section = file_section(page, "guide.md")
     section.locator("[data-cd=view][data-view=split]").click()
@@ -190,7 +190,7 @@ def test_page_split_alignment(repo, coduck, server, note, page):
 
 
 def test_page_shows_the_description_files_and_diffs(repo, coduck, server, note, page):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
 
     page.goto(server.url(f"/reviews/{name}"))
 
@@ -209,7 +209,7 @@ def test_page_shows_the_description_files_and_diffs(repo, coduck, server, note, 
 
 
 def test_the_page_carries_the_mark_beside_its_name_and_as_its_icon(repo, coduck, server, note, page):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
 
     page.goto(server.url(f"/reviews/{name}"))
 

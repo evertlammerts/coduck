@@ -91,7 +91,7 @@ def drafted_message(page, draft: str):
 def test_the_name_of_the_state_repository_stands_in_the_settings_the_dialog_and_the_notice(coduck, start_server, isolated, tab, tmp_path):
     sf.seed(isolated, sf.PRODUCTS, remote=False)
     repositories.made(isolated, "shared", sf.PRODUCTS)
-    coduck.ok(tmp_path, "switch", "shared")
+    coduck.ok(tmp_path, "state", "switch", "shared")
     server = start_server()
     state = server.get("/api/state").expect_ok().json
     shown = hp.remote_notice(tab)
@@ -103,7 +103,7 @@ def test_the_name_of_the_state_repository_stands_in_the_settings_the_dialog_and_
     expect(shown.locator(cd("state-name")).first).to_have_text("shared")
 
     remote = rf.bare(tmp_path)
-    coduck.ok(tmp_path, "remote", remote)
+    coduck.ok(tmp_path, "state", "remote", "set", remote)
 
     expect(shown).to_have_count(0, timeout=FOLLOWS)
     hp.open_settings(tab)
@@ -179,7 +179,7 @@ def test_fetch_and_push_now_fetches_and_pushes(repo, coduck, start_server, isola
 
     box.locator(cd("dialog-cancel")).click()
     instance.offline()
-    instance.ok("issues", "new", "-p", PRODUCT, "-t", "Written while cut off", cwd=tmp_path)
+    instance.ok("issue", "new", "-p", PRODUCT, "-t", "Written while cut off", cwd=tmp_path)
     hp.until_view(instance, lambda found: rf.failed(found) and found["waiting"] == 1 and not found["pending"], "the push that cannot reach the remote")
     instance.online()
     fetches, pushes = len(instance.net.fetches()), len(instance.net.pushes())
@@ -201,7 +201,7 @@ def test_fetch_and_push_now_fetches_and_pushes(repo, coduck, start_server, isola
 def test_the_dialogs_lines_follow_the_sync_and_keep_what_is_typed(pair, note, tab):
     first, second, remote = pair
     first.serve()
-    name = CoDuck.opened(first.run("open", note(g.DESCRIPTION)))
+    name = CoDuck.opened(first.run("review", "new", note(g.DESCRIPTION)))
     notes = [hp.noted(first.served(), name, f"{hp.ONCE} Note {n}.") for n in (1, 2)]
     sync.at_rest(first, remote)
     second.net.hold("fetch")
@@ -250,7 +250,7 @@ def test_a_remote_that_cannot_be_reached_says_how_many_changes_wait(repo, coduck
     sync.at_rest(instance, remote)
     instance.offline()
     for title in ("Written while cut off", "Written while still cut off"):
-        instance.ok("issues", "new", "-p", PRODUCT, "-t", title, cwd=tmp_path)
+        instance.ok("issue", "new", "-p", PRODUCT, "-t", title, cwd=tmp_path)
     view = hp.until_view(instance, lambda found: rf.failed(found) and found["waiting"] == 2 and not found["pending"], "two changes that cannot reach the remote")
     shown = hp.remote_notice(tab)
     tab.goto(server.url("/issues"))
@@ -315,7 +315,7 @@ def test_drafts_on_a_review_done_elsewhere_stay_and_can_be_dropped_or_posted_as_
     reply = server.act_ok(name, "scratch", "reply", thread=CONVERSATION, body=IN_CONVERSATION).json["id"]
     answer = server.act_ok(name, "scratch", "reply", thread=thread, body=ON_THREAD).json["id"]
     drafted = server.act_ok(name, "scratch", "thread", anchor=whole, body=A_THREAD).json["id"]
-    first.ok("done")
+    first.ok("review", "done")
     sync.at_rest(first, remote)
     sync.turned(second, remote)
     notice = rp.facts(tab).locator(cd("drafts-on-done"))

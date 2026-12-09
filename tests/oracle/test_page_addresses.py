@@ -55,7 +55,7 @@ def page(context):
 def name(repo, coduck, note) -> str:
     """The name of the review that threads fills, opened after a commit that adds a stray file."""
     g.commit_files(repo.worktree, {"stray.txt": "stray\n"}, "Add a stray file")
-    return coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    return coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
 
 
 @pytest.fixture
@@ -72,13 +72,13 @@ def threads(repo, coduck, server, note, name, isolated) -> dict[str, str]:
         "stray": server.new_thread(name, path="stray.txt", side="new", lines=(1, 1), commit=head, body="Is this file needed?"),
         "conversation": "conversation",
     }
-    coduck.ok(repo.worktree, "reply", found["file"], note("It raises now."))
+    coduck.ok(repo.worktree, "review", "reply", found["file"], note("It raises now."))
     server.act_ok(name, "direct", "reply", thread=found["file"], body="Then say so in the docstring.")
     server.act_ok(name, "direct", "resolve", thread=found["resolved"])
     server.act_ok(name, "direct", "reply", thread="conversation", body="A first look.")
-    coduck.ok(repo.worktree, "reply", "conversation", note("Thanks."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("Thanks."))
     server.post_all(name, "comment", "The summary of a round.").expect_ok()
-    coduck.ok(repo.worktree, "reply", "conversation", note("The fourth message."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("The fourth message."))
     g.commit_files(repo.worktree, {"stray.txt": None}, "Drop the stray file")
     g.commit_on_main(repo, {"extra.txt": "extra\n"}, "Add an unrelated file")
     g.merge_into_branch(repo.worktree, "main")
@@ -157,7 +157,7 @@ def test_a_thread_link_opens_the_review_at_the_thread(threads, name, repo, coduc
     page.goto(server.url(path_of(name, threads["file"])))
     expect(thread_box(page, threads["file"])).to_have_class(ADDRESSED)
 
-    coduck.ok(repo.worktree, "reply", threads["file"], note("A reply that redraws the thread."))
+    coduck.ok(repo.worktree, "review", "reply", threads["file"], note("A reply that redraws the thread."))
 
     expect(thread_box(page, threads["file"])).to_contain_text("A reply that redraws the thread.")
     expect(thread_box(page, threads["file"])).to_have_class(ADDRESSED)
@@ -206,8 +206,8 @@ def test_a_link_to_a_thread_that_is_not_there_says_so(threads, name, coduck, rep
     expect(page.locator("[data-cd=address-missing]")).to_have_count(0)
 
     seven = server.url(path_of(name, threads["file"], 1234567))
-    coduck.ok(repo.worktree, "reply", "conversation", note(f"See {server.url(path_of(name, '0000bbbb'))}, {server.url(path_of(name, threads['file'], 9))}, {server.url(path_of(name, threads['description']))}, {server.url(path_of(name, threads['description'], 1))} and {seven}."))
-    coduck.ok(repo.worktree, "reply", threads["file"], note(f"Compare {server.url(path_of(name, '0000cccc'))}."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note(f"See {server.url(path_of(name, '0000bbbb'))}, {server.url(path_of(name, threads['file'], 9))}, {server.url(path_of(name, threads['description']))}, {server.url(path_of(name, threads['description'], 1))} and {seven}."))
+    coduck.ok(repo.worktree, "review", "reply", threads["file"], note(f"Compare {server.url(path_of(name, '0000cccc'))}."))
     page.goto(rp.address(server, name))
     page.evaluate("() => { window.stayed = true; }")
     said = thread_box(page, "conversation").locator("[data-cd=message]").last
@@ -279,7 +279,7 @@ def test_copy_link_copies_the_threads_address(threads, name, repo, coduck, serve
     assert field.evaluate(SELECTED) == whole
     expect(other.locator("#toast")).not_to_have_text("Link copied")
 
-    coduck.ok(repo.worktree, "reply", "conversation", note("A reply that redraws the review."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("A reply that redraws the review."))
 
     expect(thread_box(other, "conversation")).to_contain_text("A reply that redraws the review.")
     expect(field).to_be_focused()
@@ -327,8 +327,8 @@ def test_a_thread_link_in_a_comment_shows_short_and_opens_in_place(threads, name
     encoded = server.url(path_of(name, threads["file"])) + "/%33"
     other_name = f"http://localhost:{server.port}{path_of(name, threads['resolved'])}"
     body = f"See {to_comment}, [the title question]({to_thread}), {elsewhere}, {foreign}, <{angled}>, {encoded}, {other_name} and [the path form]({path_of(name, threads['stray'])})."
-    coduck.ok(repo.worktree, "reply", "conversation", note(body))
-    coduck.ok(repo.worktree, "note", note(f"Waits on {to_comment}"))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note(body))
+    coduck.ok(repo.worktree, "review", "note", "add", note(f"Waits on {to_comment}"))
     page.goto(rp.address(server, name))
     said = thread_box(page, "conversation").locator("[data-cd=message]").last
     noted = page.locator("[data-cd=note]")
@@ -359,7 +359,7 @@ def test_a_thread_link_in_a_comment_shows_short_and_opens_in_place(threads, name
 
 
 def test_following_a_thread_link_in_place_is_a_step_in_the_history(threads, name, repo, coduck, server, note, page):
-    coduck.ok(repo.worktree, "reply", "conversation", note(f"See {server.url(path_of(name, threads['file'], 2))}."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note(f"See {server.url(path_of(name, threads['file'], 2))}."))
     page.goto(rp.address(server, name))
     link = thread_box(page, "conversation").get_by_role("link", name=short_of(name, threads["file"], 2))
     link.scroll_into_view_if_needed()
@@ -394,7 +394,7 @@ def test_following_a_thread_link_in_place_is_a_step_in_the_history(threads, name
 
 def test_a_heading_link_on_a_page_opened_at_a_thread_goes_to_the_heading(threads, name, repo, coduck, server, note, page):
     filler = "".join(f"\nParagraph {n} of the text that comes before the heading.\n" for n in range(40))
-    coduck.ok(repo.worktree, "describe", note(f"{g.DESCRIPTION}\nSee [the usage](#usage).\n{filler}\n## Usage\n\nUse it.\n"))
+    coduck.ok(repo.worktree, "review", "text", note(f"{g.DESCRIPTION}\nSee [the usage](#usage).\n{filler}\n## Usage\n\nUse it.\n"))
     page.goto(server.url(path_of(name, threads["file"])))
     expect(thread_box(page, threads["file"])).to_have_class(ADDRESSED)
     tab(page, "overview").click()
@@ -426,9 +426,9 @@ def test_a_thread_link_in_a_preview_opens_in_a_new_tab(threads, name, server, pa
 
 
 def test_a_review_loaded_from_the_history_shows_the_view_its_entry_holds(threads, name, repo, coduck, server, note, page):
-    coduck.ok(repo.worktree, "reply", threads["file"], note(f"See {server.url(path_of(name, threads['description']))}."))
+    coduck.ok(repo.worktree, "review", "reply", threads["file"], note(f"See {server.url(path_of(name, threads['description']))}."))
     second = g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add second")
-    second_name = coduck.opened(coduck(second, "open", note("# Add second\n")))
+    second_name = coduck.opened(coduck(second, "review", "new", note("# Add second\n")))
     heading = rp.head(page).locator(cd("top-title"))
     page.goto(rp.address(server, name))
     tab(page, "files").click()

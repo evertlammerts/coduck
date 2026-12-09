@@ -35,13 +35,13 @@ def patched_lines(repo, commit: str, patch: str, path: str) -> list[str]:
 
 def test_pull_from_a_subfolder_applies_the_edit_and_names_its_author(repo, coduck, start_server, isolated, note):
     g.commit_files(repo.worktree, {"sub/inner.txt": "inside\n"}, "Add a subfolder")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     server = start_server(git_config(NAMES | {WEBUSER: "Ada Reviewer"}))
     edit = pending_edit(server, repo, name, "doc.md", g.DOC_ON_BRANCH.replace(LAST_PARAGRAPH, "The last paragraph ends it."))
     head = g.head(repo.worktree)
 
-    pulled = coduck(repo.worktree / "sub", "pull")
+    pulled = coduck(repo.worktree / "sub", "review", "pull")
 
     assert pulled.status == 0, pulled.err
     assert f"edit {edit} of doc.md by Ada Reviewer" in pulled.out
@@ -52,7 +52,7 @@ def test_pull_from_a_subfolder_applies_the_edit_and_names_its_author(repo, coduc
 
 
 def test_pull_goes_oldest_first_past_an_edit_it_cannot_apply_and_stops_at_a_clash(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     head = g.head(repo.worktree)
     cannot = pending_edit(server, repo, name, "notes.txt", g.NOTES_ON_BRANCH + "epsilon\n")
@@ -63,7 +63,7 @@ def test_pull_goes_oldest_first_past_an_edit_it_cannot_apply_and_stops_at_a_clas
     g.commit_files(repo.worktree, {"notes.txt": None, "doc.md": g.DOC_ON_BRANCH.replace(LAST_PARAGRAPH, "The agent's last words.")}, "Drop the notes")
     before = g.head(repo.worktree)
 
-    first = coduck(repo.worktree, "pull")
+    first = coduck(repo.worktree, "review", "pull")
 
     assert first.status == 1
     assert "notes.txt" in first.err and "doc.md" in first.err
@@ -75,7 +75,7 @@ def test_pull_goes_oldest_first_past_an_edit_it_cannot_apply_and_stops_at_a_clas
     g.write_files(repo.worktree, {"doc.md": g.DOC_ON_BRANCH.replace(LAST_PARAGRAPH, "Both last words.")})
     g.git(repo.worktree, "add", "doc.md")
     g.commit_staged(repo.worktree, "Resolve the clash")
-    second = coduck(repo.worktree, "pull")
+    second = coduck(repo.worktree, "review", "pull")
 
     assert second.status == 1
     assert states(store, name) == {cannot: "pending", clashes: "taken", later: "taken"}
@@ -84,13 +84,13 @@ def test_pull_goes_oldest_first_past_an_edit_it_cannot_apply_and_stops_at_a_clas
 
 
 def test_pull_marks_taken_an_edit_the_branch_holds_already(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     edited = g.NOTES_ON_BRANCH + "epsilon\n"
     edit = pending_edit(server, repo, name, "notes.txt", edited)
     agent = g.commit_files(repo.worktree, {"notes.txt": edited}, "Add a fifth note myself")
 
-    pulled = coduck(repo.worktree, "pull")
+    pulled = coduck(repo.worktree, "review", "pull")
 
     assert pulled.status == 0, pulled.err
     assert g.head(repo.worktree) == agent
@@ -98,7 +98,7 @@ def test_pull_marks_taken_an_edit_the_branch_holds_already(repo, coduck, server,
 
 
 def test_pull_merges_through_the_base_file_the_review_keeps_after_the_commit_is_pruned(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     edited = pending_edit(server, repo, name, "doc.md", g.DOC_ON_BRANCH.replace(LAST_PARAGRAPH, "The last paragraph ends it."))
     lost = g.head(repo.worktree)
@@ -106,7 +106,7 @@ def test_pull_merges_through_the_base_file_the_review_keeps_after_the_commit_is_
     g.prune_unreachable(repo.root)
     assert (g.has_object(repo.root, lost), g.has_object(store, lost)) == (False, False)
 
-    pulled = coduck(repo.worktree, "pull")
+    pulled = coduck(repo.worktree, "review", "pull")
 
     assert pulled.status == 0, pulled.err
     doc = in_worktree(repo, "doc.md")
@@ -115,7 +115,7 @@ def test_pull_merges_through_the_base_file_the_review_keeps_after_the_commit_is_
 
 
 def test_pull_runs_no_hooks_and_takes_whitespace_as_it_was_written(repo, coduck, server, isolated, note, tmp_path):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     hook = repo.git_dir / "hooks" / "post-index-change"
     hook.parent.mkdir(exist_ok=True)
@@ -124,7 +124,7 @@ def test_pull_runs_no_hooks_and_takes_whitespace_as_it_was_written(repo, coduck,
     g.git(repo.root, "config", "apply.whitespace", "error")
     edit = pending_edit(server, repo, name, "notes.txt", g.NOTES_ON_BRANCH + "trailing   \n")
 
-    pulled = coduck(repo.worktree, "pull")
+    pulled = coduck(repo.worktree, "review", "pull")
 
     assert pulled.status == 0, pulled.err
     assert in_worktree(repo, "notes.txt") == g.NOTES_ON_BRANCH + "trailing   \n"
@@ -134,14 +134,14 @@ def test_pull_runs_no_hooks_and_takes_whitespace_as_it_was_written(repo, coduck,
 
 def test_pull_runs_only_in_a_clean_worktree_of_the_review_branch(repo, coduck, server, isolated, note):
     second = g.branch_worktree(repo, "second", {"extra.txt": "extra\n"}, "Add an unrelated file")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     edit = pending_edit(server, repo, name, "notes.txt", g.NOTES_ON_BRANCH + "epsilon\n")
     (repo.worktree / "calc.py").write_text(g.CALC_ON_BRANCH + "# staged\n")
     g.git(repo.worktree, "add", "calc.py")
     heads = {path: g.head(path) for path in (repo.root, second, repo.worktree)}
 
-    refused = {path: coduck(path, "pull", "-r", name) for path in (repo.root, second, repo.worktree)}
+    refused = {path: coduck(path, "review", "pull", "-r", name) for path in (repo.root, second, repo.worktree)}
 
     assert {path: (r.status, bool(r.err.strip())) for path, r in refused.items()} == {path: (1, True) for path in refused}
     assert {path: g.head(path) for path in heads} == heads
@@ -150,12 +150,12 @@ def test_pull_runs_only_in_a_clean_worktree_of_the_review_branch(repo, coduck, s
 
 
 def test_pull_with_nothing_pending_writes_nothing(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     ref_before = g.rev_parse(store, g.review_ref(name))
     head = g.head(repo.worktree)
 
-    pulled = coduck(repo.worktree, "pull")
+    pulled = coduck(repo.worktree, "review", "pull")
 
     assert pulled.status == 0, pulled.err
     assert "no pending edits" in pulled.out
@@ -164,15 +164,15 @@ def test_pull_with_nothing_pending_writes_nothing(repo, coduck, server, isolated
 
 
 def test_a_withdrawn_edit_is_news_and_is_not_taken(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     edit = pending_edit(server, repo, name, "notes.txt", g.NOTES_ON_BRANCH + "epsilon\n")
     version = coduck.version(repo.worktree)
     head = g.head(repo.worktree)
 
     withdrawn = server.act(name, "direct", "withdraw", edit=edit)
-    news = coduck(repo.worktree, "wait", "-s", version, "-t", "5")
-    pulled = coduck(repo.worktree, "pull")
+    news = coduck(repo.worktree, "review", "wait", "-s", version, "-t", "5")
+    pulled = coduck(repo.worktree, "review", "pull")
 
     assert withdrawn.ok, withdrawn.body
     assert news.status == 0 and "withdrawn" in news.out
@@ -183,10 +183,10 @@ def test_a_withdrawn_edit_is_news_and_is_not_taken(repo, coduck, server, isolate
 
 
 def test_only_a_pending_edit_is_withdrawn(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     taken = pending_edit(server, repo, name, "notes.txt", g.NOTES_ON_BRANCH + "epsilon\n")
-    coduck.ok(repo.worktree, "pull")
+    coduck.ok(repo.worktree, "review", "pull")
     ref_before = g.rev_parse(store, g.review_ref(name))
 
     statuses = [
@@ -201,11 +201,11 @@ def test_only_a_pending_edit_is_withdrawn(repo, coduck, server, isolated, note):
 
 
 def test_a_drafted_withdraw_of_an_edit_taken_meanwhile_refuses_the_post_all_with_its_words(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     taken = pending_edit(server, repo, name, "notes.txt", g.NOTES_ON_BRANCH + "epsilon\n")
     server.act_ok(name, "scratch", "withdraw", edit=taken)
-    coduck.ok(repo.worktree, "pull")
+    coduck.ok(repo.worktree, "review", "pull")
     pending = pending_edit(server, repo, name, "calc.py", g.CALC_ON_BRANCH.replace("return a + b", "return sum((a, b))"))
     server.act_ok(name, "scratch", "withdraw", edit=pending)
     ref_before = g.rev_parse(store, g.review_ref(name))
@@ -222,7 +222,7 @@ def test_a_drafted_withdraw_of_an_edit_taken_meanwhile_refuses_the_post_all_with
 
 
 def test_apply_on_a_thread_that_moved_edits_the_head_where_the_thread_sits_now(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     written_on = g.head(repo.worktree)
     tid = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=written_on, body="```suggestion\nIt fails loudly.\n```")
@@ -237,7 +237,7 @@ def test_apply_on_a_thread_that_moved_edits_the_head_where_the_thread_sits_now(r
     assert applied.json["edit"] == edit
     assert review.edits[edit]["commit"] == head
     assert patched_lines(repo, head, review.patches[edit], "doc.md")[21:23] == ["It fails loudly.", ""]
-    coduck.ok(repo.worktree, "pull")
+    coduck.ok(repo.worktree, "review", "pull")
     lines = in_worktree(repo, "doc.md").split("\n")
     assert lines[0] == "A new first line."
     assert lines[21:23] == ["It fails loudly.", ""]
@@ -245,7 +245,7 @@ def test_apply_on_a_thread_that_moved_edits_the_head_where_the_thread_sits_now(r
 
 def test_apply_replaces_a_last_line_without_a_newline_and_removes_lines_for_an_empty_suggestion(repo, coduck, server, isolated, note):
     g.commit_files(repo.worktree, {"bare.txt": "one\ntwo\nthree"}, "Add a file without a final newline")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     head = g.head(repo.worktree)
     last = server.new_thread(name, path="bare.txt", side="new", lines=(3, 3), commit=head, body="```suggestion\nTHREE\n```")
@@ -260,7 +260,7 @@ def test_apply_replaces_a_last_line_without_a_newline_and_removes_lines_for_an_e
 
 
 def test_apply_is_refused_where_no_one_suggestion_fits(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     head = g.head(repo.worktree)
     base = g.merge_base(repo.root, "main", "feature")
@@ -306,7 +306,7 @@ def test_apply_is_refused_where_no_one_suggestion_fits(repo, coduck, server, iso
 
 
 def test_a_drafted_apply_reaches_git_at_post_all_with_its_edit(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     head = g.head(repo.worktree)
     tid = server.new_thread(name, path="calc.py", side="new", lines=(13, 13), commit=head, body="```suggestion\n    return sum(values) / max(len(values), 1)\n```")
@@ -326,7 +326,7 @@ def test_a_drafted_apply_reaches_git_at_post_all_with_its_edit(repo, coduck, ser
 
 
 def test_apply_and_withdraw_are_refused_on_a_finished_review(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     head = g.head(repo.worktree)
     tid = server.new_thread(name, path="notes.txt", side="new", lines=(4, 4), commit=head, body="```suggestion\nDELTA\n```")
@@ -339,7 +339,7 @@ def test_apply_and_withdraw_are_refused_on_a_finished_review(repo, coduck, serve
         server.act(name, "direct", "withdraw", edit=edit).status,
         server.act(name, "direct", "thread", anchor=Server.anchor("notes.txt", "new", (1, 1), head), body="Late.").status,
     ]
-    pulled = coduck(repo.worktree, "pull")
+    pulled = coduck(repo.worktree, "review", "pull")
 
     assert statuses == [409, 409, 409]
     assert pulled.status == 1 and pulled.err.strip()
@@ -348,7 +348,7 @@ def test_apply_and_withdraw_are_refused_on_a_finished_review(repo, coduck, serve
 
 
 def test_taking_an_edit_no_longer_pending_adds_no_commit(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     edit = pending_edit(server, repo, name, "notes.txt", g.NOTES_ON_BRANCH + "epsilon\n")
     server.act_ok(name, "direct", "withdraw", edit=edit)
@@ -362,7 +362,7 @@ def test_taking_an_edit_no_longer_pending_adds_no_commit(repo, coduck, server, i
 
 
 def test_a_suggestion_is_applied_once(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     head = g.head(repo.worktree)
     tid = server.new_thread(name, path="notes.txt", side="new", lines=(4, 4), commit=head, body="```suggestion\nDELTA\n```")
@@ -382,7 +382,7 @@ def test_a_suggestion_is_applied_once(repo, coduck, server, isolated, note):
 
 
 def test_pull_takes_edits_in_whatever_signing_the_repo_asks_for(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     first = pending_edit(server, repo, name, "notes.txt", g.NOTES_ON_BRANCH + "epsilon\n")
     head = g.head(repo.worktree)
@@ -390,7 +390,7 @@ def test_pull_takes_edits_in_whatever_signing_the_repo_asks_for(repo, coduck, se
         g.git(git_dir, "config", "commit.gpgSign", "true")
         g.git(git_dir, "config", "gpg.program", "false")
 
-    pulled = coduck(repo.worktree, "pull")
+    pulled = coduck(repo.worktree, "review", "pull")
 
     assert pulled.status == 0, pulled.err
     assert g.head(repo.worktree) == head
@@ -399,7 +399,7 @@ def test_pull_takes_edits_in_whatever_signing_the_repo_asks_for(repo, coduck, se
 
 
 def test_pull_says_so_when_an_edit_is_withdrawn_while_it_is_taken_in(repo, coduck, server, isolated, note, monkeypatch):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     edit = pending_edit(server, repo, name, "notes.txt", g.NOTES_ON_BRANCH + "epsilon\n")
     real = coduck_git.apply_three_way
@@ -419,7 +419,7 @@ def test_pull_says_so_when_an_edit_is_withdrawn_while_it_is_taken_in(repo, coduc
 
 
 def test_post_all_applies_no_suggestion_applied_since_it_was_drafted(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     head = g.head(repo.worktree)
     tid = server.new_thread(name, path="notes.txt", side="new", lines=(4, 4), commit=head, body="```suggestion\nDELTA\n```")
@@ -439,7 +439,7 @@ def test_removing_the_last_line_keeps_the_line_before_it_as_it_was(repo, coduck,
     (repo.worktree / "bare.txt").write_bytes(data.encode())
     g.git(repo.worktree, "add", "bare.txt")
     g.commit_staged(repo.worktree, "Give the file its bytes")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     tid = server.new_thread(name, path="bare.txt", side="new", lines=(2, 2), commit=g.head(repo.worktree), body="Drop it.\n\n```suggestion\n```")
 
     current = review.load(review.place_of(name))
@@ -449,7 +449,7 @@ def test_removing_the_last_line_keeps_the_line_before_it_as_it_was(repo, coduck,
 
 
 def test_pull_takes_edits_in_the_order_they_were_made_whatever_their_ids(repo, coduck, isolated, note, monkeypatch):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     head = g.head(repo.worktree)
     ids = iter(["ffffffff", "00000000"])
@@ -463,7 +463,7 @@ def test_pull_takes_edits_in_the_order_they_were_made_whatever_their_ids(repo, c
         review.act(review.place_of(name), common.Writer(REVIEWER, common.REVIEWER), "edit", {"kind": "edit", "path": path, "commit": head, "text": text})
     g.commit_files(repo.worktree, {"doc.md": g.DOC_ON_BRANCH.replace("The last paragraph ends the guide.", "The agent's last words.")}, "Reword")
 
-    pulled = coduck(repo.worktree, "pull")
+    pulled = coduck(repo.worktree, "review", "pull")
 
     assert pulled.status == 1
     assert states(store, name) == {"ffffffff": "taken", "00000000": "pending"}
@@ -474,7 +474,7 @@ def test_pull_takes_edits_in_the_order_they_were_made_whatever_their_ids(repo, c
 def test_pull_refuses_while_another_git_operation_is_in_progress(repo, coduck, server, isolated, note, operation):
     g.create_branch(repo.root, "other", "main")
     g.commit_on_main(repo, {"other.txt": "other\n"}, "Add a file on another branch", branch="other")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     edit = pending_edit(server, repo, name, "notes.txt", g.NOTES_ON_BRANCH + "epsilon\n")
     head = g.head(repo.worktree)
@@ -487,7 +487,7 @@ def test_pull_refuses_while_another_git_operation_is_in_progress(repo, coduck, s
         marker.mkdir()
     assert g.status(repo.worktree) == ""
 
-    refused = coduck(repo.worktree, "pull")
+    refused = coduck(repo.worktree, "review", "pull")
 
     assert refused.status == 1 and operation in refused.err
     assert marker.exists()
@@ -497,7 +497,7 @@ def test_pull_refuses_while_another_git_operation_is_in_progress(repo, coduck, s
 
 @pytest.mark.parametrize("then", ["commit", "discard"])
 def test_a_pull_interrupted_before_it_marks_the_edit_taken_is_finished_by_the_next_pull(repo, coduck, server, isolated, note, monkeypatch, then):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     edit = pending_edit(server, repo, name, "notes.txt", g.NOTES_ON_BRANCH + "epsilon\n")
     head = g.head(repo.worktree)
@@ -517,7 +517,7 @@ def test_a_pull_interrupted_before_it_marks_the_edit_taken_is_finished_by_the_ne
         own = g.commit_staged(repo.worktree, "Commit what the pull staged")
     else:
         g.discard_changes(repo.worktree, "notes.txt")
-    pulled = coduck(repo.worktree, "pull")
+    pulled = coduck(repo.worktree, "review", "pull")
 
     assert pulled.status == 0, pulled.err
     assert states(store, name) == {edit: "taken"}
@@ -528,7 +528,7 @@ def test_a_pull_interrupted_before_it_marks_the_edit_taken_is_finished_by_the_ne
 
 @pytest.mark.parametrize("mode", ["direct", "scratch"])
 def test_a_thread_that_followed_its_lines_through_a_rebase_can_be_applied(repo, coduck, server, isolated, note, mode):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     written_on = g.head(repo.worktree)
     tid = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=written_on, body="```suggestion\nIt fails loudly.\n```")
@@ -551,7 +551,7 @@ def test_a_thread_that_followed_its_lines_through_a_rebase_can_be_applied(repo, 
 
 
 def test_a_drafted_apply_posts_the_edit_it_made_when_it_was_drafted(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     written_on = g.head(repo.worktree)
     tid = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=written_on, body="```suggestion\nIt fails loudly.\n```")
@@ -569,7 +569,7 @@ def test_a_drafted_apply_posts_the_edit_it_made_when_it_was_drafted(repo, coduck
 
 
 def test_drafts_post_after_the_commit_they_were_made_on_is_pruned(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     written_on = g.head(repo.worktree)
     suggested = server.new_thread(name, path="calc.py", side="new", lines=(13, 13), commit=written_on, body="```suggestion\n    return 0\n```")
@@ -589,7 +589,7 @@ def test_drafts_post_after_the_commit_they_were_made_on_is_pruned(repo, coduck, 
     assert server.thread(name, tid)["outdated"] is True
     assert sorted((e["path"], e["commit"], e["state"]) for e in review.edits.values()) == [("calc.py", written_on, "pending"), ("notes.txt", written_on, "pending")]
     assert {review.files[f"edits/{eid}.base"] for eid in review.edits} == {g.CALC_ON_BRANCH, g.NOTES_ON_BRANCH}
-    coduck.ok(repo.worktree, "pull")
+    coduck.ok(repo.worktree, "review", "pull")
     assert in_worktree(repo, "notes.txt") == g.NOTES_ON_BRANCH + "epsilon\n"
     assert in_worktree(repo, "calc.py").split("\n")[12] == "    return 0"
     assert server.drafts(name) == []
@@ -601,7 +601,7 @@ def test_a_drafted_edit_shows_its_change_as_git_would(repo, coduck, server, note
     (repo.worktree / "plain.txt").write_bytes(old.encode())
     g.git(repo.worktree, "add", "plain.txt")
     head = g.commit_staged(repo.worktree, "Give the file its bytes")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
 
     server.act_ok(name, "scratch", "edit", path="plain.txt", commit=head, text=new)
     (drafted,) = server.drafts(name)

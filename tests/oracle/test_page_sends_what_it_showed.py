@@ -44,7 +44,7 @@ def test_a_describe_sends_the_text_it_started_from(repo, coduck, server, note, t
     tab.locator("[data-cd=edit-description]").click()
     tab.locator("[data-cd=editor] textarea").fill(lc.OTHER_DESCRIPTION)
 
-    coduck.ok(repo.worktree, "describe", note(lc.NEW_DESCRIPTION))
+    coduck.ok(repo.worktree, "review", "text", note(lc.NEW_DESCRIPTION))
     expect(rp.head(tab).locator("[data-cd=top-title]")).to_contain_text("from its ref, once.")
     tab.locator("[data-cd=editor-save]").click()
 

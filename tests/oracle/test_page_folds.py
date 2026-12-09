@@ -53,7 +53,7 @@ ROW_ABOVE = """(el) => {
 @pytest.fixture
 def name(repo, coduck, note):
     """The name of the review of the demo branch, opened before the browser starts."""
-    return coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    return coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
 
 
 @pytest.fixture
@@ -158,7 +158,7 @@ def test_each_folded_part_opens_on_its_own(repo, coduck, server, note, name, pag
     expect(show_all(long)).to_have_text(["Show all 63 lines"])
     assert layout(long) == [[1, 550], "Show all 63 lines", "@@", [614, 620]]
 
-    coduck.ok(repo.worktree, "reply", tid, note("A reply that redraws the file."))
+    coduck.ok(repo.worktree, "review", "reply", tid, note("A reply that redraws the file."))
 
     expect(long.locator(f'[data-cd=thread][data-thread="{tid}"]')).to_contain_text("A reply that redraws the file.")
     expect(show_all(long)).to_have_text(["Show all 63 lines"])

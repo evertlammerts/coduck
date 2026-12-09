@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Backs up every state repository of CoDuck on this machine, for a timer to run, each by coduck backup: default, the
-# state folder's own, into FOLDER/state, and each other, NAME, into FOLDER/state/repositories/NAME, as the state
+# Backs up every state repository of CoDuck on this machine, for a timer to run, each by coduck state backup: default,
+# the state folder's own, into FOLDER/state, and each other, NAME, into FOLDER/state/repositories/NAME, as the state
 # folder holds them. Each gets one git bundle, state.bundle, of its branch main, every ref under refs/coduck/, its
 # reviews, the comments on its issues and projects and its pins, and the copies of what its remote holds, from which a
 # fetch restores them all; beside it the log of actions, the drafts, the registry of clones, the letter of this
-# instance and the URL of the remote, all of one moment, since coduck backup holds the lock that every write takes. A
-# clone holds no review, so no clone is bundled. Without a state repository there is nothing to back up, which is no
+# instance and the URL of the remote, all of one moment, since coduck state backup holds the lock that every write
+# takes. A clone holds no review, so no clone is bundled. Without a state repository there is nothing to back up, which is no
 # failure; a failure is said on standard error, with exit 1, after every other state repository was backed up.
 #
 # Usage: backup.sh FOLDER
@@ -23,8 +23,8 @@ folder=$1
 coduck=$HOME/.local/bin/coduck
 [[ -x $coduck ]] || coduck=coduck
 
-# Default first, then the others by name, as coduck switch lists them: a folder of repositories/ whose name is one a
-# join takes, which the folder a join builds before it renames it into place is not.
+# Default first, then the others by name, as coduck state list lists them: a folder of repositories/ whose name is one
+# a join takes, which the folder a join builds before it renames it into place is not.
 names=()
 [[ -e $home/state.git ]] && names+=(default)
 for found in "$home"/repositories/*/; do
@@ -52,7 +52,7 @@ backed_up() {
         echo "FAILED: cannot write bundles into $folder" >&2
         return 1
     fi
-    if ! "$coduck" backup "$target" "$name" < /dev/null > /dev/null; then
+    if ! "$coduck" state backup "$target" "$name" < /dev/null > /dev/null; then
         echo "FAILED bundle of the state repository $state" >&2
         return 1
     fi

@@ -18,7 +18,7 @@ def comment(coduck, tmp_path, note, issue: str, body: str, env: dict | None = No
     """Starts a thread on the issue by the command, on this instance or, with its environment, on another; answers
     its id."""
     named = ("-n", ef.OTHER) if env else ()
-    return coduck.ok(tmp_path, *named, "issues", "comment", issue, note(body), env=env).out.split(" ")[1]
+    return coduck.ok(tmp_path, *named, "issue", "comment", issue, note(body), env=env).out.split(" ")[1]
 
 
 def bodies(threads: dict, tid: str) -> list[str]:
@@ -56,7 +56,7 @@ def test_a_reply_lands_while_its_thread_exists_on_a_ref_another_instance_moved(c
     # The other instance holds the thread as the remote took it.
     other = ef.other_instance(store, tmp_path)
 
-    coduck.ok(tmp_path, "-n", ef.OTHER, "issues", "reply", "1-a", tid, note("It does."), env=other.env)
+    coduck.ok(tmp_path, "-n", ef.OTHER, "issue", "reply", "1-a", tid, note("It does."), env=other.env)
     mine = server.comment("issues", "1-a", "reply", thread=tid, body="Then the replay finds it.").expect_ok().json["version"]
     came = ef.came_in(store, other, COMMENTS)
     ef.replayed(tmp_path, COMMENTS)
@@ -75,10 +75,10 @@ def test_a_resolve_of_a_comment_thread_that_missed_a_message_is_held_back(coduck
     quiet = comment(coduck, tmp_path, note, "1-a", "Is the title right?")
     other = ef.other_instance(store, tmp_path)
 
-    coduck.ok(tmp_path, "-n", ef.OTHER, "issues", "reply", "1-a", missed, note("It is not."), env=other.env)
-    coduck.ok(tmp_path, "issues", "resolve", "1-a", missed)
+    coduck.ok(tmp_path, "-n", ef.OTHER, "issue", "reply", "1-a", missed, note("It is not."), env=other.env)
+    coduck.ok(tmp_path, "issue", "resolve", "1-a", missed)
     held_one = g.version_of(store, COMMENTS)
-    coduck.ok(tmp_path, "issues", "resolve", "1-a", quiet)
+    coduck.ok(tmp_path, "issue", "resolve", "1-a", quiet)
     landed = g.version_of(store, COMMENTS)
     came = ef.came_in(store, other, COMMENTS)
     ef.replayed(tmp_path, COMMENTS)
@@ -100,11 +100,11 @@ def test_a_reply_whose_thread_is_held_back_is_held_back_with_it(coduck, isolated
     comment(coduck, tmp_path, note, "2-b", "Is B wanted?")
     taken = g.commit_of(store, other_ref)
     earlier = g.version_of(store, other_ref)
-    coduck.ok(tmp_path, "issues", "set", "1-a", "state", "todo")
+    coduck.ok(tmp_path, "issue", "set", "1-a", "state", "todo")
     on_main = g.version_of(store, MAIN)
     tid = comment(coduck, tmp_path, note, "2-b", "Is B still wanted?")
     opened = g.version_of(store, other_ref)
-    coduck.ok(tmp_path, "issues", "reply", "2-b", tid, note("Say so here."))
+    coduck.ok(tmp_path, "issue", "reply", "2-b", tid, note("Say so here."))
     replied = g.version_of(store, other_ref)
     # Rule 392: a new thread needs the thing's file on main as the replay builds it, and a hand took it away there;
     # the remote holds the first thread on B.
@@ -112,7 +112,7 @@ def test_a_reply_whose_thread_is_held_back_is_held_back_with_it(coduck, isolated
     lf.fetched(store, other_ref, taken)
     ef.replayed(tmp_path, MAIN, other_ref)
     held = ef.held()
-    now = coduck(tmp_path, "issues", "comment", "2-b", note("Made now."))
+    now = coduck(tmp_path, "issue", "comment", "2-b", note("Made now."))
 
     assert g.commit_info(store, MAIN).parents == [theirs]
     assert g.version_of(store, MAIN) == on_main

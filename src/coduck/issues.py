@@ -68,7 +68,7 @@ DEFAULT_SOURCE = "the text"
 REVIEW_FORMAT = 9
 # How a text that names no review is answered, so that an address of a version before 1.0.0, as REPO/N, says how a
 # review is named now, rule 116.
-NAMED_HOW = {"review": ": a review is named in full, by its branch, or by its branch and round, and one opened before 1.5.0 by its id or by its words, as coduck list prints them"}
+NAMED_HOW = {"review": ": a review is named in full, by its branch, or by its branch and round, and one opened before 1.5.0 by its id or by its words, as coduck review list prints them"}
 NO_OBJECT = "holds a review.json that is no JSON object"
 
 
@@ -580,7 +580,7 @@ def stated_format(record: dict) -> int | None:
 def format_problem(record: dict) -> str | None:
     """Rule 117: why a review's record is in no format this version reads, in words that follow the review's name;
     None when it is in REVIEW_FORMAT, the one format readers know. An older format is said without advice, whatever
-    brings it there, though coduck migrate brings a review of the state repository in format 8 to format 9, rule
+    brings it there, though coduck state migrate brings a review of the state repository in format 8 to format 9, rule
     361."""
     found = stated_format(record)
     if found is None:
@@ -1778,7 +1778,7 @@ def instance_letter() -> str:
     found = common.letter_of(common.repository_dir())
     if found.letter is None:
         url = git.own_config(store.path(), "remote.origin.url")
-        raise common.Refused(f"this instance has not taken its letter yet; run coduck join {common.current()} {'URL' if url is None else without_secrets(url)} again")
+        raise common.Refused(f"this instance has not taken its letter yet; run coduck state join {common.current()} {'URL' if url is None else without_secrets(url)} again")
     return found.letter
 
 

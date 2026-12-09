@@ -61,7 +61,7 @@ def review(repo, coduck, isolated, note) -> str:
     """The state repository with two issues, one that cannot be read, a project, and a review of the repo's branch;
     answers the review's name."""
     sf.seed(isolated, FILES)
-    return coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    return coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
 
 
 def test_a_star_is_set_and_taken_away_on_an_issue_and_a_review(server, isolated, review):

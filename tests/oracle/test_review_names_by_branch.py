@@ -117,7 +117,7 @@ def test_rounds_count_only_names_by_branch():
 
 
 def open_review(coduck, worktree: Path, note, description: str = g.DESCRIPTION, *options: str) -> str:
-    return coduck.opened(coduck.ok(worktree, "open", *options, note(description)))
+    return coduck.opened(coduck.ok(worktree, "review", "new", *options, note(description)))
 
 
 def second_review(repo: g.Repo, coduck, note, branch: str = "second") -> str:
@@ -148,8 +148,8 @@ def test_old_names_and_names_by_branch_are_listed_side_by_side(repo, coduck, ser
     # The ref no name maps to goes before the test ends, whatever it found, since the check of every test's refs reads it.
     try:
         listing = server.reviews()["reviews"]
-        listed = coduck(tmp_path, "list")
-        problems = coduck(tmp_path, "problems")
+        listed = coduck(tmp_path, "review", "list")
+        problems = coduck(tmp_path, "state", "problems")
         kept = sf.coduck_module("state").reviews_of(store)
         viewed = [server.review(n)["name"] for n in (old, name)]
     finally:
@@ -172,13 +172,13 @@ def test_an_old_review_named_like_a_product_and_that_products_reviews_live_toget
     old = g.named_before(store, second_review(repo, coduck, note), PRODUCT)
     name = open_review(coduck, repo.worktree, note)
 
-    replied = [coduck(tmp_path, "reply", "-r", given, "conversation", note(f"To {given}.")) for given in (old, name)]
+    replied = [coduck(tmp_path, "review", "reply", "-r", given, "conversation", note(f"To {given}.")) for given in (old, name)]
 
     assert (old, g.review_ref(old), g.review_ref(name)) == (PRODUCT, f"refs/coduck/reviews/{PRODUCT}", f"{cases.PREFIX}{PRODUCT}/{g.BRANCH}/@1")
     assert sorted(g.stored(store)) == sorted([old, name])
     assert [sf.outcome(r) for r in replied] == [(0, f"reply: review {n}, thread conversation\n", "") for n in (old, name)]
     assert [g.read_review(store, n).messages("conversation") for n in (old, name)] == [[f"To {old}."], [f"To {name}."]]
-    assert [named_in_show(coduck(tmp_path, "show", "-r", n)) for n in (old, name)] == [old, name]
+    assert [named_in_show(coduck(tmp_path, "review", "show", "-r", n)) for n in (old, name)] == [old, name]
     assert {entry["name"] for entry in server.reviews()["reviews"]} == {old, name}
     assert [(server.review(n)["name"], server.review(n)["review"]["branch"]) for n in (old, name)] == [(old, "second"), (name, g.BRANCH)]
 
@@ -192,15 +192,15 @@ def test_a_branch_with_an_open_review_takes_no_other(repo, coduck, server, isola
     twin = g.make_repo(tmp_path / "twins", "twin")
     before = g.refs(store)
 
-    again = coduck(repo.worktree, "open", note("# Edit the guide once more\n"))
-    in_the_twin = coduck(twin.worktree, "open", note("# The twin's own change\n"))
-    of_the_old = coduck(second, "open", note(SECOND))
+    again = coduck(repo.worktree, "review", "new", note("# Edit the guide once more\n"))
+    in_the_twin = coduck(twin.worktree, "review", "new", note("# The twin's own change\n"))
+    of_the_old = coduck(second, "review", "new", note(SECOND))
     held = g.refs(store)
-    for_the_page = coduck(twin.worktree, "open", "-p", PAGE, note("# The twin's own change\n"))
+    for_the_page = coduck(twin.worktree, "review", "new", "-p", PAGE, note("# The twin's own change\n"))
     server.done(name).expect_ok()
     server.done(old).expect_ok()
-    next_round = coduck(repo.worktree, "open", note("# Edit the guide once more\n"))
-    first_by_branch = coduck(second, "open", note(SECOND))
+    next_round = coduck(repo.worktree, "review", "new", note("# Edit the guide once more\n"))
+    first_by_branch = coduck(second, "review", "new", note(SECOND))
 
     assert [sf.outcome(r) for r in (again, in_the_twin)] == [(1, "", f"coduck: branch {g.BRANCH} has an open review already: review {name}\n")] * 2
     assert sf.outcome(of_the_old) == (1, "", f"coduck: branch second has an open review already: review {old}\n")
@@ -217,10 +217,10 @@ def test_a_review_named_by_its_product_refuses_another_product(repo, coduck, ser
     before = g.refs(store)
     refusal = f"review {name} is named by its product, which it keeps; open a review of the branch for the other product"
 
-    by_command = coduck(tmp_path, "product", "-r", name, PAGE)
+    by_command = coduck(tmp_path, "review", "set", "-r", name, "product", PAGE)
     by_the_page = server.product(name, PAGE)
     kept = g.refs(store)
-    of_the_old = coduck(tmp_path, "product", "-r", old, "the-page")
+    of_the_old = coduck(tmp_path, "review", "set", "-r", old, "product", "the-page")
     back = server.product(old, PRODUCT)
 
     assert sf.outcome(by_command) == (1, "", f"coduck: {refusal}\n")
@@ -248,10 +248,10 @@ def test_a_review_is_found_by_its_branch_and_by_its_branch_and_round(repo, coduc
         "fix/null-arrays:1": slashed,
     }
 
-    shown = {given: named_in_show(coduck(tmp_path, "show", "-r", given)) for given in forms}
+    shown = {given: named_in_show(coduck(tmp_path, "review", "show", "-r", given)) for given in forms}
     routed = {given: looked_up(server, given) for given in forms}
     absent = [f"{g.BRANCH}:3", f"{PRODUCT}:{g.BRANCH}:3", "fix", "null-arrays", "1"]
-    nothing = {given: coduck(tmp_path, "show", "-r", given) for given in absent}
+    nothing = {given: coduck(tmp_path, "review", "show", "-r", given) for given in absent}
 
     assert (first, second, slashed) == (f"{PRODUCT}:{g.BRANCH}", f"{PRODUCT}:{g.BRANCH}:2", f"{PRODUCT}:fix/null-arrays")
     assert shown == forms
@@ -268,9 +268,9 @@ def test_a_branch_of_two_products_is_refused_with_both_names(repo, coduck, serve
     theirs = open_review(coduck, twin.worktree, note, "# The twin's own change\n", "-p", PAGE)
     before = g.refs(store)
 
-    commands = [coduck(tmp_path, "show", "-r", g.BRANCH), coduck(tmp_path, "reply", "-r", f"{g.BRANCH}:1", "conversation", note("To which one?"))]
+    commands = [coduck(tmp_path, "review", "show", "-r", g.BRANCH), coduck(tmp_path, "review", "reply", "-r", f"{g.BRANCH}:1", "conversation", note("To which one?"))]
     found = [looked_up(server, given) for given in (g.BRANCH, f"{g.BRANCH}:1")]
-    in_full = [named_in_show(coduck(tmp_path, "show", "-r", n)) for n in (ours, theirs)]
+    in_full = [named_in_show(coduck(tmp_path, "review", "show", "-r", n)) for n in (ours, theirs)]
 
     assert (ours, theirs) == (f"{PRODUCT}:{g.BRANCH}", f"{PAGE}:{g.BRANCH}")
     assert [(r.status, r.out) for r in commands] == [(1, "")] * 2
@@ -289,9 +289,9 @@ def test_a_short_form_of_an_old_name_still_finds_it(repo, coduck, server, isolat
     # The words of the review of before are also the name of the branch, and a name of before is found first.
     forms = {OLD: OLD, "12": OLD, "fix-the-parser": OLD, "coduck4": older, "move-the-tree": older, "fix-the-parser:1": by_branch, by_branch: by_branch}
 
-    shown = {given: named_in_show(coduck(tmp_path, "show", "-r", given)) for given in forms}
+    shown = {given: named_in_show(coduck(tmp_path, "review", "show", "-r", given)) for given in forms}
     routed = {given: looked_up(server, given) for given in forms}
-    no_id = coduck(tmp_path, "show", "-r", "1")
+    no_id = coduck(tmp_path, "review", "show", "-r", "1")
 
     assert by_branch == f"{PRODUCT}:fix-the-parser"
     assert shown == forms
@@ -328,7 +328,7 @@ def test_a_star_and_a_reviews_list_keep_a_name_as_it_is(repo, coduck, server, is
     name = open_review(coduck, worktree, note, "# Fix the null arrays\n", "-c", "height")
     first = open_review(coduck, repo.worktree, note)
 
-    added = coduck(tmp_path, "projects", "add", "split", "reviews", "fix/null-arrays", first)
+    added = coduck(tmp_path, "project", "add", "split", "reviews", "fix/null-arrays", first)
     starred = server.put(f"/api/pins/stars/reviews/{quote(name, safe='')}", {})
 
     assert sf.outcome(added) == (0, f"reviews of project 1-split: {name}, {first}\n", "")
@@ -346,7 +346,7 @@ def test_an_open_git_cannot_make_a_ref_for_is_refused_with_gits_words(repo, codu
     worktree = g.add_worktree(repo.root, tmp_path / "long", branch, g.BRANCH)
     before = g.refs(store)
 
-    made = coduck(worktree, "open", note(SECOND))
+    made = coduck(worktree, "review", "new", note(SECOND))
 
     assert (made.status, made.out) == (1, "")
     assert made.err.startswith("coduck: ")

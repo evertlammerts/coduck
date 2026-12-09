@@ -33,9 +33,9 @@ def test_the_names_of_the_state_repository_are_used_and_those_of_a_clone_are_not
     named(store, repo)
     server = start_server(NO_NAMES)
 
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION), env=NO_NAMES))
-    coduck.ok(repo.worktree, "reply", "conversation", note("From the agent."), env=NO_NAMES)
-    coduck.ok(repo.worktree, "reply", "-w", "conversation", note("For the reviewer."), env=NO_NAMES)
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION), env=NO_NAMES))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("From the agent."), env=NO_NAMES)
+    coduck.ok(repo.worktree, "review", "reply", "-w", "conversation", note("For the reviewer."), env=NO_NAMES)
     server.act_ok(name, "direct", "reply", thread="conversation", body="From the page.")
 
     assert g.read_review(store, name).review["author"] == "store-agent"
@@ -49,8 +49,8 @@ def test_a_clones_own_names_are_not_read_where_the_state_repository_has_none(rep
     g.git(repo.root, "config", CLIUSER, "clone-agent")
     g.git(repo.root, "config", WEBUSER, "Clone Reviewer")
 
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
-    coduck.ok(repo.worktree, "reply", "conversation", note("From the agent."))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("From the agent."))
     server.act_ok(name, "direct", "reply", thread="conversation", body="From the page.")
 
     assert g.read_review(store, name).review["author"] == AGENT
@@ -65,8 +65,8 @@ def test_without_any_setting_the_global_user_name_is_the_reviewers(repo, coduck,
     only_global = NO_NAMES | {"GIT_CONFIG_GLOBAL": str(user)}
     server = start_server(only_global)
 
-    name = coduck.opened(coduck(repo.worktree, "-n", "page-session", "open", note(g.DESCRIPTION), env=only_global))
-    coduck.ok(repo.worktree, "-n", "page-session", "reply", "-w", "conversation", note("For the reviewer."), env=only_global)
+    name = coduck.opened(coduck(repo.worktree, "-n", "page-session", "review", "new", note(g.DESCRIPTION), env=only_global))
+    coduck.ok(repo.worktree, "-n", "page-session", "review", "reply", "-w", "conversation", note("For the reviewer."), env=only_global)
     server.act_ok(name, "direct", "reply", thread="conversation", body="From the page.")
 
     # The clone's own user.name, which every repo of the tests has, is no reviewer's name.
@@ -78,17 +78,17 @@ def test_without_any_setting_the_global_user_name_is_the_reviewers(repo, coduck,
 def test_a_command_in_a_clone_and_one_outside_any_repo_read_the_same_names(repo, coduck, server, isolated, note, tmp_path):
     store = sf.state_path(isolated)
     named(store, repo)
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION), env=NO_NAMES))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION), env=NO_NAMES))
     tid = server.new_thread(name, path="doc.md", side="new", lines=(1, 1), commit=g.head(repo.worktree), body="Why this title?")
     version = coduck.version(tmp_path, "-r", name)
-    coduck.ok(tmp_path, "reply", "-r", name, tid, note("It names the guide."), env=NO_NAMES)
+    coduck.ok(tmp_path, "review", "reply", "-r", name, tid, note("It names the guide."), env=NO_NAMES)
     places = {"in the clone": repo.worktree, "outside any repo": tmp_path}
 
     # Under the clone's own name the reply would be news and the thread would wait on the caller.
-    waited = {where: coduck(cwd, "wait", "-r", name, "-s", version, "-t", "1", env=NO_NAMES) for where, cwd in places.items()}
-    unanswered = {where: coduck(cwd, "show", "-u", "-j", "-r", name, env=NO_NAMES) for where, cwd in places.items()}
+    waited = {where: coduck(cwd, "review", "wait", "-r", name, "-s", version, "-t", "1", env=NO_NAMES) for where, cwd in places.items()}
+    unanswered = {where: coduck(cwd, "review", "show", "-u", "-j", "-r", name, env=NO_NAMES) for where, cwd in places.items()}
     for where, cwd in places.items():
-        coduck.ok(cwd, "reply", "-r", name, "conversation", note(f"Written {where}."), env=NO_NAMES)
+        coduck.ok(cwd, "review", "reply", "-r", name, "conversation", note(f"Written {where}."), env=NO_NAMES)
 
     assert [(r.status, r.out) for r in waited.values()] == [(1, "")] * 2
     assert [json.loads(r.out)["threads"] for r in unanswered.values()] == [[], []]
@@ -97,7 +97,7 @@ def test_a_command_in_a_clone_and_one_outside_any_repo_read_the_same_names(repo,
 
 def test_a_run_reads_its_limits_from_the_state_repository(repo, coduck, server, isolated, note):
     store = sf.state_path(isolated)
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     for key, (in_store, in_clone) in {"coduck.runseconds": ("7", "99"), "coduck.runmemory": ("64M", "1G"), "coduck.rundisk": ("64M", "lots")}.items():
         g.git(store, "config", key, in_store)
         g.git(repo.root, "config", key, in_clone)
@@ -115,7 +115,7 @@ def test_a_run_reads_its_limits_from_the_state_repository(repo, coduck, server, 
 
 
 def test_a_server_with_no_name_to_write_as_says_what_to_set_and_where_the_quickstart_shows_it(coduck, tmp_path):
-    ran = coduck(tmp_path, "serve", "-p", "0", env=NO_NAMES)
+    ran = coduck(tmp_path, "server", "run", "-p", "0", env=NO_NAMES)
 
     assert (ran.status, ran.out) == (1, "")
     assert ran.err == (

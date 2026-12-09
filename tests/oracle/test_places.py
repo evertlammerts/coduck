@@ -6,6 +6,7 @@ import pytest
 
 import gitfixtures as g
 import statefixtures as sf
+import storedfixtures as st
 
 TROUBLESHOOTING = (21, 22)
 REMOVED = "Run the command in a worktree."
@@ -55,7 +56,7 @@ def where(thread: dict) -> tuple[bool, dict | None, dict | None]:
 @pytest.mark.parametrize("case", REPLACED)
 def test_an_outdated_thread_sits_on_the_lines_that_replaced_its_own(repo, coduck, server, note, case):
     anchored, changes, place = REPLACED[case]
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     head = g.head(repo.worktree)
     tid = server.new_thread(name, path="doc.md", side="new", lines=anchored, commit=head, body="On these lines.")
     g.commit_files(repo.worktree, {"doc.md": rewritten(g.DOC_ON_BRANCH, ABOVE, *changes)}, "Change the guide")
@@ -72,7 +73,7 @@ def test_an_outdated_thread_on_a_file_rewritten_whole_or_at_its_end_has_a_place(
     before, anchored, after, place = ENDS[case]
     if before != g.NOTES_ON_BRANCH:
         g.commit_files(repo.worktree, {"notes.txt": before}, "Drop the final newline of the notes")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     tid = server.new_thread(name, path="notes.txt", side="new", lines=anchored, commit=g.head(repo.worktree), body="On these notes.")
     g.commit_files(repo.worktree, {"notes.txt": after}, "Change the notes")
 
@@ -80,7 +81,7 @@ def test_an_outdated_thread_on_a_file_rewritten_whole_or_at_its_end_has_a_place(
 
 
 def test_an_outdated_thread_on_deleted_lines_sits_where_the_deletion_follows(repo, coduck, server, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     head = g.head(repo.worktree)
     on_list = server.new_thread(name, path="doc.md", side="new", lines=(11, 12), commit=head, body="On the list.")
     on_title = server.new_thread(name, path="doc.md", side="new", lines=(1, 1), commit=head, body="On the title.")
@@ -151,14 +152,14 @@ def bring_the_old_line_back(repo, server, name: str, head: str) -> str:
 
 @pytest.mark.parametrize("outdate", [remove_the_file, rename_the_file, empty_the_file, replace_a_link_with_a_file, replace_the_file_with_a_link, prune_the_commit, bring_the_old_line_back])
 def test_an_outdated_thread_without_a_file_or_a_commit_has_no_place(repo, coduck, server, note, outdate):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     tid = outdate(repo, server, name, g.head(repo.worktree))
 
     assert where(server.thread(name, tid)) == (True, None, None)
 
 
 def test_a_place_is_no_position(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     head = g.head(repo.worktree)
     suggested = server.new_thread(name, path="calc.py", side="new", lines=(2, 2), commit=head, body=SUGGESTION)
@@ -171,6 +172,8 @@ def test_a_place_is_no_position(repo, coduck, server, isolated, note):
         {"calc.py": g.CALC_ON_BRANCH.replace("return a + b", "return a + b + 0"), "doc.md": rewritten(g.DOC_ON_BRANCH, ABOVE)},
         "Add a zero and a version line",
     )
+    # The server records the new head within a turn, which moves the ref: recorded first, the ref then stands still.
+    st.record_head(server, name).expect_ok()
     ref_before = g.rev_parse(store, g.review_ref(name))
 
     applied = {mode: server.act(name, mode, "apply", thread=suggested, message=0) for mode in ("direct", "scratch")}
@@ -186,12 +189,12 @@ def test_a_place_is_no_position(repo, coduck, server, isolated, note):
 
 
 def test_an_outdated_description_thread_has_a_place(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     written_on = server.review(name)["descriptionBlob"]
     line = g.line_number(g.DESCRIPTION, "The notes gain a fourth item.")
     tid = server.new_thread(name, path=None, side="new", lines=(line, line), blob=written_on, body="Say which item.")
     changed = rewritten(g.DESCRIPTION, (f"# {g.TITLE}\n", f"# {g.TITLE}\n\nA first paragraph.\n"), ("a fourth item.", "a fifth item."))
-    coduck.ok(repo.worktree, "describe", note(changed))
+    coduck.ok(repo.worktree, "review", "text", note(changed))
 
     thread = server.thread(name, tid)
 
@@ -200,7 +203,7 @@ def test_an_outdated_description_thread_has_a_place(repo, coduck, server, isolat
 
 
 def test_show_names_the_place_of_an_outdated_thread(repo, coduck, server, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     head = g.head(repo.worktree)
     threads = {
         "current": server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status."),
@@ -213,9 +216,9 @@ def test_show_names_the_place_of_an_outdated_thread(repo, coduck, server, note):
         "Split a sentence and remove the notes",
     )
 
-    shown = coduck.ok(repo.worktree, "show").out.splitlines()
-    as_json = {t["id"]: t for t in json.loads(coduck.ok(repo.worktree, "show", "-j").out)["threads"]}
-    helped = " ".join(coduck.ok(repo.worktree, "show", "-h").out.split())
+    shown = coduck.ok(repo.worktree, "review", "show").out.splitlines()
+    as_json = {t["id"]: t for t in json.loads(coduck.ok(repo.worktree, "review", "show", "-j").out)["threads"]}
+    helped = " ".join(coduck.ok(repo.worktree, "review", "show", "-h").out.split())
 
     assert f"thread {threads['current']} on doc.md, lines 21 to 22, open, now lines 24 to 25" in shown
     assert f"thread {threads['placed']} on doc.md, line 16, open, outdated, placed at lines 18 to 19" in shown

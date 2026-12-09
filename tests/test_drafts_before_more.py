@@ -21,7 +21,7 @@ def kept_before(isolated, opening: str, commit: str, line: str) -> None:
 
 
 def test_a_kept_thread_on_the_description_by_a_commit_posts_on_the_blob_of_its_text(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     commit = g.commit_of(store, g.review_ref(name))
     blob = g.git(store, "rev-parse", f"{commit}:PR.md").strip()
@@ -41,7 +41,7 @@ def test_a_kept_thread_on_the_description_by_a_commit_posts_on_the_blob_of_its_t
 
 
 def test_a_kept_thread_on_a_description_the_review_never_held_is_refused_and_names_the_draft(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     before = g.commit_of(store, g.review_ref(name))
     elsewhere = g.head(repo.worktree)
@@ -57,11 +57,11 @@ def test_a_kept_thread_on_a_description_the_review_never_held_is_refused_and_nam
 
 
 def test_a_wording_edit_of_a_kept_draft_whose_lines_changed_since_is_saved(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     first = g.DESCRIPTION.split("\n")[0]
     kept_before(isolated, server.review(name)["opening"], g.commit_of(store, g.review_ref(name)), first)
-    coduck.ok(repo.worktree, "describe", note(g.DESCRIPTION.replace(first, "# Edit the guide and the calculator", 1)))
+    coduck.ok(repo.worktree, "review", "text", note(g.DESCRIPTION.replace(first, "# Edit the guide and the calculator", 1)))
     (shown,) = server.drafts(name)
 
     changed = server.put(f"/api/reviews/{name}/drafts/{DRAFT}", {"kind": "thread", "anchor": shown["anchor"], "body": "Is the old title the right one?"})
@@ -71,7 +71,7 @@ def test_a_wording_edit_of_a_kept_draft_whose_lines_changed_since_is_saved(repo,
 
 
 def test_the_view_and_the_poll_give_one_digest_of_a_kept_draft(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     kept_before(isolated, server.review(name)["opening"], g.commit_of(store, g.review_ref(name)), g.DESCRIPTION.split("\n")[0])
 

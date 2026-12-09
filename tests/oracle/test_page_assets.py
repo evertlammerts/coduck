@@ -536,8 +536,8 @@ def test_an_asset_address_is_the_state_repositorys_in_a_review_text_and_not_in_a
     worktree = g.branch_worktree(repo, "screenshots", {"docs/shots.md": f"# Shots\n\n![shot]({shot})\n"}, "Attach the screenshots")
     name = rp.opened(coduck, worktree, note, f"# Attach the screenshots\n\n![shot]({shot})\n\n![relative](..{shot})\n")
     assert name == SHOTS
-    coduck.ok(worktree, "reply", "conversation", note(f"[the log]({log})"))
-    coduck.ok(worktree, "note", note(f"![noted]({shot})"))
+    coduck.ok(worktree, "review", "reply", "conversation", note(f"[the log]({log})"))
+    coduck.ok(worktree, "review", "note", "add", note(f"![noted]({shot})"))
     sf.hand_commit(state.path, {ac.path_of("reviews", SHOTS, "crash.png"): CRASH, ac.path_of("reviews", SHOTS, "run.log"): b"A log of the run.\n"})
     _, strays = offline(tab)
 

@@ -311,7 +311,7 @@ def test_part_of_adds_and_removes_issues_and_projects(repo, coduck, note, server
 def test_a_project_reached_only_through_an_issue_shows_without_a_cross(repo, coduck, note, server, isolated, tab):
     state = rp.seeded(isolated, HOLDERS)
     name = rp.opened(coduck, repo.worktree, note)
-    coduck.ok(repo.worktree, "issues", "add", OTHER_ISSUE, "reviews", name)
+    coduck.ok(repo.worktree, "issue", "add", OTHER_ISSUE, "reviews", name)
     through = rp.holder(tab, "project", PROJECT)
 
     tab.goto(rp.address(server, name))
@@ -337,7 +337,7 @@ def test_a_missing_clone_says_so(repo, coduck, note, server, isolated, tab, tmp_
     tab.goto(rp.address(server, name))
 
     expect(missing).to_contain_text(f"No clone of this machine holds the branch {g.BRANCH} or the review's recorded head, so the review shows no changes.")
-    expect(missing).to_contain_text("coduck register")
+    expect(missing).to_contain_text("coduck product register")
     for words in ("0 commits", "0 files changed"):
         expect(facts).to_contain_text(words)
     expect(rp.state_pill(tab)).to_have_attribute("data-state", "needs-input")
@@ -486,14 +486,14 @@ def test_a_redraw_keeps_an_open_menu_its_words_and_the_focus(repo, coduck, note,
     rp.labels(tab).locator(cd("label-add")).click()
     find.fill("slo")
 
-    coduck.ok(repo.worktree, "reply", "conversation", note("A reply that redraws the review."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("A reply that redraws the review."))
 
     expect(rp.conversation(tab)).to_contain_text("A reply that redraws the review.")
     expect(picker).to_be_visible()
     expect(find).to_be_focused()
     expect(find).to_have_value("slo")
 
-    coduck.ok(repo.worktree, "issues", "add", ISSUE, "reviews", name)
+    coduck.ok(repo.worktree, "issue", "add", ISSUE, "reviews", name)
 
     expect(rp.holder(tab, "issue", ISSUE)).to_be_visible()
     expect(picker).to_be_visible()
@@ -552,7 +552,7 @@ def test_a_late_read_never_replaces_a_newer_one(repo, coduck, note, server, isol
     rp.watch_drawn(tab, f"{cd('review-labels')} {cd('label')}", "label")
     late = pf.late(tab, lambda method, url: method == "GET" and url.split("?", 1)[0].endswith(f"/api/reviews/{name}"), count=1)
 
-    coduck.ok(repo.worktree, "label", "page")
+    coduck.ok(repo.worktree, "review", "add", "labels", "page")
     rp.pumped(tab, lambda: len(late.held) == 1, timeout=15, what="the read after the command, answered and held")
     rp.labels(tab).locator(cd("label-add")).click()
     rp.pick(tab, "label", "docs")

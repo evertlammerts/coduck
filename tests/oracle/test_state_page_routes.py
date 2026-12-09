@@ -186,7 +186,7 @@ def test_names_resolve_as_the_command_does(coduck, server, example_state, tmp_pa
     }
 
     answers = {key: server.get(f"/api/names/{key[0]}/{key[1]}") for key in asked}
-    shown = {key: coduck(tmp_path, key[0], "show", key[1]) for key in asked}
+    shown = {key: coduck(tmp_path, key[0].removesuffix("s"), "show", key[1]) for key in asked}
 
     for key, name in asked.items():
         if name is not None:

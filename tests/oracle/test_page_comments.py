@@ -571,7 +571,7 @@ def test_an_agents_reply_shows_and_marks_waiting(coduck, server, state, tab, not
     expect(box.locator(cd("thread-waiting"))).to_have_count(0)
     tab.evaluate("() => { window.keptAcrossPolls = true; }")
 
-    coduck.ok(tmp_path, "issues", "reply", ISSUE, tid, note("Not yet: the feed reads the reviews alone."))
+    coduck.ok(tmp_path, "issue", "reply", ISSUE, tid, note("Not yet: the feed reads the reviews alone."))
 
     said = message(tab, tid, 2)
     expect(said).to_contain_text("Not yet: the feed reads the reviews alone.")
@@ -579,13 +579,13 @@ def test_an_agents_reply_shows_and_marks_waiting(coduck, server, state, tab, not
     expect(said.locator('[title="Agent"]')).to_have_count(1)
     expect(box.locator(cd("thread-waiting"))).to_have_text("waiting for you")
 
-    coduck.ok(tmp_path, "-n", FORK, "issues", "reply", "-w", ISSUE, tid, note("Then count them too, as we agreed."))
+    coduck.ok(tmp_path, "-n", FORK, "issue", "reply", "-w", ISSUE, tid, note("Then count them too, as we agreed."))
 
     expect(message(tab, tid, 3)).to_contain_text("Then count them too, as we agreed.")
     expect(message(tab, tid, 3).locator(cd("person"))).to_have_attribute("data-name", pf.REVIEWER)
     expect(box.locator(cd("thread-waiting"))).to_have_count(0)
 
-    coduck.ok(tmp_path, "issues", "comment", ISSUE, note("The inbox count misses them as well."))
+    coduck.ok(tmp_path, "issue", "comment", ISSUE, note("The inbox count misses them as well."))
 
     started = comments(tab).locator(cd("thread"), has_text="The inbox count misses them as well.")
     expect(started.locator(cd("thread-waiting"))).to_have_text("waiting for you")
@@ -595,10 +595,10 @@ def test_an_agents_reply_shows_and_marks_waiting(coduck, server, state, tab, not
 
 def test_rows_and_board_show_open_and_waiting(coduck, server, state, tab, note, tmp_path):
     asked = server.new_comment("issues", ISSUE, "Does the feed count a reply by an agent too?")
-    coduck.ok(tmp_path, "issues", "comment", ISSUE, note("The inbox count misses them as well."))
+    coduck.ok(tmp_path, "issue", "comment", ISSUE, note("The inbox count misses them as well."))
     done = server.new_comment("issues", ISSUE, "Is the old badge gone?")
     server.comment("issues", ISSUE, "resolve", thread=done).expect_ok()
-    coduck.ok(tmp_path, "issues", "comment", INBOXED, note("Mail arrives after the thread is resolved."))
+    coduck.ok(tmp_path, "issue", "comment", INBOXED, note("Mail arrives after the thread is resolved."))
     server.new_comment("issues", BOARDED, "Count them per project too?")
     gone = server.new_comment("issues", QUIET, "Still needed?")
     server.comment("issues", QUIET, "resolve", thread=gone).expect_ok()
@@ -624,7 +624,7 @@ def test_rows_and_board_show_open_and_waiting(coduck, server, state, tab, note, 
     # A time is shown to the second, so the reply comes a second after the last comment to move it.
     g.wait_past(int(datetime.fromisoformat(updated).timestamp()))
 
-    coduck.ok(tmp_path, "issues", "reply", ISSUE, asked, note("It does not yet."))
+    coduck.ok(tmp_path, "issue", "reply", ISSUE, asked, note("It does not yet."))
 
     expect(row.locator(cd("waiting-mark"))).to_have_attribute("data-n", "2")
     expect(row.locator(cd("waiting-mark"))).to_have_text("2 threads waiting")
@@ -655,7 +655,7 @@ def test_rows_and_board_show_open_and_waiting(coduck, server, state, tab, note, 
 
 
 def test_the_inbox_preview_holds_the_comments_of_the_issue(coduck, server, state, tab, note, tmp_path):
-    coduck.ok(tmp_path, "issues", "comment", INBOXED, note("Mail arrives after the thread is resolved."))
+    coduck.ok(tmp_path, "issue", "comment", INBOXED, note("Mail arrives after the thread is resolved."))
     preview = tab.locator(cd("preview"))
     section = preview.locator(cd("comments"))
     tab.goto(server.url(f"/inbox?group=off&issue={INBOXED}"))
@@ -725,7 +725,7 @@ def test_cancel_with_a_reason_comments_why(server, state, tab):
 
 def test_a_thread_address_opens_at_the_thread(coduck, server, state, tab, note, tmp_path):
     asked = server.new_comment("issues", LONG, "Is the report too long to read?")
-    coduck.ok(tmp_path, "issues", "reply", LONG, asked, note("It folds above its comments."))
+    coduck.ok(tmp_path, "issue", "reply", LONG, asked, note("It folds above its comments."))
     server.comment("issues", LONG, "reply", thread=asked, body="Then keep it as it is.").expect_ok()
     done = server.new_comment("issues", LONG, "Was paragraph 2 wrong?")
     server.comment("issues", LONG, "resolve", thread=done).expect_ok()
@@ -837,7 +837,7 @@ def test_a_comment_being_written_survives_a_refresh(coduck, server, state, tab, 
     whole.evaluate("(el) => el.setSelectionRange(5, 9)")
     tab.evaluate("() => { window.keptAcrossPolls = true; }")
 
-    coduck.ok(tmp_path, "issues", "add", ISSUE, "labels", "flaky")
+    coduck.ok(tmp_path, "issue", "add", ISSUE, "labels", "flaky")
 
     expect(labels.locator(cd("label", label="flaky"))).to_have_count(1)
     expect(whole).to_have_value("Half a comment, still being written.")
@@ -847,7 +847,7 @@ def test_a_comment_being_written_survives_a_refresh(coduck, server, state, tab, 
     expect(passage).to_have_value("Half a comment on a passage.")
     expect(tab.locator(cd("passage")).locator(cd("thread-quote"))).to_contain_text(LAST_SENTENCE)
 
-    coduck.ok(tmp_path, "issues", "reply", ISSUE, tid, note("Not yet."))
+    coduck.ok(tmp_path, "issue", "reply", ISSUE, tid, note("Not yet."))
 
     expect(message(tab, tid, 2)).to_contain_text("Not yet.")
     expect(whole).to_have_value("Half a comment, still being written.")
@@ -874,13 +874,13 @@ def test_the_page_follows_a_comment_by_the_command_and_keeps_the_place(coduck, s
     top = reading.evaluate("(el) => el.getBoundingClientRect().top")
     tab.evaluate("() => { window.keptAcrossPolls = true; }")
 
-    coduck.ok(tmp_path, "issues", "comment", "-l", str(line_of(10)), LONG, note("Paragraph 10 says it twice."))
+    coduck.ok(tmp_path, "issue", "comment", "-l", str(line_of(10)), LONG, note("Paragraph 10 says it twice."))
 
     above = thread_holding(tab, "Paragraph 10 says it twice.")
     expect_under(tab, above.get_attribute("data-thread") or "", "Paragraph 10 of a report", "Paragraph 11 of a report")
     assert abs(reading.evaluate("(el) => el.getBoundingClientRect().top") - top) < 2
 
-    coduck.ok(tmp_path, "issues", "comment", LONG, note("The report could be shorter."))
+    coduck.ok(tmp_path, "issue", "comment", LONG, note("The report could be shorter."))
 
     expect(comments(tab).locator(cd("thread"), has_text="The report could be shorter.")).to_have_count(1)
     assert abs(reading.evaluate("(el) => el.getBoundingClientRect().top") - top) < 2
@@ -1251,7 +1251,7 @@ def test_an_issue_that_leaves_the_inbox_keeps_its_words_for_its_page_and_takes_n
     field.press("End")
     expect(field).to_be_focused()
 
-    coduck.ok(tmp_path, "issues", "set", INBOXED, "state", "todo")
+    coduck.ok(tmp_path, "issue", "set", INBOXED, "state", "todo")
 
     shown_in_preview(tab, CANCELLED)
     tab.keyboard.type("xyz")
@@ -1473,7 +1473,7 @@ FLAT = "(el) => el.textContent.replace(/\\s+/g, ' ').trim()"
 
 def test_a_code_span_across_lines_is_drawn_as_before(repo, coduck, server, state, tab, note):
     state.commit({"issues/50-a-code-span-over-lines.md": sf.issue("A code span over lines", state="todo", text=CODE_SPAN)})
-    name = coduck.opened(coduck(repo.worktree, "open", "-p", sf.REVIEWED_PRODUCT, note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", "-p", sf.REVIEWED_PRODUCT, note(g.DESCRIPTION)))
     tab.goto(server.url("/issues/50-a-code-span-over-lines"))
 
     expect(block(tab, "Use")).to_be_visible()
@@ -1512,7 +1512,7 @@ def test_a_summary_older_than_the_watch_is_read_again(coduck, server, state, tab
     tab.goto(server.url("/issues"))
     pumped(tab, lambda: len(late.held) == 1, "the first read of the summary answered by the server")
     # By an agent, since a line of Issues marks only the threads that wait on the reviewer, rule 180.
-    coduck.ok(tmp_path, "issues", "comment", ISSUE, note("Posted after the page read the summary."))
+    coduck.ok(tmp_path, "issue", "comment", ISSUE, note("Posted after the page read the summary."))
     answers = watch_answers(tab)
     polls.release()
     pumped(tab, lambda: len(answers) >= 1, "the first answer of the watch")
@@ -1530,7 +1530,7 @@ def test_a_refresh_of_the_comments_that_fails_keeps_the_threads_and_says_so_once
     answers = watch_answers(tab)
     reads = pf.failing(tab, reads_of(f"/api/issues/{ISSUE}/comments"), error=FAILED)
 
-    coduck.ok(tmp_path, "issues", "reply", ISSUE, tid, note("Written while the comments cannot be read."))
+    coduck.ok(tmp_path, "issue", "reply", ISSUE, tid, note("Written while the comments cannot be read."))
     pumped(tab, lambda: len(reads.failed) > 0, "the refresh after the reply")
     first, seen = len(reads.failed), len(answers)
     pumped(tab, lambda: len(answers) >= seen + 3, "three more polls")
@@ -1576,7 +1576,7 @@ def test_a_refresh_of_the_summary_that_fails_keeps_the_marks_and_says_so_once(ad
 
     def comment(words: str) -> None:
         if hook == "waiting-mark":
-            coduck.ok(tmp_path, "issues", "comment", name, note(words))
+            coduck.ok(tmp_path, "issue", "comment", name, note(words))
         else:
             server.new_comment("issues", name, words)
 
@@ -1671,11 +1671,11 @@ def test_the_threads_on_a_text_being_edited_stand_in_the_section(server, state, 
 
 
 def test_a_message_and_a_reopen_look_as_on_a_review(repo, coduck, server, state, tab, note, tmp_path):
-    name = coduck.opened(coduck(repo.worktree, "open", "-p", sf.REVIEWED_PRODUCT, note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", "-p", sf.REVIEWED_PRODUCT, note(g.DESCRIPTION)))
     on_file = server.new_thread(name, path="calc.py", side="new", lines=(13, 13), commit=g.head(repo.worktree), body="A comment by the reviewer.")
-    coduck.ok(repo.worktree, "reply", on_file, note("A reply by the agent."))
+    coduck.ok(repo.worktree, "review", "reply", on_file, note("A reply by the agent."))
     tid = server.new_comment("issues", ISSUE, "Does the feed count a reply by an agent too?")
-    coduck.ok(tmp_path, "issues", "reply", ISSUE, tid, note("An answer by the agent."))
+    coduck.ok(tmp_path, "issue", "reply", ISSUE, tid, note("An answer by the agent."))
     server.comment("issues", ISSUE, "resolve", thread=tid).expect_ok()
     server.comment("issues", ISSUE, "reopen", thread=tid).expect_ok()
     on_review = tab.locator(cd("thread", thread=on_file)).locator(cd("message"))
@@ -1733,7 +1733,7 @@ def test_a_passage_posted_after_the_header_grew_keeps_the_lines_it_was_read_on(c
     block(tab, SECOND).locator(cd("passage-comment")).click()
     passage_composer(tab).locator(cd("cmp-text")).fill("Posted after the header grew.")
 
-    coduck.ok(tmp_path, "issues", "add", ISSUE, "blocked-by", CANCELLED)
+    coduck.ok(tmp_path, "issue", "add", ISSUE, "blocked-by", CANCELLED)
 
     expect(tab.locator(cd("side", side="blocked-by"))).to_have_attribute("data-n", "1")
     expect(passage_composer(tab).locator(cd("cmp-text"))).to_have_value("Posted after the header grew.")

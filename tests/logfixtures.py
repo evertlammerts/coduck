@@ -269,10 +269,10 @@ def ref_problems(store: Path) -> list[str]:
 
 
 def remote_set(coduck: CoDuck, cwd: Path, tmp_path: Path, name: str = "state.git") -> Path:
-    """A bare repository in the test's folder, set as the remote of the state repository by coduck remote, whose test
-    push the remote takes, so that every ref it pushed has its copy; answers its path."""
+    """A bare repository in the test's folder, set as the remote of the state repository by coduck state remote set,
+    whose test push the remote takes, so that every ref it pushed has its copy; answers its path."""
     bare = g.init_bare(tmp_path / "remotes" / name)
-    coduck.ok(cwd, "remote", str(bare))
+    coduck.ok(cwd, "state", "remote", "set", str(bare))
     return bare
 
 
@@ -284,8 +284,8 @@ ISSUE = rf.ISSUE
 
 @dataclass
 class Bench:
-    """The repos of the tests and a state repository of FILES, its remote a bare repository of the test's own that
-    coduck remote set, so that what the command writes stays pending, or None for one with no remote."""
+    """The repos of the tests and a state repository of FILES, its remote a bare repository of the test's own, set by
+    coduck state remote set, so that what the command writes stays pending, or None for one with no remote."""
 
     repo: g.Repo
     store: Path
@@ -301,7 +301,7 @@ class Bench:
         return self.coduck.ok(cwd or self.repo.worktree, *args, env=env)
 
     def open(self, *args: object) -> str:
-        return self.coduck.opened(self.run("open", *args, self.note(g.DESCRIPTION)))
+        return self.coduck.opened(self.run("review", "new", *args, self.note(g.DESCRIPTION)))
 
     def tip(self, ref: str) -> str:
         return g.commit_of(self.store, ref)

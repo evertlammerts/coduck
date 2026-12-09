@@ -47,7 +47,7 @@ def four_reviews(repo, coduck, note, isolated) -> tuple[pf.State, list[str]]:
     second, _ = rp.branch_review(repo, coduck, note, "server-rows", "Answer the rows from the server", "-p", rp.SERVER_PRODUCT, "-l", "server")
     third, _ = rp.branch_review(repo, coduck, note, "count-threads", "Count the open threads", "-l", "page")
     worktree = g.branch_worktree(repo, "fold-done", {"fold-done.txt": "fold\n"}, "Fold the done reviews")
-    fourth = coduck.opened(coduck(worktree, "-n", SESSION, "open", note("# Fold the done reviews\n\nThe done section folds.\n")))
+    fourth = coduck.opened(coduck(worktree, "-n", SESSION, "review", "new", note("# Fold the done reviews\n\nThe done section folds.\n")))
     state.commit(
         {
             f"projects/{HEAD_PROJECT}.md": sf.project("Head of a review", reviews=[first]),
@@ -260,7 +260,7 @@ def test_a_redraw_keeps_the_words_of_the_label_find_and_the_focus(repo, coduck, 
     find.fill("pa")
     pf.expect_facet(tab, "label", [])
 
-    coduck.ok(repo.worktree, "label", "page")
+    coduck.ok(repo.worktree, "review", "add", "labels", "page")
 
     expect(rp.row(tab, first).locator(cd("label", label="page"))).to_be_visible()
     pf.expect_facet(tab, "label", [("page", 1)])

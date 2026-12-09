@@ -14,7 +14,7 @@ from conftest import PRODUCT, rival_git
 
 NAME = "1-coduck:feature"
 SECOND = "1-coduck:second"
-NOTHING = "a review is named in full, by its branch, or by its branch and round, and one opened before 1.5.0 by its id or by its words, as coduck list prints them"
+NOTHING = "a review is named in full, by its branch, or by its branch and round, and one opened before 1.5.0 by its id or by its words, as coduck review list prints them"
 HOLDERS = {
     "projects/1-split.md": sf.project("Split", product=PRODUCT),
     "projects/2-pages.md": sf.project("Pages", product=PRODUCT, issues=["1-height"]),
@@ -27,9 +27,9 @@ HOLDERS = {
 def two_reviews(repo, coduck, isolated, note) -> tuple[str, str]:
     """The state repository with the product, projects and issues of HOLDERS, and two open reviews of the repo."""
     sf.seed(isolated, sf.REVIEWED | HOLDERS)
-    first = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    first = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     second = g.branch_worktree(repo, "second", {"extra.txt": "extra\n"}, "Add an unrelated file")
-    return first, coduck.opened(coduck(second, "open", note("# Add an unrelated file\n")))
+    return first, coduck.opened(coduck(second, "review", "new", note("# Add an unrelated file\n")))
 
 
 def test_projects_and_issues_add_move_and_remove_reviews(repo, coduck, server, isolated, note, tmp_path):
@@ -38,12 +38,12 @@ def test_projects_and_issues_add_move_and_remove_reviews(repo, coduck, server, i
     reviews_before = g.stored(path)
 
     results = [
-        coduck(tmp_path, "projects", "add", "split", "reviews", "feature"),
-        coduck(tmp_path, "projects", "add", "-b", "feature", "split", "reviews", "second"),
-        coduck(tmp_path, "projects", "move", "split", "reviews", "second"),
-        coduck(tmp_path, "projects", "remove", "split", "reviews", "feature"),
-        coduck(tmp_path, "issues", "add", "height", "reviews", "second", "feature"),
-        coduck(tmp_path, "issues", "move", "-b", "second", "height", "reviews", NAME),
+        coduck(tmp_path, "project", "add", "split", "reviews", "feature"),
+        coduck(tmp_path, "project", "add", "-b", "feature", "split", "reviews", "second"),
+        coduck(tmp_path, "project", "move", "split", "reviews", "second"),
+        coduck(tmp_path, "project", "remove", "split", "reviews", "feature"),
+        coduck(tmp_path, "issue", "add", "height", "reviews", "second", "feature"),
+        coduck(tmp_path, "issue", "move", "-b", "second", "height", "reviews", NAME),
     ]
     by_the_page = server.post("/api/issues/2-width/reviews", {"add": [second]})
     # A change of many things takes one action word, so the page places the second review before the first by adding it so.
@@ -82,13 +82,13 @@ def test_a_review_name_must_be_here_to_be_added(repo, coduck, server, isolated, 
     path = sf.state_path(isolated)
     before = sf.main(path)
 
-    commands = [coduck(tmp_path, "projects", "add", "split", "reviews", given) for given in ("9", "coduck/4", "7-a-review-of-elsewhere")]
+    commands = [coduck(tmp_path, "project", "add", "split", "reviews", given) for given in ("9", "coduck/4", "7-a-review-of-elsewhere")]
     answers = [
         server.post("/api/projects/1-split/reviews", {"add": ["7-a-review-of-elsewhere"]}),
         server.post("/api/projects/1-split/reviews", {"add": ["1"]}),
         server.changes([sf.add_change("issue", "1-height", "reviews", ["7-a-review-of-elsewhere"])]),
     ]
-    several = coduck(tmp_path, "issues", "add", "height", "reviews", "feature", "x")
+    several = coduck(tmp_path, "issue", "add", "height", "reviews", "feature", "x")
 
     assert [sf.outcome(r) for r in commands] == [(1, "", f"coduck: there is no review {given}: {NOTHING}\n") for given in ("9", "coduck/4", "7-a-review-of-elsewhere")]
     assert [(a.status, a.json["error"]) for a in answers[:2]] == [(404, "there is no review 7-a-review-of-elsewhere"), (404, "there is no review 1")]
@@ -103,9 +103,9 @@ def test_a_name_that_is_not_here_is_removed_as_written(repo, coduck, server, iso
     sf.hand_commit(path, {"projects/1-split.md": sf.project("Split", product=PRODUCT, reviews=["7-a-review-of-elsewhere", first, "8-gone"])})
 
     view = server.get("/api/projects/1-split").expect_ok().json["project"]["reviews"]
-    taken = coduck(tmp_path, "projects", "remove", "split", "reviews", "7-a-review-of-elsewhere")
+    taken = coduck(tmp_path, "project", "remove", "split", "reviews", "7-a-review-of-elsewhere")
     by_the_page = server.post("/api/projects/1-split/reviews", {"remove": ["8-gone"]})
-    problems = coduck(tmp_path, "problems")
+    problems = coduck(tmp_path, "state", "problems")
 
     assert [(r["name"], r["here"]) for r in view] == [("7-a-review-of-elsewhere", False), (first, True), ("8-gone", False)]
     assert sf.outcome(taken) == (0, f"reviews of project 1-split: {first}, 8-gone\n", "")
@@ -129,14 +129,14 @@ def test_the_projects_of_a_review_are_named_and_through_issues(repo, coduck, ser
     view = server.review(first)
     entry = server.entry(first)
     other = server.review(second)
-    shown = coduck.ok(repo.worktree, "show").out.split("\n")
+    shown = coduck.ok(repo.worktree, "review", "show").out.split("\n")
 
     assert view["partOf"] == {"issues": ["2-width"], "projects": ["1-split", "3-docs"]}
     assert view["projects"] == ["1-split", "2-pages", "3-docs"]
     assert (entry["partOf"], entry["projects"]) == (view["partOf"], view["projects"])
     assert (other["partOf"], other["projects"]) == ({"issues": [], "projects": []}, [])
     assert "projects: 1-split, 2-pages (through issue 2-width), 3-docs" in shown
-    assert not any(line.startswith("projects:") for line in coduck.ok(tmp_path, "show", "-r", second).out.split("\n"))
+    assert not any(line.startswith("projects:") for line in coduck.ok(tmp_path, "review", "show", "-r", second).out.split("\n"))
     project = server.get("/api/projects/2-pages").expect_ok().json["project"]
     assert [(r["name"], r["issues"]) for r in project["reviewsThrough"]] == [(first, ["2-width"])]
 
@@ -178,9 +178,9 @@ def test_open_i_and_c_name_the_review_in_one_transaction(repo, coduck, server, i
     main = sf.main(path)
 
     refused = [
-        coduck(repo.worktree, "open", "-i", "9", note(g.DESCRIPTION)),
-        coduck(repo.worktree, "open", "-c", "1", "-c", "99", note(g.DESCRIPTION)),
-        coduck(repo.worktree, "open", "-i", "split", "-i", "p4", note(g.DESCRIPTION)),
+        coduck(repo.worktree, "review", "new", "-i", "9", note(g.DESCRIPTION)),
+        coduck(repo.worktree, "review", "new", "-c", "1", "-c", "99", note(g.DESCRIPTION)),
+        coduck(repo.worktree, "review", "new", "-i", "split", "-i", "p4", note(g.DESCRIPTION)),
     ]
 
     assert [r.status for r in refused] == [1, 1, 1]
@@ -189,7 +189,7 @@ def test_open_i_and_c_name_the_review_in_one_transaction(repo, coduck, server, i
 
     (tmp_path / "unreadable").mkdir()
     env, ran = hand_git(tmp_path / "unreadable", path, {"projects/1-split.md": UNREADABLE_SPLIT})
-    made_unreadable = coduck(repo.worktree, "open", "-i", "split", "-c", "height", note(g.DESCRIPTION), env=env)
+    made_unreadable = coduck(repo.worktree, "review", "new", "-i", "split", "-c", "height", note(g.DESCRIPTION), env=env)
     unreadable_main = sf.main(path)
 
     assert ran.exists()
@@ -201,8 +201,8 @@ def test_open_i_and_c_name_the_review_in_one_transaction(repo, coduck, server, i
     sf.hand_commit(path, {"projects/1-split.md": sf.project("Split", product=PRODUCT)}, when=sf.T2)
     readable_main = sf.main(path)
     (tmp_path / "rival").mkdir()
-    env, ran = rival_git(tmp_path / "rival", tmp_path, "issues", "new", "-p", PRODUCT, note("# The rival's issue\n"))
-    made = coduck(repo.worktree, "open", "-i", "split", "-i", "3", "-c", "height", note(g.DESCRIPTION), env=env)
+    env, ran = rival_git(tmp_path / "rival", tmp_path, "issue", "new", "-p", PRODUCT, note("# The rival's issue\n"))
+    made = coduck(repo.worktree, "review", "new", "-i", "split", "-i", "3", "-c", "height", note(g.DESCRIPTION), env=env)
 
     assert ran.exists()
     assert sf.outcome(made) == (0, f"opened review {NAME} of {g.BRANCH} for product {PRODUCT}, in project 1-split, in project 3-docs, a part of issue 1-height\n", "")
@@ -226,10 +226,10 @@ def test_show_prints_reviews_with_their_state(repo, coduck, server, isolated, no
     sf.hand_commit(path, {"projects/1-split.md": sf.project("Split", product=PRODUCT, reviews=[first, "8-gone", second]), "issues/2-width.md": sf.issue("Width", product=PRODUCT, state="todo", reviews=[second])})
     server.done(second).expect_ok()
 
-    project = coduck(tmp_path, "projects", "show", "split")
-    issue = coduck(tmp_path, "issues", "show", "width")
+    project = coduck(tmp_path, "project", "show", "split")
+    issue = coduck(tmp_path, "issue", "show", "width")
     rows = server.get("/api/projects/1-split").expect_ok().json["project"]["reviews"]
-    as_json = json.loads(coduck(tmp_path, "issues", "show", "-j", "width").out)["issue"]["reviews"]
+    as_json = json.loads(coduck(tmp_path, "issue", "show", "-j", "width").out)["issue"]["reviews"]
 
     assert f"reviews: {first} (open), 8-gone (not here), {second} (done)" in project.out.split("\n")
     assert f"reviews: {second} (done)" in issue.out.split("\n")
@@ -250,8 +250,8 @@ def test_the_catalog_and_the_watch_follow_the_reviews(repo, coduck, server, isol
     main = sf.main(path)
     before = server.get("/api/projects/1-split").expect_ok().json["project"]["reviews"]
 
-    coduck.ok(repo.worktree, "describe", note("# A new title for the guide\n"))
-    coduck.ok(repo.worktree, "done")
+    coduck.ok(repo.worktree, "review", "text", note("# A new title for the guide\n"))
+    coduck.ok(repo.worktree, "review", "done")
     after = server.get("/api/projects/1-split").expect_ok().json["project"]["reviews"]
     watched_after = server.get("/api/state/watch").expect_ok().json
 

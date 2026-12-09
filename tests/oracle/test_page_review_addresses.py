@@ -31,8 +31,8 @@ def with_a_thread(repo, coduck, note, server) -> tuple[str, str]:
     conversation; answers the review's name and the thread's id."""
     name = rp.opened(coduck, repo.worktree, note)
     tid = server.new_thread(name, path="calc.py", side="new", lines=(13, 13), commit=g.head(repo.worktree), body="Refuse an empty list?")
-    coduck.ok(repo.worktree, "reply", tid, note("It raises now."))
-    coduck.ok(repo.worktree, "reply", "conversation", note("Ready for a look."))
+    coduck.ok(repo.worktree, "review", "reply", tid, note("It raises now."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("Ready for a look."))
     return name, tid
 
 
@@ -204,7 +204,7 @@ def test_a_thread_address_in_a_message_shows_short_with_the_reviews_id(repo, cod
     to_comment = server.url(f"/reviews/{name}/thread/{tid}/2")
     to_thread = server.url(f"/reviews/{name}/thread/{tid}")
     elsewhere = server.url("/reviews/2-another-review/thread/conversation")
-    coduck.ok(repo.worktree, "reply", "conversation", note(f"See {to_comment}, {to_thread} and {elsewhere}."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note(f"See {to_comment}, {to_thread} and {elsewhere}."))
     tab.goto(rp.address(server, name))
     said = rp.conversation(tab).locator(cd("message")).last
     short = said.get_by_role("link", name=f"review feature thread {tid}, comment 2", exact=True)

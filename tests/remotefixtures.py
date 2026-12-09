@@ -66,9 +66,9 @@ QUICK = (
 
 
 def quick(soon: int = 1, timeout: int = 3, test: int = TEST) -> list[str]:
-    """The command line of a server as coduck serve -p 0 starts it, whose pusher looks every soon seconds, stops a
+    """The command line of a server as coduck server run -p 0 starts it, whose pusher looks every soon seconds, stops a
     push after timeout seconds, and stops the test of a new remote after test seconds."""
-    return [sys.executable, "-c", QUICK, str(soon), str(timeout), str(test), "serve", "-p", "0"]
+    return [sys.executable, "-c", QUICK, str(soon), str(timeout), str(test), "server", "run", "-p", "0"]
 
 
 def command(cwd: Path, *args: object, test: int = TEST, env: Mapping[str, str | None] | None = None) -> Result:

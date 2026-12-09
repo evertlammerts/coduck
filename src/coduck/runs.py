@@ -226,7 +226,7 @@ def read_key(path: Path) -> str:
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except FileNotFoundError:
-        raise common.Refused(f"there is no key in {path} yet: the server makes it when it first starts (coduck serve)") from None
+        raise common.Refused(f"there is no key in {path} yet: the server makes it when it first starts (coduck server run)") from None
     except OSError as error:
         if error.errno == errno.ELOOP:
             unshared(os.lstat(path), path, "file")
@@ -1222,7 +1222,7 @@ class Runs:
         self.begin()
         found = given[0] if given and len(given) == 1 else ""
         if not KEY.fullmatch(found) or (self.key is not None and not hmac.compare_digest(found.encode(), self.key.encode())):
-            raise Locked(f"a request about runs carries the key in the header {KEY_HEADER}: run coduck key in a terminal and give the page what it prints")
+            raise Locked(f"a request about runs carries the key in the header {KEY_HEADER}: run coduck server key in a terminal and give the page what it prints")
         if self.off is not None:
             raise common.Refused(self.off)
 

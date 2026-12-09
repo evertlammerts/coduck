@@ -37,7 +37,7 @@ def core(repo, coduck, server, note):
     g.commit_on_main(repo, {"guide.md": GUIDE, "code.py": CODE}, "Add the guide and the code")
     g.merge_into_branch(repo.worktree, "main")
     g.commit_files(repo.worktree, {"guide.md": GUIDE_ON_BRANCH, "code.py": CODE_ON_BRANCH}, "Reword the guide and change the code")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     with sync_playwright() as p:
         browser = p.chromium.launch()
         try:
@@ -313,7 +313,7 @@ def test_mermaid_is_not_fetched_for_a_page_without_a_diagram(core):
 
 def test_mermaid_is_fetched_once_and_draws_the_diagrams(repo, coduck, server, note):
     diagram = "```mermaid\ngraph LR\n  A ==> B\n```\n"
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION + "\n" + diagram)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION + "\n" + diagram)))
     with sync_playwright() as p:
         browser = p.chromium.launch()
         try:
@@ -363,7 +363,7 @@ def test_files_named_like_object_properties_open_and_expand(repo, coduck, server
     g.merge_into_branch(repo.worktree, "main")
     changed = CONSTRUCTOR.replace("line 1\n", "first\n").replace("line 30\n", "last\n")
     g.commit_files(repo.worktree, {"__proto__": "kept in the open\n", "constructor": changed}, "Add and change oddly named files")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
 
     open_files(watched.page, server, name)
     proto = watched.page.locator('[data-cd=file][data-path="__proto__"]')
@@ -392,7 +392,7 @@ def rendered_reviews(repo, coduck, note):
     names = []
     for branch, files in branches:
         worktree = g.branch_worktree(repo, branch, files, f"Change the {branch} document")
-        names.append(coduck.opened(coduck(worktree, "open", note(f"# Change the {branch} document\n"))))
+        names.append(coduck.opened(coduck(worktree, "review", "new", note(f"# Change the {branch} document\n"))))
     return names
 
 
@@ -432,7 +432,7 @@ def removal_reviews(repo, coduck, note):
     names = []
     for n, (path, (_, new, _, _)) in enumerate(REMOVALS.items(), start=1):
         worktree = g.branch_worktree(repo, f"remove-{n}", {path: new}, f"Change {path}")
-        names.append(coduck.opened(coduck(worktree, "open", note(f"# Change {path}\n"))))
+        names.append(coduck.opened(coduck(worktree, "review", "new", note(f"# Change {path}\n"))))
     return names
 
 
@@ -469,7 +469,7 @@ def test_the_rows_of_a_change_and_a_suggestion_of_more_lines_than_a_call_takes_a
 
 
 def test_a_file_that_fails_to_load_shows_its_error_and_the_rest_of_the_review(repo, coduck, server, note, watched):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     watched.page.route("**/file?path=calc.py*", lambda route: route.fulfill(status=500, content_type="application/json", body='{"error": "file unavailable"}'))
 
     watched.page.goto(server.url(f"/reviews/{name}"))

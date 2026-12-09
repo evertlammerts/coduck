@@ -73,7 +73,7 @@ def opened(repo: g.Repo, coduck: CoDuck, note, branch: str | None = None) -> str
     if branch is not None:
         g.create_branch(repo.root, branch, g.BRANCH)
         g.switch(repo.worktree, branch)
-    return coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    return coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
 
 
 def reviewed(server: Server, names: list[str]) -> None:
@@ -102,13 +102,13 @@ def benches(repo, coduck, isolated, note, tmp_path, start_server):
 
 
 def reply(bench: Bench) -> list[gs.Start]:
-    return bench.command("reply", "conversation", bench.note("The agent answers.\n"))
+    return bench.command("review", "reply", "conversation", bench.note("The agent answers.\n"))
 
 
 def ready(bench: Bench) -> list[gs.Start]:
     bench.server.post_all(bench.name, "approve").expect_ok()
     g.pushed(bench.repo.worktree)
-    return bench.command("ready")
+    return bench.command("review", "ready")
 
 
 def ready_named(bench: Bench) -> list[gs.Start]:
@@ -116,12 +116,12 @@ def ready_named(bench: Bench) -> list[gs.Start]:
     upstream, so that the ready records none."""
     g.git(bench.repo.root, "config", f"branch.{g.BRANCH}.remote", "origin")
     g.git(bench.repo.root, "config", f"branch.{g.BRANCH}.merge", f"refs/heads/{g.BRANCH}")
-    bench.coduck.ok(bench.repo.worktree, "reply", "conversation", bench.note("Pushed."))
+    bench.coduck.ok(bench.repo.worktree, "review", "reply", "conversation", bench.note("Pushed."))
     return ready(bench)
 
 
 def show(bench: Bench) -> list[gs.Start]:
-    return bench.command("show", "-u")
+    return bench.command("review", "show", "-u")
 
 
 def view(bench: Bench) -> list[gs.Start]:
@@ -151,11 +151,11 @@ def wait_poll(bench: Bench) -> list[gs.Start]:
     against one of one, each of which reads once more at its time limit, rule 423. That read at the limit is one read:
     beyond a wait that reads once and ends, it asks once each what that wait asked."""
     since = bench.coduck.version(bench.repo.worktree)
-    runs = [bench.starts.command(bench.coduck, bench.repo.worktree, "wait", "-s", since, "-t", limit) for limit in ("0", "1", "2")]
+    runs = [bench.starts.command(bench.coduck, bench.repo.worktree, "review", "wait", "-s", since, "-t", limit) for limit in ("0", "1", "2")]
     assert [result.status for result, _ in runs] == [1, 1, 1], [result.err for result, _ in runs]
     (_, once), (_, shorter), (_, longer) = runs
     at_limit = gs.beyond(shorter, once)
-    assert (at_limit != [], gs.beyond(at_limit, once), gs.repeated(at_limit)) == (True, [], {}), bench.starts.report("the read of coduck wait at its time limit", at_limit)
+    assert (at_limit != [], gs.beyond(at_limit, once), gs.repeated(at_limit)) == (True, [], {}), bench.starts.report("the read of coduck review wait at its time limit", at_limit)
     return gs.beyond(longer, shorter)
 
 
@@ -193,7 +193,7 @@ def star(bench: Bench) -> list[gs.Start]:
 
 
 def by_command(bench: Bench) -> None:
-    bench.command("issues", "set", ISSUE, "state", "complete")
+    bench.command("issue", "set", ISSUE, "state", "complete")
 
 
 def by_route(bench: Bench) -> None:
@@ -224,17 +224,17 @@ class Row:
 
 
 ROWS = [
-    Row("coduck reply", 13, reply),
-    Row("coduck ready", 17, ready_named),
-    Row("coduck ready that records its remote", 21, ready),
-    Row("coduck show -u", 14, show),
+    Row("coduck review reply", 13, reply),
+    Row("coduck review ready", 17, ready_named),
+    Row("coduck review ready that records its remote", 21, ready),
+    Row("coduck review show -u", 14, show),
     Row("the view of a review", 11, view),
     Row("/api/reviews with 1 review", 6, listing),
     Row("/api/reviews with 30 reviews and 100 issues", 6, listing, large=True),
     Row("/api/feed", 4, feed),
     Row("/api/feed with 30 reviews and 100 issues", 4, feed, large=True),
     Row("GET /api/state/watch with the signal unmoved", 0, watch),
-    Row("a second of polls of coduck wait with the signal unmoved", 0, wait_poll),
+    Row("a second of polls of coduck review wait with the signal unmoved", 0, wait_poll),
     Row("the route reply", 6, route_reply),
     Row("a comment on an issue", 9, issue_comment),
     Row("Post all of one draft", 8, post_all(1)),
@@ -265,7 +265,7 @@ def commit_of_drafts(bench: Bench) -> list[gs.Start]:
 
 
 WRITES = {
-    "coduck reply": reply,
+    "coduck review reply": reply,
     "the route reply": route_reply,
     "Post all of nine changed files": commit_of_drafts,
 }
@@ -309,23 +309,23 @@ def test_the_listings_starts_do_not_grow_with_reviews_that_have_no_news(benches)
 def opening(bench: Bench) -> tuple[tuple[object, ...], int]:
     g.create_branch(bench.repo.root, "topic-1", g.BRANCH)
     g.switch(bench.repo.worktree, "topic-1")
-    return ("open", bench.note(g.DESCRIPTION)), 0
+    return ("review", "new", bench.note(g.DESCRIPTION)), 0
 
 
 def readying(bench: Bench) -> tuple[tuple[object, ...], int]:
     bench.server.post_all(bench.name, "approve").expect_ok()
     g.pushed(bench.repo.worktree)
-    return ("ready",), 0
+    return ("review", "ready"), 0
 
 
 # Each command whose facts are counted: what it takes after coduck, made ready for, and how it ends, a wait with
 # nothing new with 1.
 COMMANDS: dict[str, Callable[[Bench], tuple[tuple[object, ...], int]]] = {
     "open": opening,
-    "reply": lambda bench: (("reply", "conversation", bench.note("The agent answers.\n")), 0),
+    "reply": lambda bench: (("review", "reply", "conversation", bench.note("The agent answers.\n")), 0),
     "ready": readying,
-    "show -u": lambda bench: (("show", "-u"), 0),
-    "wait": lambda bench: (("wait", "-s", bench.coduck.version(bench.repo.worktree), "-t", "1"), 1),
+    "show -u": lambda bench: (("review", "show", "-u"), 0),
+    "wait": lambda bench: (("review", "wait", "-s", bench.coduck.version(bench.repo.worktree), "-t", "1"), 1),
 }
 # The options with which git config writes a setting; with none of them it reads.
 WRITING = {"-" * 2 + option for option in ("replace-all", "unset-all", "unset", "add")}
@@ -349,7 +349,7 @@ def test_a_command_asks_git_each_fact_of_its_repositories_once(benches, command)
     assert result.status == status, result.err
     asked = facts(found)
     settings = [start for start in asked if start.command == "config" and Path(start.repository or "").resolve() == bench.store.resolve()]
-    assert (gs.repeated(asked), len(settings) <= 1) == ({}, True), bench.starts.report(f"the facts that coduck {args[0]} asked", asked)
+    assert (gs.repeated(asked), len(settings) <= 1) == ({}, True), bench.starts.report(f"the facts that coduck {args[0]} {args[1]} asked", asked)
 
 
 def poll_server(bench: Bench) -> list[gs.Start]:
@@ -393,15 +393,15 @@ def poll_watch(bench: Bench) -> list[gs.Start]:
 
 POLLS = {
     "the server's watch": poll_server,
-    "coduck wait": wait_poll,
+    "coduck review wait": wait_poll,
     "coduck watch": poll_watch,
 }
 
 
 @pytest.mark.parametrize("poll", POLLS.values(), ids=POLLS.keys())
 def test_a_poll_with_the_signal_unmoved_starts_no_git(benches, poll):
-    """Rule 423: the server's watch, coduck wait and coduck watch read the signal, and do their git work only when it
-    moved, or for a hand at their fallback, which comes after the polls counted here."""
+    """Rule 423: the server's watch, coduck review wait and coduck watch read the signal, and do their git work only
+    when it moved, or for a hand at their fallback, which comes after the polls counted here."""
     bench = benches()
 
     found = poll(bench)
@@ -423,7 +423,7 @@ def test_the_watch_answers_the_signal_and_starts_no_git_while_it_holds(benches):
     on_file = signal_of(bench)
     holding = bench.during(lambda: bench.server.get("/api/state/watch").expect_ok())
     held = bench.server.get("/api/state/watch").expect_ok().json
-    bench.coduck.ok(bench.repo.worktree, "reply", "conversation", bench.note("The agent answers.\n"))
+    bench.coduck.ok(bench.repo.worktree, "review", "reply", "conversation", bench.note("The agent answers.\n"))
 
     moved = bench.server.get("/api/state/watch").expect_ok().json
 

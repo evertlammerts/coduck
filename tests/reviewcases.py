@@ -6,7 +6,7 @@ its step inside the state repository makes of that one, rule 361. Data alone."""
 from statecases import Refused
 
 # How the command and the routes say that a text names no review.
-NAMED_HOW = "a review is named in full, by its branch, or by its branch and round, and one opened before 1.5.0 by its id or by its words, as coduck list prints them"
+NAMED_HOW = "a review is named in full, by its branch, or by its branch and round, and one opened before 1.5.0 by its id or by its words, as coduck review list prints them"
 
 
 def nothing(given: str) -> Refused:
@@ -22,7 +22,7 @@ def stored_older(name: str, form: int) -> str:
 def kept_in_the_clone(branch: str, ref: str, product: str = "1-coduck") -> str:
     """How a command without -r refuses where the store holds no open review of the branch in the product of the clone
     and the clone still keeps one, under ref, as versions before 1.0.0 kept it."""
-    return f"branch {branch} has no open review of product {product}, which this clone still keeps {ref} from before 1.0.0; run coduck migrate"
+    return f"branch {branch} has no open review of product {product}, which this clone still keeps {ref} from before 1.0.0; run coduck state migrate"
 
 
 # a repo's name, the letters its reviews' ids take in the migration: the name casefolded and without anything outside

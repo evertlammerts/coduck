@@ -76,7 +76,7 @@ def add_note(server, name: str, text: str) -> str:
 
 
 def agent_note(coduck, repo, note, text: str) -> str:
-    return coduck.ok(repo.worktree, "-n", SESSION, "note", note(text)).out.split()[2]
+    return coduck.ok(repo.worktree, "-n", SESSION, "review", "note", "add", note(text)).out.split()[2]
 
 
 def nowhere_else(page, server) -> None:
@@ -94,7 +94,7 @@ def opened_by(page, link) -> str:
 
 
 def test_page_shows_notes_beside_the_description(repo, coduck, server, note, page, isolated):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     notes = page.locator("[data-cd=notes]")
     page.goto(server.url(f"/reviews/{name}"))
 
@@ -128,7 +128,7 @@ def test_page_shows_notes_beside_the_description(repo, coduck, server, note, pag
 
 
 def test_reviewer_adds_changes_and_removes_a_note(repo, coduck, server, note, page, isolated):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     theirs = agent_note(coduck, repo, note, WAITS)
     editor = page.locator("[data-cd=note-editor]")
     text = editor.locator("[data-cd=note-text]")
@@ -194,7 +194,7 @@ def test_reviewer_adds_changes_and_removes_a_note(repo, coduck, server, note, pa
 
 
 def test_a_long_note_folds(repo, coduck, server, note, page):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     long = add_note(server, name, "\n\n".join(f"Paragraph {n} of a long note." for n in range(1, 21)))
     short = add_note(server, name, WAITS)
     page.goto(server.url(f"/reviews/{name}"))
@@ -216,9 +216,9 @@ def test_a_long_note_folds(repo, coduck, server, note, page):
 
 def test_a_row_shows_the_newest_notes_first_line(repo, coduck, server, note, page, isolated):
     store = sf.state_path(isolated)
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     second = g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add second")
-    second_name = coduck.opened(coduck(second, "open", note("# Add second\n")))
+    second_name = coduck.opened(coduck(second, "review", "new", note("# Add second\n")))
     older = agent_note(coduck, repo, note, f"# {WAITS}\n\nA second paragraph.")
     g.wait_past(g.committer_time(store, g.review_ref(name)))
     add_note(server, name, f"{PULL_REQUEST}\nAnd a second line.")
@@ -247,7 +247,7 @@ def test_a_row_shows_the_newest_notes_first_line(repo, coduck, server, note, pag
 
 def test_a_note_is_written_at_once_in_scratch_mode(repo, coduck, server, note, page, isolated):
     store = sf.state_path(isolated)
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     editor = page.locator("[data-cd=note-editor]")
     page.goto(server.url(f"/reviews/{name}"))
     expect(page.locator("[data-cd=mode] [data-mode=scratch]")).to_have_class(re.compile(r"\bon\b"))
@@ -279,7 +279,7 @@ def test_a_note_is_written_at_once_in_scratch_mode(repo, coduck, server, note, p
 
 
 def test_a_rows_note_links_files_of_its_review_and_keeps_its_references(repo, coduck, server, note, page):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     add_note(server, name, "The [guide](doc.md) and the [PR][pr].\n\n[pr]: https://example.invalid/7\n")
     line = row(page, name).locator("[data-cd=row-note]")
 
@@ -296,7 +296,7 @@ def test_a_rows_note_links_files_of_its_review_and_keeps_its_references(repo, co
 
 
 def test_the_editor_keeps_its_controls_in_view_for_a_long_note(repo, coduck, server, note, page, isolated):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     long = "\n\n".join(f"Paragraph {n}." for n in range(1, 101))
     page.goto(server.url(f"/reviews/{name}"))
     page.locator("[data-cd=note-add]").click()
@@ -323,7 +323,7 @@ def tall_png(width: int = 4, height: int = 600) -> bytes:
 
 
 def test_a_note_folds_once_its_image_has_loaded(repo, coduck, server, note, page):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     nid = add_note(server, name, "A tall picture:\n\n![tall](https://example.invalid/tall.png)\n")
     held: list = []
     page.route("https://example.invalid/tall.png", lambda route: held.append(route))

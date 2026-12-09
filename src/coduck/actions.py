@@ -1168,7 +1168,7 @@ def held_items() -> list[dict]:
 
 
 def problems() -> list[tuple[str, str]]:
-    """Rules 383 and 384, item 2: what coduck problems and the server name of the log, each as a path and words: a
+    """Rules 383 and 384, item 2: what coduck state problems and the server name of the log, each as a path and words: a
     log that cannot be read or is of another state repository, and each ref with parts pending on it that holds a
     commit no entry made between its copy and its tip, which is never built again and a person mends by hand."""
     log = read()
@@ -1269,14 +1269,14 @@ def held_digest() -> str | None:
 
 
 def held_view() -> dict:
-    """Rule 390: the answer of GET /api/held, which coduck held -j prints too: the held entries, newest first."""
+    """Rule 390: the answer of GET /api/held, which coduck held list -j prints too: the held entries, newest first."""
     return {"held": held_items()}
 
 
 def held_entry(eid: str) -> Live:
     found = read_live().get(eid)
     if found is None or found.pending:
-        raise common.NotFound(f"there is no held action {eid}; coduck held lists them")
+        raise common.NotFound(f"there is no held action {eid}; coduck held list lists them")
     return found
 
 
@@ -1293,7 +1293,7 @@ def retry(eid: str) -> dict:
             raise Broken(hold.broken)
         item = hold.log.live().get(eid)
         if item is None or item.pending or item.back:
-            raise common.NotFound(f"there is no held action {eid}; coduck held lists them")
+            raise common.NotFound(f"there is no held action {eid}; coduck held list lists them")
         for part in item.open_parts():
             applier(part["ref"])
         refs = sorted({part["ref"] for part in item.open_parts()})
@@ -1331,7 +1331,7 @@ def back(eid: str) -> dict:
     hold = holding()
     item = hold.log.live().get(eid)
     if item is None or item.pending:
-        raise common.NotFound(f"there is no held action {eid}; coduck held lists them")
+        raise common.NotFound(f"there is no held action {eid}; coduck held list lists them")
     if not item.back:
         written(hold, [{"kind": "back", "id": eid}])
     return item.entry
@@ -1346,7 +1346,7 @@ def drop(eid: str) -> dict:
             raise Broken(hold.broken)
         item = hold.log.live().get(eid)
         if item is None or item.pending:
-            raise common.NotFound(f"there is no held action {eid}; coduck held lists them")
+            raise common.NotFound(f"there is no held action {eid}; coduck held list lists them")
         written(hold, [{"kind": "dropped", "id": eid}])
         applied()
         return item.entry

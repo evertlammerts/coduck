@@ -161,7 +161,7 @@ def test_a_file_opened_from_the_tree_takes_its_place_in_the_order(repo, coduck, 
 
     pf.expect_attrs(tab.locator(cd("file")), "data-path", [APP, *ORDER])
 
-    coduck.ok(worktree, "comment", "calc.py", note("Does the calculator belong in this change?"))
+    coduck.ok(worktree, "review", "comment", "calc.py", note("Does the calculator belong in this change?"))
 
     pf.expect_attrs(tab.locator(cd("file")), "data-path", [APP, *ORDER, "calc.py"])
 

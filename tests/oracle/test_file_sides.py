@@ -26,7 +26,7 @@ def test_each_changed_file_names_the_objects_of_its_two_sides(repo, coduck, serv
     g.merge_into_branch(repo.worktree, "main")
     g.commit_files(repo.worktree, {"logo.bin": LOGO_AGAIN, "calc.py": None, "added.txt": "first\nsecond\n"}, "Draw the logo again, drop the calculator, add a text")
     g.commit_entries(repo.worktree, {"vendor/duck": g.Entry(g.SUBMODULE, DUCK)}, "Vendor the duck")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
 
     view = server.review(name)
 
@@ -53,7 +53,7 @@ def test_each_changed_file_names_the_objects_of_its_two_sides(repo, coduck, serv
 
 
 def test_a_file_answer_names_the_sides_of_the_span_it_is_asked_at(repo, coduck, server, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     read = server.review(name)
     later = g.commit_files(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\n", "calc.py": None}, "Add a fifth note and drop the calculator")
     file = f"/api/reviews/{name}/file?path="

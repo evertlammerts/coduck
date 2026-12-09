@@ -54,11 +54,11 @@ def test_a_comment_made_offline_follows_its_lines_into_a_text_the_replay_merged(
         first.served().new_comment("issues", ISSUE, "A first word on the issue.")
     sync.both_at_rest(first, second, remote)
     second.offline()
-    second.ok("issues", "text", ISSUE, note(CHANGED))
+    second.ok("issue", "text", ISSUE, note(CHANGED))
     file = sf.file_at(second.store, PATH)
     at = line_of(file, "Nothing is forced, ever.")
     tid = there.new_comment("issues", ISSUE, "Is never too strong?", anchor={"startLine": at, "endLine": at, "blob": there.comments("issues", ISSUE)["blob"]})
-    first.ok("issues", "text", ISSUE, note(LONGER))
+    first.ok("issue", "text", ISSUE, note(LONGER))
     sync.at_rest(first, remote)
 
     second.online()
@@ -92,7 +92,7 @@ STOPPED = (
 
 
 def opened(instance: sync.Instance, note) -> str:
-    return sync.CoDuck.opened(instance.run("open", note(g.DESCRIPTION)))
+    return sync.CoDuck.opened(instance.run("review", "new", note(g.DESCRIPTION)))
 
 
 def test_a_head_the_server_recorded_that_does_not_land_is_dropped_and_not_held(isolated, repo, coduck, start_server, note, tmp_path):
@@ -129,20 +129,20 @@ def test_a_taking_in_stopped_before_its_mark_is_finished_by_the_next_command(iso
     ref = g.review_ref(name)
     sync.both_at_rest(first, second, remote)
     second.offline()
-    second.ok("describe", "-r", name, note(MINE))
-    first.ok("describe", "-r", name, note(THEIRS))
+    second.ok("review", "text", "-r", name, note(MINE))
+    first.ok("review", "text", "-r", name, note(THEIRS))
     sync.at_rest(first, remote)
     second.online()
     sync.both_at_rest(first, second, remote)
     held = [item["id"] for item in second.held()]
     second.served().stop()
-    first.ok("reply", "conversation", note("One more word from the first machine."))
+    first.ok("review", "reply", "conversation", note("One more word from the first machine."))
     sync.at_rest(first, remote)
     before = second.tip(ref)
 
     stopped = subprocess.run([sys.executable, "-c", STOPPED], cwd=second.repo.root, env=environment(second.env), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60, check=False)
     unfinished = [record.kind for record in second.records()][-1], second.tip(ref)
-    second.ok("list")
+    second.ok("review", "list")
     tips = [second.tip(each) for each in (ref, lf.copy_of(ref), lf.incoming_of(ref))]
 
     assert stopped.returncode == 3, stopped.stderr
@@ -182,7 +182,7 @@ def test_a_replay_stopped_before_its_refs_moved_drops_the_servers_head_on_recove
     second.online()
 
     kinds = stopped_at_its_transaction(second)
-    second.ok("list")
+    second.ok("review", "list")
 
     assert kinds[-1] == "replayed"
     assert [second.tip(each) for each in (ref, lf.copy_of(ref))] == [sync.remote_refs(remote)[ref]] * 2
@@ -205,16 +205,16 @@ def test_a_replay_stopped_before_its_refs_moved_moves_a_comments_anchor_on_recov
         first.served().new_comment("issues", ISSUE, "A first word on the issue.")
     sync.both_at_rest(first, second, remote)
     second.offline()
-    second.ok("issues", "text", ISSUE, note(CHANGED))
+    second.ok("issue", "text", ISSUE, note(CHANGED))
     at = line_of(sf.file_at(second.store, PATH), "Nothing is forced, ever.")
     tid = there.new_comment("issues", ISSUE, "Is never too strong?", anchor={"startLine": at, "endLine": at, "blob": there.comments("issues", ISSUE)["blob"]})
     second.served().stop()
-    first.ok("issues", "text", ISSUE, note(LONGER))
+    first.ok("issue", "text", ISSUE, note(LONGER))
     sync.at_rest(first, remote)
     second.online()
 
     kinds = stopped_at_its_transaction(second)
-    second.ok("list")
+    second.ok("review", "list")
     merged = sf.file_at(second.store, PATH)
     moved = line_of(merged, "Nothing is forced, ever.")
     event = sf.comment_threads(second.store, "issues", ISSUE)[tid][0]
@@ -237,7 +237,7 @@ def test_a_pusher_that_may_not_write_keeps_its_pace_once_a_fetch_is_due(trigger,
     store = rf.seeded(isolated)
     remote = rf.bare(tmp_path)
     git = rf.logging_git(tmp_path)
-    assert rf.command(tmp_path, "remote", remote, env=git.env).status == 0
+    assert rf.command(tmp_path, "state", "remote", "set", remote, env=git.env).status == 0
     server = start_server(git.env, argv=sync.Pace(soon=1, fetch_shown=1, fetch_idle=1).argv())
     rf.until_view(server, lambda found: found["fetched"] is not None and rf.went(found), SLACK, "the first fetch and push")
     if trigger == "a broken record of the log":
@@ -280,7 +280,7 @@ def test_a_turn_that_ran_out_of_rounds_is_followed_by_one_that_fetches_and_goes_
     second.net.before("push", [sys.executable, "-c", COUNTED, str(tmp_path / "moves"), "3", *sync.moving(remote, ref)])
     pushes = len(second.net.pushes())
 
-    second.ok("note", note("Pushed once the remote stops moving."))
+    second.ok("review", "note", "add", note("Pushed once the remote stops moving."))
     noted = [entry for entry in second.entries() if entry["kind"] == "note"][-1]["id"]
     sync.until(lambda: noted in g.git(remote, "log", ref), timeout=2 * SLACK, what="the note at the remote with no Try again")
 
@@ -304,7 +304,7 @@ def test_the_words_of_a_failed_fetch_and_push_hold_no_credential_of_the_url(codu
     rf.seeded(isolated)
     remote = rf.bare(tmp_path)
     settings = {f"url.{remote}.insteadOf": rf.PASSWORD_URL}
-    assert rf.command(tmp_path, "remote", rf.PASSWORD_URL, env=rf.configured(settings)).status == 0
+    assert rf.command(tmp_path, "state", "remote", "set", rf.PASSWORD_URL, env=rf.configured(settings)).status == 0
     folder = tmp_path / "failing-git"
     folder.mkdir()
     (folder / "git").write_text(PASSWORD_GIT.format(url=rf.PASSWORD_URL, git=shutil.which("git")))
@@ -313,7 +313,7 @@ def test_the_words_of_a_failed_fetch_and_push_hold_no_credential_of_the_url(codu
     server = start_server(env, argv=rf.quick(soon=1))
 
     told = rf.until_view(server, lambda found: found["fetched"] is not None and not found["fetched"]["ok"] and rf.failed(found), SLACK, "the failed fetch and push")
-    refused = rf.command(tmp_path, "remote", rf.PASSWORD_URL, env=env)
+    refused = rf.command(tmp_path, "state", "remote", "set", rf.PASSWORD_URL, env=env)
     logged = "".join(path.read_text() for path in server.folder.glob("serve-*.err"))
 
     assert "example.test" in told["fetched"]["error"] and "example.test" in told["last"]["error"]
@@ -327,8 +327,8 @@ def test_an_acceptance_never_moves_what_the_remote_holds_back_past_a_fetch(isola
     hold there only where that comes after it, never back past what a fetch brought meanwhile, outside the lock."""
     store = rf.seeded(isolated)
     remote = rf.bare(tmp_path)
-    coduck.ok(tmp_path, "remote", remote, env=rf.configured())
-    coduck.ok(tmp_path, "issues", "new", "-p", "1-coduck", "-t", "Written while no server runs")
+    coduck.ok(tmp_path, "state", "remote", "set", remote, env=rf.configured())
+    coduck.ok(tmp_path, "issue", "new", "-p", "1-coduck", "-t", "Written while no server runs")
     taken = g.commit_of(store, sf.MAIN)
     later = rf.commit_on(store, taken, "Pushed on top by another instance")
     g.git(store, "update-ref", sf.MAIN, taken, later)
@@ -348,7 +348,7 @@ def test_a_head_the_server_records_moves_no_activity_and_one_a_person_records_do
     sf.seed(isolated, sf.REVIEWED)
     store = sf.state_path(isolated)
     now = int(time.time())
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION), env={"GIT_COMMITTER_DATE": f"@{now - 3 * 3600} +0000"}))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION), env={"GIT_COMMITTER_DATE": f"@{now - 3 * 3600} +0000"}))
     server = start_server(argv=sync.Pace().argv())
     later = g.commit_files(repo.worktree, {"more.txt": "more\n"}, "Add more", when=now - 90 * 60)
     sync.until(lambda: g.read_review(store, name).review["head"] == later, what="the head the server records")
@@ -356,7 +356,7 @@ def test_a_head_the_server_records_moves_no_activity_and_one_a_person_records_do
     server.stop()
     quiet = start_server(argv=gs.quiet_server())
     g.commit_files(repo.worktree, {"more.txt": "more and more\n"}, "Add more again", when=now - 80 * 60)
-    coduck.ok(repo.worktree, "head")
+    coduck.ok(repo.worktree, "review", "head")
     by_a_person = rf.seconds(quiet.entry(name)["activity"])
 
     assert g.commit_info(store, g.history(store, g.review_ref(name))[1]).message.split("\n", 1)[0] == "head by coduck"
@@ -375,7 +375,7 @@ def test_a_clone_git_cannot_list_costs_its_own_heads_alone_and_is_said_once(isol
     packed = repo.root / ".git" / "packed-refs"
     packed.chmod(0)
     try:
-        first.ok("issues", "set", ISSUE, "state", "in progress", cwd=tmp_path)
+        first.ok("issue", "set", ISSUE, "state", "in progress", cwd=tmp_path)
         sync.until(lambda: sync.remote_refs(remote)[sf.MAIN] == first.tip(sf.MAIN), timeout=2 * SLACK, what="the push of main while the clone cannot be read")
         time.sleep(3)
         said = [line for path in server.folder.glob("serve-*.err") for line in path.read_text().splitlines() if "packed-refs" in line]
@@ -393,7 +393,7 @@ def test_a_pins_ref_taken_in_from_the_remote_is_no_problem(isolated, repo, coduc
     second.serve()
     sync.turned(second, remote)
 
-    problems = second.run("problems", cwd=tmp_path)
+    problems = second.run("state", "problems", cwd=tmp_path)
 
     assert second.tip(pf.REF) == theirs
     assert pf.read(second.served())["pins"] == [sync.PROJECT]

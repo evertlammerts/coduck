@@ -54,7 +54,7 @@ issues and the comments on them, with its remote. `README.md` describes what CoD
    Description=coduck review server on 127.0.0.1:8090
 
    [Service]
-   ExecStart=%h/.local/bin/coduck serve
+   ExecStart=%h/.local/bin/coduck server run
    # Write your own PATH here: the user manager's lacks the folders of git and uv wherever Homebrew, Nix or a
    # distribution put them, and runs of code blocks use it too.
    Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
@@ -91,10 +91,10 @@ issues and the comments on them, with its remote. `README.md` describes what CoD
 5. Write the skill for agents where they read it, as under "The skill for agents" below.
 
 6. Make a product for each repository whose branches you review, with the URL of that repository as its origin,
-   so that `coduck open` in a clone of it finds the product by the clone's remotes:
+   so that `coduck review new` in a clone of it finds the product by the clone's remotes:
 
    ```sh
-   coduck products new -o https://example.test/team/tool -t "The tool"
+   coduck product new -o https://example.test/team/tool -t "The tool"
    ```
 
 7. Give the state repository a remote, as under "The remote of the state repository" below, so that what CoDuck
@@ -128,7 +128,8 @@ there.
     <key>ProgramArguments</key>
     <array>
         <string>/Users/USER/.local/bin/coduck</string>
-        <string>serve</string>
+        <string>server</string>
+        <string>run</string>
     </array>
     <key>EnvironmentVariables</key>
     <dict>
@@ -152,7 +153,7 @@ there.
 </plist>
 ```
 
-The server listens on port 8090; for another, add `<string>-p</string>` and `<string>PORT</string>` after `serve`.
+The server listens on port 8090; for another, add `<string>-p</string>` and `<string>PORT</string>` after `run`.
 `plutil -lint ~/Library/LaunchAgents/com.evertlammerts.coduck.plist` checks the file. Load the agent once, with
 launchctl in your own domain, and take it out again when you stop or upgrade the server:
 
@@ -186,6 +187,15 @@ Home.
 
 The upgrade to 1.0.0 from an earlier version has a section of its own below; follow that one for it.
 
+The upgrade to 1.6.0 from an earlier version changes the words of the command: each command names its thing first and
+what it does second, and 1.6.0 refuses each spelling of the versions before that changed, so a service, a launch agent
+or a backup script that still runs one stops working. `coduck changes -s 1.5.0` prints what each command became. Before
+the server starts again: in step 3, run `coduck state migrate`, as for every upgrade; in step 4, write the unit again
+from `deploy/coduck.service` of 1.6.0, whose `ExecStart` line runs `coduck server run`, and reload the user manager, or
+on a Mac write the plist again from `deploy/coduck.plist`, whose `ProgramArguments` are the command, `server` and `run`;
+and put the backup script of 1.6.0 in place of the one before, as under "Backing up the state repository", since it runs
+`coduck state backup DIR NAME`. Then write the skill again, as step 5 says.
+
 1. Where the state repository has a remote, see in the page, under the cog's Remote, that the last push went
    through and refused no ref, so that the remote holds what the state repository holds. Then stop the server, so
    that no server of the older version writes while the new one is installed and its migration runs. The systemctl
@@ -212,7 +222,7 @@ The upgrade to 1.0.0 from an earlier version has a section of its own below; fol
 
    ```sh
    mkdir -p ~/coduck-migration && cd ~/coduck-migration
-   coduck migrate
+   coduck state migrate
    ```
 
    A release that changes how reviews or comments are stored brings the step that rewrites them, and the migration
@@ -222,7 +232,7 @@ The upgrade to 1.0.0 from an earlier version has a section of its own below; fol
    review of the clones is in the state repository` and `every review and every ref of comments of the state
    repository is in the format this version reads`. Where the remote holds one of those refs at another commit, it
    refuses, writes nothing and exits 1, naming the ref: install the older version again and start its server so that
-   it pushes, or mend the ref by hand, then run `coduck migrate` again. Until it ran, the new version refuses the
+   it pushes, or mend the ref by hand, then run `coduck state migrate` again. Until it ran, the new version refuses the
    reviews and comments of the older form. Upgrading to 1.5.0 or later, it last brings in each pinned project,
    pinned view and star of the `pins.json` that the older version left in `~/.local/state/coduck/`, as a pin made
    now, and says so in a line such as `brought 3 pinned projects, 2 pinned views and 4 stars of PATH into the state
@@ -258,20 +268,22 @@ pinned does the same, until the views are unpinned with 1.1.0 first.
 
 ## Upgrading to 1.0.0
 
-1.0.0 keeps every review in the state repository, under a name of its own, as `12-fix-the-split`, and nothing of it
-in the clone of its branch. A version before it kept each review in its clone as the ref `refs/coduck/N`, named
-`REPO/N`. `coduck migrate` brings those reviews in, from the repos that earlier versions registered, as the list
-`~/.local/state/coduck/repos` names them, and from the repo it runs in. It brings each review that a clone keeps in
-an older format to format 7 there first, by the steps of the earlier versions. Then it plans by reading alone,
-copies each review into the state repository with its whole history and one commit more, makes a project for each
-project name the reviews carry and issues of the epic files that the branch of an open review adds and of their
-tasks, all in one step, checks what it wrote, and only then takes the reviews out of their clones. It never pushes
-and never fetches from a remote. Every review needs a product: the one whose origin is a remote of its clone, or
-else the one a map file gives. These are the steps, in this order:
+1.0.0 keeps every review in the state repository, under a name of its own, as `12-fix-the-split`, and nothing of it in
+the clone of its branch. A version before it kept each review in its clone as the ref `refs/coduck/N`, named `REPO/N`.
+The command lines of this section and of "Upgrading from redline" are spelled as 1.6.0 and later spell them; for a
+version from 1.0.0 to 1.5.0, the table in CoDuck's changelog, `src/coduck/CHANGELOG.md`, gives the spelling of each.
+`coduck state migrate` brings those reviews in, from the repos that earlier versions registered, as the list
+`~/.local/state/coduck/repos` names them, and from the repo it runs in. It brings each review that a clone keeps in an
+older format to format 7 there first, by the steps of the earlier versions. Then it plans by reading alone, copies each
+review into the state repository with its whole history and one commit more, makes a project for each project name the
+reviews carry and issues of the epic files that the branch of an open review adds and of their tasks, all in one step,
+checks what it wrote, and only then takes the reviews out of their clones. It never pushes and never fetches from a
+remote. Every review needs a product: the one whose origin is a remote of its clone, or else the one a map file gives.
+These are the steps, in this order:
 
-1. Tell every session that waits on a review before you start. A `coduck wait` of the older version that still
-   runs ends when the migration takes its review out of its clone, with exit 1 and `there is no review N`, which a
-   session may take for a deleted review; each session starts `coduck wait` again after the upgrade, with the skill
+1. Tell every session that waits on a review before you start. A wait of the older version that still runs ends
+   when the migration takes its review out of its clone, with exit 1 and `there is no review N`, which a session
+   may take for a deleted review; each session starts `coduck review wait` again after the upgrade, with the skill
    of the new version.
 2. Stop the service, as in step 1 of "Upgrading". Nothing may write to a review until the migration is done.
 3. Back up with the backup script of the version still installed, into a folder that outlives the upgrade, here
@@ -286,7 +298,7 @@ else the one a map file gives. These are the steps, in this order:
 
 4. Install 1.0.0, as in step 2 of "Upgrading".
 5. Make sure every repository with reviews has its product, with the repository's URL as its origin, as in step 6
-   of the first install: `coduck products list` lists them with their origins. For the reviews of a clone whose
+   of the first install: `coduck product list` lists them with their origins. For the reviews of a clone whose
    remotes fit no product's origin, or the origins of several, write a map file, as
    `~/coduck-before-1.0.0/products.map`: one line per project name that such a review carries, the name, a space and
    the product, and a line `* PRODUCT` for the rest. A product is named in full, by its id or by its words:
@@ -301,7 +313,7 @@ else the one a map file gives. These are the steps, in this order:
 
    ```sh
    mkdir -p ~/coduck-migration && cd ~/coduck-migration
-   coduck migrate -m ~/coduck-before-1.0.0/products.map
+   coduck state migrate -m ~/coduck-before-1.0.0/products.map
    ```
 
    It prints a line per review, as `tool/3: review tool3-fix-the-split, product 1-the-tool`, a line per issue,
@@ -310,9 +322,10 @@ else the one a map file gives. These are the steps, in this order:
    it plans writes nothing in the state repository, and one in its checks leaves every clone as it was. Mend what it
    names and run it again: a second run does what is left and no more, and prints `every review of the clones is in
    the state repository` when nothing is. A path of the list where git reads no repository, as a clone that moved,
-   is passed over with a line that says so: run `coduck migrate` once more inside that clone, where it is now.
-7. Check what came in before anything else can write: `coduck list -a` lists every review under its new name,
-   `coduck problems` finds nothing that was not there before, `coduck show -r NAME` shows a review as it was, and
+   is passed over with a line that says so: run `coduck state migrate` once more inside that clone, where it is now.
+7. Check what came in before anything else can write: `coduck review list -a` lists every review under its new
+   name, `coduck state problems` finds nothing that was not there before, `coduck review show -r NAME` shows a
+   review as it was, and
    `git for-each-ref refs/coduck/` in each clone prints nothing. When anything is not as it should be, do not start
    the service: undo the upgrade, below. A run that was stopped, or that failed, is undone from the backup in the
    same way, as "Undoing the upgrade to 1.0.0" says, and then run again.
@@ -342,7 +355,7 @@ the reviews of 1.0.0 and nothing moves it back. Until then, with the service sto
 3. Move the state repository aside, as to `~/.local/state/coduck/state.git.after-1.0.0`, and, when there was a state
    repository before the migration, restore it from its bundle in the backup folder, `state/state.bundle`, as under
    "Restoring the state repository from the backup".
-4. Start the service; `coduck list` shows the reviews as they were.
+4. Start the service; the page lists the reviews as they were.
 
 ## Upgrading from redline
 
@@ -368,14 +381,14 @@ its worktrees; the migration passes over its old path, so run it once more insid
 5. Where `redline.webuser` or `redline.cliuser` is set in git's configuration, set `coduck.webuser` and
    `coduck.cliuser` to the same values for your user, before the migration: the step to format 2 reads the first of
    them.
-6. Make the products and run `coduck migrate`, as in steps 5 to 7 above. It first takes over
+6. Make the products and run `coduck state migrate`, as in steps 5 to 7 above. It first takes over
    `~/.local/state/redline/`, the registered repos and the drafts, and removes that folder; then it brings every
    review in, those under `refs/redline/<number>` among them.
 7. Put the new unit in place and start it, as in steps 3 and 4 of the first install.
 8. Write the skill where agents read it, under its new name, and remove the old one there.
 9. Change a backup that runs `redline bundle` or `redline push` to run the backup script below.
-10. In the browser, paste the key that `coduck key` prints when the page asks for it. Every review shows as unread
-    once, because the page kept what you had seen under the old name.
+10. In the browser, paste the key that `coduck server key` prints when the page asks for it. Every review shows as
+    unread once, because the page kept what you had seen under the old name.
 
 From 0.14.3 on, every diff CoDuck makes uses git's default algorithm whatever git's settings say. An earlier
 version followed an algorithm that a user's settings name for one of git's rule sets, on files that the attributes
@@ -394,11 +407,13 @@ as, the name of whoever acts in the page; it defaults to git's `user.name`, read
 start when neither is set. `coduck.cliuser` is the name a `coduck` command writes as when its `-n NAME` gives none; it
 defaults to `agent`, and the sessions that pass no name share it. A name is one line that git stores as a commit's
 author exactly as given: no `<` or `>`, and no white space, control character or one of `,:;"'\` at either end, the
-characters git trims from a name (it keeps a `.`). The server and every command but `skill`, `version`, `key`, `list`,
-`migrate`, `problems`, `remote`, the verbs `list`, `inbox` and `show` of products, projects and issues, and `comments`
-without `-u`, which read no names (`migrate` reads them for a review in format 1 alone), refuse to run when the two
-names are equal, ignoring case, so `agent` and `AGENT` clash; a command refuses the same way a name from `-n` that is
-the web user's. CoDuck reads no environment variables of its own.
+characters git trims from a name (it keeps a `.`). The server and every command but `review list`, `issue list`, `issue
+inbox`, `issue show`, `issue comments`, `project list`, `project show`, `project comments`, `product list`, `product
+show`, `server key`, `state list`, `state switch`, `state join`, `state remote show`, `state remote set`, `state remote
+remove`, `state backup`, `state migrate`, `state problems`, `held list`, `held retry`, `held drop`, `link`, `changes`,
+`skill` and `version`, which read no names (`issue show` and `project show` read them with `-u`, and `state migrate` for
+a review in format 1 alone), refuse to run when the two names are equal, ignoring case, so `agent` and `AGENT` clash; a
+command refuses the same way a name from `-n` that is the web user's. CoDuck reads no environment variables of its own.
 
 Agents that pass their session's name with `-n` need no `coduck.cliuser`. To show the reviewer in the page as `Ada`
 rather than as their `user.name`, set `coduck.webuser`, for every user of the machine, for your own user, or in the
@@ -460,9 +475,9 @@ git config --global coduck.rundisk 8G
 ```
 
 Every request about runs carries a key, which the server makes at its first start as `key` in the state folder,
-`~/.local/state/coduck/key`, readable by you alone. Print it with `coduck key` and give it to the page the first
-time you run a block in a browser; the page keeps it there. Never put it in a file another account can read, and
-do not let an agent run `coduck key`: whoever holds the key can run code as you through the server.
+`~/.local/state/coduck/key`, readable by you alone. Print it with `coduck server key` and give it to the page the
+first time you run a block in a browser; the page keeps it there. Never put it in a file another account can read,
+and do not let an agent run `coduck server key`: whoever holds the key can run code as you through the server.
 
 A run's folder is in the state folder, under `~/.local/state/coduck/runs/`, which the server makes for you alone, and
 not in `/tmp`, which other accounts share and which on some machines lives in memory. A run may write there what
@@ -492,36 +507,35 @@ command writes, so allow that folder to it.
 The server pushes the state repository, its `main`, its reviews and its comments refs, to a remote of its own within
 seconds of every change, never forcing, and fetches from it what other instances of yours pushed there, every 10 seconds
 while a page is open and every 2 minutes otherwise, into `refs/incoming/` of the state repository, a place of its own;
-it then takes in what came and makes what this machine wrote meanwhile again on it. `coduck join` fetches it too, while
-it makes a state repository of it on another machine: to build that state repository, where an earlier run did not, then
-before each try to take a letter there and once more to see that the remote took it. `coduck migrate` fetches it to
-compare it with the state repository before the step to format 9; no other command fetches. The remote is an ordinary
-git remote of yours elsewhere, private unless you decide otherwise: an empty private repository at a git host, or a bare
-repository on another disk. Never use the repository of a product's code, which CoDuck refuses. Set it with the command,
-an address of the example host in place of yours, or in the page, with the cog's Remote:
+it then takes in what came and makes what this machine wrote meanwhile again on it. `coduck state join` fetches it too,
+while it makes a state repository of it on another machine: to build that state repository, where an earlier run did
+not, then before each try to take a letter there and once more to see that the remote took it. `coduck state migrate`
+fetches it to compare it with the state repository before the step to format 9; no other command fetches. The remote is
+an ordinary git remote of yours elsewhere, private unless you decide otherwise: an empty private repository at a git
+host, or a bare repository on another disk. Never use the repository of a product's code, which CoDuck refuses. Set it
+with the command, an address of the example host in place of yours, or in the page, with the cog's Remote:
 
 ```sh
-coduck remote git@example.test:you/coduck-state.git
+coduck state remote set git@example.test:you/coduck-state.git
 ```
 
-The setting is the key `remote.origin.url` of the state repository's own configuration, which the command and the
-page write and nothing else; `coduck remote` prints it and `coduck remote -d` takes it away. Before it writes the
-key, the command, or the server for the page, pushes what there is to the address as a test, within 15 seconds,
-and sets nothing when that fails: it says git's words, as `coduck: the remote was not set: WORDS`. The test sends
-everything the remote lacks, every review and every attached file among it; where that takes longer than 15
+The setting is the key `remote.origin.url` of the state repository's own configuration, which the command and the page
+write and nothing else; `coduck state remote show` prints it and `coduck state remote remove` takes it away. Before it
+writes the key, the command, or the server for the page, pushes what there is to the address as a test, within 15
+seconds, and sets nothing when that fails: it says git's words, as `coduck: the remote was not set: WORDS`. The test
+sends everything the remote lacks, every review and every attached file among it; where that takes longer than 15
 seconds, as with many reviews or many attached files over a slow link, push once by hand, below, and set the remote
-after: git then sends only what the remote lacks, and the test passes. Once it is set, the server pushes with
-`git push origin`, and the page's settings and its notice say whether each push went through, and if not, git's
-words.
+after: git then sends only what the remote lacks, and the test passes. Once it is set, the server pushes with `git push
+origin`, and the page's settings and its notice say whether each push went through, and if not, git's words.
 
-Making the push work is yours, through git's own means: CoDuck owns no credentials, keeps no password and asks for
-none. The service pushes with git in its own environment, which names no ssh agent unless you gave it one, and with
-nobody there to answer a question: an ssh address needs a key that ssh can use without an agent and without a
-passphrase, and an https address a credential helper of git that answers by itself. A push that waits for an answer
-is stopped at its time limit. The test of `coduck remote URL` runs in the environment of your shell, which may hold
-an ssh agent that the service lacks; setting the remote in the page tests it in the service's own. Whatever your git
-configuration says of the remote, as a push address or a rewrite of addresses, git applies. A push by hand from the
-state repository shows that git can reach the remote and sends what the server would, its URL in place of `URL`:
+Making the push work is yours, through git's own means: CoDuck owns no credentials, keeps no password and asks for none.
+The service pushes with git in its own environment, which names no ssh agent unless you gave it one, and with nobody
+there to answer a question: an ssh address needs a key that ssh can use without an agent and without a passphrase, and
+an https address a credential helper of git that answers by itself. A push that waits for an answer is stopped at its
+time limit. The test of `coduck state remote set URL` runs in the environment of your shell, which may hold an ssh agent
+that the service lacks; setting the remote in the page tests it in the service's own. Whatever your git configuration
+says of the remote, as a push address or a rewrite of addresses, git applies. A push by hand from the state repository
+shows that git can reach the remote and sends what the server would, its URL in place of `URL`:
 
 ```sh
 git -C ~/.local/state/coduck/state.git push URL main "refs/coduck/*:refs/coduck/*"
@@ -536,13 +550,13 @@ the bundles of the backup script are the only other copy. A ref the remote refus
 there from another instance, is fetched at once, what this machine wrote is made again on what came in, in the order it
 was written, and the ref is pushed again.
 
-Several machines of yours share one state repository through this remote: the first sets it, and every other joins
-it with `coduck join NAME URL`, which takes a letter for the ids that machine makes, so that two machines never make
-one id. Each server pushes what its machine wrote and takes in what the others pushed. Where two machines changed
-the same thing while apart, the one that pushes second makes its writes again on what came in: each lands, or is
-held back with its reason, which `coduck held` and the page list, for you to try again or drop; nothing is lost and
-nothing is forced. A ref a hand rewrote at the remote, or took away here, is never taken in, and `coduck problems`
-and the page name it, for you to mend with git.
+Several machines of yours share one state repository through this remote: the first sets it, and every other joins it
+with `coduck state join NAME URL`, which takes a letter for the ids that machine makes, so that two machines never make
+one id. Each server pushes what its machine wrote and takes in what the others pushed. Where two machines changed the
+same thing while apart, the one that pushes second makes its writes again on what came in: each lands, or is held back
+with its reason, which `coduck held list` and the page list, for you to try again or drop; nothing is lost and nothing
+is forced. A ref a hand rewrote at the remote, or took away here, is never taken in, and `coduck state problems` and the
+page name it, for you to mend with git.
 
 ## Backing up the state repository
 
@@ -550,32 +564,31 @@ and the page name it, for you to mend with git.
 run. The package does not hold it: take it from the repository, which the package's page on PyPI links to, at the tag
 of the version you installed, put it in a place of your own, such as `~/.local/bin/coduck-backup`, and make it
 executable. It needs bash, git and the `coduck` command, at `~/.local/bin/coduck` as the install leaves it, else on
-the path, since it runs `coduck backup DIR NAME` for each state repository. It takes the folder of the backup:
+the path, since it runs `coduck state backup DIR NAME` for each state repository. It takes the folder of the backup:
 
 ```sh
 coduck-backup FOLDER
 ```
 
 - It backs up the state repository `default`, the one the state folder itself holds, into `FOLDER/state/`, and each
-  other one, NAME, that `coduck switch` lists, as one a join made, into `FOLDER/state/repositories/NAME/`, as the state
-  folder holds them, whichever of them is current. For each it writes `state.bundle`, one git bundle of its branch
+  other one, NAME, that `coduck state list` lists, as one a join made, into `FOLDER/state/repositories/NAME/`, as the
+  state folder holds them, whichever of them is current. For each it writes `state.bundle`, one git bundle of its branch
   `main`, of every ref under `refs/coduck/`, its reviews, its comments refs and its pins ref, which holds the pinned
-  projects, the pinned views and the stars, and of the copies under `refs/fetched/` of what its remote holds, and
-  says so, as `wrote main of the state repository, its 12 reviews and
-  its 2 refs of comments to FOLDER/state/state.bundle`, or for another one `wrote main of the state repository team
-  to FOLDER/state/repositories/team/state.bundle`. Beside each bundle it copies whole the files of that state
-  repository's folder that git does not hold: the log of actions `actions.log`, which holds every write the remote
-  has not taken yet, the reviewer's drafts `drafts/`, the registry of clones `clones.json` and the letter of this
-  instance `letter`, which a state repository this machine joined has, where each is; it takes out
-  of the backup's folder each of them that the state repository lacks, and the `pins.json` that a backup of a version
-  before 1.5.0 left, so that the folder holds that one state repository and nothing an earlier backup left there;
-  and it writes the remote's URL into `remote`, empty where there
-  is none. All of one state repository is of one moment: `coduck backup` holds the lock that every write to it takes
-  while it runs, so a write that comes meanwhile waits for it. git replaces a bundle only once the new one is whole,
-  so a bundle that fails leaves the one before it. It is a copy beside the remote, as the state repository was at the
-  hour it ran, also of what a failing push has not sent. It holds the files attached to things, which are on `main`,
-  and is written whole each run, so it grows with every file attached: nothing attached is ever deleted, and nothing
-  shrinks the history of `main` (see "Attached files" in CoDuck's README).
+  projects, the pinned views and the stars, and of the copies under `refs/fetched/` of what its remote holds, and says
+  so, as `wrote main of the state repository, its 12 reviews and its 2 refs of comments to FOLDER/state/state.bundle`,
+  or for another one `wrote main of the state repository team to FOLDER/state/repositories/team/state.bundle`. Beside
+  each bundle it copies whole the files of that state repository's folder that git does not hold: the log of actions
+  `actions.log`, which holds every write the remote has not taken yet, the reviewer's drafts `drafts/`, the registry of
+  clones `clones.json` and the letter of this instance `letter`, which a state repository this machine joined has, where
+  each is; it takes out of the backup's folder each of them that the state repository lacks, and the `pins.json` that a
+  backup of a version before 1.5.0 left, so that the folder holds that one state repository and nothing an earlier
+  backup left there; and it writes the remote's URL into `remote`, empty where there is none. All of one state
+  repository is of one moment: `coduck state backup` holds the lock that every write to it takes while it runs, so a
+  write that comes meanwhile waits for it. git replaces a bundle only once the new one is whole, so a bundle that fails
+  leaves the one before it. It is a copy beside the remote, as the state repository was at the hour it ran, also of what
+  a failing push has not sent. It holds the files attached to things, which are on `main`, and is written whole each
+  run, so it grows with every file attached: nothing attached is ever deleted, and nothing shrinks the history of `main`
+  (see "Attached files" in CoDuck's README).
 - A state repository it cannot bundle is a failure: it says so on standard error, backs up the others all the same,
   and exits 1. While there is no state repository, as before the first change, it says that there is nothing to back
   up and exits 0.
@@ -633,7 +646,7 @@ into `before-restore` in that folder, so that afterwards the folder holds of a s
 backup holds: a letter, a log of actions, a registry of clones, a pins file or drafts that the backup lacks do not
 stay behind to join the restored one. A backup of 1.5.0 or later holds the pins and the stars in its bundle, in the
 pins ref, and they come back with it. A backup made before 1.5.0 holds them in `pins.json` beside its bundle, which
-the lines put back; `coduck migrate`, which such a backup needs anyway, then brings that file in as pins, as an
+the lines put back; `coduck state migrate`, which such a backup needs anyway, then brings that file in as pins, as an
 upgrade does. Each line ends in `&&`, so that they are one command, which ends at the first that fails, before
 anything after it; the second `mkdir` fails, and nothing moves, where `before-restore` is there already,
 as after an earlier restore: look into it, and take it away before you restore again. `git init` names a bare
@@ -691,11 +704,11 @@ backup=$(dirname BUNDLE) &&
   letter the folder held before is in `before-restore`. Restore a state repository's backup on one machine only, the
   one whose disk it replaces: two instances that hold one letter make the same ids.
 
-For NAME, `coduck switch NAME` then makes it the current state repository where it should be. Start the server
-again; `coduck list -a`, `coduck issues list -a`, `coduck problems` and `coduck issues comments ISSUE` show what came
-back. What was written after the bundle was made is not in the restored state repository: where the restore replaced
-one, it is in `before-restore`, as it was, until you take that folder away. A bundle of an earlier version holds no
-reviews, and the same lines restore what it holds.
+For NAME, `coduck state switch NAME` then makes it the current state repository where it should be. Start the server
+again; `coduck review list -a`, `coduck issue list -a`, `coduck state problems` and `coduck issue comments ISSUE` show
+what came back. What was written after the bundle was made is not in the restored state repository: where the restore
+replaced one, it is in `before-restore`, as it was, until you take that folder away. A bundle of an earlier version
+holds no reviews, and the same lines restore what it holds.
 
 ## Restoring the state repository from its remote
 
@@ -705,11 +718,11 @@ anything, and restore the state repository `default` from the remote as from a b
 `REMOTE`, into an empty place alone. The log goes with the state repository it was written for: what it held that the
 remote had not taken is not restored, and a bundle of the backup made later may hold it, as below. The server takes in
 what the remote holds only into a state repository that is there, so the first fetch is yours, by hand. A state
-repository that this machine joined, NAME, comes back from its remote by `coduck join NAME URL` instead, once its folder
-`~/.local/state/coduck/repositories/NAME/` is moved away: the join makes it anew from the remote and takes a new letter,
-since `main` names the instance that was lost as the holder of the letter it had, and what that instance wrote that the
-remote had not taken is in its backup alone. `git init` names a bare repository and its permissions with long options,
-which have no short form:
+repository that this machine joined, NAME, comes back from its remote by `coduck state join NAME URL` instead, once its
+folder `~/.local/state/coduck/repositories/NAME/` is moved away: the join makes it anew from the remote and takes a new
+letter, since `main` names the instance that was lost as the holder of the letter it had, and what that instance wrote
+that the remote had not taken is in its backup alone. `git init` names a bare repository and its permissions with long
+options, which have no short form:
 
 ```sh
 mkdir -p ~/.local/state/coduck &&
@@ -720,12 +733,12 @@ git fetch -q REMOTE main:main "refs/coduck/*:refs/coduck/*" &&
 git config receive.denyNonFastForwards true &&
 git config receive.denyDeletes true &&
 git config core.logAllRefUpdates true &&
-coduck remote REMOTE
+coduck state remote set REMOTE
 ```
 
 These are the lines with which the restore from the backup makes the state repository, but that the fetch sets
-`main`, the reviews and the comments refs to what the remote holds, and that `coduck remote REMOTE` gives the state
-repository its remote again, after a test push that finds the remote up to date.
+`main`, the reviews and the comments refs to what the remote holds, and that `coduck state remote set REMOTE` gives
+the state repository its remote again, after a test push that finds the remote up to date.
 
 Then start the server again. What was written after the last push that went through is not on the remote; a bundle
 of the backup made later may hold it. With the server stopped, fetch it into the restored state repository, the

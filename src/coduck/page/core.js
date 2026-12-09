@@ -975,8 +975,8 @@ function syncScroll(diffPane, renderedPane, renderedRoot) {
 
 // The text the file editor opens on, for files that the reviewer's changes wait on, rules 22 and 23: the files at
 // the head, as a map from path to text, with those changes laid over them, on every file or on those that shows
-// names. Each shows a current draft's text; else the text of the last edit that coduck pull took in, while that edit
-// is current: the change is in the worktree and not on the branch yet; else its one pending edit's, when that edit
+// names. Each shows a current draft's text; else the text of the last edit that coduck review pull took in, while that
+// edit is current: the change is in the worktree and not on the branch yet; else its one pending edit's, when that edit
 // is current and the review holds its text. A draft built on an edit that pull took in counts as not current. A
 // pending edit that a draft withdraws is as good as gone. A file with several such edits, or one that is not current,
 // shows as the head has it. Each path a change waits on has a mark: draft, the edit draft, which the editor opens and

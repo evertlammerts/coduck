@@ -84,7 +84,7 @@ def name(repo, coduck, note):
     g.commit_on_main(repo, {"guide.md": GUIDE}, "Add a long guide")
     g.merge_into_branch(repo.worktree, "main")
     g.commit_files(repo.worktree, {"guide.md": GUIDE_ON_BRANCH}, "Say paragraph 20 better")
-    return coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    return coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
 
 
 @pytest.fixture

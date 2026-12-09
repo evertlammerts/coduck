@@ -20,7 +20,7 @@ LONG = "".join(f"Line {n} of a long list.\n" for n in range(1, 201))
 @pytest.fixture
 def review(repo, coduck, note) -> str:
     """The name of the review of the demo repo's branch, which the page of every test shows."""
-    return coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    return coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
 
 
 @pytest.fixture

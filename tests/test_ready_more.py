@@ -12,7 +12,7 @@ NEEDS_INPUT = "needs input; the ready signal is given on a review that is approv
 
 
 def approved(coduck, server, note, worktree) -> tuple[str, str]:
-    name = coduck.opened(coduck(worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(worktree, "review", "new", note(g.DESCRIPTION)))
     server.post_all(name, "approve").expect_ok()
     return name, g.head(worktree)
 
@@ -45,10 +45,10 @@ def test_an_upstream_set_after_the_open_is_recorded_by_the_ready_that_lands_and_
     g.fetched(repo.root, f"origin/{g.BRANCH}", g.commit_of(repo.root, "main"))
     before = g.refs(store, g.STORED)
 
-    refused = coduck(repo.worktree, "ready")
+    refused = coduck(repo.worktree, "review", "ready")
     unchanged = g.refs(store, g.STORED) == before
     g.pushed(repo.worktree)
-    said = coduck(repo.worktree, "ready")
+    said = coduck(repo.worktree, "review", "ready")
 
     assert (outcome(refused), unchanged) == ((1, "", not_pushed("origin", commit)), True)
     assert outcome(said) == (0, f"review {name} is ready\n", "")
@@ -63,7 +63,7 @@ def test_a_ready_whose_first_head_ends_the_approval_keeps_the_head_and_records_n
     later = g.commit_files(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\n"}, "Add a fifth note")
     g.pushed(repo.worktree)
 
-    refused = coduck(repo.worktree, "ready")
+    refused = coduck(repo.worktree, "review", "ready")
     kept = record_of(store, name)
 
     assert outcome(refused) == (1, "", f"coduck: review {name} {NEEDS_INPUT}\n")
@@ -80,7 +80,7 @@ def test_a_records_repository_that_two_remotes_are_is_held_by_either(repo, coduc
     g.fetched(repo.root, f"origin/{g.BRANCH}", g.commit_of(repo.root, "main"))
     g.pushed(repo.worktree, "mirror")
 
-    said = coduck(repo.worktree, "ready")
+    said = coduck(repo.worktree, "review", "ready")
 
     assert outcome(said) == (0, f"review {name} is ready\n", "")
     assert record_of(store, name)["remote"] == {"url": g.ORIGIN, "branch": g.BRANCH}
@@ -94,7 +94,7 @@ def test_an_upstream_set_as_a_url_is_checked_on_the_remote_that_is_that_reposito
     upstream(repo, FORK)
     g.pushed(repo.worktree, "fork")
 
-    said = coduck(repo.worktree, "ready")
+    said = coduck(repo.worktree, "review", "ready")
 
     assert outcome(said) == (0, f"review {name} is ready\n", "")
     assert record_of(store, name)["remote"] == {"url": FORK, "branch": g.BRANCH}
@@ -107,9 +107,9 @@ def test_an_upstream_set_as_a_url_that_no_remote_is_refuses_and_o_goes_on(repo, 
     g.pushed(repo.worktree)
     before = g.refs(store, g.STORED)
 
-    refused = coduck(repo.worktree, "ready")
+    refused = coduck(repo.worktree, "review", "ready")
     unchanged = g.refs(store, g.STORED) == before
-    said = coduck(repo.worktree, "ready", "-o", "origin")
+    said = coduck(repo.worktree, "review", "ready", "-o", "origin")
 
     words = f"coduck: branch {g.BRANCH} has {FORK} as its upstream, and no remote of this clone is that repository; add a remote for it, or name another one with -o REMOTE\n"
     assert (outcome(refused), unchanged) == ((1, "", words), True)
@@ -121,12 +121,12 @@ def test_o_on_a_ready_review_is_refused_where_its_branch_lacks_the_approved_comm
     store = sf.state_path(isolated)
     name, commit = approved(coduck, server, note, repo.worktree)
     g.pushed(repo.worktree)
-    coduck.ok(repo.worktree, "ready")
+    coduck.ok(repo.worktree, "review", "ready")
     g.git(repo.root, "config", "remote.fork.url", FORK)
     g.fetched(repo.root, f"fork/{g.BRANCH}", g.commit_of(repo.root, "main"))
     before = g.refs(store, g.STORED)
 
-    said = coduck(repo.worktree, "ready", "-o", "fork")
+    said = coduck(repo.worktree, "review", "ready", "-o", "fork")
 
     assert outcome(said) == (1, "", not_pushed("fork", commit))
     assert g.refs(store, g.STORED) == before
@@ -140,9 +140,9 @@ def test_ready_and_head_say_where_to_run_them_where_no_clone_has_the_branch(repo
     g.detach(repo.worktree)
     g.delete_branch(repo.root, g.BRANCH)
     before = g.refs(store, g.STORED)
-    words = f"coduck: no clone of product {record_of(store, name)['product']} on this machine has branch {g.BRANCH} of review {name}; run the command in a clone that has it, or put such a clone in the registry with coduck register\n"
+    words = f"coduck: no clone of product {record_of(store, name)['product']} on this machine has branch {g.BRANCH} of review {name}; run the command in a clone that has it, or put such a clone in the registry with coduck product register\n"
 
-    said = [coduck(repo.worktree, command, "-r", name) for command in ("ready", "head")]
+    said = [coduck(repo.worktree, "review", command, "-r", name) for command in ("ready", "head")]
 
     assert [outcome(result) for result in said] == [(1, "", words)] * 2
     assert g.refs(store, g.STORED) == before

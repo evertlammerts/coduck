@@ -97,7 +97,7 @@ def redraw(page, server, name: str, words: str) -> None:
 
 def conversation(repo, coduck, note, *texts: str) -> None:
     for text in texts:
-        coduck.ok(repo.worktree, "reply", "conversation", note(text))
+        coduck.ok(repo.worktree, "review", "reply", "conversation", note(text))
 
 
 MARKED = "\n".join(
@@ -118,9 +118,9 @@ def marked(repo, coduck, note):
     g.commit_on_main(repo, {"other.md": "# Other\n\n" + MARKED}, "Add a file the review does not change")
     g.merge_into_branch(repo.worktree, "main")
     g.commit_files(repo.worktree, {"guide.md": "# Guide\n\n" + MARKED}, "Add the guide")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION + "\n" + MARKED)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION + "\n" + MARKED)))
     conversation(repo, coduck, note, MARKED)
-    coduck.ok(repo.worktree, "note", note(MARKED))
+    coduck.ok(repo.worktree, "review", "note", "add", note(MARKED))
     return name
 
 
@@ -163,7 +163,7 @@ def test_only_blocks_marked_run_are_runnable(marked, server, page):
 
 def test_a_file_name_is_a_plain_name(repo, coduck, server, note, page):
     named = "\n".join(["Named blocks.\n", python("x = 1", info="python run invoice.py"), python("x = 2", info="python run ../invoice.py"), sql("SELECT 1;", info="sql run a.sql b.sql"), block("bash run", "echo 2"), sql("SELECT 3;", info="SQL run")])
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION + "\n" + block("mermaid run", "graph LR", "  A ==> B"))))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION + "\n" + block("mermaid run", "graph LR", "  A ==> B"))))
     conversation(repo, coduck, note, named)
     review(page, server, name)
 
@@ -192,7 +192,7 @@ def test_a_file_name_is_a_plain_name(repo, coduck, server, note, page):
 def test_blocks_with_one_file_name_are_the_parts_of_one_script(repo, coduck, server, note, page):
     split = "\n".join(["Split by a suggestion.\n", python("a = 1", info="python run invoice.py"), block("suggestion", "b = 2"), python("print(a)", info="python run invoice.py")])
     alone = "\n".join(["Another comment.\n", python("print(a)", info="python run invoice.py")])
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     conversation(repo, coduck, note, split, alone)
     review(page, server, name)
 
@@ -217,7 +217,7 @@ READ_BLOCKS = """(texts) => texts.map((md) => {
 
 
 def test_output_blocks_are_read_by_the_table(repo, coduck, server, note, page):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     review(page, server, name)
 
     read = page.evaluate(READ_BLOCKS, [text for _, text, _ in cases.READS])
@@ -228,7 +228,7 @@ def test_output_blocks_are_read_by_the_table(repo, coduck, server, note, page):
 
 
 def test_an_output_the_page_writes_reads_back_the_same(repo, coduck, server, note, page):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     review(page, server, name)
 
     written = core(page, "return args[0].map(([header, text]) => R.writeOutput(header, text));", [[header, text] for _, header, text, _, _, _ in cases.WRITES])
@@ -241,7 +241,7 @@ def test_an_output_the_page_writes_reads_back_the_same(repo, coduck, server, not
 
 
 def test_a_box_is_read_into_cells(repo, coduck, server, note, page):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     review(page, server, name)
 
     tables = core(page, "return args[0].map((text) => { const t = R.readBox(text); return t && { names: t.names, types: t.types, rows: t.rows, gap: t.gap, gapColumn: t.gapColumn, footer: t.footer }; });", [text for _, text, _ in cases.TABLES])
@@ -252,7 +252,7 @@ def test_a_box_is_read_into_cells(repo, coduck, server, note, page):
 
 
 def test_outputs_compare_by_cells_and_by_lines(repo, coduck, server, note, page):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     review(page, server, name)
     one, other = cases.ROUNDED_156, cases.ROUNDED_201
 
@@ -288,7 +288,7 @@ def test_a_hand_written_output_is_read_leniently(repo, coduck, server, note, pag
         ]
     )
     g.commit_files(repo.worktree, {"loose.md": loose}, "Add outputs written by hand")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     review(page, server, name, "files")
 
     shown = shown_file(page, "loose.md", "rendered").locator(".ren-inner")
@@ -347,7 +347,7 @@ GUIDE = "\n".join(
 
 def test_a_block_shows_its_file_and_its_parts(repo, coduck, server, note, page):
     g.commit_files(repo.worktree, {"guide.md": GUIDE}, "Add the guide")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     review(page, server, name, "files")
 
     shown = shown_file(page, "guide.md", "rendered").locator(".ren-inner")
@@ -385,7 +385,7 @@ def test_a_block_shows_its_file_and_its_parts(repo, coduck, server, note, page):
 
 
 def test_a_box_is_shown_as_a_table_and_copied_as_text(repo, coduck, server, note, page):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     conversation(
         repo,
         coduck,
@@ -452,7 +452,7 @@ def test_a_box_is_shown_as_a_table_and_copied_as_text(repo, coduck, server, note
 
 
 def test_outputs_compared_mark_the_cells_that_differ(repo, coduck, server, note, page):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     conversation(
         repo,
         coduck,
@@ -522,7 +522,7 @@ def test_outputs_compared_mark_the_cells_that_differ(repo, coduck, server, note,
 
 
 def test_a_long_output_is_folded(repo, coduck, server, note, page):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     conversation(
         repo,
         coduck,
@@ -595,7 +595,7 @@ def lines_of(text: str, first: str, last: str, after: int = 0) -> tuple[int, int
 
 def test_a_block_and_each_output_have_lines_of_their_own(repo, coduck, server, note, page):
     g.commit_files(repo.worktree, {"parts.md": PARTS_DOC}, "Add a block with two outputs")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     code = lines_of(PARTS_DOC, "```sql run", "```")
     first = lines_of(PARTS_DOC, "```output v1", "```")
     second = lines_of(PARTS_DOC, "```output v1", "```", first[1])
@@ -641,7 +641,7 @@ MARKUP_DOC = "\n".join(
 
 def test_markup_in_blocks_and_outputs_shows_as_text_and_runs_nothing(repo, coduck, server, note, page):
     g.commit_files(repo.worktree, {"markup.md": MARKUP_DOC}, "Add markup in blocks")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION + "\n" + MARKUP_DOC)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION + "\n" + MARKUP_DOC)))
     conversation(repo, coduck, note, MARKUP_DOC)
 
     def runs_nothing(scope) -> None:
@@ -679,7 +679,7 @@ def test_markup_in_blocks_and_outputs_shows_as_text_and_runs_nothing(repo, coduc
 
 
 def test_a_row_that_came_or_went_is_marked_whole(repo, coduck, server, note, page):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     conversation(repo, coduck, note, "A row more.\n\n" + sql("SELECT p FROM prices;", output(cases.ROUNDED_156, V156), output(cases.ROW_ADDED, V201)))
     review(page, server, name)
 
@@ -693,7 +693,7 @@ def test_a_row_that_came_or_went_is_marked_whole(repo, coduck, server, note, pag
 
 
 def test_a_long_diff_marks_only_what_changed(repo, coduck, server, note, page):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     conversation(repo, coduck, note, "Fifteen hundred prices.\n\n" + sql("SELECT (i + 0.5) / 100 AS price, round(price, 2) AS cents FROM range(1500) t(i);", output(cases.PRICES_LONG_156, V156), output(cases.PRICES_LONG_201, V201)))
     review(page, server, name)
     old, new = cases.PRICES_LONG_156.splitlines(), cases.PRICES_LONG_201.splitlines()
@@ -719,7 +719,7 @@ def test_a_long_diff_marks_only_what_changed(repo, coduck, server, note, page):
 
 
 def test_a_diff_finds_a_short_difference_in_long_texts_whatever_their_lines(repo, coduck, server, note, page):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     review(page, server, name)
     same = ["same"] * 800
     one, other = cases.lines("first", *same, "last"), cases.lines("FIRST", *same, "LAST")
@@ -747,7 +747,7 @@ def test_a_diff_finds_a_short_difference_in_long_texts_whatever_their_lines(repo
 def test_the_diff_view_and_the_split_keep_the_lines_of_each_output(repo, coduck, server, note, page):
     doc = "\n".join(["# Lines\n", FILLER + "\n", sql("SELECT round(2.675, 2);", output(cases.ROUNDED_156, V156), output(cases.ROUNDED_201, V201)), FILLER + "\n"])
     g.commit_files(repo.worktree, {"parts.md": doc}, "Add a block with two outputs between long paragraphs")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     first = lines_of(doc, "```output v1", "```")
     second = lines_of(doc, "```output v1", "```", first[1])
     server.new_thread(name, path="parts.md", side="new", lines=(second[0] + 1, second[0] + 1), commit=g.head(repo.worktree), body="On the second output.")
@@ -808,7 +808,7 @@ LONG_DOC = "\n".join(
 
 def test_choosing_a_view_draws_only_the_block_again(repo, coduck, server, note, page):
     g.commit_files(repo.worktree, {"long.md": LONG_DOC}, "Add a long file")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     review(page, server, name, "files")
 
     card = shown_file(page, "long.md", "rendered")
@@ -854,7 +854,7 @@ def test_a_folded_diff_builds_only_what_it_shows(repo, coduck, server, note, pag
     # A line more on one side pairs no line with another, so that each is escaped whole.
     hidden = [f"hidden {n}" for n in range(400)]
     one, other = cases.lines("shown a", *hidden), cases.lines("shown b", *(f"{line} zq" for line in hidden), "hidden more zq")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     conversation(repo, coduck, note, "Folded.\n\n" + sql("SELECT 1;", output(one, V156), output(other, V201)))
     review(page, server, name)
     compared = message(page, "Folded.").locator("[data-cd=outputs]")
@@ -882,7 +882,7 @@ def test_a_folded_diff_builds_only_what_it_shows(repo, coduck, server, note, pag
 
 
 def test_what_a_run_prints_is_kept_as_text(repo, coduck, server, note, page):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     review(page, server, name)
 
     kept = core(page, "return args[0].map((text) => R.printable(text));", [printed for _, printed, _ in cases.PRINTED])

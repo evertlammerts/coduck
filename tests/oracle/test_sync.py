@@ -50,7 +50,7 @@ def pair(isolated, repo, coduck, start_server, tmp_path) -> tuple[Instance, Inst
 
 def opened(instance: Instance, note, description: str = g.DESCRIPTION) -> str:
     """Opens a review of the branch of the instance's clone by its command, and answers its name."""
-    return CoDuck.opened(instance.run("open", note(description)))
+    return CoDuck.opened(instance.run("review", "new", note(description)))
 
 
 def ids(instance: Instance, kind: str) -> list[str]:
@@ -117,7 +117,7 @@ def resolve_held(first: Instance, second: Instance, remote: Path, note) -> tuple
     server.act_ok(name, "direct", "resolve", thread=thread)
     server.act_ok(name, "direct", "reply", thread="conversation", body="Read it all.")
     resolve, replies = ids(second, "resolve")[-1], ids(second, "reply")[-2:]
-    first.ok("reply", thread, note("The title changes once more."))
+    first.ok("review", "reply", thread, note("The title changes once more."))
     sync.at_rest(first, remote)
     second.online()
     sync.both_at_rest(first, second, remote)
@@ -178,7 +178,7 @@ def test_the_fetch_writes_no_setting_and_no_fetch_head_and_prunes_nothing(isolat
     g.git(remote, "update-ref", "-d", "refs/tags/v1")
     fetches = len(second.net.fetches())
 
-    first.ok("issues", "set", ISSUE, "state", "in progress")
+    first.ok("issue", "set", ISSUE, "state", "in progress")
     sync.at_rest(first, remote, refs=[MAIN])
     sync.until(lambda: len([call for call in second.net.fetches()[fetches:] if call.ok]) >= 2, what="two fetches after the remote lost the review")
     sync.at_rest(second, remote, refs=[MAIN])
@@ -194,9 +194,9 @@ def test_the_fetch_writes_no_setting_and_no_fetch_head_and_prunes_nothing(isolat
 
     second.served().stop()
     fetches = len(second.net.fetches())
-    second.ok("issues", "set", ISSUE, "state", "paused")
-    second.ok("show", "-r", name, cwd=second.repo.root)
-    second.ok("issues", "list")
+    second.ok("issue", "set", ISSUE, "state", "paused")
+    second.ok("review", "show", "-r", name, cwd=second.repo.root)
+    second.ok("issue", "list")
     assert len(second.net.fetches()) == fetches
 
 
@@ -248,8 +248,8 @@ def test_a_ref_another_instance_moved_is_taken_in_at_the_next_turn(pair, note):
     sync.both_at_rest(first, second, remote)
     taken = sum(1 for record in second.records() if record.kind == "taken")
 
-    first.ok("reply", "conversation", note("Pushed from the first machine."))
-    first.ok("issues", "new", "-p", "1-coduck", "-t", "Made on the first machine")
+    first.ok("review", "reply", "conversation", note("Pushed from the first machine."))
+    first.ok("issue", "new", "-p", "1-coduck", "-t", "Made on the first machine")
     sync.at_rest(first, remote)
     sync.at_rest(second, remote)
 
@@ -290,8 +290,8 @@ def test_a_remote_ref_rewritten_by_hand_is_said_and_not_taken_in(pair, note):
     time.sleep(2)
 
     assert (second.tip(MAIN), second.tip(lf.copy_of(MAIN))) == kept
-    assert MAIN in second.run("problems").out
-    second.ok("issues", "comment", ISSUE, note("Comments still go."))
+    assert MAIN in second.run("state", "problems").out
+    second.ok("issue", "comment", ISSUE, note("Comments still go."))
     sync.at_rest(second, remote, refs=[ISSUE_REF])
     assert (second.tip(MAIN), rf.refs_of(remote)[MAIN]) == (kept[0], rewritten)
 
@@ -307,12 +307,12 @@ def test_a_push_refused_because_the_remote_moved_fetches_and_replays(pair, note)
     ref = g.review_ref(name)
     sync.at_rest(first, remote)
     sync.turned(second, remote)
-    first.ok("reply", "conversation", note("Written first, on the first machine."))
+    first.ok("review", "reply", "conversation", note("Written first, on the first machine."))
     sync.at_rest(first, remote)
     moved = rf.refs_of(remote)[ref]
 
     written = time.time()
-    second.ok("note", note("Written second, on the second machine."))
+    second.ok("review", "note", "add", note("Written second, on the second machine."))
     noted = ids(second, "note")[-1]
     sync.at_rest(second, remote)
     sync.at_rest(first, remote)
@@ -330,7 +330,7 @@ def test_a_push_refused_by_the_remotes_rule_is_said_and_not_tried_again(pair):
     sync.at_rest(first, remote)
     rf.declining(remote)
 
-    first.ok("issues", "set", ISSUE, "state", "in progress")
+    first.ok("issue", "set", ISSUE, "state", "in progress")
     told = rf.until_view(server, lambda found: rf.failed(found) and found["last"]["refused"] != [], SETTLE, "the refusal")
     pushes, fetches = len(first.net.pushes()), len(first.net.fetches())
     time.sleep(4)
@@ -340,7 +340,7 @@ def test_a_push_refused_by_the_remotes_rule_is_said_and_not_tried_again(pair):
     assert len(first.net.fetches()) > fetches
     assert first.view()["waiting"] == 1
     rf.accepting(remote)
-    first.ok("issues", "set", ISSUE, "state", "paused")
+    first.ok("issue", "set", ISSUE, "state", "paused")
     sync.at_rest(first, remote)
     assert first.view()["waiting"] == 0
 
@@ -354,15 +354,15 @@ def test_a_push_that_takes_main_and_refuses_the_review_makes_only_the_review_aga
     sync.at_rest(first, remote)
     sync.turned(second, remote)
     second.served().stop()
-    second.ok("issues", "set", ISSUE, "state", "in progress")
-    second.ok("note", note("Noted on the second machine."))
+    second.ok("issue", "set", ISSUE, "state", "in progress")
+    second.ok("review", "note", "add", note("Noted on the second machine."))
     changed, noted = second.tip(MAIN), ids(second, "note")[-1]
     pushes = len(second.net.pushes())
     second.net.hold("push")
     second.serve(sync.NO_FETCH_BY_PACE)
     sync.until(lambda: len(second.net.pushes()) > pushes, what="the push of the second server, held")
 
-    first.ok("reply", "conversation", note("Written while the second machine's push waits."))
+    first.ok("review", "reply", "conversation", note("Written while the second machine's push waits."))
     sync.at_rest(first, remote, refs=[ref])
     replied = rf.refs_of(remote)[ref]
     second.net.release("push")
@@ -384,14 +384,14 @@ def test_an_accepted_push_whose_records_were_lost_is_passed_over_on_replay(pair,
     ref = g.review_ref(name)
     sync.both_at_rest(first, second, remote)
     second.served().stop()
-    second.ok("note", note("Pushed, but the push was never recorded."))
+    second.ok("review", "note", "add", note("Pushed, but the push was never recorded."))
     pushed = second.tip(ref)
-    second.ok("note", note("Not pushed yet."))
+    second.ok("review", "note", "add", note("Not pushed yet."))
     taken, waiting = ids(second, "note")[-2:]
     # The push the remote took, made as the sync would make it, whose acceptance a stop kept out of the log.
     g.git(second.store, "push", "-q", str(remote), f"{pushed}:{ref}")
     sync.at_rest(first, remote)
-    first.ok("reply", "conversation", note("Written on the first machine over the note it took in."))
+    first.ok("review", "reply", "conversation", note("Written on the first machine over the note it took in."))
     sync.at_rest(first, remote)
 
     second.serve()
@@ -414,9 +414,9 @@ def test_pending_entries_go_in_one_push(pair, note):
     sync.at_rest(second, remote)
     second.offline()
 
-    second.ok("issues", "set", ISSUE, "state", "in progress")
-    second.ok("issues", "comment", ISSUE, note("Said while offline."))
-    second.ok("note", note("Noted while offline."))
+    second.ok("issue", "set", ISSUE, "state", "in progress")
+    second.ok("issue", "comment", ISSUE, note("Said while offline."))
+    second.ok("review", "note", "add", note("Noted while offline."))
     time.sleep(1)
     sync.quiet(second.net, 0.5)
     pushes = len(second.net.pushes())
@@ -459,7 +459,7 @@ def test_an_entry_held_back_is_not_judged_again_until_it_is_tried_again(pair, no
 
     second.offline()
     second.served().act_ok(name, "direct", "reply", thread="conversation", body="One more look.")
-    first.ok("reply", "conversation", note("Another word from the first machine."))
+    first.ok("review", "reply", "conversation", note("Another word from the first machine."))
     sync.at_rest(first, remote)
     second.online()
     sync.both_at_rest(first, second, remote)
@@ -485,10 +485,10 @@ def test_a_replay_moves_every_ref_at_once(pair, note):
     ref = g.review_ref(name)
     sync.both_at_rest(first, second, remote)
     second.offline()
-    second.ok("issues", "set", ISSUE, "state", "in progress")
-    second.ok("note", note("Noted while offline."))
-    first.ok("projects", "set", PROJECT, "title", "A remote for the state, kept by every instance")
-    first.ok("reply", "conversation", note("Answered meanwhile."))
+    second.ok("issue", "set", ISSUE, "state", "in progress")
+    second.ok("review", "note", "add", note("Noted while offline."))
+    first.ok("project", "set", PROJECT, "title", "A remote for the state, kept by every instance")
+    first.ok("review", "reply", "conversation", note("Answered meanwhile."))
     sync.at_rest(first, remote)
     before, began = len(second.records()), time.time()
 
@@ -515,7 +515,7 @@ def test_a_resolve_that_turns_out_to_change_nothing_keeps_its_version(pair, note
     second.offline()
     second.served().act_ok(name, "direct", "resolve", thread=thread)
     version = ids(second, "resolve")[-1]
-    first.ok("resolve", thread)
+    first.ok("review", "resolve", thread)
     sync.at_rest(first, remote)
 
     second.online()
@@ -524,7 +524,7 @@ def test_a_resolve_that_turns_out_to_change_nothing_keeps_its_version(pair, note
     kept = commit_of_action(remote, ref, version)
     assert g.git(remote, "rev-parse", f"{kept}^{{tree}}") == g.git(remote, "rev-parse", f"{kept}~1^{{tree}}")
     assert second.held() == []
-    waited = second.run("wait", "-r", name, "-s", version, "-t", "1", cwd=second.repo.root)
+    waited = second.run("review", "wait", "-r", name, "-s", version, "-t", "1", cwd=second.repo.root)
     assert (waited.status, waited.err) == (1, f"no news on review {name} since {version}\n")
     assert thread_of(sync.review_read(second, name), thread)["state"] == "resolved"
     sync.reads_alike(first, second, reviews=[name])
@@ -538,10 +538,10 @@ def test_a_replay_leaves_alone_a_ref_with_a_commit_no_entry_made(pair, note):
     ref = g.review_ref(name)
     sync.both_at_rest(first, second, remote)
     second.offline()
-    second.ok("note", note("Noted before a hand changed the ref."))
+    second.ok("review", "note", "add", note("Noted before a hand changed the ref."))
     by_hand = g.rewrite_files(second.store, name, {})
     copy = second.tip(lf.copy_of(ref))
-    first.ok("reply", "conversation", note("Answered meanwhile."))
+    first.ok("review", "reply", "conversation", note("Answered meanwhile."))
     sync.at_rest(first, remote)
 
     second.online()
@@ -551,7 +551,7 @@ def test_a_replay_leaves_alone_a_ref_with_a_commit_no_entry_made(pair, note):
 
     assert (second.tip(ref), second.tip(lf.copy_of(ref))) == (by_hand, copy)
     assert second.view()["waiting"] == 1
-    assert "holds a commit that no entry of the log of actions made" in second.run("problems").out
+    assert "holds a commit that no entry of the log of actions made" in second.run("state", "problems").out
     assert rf.refs_of(remote)[ref] == first.tip(ref)
 
 
@@ -569,7 +569,7 @@ def test_a_remote_that_keeps_moving_ends_the_turn_and_the_next_one_goes_on(pair,
     second.net.before("push", sync.moving(remote, ref))
     pushes = len(second.net.pushes())
 
-    second.ok("note", note("Pushed into a remote that keeps moving."))
+    second.ok("review", "note", "add", note("Pushed into a remote that keeps moving."))
     noted = ids(second, "note")[-1]
     sync.until(lambda: len(second.net.pushes()) >= pushes + 2, what="two pushes refused in one turn")
     sync.quiet(second.net, 2)
@@ -598,12 +598,12 @@ def test_a_turn_fetches_takes_in_replays_and_pushes(pair, note):
     sync.at_rest(first, remote)
     sync.turned(second, remote)
     second.offline()
-    second.ok("note", note("Noted while offline."))
+    second.ok("review", "note", "add", note("Noted while offline."))
     noted = ids(second, "note")[-1]
     time.sleep(1)
     sync.quiet(second.net, 0.5)
-    first.ok("issues", "set", ISSUE, "state", "in progress")
-    first.ok("reply", "conversation", note("Answered meanwhile."))
+    first.ok("issue", "set", ISSUE, "state", "in progress")
+    first.ok("review", "reply", "conversation", note("Answered meanwhile."))
     sync.at_rest(first, remote)
     second.online()
     before, began = len(second.records()), time.time()
@@ -631,9 +631,9 @@ def test_the_fetch_runs_at_its_pace_and_on_try_again(pair):
 
     server.post("/api/remote/push", {}).expect_ok()
     sync.until(lambda: len(second.net.fetches()) >= 2, timeout=SLACK, what="the fetch of Try again")
-    first.ok("issues", "set", ISSUE, "state", "in progress")
+    first.ok("issue", "set", ISSUE, "state", "in progress")
     sync.at_rest(first, remote)
-    second.ok("projects", "set", PROJECT, "state", "closed")
+    second.ok("project", "set", PROJECT, "state", "closed")
     sync.until(lambda: len(second.net.fetches()) >= 3, timeout=SLACK, what="the fetch after the push the remote refused")
     sync.at_rest(second, remote)
 
@@ -661,7 +661,7 @@ def test_the_remote_view_says_what_is_pending_and_held(pair, note):
     assert (view["waiting"], view["held"], view["log"]) == (0, 0, {"entries": 0, "bytes": log_size(second)})
 
     second.offline()
-    second.ok("issues", "set", ISSUE, "state", "in progress")
+    second.ok("issue", "set", ISSUE, "state", "in progress")
     offline = rf.until_view(server, lambda found: found["waiting"] == 1 and found["fetched"] is not None and not found["fetched"]["ok"], SETTLE, "the view of an instance cut off")
     assert NO_REPOSITORY in offline["fetched"]["error"]
     assert offline["log"] == {"entries": 1, "bytes": log_size(second)}
@@ -712,7 +712,7 @@ def test_a_write_of_a_command_is_pushed_within_a_look_of_the_signal(pair):
     sync.at_rest(first, remote)
     pushes = len(first.net.pushes())
 
-    first.ok("issues", "set", ISSUE, "state", "in progress")
+    first.ok("issue", "set", ISSUE, "state", "in progress")
     written = time.time()
     sync.until(lambda: len(first.net.pushes()) > pushes, timeout=SLACK, what="the push of the command's write")
 
@@ -840,21 +840,21 @@ def related(repo: g.Repo, relation: int) -> None:
 def came(first: Instance, what: str, note) -> None:
     """What the first instance writes on the review for a state B or D, which its server pushes."""
     if what == "reply":
-        first.ok("reply", "conversation", note("Answered on the first machine."))
+        first.ok("review", "reply", "conversation", note("Answered on the first machine."))
     elif what == "note":
-        first.ok("note", note("Noted on the first machine."))
+        first.ok("review", "note", "add", note("Noted on the first machine."))
     elif what == "head":
         g.commit_files(first.repo.worktree, FIFTH, "Add a fifth note")
-        first.ok("reply", "conversation", note("A fifth note is in."))
+        first.ok("review", "reply", "conversation", note("A fifth note is in."))
     elif what == "describe":
-        first.ok("describe", note(OTHER_DESCRIPTION))
+        first.ok("review", "text", note(OTHER_DESCRIPTION))
     elif what == "base":
         g.create_branch(first.repo.root, "release", "main")
-        first.ok("base", "release")
+        first.ok("review", "set", "base", "release")
     elif what == "needs input":
-        first.ok("reply", "-i", "conversation", note("Which way should the guide go?"))
+        first.ok("review", "reply", "-i", "conversation", note("Which way should the guide go?"))
     elif what == "done":
-        first.ok("done")
+        first.ok("review", "done")
     else:
         raise ValueError(what)
 
@@ -877,7 +877,7 @@ def combination(first: Instance, second: Instance, remote: Path, note, kind: str
     if cut:
         second.offline()
     if case.state in "CD":
-        second.ok("note", note(lc.PENDING_NOTE[lc.NOTE]))
+        second.ok("review", "note", "add", note(lc.PENDING_NOTE[lc.NOTE]))
     if case.state in "BD":
         assert what is not None, case.name
         came(first, what, note)
@@ -995,7 +995,7 @@ def test_wait_wakes_on_a_reply_another_instance_made(pair, note):
     name = opened(first, note)
     sync.both_at_rest(first, second, remote)
     version = sync.review_read(second, name)["version"]
-    waiting = second.coduck.spawn(second.repo.worktree, "wait", "-s", version, "-t", "60", env=second.env)
+    waiting = second.coduck.spawn(second.repo.worktree, "review", "wait", "-s", version, "-t", "60", env=second.env)
 
     began = time.monotonic()
     first.served().act_ok(name, "direct", "reply", thread="conversation", body="Answered on the other machine.")
@@ -1015,6 +1015,6 @@ def test_the_page_shows_a_reply_another_instance_made_within_a_turn(pair, note, 
     tab.goto(rp.address(server, name))
     expect(rp.conversation(tab)).to_be_visible()
 
-    first.ok("reply", "conversation", note("Answered on the other machine."))
+    first.ok("review", "reply", "conversation", note("Answered on the other machine."))
 
     expect(rp.conversation(tab)).to_contain_text("Answered on the other machine.", timeout=SETTLE * 1000)

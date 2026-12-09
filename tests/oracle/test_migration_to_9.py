@@ -1,9 +1,9 @@
-"""Rule 361: coduck migrate brings every review of format 8 and every comments ref of format 1 of the state repository
-to formats 9 and 2, one commit migrate by coduck on each ref, written in one transaction. Each commit is a function of
-the state repository alone, so that two copies of one state that migrate make the same commits; the clone each record
-named goes into this machine's registry and into no commit; the step refuses, writing nothing, where the remote holds
-a ref it rewrites at another commit; an approval of before holds through the base it shortens; nothing of a history is
-rewritten; and run again it writes nothing.
+"""Rule 361: coduck state migrate brings every review of format 8 and every comments ref of format 1 of the state
+repository to formats 9 and 2, one commit migrate by coduck on each ref, written in one transaction. Each commit is a
+function of the state repository alone, so that two copies of one state that migrate make the same commits; the clone
+each record named goes into this machine's registry and into no commit; the step refuses, writing nothing, where the
+remote holds a ref it rewrites at another commit; an approval of before holds through the base it shortens; nothing of a
+history is rewritten; and run again it writes nothing.
 
 The states are written by this version and then made into the form 1.4.1 kept them in (gitfixtures.as_format_8 and
 gitfixtures.comments_as_format_1), every text invented."""
@@ -45,7 +45,7 @@ def brought(reviews: int, comments: int) -> str:
 
 def refused(ref: str) -> str:
     """Rule 361: the refusal of a ref the remote holds at another commit, which says what to do."""
-    return f"coduck: {ref} here is not what the remote holds; start the server of the version that wrote it, so that it pushes it, or mend it by hand, then run coduck migrate again"
+    return f"coduck: {ref} here is not what the remote holds; start the server of the version that wrote it, so that it pushes it, or mend it by hand, then run coduck state migrate again"
 
 
 def action_of(parent: str) -> str:
@@ -83,17 +83,17 @@ def written_before(repo: g.Repo, coduck, note, isolated, start_server, described
     sf.seed(isolated, FILES, remote=False)
     store = sf.state_path(isolated)
     server = start_server()
-    first = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    first = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     head = g.head(repo.worktree)
     tid = server.new_thread(first, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status.")
-    coduck.ok(repo.worktree, "reply", tid, note("It exits with 1."))
+    coduck.ok(repo.worktree, "review", "reply", tid, note("It exits with 1."))
     server.act_ok(first, "direct", "edit", path="notes.txt", commit=head, text=g.NOTES_ON_BRANCH + "epsilon\n")
     server.post(f"{server.at(first)}/notes", {"text": "Waits for the parser."}).expect_ok()
     server.act_ok(first, "direct", "resolve", thread=tid)
     if described:
         server.new_thread(first, path=None, side="new", lines=(1, 1), blob=server.review(first)["descriptionBlob"], body="A shorter title?")
     second_tree = g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add second")
-    second = coduck.opened(coduck(second_tree, "open", note("# Add second\n")))
+    second = coduck.opened(coduck(second_tree, "review", "new", note("# Add second\n")))
     server.done(second).expect_ok()
     asked = server.new_comment("issues", ISSUE, "Is the limit a hundred words?")
     server.comment("issues", ISSUE, "reply", thread=asked, body="Yes, a hundred.").expect_ok()
@@ -112,7 +112,7 @@ def as_9(record: dict, base: str, head: str | None, start: str | None) -> dict:
 
 
 def migrate(coduck, cwd: Path, env: dict | None = None):
-    return coduck(cwd, "migrate", env=env, timeout=120)
+    return coduck(cwd, "state", "migrate", env=env, timeout=120)
 
 
 LOGGING_GIT = """#!{python}
@@ -154,7 +154,7 @@ def test_migrate_brings_every_review_of_the_store_to_format_9_in_one_transaction
     records = {name: g.read_review(s.store, name).review for name in s.reviews}
     comments_before = json.loads(g.read_blob(s.store, s.comments[COMMENTS], "comments.json") or "{}")
     current_tree = g.branch_worktree(repo, "current", {"current.txt": "current\n"}, "Add current")
-    current = coduck.opened(coduck(current_tree, "open", note("# Add current\n")))
+    current = coduck.opened(coduck(current_tree, "review", "new", note("# Add current\n")))
     untouched = g.refs(s.store, (sf.MAIN, g.review_ref(current)))
     first, second = s.reviews
     spans = {first: (g.head(repo.worktree), g.merge_base(repo.root, "main", g.BRANCH)), second: (records[second]["doneHead"], records[second]["doneBase"])}
@@ -185,7 +185,7 @@ def test_migrate_brings_every_review_of_the_store_to_format_9_in_one_transaction
 def test_the_clone_of_each_record_goes_into_the_registry(repo, coduck, note, isolated, start_server, tmp_path):
     s = written_before(repo, coduck, note, isolated, start_server)
     other = g.make_repo(tmp_path / "others", "other", origin=OTHER)
-    elsewhere = g.as_format_8(s.store, coduck.opened(coduck(other.worktree, "open", note("# Change the other repo\n"))), other.root)
+    elsewhere = g.as_format_8(s.store, coduck.opened(coduck(other.worktree, "review", "new", note("# Change the other repo\n"))), other.root)
     registry(isolated).unlink(missing_ok=True)
 
     result = migrate(coduck, tmp_path)
@@ -194,14 +194,14 @@ def test_the_clone_of_each_record_goes_into_the_registry(repo, coduck, note, iso
     assert json.loads(registry(isolated).read_text()) == {"format": 1, "clones": {sf.REVIEWED_PRODUCT: [git_dir_of(repo)], "2-other": [git_dir_of(other)]}}
     assert [name for name in [*s.reviews, elsewhere] if "clone" in g.read_review(s.store, name).review] == []
     assert [g.read_review(s.store, name).review["format"] for name in [*s.reviews, elsewhere]] == [9, 9, 9]
-    shown = [coduck(worktree, "show") for worktree in (repo.worktree, other.worktree)]
+    shown = [coduck(worktree, "review", "show") for worktree in (repo.worktree, other.worktree)]
     assert [(r.status, r.err) for r in shown] == [(0, "")] * 2
 
 
 def test_a_review_whose_clone_is_gone_takes_its_span_from_its_trailers_unchecked(repo, coduck, note, isolated, tmp_path):
     sf.seed(isolated, FILES, remote=False)
     store = sf.state_path(isolated)
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     old = g.as_format_8(store, name, repo.root)
     record = g.read_review(store, old).review
     # Commits that name no commit any repository holds, as the span is taken unchecked.
@@ -254,7 +254,7 @@ def test_migrate_refuses_a_state_repository_that_differs_from_its_remote(repo, c
     moved_on = g.git(s.store, "commit-tree", f"{s.reviews[second]}^{{tree}}", "-p", s.reviews[second], input="reply by Eva\n\nRole: reviewer\nCoduck: 1.4.1\n").strip()
     g.git(s.store, "push", "-q", str(remote), f"{moved_on}:{behind}")
     lacking_tree = g.branch_worktree(repo, "lacking", {"lacking.txt": "lacking\n"}, "Add lacking")
-    lacking = g.as_format_8(s.store, coduck.opened(coduck(lacking_tree, "open", note("# Add lacking\n"))), repo.root)
+    lacking = g.as_format_8(s.store, coduck.opened(coduck(lacking_tree, "review", "new", note("# Add lacking\n"))), repo.root)
     registry(isolated).unlink(missing_ok=True)
     sf.hand_commit(s.store, {"products/3-late.md": sf.product("Late")})
     before = g.refs(s.store, (sf.MAIN, "refs/coduck/"))
@@ -288,12 +288,12 @@ def test_an_approval_of_before_holds_after_the_base_is_shortened(repo, coduck, n
     kinds = {"ready": (), "rebased": (), "tracked": ("-b", "origin/main"), "elsewhere": ("-b", "upstream/release/1.5")}
     worktrees = {"approved": repo.worktree} | {kind: g.branch_worktree(repo, kind, {f"{kind}.txt": f"{kind}\n"}, f"Add {kind}") for kind in kinds}
     server = start_server()
-    opened = {kind: coduck.opened(coduck(path, "open", *kinds.get(kind, ()), note(f"# Review {kind}\n"))) for kind, path in worktrees.items()}
+    opened = {kind: coduck.opened(coduck(path, "review", "new", *kinds.get(kind, ()), note(f"# Review {kind}\n"))) for kind, path in worktrees.items()}
     for name in opened.values():
         server.post_all(name, "approve", "Fine.").expect_ok()
     g.pushed(worktrees["ready"])
-    coduck.ok(worktrees["ready"], "ready")
-    coduck.ok(worktrees["rebased"], "base", "release")
+    coduck.ok(worktrees["ready"], "review", "ready")
+    coduck.ok(worktrees["rebased"], "review", "set", "base", "release")
     server.stop()
     old = {kind: g.as_format_8(store, name, repo.root) for kind, name in opened.items()}
     local = {"approved": "refs/heads/main", "ready": "refs/heads/main", "rebased": "refs/heads/release"}
@@ -313,9 +313,9 @@ def test_an_approval_of_before_holds_after_the_base_is_shortened(repo, coduck, n
     server = start_server()
     assert {kind: server.entry(name)["status"] for kind, name in old.items()} == {"approved": "approved", "ready": "ready", "rebased": "needs-input", "tracked": "approved", "elsewhere": "approved"}
 
-    coduck.ok(worktrees["approved"], "base", "release")
+    coduck.ok(worktrees["approved"], "review", "set", "base", "release")
     moved_away = server.entry(old["approved"])["status"]
-    coduck.ok(worktrees["approved"], "base", "main")
+    coduck.ok(worktrees["approved"], "review", "set", "base", "main")
 
     assert (moved_away, server.entry(old["approved"])["status"]) == ("needs-input", "approved")
     assert server.review(old["ready"])["status"] == "ready"
@@ -333,7 +333,7 @@ def test_migrate_run_twice_writes_nothing_the_second_time(repo, coduck, note, is
     assert (g.refs(s.store), registry(isolated).read_text()) == settled
 
     late_tree = g.branch_worktree(repo, "late", {"late.txt": "late\n"}, "Add late")
-    late = g.as_format_8(s.store, coduck.opened(coduck(late_tree, "open", note("# Add late\n"))), repo.root)
+    late = g.as_format_8(s.store, coduck.opened(coduck(late_tree, "review", "new", note("# Add late\n"))), repo.root)
     tip = g.commit_of(s.store, g.review_ref(late))
     others = {ref: sha for ref, sha in g.refs(s.store).items() if ref != g.review_ref(late)}
     left = migrate(coduck, tmp_path)

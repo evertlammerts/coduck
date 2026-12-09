@@ -29,11 +29,11 @@ def held_post_on_a_review_opened_twice(isolated, repo, coduck, start_server, not
     first, second, remote = sy.pair(isolated, repo, coduck, start_server, tmp_path)
     first.offline()
     server = first.serve()
-    name = coduck.opened(first.run("open", note(g.DESCRIPTION)))
+    name = coduck.opened(first.run("review", "new", note(g.DESCRIPTION)))
     server.act_ok(name, "scratch", "reply", thread="conversation", body=DRAFTED)
     assert server.post_all(name, "comment").ok
-    assert coduck.opened(second.run("open", note(g.DESCRIPTION))) == name
-    second.ok("done", "-r", name)
+    assert coduck.opened(second.run("review", "new", note(g.DESCRIPTION))) == name
+    second.ok("review", "done", "-r", name)
     second.serve()
     sy.at_rest(second, remote)
     first.online()
@@ -63,7 +63,7 @@ def test_recovery_between_the_way_back_and_its_drop_puts_the_drafts_with_the_rev
     with first.log.open("ab") as log:
         log.write(lf.framed({"kind": "back", "id": post, "format": 1}))
 
-    listed = first.run("list")
+    listed = first.run("review", "list")
     kept = json.loads((first.folder / "drafts" / f"{opening}.json").read_text())
 
     assert listed.status == 0, listed.err
@@ -101,19 +101,19 @@ def watched_through_a_replay(isolated, repo, coduck, start_server, note, tmp_pat
     that reply; then the second adds a note, the first's turn makes the reply again on it, and the first's reviewer
     replies. Answers what the watch printed."""
     first, second, remote = sy.pair(isolated, repo, coduck, start_server, tmp_path)
-    name = coduck.opened(first.run("open", note(g.DESCRIPTION)))
+    name = coduck.opened(first.run("review", "new", note(g.DESCRIPTION)))
     ref = g.review_ref(name)
     first.serve()
     sy.at_rest(first, remote)
     second.serve()
     sy.turned(second, remote)
     first.offline()
-    first.ok("reply", "conversation", note(OFFLINE))
+    first.ok("review", "reply", "conversation", note(OFFLINE))
     made = first.tip(ref)
     start = ["-s", sf.iso(g.author_time(first.store, ref) + 1)] if since else []
-    lines = Lines(coduck.spawn(tmp_path, "-n", "watching-session", "watch", "-k", "reviews", *start, env=first.env))
+    lines = Lines(coduck.spawn(tmp_path, "-n", "watching-session", "watch", "-k", "review", *start, env=first.env))
     before = lines.within(2)
-    second.ok("note", "-r", name, note("Seen on the second machine."))
+    second.ok("review", "note", "add", "-r", name, note("Seen on the second machine."))
     sy.at_rest(second, remote)
     first.online()
     sy.turned(first, remote)

@@ -28,7 +28,7 @@ def edit_of(server, name: str, path: str) -> str:
 
 def test_the_review_view_names_the_unchanged_files_that_hold_threads_drafts_or_edits(repo, coduck, server, note):
     g.commit_files(repo.worktree, {"gone.txt": "gone\n"}, "Add a file the branch drops again")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     head = kept(repo, dict.fromkeys(("thread.txt", "drafted.txt", "edited.txt", "drafted-edit.txt", "withdrawn.txt", "taken.txt", "withdrawing.txt"), SAME))
     server.new_thread(name, path="gone.txt", side="new", lines=(1, 1), commit=head, body="Is this file needed?")
     head = g.commit_files(repo.worktree, {"gone.txt": None}, "Drop the file again")
@@ -36,7 +36,7 @@ def test_the_review_view_names_the_unchanged_files_that_hold_threads_drafts_or_e
     for path in ("taken.txt", "withdrawing.txt"):
         server.act_ok(name, "direct", "edit", path=path, commit=head, text="taken\n")
     server.act_ok(name, "scratch", "withdraw", edit=edit_of(server, name, "withdrawing.txt"))
-    coduck.ok(repo.worktree, "pull")
+    coduck.ok(repo.worktree, "review", "pull")
     server.new_thread(name, path="thread.txt", side="new", lines=(2, 2), commit=head, body="On two.")
     server.new_thread(name, path="doc.md", side="new", lines=(21, 21), commit=head, body="On a changed file.")
     server.act_ok(name, "scratch", "thread", anchor=server.anchor("drafted.txt", "new", (3, 3), head), body="A drafted thread.")
@@ -62,7 +62,7 @@ UNREADABLE_DRAFTS = [
 
 
 def test_a_draft_that_names_no_file_fails_no_read_and_gives_no_card(repo, coduck, server, note, isolated):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     kept(repo, {"same.txt": SAME})
     isolated.drafts_dir.mkdir(parents=True, exist_ok=True)
@@ -75,7 +75,7 @@ def test_a_draft_that_names_no_file_fails_no_read_and_gives_no_card(repo, coduck
 
 
 def test_a_link_at_the_head_is_listed_and_served_as_a_changed_link_is(repo, coduck, server, note, tmp_path):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     main = g.checkout_worktree(repo, tmp_path / "main", "main")
     (main / "link.txt").symlink_to("notes.txt")
     g.git(main, "add", "link.txt")
@@ -92,7 +92,7 @@ def test_a_link_at_the_head_is_listed_and_served_as_a_changed_link_is(repo, codu
 
 
 def test_a_resolved_or_outdated_thread_keeps_its_file_listed(repo, coduck, server, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     head = kept(repo, {"resolved.txt": SAME, "outdated.txt": SAME})
     resolved = server.new_thread(name, path="resolved.txt", side="new", lines=(2, 2), commit=head, body="Settled.")
     server.act_ok(name, "direct", "resolve", thread=resolved)
@@ -108,8 +108,8 @@ def test_a_resolved_or_outdated_thread_keeps_its_file_listed(repo, coduck, serve
 def test_unchanged_files_need_both_ends_of_the_span(repo, coduck, server, note):
     head = kept(repo, {"same.txt": SAME})
     second = g.branch_worktree(repo, "second", {"extra.txt": "extra\n"}, "Add an unrelated file")
-    first_name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
-    second_name = coduck.opened(coduck(second, "open", note("# Add an unrelated file\n")))
+    first_name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
+    second_name = coduck.opened(coduck(second, "review", "new", note("# Add an unrelated file\n")))
     for n, (name, commit) in enumerate(((first_name, head), (second_name, g.head(second))), start=1):
         server.new_thread(name, path="same.txt", side="new", lines=(2, 2), commit=commit, body=f"On review {n}.")
     server.done(second_name).expect_ok()
@@ -134,7 +134,7 @@ def test_unchanged_files_need_both_ends_of_the_span(repo, coduck, server, note):
 
 
 def test_a_file_that_joins_the_changes_leaves_the_unchanged_files(repo, coduck, server, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     head = kept(repo, {"same.txt": SAME})
     server.new_thread(name, path="same.txt", side="new", lines=(2, 2), commit=head, body="On two.")
 
@@ -148,7 +148,7 @@ def test_a_file_that_joins_the_changes_leaves_the_unchanged_files(repo, coduck, 
 
 
 def test_file_view_serves_an_unchanged_file_at_the_head_it_is_given(repo, coduck, server, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     kept(repo, {"same.txt": SAME, "image.bin": "one\0\ntwo\n", "src/a.txt": "a\n"})
     read = server.review(name)
     kept(repo, {"same.txt": "zero\n" + SAME})
@@ -166,7 +166,7 @@ def test_file_view_serves_an_unchanged_file_at_the_head_it_is_given(repo, coduck
 
 
 def test_a_thread_on_a_file_the_review_does_not_change_follows_its_lines_through_a_merge(repo, coduck, server, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     head = kept(repo, {"same.txt": SAME})
     tid = server.new_thread(name, path="same.txt", side="new", lines=(2, 3), commit=head, body="On two and three.")
 

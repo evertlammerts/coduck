@@ -2,7 +2,7 @@
 the machine's, and holds the key of runs, current and the state repositories; the state repository named default is
 the state folder itself, so that nothing of before moves, and every other is repositories/NAME/ in it, named at its
 join; each holds its own log of actions, lock, drafts, registry, letter and signal. Every command works on the current
-one alone, coduck switch lists them and makes another current, and a server serves the one it started on."""
+one alone, coduck state list lists them and makes another current, and a server serves the one it started on."""
 
 import os
 
@@ -37,8 +37,8 @@ def test_the_state_folder_of_today_is_the_state_repository_named_default(repo, c
     home = rp.state_folder(isolated)
     store = sf.state_path(isolated)
 
-    listing = coduck(tmp_path, "switch")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    listing = coduck(tmp_path, "state", "list")
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = start_server(None, gs.quiet_server())
     state = server.get("/api/state").expect_ok().json
     server.act_ok(name, "scratch", "reply", thread="conversation", body="A draft kept for later.")
@@ -62,17 +62,17 @@ def test_drafts_log_registry_and_letter_live_with_their_state_repository(repo, c
     machines = (rp.REPOSITORIES, rp.CURRENT, "key", "runs")
     before, refs = rp.kept(home, machines), g.refs(default, "refs/")
 
-    coduck.ok(tmp_path, "switch", "team")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    coduck.ok(tmp_path, "state", "switch", "team")
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = start_server(None, gs.quiet_server())
     server.act_ok(name, "scratch", "reply", thread="conversation", body="A draft on the review of the team.")
     opening = server.review(name)["opening"]
     server.stop()
-    on_team = coduck(tmp_path, "issues", "new", "-p", sf.REVIEWED_PRODUCT, "-t", "Kept with the team")
+    on_team = coduck(tmp_path, "issue", "new", "-p", sf.REVIEWED_PRODUCT, "-t", "Kept with the team")
     left = (rp.kept(home, machines), g.refs(default, "refs/"))
     team_files, team_refs = rp.own_files(folder), g.refs(team, "refs/")
-    coduck.ok(tmp_path, "switch", "default")
-    at_home = coduck(tmp_path, "issues", "new", "-p", sf.REVIEWED_PRODUCT, "-t", "Kept at home")
+    coduck.ok(tmp_path, "state", "switch", "default")
+    at_home = coduck(tmp_path, "issue", "new", "-p", sf.REVIEWED_PRODUCT, "-t", "Kept at home")
 
     assert (on_team.status, at_home.status) == (0, 0), on_team.err + at_home.err
     assert sorted(team_files) == ["actions.log", "changed", "clones.json", f"drafts/{opening}.json", "letter", "write.lock"]
@@ -89,14 +89,14 @@ def test_the_key_of_runs_is_one_for_the_machine(coduck, start_server, isolated, 
     sf.seed(isolated, sf.PRODUCTS)
     rp.made(isolated, "team", sf.PRODUCTS)
     first = start_server(None, gs.quiet_server())
-    key = coduck.ok(tmp_path, "key").out
+    key = coduck.ok(tmp_path, "server", "key").out
     first.stop()
 
-    coduck.ok(tmp_path, "switch", "team")
-    on_team = coduck(tmp_path, "key")
+    coduck.ok(tmp_path, "state", "switch", "team")
+    on_team = coduck(tmp_path, "server", "key")
     second = start_server(None, gs.quiet_server())
     served = second.get("/api/state").expect_ok().json["name"]
-    after = coduck(tmp_path, "key")
+    after = coduck(tmp_path, "server", "key")
 
     assert served == "team"
     assert [(result.status, result.out) for result in (on_team, after)] == [(0, key)] * 2
@@ -109,10 +109,10 @@ def test_a_state_repository_is_named_at_its_join(coduck, isolated, tmp_path):
     names = ["team", FORTY, "b2-c4"]
     remotes = {name: rp.remote_state(tmp_path, f"{n}.git", sf.PRODUCTS) for n, name in enumerate(names)}
 
-    joined = [coduck(tmp_path, "join", name, str(url)) for name, url in remotes.items()]
+    joined = [coduck(tmp_path, "state", "join", name, str(url)) for name, url in remotes.items()]
     kept = (rp.current(isolated), sorted(os.listdir(rp.state_folder(isolated) / rp.REPOSITORIES)))
-    refused = {name: coduck(tmp_path, "join", name, str(remotes["team"])) for name in NOT_NAMES}
-    listing = coduck(tmp_path, "switch")
+    refused = {name: coduck(tmp_path, "state", "join", name, str(remotes["team"])) for name in NOT_NAMES}
+    listing = coduck(tmp_path, "state", "list")
 
     assert [result.status for result in joined] == [0] * len(names), [result.err for result in joined]
     assert kept == ("b2-c4\n", sorted(names))
@@ -125,21 +125,21 @@ def test_a_state_repository_is_named_at_its_join(coduck, isolated, tmp_path):
 def test_a_command_works_on_the_current_state_repository_alone(repo, coduck, isolated, note, tmp_path):
     default = sf.state_path(isolated)
     team = rp.made(isolated, "team", sf.REVIEWED | {"issues/7-only-on-the-team.md": sf.issue("Only on the team")}, url=TEAM_URL)
-    first = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    first = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     second_tree = g.branch_worktree(repo, "second", {"extra.txt": "extra\n"}, "Add an unrelated file")
     refs = g.refs(default, "refs/")
 
-    coduck.ok(tmp_path, "switch", "team")
-    listed_on_team = coduck(tmp_path, "list")
-    shown_on_team = coduck(tmp_path, "show", "-r", first)
-    issues_on_team = coduck(tmp_path, "issues", "list")
-    remote_on_team = coduck(tmp_path, "remote")
-    second = coduck.opened(coduck(second_tree, "open", note("# Add an unrelated file\n")))
+    coduck.ok(tmp_path, "state", "switch", "team")
+    listed_on_team = coduck(tmp_path, "review", "list")
+    shown_on_team = coduck(tmp_path, "review", "show", "-r", first)
+    issues_on_team = coduck(tmp_path, "issue", "list")
+    remote_on_team = coduck(tmp_path, "state", "remote", "show")
+    second = coduck.opened(coduck(second_tree, "review", "new", note("# Add an unrelated file\n")))
     refs_while_on_team = g.refs(default, "refs/")
-    coduck.ok(tmp_path, "switch", "default")
-    listed_at_home = coduck(tmp_path, "list")
-    issues_at_home = coduck(tmp_path, "issues", "list")
-    remote_at_home = coduck(tmp_path, "remote")
+    coduck.ok(tmp_path, "state", "switch", "default")
+    listed_at_home = coduck(tmp_path, "review", "list")
+    issues_at_home = coduck(tmp_path, "issue", "list")
+    remote_at_home = coduck(tmp_path, "state", "remote", "show")
 
     assert sf.outcome(listed_on_team) == (0, "", "")
     assert (shown_on_team.status, shown_on_team.out, first in shown_on_team.err) == (1, "", True)
@@ -156,9 +156,9 @@ def test_switch_without_a_name_lists_them_and_marks_the_current_one(coduck, isol
     # A folder whose name rule 406 does not take, as a join builds its folder in before it renames it, is none.
     (rp.state_folder(isolated) / rp.REPOSITORIES / ".joining-beta").mkdir()
 
-    at_first = coduck(tmp_path, "switch")
-    coduck.ok(tmp_path, "switch", "team")
-    after = coduck(tmp_path, "switch")
+    at_first = coduck(tmp_path, "state", "list")
+    coduck.ok(tmp_path, "state", "switch", "team")
+    after = coduck(tmp_path, "state", "list")
 
     rows = [("default", "no remote", DIGITS), ("alpha", "no remote", DIGITS), ("team", "no remote", DIGITS)]
     assert sf.outcome(at_first) == (0, rp.listed(rows, "default"), "")
@@ -172,12 +172,12 @@ def test_switch_lists_them_with_the_current_one_marked_its_remote_and_its_letter
     rp.made(isolated, "solo", sf.PRODUCTS)
     # A join whose remote refuses the push of its letter stops with its letter pending, rule 401.
     later = rf.declining(rp.remote_state(tmp_path, "later.git", sf.PRODUCTS))
-    stopped = coduck(tmp_path, "join", "later", str(later))
+    stopped = coduck(tmp_path, "state", "join", "later", str(later))
 
-    listing = coduck(tmp_path, "switch")
+    listing = coduck(tmp_path, "state", "list")
 
     assert stopped.status == 1, stopped.out
-    rows = [("default", ADA_URL, DIGITS), ("later", str(later), f"letter pending: run coduck join later {later} again"), ("solo", "no remote", DIGITS), ("team", TEAM_URL, "instance b")]
+    rows = [("default", ADA_URL, DIGITS), ("later", str(later), f"letter pending: run coduck state join later {later} again"), ("solo", "no remote", DIGITS), ("team", TEAM_URL, "instance b")]
     assert sf.outcome(listing) == (0, rp.listed(rows, "later"), "")
 
 
@@ -188,14 +188,14 @@ def test_switch_makes_another_state_repository_current_and_back(repo, coduck, is
 
     entries = set(os.listdir(home))
 
-    to_team = coduck(tmp_path, "switch", "team")
+    to_team = coduck(tmp_path, "state", "switch", "team")
     on_team, made = rp.current(isolated), set(os.listdir(home)) - entries
-    listing = coduck(tmp_path, "switch")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    listing = coduck(tmp_path, "state", "list")
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     entries = set(os.listdir(home))
-    back = coduck(tmp_path, "switch", "default")
+    back = coduck(tmp_path, "state", "switch", "default")
     at_home, left = rp.current(isolated), set(os.listdir(home))
-    listed = coduck(tmp_path, "list")
+    listed = coduck(tmp_path, "review", "list")
 
     assert sf.outcome(to_team) == (0, rp.switched("team", "default"), "")
     # A switch leaves current alone beside what was there, no file it wrote first and renamed.
@@ -213,11 +213,11 @@ def test_switch_to_the_current_one_writes_nothing(coduck, isolated, tmp_path):
     home = rp.state_folder(isolated)
     before = rp.kept(home)
 
-    at_home = coduck(tmp_path, "switch", "default")
+    at_home = coduck(tmp_path, "state", "switch", "default")
     untouched = (rp.kept(home), rp.current(isolated))
-    coduck.ok(tmp_path, "switch", "team")
+    coduck.ok(tmp_path, "state", "switch", "team")
     on_team = rp.kept(home)
-    again = coduck(tmp_path, "switch", "team")
+    again = coduck(tmp_path, "state", "switch", "team")
 
     assert sf.outcome(at_home) == (0, "the current state repository is default already\n", "")
     assert untouched == (before, None)
@@ -233,8 +233,8 @@ def test_switch_to_an_unknown_name_is_refused(coduck, isolated, tmp_path):
     unknown = ["elsewhere", "Team", ".joining-beta", "repositories"]
     before = rp.kept(home)
 
-    refused = {name: coduck(tmp_path, "switch", name) for name in unknown}
-    two = coduck(tmp_path, "switch", "team", "default")
+    refused = {name: coduck(tmp_path, "state", "switch", name) for name in unknown}
+    two = coduck(tmp_path, "state", "switch", "team", "default")
 
     assert {name: sf.outcome(result) for name, result in refused.items()} == {name: (1, "", rp.unknown(name)) for name in unknown}
     assert (two.status, two.out) == (2, "")
@@ -244,7 +244,7 @@ def test_switch_to_an_unknown_name_is_refused(coduck, isolated, tmp_path):
 def test_a_server_keeps_its_state_repository_through_a_switch(repo, coduck, start_server, isolated, note, tmp_path):
     default = sf.state_path(isolated)
     bare = lf.remote_set(coduck, tmp_path, tmp_path)
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     ref = g.review_ref(name)
     team_remote = g.init_bare(tmp_path / "remotes" / "team.git")
     team = rp.made(isolated, "team", sf.REVIEWED, url=team_remote)
@@ -252,11 +252,11 @@ def test_a_server_keeps_its_state_repository_through_a_switch(repo, coduck, star
     server = start_server(None, rf.quick(soon=1))
     until(lambda: rf.refs_of(bare).get(ref) == g.commit_of(default, ref), timeout=30, what="the push of the review")
 
-    switched = coduck(tmp_path, "switch", "team")
+    switched = coduck(tmp_path, "state", "switch", "team")
     state = server.get("/api/state").expect_ok().json
     replied = server.act(name, "direct", "reply", thread="conversation", body="Read after the switch.")
     until(lambda: rf.refs_of(bare).get(ref) == g.commit_of(default, ref), timeout=30, what="the push of the reply")
-    second = coduck.opened(coduck(second_tree, "open", note("# Add an unrelated file\n")))
+    second = coduck.opened(coduck(second_tree, "review", "new", note("# Add an unrelated file\n")))
     listed = [entry["name"] for entry in server.reviews()["reviews"]]
     pushed_to_team = rf.refs_of(team_remote)
     server.restart()
@@ -283,8 +283,8 @@ def test_a_state_folder_of_1_4_0_reads_as_the_state_repository_default(coduck, i
         (home / path).parent.mkdir(parents=True, exist_ok=True)
         (home / path).write_bytes(data)
 
-    listing = coduck(tmp_path, "switch")
-    made = coduck(tmp_path, "issues", "new", "-p", "1-coduck", "-t", "Made after the upgrade")
+    listing = coduck(tmp_path, "state", "list")
+    made = coduck(tmp_path, "issue", "new", "-p", "1-coduck", "-t", "Made after the upgrade")
 
     assert sf.outcome(listing) == (0, rp.listed([("default", "no remote", DIGITS)], "default"), "")
     assert made.status == 0, made.err
@@ -295,26 +295,26 @@ def test_a_state_folder_of_1_4_0_reads_as_the_state_repository_default(coduck, i
 
 
 def test_the_backup_of_a_state_repository_by_its_name_holds_that_one_alone(repo, coduck, start_server, isolated, note, tmp_path):
-    """Rule 412: coduck backup DIR NAME backs up the state repository NAME, whichever is current: the bundle of its
-    main, its refs under refs/coduck/ and its copies under refs/fetched/, its own log, drafts, registry and letter, and
-    its remote's URL; without NAME it backs up the current one."""
+    """Rule 412: coduck state backup DIR NAME backs up the state repository NAME, whichever is current: the bundle of
+    its main, its refs under refs/coduck/ and its copies under refs/fetched/, its own log, drafts, registry and letter,
+    and its remote's URL; without NAME it backs up the current one."""
     default = sf.state_path(isolated)
     team_remote = g.init_bare(tmp_path / "remotes" / "team.git")
     team = rp.made(isolated, "team", sf.REVIEWED, letter="b")
     folder = team.parent
-    coduck.ok(tmp_path, "switch", "team")
-    coduck.ok(tmp_path, "remote", str(team_remote))
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    coduck.ok(tmp_path, "state", "switch", "team")
+    coduck.ok(tmp_path, "state", "remote", "set", str(team_remote))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = start_server(None, gs.quiet_server())
     server.act_ok(name, "scratch", "reply", thread="conversation", body="A draft kept for later.")
     server.stop()
-    coduck.ok(repo.worktree, "reply", "conversation", note("Pending until a push."))
-    coduck.ok(tmp_path, "switch", "default")
-    coduck.ok(tmp_path, "issues", "new", "-p", sf.REVIEWED_PRODUCT, "-t", "Kept at home")
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("Pending until a push."))
+    coduck.ok(tmp_path, "state", "switch", "default")
+    coduck.ok(tmp_path, "issue", "new", "-p", sf.REVIEWED_PRODUCT, "-t", "Kept at home")
     named, current = tmp_path / "named", tmp_path / "current"
 
-    by_name = coduck(tmp_path, "backup", str(named), "team")
-    by_default = coduck(tmp_path, "backup", str(current))
+    by_name = coduck(tmp_path, "state", "backup", str(named), "team")
+    by_default = coduck(tmp_path, "state", "backup", str(current))
 
     assert [(ran.status, ran.err) for ran in (by_name, by_default)] == [(0, "")] * 2
     heads = rp.bundled(tmp_path, named / "state.bundle")
@@ -346,13 +346,13 @@ NO_STATE = {
 
 
 def joined_already(url) -> str:
-    return f"coduck: {JOIN_NAME} is joined already from {url}, as instance b; coduck switch {JOIN_NAME} makes it current\n"
+    return f"coduck: {JOIN_NAME} is joined already from {url}, as instance b; coduck state switch {JOIN_NAME} makes it current\n"
 
 
 def test_join_fetches_everything_takes_a_letter_and_makes_it_current(repo, coduck, isolated, note, tmp_path):
     sf.seed(isolated, jf.FILES, remote=False)
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
-    coduck.ok(tmp_path, "issues", "comment", jf.ISSUE, note("Goes with the state."))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
+    coduck.ok(tmp_path, "issue", "comment", jf.ISSUE, note("Goes with the state."))
     remote = lf.remote_set(coduck, tmp_path, tmp_path, "shared.git")
     before = rf.refs_of(remote)
     second = jf.machine(coduck, tmp_path)
@@ -376,8 +376,8 @@ def test_join_fetches_everything_takes_a_letter_and_makes_it_current(repo, coduc
     assert {key: value for key, value in config.items() if key.startswith("remote.")} == {"remote.origin.url": str(remote)}
     assert config.items() >= {key.lower(): value for key, value in sf.coduck_module("state").SETTINGS.items()}.items()
     assert (second.letter(), second.current(), second.named()) == ("b\n", f"{JOIN_NAME}\n", [JOIN_NAME])
-    assert name in second.ok("list").out
-    assert "Goes with the state." in second.ok("issues", "comments", jf.ISSUE).out
+    assert name in second.ok("review", "list").out
+    assert "Goes with the state." in second.ok("issue", "comments", jf.ISSUE).out
     assert sf.main(sf.state_path(isolated)) == before[sf.MAIN]
 
 
@@ -473,7 +473,7 @@ def test_join_prints_its_letter_and_the_line_of_a_running_server(coduck, isolate
     assert second.kept(joined=True) == kept
     assert (state["name"], state["path"]) == ("default", str(second.store("default")))
     assert answers == [200, 404]
-    assert jf.ISSUE in second.ok("issues", "list").out
+    assert jf.ISSUE in second.ok("issue", "list").out
     pond = jf.remote_of(tmp_path, jf.FILES | {"format": "1\n"}, "pond.git")
     assert sf.outcome(second.join(pond, name="pond")) == (0, jf.joined("pond", pond, "b", JOIN_NAME), "")
 
@@ -484,7 +484,7 @@ def test_each_refusal_of_join_before_its_folder_says_why_and_leaves_nothing(case
     first = jf.here(coduck, isolated, tmp_path)
     other = jf.remote_of(tmp_path, jf.FILES | {"format": "1\n"}, "other.git")
     if case == "a state repository of the name from another remote":
-        first.ok("join", JOIN_NAME, other)
+        first.ok("state", "join", JOIN_NAME, other)
     kept, named, refs, other_refs = first.kept(), first.installed(), rf.refs_of(remote), rf.refs_of(other)
     gone = tmp_path / "remotes" / "gone.git"
     malformed = ["default", "Team", "team_b", "team" + "-" * 2 + "b", "a" * 41]
@@ -557,15 +557,15 @@ def test_no_line_a_join_prints_names_the_credentials_of_its_url(coduck, isolated
     second = jf.machine(coduck, tmp_path)
     rf.declining(remote)
 
-    said = {"stopped": second.join(url, env=rewritten), "pending": second.run("issues", "new", "-p", "1", "-t", "Count the rows", env=rewritten)}
+    said = {"stopped": second.join(url, env=rewritten), "pending": second.run("issue", "new", "-p", "1", "-t", "Count the rows", env=rewritten)}
     rf.accepting(remote)
     said |= {"finished": second.join(url, env=rewritten), "again": second.join(url, env=rewritten)}
     said |= {"another": second.join(f"https://{token}@example.test/team/other.git"), "unfetched": second.join(url, name="pond")}
 
     assert {case: token in result.out + result.err for case, result in said.items()} == dict.fromkeys(said, False)
     assert {case: result.status for case, result in said.items()} == {"stopped": 1, "pending": 1, "finished": 0, "again": 1, "another": 1, "unfetched": 1}
-    assert said["stopped"].err.endswith(f"; run coduck join {JOIN_NAME} {shown} again to finish it\n")
-    assert sf.outcome(said["pending"]) == (1, "", f"coduck: this instance has not taken its letter yet; run coduck join {JOIN_NAME} {shown} again\n")
+    assert said["stopped"].err.endswith(f"; run coduck state join {JOIN_NAME} {shown} again to finish it\n")
+    assert sf.outcome(said["pending"]) == (1, "", f"coduck: this instance has not taken its letter yet; run coduck state join {JOIN_NAME} {shown} again\n")
     assert sf.outcome(said["finished"]) == (0, jf.first_line(JOIN_NAME, shown, "b"), "")
     assert sf.outcome(said["again"]) == (1, "", joined_already(shown))
     assert sf.outcome(said["another"]) == (1, "", f"coduck: there is a state repository {JOIN_NAME} on this machine already, from {shown}\n")

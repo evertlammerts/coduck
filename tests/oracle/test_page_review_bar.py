@@ -271,7 +271,7 @@ def test_the_position_words_stay_through_a_redraw_until_the_next_step_or_a_tab_s
     expect(words(tab)).to_have_text(re.compile(r"^Change 1 of \d+$"))
     said = words(tab).text_content()
 
-    coduck.ok(repo.worktree, "reply", tid, note("A reply that the poll draws."))
+    coduck.ok(repo.worktree, "review", "reply", tid, note("A reply that the poll draws."))
 
     expect(rp.thread(rp.card(tab, "doc.md"), tid)).to_contain_text("A reply that the poll draws.")
     expect(words(tab)).to_have_text(said)

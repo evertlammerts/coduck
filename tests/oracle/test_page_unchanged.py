@@ -24,7 +24,7 @@ KEPT_MD = "# Kept guide\n\nThe first paragraph\nruns over two lines.\n\n```sql r
 @pytest.fixture
 def name(repo, coduck, note):
     """The name of the review of the demo branch, opened before the browser starts."""
-    return coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    return coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
 
 
 @pytest.fixture
@@ -356,7 +356,7 @@ def test_a_thread_the_agent_starts_on_an_unchanged_file_gets_a_card_without_a_re
     open_files(page, server, name)
     expect(card(page, "doc.md")).to_be_visible()
 
-    coduck.ok(repo.worktree, "comment", "same.txt:5", note("A question on a file outside the changes."))
+    coduck.ok(repo.worktree, "review", "comment", "same.txt:5", note("A question on a file outside the changes."))
 
     same = card(page, "same.txt")
     expect(same.locator("[data-cd=thread]")).to_contain_text("A question on a file outside the changes.")
@@ -476,7 +476,7 @@ def test_the_balloon_counts_each_open_or_drafted_thread_once(repo, coduck, serve
     head = kept(repo, {"dates.txt": numbered(20)})
     talked = server.new_thread(name, path="dates.txt", side="new", lines=(2, 2), commit=head, body="On line 2.")
     for words in ("A first answer.", "A second answer."):
-        coduck.ok(repo.worktree, "reply", talked, note(words))
+        coduck.ok(repo.worktree, "review", "reply", talked, note(words))
     outdated = server.new_thread(name, path="dates.txt", side="new", lines=(10, 10), commit=head, body="On line 10.")
     head = kept(repo, {"dates.txt": numbered(20).replace("Line 10.", "Line ten.")})
     assert server.thread(name, outdated)["outdated"]
@@ -553,7 +553,7 @@ def test_a_link_or_a_drafted_withdraw_alone_gives_a_card(repo, coduck, server, n
     server.act_ok(name, "direct", "edit", path="taken.txt", commit=head, text=numbered(6))
     (edit,) = [e["id"] for e in server.review(name)["edits"]]
     withdraw = server.act_ok(name, "scratch", "withdraw", edit=edit).json["id"]
-    coduck.ok(repo.worktree, "pull")
+    coduck.ok(repo.worktree, "review", "pull")
 
     open_files(page, server, name)
 

@@ -25,7 +25,7 @@ def upstream(repo, branch: str, remote: str, merge: str | None = None) -> None:
 def approved(coduck, server, note, worktree, title: str = g.DESCRIPTION) -> tuple[str, str]:
     """Opens the review of the branch checked out in the worktree and approves it; answers its name and the approved
     commit."""
-    name = coduck.opened(coduck(worktree, "open", note(title)))
+    name = coduck.opened(coduck(worktree, "review", "new", note(title)))
     server.post_all(name, "approve").expect_ok()
     return name, g.head(worktree)
 
@@ -73,7 +73,7 @@ def test_a_plain_push_to_one_remote_is_enough_for_ready(repo, coduck, server, is
     name, commit = approved(coduck, server, note, repo.worktree)
 
     g.git(repo.worktree, "push", "fork", g.BRANCH)
-    said = coduck(repo.worktree, "ready")
+    said = coduck(repo.worktree, "review", "ready")
 
     assert g.rev_parse(repo.root, f"refs/remotes/fork/{g.BRANCH}") == commit
     assert g.git(repo.root, "config", f"branch.{g.BRANCH}.merge").strip() == "refs/heads/main"
@@ -96,10 +96,10 @@ def test_the_records_remote_decides_once_it_names_one(repo, coduck, server, isol
     g.pushed(repo.worktree, "fork")
     before = g.commit_of(store, g.review_ref(name))
 
-    not_yet = coduck(repo.worktree, "ready")
+    not_yet = coduck(repo.worktree, "review", "ready")
     unchanged = g.commit_of(store, g.review_ref(name)) == before
     g.pushed(repo.worktree, "upstream")
-    said = coduck(repo.worktree, "ready")
+    said = coduck(repo.worktree, "review", "ready")
 
     assert named == {"url": g.ORIGIN, "branch": g.BRANCH}
     assert (outcome(not_yet), unchanged) == (refused(not_pushed("upstream", commit)), True)
@@ -116,10 +116,10 @@ def test_an_upstream_of_the_branchs_own_name_decides_where_the_record_names_none
     g.pushed(repo.worktree)
     before = g.refs(store, g.STORED)
 
-    not_yet = coduck(repo.worktree, "ready")
+    not_yet = coduck(repo.worktree, "review", "ready")
     unchanged = g.refs(store, g.STORED) == before
     g.pushed(repo.worktree, "fork")
-    said = coduck(repo.worktree, "ready")
+    said = coduck(repo.worktree, "review", "ready")
 
     # Before the push to the fork, origin alone holds the commit, which would decide without the upstream.
     assert (outcome(not_yet), unchanged) == (refused(not_pushed("fork", commit)), True)
@@ -136,9 +136,9 @@ def test_two_remotes_holding_the_approved_commit_ask_for_o(repo, coduck, server,
     g.pushed(repo.worktree, "fork")
     before = g.refs(store, g.STORED)
 
-    asked = coduck(repo.worktree, "ready")
+    asked = coduck(repo.worktree, "review", "ready")
     unchanged = g.refs(store, g.STORED) == before
-    said = coduck(repo.worktree, "ready", "-o", "fork")
+    said = coduck(repo.worktree, "review", "ready", "-o", "fork")
 
     # The design names the two remotes and not their order.
     assert outcome(asked) in {refused(on_two(commit, "fork", "origin")), refused(on_two(commit, "origin", "fork"))}
@@ -156,13 +156,13 @@ def test_o_names_the_remote_and_the_record_follows_it(repo, coduck, server, isol
     g.pushed(repo.worktree, "fork")
     by_origin = {"url": g.ORIGIN, "branch": g.BRANCH}
 
-    to_fork = coduck(repo.worktree, "ready", "-o", "fork")
+    to_fork = coduck(repo.worktree, "review", "ready", "-o", "fork")
     followed = record_of(store, name)["remote"], subjects(store, name, 2)
     remote_commit = g.commit_info(store, f"{g.review_ref(name)}~1")
-    back = coduck(repo.worktree, "ready", "-o", "origin")
+    back = coduck(repo.worktree, "review", "ready", "-o", "origin")
     after_back = record_of(store, name)["remote"], subjects(store, name, 3)
     refs = g.refs(store, g.STORED)
-    again = coduck(repo.worktree, "ready")
+    again = coduck(repo.worktree, "review", "ready")
 
     assert outcome(to_fork) == is_ready(name)
     assert followed == ({"url": FORK, "branch": g.BRANCH}, [f"ready by {AGENT}", f"remote by {AGENT}"])
@@ -179,12 +179,12 @@ def test_ready_on_a_branch_never_pushed_says_to_push_it_first(repo, coduck, serv
     name, commit = approved(coduck, server, note, repo.worktree)
     before = g.refs(store, g.STORED)
 
-    never = coduck(repo.worktree, "ready")
+    never = coduck(repo.worktree, "review", "ready")
     g.fetched(repo.root, f"origin/{g.BRANCH}", g.commit_of(repo.root, "main"))
-    behind = coduck(repo.worktree, "ready")
+    behind = coduck(repo.worktree, "review", "ready")
     unchanged = g.refs(store, g.STORED) == before
     g.pushed(repo.worktree)
-    said = coduck(repo.worktree, "ready")
+    said = coduck(repo.worktree, "review", "ready")
 
     assert [outcome(never), outcome(behind)] == [refused(pushed_nowhere(commit))] * 2
     assert unchanged
@@ -200,8 +200,8 @@ def test_ready_checks_the_remote_branches_of_the_clone_it_runs_in(repo, coduck, 
     g.git(second, "config", "remote.origin.url", g.ORIGIN)
     g.git(second, "checkout", "-q", g.BRANCH)
 
-    in_the_first = coduck(repo.worktree, "ready", "-r", name)
-    in_the_second = coduck(second, "ready", "-r", name)
+    in_the_first = coduck(repo.worktree, "review", "ready", "-r", name)
+    in_the_second = coduck(second, "review", "ready", "-r", name)
 
     assert g.rev_parse(second, f"refs/remotes/origin/{g.BRANCH}") == commit
     assert g.rev_parse(repo.root, f"refs/remotes/origin/{g.BRANCH}") is None
@@ -219,9 +219,9 @@ def test_an_upstream_that_is_a_url_no_remote_is_refuses_until_o_names_a_remote(r
     named = record_of(store, name).get("remote")
     before = g.refs(store, g.STORED)
 
-    asked = coduck(repo.worktree, "ready")
+    asked = coduck(repo.worktree, "review", "ready")
     unchanged = g.refs(store, g.STORED) == before
-    said = coduck(repo.worktree, "ready", "-o", "origin")
+    said = coduck(repo.worktree, "review", "ready", "-o", "origin")
 
     assert named is None
     words = f"branch {g.BRANCH} has {FORK} as its upstream, and no remote of this clone is that repository; add a remote for it, or name another one with -o REMOTE"
@@ -241,9 +241,9 @@ def test_each_refusal_of_ready_says_what_to_do(repo, coduck, server, isolated, n
     before = g.refs(store, g.STORED)
 
     found = {
-        "-o names no remote of the clone": coduck(repo.worktree, "ready", "-o", "mirror"),
-        "the remote chosen lacks the approved commit": coduck(repo.worktree, "ready", "-o", "origin"),
-        "the record's URL is no remote of the clone": coduck(second, "ready"),
+        "-o names no remote of the clone": coduck(repo.worktree, "review", "ready", "-o", "mirror"),
+        "the remote chosen lacks the approved commit": coduck(repo.worktree, "review", "ready", "-o", "origin"),
+        "the record's URL is no remote of the clone": coduck(second, "review", "ready"),
     }
 
     assert record_of(store, elsewhere)["remote"] == {"url": FORK, "branch": "second"}
@@ -262,7 +262,7 @@ def test_the_first_ready_records_the_remote_it_checked_before_its_ready(repo, co
     before = g.commit_of(store, g.review_ref(name))
     g.pushed(repo.worktree)
 
-    said = coduck(repo.worktree, "ready")
+    said = coduck(repo.worktree, "review", "ready")
     ready, remote = (g.commit_info(store, rev) for rev in (g.review_ref(name), f"{g.review_ref(name)}~1"))
 
     assert outcome(said) == is_ready(name)
@@ -289,8 +289,8 @@ def test_a_refused_ready_records_no_remote(repo, coduck, server, isolated, note)
     g.fetched(repo.root, "fork/second", main)
     before = g.refs(store, g.STORED)
 
-    to_fork = coduck(repo.worktree, "ready", "-o", "fork")
-    nowhere = coduck(second, "ready")
+    to_fork = coduck(repo.worktree, "review", "ready", "-o", "fork")
+    nowhere = coduck(second, "review", "ready")
 
     assert outcome(to_fork) == refused(not_pushed("fork", commit))
     assert outcome(nowhere) == refused(pushed_nowhere(other, "second"))

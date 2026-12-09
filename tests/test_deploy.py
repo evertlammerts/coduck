@@ -50,17 +50,17 @@ def bundle_of_the_store(folder: Path) -> Path:
 
 
 def test_backup_script_says_what_the_bundle_of_the_state_repository_holds(repo, coduck, note, isolated, tmp_path):
-    coduck.ok(tmp_path, "issues", "new", "-p", "1", "-t", "Reported")
+    coduck.ok(tmp_path, "issue", "new", "-p", "1", "-t", "Reported")
     folders = [tmp_path / f"bundles-{n}" for n in range(1, 5)]
     ran = [backup(isolated, folders[0])]
-    coduck.ok(tmp_path, "issues", "comment", "1", note("Is this reported twice?"))
+    coduck.ok(tmp_path, "issue", "comment", "1", note("Is this reported twice?"))
     ran.append(backup(isolated, folders[1]))
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    coduck.ok(repo.worktree, "review", "new", note(g.DESCRIPTION))
     ran.append(backup(isolated, folders[2]))
     second = g.branch_worktree(repo, "second", {"extra.txt": "extra\n"}, "Add an unrelated file")
-    coduck.ok(second, "open", note("# Add an unrelated file\n"))
-    coduck.ok(tmp_path, "projects", "new", "-p", "1", "-t", "Planned")
-    coduck.ok(tmp_path, "projects", "comment", "1", note("Which issues does it take?"))
+    coduck.ok(second, "review", "new", note("# Add an unrelated file\n"))
+    coduck.ok(tmp_path, "project", "new", "-p", "1", "-t", "Planned")
+    coduck.ok(tmp_path, "project", "comment", "1", note("Which issues does it take?"))
     ran.append(backup(isolated, folders[3]))
 
     assert [(r.returncode, r.stderr) for r in ran] == [(0, "")] * 4
@@ -73,7 +73,7 @@ def test_backup_script_says_what_the_bundle_of_the_state_repository_holds(repo, 
 
 
 def test_backup_script_reads_no_list_of_repos(repo, coduck, note, isolated, tmp_path):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    coduck.ok(repo.worktree, "review", "new", note(g.DESCRIPTION))
     isolated.repos_file.parent.mkdir(parents=True, exist_ok=True)
     isolated.repos_file.write_text(f"{repo.git_dir.resolve()}\n{tmp_path / 'gone' / '.git'}\n")
     # A list nobody may read stops any script that reads it.
@@ -88,7 +88,7 @@ def test_backup_script_reads_no_list_of_repos(repo, coduck, note, isolated, tmp_
 
 
 def test_backup_script_reads_relative_paths_from_the_folder_it_starts_in(repo, coduck, note, isolated, tmp_path, monkeypatch):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    coduck.ok(repo.worktree, "review", "new", note(g.DESCRIPTION))
     start = tmp_path / "start here"
     start.mkdir()
     # A folder a plain cd would look up elsewhere, or take for an option.
@@ -114,11 +114,11 @@ def test_backup_script_with_no_state_repository_has_nothing_to_do(isolated, tmp_
 
 
 def test_backup_script_bundles_the_comments_refs_beside_main(coduck, note, isolated, tmp_path):
-    coduck.ok(tmp_path, "products", "new", "-t", "CoDuck")
-    coduck.ok(tmp_path, "issues", "new", "-p", "1", "-t", "Reported")
-    coduck.ok(tmp_path, "projects", "new", "-p", "1", "-t", "Planned")
-    coduck.ok(tmp_path, "issues", "comment", "1", note("Is this reported twice?"))
-    coduck.ok(tmp_path, "projects", "comment", "1", note("Which issues does it take?"))
+    coduck.ok(tmp_path, "product", "new", "-t", "CoDuck")
+    coduck.ok(tmp_path, "issue", "new", "-p", "1", "-t", "Reported")
+    coduck.ok(tmp_path, "project", "new", "-p", "1", "-t", "Planned")
+    coduck.ok(tmp_path, "issue", "comment", "1", note("Is this reported twice?"))
+    coduck.ok(tmp_path, "project", "comment", "1", note("Which issues does it take?"))
     state = isolated.state / "coduck" / "state.git"
     bundle = tmp_path / "bundles" / "state" / "state.bundle"
 
@@ -151,9 +151,9 @@ def test_backup_script_says_a_state_repository_it_cannot_bundle_and_exits_1(codu
 
 
 def test_backup_script_runs_the_coduck_of_the_home_and_fails_where_there_is_none(coduck, isolated, tmp_path):
-    """Rule 412: the script runs coduck backup, by the command an install leaves in the home before one on the path,
-    so that the backup holds the write lock; where no coduck can be found it says it cannot bundle and exits 1."""
-    coduck.ok(tmp_path, "products", "new", "-t", "CoDuck")
+    """Rule 412: the script runs coduck state backup, by the command an install leaves in the home before one on the
+    path, so that the backup holds the write lock; where no coduck can be found it says it cannot bundle and exits 1."""
+    coduck.ok(tmp_path, "product", "new", "-t", "CoDuck")
     ran_by = tmp_path / "ran-by-the-home"
     executable(isolated.home / ".local" / "bin" / "coduck", f'#!/bin/sh\necho "$@" >> {ran_by}\nexec {sys.executable} -m coduck "$@"\n')
     state = isolated.state / "coduck" / "state.git"
@@ -172,7 +172,7 @@ def test_backup_script_runs_the_coduck_of_the_home_and_fails_where_there_is_none
     alone = subprocess.run([bash, str(DEPLOY / "backup.sh"), str(tmp_path / "alone")], stdin=subprocess.DEVNULL, capture_output=True, text=True, env=os.environ | {"PATH": str(tools)}, timeout=60, check=False)
 
     assert (ran.returncode, ran.stdout, ran.stderr) == (0, f"wrote main of the state repository to {bundle_of_the_store(tmp_path / 'bundles')}\n", "")
-    assert ran_by.read_text() == f"backup {tmp_path / 'bundles' / 'state'} default\n"
+    assert ran_by.read_text() == f"state backup {tmp_path / 'bundles' / 'state'} default\n"
     assert (alone.returncode, alone.stdout) == (1, "")
     assert failures(alone) == [f"FAILED bundle of the state repository {state}"]
     assert not bundle_of_the_store(tmp_path / "alone").exists()
@@ -210,7 +210,7 @@ def test_install_guide_shows_the_launch_agent_as_deploy_holds_it_and_names_what_
     assert held in shown
     assert agent["Label"] == "com.evertlammerts.coduck"
     program, *arguments = agent["ProgramArguments"]
-    assert (program, arguments) == ("/Users/USER/.local/bin/coduck", ["serve"])
+    assert (program, arguments) == ("/Users/USER/.local/bin/coduck", ["server", "run"])
     assert agent["StandardOutPath"] == agent["StandardErrorPath"] == "/Users/USER/Library/Logs/coduck.log"
     assert agent["EnvironmentVariables"]["PATH"].split(":")[:2] == ["/Users/USER/.local/bin", "/opt/homebrew/bin"]
     assert (agent["RunAtLoad"], agent["KeepAlive"], agent["ThrottleInterval"]) == (True, {"SuccessfulExit": False}, 5)
@@ -311,7 +311,7 @@ def restore_source(isolated, coduck, note, tmp_path, word: str) -> tuple[dict[st
     """A state repository with a comment, and its bundle or a remote that holds it: the refs a restore brings back,
     and the source."""
     store = rf.seeded(isolated)
-    coduck.ok(tmp_path, "issues", "comment", rf.ISSUE, note("Restored with main."))
+    coduck.ok(tmp_path, "issue", "comment", rf.ISSUE, note("Restored with main."))
     refs = rf.pushable(store)
     if word == "BUNDLE":
         source = tmp_path / "backup" / "state.bundle"
@@ -396,6 +396,7 @@ def test_the_installed_command_prints_the_skill(tmp_path):
     assert [(shipped / p).read_bytes() for p in schemas] == [(source_schemas / p).read_bytes() for p in schemas]
     # The driver of Python runs is started as a file of the installed package, never imported.
     assert (shipped.parent / "driver.py").read_bytes() == (ROOT / "src" / "coduck" / "driver.py").read_bytes()
+    assert (shipped.parent / "CHANGELOG.md").read_bytes() == (ROOT / "src" / "coduck" / "CHANGELOG.md").read_bytes()
     # Each vendored library ships with its licence beside it, and the package's metadata carries them with its own.
     vendored = ["highlight.js.LICENSE", "markdown-it.LICENSE", "mermaid.LICENSE"]
     assert sorted(p.name for p in (shipped.parent / "page" / "vendor").glob("*.LICENSE")) == vendored

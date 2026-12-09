@@ -347,7 +347,7 @@ function partHtml(r) {
 // Rule 465: the listing names the clone of this machine a review's code is read in, or null where there is none.
 function cloneHtml(r) {
   const words = `No clone of this machine holds the branch ${r.branch} or the review's recorded head, so the review shows no changes.`;
-  return r.clone ? "" : `<div class="r-notes rl-clone" data-cd="clone-missing" title="${esc(words)} Run coduck register in a clone that has the branch to put it in the registry.">${IC.alert}No clone of this machine holds the branch <code>${esc(r.branch)}</code> or the review's recorded head, so the review shows no changes.</div>`;
+  return r.clone ? "" : `<div class="r-notes rl-clone" data-cd="clone-missing" title="${esc(words)} Run coduck product register in a clone that has the branch to put it in the registry.">${IC.alert}No clone of this machine holds the branch <code>${esc(r.branch)}</code> or the review's recorded head, so the review shows no changes.</div>`;
 }
 
 // The first line of the note added or changed last, rule 56, without the marks that would make it a heading, a
@@ -533,7 +533,7 @@ function drawLists() {
     onMenu: (facet, values) => change({ [facet]: facet === "label" ? values : values[0] || "", spage: "1", page: "1" }),
     redraw: () => renderLists(),
   });
-  const none = S.listing.reviews.length ? "" : '<p class="notice" data-cd="no-reviews">No review is open yet. <code>coduck open</code> in a clone, on the branch to review, opens one.</p>';
+  const none = S.listing.reviews.length ? "" : '<p class="notice" data-cd="no-reviews">No review is open yet. <code>coduck review new</code> in a clone, on the branch to review, opens one.</p>';
   el.innerHTML =
     failed +
     refusedHtml() +
@@ -636,7 +636,7 @@ function listKey(e) {
 function renderList() {
   f = fix(readParams(DEFAULTS));
   landing = taken();
-  const about = "Every review in the state repository, each of one product. <b>Starred</b> holds those you starred, <b>Everything else</b> the others, both by latest activity. The search, the state and the filters at the left keep the same reviews in both. A review is opened with the command, in its clone and on its branch: <code>coduck open</code>.";
+  const about = "Every review in the state repository, each of one product. <b>Starred</b> holds those you starred, <b>Everything else</b> the others, both by latest activity. The search, the state and the filters at the left keep the same reviews in both. A review is opened with the command, in its clone and on its branch: <code>coduck review new</code>.";
   const keys = keysLine([["j k", "move"], ["Enter", "opens the review"], ["s", "stars or unstars it"], ["/", "filter"]]);
   const app = document.getElementById("app");
   app.innerHTML = `<main id="body" class="body"><div class="ov"><div class="list rl-page"><div class="ck-head rl-head"><h1 data-cd="page-title">Reviews</h1>${help(about, "About reviews")}<span class="muted" data-cd="page-count"></span></div><div class="ck-listing" data-f="layout"><div class="ck-listing-side" data-f="reviews-facets"></div><div class="ck-listing-main">${listSearch("reviews", f.q, PLACEHOLDER)}<div class="ck-lcard rl-bar" data-f="reviews-bar"></div>${keys}<div id="lists" tabindex="-1"></div></div></div></div></div></main>`;

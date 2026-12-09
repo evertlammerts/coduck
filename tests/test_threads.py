@@ -78,7 +78,7 @@ def test_placed_reads_the_lines_around_a_change_whatever_the_context(new, lines,
 
 
 def test_the_review_view_follows_each_thread_once(repo, coduck, server, note, monkeypatch):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     head = g.head(repo.worktree)
     server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status.")
     server.new_thread(name, path="calc.py", side="new", lines=(2, 2), commit=head, body="Why not use sum?")
@@ -102,7 +102,7 @@ def test_removed_needs_every_line_removed_whatever_the_context(context):
 
 def test_a_thread_on_removed_lines_of_a_deleted_file_stays_current(repo, coduck, server, note):
     g.commit_files(repo.worktree, {"notes.txt": None}, "Drop the notes")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     written_against = g.merge_base(repo.root, "main", "feature")
 
     tid = server.new_thread(name, path="notes.txt", side="old", lines=(2, 3), commit=written_against, body="Keep these?")
@@ -117,7 +117,7 @@ def test_a_file_git_calls_binary_follows_the_same_rule(repo, coduck, server, not
     if binary == "attributes":
         (repo.git_dir / "info").mkdir(exist_ok=True)
         (repo.git_dir / "info" / "attributes").write_text("doc.md -diff\n")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     head = g.head(repo.worktree)
     removed = g.line_number(g.DOC, "Run the command in a worktree.")
     changed = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status.")
@@ -135,10 +135,10 @@ def test_the_repo_log_encoding_leaves_the_agent_its_own_commits(repo, coduck, no
     for git_dir in (repo.root, sf.state_path(isolated)):
         g.git(git_dir, "config", "i18n.logOutputEncoding", "ISO-8859-1")
     agent = git_config(NAMES | {CLIUSER: "agënt"})
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION), env=agent)
-    coduck.ok(repo.worktree, "reply", "conversation", note("My own words."), env=agent)
+    coduck.ok(repo.worktree, "review", "new", note(g.DESCRIPTION), env=agent)
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("My own words."), env=agent)
 
-    waited = coduck(repo.worktree, "wait", "-t", "0", env=agent)
+    waited = coduck(repo.worktree, "review", "wait", "-t", "0", env=agent)
 
     assert waited.status == 1, waited.out
 
@@ -178,7 +178,7 @@ def malformed_actions(repo, store, name: str) -> dict[str, dict]:
 
 def test_malformed_actions_are_refused_and_write_nothing(repo, coduck, server, isolated, note):
     g.commit_files(repo.worktree, {"src/a.py": "a = 1\n"}, "Add a module")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     actions = malformed_actions(repo, store, name)
     ref_before = g.rev_parse(store, g.review_ref(name))
@@ -191,7 +191,7 @@ def test_malformed_actions_are_refused_and_write_nothing(repo, coduck, server, i
 
 
 def test_a_body_that_is_no_json_object_is_malformed(repo, coduck, server, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     path = f"/api/reviews/{name}/actions"
 
     def send(data: bytes) -> int:
@@ -206,7 +206,7 @@ def test_a_body_that_is_no_json_object_is_malformed(repo, coduck, server, note):
 
 
 def test_an_unknown_thread_or_draft_is_not_found(repo, coduck, server, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     base = f"/api/reviews/{name}"
 
     replied = server.act(name, "direct", "reply", thread="deadbeef", body="To nobody.")
@@ -224,7 +224,7 @@ def test_an_edit_needs_a_text_file_and_keeps_its_mode(repo, coduck, server, note
     (repo.worktree / "run.sh").chmod(0o755)
     g.git(repo.worktree, "add", "image.bin", "run.sh")
     g.git(repo.worktree, "commit", "-q", "-m", "Add a binary file and a script")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     head = g.head(repo.worktree)
 
     binary = server.act(name, "direct", "edit", path="image.bin", commit=head, text="text now\n")
@@ -238,7 +238,7 @@ def test_an_edit_needs_a_text_file_and_keeps_its_mode(repo, coduck, server, note
 
 
 def test_a_drafted_edit_reaches_git_only_at_post_all(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     text = g.NOTES_ON_BRANCH + "a line only Eva wrote\n"
     data = text.encode()
@@ -252,7 +252,7 @@ def test_a_drafted_edit_reaches_git_only_at_post_all(repo, coduck, server, isola
 
 
 def test_post_all_takes_a_verdict_and_writes_only_it_without_drafts(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     base = f"/api/reviews/{name}/post"
     ref_before = g.rev_parse(store, g.review_ref(name))
@@ -271,7 +271,7 @@ def test_post_all_takes_a_verdict_and_writes_only_it_without_drafts(repo, coduck
 
 
 def test_drafts_made_at_once_all_land_and_leave_only_the_drafts_file(repo, coduck, server, note, isolated):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     bodies = [f"Draft {n}." for n in range(8)]
 
     with ThreadPoolExecutor(len(bodies)) as pool:
@@ -283,7 +283,7 @@ def test_drafts_made_at_once_all_land_and_leave_only_the_drafts_file(repo, coduc
 
 
 def test_a_drafted_thread_says_where_its_lines_sit_now(repo, coduck, server, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     head = g.head(repo.worktree)
     server.act_ok(name, "scratch", "thread", anchor=Server.anchor("doc.md", "new", TROUBLESHOOTING, head), body="Held back.")
     g.commit_files(repo.worktree, {"doc.md": "A first line.\n" + g.DOC_ON_BRANCH}, "Add a first line")
@@ -297,14 +297,14 @@ def test_a_drafted_thread_says_where_its_lines_sit_now(repo, coduck, server, not
 def three_threads(repo, coduck, server, note) -> tuple[str, dict[str, str]]:
     """The name of a review with a thread Eva waits on, one the agent answered, one resolved, and a pending edit, and
     those threads."""
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     head = g.head(repo.worktree)
     threads = {
         "asked": server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=head, body="Say which status."),
         "answered": server.new_thread(name, path="calc.py", side="new", lines=(2, 2), commit=head, body="Why not use sum?"),
         "resolved": server.new_thread(name, path="notes.txt", side="new", lines=(4, 4), commit=head, body="Why delta?"),
     }
-    coduck.ok(repo.worktree, "reply", threads["answered"], note("Because two numbers need no sum."))
+    coduck.ok(repo.worktree, "review", "reply", threads["answered"], note("Because two numbers need no sum."))
     server.act_ok(name, "direct", "resolve", thread=threads["resolved"])
     server.act_ok(name, "direct", "reply", thread="conversation", body="Nearly there.")
     server.act_ok(name, "direct", "edit", path="notes.txt", commit=head, text=g.NOTES_ON_BRANCH + "epsilon\n")
@@ -315,7 +315,7 @@ def three_threads(repo, coduck, server, note) -> tuple[str, dict[str, str]]:
 def test_show_prints_the_description_threads_and_edits_and_ends_with_the_version(repo, coduck, server, isolated, note):
     name, threads = three_threads(repo, coduck, server, note)
 
-    shown = coduck.ok(repo.worktree, "show").out
+    shown = coduck.ok(repo.worktree, "review", "show").out
 
     assert "The notes gain a fourth item." in shown
     assert f"thread {threads['asked']} on doc.md, lines 21 to 22, open, now lines 21 to 22" in shown
@@ -330,8 +330,8 @@ def test_show_prints_the_description_threads_and_edits_and_ends_with_the_version
 def test_show_waiting_lists_what_waits_on_the_caller_alone(repo, coduck, server, isolated, note):
     name, threads = three_threads(repo, coduck, server, note)
 
-    waiting = json.loads(coduck.ok(repo.worktree, "show", "-u", "-j").out)
-    text = coduck.ok(repo.worktree, "show", "-u").out
+    waiting = json.loads(coduck.ok(repo.worktree, "review", "show", "-u", "-j").out)
+    text = coduck.ok(repo.worktree, "review", "show", "-u").out
 
     assert [t["id"] for t in waiting["threads"]] == [threads["asked"], "conversation"]
     assert [e["path"] for e in waiting["edits"]] == ["notes.txt"]
@@ -342,13 +342,13 @@ def test_show_waiting_lists_what_waits_on_the_caller_alone(repo, coduck, server,
 
 
 def test_comment_takes_a_range_or_the_old_side(repo, coduck, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     head = g.head(repo.worktree)
     removed = g.line_number(g.DOC, "Run the command in a worktree.")
 
-    coduck.ok(repo.worktree, "comment", "doc.md:21-22", note("On two lines."))
-    coduck.ok(repo.worktree, "comment", f"doc.md:{removed}", "old", note("On a removed line."))
+    coduck.ok(repo.worktree, "review", "comment", "doc.md:21-22", note("On two lines."))
+    coduck.ok(repo.worktree, "review", "comment", f"doc.md:{removed}", "old", note("On a removed line."))
 
     review_tree = g.read_review(store, name)
     anchors = {body: review_tree.threads[review_tree.thread_with(body)][0]["anchor"] for body in ("On two lines.", "On a removed line.")}
@@ -358,13 +358,13 @@ def test_comment_takes_a_range_or_the_old_side(repo, coduck, isolated, note):
 
 
 def test_comment_refuses_lines_it_cannot_place(repo, coduck, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     ref_before = g.rev_parse(store, g.review_ref(name))
     body = note("Where?")
 
-    refused = {where: coduck(repo.worktree, "comment", where, body).status for where in ("doc.md:0", "doc.md:5-3", "doc.md:3-", "doc.md:99", "missing.md:1", "doc.md:x")}
-    usage = coduck(repo.worktree, "comment", "doc.md:1", "new", body)
+    refused = {where: coduck(repo.worktree, "review", "comment", where, body).status for where in ("doc.md:0", "doc.md:5-3", "doc.md:3-", "doc.md:99", "missing.md:1", "doc.md:x")}
+    usage = coduck(repo.worktree, "review", "comment", "doc.md:1", "new", body)
 
     assert refused == dict.fromkeys(refused, 1)
     assert usage.status == 2
@@ -372,12 +372,12 @@ def test_comment_refuses_lines_it_cannot_place(repo, coduck, isolated, note):
 
 
 def test_reply_reads_standard_input_and_refuses_an_empty_message_or_the_conversation_resolved(repo, coduck, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
 
-    coduck.ok(repo.worktree, "reply", "conversation", "-", input="From standard input.\n")
-    empty = coduck(repo.worktree, "reply", "conversation", "-", input="\n")
-    resolved = coduck(repo.worktree, "resolve", "conversation")
-    unknown = coduck(repo.worktree, "reopen", "deadbeef")
+    coduck.ok(repo.worktree, "review", "reply", "conversation", "-", input="From standard input.\n")
+    empty = coduck(repo.worktree, "review", "reply", "conversation", "-", input="\n")
+    resolved = coduck(repo.worktree, "review", "resolve", "conversation")
+    unknown = coduck(repo.worktree, "review", "reopen", "deadbeef")
 
     assert g.read_review(sf.state_path(isolated), name).messages("conversation") == ["From standard input.\n"]
     assert [empty.status, resolved.status, unknown.status] == [1, 1, 1]
@@ -385,21 +385,21 @@ def test_reply_reads_standard_input_and_refuses_an_empty_message_or_the_conversa
 
 
 def test_wait_refuses_a_version_of_something_else_at_once(repo, coduck, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
 
-    results = [coduck(repo.worktree, "wait", "-s", version, "-t", "30", timeout=10) for version in (g.head(repo.worktree), "HEAD", "0" * 40)]
+    results = [coduck(repo.worktree, "review", "wait", "-s", version, "-t", "30", timeout=10) for version in (g.head(repo.worktree), "HEAD", "0" * 40)]
 
     assert [r.status for r in results] == [1, 1, 1]
     assert all(f"no version of review {name}" in r.err for r in results)
 
 
 def test_wait_prints_what_others_added_and_the_version_it_read(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     since = coduck.version(repo.worktree)
-    coduck.ok(repo.worktree, "reply", "conversation", note("The agent's own words."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("The agent's own words."))
     server.act_ok(name, "direct", "describe", text="# A new title\n\nEva's description.\n")
 
-    woke = coduck(repo.worktree, "wait", "-s", since, "-t", "1")
+    woke = coduck(repo.worktree, "review", "wait", "-s", since, "-t", "1")
 
     assert woke.status == 0, woke.err
     assert "describe by Eva" in woke.out and "    Eva's description." in woke.out
@@ -420,7 +420,7 @@ def test_settings_that_add_context_move_or_outdate_no_thread(repo, coduck, start
             g.git(git_dir, "config", "diff.interHunkContext", "5")
     server = start_server(env)
     description = "# Title\n\nFirst.\nKept.\nThird.\n"
-    name = coduck.opened(coduck(repo.worktree, "open", note(description)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(description)))
     head = g.head(repo.worktree)
     removed_line = g.line_number(g.DOC, "Run the command in a worktree.")
     kept = server.new_thread(name, path="five.txt", side="new", lines=(3, 3), commit=head, body="On three.")
@@ -431,10 +431,10 @@ def test_settings_that_add_context_move_or_outdate_no_thread(repo, coduck, start
         {"five.txt": FIVE.replace("two", "TWO").replace("four", "FOUR"), "doc.md": g.DOC_ON_BRANCH.replace("## Use", "## Using it")},
         "Change the lines around the threads",
     )
-    coduck.ok(repo.worktree, "describe", note(description.replace("First.", "FIRST.").replace("Third.", "THIRD.")), env=env)
+    coduck.ok(repo.worktree, "review", "text", note(description.replace("First.", "FIRST.").replace("Third.", "THIRD.")), env=env)
 
     positions = {tid: server.thread(name, tid)["position"] for tid in (kept, gone, on_description)}
-    shown = {t["id"]: t["position"] for t in json.loads(coduck.ok(repo.worktree, "show", "-j", env=env).out)["threads"]}
+    shown = {t["id"]: t["position"] for t in json.loads(coduck.ok(repo.worktree, "review", "show", "-j", env=env).out)["threads"]}
 
     expected = {kept: {"startLine": 3, "endLine": 3}, gone: {"startLine": removed_line, "endLine": removed_line}, on_description: {"startLine": 4, "endLine": 4}}
     assert positions == expected
@@ -443,7 +443,7 @@ def test_settings_that_add_context_move_or_outdate_no_thread(repo, coduck, start
 
 def test_an_old_side_thread_whose_line_comes_back_beside_a_change_is_outdated_whatever_the_context(repo, coduck, server, note):
     g.git(repo.root, "config", "diff.interHunkContext", "5")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     removed_line = g.line_number(g.DOC, "Run the command in a worktree.")
     tid = server.new_thread(name, path="doc.md", side="old", lines=(removed_line, removed_line), commit=g.merge_base(repo.root, "main", "feature"), body="Why drop it?")
     back = g.DOC_ON_BRANCH.replace("in its own worktree.", "in a worktree.").replace("## Use", "## Using it")
@@ -456,7 +456,7 @@ def test_an_edit_patch_names_its_file_whatever_the_prefix_settings(repo, coduck,
     for git_dir in (repo.root, sf.state_path(isolated)):
         g.git(git_dir, "config", "diff.noprefix", "true")
     g.commit_files(repo.worktree, {"src/item.txt": "old\n", "item.txt": "old\n"}, "Add two items")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     head = g.head(repo.worktree)
 
     for path in ("src/item.txt", "item.txt"):
@@ -470,7 +470,7 @@ def test_an_edit_patch_names_its_file_whatever_the_prefix_settings(repo, coduck,
 
 
 def test_a_pending_edit_keeps_the_file_it_was_made_on(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     head = g.head(repo.worktree)
 
     eid = server.act_ok(name, "direct", "edit", path="notes.txt", commit=head, text=g.NOTES_ON_BRANCH + "epsilon\n").json["edit"]
@@ -479,7 +479,7 @@ def test_a_pending_edit_keeps_the_file_it_was_made_on(repo, coduck, server, isol
 
 
 def test_a_newer_description_or_file_edit_draft_replaces_the_older(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     head = g.head(repo.worktree)
 
     first = server.act_ok(name, "scratch", "describe", text="# First wording\n").json
@@ -496,7 +496,7 @@ def test_a_newer_description_or_file_edit_draft_replaces_the_older(repo, coduck,
 
 
 def test_a_thread_or_edit_must_be_current_on_the_branch_when_it_is_accepted(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     first = g.head(repo.worktree)
     version = g.commit_of(store, g.review_ref(name))
@@ -505,7 +505,7 @@ def test_a_thread_or_edit_must_be_current_on_the_branch_when_it_is_accepted(repo
     g.branch_worktree(repo, "other", {"doc.md": g.DOC_ON_BRANCH}, "The same guide elsewhere")
     other = g.commit_of(repo.root, "other")
     g.commit_files(repo.worktree, {"calc.py": g.CALC_ON_BRANCH.replace("return a + b", "return b + a")}, "Swap the operands")
-    coduck.ok(repo.worktree, "describe", note(g.DESCRIPTION.replace("a fourth item.", "a fifth item.")))
+    coduck.ok(repo.worktree, "review", "text", note(g.DESCRIPTION.replace("a fourth item.", "a fifth item.")))
     ref_before = g.rev_parse(store, g.review_ref(name))
     refused = {
         "on an unrelated commit": Server.anchor("doc.md", "new", TROUBLESHOOTING, other),
@@ -531,7 +531,7 @@ def test_a_thread_or_edit_must_be_current_on_the_branch_when_it_is_accepted(repo
 
 
 def test_a_drafted_thread_is_checked_when_drafted_and_not_again(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     head = g.head(repo.worktree)
     anchor = Server.anchor("calc.py", "new", (2, 2), head)
     draft = server.act_ok(name, "scratch", "thread", anchor=anchor, body="Why not use sum?").json["id"]
@@ -546,7 +546,7 @@ def test_a_drafted_thread_is_checked_when_drafted_and_not_again(repo, coduck, se
 
 
 def test_the_version_answers_with_the_merge_base_and_a_digest_of_the_drafts(repo, coduck, server, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     path = f"/api/reviews/{name}/version"
     before = server.get(path).json
 
@@ -567,7 +567,7 @@ def test_line_counts_and_binary_files_ignore_the_repo_attributes(repo, coduck, s
     (repo.worktree / "data.bin").write_bytes(b"a\nb\x00c\n")
     g.git(repo.worktree, "add", "data.bin")
     g.git(repo.worktree, "commit", "-q", "-m", "Add a binary file")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
 
     files = {f["path"]: (f["additions"], f["deletions"], f["binary"]) for f in server.review(name)["files"]}
     doc = server.get(f"/api/reviews/{name}/file?path=doc.md").json
@@ -580,10 +580,10 @@ def test_the_repo_commit_encoding_leaves_the_agent_its_own_commits(repo, coduck,
     for git_dir in (repo.root, sf.state_path(isolated)):
         g.git(git_dir, "config", "i18n.commitEncoding", "ISO-8859-1")
     agent = git_config(NAMES | {CLIUSER: "agënt"})
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION), env=agent)
-    coduck.ok(repo.worktree, "reply", "conversation", note("My own words."), env=agent)
+    coduck.ok(repo.worktree, "review", "new", note(g.DESCRIPTION), env=agent)
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("My own words."), env=agent)
 
-    waited = coduck(repo.worktree, "wait", "-t", "0", env=agent)
+    waited = coduck(repo.worktree, "review", "wait", "-t", "0", env=agent)
 
     assert waited.status == 1, waited.out
 
@@ -591,18 +591,18 @@ def test_the_repo_commit_encoding_leaves_the_agent_its_own_commits(repo, coduck,
 def test_a_malformed_comment_is_a_usage_error_before_any_lookup(repo, coduck, note):
     body = note("Where?")
 
-    results = [coduck(repo.worktree, "comment", *args, "doc.md:1", "new", body, env=env) for args in ([], ["-r", "9"]) for env in (None, git_config({WEBUSER: REVIEWER}))]
+    results = [coduck(repo.worktree, "review", "comment", *args, "doc.md:1", "new", body, env=env) for args in ([], ["-r", "9"]) for env in (None, git_config({WEBUSER: REVIEWER}))]
 
     assert [r.status for r in results] == [2, 2, 2, 2]
 
 
 def test_every_command_refuses_a_cliuser_that_is_the_webuser_in_any_case(repo, coduck, note):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
-    commands = [("show",), ("show", "-u"), ("wait", "-t", "0"), ("register",), ("serve", "-p", "0")]
+    coduck.ok(repo.worktree, "review", "new", note(g.DESCRIPTION))
+    commands = [("review", "show"), ("review", "show", "-u"), ("review", "wait", "-t", "0"), ("product", "register"), ("server", "run", "-p", "0")]
 
     as_webuser = {" ".join(map(str, args)): coduck(repo.worktree, *args, env=git_config(NAMES | {CLIUSER: REVIEWER.lower()}), timeout=20) for args in commands}
-    as_another_webuser = coduck(repo.worktree, "show", env=git_config({CLIUSER: "Ada", WEBUSER: "ada"}))
-    beside_another_webuser = coduck(repo.worktree, "show", env=git_config({CLIUSER: REVIEWER, WEBUSER: "Ada"}))
+    as_another_webuser = coduck(repo.worktree, "review", "show", env=git_config({CLIUSER: "Ada", WEBUSER: "ada"}))
+    beside_another_webuser = coduck(repo.worktree, "review", "show", env=git_config({CLIUSER: REVIEWER, WEBUSER: "Ada"}))
 
     assert {name: r.status for name, r in as_webuser.items() if r.status != 1 or WEBUSER not in r.err} == {}
     assert as_another_webuser.status == 1 and WEBUSER in as_another_webuser.err
@@ -643,7 +643,7 @@ def accepted(name: str) -> bool:
 
 def test_a_name_git_keeps_as_it_is_is_a_screen_name_of_either_setting(repo, coduck, start_server, isolated, note):
     cliuser, webuser = "St. Agent.", "Ms. Eva."
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION), env=git_config({CLIUSER: cliuser, WEBUSER: webuser})))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION), env=git_config({CLIUSER: cliuser, WEBUSER: webuser})))
     server = start_server(git_config({CLIUSER: cliuser, WEBUSER: webuser}))
     store = sf.state_path(isolated)
 
@@ -657,10 +657,10 @@ def test_a_name_git_keeps_as_it_is_is_a_screen_name_of_either_setting(repo, codu
 @pytest.mark.parametrize("setting", [CLIUSER, WEBUSER, "user.name"])
 @pytest.mark.parametrize("name", NOT_SCREEN_NAMES)
 def test_a_command_refuses_a_screen_name_that_is_not_one_line_without_angle_brackets(repo, coduck, note, setting, name):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    coduck.ok(repo.worktree, "review", "new", note(g.DESCRIPTION))
     names = {k: v for k, v in NAMES.items() if not (setting == "user.name" and k == WEBUSER)} | {setting: name}
 
-    shown = coduck(repo.worktree, "show", env=git_config(names))
+    shown = coduck(repo.worktree, "review", "show", env=git_config(names))
 
     assert shown.status == 1
     assert setting in shown.err and "one line" in shown.err
@@ -668,7 +668,7 @@ def test_a_command_refuses_a_screen_name_that_is_not_one_line_without_angle_brac
 
 @pytest.mark.parametrize("webuser", [*NOT_SCREEN_NAMES, AGENT])
 def test_the_server_refuses_a_write_while_the_state_repository_names_a_webuser_it_cannot_write_as(repo, coduck, start_server, note, isolated, tmp_path, webuser):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     user = tmp_path / "user.gitconfig"
     user.write_text("[user]\n\tname = Global Name\n")
@@ -687,18 +687,18 @@ def test_the_server_refuses_a_write_while_the_state_repository_names_a_webuser_i
 
 
 def test_comment_refuses_old_side_lines_the_branch_keeps(repo, coduck, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     ref_before = g.rev_parse(store, g.review_ref(name))
 
-    kept = coduck(repo.worktree, "comment", "doc.md:1", "old", note("On the title."))
+    kept = coduck(repo.worktree, "review", "comment", "doc.md:1", "old", note("On the title."))
 
     assert kept.status == 1 and "outdated at once" in kept.err
     assert g.rev_parse(store, g.review_ref(name)) == ref_before
 
 
 def test_a_new_thread_is_written_on_the_head_or_one_of_its_ancestors_even_where_its_lines_would_follow(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     old_head = g.head(repo.worktree)
     g.commit_on_main(repo, {"extra.txt": "extra\n"}, "Add an unrelated file")
@@ -722,7 +722,7 @@ def test_settings_given_with_git_c_reach_coduck_and_its_own_stay_in_force(repo, 
     (hooks / "reference-transaction").chmod(0o755)
     env = git_config({WEBUSER: REVIEWER}) | {"GIT_CONFIG_PARAMETERS": f"'{CLIUSER}'='from-parameters' 'core.hookspath'='{hooks}'"}
 
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION), env=env))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION), env=env))
     store = sf.state_path(isolated)
 
     assert g.read_review(store, name).review["author"] == "from-parameters"
@@ -742,10 +742,10 @@ def test_a_command_and_the_server_read_the_names_of_the_state_repository_and_no_
     user = tmp_path / "user.gitconfig"
     user.write_text("[user]\n\tname = Global Name\n")
     env = {"GIT_CONFIG_GLOBAL": str(user)} | git_config({})
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION), env=env))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION), env=env))
     server = start_server(env)
 
-    coduck.ok(repo.root, "reply", "-r", name, "conversation", note("From the main worktree."), env=env)
+    coduck.ok(repo.root, "review", "reply", "-r", name, "conversation", note("From the main worktree."), env=env)
     server.act_ok(name, "direct", "reply", thread="conversation", body="From the page.")
 
     events = g.read_review(store, name).threads["conversation"]

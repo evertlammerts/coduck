@@ -32,7 +32,7 @@ SECOND = g.DOC_ON_BRANCH.replace("in its own worktree.", "in a worktree of its o
 BOTH = FIRST.replace("in its own worktree.", "in a worktree of its own.") + "\nA closing line.\n"
 CALC_NOTED = g.CALC_ON_BRANCH + "\n# A note of Eva's\n"
 NAME = "1-coduck:feature"
-NAMED_HOW = "a review is named in full, by its branch, or by its branch and round, and one opened before 1.5.0 by its id or by its words, as coduck list prints them"
+NAMED_HOW = "a review is named in full, by its branch, or by its branch and round, and one opened before 1.5.0 by its id or by its words, as coduck review list prints them"
 
 
 def elsewhere(tmp_path: Path) -> Path:
@@ -47,11 +47,11 @@ def test_dash_c_runs_a_command_as_if_started_in_the_directory(repo, coduck, serv
     store = sf.state_path(isolated)
     in_worktree = ["-C", repo.worktree]
 
-    opened = coduck(outside, *in_worktree, "open", note(g.DESCRIPTION))
-    shown = coduck(outside, *in_worktree, "show")
+    opened = coduck(outside, *in_worktree, "review", "new", note(g.DESCRIPTION))
+    shown = coduck(outside, *in_worktree, "review", "show")
     version = g.version_of(store, g.review_ref(NAME))
     server.act_ok(NAME, "direct", "edit", path="notes.txt", commit=g.head(repo.worktree), text=g.NOTES_ON_BRANCH + "epsilon\n")
-    pulled = coduck(outside, *in_worktree, "pull")
+    pulled = coduck(outside, *in_worktree, "review", "pull")
 
     assert opened.status == 0, opened.err
     assert opened.out == f"opened review {NAME} of {g.BRANCH} for product {PRODUCT}\n"
@@ -63,8 +63,8 @@ def test_dash_c_runs_a_command_as_if_started_in_the_directory(repo, coduck, serv
     # Neither the environment nor any file of git's layers for the state repository names the web user, and the
     # server reads no clone's user.name, so it refuses to start wherever it starts.
     without_webuser = git_config({CLIUSER: AGENT})
-    refused_here = coduck(outside, "serve", "-p", "0", env=without_webuser)
-    refused_in_worktree = coduck(outside, *in_worktree, "serve", "-p", "0", env=without_webuser, timeout=30)
+    refused_here = coduck(outside, "server", "run", "-p", "0", env=without_webuser)
+    refused_in_worktree = coduck(outside, *in_worktree, "server", "run", "-p", "0", env=without_webuser, timeout=30)
 
     assert refused_here.status == 1
     assert (refused_in_worktree.status, refused_in_worktree.err) == (1, refused_here.err)
@@ -81,8 +81,8 @@ def test_dash_c_reads_relative_files_from_the_directory(repo, coduck, isolated, 
     (outside / "answer.md").write_text("Read from the folder the command started in.\n")
     relative = os.path.relpath(repo.worktree, outside)
 
-    opened = coduck(outside, "-C", relative, "open", "description.md")
-    replied = coduck(outside, "-C", answers, "reply", "-r", NAME, "conversation", "answer.md")
+    opened = coduck(outside, "-C", relative, "review", "new", "description.md")
+    replied = coduck(outside, "-C", answers, "review", "reply", "-r", NAME, "conversation", "answer.md")
 
     assert opened.status == 0, opened.err
     assert g.read_review(store, NAME).review["title"] == g.TITLE
@@ -94,7 +94,7 @@ def test_dash_c_refuses_what_is_no_directory(coduck, tmp_path):
     missing = tmp_path / "nowhere"
     a_file = tmp_path / "a-file"
     a_file.write_text("no folder\n")
-    commands = (["list"], ["skill"], ["version"])
+    commands = (["review", "list"], ["skill"], ["version"])
 
     refused = [(path, coduck(tmp_path, "-C", path, *command)) for path in (missing, a_file) for command in commands]
 
@@ -106,29 +106,29 @@ def test_dash_c_refuses_what_is_no_directory(coduck, tmp_path):
 def test_a_review_is_named_by_its_name_from_anywhere(repo, coduck, server, isolated, note, tmp_path):
     other = g.make_repo(tmp_path / "others", "other")
     g.git(other.worktree, "branch", "-m", "work")
-    other_name = coduck.opened(coduck(other.worktree, "open", note("# Review 1 of another repo\n")))
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    other_name = coduck.opened(coduck(other.worktree, "review", "new", note("# Review 1 of another repo\n")))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     g.create_branch(repo.root, "next", "main")
     other_before = g.rev_parse(store, g.review_ref(other_name))
     outside = elsewhere(tmp_path)
     named = ["-r", name]
 
-    shown = coduck(outside, "show", *named)
-    commented = coduck(outside, "comment", *named, "calc.py:13", note("A question asked from elsewhere."))
+    shown = coduck(outside, "review", "show", *named)
+    commented = coduck(outside, "review", "comment", *named, "calc.py:13", note("A question asked from elsewhere."))
     tid = g.read_review(store, name).thread_with("A question asked from elsewhere.")
     changed = [
-        coduck(outside, "reply", *named, tid, note("An answer from elsewhere.")),
-        coduck(outside, "resolve", *named, tid),
-        coduck(outside, "reopen", *named, tid),
-        coduck(outside, "describe", *named, note(g.DESCRIPTION + "\nDescribed from elsewhere.\n")),
-        coduck(outside, "base", *named, "next"),
+        coduck(outside, "review", "reply", *named, tid, note("An answer from elsewhere.")),
+        coduck(outside, "review", "resolve", *named, tid),
+        coduck(outside, "review", "reopen", *named, tid),
+        coduck(outside, "review", "text", *named, note(g.DESCRIPTION + "\nDescribed from elsewhere.\n")),
+        coduck(outside, "review", "set", "base", *named, "next"),
     ]
     version = coduck.version(outside, *named)
-    unanswered = coduck(outside, "show", *named, "-u")
+    unanswered = coduck(outside, "review", "show", *named, "-u")
     server.act_ok(name, "direct", "reply", thread="conversation", body="Eva answers the review named from elsewhere.")
-    waited = coduck(outside, "wait", *named, "-s", version, "-t", "10")
-    finished = coduck(outside, "done", *named)
+    waited = coduck(outside, "review", "wait", *named, "-s", version, "-t", "10")
+    finished = coduck(outside, "review", "done", *named)
 
     assert shown.status == 0, shown.err
     assert shown.out.startswith(f"{g.TITLE}\n")
@@ -151,8 +151,8 @@ def test_a_review_is_named_by_its_name_from_anywhere(repo, coduck, server, isola
     g.git(repo.root, "config", CLIUSER, "demo-agent")
     names_of_the_repos = git_config({WEBUSER: REVIEWER})
 
-    shown_in_other = coduck(other.worktree, "show", env=names_of_the_repos)
-    from_other = coduck(other.worktree, "reply", *named, "conversation", note("Written under a name no clone gives."), env=names_of_the_repos)
+    shown_in_other = coduck(other.worktree, "review", "show", env=names_of_the_repos)
+    from_other = coduck(other.worktree, "review", "reply", *named, "conversation", note("Written under a name no clone gives."), env=names_of_the_repos)
 
     assert shown_in_other.status == 0, shown_in_other.err
     assert from_other.status == 0, from_other.err
@@ -161,13 +161,13 @@ def test_a_review_is_named_by_its_name_from_anywhere(repo, coduck, server, isola
 
 
 def test_an_unknown_review_is_refused_and_git_says_why_it_cannot_read(repo, coduck, isolated, note, tmp_path):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     refs_before = g.refs(store, g.STORED)
     outside = elsewhere(tmp_path)
 
-    unknown = coduck(outside, "reply", "-r", "nosuch/1", "conversation", note("Nobody reads this."))
-    no_such_review = coduck(outside, "show", "-r", "2")
+    unknown = coduck(outside, "review", "reply", "-r", "nosuch/1", "conversation", note("Nobody reads this."))
+    no_such_review = coduck(outside, "review", "show", "-r", "2")
 
     assert (unknown.status, no_such_review.status) == (1, 1)
     assert [r.out for r in (unknown, no_such_review)] == ["", ""]
@@ -177,20 +177,20 @@ def test_an_unknown_review_is_refused_and_git_says_why_it_cannot_read(repo, codu
 
     # A clone that is still at its path is not missing when git cannot read it: git says why.
     unreadable = git_config(NAMES | {"core.bare": "not-a-boolean"})
-    shown = coduck(outside, "show", "-r", name, env=unreadable)
-    waited = coduck(outside, "wait", "-r", name, "-t", "5", env=unreadable)
+    shown = coduck(outside, "review", "show", "-r", name, env=unreadable)
+    waited = coduck(outside, "review", "wait", "-r", name, "-t", "5", env=unreadable)
 
     assert [(r.status, r.out) for r in (shown, waited)] == [(1, "")] * 2
     assert ["core.bare" in r.err and "missing" not in r.err for r in (shown, waited)] == [True, True]
 
 
 def test_a_malformed_review_name_names_no_review(repo, coduck, isolated, note):
-    coduck.ok(repo.worktree, "open", note(g.DESCRIPTION))
+    coduck.ok(repo.worktree, "review", "new", note(g.DESCRIPTION))
     store = sf.state_path(isolated)
     before = g.refs(store, g.STORED)
     values = ["a/b/1", "/1", f"{repo.name}/", f"{repo.name}/0", f"{repo.name}/x", "0", "x"]
 
-    refused = [(value, coduck(repo.worktree, command, "-r", value, *rest)) for value in values for command, rest in (("show", []), ("reply", ["conversation", "-"]))]
+    refused = [(value, coduck(repo.worktree, "review", command, "-r", value, *rest)) for value in values for command, rest in (("show", []), ("reply", ["conversation", "-"]))]
 
     assert [(r.status, r.out, r.err) for _, r in refused] == [(1, "", f"coduck: there is no review {value}: {NAMED_HOW}\n") for value, _ in refused]
     assert g.refs(store, g.STORED) == before
@@ -202,7 +202,7 @@ def test_pull_by_name_still_needs_its_worktree(repo, coduck, server, isolated, n
     # Made in the same second as the fixture's repo its branch would be the very commit the review records.
     g.restamp(other.worktree, sf.T0)
     g.prune_unreachable(other.root)
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     edited = g.NOTES_ON_BRANCH + "epsilon\n"
     edit = server.act_ok(name, "direct", "edit", path="notes.txt", commit=g.head(repo.worktree), text=edited).json["edit"]
@@ -211,7 +211,7 @@ def test_pull_by_name_still_needs_its_worktree(repo, coduck, server, isolated, n
     named = ["-r", name]
 
     # The other repo's worktree has a branch of the same name with the same notes, which the edit would apply to.
-    refused = [coduck(place, "pull", *named) for place in (outside, repo.root, other.worktree)]
+    refused = [coduck(place, "review", "pull", *named) for place in (outside, repo.root, other.worktree)]
 
     assert [r.status for r in refused] == [1, 1, 1]
     assert [r.out for r in refused] == ["", "", ""]
@@ -225,15 +225,15 @@ def test_pull_by_name_still_needs_its_worktree(repo, coduck, server, isolated, n
     g.create_branch(shared, "main", g.lone_commit(shared, "Start the notes", {"notes.txt": g.NOTES}))
     linked = g.add_worktree(shared, tmp_path / "bare" / "shared-feature", "notes")
     g.commit_files(linked, {"notes.txt": g.NOTES_ON_BRANCH}, "Add a note")
-    shared_name = coduck.opened(coduck(linked, "open", "-p", PRODUCT, note(g.DESCRIPTION)))
+    shared_name = coduck.opened(coduck(linked, "review", "new", "-p", PRODUCT, note(g.DESCRIPTION)))
     g.point_head(shared, "notes")
 
-    in_bare = coduck(shared, "pull", "-r", shared_name)
+    in_bare = coduck(shared, "review", "pull", "-r", shared_name)
 
     assert (in_bare.status, in_bare.out) == (1, "")
     assert in_bare.err == f"coduck: review {shared_name} is of notes; pull runs in a worktree that has it checked out\n"
 
-    pulled = coduck(outside, "-C", repo.worktree, "pull", *named)
+    pulled = coduck(outside, "-C", repo.worktree, "review", "pull", *named)
 
     assert pulled.status == 0, pulled.err
     assert g.read_review(store, name).edits[edit]["state"] == "taken"
@@ -257,7 +257,7 @@ def test_version_prints_the_package_version(coduck, tmp_path):
 def test_version_reads_no_repo_and_no_names(coduck, tmp_path):
     equal_names = git_config({CLIUSER: "Eva", WEBUSER: "eva"})
 
-    refused = coduck(tmp_path, "register", env=equal_names)
+    refused = coduck(tmp_path, "product", "register", env=equal_names)
     printed = coduck(tmp_path, "version", env=equal_names)
 
     assert (refused.status, CLIUSER in refused.err) == (1, True), "the names must stop a command that reads them, or the next line shows nothing"
@@ -279,8 +279,8 @@ def test_version_without_an_installed_package_is_refused(tmp_path):
 
 
 def test_wait_without_a_limit_outlasts_the_old_default(repo, coduck, server, note, monkeypatch, capsys):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
-    waiting = coduck.spawn(repo.worktree, "wait", "-s", coduck.version(repo.worktree))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
+    waiting = coduck.spawn(repo.worktree, "review", "wait", "-s", coduck.version(repo.worktree))
 
     time.sleep(4)
 
@@ -306,7 +306,7 @@ def test_wait_without_a_limit_outlasts_the_old_default(repo, coduck, server, not
         patched.setattr(time, "sleep", sleep)
         patched.chdir(repo.worktree)
 
-        status = cli.main(["wait", "-s", version])
+        status = cli.main(["review", "wait", "-s", version])
 
     assert status == 0
     # Ending the command's reader of git objects sleeps too, in shorter steps, once the wait is over.
@@ -315,12 +315,12 @@ def test_wait_without_a_limit_outlasts_the_old_default(repo, coduck, server, not
 
 
 def test_wait_with_a_limit_times_out_with_exit_1(repo, coduck, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     version = coduck.version(repo.worktree)
     started = time.monotonic()
 
-    result = coduck(repo.worktree, "wait", "-s", version, "-t", "3", timeout=30)
-    from_own_last = coduck(repo.worktree, "wait", "-t", "3", timeout=30)
+    result = coduck(repo.worktree, "review", "wait", "-s", version, "-t", "3", timeout=30)
+    from_own_last = coduck(repo.worktree, "review", "wait", "-t", "3", timeout=30)
 
     elapsed = time.monotonic() - started
     assert (result.status, from_own_last.status) == (1, 1), (result.err, from_own_last.err)
@@ -329,13 +329,13 @@ def test_wait_with_a_limit_times_out_with_exit_1(repo, coduck, note):
 
 
 def test_a_wait_whose_git_fails_says_why_and_the_others_wait_on(repo, coduck, note, tmp_path):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     version = coduck.version(repo.worktree)
     settings = tmp_path / "settings.gitconfig"
     settings.write_text("")
-    in_worktree = coduck.spawn(repo.worktree, "wait", "-s", version)
-    in_main = coduck.spawn(repo.root, "wait", "-r", name, "-s", version)
-    broken_later = coduck.spawn(repo.worktree, "wait", "-s", version, env={"GIT_CONFIG_GLOBAL": str(settings)})
+    in_worktree = coduck.spawn(repo.worktree, "review", "wait", "-s", version)
+    in_main = coduck.spawn(repo.root, "review", "wait", "-r", name, "-s", version)
+    broken_later = coduck.spawn(repo.worktree, "review", "wait", "-s", version, env={"GIT_CONFIG_GLOBAL": str(settings)})
     time.sleep(3)
     assert (in_worktree.poll(), in_main.poll(), broken_later.poll()) == (None, None, None)
 
@@ -350,7 +350,7 @@ def test_a_wait_whose_git_fails_says_why_and_the_others_wait_on(repo, coduck, no
 
 
 def test_pull_names_the_edits_the_taken_one_replaced(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
 
     def edit(path: str, text: str, **fields) -> str:
@@ -361,7 +361,7 @@ def test_pull_names_the_edits_the_taken_one_replaced(repo, coduck, server, isola
     alone = edit("calc.py", CALC_NOTED)
     both = edit("doc.md", BOTH, replaces=[second, first])
 
-    pulled = coduck(repo.worktree, "pull")
+    pulled = coduck(repo.worktree, "review", "pull")
 
     assert pulled.status == 0, pulled.err
     assert pulled.out.splitlines() == [
@@ -380,7 +380,7 @@ def test_pull_names_the_edits_the_taken_one_replaced(repo, coduck, server, isola
     resummed = edit("calc.py", CALC_NOTED.replace("return a + b", "return sum((a, b))"), replaces=[summed])
     g.commit_files(repo.worktree, {"calc.py": CALC_NOTED.replace("return a + b", "return a+b")}, "Tighten the sum")
 
-    clashed = coduck(repo.worktree, "pull")
+    clashed = coduck(repo.worktree, "review", "pull")
 
     assert clashed.status == 1
     assert clashed.out.splitlines() == [f"took edit {ended} of notes.txt by {REVIEWER} into the worktree and its index; it replaces edits {started} and {went_on}"]

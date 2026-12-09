@@ -33,12 +33,12 @@ def head_moved(name: str) -> str:
 
 def test_a_write_of_the_author_records_a_head_that_moved_ahead_first(repo, coduck, isolated, note):
     store = sf.state_path(isolated)
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     first, start = g.head(repo.worktree), g.merge_base(repo.root, "main", g.BRANCH)
     later = g.commit_files(repo.worktree, FIFTH, "Add a fifth note")
     before = recorded(store, name)
 
-    coduck.ok(repo.worktree, "reply", "conversation", note("A fifth note is in."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("A fifth note is in."))
     head_commit = g.history(store, g.review_ref(name))[1]
 
     assert before == (first, start)
@@ -51,13 +51,13 @@ def test_a_write_of_the_author_records_a_head_that_moved_ahead_first(repo, coduc
 
 def test_a_branch_behind_the_recorded_head_records_nothing(repo, coduck, isolated, note):
     store = sf.state_path(isolated)
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     start = g.merge_base(repo.root, "main", g.BRANCH)
     later = g.commit_files(repo.worktree, FIFTH, "Add a fifth note")
-    coduck.ok(repo.worktree, "reply", "conversation", note("A fifth note is in."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("A fifth note is in."))
     g.drop_last_commit(repo.worktree)
 
-    coduck.ok(repo.worktree, "reply", "conversation", note("Dropped it again here."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("Dropped it again here."))
 
     assert recorded(store, name) == (later, start)
     assert subjects(store, name, 3) == [f"reply by {AGENT}", f"reply by {AGENT}", f"head by {AGENT}"]
@@ -66,14 +66,14 @@ def test_a_branch_behind_the_recorded_head_records_nothing(repo, coduck, isolate
 
 def test_the_server_never_records_a_rebased_branch_and_a_command_does(repo, coduck, server, isolated, note):
     store = sf.state_path(isolated)
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     first = g.head(repo.worktree)
     moved_main = g.commit_on_main(repo, {"extra.txt": "extra\n"}, "Add an unrelated file")
     rebased = g.rebase(repo.worktree)
 
     server.act_ok(name, "direct", "reply", thread="conversation", body="Rebased?")
     after_the_server = recorded(store, name)[0], server.review(name)["relation"]
-    coduck.ok(repo.worktree, "reply", "conversation", note("Rebased on main."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("Rebased on main."))
 
     assert after_the_server == (first, "diverged")
     assert recorded(store, name) == (rebased, moved_main)
@@ -82,13 +82,13 @@ def test_the_server_never_records_a_rebased_branch_and_a_command_does(repo, codu
 
 def test_a_head_recorded_over_a_base_changed_meanwhile_is_held_back(repo, coduck, server, isolated, note):
     store = sf.state_path(isolated)
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     g.create_branch(repo.root, "stable", "main")
     g.fetched(repo.root, "origin/main", g.commit_of(repo.root, "main"))
     second = g.branch_worktree(repo, "second", {"extra.txt": "extra\n"}, "Add an unrelated file")
-    on_the_remote = coduck.opened(coduck(second, "open", "-b", "origin/main", note("# Add an unrelated file\n")))
+    on_the_remote = coduck.opened(coduck(second, "review", "new", "-b", "origin/main", note("# Add an unrelated file\n")))
     shown = st.head_over(server.review(name))
-    coduck.ok(repo.worktree, "base", "stable")
+    coduck.ok(repo.worktree, "review", "set", "base", "stable")
     # Branches rewritten, which no turn of the server records (rule 354), so that the head stays for the request.
     later = g.replace_last_commit(repo.worktree, FIFTH, "Add a fifth note")
     g.replace_last_commit(second, {"extra.txt": "more\n"}, "Add more")
@@ -108,7 +108,7 @@ def test_a_head_recorded_over_a_base_changed_meanwhile_is_held_back(repo, coduck
 
 def test_a_head_is_news_for_no_one(repo, coduck, server, isolated, note):
     store = sf.state_path(isolated)
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server.act_ok(name, "direct", "reply", thread="conversation", body="A first look.")
     seen = server.entry(name)
     version = coduck.version(repo.worktree)
@@ -117,9 +117,9 @@ def test_a_head_is_news_for_no_one(repo, coduck, server, isolated, note):
     g.replace_last_commit(repo.worktree, FIFTH, "Add a fifth note")
     st.record_head(server, name).expect_ok()
     g.replace_last_commit(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH + "epsilon\nzeta\n"}, "Add a sixth note")
-    coduck.ok(repo.worktree, "label", "page")
+    coduck.ok(repo.worktree, "review", "add", "labels", "page")
 
-    waits = [coduck(repo.worktree, *named, "wait", "-s", version, "-t", "1") for named in ((), ("-n", "another-session"))]
+    waits = [coduck(repo.worktree, *named, "review", "wait", "-s", version, "-t", "1") for named in ((), ("-n", "another-session"))]
     news = server.get(f"{server.at(name)}/news?seenVersion={seen['version']}&seenHead={seen['head']}").json
 
     assert subjects(store, name, 3) == [f"labels by {AGENT}", f"head by {AGENT}", f"head by {REVIEWER}"]
@@ -130,7 +130,7 @@ def test_a_head_is_news_for_no_one(repo, coduck, server, isolated, note):
 
 def test_the_state_reads_the_recorded_head_and_the_code_shows_the_clones_branch(repo, coduck, server, isolated, note):
     store = sf.state_path(isolated)
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     first = g.head(repo.worktree)
     server.post_all(name, "approve").expect_ok()
     # The branch rewritten, which no turn of the server records (rule 354), so that the recorded head stays until the
@@ -138,9 +138,9 @@ def test_the_state_reads_the_recorded_head_and_the_code_shows_the_clones_branch(
     later = g.replace_last_commit(repo.worktree, {"extra.txt": "extra\n"}, "Add a file")
 
     view, entry = server.review(name), server.entry(name)
-    shown = json.loads(coduck.ok(repo.worktree, "show", "-j").out)
+    shown = json.loads(coduck.ok(repo.worktree, "review", "show", "-j").out)
     kept = recorded(store, name)[0]
-    coduck.ok(repo.worktree, "reply", "conversation", note("One more file."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("One more file."))
     after_the_write = server.review(name)
 
     assert (view["status"], entry["status"], shown["status"]) == (APPROVED, APPROVED, APPROVED)
@@ -151,7 +151,7 @@ def test_the_state_reads_the_recorded_head_and_the_code_shows_the_clones_branch(
 
 
 def test_a_machine_without_the_branch_shows_the_recorded_span(repo, coduck, server, isolated, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     first, start = g.head(repo.worktree), g.merge_base(repo.root, "main", g.BRANCH)
     server.post_all(name, "approve").expect_ok()
     before = server.review(name)
@@ -169,23 +169,23 @@ def test_a_machine_without_the_branch_shows_the_recorded_span(repo, coduck, serv
 def test_every_view_says_how_the_shown_head_stands_to_the_recorded_one(repo, coduck, start_server, isolated, note):
     # A server without the turns of its sync, which would record the branch ahead below before it is read (rule 354).
     server = start_server(argv=gs.quiet_server())
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     first, start = g.head(repo.worktree), g.merge_base(repo.root, "main", g.BRANCH)
     second = g.branch_worktree(repo, "second", {"extra.txt": "extra\n"}, "Add an unrelated file")
-    pruned = coduck.opened(coduck(second, "open", note("# Add an unrelated file\n")))
+    pruned = coduck.opened(coduck(second, "review", "new", note("# Add an unrelated file\n")))
     lost = g.head(second)
     g.remove_worktree(repo, second)
     g.delete_branch(repo.root, "second")
     g.prune_unreachable(repo.root)
 
     def views(review: str) -> list[tuple]:
-        shown = json.loads(coduck.ok(repo.root, "show", "-r", review, "-j").out)
+        shown = json.loads(coduck.ok(repo.root, "review", "show", "-r", review, "-j").out)
         return [(found["recorded"], found["relation"]) for found in (server.review(review), server.entry(review), shown)]
 
     found = {"same": views(name)}
     later = g.commit_files(repo.worktree, FIFTH, "Add a fifth note")
     found["ahead"] = views(name)
-    coduck.ok(repo.worktree, "reply", "conversation", note("A fifth note is in."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("A fifth note is in."))
     g.drop_last_commit(repo.worktree)
     found["behind"] = views(name)
     g.commit_files(repo.worktree, {"notes.txt": g.NOTES_ON_BRANCH + "zeta\n"}, "Add another note")
@@ -209,8 +209,8 @@ def test_a_remote_base_is_found_by_the_remote_whose_url_fits_and_a_local_base_is
     g.merge_into_branch(repo.worktree, "main")
     second = g.branch_worktree(repo, "second", {"second.txt": "second\n"}, "Add second", start=g.BRANCH)
     names = [
-        coduck.opened(coduck(repo.worktree, "open", "-b", "origin/main", note(g.DESCRIPTION))),
-        coduck.opened(coduck(second, "open", "-b", "main", note("# Add second\n"))),
+        coduck.opened(coduck(repo.worktree, "review", "new", "-b", "origin/main", note(g.DESCRIPTION))),
+        coduck.opened(coduck(second, "review", "new", "-b", "main", note("# Add second\n"))),
     ]
 
     def resolved() -> list[tuple]:
@@ -239,10 +239,10 @@ def test_a_remote_base_is_found_by_the_remote_whose_url_fits_and_a_local_base_is
 
 def test_a_change_of_base_records_the_new_merge_base(repo, coduck, server, isolated, note):
     store = sf.state_path(isolated)
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     first, start = g.head(repo.worktree), g.merge_base(repo.root, "main", g.BRANCH)
     later = g.commit_files(repo.worktree, FIFTH, "Add a fifth note")
-    coduck.ok(repo.worktree, "reply", "conversation", note("A fifth note is in."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("A fifth note is in."))
     g.create_branch(repo.root, "partial", first)
     g.fetched(repo.root, "origin/main", first)
 
@@ -256,7 +256,7 @@ def test_a_change_of_base_records_the_new_merge_base(repo, coduck, server, isola
             (moved["from"], moved.get("fromRemote"), moved["to"], moved.get("toRemote")),
         )
 
-    coduck.ok(repo.worktree, "base", "partial")
+    coduck.ok(repo.worktree, "review", "set", "base", "partial")
     by_the_command = changed()
     server.post(f"{server.at(name)}/base", {"base": "main"}).expect_ok()
     by_the_server = changed()
@@ -271,17 +271,17 @@ def test_a_change_of_base_records_the_new_merge_base(repo, coduck, server, isola
 def test_done_records_the_recorded_span(repo, coduck, server, isolated, note):
     store = sf.state_path(isolated)
     start = g.commit_of(repo.root, "main")
-    by_the_server = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    by_the_server = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     first = g.head(repo.worktree)
     second = g.branch_worktree(repo, "second", {"extra.txt": "extra\n"}, "Add an unrelated file")
-    by_the_author = coduck.opened(coduck(second, "open", note("# Add an unrelated file\n")))
+    by_the_author = coduck.opened(coduck(second, "review", "new", note("# Add an unrelated file\n")))
     # Branches that no turn of the server records (rule 354): one behind its recorded head, and one whose last commit
     # was replaced, which a write of the author records first.
     g.drop_last_commit(repo.worktree)
     moved = g.replace_last_commit(second, {"extra.txt": "more\n"}, "Add more")
 
     server.done(by_the_server).expect_ok()
-    coduck.ok(second, "done")
+    coduck.ok(second, "review", "done")
     finished = [g.read_review(store, name).review for name in (by_the_server, by_the_author)]
     view = server.review(by_the_server)
 
@@ -292,7 +292,7 @@ def test_done_records_the_recorded_span(repo, coduck, server, isolated, note):
 
 def test_a_head_after_done_does_not_land(repo, coduck, server, isolated, note):
     store = sf.state_path(isolated)
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     first, start = g.head(repo.worktree), g.merge_base(repo.root, "main", g.BRANCH)
     server.done(name).expect_ok()
     g.commit_files(repo.worktree, FIFTH, "Add a fifth note")
@@ -300,7 +300,7 @@ def test_a_head_after_done_does_not_land(repo, coduck, server, isolated, note):
 
     explicit = st.record_head(server, name)
     unchanged = g.commit_of(store, g.review_ref(name))
-    coduck.ok(repo.worktree, "reply", "-r", name, "conversation", note("A fifth note came after the done."))
+    coduck.ok(repo.worktree, "review", "reply", "-r", name, "conversation", note("A fifth note came after the done."))
     record = g.read_review(store, name).review
 
     assert (explicit.status, explicit.json["error"]) == (409, f"review {name} is done: commits after a done belong to the branch's next round")

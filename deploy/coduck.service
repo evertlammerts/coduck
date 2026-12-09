@@ -2,7 +2,7 @@
 Description=coduck review server on 127.0.0.1:8090
 
 [Service]
-ExecStart=%h/.local/bin/coduck serve
+ExecStart=%h/.local/bin/coduck server run
 # Write your own PATH here: the user manager's lacks the folders of git and uv wherever Homebrew, Nix or a
 # distribution put them, and runs of code blocks use it too.
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin

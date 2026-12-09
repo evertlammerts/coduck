@@ -706,7 +706,7 @@ def test_an_older_format_asks_for_a_migration(isolated, monkeypatch):
 
     said = unreadable(plain({"format": "1\n"}))
 
-    message = f"the state repository {state.path()} is in format 1; run coduck migrate"
+    message = f"the state repository {state.path()} is in format 1; run coduck state migrate"
     assert said == (message, message, True)
 
 

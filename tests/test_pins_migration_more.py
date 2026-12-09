@@ -73,7 +73,7 @@ def subjects(store: Path) -> list[str]:
 
 
 def migrate(coduck, cwd: Path, env: dict | None = None):
-    return coduck(cwd, "migrate", env=env, timeout=120)
+    return coduck(cwd, "state", "migrate", env=env, timeout=120)
 
 
 def test_each_pin_view_and_star_of_the_file_is_one_entry_in_the_files_order(coduck, isolated, start_server, tmp_path):
@@ -106,7 +106,7 @@ def test_each_pin_view_and_star_of_the_file_is_one_entry_in_the_files_order(codu
 def test_a_later_run_reads_no_pins_file_once_a_person_changed_the_pins(repo, coduck, note, isolated, start_server, tmp_path):
     sf.seed(isolated, FILES, remote=False)
     store, path = sf.state_path(isolated), sf.pins_file(isolated)
-    old = g.as_format_8(store, coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION))), repo.root)
+    old = g.as_format_8(store, coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION))), repo.root)
     kept(path, sf.pins_of(["1-the-feed", "2-the-pins"], [("Open work", "issues", "state=open")], ([ISSUE], [])))
 
     first = migrate(coduck, tmp_path)
@@ -237,7 +237,7 @@ def test_two_copies_that_each_bring_their_pins_file_in_meet_with_each_pin_once(r
     here = sy.Instance("first", isolated.state, repo, sy.net(tmp_path / "first-git", remote), coduck, start_server)
     there = sy.Instance("second", copy, repo, sy.net(tmp_path / "second-git", remote), coduck, start_server)
 
-    assert [here.ok("migrate", cwd=tmp_path).status, there.ok("migrate", cwd=tmp_path).status] == [0, 0]
+    assert [here.ok("state", "migrate", cwd=tmp_path).status, there.ok("state", "migrate", cwd=tmp_path).status] == [0, 0]
     here.serve()
     sy.at_rest(here, remote)
     there.serve()

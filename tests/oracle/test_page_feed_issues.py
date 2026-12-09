@@ -184,8 +184,8 @@ def test_a_row_shows_what_waits_its_state_id_and_age(coduck, server, isolated, t
         ],
         start=start,
     )
-    coduck.ok(tmp_path, "issues", "comment", WAITS, note("The undo button sits under the toast."))
-    coduck.ok(tmp_path, "issues", "comment", WAITS, note("It shows on a narrow window only."))
+    coduck.ok(tmp_path, "issue", "comment", WAITS, note("The undo button sits under the toast."))
+    coduck.ok(tmp_path, "issue", "comment", WAITS, note("It shows on a narrow window only."))
     server.new_comment("issues", TALKED, "Which colours does it need?")
     assert server.get("/api/comments").json["issues"][WAITS]["waiting"] == 2
     tab.goto(server.url("/projects"))
@@ -268,8 +268,8 @@ def test_a_comment_lifts_an_issue_in_the_open_feed_without_a_reload(coduck, serv
     pf.expect_names(feed_rows(panel), [FIRST, SECOND, LIFTED])
     tab.evaluate("() => { window.feedBefore = document.querySelector('[data-cd=menu-panel]'); }")
 
-    coduck.ok(tmp_path, "issues", "comment", CLOSED, note("The badge came back on the old page."))
-    coduck.ok(tmp_path, "issues", "comment", LIFTED, note("The cog counts the remote twice as well."))
+    coduck.ok(tmp_path, "issue", "comment", CLOSED, note("The badge came back on the old page."))
+    coduck.ok(tmp_path, "issue", "comment", LIFTED, note("The cog counts the remote twice as well."))
 
     pf.expect_names(feed_rows(panel), [LIFTED, FIRST, SECOND])
     expect(latest(panel).locator(cd("feed-issue", name=LIFTED)).locator(cd("waiting-mark"))).to_have_attribute("data-n", "1")

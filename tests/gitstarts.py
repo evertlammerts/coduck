@@ -202,8 +202,8 @@ QUIET = (
 
 
 def quiet_server() -> list[str]:
-    """The command line of a server as coduck serve -p 0 starts it, without its pusher's thread (QUIET)."""
-    return [sys.executable, "-c", QUIET, "serve", "-p", "0"]
+    """The command line of a server as coduck server run -p 0 starts it, without its pusher's thread (QUIET)."""
+    return [sys.executable, "-c", QUIET, "server", "run", "-p", "0"]
 
 
 def counted(starts: Iterable[Start]) -> Counter[str]:

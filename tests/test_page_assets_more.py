@@ -302,7 +302,7 @@ def test_every_text_of_a_review_shows_a_picture_attached_and_a_branch_files_edit
     sf.hand_commit(state.path, {ac.path_of("reviews", name, "crash.png"): CRASH})
     line = f"![shot]({shot})"
     tid = server.new_thread(name, path="calc.py", side="new", lines=(13, 13), commit=g.head(repo.worktree), body=f"On the line.\n\n{line}")
-    coduck.ok(repo.worktree, "note", note(line))
+    coduck.ok(repo.worktree, "review", "note", "add", note(line))
     pictured = lambda scope: scope.locator(f'{cd("asset-image")}[href="{shot}"] img.cd-asset')
 
     tab.goto(rp.address(server, name))

@@ -59,7 +59,7 @@ def drawn(repo, coduck, note):
     g.commit_on_main(repo, {"other.md": f"# Other\n\n{DIAGRAM}"}, "Add a file the review does not change")
     g.merge_into_branch(repo.worktree, "main")
     g.commit_files(repo.worktree, {PLAN: PLAN_TEXT}, "Add the plan")
-    return coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION + "\n" + DIAGRAM)))
+    return coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION + "\n" + DIAGRAM)))
 
 
 def control(scope):
@@ -365,8 +365,8 @@ def test_the_enlarge_control_works_from_the_keyboard(drawn, server, page):
 
 
 def test_a_diagram_that_could_not_be_drawn_opens_nothing(repo, coduck, server, note, page, new_page):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION + "\n" + DIAGRAM + "\n" + BROKEN)))
-    coduck.ok(repo.worktree, "reply", "conversation", note("A diagram in a comment.\n\n" + DIAGRAM))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION + "\n" + DIAGRAM + "\n" + BROKEN)))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("A diagram in a comment.\n\n" + DIAGRAM))
     review(page, server, name)
     scope = page.locator(".desc-inner")
     good, broken = scope.locator(".cd-mermaid").nth(0), scope.locator(".cd-mermaid").nth(1)
@@ -458,7 +458,7 @@ def test_the_focus_returns_to_the_diagram_after_a_redraw(drawn, repo, coduck, se
     drawing(scope).click()
     expect(dialog(page)).to_be_visible()
 
-    coduck.ok(repo.worktree, "reply", "conversation", note("A reply that redraws the page."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("A reply that redraws the page."))
 
     expect(page.locator("[data-cd=thread][data-thread=conversation]")).to_contain_text("A reply that redraws the page.")
     expect(control(scope)).to_have_count(1)
@@ -472,7 +472,7 @@ def test_the_focus_returns_to_the_diagram_after_a_redraw(drawn, repo, coduck, se
 
 def test_going_back_closes_the_large_diagram(drawn, repo, coduck, server, note, page, isolated):
     tid = server.new_thread(drawn, path=None, side="new", lines=(1, 1), blob=server.review(drawn)["descriptionBlob"], body="A shorter title?")
-    coduck.ok(repo.worktree, "reply", "conversation", note(f"See {server.url(f'/reviews/{drawn}/thread/{tid}')}.\n"))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note(f"See {server.url(f'/reviews/{drawn}/thread/{tid}')}.\n"))
     review(page, server, drawn)
     scope = page.locator(".desc-inner")
     expect(control(scope)).to_have_count(1)
@@ -555,7 +555,7 @@ def test_a_click_that_ends_a_selection_in_a_diagram_opens_nothing(drawn, server,
 
 def test_the_wheel_outside_the_large_diagram_moves_nothing(repo, coduck, server, note, page):
     long = "\n\n".join(f"Paragraph {n} of a long description." for n in range(80))
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION + "\n" + DIAGRAM + "\n" + long + "\n")))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION + "\n" + DIAGRAM + "\n" + long + "\n")))
     review(page, server, name)
     scope = page.locator(".desc-inner")
     expect(control(scope)).to_have_count(1)

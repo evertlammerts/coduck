@@ -14,10 +14,10 @@ from conftest import REVIEWER, rival_git
 
 
 def test_done_is_made_again_when_a_rival_moves_the_review_first(repo, coduck, start_server, isolated, note, tmp_path):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     head, start = g.head(repo.worktree), g.commit_of(repo.root, "main")
-    env, marker = rival_git(tmp_path, repo.worktree, "reply", "-r", name, "conversation", note("The rival's last word."))
+    env, marker = rival_git(tmp_path, repo.worktree, "review", "reply", "-r", name, "conversation", note("The rival's last word."))
     server = start_server(env)
 
     marked = server.done(name)
@@ -32,11 +32,11 @@ def test_done_is_made_again_when_a_rival_moves_the_review_first(repo, coduck, st
 
 
 def test_a_write_racing_done_lands_nowhere(repo, coduck, isolated, note, tmp_path):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
-    env, marker = rival_git(tmp_path, repo.worktree, "done", "-r", name)
+    env, marker = rival_git(tmp_path, repo.worktree, "review", "done", "-r", name)
 
-    described = coduck(repo.worktree, "describe", note("# Too late\n"), env=env)
+    described = coduck(repo.worktree, "review", "text", note("# Too late\n"), env=env)
 
     assert marker.exists()
     assert described.status == 1 and "done" in described.err
@@ -50,7 +50,7 @@ def ending(current: review.Snapshot) -> dict[str, bytes]:
 
 
 def test_post_all_checks_the_state_again_when_a_rival_moved_the_review(repo, coduck, isolated, note, monkeypatch):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     real = coduck_git.update_ref
     rivals: list[str] = []
@@ -71,7 +71,7 @@ def test_post_all_checks_the_state_again_when_a_rival_moved_the_review(repo, cod
 
 
 def test_a_draft_waiting_for_the_lock_is_refused_once_the_review_is_finished(repo, coduck, server, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     answers = []
     # The one lock of rule 382, taken as every writer takes it, so that the done this test writes under it nests.
     with actions.locked():

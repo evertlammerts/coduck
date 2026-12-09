@@ -1,6 +1,6 @@
 """Rule 412 with the state repositories of rules 405 to 408: the backup script backs up every state repository of the
 machine, default into FOLDER/state as before and each named one into FOLDER/state/repositories/NAME/, as the state
-folder holds them; coduck backup into a folder that holds an earlier backup leaves there only what its own state
+folder holds them; coduck state backup into a folder that holds an earlier backup leaves there only what its own state
 repository holds; and the restore of deploy/install.md brings back a joined instance's letter."""
 
 from __future__ import annotations
@@ -54,8 +54,8 @@ def test_the_script_backs_up_a_machine_whose_one_state_repository_was_joined(cod
     repositories/team/ of the backup, with its log and its letter."""
     remote = jf.shared(coduck, isolated, tmp_path)
     second = jf.machine(coduck, tmp_path)
-    second.ok("join", NAME, remote)
-    second.ok("issues", "new", "-p", "1", "-t", "Count the rows")
+    second.ok("state", "join", NAME, remote)
+    second.ok("issue", "new", "-p", "1", "-t", "Count the rows")
     folder = tmp_path / "bundles"
 
     ran = backed_up(isolated, second, folder)
@@ -74,7 +74,7 @@ def test_the_script_backs_up_default_and_each_named_one_whichever_is_current(cod
     remote = jf.shared(coduck, isolated, tmp_path)
     second = jf.machine(coduck, tmp_path)
     sf.seed(second, {"products/1-a-tool.md": sf.product("A tool")}, remote=False)
-    second.ok("join", NAME, remote)
+    second.ok("state", "join", NAME, remote)
     folder = tmp_path / "bundles"
 
     ran = backed_up(isolated, second, folder)
@@ -94,7 +94,7 @@ def test_a_backup_into_a_folder_of_an_earlier_backup_holds_only_what_its_own_sta
     remote = jf.shared(coduck, isolated, tmp_path)
     second = jf.machine(coduck, tmp_path)
     sf.seed(second, {"products/1-a-tool.md": sf.product("A tool")}, remote=False)
-    second.ok("join", NAME, remote)
+    second.ok("state", "join", NAME, remote)
     team = second.repository()
     (team / "clones.json").write_text('{"format": 1, "clones": {}}\n')
     (team / "pins.json").write_text('{"format": 1, "projects": []}\n')
@@ -102,9 +102,9 @@ def test_a_backup_into_a_folder_of_an_earlier_backup_holds_only_what_its_own_sta
     (team / "drafts" / "0f0f.json").write_text("[]\n")
     folder = tmp_path / "backup"
 
-    second.ok("backup", folder, NAME)
+    second.ok("state", "backup", folder, NAME)
     of_team = sorted(files_in(folder))
-    second.ok("backup", folder, "default")
+    second.ok("state", "backup", folder, "default")
 
     assert of_team == ["actions.log", "clones.json", "drafts/0f0f.json", "letter", "remote", "state.bundle"]
     assert sorted(files_in(folder)) == ["remote", "state.bundle"]
@@ -116,9 +116,9 @@ def test_the_restore_brings_back_a_joined_state_repository_with_its_letter(coduc
     the folder of team, as the guide says for a named state repository: the restored instance makes ids of b."""
     remote = jf.shared(coduck, isolated, tmp_path)
     second = jf.machine(coduck, tmp_path)
-    second.ok("join", NAME, remote)
+    second.ok("state", "join", NAME, remote)
     folder = tmp_path / "backup"
-    second.ok("backup", folder, NAME)
+    second.ok("state", "backup", folder, NAME)
     fresh = tmp_path / "fresh-home"
     fresh.mkdir()
     recipe = first_block(RESTORING)
@@ -127,8 +127,8 @@ def test_the_restore_brings_back_a_joined_state_repository_with_its_letter(coduc
     env = {key: value for key, value in environment(second).items() if key != "XDG_STATE_HOME"} | {"HOME": str(fresh)}
 
     ran = subprocess.run(["bash", "-c", script], cwd=tmp_path, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120, check=False)
-    switched = coduck(tmp_path, "switch", NAME, env={"HOME": str(fresh), "XDG_STATE_HOME": None})
-    made = coduck(tmp_path, "issues", "new", "-p", "1", "-t", "Count the rows", env={"HOME": str(fresh), "XDG_STATE_HOME": None})
+    switched = coduck(tmp_path, "state", "switch", NAME, env={"HOME": str(fresh), "XDG_STATE_HOME": None})
+    made = coduck(tmp_path, "issue", "new", "-p", "1", "-t", "Count the rows", env={"HOME": str(fresh), "XDG_STATE_HOME": None})
 
     restored = fresh / ".local" / "state" / "coduck" / "repositories" / NAME
     assert ran.returncode == 0, ran.stderr

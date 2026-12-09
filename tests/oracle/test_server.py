@@ -19,7 +19,7 @@ def test_server_binds_localhost_only(server):
 
 
 def test_foreign_host_header_refused(repo, coduck, server, note, isolated):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     ref_before = g.rev_parse(store, g.review_ref(name))
     port = server.port
@@ -54,7 +54,7 @@ def test_foreign_host_header_refused(repo, coduck, server, note, isolated):
 
 
 def test_write_without_header_refused(repo, coduck, server, note, isolated):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     draft = server.act_ok(name, "scratch", "reply", thread="conversation", body="A draft.").json["id"]
     nid = server.post(f"/api/reviews/{name}/notes", {"text": "A note."}).expect_ok().json["note"]
@@ -87,7 +87,7 @@ def test_write_without_header_refused(repo, coduck, server, note, isolated):
 
 def test_there_is_no_route_of_tasks(repo, coduck, server, note):
     g.commit_files(repo.worktree, {"plan/coduck.epic.md": "# CoDuck\n\n- [One](tasks/one.task.md)\n", "plan/tasks/one.task.md": f"{F}\nstate: todo\n{F}\n\n# One\n"}, "Add an epic and a task")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     paths = [f"/api/reviews/{name}/tasks", "/api/reviews/9-not-here/tasks", f"/api/reviews/{name}/nothing-here"]
 
     answers = {path: server.get(path) for path in paths}
@@ -96,7 +96,7 @@ def test_there_is_no_route_of_tasks(repo, coduck, server, note):
 
 
 def test_the_routes_of_registered_repos_and_projects_of_reviews_are_gone(repo, coduck, server, note, isolated):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
     refs_before = g.refs(store)
     writes = [("DELETE", f"/api/repos/{repo.name}", None), ("POST", f"/api/reviews/{name}/project", {"project": "split-view"}), ("POST", f"/api/reviews/{name}/project", {"project": None})]

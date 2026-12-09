@@ -142,8 +142,8 @@ def test_the_menu_lists_open_and_ready_reviews(repo, coduck, server, note, page,
     unreviewed = rp.opened(coduck, repo.worktree, note)
     approved = g.branch_worktree(repo, "approved", {"approved.txt": "approved\n"}, "Add approved")
     approved_review = rp.opened(coduck, approved, note, "# Add approved\n", "-i", DOCS)
-    coduck.ok(approved, "comment", "approved.txt:1", note("Is one line enough?"))
-    coduck.ok(approved, "note", note("Waits for owner/demo#7."))
+    coduck.ok(approved, "review", "comment", "approved.txt:1", note("Is one line enough?"))
+    coduck.ok(approved, "review", "note", "add", note("Waits for owner/demo#7."))
     ready = g.branch_worktree(repo, "ready", {"ready.txt": "ready\n"}, "Add ready")
     ready_review = rp.opened(coduck, ready, note, "# Add ready\n")
     finished = g.branch_worktree(repo, "finished", {"finished.txt": "finished\n"}, "Add finished")
@@ -152,7 +152,7 @@ def test_the_menu_lists_open_and_ready_reviews(repo, coduck, server, note, page,
     server.post_all(approved_review, "approve").expect_ok()
     server.post_all(ready_review, "approve").expect_ok()
     g.pushed(ready)
-    coduck.ok(ready, "ready")
+    coduck.ok(ready, "review", "ready")
     server.done(finished_review).expect_ok()
 
     page.goto(server.url("/reviews"))
@@ -338,7 +338,7 @@ def test_the_menu_follows_a_changed_listing_while_open(repo, coduck, server, not
     expect(menu_row(page, other).locator("[data-cd=status]")).to_have_attribute("data-status", "approved")
 
     g.pushed(second)
-    coduck.ok(second, "ready")
+    coduck.ok(second, "review", "ready")
 
     expect_groups(page, [first], [other])
     assert page.evaluate("() => document.querySelector('[data-cd=menu-panel]') === window.panelBefore")
@@ -401,7 +401,7 @@ def test_the_menu_keeps_the_keyboards_focus(repo, coduck, server, note, page):
     expect(menu_row(page, last)).to_have_count(1)
     expect(row).to_be_focused()
 
-    coduck.ok(repo.worktree, "reply", "conversation", note("A reply that redraws the review."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("A reply that redraws the review."))
 
     expect(page.locator("[data-cd=thread][data-thread=conversation]")).to_contain_text("A reply that redraws the review.")
     expect(row).to_be_focused()

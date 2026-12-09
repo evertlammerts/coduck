@@ -95,11 +95,11 @@ def failing(coduck, start_server, isolated, tmp_path):
     whose push of a later change failed: the store, the remote and the server."""
     store = rf.seeded(isolated)
     remote = rf.bare(tmp_path)
-    coduck.ok(tmp_path, "remote", remote, env=rf.configured())
+    coduck.ok(tmp_path, "state", "remote", "set", remote, env=rf.configured())
     server = start_server(rf.configured(), argv=rf.quick(soon=1))
     rf.until_view(server, rf.went, SLACK, "the push at the start")
     rf.declining(remote)
-    coduck.ok(tmp_path, "issues", "new", "-p", "1-coduck", "-t", "Written while the remote takes no pushes")
+    coduck.ok(tmp_path, "issue", "new", "-p", "1-coduck", "-t", "Written while the remote takes no pushes")
     rf.until_view(server, rf.failed, 1 + SLACK, "the failed push")
     return store, remote, server
 
@@ -135,8 +135,8 @@ def test_the_notice_without_a_remote_closes_for_the_session(server, isolated, ta
 
 
 def test_the_notice_shows_on_every_page_under_the_app_bar(repo, coduck, note, server, example_state, tab, tmp_path):
-    coduck.ok(tmp_path, "remote", "-d")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    coduck.ok(tmp_path, "state", "remote", "remove")
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
 
     for address in every_page(name):
         tab.goto(server.url(address))
@@ -152,7 +152,7 @@ def test_the_notice_shows_on_every_page_under_the_app_bar(repo, coduck, note, se
 
 def test_the_notice_takes_no_room_while_there_is_a_remote(repo, coduck, note, server, isolated, tab):
     sf.seed(isolated, rf.FILES)
-    name = coduck.opened(coduck(repo.worktree, "open", "-p", "1-coduck", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", "-p", "1-coduck", note(g.DESCRIPTION)))
 
     for address in ("/", f"/reviews/{name}", "/issues", "/projects/1-a-remote-for-the-state"):
         tab.goto(server.url(address))
@@ -225,7 +225,7 @@ def test_a_refused_url_keeps_the_dialog_with_its_words(server, isolated, tab, tm
 def test_the_dialog_changes_and_takes_away_the_remote(coduck, server, isolated, tab, tmp_path):
     store = rf.seeded(isolated)
     first, second = rf.bare(tmp_path, "first.git"), rf.bare(tmp_path, "second.git")
-    coduck.ok(tmp_path, "remote", first)
+    coduck.ok(tmp_path, "state", "remote", "set", first)
     tab.goto(server.url("/issues"))
 
     box = open_dialog(tab, "set")
@@ -285,7 +285,7 @@ def test_try_again_in_the_notice_and_in_the_dialog_pushes_and_the_failure_goes(c
     assert rf.refs_of(remote) == rf.pushable(store)
 
     rf.declining(remote)
-    coduck.ok(tmp_path, "issues", "new", "-p", "1-coduck", "-t", "Written while the remote takes no pushes again")
+    coduck.ok(tmp_path, "issue", "new", "-p", "1-coduck", "-t", "Written while the remote takes no pushes again")
     expect(notice(tab)).to_have_attribute("data-why", "failed", timeout=FOLLOWS)
     box = open_dialog(tab)
     expect(box.locator(cd("remote-retry"))).to_have_text("Fetch and push now")
@@ -306,10 +306,10 @@ def test_a_failure_shows_its_notice_after_the_notice_without_a_remote_was_closed
     notice(tab).locator(cd("notice-close")).click()
     expect(notice(tab)).to_have_count(0)
 
-    coduck.ok(tmp_path, "remote", remote, env=rf.configured())
+    coduck.ok(tmp_path, "state", "remote", "set", remote, env=rf.configured())
     rf.until_view(server, rf.went, 1 + SLACK, "the push to the remote")
     rf.declining(remote)
-    coduck.ok(tmp_path, "issues", "new", "-p", "1-coduck", "-t", "Written while the remote takes no pushes")
+    coduck.ok(tmp_path, "issue", "new", "-p", "1-coduck", "-t", "Written while the remote takes no pushes")
 
     expect(notice(tab)).to_have_attribute("data-why", "failed", timeout=FOLLOWS)
 
@@ -331,11 +331,11 @@ def test_a_closed_failure_stays_closed_while_the_pushes_fail_and_comes_back_for_
     expect(cog_count(tab)).to_have_attribute("data-n", "1")
 
     rf.accepting(remote)
-    coduck.ok(tmp_path, "issues", "comment", ISSUE, note("Written once the remote takes pushes again."))
+    coduck.ok(tmp_path, "issue", "comment", ISSUE, note("Written once the remote takes pushes again."))
     expect(cog_count(tab)).to_have_attribute("data-n", "0", timeout=FOLLOWS)
     rf.landed(remote, store, SLACK, "the push of the change")
     rf.declining(remote)
-    coduck.ok(tmp_path, "issues", "comment", ISSUE, note("Written while the remote refuses again."))
+    coduck.ok(tmp_path, "issue", "comment", ISSUE, note("Written while the remote refuses again."))
 
     expect(notice(tab)).to_have_attribute("data-why", "failed", timeout=FOLLOWS)
     expect(notice(tab)).to_contain_text(DECLINED)
@@ -377,7 +377,7 @@ def test_the_settings_row_says_the_state_of_the_remote(coduck, server, isolated,
     pf.dialog(tab, "remote").locator(cd("dialog-cancel")).click()
 
     remote = rf.bare(tmp_path)
-    coduck.ok(tmp_path, "remote", remote)
+    coduck.ok(tmp_path, "state", "remote", "set", remote)
     told = rf.until_view(server, rf.went, SOON + SLACK, "the first push of the server")
     expect(cog_count(tab)).to_have_attribute("data-n", "0", timeout=FOLLOWS)
     pf.until(lambda: row_once(tab) == [told["last"]["at"]], timeout=FOLLOWS / 1000, what="the row with the time of the last push")
@@ -388,7 +388,7 @@ def test_the_settings_row_says_the_state_of_the_remote(coduck, server, isolated,
     tab.keyboard.press("Escape")
 
     rf.declining(remote)
-    coduck.ok(tmp_path, "issues", "new", "-p", "1-coduck", "-t", "Written while the remote takes no pushes")
+    coduck.ok(tmp_path, "issue", "new", "-p", "1-coduck", "-t", "Written while the remote takes no pushes")
     rf.until_view(server, rf.failed, SOON + SLACK, "the failed push")
     expect(cog_count(tab)).to_have_attribute("data-n", "1", timeout=FOLLOWS)
     open_settings(tab)
@@ -402,12 +402,12 @@ def test_the_page_follows_a_remote_set_by_the_command_without_a_reload(coduck, s
     expect(notice(tab)).to_have_attribute("data-why", "none")
     tab.evaluate("() => { window.keptAcrossPolls = true; }")
 
-    coduck.ok(tmp_path, "remote", rf.bare(tmp_path))
+    coduck.ok(tmp_path, "state", "remote", "set", rf.bare(tmp_path))
 
     expect(notice(tab)).to_have_count(0, timeout=FOLLOWS)
     expect(cog_count(tab)).to_have_attribute("data-n", "0")
 
-    coduck.ok(tmp_path, "remote", "-d")
+    coduck.ok(tmp_path, "state", "remote", "remove")
 
     expect(notice(tab)).to_have_attribute("data-why", "none", timeout=FOLLOWS)
     expect(cog_count(tab)).to_have_attribute("data-n", "1")
@@ -419,12 +419,12 @@ def test_the_cog_counts_problems_as_one_and_a_missing_remote_or_a_failed_push_as
     tab.goto(server.url("/issues"))
     expect(count).to_have_attribute("data-n", "1")
 
-    coduck.ok(tmp_path, "remote", "-d")
+    coduck.ok(tmp_path, "state", "remote", "remove")
     expect(count).to_have_attribute("data-n", "2", timeout=FOLLOWS)
     expect(count).to_have_text("2")
 
     remote = rf.bare(tmp_path)
-    coduck.ok(tmp_path, "remote", remote)
+    coduck.ok(tmp_path, "state", "remote", "set", remote)
     expect(count).to_have_attribute("data-n", "1", timeout=FOLLOWS)
 
     rf.declining(remote)
@@ -445,7 +445,7 @@ def test_no_notice_shows_while_there_is_no_state_repository(coduck, server, isol
         expect(cog_count(tab)).to_have_attribute("data-n", "0")
     assert not sf.state_path(isolated).exists()
 
-    coduck.ok(tmp_path, "products", "new", "-t", "Made while the page looked")
+    coduck.ok(tmp_path, "product", "new", "-t", "Made while the page looked")
 
     expect(notice(tab)).to_have_attribute("data-why", "none", timeout=FOLLOWS)
     expect(cog_count(tab)).to_have_attribute("data-n", "1")
@@ -453,7 +453,7 @@ def test_no_notice_shows_while_there_is_no_state_repository(coduck, server, isol
 
 def test_a_removal_that_answers_after_its_dialog_closed_closes_no_other_dialog(coduck, server, isolated, tab, tmp_path):
     store = rf.seeded(isolated)
-    coduck.ok(tmp_path, "remote", rf.bare(tmp_path))
+    coduck.ok(tmp_path, "state", "remote", "set", rf.bare(tmp_path))
     held = pf.hold(tab, lambda method, url: method == "DELETE" and urlsplit(url).path == "/api/remote")
     tab.goto(server.url("/issues"))
     box = open_dialog(tab, "set")
@@ -476,7 +476,7 @@ def test_a_url_with_a_user_name_and_a_password_is_shown_as_git_has_it(coduck, st
     rf.seeded(isolated)
     remote = rf.bare(tmp_path)
     rewritten = rf.configured({f"url.{remote}.insteadOf": rf.PASSWORD_URL})
-    coduck.ok(tmp_path, "remote", rf.PASSWORD_URL, env=rewritten)
+    coduck.ok(tmp_path, "state", "remote", "set", rf.PASSWORD_URL, env=rewritten)
     server = start_server(rewritten, argv=rf.quick(soon=1))
     tab.goto(server.url("/issues"))
 

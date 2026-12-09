@@ -60,7 +60,7 @@ def other_review(pair: hp.Pair, note) -> str:
     its name."""
     first, second, remote = pair
     worktree = g.branch_worktree(first.repo, "second", {"second.txt": "A second file.\n"}, "Add a second file")
-    name = CoDuck.opened(first.run("open", note("# Add a second file\n\nWhat the branch does, in a sentence.\n"), cwd=worktree))
+    name = CoDuck.opened(first.run("review", "new", note("# Add a second file\n\nWhat the branch does, in a sentence.\n"), cwd=worktree))
     sync.at_rest(first, remote)
     sync.turned(second, remote)
     return name
@@ -206,7 +206,7 @@ def test_the_held_page_lists_each_entry_with_its_kind_thing_reason_and_what_it_h
 
     def here() -> None:
         first.served().act_ok(name, "direct", "reply", thread=thread, body="The title changes once more.")
-        first.ok("describe", note(lc.RIVAL_DESCRIPTION))
+        first.ok("review", "text", note(lc.RIVAL_DESCRIPTION))
 
     resolved, described, posted = hp.held_back(pair, there, here)
     held = second.held()
@@ -360,7 +360,7 @@ def test_try_again_keeps_an_entry_held_again_with_its_new_reason(pair, note, tab
     first, second, remote = pair
     name = hp.served(pair, note)
     thread, entry = hp.resolve_held(pair, name)
-    first.ok("done")
+    first.ok("review", "done")
     sync.at_rest(first, remote)
     sync.turned(second, remote)
     now = lc.NO_RESOLVE.replace(lc.NAME, name)
@@ -457,7 +457,7 @@ def test_a_held_post_all_goes_back_to_drafts(pair, note, tab):
         hp.renoted(server, name, nid, hp.TWICE)
 
     def here() -> None:
-        first.ok("describe", note(g.DESCRIPTION + "\nOne more paragraph.\n"))
+        first.ok("review", "text", note(g.DESCRIPTION + "\nOne more paragraph.\n"))
         hp.renoted(first.served(), name, nid, hp.THRICE)
 
     posted, renote = hp.held_back(pair, there, here)

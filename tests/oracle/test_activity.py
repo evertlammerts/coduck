@@ -100,10 +100,10 @@ def test_a_reply_a_resolve_and_a_reopen_move_it_and_name_the_writer(coduck, serv
     tid = server.new_comment("issues", ISSUE, "Which of the two counts is right?")
     seen = [(first_word(store, "issues", ISSUE), rows(server, "issues")[ISSUE]["activity"], tip_stamp(store, "issues", ISSUE, REVIEWER, "reviewer"))]
     actions = [
-        (lambda: coduck.ok(tmp_path, "issues", "reply", "1", tid, note("The one without the inbox.")), AGENT, "agent"),
+        (lambda: coduck.ok(tmp_path, "issue", "reply", "1", tid, note("The one without the inbox.")), AGENT, "agent"),
         (lambda: server.comment("issues", ISSUE, "resolve", thread=tid).expect_ok(), REVIEWER, "reviewer"),
-        (lambda: coduck.ok(tmp_path, "issues", "reopen", "1", tid), AGENT, "agent"),
-        (lambda: coduck.ok(tmp_path, "-n", SESSION, "issues", "reply", "-w", "1", tid, note("Posted for the reviewer.")), REVIEWER, "reviewer"),
+        (lambda: coduck.ok(tmp_path, "issue", "reopen", "1", tid), AGENT, "agent"),
+        (lambda: coduck.ok(tmp_path, "-n", SESSION, "issue", "reply", "-w", "1", tid, note("Posted for the reviewer.")), REVIEWER, "reviewer"),
     ]
 
     for act, by, role in actions:
@@ -137,7 +137,7 @@ def test_a_comment_on_an_issue_of_the_board_moves_the_projects_activity(coduck, 
     server.new_comment("issues", CHILD, "Do the cards keep their order?")
     on_child = rows(server, "projects")
     issues = rows(server, "issues")
-    coduck.ok(tmp_path, "projects", "comment", "3", note("The pager waits for the board."))
+    coduck.ok(tmp_path, "project", "comment", "3", note("The pager waits for the board."))
     on_project = rows(server, "projects")
     view = server.get(f"/api/projects/{BOARD}").expect_ok().json["project"]
     pinned = server.get("/api/feed").expect_ok().json["pins"]
@@ -163,7 +163,7 @@ def test_a_comment_on_an_issue_of_the_board_moves_the_projects_activity(coduck, 
 def test_a_note_moves_a_reviews_activity_and_a_run_specification_does_not(repo, coduck, server, isolated, note):
     held = "1-review-the-feed"
     sf.seed(isolated, sf.REVIEWED | {f"issues/{held}.md": sf.issue("Review the feed", state="todo")})
-    name = coduck.opened(coduck(repo.worktree, "open", "-c", held, note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", "-c", held, note(g.DESCRIPTION)))
     store = sf.state_path(isolated)
 
     def acted() -> int:
@@ -182,7 +182,7 @@ def test_a_note_moves_a_reviews_activity_and_a_run_specification_does_not(repo, 
     after_a_comment = activity()
     untouched = g.commit_of(store, g.review_ref(name))
     issue = rows(server, "issues")[held]
-    coduck.ok(repo.worktree, "note", note("The feed is drawn by shell.js."))
+    coduck.ok(repo.worktree, "review", "note", "add", note("The feed is drawn by shell.js."))
     after_a_note = activity()
 
     assert opened == after_a_spec == after_a_comment
@@ -248,7 +248,7 @@ def test_list_j_of_issues_and_projects_carries_them(coduck, server, isolated, tm
     server.new_comment("issues", CHILD, "Do the cards keep their order?")
     child = tip_stamp(store, "issues", CHILD, REVIEWER, "reviewer")
 
-    listed = {folder: json.loads(coduck.ok(tmp_path, folder, "list", "-j").out) for folder in ("issues", "projects")}
+    listed = {folder: json.loads(coduck.ok(tmp_path, thing, "list", "-j").out) for folder, thing in (("issues", "issue"), ("projects", "project"))}
 
     assert listed == {folder: listing(server, folder) for folder in ("issues", "projects")}
     assert {row["name"]: (row["projects"], row["activity"]) for row in listed["issues"]["issues"]} == {

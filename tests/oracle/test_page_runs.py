@@ -184,7 +184,7 @@ def answer_yes(page) -> None:
 def test_run_in_a_comment_being_written_puts_the_output_into_the_text(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6", "2.0.1")
     make_venv(repo.worktree / ".venv")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     knows_the_key(page)
     review(page, server, name)
@@ -220,7 +220,7 @@ def test_run_in_a_comment_being_written_puts_the_output_into_the_text(repo, codu
 def test_shift_enter_runs_the_block_under_the_caret(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6")
     make_venv(repo.worktree / ".venv")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     knows_the_key(page)
     review(page, server, name)
@@ -258,7 +258,7 @@ def test_shift_enter_runs_the_block_under_the_caret(repo, coduck, start_server, 
 
 def test_a_run_on_a_posted_comment_is_private_and_can_be_posted_as_a_reply(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION + "\n" + block("sql run", "echo described"))))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION + "\n" + block("sql run", "echo described"))))
     server = serve(start_server, tmp_path)
     mine = "Mine.\n\n" + block("sql run", "echo private")
     line = 1
@@ -304,7 +304,7 @@ GUIDE = "# Guide\n\n" + block("sql run", "echo kept") + "\n" + output("duckdb: 0
 def test_a_run_in_a_file_can_be_kept_as_a_suggested_edit(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6")
     g.commit_files(repo.worktree, {"guide.md": GUIDE}, "Add the guide")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     knows_the_key(page)
     review(page, server, name, "files")
@@ -332,7 +332,7 @@ def test_a_run_in_a_file_can_be_kept_as_a_suggested_edit(repo, coduck, start_ser
 def test_running_shows_progress_and_cancel_stops_it(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6")
     make_venv(repo.worktree / ".venv")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     hold, go = tmp_path / "hold", tmp_path / "go"
     release = standin_duckdb(tmp_path / "uv-cache" / "duckdb_cli" / "duckdb", "1.5.3")
     server = serve(start_server, tmp_path, uv=standin_uv(tmp_path / "uv-bin", release=release, hold=hold))
@@ -383,7 +383,7 @@ def test_running_shows_progress_and_cancel_stops_it(repo, coduck, start_server, 
 
 def test_more_than_two_configurations_wait_their_turn(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.4.4", "1.5.6", "2.0.1")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     knows_the_key(page)
     review(page, server, name)
@@ -405,7 +405,7 @@ def test_more_than_two_configurations_wait_their_turn(repo, coduck, start_server
 
 def test_a_run_waits_while_the_server_runs_two(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     go = tmp_path / "go"
     others = [started(server, name, "sql", [f"wait for {go}"], INSTALLED, file=f"other-{n}.sql") for n in (1, 2)]
@@ -433,7 +433,7 @@ def test_a_run_waits_while_the_server_runs_two(repo, coduck, start_server, note,
 
 def test_runs_the_page_did_not_start_show_with_cancel(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     knows_the_key(page)
     review(page, server, name)
@@ -456,9 +456,9 @@ def test_runs_the_page_did_not_start_show_with_cancel(repo, coduck, start_server
 def test_someone_elses_code_asks_first(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6")
     g.commit_files(repo.worktree, {"guide.md": GUIDE}, "Add the guide")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
-    coduck.ok(repo.worktree, "-n", "other-agent", "reply", "conversation", note("First of theirs.\n\n" + block("sql run", "echo theirs, first")))
-    coduck.ok(repo.worktree, "-n", "other-agent", "reply", "conversation", note("Second of theirs.\n\n" + block("sql run", "echo theirs, second")))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
+    coduck.ok(repo.worktree, "-n", "other-agent", "review", "reply", "conversation", note("First of theirs.\n\n" + block("sql run", "echo theirs, first")))
+    coduck.ok(repo.worktree, "-n", "other-agent", "review", "reply", "conversation", note("Second of theirs.\n\n" + block("sql run", "echo theirs, second")))
     server = serve(start_server, tmp_path)
     server.act_ok(name, "direct", "reply", thread="conversation", body="Of mine.\n\n" + block("sql run", "echo mine"))
     knows_the_key(page)
@@ -506,7 +506,7 @@ def test_someone_elses_code_asks_first(repo, coduck, start_server, note, isolate
 def test_a_specification_is_made_from_a_block_and_used_again(repo, coduck, start_server, note, isolated, tmp_path, page):
     make_venv(repo.worktree / ".venv")
     interpreter = make_venv(tmp_path / "specified", duckdb="2.0.1", packages={"pandas": "2.2.3"}) / "bin" / "python"
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION + "\n" + block("python run", "import duckdb\nprint('again', duckdb.__version__)"))))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION + "\n" + block("python run", "import duckdb\nprint('again', duckdb.__version__)"))))
     server = serve(start_server, tmp_path, uv=standin_uv(tmp_path / "uv-bin", interpreter=interpreter))
     knows_the_key(page)
     review(page, server, name)
@@ -560,7 +560,7 @@ def test_a_specification_is_made_from_a_block_and_used_again(repo, coduck, start
 
 
 def test_nothing_to_run_on_says_what_to_install(repo, coduck, start_server, note, isolated, tmp_path, page):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION + "\n" + block("sql run", "SELECT 1;") + "\n" + block("python run", "print(1)"))))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION + "\n" + block("sql run", "SELECT 1;") + "\n" + block("python run", "print(1)"))))
     server = serve(start_server, tmp_path, uv=None)
     knows_the_key(page)
     review(page, server, name)
@@ -585,7 +585,7 @@ def test_nothing_to_run_on_says_what_to_install(repo, coduck, start_server, note
 
 def test_runs_that_are_off_say_why(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     state().mkdir(parents=True, exist_ok=True)
     (state() / "runs").write_text("not a folder\n")
     server = serve(start_server, tmp_path)
@@ -605,7 +605,7 @@ def test_runs_that_are_off_say_why(repo, coduck, start_server, note, isolated, t
 
 def test_the_page_asks_for_the_key_once(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     key = keyed()["X-Coduck-Key"]
     review(page, server, name)
@@ -616,10 +616,10 @@ def test_the_page_asks_for_the_key_once(repo, coduck, start_server, note, isolat
     shown = runnable(preview_tab(page))
 
     shown.locator("[data-cd=run-block]").click()
-    expect(dialog).to_contain_text("coduck key")
+    expect(dialog).to_contain_text("coduck server key")
     dialog.locator("[data-cd=key-input]").fill("0" * 64 if key != "0" * 64 else "1" * 64)
     dialog.locator("[data-cd=key-save]").click()
-    expect(dialog.locator("[data-cd=key-error]")).to_contain_text("The server refused this key. Run coduck key in a terminal")
+    expect(dialog.locator("[data-cd=key-error]")).to_contain_text("The server refused this key. Run coduck server key in a terminal")
     expect(dialog.locator("[data-cd=key-error]")).not_to_contain_text("X-Coduck-Key")
     dialog.locator("[data-cd=key-input]").fill(key.upper())
     dialog.locator("[data-cd=key-save]").click()
@@ -645,7 +645,7 @@ def test_the_picker_lists_what_the_block_can_run_on(repo, coduck, start_server, 
     installed(isolated, "1.5.6", "2.0.1")
     standin_duckdb(repo.worktree / "build" / "release" / "duckdb", "2.1.0")
     make_venv(repo.worktree / ".venv", duckdb="1.5.6")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION + "\n" + block("sql run", "echo listed") + "\n" + block("python run", "print(1)"))))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION + "\n" + block("sql run", "echo listed") + "\n" + block("python run", "print(1)"))))
     server = serve(start_server, tmp_path)
     knows_the_key(page)
     review(page, server, name)
@@ -688,7 +688,7 @@ def test_the_picker_lists_what_the_block_can_run_on(repo, coduck, start_server, 
 )
 def test_the_picker_says_what_holds_a_runs_memory(repo, coduck, start_server, note, isolated, tmp_path, page, scope, words):
     installed(isolated, "1.5.6")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION + "\n" + block("sql run", "SELECT 1;"))))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION + "\n" + block("sql run", "SELECT 1;"))))
     server = serve(start_server, tmp_path)
     listing = json.dumps({"runs": [], "going": 0, "most": 2, "limits": {"seconds": 60, "memory": "4G", "scope": scope}})
     page.route(f"**/api/reviews/{name}/runs", lambda route: route.fulfill(content_type="application/json", body=listing) if route.request.method == "GET" else route.continue_())
@@ -704,7 +704,7 @@ def test_a_real_duckdb_runs_from_the_page(repo, coduck, start_server, note, isol
     program = isolated.home / ".duckdb" / "cli" / version / "duckdb"
     program.parent.mkdir(parents=True)
     program.symlink_to(real_duckdb(version))
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     knows_the_key(page)
     review(page, server, name)
@@ -727,7 +727,7 @@ def trust_dialog(page):
 
 def test_the_question_runs_what_it_showed(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION + "\n" + block("sql run", "echo first"))))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION + "\n" + block("sql run", "echo first"))))
     server = serve(start_server, tmp_path)
     knows_the_key(page)
     review(page, server, name)
@@ -736,7 +736,7 @@ def test_the_question_runs_what_it_showed(repo, coduck, start_server, note, isol
 
     described.locator("[data-cd=run-block]").click()
     expect(dialog.locator("[data-cd=trust-code]")).to_have_text("echo first")
-    coduck.ok(repo.worktree, "describe", note(g.DESCRIPTION + "\n" + block("sql run", "echo second")))
+    coduck.ok(repo.worktree, "review", "text", note(g.DESCRIPTION + "\n" + block("sql run", "echo second")))
     expect(page.locator(".desc-inner")).to_contain_text("echo second")
     dialog.locator("[data-cd=trust-run]").click()
     expect(dialog.locator("[data-cd=trust-code]")).to_have_text("echo second")
@@ -748,7 +748,7 @@ def test_the_question_runs_what_it_showed(repo, coduck, start_server, note, isol
 def test_a_text_of_someone_elses_opened_for_editing_asks_for_their_blocks(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6")
     g.commit_files(repo.worktree, {"guide.md": GUIDE}, "Add the guide")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION + "\n" + block("sql run", "echo theirs") + "\n" + block("sql run", "echo also theirs"))))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION + "\n" + block("sql run", "echo theirs") + "\n" + block("sql run", "echo also theirs"))))
     server = serve(start_server, tmp_path)
     knows_the_key(page)
     review(page, server, name)
@@ -786,7 +786,7 @@ def test_a_dialog_of_running_returns_to_what_was_open(repo, coduck, start_server
     installed(isolated, "1.5.6")
     filler = "\n\n".join(["A paragraph that makes the file long, so that its preview scrolls."] * 40)
     g.commit_files(repo.worktree, {"long.md": f"# Long\n\n{filler}\n\n" + block("sql run", "echo at the end")}, "Add a long file")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     review(page, server, name)
 
@@ -821,7 +821,7 @@ def test_a_dialog_of_running_returns_to_what_was_open(repo, coduck, start_server
 
 def test_saving_a_comment_while_its_block_runs_stops_the_run_and_says_so(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     knows_the_key(page)
     review(page, server, name)
@@ -841,7 +841,7 @@ def test_saving_a_comment_while_its_block_runs_stops_the_run_and_says_so(repo, c
 
 def test_outputs_go_to_the_block_the_run_started_from(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     knows_the_key(page)
     review(page, server, name)
@@ -869,7 +869,7 @@ def test_outputs_kept_in_a_file_take_its_line_ends(repo, coduck, start_server, n
     installed(isolated, "1.5.6")
     crlf = "# Guide\r\n\r\n```sql run\r\necho crlf\r\n```\r\n\r\nThe end.\r\n"
     g.commit_files(repo.worktree, {"guide.md": crlf}, "Add a guide with Windows line ends")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     knows_the_key(page)
     review(page, server, name, "files")
@@ -886,7 +886,7 @@ def test_outputs_kept_in_a_file_take_its_line_ends(repo, coduck, start_server, n
 
 def test_post_as_a_reply_posts_once(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     server.act_ok(name, "direct", "reply", thread="conversation", body="Once.\n\n" + block("sql run", "echo once"))
     knows_the_key(page)
@@ -903,7 +903,7 @@ def test_post_as_a_reply_posts_once(repo, coduck, start_server, note, isolated, 
 
 def test_a_run_the_server_will_not_read_ends_with_its_words(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     knows_the_key(page)
     review(page, server, name)
@@ -931,7 +931,7 @@ def test_a_run_the_server_will_not_read_ends_with_its_words(repo, coduck, start_
 
 
 def test_a_failed_preparation_shows_what_it_printed(repo, coduck, start_server, note, isolated, tmp_path, page):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     lines = [f"error: line {n} of what uv said" for n in range(1, 21)]
     failing = "\n".join(["#!/bin/sh", 'if [ "$1" = python ]; then echo "[]"; exit 0; fi', *(f"echo '{line}' >&2" for line in lines), "exit 1", ""])
     executable(tmp_path / "uv-bin" / "uv", failing)
@@ -955,7 +955,7 @@ def test_a_failed_preparation_shows_what_it_printed(repo, coduck, start_server, 
 
 
 def test_a_specification_runs_only_with_uv(repo, coduck, start_server, note, isolated, tmp_path, page):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION + "\n" + block("python run", "print('specified')"))))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION + "\n" + block("python run", "print('specified')"))))
     server = serve(start_server, tmp_path, uv=None)
     sid = server.post(f"/api/reviews/{name}/specs", {"name": "pandas on 3.12", "python": "3.12", "requirements": ["duckdb==2.0.1", "pandas"]}).expect_ok().json["spec"]
     knows_the_key(page)
@@ -976,7 +976,7 @@ def test_a_specification_runs_only_with_uv(repo, coduck, start_server, note, iso
 
 def test_what_a_private_run_offers_stands_once_per_run(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     body = "Two parts.\n\n" + block("sql run calc.sql", "echo one") + "\nBetween.\n\n" + block("sql run calc.sql", "echo two")
     server.act_ok(name, "direct", "reply", thread="conversation", body=body)
@@ -991,7 +991,7 @@ def test_what_a_private_run_offers_stands_once_per_run(repo, coduck, start_serve
 
 
 def test_an_excerpt_keeps_the_code_of_a_block(repo, coduck, start_server, note, isolated, tmp_path, page):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     server.new_thread(name, path="doc.md", side="new", lines=(1, 1), commit=g.head(repo.worktree), body="Rounding _as_ written:\n\n" + block("sql run", "select round_even(2.5, 0) as half_even;"))
     review(page, server, name)
@@ -1000,10 +1000,10 @@ def test_an_excerpt_keeps_the_code_of_a_block(repo, coduck, start_server, note, 
 
 def test_a_private_run_is_compared_with_the_stored_outputs(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     stored = "duckdb: 1.5.6 (standin)"
-    coduck.ok(repo.worktree, "reply", "conversation", note("Right.\n\n" + block("sql run", "echo right") + "\n" + output(stored, "", "right")))
-    coduck.ok(repo.worktree, "reply", "conversation", note("Wrong.\n\n" + block("sql run", "echo right") + "\n" + output(stored, "", "typed wrongly")))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("Right.\n\n" + block("sql run", "echo right") + "\n" + output(stored, "", "right")))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("Wrong.\n\n" + block("sql run", "echo right") + "\n" + output(stored, "", "typed wrongly")))
     server = serve(start_server, tmp_path)
     knows_the_key(page)
     review(page, server, name)
@@ -1043,7 +1043,7 @@ def ends_stopped(server, name) -> None:
 
 def test_an_editor_compares_with_the_text_it_was_opened_on(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION + "\n" + block("sql run", "echo first"))))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION + "\n" + block("sql run", "echo first"))))
     server = serve(start_server, tmp_path)
     knows_the_key(page)
     review(page, server, name)
@@ -1051,7 +1051,7 @@ def test_an_editor_compares_with_the_text_it_was_opened_on(repo, coduck, start_s
     editor = page.locator("[data-cd=editor]")
     expect(runnable(editor.locator(".de-preview"))).to_have_count(1)
 
-    coduck.ok(repo.worktree, "describe", note("# A new title\n\n" + block("sql run", "echo replaced")))
+    coduck.ok(repo.worktree, "review", "text", note("# A new title\n\n" + block("sql run", "echo replaced")))
     expect(page.locator("[data-cd=top-title]")).to_contain_text("A new title")
     runnable(editor.locator(".de-preview")).locator("[data-cd=run-block]").click()
     expect(trust_dialog(page)).to_contain_text(AGENT)
@@ -1060,8 +1060,8 @@ def test_an_editor_compares_with_the_text_it_was_opened_on(repo, coduck, start_s
 
 def test_a_note_editor_compares_with_the_note_it_was_opened_on(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
-    coduck.ok(repo.worktree, "note", note("Noted.\n\n" + block("sql run", "echo first")))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
+    coduck.ok(repo.worktree, "review", "note", "add", note("Noted.\n\n" + block("sql run", "echo first")))
     server = serve(start_server, tmp_path)
     knows_the_key(page)
     review(page, server, name)
@@ -1070,7 +1070,7 @@ def test_a_note_editor_compares_with_the_note_it_was_opened_on(repo, coduck, sta
     preview = page.locator("[data-cd=note-editor] [data-cd=note-preview]")
     expect(runnable(preview)).to_have_count(1)
 
-    coduck.ok(repo.worktree, "note", "-e", noted["id"], note("Noted again.\n\n" + block("sql run", "echo replaced")))
+    coduck.ok(repo.worktree, "review", "note", "edit", noted["id"], note("Noted again.\n\n" + block("sql run", "echo replaced")))
     expect(page.locator("[data-cd=note]")).to_contain_text("Noted again.")
     runnable(preview).locator("[data-cd=run-block]").click()
     expect(trust_dialog(page)).to_contain_text(AGENT)
@@ -1083,9 +1083,9 @@ OTHER = "other-session"
 @pytest.mark.parametrize("since", ["deleted in another tab", "changed by the reviewer in another tab", "changed by an author the reader trusts"])
 def test_a_note_editor_keeps_whose_note_it_opened_on(repo, coduck, start_server, note, isolated, tmp_path, page, since):
     installed(isolated, "1.5.6")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
-    coduck.ok(repo.worktree, "note", note("Noted.\n\n" + block("sql run", "echo first")))
-    coduck.ok(repo.worktree, "-n", OTHER, "reply", "conversation", note("Trusted.\n\n" + block("sql run", "echo trusted")))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
+    coduck.ok(repo.worktree, "review", "note", "add", note("Noted.\n\n" + block("sql run", "echo first")))
+    coduck.ok(repo.worktree, "-n", OTHER, "review", "reply", "conversation", note("Trusted.\n\n" + block("sql run", "echo trusted")))
     server = serve(start_server, tmp_path)
     knows_the_key(page)
     review(page, server, name)
@@ -1107,7 +1107,7 @@ def test_a_note_editor_keeps_whose_note_it_opened_on(repo, coduck, start_server,
         server.put(url, {"text": "Changed.\n\n" + block("sql run", "echo replaced")}).expect_ok()
         expect(page.locator("[data-cd=note]")).to_contain_text("Changed.")
     else:
-        coduck.ok(repo.worktree, "-n", OTHER, "note", "-e", noted["id"], note("Changed.\n\n" + block("sql run", "echo replaced")))
+        coduck.ok(repo.worktree, "-n", OTHER, "review", "note", "edit", noted["id"], note("Changed.\n\n" + block("sql run", "echo replaced")))
         expect(page.locator("[data-cd=note]")).to_contain_text("Changed.")
     runnable(preview).locator("[data-cd=run-block]").click()
 
@@ -1118,7 +1118,7 @@ def test_a_note_editor_keeps_whose_note_it_opened_on(repo, coduck, start_server,
 def test_a_file_editor_compares_with_the_file_it_was_opened_on(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6")
     g.commit_files(repo.worktree, {"guide.md": "# Guide\n\n" + block("sql run", "echo first")}, "Add the guide")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     knows_the_key(page)
     review(page, server, name, "files")
@@ -1135,7 +1135,7 @@ def test_a_file_editor_compares_with_the_file_it_was_opened_on(repo, coduck, sta
 
 def test_saving_posting_or_closing_a_text_stops_its_runs_and_says_so(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     knows_the_key(page)
     review(page, server, name)
@@ -1232,7 +1232,7 @@ def delete_a_drafted_edit_whose_editor_runs(page) -> str:
 def test_every_way_a_text_is_closed_or_saved_stops_its_runs(repo, coduck, start_server, note, isolated, tmp_path, page, close):
     installed(isolated, "1.5.6")
     g.commit_files(repo.worktree, {"guide.md": "# Guide\n\nThe text.\n"}, "Add the guide")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     knows_the_key(page)
     review(page, server, name)
@@ -1267,7 +1267,7 @@ def a_shown_draft_of_the_description(page):
 @pytest.mark.parametrize("draft", [a_shown_draft, a_shown_draft_of_the_description], ids=lambda draft: draft.__name__)
 def test_a_run_from_a_shown_draft_stops_when_the_draft_leaves(repo, coduck, start_server, note, isolated, tmp_path, page, draft, leave):
     installed(isolated, "1.5.6")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     knows_the_key(page)
     review(page, server, name)
@@ -1287,7 +1287,7 @@ def test_a_run_from_a_shown_draft_stops_when_the_draft_leaves(repo, coduck, star
 @pytest.mark.parametrize("where", ["here", "in another tab"])
 def test_a_run_from_a_note_stops_when_the_note_is_removed(repo, coduck, start_server, note, isolated, tmp_path, page, where):
     installed(isolated, "1.5.6")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     knows_the_key(page)
     review(page, server, name)
@@ -1310,7 +1310,7 @@ def test_a_run_from_a_note_stops_when_the_note_is_removed(repo, coduck, start_se
 
 def test_a_wait_for_a_place_ends_with_a_refused_listing(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     go = tmp_path / "go"
     others = [started(server, name, "sql", [f"wait for {go}"], INSTALLED) for _ in range(2)]
@@ -1363,9 +1363,9 @@ LISTING_TIMERS = """(() => {
 
 def test_cancelling_the_last_run_that_waits_for_a_place_ends_the_asking(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     other = g.branch_worktree(repo, "other", {"other.txt": "other\n"}, "Add other")
-    other_review = coduck.opened(coduck(other, "open", note("# Add other\n")))
+    other_review = coduck.opened(coduck(other, "review", "new", note("# Add other\n")))
     server = serve(start_server, tmp_path)
     go = tmp_path / "go"
     elsewhere = [started(server, other_review, "sql", [f"wait for {go}"], INSTALLED) for _ in range(2)]
@@ -1388,7 +1388,7 @@ def test_cancelling_the_last_run_that_waits_for_a_place_ends_the_asking(repo, co
 
 def test_a_start_refused_as_a_place_frees_is_tried_again(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     knows_the_key(page)
     review(page, server, name)
@@ -1412,7 +1412,7 @@ def test_a_start_refused_as_a_place_frees_is_tried_again(repo, coduck, start_ser
 
 def test_a_cancel_refused_for_the_key_is_sent_again_with_it(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     knows_the_key(page)
     review(page, server, name)
@@ -1441,7 +1441,7 @@ def test_a_cancel_refused_for_the_key_is_sent_again_with_it(repo, coduck, start_
 
 def test_a_cancel_of_another_pages_run_refused_for_the_key_is_sent_again(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     run = started(server, name, "sql", ["echo held\nsleep 300"], INSTALLED)
     knows_the_key(page)
@@ -1469,7 +1469,7 @@ def test_a_cancel_of_another_pages_run_refused_for_the_key_is_sent_again(repo, c
 
 def test_a_request_about_a_run_that_never_ends_counts_as_unanswered(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     knows_the_key(page)
     review(page, server, name)
@@ -1504,7 +1504,7 @@ def held_starts(page, name) -> list:
 @pytest.mark.parametrize("cancel", [False, True], ids=["waited for", "cancelled meanwhile"])
 def test_a_start_answered_late_is_waited_for_and_never_sent_twice(repo, coduck, start_server, note, isolated, tmp_path, page, cancel):
     installed(isolated, "1.5.6")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     knows_the_key(page)
     review(page, server, name)
@@ -1537,8 +1537,8 @@ def test_a_start_answered_late_is_waited_for_and_never_sent_twice(repo, coduck, 
 
 def test_the_same_text_with_another_end_is_not_the_same_output(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
-    coduck.ok(repo.worktree, "reply", "conversation", note("Ends.\n\n" + block("sql run", "echo x\nsleep 300") + "\n" + output("duckdb: 1.5.6 (standin)", "", "x")))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("Ends.\n\n" + block("sql run", "echo x\nsleep 300") + "\n" + output("duckdb: 1.5.6 (standin)", "", "x")))
     server = serve(start_server, tmp_path)
     knows_the_key(page)
     review(page, server, name)
@@ -1556,8 +1556,8 @@ def test_the_same_text_with_another_end_is_not_the_same_output(repo, coduck, sta
 
 def test_the_same_text_without_the_stored_exit_status_is_not_the_same_output(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
-    coduck.ok(repo.worktree, "reply", "conversation", note("Exits.\n\n" + block("sql run", "echo x") + "\n" + output("duckdb: 1.5.6 (standin)", "exit: 3", "", "x")))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("Exits.\n\n" + block("sql run", "echo x") + "\n" + output("duckdb: 1.5.6 (standin)", "exit: 3", "", "x")))
     server = serve(start_server, tmp_path)
     knows_the_key(page)
     review(page, server, name)
@@ -1572,7 +1572,7 @@ def test_the_same_text_without_the_stored_exit_status_is_not_the_same_output(rep
 
 def test_header_values_a_run_reports_are_kept_as_text(repo, coduck, start_server, note, isolated, tmp_path, page):
     standin_duckdb(isolated.home / ".duckdb" / "cli" / "1.5.6" / "duckdb", "1.5.6\x1b[1m\x07")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     knows_the_key(page)
     review(page, server, name)
@@ -1587,7 +1587,7 @@ def test_header_values_a_run_reports_are_kept_as_text(repo, coduck, start_server
 def test_paths_under_the_home_folder_are_short_without_an_installed_duckdb(coduck, start_server, note, isolated, tmp_path, page):
     home_repo = g.make_repo(isolated.home / "work")
     sf.seed(isolated, sf.REVIEWED, message=sf.MADE_FOR_REVIEWS)
-    name = coduck.opened(coduck(home_repo.worktree, "open", note(g.DESCRIPTION + "\n" + block("sql run", "SELECT 1;"))))
+    name = coduck.opened(coduck(home_repo.worktree, "review", "new", note(g.DESCRIPTION + "\n" + block("sql run", "SELECT 1;"))))
     server = serve(start_server, tmp_path)
     knows_the_key(page)
     review(page, server, name)
@@ -1613,7 +1613,7 @@ def there_but_hidden(scope) -> None:
 
 def test_the_composer_says_how_to_run_and_runs_from_the_write_tab(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6", "2.0.1")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     review(page, server, name)
     area = page.locator(f"{CONV} textarea")
@@ -1680,7 +1680,7 @@ def comment_on(card, part):
 def test_run_this_code_copies_a_block_of_the_text_into_the_comment(repo, coduck, start_server, note, isolated, tmp_path, page):
     make_venv(repo.worktree / ".venv")
     g.commit_files(repo.worktree, {"design.md": DESIGN, "notes.txt": block("python", "print(1)")}, "Add the design and notes")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION + "\n" + block("sql", "select 42;"))))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION + "\n" + block("sql", "select 42;"))))
     server = serve(start_server, tmp_path)
     knows_the_key(page)
     card = rendered_design(page, server, name)
@@ -1745,7 +1745,7 @@ DOES_NOT_RUN = "A suggestion is a change of lines and never runs, also when a bl
 def test_a_suggestion_never_runs_and_says_so(repo, coduck, start_server, note, isolated, tmp_path, page):
     make_venv(repo.worktree / ".venv")
     g.commit_files(repo.worktree, {"design.md": DESIGN}, "Add the design")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     knows_the_key(page)
     card = rendered_design(page, server, name)
@@ -1822,7 +1822,7 @@ def spinners_go_on(page, selector: str, count: int, redraws: int = 3) -> None:
 
 def test_the_spinner_goes_on_across_redraws(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     knows_the_key(page)
     review(page, server, name)
@@ -1852,7 +1852,7 @@ def starts_a_run(page):
 
 def test_the_caret_stays_in_its_block_when_outputs_land_around_it(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     knows_the_key(page)
     review(page, server, name)
@@ -1892,7 +1892,7 @@ DRAWN_ANEW = """(selector) => {
 
 def test_the_strips_run_stays_put_while_another_block_runs(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     knows_the_key(page)
     review(page, server, name)
@@ -1923,7 +1923,7 @@ def test_the_strips_run_stays_put_while_another_block_runs(repo, coduck, start_s
 
 def test_the_strip_follows_a_caret_that_only_the_document_reports(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     review(page, server, name)
     written = "Before.\n\n" + block("sql run", "echo here") + "\nAfter."
@@ -1940,7 +1940,7 @@ def test_the_strip_follows_a_caret_that_only_the_document_reports(repo, coduck, 
 
 def test_run_this_code_copies_once_outside_an_open_fence_and_beside_a_named_part(repo, coduck, start_server, note, isolated, tmp_path, page):
     g.commit_files(repo.worktree, {"design.md": DESIGN}, "Add the design")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     card = rendered_design(page, server, name)
     composer = comment_on(card, card.locator(".ren-inner pre.cd-code", has_text="print(6 * 7)"))
@@ -1969,7 +1969,7 @@ def apart(a: dict, b: dict) -> bool:
 
 def test_a_narrow_composer_keeps_its_controls_inside(repo, coduck, start_server, note, isolated, tmp_path, page):
     g.commit_files(repo.worktree, {"design.md": DESIGN}, "Add the design")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     card = rendered_design(page, server, name)
     composer = comment_on(card, card.locator(".ren-inner pre.cd-code", has_text="print(6 * 7)"))
@@ -2016,7 +2016,7 @@ CODE_BLOCKS = [
 
 
 def test_the_block_a_comment_is_on_is_found_by_its_lines(repo, coduck, start_server, note, isolated, tmp_path, page):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     review(page, server, name)
     found = page.evaluate("(cases) => cases.map(([text, first, last]) => window.CoDuck.codeBlockAt(text, first, last))", [[text, first, last] for _, text, first, last, _ in CODE_BLOCKS])
@@ -2027,7 +2027,7 @@ def test_the_block_a_comment_is_on_is_found_by_its_lines(repo, coduck, start_ser
 def test_an_unchanged_copy_asks_as_the_block_it_was_copied_from(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6")
     g.commit_files(repo.worktree, {"design.md": DESIGN}, "Add the design")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     knows_the_key(page)
     card = rendered_design(page, server, name)
@@ -2087,7 +2087,7 @@ def asks_and_is_cancelled(page, block_) -> None:
 def test_a_block_with_code_of_the_text_asks_wherever_the_comment_is(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6")
     g.commit_files(repo.worktree, {"design.md": DESIGN, "notes.txt": block("sql", "echo priced")}, "Add the design and notes")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION + "\n" + block("sql", "echo described"))))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION + "\n" + block("sql", "echo described"))))
     server = serve(start_server, tmp_path)
     knows_the_key(page)
     card = rendered_design(page, server, name)
@@ -2158,7 +2158,7 @@ def test_a_block_with_code_of_the_text_asks_wherever_the_comment_is(repo, coduck
 def test_a_copy_in_an_outdated_thread_asks_while_the_text_holds_its_code(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6")
     g.commit_files(repo.worktree, {"design.md": DESIGN}, "Add the design")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     line = DESIGN.splitlines().index("A paragraph.") + 1
     server.new_thread(name, path="design.md", side="new", lines=(line, line), commit=g.head(repo.worktree), body="Outdated.\n\n" + block("sql run", "echo priced"))
@@ -2174,7 +2174,7 @@ def test_run_this_code_is_offered_on_the_branchs_side_only(repo, coduck, start_s
     g.commit_on_main(repo, {"design.md": DESIGN}, "Add the design")
     g.rebase(repo.worktree)
     g.commit_files(repo.worktree, {"design.md": DESIGN.replace("print(6 * 7)", "print(6 * 8)")}, "Change the design")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     review(page, server, name, "files")
     card = page.locator('[data-cd=file][data-path="design.md"]')
@@ -2191,7 +2191,7 @@ def test_run_this_code_is_offered_on_the_branchs_side_only(repo, coduck, start_s
 
 def test_a_run_that_changes_the_default_shows_it_on_every_run(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6", "2.0.1")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION + "\n" + block("sql run", "echo described"))))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION + "\n" + block("sql run", "echo described"))))
     server = serve(start_server, tmp_path)
     knows_the_key(page)
     review(page, server, name)
@@ -2236,7 +2236,7 @@ OPEN_FENCES = [
 
 
 def test_a_fence_left_open_is_found_by_the_table(repo, coduck, start_server, note, isolated, tmp_path, page):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     review(page, server, name)
     found = page.evaluate("(texts) => texts.map((text) => window.CoDuck.fenceLeftOpen(text))", [text for _, text, _ in OPEN_FENCES])
@@ -2270,7 +2270,7 @@ def runs_with_the_caret_put(page, go, written: str, start: int, place: tuple[int
 
 def test_a_caret_outside_the_blocks_keeps_its_place_when_outputs_land(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     knows_the_key(page)
     review(page, server, name)
@@ -2341,7 +2341,7 @@ MOVED = [
 
 
 def test_a_place_moves_with_the_outputs_by_the_table(repo, coduck, start_server, note, isolated, tmp_path, page):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     review(page, server, name)
     made = page.evaluate(
@@ -2357,7 +2357,7 @@ def test_a_place_moves_with_the_outputs_by_the_table(repo, coduck, start_server,
 def test_a_run_started_elsewhere_leaves_other_blocks_as_they_are_drawn(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6", "2.0.1")
     stored = output("duckdb: 2.0.1 (standin)", "", "two")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION + "\n" + block("sql run", "echo one") + "\n" + block("sql run", "echo two") + "\n" + stored)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION + "\n" + block("sql run", "echo one") + "\n" + block("sql run", "echo two") + "\n" + stored)))
     server = serve(start_server, tmp_path)
     knows_the_key(page)
     review(page, server, name)
@@ -2388,7 +2388,7 @@ def test_a_run_started_elsewhere_leaves_other_blocks_as_they_are_drawn(repo, cod
 def test_a_comment_on_a_file_that_did_not_load_asks_for_every_block(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6")
     g.commit_files(repo.worktree, {"design.md": DESIGN}, "Add the design")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     line = DESIGN.splitlines().index("A paragraph.") + 1
     server.new_thread(name, path="design.md", side="new", lines=(line, line), commit=g.head(repo.worktree), body="Mine.\n\n" + block("sql run", "echo anything"))
@@ -2406,7 +2406,7 @@ OWNED = "# Owned\n\nA paragraph.\n\n" + block("sql linenums", "echo numbered") +
 def test_the_code_the_text_holds_now_decides_whose_a_block_is(repo, coduck, start_server, note, isolated, tmp_path, page):
     installed(isolated, "1.5.6")
     g.commit_files(repo.worktree, {"owned.md": OWNED}, "Add a text with code")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server = serve(start_server, tmp_path)
     line = OWNED.splitlines().index("A paragraph.") + 1
     server.new_thread(name, path="owned.md", side="new", lines=(line, line), commit=g.head(repo.worktree), body="Mine.\n\n" + block("sql run", "echo numbered") + "\n" + block("sql run", "echo priced"))

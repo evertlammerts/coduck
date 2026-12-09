@@ -57,15 +57,15 @@ def test_every_entry_of_main_and_of_a_comments_ref_makes_its_commit_again_on_its
     (tmp_path / "plan.txt").write_bytes(b"The plan.\n")
     shown = server.get("/api/issues/1-a/comments").expect_ok().json
 
-    coduck.ok(tmp_path, "issues", "set", "2-b", "state", "paused")
+    coduck.ok(tmp_path, "issue", "set", "2-b", "state", "paused")
     server.put("/api/issues/1-a/text", {"value": TEXT.replace("One.", "One, mine."), "over": TEXT}).expect_ok()
     server.put("/api/issues/1-a/text", {"value": TEXT.replace("Three.", "Three, merged."), "over": TEXT}).expect_ok()
     server.changes([sf.set_change("issue", "1-a", "state", "todo", over="inbox"), sf.set_change("issue", "2-b", "title", "B, renamed", over="B")]).expect_ok()
-    coduck.ok(tmp_path, "issues", "new", "-p", "1", "-i", "1-p", "-t", "Check the entries")
-    coduck.ok(tmp_path, "attach", "issue", "1-a", "plan.txt")
+    coduck.ok(tmp_path, "issue", "new", "-p", "1", "-i", "1-p", "-t", "Check the entries")
+    coduck.ok(tmp_path, "issue", "attach", "1-a", "plan.txt")
     sf.coduck_module("state").write(sf.coduck_module("common").Writer("hand-made", "agent"), lambda snapshot: sf.coduck_module("state").Made("add issues/notes.md", {"issues/notes.md": b"Notes.\n"}))
     tid = server.new_comment("issues", "1-a", "On the first line.", lines=(1, 1), blob=shown["blob"])
-    coduck.ok(tmp_path, "issues", "reply", "1-a", tid, note("Changed since."))
+    coduck.ok(tmp_path, "issue", "reply", "1-a", tid, note("Changed since."))
     server.comment("issues", "1-a", "resolve", thread=tid).expect_ok()
     logged = lf.entries()
     again = built_again(store, [MAIN, COMMENTS])
@@ -79,8 +79,8 @@ def test_every_entry_of_main_and_of_a_comments_ref_makes_its_commit_again_on_its
 def test_a_rebuilt_commit_names_the_version_of_coduck_that_made_its_entry(server, coduck, isolated, note, tmp_path, monkeypatch):
     store = ef.offline(isolated, FILES)
 
-    coduck.ok(tmp_path, "issues", "set", "2-b", "state", "paused")
-    coduck.ok(tmp_path, "issues", "comment", "1-a", note("Made by this version."))
+    coduck.ok(tmp_path, "issue", "set", "2-b", "state", "paused")
+    coduck.ok(tmp_path, "issue", "comment", "1-a", note("Made by this version."))
     versions = {entry["coduck"] for entry in lf.entries()}
     # Rule 380: an entry held across an upgrade is built again by another version than the one that made it.
     monkeypatch.setattr(sf.coduck_module("common"), "package_version", lambda: "0.0.1-another")
@@ -97,7 +97,7 @@ def test_an_attach_replayed_keeps_the_name_its_write_handed_out(coduck, isolated
     (tmp_path / "notes.txt").write_bytes(b"Mine.\n")
     there = {"assets/issues/1-a/copy.txt": "Mine.\n"} | ({"assets/issues/1-a/notes.txt": "Theirs.\n"} if "other bytes" in theirs else {})
 
-    handed = coduck.ok(tmp_path, "attach", "issue", "1-a", "notes.txt").out
+    handed = coduck.ok(tmp_path, "issue", "attach", "1-a", "notes.txt").out
     mine = g.version_of(store, MAIN)
     came = ef.came_in_on_main(store, first, there)
     ef.replayed(tmp_path, MAIN)
@@ -116,7 +116,7 @@ def test_an_attach_to_a_review_the_replay_holds_back_is_held_back_with_it(benche
     bench = benches(extra={f"issues/{issue}.md": sf.issue("Hold the open", state="todo")})
     (tmp_path / "plan.txt").write_bytes(b"The plan.\n")
     name = bench.open("-c", issue)
-    bench.ok("attach", "review", name, str(tmp_path / "plan.txt"))
+    bench.ok("review", "attach", "-r", name, str(tmp_path / "plan.txt"))
     attached = g.version_of(bench.store, MAIN)
     theirs = lf.main_commit(bench.store, g.commit_of(bench.store, lf.copy_of(MAIN)), {f"issues/{issue}.md": None})
     lf.fetched(bench.store, MAIN, theirs)
@@ -185,10 +185,10 @@ def test_a_comment_stopped_between_its_entry_its_ref_and_its_mark_is_finished_by
     stopper = lf.Stopper(tmp_path, lf.log_file())
     stopper.arm(mode)
 
-    stopped = coduck(tmp_path, "issues", "comment", "1-a", note("Stopped on its way."), env=stopper.env)
+    stopped = coduck(tmp_path, "issue", "comment", "1-a", note("Stopped on its way."), env=stopper.env)
     in_the_log = lf.entries()
     moved = sf.comment_tip(store, "issues", "1-a")
-    listed = coduck(tmp_path, "issues", "comments", "1-a")
+    listed = coduck(tmp_path, "issue", "comments", "1-a")
     threads = sf.comment_threads(store, "issues", "1-a")
 
     assert stopped.status == -9
@@ -204,12 +204,12 @@ def test_a_comment_stopped_between_its_entry_its_ref_and_its_mark_is_finished_by
 
 def test_a_reopen_replays_on_a_ref_another_instance_moved(coduck, isolated, note, tmp_path):
     store = ef.offline(isolated, FILES)
-    tid = coduck.ok(tmp_path, "issues", "comment", "1-a", note("Resolved and opened again.")).out.split(" ")[1]
-    coduck.ok(tmp_path, "issues", "resolve", "1-a", tid)
+    tid = coduck.ok(tmp_path, "issue", "comment", "1-a", note("Resolved and opened again.")).out.split(" ")[1]
+    coduck.ok(tmp_path, "issue", "resolve", "1-a", tid)
     other = ef.other_instance(store, tmp_path)
 
-    coduck.ok(tmp_path, "-n", ef.OTHER, "issues", "comment", "1-a", note("Another thread there."), env=other.env)
-    coduck.ok(tmp_path, "issues", "reopen", "1-a", tid)
+    coduck.ok(tmp_path, "-n", ef.OTHER, "issue", "comment", "1-a", note("Another thread there."), env=other.env)
+    coduck.ok(tmp_path, "issue", "reopen", "1-a", tid)
     reopened = g.version_of(store, COMMENTS)
     came = ef.came_in(store, other, COMMENTS)
     ef.replayed(tmp_path, COMMENTS)
@@ -221,11 +221,11 @@ def test_a_reopen_replays_on_a_ref_another_instance_moved(coduck, isolated, note
 
 def test_a_resolve_that_changes_nothing_on_a_replay_keeps_its_version(coduck, isolated, note, tmp_path):
     store = ef.offline(isolated, FILES)
-    tid = coduck.ok(tmp_path, "issues", "comment", "1-a", note("Resolved on both sides.")).out.split(" ")[1]
+    tid = coduck.ok(tmp_path, "issue", "comment", "1-a", note("Resolved on both sides.")).out.split(" ")[1]
     other = ef.other_instance(store, tmp_path)
 
-    coduck.ok(tmp_path, "-n", ef.OTHER, "issues", "resolve", "1-a", tid, env=other.env)
-    coduck.ok(tmp_path, "issues", "resolve", "1-a", tid)
+    coduck.ok(tmp_path, "-n", ef.OTHER, "issue", "resolve", "1-a", tid, env=other.env)
+    coduck.ok(tmp_path, "issue", "resolve", "1-a", tid)
     resolved = g.version_of(store, COMMENTS)
     came = ef.came_in(store, other, COMMENTS)
     ef.replayed(tmp_path, COMMENTS)

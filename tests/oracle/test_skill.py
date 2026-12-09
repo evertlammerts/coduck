@@ -34,7 +34,7 @@ def test_skill_prints_the_skill_that_ships_with_the_command(coduck, tmp_path):
 def test_skill_reads_no_repo_and_no_names(coduck, tmp_path):
     equal_names = git_config({CLIUSER: "Eva", WEBUSER: "eva"})
 
-    refused = coduck(tmp_path, "register", env=equal_names)
+    refused = coduck(tmp_path, "product", "register", env=equal_names)
     printed = coduck(tmp_path, "skill", env=equal_names)
 
     assert (refused.status, CLIUSER in refused.err) == (1, True), "the names must stop a command that reads them, or the next line shows nothing"

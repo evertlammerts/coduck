@@ -35,7 +35,7 @@ def rendered(page, path: str):
 
 
 def test_page_reads_headers_as_the_command_does(repo, coduck, note, server, tab):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     tab.goto(server.url(f"/reviews/{name}"))
     tab.wait_for_function("() => window.CoDuck")
 
@@ -46,7 +46,7 @@ def test_page_reads_headers_as_the_command_does(repo, coduck, note, server, tab)
 
 def test_page_renders_a_header_as_a_table(repo, coduck, note, server, tab):
     g.commit_files(repo.worktree, {GUIDE: GUIDE_TEXT}, "Add the guide")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     files_of(tab, server, name)
 
     shown = rendered(tab, GUIDE)
@@ -64,7 +64,7 @@ def test_page_renders_a_header_as_a_table(repo, coduck, note, server, tab):
 
 def test_page_renders_checkboxes(repo, coduck, note, server, tab):
     g.commit_files(repo.worktree, {GUIDE: GUIDE_TEXT}, "Add the guide")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     files_of(tab, server, name)
 
     shown = rendered(tab, GUIDE)
@@ -82,7 +82,7 @@ def test_page_renders_a_header_only_where_a_file_has_one(repo, coduck, note, ser
     (repo.worktree / "plan" / "windows.md").write_bytes(GUIDE_TEXT.replace("\n", "\r\n").encode())
     g.git(repo.worktree, "add", "plan/windows.md")
     g.commit_staged(repo.worktree, "Add a file with Windows line endings")
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     server.new_thread(name, path="doc.md", side="new", lines=(1, 1), commit=g.head(repo.worktree), body=f"{F}\nstate: todo\n{F}\n\nA comment that looks like a header.")
     files_of(tab, server, name)
 

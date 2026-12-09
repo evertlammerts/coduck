@@ -56,7 +56,7 @@ def test_an_entry_holds_everything_its_replay_needs(benches, isolated, tmp_path)
     ref = g.review_ref(name)
     before = bench.tip(ref)
     copied = g.CALC_ON_BRANCH.splitlines()[12]
-    bench.ok("comment", "calc.py:13", bench.note("Say why the mean rounds."))
+    bench.ok("review", "comment", "calc.py:13", bench.note("Say why the mean rounds."))
     made = bench.tip(ref)
     eid = action_of(bench.store, made)
     (entry,) = [found for found in lf.entries() if found["id"] == eid]
@@ -90,10 +90,10 @@ def test_a_write_is_in_the_log_before_its_ref_moves(benches, start_server, tmp_p
     mark after it."""
     bench = benches(remote)
     stopper = lf.Stopper(tmp_path, lf.log_file())
-    name = bench.coduck.opened(bench.run("open", bench.note(g.DESCRIPTION), env=stopper.env))
+    name = bench.coduck.opened(bench.run("review", "new", bench.note(g.DESCRIPTION), env=stopper.env))
     server = start_server(stopper.env, gs.quiet_server())
     server.act_ok(name, "direct", "reply", thread="conversation", body="Read the guide again.")
-    bench.ok("note", bench.note("Waits for the second look."), env=stopper.env)
+    bench.ok("review", "note", "add", bench.note("Waits for the second look."), env=stopper.env)
 
     seen = []
     for call in stopper.calls():
@@ -124,7 +124,7 @@ def test_a_write_answers_before_anything_is_pushed(benches, start_server, tmp_pa
     until(lambda: pushing.pushes(), timeout=20, what="a push on its way")
 
     server.act_ok(name, "direct", "reply", thread="conversation", body="Read the guide again.")
-    replied = bench.run("reply", "conversation", bench.note("It is read."), env=pushing.env)
+    replied = bench.run("review", "reply", "conversation", bench.note("It is read."), env=pushing.env)
 
     assert (replied.status, replied.err) == (0, "")
     assert rf.refs_of(bench.remote).get(ref) is None
@@ -150,15 +150,15 @@ def test_with_no_remote_an_entry_leaves_the_log_once_its_commit_is_durable(bench
     root = g.history(bench.store, MAIN)[-1]
 
     left = []
-    for write in (lambda: server.act_ok(name, "direct", "reply", thread="conversation", body="Read it again."), lambda: bench.ok("note", bench.note("Waits."))):
+    for write in (lambda: server.act_ok(name, "direct", "reply", thread="conversation", body="Read it again."), lambda: bench.ok("review", "note", "add", bench.note("Waits."))):
         write()
         eid = action_of(bench.store, bench.tip(ref))
         left.append((lf.pending_ids(ref), lf.held_ids(), set(lf.entry_ids()) <= {eid}))
     stopper.arm("after")
-    stopped = bench.run("reply", "conversation", bench.note("Stopped before its mark."), env=stopper.env)
+    stopped = bench.run("review", "reply", "conversation", bench.note("Stopped before its mark."), env=stopper.env)
     stopped_at = bench.tip(ref)
     in_the_log = lf.records()
-    listed = bench.run("list", cwd=tmp_path)
+    listed = bench.run("review", "list", cwd=tmp_path)
 
     assert left == [([], [], True)] * 2
     header = lf.records()[0]
@@ -189,7 +189,7 @@ def test_a_server_and_a_command_writing_at_once_make_two_entries_in_order(benche
         answers.append(server.act(name, "direct", "reply", thread="conversation", body="The server writes."))
 
     def by_command() -> subprocess.Popen[str]:
-        return bench.coduck.spawn(bench.repo.worktree, "reply", "conversation", bench.note("The command writes."), env=stopper.env if first == "command" else None)
+        return bench.coduck.spawn(bench.repo.worktree, "review", "reply", "conversation", bench.note("The command writes."), env=stopper.env if first == "command" else None)
 
     stopper.arm("hold")
     writing = threading.Thread(target=by_server)
@@ -256,7 +256,7 @@ class Run:
 
 def open_step(run: Run) -> None:
     run.here("open")
-    run.command("open", run.bench.note(g.DESCRIPTION))
+    run.command("review", "new", run.bench.note(g.DESCRIPTION))
 
 
 def server_reply(run: Run) -> None:
@@ -272,7 +272,7 @@ def server_reply(run: Run) -> None:
 def head_and_note(run: Run) -> None:
     g.commit_files(run.bench.repo.worktree, {"extra.txt": "One more file.\n"}, "Add one more file")
     run.here("head and note")
-    run.command("note", run.bench.note("The branch moved on."))
+    run.command("review", "note", "add", run.bench.note("The branch moved on."))
 
 
 def record_at_copies(store: Path) -> bool:
@@ -291,7 +291,7 @@ def accepted_push(run: Run) -> None:
 def refused_push(run: Run) -> None:
     assert run.bench.remote is not None
     rf.declining(run.bench.remote)
-    run.command("reply", "conversation", run.bench.note("The agent answers while the remote refuses."))
+    run.command("review", "reply", "conversation", run.bench.note("The agent answers while the remote refuses."))
     server = run.start_server(run.env, rf.quick(soon=1))
     rf.until_view(server, rf.failed, 30, "a push the remote refused")
     server.stop()
@@ -300,9 +300,9 @@ def refused_push(run: Run) -> None:
 
 def replay_step(run: Run) -> None:
     store = run.bench.store
-    run.command("issues", "new", "-p", "1-coduck", "-t", "Keep the log whole", outside=True)
-    run.command("issues", "set", rf.ISSUE, "title", "Push the state soon", outside=True)
-    run.command("issues", "set", rf.ISSUE, "state", "paused", outside=True)
+    run.command("issue", "new", "-p", "1-coduck", "-t", "Keep the log whole", outside=True)
+    run.command("issue", "set", rf.ISSUE, "title", "Push the state soon", outside=True)
+    run.command("issue", "set", rf.ISSUE, "state", "paused", outside=True)
     copy = g.commit_of(store, lf.copy_of(MAIN))
     theirs = lf.main_commit(store, copy, {f"issues/{rf.ISSUE}.md": sf.issue("Push the whole state", state="in progress", text="The state repository goes to its remote soon after a change.")})
     lf.fetched(store, MAIN, theirs)
@@ -317,13 +317,13 @@ def held_of(text: str) -> str:
 
 def try_again(run: Run) -> None:
     title = held_of("Push the state soon")
-    run.command("issues", "set", rf.ISSUE, "title", TITLE, outside=True)
+    run.command("issue", "set", rf.ISSUE, "title", TITLE, outside=True)
     run.here("try again")
-    run.command("held", "-t", title, outside=True)
+    run.command("held", "retry", title, outside=True)
 
 
 def drop_step(run: Run) -> None:
-    run.command("held", "-d", held_of("paused"), outside=True)
+    run.command("held", "drop", held_of("paused"), outside=True)
 
 
 STEPS: list[tuple[str, Callable[[Run], None]]] = [
@@ -364,9 +364,9 @@ def test_the_local_ref_is_always_its_copy_with_the_pending_parts_applied(benches
             assert {ref: now.get(ref) for ref in moves} == {ref: run.armed_on.get(ref) if mode == "before" else new for ref, new in moves.items()}
             if again:
                 stopper.arm("after")
-                assert bench.run("list", env=stopper.env, cwd=tmp_path).status == -9
+                assert bench.run("review", "list", env=stopper.env, cwd=tmp_path).status == -9
                 assert stopper.stopped() != stopped
-            listed = bench.run("list", cwd=tmp_path)
+            listed = bench.run("review", "list", cwd=tmp_path)
             assert listed.status == 0, listed.err
             after = g.refs(bench.store, "refs/")
             assert [ref for ref, new in moves.items() if new is not None and not (ref in after and g.is_ancestor(bench.store, new, after[ref]))] == []
@@ -381,9 +381,9 @@ def test_a_stop_after_a_replays_verdicts_is_finished_by_the_next_command(benches
     it, the entry that did not land is held back, and each is so once."""
     bench = benches()
     store = bench.store
-    bench.ok("issues", "new", "-p", "1-coduck", "-t", "Keep the log whole", cwd=tmp_path)
+    bench.ok("issue", "new", "-p", "1-coduck", "-t", "Keep the log whole", cwd=tmp_path)
     landing = lf.entry_ids()[-1]
-    bench.ok("issues", "set", rf.ISSUE, "title", "Push the state soon", cwd=tmp_path)
+    bench.ok("issue", "set", rf.ISSUE, "title", "Push the state soon", cwd=tmp_path)
     holding = lf.entry_ids()[-1]
     copy = g.commit_of(store, lf.copy_of(MAIN))
     theirs = lf.main_commit(store, copy, {f"issues/{rf.ISSUE}.md": sf.issue("Push the whole state", state="todo", text="The state repository goes to its remote soon after a change.")})
@@ -393,7 +393,7 @@ def test_a_stop_after_a_replays_verdicts_is_finished_by_the_next_command(benches
 
     stopped = lf.replay(tmp_path, [MAIN], env=stopper.env)
     kinds = [record.kind for record in lf.records()]
-    listed = bench.run("list", cwd=tmp_path)
+    listed = bench.run("review", "list", cwd=tmp_path)
 
     assert stopped.status == -9
     assert kinds[-1] == "replayed"
@@ -412,27 +412,27 @@ def test_a_stop_after_a_replays_verdicts_is_finished_by_the_next_command(benches
 def test_recovery_never_drops_a_commit_no_entry_made(benches, tmp_path, where):
     """Rules 383 and 393: a write stopped between its entry and its ref move leaves its entry for the next holder of
     the lock; when a hand has meanwhile added a commit to that ref, recovery never builds the ref again: the commit by
-    hand stays where it is, the entry stays in the log, and coduck problems names the ref."""
+    hand stays where it is, the entry stays in the log, and coduck state problems names the ref."""
     bench = benches()
     store = bench.store
     name = bench.open()
     ref = MAIN if where == "main" else g.review_ref(name)
-    problems_before = bench.run("problems", cwd=tmp_path)
+    problems_before = bench.run("state", "problems", cwd=tmp_path)
     stopper = lf.Stopper(tmp_path, lf.log_file())
     stopper.arm("before")
     if where == "main":
-        stopped = bench.run("issues", "new", "-p", "1-coduck", "-t", "Stopped before its ref moved", env=stopper.env, cwd=tmp_path)
+        stopped = bench.run("issue", "new", "-p", "1-coduck", "-t", "Stopped before its ref moved", env=stopper.env, cwd=tmp_path)
     else:
-        stopped = bench.run("reply", "conversation", bench.note("Stopped before its ref moved."), env=stopper.env)
+        stopped = bench.run("review", "reply", "conversation", bench.note("Stopped before its ref moved."), env=stopper.env)
     eid = lf.entry_ids()[-1]
     if where == "main":
         hand = sf.hand_commit(store, {"products/3-by-hand.md": "# By hand\n"})
     else:
         hand = g.rewrite_files(store, name, {"PR.md": g.DESCRIPTION + "\nA line by hand.\n"})
 
-    listed = bench.run("list", cwd=tmp_path)
-    again = bench.run("list", cwd=tmp_path)
-    problems = bench.run("problems", cwd=tmp_path)
+    listed = bench.run("review", "list", cwd=tmp_path)
+    again = bench.run("review", "list", cwd=tmp_path)
+    problems = bench.run("state", "problems", cwd=tmp_path)
 
     assert stopped.status == -9
     assert (listed.status, again.status) == (0, 0), listed.err
@@ -454,8 +454,8 @@ def test_a_torn_tail_is_cut_at_recovery_and_nothing_else_is_lost(benches, tmp_pa
     bench = benches()
     name = bench.open()
     ref = g.review_ref(name)
-    bench.ok("note", bench.note("Waits for the second look."))
-    bench.ok("reply", "conversation", bench.note("Read it again."))
+    bench.ok("review", "note", "add", bench.note("Waits for the second look."))
+    bench.ok("review", "reply", "conversation", bench.note("Read it again."))
     log = lf.log_file()
     whole = log.read_bytes()
     pending = lf.pending_ids(ref)
@@ -465,7 +465,7 @@ def test_a_torn_tail_is_cut_at_recovery_and_nothing_else_is_lost(benches, tmp_pa
     ends = {"in its length": 1, "in its digest": digest + 20, "in its payload": digest + 65 + 10, "before its newline": len(frame) - 1}
     log.write_bytes(whole + frame[: ends[cut]])
 
-    replied = bench.run("reply", "conversation", bench.note("Written after the torn tail."))
+    replied = bench.run("review", "reply", "conversation", bench.note("Written after the torn tail."))
 
     assert (replied.status, replied.err) == (0, "")
     assert log.read_bytes().startswith(whole)
@@ -479,9 +479,9 @@ def test_a_torn_tail_is_cut_at_recovery_and_nothing_else_is_lost(benches, tmp_pa
 def three_pending(bench: Bench) -> tuple[str, list[int]]:
     """A review with three writes pending on it besides its open, and the numbers of their entries' records."""
     name = bench.open()
-    bench.ok("note", bench.note("Waits for the second look."))
-    bench.ok("reply", "conversation", bench.note("Read it again."))
-    bench.ok("reply", "conversation", bench.note("And once more."))
+    bench.ok("review", "note", "add", bench.note("Waits for the second look."))
+    bench.ok("review", "reply", "conversation", bench.note("Read it again."))
+    bench.ok("review", "reply", "conversation", bench.note("And once more."))
     return name, [record.number for record in lf.records() if record.kind == "entry"]
 
 
@@ -502,10 +502,10 @@ def test_a_broken_record_in_the_middle_stops_writes_and_says_where(benches, star
     refs = g.refs(bench.store, "refs/")
     server = start_server(None, gs.quiet_server())
 
-    by_command = bench.run("reply", "conversation", bench.note("Not written."))
+    by_command = bench.run("review", "reply", "conversation", bench.note("Not written."))
     by_server = server.act(name, "direct", "reply", thread="conversation", body="Not written either.")
-    shown = bench.run("show")
-    listed = bench.run("list", cwd=tmp_path)
+    shown = bench.run("review", "show")
+    listed = bench.run("review", "list", cwd=tmp_path)
     read = server.get(server.at(name))
 
     assert (by_command.status, by_command.out) == (1, "")
@@ -517,7 +517,7 @@ def test_a_broken_record_in_the_middle_stops_writes_and_says_where(benches, star
     assert log.read_bytes() == damaged_log
 
     log.write_bytes(whole)
-    mended = bench.run("reply", "conversation", bench.note("Written once it was mended."))
+    mended = bench.run("review", "reply", "conversation", bench.note("Written once it was mended."))
     assert (mended.status, mended.err) == (0, "")
 
 
@@ -533,7 +533,7 @@ def test_a_log_of_another_state_repository_is_never_applied(benches, tmp_path, l
     if last == "pending, its last step unfinished":
         stopper = lf.Stopper(tmp_path, lf.log_file())
         stopper.arm("before")
-        assert bench.run("reply", "conversation", bench.note("Stopped before its mark."), env=stopper.env).status == -9
+        assert bench.run("review", "reply", "conversation", bench.note("Stopped before its mark."), env=stopper.env).status == -9
     other = SimpleNamespace(state=tmp_path / "other-state")
     sf.seed(other, lf.FILES, message="Another state repository\n", remote=False)
     there = sf.state_path(other)
@@ -542,8 +542,8 @@ def test_a_log_of_another_state_repository_is_never_applied(benches, tmp_path, l
     refs = g.refs(there, "refs/")
     env = {"XDG_STATE_HOME": str(other.state)}
 
-    made = bench.run("issues", "new", "-p", "1-coduck", "-t", "Mine", env=env, cwd=tmp_path)
-    listed = bench.run("list", env=env, cwd=tmp_path)
+    made = bench.run("issue", "new", "-p", "1-coduck", "-t", "Mine", env=env, cwd=tmp_path)
+    listed = bench.run("review", "list", env=env, cwd=tmp_path)
 
     assert listed.status == 0, listed.err
     assert g.refs(there, "refs/coduck/") == {}
@@ -573,7 +573,7 @@ def test_a_log_in_a_format_this_version_does_not_know_stops_writes(benches, star
     refs = g.refs(bench.store, "refs/")
     remote_refs = rf.refs_of(bench.remote)
 
-    by_command = bench.run("note", bench.note("Not written."))
+    by_command = bench.run("review", "note", "add", bench.note("Not written."))
     server = start_server(None, rf.quick(soon=1))
     by_server = server.act(name, "direct", "reply", thread="conversation", body="Not written either.")
     time.sleep(3)

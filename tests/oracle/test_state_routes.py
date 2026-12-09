@@ -253,17 +253,17 @@ def test_the_api_refuses_as_the_command_does(coduck, server, isolated, tmp_path)
     path = sf.state_path(isolated)
     before = sf.main(path)
     pairs = [
-        (("issues", "set", "19", "state", "done"), ("PUT", "/api/issues/19-x/state", {"value": "done"}), 400, cases.UNKNOWN_ISSUE_STATE, ""),
-        (("projects", "set", "1", "state", "active"), ("PUT", "/api/projects/1-p/state", {"value": "active"}), 400, cases.UNKNOWN_PROJECT_STATE, ""),
-        (("issues", "set", "19", "title", " "), ("PUT", "/api/issues/19-x/title", {"value": " "}), 400, "a title is one line that holds more than space: ' '", ""),
-        (("issues", "add", "19", "labels", " "), ("POST", "/api/issues/19-x/labels", {"add": [" "]}), 400, "a label is one line without control characters that holds more than space: ' '", ""),
-        (("issues", "add", "19", "pull-requests", "#136"), ("POST", "/api/issues/19-x/pull-requests", {"add": ["#136"]}), 400, '"#136" is no pull request in the form owner/repo#N', ""),
-        (("products", "set", "1", "origin", "x", "y"), ("PUT", "/api/products/1-coduck/origin", {"value": "x y"}), 400, "an origin is one line without white space or control characters: 'x y'", ""),
-        (("issues", "new", "-t", "Nowhere"), ("POST", "/api/issues", {"title": "Nowhere"}), 400, NO_PRODUCT, NO_PRODUCT_ENDING),
-        (("issues", "set", "i1", "state", "todo"), ("PUT", "/api/issues/i1-no-state/state", {"value": "todo"}), 409, UNREADABLE, ""),
-        (("issues", "remove", "19", "labels", "crash"), ("POST", "/api/issues/19-x/labels", {"remove": ["crash"]}), 409, "crash is not among the labels of issue 19-x", ""),
-        (("issues", "add", "-b", "14", "19", "children", "13"), ("POST", "/api/issues/19-x/children", {"add": ["13-a"], "before": "14-b"}), 409, "14-b is not among the children of issue 19-x", ""),
-        (("issues", "add", "19", "children", "99"), ("POST", "/api/issues/19-x/children", {"add": ["99"]}), 404, "there is no issue 99", ""),
+        (("issue", "set", "19", "state", "done"), ("PUT", "/api/issues/19-x/state", {"value": "done"}), 400, cases.UNKNOWN_ISSUE_STATE, ""),
+        (("project", "set", "1", "state", "active"), ("PUT", "/api/projects/1-p/state", {"value": "active"}), 400, cases.UNKNOWN_PROJECT_STATE, ""),
+        (("issue", "set", "19", "title", " "), ("PUT", "/api/issues/19-x/title", {"value": " "}), 400, "a title is one line that holds more than space: ' '", ""),
+        (("issue", "add", "19", "labels", " "), ("POST", "/api/issues/19-x/labels", {"add": [" "]}), 400, "a label is one line without control characters that holds more than space: ' '", ""),
+        (("issue", "add", "19", "pull-requests", "#136"), ("POST", "/api/issues/19-x/pull-requests", {"add": ["#136"]}), 400, '"#136" is no pull request in the form owner/repo#N', ""),
+        (("product", "set", "1", "origin", "x", "y"), ("PUT", "/api/products/1-coduck/origin", {"value": "x y"}), 400, "an origin is one line without white space or control characters: 'x y'", ""),
+        (("issue", "new", "-t", "Nowhere"), ("POST", "/api/issues", {"title": "Nowhere"}), 400, NO_PRODUCT, NO_PRODUCT_ENDING),
+        (("issue", "set", "i1", "state", "todo"), ("PUT", "/api/issues/i1-no-state/state", {"value": "todo"}), 409, UNREADABLE, ""),
+        (("issue", "remove", "19", "labels", "crash"), ("POST", "/api/issues/19-x/labels", {"remove": ["crash"]}), 409, "crash is not among the labels of issue 19-x", ""),
+        (("issue", "add", "-b", "14", "19", "children", "13"), ("POST", "/api/issues/19-x/children", {"add": ["13-a"], "before": "14-b"}), 409, "14-b is not among the children of issue 19-x", ""),
+        (("issue", "add", "19", "children", "99"), ("POST", "/api/issues/19-x/children", {"add": ["99"]}), 404, "there is no issue 99", ""),
     ]
 
     commands = [coduck(tmp_path, *args) for args, _, _, _, _ in pairs]

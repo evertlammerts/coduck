@@ -104,7 +104,7 @@ def four_reviews(repo, coduck, note, server, isolated) -> list[str]:
     state.commit({f"projects/{LIST_PROJECT}.md": sf.project("List of reviews", reviews=[first, ready])})
     server.post_all(ready, "approve").expect_ok()
     g.pushed(ready_tree)
-    coduck.ok(ready_tree, "ready")
+    coduck.ok(ready_tree, "review", "ready")
     for name in (done, old):
         server.done(name).expect_ok()
     g.rewrite_review(rp.store(isolated), old, rp.kept(isolated, old).review | {"finished": sf.iso(int(time.time()) - 30 * DAY)})
@@ -505,7 +505,7 @@ def test_an_issue_row_is_one_line_with_its_box_and_state_menu(coduck, server, is
             f"issues/{LONG}.md": sf.issue(LONG_TITLE, state="todo"),
         },
     )
-    coduck.ok(tmp_path, "issues", "comment", B, note("Which labels does the menu count?"))
+    coduck.ok(tmp_path, "issue", "comment", B, note("Which labels does the menu count?"))
     menu = pf.menu(tab, "issue-state")
     tab.goto(server.url("/issues"))
 
@@ -532,7 +532,7 @@ def test_an_issue_row_is_one_line_with_its_box_and_state_menu(coduck, server, is
         assert line["past"] == [], f"parts of {name} stand past the end of its row: {line}"
         assert abs(line["line"] - short["line"]) <= 1, f"the title of {name} takes more than one line: {line}"
 
-    coduck.ok(tmp_path, "issues", "comment", B, note("And which does it leave out?"))
+    coduck.ok(tmp_path, "issue", "comment", B, note("And which does it leave out?"))
 
     expect(waiting).to_have_attribute("data-n", "2")
     expect(waiting).to_have_text("2 threads waiting")
@@ -723,7 +723,7 @@ def test_an_unknown_state_and_done_read_as_open(repo, coduck, note, server, isol
     done, _ = rp.branch_review(repo, coduck, note, "done-one", "Finish the review", "-p", cases.P1)
     server.post_all(ready, "approve").expect_ok()
     g.pushed(ready_tree)
-    coduck.ok(ready_tree, "ready")
+    coduck.ok(ready_tree, "review", "ready")
     server.done(done).expect_ok()
 
     for address in ("/issues?state=bogus", "/issues?state=ready", "/issues?state=done"):

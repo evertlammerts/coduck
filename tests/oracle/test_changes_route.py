@@ -719,7 +719,7 @@ def test_a_batch_needs_the_header_and_the_host(server, isolated):
 
 def test_a_batch_that_meets_another_writer_is_made_again_on_the_new_main(start_server, isolated, tmp_path):
     path = seeded(isolated, PRODUCTS | {"issues/1-a.md": sf.issue("A"), "issues/2-b.md": sf.issue("B")})
-    env, marker = rival_git(tmp_path, tmp_path, "issues", "add", "1-a", "labels", "defect")
+    env, marker = rival_git(tmp_path, tmp_path, "issue", "add", "1-a", "labels", "defect")
     server = start_server(env)
 
     answer = server.changes([sf.add_change("issue", "1-a", "labels", ["crash"]), sf.add_change("issue", "2-b", "labels", ["crash"])])
@@ -739,7 +739,7 @@ def test_a_batch_that_meets_another_writer_is_made_again_on_the_new_main(start_s
 
 def test_a_batch_that_meets_another_writer_is_refused_as_a_whole_when_a_value_it_was_made_over_moved(start_server, isolated, tmp_path):
     path = seeded(isolated, PRODUCTS | {"issues/1-a.md": sf.issue("A"), "issues/2-b.md": sf.issue("B")})
-    env, marker = rival_git(tmp_path, tmp_path, "issues", "set", "2-b", "state", "paused")
+    env, marker = rival_git(tmp_path, tmp_path, "issue", "set", "2-b", "state", "paused")
     server = start_server(env)
 
     answer = server.changes([sf.set_change("issue", "1-a", "state", "todo", over="inbox"), sf.set_change("issue", "2-b", "state", "todo", over="inbox")])
@@ -869,7 +869,7 @@ def test_the_undo_of_a_removal_and_of_a_move_is_built_from_was_and_made_over_ite
 
 def test_a_batch_that_meets_another_writer_compares_a_list_it_was_made_over_again(start_server, isolated, tmp_path):
     path = seeded(isolated, PRODUCTS | {"issues/1-a.md": sf.issue("A"), "issues/2-b.md": sf.issue("B")})
-    env, marker = rival_git(tmp_path, tmp_path, "issues", "add", "1-a", "labels", "defect")
+    env, marker = rival_git(tmp_path, tmp_path, "issue", "add", "1-a", "labels", "defect")
     server = start_server(env)
 
     answer = server.changes([made_over(sf.add_change("issue", "2-b", "labels", ["crash"]), []), made_over(sf.add_change("issue", "1-a", "labels", ["crash"]), [])])

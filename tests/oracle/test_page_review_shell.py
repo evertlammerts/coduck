@@ -154,7 +154,7 @@ def test_an_epic_and_a_task_file_are_edited_and_pulled_as_any_markdown_file(repo
 
     assert {e["path"]: (e["state"], e["after"]) for e in server.review(name)["edits"]} == {path: ("pending", text) for path, text in changed.items()}
 
-    pulled = coduck(repo.worktree, "pull")
+    pulled = coduck(repo.worktree, "review", "pull")
 
     assert pulled.status == 0, pulled.err
     assert {path: (repo.worktree / path).read_text() for path in changed} == changed
@@ -218,7 +218,7 @@ def test_drafted_threads_under_open_threads(repo, coduck, note, server, tab):
 
 def test_no_agent_pill_the_icon_says_agent(repo, coduck, note, server, tab):
     [name] = opened(repo, coduck, note)
-    coduck.ok(repo.worktree, "reply", "conversation", note("Ready for another look."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("Ready for another look."))
     server.act_ok(name, "direct", "reply", thread="conversation", body="Looking now.")
     conversation = tab.locator('[data-cd=thread][data-thread="conversation"]')
     by_agent = conversation.locator("[data-cd=message]", has_text="Ready for another look.")

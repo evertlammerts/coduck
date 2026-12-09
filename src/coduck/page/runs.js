@@ -262,7 +262,7 @@ function goHtml(run, id, running) {
 
 function phaseOf(r) {
   const v = r.view;
-  if (r.state === "queued") return ["queued", RUN.waitingKey ? "Waits for the key that coduck key prints" : "Waits for its turn: two runs go at once"];
+  if (r.state === "queued") return ["queued", RUN.waitingKey ? "Waits for the key that coduck server key prints" : "Waits for its turn: two runs go at once"];
   if (r.state === "waiting") return ["waiting", "Waits for its turn: the server runs two at once, and starts this one when one of them ends"];
   if (r.state === "unstarted") return ["unstarted", `Did not start: ${r.error}`];
   if (r.state === "cancelled") return ["cancelled", "Cancelled before it started"];

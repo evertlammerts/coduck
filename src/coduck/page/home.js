@@ -256,7 +256,7 @@ function segmentsHtml(kind) {
   const to = kind === "issue" ? href("issues") : href("reviews");
   const whole = `The whole list at its own address, the ${noun}s of pinned projects and views among them`;
   const head = `<div class="home-seg-h home-others" data-cd="list-head">${IC.lines}<b>${esc(title)}</b>${help(why, title)}<span class="home-seg-n">${plural(others.list.length, noun)}${starWords(others)}</span><span class="grow"></span><a href="${esc(to)}" data-cd="list-open" title="${esc(whole)}">${kind === "issue" ? "Open Issues" : "Open the Reviews list"}</a></div>`;
-  const none = kind === "issue" ? "No issue is open outside the inbox." : "No review is open yet. <code>coduck open</code> in a clone, on the branch to review, opens one.";
+  const none = kind === "issue" ? "No issue is open outside the inbox." : "No review is open yet. <code>coduck review new</code> in a clone, on the branch to review, opens one.";
   const empty = open.length ? `Every open ${noun} is in a pinned project or a pinned view above.` : none;
   segs.push(listHtml({ key: `others ${kind}`, list: "others", kind, label: `other open ${noun}s`, head, sorted: others, empty }));
   return { html: `<div class="ck-lcard home-segs">${segs.join("")}</div>`, views: mine.length, others: others.list.length };

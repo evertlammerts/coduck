@@ -130,7 +130,7 @@ def test_without_dir_a_second_new_folder_makes_it_refuse_to_guess(coduck, isolat
     made = coduck(work, "clone", pond, env={"GIT_TEMPLATE_DIR": str(template)})
 
     assert made.status == 1
-    assert made.err.endswith(f"coduck: git cloned {pond}, and coduck cannot tell into which folder; run coduck register in the clone\n")
+    assert made.err.endswith(f"coduck: git cloned {pond}, and coduck cannot tell into which folder; run coduck product register in the clone\n")
     assert sorted(entry.name for entry in work.iterdir()) == ["pond", "stray"]
     assert g.head(work / "pond") == g.commit_of(pond, "main")
     assert (sf.main(sf.state_path(isolated)), registry(isolated)) == (None, None)
@@ -230,7 +230,7 @@ def test_a_clone_that_fits_two_products_enters_no_list(coduck, isolated, tmp_pat
     made = coduck(work, "clone", pond, "copy")
 
     assert made.status == 0, made.err
-    assert made.out.endswith("the clone fits 1-pond and 2-pond-again by their origins; coduck open names the product with -p\n")
+    assert made.out.endswith("the clone fits 1-pond and 2-pond-again by their origins; coduck review new names the product with -p\n")
     assert g.head(work / "copy") == g.commit_of(pond, "main")
     assert sf.main(store) == before
     assert registry(isolated) in (None, {"format": 1, "clones": {}})

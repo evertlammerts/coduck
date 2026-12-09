@@ -80,7 +80,7 @@ class Opened:
 @pytest.fixture
 def opened(repo, coduck, start_server, isolated, note) -> Opened:
     sf.seed(isolated, FILES)
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     return Opened(repo, start_server(), sf.state_path(isolated), name)
 
 
@@ -215,36 +215,36 @@ class Writing:
 
     def review(self) -> Path:
         """Opens a review of the repo's branch, and answers the worktree the review's commands run in."""
-        self.coduck.opened(self.coduck(self.repo.worktree, "open", self.note(g.DESCRIPTION)))
+        self.coduck.opened(self.coduck(self.repo.worktree, "review", "new", self.note(g.DESCRIPTION)))
         return self.repo.worktree
 
 
 def with_base(w: Writing) -> tuple[Path, list[object]]:
     worktree = w.review()
     g.create_branch(w.repo.root, "other", "main")
-    return worktree, ["base", "other"]
+    return worktree, ["review", "set", "base", "other"]
 
 
 # Every kind of write of a command, rule 422, each with whether the state repository has a remote, and the folder the
 # command runs in with its arguments; the server's writes are those of the routes above.
 COMMANDS: dict[str, tuple[bool, Callable[[Writing], tuple[Path, list[object]]]]] = {
-    "an open": (True, lambda w: (w.repo.worktree, ["open", w.note(g.DESCRIPTION)])),
-    "a reply": (True, lambda w: (w.review(), ["reply", "conversation", w.note("The agent answers.")])),
-    "a reply, with no remote": (False, lambda w: (w.review(), ["reply", "conversation", w.note("The agent answers.")])),
-    "a comment on lines": (True, lambda w: (w.review(), ["comment", "calc.py:13", w.note("Is the mean of nothing an error?")])),
-    "a message for the reviewer": (True, lambda w: (w.review(), ["reply", "-w", "conversation", w.note("Posted for the reviewer.")])),
-    "a note": (True, lambda w: (w.review(), ["note", w.note("Landed in the release.")])),
-    "labels": (True, lambda w: (w.review(), ["label", "page"])),
-    "a description": (True, lambda w: (w.review(), ["describe", w.note("# Edit the guide\n\nThe guide alone.\n")])),
+    "an open": (True, lambda w: (w.repo.worktree, ["review", "new", w.note(g.DESCRIPTION)])),
+    "a reply": (True, lambda w: (w.review(), ["review", "reply", "conversation", w.note("The agent answers.")])),
+    "a reply, with no remote": (False, lambda w: (w.review(), ["review", "reply", "conversation", w.note("The agent answers.")])),
+    "a comment on lines": (True, lambda w: (w.review(), ["review", "comment", "calc.py:13", w.note("Is the mean of nothing an error?")])),
+    "a message for the reviewer": (True, lambda w: (w.review(), ["review", "reply", "-w", "conversation", w.note("Posted for the reviewer.")])),
+    "a note": (True, lambda w: (w.review(), ["review", "note", "add", w.note("Landed in the release.")])),
+    "labels": (True, lambda w: (w.review(), ["review", "add", "labels", "page"])),
+    "a description": (True, lambda w: (w.review(), ["review", "text", w.note("# Edit the guide\n\nThe guide alone.\n")])),
     "a base": (True, with_base),
-    "done": (True, lambda w: (w.review(), ["done"])),
-    "an issue": (True, lambda w: (w.folder, ["issues", "new", "-p", "1", "-t", "Count the rows"])),
-    "an issue, with no remote": (False, lambda w: (w.folder, ["issues", "new", "-p", "1", "-t", "Count the rows"])),
-    "a state": (True, lambda w: (w.folder, ["issues", "set", "2", "state", "paused"])),
-    "a list": (True, lambda w: (w.folder, ["issues", "add", "2", "labels", "page"])),
-    "a text": (True, lambda w: (w.folder, ["issues", "text", "2", w.note("Split at every heading of level one.\n")])),
-    "a comment on an issue": (True, lambda w: (w.folder, ["issues", "comment", "2", w.note("Does the parser split at every heading?")])),
-    "an attach": (True, lambda w: (w.folder, ["attach", "issue", "2", w.note("Notes on the parser.\n")])),
+    "done": (True, lambda w: (w.review(), ["review", "done"])),
+    "an issue": (True, lambda w: (w.folder, ["issue", "new", "-p", "1", "-t", "Count the rows"])),
+    "an issue, with no remote": (False, lambda w: (w.folder, ["issue", "new", "-p", "1", "-t", "Count the rows"])),
+    "a state": (True, lambda w: (w.folder, ["issue", "set", "2", "state", "paused"])),
+    "a list": (True, lambda w: (w.folder, ["issue", "add", "2", "labels", "page"])),
+    "a text": (True, lambda w: (w.folder, ["issue", "text", "2", w.note("Split at every heading of level one.\n")])),
+    "a comment on an issue": (True, lambda w: (w.folder, ["issue", "comment", "2", w.note("Does the parser split at every heading?")])),
+    "an attach": (True, lambda w: (w.folder, ["issue", "attach", "2", w.note("Notes on the parser.\n")])),
 }
 
 
@@ -301,10 +301,10 @@ def ending(proc: subprocess.Popen, timeout: float) -> float:
 
 
 def test_wait_wakes_within_half_a_second_of_another_processs_write(repo, coduck, server, note, tmp_path):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     version = coduck.version(repo.worktree)
     log = gs.Starts(tmp_path)
-    waiting = coduck.spawn(repo.worktree, "wait", "-s", version, "-t", "60", env=log.env)
+    waiting = coduck.spawn(repo.worktree, "review", "wait", "-s", version, "-t", "60", env=log.env)
     lf.settled(log, waiting.pid, QUIET)
 
     server.act_ok(name, "direct", "reply", thread="conversation", body="Eva answers at once.")
@@ -407,11 +407,11 @@ def test_a_ref_moved_by_hand_is_seen_by_the_fallback(reader, repo, coduck, start
         took = time.monotonic() - moved
         assert found != seen, f"the server's watch did not see main moved by hand within {bound} seconds"
     elif reader == "wait":
-        name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+        name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
         before = signal_now(isolated)
-        coduck.ok(repo.worktree, "note", note("Landed in the release."))
+        coduck.ok(repo.worktree, "review", "note", "add", note("Landed in the release."))
         signalled = signal_now(isolated)
-        waiting = coduck.spawn(repo.worktree, "wait", "-s", coduck.version(repo.worktree), "-t", "60", env=log.env)
+        waiting = coduck.spawn(repo.worktree, "review", "wait", "-s", coduck.version(repo.worktree), "-t", "60", env=log.env)
         lf.settled(log, waiting.pid, QUIET)
         by_hand(store, g.review_ref(name))
         moved = time.monotonic()
@@ -419,7 +419,7 @@ def test_a_ref_moved_by_hand_is_seen_by_the_fallback(reader, repo, coduck, start
         out, err = waiting.communicate()
         assert (waiting.returncode, "Moved by hand" in out) == (0, True), err
     else:
-        coduck.ok(tmp_path, "issues", "set", "2", "state", "in progress")
+        coduck.ok(tmp_path, "issue", "set", "2", "state", "in progress")
         signalled = signal_now(isolated)
         watching = Watching(coduck, tmp_path, log.env)
         try:
@@ -442,7 +442,7 @@ def test_a_setting_changed_in_the_users_configuration_reaches_the_next_request(r
     user = tmp_path / "user.gitconfig"
     user.write_text("[coduck]\n\twebuser = First Reviewer\n")
     env = {"GIT_CONFIG_GLOBAL": str(user)} | git_config({CLIUSER: AGENT})
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION), env=env))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION), env=env))
     server = start_server(env)
     shown = [server.review(name)["reviewer"]]
     server.act_ok(name, "direct", "reply", thread="conversation", body="Before the change.")

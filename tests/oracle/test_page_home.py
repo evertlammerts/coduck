@@ -136,7 +136,7 @@ def open_reviews(repo: g.Repo, coduck, note) -> None:
         stamp = f"@{when} +0000"
         env: dict[str, str | None] = {"GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp}
         options = [arg for label in labels for arg in ("-l", label)]
-        made = coduck.opened(coduck(worktree, "open", *options, note(f"# {title}\n\nWhat the branch does, in a sentence.\n"), env=env))
+        made = coduck.opened(coduck(worktree, "review", "new", *options, note(f"# {title}\n\nWhat the branch does, in a sentence.\n"), env=env))
         assert made == name
 
 
@@ -644,7 +644,7 @@ def test_the_heads_link_to_the_board_the_tab_the_view_and_the_lists(server, isol
 
 def test_the_rows_of_home_and_their_clicks(repo, coduck, note, server, isolated, tab, tmp_path):
     built(isolated, server, repo, coduck, note)
-    coduck.ok(tmp_path, "issues", "comment", N1, note("The cursor jumps after a write."))
+    coduck.ok(tmp_path, "issue", "comment", N1, note("The cursor jumps after a write."))
     server.post_all(R_FOOTER, "comment", "Looks fine so far.").expect_ok()
     sent = rp.writes(tab)
     home(tab, server)

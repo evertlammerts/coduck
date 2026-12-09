@@ -97,10 +97,10 @@ def test_the_server_pushes_the_review_refs_beside_main_all_of_them_at_once(repo,
 
 
 def test_the_test_of_a_new_remote_pushes_the_review_refs(repo, coduck, note, isolated, tmp_path):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     store, remote = sf.state_path(isolated), rf.bare(tmp_path)
 
-    coduck.ok(tmp_path, "remote", remote)
+    coduck.ok(tmp_path, "state", "remote", "set", remote)
 
     assert rf.refs_of(remote) == g.refs(store, MAIN) | g.refs(store, g.STORED)
     assert g.review_ref(name) in rf.refs_of(remote)
@@ -136,11 +136,11 @@ def test_threads_are_listed_in_the_order_they_were_opened(repo, isolated, monkey
 
 
 def test_show_prints_the_threads_in_the_order_they_were_opened(repo, coduck, note, server):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     head = g.head(repo.worktree)
     made = [server.new_thread(name, path="doc.md", side="new", lines=lines, commit=head, body=f"Thread {n}.") for n, lines in enumerate([None, (1, 1), None, (2, 2)])]
 
-    shown = coduck.ok(repo.worktree, "show").out
+    shown = coduck.ok(repo.worktree, "review", "show").out
     headings = [line.split(" ")[1] for line in shown.split("\n") if line.startswith("thread ")]
 
     assert headings == made

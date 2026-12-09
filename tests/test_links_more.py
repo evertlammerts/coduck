@@ -26,7 +26,7 @@ def opened_clone(tmp_path: Path, coduck, note, name: str, branch: str = g.BRANCH
     g.fetched(made.root, "origin/main", g.commit_of(made.root, "main"))
     if branch != g.BRANCH:
         g.git(made.worktree, "branch", "-m", branch)
-    coduck.opened(coduck(made.worktree, "open", "-p", PRODUCT, note(f"# A review of {name}\n")))
+    coduck.opened(coduck(made.worktree, "review", "new", "-p", PRODUCT, note(f"# A review of {name}\n")))
     return made
 
 

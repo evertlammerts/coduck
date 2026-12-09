@@ -1,6 +1,7 @@
-"""Rules 14 and 469: double hyphens only where git and gh need them; and the commands the command offers, `check` not among them
-(rule 110), nor from 1.0.0 `project`, `bundle` and `push`, with `product` and `label` new, `register` putting the clone
-it runs in in the registry of a product (rule 436), and `worktree`, `clone`, `pr` and `head` new (rule 467)."""
+"""Rules 14 and 469: double hyphens only where git and gh need them; and the commands the command offers, those of the
+tree of rule 501 as `tests/commandcases.py` holds it, `check` not among them (rule 110), nor from 1.0.0 `bundle` and
+`push`, with `product register` putting the clone it runs in in the registry of a product (rule 436), and `worktree`,
+`clone`, `pr` and `review head` (rule 467)."""
 
 import argparse
 import ast
@@ -8,6 +9,7 @@ import io
 import tokenize
 from pathlib import Path
 
+import commandcases as cc
 import gitfixtures as g
 from coduck import cli
 
@@ -47,14 +49,13 @@ LAYOUT = [
     "src/coduck/page/list.css",
     "src/coduck/page/runs.css",
 ]
-COMMANDS = ["open", "base", "describe", "product", "label", "show", "reply", "resolve", "reopen", "comment", "pull", "wait", "ready", "note", "done", "list", "serve", "register", "skill", "version", "migrate", "link", "key", "products", "projects", "issues", "problems", "remote", "watch", "attach", "worktree", "clone", "pr", "head", "held", "backup", "switch", "join"]
-# The commands that 1.0.0 took away, with no stand in.
-GONE = ["project", "bundle", "push"]
-# The verbs of the commands that keep products, projects and issues in the state repository.
+COMMANDS = list(cc.TOP)
+# The commands that 1.0.0 took away, with no stand in; project is a thing of the tree again.
+GONE = ["bundle", "push"]
+# The verbs of each thing and of each group of verbs of the tree, in the order of the help.
 VERBS = {
-    "products": ["list", "show", "new", "set", "add", "remove", "text"],
-    "projects": ["list", "show", "new", "set", "add", "remove", "move", "text", "comments", "comment", "reply", "resolve", "reopen", "wait"],
-    "issues": ["list", "inbox", "show", "new", "set", "add", "remove", "move", "text", "comments", "comment", "reply", "resolve", "reopen", "wait"],
+    group: list(dict.fromkeys(one.words[len(group)] for one in cc.TREE if one.words[: len(group)] == group and len(one.words) > len(group)))
+    for group in sorted(cc.PREFIXES - {one.words for one in cc.TREE})
 }
 SKIPPED_DIRS = {"__pycache__", ".pytest_cache"}
 OLD_NAME = "red" + "line"
@@ -163,37 +164,37 @@ def test_check_is_refused_as_any_unknown_command_is(repo, coduck):
     unknown = [coduck(repo.worktree, "nothing-here", *args[1:]) for args in asked]
 
     assert [(r.status, r.out) for r in checked] == [(2, "")] * len(asked)
-    assert [r.err for r in checked] == [r.err.replace("'nothing-here'", "'check'") for r in unknown]
+    assert [r.err for r in checked] == [r.err.replace("nothing-here", "check") for r in unknown]
 
 
-def test_project_bundle_and_push_are_refused_as_any_unknown_command_is(coduck, tmp_path):
+def test_bundle_and_push_are_refused_as_any_unknown_command_is(coduck, tmp_path):
     asked = [(name, *rest) for name in GONE for rest in ((), ("x",), ("-h",))]
 
     gone = [coduck(tmp_path, *args) for args in asked]
     unknown = [coduck(tmp_path, "nothing-here", *args[1:]) for args in asked]
 
     assert [(r.status, r.out) for r in gone] == [(2, "")] * len(asked)
-    assert [r.err for r in gone] == [r.err.replace("'nothing-here'", f"'{args[0]}'") for r, args in zip(unknown, asked, strict=True)]
+    assert [r.err for r in gone] == [r.err.replace("nothing-here", args[0]) for r, args in zip(unknown, asked, strict=True)]
 
 
 def test_register_records_the_clone_of_a_review(coduck, tmp_path):
-    helped = coduck(tmp_path, "register", "-h")
+    helped = {verb: coduck(tmp_path, "product", verb, "-h") for verb in ("register", "unregister")}
 
-    assert helped.status == 0, helped.err
-    said = " ".join(helped.out.split())
-    assert "Put the clone this command runs in in the registry of this machine, for the product -p names or the one whose origin is a remote of it, or take it out with -d." in said
-    assert "A command run in a clone of a product finds its reviews there. It commits nothing." in said
-    assert ("-p PRODUCT" in helped.out, "-d" in helped.out.split(), "-r REVIEW" in helped.out) == (True, True, False)
+    assert {verb: r.status for verb, r in helped.items()} == {"register": 0, "unregister": 0}, helped
+    said = {verb: " ".join(r.out.split()) for verb, r in helped.items()}
+    assert "Put the clone this command runs in in the registry of this machine, for the product PRODUCT names or else the one whose origin is a remote of it. A command run in a clone of a product finds its reviews there. It commits nothing." in said["register"]
+    assert "Take the clone this command runs in out of the registry of this machine, for the product PRODUCT names or else for every product it is in the registry for. It commits nothing." in said["unregister"]
+    assert {verb: ("[PRODUCT]" in r.out, "-d" in r.out.split(), "-p PRODUCT" in r.out, "-r REVIEW" in r.out) for verb, r in helped.items()} == dict.fromkeys(helped, (True, False, False, False))
 
 
 def test_every_verb_has_help_without_long_options(coduck, tmp_path):
-    per_verb = {(name, verb): coduck(tmp_path, name, verb, "-h") for name, verbs in VERBS.items() for verb in verbs}
-    per_command = {name: coduck(tmp_path, name, "-h") for name in VERBS}
+    per_verb = {(*group, verb): coduck(tmp_path, *group, verb, "-h") for group, verbs in VERBS.items() for verb in verbs}
+    per_group = {group: coduck(tmp_path, *group, "-h") for group in VERBS}
 
     assert {key: r.status for key, r in per_verb.items() if r.status != 0} == {}
     assert [key for key, r in per_verb.items() if DOUBLE in r.out + r.err] == []
-    assert [(name, verb) for name, verbs in VERBS.items() for verb in verbs if verb not in per_command[name].out] == []
-    assert [name for name in VERBS if per_command[name].status != 0 or DOUBLE in per_command[name].out + per_command[name].err] == []
+    assert [(group, verb) for group, verbs in VERBS.items() for verb in verbs if verb not in per_group[group].out] == []
+    assert [group for group in VERBS if per_group[group].status != 0 or DOUBLE in per_group[group].out + per_group[group].err] == []
 
 
 def test_old_name_stays_only_where_it_is_history():

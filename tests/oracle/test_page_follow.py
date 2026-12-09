@@ -62,7 +62,7 @@ SELECTION = "(ta) => [ta.selectionStart, ta.selectionEnd]"
 @pytest.fixture
 def name(repo, coduck, note) -> str:
     """The name of the review of the demo repo's branch, opened before the page."""
-    return coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    return coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
 
 
 @pytest.fixture
@@ -216,7 +216,7 @@ def test_a_comment_being_written_follows_in_every_view(repo, coduck, server, not
     type_with_caret(composer.locator("textarea"))
 
     if view == "description":
-        coduck.ok(repo.worktree, "describe", note(rewritten(g.DESCRIPTION, (f"# {g.TITLE}\n", f"# {g.TITLE}\n\nA first paragraph.\n"))))
+        coduck.ok(repo.worktree, "review", "text", note(rewritten(g.DESCRIPTION, (f"# {g.TITLE}\n", f"# {g.TITLE}\n\nA first paragraph.\n"))))
         expect(scope).to_contain_text("A first paragraph.")
         quoted = f"Line {line + 2} at {server.review(name)['descriptionBlob'][:7]}"
     else:
@@ -271,17 +271,17 @@ def test_a_comment_being_written_asks_once_per_composer_and_head(repo, coduck, s
     doc.locator("[data-cd=composer] textarea").fill("On the status.")
     thread = page.locator(f'[data-cd=thread][data-thread="{tid}"]')
 
-    coduck.ok(repo.worktree, "reply", tid, note("Alpha comes first."))
+    coduck.ok(repo.worktree, "review", "reply", tid, note("Alpha comes first."))
     expect(thread).to_contain_text("Alpha comes first.")
     after_reply = len(asked)
     g.commit_files(repo.worktree, {"doc.md": "A new first line.\n" + g.DOC_ON_BRANCH}, "Add a first line")
     expect(doc).to_contain_text("A new first line.")
     expect(doc.locator("[data-cd=composer] textarea")).to_have_value("On the status.")
     after_commit = [("path" in query, query["startLine"]) for query in asked]
-    coduck.ok(repo.worktree, "reply", tid, note("And beta second."))
+    coduck.ok(repo.worktree, "review", "reply", tid, note("And beta second."))
     expect(thread).to_contain_text("And beta second.")
     after_second_reply = len(asked)
-    coduck.ok(repo.worktree, "describe", note(rewritten(g.DESCRIPTION, (f"# {g.TITLE}\n", f"# {g.TITLE}\n\nA first paragraph.\n"))))
+    coduck.ok(repo.worktree, "review", "text", note(rewritten(g.DESCRIPTION, (f"# {g.TITLE}\n", f"# {g.TITLE}\n\nA first paragraph.\n"))))
     page.locator("[data-cd=tab][data-tab=overview]").click()
     expect(desc).to_contain_text("A first paragraph.")
     expect(desc.locator("[data-cd=composer] textarea")).to_have_value("On the notes.")
@@ -346,9 +346,9 @@ def test_a_comment_being_written_stays_through_two_quick_changes(repo, coduck, s
         wait_for(page, lambda: held)
         g.commit_files(repo.worktree, {"doc.md": "A second new line.\nA new first line.\n" + g.DOC_ON_BRANCH}, "Add a second line")
     else:
-        coduck.ok(repo.worktree, "describe", note(rewritten(g.DESCRIPTION, (f"# {g.TITLE}\n", f"# {g.TITLE}\n\nA first paragraph.\n"))))
+        coduck.ok(repo.worktree, "review", "text", note(rewritten(g.DESCRIPTION, (f"# {g.TITLE}\n", f"# {g.TITLE}\n\nA first paragraph.\n"))))
         wait_for(page, lambda: held)
-        coduck.ok(repo.worktree, "reply", "conversation", note("Described it better."))
+        coduck.ok(repo.worktree, "review", "reply", "conversation", note("Described it better."))
     held[0].continue_()
 
     if change == "two commits":

@@ -106,7 +106,7 @@ def test_page_shows_the_state_of_a_review(repo, coduck, server, note, page):
     expect_status(chip, "approved", "Approved")
 
     g.pushed(repo.worktree)
-    coduck.ok(repo.worktree, "ready")
+    coduck.ok(repo.worktree, "review", "ready")
 
     expect_status(chip, "ready", "Ready")
 
@@ -115,7 +115,7 @@ def test_page_shows_the_state_of_a_review(repo, coduck, server, note, page):
     expect_status(row(page, name).locator("[data-cd=status]"), "ready", "Ready")
 
     page.goto(server.url(f"/reviews/{name}"))
-    coduck.ok(repo.worktree, "reply", "conversation", note("A check failed upstream; the fix follows."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("A check failed upstream; the fix follows."))
 
     expect(page.locator('[data-cd=thread][data-thread="conversation"] [data-cd=message]').last).to_contain_text("A check failed upstream")
     expect_status(chip, "ready", "Ready")
@@ -141,14 +141,14 @@ def test_row_shows_the_state_and_what_is_new(repo, coduck, server, note, page, i
         names[n] = rp.opened(coduck, path, note, f"# Add {path.name}\n")
     server.post_all(names[2], "approve").expect_ok()
     g.pushed(worktrees[2])
-    coduck.ok(worktrees[2], "ready")
+    coduck.ok(worktrees[2], "review", "ready")
     # Open, the latest activity first: review 3 was answered after review 4 was approved, which was after review 2 was
     # said ready, and review 1 has only a draft.
     g.wait_past(g.committer_time(store, g.review_ref(names[2])))
     server.post_all(names[4], "approve").expect_ok()
     g.wait_past(g.committer_time(store, g.review_ref(names[4])))
     server.act_ok(names[3], "direct", "reply", thread="conversation", body="Add a test, please.")
-    coduck.ok(worktrees[3], "reply", "conversation", note("The test is in."))
+    coduck.ok(worktrees[3], "review", "reply", "conversation", note("The test is in."))
     g.commit_files(worktrees[3], {"test.txt": "test\n"}, "Add a test")
     st.record_head(server, names[3]).expect_ok()
     marks = {n: row(page, names[n]).locator("[data-cd=new-mark]") for n in (1, 2, 3, 4)}
@@ -183,7 +183,7 @@ def test_row_shows_the_state_and_what_is_new(repo, coduck, server, note, page, i
 
     # The rows stand by the second of their last activity, and the page now draws within the second of the write above.
     g.wait_past(int(time.time()))
-    coduck.ok(worktrees[4], "reply", "conversation", note("Pushed upstream as owner/demo#7."))
+    coduck.ok(worktrees[4], "review", "reply", "conversation", note("Pushed upstream as owner/demo#7."))
 
     expect_rows(section(page, "rest"), [names[4], names[3], names[2], names[1]])
     expect(marks[4]).to_be_visible()
@@ -256,7 +256,7 @@ def test_approve_with_all_threads_resolved_asks_nothing(repo, coduck, server, no
     drafted = server.new_thread(name, path="calc.py", side="new", lines=(13, 13), commit=head, body="Refuse an empty list?")
     server.act_ok(name, "direct", "resolve", thread=resolved)
     server.act_ok(name, "scratch", "resolve", thread=drafted)
-    coduck.ok(repo.worktree, "reply", "conversation", note("The conversation is no thread to resolve."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("The conversation is no thread to resolve."))
     page.goto(server.url(f"/reviews/{name}"))
 
     page.locator("[data-cd=post-all]").click()
@@ -405,7 +405,7 @@ def test_a_composer_that_posts_at_once_can_mark_the_review_not_ready(repo, coduc
     tid = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=g.head(repo.worktree), body="Say which status.")
     server.post_all(name, "approve").expect_ok()
     g.pushed(repo.worktree)
-    coduck.ok(repo.worktree, "ready")
+    coduck.ok(repo.worktree, "review", "ready")
     chip = page.locator("[data-cd=status]")
     conv = page.locator('[data-cd=composer][data-key="conv"]')
     marks = page.locator("[data-cd=composer-mark]")
@@ -526,8 +526,8 @@ def test_the_conversation_shows_who_marked_the_review(repo, coduck, server, note
     name = rp.opened(coduck, repo.worktree, note)
     tid = server.new_thread(name, path="doc.md", side="new", lines=TROUBLESHOOTING, commit=g.head(repo.worktree), body="Say which status.")
     server.post_all(name, "approve").expect_ok()
-    coduck.ok(repo.worktree, "-n", SESSION, "reply", "-i", tid, note("Which status do you want?"))
-    coduck.ok(repo.worktree, "-n", FORK, "reply", "-w", "-i", "conversation", note("Status 2, as we agreed."))
+    coduck.ok(repo.worktree, "-n", SESSION, "review", "reply", "-i", tid, note("Which status do you want?"))
+    coduck.ok(repo.worktree, "-n", FORK, "review", "reply", "-w", "-i", "conversation", note("Status 2, as we agreed."))
     lines = conversation_of(page).locator("[data-cd=needs-input-event]")
     page.goto(server.url(f"/reviews/{name}"))
 
@@ -544,7 +544,7 @@ def test_a_plain_message_leaves_a_ready_review_in_ready(repo, coduck, server, no
     name = rp.opened(coduck, repo.worktree, note)
     server.post_all(name, "approve").expect_ok()
     g.pushed(repo.worktree)
-    coduck.ok(repo.worktree, "ready")
+    coduck.ok(repo.worktree, "review", "ready")
     mark = row(page, name).locator("[data-cd=new-mark]")
     status = row(page, name).locator("[data-cd=status]")
     page.goto(server.url("/reviews"))
@@ -552,7 +552,7 @@ def test_a_plain_message_leaves_a_ready_review_in_ready(repo, coduck, server, no
     expect_rows(section(page, "rest"), [name])
     expect_status(status, "ready", "Ready")
 
-    coduck.ok(repo.worktree, "reply", "conversation", note("Pushed upstream as owner/demo#7."))
+    coduck.ok(repo.worktree, "review", "reply", "conversation", note("Pushed upstream as owner/demo#7."))
 
     expect(mark).to_have_attribute("data-reason", "messages")
 
@@ -568,7 +568,7 @@ def test_a_plain_message_leaves_a_ready_review_in_ready(repo, coduck, server, no
     expect_status(status, "ready", "Ready")
     expect(section(page, "ready")).to_have_count(0)
 
-    coduck.ok(repo.worktree, "reply", "-i", "conversation", note("A check failed upstream: the fix is the next commit."))
+    coduck.ok(repo.worktree, "review", "reply", "-i", "conversation", note("A check failed upstream: the fix is the next commit."))
 
     expect_rows(section(page, "rest"), [name])
     expect_status(status, "needs-input", "Needs input")
@@ -588,7 +588,7 @@ def test_post_all_forgets_the_marked_choice_once_the_review_no_longer_offers_it(
     marking.click()
     expect(marking).to_have_attribute("aria-checked", "true")
 
-    coduck.ok(repo.worktree, "reply", "-i", "conversation", note("A check failed upstream: the fix is the next commit."))
+    coduck.ok(repo.worktree, "review", "reply", "-i", "conversation", note("A check failed upstream: the fix is the next commit."))
 
     expect_status(chip, "needs-input", "Needs input")
     expect(choices).to_have_count(2)

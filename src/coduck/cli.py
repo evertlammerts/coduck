@@ -4,14 +4,18 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import difflib
 import json
 import math
 import os
+import re
 import shutil
 import sys
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime
+from functools import partial, wraps
 from importlib import metadata
 from pathlib import Path
 
@@ -34,10 +38,10 @@ from coduck import (
 )
 
 SKILL = Path(__file__).resolve().parent / "SKILL.md"
+CHANGELOG = Path(__file__).resolve().parent / "CHANGELOG.md"
 POLL_SECONDS = 2
 # Seconds between two reads of the signal of a change by wait, rule 423.
 LOOK_SECONDS = 0.25
-STATE_COMMANDS = ("products", "projects", "issues", "problems")
 KEPT = "Products, projects and issues are Markdown files in CoDuck's state repository, state.git in its state folder, which the first change makes."
 AS_JSON = "print JSON, as the server answers it"
 ORDERED_ONLY = "-b places an item among children, issues or reviews, whose order a board shows"
@@ -51,6 +55,7 @@ ENDINGS = {
     "no product": "; name the product with -p, or make the issue a part of one that has one",
 }
 REVIEW_HELP = "the review, in full, by its branch, or by its branch and round, or one opened before 1.5.0 by its id or its words, in the place of the open review of the branch checked out here"
+FACTS = "It changes no state, is new for no one and wakes no waiting caller."
 
 
 class Parser(argparse.ArgumentParser):
@@ -84,215 +89,250 @@ def moment(value: str) -> int:
     return int(found.timestamp())
 
 
+class Top(Parser):
+    """The parser of the command itself, whose help lists the commands of the top level in the groups of rule 510,
+    each with its one line, between the sentence of what CoDuck is and the options."""
+
+    def format_help(self) -> str:
+        formatter = self._get_formatter()
+        formatter.add_usage(self.usage, self._actions, self._mutually_exclusive_groups)
+        formatter.add_text(self.description)
+        for heading, words in SECTIONS:
+            formatter.start_section(heading)
+            formatter.add_arguments([argparse.Action([], word, help=summary_of((word,))) for word in words])
+            formatter.end_section()
+        formatter.start_section(self._optionals.title)
+        formatter.add_arguments(self._optionals._group_actions)
+        formatter.end_section()
+        return formatter.format_help()
+
+
 def parser() -> argparse.ArgumentParser:
-    top = Parser(prog="coduck", description="Code reviews of branches, and products, projects and issues, all kept in a git repository of CoDuck's own, the state repository.")
+    """Rules 501, 510 and 511: the parser of the tree, built from COMMANDS and GROUPS, the commands of the top level in
+    the order of SECTIONS and the verbs of each in the order of COMMANDS. The parser of a command holds its row of
+    COMMANDS as command and itself as parser; that of a group of verbs holds itself as group, so that a group given no
+    verb is known after the parse."""
+    top = Top(prog="coduck", description="Code reviews of branches, and products, projects and issues, all kept in a git repository of CoDuck's own, the state repository.")
     top.add_argument("-C", dest="directory", metavar="DIR", help="run as if CoDuck was started in DIR")
-    top.add_argument("-n", dest="caller", metavar="NAME", help="write under NAME, or with -w on reply and comment as the reviewer through NAME, and count what NAME wrote or posted as the caller's own for wait, show -u, comments -u and watch (default: the git setting coduck.cliuser)")
-    commands = top.add_subparsers(dest="command", required=True, metavar="COMMAND", parser_class=Parser)
+    top.add_argument("-n", dest="caller", metavar="NAME", help="write under NAME, or with -w on reply and comment as the reviewer through NAME, and count what NAME wrote or posted as the caller's own for wait, show -u and watch (default: the git setting coduck.cliuser)")
+    verbs: dict[tuple[str, ...], argparse._SubParsersAction] = {(): top.add_subparsers(required=True, metavar="COMMAND", parser_class=Parser)}
 
-    def command(name: str, summary: str, description: str, *, named: bool = True) -> argparse.ArgumentParser:
-        sub = commands.add_parser(name, help=summary, description=description)
-        if named:
-            sub.add_argument("-r", dest="review", metavar="REVIEW", help=REVIEW_HELP)
-        return sub
+    def under(words: tuple[str, ...]) -> argparse._SubParsersAction:
+        if words not in verbs:
+            summary, description = GROUPS[words]
+            group = under(words[:-1]).add_parser(words[-1], help=summary, description=description)
+            group.set_defaults(group=group)
+            verbs[words] = group.add_subparsers(metavar="VERB", parser_class=Parser)
+        return verbs[words]
 
-    opening = command(
-        "open",
-        "open a review of the current branch",
-        "Open a review of the current branch, in the state repository, for a product: the one -p names, or the one this clone was named for on this machine, or the one whose origin is a remote of this clone. FILE is the description, and with none the title is the branch's name until describe gives one. It prints the review's name, the branch and the product.",
-        named=False,
-    )
-    opening.add_argument("-b", dest="base", metavar="BASE", help="the local or remote tracking branch to review against, by its short or full name (default origin's HEAD, else main, else master)")
-    opening.add_argument("-p", dest="product", metavar="PRODUCT", help="the product the review is for, in full, by its id or by its words, needed once where no product fits this clone, or more than one")
-    opening.add_argument("-l", dest="labels", action="append", metavar="LABEL", help="a label of the review, once per label")
-    opening.add_argument("-i", dest="projects", action="append", metavar="PROJECT", help="name the review in PROJECT's reviews, at their end, once per project")
-    opening.add_argument("-c", dest="parents", action="append", metavar="ISSUE", help="name the review in ISSUE's reviews, at their end, once per issue")
-    opening.add_argument("file", nargs="?", metavar="FILE", help="the description, or - for standard input")
+    def made(command: Command) -> None:
+        sub = under(command.words[:-1]).add_parser(command.words[-1], help=command.summary)
+        command.arguments(sub)
+        sub.set_defaults(command=command, parser=sub)
 
-    facts = "It changes no state, is new for no one and wakes no waiting caller."
-    producing = command("product", "change the product", f"Change the product of a review opened before 1.5.0, and print it; a review named by its product keeps it. {facts}")
-    producing.add_argument("product", metavar="PRODUCT", help="the product, in full, by its id or by its words")
-
-    labelling = command("label", "add or take out labels", f"Add labels to the review, or take them out with -d, and print its labels. A label is any one line, whether or not the review's product offers it; a backport is a label. {facts}")
-    labelling.add_argument("-d", dest="remove", action="store_true", help="take the labels out")
-    labelling.add_argument("labels", nargs="+", metavar="LABEL", help="a label")
-
-    basing = command("base", "change the base", "Change the branch the review is against, a local or remote tracking branch of the clone the command reads the review's code in, by its short or full name, and print the branch's name, which the review records.")
-    basing.add_argument("base", metavar="BASE", help="the new base")
-
-    describing = command("describe", "replace the description", "Replace the description, and with it the title; the name of the review stays.")
-    describing.add_argument("file", metavar="FILE", help="the description, or - for standard input")
-
-    showing = command(
-        "show",
-        "show the description, notes, threads and pending edits",
-        "Show the review: its title; its name, product and author; its branch, base and state, needs-input, approved or ready while it is open; the clone this machine reads its code in, or no clone on this machine; its labels, its projects and the head and merge base it compares, and, where that head is not the head the review recorded, the recorded head and how the head here stands to it. The last line is its version. The notes come before the threads, the oldest first, each with its id. Each thread says where its lines are now, or that it is outdated, with the lines it sits on now when the diff that outdated it put its lines somewhere; a thread on a file as a whole says so.",
-    )
-    showing.add_argument("-u", dest="unanswered", action="store_true", help="only what waits on the caller: the open threads whose last word is another name's, a message the caller posted for the reviewer being the caller's own word, the resolved threads another name answered in after the caller's last write to the review, and the pending edits")
-    showing.add_argument("-j", dest="json", action="store_true", help="print JSON, in which review is the record, each thread carries position, its lines while it is current, and place, the lines it sits on, notes holds the notes and specs the run specifications")
-
-    for_reviewer = "Only a message can be posted for the reviewer, and only where git names the reviewer for the state repository, by coduck.webuser or else user.name."
-    marking = "With -i, the message carries the mark needs input, recorded in the conversation: it ends the approval of an approved or ready review, and the ready signal with it, and changes the state of no other open review; a finished review refuses it. A message without the mark ends no approval."
-    mark_help = "mark the message needs input, for one that asks something of the reviewer or reports what needs their action; it ends an approval"
-    replying = command("reply", "add a message to a thread", f"Add a message to a thread, or to the conversation. With -w, post it for the reviewer: it is the reviewer's message, under the reviewer's name and on their side, and it records the caller's name as the one it was posted through. {for_reviewer} {marking}")
-    replying.add_argument("-w", dest="for_reviewer", action="store_true", help="post the message for the reviewer, through the caller's name")
-    replying.add_argument("-i", dest="needs_input", action="store_true", help=mark_help)
-    replying.add_argument("thread", metavar="THREAD", help="a thread id, or conversation")
-    replying.add_argument("file", metavar="FILE", help="the message, or - for standard input")
-
-    for name, verb in (("resolve", "Resolve"), ("reopen", "Reopen")):
-        sub = command(name, f"{name} a thread", f"{verb} a thread.")
-        sub.add_argument("thread", metavar="THREAD", help="a thread id")
-
-    commenting = command(
-        "comment",
-        "start a thread on lines or a file of the branch",
-        f"Start a thread on lines N to M of a file of the branch head, or with old of the merge base; or, with PATH alone, on the file as a whole, which with old is a file the branch deletes. A PATH whose part after its last colon is digits, or digits, a hyphen and digits, is read as a path with lines. With -w, start it for the reviewer: it is the reviewer's thread, under the reviewer's name and on their side, and it records the caller's name as the one it was posted through. {for_reviewer} {marking}",
-    )
-    commenting.usage = "coduck comment [-h] [-r REVIEW] [-w] [-i] PATH[:N[-M]] [old] FILE"
-    commenting.add_argument("-w", dest="for_reviewer", action="store_true", help="start the thread for the reviewer, through the caller's name")
-    commenting.add_argument("-i", dest="needs_input", action="store_true", help=mark_help)
-    commenting.add_argument("where", metavar="PATH[:N[-M]]", help="the file and its lines N to M, or the file alone for the file as a whole")
-    commenting.add_argument("rest", nargs="+", metavar="[old] FILE", help="old for the merge base; the message, or - for standard input")
-    commenting.set_defaults(usage=commenting)
-
-    command("pull", "take in the pending edits", "Apply the review's pending edits to the worktree and its index, oldest first, and mark them taken; committing them is yours. It runs in a worktree of a clone of the review's product that has the review's branch checked out, also with -r, and prints a line per edit; the line of an edit that replaced earlier ones ends with the edits it replaces, oldest first.")
-    readying = command(
-        "ready",
-        "say that nothing more is in flight",
-        "Give the ready signal on an approved review: say that nothing more is in flight and that the approved commit is at a remote. Given on a review that is approved and whose approved commit a remote branch of this clone holds, as the last push or fetch left it, and refused on any other: CoDuck never pushes or fetches, so push the branch first. It checks the remote -o names, else the one the review names, else the branch's upstream where that is the branch of its own name on a remote, else the one remote whose branch of that name holds the approved commit, and the review names that remote from then on. On a review that is ready already it writes nothing, but with -o it records that remote where its branch holds the approved commit. Another head recorded for the branch, a new description or base, or a message with the mark needs input (reply -i, comment -i) after it takes the review back to needs input; a message without the mark does not.",
-    )
-    readying.add_argument("-o", dest="remote", metavar="REMOTE", help="the remote of this clone the ready signal checks, and the review names from then on")
-    command(
-        "head",
-        "record the head of the branch",
-        "Record the head of the review's branch, as the clone this command reads the review's code in has it, with its merge base, as the head the review recorded, whatever the branch holds: a rebase, a reset or a head behind the recorded one. The server records a branch that moved ahead within seconds, and the next write of the author's side a rebased one; a branch reset to an earlier commit is recorded by head alone. On the recorded head it writes nothing; a finished review refuses it. It is news for no one.",
-    )
-    noting = command("note", "add, change or remove a note", "Add a note to the review: a fact about it that nobody needs to answer, such as where its pull request is, in Markdown of at most 10000 characters. With -e, change note ID; with -d, remove it. A review of any state takes notes. A note changes no state, is new for no one and wakes no waiting caller.")
-    noting.usage = "coduck note [-h] [-r REVIEW] (FILE | -e ID FILE | -d ID)"
-    noting.add_argument("-e", dest="change", metavar="ID", help="change note ID to the Markdown of FILE")
-    noting.add_argument("-d", dest="remove", metavar="ID", help="remove note ID")
-    noting.add_argument("file", nargs="?", metavar="FILE", help="the note's Markdown, or - for standard input")
-    noting.set_defaults(usage=noting)
-    command("done", "end the review", "End the review, once its work has landed or is dropped. Done takes no note: say where the work landed in a note.")
-
-    waiting = command("wait", "wait for news on the review", "Return once the review holds news for the caller, what a name other than the caller's wrote, a message the caller posted for the reviewer counting as the caller's own, or a Done by anyone; a migration, a note, a run specification, a change of the product or the labels, and a head or a remote that the review records are no news. Exit 0 on news; exit 1 when the time that -t gives runs out.")
-    waiting.add_argument("-s", dest="since", metavar="VERSION", help="count news after this version, as show printed it")
-    waiting.add_argument("-t", dest="timeout", type=seconds, metavar="SECONDS", help="give up after this many seconds (default: no limit)")
-
-    registering = command(
-        "register",
-        "put this clone in the registry of a product",
-        "Put the clone this command runs in in the registry of this machine, for the product -p names or the one whose origin is a remote of it, or take it out with -d. A command run in a clone of a product finds its reviews there. It commits nothing.",
-        named=False,
-    )
-    registering.add_argument("-p", dest="product", metavar="PRODUCT", help="the product, in full, by its id or by its words (default: the one whose origin is a remote of this clone; with -d, every product)")
-    registering.add_argument("-d", dest="remove", action="store_true", help="take the clone out of the registry")
-
-    listing = command("list", "list the reviews", "List the open reviews, and with -a the finished ones too, by id: the name, the state, the product, branch into base, its first project and the title. A review this version cannot read is listed after them, with why.", named=False)
-    listing.add_argument("-j", dest="json", action="store_true", help=AS_JSON)
-    listing.add_argument("-a", dest="all", action="store_true", help="the finished reviews too")
-    listing.add_argument("-p", dest="product", metavar="PRODUCT", help="only those of PRODUCT, in full, by its id or by its words")
-    linking = command(
-        "link",
-        "print the address on github.com of a file",
-        "Print the address on github.com of the file at PATH, read from the folder this command runs in, on the current branch as the remote holds it, with HEADING after a # as given. Write it in a text of an issue, a project or a review to link a file of a repository: the page shows the file from a clone a review names, and anyone else reads it on github.com. Never link a file of another repository by a relative path or a path of this machine. It fetches nothing: a branch the remote lacks as this clone knows it is refused, so push it first, or name another ref with -a.",
-        named=False,
-    )
-    linking.usage = "coduck link [-h] [-a REF] [-o REMOTE] PATH[#HEADING]"
-    linking.add_argument("-a", dest="at", metavar="REF", help="a branch, a tag, HEAD or a full commit id of the remote instead of the current branch")
-    linking.add_argument("-o", dest="remote", metavar="REMOTE", help="the remote on github.com (default: the upstream remote of the branch the address names, else origin)")
-    linking.add_argument("where", metavar="PATH[#HEADING]", help="the file, from the folder this command runs in, and the heading the address opens at")
-    migrating = command(
-        "migrate",
-        "bring the reviews of the clones into the state repository",
-        "Bring every review that a clone still keeps into the state repository: those of every repo of the list that versions before 1.0.0 kept, and of the clone this command runs in, a review that a version before format 6 kept under refs/redline/ among them, after the list and the drafts of the state folder of those versions are taken over. FILE maps a project name of those reviews to a product, one PROJECT PRODUCT per line, * for the reviews no line and no remote of their clone gives a product. It writes everything into the state repository in one step, checks it, and only then removes the reviews from the clones. Then it brings every review and every ref of comments of the state repository in an older format to the format this version reads, with every server of it stopped: where the state repository has a remote, it first fetches it and refuses while the remote holds one of those refs at another commit. Last, while nothing but the migration wrote the pins, it brings in the pinned projects, the pinned views and the stars of the pins file pins.json of a version before 1.5.0, where it can be read, each as a pin made now; it leaves the file as it was, and once a person pinned, unpinned, starred or renamed anything it reads the file no more. Run again, it does what is left. Exit 1 when it refused anything.",
-        named=False,
-    )
-    migrating.add_argument("-m", dest="map", metavar="FILE", help="the map of project names to products")
-
-    serving = command("serve", "run the review server", "Run the review server on 127.0.0.1. It runs a code block of a review only when someone asks for it in the page, within the limits that coduck.runseconds, coduck.runmemory and coduck.rundisk set for the state repository, and stops the runs still going when it stops.", named=False)
-    serving.add_argument("-p", dest="port", type=port, default=8090, metavar="PORT", help="the port (default 8090; 0 picks a free one)")
-
-    command("skill", "print the skill for agents", "Print the skill that tells agents how to work with this version of CoDuck, for the folder an agent reads its skills from.", named=False)
-    command("version", "print the version", "Print the version of CoDuck that is installed.", named=False)
-    command("key", "print the key that running code needs", "Print the key that the page asks for the first time someone runs a code block in a browser, and sends with every request about runs. The server makes it in the state folder when it first starts, readable by the user alone. It is the reviewer's: an agent never runs this command.", named=False)
-    state_parsers(command)
-    wrapper_parsers(command)
-    attaching = command(
-        "attach",
-        "attach a file to a product, project, issue or review",
-        f"Attach FILE to the product, project, issue or review NAME, as a file on main of the state repository at assets/FOLDER/NAME/FILE, by one commit, and print the line of Markdown that puts it into a text: an image for a .png, .jpg, .jpeg, .gif or .webp file, a link otherwise. The name stored is made from the name of FILE in a to z, 0 to 9 and single dots and hyphens, with -2, -3 and on where the thing's folder holds that name already in any case; bytes that a file of the folder holds already under such a name attach nothing and print the line of that file. A file holds 1 to {assets.LIMIT:,} bytes (5 MB). Nothing attached is ever changed or deleted: it stays in the history of main, on the remote and in every backup for good, so attach no secret and no large data.",
-        named=False,
-    )
-    attaching.add_argument("kind", choices=tuple(assets.FOLDER_OF), metavar="KIND", help="product, project, issue or review")
-    attaching.add_argument("name", metavar="NAME", help="the thing, in full, by its id or by its words")
-    attaching.add_argument("file", metavar="FILE", help="the file to attach")
-    watching = command(
-        "watch",
-        "print each change of issues and reviews",
-        "Print one line of JSON for each change of an issue or a review that the filters keep, as it happens, and run until stopped: exit 130 on an interrupt, 0 once its output is closed, and 1 when it cannot read the state repository. It looks at main, the comments refs of issues and the review refs within a quarter of a second of a change CoDuck made and within three seconds of one made by hand, reads the state repository alone and writes nothing. A line holds at, the time of the change's commit; kind, issue or review; name, the thing's full name; event; by, the name the change was made under, as wait reads it; role, reviewer, agent or null; commit, the commit's id; subject, the first line of its message; and for an issue its state, product and labels, for a review its status, as its ref records it, product and labels, as the thing is when the line is printed, also for a line -s prints of an older change, null where it cannot be read. The filters are judged on the thing as it is then too. The events of an issue are file, a commit on main that changed its file, one line for each issue it changed, a merge by what it changed against its first parent and the commits it merged not at all, with action, the first word of a commit CoDuck made and null for one made by hand; comment, reply, resolve and reopen, with thread; and attach, a file a commit on main added to its folder of attached files, one line for each file, with asset, its address. Those of a review are open and the word of each action that wait counts as news, with thread where the action is on one, and attach as for an issue. The lines of one commit share its commit, so a line is known by its commit, its name, its event and, for an attach, its asset together. Changes made under the caller's name are left out.",
-        named=False,
-    )
-    watching.add_argument("-k", dest="kinds", action="append", choices=tuple(watch.KINDS), metavar="KIND", help="watch issues or reviews alone, once per kind (default: both)")
-    watching.add_argument("-p", dest="products", action="append", metavar="PRODUCT", help="keep what is of PRODUCT, in full, by its id or by its words, once per product, any of them")
-    watching.add_argument("-i", dest="projects", action="append", metavar="PROJECT", help="keep what is in PROJECT, in full, by its id or by its words, once per project, any of them: an issue its board holds, also through the issues it is a part of, and a review it names or an issue on its board names")
-    watching.add_argument("-l", dest="labels", action="append", metavar="LABEL", help="keep what carries LABEL, once per label, every one of them")
-    watching.add_argument("-s", dest="since", type=moment, metavar="TIME", help="first print every change at TIME or later, oldest first, TIME as a line's at gives it; after a restart, give the at of the last line read and drop the lines whose commit, name, event and asset were read")
-    watching.add_argument("-a", dest="all", action="store_true", help="print the changes made under the caller's name too")
-    remoting = command(
-        "remote",
-        "show, set or take away the remote of the state repository",
-        "Show the remote of the state repository, set it to URL, or take it away with -d. The remote is the key remote.origin.url of the state repository's own configuration, an ordinary git remote: git's own means, as an ssh key or a credential helper, let it push there. Setting it first pushes what there is to URL as a test, within 15 seconds, and sets nothing when the test fails, which says git's words. The origin of a product is refused. The server then pushes main, the comments refs and the review refs there within seconds of every change, never forcing, and fetches what other instances pushed there, every 10 seconds while a page is open and every 2 minutes otherwise.",
-        named=False,
-    )
-    remoting.usage = "coduck remote [-h] [-d | URL]"
-    remoting.add_argument("-d", dest="drop", action="store_true", help="take the remote away")
-    remoting.add_argument("url", nargs="?", metavar="URL", help="the remote, as git takes it: an address, or the path of a bare repository on this machine")
-    remoting.set_defaults(usage=remoting)
-    holding = command(
-        "held",
-        "list, try again or drop the actions held back",
-        "List every action of this machine that the remote of the state repository has not taken in and that could not land on what came in, newest first, each with why and, for a change of main or of the pins, what it asked for; try one again with -t, or drop one with -d. A dropped action is gone for good.",
-        named=False,
-    )
-    holding.usage = "coduck held [-h] [-j] [-t ID | -d ID]"
-    choosing = holding.add_mutually_exclusive_group()
-    choosing.add_argument("-j", dest="json", action="store_true", help="print the held actions as JSON, as the server gives them")
-    choosing.add_argument("-t", dest="retry", metavar="ID", help="try the held action ID again now")
-    choosing.add_argument("-d", dest="drop", metavar="ID", help="drop the held action ID for good")
-    backing = command(
-        "backup",
-        "back up the state repository into a folder",
-        "Back up the state repository NAME, by default the current one, as one moment's state into DIR: a git bundle of main, every ref under refs/coduck/, the pins among them, and the copies of the remote's refs, as state.bundle; the log of actions, the drafts, the registry of clones and the letter of this machine, where each is, copied whole under their own names, and each the state repository lacks taken out of DIR, so that nothing an earlier backup wrote there stays; and the URL of the remote, in remote, empty where there is none. It holds the lock every write takes for its whole run, so no write lands between the bundle and the files. Without a state repository it writes nothing.",
-        named=False,
-    )
-    backing.add_argument("folder", metavar="DIR", help="the folder to write the backup into, made where it is missing")
-    backing.add_argument("name", nargs="?", metavar="NAME", help="the state repository to back up, as coduck switch lists them (default: the current one)")
-    switching = command(
-        "switch",
-        "show or change the current state repository",
-        "Without NAME, list the state repositories on this machine, the current one marked; with NAME, make it the current one, which every command works on from then on. A server started before keeps serving the one it started on.",
-        named=False,
-    )
-    switching.add_argument("name", nargs="?", metavar="NAME", help="the state repository to make current")
-    joining = command(
-        "join",
-        "join a state repository from its remote",
-        "Make the state repository NAME on this machine from the remote at URL, as another instance of it: fetch everything, make NAME the current state repository, and take a letter for the ids this instance makes. A join that stopped is finished by running it again. A server started before keeps serving the one it started on.",
-        named=False,
-    )
-    joining.add_argument("name", metavar="NAME", help="the name of the state repository on this machine: a to z, digits and single hyphens, at most 40 characters, and not default")
-    joining.add_argument("url", metavar="URL", help="the remote, as git takes it: an address, or the path of a bare repository on this machine")
+    for _, words in SECTIONS:
+        for word in words:
+            if (word,) in GROUPS:
+                under((word,))
+            else:
+                made(ROWS[(word,)])
+    for command in COMMANDS:
+        if len(command.words) > 1:
+            made(command)
     return top
 
 
-def verb(verbs: argparse._SubParsersAction, name: str, summary: str, description: str, usage: str | None = None) -> argparse.ArgumentParser:
-    sub = verbs.add_parser(name, help=summary, description=description)
-    if usage is not None:
-        sub.usage = usage
-    sub.set_defaults(verb_usage=sub)
-    return sub
+def summary_of(words: tuple[str, ...]) -> str:
+    return GROUPS[words][0] if words in GROUPS else ROWS[words].summary
+
+
+def reviewed(sub: argparse.ArgumentParser) -> None:
+    """Rule 502: the option that names the review a verb of a review works on."""
+    sub.add_argument("-r", dest="review", metavar="REVIEW", help=REVIEW_HELP)
+
+
+def opening_options(sub: argparse.ArgumentParser, based: bool) -> None:
+    """The options of what opens a review: its base where based, its product, its labels and what names it."""
+    if based:
+        sub.add_argument("-b", dest="base", metavar="BASE", help="the local or remote tracking branch to review against, by its short or full name (default origin's HEAD, else main, else master)")
+    sub.add_argument("-p", dest="product", metavar="PRODUCT", help="the product the review is for, in full, by its id or by its words, needed once where no product fits this clone, or more than one")
+    sub.add_argument("-l", dest="labels", action="append", metavar="LABEL", help="a label of the review, once per label")
+    sub.add_argument("-i", dest="projects", action="append", metavar="PROJECT", help="name the review in PROJECT's reviews, at their end, once per project")
+    sub.add_argument("-c", dest="parents", action="append", metavar="ISSUE", help="name the review in ISSUE's reviews, at their end, once per issue")
+
+
+def review_new_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "Open a review of the current branch, in the state repository, for a product: the one -p names, or the one this clone was named for on this machine, or the one whose origin is a remote of this clone. FILE is the description, and with none the title is the branch's name until coduck review text gives one. It prints the review's name, the branch and the product."
+    opening_options(sub, True)
+    sub.add_argument("file", nargs="?", metavar="FILE", help="the description, or - for standard input")
+
+
+def review_list_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "List the open reviews, and with -a the finished ones too, by id: the name, the state, the product, branch into base, its first project and the title. A review this version cannot read is listed after them, with why."
+    sub.add_argument("-j", dest="json", action="store_true", help=AS_JSON)
+    sub.add_argument("-a", dest="all", action="store_true", help="the finished reviews too")
+    sub.add_argument("-p", dest="product", metavar="PRODUCT", help="only those of PRODUCT, in full, by its id or by its words")
+
+
+def review_show_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "Show the review: its title; its name, product and author; its branch, base and state, needs-input, approved or ready while it is open; the clone this machine reads its code in, or no clone on this machine; its labels, its projects and the head and merge base it compares, and, where that head is not the head the review recorded, the recorded head and how the head here stands to it. The last line is its version. The notes come before the threads, the oldest first, each with its id. Each thread says where its lines are now, or that it is outdated, with the lines it sits on now when the diff that outdated it put its lines somewhere; a thread on a file as a whole says so."
+    reviewed(sub)
+    sub.add_argument("-u", dest="unanswered", action="store_true", help="only what waits on the caller: the open threads whose last word is another name's, a message the caller posted for the reviewer being the caller's own word, the resolved threads another name answered in after the caller's last write to the review, and the pending edits")
+    sub.add_argument("-j", dest="json", action="store_true", help="print JSON, in which review is the record, each thread carries position, its lines while it is current, and place, the lines it sits on, notes holds the notes and specs the run specifications")
+
+
+def review_comments_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "Show the threads of the review, the conversation among them, each with its messages as show prints it: where its lines are now, or that it is outdated, with the lines it sits on now when the diff that outdated it put its lines somewhere; a thread on a file as a whole says so. It shows nothing of the description, the notes or the pending edits. The last line is the review's version."
+    reviewed(sub)
+    sub.add_argument("-j", dest="json", action="store_true", help="print JSON, in which threads holds the threads as show -j holds them, each carrying position, its lines while it is current, and place, the lines it sits on, and version the review's version")
+
+
+def review_text_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "Replace the description, and with it the title; the name of the review stays."
+    reviewed(sub)
+    sub.add_argument("file", metavar="FILE", help="the description, or - for standard input")
+
+
+def review_set_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "Change the base or the product of the review, and print it. The base is the branch the review is against, a local or remote tracking branch of the clone the command reads the review's code in, by its short or full name, and the review records the branch's name. The product changes on a review opened before 1.5.0, and a review named by its product keeps it; a change of the product changes no state, is new for no one and wakes no waiting caller."
+    reviewed(sub)
+    sub.add_argument("field", choices=("base", "product"), metavar="FIELD", help="base or product")
+    sub.add_argument("value", metavar="VALUE", help="the new base, or the product, in full, by its id or by its words")
+
+
+def review_labels_arguments(removing: bool, sub: argparse.ArgumentParser) -> None:
+    said = f"Take labels out of the review, and print its labels. {FACTS}" if removing else f"Add labels to the review, and print its labels. A label is any one line, whether or not the review's product offers it; a backport is a label. {FACTS}"
+    sub.description = said
+    reviewed(sub)
+    sub.add_argument("field", choices=("labels",), metavar="FIELD", help="labels")
+    sub.add_argument("items", nargs="+", metavar="ITEM", help="a label to take out" if removing else "a label to add")
+
+
+def attach_description(what: str) -> str:
+    return f"Attach FILE to {what}, as a file on main of the state repository at assets/FOLDER/NAME/FILE, by one commit, and print the line of Markdown that puts it into a text: an image for a .png, .jpg, .jpeg, .gif or .webp file, a link otherwise. The name stored is made from the name of FILE in a to z, 0 to 9 and single dots and hyphens, with -2, -3 and on where the thing's folder holds that name already in any case; bytes that a file of the folder holds already under such a name attach nothing and print the line of that file. A file holds 1 to {assets.LIMIT:,} bytes (5 MB). Nothing attached is ever changed or deleted: it stays in the history of main, on the remote and in every backup for good, so attach no secret and no large data."
+
+
+def review_attach_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = attach_description("the review")
+    reviewed(sub)
+    sub.add_argument("file", metavar="FILE", help="the file to attach")
+
+
+FOR_REVIEWER = "Only a message can be posted for the reviewer, and only where git names the reviewer for the state repository, by coduck.webuser or else user.name."
+MARKING = "With -i, the message carries the mark needs input, recorded in the conversation: it ends the approval of an approved or ready review, and the ready signal with it, and changes the state of no other open review; a finished review refuses it. A message without the mark ends no approval."
+MARK_HELP = "mark the message needs input, for one that asks something of the reviewer or reports what needs their action; it ends an approval"
+
+
+def review_comment_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = f"Start a thread on lines N to M of a file of the branch head, or with old of the merge base; or, with PATH alone, on the file as a whole, which with old is a file the branch deletes. A PATH whose part after its last colon is digits, or digits, a hyphen and digits, is read as a path with lines. With -w, start it for the reviewer: it is the reviewer's thread, under the reviewer's name and on their side, and it records the caller's name as the one it was posted through. {FOR_REVIEWER} {MARKING}"
+    sub.usage = "%(prog)s [-h] [-r REVIEW] [-w] [-i] PATH[:N[-M]] [old] FILE"
+    reviewed(sub)
+    sub.add_argument("-w", dest="for_reviewer", action="store_true", help="start the thread for the reviewer, through the caller's name")
+    sub.add_argument("-i", dest="needs_input", action="store_true", help=MARK_HELP)
+    sub.add_argument("where", metavar="PATH[:N[-M]]", help="the file and its lines N to M, or the file alone for the file as a whole")
+    sub.add_argument("rest", nargs="+", metavar="[old] FILE", help="old for the merge base; the message, or - for standard input")
+
+
+def review_reply_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = f"Add a message to a thread, or to the conversation. With -w, post it for the reviewer: it is the reviewer's message, under the reviewer's name and on their side, and it records the caller's name as the one it was posted through. {FOR_REVIEWER} {MARKING}"
+    reviewed(sub)
+    sub.add_argument("-w", dest="for_reviewer", action="store_true", help="post the message for the reviewer, through the caller's name")
+    sub.add_argument("-i", dest="needs_input", action="store_true", help=MARK_HELP)
+    sub.add_argument("thread", metavar="THREAD", help="a thread id, or conversation")
+    sub.add_argument("file", metavar="FILE", help="the message, or - for standard input")
+
+
+def review_mark_arguments(word: str, sub: argparse.ArgumentParser) -> None:
+    sub.description = f"{word} a thread."
+    reviewed(sub)
+    sub.add_argument("thread", metavar="THREAD", help="a thread id")
+
+
+def review_wait_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "Return once the review holds news for the caller, what a name other than the caller's wrote, a message the caller posted for the reviewer counting as the caller's own, or a Done by anyone; a migration, a note, a run specification, a change of the product or the labels, and a head or a remote that the review records are no news. Exit 0 on news; exit 1 when the time that -t gives runs out."
+    reviewed(sub)
+    sub.add_argument("-s", dest="since", metavar="VERSION", help="count news after this version, as show printed it")
+    sub.add_argument("-t", dest="timeout", type=seconds, metavar="SECONDS", help="give up after this many seconds (default: no limit)")
+
+
+NOTE_IS = "A note is a fact about the review that nobody needs to answer, such as where its pull request is, in Markdown of at most 10000 characters. A review of any state takes notes. A note changes no state, is new for no one and wakes no waiting caller."
+
+
+def note_add_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = f"Add a note to the review, and print its id. {NOTE_IS}"
+    reviewed(sub)
+    sub.add_argument("file", metavar="FILE", help="the note's Markdown, or - for standard input")
+
+
+def note_edit_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = f"Change note ID of the review to the Markdown of FILE. {NOTE_IS}"
+    reviewed(sub)
+    sub.add_argument("id", metavar="ID", help="the note's id")
+    sub.add_argument("file", metavar="FILE", help="the note's new Markdown, or - for standard input")
+
+
+def note_remove_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = f"Remove note ID from the review. {NOTE_IS}"
+    reviewed(sub)
+    sub.add_argument("id", metavar="ID", help="the note's id")
+
+
+def review_pull_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "Apply the review's pending edits to the worktree and its index, oldest first, and mark them taken; committing them is yours. It runs in a worktree of a clone of the review's product that has the review's branch checked out, also with -r, and prints a line per edit; the line of an edit that replaced earlier ones ends with the edits it replaces, oldest first."
+    reviewed(sub)
+
+
+def review_head_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "Record the head of the review's branch, as the clone this command reads the review's code in has it, with its merge base, as the head the review recorded, whatever the branch holds: a rebase, a reset or a head behind the recorded one. The server records a branch that moved ahead within seconds, and the next write of the author's side a rebased one; a branch reset to an earlier commit is recorded by head alone. On the recorded head it writes nothing; a finished review refuses it. It is news for no one."
+    reviewed(sub)
+
+
+def review_ready_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "Give the ready signal on an approved review: say that nothing more is in flight and that the approved commit is at a remote. Given on a review that is approved and whose approved commit a remote branch of this clone holds, as the last push or fetch left it, and refused on any other: CoDuck never pushes or fetches, so push the branch first. It checks the remote -o names, else the one the review names, else the branch's upstream where that is the branch of its own name on a remote, else the one remote whose branch of that name holds the approved commit, and the review names that remote from then on. On a review that is ready already it writes nothing, but with -o it records that remote where its branch holds the approved commit. Another head recorded for the branch, a new description or base, or a message with the mark needs input (reply -i, comment -i) after it takes the review back to needs input; a message without the mark does not."
+    reviewed(sub)
+    sub.add_argument("-o", dest="remote", metavar="REMOTE", help="the remote of this clone the ready signal checks, and the review names from then on")
+
+
+def review_done_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "End the review, once its work has landed or is dropped. Done takes no note: say where the work landed in a note."
+    reviewed(sub)
+
+
+NOUNS = {"product": "PRODUCT", "project": "PROJECT", "issue": "ISSUE"}
+
+
+def named_thing(kind: str, sub: argparse.ArgumentParser) -> None:
+    sub.add_argument("name", metavar=NOUNS[kind], help=f"the {kind}, in full, by its id or by its words")
+
+
+def thing_list_arguments(kind: str, sub: argparse.ArgumentParser) -> None:
+    sub.description = list_description(kind)
+    sub.add_argument("-j", dest="json", action="store_true", help=AS_JSON)
+    if kind != "product":
+        sub.add_argument("-p", dest="products", action="append", metavar="PRODUCT", help="only those of PRODUCT, once per product")
+    if kind == "issue":
+        sub.add_argument("-s", dest="states", action="append", metavar="STATE", help="only those in STATE, once per state; a closed state needs no -a")
+        sub.add_argument("-l", dest="labels", action="append", metavar="LABEL", help="only those with LABEL, once per label: an issue needs them all")
+    if kind != "product":
+        sub.add_argument("-a", dest="all", action="store_true", help=f"closed {issues.FOLDERS[kind]} too")
+
+
+def inbox_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "List the issues in the state inbox, those reported that nobody has triaged yet, of every product, in the columns of list."
+    sub.add_argument("-j", dest="json", action="store_true", help=AS_JSON)
+    sub.add_argument("-p", dest="products", action="append", metavar="PRODUCT", help="only those of PRODUCT, once per product")
+
+
+UNANSWERED = "the open threads whose last word is another name's, a message the caller posted for the reviewer being the caller's own word, and the resolved threads another name answered in after the caller's last write to the comments"
+
+
+def thing_show_arguments(kind: str, sub: argparse.ArgumentParser) -> None:
+    sub.description = show_description(kind)
+    if kind in comments.KINDS:
+        sub.description += f" With -u, it shows only the threads on {issues.ARTICLE[kind]} that wait on the caller, as comments shows them, and the version of the comments as its last line."
+        sub.add_argument("-u", dest="unanswered", action="store_true", help=f"only what waits on the caller: {UNANSWERED}")
+    sub.add_argument("-j", dest="json", action="store_true", help=AS_JSON)
+    named_thing(kind, sub)
 
 
 def new_file_arguments(sub: argparse.ArgumentParser) -> None:
@@ -300,167 +340,262 @@ def new_file_arguments(sub: argparse.ArgumentParser) -> None:
     sub.add_argument("file", nargs="?", metavar="FILE", help="the Markdown, or - for standard input: its first heading of level one is the title and the rest the text, or with -t it is the text alone")
 
 
-def state_parsers(command) -> None:
-    """Rule 95: the commands of products, projects and issues, each with its verbs, and problems."""
-    noun = {"product": "PRODUCT", "project": "PROJECT", "issue": "ISSUE"}
-    kinds = {
-        "product": ("make, read and change the products of the state repository", f"{KEPT} A product is a piece of software that projects and issues are about. Name a product in full (1-coduck), by its id (1) or by the words of its name (coduck) when no other product has them."),
-        "project": ("make, read and change projects", f"{KEPT} A project is a unit of work with a brief; it names its issues in the order of its board. Name one in full, by its id or by its words."),
-        "issue": ("report, read and change issues", f"{KEPT} An issue is something to do or decide about a product. Name one in full (19-wait-never-returns), by its id (19) or by its words when no other issue has them."),
-    }
-    for kind, (summary, description) in kinds.items():
-        folder, thing = issues.FOLDERS[kind], noun[kind]
-        verbs = command(folder, summary, description, named=False).add_subparsers(dest="verb", required=True, metavar="VERB", parser_class=Parser)
-        prog = f"coduck {folder}"
+def thing_new_arguments(kind: str, sub: argparse.ArgumentParser) -> None:
+    if kind == "product":
+        sub.description = "Make a product, with a header only when it has an origin or labels, and print its name."
+        sub.usage = f"%(prog)s [-h] [-o ORIGIN] [-l LABEL] {NEW_USAGE}"
+        sub.add_argument("-o", dest="origin", metavar="ORIGIN", help="the URL of the repository that holds its code")
+        sub.add_argument("-l", dest="labels", action="append", metavar="LABEL", help="a label it offers, once per label")
+    elif kind == "project":
+        sub.description = "Make a project in the state open, about a product, and print its name."
+        sub.usage = f"%(prog)s [-h] -p PRODUCT [-l LABEL] {NEW_USAGE}"
+        sub.add_argument("-p", dest="product", required=True, metavar="PRODUCT", help="the product it is about")
+        sub.add_argument("-l", dest="labels", action="append", metavar="LABEL", help="a label of the project, once per label")
+    else:
+        sub.description = "Report or write an issue and print its name and state. A reported issue, such as a defect you found, goes to the inbox. One made with -i or -c while work is scoped is proposed. -s gives another state. Without -p the product is that of the project or parent."
+        sub.usage = f"%(prog)s [-h] [-p PRODUCT] [-s STATE] [-l LABEL] [-i PROJECT] [-c ISSUE] {NEW_USAGE}"
+        sub.add_argument("-p", dest="product", metavar="PRODUCT", help="the product it is about")
+        sub.add_argument("-s", dest="state", metavar="STATE", help="its state: inbox, proposed, todo, in progress, paused, complete or cancelled")
+        sub.add_argument("-l", dest="labels", action="append", metavar="LABEL", help="a label of the issue, once per label")
+        sub.add_argument("-i", dest="projects", action="append", metavar="PROJECT", help="make it an issue of PROJECT, at the end of its board, once per project")
+        sub.add_argument("-c", dest="parents", action="append", metavar="ISSUE", help="make it a part of ISSUE, at the end of its children, once per issue")
+    new_file_arguments(sub)
 
-        listing = verb(verbs, "list", f"list the {'products' if kind == 'product' else f'open {folder}'}", list_description(kind))
-        listing.add_argument("-j", dest="json", action="store_true", help=AS_JSON)
-        if kind != "product":
-            listing.add_argument("-p", dest="products", action="append", metavar="PRODUCT", help="only those of PRODUCT, once per product")
-        if kind == "issue":
-            listing.add_argument("-s", dest="states", action="append", metavar="STATE", help="only those in STATE, once per state; a closed state needs no -a")
-            listing.add_argument("-l", dest="labels", action="append", metavar="LABEL", help="only those with LABEL, once per label: an issue needs them all")
-        if kind != "product":
-            listing.add_argument("-a", dest="all", action="store_true", help=f"closed {folder} too")
-        if kind == "issue":
-            inbox = verb(verbs, "inbox", "list the inbox, across products", "List the issues in the state inbox, those reported that nobody has triaged yet, of every product, in the columns of list.")
-            inbox.add_argument("-j", dest="json", action="store_true", help=AS_JSON)
-            inbox.add_argument("-p", dest="products", action="append", metavar="PRODUCT", help="only those of PRODUCT, once per product")
 
-        shows = {"product": "a product, its labels and its text", "project": "a project, its brief and its board", "issue": "an issue"}
-        showing = verb(verbs, "show", f"show {shows[kind]}", show_description(kind))
-        showing.add_argument("-j", dest="json", action="store_true", help=AS_JSON)
-        showing.add_argument("name", metavar=thing, help=f"the {kind}, in full, by its id or by its words")
+def thing_set_arguments(kind: str, sub: argparse.ArgumentParser) -> None:
+    if kind == "product":
+        sub.description = "Change the title or the origin of a product, and print the value; unset drops the origin."
+    else:
+        states = "open, closed" if kind == "project" else "inbox, proposed, todo, in progress, paused, complete, cancelled"
+        sub.description = f"Change the title, the state ({states}) or the product of {issues.ARTICLE[kind]}, and print the value."
+    fields = issues.SET[kind]
+    sub.add_argument("name", metavar=NOUNS[kind], help=f"the {kind}")
+    sub.add_argument("field", choices=fields, metavar="FIELD", help=f"{', '.join(fields[:-1])} or {fields[-1]}")
+    sub.add_argument("value", nargs="+", metavar="VALUE", help="the value, its words joined by single spaces")
 
-        if kind == "product":
-            making = verb(verbs, "new", "make a product", "Make a product, with a header only when it has an origin or labels, and print its name.", f"{prog} new [-h] [-o ORIGIN] [-l LABEL] {NEW_USAGE}")
-            making.add_argument("-o", dest="origin", metavar="ORIGIN", help="the URL of the repository that holds its code")
-            making.add_argument("-l", dest="labels", action="append", metavar="LABEL", help="a label it offers, once per label")
-        elif kind == "project":
-            making = verb(verbs, "new", "make a project, open", "Make a project in the state open, about a product, and print its name.", f"{prog} new [-h] -p PRODUCT [-l LABEL] {NEW_USAGE}")
-            making.add_argument("-p", dest="product", required=True, metavar="PRODUCT", help="the product it is about")
-            making.add_argument("-l", dest="labels", action="append", metavar="LABEL", help="a label of the project, once per label")
-        else:
-            making = verb(
-                verbs,
-                "new",
-                "report or write an issue",
-                "Report or write an issue and print its name and state. A reported issue, such as a defect you found, goes to the inbox. One made with -i or -c while work is scoped is proposed. -s gives another state. Without -p the product is that of the project or parent.",
-                f"{prog} new [-h] [-p PRODUCT] [-s STATE] [-l LABEL] [-i PROJECT] [-c ISSUE] {NEW_USAGE}",
-            )
-            making.add_argument("-p", dest="product", metavar="PRODUCT", help="the product it is about")
-            making.add_argument("-s", dest="state", metavar="STATE", help="its state: inbox, proposed, todo, in progress, paused, complete or cancelled")
-            making.add_argument("-l", dest="labels", action="append", metavar="LABEL", help="a label of the issue, once per label")
-            making.add_argument("-i", dest="projects", action="append", metavar="PROJECT", help="make it an issue of PROJECT, at the end of its board, once per project")
-            making.add_argument("-c", dest="parents", action="append", metavar="ISSUE", help="make it a part of ISSUE, at the end of its children, once per issue")
-        new_file_arguments(making)
 
-        fields = issues.SET[kind]
-        if kind == "product":
-            setting = verb(verbs, "set", "change the title or the origin", "Change the title or the origin of a product, or drop the origin with -d, and print the value.", f"{prog} set [-h] [-d] {thing} FIELD [VALUE ...]")
-            setting.add_argument("-d", dest="drop", action="store_true", help="drop the origin")
-        else:
-            states = "open, closed" if kind == "project" else "inbox, proposed, todo, in progress, paused, complete, cancelled"
-            setting = verb(verbs, "set", "change the title, state or product", f"Change the title, the state ({states}) or the product of {issues.ARTICLE[kind]}, and print the value.")
-        setting.add_argument("name", metavar=thing, help=f"the {kind}")
-        setting.add_argument("field", choices=fields, metavar="FIELD", help=f"{', '.join(fields[:-1])} or {fields[-1]}")
-        setting.add_argument("value", nargs="*" if kind == "product" else "+", metavar="VALUE", help="the value, its words joined by single spaces")
+def product_unset_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "Drop the origin of a product, and print it as none."
+    sub.add_argument("name", metavar="PRODUCT", help="the product")
+    sub.add_argument("field", choices=("origin",), metavar="FIELD", help="origin")
 
-        lists = issues.LISTS[kind]
-        ordered = [field for field in lists if field in issues.ORDERED]
-        named = ", ".join(lists[:-1]) + f" or {lists[-1]}" if len(lists) > 1 else lists[0]
-        adds = {
-            "product": ("offer labels", "stop offering labels"),
-            "project": ("name issues, labels or reviews", "take issues, labels or reviews out"),
-            "issue": ("add labels, children, blocked-by, pull-requests or reviews", "take labels, children, blocked-by, pull-requests or reviews out"),
-        }[kind]
-        among = issues.joined(ordered, "or") if ordered else ""
+
+def ordered_of(kind: str) -> list[str]:
+    return [field for field in issues.LISTS[kind] if field in issues.ORDERED]
+
+
+def thing_items_arguments(kind: str, removing: bool, sub: argparse.ArgumentParser) -> None:
+    lists, ordered = issues.LISTS[kind], ordered_of(kind)
+    named = ", ".join(lists[:-1]) + f" or {lists[-1]}" if len(lists) > 1 else lists[0]
+    among = issues.joined(ordered, "or") if ordered else ""
+    if removing:
+        sub.description = f"Take items out of a list of {issues.ARTICLE[kind]}, and print the whole list.{names_help(kind, True)}"
+    else:
         placed = f", or with -b before an item it holds among {among}" if ordered else ""
-        adding = verb(verbs, "add", adds[0], f"Add items to a list of {issues.ARTICLE[kind]}, at its end{placed}, and print the whole list. An item the list holds already stays where it is.{names_help(kind, False)}")
+        sub.description = f"Add items to a list of {issues.ARTICLE[kind]}, at its end{placed}, and print the whole list. An item the list holds already stays where it is.{names_help(kind, False)}"
         if ordered:
-            adding.add_argument("-b", dest="before", metavar="ITEM", help=f"place the items before ITEM (default: at the end), with {among} only")
-        adding.add_argument("name", metavar=thing, help=f"the {kind}")
-        adding.add_argument("field", choices=lists, metavar="FIELD", help=named)
-        adding.add_argument("items", nargs="+", metavar="ITEM", help="an item to add")
-        removing = verb(verbs, "remove", adds[1], f"Take items out of a list of {issues.ARTICLE[kind]}, and print the whole list.{names_help(kind, True)}")
-        removing.add_argument("name", metavar=thing, help=f"the {kind}")
-        removing.add_argument("field", choices=lists, metavar="FIELD", help=named)
-        removing.add_argument("items", nargs="+", metavar="ITEM", help="an item to take out")
-        if ordered:
-            what = "an issue on the board or a review" if kind == "project" else "a child or a review"
-            moves = "an issue on the board of a project before another of its issues" if kind == "project" else "a child of an issue before another of its children"
-            moving = verb(
-                verbs,
-                "move",
-                f"move {what}",
-                f"Move {moves}, or a review before another of its reviews, or to the end, and print the whole list. Both are named as the list holds them, or else in full, by their id or by their words.",
-                f"{prog} move [-h] [-b ITEM] {thing} FIELD ITEM",
-            )
-            moving.add_argument("-b", dest="before", metavar="ITEM", help="place it before ITEM (default: at the end)")
-            moving.add_argument("name", metavar=thing, help=f"the {kind}")
-            moving.add_argument("field", choices=ordered, metavar="FIELD", help=among)
-            moving.add_argument("item", metavar="ITEM", help="the item to move")
-
-        below = "brief" if kind == "project" else "text"
-        texting = verb(verbs, "text", f"replace the {below} below the title", f"Replace everything below the title of {issues.ARTICLE[kind]} with the Markdown of FILE, which opens with no heading of level one: the title changes with set.")
-        texting.add_argument("name", metavar=thing, help=f"the {kind}")
-        texting.add_argument("file", metavar="FILE", help=f"the new {below}, or - for standard input")
-        if kind != "product":
-            comment_parsers(verbs, kind, thing, prog)
-
-    problems = command("problems", "list what does not fit in the state repository", "Print every file of the state repository that breaks the format, every name that leads nowhere, and every review ref this version cannot read, one per line as path:line: problem, without the line where there is none: exit 0 when nothing is wrong, 1 when something is. It writes nothing.", named=False)
-    problems.add_argument("-j", dest="json", action="store_true", help=AS_JSON)
+            sub.add_argument("-b", dest="before", metavar="ITEM", help=f"place the items before ITEM (default: at the end), with {among} only")
+    sub.add_argument("name", metavar=NOUNS[kind], help=f"the {kind}")
+    sub.add_argument("field", choices=lists, metavar="FIELD", help=named)
+    sub.add_argument("items", nargs="+", metavar="ITEM", help="an item to take out" if removing else "an item to add")
 
 
-def comment_parsers(verbs: argparse._SubParsersAction, kind: str, thing: str, prog: str) -> None:
-    """The verbs of the comments on an issue or a project: its threads, each on the whole thing or on lines of its
-    file, kept in the state repository beside main."""
-    named = f"the {kind}, in full, by its id or by its words"
-    posted = f"Only a message can be posted for the reviewer, and only where git names the reviewer for the state repository, by {common.WEBUSER} or else user.name."
-    showing = verb(
-        verbs,
-        "comments",
-        "show the comments",
-        f"Show the threads on {issues.ARTICLE[kind]}, in the order of their ids, each with its messages: on the whole {kind}, or on the lines of its file it was written on, and then whether it is open or resolved and, for a thread on lines, where they are on main now, or that it is outdated, with the lines it sits on now when the diff that outdated it put them somewhere. The last line is the version of the comments, none before the first.",
-    )
-    showing.add_argument("-u", dest="unanswered", action="store_true", help="only what waits on the caller: the open threads whose last word is another name's, a message the caller posted for the reviewer being the caller's own word, and the resolved threads another name answered in after the caller's last write to the comments")
-    showing.add_argument("-j", dest="json", action="store_true", help="print JSON, as the server answers it, in which each thread carries position, its lines while it is current, and place, the lines it sits on")
-    showing.add_argument("name", metavar=thing, help=named)
-    lines_help = "Lines count the whole file, its header included, as coduck problems counts them."
-    commenting = verb(
-        verbs,
-        "comment",
-        "start a thread",
-        f"Start a thread with the message of FILE, and print its id: on the whole {kind}, or with -l on lines of its file as main holds it now, which the thread follows as main changes. {lines_help} With -w, start it for the reviewer: it is the reviewer's thread, under the reviewer's name and on their side, and it records the caller's name as the one it was posted through. {posted}",
-        f"{prog} comment [-h] [-w] [-l N[-M]] {thing} FILE",
-    )
-    commenting.add_argument("-w", dest="for_reviewer", action="store_true", help="start the thread for the reviewer, through the caller's name")
-    commenting.add_argument("-l", dest="lines", type=line_span, metavar="N[-M]", help="line N, or lines N to M, of the file")
-    commenting.add_argument("name", metavar=thing, help=named)
-    commenting.add_argument("file", metavar="FILE", help="the message, or - for standard input")
-    replying = verb(
-        verbs,
-        "reply",
-        "answer a thread",
-        f"Add the message of FILE to a thread. With -w, post it for the reviewer: it is the reviewer's message, under the reviewer's name and on their side, and it records the caller's name as the one it was posted through. {posted}",
-    )
-    replying.add_argument("-w", dest="for_reviewer", action="store_true", help="post the message for the reviewer, through the caller's name")
-    replying.add_argument("name", metavar=thing, help=named)
-    replying.add_argument("thread", metavar="THREAD", help="the thread's id")
-    replying.add_argument("file", metavar="FILE", help="the message, or - for standard input")
-    for name, word in (("resolve", "Resolve"), ("reopen", "Reopen")):
-        acting = verb(verbs, name, f"{name} a thread", f"{word} a thread.")
-        acting.add_argument("name", metavar=thing, help=named)
-        acting.add_argument("thread", metavar="THREAD", help="the thread's id")
-    waiting = verb(
-        verbs,
-        "wait",
-        "wait for a comment by another name",
-        f"Return once the comments on the {kind} hold news for the caller: what a name other than the caller's wrote, a message the caller posted for the reviewer counting as the caller's own. A change of the {kind}'s file is no news. Without -s it counts from the caller's own last write, or else from the first comment, which may be still to come. Exit 0 on news; exit 1 when the time that -t gives runs out.",
-    )
-    waiting.add_argument("-s", dest="since", metavar="VERSION", help="count news after this version, as comments printed it")
-    waiting.add_argument("-t", dest="timeout", type=seconds, metavar="SECONDS", help="give up after this many seconds (default: no limit)")
-    waiting.add_argument("name", metavar=thing, help=named)
+def thing_move_arguments(kind: str, sub: argparse.ArgumentParser) -> None:
+    ordered = ordered_of(kind)
+    moves = "an issue on the board of a project before another of its issues" if kind == "project" else "a child of an issue before another of its children"
+    sub.description = f"Move {moves}, or a review before another of its reviews, or to the end, and print the whole list. Both are named as the list holds them, or else in full, by their id or by their words."
+    sub.usage = f"%(prog)s [-h] [-b ITEM] {NOUNS[kind]} FIELD ITEM"
+    sub.add_argument("-b", dest="before", metavar="ITEM", help="place it before ITEM (default: at the end)")
+    sub.add_argument("name", metavar=NOUNS[kind], help=f"the {kind}")
+    sub.add_argument("field", choices=ordered, metavar="FIELD", help=issues.joined(ordered, "or"))
+    sub.add_argument("item", metavar="ITEM", help="the item to move")
+
+
+def thing_text_arguments(kind: str, sub: argparse.ArgumentParser) -> None:
+    below = "brief" if kind == "project" else "text"
+    sub.description = f"Replace everything below the title of {issues.ARTICLE[kind]} with the Markdown of FILE, which opens with no heading of level one: the title changes with set."
+    sub.add_argument("name", metavar=NOUNS[kind], help=f"the {kind}")
+    sub.add_argument("file", metavar="FILE", help=f"the new {below}, or - for standard input")
+
+
+def thing_attach_arguments(kind: str, sub: argparse.ArgumentParser) -> None:
+    sub.description = attach_description(f"the {kind} {NOUNS[kind]}")
+    named_thing(kind, sub)
+    sub.add_argument("file", metavar="FILE", help="the file to attach")
+
+
+POSTED = f"Only a message can be posted for the reviewer, and only where git names the reviewer for the state repository, by {common.WEBUSER} or else user.name."
+
+
+def thing_comments_arguments(kind: str, sub: argparse.ArgumentParser) -> None:
+    sub.description = f"Show the threads on {issues.ARTICLE[kind]}, in the order of their ids, each with its messages: on the whole {kind}, or on the lines of its file it was written on, and then whether it is open or resolved and, for a thread on lines, where they are on main now, or that it is outdated, with the lines it sits on now when the diff that outdated it put them somewhere. The last line is the version of the comments, none before the first. To see only those that wait on the caller, run show -u."
+    sub.add_argument("-j", dest="json", action="store_true", help="print JSON, as the server answers it, in which each thread carries position, its lines while it is current, and place, the lines it sits on")
+    named_thing(kind, sub)
+
+
+def thing_comment_arguments(kind: str, sub: argparse.ArgumentParser) -> None:
+    sub.description = f"Start a thread with the message of FILE, and print its id: on the whole {kind}, or with -l on lines of its file as main holds it now, which the thread follows as main changes. Lines count the whole file, its header included, as coduck state problems counts them. With -w, start it for the reviewer: it is the reviewer's thread, under the reviewer's name and on their side, and it records the caller's name as the one it was posted through. {POSTED}"
+    sub.usage = f"%(prog)s [-h] [-w] [-l N[-M]] {NOUNS[kind]} FILE"
+    sub.add_argument("-w", dest="for_reviewer", action="store_true", help="start the thread for the reviewer, through the caller's name")
+    sub.add_argument("-l", dest="lines", type=line_span, metavar="N[-M]", help="line N, or lines N to M, of the file")
+    named_thing(kind, sub)
+    sub.add_argument("file", metavar="FILE", help="the message, or - for standard input")
+
+
+def thing_reply_arguments(kind: str, sub: argparse.ArgumentParser) -> None:
+    sub.description = f"Add the message of FILE to a thread. With -w, post it for the reviewer: it is the reviewer's message, under the reviewer's name and on their side, and it records the caller's name as the one it was posted through. {POSTED}"
+    sub.add_argument("-w", dest="for_reviewer", action="store_true", help="post the message for the reviewer, through the caller's name")
+    named_thing(kind, sub)
+    sub.add_argument("thread", metavar="THREAD", help="the thread's id")
+    sub.add_argument("file", metavar="FILE", help="the message, or - for standard input")
+
+
+def thing_mark_arguments(kind: str, word: str, sub: argparse.ArgumentParser) -> None:
+    sub.description = f"{word} a thread."
+    named_thing(kind, sub)
+    sub.add_argument("thread", metavar="THREAD", help="the thread's id")
+
+
+def thing_wait_arguments(kind: str, sub: argparse.ArgumentParser) -> None:
+    sub.description = f"Return once the comments on the {kind} hold news for the caller: what a name other than the caller's wrote, a message the caller posted for the reviewer counting as the caller's own. A change of the {kind}'s file is no news. Without -s it counts from the caller's own last write, or else from the first comment, which may be still to come. Exit 0 on news; exit 1 when the time that -t gives runs out."
+    sub.add_argument("-s", dest="since", metavar="VERSION", help="count news after this version, as comments or show -u printed it")
+    sub.add_argument("-t", dest="timeout", type=seconds, metavar="SECONDS", help="give up after this many seconds (default: no limit)")
+    named_thing(kind, sub)
+
+
+def product_register_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "Put the clone this command runs in in the registry of this machine, for the product PRODUCT names or else the one whose origin is a remote of it. A command run in a clone of a product finds its reviews there. It commits nothing."
+    sub.add_argument("product", nargs="?", metavar="PRODUCT", help="the product, in full, by its id or by its words (default: the one whose origin is a remote of this clone)")
+
+
+def product_unregister_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "Take the clone this command runs in out of the registry of this machine, for the product PRODUCT names or else for every product it is in the registry for. It commits nothing."
+    sub.add_argument("product", nargs="?", metavar="PRODUCT", help="the product, in full, by its id or by its words (default: every product)")
+
+
+def server_run_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "Run the review server on 127.0.0.1. It runs a code block of a review only when someone asks for it in the page, within the limits that coduck.runseconds, coduck.runmemory and coduck.rundisk set for the state repository, and stops the runs still going when it stops."
+    sub.add_argument("-p", dest="port", type=port, default=8090, metavar="PORT", help="the port (default 8090; 0 picks a free one)")
+
+
+def server_key_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "Print the key that the page asks for the first time someone runs a code block in a browser, and sends with every request about runs. The server makes it in the state folder when it first starts, readable by the user alone. It is the reviewer's: an agent never runs this command."
+
+
+def state_list_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "List the state repositories on this machine, the current one marked, each with its remote and its ids."
+    sub.add_argument("-j", dest="json", action="store_true", help="print JSON: current, the name of the current one, and repositories, each with its name, the URL of its remote or null where there is none, and its ids as the list says them")
+
+
+def state_switch_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "Make the state repository NAME the current one, which every command works on from then on. A server started before keeps serving the one it started on."
+    sub.add_argument("name", metavar="NAME", help="the state repository to make current")
+
+
+def state_join_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "Make the state repository NAME on this machine from the remote at URL, as another instance of it: fetch everything, make NAME the current state repository, and take a letter for the ids this instance makes. A join that stopped is finished by running it again. A server started before keeps serving the one it started on."
+    sub.add_argument("name", metavar="NAME", help="the name of the state repository on this machine: a to z, digits and single hyphens, at most 40 characters, and not default")
+    sub.add_argument("url", metavar="URL", help="the remote, as git takes it: an address, or the path of a bare repository on this machine")
+
+
+def remote_show_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "Show the remote of the state repository, or that it has none."
+    sub.add_argument("-j", dest="json", action="store_true", help="print JSON: remote, its URL, or null where there is none")
+
+
+def remote_set_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "Set the remote of the state repository to URL. Setting it first pushes what there is to URL as a test, within 15 seconds, and sets nothing when the test fails, which says git's words. The origin of a product is refused."
+    sub.add_argument("url", metavar="URL", help="the remote, as git takes it: an address, or the path of a bare repository on this machine")
+
+
+def remote_remove_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "Take the remote of the state repository away."
+
+
+def state_backup_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "Back up the state repository NAME, by default the current one, as one moment's state into DIR: a git bundle of main, every ref under refs/coduck/, the pins among them, and the copies of the remote's refs, as state.bundle; the log of actions, the drafts, the registry of clones and the letter of this machine, where each is, copied whole under their own names, and each the state repository lacks taken out of DIR, so that nothing an earlier backup wrote there stays; and the URL of the remote, in remote, empty where there is none. It holds the lock every write takes for its whole run, so no write lands between the bundle and the files. Without a state repository it writes nothing."
+    sub.add_argument("folder", metavar="DIR", help="the folder to write the backup into, made where it is missing")
+    sub.add_argument("name", nargs="?", metavar="NAME", help="the state repository to back up, as coduck state list lists them (default: the current one)")
+
+
+def state_migrate_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "Bring every review that a clone still keeps into the state repository: those of every repo of the list that versions before 1.0.0 kept, and of the clone this command runs in, a review that a version before format 6 kept under refs/redline/ among them, after the list and the drafts of the state folder of those versions are taken over. FILE maps a project name of those reviews to a product, one PROJECT PRODUCT per line, * for the reviews no line and no remote of their clone gives a product. It writes everything into the state repository in one step, checks it, and only then removes the reviews from the clones. Then it brings every review and every ref of comments of the state repository in an older format to the format this version reads, with every server of it stopped: where the state repository has a remote, it first fetches it and refuses while the remote holds one of those refs at another commit. Last, while nothing but the migration wrote the pins, it brings in the pinned projects, the pinned views and the stars of the pins file pins.json of a version before 1.5.0, where it can be read, each as a pin made now; it leaves the file as it was, and once a person pinned, unpinned, starred or renamed anything it reads the file no more. Run again, it does what is left. Exit 1 when it refused anything."
+    sub.add_argument("-m", dest="map", metavar="FILE", help="the map of project names to products")
+
+
+def state_problems_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "Print every file of the state repository that breaks the format, every name that leads nowhere, and every review ref this version cannot read, one per line as path:line: problem, without the line where there is none: exit 0 when nothing is wrong, 1 when something is. It writes nothing."
+    sub.add_argument("-j", dest="json", action="store_true", help=AS_JSON)
+
+
+def worktree_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "Run git worktree add with every ARGUMENT after add, as given and in its order, git's options among them, and open a review of the new worktree's branch, as review new does without FILE. CoDuck's options stand before add; everything after it is git's, which CoDuck reads none of, so coduck worktree add -h prints git's own help. The product, the base, the projects and the issues are found, the labels checked and the registry of clones found writable before git runs, so a wrong option makes no worktree, and the new worktree is the one git worktree list names after git and not before. When git fails nothing is opened and the command exits with git's code; a branch with an open review already gets its worktree and no second review. CoDuck never takes away what git made."
+    sub.usage = "%(prog)s [-h] [-b BASE] [-p PRODUCT] [-l LABEL] [-i PROJECT] [-c ISSUE] add ARGUMENT ..."
+    opening_options(sub, True)
+    sub.add_argument("wrapped", nargs="?", metavar="add", help="the word add, after which every ARGUMENT is passed to git worktree add as given")
+
+
+def pr_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "Run gh pr checkout with every ARGUMENT after checkout, as given and in its order, then gh pr view of the branch gh checked out, and open its review: against the pull request's base, the branch of the remote of this clone that is the pull request's repository as the clone last fetched it, never a local branch, with its title and text as the description and its address as a note; the remote it names for the ready signal is the upstream gh set, where that is the branch of its own name. CoDuck's options stand before checkout; everything after it is gh's, which CoDuck reads none of. It needs gh, GitHub's command line program, on the PATH, and refuses before anything else without it. When gh fails nothing is opened and the command exits with gh's code; a branch with an open review already is only checked out."
+    sub.usage = "%(prog)s [-h] [-p PRODUCT] [-l LABEL] [-i PROJECT] [-c ISSUE] checkout ARGUMENT ..."
+    opening_options(sub, False)
+    sub.add_argument("wrapped", nargs="?", metavar="checkout", help="the word checkout, after which every ARGUMENT is passed to gh pr checkout as given")
+
+
+def clone_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "Run git clone with URL, and DIR where given, and put the new clone in the registry of clones of this machine: for the product -p names, else for the one product whose origin is the clone's remote; where no product has that origin, it makes the product first, with the title -t gives or else the last segment of URL, and the remote's URL as its origin; where several have it, it puts the clone in the list of none. No other argument reaches git: clone with git's own options by hand, and run coduck product register in the clone. When git fails nothing is made and the command exits with git's code."
+    sub.usage = "%(prog)s [-h] [-p PRODUCT | -t TITLE] URL [DIR]"
+    sub.add_argument("-p", dest="product", metavar="PRODUCT", help="the product the clone is of, in full, by its id or by its words, as for the clone of a fork (default: the one product whose origin is the clone's remote, made where none has it)")
+    sub.add_argument("-t", dest="title", metavar="TITLE", help="the title of the product made where no product has the clone's remote as its origin (default: the last segment of URL)")
+    sub.add_argument("url", metavar="URL", help="the repository, as git clone takes it")
+    sub.add_argument("folder", nargs="?", metavar="DIR", help="the folder to clone into (default: the one git makes)")
+
+
+def watch_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "Print one line of JSON for each change of an issue or a review that the filters keep, as it happens, and run until stopped: exit 130 on an interrupt, 0 once its output is closed, and 1 when it cannot read the state repository. It looks at main, the comments refs of issues and the review refs within a quarter of a second of a change CoDuck made and within three seconds of one made by hand, reads the state repository alone and writes nothing. A line holds at, the time of the change's commit; kind, issue or review; name, the thing's full name; event; by, the name the change was made under, as wait reads it; role, reviewer, agent or null; commit, the commit's id; subject, the first line of its message; and for an issue its state, product and labels, for a review its status, as its ref records it, product and labels, as the thing is when the line is printed, also for a line -s prints of an older change, null where it cannot be read. The filters are judged on the thing as it is then too. The events of an issue are file, a commit on main that changed its file, one line for each issue it changed, a merge by what it changed against its first parent and the commits it merged not at all, with action, the first word of a commit CoDuck made and null for one made by hand; comment, reply, resolve and reopen, with thread; and attach, a file a commit on main added to its folder of attached files, one line for each file, with asset, its address. Those of a review are open and the word of each action that wait counts as news, with thread where the action is on one, and attach as for an issue. The lines of one commit share its commit, so a line is known by its commit, its name, its event and, for an attach, its asset together. Changes made under the caller's name are left out."
+    sub.add_argument("-k", dest="kinds", action="append", choices=watch.KINDS, metavar="KIND", help="watch issues or reviews alone, as issue or review, once per kind (default: both)")
+    sub.add_argument("-p", dest="products", action="append", metavar="PRODUCT", help="keep what is of PRODUCT, in full, by its id or by its words, once per product, any of them")
+    sub.add_argument("-i", dest="projects", action="append", metavar="PROJECT", help="keep what is in PROJECT, in full, by its id or by its words, once per project, any of them: an issue its board holds, also through the issues it is a part of, and a review it names or an issue on its board names")
+    sub.add_argument("-l", dest="labels", action="append", metavar="LABEL", help="keep what carries LABEL, once per label, every one of them")
+    sub.add_argument("-s", dest="since", type=moment, metavar="TIME", help="first print every change at TIME or later, oldest first, TIME as a line's at gives it; after a restart, give the at of the last line read and drop the lines whose commit, name, event and asset were read")
+    sub.add_argument("-a", dest="all", action="store_true", help="print the changes made under the caller's name too")
+
+
+def held_list_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "List every action of this machine that the remote of the state repository has not taken in and that could not land on what came in, newest first, each with why and, for a change of main or of the pins, what it asked for."
+    sub.add_argument("-j", dest="json", action="store_true", help="print the held actions as JSON, as the server gives them")
+
+
+def held_retry_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "Try the held action ID again now, as its own writer, and print what landed."
+    sub.add_argument("id", metavar="ID", help="the held action, as held list names it")
+
+
+def held_drop_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "Drop the held action ID for good, and print what it was. A dropped action is gone for good."
+    sub.add_argument("id", metavar="ID", help="the held action, as held list names it")
+
+
+def link_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "Print the address on github.com of the file at PATH, read from the folder this command runs in, on the current branch as the remote holds it, with HEADING after a # as given. Write it in a text of an issue, a project or a review to link a file of a repository: the page shows the file from a clone a review names, and anyone else reads it on github.com. Never link a file of another repository by a relative path or a path of this machine. It fetches nothing: a branch the remote lacks as this clone knows it is refused, so push it first, or name another ref with -a."
+    sub.usage = "%(prog)s [-h] [-a REF] [-o REMOTE] PATH[#HEADING]"
+    sub.add_argument("-a", dest="at", metavar="REF", help="a branch, a tag, HEAD or a full commit id of the remote instead of the current branch")
+    sub.add_argument("-o", dest="remote", metavar="REMOTE", help="the remote on github.com (default: the upstream remote of the branch the address names, else origin)")
+    sub.add_argument("where", metavar="PATH[#HEADING]", help="the file, from the folder this command runs in, and the heading the address opens at")
+
+
+def changes_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "Print what changed for the one who runs the command in the version of CoDuck that is installed, from the changelog that ships with it: what to type now where something else was typed before, what is new and what is refused. With -s, print every version newer than VERSION, newest first. The changelog starts at 1.5.0."
+    sub.add_argument("-s", dest="since", type=version_of, metavar="VERSION", help="every version newer than this one, as X.Y.Z")
+    sub.add_argument("-j", dest="json", action="store_true", help="print JSON, a list of the versions, each with version, date and text")
+
+
+def skill_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "Print the skill that tells agents how to work with this version of CoDuck, for the folder an agent reads its skills from."
+
+
+def version_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "Print the version of CoDuck that is installed."
 
 
 def line_span(value: str) -> tuple[int, int]:
@@ -529,88 +664,97 @@ def writer_of(names: common.Names, name: str, for_reviewer: bool) -> common.Writ
     return common.for_reviewer(names, name) if for_reviewer else common.Writer(name, common.AGENT)
 
 
+@dataclass(frozen=True)
+class Passing:
+    """Rules 442 and 450: of a command that passes every argument after a word of its own to git or gh as given,
+    that word, the program's command they go to, and the options before the word that take a value, as the next
+    argument or joined to the letter."""
+
+    word: str
+    program: str
+    valued: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Command:
+    """Rules 501, 511, 516 and 519: a command of the tree, and everything the command line decides by it: its words,
+    the thing first; its one line in the help; what gives its parser its description and its arguments; what runs
+    it, given the parse and, where it reads the caller's name, the Caller, read before anything else; whether it
+    reads the screen names at all, and so refuses to run while the two are equal, given none of its options that read
+    them, as -u of show does, which README.md and deploy/install.md list from this field; whether it is a loop, which reads its refs and settings anew each time and is no one operation; the argument that names the
+    state repository it works on in the place of the current one; whether it first finishes what the log of actions
+    of the current state repository left unfinished, as every command but one that makes another state repository
+    does; what it checks before anything is read, and the usage errors argparse leaves to it, refused with exit 2;
+    the word after which every argument is git's or gh's; and, for an action written to a review, the word the
+    review stores as its commit's action and its entry's kind, as 1.5.0 stored it whatever is typed now."""
+
+    words: tuple[str, ...]
+    summary: str
+    arguments: Callable[[argparse.ArgumentParser], None]
+    runs: Callable[..., int]
+    caller: bool = False
+    names: bool = True
+    loop: bool = False
+    chooses: str | None = None
+    recovers: bool = True
+    first: Callable[[], None] | None = None
+    usage: Callable[[argparse.Namespace], None] | None = None
+    passes: Passing | None = None
+    stores: str = ""
+
+
+@dataclass(frozen=True)
+class Caller:
+    """Rule 511: who runs a command that reads the caller's name: the screen names of the settings, the name the
+    command writes under and counts as its caller's, and the writer it writes as, with -w the reviewer through that
+    name."""
+
+    names: common.Names
+    name: str
+    writer: common.Writer
+
+
+def caller_of(args: argparse.Namespace) -> Caller:
+    """The caller, refused where the screen names are equal, where -n gives the web user's name or no screen name,
+    and with -w where the settings name no web user."""
+    names = common.screen_names()
+    name = common.caller_name(names, args.caller)
+    return Caller(names, name, writer_of(names, name, getattr(args, "for_reviewer", False)))
+
+
 def run(args: argparse.Namespace) -> int:
+    """Rules 501 and 511: the command the parse found, run in the folder -C names, or else where it started, with
+    its caller read before anything else where it reads the caller's name."""
     if args.directory is not None:
         try:
             os.chdir(args.directory)
         except OSError:
             raise common.Refused(f"cannot run in {args.directory}, which is no directory CoDuck can enter") from None
-    if args.command in STATE_COMMANDS:
-        return state_command(args)
-    if args.command == "attach":
-        return attach_command(args)
-    if args.command == "remote":
-        return remote_command(args)
-    if args.command == "held":
-        return held_command(args)
-    if args.command == "backup":
-        return backup_command(Path(args.folder))
-    if args.command == "switch":
-        return switch_command(args.name)
-    if args.command == "join":
-        return join_command(args.name, args.url)
-    if args.command == "comment" and (len(args.rest) > 2 or (len(args.rest) == 2 and args.rest[0] != "old")):
-        args.usage.error("give the message FILE, after the word old for the merge base")
-    if args.command == "note":
-        removing = args.remove is not None
-        if (args.file is None) != removing or (removing and args.change is not None):
-            args.usage.error("give a FILE to add a note, -e ID FILE to change one, or -d ID to remove one")
-    if args.command == "skill":
-        sys.stdout.buffer.write(SKILL.read_bytes())
-        return 0
-    if args.command == "key":
-        print(runs.read_key(runs.key_file()))
-        return 0
-    if args.command == "version":
-        try:
-            version = metadata.version("coduck")
-        except metadata.PackageNotFoundError:
-            raise common.Refused("CoDuck runs from its source here, not from an installed package, so it has no version to print") from None
-        print(f"coduck {version}")
-        return 0
-    if args.command == "list":
-        return list_reviews(args)
-    if args.command == "migrate":
-        return migrate(args.map)
-    if args.command == "link":
-        print(links.address(Path.cwd(), args.where, args.at, args.remote))
-        return 0
-    names = common.screen_names()
-    name = common.caller_name(names, args.caller)
-    writer = writer_of(names, name, getattr(args, "for_reviewer", False))
-    if args.command == "serve":
-        if names.web is None:
-            raise common.Refused(f"git has neither {common.WEBUSER} nor user.name set, and the server needs a name to write as; set {common.WEBUSER} for your user in git, as the Quickstart shows")
-        server.serve(args.port)
-        return 0
-    if args.command == "watch":
-        return watch_command(args, name)
-    if args.command == "open":
-        return open_review(args, writer)
-    if args.command in WRAPPERS:
-        return wrapper_command(args, writer)
-    if args.command == "register":
-        return register(args)
-    if args.command == "show":
-        cat = issues.catalog(state.read(), stamps=False)
-        place = target(args.review, cat)
-        view = review.state_view(place, review.load(place), cat)
-        caller = name if args.unanswered else None
-        show(view, caller, args.json, set() if caller is None else review.answered(place.store, place.ref, view["version"], view["threads"], caller))
-        return 0
-    place = target(args.review)
-    if args.command == "wait":
-        return wait(place, name, args.since, args.timeout)
-    return review_change(place, writer, args)
+    command: Command = args.command
+    return command.runs(args, caller_of(args)) if command.caller else command.runs(args)
 
 
-def attach_command(args: argparse.Namespace) -> int:
-    """Rules 268, 280 and 297: attaches FILE to the thing that KIND and NAME name, under the name -n gives or else
-    coduck.cliuser, on the agent's side, and prints the line of Markdown that puts it into a text."""
+def thing_attach(kind: str, args: argparse.Namespace) -> int:
+    """Rules 268, 280 and 297: attaches FILE to the thing of the kind that NAME names, under the name -n gives or
+    else coduck.cliuser, on the agent's side, and prints the line of Markdown that puts it into a text."""
     by = state.writer(args.caller)
     cat = issues.catalog(state.read(), stamps=False)
-    name = issues.lookup(cat, args.kind, args.name)
-    print(assets.attach(by, args.kind, name, args.file, attached_bytes(args.file))["markdown"])
+    return attached(by, kind, issues.lookup(cat, kind, args.name), args.file)
+
+
+def review_attach(args: argparse.Namespace) -> int:
+    """Rules 268, 280 and 297: attaches FILE to the review -r names, as attach names a thing, or else to the open
+    review of the branch checked out where the command runs."""
+    by = state.writer(args.caller)
+    cat = issues.catalog(state.read(), stamps=False)
+    if args.review is not None:
+        return attached(by, "review", issues.lookup(cat, "review", args.review), args.file)
+    place = target(None, cat)
+    return attached(by, "review", state.review_name(place.ref) or place.ref, args.file)
+
+
+def attached(by: common.Writer, kind: str, name: str, file: str) -> int:
+    print(assets.attach(by, kind, name, file, attached_bytes(file))["markdown"])
     return 0
 
 
@@ -627,17 +771,18 @@ def attached_bytes(file: str) -> bytes:
     return data
 
 
-def watch_command(args: argparse.Namespace, caller: str) -> int:
-    """Rules 203, 204 and 208: the watch, with the products and the projects that -p and -i name looked up before it
-    starts, a name that fits none or several refused, and the caller's own changes left out unless -a."""
+def watch_command(args: argparse.Namespace, caller: Caller) -> int:
+    """Rules 203, 204, 208 and 518: the watch of the kinds -k names by their things, with the products and the
+    projects that -p and -i name looked up before it starts, a name that fits none or several refused, and the
+    caller's own changes left out unless -a."""
     try:
         cat = issues.current()
         filters = watch.Filters(
-            kinds=frozenset(watch.KINDS[kind] for kind in args.kinds or watch.KINDS),
+            kinds=frozenset(args.kinds or watch.KINDS),
             products=frozenset(issues.lookup(cat, "product", given) for given in args.products or ()),
             projects=frozenset(issues.lookup(cat, "project", given) for given in args.projects or ()),
             labels=frozenset(args.labels or ()),
-            caller=None if args.all else caller,
+            caller=None if args.all else caller.name,
             since=args.since,
         )
         return watch.run(filters, sys.stdout)
@@ -645,69 +790,162 @@ def watch_command(args: argparse.Namespace, caller: str) -> int:
         return watch.INTERRUPTED
 
 
-def review_change(place: review.Place, writer: common.Writer, args: argparse.Namespace) -> int:
-    """A command that writes to a review the command names, rule 116, and says in its output which one."""
-    if args.command == "pull":
-        return pull(place, writer)
-    if args.command == "ready":
-        review.ready(place, writer, args.remote)
-        print(f"{place.shown} is ready")
-        return 0
-    if args.command == "head":
-        before = review.load(place).review
-        made = review.record_head(place, writer)
-        kept = (made["head"], made["mergeBase"]) == (before["head"], before["mergeBase"])
-        print(f"{place.shown} has head {made['head']} recorded already" if kept else f"{place.shown} records head {made['head']}")
-        return 0
-    if args.command == "done":
-        review.done(place, writer)
-        print(f"{place.shown} is done")
-        return 0
-    if args.command == "note":
-        return note(place, writer, args)
-    if args.command == "product":
-        cat = issues.catalog(state.read(), stamps=False)
-        print(f"product of {place.shown}: {review.change_product(place, writer, issues.lookup(cat, 'product', args.product), cat)['product']}")
-        return 0
-    if args.command == "label":
-        made = review.change_labels(place, writer, remove=args.labels) if args.remove else review.change_labels(place, writer, add=args.labels)
-        print(f"labels of {place.shown}: {', '.join(made['labels']) or 'none'}")
-        return 0
-    if args.command == "base":
-        print(f"{place.shown} is against {review.change_base(place, writer, args.base)['base']}")
-        return 0
-    if args.command == "describe":
-        action = {"kind": "describe", "text": read_text(args.file)}
-    elif args.command == "reply":
-        action = {"kind": "reply", "thread": args.thread, "body": read_text(args.file)}
-    elif args.command in ("resolve", "reopen"):
-        action = {"kind": args.command, "thread": args.thread}
-    else:
-        old, file = len(args.rest) == 2, args.rest[-1]
-        record = review.load(place).review
-        action = {"kind": "thread", "anchor": review.agent_anchor(place, record, args.where, old), "body": read_text(file)}
-    made = review.act(place, writer, args.command, review.action_of(action), getattr(args, "needs_input", False))
-    thread = made.get("thread", args.thread if args.command == "reply" else None)
-    print(f"{args.command}: {place.shown}" + ("" if thread is None else f", thread {thread}"))
+def review_show(args: argparse.Namespace, caller: Caller) -> int:
+    """Rules 118 to 122 and 152 to 154: the review -r names, or else the open review of the branch checked out, as
+    show prints it, or with -u what waits on the caller alone, as lines or as JSON."""
+    cat = issues.catalog(state.read(), stamps=False)
+    place = target(args.review, cat)
+    view = review.state_view(place, review.load(place), cat)
+    name = caller.name if args.unanswered else None
+    show(view, name, args.json, set() if name is None else review.answered(place.store, place.ref, view["version"], view["threads"], name))
     return 0
 
 
-def register(args: argparse.Namespace) -> int:
-    """Rule 436: puts the clone the command runs in in the registry, for the product -p names or the one whose origin
-    is a remote of it, or with -d takes it out, of the product -p names or of every one, and prints a line for each
-    product; it commits nothing and refuses outside a clone with git's words."""
+def review_comments(args: argparse.Namespace, caller: Caller) -> int:
+    """Rule 503: the threads of the review, the conversation among them, each as show prints it, and its version
+    last, or with -j the threads and the version as show -j holds them; nothing of the description, the notes or
+    the pending edits. It reads the screen names as show does."""
+    cat = issues.catalog(state.read(), stamps=False)
+    place = target(args.review, cat)
+    view = review.state_view(place, review.load(place), cat)
+    if args.json:
+        print_json({"threads": view["threads"], "version": view["version"]})
+        return 0
+    print(with_version([], [thread_lines(thread) for thread in view["threads"]], view["version"]))
+    return 0
+
+
+def review_text(args: argparse.Namespace, caller: Caller) -> int:
+    place = target(args.review)
+    return review_acted(args, caller, place, {"kind": "describe", "text": read_text(args.file)})
+
+
+def review_comment(args: argparse.Namespace, caller: Caller) -> int:
+    place = target(args.review)
+    old, file = len(args.rest) == 2, args.rest[-1]
+    record = review.load(place).review
+    return review_acted(args, caller, place, {"kind": "thread", "anchor": review.agent_anchor(place, record, args.where, old), "body": read_text(file)})
+
+
+def review_reply(args: argparse.Namespace, caller: Caller) -> int:
+    place = target(args.review)
+    return review_acted(args, caller, place, {"kind": "reply", "thread": args.thread, "body": read_text(args.file)}, args.thread)
+
+
+def review_mark(args: argparse.Namespace, caller: Caller) -> int:
+    """resolve and reopen, whose action on a review is named as the word they store."""
+    place = target(args.review)
+    return review_acted(args, caller, place, {"kind": args.command.stores, "thread": args.thread})
+
+
+def review_acted(args: argparse.Namespace, caller: Caller, place: review.Place, action: dict, thread: str | None = None) -> int:
+    """Rules 516 and 517: writes the action to the review under the word its command stores, with -i the mark needs
+    input, and prints the verb typed and the review, and the thread the action made or names."""
+    command: Command = args.command
+    made = review.act(place, caller.writer, command.stores, review.action_of(action), getattr(args, "needs_input", False))
+    written = made.get("thread", thread)
+    print(f"{command.words[-1]}: {place.shown}" + ("" if written is None else f", thread {written}"))
+    return 0
+
+
+def review_set(args: argparse.Namespace, caller: Caller) -> int:
+    """Rule 503: the base or the product of the review, changed, and printed as the review records it."""
+    place = target(args.review)
+    if args.field == "base":
+        print(f"{place.shown} is against {review.change_base(place, caller.writer, args.value)['base']}")
+        return 0
+    cat = issues.catalog(state.read(), stamps=False)
+    print(f"product of {place.shown}: {review.change_product(place, caller.writer, issues.lookup(cat, 'product', args.value), cat)['product']}")
+    return 0
+
+
+def review_labels(removing: bool, args: argparse.Namespace, caller: Caller) -> int:
+    """Rule 503: labels added to the review, or taken out of it, and its labels printed."""
+    place = target(args.review)
+    made = review.change_labels(place, caller.writer, remove=args.items) if removing else review.change_labels(place, caller.writer, add=args.items)
+    print(f"labels of {place.shown}: {', '.join(made['labels']) or 'none'}")
+    return 0
+
+
+def review_wait(args: argparse.Namespace, caller: Caller) -> int:
+    return wait(target(args.review), caller.name, args.since, args.timeout)
+
+
+def note_add(args: argparse.Namespace, caller: Caller) -> int:
+    """Rule 56: adds a note to the review."""
+    place = target(args.review)
+    text = review.note_text(read_text(args.file))
+    print(f"added note {review.add_note(place, caller.writer, text)['note']} to {place.shown}")
+    return 0
+
+
+def note_edit(args: argparse.Namespace, caller: Caller) -> int:
+    """Rule 56: changes a note of the review."""
+    place = target(args.review)
+    text = review.note_text(read_text(args.file))
+    review.change_note(place, caller.writer, args.id, text)
+    print(f"changed note {args.id} of {place.shown}")
+    return 0
+
+
+def note_remove(args: argparse.Namespace, caller: Caller) -> int:
+    """Rule 56: removes a note of the review."""
+    place = target(args.review)
+    review.remove_note(place, caller.writer, args.id)
+    print(f"removed note {args.id} from {place.shown}")
+    return 0
+
+
+def review_pull(args: argparse.Namespace, caller: Caller) -> int:
+    return pull(target(args.review), caller.writer)
+
+
+def review_head(args: argparse.Namespace, caller: Caller) -> int:
+    place = target(args.review)
+    before = review.load(place).review
+    made = review.record_head(place, caller.writer)
+    kept = (made["head"], made["mergeBase"]) == (before["head"], before["mergeBase"])
+    print(f"{place.shown} has head {made['head']} recorded already" if kept else f"{place.shown} records head {made['head']}")
+    return 0
+
+
+def review_ready(args: argparse.Namespace, caller: Caller) -> int:
+    place = target(args.review)
+    review.ready(place, caller.writer, args.remote)
+    print(f"{place.shown} is ready")
+    return 0
+
+
+def review_done(args: argparse.Namespace, caller: Caller) -> int:
+    place = target(args.review)
+    review.done(place, caller.writer)
+    print(f"{place.shown} is done")
+    return 0
+
+
+def product_register(args: argparse.Namespace, caller: Caller) -> int:
+    """Rule 436: puts the clone the command runs in in the registry, for the product named or the one whose origin
+    is a remote of it, and prints a line for each product; it commits nothing and refuses outside a clone with git's
+    words. It reads the screen names as every command that reads a clone's registry does."""
     clone = git.common_dir(Path.cwd())
     cat = issues.catalog(state.read(), stamps=False)
     product = None if args.product is None else issues.lookup(cat, "product", args.product)
-    if args.remove:
-        dropped = review.unregister_clone(clone, product)
-        print("\n".join(f"clone {clone} is no longer a clone of product {name} on this machine" for name in dropped) or (f"clone {clone} is in the registry for no product" if product is None else f"clone {clone} is not in the registry for product {product}"))
-        return 0
     print("\n".join(f"clone {clone} is a clone of product {name} on this machine" for name in review.register_clone(clone, product, cat)))
     return 0
 
 
-def open_review(args: argparse.Namespace, by: common.Writer) -> int:
+def product_unregister(args: argparse.Namespace, caller: Caller) -> int:
+    """Rule 436: takes the clone the command runs in out of the registry, of the product named or of every one, and
+    prints a line for each product; it commits nothing."""
+    clone = git.common_dir(Path.cwd())
+    cat = issues.catalog(state.read(), stamps=False)
+    product = None if args.product is None else issues.lookup(cat, "product", args.product)
+    dropped = review.unregister_clone(clone, product)
+    print("\n".join(f"clone {clone} is no longer a clone of product {name} on this machine" for name in dropped) or (f"clone {clone} is in the registry for no product" if product is None else f"clone {clone} is not in the registry for product {product}"))
+    return 0
+
+
+def open_review(args: argparse.Namespace, caller: Caller) -> int:
     """Rules 114, 118, 119, 121 and 438 to 441: opens a review of the branch checked out where the command runs, with
     the description of FILE or none, for the product that -p names, or else the product of the clone, with the labels
     of -l, named in the reviews of the projects of -i and the issues of -c, and prints its name, its product and what
@@ -724,23 +962,8 @@ def open_review(args: argparse.Namespace, by: common.Writer) -> int:
     projects = issues.unique(issues.lookup(cat, "project", given) for given in args.projects or ())
     parents = issues.unique(issues.lookup(cat, "issue", given) for given in args.parents or ())
     holders = [("project", held) for held in projects] + [("issue", held) for held in parents]
-    name = review.open_review(clone, branch, base, text, by, product, args.labels or (), found, holders, base_remote)
+    name = review.open_review(clone, branch, base, text, caller.writer, product, args.labels or (), found, holders, base_remote)
     print(f"opened review {name} of {branch} for product {product}" + "".join(f", in project {p}" for p in projects) + "".join(f", a part of issue {p}" for p in parents))
-    return 0
-
-
-def note(place: review.Place, writer: common.Writer, args: argparse.Namespace) -> int:
-    """Rule 56: adds a note, changes one with -e, or removes one with -d."""
-    if args.remove is not None:
-        review.remove_note(place, writer, args.remove)
-        print(f"removed note {args.remove} from {place.shown}")
-        return 0
-    text = review.note_text(read_text(args.file))
-    if args.change is not None:
-        review.change_note(place, writer, args.change, text)
-        print(f"changed note {args.change} of {place.shown}")
-        return 0
-    print(f"added note {review.add_note(place, writer, text)['note']} to {place.shown}")
     return 0
 
 
@@ -926,9 +1149,15 @@ def show(view: dict, caller: str | None, as_json: bool, answered: set[str]) -> N
         return
     out = [] if caller is not None else [*head_lines(view), "", "description", *indented(view["description"], "  ")]
     notes = view["notes"] if caller is None else []
-    for block in [note_lines(n) for n in notes] + [thread_lines(t) for t in threads] + [edit_lines(e) for e in edits]:
-        out += ["", *block] if out else block
-    print("\n".join([*out, "", f"version: {view['version']}"] if out else [f"version: {view['version']}"]))
+    print(with_version(out, [note_lines(n) for n in notes] + [thread_lines(t) for t in threads] + [edit_lines(e) for e in edits], view["version"]))
+
+
+def with_version(out: list[str], blocks: list[list[str]], version: str) -> str:
+    """The lines of out, then each block after a blank line, and the version last, after a blank line where anything
+    comes before it."""
+    for block in blocks:
+        out = [*out, "", *block] if out else block
+    return "\n".join([*out, "", f"version: {version}"] if out else [f"version: {version}"])
 
 
 def news_lines(item: dict, head: Callable[[dict], str] = heading) -> list[str]:
@@ -1036,38 +1265,39 @@ def migrate(map_file: str | None) -> int:
     return 1 if report.refused else 0
 
 
-def state_command(args: argparse.Namespace) -> int:
-    """Rule 95: a command of products, projects or issues, or problems. The names it writes under are read in the
-    state repository, never in the repo it runs in, and a command that writes nothing leaves -n unread. A text or a
-    title the model refuses is said in the model's words, and then how to give it right on the command line."""
-    if args.command == "problems":
-        return problems(args.json)
-    kind = issues.KIND_OF[args.command]
-    if args.verb in ("list", "inbox"):
-        return state_list(kind, args)
-    if args.verb == "show":
-        return state_show(kind, args)
-    if args.verb in COMMENT_VERBS:
-        return comment_command(kind, args)
-    try:
-        return state_change(kind, args)
-    except issues.Unfit as unfit:
-        raise common.Malformed(f"{unfit}{ENDINGS[unfit.case].format(source=unfit.source)}") from None
+def server_run(args: argparse.Namespace, caller: Caller) -> int:
+    if caller.names.web is None:
+        raise common.Refused(f"git has neither {common.WEBUSER} nor user.name set, and the server needs a name to write as; set {common.WEBUSER} for your user in git, as the Quickstart shows")
+    server.serve(args.port)
+    return 0
 
 
-def remote_command(args: argparse.Namespace) -> int:
-    """Rule 112: shows the remote of the state repository, sets it once a test push to it went through, or takes it
-    away with -d; it reads no name."""
-    if args.drop and args.url is not None:
-        args.usage.error("give a URL to set the remote, or -d to take it away, not both")
-    if args.drop:
-        remote.set_url(None)
-        print("the state repository has no remote")
-    elif args.url is not None:
-        print(f"the state repository pushes to {remote.set_url(args.url)}")
+def server_key(args: argparse.Namespace) -> int:
+    print(runs.read_key(runs.key_file()))
+    return 0
+
+
+def remote_show(args: argparse.Namespace) -> int:
+    """Rules 112 and 508: the remote of the state repository, or that it has none, or with -j its URL under remote,
+    null where there is none; it reads no name."""
+    found = remote.url()
+    if args.json:
+        print_json({"remote": found})
     else:
-        found = remote.url()
         print("no remote" if found is None else f"remote: {found}")
+    return 0
+
+
+def remote_set(args: argparse.Namespace) -> int:
+    """Rule 112: sets the remote of the state repository once a test push to it went through; it reads no name."""
+    print(f"the state repository pushes to {remote.set_url(args.url)}")
+    return 0
+
+
+def remote_remove(args: argparse.Namespace) -> int:
+    """Rule 112: takes the remote of the state repository away; it reads no name."""
+    remote.set_url(None)
+    print("the state repository has no remote")
     return 0
 
 
@@ -1088,20 +1318,9 @@ def drafts_of(shows: dict, entry: dict) -> int:
     return len(drafts.get("ids") or []) if isinstance(drafts, dict) else len(drafts or [])
 
 
-def held_command(args: argparse.Namespace) -> int:
-    """Rules 390 and 464: lists the held actions of this machine, newest first, with -j as GET /api/held gives them,
-    tries one again with -t, as its own writer, or drops one with -d; it reads no name."""
-    if args.retry is not None:
-        entry = actions.held_entry(args.retry).entry
-        try:
-            actions.retry(args.retry)
-        except actions.HeldAgain as again:
-            raise common.Refused(f"{args.retry} is held back again: {again}") from None
-        print(f"{args.retry} landed: {held_words(entry)}")
-        return 0
-    if args.drop is not None:
-        print(f"dropped {args.drop}: {held_words(actions.drop(args.drop))}")
-        return 0
+def held_list(args: argparse.Namespace) -> int:
+    """Rules 390 and 464: lists the held actions of this machine, newest first, with -j as GET /api/held gives them;
+    it reads no name."""
     view = actions.held_view()
     if args.json:
         print(json.dumps(view, indent=2, ensure_ascii=False))
@@ -1119,6 +1338,23 @@ def held_command(args: argparse.Namespace) -> int:
         blocks.append("\n".join(lines))
     found = actions.counts()
     print("\n\n".join([*blocks]) + ("\n" if blocks else "") + f"pending: {found['pending']}, held back: {found['held']}, log: {found['bytes']} bytes")
+    return 0
+
+
+def held_retry(args: argparse.Namespace) -> int:
+    """Rules 390 and 464: tries the held action ID again, as its own writer; it reads no name."""
+    entry = actions.held_entry(args.id).entry
+    try:
+        actions.retry(args.id)
+    except actions.HeldAgain as again:
+        raise common.Refused(f"{args.id} is held back again: {again}") from None
+    print(f"{args.id} landed: {held_words(entry)}")
+    return 0
+
+
+def held_drop(args: argparse.Namespace) -> int:
+    """Rules 390 and 464: drops the held action ID for good; it reads no name."""
+    print(f"dropped {args.id}: {held_words(actions.drop(args.id))}")
     return 0
 
 
@@ -1170,18 +1406,30 @@ def copied(source: Path, target: Path) -> None:
     os.replace(new, target)
 
 
-def switch_command(name: str | None) -> int:
-    """Rules 407, 409 and 410, and rule 466 of the commands: without NAME, a line for each state repository of this
-    machine, default first and the others by name, the current one marked, with its remote and its ids; with NAME,
-    makes it current, by a new file and a rename of current, and says what a server started before serves. It reads
-    no screen name."""
+def state_repositories(args: argparse.Namespace) -> int:
+    """Rules 407 and 508, and rule 466 of the commands: a line for each state repository of this machine, default
+    first and the others by name, the current one marked, with its remote and its ids; or with -j the name of the
+    current one and each repository's name, the URL of its remote, null where there is none, and its ids in the
+    words of its line. It reads no screen name."""
     try:
         was = common.current()
     except common.Refused:
         was = None
-    if name is None:
-        columns([(f"{'*' if each == was else ' '} {each}", *repository_line(each)) for each in common.repositories()])
-        return 0
+    rows = [(each, *repository_line(each)) for each in common.repositories()]
+    if args.json:
+        print_json({"current": was, "repositories": [{"name": name, "remote": url, "ids": ids} for name, url, _, ids in rows]})
+    else:
+        columns([(f"{'*' if name == was else ' '} {name}", shown, ids) for name, _, shown, ids in rows])
+    return 0
+
+
+def switch_command(name: str) -> int:
+    """Rules 407, 409 and 410: makes the state repository NAME current, by a new file and a rename of current, and
+    says what a server started before serves. It reads no screen name."""
+    try:
+        was = common.current()
+    except common.Refused:
+        was = None
     if not common.is_repository(name):
         raise common.Refused(common.no_repository(name))
     if name == was:
@@ -1194,9 +1442,9 @@ def switch_command(name: str | None) -> int:
     return 0
 
 
-def repository_line(name: str) -> tuple[str, str]:
-    """Rule 466 of the commands: the remote's URL of the state repository NAME, without its credentials, or no
-    remote, and its ids as its letter reads, rule 403."""
+def repository_line(name: str) -> tuple[str | None, str, str]:
+    """Rule 466 of the commands: the remote's URL of the state repository NAME, without its credentials, or None;
+    that URL as its line says it, or no remote; and its ids as its letter reads, rule 403."""
     folder = common.repository_dir(name)
     store = folder / "state.git"
     try:
@@ -1209,10 +1457,10 @@ def repository_line(name: str) -> tuple[str, str]:
     try:
         found = common.letter_of(folder)
     except common.Refused as refusal:
-        return shown, str(refusal)
+        return url, shown, str(refusal)
     if found.letter is None:
-        return shown, f"letter pending: run coduck join {name} {url or 'URL'} again"
-    return shown, f"instance {found.letter}" if found.letter else "ids of digits"
+        return url, shown, f"letter pending: run coduck state join {name} {url or 'URL'} again"
+    return url, shown, f"instance {found.letter}" if found.letter else "ids of digits"
 
 
 def join_command(name: str, url: str) -> int:
@@ -1227,39 +1475,60 @@ def join_command(name: str, url: str) -> int:
     return 0
 
 
-COMMENT_VERBS = ("comments", "comment", "reply", "resolve", "reopen", "wait")
-
-
-def comment_command(kind: str, args: argparse.Namespace) -> int:
-    """A verb of the comments on an issue or a project. The names it writes under are read in the state repository;
-    a write's name first, then the thing, named in full, by its id or by its words; comments without -u leaves -n
-    unread."""
-    if args.verb in ("comments", "wait"):
-        return comment_read(kind, args)
+def thing_comment(kind: str, args: argparse.Namespace) -> int:
+    """Rule 353: starts a thread on the issue or the project, on the whole thing or with -l on lines of its file, and
+    prints its id. The names it writes under are read in the state repository; the writer's name first, then the
+    thing, named in full, by its id or by its words."""
     by = comment_writer(args)
     cat = issues.catalog(state.read(), stamps=False)
     name = issues.lookup(cat, kind, args.name)
-    if args.verb == "comment":
-        at = {} if args.lines is None else {"anchor": {"startLine": args.lines[0], "endLine": args.lines[1], "blob": comments.text_blob(cat, issues.found_thing(cat, kind, name))}}
-        made = comments.act(by, kind, name, comments.action_of({"kind": "thread", "body": read_text(args.file)} | at), cat)
-        print(f"thread {made['thread']} on {kind} {name}" + ("" if args.lines is None else f", {lines_words(*args.lines)}"))
-        return 0
-    body = {"body": read_text(args.file)} if args.verb == "reply" else {}
-    comments.act(by, kind, name, comments.action_of({"kind": args.verb, "thread": args.thread} | body), cat)
-    said = {"reply": f"reply in thread {args.thread} of {kind} {name}", "resolve": f"thread {args.thread} of {kind} {name}: resolved", "reopen": f"thread {args.thread} of {kind} {name}: open"}
-    print(said[args.verb])
+    at = {} if args.lines is None else {"anchor": {"startLine": args.lines[0], "endLine": args.lines[1], "blob": comments.text_blob(cat, issues.found_thing(cat, kind, name))}}
+    made = comments.act(by, kind, name, comments.action_of({"kind": "thread", "body": read_text(args.file)} | at), cat)
+    print(f"thread {made['thread']} on {kind} {name}" + ("" if args.lines is None else f", {lines_words(*args.lines)}"))
     return 0
 
 
-def comment_read(kind: str, args: argparse.Namespace) -> int:
-    """comments, which prints the threads, those that wait on the caller with -u, or the server's view with -j, and
-    wait; the caller's name is read only where it counts."""
-    deadline = math.inf if getattr(args, "timeout", None) is None else time.monotonic() + args.timeout
-    caller = state.writer(args.caller).name if args.verb == "wait" or args.unanswered else None
+def thing_reply(kind: str, args: argparse.Namespace) -> int:
+    by = comment_writer(args)
     cat = issues.catalog(state.read(), stamps=False)
     name = issues.lookup(cat, kind, args.name)
-    if caller is not None and args.verb == "wait":
-        return comment_wait(kind, name, caller, args.since, deadline)
+    comments.act(by, kind, name, comments.action_of({"kind": "reply", "thread": args.thread, "body": read_text(args.file)}), cat)
+    print(f"reply in thread {args.thread} of {kind} {name}")
+    return 0
+
+
+# The state a thread is in after each action that marks it.
+MARKED = {"resolve": "resolved", "reopen": "open"}
+
+
+def thing_mark(kind: str, action: str, args: argparse.Namespace) -> int:
+    """Resolves or reopens a thread on the issue or the project, by the action of comments the verb is."""
+    by = comment_writer(args)
+    cat = issues.catalog(state.read(), stamps=False)
+    name = issues.lookup(cat, kind, args.name)
+    comments.act(by, kind, name, comments.action_of({"kind": action, "thread": args.thread}), cat)
+    print(f"thread {args.thread} of {kind} {name}: {MARKED[action]}")
+    return 0
+
+
+def thing_show(kind: str, args: argparse.Namespace) -> int:
+    """Rules 504 and 513: the issue or the project, or with -u the threads on it that wait on the caller, whose name
+    alone this reads, as comments shows them."""
+    if args.unanswered:
+        return comments_shown(kind, args, state.writer(args.caller).name)
+    return state_show(kind, args)
+
+
+def thing_comments(kind: str, args: argparse.Namespace) -> int:
+    """Rule 504: the threads on the issue or the project; it reads no name."""
+    return comments_shown(kind, args, None)
+
+
+def comments_shown(kind: str, args: argparse.Namespace, caller: str | None) -> int:
+    """The threads on the thing, those that wait on the caller where one is given, or the server's view with -j, and
+    the version of the comments last."""
+    cat = issues.catalog(state.read(), stamps=False)
+    name = issues.lookup(cat, kind, args.name)
     view = comments.view(kind, name, cat)
     answered = set() if caller is None or view["version"] is None else review.answered(state.path(), comments.ref(kind, name), view["version"], view["threads"], caller)
     shown = view if caller is None else view | {"threads": waiting_threads(view["threads"], caller, answered)}
@@ -1269,6 +1538,14 @@ def comment_read(kind: str, args: argparse.Namespace) -> int:
     threads = [line for thread in shown["threads"] for line in thread_lines(thread, comment_heading(kind))]
     print("\n".join([f"{kind} {name}: {cat.things[kind][name].title}", *threads, f"version: {view['version'] or 'none'}"]))
     return 0
+
+
+def thing_wait(kind: str, args: argparse.Namespace) -> int:
+    """Rule 513: waits for news on the comments of the thing for the caller, whose name it reads first."""
+    deadline = math.inf if args.timeout is None else time.monotonic() + args.timeout
+    caller = state.writer(args.caller).name
+    cat = issues.catalog(state.read(), stamps=False)
+    return comment_wait(kind, issues.lookup(cat, kind, args.name), caller, args.since, deadline)
 
 
 def comment_writer(args: argparse.Namespace) -> common.Writer:
@@ -1346,11 +1623,12 @@ def kept(kind: str, row: dict, args: argparse.Namespace, products: set[str], sta
     return all(label in row["labels"] for label in getattr(args, "labels", None) or ())
 
 
-def state_list(kind: str, args: argparse.Namespace) -> int:
-    """Rule 95: the rows of a kind that the filters keep, in the listing's order, as columns or as the server's JSON."""
+def state_list(kind: str, args: argparse.Namespace, inbox: bool = False) -> int:
+    """Rule 95: the rows of a kind that the filters keep, in the listing's order, as columns or as the server's JSON;
+    of the inbox, the issues in the state inbox alone."""
     cat = issues.catalog(state.read())
     products = {issues.lookup(cat, "product", given) for given in getattr(args, "products", None) or ()}
-    states = ["inbox"] if args.verb == "inbox" else [issues.state_value("issue", given) for given in getattr(args, "states", None) or ()]
+    states = ["inbox"] if inbox else [issues.state_value("issue", given) for given in getattr(args, "states", None) or ()]
     found = issues.listing(kind, cat)
     plural = issues.FOLDERS[kind]
     rows = found[plural] if kind == "product" else [row for row in found[plural] if kept(kind, row, args, products, states)]
@@ -1487,52 +1765,121 @@ def state_show(kind: str, args: argparse.Namespace) -> int:
     return 0
 
 
-def state_change(kind: str, args: argparse.Namespace) -> int:
-    """Rule 95: a change of a thing: its usage errors first, then the writer's name, then every short form resolved
-    against main as it is before the change, which checks each name again as it writes."""
-    usage = args.verb_usage
-    if args.verb == "new" and args.title is None and args.file is None:
-        usage.error("give the title with -t, or a FILE whose first heading of level one is the title")
-    if getattr(args, "before", None) is not None and args.field not in issues.ORDERED:
-        usage.error(ORDERED_ONLY)
-    if args.verb == "set" and getattr(args, "drop", False) and args.field != "origin":
-        usage.error("-d drops the origin, and no other field")
-    if args.verb == "set" and getattr(args, "drop", False) == bool(args.value):
-        usage.error("give the VALUE, or drop the origin with -d and no VALUE")
+def fitted(change: Callable[..., int]) -> Callable[..., int]:
+    """Rule 95: a change of a thing whose text or title the model refuses, said in the model's words and then how to
+    give it right on the command line."""
+
+    @wraps(change)
+    def said(*given: object) -> int:
+        try:
+            return change(*given)
+        except issues.Unfit as unfit:
+            raise common.Malformed(f"{unfit}{ENDINGS[unfit.case].format(source=unfit.source)}") from None
+
+    return said
+
+
+@fitted
+def thing_new(kind: str, args: argparse.Namespace) -> int:
+    return state_new(kind, state.writer(args.caller), args)
+
+
+def changing(kind: str, args: argparse.Namespace) -> tuple[common.Writer, issues.Catalog, str]:
+    """Rule 95: what a change of a thing reads first: the writer's name, then the catalog of main as it is before the
+    change, and the thing in it, named in full, by its id or by its words, which the change checks again as it
+    writes."""
     by = state.writer(args.caller)
-    if args.verb == "new":
-        return state_new(kind, by, args)
     cat = issues.catalog(state.read(), stamps=False)
-    name = issues.lookup(cat, kind, args.name)
-    if args.verb == "text":
-        issues.set_text(by, kind, name, read_as_it_is(args.file), source_of(args.file))
-        print(f"{kind} {name} has a new text")
-        return 0
-    if args.verb == "set":
-        value = None if getattr(args, "drop", False) else " ".join(args.value)
-        if args.field == "product" and value is not None:
-            value = issues.lookup(cat, "product", value)
-        made = issues.set_value(by, kind, name, args.field, value)
-        print(f"{args.field} of {kind} {name}: {'none' if made['value'] is None else made['value']}")
-        return 0
+    return by, cat, issues.lookup(cat, kind, args.name)
+
+
+@fitted
+def thing_text(kind: str, args: argparse.Namespace) -> int:
+    by, _, name = changing(kind, args)
+    issues.set_text(by, kind, name, read_as_it_is(args.file), source_of(args.file))
+    print(f"{kind} {name} has a new text")
+    return 0
+
+
+@fitted
+def thing_set(kind: str, args: argparse.Namespace) -> int:
+    by, cat, name = changing(kind, args)
+    value = " ".join(args.value)
+    if args.field == "product":
+        value = issues.lookup(cat, "product", value)
+    return said_value(kind, name, args.field, issues.set_value(by, kind, name, args.field, value))
+
+
+@fitted
+def product_unset(args: argparse.Namespace) -> int:
+    by, _, name = changing("product", args)
+    return said_value("product", name, args.field, issues.set_value(by, "product", name, args.field, None))
+
+
+def said_value(kind: str, name: str, field: str, made: dict) -> int:
+    print(f"{field} of {kind} {name}: {'none' if made['value'] is None else made['value']}")
+    return 0
+
+
+def items_of(kind: str, args: argparse.Namespace, cat: issues.Catalog, name: str) -> Callable[..., str]:
+    """Rule 95: how an item of the list a change names is named: as the list holds it, or a short form of the name of
+    what the field names."""
     target = issues.REFERENCES[kind].get(args.field)
     held = cat.things[kind][name].items(args.field)
 
     def item(given: str, as_written: bool = True) -> str:
-        """Rule 95: an item as the list holds it, or a short form of the name of what the field names."""
         if target is None or (as_written and given in held):
             return given
         return issues.lookup(cat, target, given)
 
-    before = None if getattr(args, "before", None) is None else item(args.before)
-    if args.verb == "add":
-        made = issues.add_items(by, kind, name, args.field, [item(given, False) for given in args.items], before)
-    elif args.verb == "remove":
-        made = issues.remove_items(by, kind, name, args.field, [item(given) for given in args.items])
-    else:
-        made = issues.move_item(by, kind, name, args.field, item(args.item), before)
-    print(f"{args.field} of {kind} {name}: {', '.join(made['items']) or 'none'}")
+    return item
+
+
+def before_of(args: argparse.Namespace, item: Callable[..., str]) -> str | None:
+    return None if getattr(args, "before", None) is None else item(args.before)
+
+
+@fitted
+def thing_add(kind: str, args: argparse.Namespace) -> int:
+    by, cat, name = changing(kind, args)
+    item = items_of(kind, args, cat, name)
+    before = before_of(args, item)
+    return said_items(kind, name, args.field, issues.add_items(by, kind, name, args.field, [item(given, False) for given in args.items], before))
+
+
+@fitted
+def thing_remove(kind: str, args: argparse.Namespace) -> int:
+    by, cat, name = changing(kind, args)
+    item = items_of(kind, args, cat, name)
+    return said_items(kind, name, args.field, issues.remove_items(by, kind, name, args.field, [item(given) for given in args.items]))
+
+
+@fitted
+def thing_move(kind: str, args: argparse.Namespace) -> int:
+    by, cat, name = changing(kind, args)
+    item = items_of(kind, args, cat, name)
+    before = before_of(args, item)
+    return said_items(kind, name, args.field, issues.move_item(by, kind, name, args.field, item(args.item), before))
+
+
+def said_items(kind: str, name: str, field: str, made: dict) -> int:
+    print(f"{field} of {kind} {name}: {', '.join(made['items']) or 'none'}")
     return 0
+
+
+def new_usage(args: argparse.Namespace) -> None:
+    if args.title is None and args.file is None:
+        args.parser.error("give the title with -t, or a FILE whose first heading of level one is the title")
+
+
+def before_usage(args: argparse.Namespace) -> None:
+    if args.before is not None and args.field not in issues.ORDERED:
+        args.parser.error(ORDERED_ONLY)
+
+
+def comment_usage(args: argparse.Namespace) -> None:
+    if len(args.rest) > 2 or (len(args.rest) == 2 and args.rest[0] != "old"):
+        args.parser.error("give the message FILE, after the word old for the merge base")
 
 
 def source_of(file: str) -> str:
@@ -1562,109 +1909,378 @@ def state_new(kind: str, by: common.Writer, args: argparse.Namespace) -> int:
     return 0
 
 
-# Rules 442 and 450: the commands that run git or gh as the user typed them, and of two of them the word after which
-# every argument is the program's, with the program's command it is passed to.
-WRAPPERS = ("worktree", "clone", "pr")
-PASSING = {"worktree": ("add", "git worktree add"), "pr": ("checkout", "gh pr checkout")}
-# The options that take a value, as the next argument or joined to the letter, of the command and of worktree and pr
-# before their word, which wrapper_parsers gives them.
-TOP_VALUED = ("-C", "-n")
-VALUED = {"worktree": ("-b", "-p", "-l", "-i", "-c"), "pr": ("-p", "-l", "-i", "-c")}
+def state_switch(args: argparse.Namespace) -> int:
+    return switch_command(args.name)
 
 
-def wrapper_parsers(command) -> None:
-    """Rules 442, 446 and 450: the parsers of the three commands that run git or gh as the user typed them. Of
-    worktree and pr, argparse reads CoDuck's options and the word add or checkout alone: split_wrapped keeps what
-    follows that word from it."""
-    adding = command(
-        "worktree",
-        "make a worktree with git and open a review of its branch",
-        "Run git worktree add with every ARGUMENT after add, as given and in its order, git's options among them, and open a review of the new worktree's branch, as open does without FILE. CoDuck's options stand before add; everything after it is git's, which CoDuck reads none of, so coduck worktree add -h prints git's own help. The product, the base, the projects and the issues are found, the labels checked and the registry of clones found writable before git runs, so a wrong option makes no worktree, and the new worktree is the one git worktree list names after git and not before. When git fails nothing is opened and the command exits with git's code; a branch with an open review already gets its worktree and no second review. CoDuck never takes away what git made.",
-        named=False,
-    )
-    adding.usage = "coduck worktree [-h] [-b BASE] [-p PRODUCT] [-l LABEL] [-i PROJECT] [-c ISSUE] add ARGUMENT ..."
-    adding.add_argument("-b", dest="base", metavar="BASE", help="the local or remote tracking branch to review against, by its short or full name (default origin's HEAD, else main, else master)")
-    checking = command(
-        "pr",
-        "check out a pull request with gh and open its review",
-        "Run gh pr checkout with every ARGUMENT after checkout, as given and in its order, then gh pr view of the branch gh checked out, and open its review: against the pull request's base, the branch of the remote of this clone that is the pull request's repository as the clone last fetched it, never a local branch, with its title and text as the description and its address as a note; the remote it names for the ready signal is the upstream gh set, where that is the branch of its own name. CoDuck's options stand before checkout; everything after it is gh's, which CoDuck reads none of. It needs gh, GitHub's command line program, on the PATH, and refuses before anything else without it. When gh fails nothing is opened and the command exits with gh's code; a branch with an open review already is only checked out.",
-        named=False,
-    )
-    checking.usage = "coduck pr [-h] [-p PRODUCT] [-l LABEL] [-i PROJECT] [-c ISSUE] checkout ARGUMENT ..."
-    for sub, (verb, program) in ((adding, PASSING["worktree"]), (checking, PASSING["pr"])):
-        sub.add_argument("-p", dest="product", metavar="PRODUCT", help="the product the review is for, in full, by its id or by its words, needed once where no product fits this clone, or more than one")
-        sub.add_argument("-l", dest="labels", action="append", metavar="LABEL", help="a label of the review, once per label")
-        sub.add_argument("-i", dest="projects", action="append", metavar="PROJECT", help="name the review in PROJECT's reviews, at their end, once per project")
-        sub.add_argument("-c", dest="parents", action="append", metavar="ISSUE", help="name the review in ISSUE's reviews, at their end, once per issue")
-        sub.add_argument("wrapped", nargs="?", metavar=verb, help=f"the word {verb}, after which every ARGUMENT is passed to {program} as given")
-        sub.set_defaults(wrapping=sub)
-    cloning = command(
-        "clone",
-        "clone a repository with git and put the clone in the registry",
-        "Run git clone with URL, and DIR where given, and put the new clone in the registry of clones of this machine: for the product -p names, else for the one product whose origin is the clone's remote; where no product has that origin, it makes the product first, with the title -t gives or else the last segment of URL, and the remote's URL as its origin; where several have it, it puts the clone in the list of none. No other argument reaches git: clone with git's own options by hand, and run coduck register in the clone. When git fails nothing is made and the command exits with git's code.",
-        named=False,
-    )
-    cloning.usage = "coduck clone [-h] [-p PRODUCT | -t TITLE] URL [DIR]"
-    cloning.add_argument("-p", dest="product", metavar="PRODUCT", help="the product the clone is of, in full, by its id or by its words, as for the clone of a fork (default: the one product whose origin is the clone's remote, made where none has it)")
-    cloning.add_argument("-t", dest="title", metavar="TITLE", help="the title of the product made where no product has the clone's remote as its origin (default: the last segment of URL)")
-    cloning.add_argument("url", metavar="URL", help="the repository, as git clone takes it")
-    cloning.add_argument("folder", nargs="?", metavar="DIR", help="the folder to clone into (default: the one git makes)")
-    cloning.set_defaults(wrapping=cloning)
+def state_join(args: argparse.Namespace) -> int:
+    return join_command(args.name, args.url)
+
+
+def state_backup(args: argparse.Namespace) -> int:
+    return backup_command(Path(args.folder))
+
+
+def state_migrate(args: argparse.Namespace) -> int:
+    return migrate(args.map)
+
+
+def state_problems(args: argparse.Namespace) -> int:
+    return problems(args.json)
+
+
+def worktree_command(args: argparse.Namespace, caller: Caller) -> int:
+    """Rules 442 to 449: git worktree add with the arguments after add, as given, and the review of the new
+    worktree's branch, under the name the command writes as."""
+    return wrappers.worktree_add(args.passed, caller.writer, args.product, args.base, args.labels or (), args.projects or (), args.parents or ())
+
+
+def pr_command(args: argparse.Namespace, caller: Caller) -> int:
+    """Rules 450 to 455: gh pr checkout with the arguments after checkout, as given, and the review of its branch."""
+    return wrappers.pr_checkout(args.passed, caller.writer, args.product, args.labels or (), args.projects or (), args.parents or ())
+
+
+def clone_command(args: argparse.Namespace, caller: Caller) -> int:
+    """Rule 446: git clone of URL into DIR, and the new clone in the registry."""
+    return wrappers.clone(args.url, args.folder, caller.writer, args.product, args.title)
+
+
+def passed_usage(args: argparse.Namespace) -> None:
+    """Rules 442 and 450: worktree and pr without their word, refused before anything is read."""
+    passes: Passing = args.command.passes
+    if args.passed is None:
+        args.parser.error(f"{args.parser.prog} takes {passes.word}, then the arguments of {passes.program}")
+
+
+def clone_usage(args: argparse.Namespace) -> None:
+    if args.product is not None and args.title is not None:
+        args.parser.error("-p names a product that exists and -t the title of one to make: give one of them")
+
+
+def link_command(args: argparse.Namespace) -> int:
+    print(links.address(Path.cwd(), args.where, args.at, args.remote))
+    return 0
+
+
+def skill_command(args: argparse.Namespace) -> int:
+    sys.stdout.buffer.write(SKILL.read_bytes())
+    return 0
+
+
+def installed() -> str:
+    """The version of CoDuck that is installed, refused where it runs from its source and not from a package."""
+    try:
+        return metadata.version("coduck")
+    except metadata.PackageNotFoundError:
+        raise common.Refused("CoDuck runs from its source here, not from an installed package, so it has no version to print") from None
+
+
+def version_command(args: argparse.Namespace) -> int:
+    print(f"coduck {installed()}")
+    return 0
+
+
+VERSION = re.compile(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}")
+SECTION = re.compile(rf"## ({VERSION.pattern}), ([0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}})")
+
+
+def version_of(value: str) -> tuple[int, ...]:
+    """Rule 512: a version as -s of changes takes it, X.Y.Z, as numbers to compare."""
+    if VERSION.fullmatch(value) is None:
+        raise argparse.ArgumentTypeError(f"not a version X.Y.Z: {value}")
+    return tuple(map(int, value.split(".")))
+
+
+@dataclass(frozen=True)
+class Section:
+    """A section of the changelog: its version, its date and the text below its heading."""
+
+    version: str
+    date: str
+    text: str
+
+
+def sections() -> list[Section]:
+    """Rule 512: the sections of the changelog that ships with the package, in the order it holds them, each a heading
+    of level two with its version and its date and the text below it up to the next such heading."""
+    found: list[tuple[str, str, list[str]]] = []
+    for line in CHANGELOG.read_text(encoding="utf-8").splitlines():
+        heading = SECTION.fullmatch(line)
+        if heading is not None:
+            found.append((heading[1], heading[2], []))
+        elif found:
+            found[-1][2].append(line)
+    return [Section(version, date, "\n".join(lines).strip("\n")) for version, date, lines in found]
+
+
+def changes_command(args: argparse.Namespace) -> int:
+    """Rule 512: the section of the version installed, or with -s every section newer than VERSION, newest first,
+    and where VERSION is older than every section, all of them and the version the changelog starts at; with -j a
+    list of each section's version, date and text."""
+    every = sections()
+    if args.since is None:
+        version = installed()
+        chosen = [section for section in every if section.version == version]
+        if not chosen:
+            raise common.Refused(f"the changelog holds no section of {version}, the version installed")
+    else:
+        chosen = sorted((section for section in every if version_of(section.version) > args.since), key=lambda section: version_of(section.version), reverse=True)
+    first = min(every, key=lambda section: version_of(section.version), default=None)
+    before = args.since is not None and first is not None and args.since < version_of(first.version)
+    if args.json:
+        print_json([{"version": section.version, "date": section.date, "text": section.text} for section in chosen])
+        return 0
+    shown = [f"## {section.version}, {section.date}\n\n{section.text}" for section in chosen]
+    if before and first is not None:
+        shown.append(f"the changelog starts at {first.version}")
+    if shown:
+        print("\n\n".join(shown))
+    return 0
+
+
+# Rule 509: a word more alike than this to a command or a verb of its place, by difflib's ratio, is answered with its
+# name. At 0.8 itself review open would be sent to reopen, and view, close and start to review, clone and state.
+NEAR = 0.8
+
+
+def after(words: tuple[str, ...]) -> list[str]:
+    """The words that may follow words: the commands of the top level after none, and else the verbs of the group
+    that words names, in the order of the help."""
+    if not words:
+        return [word for _, top in SECTIONS for word in top]
+    return list(dict.fromkeys(command.words[len(words)] for command in COMMANDS if command.words[: len(words)] == words and len(command.words) > len(words)))
+
+
+def refusal(argv: list[str]) -> str | None:
+    """Rule 509: the refusal of the first word of argv that stands where a command or a verb must and is none of
+    them, an option standing where a verb must among them, or None where each is one. The options of the command
+    itself before its first word, with the value -C or -n gives, are argparse's to read or refuse; the walk ends at a
+    command, at -h, which argparse answers, or where argv ends."""
+    at = 0
+    while at < len(argv) and argv[at].startswith("-"):
+        if argv[at] == "-h":
+            return None
+        at += 2 if argv[at] in TOP_VALUED else 1
+    words: tuple[str, ...] = ()
+    while at < len(argv) and argv[at] != "-h":
+        names = after(words)
+        if argv[at] not in names:
+            return refused(argv[at], words, names)
+        words += (argv[at],)
+        if words not in GROUPS:
+            return None
+        at += 1
+    return None
+
+
+def refused(word: str, words: tuple[str, ...], names: list[str]) -> str:
+    """Rule 509: why word is refused where it stands, after words, among names, with the most alike of them where it
+    is a near miss."""
+    alike = {name: difflib.SequenceMatcher(None, word, name).ratio() for name in names}
+    near = max(names, key=alike.__getitem__)
+    meant = f", did you mean {near}?" if alike[near] > NEAR else ";"
+    if not words:
+        return f"coduck: {word} is no command{meant} coduck -h lists them"
+    thing = " ".join(words)
+    return f"coduck: {word} is no verb of {thing}{meant} coduck {thing} -h lists them"
 
 
 def split_wrapped(argv: list[str]) -> tuple[list[str], list[str] | None]:
     """Rule 442: the arguments argparse reads, and those passed to git or gh as given, which never pass through
     argparse, so that git's end of options marker among them reaches git. The command's word is the first argument
-    that is neither an option of the command nor the value of -C or -n; of worktree and pr, argparse reads up to and
-    with the first add or checkout after it that is no value of one of CoDuck's options, and the rest is passed. Of
-    every other command, and where no such word follows, argparse reads them all and None is passed."""
+    that is neither an option of the command nor the value of -C or -n; of a command that passes, argparse reads up to
+    and with the first word of its own after it that is no value of one of CoDuck's options, and the rest is passed.
+    Of every other command, and where no such word follows, argparse reads them all and None is passed."""
     at = 0
     while at < len(argv) and argv[at].startswith("-"):
         at += 2 if argv[at] in TOP_VALUED else 1
-    if at >= len(argv) or argv[at] not in PASSING:
+    command = ROWS.get(tuple(argv[at : at + 1]))
+    passes = None if command is None else command.passes
+    if passes is None:
         return argv, None
-    command, verb = argv[at], PASSING[argv[at]][0]
     at += 1
     while at < len(argv):
-        if argv[at] == verb:
+        if argv[at] == passes.word:
             return argv[: at + 1], argv[at + 1 :]
-        at += 2 if argv[at] in VALUED[command] else 1
+        at += 2 if argv[at] in passes.valued else 1
     return argv, None
 
 
-def wrapper_usage(args: argparse.Namespace, passed: list[str] | None) -> None:
-    """Rules 442, 446 and 450: the wrong uses of the wrapper commands, refused with exit 2 before anything is read,
-    worktree and pr without their word and clone with both -p and -t; and the arguments after the word, kept in
-    args.passed."""
-    if args.command in PASSING:
-        verb, program = PASSING[args.command]
-        if passed is None:
-            args.wrapping.error(f"coduck {args.command} takes {verb}, then the arguments of {program}")
-        args.passed = passed
-    if args.command == "clone" and args.product is not None and args.title is not None:
-        args.wrapping.error("-p names a product that exists and -t the title of one to make: give one of them")
-
-
-def wrapper_command(args: argparse.Namespace, writer: common.Writer) -> int:
-    """Rules 442 to 455: worktree add, clone and pr checkout, which run git or gh as the user typed them, under the
-    name the command writes as."""
-    if args.command == "worktree":
-        return wrappers.worktree_add(args.passed, writer, args.product, args.base, args.labels or (), args.projects or (), args.parents or ())
-    if args.command == "pr":
-        return wrappers.pr_checkout(args.passed, writer, args.product, args.labels or (), args.projects or (), args.parents or ())
-    return wrappers.clone(args.url, args.folder, writer, args.product, args.title)
+# Rule 510: the groups the help lists the commands of the top level in, and their order.
+SECTIONS = (
+    ("Things", ("review", "issue", "project", "product", "server", "state")),
+    ("Starting work with git and gh", ("worktree", "pr", "clone")),
+    ("Across things", ("watch", "held", "link", "changes", "skill", "version")),
+)
+# Rule 510: the commands that hold verbs, each with its one line and what it is.
+GROUPS = {
+    ("review",): (
+        "open, read and change the reviews of branches",
+        "A review is of one branch of a clone against its base, kept in the state repository, and the reviewer reads and answers it in the page. A verb works on the review -r names, in full, by its branch, or by its branch and round, or one opened before 1.5.0 by its id or its words, and else on the open review of the branch checked out where the command runs.",
+    ),
+    ("review", "note"): (
+        "add, change or remove a note",
+        "A note is a fact about the review that nobody needs to answer, such as where its pull request is, in Markdown of at most 10000 characters. A review of any state takes notes. A note changes no state, is new for no one and wakes no waiting caller.",
+    ),
+    ("issue",): ("report, read and change issues", f"{KEPT} An issue is something to do or decide about a product. Name one in full (19-wait-never-returns), by its id (19) or by its words when no other issue has them."),
+    ("project",): ("make, read and change projects", f"{KEPT} A project is a unit of work with a brief; it names its issues in the order of its board. Name one in full, by its id or by its words."),
+    ("product",): (
+        "make, read and change the products of the state repository",
+        f"{KEPT} A product is a piece of software that projects and issues are about. Name a product in full (1-coduck), by its id (1) or by the words of its name (coduck) when no other product has them.",
+    ),
+    ("server",): (
+        "run the review server and print its key",
+        "The review server serves the page on 127.0.0.1, in which the reviewer reads and answers the reviews and the issues of the state repository, and pushes to and fetches from its remote. Its key lets the page run the code blocks of a review.",
+    ),
+    ("state",): (
+        "list, switch, join, back up and check the state repositories",
+        "The state repository is CoDuck's own git repository, state.git in the state folder, which holds every review, product, project and issue. A machine can hold several, one of them current, which every command works on; each can have a remote that other instances join.",
+    ),
+    ("state", "remote"): (
+        "show, set or take away the remote of the state repository",
+        "The remote of the state repository is the key remote.origin.url of its own configuration, an ordinary git remote: git's own means, as an ssh key or a credential helper, let it push there. The server pushes main, the comments refs and the review refs there within seconds of every change, never forcing, and fetches what other instances pushed there, every 10 seconds while a page is open and every 2 minutes otherwise.",
+    ),
+    ("held",): (
+        "list, try again or drop the actions held back",
+        "An action is held back when the remote of the state repository has not taken it in and it could not land on what came in. It stays in the log of actions of this machine until it is tried again and lands, or is dropped.",
+    ),
+}
+# Rule 501: every command of the tree, the verbs of a thing in the order its help lists them.
+COMMANDS = (
+    Command(("review", "new"), "open a review of the current branch", review_new_arguments, open_review, caller=True),
+    Command(("review", "list"), "list the reviews", review_list_arguments, list_reviews, names=False),
+    Command(("review", "show"), "show the description, notes, threads and pending edits", review_show_arguments, review_show, caller=True),
+    Command(("review", "comments"), "show the threads", review_comments_arguments, review_comments, caller=True),
+    Command(("review", "text"), "replace the description", review_text_arguments, review_text, caller=True, stores="describe"),
+    Command(("review", "set"), "change the base or the product", review_set_arguments, review_set, caller=True),
+    Command(("review", "add"), "add labels", partial(review_labels_arguments, False), partial(review_labels, False), caller=True),
+    Command(("review", "remove"), "take labels out", partial(review_labels_arguments, True), partial(review_labels, True), caller=True),
+    Command(("review", "attach"), "attach a file to the review", review_attach_arguments, review_attach),
+    Command(("review", "comment"), "start a thread on lines or a file of the branch", review_comment_arguments, review_comment, caller=True, usage=comment_usage, stores="comment"),
+    Command(("review", "reply"), "add a message to a thread", review_reply_arguments, review_reply, caller=True, stores="reply"),
+    Command(("review", "resolve"), "resolve a thread", partial(review_mark_arguments, "Resolve"), review_mark, caller=True, stores="resolve"),
+    Command(("review", "reopen"), "reopen a thread", partial(review_mark_arguments, "Reopen"), review_mark, caller=True, stores="reopen"),
+    Command(("review", "wait"), "wait for news on the review", review_wait_arguments, review_wait, caller=True, loop=True),
+    Command(("review", "note", "add"), "add a note", note_add_arguments, note_add, caller=True),
+    Command(("review", "note", "edit"), "change a note", note_edit_arguments, note_edit, caller=True),
+    Command(("review", "note", "remove"), "remove a note", note_remove_arguments, note_remove, caller=True),
+    Command(("review", "pull"), "take in the pending edits", review_pull_arguments, review_pull, caller=True),
+    Command(("review", "head"), "record the head of the branch", review_head_arguments, review_head, caller=True),
+    Command(("review", "ready"), "say that nothing more is in flight", review_ready_arguments, review_ready, caller=True),
+    Command(("review", "done"), "end the review", review_done_arguments, review_done, caller=True),
+    Command(("issue", "list"), "list the open issues", partial(thing_list_arguments, "issue"), partial(state_list, "issue"), names=False),
+    Command(("issue", "inbox"), "list the inbox, across products", inbox_arguments, partial(state_list, "issue", inbox=True), names=False),
+    Command(("issue", "show"), "show an issue, or what waits on the caller", partial(thing_show_arguments, "issue"), partial(thing_show, "issue"), names=False),
+    Command(("issue", "new"), "report or write an issue", partial(thing_new_arguments, "issue"), partial(thing_new, "issue"), usage=new_usage),
+    Command(("issue", "set"), "change the title, state or product", partial(thing_set_arguments, "issue"), partial(thing_set, "issue")),
+    Command(("issue", "add"), "add labels, children, blocked-by, pull-requests or reviews", partial(thing_items_arguments, "issue", False), partial(thing_add, "issue"), usage=before_usage),
+    Command(("issue", "remove"), "take labels, children, blocked-by, pull-requests or reviews out", partial(thing_items_arguments, "issue", True), partial(thing_remove, "issue")),
+    Command(("issue", "move"), "move a child or a review", partial(thing_move_arguments, "issue"), partial(thing_move, "issue"), usage=before_usage),
+    Command(("issue", "text"), "replace the text below the title", partial(thing_text_arguments, "issue"), partial(thing_text, "issue")),
+    Command(("issue", "attach"), "attach a file to an issue", partial(thing_attach_arguments, "issue"), partial(thing_attach, "issue")),
+    Command(("issue", "comments"), "show the comments", partial(thing_comments_arguments, "issue"), partial(thing_comments, "issue"), names=False),
+    Command(("issue", "comment"), "start a thread", partial(thing_comment_arguments, "issue"), partial(thing_comment, "issue")),
+    Command(("issue", "reply"), "answer a thread", partial(thing_reply_arguments, "issue"), partial(thing_reply, "issue")),
+    Command(("issue", "resolve"), "resolve a thread", partial(thing_mark_arguments, "issue", "Resolve"), partial(thing_mark, "issue", "resolve")),
+    Command(("issue", "reopen"), "reopen a thread", partial(thing_mark_arguments, "issue", "Reopen"), partial(thing_mark, "issue", "reopen")),
+    Command(("issue", "wait"), "wait for a comment by another name", partial(thing_wait_arguments, "issue"), partial(thing_wait, "issue"), loop=True),
+    Command(("project", "list"), "list the open projects", partial(thing_list_arguments, "project"), partial(state_list, "project"), names=False),
+    Command(("project", "show"), "show a project, its brief and its board, or what waits on the caller", partial(thing_show_arguments, "project"), partial(thing_show, "project"), names=False),
+    Command(("project", "new"), "make a project, open", partial(thing_new_arguments, "project"), partial(thing_new, "project"), usage=new_usage),
+    Command(("project", "set"), "change the title, state or product", partial(thing_set_arguments, "project"), partial(thing_set, "project")),
+    Command(("project", "add"), "name issues, labels or reviews", partial(thing_items_arguments, "project", False), partial(thing_add, "project"), usage=before_usage),
+    Command(("project", "remove"), "take issues, labels or reviews out", partial(thing_items_arguments, "project", True), partial(thing_remove, "project")),
+    Command(("project", "move"), "move an issue on the board or a review", partial(thing_move_arguments, "project"), partial(thing_move, "project"), usage=before_usage),
+    Command(("project", "text"), "replace the brief below the title", partial(thing_text_arguments, "project"), partial(thing_text, "project")),
+    Command(("project", "attach"), "attach a file to a project", partial(thing_attach_arguments, "project"), partial(thing_attach, "project")),
+    Command(("project", "comments"), "show the comments", partial(thing_comments_arguments, "project"), partial(thing_comments, "project"), names=False),
+    Command(("project", "comment"), "start a thread", partial(thing_comment_arguments, "project"), partial(thing_comment, "project")),
+    Command(("project", "reply"), "answer a thread", partial(thing_reply_arguments, "project"), partial(thing_reply, "project")),
+    Command(("project", "resolve"), "resolve a thread", partial(thing_mark_arguments, "project", "Resolve"), partial(thing_mark, "project", "resolve")),
+    Command(("project", "reopen"), "reopen a thread", partial(thing_mark_arguments, "project", "Reopen"), partial(thing_mark, "project", "reopen")),
+    Command(("project", "wait"), "wait for a comment by another name", partial(thing_wait_arguments, "project"), partial(thing_wait, "project"), loop=True),
+    Command(("product", "list"), "list the products", partial(thing_list_arguments, "product"), partial(state_list, "product"), names=False),
+    Command(("product", "show"), "show a product, its labels and its text", partial(thing_show_arguments, "product"), partial(state_show, "product"), names=False),
+    Command(("product", "new"), "make a product", partial(thing_new_arguments, "product"), partial(thing_new, "product"), usage=new_usage),
+    Command(("product", "set"), "change the title or the origin", partial(thing_set_arguments, "product"), partial(thing_set, "product")),
+    Command(("product", "unset"), "drop the origin", product_unset_arguments, product_unset),
+    Command(("product", "add"), "offer labels", partial(thing_items_arguments, "product", False), partial(thing_add, "product")),
+    Command(("product", "remove"), "stop offering labels", partial(thing_items_arguments, "product", True), partial(thing_remove, "product")),
+    Command(("product", "text"), "replace the text below the title", partial(thing_text_arguments, "product"), partial(thing_text, "product")),
+    Command(("product", "attach"), "attach a file to a product", partial(thing_attach_arguments, "product"), partial(thing_attach, "product")),
+    Command(("product", "register"), "put this clone in the registry of a product", product_register_arguments, product_register, caller=True),
+    Command(("product", "unregister"), "take this clone out of the registry", product_unregister_arguments, product_unregister, caller=True),
+    Command(("server", "run"), "run the review server", server_run_arguments, server_run, caller=True, loop=True),
+    Command(("server", "key"), "print the key that running code needs", server_key_arguments, server_key, names=False),
+    Command(("state", "list"), "list the state repositories on this machine", state_list_arguments, state_repositories, names=False),
+    Command(("state", "switch"), "change the current state repository", state_switch_arguments, state_switch, names=False),
+    # A join writes nothing of the state repository that is current as it starts, its recovery among them.
+    Command(("state", "join"), "join a state repository from its remote", state_join_arguments, state_join, names=False, loop=True, recovers=False),
+    Command(("state", "remote", "show"), "show the remote", remote_show_arguments, remote_show, names=False),
+    Command(("state", "remote", "set"), "set the remote", remote_set_arguments, remote_set, names=False),
+    Command(("state", "remote", "remove"), "take the remote away", remote_remove_arguments, remote_remove, names=False),
+    Command(("state", "backup"), "back up a state repository into a folder", state_backup_arguments, state_backup, names=False, chooses="name"),
+    Command(("state", "migrate"), "bring the reviews of the clones into the state repository", state_migrate_arguments, state_migrate, names=False, loop=True),
+    Command(("state", "problems"), "list what does not fit in the state repository", state_problems_arguments, state_problems, names=False),
+    Command(
+        ("worktree",),
+        "make a worktree with git and open a review of its branch",
+        worktree_arguments,
+        worktree_command,
+        caller=True,
+        usage=passed_usage,
+        passes=Passing("add", "git worktree add", ("-b", "-p", "-l", "-i", "-c")),
+    ),
+    Command(
+        ("pr",),
+        "check out a pull request with gh and open its review",
+        pr_arguments,
+        pr_command,
+        caller=True,
+        first=wrappers.gh_on_path,
+        usage=passed_usage,
+        passes=Passing("checkout", "gh pr checkout", ("-p", "-l", "-i", "-c")),
+    ),
+    Command(("clone",), "clone a repository with git and put the clone in the registry", clone_arguments, clone_command, caller=True, usage=clone_usage),
+    Command(("watch",), "print each change of issues and reviews", watch_arguments, watch_command, caller=True, loop=True),
+    Command(("held", "list"), "list the actions held back", held_list_arguments, held_list, names=False),
+    Command(("held", "retry"), "try a held action again", held_retry_arguments, held_retry, names=False),
+    Command(("held", "drop"), "drop a held action for good", held_drop_arguments, held_drop, names=False),
+    Command(("link",), "print the address on github.com of a file", link_arguments, link_command, names=False),
+    Command(("changes",), "print what changed in this version, or since another", changes_arguments, changes_command, names=False),
+    Command(("skill",), "print the skill for agents", skill_arguments, skill_command, names=False),
+    Command(("version",), "print the version", version_arguments, version_command, names=False),
+)
+ROWS = {command.words: command for command in COMMANDS}
+# The options of the command itself that take a value, as the next argument or joined to the letter.
+TOP_VALUED = ("-C", "-n")
 
 
 def main(argv: list[str] | None = None) -> int:
-    given, passed = split_wrapped(sys.argv[1:] if argv is None else argv)
-    args = parser().parse_args(given)
-    wrapper_usage(args, passed)
+    """Rules 501, 509 and 519: a word that is no command or no verb refused, a group given no verb answered with its
+    help, and every usage error refused, each with exit 2 before anything is read; then the command, on the state
+    repository it works on, in one operation of git unless it is a loop, after what it checks first and the recovery
+    of the log of actions where it runs one."""
+    given = sys.argv[1:] if argv is None else argv
+    top = parser()
+    refused_word = refusal(given)
+    if refused_word is not None:
+        top.exit(2, f"{refused_word}\n")
+    given, passed = split_wrapped(given)
+    args = top.parse_args(given)
+    if not hasattr(args, "command"):
+        args.group.print_help(sys.stderr)
+        top.exit(2)
+    command: Command = args.command
+    if command.passes is not None:
+        args.passed = passed
+    if command.usage is not None:
+        command.usage(args)
     try:
-        with common.chosen(args.name if args.command == "backup" else None), git.remembering(), contextlib.nullcontext() if is_loop(args) else git.operation():
-            if args.command == "pr":
-                wrappers.gh_on_path()
-            # A join writes nothing of the state repository that is current as it starts, its recovery among them.
-            if args.command != "join":
+        with common.chosen(None if command.chooses is None else getattr(args, command.chooses)), git.remembering(), contextlib.nullcontext() if command.loop else git.operation():
+            if command.first is not None:
+                command.first()
+            if command.recovers:
                 actions.started()
             return run(args)
     except (common.Refused, git.GitError, OSError) as error:
@@ -1672,10 +2288,3 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     finally:
         git.end_batches()
-
-
-def is_loop(args: argparse.Namespace) -> bool:
-    """Rule 427: whether the command reads again and again, as the server, wait and watch do, or reads refs again to
-    check what it wrote, as the migration does, or what each fetch brought, as a join does, so that it reads its refs
-    and settings anew each time and is no one operation."""
-    return args.command in ("serve", "wait", "watch", "migrate", "join") or getattr(args, "verb", None) == "wait"

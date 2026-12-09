@@ -207,7 +207,7 @@ def test_link_prints_the_heading_as_given(coduck, tmp_path):
 
 def test_the_address_link_prints_reads_back_through_the_route(coduck, server, note, tmp_path, repo):
     made = clone(tmp_path)
-    coduck.ok(made.repo.worktree, "open", "-p", PRODUCT, note("# Write the docs\n"))
+    coduck.ok(made.repo.worktree, "review", "new", "-p", PRODUCT, note("# Write the docs\n"))
     address = coduck.ok(made.repo.worktree, "link", "-a", "HEAD", "docs/usage.md#options").out.strip()
 
     found = server.get(f"/api/linked?url={quote(address, safe='')}")

@@ -53,7 +53,7 @@ NO_FOLDER = "no such folder at the head: {path}"
 def scene(repo, coduck, note, extra: dict | None = None) -> tuple[str, str]:
     """The review of a branch whose head holds TREE beside the files of the fixture repo; answers its name and head."""
     head = g.commit_entries(repo.worktree, TREE | (extra or {}), "Lay out the tree")
-    return coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION))), head
+    return coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION))), head
 
 
 def listing(server, name: str, query: str = "") -> dict:
@@ -117,7 +117,7 @@ def test_a_missing_clone_is_refused_in_the_words_of_register(repo, coduck, serve
     moved = tmp_path / "moved" / repo.name
     moved.parent.mkdir()
     shutil.move(repo.root, moved)
-    refused = f"no clone of product {PRODUCT} on this machine has branch {g.BRANCH} of review {name}; run the command in a clone that has it, or put such a clone in the registry with coduck register"
+    refused = f"no clone of product {PRODUCT} on this machine has branch {g.BRANCH} of review {name}; run the command in a clone that has it, or put such a clone in the registry with coduck product register"
 
     answers = [server.tree(name), server.tree(name, f"path=src&head={head}")]
 
@@ -128,7 +128,7 @@ def test_a_review_whose_branch_is_gone_lists_the_head_it_recorded(repo, coduck, 
     name, head = scene(repo, coduck, note)
     lone_tree = g.branch_worktree(repo, "lone-start", {"own.txt": "own\n"}, "Start a branch")
     lone = g.orphan_branch(lone_tree, "lone", {"own.txt": "own\n"}, "Start apart")
-    apart = coduck.opened(coduck(lone_tree, "open", note("# A branch of its own\n")))
+    apart = coduck.opened(coduck(lone_tree, "review", "new", note("# A branch of its own\n")))
     g.detach(repo.worktree)
     g.delete_branch(repo.root, g.BRANCH)
 
@@ -150,7 +150,7 @@ def test_a_review_with_no_recorded_head_whose_branch_is_gone_has_no_clone_to_rea
     g.detach(repo.worktree)
     g.delete_branch(repo.root, g.BRANCH)
 
-    refused = f"no clone of product {PRODUCT} on this machine has branch {g.BRANCH} of review {name}; run the command in a clone that has it, or put such a clone in the registry with coduck register"
+    refused = f"no clone of product {PRODUCT} on this machine has branch {g.BRANCH} of review {name}; run the command in a clone that has it, or put such a clone in the registry with coduck product register"
 
     answers = [server.tree(name), server.tree(name, f"head={head}")]
 

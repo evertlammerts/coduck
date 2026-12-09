@@ -123,7 +123,7 @@ def opened(repo, coduck, note, name: str, project: str | None = None, title: str
     if when is not None:
         g.restamp(path, when)
         dated = {"GIT_AUTHOR_DATE": f"@{when} +0000", "GIT_COMMITTER_DATE": f"@{when} +0000"}
-    return coduck.opened(coduck(path, "open", *(("-i", project) if project else ()), note(f"# {title or f'Add {name}'}\n"), env=dated)), path
+    return coduck.opened(coduck(path, "review", "new", *(("-i", project) if project else ()), note(f"# {title or f'Add {name}'}\n"), env=dated)), path
 
 
 def last_write_at(isolated, name: str, when: int) -> None:
@@ -154,7 +154,7 @@ def test_a_projects_reviews_form_no_group_and_keep_its_chip(repo, coduck, server
     for name, path in ready.items():
         server.post_all(name, "approve").expect_ok()
         g.pushed(path)
-        coduck.ok(path, "ready")
+        coduck.ok(path, "review", "ready")
     for name in finished:
         server.done(name).expect_ok()
     readied = list(ready)
@@ -214,7 +214,7 @@ def test_the_reviews_of_a_project_stand_in_the_order_of_activity(repo, coduck, s
     for number, (project, ago) in finished.items():
         n[number], path = opened(repo, coduck, note, f"done-{number}", project, when=now - ago)
         # A review's activity is the newest time among its commits, so Done itself is dated when it finished, rule 358.
-        coduck.ok(path, "done", env={"GIT_AUTHOR_DATE": f"@{now - ago} +0000", "GIT_COMMITTER_DATE": f"@{now - ago} +0000"})
+        coduck.ok(path, "review", "done", env={"GIT_AUTHOR_DATE": f"@{now - ago} +0000", "GIT_COMMITTER_DATE": f"@{now - ago} +0000"})
         finished_at(isolated, n[number], now - ago, written=now - ago)
 
     page.goto(server.url("/reviews"))
@@ -239,7 +239,7 @@ def test_one_review_of_a_project_is_no_group(repo, coduck, server, note, page, i
         n[number], _ = opened(repo, coduck, note, f"plain-{number}")
     server.post_all(n[3], "approve").expect_ok()
     g.pushed(spread[3])
-    coduck.ok(spread[3], "ready")
+    coduck.ok(spread[3], "review", "ready")
     for number in (4, 7):
         server.done(n[number]).expect_ok()
 
@@ -345,19 +345,19 @@ def test_a_changed_project_changes_the_chips_of_the_rows_in_place(repo, coduck, 
     expect(cursor).to_have_attribute("aria-current", "true")
     page.evaluate("() => { window.keptAcrossRedraws = true; }")
 
-    coduck.ok(repo.worktree, "projects", "add", DOCS, "reviews", n[3])
+    coduck.ok(repo.worktree, "project", "add", DOCS, "reviews", n[3])
 
     expect(chip(page, n[3])).to_have_attribute("href", f"/projects/{DOCS}")
     expect_layout(rest, [n[1], n[2], n[3]])
     expect(page.locator(GROUPS)).to_have_count(0)
     expect(cursor).to_have_attribute("aria-current", "true")
 
-    coduck.ok(repo.worktree, "projects", "remove", DOCS, "reviews", n[2])
+    coduck.ok(repo.worktree, "project", "remove", DOCS, "reviews", n[2])
 
     expect(chip(page, n[2])).to_have_count(0)
     expect_layout(rest, [n[1], n[2], n[3]])
 
-    coduck.ok(repo.worktree, "projects", "remove", DOCS, "reviews", n[1])
+    coduck.ok(repo.worktree, "project", "remove", DOCS, "reviews", n[1])
 
     expect(chip(page, n[1])).to_have_count(0)
     expect_layout(rest, [n[1], n[2], n[3]])
@@ -410,10 +410,10 @@ def test_the_menu_groups_a_projects_reviews(repo, coduck, server, note, page, is
     for number, path in ready.items():
         server.post_all(n[number], "approve").expect_ok()
         g.pushed(path)
-        coduck.ok(path, "ready")
+        coduck.ok(path, "review", "ready")
     server.post_all(elsewhere, "approve").expect_ok()
     g.pushed(other.worktree)
-    coduck.ok(other.worktree, "ready")
+    coduck.ok(other.worktree, "review", "ready")
     server.done(n[7]).expect_ok()
     opening = [(DOCS, [n[1], n[2]]), n[3], n[4]]
     readied = [(LIST, [n[5], elsewhere]), n[6]]
@@ -431,7 +431,7 @@ def test_the_menu_groups_a_projects_reviews(repo, coduck, server, note, page, is
     expect(panel(page).locator(MENU_GROUPS)).to_have_count(2)
     assert box(menu_row(page, n[1]))["x"] > box(menu_row(page, n[3]))["x"]
 
-    coduck.ok(repo.worktree, "projects", "add", DOCS, "reviews", n[4])
+    coduck.ok(repo.worktree, "project", "add", DOCS, "reviews", n[4])
 
     expect_layout(menu_section(page, "open"), [(DOCS, [n[1], n[2], n[4]]), n[3]], menu=True, in_order=False)
     expect(panel(page)).to_be_visible()

@@ -40,7 +40,7 @@ ISSUE_FILE = sf.issue("Keep reviews apart from their code", state="todo", text="
 def apart(repo: g.Repo, coduck, note, isolated) -> Apart:
     """The review of the repo's branch as the command opens it: its ref in the state repository, which holds no object
     of the code, and its branch in the clone, which holds no ref and no object of the review."""
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     found = Apart(repo, sf.state_path(isolated).resolve(), repo.git_dir.resolve(), g.review_ref(name))
     assert not g.has_object(found.store, g.head(repo.worktree))
     assert not g.has_object(found.clone, g.commit_of(found.store, found.ref))

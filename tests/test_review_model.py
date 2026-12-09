@@ -202,7 +202,7 @@ def test_a_missing_clone_reads_as_a_gone_branch_and_refuses_what_needs_code(repo
     on_lines = review.act(review.place_of(name), EVA, "thread", review.action_of({"kind": "thread", "anchor": {"path": "doc.md", "side": "new", "startLine": 1, "endLine": 1, "commit": head}, "body": "On a line."}))
     shutil.move(repo.root, tmp_path / "moved")
     place = review.place_of(name)
-    missing = f"no clone of product {PRODUCT} on this machine has branch {g.BRANCH} of review {name}; run the command in a clone that has it, or put such a clone in the registry with coduck register"
+    missing = f"no clone of product {PRODUCT} on this machine has branch {g.BRANCH} of review {name}; run the command in a clone that has it, or put such a clone in the registry with coduck product register"
 
     view = review.review_view(name)
     refused = [
@@ -371,7 +371,7 @@ def test_the_product_found_from_the_clone_s_remotes(repo, isolated):
     clone = clone_of(repo)
     assert review.product_for_open(clone, None, None) == (PRODUCT, {"remote": "origin", "url": g.ORIGIN})
     g.git(repo.root, "config", "remote.origin.url", "https://example.test/elsewhere")
-    refused = "no product fits this clone: no product has an origin that is a remote of it, and none was named for it on this machine; name the product with -p once (coduck products list lists them), or make one from this clone with: coduck products new -o https://example.test/elsewhere -t elsewhere"
+    refused = "no product fits this clone: no product has an origin that is a remote of it, and none was named for it on this machine; name the product with -p once (coduck product list lists them), or make one from this clone with: coduck product new -o https://example.test/elsewhere -t elsewhere"
     with pytest.raises(common.Refused, match=f"^{re.escape(refused)}$"):
         review.product_for_open(clone, None, None)
 

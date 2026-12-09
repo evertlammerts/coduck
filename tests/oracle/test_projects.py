@@ -15,13 +15,13 @@ def test_a_project_is_made_open_with_its_product_and_brief(coduck, isolated, not
     sf.seed(isolated, sf.PRODUCTS)
     path = sf.state_path(isolated)
 
-    made = coduck(tmp_path, "projects", "new", "-p", "coduck", "-l", "planning", "-l", "review", note("# Threads\n\nThe brief.\n"))
+    made = coduck(tmp_path, "project", "new", "-p", "coduck", "-l", "planning", "-l", "review", note("# Threads\n\nThe brief.\n"))
     commit = sf.head(path)
-    titled = coduck(tmp_path, "projects", "new", "-p", "2", "-t", "Only a title")
+    titled = coduck(tmp_path, "project", "new", "-p", "2", "-t", "Only a title")
     written = sf.head(path)
-    no_product = coduck(tmp_path, "projects", "new", "-t", "No product")
-    no_such_product = coduck(tmp_path, "projects", "new", "-p", "99", "-t", "No such product")
-    shown = coduck(tmp_path, "projects", "show", "threads")
+    no_product = coduck(tmp_path, "project", "new", "-t", "No product")
+    no_such_product = coduck(tmp_path, "project", "new", "-p", "99", "-t", "No such product")
+    shown = coduck(tmp_path, "project", "show", "threads")
     lines = shown.out.split("\n")
 
     assert sf.outcome(made) == (0, "created project 1-threads, open\n", "")
@@ -44,14 +44,14 @@ def test_issues_are_added_placed_moved_and_removed_in_the_projects_file(coduck, 
     path = sf.state_path(isolated)
 
     results = [
-        coduck(tmp_path, "projects", "add", "2", "issues", "447", "-b", "12"),
-        coduck(tmp_path, "projects", "move", "2", "issues", "11"),
-        coduck(tmp_path, "projects", "move", "-b", "447", "2", "issues", "12"),
-        coduck(tmp_path, "projects", "remove", "2", "issues", "11"),
-        coduck(tmp_path, "projects", "add", "2", "labels", "planning"),
+        coduck(tmp_path, "project", "add", "2", "issues", "447", "-b", "12"),
+        coduck(tmp_path, "project", "move", "2", "issues", "11"),
+        coduck(tmp_path, "project", "move", "-b", "447", "2", "issues", "12"),
+        coduck(tmp_path, "project", "remove", "2", "issues", "11"),
+        coduck(tmp_path, "project", "add", "2", "labels", "planning"),
     ]
     written = sf.head(path)
-    placed_label = coduck(tmp_path, "projects", "add", "-b", "12", "2", "labels", "review")
+    placed_label = coduck(tmp_path, "project", "add", "-b", "12", "2", "labels", "review")
     files = sf.files_at(path)
 
     assert [sf.outcome(result) for result in results] == [
@@ -82,14 +82,14 @@ def test_a_project_is_closed_and_opened_again(coduck, isolated, tmp_path):
     p = ("1-p", "open", "1-coduck", "1 open, 1 closed", "P one")
     q = ("2-q", "open", "1-coduck", "0 open, 0 closed", "Q two")
 
-    listed = coduck(tmp_path, "projects", "list")
-    closed = coduck(tmp_path, "projects", "set", "1", "state", "closed")
-    without_it = coduck(tmp_path, "projects", "list")
-    with_it = coduck(tmp_path, "projects", "list", "-a")
-    opened = coduck(tmp_path, "projects", "set", "1", "state", "open")
-    again = coduck(tmp_path, "projects", "list")
+    listed = coduck(tmp_path, "project", "list")
+    closed = coduck(tmp_path, "project", "set", "1", "state", "closed")
+    without_it = coduck(tmp_path, "project", "list")
+    with_it = coduck(tmp_path, "project", "list", "-a")
+    opened = coduck(tmp_path, "project", "set", "1", "state", "open")
+    again = coduck(tmp_path, "project", "list")
     written = sf.head(path)
-    refused = coduck(tmp_path, "projects", "set", "1", "state", "active")
+    refused = coduck(tmp_path, "project", "set", "1", "state", "active")
 
     assert sf.outcome(listed) == (0, sf.aligned([p, q]), "")
     assert sf.outcome(closed) == (0, "state of project 1-p: closed\n", "")
@@ -114,8 +114,8 @@ def test_the_board_marks_loops_repeats_and_missing_names(coduck, server, isolate
         },
     )
 
-    shown = coduck(tmp_path, "projects", "show", "1")
-    problems = coduck(tmp_path, "problems")
+    shown = coduck(tmp_path, "project", "show", "1")
+    problems = coduck(tmp_path, "state", "problems")
     board = server.get("/api/projects/1-p").expect_ok().json["project"]["board"]
 
     assert sf.block(shown.out, "board:") == [
@@ -149,9 +149,9 @@ def test_reviews_are_kept_and_shown_as_not_here(coduck, server, isolated, tmp_pa
 
     project = server.get("/api/projects/1-p").expect_ok().json["project"]
     issue = server.get("/api/issues/1-a").expect_ok().json["issue"]
-    shown = coduck(tmp_path, "projects", "show", "1")
-    problems = coduck(tmp_path, "problems")
-    added = coduck(tmp_path, "projects", "add", "1", "issues", "1")
+    shown = coduck(tmp_path, "project", "show", "1")
+    problems = coduck(tmp_path, "state", "problems")
+    added = coduck(tmp_path, "project", "add", "1", "issues", "1")
 
     assert project["reviews"] == [{"name": review, "here": False}]
     assert issue["reviews"] == [{"name": review, "here": False}, {"name": "demo-3", "here": False}]
@@ -166,11 +166,11 @@ def test_a_project_that_cannot_be_read_shows_no_board_and_its_issues_stay_issues
     path = sf.state_path(isolated)
     before = sf.main(path)
 
-    shown = coduck(tmp_path, "projects", "show", "p1")
+    shown = coduck(tmp_path, "project", "show", "p1")
     project = server.get("/api/projects/p1-no-state").expect_ok().json["project"]
     issue = server.get("/api/issues/1-a").expect_ok().json["issue"]
-    listed = coduck(tmp_path, "issues", "list")
-    refused = [coduck(tmp_path, *args) for args in (("projects", "add", "p1", "issues", "1"), ("projects", "set", "p1", "state", "open"), ("issues", "new", "-i", "p1", "-t", "In it"))]
+    listed = coduck(tmp_path, "issue", "list")
+    refused = [coduck(tmp_path, *args) for args in (("project", "add", "p1", "issues", "1"), ("project", "set", "p1", "state", "open"), ("issue", "new", "-i", "p1", "-t", "In it"))]
 
     assert sf.outcome(shown) == (
         0,
@@ -208,9 +208,9 @@ def test_closing_a_project_changes_none_of_its_issues(coduck, isolated, tmp_path
     path = sf.state_path(isolated)
     before = sf.files_at(path)
 
-    closed = coduck(tmp_path, "projects", "set", "1", "state", "closed")
+    closed = coduck(tmp_path, "project", "set", "1", "state", "closed")
     after = sf.files_at(path)
-    listed = coduck(tmp_path, "issues", "list")
+    listed = coduck(tmp_path, "issue", "list")
 
     assert sf.outcome(closed) == (0, "state of project 1-p: closed\n", "")
     assert sf.changes(path, sf.MAIN) == {"projects/1-p.md": "M"}
@@ -221,14 +221,14 @@ def test_closing_a_project_changes_none_of_its_issues(coduck, isolated, tmp_path
 def test_a_project_shows_its_reviews_and_those_through_its_issues(repo, coduck, server, isolated, note, tmp_path):
     sf.seed(isolated, sf.REVIEWED | {"projects/1-p.md": sf.project("P", issues=["1-a"]), "issues/1-a.md": sf.issue("A", children=["2-b"]), "issues/2-b.md": sf.issue("B")})
     path = sf.state_path(isolated)
-    first = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    first = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     second_tree = g.branch_worktree(repo, "second", {"extra.txt": "extra\n"}, "Add an unrelated file")
-    second = coduck.opened(coduck(second_tree, "open", note("# Add an unrelated file\n")))
+    second = coduck.opened(coduck(second_tree, "review", "new", note("# Add an unrelated file\n")))
     sf.hand_commit(path, {"issues/1-a.md": sf.issue("A", children=["2-b"], reviews=[second, "7-gone"]), "issues/2-b.md": sf.issue("B", reviews=[first, second])})
 
-    named = coduck(tmp_path, "projects", "add", "p", "reviews", "feature")
+    named = coduck(tmp_path, "project", "add", "p", "reviews", "feature")
     project = server.get("/api/projects/1-p").expect_ok().json["project"]
-    shown = coduck(tmp_path, "projects", "show", "p")
+    shown = coduck(tmp_path, "project", "show", "p")
 
     assert sf.outcome(named) == (0, f"reviews of project 1-p: {first}\n", "")
     product = {"name": sf.REVIEWED_PRODUCT, "title": "CoDuck"}

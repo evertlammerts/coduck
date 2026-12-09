@@ -919,7 +919,7 @@ def serve(port: int) -> None:
         except OSError as error:
             if error.errno != errno.EADDRINUSE:
                 raise
-            raise common.Refused(f"port {port} is in use; start the server on another with coduck serve -p PORT") from None
+            raise common.Refused(f"port {port} is in use; start the server on another with coduck server run -p PORT") from None
         httpd.daemon_threads = True
         print(f"listening on http://127.0.0.1:{httpd.server_port}/", flush=True)
         try:

@@ -372,9 +372,9 @@ function askKey(error) {
 
 function keyHtml() {
   const k = RUN.keyAsk;
-  const refused = k.error ? '<p class="notice fail" data-cd="key-error">The server refused this key. Run coduck key in a terminal on the machine the server runs on, and paste what it prints.</p>' : "";
+  const refused = k.error ? '<p class="notice fail" data-cd="key-error">The server refused this key. Run coduck server key in a terminal on the machine the server runs on, and paste what it prints.</p>' : "";
   const wrong = k.wrong ? `<p class="notice fail" data-cd="key-wrong">${esc(k.wrong)}</p>` : "";
-  const body = `<p>Running code on this machine takes the key of this server, so that no other account or program can make it run code as you. Run <code>coduck key</code> in a terminal on the machine the server runs on, and paste what it prints here. The page keeps it in this browser and sends it with each request about a run.</p>${refused}<input type="text" class="base-input mono" data-cd="key-input" placeholder="64 hexadecimal digits" autocomplete="off" spellcheck="false" value="${esc(k.typed)}">${wrong}`;
+  const body = `<p>Running code on this machine takes the key of this server, so that no other account or program can make it run code as you. Run <code>coduck server key</code> in a terminal on the machine the server runs on, and paste what it prints here. The page keeps it in this browser and sends it with each request about a run.</p>${refused}<input type="text" class="base-input mono" data-cd="key-input" placeholder="64 hexadecimal digits" autocomplete="off" spellcheck="false" value="${esc(k.typed)}">${wrong}`;
   const foot = `<span class="grow"></span><button type="button" class="btn" data-act="modal-close" data-cd="key-cancel">Cancel</button><button type="button" class="btn primary" data-act="key-save" data-cd="key-save">Save the key and run</button>`;
   return `<div class="modal-back" data-act="modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="The key for running code" data-cd="key-dialog"><header class="modal-head"><h2>The key for running code</h2><button type="button" class="icon-btn" data-act="modal-close" title="Close">${I.x}</button></header><div class="modal-body">${body}</div><footer class="modal-foot">${foot}</footer></div></div>`;
 }
@@ -385,7 +385,7 @@ function saveKey() {
   if (!k) return;
   const key = k.typed.trim().toLowerCase();
   if (!KEY_FORM.test(key)) {
-    k.wrong = "A key is the 64 hexadecimal digits that coduck key prints.";
+    k.wrong = "A key is the 64 hexadecimal digits that coduck server key prints.";
     renderModal();
     return;
   }

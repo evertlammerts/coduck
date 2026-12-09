@@ -129,7 +129,7 @@ def test_a_batch_answers_for_a_repository_replaced_at_its_path(objects, tmp_path
 
 
 def test_the_listing_shows_a_review_whose_branch_was_pruned_with_no_clone(repo, coduck, note):
-    name = coduck.opened(coduck(repo.worktree, "open", note(g.DESCRIPTION)))
+    name = coduck.opened(coduck(repo.worktree, "review", "new", note(g.DESCRIPTION)))
     head = g.commit_of(repo.worktree, "HEAD")
     g.git(repo.root, "gc", "-q")
     try:

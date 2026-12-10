@@ -50,8 +50,9 @@ function commentsFor(kind, name) {
 // A composer is known within its thing as "new", "reply ID" or "passage A-B", the lines of the text it is on counted
 // from the text's first line; it holds what is typed in it, the refusal of its last post, and for a passage its
 // quote, and the blob of the thing's file and the line of the file where the text began when it was opened, rule 482.
-// unfolded holds the resolved threads shown unfolded: those the reader unfolded, typed a reply in or opened the
-// address of, until the reader folds or resolves them.
+// unfolded holds the threads that show unfolded once resolved: those the reader unfolded, opened the address of, or
+// opened, typed in, posted from or cancelled a reply box of, until the reader folds them or resolves them with no
+// reply box open.
 function made(kind, name, id) {
   const c = { kind, name, id, got: null, problem: null, failure: null, textAt: undefined, source: null, composers: new Map([["new", { text: "", error: null }]]), whole: false, mark: null, scrolled: false, unfolded: new Set() };
   restore(c);
@@ -192,6 +193,8 @@ function wireComments(redraw) {
   on(
     "cmp-cancel",
     click((c, el) => {
+      const s = c.composers.get(el.dataset.key);
+      if (s && s.thread) c.unfolded.add(s.thread);
       close(c, el.dataset.key);
       redraw(c);
     }),
@@ -200,6 +203,7 @@ function wireComments(redraw) {
     "thread-reply",
     click((c, el) => {
       const key = `reply ${el.dataset.thread}`;
+      c.unfolded.add(el.dataset.thread);
       if (!c.composers.has(key)) c.composers.set(key, { text: "", error: null, thread: el.dataset.thread });
       if (el.closest(".comments-under")) c.whole = true;
       redraw(c);
@@ -214,11 +218,22 @@ function wireComments(redraw) {
       redraw(c);
     }),
   );
+  // A reply box that holds words keeps its thread unfolded through the resolve; one that holds none closes with it,
+  // unless words were typed in it while the resolve was on its way, and the thread folds.
   on(
     "thread-resolve",
     click((c, el) => {
-      c.unfolded.delete(el.dataset.thread);
-      return act(c, { kind: "resolve", thread: el.dataset.thread }).catch(failed);
+      const thread = el.dataset.thread;
+      const key = `reply ${thread}`;
+      const box = c.composers.get(key);
+      const words = !!(box && box.text);
+      if (words) c.unfolded.add(thread);
+      else c.unfolded.delete(thread);
+      const closing = () => {
+        const s = c.composers.get(key);
+        if (!words && s && !s.text && !s.sending) close(c, key);
+      };
+      return act(c, { kind: "resolve", thread }, closing).catch(failed);
     }),
   );
   on(
@@ -259,8 +274,8 @@ function keptUpload(placeholder, put) {
   return false;
 }
 
-// One action as one commit on the thing's comments ref.
-const act = (c, action) => comment(c.kind, c.name, action).then(() => shown(c, action));
+// One action as one commit on the thing's comments ref; done changes the composers in the draw that shows it.
+const act = (c, action, done) => comment(c.kind, c.name, action).then(() => shown(c, action, done));
 
 // What a write committed is drawn from the comments read as soon as the write and its read of the watch have
 // answered, not when the view has read again all it shows, and only then said; done changes the composers first, so
@@ -292,6 +307,7 @@ function post(c, el) {
     if (field) field.focus();
     return;
   }
+  if (s.thread) c.unfolded.add(s.thread);
   let action = { kind: "reply", thread: s.thread, body };
   if (key === "new") action = { kind: "thread", body };
   else if (key.startsWith("passage ")) {
@@ -699,8 +715,8 @@ function threadHtml(c, t, aim) {
   const key = `reply ${t.id}`;
   const rc = c.composers.get(key);
   const id = esc(t.id);
-  // A resolved thread folds as on a review, but never over words typed in its reply and not sent.
-  const folds = resolved && !(rc && rc.text);
+  // A resolved thread folds as on a review, but never over its open reply box, so that no box is ever hidden.
+  const folds = resolved && !rc;
   const open = !folds || c.unfolded.has(t.id);
   const count = `<span class="grow"></span><span class="th-n">${esc(plural(messagesOf(t).length, "comment"))}</span>`;
   const head = folds ? foldHead(t, open, `data-cd="thread-fold" data-do="thread-fold" ${owner(c)} data-thread="${id}"`, `${where}${labels.join("")}${open ? count : ""}`, "comment") : `<div class="th-head static">${IC.comment}${where}${labels.join("")}${count}</div>`;

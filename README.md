@@ -1473,12 +1473,17 @@ was last active.
   and writes nothing. Resolve marks the thread "Resolved" and folds it at once to one row, as a resolved thread on
   lines of a review folds: the row says where the thread is and "Resolved", the author and the first words of its
   first comment, and how many comments it holds. A click on the row, or Enter or Space while it has the focus,
-  unfolds the thread in place, with Open again in place of Write a reply and Resolve, and the same folds it again;
-  what you unfold stays unfolded while the page shows the issue or the project, also when the page reads the
-  comments again. Open again shows the thread unfolded. Every resolved thread shows folded so, under a passage of
-  the text, in the comments section, in the inbox's preview and on the tab Brief. A thread another writer resolves
-  while you look at it folds only when you had not unfolded it or typed in its reply, and a thread whose reply
-  holds words you have not sent shows unfolded with them and offers no fold. The thread shows a resolve and a reopen
+  unfolds the thread in place, with Open again in place of Write a reply and Resolve, and the same folds it again.
+  What you unfold stays unfolded until the page is loaded again: through every read of the comments, while the
+  inbox shows another issue and comes back, and from Brief to Board and back. Open again shows the thread unfolded.
+  Every resolved thread shows folded so, under a passage of the text, in the comments section, in the inbox's
+  preview and on the tab Brief, but for one whose reply field is open, with words or without: that thread shows
+  unfolded with the field and offers no fold. Opening a reply field, typing in it, posting from it and cancelling it
+  each keep the thread unfolded after the field is gone, until you fold it or resolve it with no reply field open;
+  so a thread another writer resolves while you look at it folds only when you had not unfolded it or opened its
+  reply. When you press Resolve with a reply field open, an empty field closes and the thread folds at once, while
+  a field that holds words stays, with them, and the thread stays unfolded, also after the reply is posted or
+  cancelled. The thread shows a resolve and a reopen
   each as a line, "NAME resolved the thread" or "NAME reopened the thread". Ctrl or Cmd with Enter in a field posts
   it, and every one of these acts once for each press. Folding writes nothing: the counts of the head, what
   `coduck issue comments` and `coduck project comments` print and the comments ref stay as they are. A comment of

@@ -1,10 +1,12 @@
 """A resolved thread of the comments on an issue or a project folds to one row, as a resolved thread of a review
 does, wherever it shows: under a passage of the text, in the comments section, in the inbox's preview and on the tab
 Brief. A click on the row, or Enter or Space on it, unfolds it in place and folds it again, and what the reader
-unfolded stays so while the page shows the thing, through every read of the comments. Resolve folds a thread at once
-and Open again shows it; the address of a thread or of a comment in it shows it unfolded; a resolve by another writer
-folds only a thread the reader neither unfolded nor typed in, and hides nothing typed; and the counts, what the
-command prints, what is stored and a review's own folded row stay as they were."""
+unfolded stays so until the page loads again, through every read of the comments. Resolve folds a thread at once and
+Open again shows it; the address of a thread or of a comment in it shows it unfolded; a thread whose reply box is open
+never folds, and opening, typing in, posting from or cancelling a reply box keeps its thread unfolded after, so a
+resolve by another writer folds only a thread the reader left alone; the reader's own Resolve closes an empty reply
+box and folds, and leaves one that holds words open; and the counts, what the command prints, what is stored and a
+review's own folded row stay as they were."""
 
 import re
 from dataclasses import dataclass
@@ -13,6 +15,7 @@ import pytest
 from playwright.sync_api import expect
 
 import gitfixtures as g
+import latencypage as lp
 import pagefixtures as pf
 import reviewpage as rp
 import statefixtures as sf
@@ -24,14 +27,20 @@ ISSUE_LAST = "Keep the empty rows, or say in the header how many were left out."
 INBOXED = "72-a-sheet-loses-its-header"
 INBOXED_FIRST = "A sheet exported twice loses the row of its header."
 INBOXED_LAST = "The second export starts at the first row of data."
+NEXT = "73-a-sheet-loses-its-footer"
+LONG = "74-a-long-export-report"
+LONG_PARAGRAPHS = [f"Paragraph {n} of a report on exports, long enough that the page folds it above its comments." for n in range(1, 41)]
 PROJECT = "6-exports-that-keep-everything"
 BRIEF_FIRST = "Every export keeps what the table holds, empty rows among it."
 BRIEF_LAST = "The header of an export names the table and when it was taken."
 FILES = sf.PRODUCTS | {
     f"issues/{ISSUE}.md": sf.issue("The export drops empty rows", state="todo", text=f"{ISSUE_FIRST}\n\n{ISSUE_LAST}"),
     f"issues/{INBOXED}.md": sf.issue("A sheet loses its header", text=f"{INBOXED_FIRST}\n\n{INBOXED_LAST}"),
+    f"issues/{NEXT}.md": sf.issue("A sheet loses its footer", text="A sheet exported twice loses the row of its footer."),
+    f"issues/{LONG}.md": sf.issue("A long export report", state="todo", text="\n\n".join(LONG_PARAGRAPHS)),
     f"projects/{PROJECT}.md": sf.project("Exports that keep everything", text=f"{BRIEF_FIRST}\n\n{BRIEF_LAST}"),
 }
+WATCH = "/api/state/watch"
 ASKED = "Which tables have empty rows at all?"
 ANSWERED = "The tables of a survey, where a person skipped a page."
 COLLAPSED = re.compile(r"\bcollapsed\b")
@@ -51,6 +60,7 @@ class Place:
 
 
 ON_ISSUE = Place(f"/issues/{ISSUE}", "issues", ISSUE)
+ON_LONG = Place(f"/issues/{LONG}", "issues", LONG, LONG_PARAGRAPHS[2])
 IN_INBOX = Place(f"/inbox?group=off&issue={INBOXED}", "issues", INBOXED)
 ON_BRIEF = Place(f"/projects/{PROJECT}?tab=brief", "projects", PROJECT)
 WHERE = {
@@ -78,8 +88,8 @@ DRAWN = r"""(el) => {
 
 @pytest.fixture
 def state(isolated) -> pf.State:
-    """An issue with a text of two paragraphs, an issue in the inbox with one too, and a project with a brief of two
-    paragraphs, in one commit on main."""
+    """An issue with a text of two paragraphs, two issues in the inbox, one of two paragraphs, an issue whose text is
+    long enough to fold, and a project with a brief of two paragraphs, in one commit on main."""
     return pf.State(sf.state_path(isolated), [sf.seed(isolated, FILES)])
 
 
@@ -383,10 +393,192 @@ def test_folding_changes_no_count_nothing_the_command_prints_and_nothing_stored(
         assert head.inner_text() == before
         if place is ON_BRIEF:
             expect(brief).to_have_attribute("data-n", "1")
-    tab.wait_for_timeout(600)
+    # A write a fold started would have gone out before the page's next poll of the watch is answered.
+    lp.next_answer(tab, WATCH)
 
     assert writes == []
     assert state.version == main
     assert {place.name: sf.comment_tip(state.path, place.folder, place.name) for place in (ON_ISSUE, ON_BRIEF)} == tips
     assert {place.name: coduck.ok(tmp_path, place.kind, "comments", place.name).out for place in (ON_ISSUE, ON_BRIEF)} == printed
     assert all(ASKED in out and ANSWERED in out for out in printed.values())
+
+
+def reply_box(page, tid: str):
+    return thread(page, tid).locator(cd("composer", thread=tid))
+
+
+def field_of(page, tid: str):
+    return reply_box(page, tid).locator(cd("cmp-text"))
+
+
+def expect_kept_open(page, tid: str, messages: int, words: str) -> None:
+    """A resolved thread shown unfolded with its reply box open, holding the words, and with no fold to offer."""
+    expect(thread(page, tid)).to_have_attribute("data-state", "resolved")
+    expect(thread(page, tid)).not_to_have_class(COLLAPSED)
+    expect(fold_of(page, tid)).to_have_count(0)
+    expect(thread(page, tid).locator(cd("message"))).to_have_count(messages)
+    expect(field_of(page, tid)).to_be_visible()
+    expect(field_of(page, tid)).to_have_value(words)
+
+
+@pytest.mark.parametrize("where", PAGES)
+def test_an_open_reply_box_keeps_its_thread_unfolded_when_another_writer_resolves(where, state, server, coduck, note, tmp_path, tab):
+    place = PAGES[where]
+    opened_only = asked(state, server, coduck, note, tmp_path, place, resolved=False)
+    typing = asked(state, server, coduck, note, tmp_path, place, resolved=False)
+    main = state.version
+    opened(tab, server, place)
+    thread(tab, opened_only).locator(cd("thread-reply")).click()
+    thread(tab, typing).locator(cd("thread-reply")).click()
+    expect(field_of(tab, typing)).to_be_focused()
+
+    for tid in (opened_only, typing):
+        coduck.ok(tmp_path, place.kind, "resolve", place.name, tid)
+
+    for tid in (opened_only, typing):
+        expect_kept_open(tab, tid, 2, "")
+    expect(field_of(tab, typing)).to_be_focused()
+    # Typed where the focus is: in the inbox, the key a reaching the page would accept the issue.
+    tab.keyboard.type("a fix landed")
+    expect(field_of(tab, typing)).to_have_value("a fix landed")
+    expect(field_of(tab, opened_only)).to_have_value("")
+
+    for tid in (opened_only, typing):
+        reply_box(tab, tid).locator(cd("cmp-cancel")).click()
+        expect_unfolded(tab, tid, 2)
+    if place is IN_INBOX:
+        expect(tab.locator(cd("inbox-row", name=INBOXED))).to_be_visible()
+    assert state.version == main
+
+
+def test_no_reply_box_is_ever_hidden_so_the_fold_of_a_long_text_comes_back(state, server, coduck, note, tmp_path, tab):
+    tid = asked(state, server, coduck, note, tmp_path, ON_LONG, resolved=False)
+    text_fold = tab.locator(cd("text")).locator(cd("text-fold"))
+    opened(tab, server, ON_LONG)
+    text_fold.click()
+    expect(text_fold).to_have_attribute("aria-expanded", "true")
+    thread(tab, tid).locator(cd("thread-reply")).click()
+    expect(field_of(tab, tid)).to_be_focused()
+    expect(text_fold).to_have_count(0)
+
+    coduck.ok(tmp_path, "issue", "resolve", LONG, tid)
+
+    expect_kept_open(tab, tid, 2, "")
+    expect(text_fold).to_have_count(0)
+
+    reply_box(tab, tid).locator(cd("cmp-cancel")).click()
+
+    expect_unfolded(tab, tid, 2)
+    expect(text_fold).to_have_count(1)
+
+    fold_of(tab, tid).click()
+
+    expect_folded(tab, tid)
+    expect(text_fold).to_have_count(1)
+
+
+@pytest.mark.parametrize("then", ["posted", "cancelled"])
+@pytest.mark.parametrize("where", PAGES)
+def test_the_readers_own_resolve_keeps_a_reply_that_holds_words_and_its_thread_unfolded_after(where, then, state, server, coduck, note, tmp_path, tab):
+    place = PAGES[where]
+    tid = asked(state, server, coduck, note, tmp_path, place, resolved=False)
+    opened(tab, server, place)
+    thread(tab, tid).locator(cd("thread-reply")).click()
+    field_of(tab, tid).fill("Done, see the fix.")
+
+    thread(tab, tid).locator(cd("thread-resolve")).click()
+
+    expect(pf.toast(tab)).to_have_text(f"the comments ref of {place.kind} {place.name}: thread resolved")
+    expect_kept_open(tab, tid, 2, "Done, see the fix.")
+
+    if then == "posted":
+        reply_box(tab, tid).locator(cd("cmp-submit")).click()
+        expect_unfolded(tab, tid, 3)
+        expect(thread(tab, tid).locator(cd("message", number="3"))).to_contain_text("Done, see the fix.")
+    else:
+        reply_box(tab, tid).locator(cd("cmp-cancel")).click()
+        expect_unfolded(tab, tid, 2)
+    expect(reply_box(tab, tid)).to_have_count(0)
+
+    fold_of(tab, tid).click()
+
+    expect_folded(tab, tid)
+
+
+def test_a_reply_kept_through_a_reload_keeps_its_resolved_thread_unfolded_once_posted_or_cancelled(state, server, coduck, note, tmp_path, tab):
+    posted = asked(state, server, coduck, note, tmp_path, ON_ISSUE, resolved=False)
+    cancelled = asked(state, server, coduck, note, tmp_path, ON_ISSUE, resolved=False)
+    opened(tab, server, ON_ISSUE)
+    for tid in (posted, cancelled):
+        thread(tab, tid).locator(cd("thread-reply")).click()
+        field_of(tab, tid).fill(f"Half a reply, kept for {tid}.")
+    for tid in (posted, cancelled):
+        coduck.ok(tmp_path, "issue", "resolve", ISSUE, tid)
+        expect(thread(tab, tid)).to_have_attribute("data-state", "resolved")
+
+    tab.reload()
+
+    for tid in (posted, cancelled):
+        expect_kept_open(tab, tid, 2, f"Half a reply, kept for {tid}.")
+    reply_box(tab, posted).locator(cd("cmp-submit")).click()
+    reply_box(tab, cancelled).locator(cd("cmp-cancel")).click()
+
+    expect_unfolded(tab, posted, 3)
+    expect_unfolded(tab, cancelled, 2)
+
+
+@pytest.mark.parametrize("where", PAGES)
+def test_the_readers_own_resolve_closes_an_empty_reply_box_and_folds_at_once(where, state, server, coduck, note, tmp_path, tab):
+    place = PAGES[where]
+    tid = asked(state, server, coduck, note, tmp_path, place, resolved=False)
+    opened(tab, server, place)
+    thread(tab, tid).locator(cd("thread-reply")).click()
+    expect(field_of(tab, tid)).to_be_focused()
+
+    thread(tab, tid).locator(cd("thread-resolve")).click()
+
+    expect_folded(tab, tid)
+    expect(pf.toast(tab)).to_have_text(f"the comments ref of {place.kind} {place.name}: thread resolved")
+
+    fold_of(tab, tid).click()
+
+    expect_unfolded(tab, tid, 2)
+    expect(reply_box(tab, tid)).to_have_count(0)
+
+    thread(tab, tid).locator(cd("thread-reopen")).click()
+
+    expect(thread(tab, tid)).to_have_attribute("data-state", "open")
+    expect(thread(tab, tid).locator(cd("thread-reply"))).to_be_visible()
+    expect(reply_box(tab, tid)).to_have_count(0)
+
+
+def test_an_unfold_lasts_until_the_page_loads_again(state, server, coduck, note, tmp_path, tab):
+    in_inbox = asked(state, server, coduck, note, tmp_path, IN_INBOX)
+    on_next = asked(state, server, coduck, note, tmp_path, Place(f"/inbox?group=off&issue={NEXT}", "issues", NEXT))
+    on_brief = asked(state, server, coduck, note, tmp_path, ON_BRIEF)
+    opened(tab, server, IN_INBOX)
+    fold_of(tab, in_inbox).click()
+    expect_unfolded(tab, in_inbox, 2)
+
+    tab.locator(cd("inbox-row", name=NEXT)).click()
+    expect_folded(tab, on_next)
+    tab.locator(cd("inbox-row", name=INBOXED)).click()
+
+    expect_unfolded(tab, in_inbox, 2)
+
+    tab.reload()
+
+    expect_folded(tab, in_inbox)
+
+    opened(tab, server, ON_BRIEF)
+    fold_of(tab, on_brief).click()
+    expect_unfolded(tab, on_brief, 2)
+    tab.locator(cd("project-tab", tab="board")).click()
+    expect(thread(tab, on_brief)).to_have_count(0)
+    tab.locator(cd("project-tab", tab="brief")).click()
+
+    expect_unfolded(tab, on_brief, 2)
+
+    tab.reload()
+
+    expect_folded(tab, on_brief)

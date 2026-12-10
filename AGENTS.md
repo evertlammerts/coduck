@@ -1371,8 +1371,10 @@ Tests enforce these, except where a line says otherwise.
 - A thread of comments has the same form as one of a review: the shell of a message and its time, the line of a
   resolve or a reopen, the lines an outdated thread was written on and the row a resolved thread folds to
   (`foldHead`) are those of `threads.js`, which both draw with. Change them there, once, and keep no second copy in
-  `comments.js`. A resolved thread of comments folds unless the reader unfolded it, typed in its reply or opened its
-  address, and never while its reply holds words not sent; Resolve takes it out of `unfolded`, so it folds at once.
+  `comments.js`. A resolved thread of comments folds unless it is in `unfolded`, where the reader's unfold, its
+  address and every open, keystroke, post and cancel of its reply box put it, and never while its reply box is open,
+  words or none, so that no box is ever hidden and `inText` counts only boxes shown; the reader's Resolve takes it
+  out of `unfolded` and closes an empty reply box, so it folds at once, but keeps it there while the box holds words.
 - A new action on many things goes through `commit` in `ui.js` and `POST /api/changes`, one change per row: one
   commit, its message, its Undo and its turn. Never write many things by a loop of single writes.
 - An Undo, and every inverse change, is built from the answer of the write, the results' `wrote`, `was` and `items`

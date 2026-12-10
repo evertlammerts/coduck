@@ -374,10 +374,14 @@ def test_reply_resolve_open_again(server, state, tab):
 
     box.locator(cd("thread-resolve")).click()
 
-    # A resolved thread shows as the mockup draws it: its messages, marked resolved, with Open again alone.
+    # A resolved thread folds to one row, marked resolved, as a resolved thread of a review does; unfolded, it shows
+    # its messages with Open again alone.
     expect(box).to_have_attribute("data-state", "resolved")
     expect(pf.toast(tab)).to_have_text(f"the comments ref of issue {ISSUE}: thread resolved")
     expect(box.locator(cd("thread-resolved"))).to_have_text("Resolved")
+    expect(message(tab, tid, 1)).to_have_count(0)
+    expect(box.locator(cd("thread-reopen"))).to_have_count(0)
+    box.locator(cd("thread-fold")).click()
     expect(message(tab, tid, 1)).to_be_visible()
     expect(message(tab, tid, 2)).to_be_visible()
     expect(box.locator(cd("thread-reopen"))).to_have_text("Open again")
@@ -1779,6 +1783,7 @@ def test_a_double_click_on_resolve_and_on_open_again_writes_once_each(server, st
     settled(tab)
     assert [event["type"] for event in threads_of(state, "issues", ISSUE)[tid]] == ["open", "message", "resolve"]
 
+    box.locator(cd("thread-fold")).click()
     box.locator(cd("thread-reopen")).dblclick()
 
     expect(box).to_have_attribute("data-state", "open")

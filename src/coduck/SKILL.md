@@ -1,6 +1,6 @@
 ---
 name: coduck
-description: Work with local code reviews in CoDuck, which keeps each review of a branch in its own git repository, the state repository, under a name of its own, and shows it to the reviewer in a web page served on localhost. Use when you are asked for a review of a branch in CoDuck, or your instructions say an effort's work is reviewed there; covers the shape of the command, the name you write under, opening the review for its product, with its labels and the project or issue it belongs to, and writing its description, naming a review, the loop of reading what waits on you, answering and waiting, a thread on lines or on a file as a whole, posting a message for the reviewer when they tell you to, taking in the reviewer's edits with coduck review pull and committing them, changing the base, the product and the labels, the states of a review, when a message carries the mark needs input, what an approval means and the ready signal you give after pushing the branch, notes, how a review ends with Done, a clone CoDuck does not know yet, starting a review with a new worktree or from a pull request, and what you never do. Also covers issues and projects: reporting what you find to the inbox, reading the inbox and an issue, saying the state of your issue, naming a review in an issue or a project, and the comments on an issue or a project: reading what waits on you, replying, commenting and waiting; and what changed in the command since a version you knew.
+description: Work with local code reviews in CoDuck, which keeps each review of a branch in its own git repository, the state repository, under a name of its own, and shows it to the reviewer in a web page served on localhost. Use when you are asked for a review of a branch in CoDuck, or your instructions say an effort's work is reviewed there; covers the shape of the command, the name you write under, opening the review for its product, with its labels and the project or issue it belongs to, and writing its description, naming a review, the loop of reading what waits on you, answering and waiting, a thread on lines or on a file as a whole, posting a message for the reviewer when they tell you to, taking in the reviewer's edits with coduck review pull and committing them, changing the base, the product and the labels, the states of a review, when a message carries the mark needs input, what an approval means and the ready signal you give after pushing the branch, notes, how a review ends with Done, a clone CoDuck does not know yet, starting a review with a new worktree or from a pull request, and what you never do. Also covers what CoDuck keeps, a product, a project, an issue and a review, and which of them to make when a user asks how to organise work or asks to divide it; and issues and projects: reporting what you find to the inbox, reading the inbox and an issue, saying the state of your issue, naming a review in an issue or a project, and the comments on an issue or a project: reading what waits on you, replying, commenting and waiting; and what changed in the command since a version you knew.
 ---
 
 # Work with a CoDuck review
@@ -40,6 +40,33 @@ under the git setting `coduck.cliuser`, `agent` unless set, which other sessions
 `coduck.cliuser` to your session's name: the setting belongs to the user or the machine, and every session that
 passes no `-n` writes under it. The page writes under the reviewer's name, the git setting `coduck.webuser`, and a
 command refuses that name with `-n`. Where an example shows `-n NAME`, put your session's name in its place.
+
+## What CoDuck keeps, and what to make
+
+CoDuck keeps four kinds of things and no others. When the user asks how to organise work in CoDuck, or asks for
+something by a word CoDuck does not have, advise from this section. The pages `concepts.md` and `managing-work.md` in
+the folder `docs` of CoDuck's repository, https://github.com/evertlammerts/coduck/tree/main/docs, say more.
+
+- A **product** is a piece of software, such as an application or a library, usually with the address of its
+  repository as its origin. It is made once, by the user, and it is not work: never propose a product for a feature,
+  a release or a task.
+- A **project** is a unit of work on a product that needs describing before it is divided. It has a brief, its text,
+  and a board, the list of its issues in the order they are done.
+- An **issue** is something to do or decide about a product. Its children are the issues that are a part of it; a
+  child is an issue as any other, and can have children.
+- A **review** is a branch of a product's code offered for review. An issue and a project can hold reviews.
+
+What to make for what the user asks:
+
+- Work that falls into parts, which some tools call an epic and its tasks: an issue, with its parts as children
+  (`coduck issue new -c ISSUE`). Where the work belongs to a project, the issue stands on its board.
+- Work that needs a brief and an order of its own: a project, with its larger steps as issues on its board
+  (`coduck issue new -i PROJECT`) and their parts as children.
+- One issue that must wait for another: `coduck issue add ISSUE blocked-by OTHER`.
+- A defect or a request outside the planned work: an issue in the inbox, which the user triages.
+- Anything else to filter by: labels.
+
+CoDuck prescribes none of this. Where the user works another way with these four, follow the user.
 
 ## A review
 
@@ -432,8 +459,15 @@ those on an issue, with `project` in place of `issue`: `coduck -n NAME project s
 `coduck -n NAME project reply 4 THREAD FILE` answers a thread, and `coduck -n NAME project wait -s <id> 4` waits.
 `coduck -n NAME project add 4 reviews REVIEW` puts a review in it, as above.
 
-**Scope a project with issues** when the user asks you to divide work: follow the `scope-of-work` skill, which says
-how to agree the division with the user and write the project and its issues with these commands.
+**Scope work with the user** when they ask you to divide it. Propose the division first, in the conversation: the
+project and its brief where the work needs one, the issues in the order they would be done, the parts of each, and
+what waits for what. Write nothing before the user agrees. Then write it with the commands:
+`coduck -n NAME project new -p PRODUCT -t TITLE FILE` for the project and its brief,
+`coduck -n NAME issue new -i PROJECT -t TITLE FILE` for an issue on its board,
+`coduck -n NAME issue new -c ISSUE -t TITLE FILE` for a part of an issue, and
+`coduck -n NAME issue add ISSUE blocked-by OTHER` for what waits. An issue made so is `proposed`: accepting it, by
+giving it `todo`, is the user's. An issue says what is to be done and how one knows that it is done; it is no plan.
+Where your instructions name a skill of their own for scoping work, follow that one.
 
 ## Across things
 

@@ -1282,16 +1282,17 @@ Tests enforce these, except where a line says otherwise.
 - The tree route, `GET /api/reviews/NAME/tree`, reads one tree object of the head it names, in the clone, without
   asking whether the review had that head, as `/file` reads the span it is given, and writes nothing. It reads no
   blob, so it cannot tell a binary file; the card a file opened from the tree gets is a card of rule 88.
-- The forges whose addresses CoDuck reads and makes, github.com alone, are one table kept twice, each a literal in
-  the code, `links.FORGES` and `FORGES` in the page's `core.js`: a host and four templates, of a file, an issue, a
-  pull request and the repository a remote names, each variable in braces a whole path segment and `{rest}`, the ref
-  and the path, last of the file template. No reader or builder of these addresses names a host of its own, and the
-  page imports no file and asks no route for the table, so that it loads in every browser and no table that cannot be
-  read stops the command or the page. `tests/test_forges_more.py` holds the two tables equal, checks every forge with
-  `links.broken` rather than at import, and reads the addresses of an invented second forge on both sides alike;
-  change the two tables together. A repository named without a host, as in `owner/repo#N` and an issue's pull
-  requests, is on the first forge, `links.default_forge` and `defaultForge`. The refusals that name the hosts and the
-  shape are built from the table, and say what they said before it only while it has one entry.
+- The forges whose addresses CoDuck reads and makes, github.com alone, are one table kept twice, each a literal in the
+  code, `links.FORGES` and `FORGES` in the page's `core.js`: a host and four templates, of a file, an issue, a pull
+  request and the repository a remote names, each variable in braces a whole path segment and `{rest}`, the ref and the
+  path, last of the file template. No reader or builder of these addresses names a host of its own, but the integration
+  with gh (`gh.py`), which speaks to GitHub alone and holds GitHub's own shapes; the page imports no file and asks no
+  route for the table, so that it loads in every browser and no table that cannot be read stops the command or the page.
+  `tests/test_forges_more.py` holds the two tables equal, checks every forge with `links.broken` rather than at import,
+  and reads the addresses of an invented second forge on both sides alike; change the two tables together. A repository
+  named without a host, as in `owner/repo#N` and an issue's pull requests, is on the first forge, `links.default_forge`
+  and `defaultForge`. The refusals that name the hosts and the shape are built from the table, and say what they said
+  before it only while it has one entry.
 - An address of a file on a forge is read in two places, `links.github_file` and `githubFile` in the page's
   `core.js`, by the file templates of the table. Its path is split at its slashes before each segment is decoded, so
   that `%2F` stays inside its segment, and which leading segments are the ref is the clone's to say, the longest ref it

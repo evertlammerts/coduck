@@ -15,8 +15,17 @@ from coduck import cli
 
 ROOT = Path(__file__).resolve().parents[2]
 DOUBLE = "-" * 2
-# Rule 469: the files whose string literals hold the arguments passed to git and gh, long options among them.
-PASSED_ARGUMENT_FILES = {ROOT / "src" / "coduck" / "git.py", ROOT / "src" / "coduck" / "wrappers.py", ROOT / "tests" / "gitfixtures.py", ROOT / "tests" / "ghfixtures.py"}
+# Rules 469 and 547: the files whose string literals hold the arguments passed to git, gh and herdr, long options
+# among them.
+PASSED_ARGUMENT_FILES = {
+    ROOT / "src" / "coduck" / "git.py",
+    ROOT / "src" / "coduck" / "wrappers.py",
+    ROOT / "src" / "coduck" / "gh.py",
+    ROOT / "src" / "coduck" / "herdr.py",
+    ROOT / "tests" / "gitfixtures.py",
+    ROOT / "tests" / "ghfixtures.py",
+    ROOT / "tests" / "herdrfixtures.py",
+}
 VENDORED = ROOT / "src" / "coduck" / "page" / "vendor"
 SKILL = ROOT / "src" / "coduck" / "SKILL.md"
 FENCE = "-" * 3

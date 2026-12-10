@@ -1,8 +1,8 @@
-"""Rules 501 to 511 and 515 to 519: the command line is a tree of things and their verbs, with the same verb for the
-same action on every thing; no flag chooses what a command does; a word that is no command is refused, and only a
-near miss is named; the help lists the tree in its three groups; the caller's name and the folder stand before the
-thing; and what a command of 1.5.0 printed, stored and decided by its word, its command in the tree prints, stores and
-decides alike. The tree, the spellings of 1.5.0 that are gone and the commands that print JSON are the tables of
+"""Rules 501 to 511, 515 to 519, 526 and 551: the command line is a tree of things and their verbs, with the same verb
+for the same action on every thing; no flag chooses what a command does; a word that is no command is refused, and
+only a near miss is named; the help lists the tree in its four groups; the caller's name and the folder stand before
+the thing; and what a command of 1.5.0 printed, stored and decided by its word, its command in the tree prints, stores
+and decides alike. The tree, the spellings that are gone and the commands that print JSON are the tables of
 tests/commandcases.py; what 1.5.0 printed and stored is written here as its tests and tests/entrycases.py hold it."""
 
 from __future__ import annotations
@@ -47,12 +47,13 @@ SHOT = b"\x89PNG\r\n\x1a\n" + b"0" * 32
 ISSUE, PROJECT = lf.ISSUE, rf.PROJECT
 HEADINGS = {
     "Things": ("review", "issue", "project", "product", "server", "state"),
-    "Starting work with git and gh": ("worktree", "pr", "clone"),
-    "Across things": ("watch", "held", "link", "changes", "skill", "version"),
+    "Starting work with git": ("worktree", "clone"),
+    "Across things": ("watch", "held", "link", "changes", "skill", "docs", "version"),
+    "Integrations": ("gh", "herdr"),
 }
 # Every part of the tree that has verbs of its own, by its words: the things, held, review note and state remote.
 NODES = tuple(dict.fromkeys(one.words[:n] for one in cc.TREE for n in range(1, len(one.words))))
-NO_GH = "coduck pr checkout runs gh, GitHub's command line program, which is not on the PATH; install it from https://cli.github.com and log in with gh auth login"
+NO_GH = "coduck gh pr checkout runs gh, GitHub's command line program, which is not on the PATH; install it from https://cli.github.com and log in with gh auth login"
 NOTHING_LEFT = "every review of the clones is in the state repository\n"
 IN_FORMAT = "every review and every ref of comments of the state repository is in the format this version reads\n"
 DIGITS = "ids of digits"
@@ -712,9 +713,10 @@ def test_a_word_that_is_no_command_is_refused_with_exit_2(coduck, tmp_path, word
 
 @pytest.mark.parametrize("one", [pytest.param(one, id=" ".join(one.old)) for one in cc.GONE])
 def test_every_command_of_1_5_0_that_is_gone_is_refused(coduck, tmp_path, one):
-    """Rules 509 and 515: each spelling of 1.5.0 that is gone, a whole call as 1.5.0 took it, is refused with exit 2
-    before anything runs; a word that is no command or no verb is refused as any such word is, and a name that a
-    refusal gives is the one the call has now. What it is now is a command of the tree."""
+    """Rules 509, 515 and 526: each spelling that is gone, of 1.5.0 or of a later version, a whole call as the version
+    before took it, is refused with exit 2 before anything runs; a word that is no command or no verb is refused as
+    any such word is, and a name that a refusal gives is the one the call has now. What it is now is a command of the
+    tree."""
     now = cc.spelled_now(one.example)
     first = one.example[0]
     thing = next((node for node in NODES if node[0] == first), None)
@@ -765,7 +767,7 @@ def test_a_word_that_is_no_verb_names_its_thing(coduck, tmp_path):
 # Rule 510: the help.
 
 
-def test_the_help_lists_the_commands_in_three_groups(coduck, tmp_path):
+def test_the_help_lists_the_commands_in_four_groups(coduck, tmp_path):
     helped = coduck(tmp_path, "-h")
 
     lines = helped.out.split("\n")
@@ -1154,9 +1156,9 @@ def a_join_leaves_the_current_state_repository_as_it_is(t: Tools) -> None:
     assert second.current() == "pond\n"
 
 
-def pr_checkout_looks_for_gh_first(t: Tools) -> None:
+def gh_pr_checkout_looks_for_gh_first(t: Tools) -> None:
     alone = gh.only_git(t.tmp_path / "git-alone")
-    asked = [("pr", "checkout", "12"), ("-n", "other-agent", "pr", "-p", "nothing", "checkout", "12")]
+    asked = [("gh", "pr", "checkout", "12"), ("-n", "other-agent", "gh", "pr", "checkout", "-p", "nothing", "12")]
 
     made = [t.coduck(t.repo.root, *words, env={"PATH": str(alone)}) for words in asked]
     listing = t.coduck(t.repo.worktree, "review", "list", "-a")
@@ -1185,7 +1187,7 @@ KEYED = {
     "a project wait sees news made after it started": lambda t: a_wait_of_a_thing_sees_news_made_after_it_started(t, "project", PROJECT),
     "a state backup DIR NAME holds the refs of NAME": a_backup_of_a_named_state_repository_holds_its_refs,
     "a state join leaves the current state repository as it is": a_join_leaves_the_current_state_repository_as_it_is,
-    "pr checkout looks for gh first": pr_checkout_looks_for_gh_first,
+    "gh pr checkout looks for gh first": gh_pr_checkout_looks_for_gh_first,
     "worktree add passes git's options to git": worktree_add_passes_gits_options_to_git,
 }
 

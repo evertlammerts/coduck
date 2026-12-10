@@ -1,5 +1,6 @@
-"""Rules 450 to 455: coduck pr checkout needs gh on the PATH, and refuses before anything else without it; CoDuck's
-options stand between pr and checkout, and every argument after checkout is gh's. It runs gh pr checkout as typed and
+"""Rules 450 to 455, in the form of rules 525 and 526: coduck gh pr checkout needs gh on the PATH, and refuses before
+anything else without it; CoDuck's options follow checkout, and every argument from the first that is none of them is
+gh's; the spelling of 1.6.0, coduck pr checkout, is refused as no command. It runs gh pr checkout as typed and
 then gh pr view of the branch gh checked out, and nothing else of gh; the head the view names must be on that branch.
 The review is opened in the worktree gh checked out, against the pull request's base, with its title and text as the
 description and its address as a note, naming the remote of the upstream gh set where that is the branch of its own
@@ -28,7 +29,7 @@ BODY = "The split view keeps its height.\r\nIt no longer shrinks when a file ope
 TEXT = f"# {TITLE}\n\nThe split view keeps its height.\nIt no longer shrinks when a file opens.\n"
 FORK = "https://example.test/fork/coduck.git"
 SWITCHED = f"Switched to a new branch '{BRANCH}'\n"
-NO_GH = "coduck pr checkout runs gh, GitHub's command line program, which is not on the PATH; install it from https://cli.github.com and log in with gh auth login"
+NO_GH = "coduck gh pr checkout runs gh, GitHub's command line program, which is not on the PATH; install it from https://cli.github.com and log in with gh auth login"
 
 
 @pytest.fixture
@@ -79,7 +80,7 @@ def test_without_gh_on_the_path_it_is_refused_before_anything_else(repo, coduck,
     store = sf.state_path(isolated)
     before = (g.refs(store), registry(isolated), g.refs(repo.root, "refs/heads/"), g.worktrees(repo.root))
     # Outside every clone, and with an option that names nothing, the missing gh is still what it says first.
-    asked = [(repo.root, ("pr", "checkout", str(NUMBER))), (repo.root, ("pr", "-p", "nothing", "checkout", str(NUMBER))), (nowhere, ("pr", "checkout", str(NUMBER)))]
+    asked = [(repo.root, ("gh", "pr", "checkout", str(NUMBER))), (repo.root, ("gh", "pr", "checkout", "-p", "nothing", str(NUMBER))), (nowhere, ("gh", "pr", "checkout", str(NUMBER)))]
 
     made = [coduck(cwd, *args, env={"PATH": str(alone)}) for cwd, args in asked]
 
@@ -94,7 +95,7 @@ def test_every_argument_after_checkout_reaches_gh_as_given(repo, coduck, isolate
     stand_in.play(checkout(head, branch="keep-split"), view(head))
     given = ["-b", "keep-split", f"{DOUBLE}force", DOUBLE, str(NUMBER)]
 
-    made = coduck(repo.root, "pr", "-l", "page", "checkout", *given, env=stand_in.env())
+    made = coduck(repo.root, "gh", "pr", "checkout", "-l", "page", *given, env=stand_in.env())
 
     starts = stand_in.starts()
     assert made.status == 0, made.err
@@ -102,6 +103,70 @@ def test_every_argument_after_checkout_reaches_gh_as_given(repo, coduck, isolate
     assert len(starts) == 2
     record = g.read_review(sf.state_path(isolated), f"{PRODUCT}:keep-split").review
     assert (record["branch"], record.get("labels"), record["head"]) == ("keep-split", ["page"], head)
+
+
+def test_coducks_options_end_at_the_first_argument_that_is_none_of_them(repo, coduck, isolated, stand_in):
+    """Rule 525: from the first argument that is no option of CoDuck's and no value of one on, every argument is gh's,
+    CoDuck's letters among them; gh pr checkout takes no -l, so gh refuses it and nothing is opened."""
+    head = pulled(repo)
+    stand_in.play(checkout(head, branch="local"), view(head))
+    store = sf.state_path(isolated)
+
+    options_first = coduck(repo.root, "gh", "pr", "checkout", "-l", "page", str(NUMBER), "-b", "local", env=stand_in.env())
+    opened = g.stored(store)
+    number_first = coduck(repo.root, "gh", "pr", "checkout", str(NUMBER), "-l", "page", env=stand_in.env())
+
+    starts = stand_in.starts()
+    assert options_first.status == 0, options_first.err
+    assert (starts[0].args, len(starts)) == (["pr", "checkout", str(NUMBER), "-b", "local"], 3)
+    record = g.read_review(store, f"{PRODUCT}:local").review
+    assert (record["branch"], record.get("labels")) == ("local", ["page"])
+    assert starts[2].args == ["pr", "checkout", str(NUMBER), "-l", "page"]
+    assert sf.outcome(number_first) == (gh.FLAG_ERROR, "", f"unknown shorthand flag: 'l' in -l\ncoduck: gh pr checkout exited with {gh.FLAG_ERROR}, so no review was opened\n")
+    assert g.stored(store) == opened
+
+
+def test_no_argument_for_gh_at_all_is_allowed(repo, coduck, isolated, stand_in):
+    """Rule 525: gh pr checkout alone lets the user choose a pull request, so CoDuck's options may be all there is."""
+    head = pulled(repo)
+    stand_in.play(checkout(head), view(head))
+
+    made = coduck(repo.root, "gh", "pr", "checkout", "-l", "page", env=stand_in.env())
+
+    assert made.status == 0, made.err
+    assert stand_in.starts()[0].args == ["pr", "checkout"]
+    assert g.read_review(sf.state_path(isolated), NAME).review.get("labels") == ["page"]
+
+
+def test_h_right_after_checkout_prints_coducks_help(repo, coduck, isolated, stand_in):
+    """Rule 525: -h right after checkout is CoDuck's and runs no gh; after gh's first argument it is gh's, and reaches
+    gh as given."""
+    head = pulled(repo)
+    stand_in.play(checkout(head), view(head))
+
+    helped = coduck(repo.root, "gh", "pr", "checkout", "-h", env=stand_in.env())
+    starts = stand_in.starts()
+    passed = coduck(repo.root, "gh", "pr", "checkout", str(NUMBER), "-h", env=stand_in.env())
+
+    assert (helped.status, helped.err, starts) == (0, "", [])
+    assert helped.out.startswith("usage: coduck gh pr checkout ")
+    assert stand_in.starts()[0].args == ["pr", "checkout", str(NUMBER), "-h"]
+    assert "usage: coduck" not in passed.out + passed.err
+
+
+def test_the_spelling_of_1_6_0_is_refused_as_no_command(repo, coduck, isolated, stand_in):
+    """Rule 526: pr is no command from 1.7.0, refused as any word that is no command is, with no near miss named,
+    before gh runs and before anything is read or written."""
+    head = pulled(repo)
+    stand_in.play(checkout(head), view(head))
+    store = sf.state_path(isolated)
+    before = (g.refs(store), registry(isolated), g.refs(repo.root, "refs/heads/"), g.worktrees(repo.root))
+
+    made = [coduck(repo.root, *args, env=stand_in.env()) for args in (("pr", "checkout", str(NUMBER)), ("pr", "-l", "page", "checkout", str(NUMBER)))]
+
+    assert [sf.outcome(result) for result in made] == [(2, "", "coduck: pr is no command; coduck -h lists them\n")] * 2
+    assert stand_in.starts() == []
+    assert (g.refs(store), registry(isolated), g.refs(repo.root, "refs/heads/"), g.worktrees(repo.root)) == before
 
 
 def test_coduck_runs_gh_pr_checkout_then_gh_pr_view_and_nothing_else(repo, coduck, isolated, stand_in):
@@ -112,7 +177,7 @@ def test_coduck_runs_gh_pr_checkout_then_gh_pr_view_and_nothing_else(repo, coduc
     inside.mkdir()
     (inside / "kept.txt").write_text("kept\n")
 
-    made = coduck(inside, "pr", "checkout", str(NUMBER), env=stand_in.env())
+    made = coduck(inside, "gh", "pr", "checkout", str(NUMBER), env=stand_in.env())
 
     starts = stand_in.starts()
     assert made.status == 0, made.err
@@ -127,7 +192,7 @@ def test_a_pull_request_checked_out_into_a_worktree_of_its_own_gets_its_review_t
     stand_in.play(checkout(head), view(head))
     place = (repo.root.parent / BRANCH).resolve()
 
-    made = coduck(repo.root, "pr", "checkout", str(NUMBER), f"{DOUBLE}worktree", f"../{BRANCH}", env=stand_in.env())
+    made = coduck(repo.root, "gh", "pr", "checkout", str(NUMBER), f"{DOUBLE}worktree", f"../{BRANCH}", env=stand_in.env())
 
     starts = stand_in.starts()
     assert made.status == 0, made.err
@@ -146,7 +211,7 @@ def test_a_view_that_names_another_head_opens_nothing(repo, coduck, isolated, st
     named = g.head(repo.worktree) if other == "a commit of another branch" else "f" * 40
     stand_in.play(checkout(head), view(named))
 
-    made = coduck(repo.root, "pr", "checkout", str(NUMBER), env=stand_in.env())
+    made = coduck(repo.root, "gh", "pr", "checkout", str(NUMBER), env=stand_in.env())
 
     assert sf.outcome(made) == (1, "", f"{SWITCHED}coduck: gh pr view names pull request {URL}, whose head {named} branch {BRANCH} does not hold, so no review was opened; open it with coduck review new\n")
     assert g.rev_parse(repo.root, f"refs/heads/{BRANCH}") == head
@@ -161,7 +226,7 @@ def test_the_review_is_against_the_pull_requests_base_with_its_title_and_text(re
     g.fetched(repo.root, "origin/release", g.commit_of(repo.root, "main"))
     stand_in.play(checkout(head), view(head, base="release"))
 
-    made = coduck(repo.root, "pr", "checkout", str(NUMBER), env=stand_in.env())
+    made = coduck(repo.root, "gh", "pr", "checkout", str(NUMBER), env=stand_in.env())
 
     assert made.status == 0, made.err
     found = g.read_review(sf.state_path(isolated), NAME)
@@ -178,7 +243,7 @@ def test_a_pull_request_of_the_clones_second_remote_takes_that_remotes_base(repo
     g.fetched(repo.root, "origin/main", g.head(repo.worktree))
     stand_in.play(checkout(head, remote="upstream"), view(head))
 
-    made = coduck(repo.root, "pr", "checkout", str(NUMBER), env=stand_in.env())
+    made = coduck(repo.root, "gh", "pr", "checkout", str(NUMBER), env=stand_in.env())
 
     assert made.status == 0, made.err
     record = g.read_review(sf.state_path(isolated), NAME).review
@@ -203,7 +268,7 @@ def test_a_base_that_is_no_branch_of_the_pull_requests_repository_opens_nothing(
     g.create_branch(repo.root, "release", "main")
     stand_in.play(checkout(head), view(head, base=base, repository=repository))
 
-    made = coduck(repo.root, "pr", "checkout", str(NUMBER), env=stand_in.env())
+    made = coduck(repo.root, "gh", "pr", "checkout", str(NUMBER), env=stand_in.env())
 
     assert sf.outcome(made) == (1, "", f"{SWITCHED}coduck: {words}\n")
     assert g.rev_parse(repo.root, f"refs/heads/{BRANCH}") == head
@@ -214,7 +279,7 @@ def test_the_pull_request_is_a_note_of_the_review(repo, coduck, isolated, stand_
     head = pulled(repo)
     stand_in.play(checkout(head), view(head))
 
-    made = coduck(repo.root, "pr", "checkout", str(NUMBER), env=stand_in.env())
+    made = coduck(repo.root, "gh", "pr", "checkout", str(NUMBER), env=stand_in.env())
 
     assert made.status == 0, made.err
     notes = notes_of(g.read_review(sf.state_path(isolated), NAME))
@@ -227,7 +292,7 @@ def test_the_review_names_the_remote_gh_set_for_the_branch(repo, coduck, isolate
     head = pulled(repo)
     stand_in.play(checkout(head, remote=remote), view(head))
 
-    made = coduck(repo.root, "pr", "checkout", str(NUMBER), env=stand_in.env())
+    made = coduck(repo.root, "gh", "pr", "checkout", str(NUMBER), env=stand_in.env())
 
     assert made.status == 0, made.err
     assert g.read_review(sf.state_path(isolated), NAME).review["remote"] == {"url": url, "branch": BRANCH}
@@ -242,7 +307,7 @@ def test_a_branch_whose_upstream_is_a_pull_ref_names_no_remote(repo, coduck, iso
     head = pulled(repo)
     stand_in.play(checkout(head, branch=branch, merge=merge), view(head))
 
-    made = coduck(repo.root, "pr", "checkout", str(NUMBER), *given, env=stand_in.env())
+    made = coduck(repo.root, "gh", "pr", "checkout", str(NUMBER), *given, env=stand_in.env())
 
     assert made.status == 0, made.err
     record = g.read_review(sf.state_path(isolated), f"{PRODUCT}:{branch}").review
@@ -258,7 +323,7 @@ def test_a_pull_request_whose_branch_has_an_open_review_is_only_checked_out(repo
     head = pulled(repo)
     stand_in.play(checkout(head), view(head))
 
-    made = coduck(repo.root, "pr", "checkout", str(NUMBER), env=stand_in.env())
+    made = coduck(repo.root, "gh", "pr", "checkout", str(NUMBER), env=stand_in.env())
 
     assert sf.outcome(made) == (0, f"branch {BRANCH} has an open review already: review {NAME}; the pull request is checked out and nothing was opened\n", SWITCHED)
     assert g.rev_parse(repo.root, f"refs/heads/{BRANCH}") == head
@@ -271,7 +336,7 @@ def test_a_failing_checkout_ends_it_with_ghs_code_and_opens_nothing(repo, coduck
     stand_in.play(gh.Checkout(BRANCH, head, code=code, words=words), view(head))
     before = (g.refs(sf.state_path(isolated)), g.refs(repo.root, "refs/heads/"), g.worktrees(repo.root))
 
-    made = coduck(repo.root, "pr", "checkout", str(NUMBER), env=stand_in.env())
+    made = coduck(repo.root, "gh", "pr", "checkout", str(NUMBER), env=stand_in.env())
 
     assert sf.outcome(made) == (code, "", f"{words}coduck: gh pr checkout exited with {code}, so no review was opened\n")
     assert [start.args for start in stand_in.starts()] == [["pr", "checkout", str(NUMBER)]]
@@ -297,7 +362,7 @@ def test_a_view_that_fails_after_the_checkout_opens_nothing_and_says_so(repo, co
     views = {"gh fails": gh.View(None, code=1, words=REFUSED), "no JSON object": gh.View(["not", "an", "object"]), "a field missing": missing_a_field(head)}
     stand_in.play(checkout(head), views[failure])
 
-    made = coduck(repo.root, "pr", "checkout", str(NUMBER), env=stand_in.env())
+    made = coduck(repo.root, "gh", "pr", "checkout", str(NUMBER), env=stand_in.env())
 
     opening = f"{SWITCHED}coduck: gh checked out branch {BRANCH}, and gh pr view could not say its pull request: "
     closing = "; open the review with coduck review new\n"
@@ -320,7 +385,7 @@ def test_a_wrong_option_of_coduck_ends_it_before_gh_runs(repo, coduck, isolated,
     refused = coduck(repo.worktree, "review", "new", option, "nothing", note(g.DESCRIPTION))
     assert refused.status == 1, refused.out
 
-    made = coduck(repo.root, "pr", option, "nothing", "checkout", str(NUMBER), env=stand_in.env())
+    made = coduck(repo.root, "gh", "pr", "checkout", option, "nothing", str(NUMBER), env=stand_in.env())
 
     assert sf.outcome(made) == (1, "", refused.err)
     assert stand_in.starts() == []

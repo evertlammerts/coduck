@@ -3,6 +3,7 @@ write and records which session posted it; every reading of the sides takes it a
 show -u it is the posting session's own."""
 
 import json
+import os
 import time
 from datetime import UTC, datetime
 
@@ -320,7 +321,6 @@ def test_only_messages_can_be_posted_for_the_reviewer(repo, coduck, server, isol
         ("state", "migrate"): (repo.worktree, ()),
         ("state", "problems"): (repo.worktree, ()),
         ("worktree",): (repo.worktree, ("add", str(tmp_path / "made-here"), "-b", "made-here")),
-        ("pr",): (repo.worktree, ("checkout", "7")),
         ("clone",): (tmp_path, (str(repo.root), str(tmp_path / "cloned-here"))),
         ("watch",): (repo.worktree, ()),
         ("held", "list"): (repo.worktree, ()),
@@ -329,7 +329,14 @@ def test_only_messages_can_be_posted_for_the_reviewer(repo, coduck, server, isol
         ("link",): (repo.worktree, ("doc.md",)),
         ("changes",): (repo.worktree, ()),
         ("skill",): (repo.worktree, ()),
+        ("docs",): (repo.worktree, ()),
         ("version",): (repo.worktree, ()),
+        ("gh", "pr", "link"): (repo.worktree, ("-R", "owner/lantern", "-b", "main", "-H", "owner:feature", "-t", "Read the record once", note("Read the record once.\n"))),
+        ("gh", "pr", "watch"): (repo.worktree, ("-R", "owner/lantern", "-H", "owner:feature")),
+        ("herdr", "marks", "watch"): (repo.worktree, ("-p", "0")),
+        ("herdr", "marks", "once"): (repo.worktree, ("-p", "0")),
+        ("herdr", "marks", "line"): (repo.worktree, (SESSION, "120", "0")),
+        ("herdr", "discuss"): (repo.worktree, (f"/reviews/{name}/thread/conversation",)),
     }
     for thing in ("issue", "project"):
         others |= {
@@ -364,18 +371,23 @@ def test_only_messages_can_be_posted_for_the_reviewer(repo, coduck, server, isol
         )
     }
     posting = {one.words for one in cc.TREE if "[-w]" in one.usage}
+    # Rule 525: what follows checkout is gh's, so a -w there goes to gh and is never CoDuck's.
+    passed_on = {("gh", "pr", "checkout")}
     refs_before = (g.refs(repo.root), g.refs(store))
     status_before = g.status(repo.worktree)
-    # With git alone on the PATH no gh can start, whatever a command does before it refuses -w.
-    alone = {"PATH": str(gh.only_git(tmp_path / "git-alone"))}
+    # With git alone on the PATH and no variable of herdr, neither gh nor herdr can start, whatever a command does
+    # before it refuses -w.
+    alone = {"PATH": str(gh.only_git(tmp_path / "git-alone")), **dict.fromkeys((variable for variable in os.environ if variable.startswith("HERDR_")), None)}
 
     refused = {words: coduck(cwd, *AS_SESSION, *words, "-w", *args, timeout=20, env=alone) for words, (cwd, args) in others.items()}
+    to_gh = coduck(repo.worktree, *AS_SESSION, "gh", "pr", "checkout", "-w", "7", timeout=20, env=alone)
     before_the_name = coduck(repo.worktree, *AS_SESSION, "-w", "review", "reply", "conversation", note("Before the command's name."))
     by_the_page = [server.act(name, mode, "reply", thread="conversation", body="Through a name.", through=SESSION).status for mode in ("direct", "scratch")]
 
     assert posting == {(thing, verb) for thing in ("review", "issue", "project") for verb in ("reply", "comment")}
-    assert sorted(others) == sorted(one.words for one in cc.TREE if one.words not in posting)
+    assert sorted(others) == sorted(one.words for one in cc.TREE if one.words not in posting | passed_on)
     assert {command: (r.status, r.out) for command, r in refused.items()} == dict.fromkeys(others, (2, ""))
+    assert (to_gh.status, to_gh.out, "coduck gh pr checkout runs gh" in to_gh.err) == (1, "", True), "the -w went on to gh, which is not there"
     assert [command for command, r in refused.items() if "unrecognized arguments: -w" not in r.err] == []
     assert (before_the_name.status, "unrecognized arguments: -w" in before_the_name.err) == (2, True)
     assert by_the_page == [400, 400]

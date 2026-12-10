@@ -1,7 +1,8 @@
 """Rule 512: the changelog ships in the package, one section for each version from 1.5.0 on, newest first, each under
 a heading of its version and its date; `coduck changes` prints the section of the installed version, with -s every
 section newer than a version, newest first, and with -j each as its version, date and text; and the section of 1.6.0
-holds the table of what each command of 1.5.0 became, as `tests/commandcases.py` holds it."""
+holds the table of what each command of 1.5.0 became, as `tests/commandcases.py` holds it, and the section of 1.7.0
+the table of what became of the commands of 1.6.0 that went, rule 526."""
 
 import datetime
 import json
@@ -242,7 +243,7 @@ def table(text: str) -> tuple[list[tuple[tuple[str, ...] | None, tuple[str, ...]
     where the table starts."""
     lines = text.split("\n")
     starts = [n for n in range(1, len(lines)) if lines[n - 1].lstrip().startswith("|") and TABLE_RULE.fullmatch(lines[n].strip())]
-    assert len(starts) == 1, "the section of 1.6.0 holds one table"
+    assert len(starts) == 1, "the section holds one table"
     rows = []
     for line in lines[starts[0] + 1 :]:
         if not line.lstrip().startswith("|"):
@@ -256,14 +257,34 @@ def without_rest(words: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(word for word in words if word != cc.REST)
 
 
+def gone_since(version: str) -> list[tuple[tuple[str, ...], tuple[str, ...]]]:
+    """The rows of GONE whose spelling went in the version, each as the table writes it, sorted."""
+    return sorted(((without_rest(one.old), without_rest(one.new)) for one in cc.GONE if one.since == version), key=repr)
+
+
 def test_the_changelog_of_1_6_0_holds_every_command_that_changed():
-    """The table of the section of 1.6.0 holds a row for each spelling of GONE, the spelling of 1.5.0 in its first
-    cell and what it became in its second, and no other row: so the changelog and the tests cannot part."""
+    """The table of the section of 1.6.0 holds a row for each spelling of GONE that went in 1.6.0, the spelling of
+    1.5.0 in its first cell and what it became in its second, and no other row: so the changelog and the tests cannot
+    part."""
     (section,) = [s for s in changelog() if s.version == "1.6.0"]
 
     rows, _ = table(section.text)
 
-    assert sorted(rows, key=repr) == sorted(((without_rest(one.old), without_rest(one.new)) for one in cc.GONE), key=repr)
+    assert sorted(rows, key=repr) == gone_since("1.6.0")
+
+
+def test_the_changelog_of_1_7_0_holds_every_command_that_changed():
+    """Rule 526: the table of the section of 1.7.0 holds a row for each spelling of GONE that went in 1.7.0, coduck
+    pr checkout among them, the spelling of 1.6.0 in its first cell and what it became in its second, and no other
+    row; every row of GONE went in one of the two versions."""
+    found = [s for s in changelog() if s.version == "1.7.0"]
+
+    assert len(found) == 1, "the changelog has a section of 1.7.0"
+    rows, _ = table(found[0].text)
+
+    assert (("pr", "checkout"), ("gh", "pr", "checkout")) in gone_since("1.7.0")
+    assert sorted(rows, key=repr) == gone_since("1.7.0")
+    assert {one.since for one in cc.GONE} == {"1.6.0", "1.7.0"}
 
 
 def test_the_changelog_of_1_6_0_says_the_loop_of_a_review_and_of_an_issue_before_its_table():

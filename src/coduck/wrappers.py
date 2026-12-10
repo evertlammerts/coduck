@@ -1,31 +1,19 @@
-"""The three commands that run git or gh as the user typed them and then do what CoDuck adds, rules 442 to 455:
-coduck worktree add opens a review of the new worktree's branch, coduck clone puts the new clone in the registry,
-making its product where none has its origin, and coduck pr checkout opens the review of the pull request gh checked
-out. Only a person or an agent runs them, rule 468: nothing of the server imports this module. It is the one module
-that runs gh; git runs through git.py, whose passed and clone_passed run it as typed. What git or gh print is the
-user's and is never read: what they made is found from git worktree list, the folder's entries and the clone's own
-configuration, and the pull request from gh pr view alone."""
+"""The two commands that run git as the user typed it and then do what CoDuck adds, rules 442 to 449: coduck worktree
+add opens a review of the new worktree's branch, and coduck clone puts the new clone in the registry, making its
+product where none has its origin; and what an open after git or gh shares, which gh.py's coduck gh pr checkout uses
+too. Only a person or an agent runs them, rule 468: nothing of the server imports this module. git runs through
+git.py, whose passed and clone_passed run it as typed. What git prints is the user's and is never read: what it made
+is found from git worktree list, the folder's entries and the clone's own configuration."""
 
 from __future__ import annotations
 
-import json
 import os
-import re
-import shutil
-import subprocess
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from coduck import clones, common, git, issues, review, state
-
-# Seconds gh pr view may run before it is stopped with its group, read from the module each time it runs.
-VIEW_SECONDS = 60
-VIEW_FIELDS = ("url", "title", "body", "baseRefName", "headRefOid")
-COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
-# The end of a pull request's address after its repository's.
-PULL = re.compile(r"/pull/[0-9]+\Z")
 
 
 @dataclass(frozen=True)
@@ -162,89 +150,3 @@ def clone(url: str, folder: str | None, by: common.Writer, product: str | None, 
     print(f"clone {cloned} is a clone of product {named} on this machine")
     return 0
 
-
-def gh_on_path() -> None:
-    """Rule 450: refuses coduck pr checkout before anything else where gh is not on the PATH."""
-    if shutil.which("gh") is None:
-        raise common.Refused("coduck pr checkout runs gh, GitHub's command line program, which is not on the PATH; install it from https://cli.github.com and log in with gh auth login")
-
-
-def pr_checkout(passed: list[str], by: common.Writer, product: str | None, labels: Sequence[str], projects: Sequence[str], parents: Sequence[str]) -> int:
-    """Rules 450 to 454: gh pr checkout with the arguments passed, after the product and the holders are found, then
-    gh pr view of the branch it checked out, and an open of that branch against the pull request's base, with its
-    title and text as the description and its address as a note; that gh is on the PATH is the caller's to check
-    before anything else, gh_on_path. Answers the exit code."""
-    cwd = Path.cwd()
-    made = opening(cwd, product, labels, projects, parents)
-    before = git.worktrees(made.clone)
-    sys.stdout.flush()
-    sys.stderr.flush()
-    try:
-        code = git.waited(subprocess.Popen(["gh", "pr", "checkout", *passed], cwd=cwd))
-    finally:
-        git.forget_all()
-    if code != 0:
-        print(f"coduck: gh pr checkout exited with {code}, so no review was opened", file=sys.stderr)
-        return code
-    worktree = new_worktree(made.clone, before)
-    folder, branch = (git.toplevel(cwd), git.current_branch(cwd)) if worktree is None else (worktree.path, worktree.branch)
-    if branch is None:
-        raise common.Refused("the pull request is checked out with a detached HEAD, so no review was opened")
-    taken = open_review_of(made.product, branch)
-    if taken is not None:
-        print(f"branch {branch} has an open review already: review {taken}; the pull request is checked out and nothing was opened")
-        return 0
-    pull = viewed(folder, branch)
-    head = git.ref_commit(made.clone, review.LOCAL + branch)
-    oid = pull["headRefOid"]
-    if head is None or COMMIT.fullmatch(oid) is None or not (oid == head or git.is_ancestor(made.clone, oid, head)):
-        raise common.Refused(f"gh pr view names pull request {pull['url']}, whose head {oid} branch {branch} does not hold, so no review was opened; open it with coduck review new")
-    body = pull["body"].replace("\r\n", "\n")
-    name = opened(made, branch, pull_base(made.clone, pull["url"], pull["baseRefName"]), f"# {pull['title']}\n\n{body}" if body else f"# {pull['title']}\n", by)
-    try:
-        note = review.add_note(review.place_of(name, folder), by, review.note_text(pull["url"]))["note"]
-    except (common.Refused, git.GitError, OSError) as error:
-        raise common.Refused(f"review {name} was opened and its note of the pull request was refused: {error}") from None
-    print(f"added note {note} to review {name}")
-    return 0
-
-
-def pull_base(clone: Path, url: str, base: str) -> tuple[str, str]:
-    """Rules 356 and 452: the pull request's base, as a record keeps it: the branch of that name of the pull
-    request's own repository, its address without the closing /pull/N, as the clone knows it under the first of its
-    remotes whose URL is that repository that has it, with that URL without credentials; never a local branch.
-    Refused where no remote of the clone is that repository, and where none of those has the branch."""
-    repository = PULL.sub("", url)
-    fitting = [(name, held) for name, held in review.remotes_of(clone) if issues.one_repository(held, repository)]
-    if not fitting:
-        raise common.Refused(f"the pull request is of {repository}, and no remote of this clone is that repository; add a remote for it and fetch it, then run coduck review new -b REMOTE/{base}")
-    found = next(((name, held) for name, held in fitting if git.ref_commit(clone, f"refs/remotes/{name}/{base}") is not None), None)
-    if found is None:
-        raise common.Refused(f"the pull request's base {base} is no branch of {fitting[0][0]} that this clone knows; fetch it, then run coduck review new -b {fitting[0][0]}/{base}")
-    return base, issues.without_secrets(found[1])
-
-
-def viewed(folder: Path, branch: str) -> dict[str, str]:
-    """Rules 451 and 454: gh pr view of the pull request the branch checked out in the folder belongs to, by gh's own
-    answer, with standard input empty and stopped with its group after VIEW_SECONDS: the fields asked, each a text.
-    Refused where gh fails, runs past its time, prints no JSON object or lacks a field."""
-
-    def failed(words: str) -> common.Refused:
-        return common.Refused(f"gh checked out branch {branch}, and gh pr view could not say its pull request: {words}; open the review with coduck review new")
-
-    try:
-        proc = git.bounded(["gh", "pr", "view", "--json", ",".join(VIEW_FIELDS)], "pr view", folder, None, dict(os.environ), VIEW_SECONDS, None)
-    except git.Stopped:
-        raise failed(f"it did not end within {VIEW_SECONDS:g} seconds, so it was stopped") from None
-    if proc.returncode != 0:
-        raise failed(proc.stderr.decode(errors="replace").strip() or f"it exited with {proc.returncode}")
-    try:
-        answer = json.loads(proc.stdout)
-    except ValueError:
-        answer = None
-    if not isinstance(answer, dict):
-        raise failed("it printed no JSON object")
-    missing = [key for key in VIEW_FIELDS if not isinstance(answer.get(key), str)]
-    if missing:
-        raise failed(f"its answer lacks {issues.joined(missing)}")
-    return {key: answer[key] for key in VIEW_FIELDS}

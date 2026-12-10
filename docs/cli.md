@@ -7,7 +7,8 @@ page, and your agents open reviews, answer your comments, report what they find 
 their own terminals.
 
 This page describes the command and the ways of working with agents it supports. An agent gets its own instructions
-from the skill that ships with the command, which `coduck skill` prints.
+from the skill that ships with the command, which `coduck skill` prints, and `coduck docs` prints this page and the
+others in a terminal.
 
 ## The shape of the command
 
@@ -27,8 +28,10 @@ A command names a thing and then what to do with it:
 | `state` | CoDuck's own repository: its remote, joining it from another machine, backing it up |
 
 Two commands start work with git or gh and open the review in the same step, `coduck worktree add` and
-`coduck pr checkout`, and `coduck clone` clones a repository and remembers the clone for its product. A few cut
-across things: `coduck watch`, `coduck held`, `coduck changes`, `coduck skill`, `coduck link` and `coduck version`.
+`coduck gh pr checkout`, and `coduck clone` clones a repository and remembers the clone for its product. A few cut
+across things: `coduck watch`, `coduck held`, `coduck changes`, `coduck skill`, `coduck docs`, `coduck link` and
+`coduck version`. Two groups work with a program beside CoDuck, `coduck gh` and `coduck herdr`, as
+[Integrations](#integrations) says.
 
 Every level has `-h`: `coduck -h` lists the things, `coduck issue -h` the verbs of an issue, and
 `coduck issue new -h` says what that verb takes and does. A word that is no command is refused, with the command
@@ -153,7 +156,7 @@ pushes the branch and says that nothing more is in flight with `coduck review re
 the work has landed. [Managing work](managing-work.md#reviews-in-the-work) shows the review beside the issue.
 
 An agent can also start the work and the review in one step: `coduck worktree add` makes a worktree with git and
-opens the review of its branch, and `coduck pr checkout` checks out a pull request with gh and opens its review.
+opens the review of its branch, and `coduck gh pr checkout` checks out a pull request with gh and opens its review.
 
 ### An agent scopes work with you
 
@@ -208,17 +211,30 @@ agent uses it when it needs you again after you approved, as when a check fails 
 - **A change that could not be merged** with what another machine wrote is held back and not lost:
   `coduck held list` shows it, and `coduck held retry ID` and `coduck held drop ID` decide it.
 
+## Integrations
+
+Some commands work with a program beside CoDuck and are named after it: `coduck gh` runs gh, GitHub's command
+line program, and `coduck herdr` works with herdr, a terminal workspace for coding agents. CoDuck needs neither:
+without the program these commands say so, and everything else works as before.
+
+- **gh.** `coduck gh pr checkout` checks a pull request out and opens its review. `coduck gh pr link` prints the
+  address that opens GitHub's form for a new pull request, filled in, so that you open it with one click.
+  `coduck gh pr watch` waits for news on a branch's pull request, a check that failed, a review, a merge, so that
+  an agent carries it into the review.
+- **herdr.** `coduck herdr marks watch`, run as a service, shows in herdr's sidebar which sessions have open
+  reviews and which of those wait on you, and `coduck herdr marks line` gives a session's status line the links
+  to its reviews. `coduck herdr discuss ADDRESS` takes one thread of a review into a discussion with you in a new
+  tab, in a fork of the review's own session.
+
 ## Giving an agent the command
 
-- **Install** CoDuck where the agent runs, as the
-  [Quickstart](https://github.com/evertlammerts/coduck/blob/main/README.md#quickstart) says.
+- **Install** CoDuck where the agent runs, as the [Quickstart](../README.md#quickstart) says.
 - **Give it the skill.** `coduck skill` prints the instructions for an agent, for the version installed: how to open
   a review, the loop, what an agent never does. Write it where your agent reads its skills, as
-  [the installation guide](https://github.com/evertlammerts/coduck/blob/main/deploy/install.md#the-skill-for-agents)
-  shows, and again after each upgrade.
+  [the installation guide](../deploy/install.md#the-skill-for-agents) shows, and again after each upgrade.
 - **Give it a name**, and tell it to pass that name with `-n`.
 - **After an upgrade**, `coduck changes -s VERSION` prints what changed in the command since the version an agent
   knew.
 
-For what every verb takes and prints, ask the command with `-h`, or read
-[The command](https://github.com/evertlammerts/coduck/blob/main/README.md#the-command) in the README.
+For what every verb takes and prints, ask the command with `-h`, or read [The command](../README.md#the-command) in
+the README.

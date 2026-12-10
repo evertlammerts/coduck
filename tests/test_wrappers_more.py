@@ -1,7 +1,7 @@
 """The wrapper commands where the oracle leaves their code uncovered, rules 443, 447, 448, 451 and 452: no part of a
 URL's credentials reaches the state repository or a line the command prints; the new clone is a repository of its own
-and never the one around it; a wrong label and a registry this version cannot write end worktree add and pr checkout
-before git or gh runs; and the description, the detached checkout and the refused note of a pull request. Every URL
+and never the one around it; a wrong label and a registry this version cannot write end worktree add and gh pr
+checkout before git or gh runs; and the description, the detached checkout and the refused note of a pull request. Every URL
 on example.test is rewritten by git's configuration to a repository of the test, so nothing reaches the network, and
 the gh of every test is the stand-in of tests/ghfixtures.py."""
 
@@ -159,7 +159,7 @@ def test_a_wrong_label_or_registry_ends_pr_checkout_before_gh_runs(repo, coduck,
     assert refused.status == 1, refused.out
     stand_in = playing(tmp_path, pulled(repo))
 
-    made = coduck(repo.root, "pr", *options, "checkout", str(NUMBER), env=stand_in.env())
+    made = coduck(repo.root, "gh", "pr", "checkout", *options, str(NUMBER), env=stand_in.env())
 
     assert sf.outcome(made) == (1, "", refused.err)
     assert stand_in.starts() == []
@@ -180,7 +180,7 @@ def test_the_description_of_a_pull_request_is_its_title_and_its_body_as_a_file_h
     \\r\\n made \\n, or the heading alone where the body is empty."""
     stand_in = playing(tmp_path, pulled(repo), body)
 
-    made = coduck(repo.root, "pr", "checkout", str(NUMBER), env=stand_in.env())
+    made = coduck(repo.root, "gh", "pr", "checkout", str(NUMBER), env=stand_in.env())
 
     assert made.status == 0, made.err
     found = g.read_review(sf.state_path(isolated), f"{PRODUCT}:{BRANCH}")
@@ -193,7 +193,7 @@ def test_a_pull_request_checked_out_with_a_detached_head_opens_nothing(repo, cod
     head = pulled(repo)
     stand_in = playing(tmp_path, head)
 
-    made = coduck(repo.root, "pr", "checkout", str(NUMBER), gh.DETACH, env=stand_in.env())
+    made = coduck(repo.root, "gh", "pr", "checkout", str(NUMBER), gh.DETACH, env=stand_in.env())
 
     assert sf.outcome(made) == (1, "", "coduck: the pull request is checked out with a detached HEAD, so no review was opened\n")
     assert [start.args for start in stand_in.starts()] == [["pr", "checkout", str(NUMBER), gh.DETACH]]
@@ -211,7 +211,7 @@ def test_a_note_refused_after_the_open_says_the_review_was_opened(repo, coduck, 
     stand_in = playing(tmp_path, head, repository=long)
     name = f"{PRODUCT}:{BRANCH}"
 
-    made = coduck(repo.root, "pr", "checkout", str(NUMBER), env=stand_in.env())
+    made = coduck(repo.root, "gh", "pr", "checkout", str(NUMBER), env=stand_in.env())
 
     assert made.status == 1
     assert made.out == f"opened review {name} of {BRANCH} for product {PRODUCT}\n"

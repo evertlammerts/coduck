@@ -15,7 +15,5 @@ account. A remote of that repository, when you set one, carries the same work to
 - [The CoDuck CLI, for agents and humans](cli.md): the `coduck` command, and the ways of working with agents it
   supports.
 
-To install CoDuck and open its page, follow the
-[Quickstart](https://github.com/evertlammerts/coduck/blob/main/README.md#quickstart). The
-[README](https://github.com/evertlammerts/coduck/blob/main/README.md) is the reference: it says exactly what every part
-of the page and every command does.
+To install CoDuck and open its page, follow the [Quickstart](../README.md#quickstart). The [README](../README.md) is
+the reference: it says exactly what every part of the page and every command does.

@@ -1,7 +1,8 @@
-"""The command line as a tree of things and verbs, rules 501 to 519: every command with its usage line, in the order
-the help lists them; every spelling of 1.5.0 that is no command any more, with what to type for it now; and the
-commands that print a thing or a list, which take -j. The tests of the command line read these tables, and the table
-of the changelog of 1.6.0 holds what GONE holds.
+"""The command line as a tree of things and verbs, rules 501 to 519 and 547: every command with its usage line, in the
+order the help lists them; every spelling of 1.5.0 or of a later version that is no command any more, with what to
+type for it now and the version whose changelog section holds its row, rule 526; and the commands that print a thing
+or a list, which take -j. The tests of the command line read these tables, and the table of the changelog section of
+each version holds the rows of GONE that name it.
 
 A usage line is the first line of the command's -h without its "usage: " and without the [-h] every command has, its
 words joined by single spaces where the terminal wraps them. A command's words are those of its usage line after
@@ -16,7 +17,8 @@ must stand there as written; holds a positional word for each placeholder of old
 their order; and holds nothing more where old has no .... The more particular spellings of a command come first, so a
 call's spelling is the first it is of. Its words now are new, each placeholder the word it took and ... the words old
 did not take, in their order. Where the first words of new are those of old, as for watch, the call may hold another
-spelling yet. An example is a whole call of the spelling as 1.5.0 took it, with invented words."""
+spelling yet. An example is a whole call of the spelling as the version before the one it went in took it, with
+invented words."""
 
 from __future__ import annotations
 
@@ -37,6 +39,7 @@ class Gone(NamedTuple):
     old: tuple[str, ...]
     new: tuple[str, ...]
     example: tuple[str, ...]
+    since: str
 
 
 def command(usage: str) -> Command:
@@ -48,8 +51,8 @@ def command(usage: str) -> Command:
     return Command(tuple(words), usage)
 
 
-def gone(old: str, new: str, example: str) -> Gone:
-    return Gone(tuple(old.split()), tuple(new.split()), tuple(example.split()))
+def gone(old: str, new: str, example: str, since: str = "1.6.0") -> Gone:
+    return Gone(tuple(old.split()), tuple(new.split()), tuple(example.split()), since)
 
 
 TREE = tuple(
@@ -131,7 +134,6 @@ TREE = tuple(
             "coduck state migrate [-m FILE]",
             "coduck state problems [-j]",
             "coduck worktree [-b BASE] [-p PRODUCT] [-l LABEL] [-i PROJECT] [-c ISSUE] add ARGUMENT ...",
-            "coduck pr [-p PRODUCT] [-l LABEL] [-i PROJECT] [-c ISSUE] checkout ARGUMENT ...",
             "coduck clone [-p PRODUCT | -t TITLE] URL [DIR]",
             "coduck watch [-k KIND] [-p PRODUCT] [-i PROJECT] [-l LABEL] [-s TIME] [-a]",
             "coduck held list [-j]",
@@ -140,7 +142,15 @@ TREE = tuple(
             "coduck link [-a REF] [-o REMOTE] PATH[#HEADING]",
             "coduck changes [-s VERSION] [-j]",
             "coduck skill",
+            "coduck docs [-j] [PAGE]",
             "coduck version",
+            "coduck gh pr checkout [-p PRODUCT] [-l LABEL] [-i PROJECT] [-c ISSUE] ARGUMENT ...",
+            "coduck gh pr link -R OWNER/NAME -b BASE -H OWNER:BRANCH -t TITLE [-l LABEL] FILE",
+            "coduck gh pr watch -R OWNER/NAME -H OWNER:BRANCH [-s STATE] [-t SECONDS]",
+            "coduck herdr marks watch [-p PORT]",
+            "coduck herdr marks once [-p PORT]",
+            "coduck herdr marks line NAME COLUMNS USED",
+            "coduck herdr discuss [-k KIND] ADDRESS",
         ),
     )
 )
@@ -229,6 +239,7 @@ GONE = (
     gone("switch NAME", "state switch NAME", "switch work"),
     gone("switch", "state list", "switch"),
     gone("join ...", "state join ...", "join work https://example.test/state.git"),
+    gone("pr checkout ...", "gh pr checkout ...", "pr checkout 12", since="1.7.0"),
 )
 
 READS = (
@@ -249,6 +260,7 @@ READS = (
     ("state", "problems"),
     ("state", "remote", "show"),
     ("changes",),
+    ("docs",),
 )
 
 

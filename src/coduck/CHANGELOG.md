@@ -3,6 +3,50 @@
 What changed in each version for someone who runs the `coduck` command, newest first. `coduck changes` prints the
 section of the version installed, and `coduck changes -s X.Y.Z` every section after version X.Y.Z.
 
+## 1.7.0, 2026-12-10
+
+Two integrations with programs beside CoDuck, `coduck gh` and `coduck herdr`, and the pages of the documentation in
+the command, `coduck docs`. Nothing stored changed: 1.6.1 and 1.7.0 read and write the same state, and no address of
+the server changed. One spelling is refused now: `coduck pr checkout` is `coduck gh pr checkout`.
+
+**The page:**
+
+**The command:**
+
+- `coduck docs` lists the pages of CoDuck's documentation, which ship with the package, and `coduck docs PAGE`
+  prints one, as `coduck docs concepts`; `-j` prints them as JSON.
+- An integration is a group of commands named after its program, which works with that program where it is
+  installed, and `coduck -h` lists them under the heading "Integrations". CoDuck needs neither program: a command
+  that runs one refuses without it, before anything else, with exit 1 and words that say where to install it, and
+  everything else works as before.
+- `coduck gh` runs gh, GitHub's command line program, with the credentials you gave it. `coduck gh pr checkout` is
+  what `coduck pr checkout` was, but for one thing: CoDuck's options, which stood between `pr` and `checkout`, now
+  follow `checkout`, and the first word that is none of them starts gh's words, as in
+  `coduck gh pr checkout -l page 12`.
+- `coduck gh pr link -R OWNER/NAME -b BASE -H OWNER:BRANCH -t TITLE FILE` prints the address that opens GitHub's
+  form for a new pull request, filled in, so that it is opened with one click; it needs no gh.
+- `coduck gh pr watch -R OWNER/NAME -H OWNER:BRANCH` says how the pull request of a branch stands, and with
+  `-s STATE` waits for news on it: a check that failed, a review, a comment, a merge. The skill says how an agent
+  carries an approved review to a merged pull request with these two.
+- `coduck herdr` works with herdr, the terminal workspace for coding agents. `coduck herdr marks watch` keeps the
+  marks of each session's open reviews in herdr's sidebar current, and runs as a user service of systemd from
+  `deploy/coduck-herdr-marks.service`, as "The marks in herdr" in `deploy/install.md` says; `coduck herdr marks once`
+  sets them once; and `coduck herdr marks line NAME COLUMNS USED` prints a session's reviews for its status line,
+  and needs no herdr.
+- `coduck herdr discuss ADDRESS` takes one thread of a review into a discussion with the reviewer in a new tab of
+  herdr, in a fork of the review's own Claude Code session; `coduck herdr discuss -k KIND ADDRESS` starts a fresh
+  session of that kind of agent instead, as `-k codex`. The skill holds the rules of such a discussion.
+- What the integration with herdr keeps lives in `herdr/` of CoDuck's state folder, `~/.local/state/coduck/herdr/`:
+  `marks.json`, the discussions in `discussions/`, and `owners.json`, which you write by hand when a review belongs
+  to another session than its author. None of it is in a state repository or a backup.
+- Write the skill of 1.7.0 where your agents read it, as after every upgrade.
+
+**What changed in 1.7.0.** `...` stands for the rest of the words, as they were.
+
+| In 1.6.1 | In 1.7.0 | For example, now |
+|-|-|-|
+| `coduck pr checkout ...` | `coduck gh pr checkout ...` | `coduck gh pr checkout -l page 12` |
+
 ## 1.6.1, 2026-12-10
 
 No command changed. Where git is 2.51 or later, the page of a review that changes a submodule answered an error

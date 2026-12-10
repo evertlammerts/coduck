@@ -570,7 +570,7 @@ def test_the_new_commands_that_write_no_review_read_no_names(repo, coduck, isola
     reading = {
         "worktree": coduck(repo.root, "worktree", "add", str(tmp_path / "made-here"), "-b", "made-here", env=equal_names),
         "clone": coduck(tmp_path, "clone", str(repo.root), str(tmp_path / "cloned-here"), env=equal_names),
-        "pr": coduck(repo.root, "pr", "checkout", "7", env=equal_names),
+        "pr": coduck(repo.root, "gh", "pr", "checkout", "7", env=equal_names),
         "head": coduck(repo.worktree, "review", "head", env=equal_names),
         "register": coduck(repo.worktree, "product", "register", env=equal_names),
     }

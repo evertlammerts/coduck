@@ -1,0 +1,13 @@
+[Unit]
+Description=coduck herdr marks: the open reviews of each agent session in herdr
+After=coduck.service
+
+[Service]
+ExecStart=%h/.local/bin/coduck herdr marks watch
+# Write your own PATH here: the user manager's lacks the folder of herdr wherever its installer put it.
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

@@ -23,7 +23,7 @@ AS_OTHER = ("-n", OTHER)
 MALFORMED = ["", "an\nagent", "an\ragent", "an <agent>", "agent>", "agent ", " agent", "'agent'", "\\agent", "agent:"]
 ROOT = Path(__file__).resolve().parents[2]
 PEOPLE = ("evert", "lammerts", "ewoerd")
-PERSONAL = (*PEOPLE, "box", "herdr", "claude", "codex")
+PERSONAL = (*PEOPLE, "box")
 
 
 def elsewhere(tmp_path: Path) -> Path:
@@ -551,9 +551,9 @@ def test_shipped_texts_name_no_person_and_no_machine(coduck, tmp_path):
 
 def test_only_the_repository_address_is_let_through_the_shipped_texts_check():
     address = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["urls"]["Repository"]
-    text = f"See {address}/blob/main/deploy/install.md, or {address}, but not Evert's {address}-herdr or {address}/claude."
+    text = f"See {address}/blob/main/deploy/install.md, or {address}, but not Evert's {address}-box or {address}/lammerts."
 
-    assert personal_words(without_the_repository_address(text)) == ["Evert", "herdr", "claude"]
+    assert personal_words(without_the_repository_address(text)) == ["Evert", "box", "lammerts"]
 
 
 def test_the_source_names_no_person():
@@ -569,4 +569,4 @@ def test_the_source_names_no_person():
 def test_personal_words_are_found_in_any_case_and_inside_an_account_name():
     text = "Ask EVERT, or ewoerd/coduck, evertlammerts/projects, the Box, herdr panes, Claude's and codex; revert a checkbox."
 
-    assert personal_words(text) == ["EVERT", "ewoerd", "evertlammerts", "Box", "herdr", "Claude", "codex"]
+    assert personal_words(text) == ["EVERT", "ewoerd", "evertlammerts", "Box"]

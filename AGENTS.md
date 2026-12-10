@@ -19,6 +19,9 @@ A change to how CoDuck behaves is not done until all of these say what CoDuck no
 - **`src/coduck/CHANGELOG.md`**, what changed for someone who runs the command, printed by `coduck changes`: the
   section of the version being made says what to type now where a command changed, what is new and what is refused.
 - **`deploy/install.md`**, when the change touches installing, upgrading, the settings, the backup or the archive.
+- **The pages of `docs/`**, which `coduck docs` prints: `docs/cli.md` for a change of a command, and every page
+  whose words the change makes untrue. A new page gets its link in the package, `src/coduck/docs/NAME.md` to
+  `../../../docs/NAME.md`, or it does not ship.
 
 Check them for every change of a command, an option, an exit code, a default, a page control or label, a file
 format or a setting, and after the change run `uv run coduck -h` and the `-h` of each command you touched and
@@ -28,7 +31,8 @@ from which the parser, the help, the refusal of a word that is no command and ev
 built; it also goes into `TREE` in `tests/commandcases.py`,
 which the lists of commands in `tests/oracle/test_source.py` follow, into `READS` there when it prints a thing or a
 list, and into `others` in `tests/oracle/test_through.py`; a spelling that stops being a command goes into `GONE`
-there and into the table of `src/coduck/CHANGELOG.md`.
+there, with the version it went in as `since`, and into the table of that version's section of
+`src/coduck/CHANGELOG.md`.
 
 ## What must stay true
 
@@ -44,7 +48,8 @@ there and into the table of `src/coduck/CHANGELOG.md`.
   remote and, in the state
   repository's own configuration, the one key `remote.origin.url`: it never merges, pushes, fetches or moves a branch of
   a repo it reviews. Three commands, and no route of the server, make something in a clone, and only by running git or
-  gh as the user typed them: `coduck worktree add`, `coduck clone` and `coduck pr checkout` (`src/coduck/wrappers.py`).
+  gh as the user typed them: `coduck worktree add`, `coduck clone` and `coduck gh pr checkout` (`src/coduck/wrappers.py`
+  and `src/coduck/gh.py`).
   `coduck review pull` writes the worktree it runs in and its index, and marks the edits taken in the review; it commits
   nothing.
 - Every function of `review.py` works on the review's place, `review.Place`: the store, always the state repository, the
@@ -371,7 +376,8 @@ there and into the table of `src/coduck/CHANGELOG.md`.
   prepares; what the script then does on the network is the script's own business. To say what a block can run on, the
   server asks `uv` which Pythons are installed, offline, and systemd whether it can make a scope: neither runs anything
   of a review. Reading a review runs none of its code and fetches nothing, and neither does any command but the three
-  that run git or gh as the user typed them, whose git and gh reach the network as the user asked; in a partial clone,
+  that run git or gh as the user typed them and `coduck gh pr watch`, which runs plain gh to read a pull request,
+  whose git and gh reach the network as the user asked; in a partial clone,
   one made with a filter, git itself fetches what the clone lacks when it is read, which is the user's choice of clone
   and not CoDuck's doing. The view of a file that a text links on github.com (`links.linked_view`) reads only the
   objects and the configuration of the clones of the registry, writes nothing, and names a remote by its name: no answer
@@ -381,6 +387,20 @@ there and into the table of `src/coduck/CHANGELOG.md`.
   state repository before the step to format 9, and when `coduck state join` fetches the remote it joins and pushes the
   commit that takes its letter. The server pushes the state repository, setting a remote pushes it once as its test, and
   a join pushes that one commit; nothing else pushes.
+- CoDuck needs no program but git. An integration is a command group named after its program, `gh` and `herdr`
+  (rule 547), whose code is one module named after it, `src/coduck/gh.py` and `src/coduck/herdr.py`, the one module
+  that runs that program, with the standard library and CoDuck's own modules and no dependency: it runs its program
+  for the user and reads CoDuck as the page and the command do, so nothing the server, the stored state or any other
+  command does depends on whether that program is installed. No module the server imports reaches either (rule 548,
+  `tests/test_seam.py`). A command that runs its program refuses without it, before anything else, exit 1 (rule
+  549); `gh pr link` and `herdr marks line` run none and need none. `gh pr link`, `gh pr watch` and the three commands
+  of `herdr marks` read no state repository and no screen name and run with `recovers=False`, so that a status line
+  that runs `herdr marks line` at each refresh never takes the lock of the log (rule 550). What the integration with
+  herdr keeps lives in `herdr/` of the state folder (`marks.json`, `discussions/FORK.json`, `owners.json`, rule 531),
+  of no state repository, backup or migration; the shape of `marks.json`, a non empty list under `sessions` for a
+  session with reviews, and the file `discussions/NAME.json` of a session that discusses a thread are a contract with
+  the user's status line from 1.7.0 on, which reads them to call `herdr marks line` only where something shows (rule
+  537), so they change only as a change of the command does.
 - The state repository's remote is an ordinary git remote: the key `remote.origin.url` of its own configuration, which
   `coduck state remote set`, `coduck state remote remove` and the routes of the remote write and take away, changing no
   other key. CoDuck reads no other setting of the remote and owns no credentials: what git's configuration and
@@ -550,7 +570,7 @@ there and into the table of `src/coduck/CHANGELOG.md`.
   `git`, `common`, `names`, `model`, `tasks`, `actions`, `state`, `clones`, `assets`, `pins`, `issues`, `review`,
   `links`,
   `comments`,
-  `watch`, `remote`, `migrations`, `runs`, `server`, `wrappers`, `cli`.
+  `watch`, `remote`, `migrations`, `runs`, `server`, `wrappers`, `gh`, `herdr`, `cli`.
 - `src/coduck/names.py`: the names of reviews named by their branch, `PRODUCT:BRANCH` for the first round and
   `PRODUCT:BRANCH:N` for a later one: a name made and read back (`name_for`, `parts`), git's rules for a branch name,
   held here with no git run (`is_branch`), whether a text is a review's name of either form (`is_review_name`), the
@@ -673,12 +693,28 @@ there and into the table of `src/coduck/CHANGELOG.md`.
   or since a time (`since`), the line of a change (`line`) with the fields of its issue or review, the filters, and
   the loop (`run`), whose pause between two reads of the signal, `PAUSE`, and the seconds after which it looks at
   the refs though the signal held, `FALLBACK`, are read from the module at each turn.
-- `src/coduck/wrappers.py`: the three commands that run git or gh as the user typed them and then open a review or
-  register a clone: finding the new worktree or clone, the product a clone makes, and the two calls of gh; the one
-  module that runs gh. No module of the server imports it (rule 468).
+- `src/coduck/wrappers.py`: the two commands that run git as the user typed it and then open a review or register a
+  clone, `worktree add` and `clone`: finding the new worktree or clone and the product a clone makes; and what an open
+  after git or gh shares, which `gh.py` uses too. No module of the server imports it (rule 468).
+- `src/coduck/gh.py`: the integration with gh (rule 547), the one module that runs gh. `coduck gh pr checkout`, gh
+  run as the user typed it and the review of its branch opened (rules 450 to 455), with the split of CoDuck's options
+  after `checkout` from gh's words (rule 525), `gh_on_path`, `pull_base` and `viewed`; `coduck gh pr link`, the address
+  of GitHub's form for a new pull request, which runs no gh (rule 527); and `coduck gh pr watch`, which at each look
+  runs plain gh twice, `pr list` and `pr view`, each stopped with its group after `GH_SECONDS`, and looks every
+  `LOOK_SECONDS`, both read from the module at each turn (rule 528). No module of the server imports it (rule 548).
+- `src/coduck/herdr.py`: the integration with herdr (rule 547), the one module that runs herdr, the program
+  `HERDR_BIN_PATH` names, else `herdr` on the PATH (rule 530): the marks of the open reviews in herdr's sidebar, one
+  round (`herdr marks once`, rules 532 to 534) and the loop that renews them (`herdr marks watch`, rule 535, its
+  `POLL_SECONDS` and `RENEW_SECONDS` read from the module at each turn); the review part of a session's status line
+  (`herdr marks line`, rule 536), which reads `marks.json` and the session's discussion file alone and runs no herdr;
+  and `herdr discuss`, the discussion of one thread in a fork of the review's session or a fresh session of a kind,
+  its steps, its names and its opening prompt (rules 539 to 544, `SHELL_SECONDS`). It keeps its files in `herdr/` of
+  the state folder (rule 531). No module of the server imports it (rule 548).
 - `src/coduck/cli.py`: the command, also run as `python -m coduck`: the table of the commands, `COMMANDS`, the
   things and groups of verbs, `GROUPS`, and the groups of the help, `SECTIONS`, from which the parser is built, with
-  a function that adds the arguments of each command and one that runs it.
+  a function that adds the arguments of each command and one that runs it. A command of an integration is a row of
+  `COMMANDS` under the group named after its program, whose `first` refuses it without that program (rule 549), after
+  its usage errors.
 - `src/coduck/server.py`: the HTTP server and its routes, with what the watch keeps (`Watch`) and the answer of a
   write (`written`).
 - `src/coduck/runs.py`: what a block can run on, the key, the limits, read from the settings, the folders of runs,
@@ -872,7 +908,18 @@ there and into the table of `src/coduck/CHANGELOG.md`.
     that holds the top bar above `#app`. A new stylesheet must be linked, and where it stands in that order decides
     which rule wins.
 - `src/coduck/SKILL.md`: the skill for agents, shipped in the package.
-- `deploy/`: the user service, the install and upgrade steps, and the backup script, which backs up every state
+- `docs/`: the pages of the documentation, one Markdown file each, `index.md` among them, which stay at the root so
+  that GitHub Pages publishes them from the branch. Each starts with `# TITLE`; a link between pages names the other
+  page's file, a link to the README or to `deploy/install.md` names its path in the repository, as
+  `../README.md#quickstart`, and no page holds an address of the repository on github.com, since the pages ship in
+  the package, where `tests/oracle/test_names.py` refuses the account it names; a picture, in `docs/pictures/`, says
+  in its alt text what it shows, since it does not ship (rules 521 to 523).
+- `src/coduck/docs/`: for each page of `docs/`, the file link `NAME.md` to `../../../docs/NAME.md`, which the build
+  follows into the wheel and the sdist and `coduck docs` reads, and nothing else; `tests/test_docs.py` holds every page
+  to its link and every link to its page, and `tests/test_deploy.py` the installed package to each page's text.
+- `deploy/`: the user services of the server and of the marks in herdr (`coduck.service`,
+  `coduck-herdr-marks.service`), the launch agent of the server, the install and upgrade steps, and the backup script,
+  which backs up every state
   repository of the machine by `coduck state backup DIR NAME`, `default` into `FOLDER/state/` and each other one into
   `FOLDER/state/repositories/NAME/`, as the state folder holds them, whichever is current.
 - `tests/oracle/`: the tests that state the behavior CoDuck must have, one file per group of rules. `tests/`: tests of
@@ -922,10 +969,24 @@ there and into the table of `src/coduck/CHANGELOG.md`.
   one process in one operation, which `tests/oracle/test_git_starts.py` holds to the bounds of rule 429; it counts a
   server's starts on a server whose pusher's thread does not run, so that they are the route's alone.
   `tests/ghfixtures.py` is the stand-in for gh, the only gh a test runs (rule 455): an executable `gh` in a folder of
-  the test that notes each start with its arguments and its folder, answers `pr checkout` and `pr view` from a scenario
-  by running git alone on the test's folders and ends with 64 for anything else; behind it the PATH of the command holds
-  a folder with a link to git and nothing else, and `isolated` in `tests/conftest.py` takes gh's tokens out of every
-  test's environment and points `GH_CONFIG_DIR` into its home. `tests/latencyfixtures.py` holds what the tests of
+  the test that notes each start with its arguments, its folder, its variables of gh and what it could read of its
+  standard input; refuses an option `gh pr checkout` does not take, as gh does, and prints gh's help for its `-h`;
+  answers `pr checkout` and `pr view` of the branch from a scenario by running git alone on the test's folders, and
+  `pr list` and `pr view` of a number from files it reads at each start, so that a test changes them while
+  `coduck gh pr watch` waits (rule 529); and ends with 64 for anything else. Behind it the PATH of the command holds a
+  folder with a link to git and nothing else, and `isolated` in `tests/conftest.py` takes gh's tokens out of every
+  test's environment and points `GH_CONFIG_DIR` into its home. A test of the wait of `coduck gh pr watch` starts the
+  command in a child Python that sets `gh.LOOK_SECONDS` to 1 first (`ghfixtures.watching`); the package holds no
+  variable of the environment for it.
+  `tests/herdrfixtures.py` is the stand-in for herdr in the same form (rule 546), the only herdr a test runs: an
+  executable `herdr` in a folder of the test that notes each start with its arguments and what it read on standard
+  input, answers `pane list`, `agent list`, `tab create`, `agent start`, `agent prompt` and the reports of a pane's or
+  a workspace's metadata from files the test changes, refuses or answers any step as a test asks and ends with 64 for
+  anything else, with git alone behind it on the PATH; beside it a stand-in for the server's listing,
+  `/api/reviews` and `/api/version` on 127.0.0.1 at a free port, the readers of what the marks reported and of the
+  pieces of a status line, and `watching`, which starts a command in a child Python that sets the constants of
+  `coduck.herdr` first, as a test of a loop needs. `isolated` takes every `HERDR_` variable out of every test's
+  environment, so that a run inside herdr never reaches the real one. `tests/latencyfixtures.py` holds what the tests of
   latency and of the batch of cat-file share besides it: when a process has read git and waits for its next look
   (`settled`, from the log of `tests/gitstarts.py`), and the signal of a change as the state folder holds it.
   `tests/latencypage.py` holds what the page tests of the poll and of the draw of a write share, rules 487 to 490: the
@@ -1056,8 +1117,9 @@ reviews of the repo it runs in along.
 Tests enforce these, except where a line says otherwise.
 
 - **No double hyphen** anywhere in `src/` and `tests/`, in code, comments, CSS, JavaScript or text. The exceptions:
-  string literals that are no docstrings in `src/coduck/git.py`, `src/coduck/wrappers.py`, `tests/gitfixtures.py`
-  and `tests/ghfixtures.py`, which hold the arguments passed to git and gh; the two lines of three hyphens around the
+  string literals that are no docstrings in `src/coduck/git.py`, `src/coduck/wrappers.py`, `src/coduck/gh.py`,
+  `src/coduck/herdr.py`, `tests/gitfixtures.py`, `tests/ghfixtures.py` and `tests/herdrfixtures.py`, which hold the
+  arguments passed to git, gh and herdr (`PASSED_ARGUMENT_FILES`, rule 547); the two lines of three hyphens around the
   front matter of `SKILL.md`; and the vendored
   libraries. In `deploy/`, another tool's long option may stand in a command line inside a fenced block, or in a
   line of a shell file that is no comment, when the paragraph just above the block, or the comment just above the
@@ -1066,8 +1128,9 @@ Tests enforce these, except where a line says otherwise.
   Write Markdown lists where a table would need a row of hyphens, and describe a header's lines of three hyphens in
   words.
 - **The command has no long options.** Options are single letters or plain words, and help is `-h` only. What
-  follows `add` in `coduck worktree add` and `checkout` in `coduck pr checkout` is git's and gh's, passed as given,
-  long options among them.
+  follows `add` in `coduck worktree add` is git's, and what follows CoDuck's options after `checkout` in
+  `coduck gh pr checkout` is gh's, from the first word that is none of them and no value of one (rule 525), passed as
+  given, long options among them.
 - **The page's test hooks** are `data-cd` attributes. Keep them when you change the page, and give a new control
   one.
 - **Headers are read twice**, by `tasks.py` for the command and by `core.js` for the page, and both are tested on
@@ -1417,6 +1480,12 @@ Tests enforce these, except where a line says otherwise.
   `record` just before it sets `location.href`; it records the names of every row of that row's section, all its
   pages, from its own state, never the rows of one page. A view that lands calls `taken()` before its first draw: the
   return is the next load's alone, whatever its page, so a redraw, the watch and a reload never land again.
+- `coduck herdr marks line` runs at every refresh of a status line: it reads `marks.json` and the session's file of
+  `discussions/` alone, runs neither git nor herdr, and its row runs no recovery of the log and reads no screen names
+  (rule 550), so that it never takes the lock of the log. A round of the marks that cannot read the server's listing,
+  no answer and an answer of another shape alike, asks nothing of herdr and leaves `marks.json` as it is (rule 534).
+  The label of a review in the line is its short form as the page's `idOf` gives it (`herdr.id_of`): the branch with
+  its round for a name by its branch, the id for a name of before 1.5.0.
 
 ## Releasing
 

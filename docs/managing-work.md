@@ -195,8 +195,8 @@ coduck issue list -p lantern
 - **Reviews** need no issue and no project either. A review opened in a clone of the product is a review of that
   product, and the Reviews tab lists the open ones.
 - **Pull requests.** A pull request lives on GitHub and a review in CoDuck, and an issue can name both: its pull
-  requests as `owner/repo#12`. `coduck pr checkout` checks a pull request out and opens a review of its branch, so
-  that you read it in the page.
+  requests as `owner/repo#12`. `coduck gh pr checkout` checks a pull request out and opens a review of its branch,
+  so that you read it in the page.
 
 When a piece of maintenance grows, give the issue children, or start a project and put the issues on its board.
 Nothing has to be made anew.

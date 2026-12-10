@@ -1,5 +1,6 @@
 """The files under deploy/: the backup script, run as a timer runs it, the unit as the install guide shows it, and
-rule 14's check applied to them with the exceptions the plan states. Also the package as it is installed."""
+rule 14's check applied to them with the exceptions the plan states. Also the package as it is installed, with the
+pages of the documentation."""
 
 import os
 import plistlib
@@ -7,6 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import textwrap
 import tomllib
 from pathlib import Path
@@ -226,11 +228,64 @@ def test_install_guide_shows_the_launch_agent_as_deploy_holds_it_and_names_what_
 
 def test_the_unit_and_the_launch_agent_both_tell_the_user_to_write_their_own_path():
     unit = (DEPLOY / "coduck.service").read_text()
+    marks = (DEPLOY / MARKS_UNIT).read_text()
     guide = (DEPLOY / "install.md").read_text()
 
-    assert "Write your own PATH here" in unit
-    assert "where uv lives" not in unit and "where uv lives" not in guide
+    assert "Write your own PATH here" in unit and "Write your own PATH here" in marks
+    assert "where uv lives" not in unit and "where uv lives" not in marks and "where uv lives" not in guide
     assert "write your own PATH in the one line that holds a path" in " ".join(guide.split())
+
+
+MARKS_UNIT = "coduck-herdr-marks.service"
+
+
+def unit_settings(text: str) -> dict[str, list[tuple[str, str]]]:
+    """The settings of a unit of systemd by its sections, each key with its value in their order, comments left out."""
+    found: dict[str, list[tuple[str, str]]] = {}
+    section = None
+    for line in text.splitlines():
+        if line.startswith("[") and line.endswith("]"):
+            section = found.setdefault(line[1:-1], [])
+        elif line.strip() and not line.startswith("#") and section is not None:
+            key, _, value = line.partition("=")
+            section.append((key, value))
+    return found
+
+
+def test_install_guide_shows_the_unit_of_the_marks_as_deploy_holds_it():
+    """Rule 545: the section on the marks in herdr shows the unit as deploy holds it, its install as for the server's
+    unit, and an example of herdr's sidebar that names the tokens of both slots and of the thread a session discusses."""
+    lines = (DEPLOY / "install.md").read_text().splitlines()
+    blocks: dict[int, list[str]] = {}
+    for n, opened in fenced(lines).items():
+        blocks.setdefault(opened, []).append(lines[n])
+    shown = [textwrap.dedent("\n".join(block) + "\n") for block in blocks.values()]
+    titled = [n for n, line in enumerate(lines) if line == "## The marks in herdr"]
+    assert len(titled) == 1, "the guide has one section on the marks in herdr"
+    end = next((n for n in range(titled[0] + 1, len(lines)) if lines[n].startswith("## ")), len(lines))
+    section = "\n".join(lines[titled[0] : end])
+
+    assert (DEPLOY / MARKS_UNIT).read_text() in shown
+    assert f"~/.config/systemd/user/{MARKS_UNIT}" in section
+    assert all(f"systemctl {'-' * 2}user {verb} {MARKS_UNIT}" in section for verb in ("enable", "start"))
+    assert [block for opened, block in blocks.items() if titled[0] < opened < end and all(token in "\n".join(block) for token in ("$rv", "$rq", "$of"))] != []
+
+
+def test_the_unit_of_the_marks_runs_the_installed_command():
+    """Rule 545: the unit starts the installed command's marks watch after the server's unit, as a user service that
+    restarts on failure as the server's does, and no exit status of a program between systemd and the command counts as
+    success."""
+    settings = unit_settings((DEPLOY / MARKS_UNIT).read_text())
+    service = dict(settings["Service"])
+    helped = subprocess.run([sys.executable, "-m", "coduck", "herdr", "marks", "watch", "-h"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30, check=False)
+
+    assert settings["Unit"][1:] == [("After", "coduck.service")] and settings["Unit"][0][0] == "Description"
+    assert service["ExecStart"] == "%h/.local/bin/coduck herdr marks watch"
+    assert service["Environment"].startswith("PATH=%h/.local/bin:")
+    assert (service["Restart"], service["RestartSec"]) == ("on-failure", "5")
+    assert "SuccessExitStatus" not in service
+    assert settings["Install"] == [("WantedBy", "default.target")]
+    assert (helped.returncode, helped.stdout.split("\n", 1)[0].startswith("usage: coduck herdr marks watch")) == (0, True), helped.stderr
 
 
 def fenced(lines: list[str]) -> dict[int, int]:
@@ -359,13 +414,22 @@ def test_deploy_files_keep_double_hyphens_to_the_stated_exceptions():
     assert [hit for path in files for hit in violations(path)] == []
 
 
-def test_the_installed_command_prints_the_skill(tmp_path):
+def test_the_installed_command_prints_the_skill_and_the_pages(tmp_path):
+    """Rules 520 and 522 with the pages kept in docs/: the package's links to the pages are followed into the sdist,
+    and from it into the wheel, so that the installed package holds each page byte for byte and no picture, and its
+    coduck docs PAGE prints each page."""
     uv = shutil.which("uv")
     assert uv, "the check builds and installs the package with uv"
     # The package is built from a copy whose version no constant in the source can hold, so that the version the
     # installed command prints can only come from the package's metadata.
     source = tmp_path / "source"
-    shutil.copytree(ROOT / "src", source / "src", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(ROOT / "src", source / "src", symlinks=True, ignore=shutil.ignore_patterns("__pycache__"))
+    # The links of the package point into docs/, which the copy holds beside src/ as the repository does, with a
+    # picture that nothing may ship.
+    shutil.copytree(ROOT / "docs", source / "docs")
+    (source / "docs" / "pictures").mkdir(exist_ok=True)
+    (source / "docs" / "pictures" / "board.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    pages = sorted(page.name for page in (ROOT / "docs").glob("*.md"))
     for named_by_the_metadata in ("LICENSE", "README.md"):
         shutil.copy(ROOT / named_by_the_metadata, source / named_by_the_metadata)
     pyproject = (ROOT / "pyproject.toml").read_text()
@@ -374,14 +438,25 @@ def test_the_installed_command_prints_the_skill(tmp_path):
     assert tomllib.loads((source / "pyproject.toml").read_text())["project"]["version"] == unreleased
     # A source tree on the import path would stand in for the installed package.
     env = {name: value for name, value in os.environ.items() if name != "PYTHONPATH"} | (REAL_UV or {})
-    built = subprocess.run([uv, "build", "-q", f"{DOUBLE}wheel", f"{DOUBLE}offline", "-o", str(tmp_path / "dist"), str(source)], env=env, capture_output=True, text=True, timeout=30, check=False)
+    # Without an option of what to build, uv builds the sdist and then the wheel from the sdist, as an install from
+    # the sdist does.
+    built = subprocess.run([uv, "build", "-q", f"{DOUBLE}offline", "-o", str(tmp_path / "dist"), str(source)], env=env, capture_output=True, text=True, timeout=60, check=False)
     assert built.returncode == 0, built.stderr
     (wheel,) = (tmp_path / "dist").glob("*.whl")
+    (sdist,) = (tmp_path / "dist").glob("*.tar.gz")
+    in_the_sdist: dict[str, bytes | None] = {}
+    with tarfile.open(sdist) as archive:
+        for member in archive.getmembers():
+            name = member.name.partition("/")[2]
+            if name.startswith("src/coduck/docs/"):
+                held = archive.extractfile(member) if member.isfile() else None
+                in_the_sdist[name] = None if held is None else held.read()
     isolated_run = [uv, "run", "-q", f"{DOUBLE}offline", f"{DOUBLE}no-project", f"{DOUBLE}isolated", f"{DOUBLE}python", sys.executable, f"{DOUBLE}with", str(wheel)]
 
     located = subprocess.run([*isolated_run, "python", "-c", "import coduck; print(coduck.__file__)"], cwd=tmp_path, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30, check=False)
     printed = subprocess.run([*isolated_run, "coduck", "skill"], cwd=tmp_path, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=30, check=False)
     versioned = subprocess.run([*isolated_run, "coduck", "version"], cwd=tmp_path, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30, check=False)
+    paged = {page: subprocess.run([*isolated_run, "coduck", "docs", page.removesuffix(".md")], cwd=tmp_path, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=30, check=False) for page in pages}
 
     assert located.returncode == 0, located.stderr
     assert not Path(located.stdout.strip()).resolve().is_relative_to(ROOT)
@@ -404,6 +479,13 @@ def test_the_installed_command_prints_the_skill(tmp_path):
     assert (info / "licenses" / "LICENSE").read_bytes() == (ROOT / "LICENSE").read_bytes()
     assert sorted(p.name for p in (info / "licenses").rglob("*.LICENSE")) == vendored
     assert "License-Expression: MIT\n" in (info / "METADATA").read_text()
+    # The pages pass through the sdist as files and reach the wheel, without the pictures.
+    assert "index.md" in pages
+    assert in_the_sdist == {f"src/coduck/docs/{page}": (ROOT / "docs" / page).read_bytes() for page in pages}
+    installed = shipped.parent / "docs"
+    assert (sorted(p.relative_to(installed).as_posix() for p in installed.rglob("*")) if installed.is_dir() else None) == pages
+    assert [page for page in pages if (installed / page).read_bytes() != (ROOT / "docs" / page).read_bytes()] == []
+    assert {page: (ran.returncode, ran.stdout) for page, ran in paged.items()} == {page: (0, (ROOT / "docs" / page).read_bytes()) for page in pages}
 
 
 def test_the_package_names_macos_among_its_systems():

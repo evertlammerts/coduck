@@ -24,7 +24,9 @@ from coduck import (
     assets,
     comments,
     common,
+    gh,
     git,
+    herdr,
     issues,
     links,
     migrations,
@@ -39,6 +41,7 @@ from coduck import (
 
 SKILL = Path(__file__).resolve().parent / "SKILL.md"
 CHANGELOG = Path(__file__).resolve().parent / "CHANGELOG.md"
+DOCS = Path(__file__).resolve().parent / "docs"
 POLL_SECONDS = 2
 # Seconds between two reads of the signal of a change by wait, rule 423.
 LOOK_SECONDS = 0.25
@@ -535,11 +538,65 @@ def worktree_arguments(sub: argparse.ArgumentParser) -> None:
     sub.add_argument("wrapped", nargs="?", metavar="add", help="the word add, after which every ARGUMENT is passed to git worktree add as given")
 
 
-def pr_arguments(sub: argparse.ArgumentParser) -> None:
-    sub.description = "Run gh pr checkout with every ARGUMENT after checkout, as given and in its order, then gh pr view of the branch gh checked out, and open its review: against the pull request's base, the branch of the remote of this clone that is the pull request's repository as the clone last fetched it, never a local branch, with its title and text as the description and its address as a note; the remote it names for the ready signal is the upstream gh set, where that is the branch of its own name. CoDuck's options stand before checkout; everything after it is gh's, which CoDuck reads none of. It needs gh, GitHub's command line program, on the PATH, and refuses before anything else without it. When gh fails nothing is opened and the command exits with gh's code; a branch with an open review already is only checked out."
-    sub.usage = "%(prog)s [-h] [-p PRODUCT] [-l LABEL] [-i PROJECT] [-c ISSUE] checkout ARGUMENT ..."
+def gh_checkout_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "Run gh pr checkout with every ARGUMENT, as given and in its order, then gh pr view of the branch gh checked out, and open its review: against the pull request's base, the branch of the remote of this clone that is the pull request's repository as the clone last fetched it, never a local branch, with its title and text as the description and its address as a note; the remote it names for the ready signal is the upstream gh set, where that is the branch of its own name. CoDuck's options stand right after checkout, each letter with its value as the next argument or joined to it; the first argument that is none of them and no value of one is gh's first, and from there on every argument is gh's, which CoDuck reads none of, its letters among them, so -h right after checkout prints this help and after gh's first argument gh's own. With no ARGUMENT, gh lets you choose the pull request. It needs gh, GitHub's command line program, on the PATH, and refuses before anything else without it. When gh fails nothing is opened and the command exits with gh's code; a branch with an open review already is only checked out."
+    sub.usage = "%(prog)s [-h] [-p PRODUCT] [-l LABEL] [-i PROJECT] [-c ISSUE] ARGUMENT ..."
     opening_options(sub, False)
-    sub.add_argument("wrapped", nargs="?", metavar="checkout", help="the word checkout, after which every ARGUMENT is passed to gh pr checkout as given")
+    sub.add_argument("passed", nargs="*", metavar="ARGUMENT", help="an argument of gh pr checkout, passed to it as given, as the number of the pull request")
+
+
+def gh_link_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "Print the address that opens GitHub's form for a new pull request of OWNER:BRANCH into BASE of OWNER/NAME, filled in with the title, the description and the labels; nothing exists until someone who may open pull requests there opens the address and creates it. Push the branch first. It runs no gh and needs none, reads no state repository and writes nothing. A value that cannot make the address is refused as a usage error, the first of them alone, and an address longer than the 8,000 characters GitHub is known to take is refused with exit 1."
+    sub.add_argument("-R", dest="repository", required=True, metavar="OWNER/NAME", help="the repository the pull request goes to")
+    sub.add_argument("-b", dest="base", required=True, metavar="BASE", help="the branch of that repository the pull request is to be merged into")
+    sub.add_argument("-H", dest="head", required=True, metavar="OWNER:BRANCH", help="the branch to merge, after the owner of the repository it was pushed to, that repository or a fork of it")
+    sub.add_argument("-t", dest="title", required=True, metavar="TITLE", help="the title of the pull request")
+    sub.add_argument("-l", dest="labels", action="append", metavar="LABEL", help="a label of the pull request, once per label")
+    sub.add_argument("file", metavar="FILE", help="the description, or - for standard input")
+
+
+def gh_watch_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "Say how the pull request of OWNER:BRANCH in OWNER/NAME stands, as gh reads it with the credentials you gave it: the open pull request of that head with the highest number, else the one with the highest number. It prints whether it is open, merged or closed, with its address, its head, its checks, each counted by its run that started last, the failed ones by name, its reviews and how many comments it has, or that the branch has no pull request; the last line is state: STATE, which stands for what of these is news. Without -s it prints that at once. With -s, it looks every two minutes and prints at the first look whose state is another: a pull request that appeared, was merged or closed, another head, another set of failed checks, its checks all finished, a review or a comment; a check that passes while others still run is no news. Run it again with the state it printed, so that nothing between two runs is missed. Exit 0 when it printed, 1 when -t ran out without news, and 2 when the pull request cannot be read: at once without -s, and with -s after five looks in a row failed or when -t ran out before any look worked. It needs gh, GitHub's command line program, on the PATH, reads no state repository and writes nothing."
+    sub.add_argument("-R", dest="repository", required=True, metavar="OWNER/NAME", help="the repository the pull request goes to")
+    sub.add_argument("-H", dest="head", required=True, metavar="OWNER:BRANCH", help="the branch, after the owner of the repository it was pushed to")
+    sub.add_argument("-s", dest="state", metavar="STATE", help="the state an earlier run printed last, the value or the whole line: wait until the pull request's is another")
+    sub.add_argument("-t", dest="timeout", type=seconds, metavar="SECONDS", help="end the wait after this many seconds without news")
+
+
+def docs_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "Print the page PAGE of CoDuck's documentation as the package holds it, PAGE being its name or its name with .md after it, as a link between pages writes it; without PAGE, list the pages, each by its name and its title, index first. A link between pages names the other page's file, so concepts.md#the-four-kinds reads as the page coduck docs concepts prints, at that heading. It reads no state repository and writes nothing."
+    sub.add_argument("-j", dest="json", action="store_true", help="print JSON: the list of the pages, each with name and title, or the page with name, title and text")
+    sub.add_argument("page", nargs="?", metavar="PAGE", help="the page, by its name, as index or concepts, or with .md after it")
+
+
+def whole(value: str) -> int:
+    if not value.isascii() or not value.isdigit():
+        raise argparse.ArgumentTypeError(f"not a whole number: {value}")
+    return int(value)
+
+
+NEEDS_HERDR = "It needs herdr, which HERDR_BIN_PATH names or else the PATH holds, and reads no state repository."
+
+
+def herdr_marks_arguments(watching: bool, sub: argparse.ArgumentParser) -> None:
+    if watching:
+        sub.description = f"Keep the marks of each agent session's open reviews in herdr current until it is stopped, as coduck herdr marks once sets them: every five seconds it reads the version of the review server's listing and herdr's list of panes, and sets the marks again when either changed or half a minute after it last set them, well within the 90 seconds a mark lasts. Whatever fails it says on standard error and goes on, and the marks fade by their own age meanwhile. The unit deploy/coduck-herdr-marks.service of CoDuck's repository runs it as a user service of systemd. Exit 130 on an interrupt. {NEEDS_HERDR}"
+    else:
+        sub.description = f"Set the marks of each agent session's open reviews in herdr once, from the listing of the review server at 127.0.0.1:PORT and herdr's list of panes. Each open review is one glyph, ◆ while it needs input or is approved and ✓ once it is ready, in the slot rv while it is new for the reviewer and rq otherwise, on the row of its session's pane in herdr's sidebar and on that of the pane's workspace, for 90 seconds; a slot that emptied since the last time is cleared. A review's session is the one owners.json in the folder herdr of the state folder names for its full name, else its author, the name it was opened under; a pane's session is its terminal title. What it found it keeps in marks.json there, which coduck herdr marks line reads. Exit 0 when the server answered and herdr refused nothing, else 1 with a line on standard error for each refusal; while the server does not answer it asks nothing of herdr. It prints nothing. {NEEDS_HERDR}"
+    sub.add_argument("-p", dest="port", type=port, default=8090, metavar="PORT", help="the port of the review server, as server run -p takes it; the marks link the reviews at http://localhost:PORT (default: 8090)")
+
+
+def herdr_line_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "Print the review part of the status line of the session called NAME, for a status line that calls it at each refresh: the thread the session discusses, when coduck herdr discuss opened it for one, in dim grey; then its open reviews, those new for the reviewer first, the one new the longest first, in peach with the word of why, as new, message, commits, updated, ready or drafts, then the others, the oldest opened first, in grey; each by its short form as the page shows it, the branch with its round where it has one, or for a review named before 1.5.0 its id, as a link to its page. It prints the widest form that fits a line COLUMNS wide whose first USED columns are taken, ending four columns before the edge: every review, the grey ones folded into a count, the peach ones after the first folded too, the two slots as the sidebar shows them, and last the thread alone; and nothing where nothing fits or there is nothing to show. It shows no reviews once marks.json is more than 90 seconds old. It reads marks.json and the session's file of discussions in the folder herdr of the state folder and nothing else, and runs no herdr and needs none. Give a NAME that starts with a hyphen after the marker that ends the options, two hyphens."
+    sub.add_argument("name", metavar="NAME", help="the session's name")
+    sub.add_argument("columns", type=whole, metavar="COLUMNS", help="the width of the status line")
+    sub.add_argument("used", type=whole, metavar="USED", help="the columns of the line taken already")
+
+
+def herdr_discuss_arguments(sub: argparse.ArgumentParser) -> None:
+    sub.description = "Take one thread of a review into a discussion with the reviewer in a new tab of herdr. ADDRESS is the thread's address in the page, ORIGIN/reviews/REVIEW/thread/ID with /K after it or not, or its path, which stands for http://localhost:8090; REVIEW is the review as -r takes it. Without -k it opens a fork of the review's session, the one Claude Code session herdr runs whose terminal title is the session's name, in that session's workspace and folder; with -k KIND a fresh session of that kind of agent, as claude or codex, in the workspace HERDR_WORKSPACE_ID names and the folder the command runs in, with the thread's messages in its first prompt. The first prompt sets the rules of the discussion, which coduck skill prints too. The review's session is the one owners.json in the folder herdr of the state folder names for its full name, else its author. It prints opened FORK for ADDRESS, and records the discussion in that folder for the session's status line. It refuses a finished review, a thread the review lacks and a thread whose discussion still runs, each in one line with exit 1, and a step of herdr that fails says what it leaves behind. It needs herdr, which HERDR_BIN_PATH names or else the PATH holds."
+    sub.add_argument("-k", dest="kind", metavar="KIND", help="start a fresh session of this kind of agent, in place of a fork of the review's session")
+    sub.add_argument("address", metavar="ADDRESS", help="the thread's address in the page, or its path")
 
 
 def clone_arguments(sub: argparse.ArgumentParser) -> None:
@@ -666,13 +723,19 @@ def writer_of(names: common.Names, name: str, for_reviewer: bool) -> common.Writ
 
 @dataclass(frozen=True)
 class Passing:
-    """Rules 442 and 450: of a command that passes every argument after a word of its own to git or gh as given,
-    that word, the program's command they go to, and the options before the word that take a value, as the next
-    argument or joined to the letter."""
+    """Rules 442 and 525: of a command that passes arguments to git or gh as given, the word of its own after which
+    every argument is the program's, CoDuck's options standing before it, or None where CoDuck's options follow the
+    command's words and the first argument that is none of them and no value of one is the program's first; the
+    program's command they go to; and CoDuck's options that take a value, as the next argument or joined to the
+    letter."""
 
-    word: str
+    word: str | None
     program: str
     valued: tuple[str, ...]
+
+    def own(self, argument: str) -> bool:
+        """Whether an argument where CoDuck's options may stand is one of them, -h among them."""
+        return argument == "-h" or any(argument.startswith(option) for option in self.valued)
 
 
 @dataclass(frozen=True)
@@ -684,9 +747,10 @@ class Command:
     them, as -u of show does, which README.md and deploy/install.md list from this field; whether it is a loop, which reads its refs and settings anew each time and is no one operation; the argument that names the
     state repository it works on in the place of the current one; whether it first finishes what the log of actions
     of the current state repository left unfinished, as every command but one that makes another state repository
-    does; what it checks before anything is read, and the usage errors argparse leaves to it, refused with exit 2;
-    the word after which every argument is git's or gh's; and, for an action written to a review, the word the
-    review stores as its commit's action and its entry's kind, as 1.5.0 stored it whatever is typed now."""
+    does; what it checks before anything is read, given its words, as that the program an integration runs is there
+    (rule 549), and the usage errors argparse leaves to it, refused with exit 2; where every argument after
+    CoDuck's options is git's or gh's; and, for an action written to a review, the word the review stores as its
+    commit's action and its entry's kind, as 1.5.0 stored it whatever is typed now."""
 
     words: tuple[str, ...]
     summary: str
@@ -697,7 +761,7 @@ class Command:
     loop: bool = False
     chooses: str | None = None
     recovers: bool = True
-    first: Callable[[], None] | None = None
+    first: Callable[[tuple[str, ...]], None] | None = None
     usage: Callable[[argparse.Namespace], None] | None = None
     passes: Passing | None = None
     stores: str = ""
@@ -1935,9 +1999,55 @@ def worktree_command(args: argparse.Namespace, caller: Caller) -> int:
     return wrappers.worktree_add(args.passed, caller.writer, args.product, args.base, args.labels or (), args.projects or (), args.parents or ())
 
 
-def pr_command(args: argparse.Namespace, caller: Caller) -> int:
-    """Rules 450 to 455: gh pr checkout with the arguments after checkout, as given, and the review of its branch."""
-    return wrappers.pr_checkout(args.passed, caller.writer, args.product, args.labels or (), args.projects or (), args.parents or ())
+def gh_checkout_command(args: argparse.Namespace, caller: Caller) -> int:
+    """Rules 450 to 455 and 525: gh pr checkout with the arguments after CoDuck's options, as given, and the review of
+    its branch."""
+    return gh.pr_checkout(args.passed, caller.writer, args.product, args.labels or (), args.projects or (), args.parents or ())
+
+
+def gh_link_usage(args: argparse.Namespace) -> None:
+    """Rule 527: the first value that cannot make the address, refused before anything is read but the
+    description, which is read here."""
+    try:
+        args.body = gh.description(args.repository, args.base, args.head, args.title, args.labels or (), args.file)
+    except gh.Misused as error:
+        args.parser.error(str(error))
+
+
+def gh_link_command(args: argparse.Namespace) -> int:
+    print(gh.pr_link(args.repository, args.base, args.head, args.title, args.labels or (), args.body))
+    return 0
+
+
+def gh_watch_usage(args: argparse.Namespace) -> None:
+    try:
+        gh.head_of(args.head)
+    except gh.Misused as error:
+        args.parser.error(str(error))
+
+
+def gh_watch_command(args: argparse.Namespace) -> int:
+    return gh.pr_watch(args.repository, args.head, args.state, args.timeout)
+
+
+def herdr_watch_command(args: argparse.Namespace) -> int:
+    return herdr.marks_watch(args.port)
+
+
+def herdr_once_command(args: argparse.Namespace) -> int:
+    return herdr.marks_once(args.port)
+
+
+def herdr_line_command(args: argparse.Namespace) -> int:
+    sys.stdout.write(herdr.marks_line(args.name, args.columns, args.used))
+    return 0
+
+
+def herdr_discuss_command(args: argparse.Namespace, caller: Caller) -> int:
+    """Rules 539 to 543: the discussion of a thread, which reads the review as review show does, the caller's name
+    among what it reads."""
+    print(herdr.discuss(args.address, args.kind))
+    return 0
 
 
 def clone_command(args: argparse.Namespace, caller: Caller) -> int:
@@ -1946,7 +2056,7 @@ def clone_command(args: argparse.Namespace, caller: Caller) -> int:
 
 
 def passed_usage(args: argparse.Namespace) -> None:
-    """Rules 442 and 450: worktree and pr without their word, refused before anything is read."""
+    """Rule 442: worktree without its word, refused before anything is read."""
     passes: Passing = args.command.passes
     if args.passed is None:
         args.parser.error(f"{args.parser.prog} takes {passes.word}, then the arguments of {passes.program}")
@@ -1964,6 +2074,41 @@ def link_command(args: argparse.Namespace) -> int:
 
 def skill_command(args: argparse.Namespace) -> int:
     sys.stdout.buffer.write(SKILL.read_bytes())
+    return 0
+
+
+def pages() -> dict[str, Path]:
+    """Rule 521: the pages of the documentation the package holds, by name, index first and the others by name."""
+    found = {path.name.removesuffix(".md"): path for path in DOCS.glob("*.md")}
+    return {name: found[name] for name in sorted(found, key=lambda name: (name != "index", name))}
+
+
+def title_of(text: str) -> str:
+    """Rule 521: a page's title, the text of its first line after its #."""
+    return text.split("\n", 1)[0].removeprefix("#").strip()
+
+
+def docs_command(args: argparse.Namespace) -> int:
+    """Rules 521 and 522: the list of the pages, or the page PAGE names, by its name or by its file's name, byte for
+    byte; a PAGE that names none of them is refused, and no path is ever made of it, so no file outside the folder is
+    read."""
+    held = pages()
+    if args.page is None:
+        listed: list[tuple[str, ...]] = [(name, title_of(path.read_text(encoding="utf-8"))) for name, path in held.items()]
+        if args.json:
+            print_json([{"name": name, "title": title} for name, title in listed])
+        else:
+            columns(listed)
+        return 0
+    name = args.page.removesuffix(".md")
+    if name not in held:
+        raise common.Refused(f"there is no page {args.page}; coduck docs lists them")
+    data = held[name].read_bytes()
+    if args.json:
+        text = data.decode("utf-8")
+        print_json({"name": name, "title": title_of(text), "text": text})
+    else:
+        sys.stdout.buffer.write(data)
     return 0
 
 
@@ -2086,31 +2231,40 @@ def refused(word: str, words: tuple[str, ...], names: list[str]) -> str:
 
 
 def split_wrapped(argv: list[str]) -> tuple[list[str], list[str] | None]:
-    """Rule 442: the arguments argparse reads, and those passed to git or gh as given, which never pass through
-    argparse, so that git's end of options marker among them reaches git. The command's word is the first argument
-    that is neither an option of the command nor the value of -C or -n; of a command that passes, argparse reads up to
-    and with the first word of its own after it that is no value of one of CoDuck's options, and the rest is passed.
-    Of every other command, and where no such word follows, argparse reads them all and None is passed."""
+    """Rules 442 and 525: the arguments argparse reads, and those passed to git or gh as given, which never pass
+    through argparse, so that git's end of options marker among them reaches git. The command's words start at the
+    first argument that is neither an option of the command nor the value of -C or -n. Of a command that passes after
+    a word of its own, argparse reads up to and with the first such word after the command's that is no value of one
+    of CoDuck's options, and the rest is passed; where no such word follows, argparse reads them all and None is
+    passed. Of one whose options follow its words, argparse reads them and the rest, from the first argument that is
+    none of them and no value of one, is passed, which may be nothing. Of every other command argparse reads them all
+    and None is passed."""
     at = 0
     while at < len(argv) and argv[at].startswith("-"):
         at += 2 if argv[at] in TOP_VALUED else 1
-    command = ROWS.get(tuple(argv[at : at + 1]))
+    words: tuple[str, ...] = ()
+    while at < len(argv) and (*words, argv[at]) in GROUPS:
+        words, at = (*words, argv[at]), at + 1
+    command = ROWS.get((*words, *argv[at : at + 1]))
     passes = None if command is None else command.passes
     if passes is None:
         return argv, None
     at += 1
     while at < len(argv):
+        if passes.word is None and not passes.own(argv[at]):
+            return argv[:at], argv[at:]
         if argv[at] == passes.word:
             return argv[: at + 1], argv[at + 1 :]
         at += 2 if argv[at] in passes.valued else 1
-    return argv, None
+    return (argv, []) if passes.word is None else (argv, None)
 
 
-# Rule 510: the groups the help lists the commands of the top level in, and their order.
+# Rules 510 and 551: the groups the help lists the commands of the top level in, and their order.
 SECTIONS = (
     ("Things", ("review", "issue", "project", "product", "server", "state")),
-    ("Starting work with git and gh", ("worktree", "pr", "clone")),
-    ("Across things", ("watch", "held", "link", "changes", "skill", "version")),
+    ("Starting work with git", ("worktree", "clone")),
+    ("Across things", ("watch", "held", "link", "changes", "skill", "docs", "version")),
+    ("Integrations", ("gh", "herdr")),
 )
 # Rule 510: the commands that hold verbs, each with its one line and what it is.
 GROUPS = {
@@ -2143,6 +2297,22 @@ GROUPS = {
     ("held",): (
         "list, try again or drop the actions held back",
         "An action is held back when the remote of the state repository has not taken it in and it could not land on what came in. It stays in the log of actions of this machine until it is tried again and lands, or is dropped.",
+    ),
+    ("gh",): (
+        "work with pull requests on GitHub through gh",
+        "Commands that run gh, GitHub's command line program, with the credentials you gave it: the pull requests of repositories on github.com. gh must be on the PATH.",
+    ),
+    ("gh", "pr"): (
+        "check out, link and watch pull requests",
+        "A pull request of a repository on github.com, checked out and read through gh, or opened by the address of GitHub's form, which needs no gh.",
+    ),
+    ("herdr",): (
+        "show reviews in herdr and discuss a thread in a new tab",
+        "Commands that work with herdr, the terminal workspace for coding agents: the marks of each session's open reviews in herdr's sidebar and under its chat, and the discussion of one thread of a review in a new tab. herdr must be on the PATH or named by HERDR_BIN_PATH.",
+    ),
+    ("herdr", "marks"): (
+        "show the open reviews of each session in herdr",
+        "The marks of a session are its open reviews, in the slots of its pane and its workspace in herdr's sidebar and in the line under its chat.",
     ),
 }
 # Rule 501: every command of the tree, the verbs of a thing in the order its help lists them.
@@ -2231,16 +2401,6 @@ COMMANDS = (
         usage=passed_usage,
         passes=Passing("add", "git worktree add", ("-b", "-p", "-l", "-i", "-c")),
     ),
-    Command(
-        ("pr",),
-        "check out a pull request with gh and open its review",
-        pr_arguments,
-        pr_command,
-        caller=True,
-        first=wrappers.gh_on_path,
-        usage=passed_usage,
-        passes=Passing("checkout", "gh pr checkout", ("-p", "-l", "-i", "-c")),
-    ),
     Command(("clone",), "clone a repository with git and put the clone in the registry", clone_arguments, clone_command, caller=True, usage=clone_usage),
     Command(("watch",), "print each change of issues and reviews", watch_arguments, watch_command, caller=True, loop=True),
     Command(("held", "list"), "list the actions held back", held_list_arguments, held_list, names=False),
@@ -2249,7 +2409,25 @@ COMMANDS = (
     Command(("link",), "print the address on github.com of a file", link_arguments, link_command, names=False),
     Command(("changes",), "print what changed in this version, or since another", changes_arguments, changes_command, names=False),
     Command(("skill",), "print the skill for agents", skill_arguments, skill_command, names=False),
+    Command(("docs",), "print a page of the documentation, or list the pages", docs_arguments, docs_command, names=False),
     Command(("version",), "print the version", version_arguments, version_command, names=False),
+    # Rules 547 to 551: the integrations. A command that reads no state repository runs no recovery of its log, so
+    # that one a status line runs at each refresh never takes the log's lock.
+    Command(
+        ("gh", "pr", "checkout"),
+        "check out a pull request with gh and open its review",
+        gh_checkout_arguments,
+        gh_checkout_command,
+        caller=True,
+        first=gh.gh_on_path,
+        passes=Passing(None, "gh pr checkout", ("-p", "-l", "-i", "-c")),
+    ),
+    Command(("gh", "pr", "link"), "print the address that opens a pull request filled in", gh_link_arguments, gh_link_command, names=False, recovers=False, usage=gh_link_usage),
+    Command(("gh", "pr", "watch"), "say how a branch's pull request stands, or wait for news on it", gh_watch_arguments, gh_watch_command, names=False, loop=True, recovers=False, first=gh.gh_on_path, usage=gh_watch_usage),
+    Command(("herdr", "marks", "watch"), "keep the marks of the reviews in herdr current", partial(herdr_marks_arguments, True), herdr_watch_command, names=False, loop=True, recovers=False, first=herdr.herdr_on_path),
+    Command(("herdr", "marks", "once"), "set the marks once", partial(herdr_marks_arguments, False), herdr_once_command, names=False, recovers=False, first=herdr.herdr_on_path),
+    Command(("herdr", "marks", "line"), "print the reviews of a session for its status line", herdr_line_arguments, herdr_line_command, names=False, recovers=False),
+    Command(("herdr", "discuss"), "discuss one thread in a new tab of herdr", herdr_discuss_arguments, herdr_discuss_command, caller=True, first=herdr.herdr_on_path),
 )
 ROWS = {command.words: command for command in COMMANDS}
 # The options of the command itself that take a value, as the next argument or joined to the letter.
@@ -2279,7 +2457,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         with common.chosen(None if command.chooses is None else getattr(args, command.chooses)), git.remembering(), contextlib.nullcontext() if command.loop else git.operation():
             if command.first is not None:
-                command.first()
+                command.first(command.words)
             if command.recovers:
                 actions.started()
             return run(args)

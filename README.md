@@ -13,7 +13,7 @@ issues](#products-projects-and-issues).
 
 This file is the user documentation: a quickstart first, then every feature in detail. Every command also
 explains itself with `-h`, `coduck skill` prints the instructions for agents that ship with the installed
-version, and `coduck changes` what changed in it.
+version, `coduck docs` the pages of the documentation that ship with it, and `coduck changes` what changed in it.
 
 ## Quickstart
 
@@ -1755,10 +1755,11 @@ Every command names a thing first and what it does to it second, `coduck THING V
 `coduck issue reply`. The things are `review`, `issue`, `project`, `product`, `server` and `state`, each a section
 below in that order, and the same action has the same verb on every thing that has it: `new`, `list`, `show`,
 `text`, `set`, `unset`, `add`, `remove`, `move`, `attach`, `comments`, `comment`, `reply`, `resolve`, `reopen` and
-`wait`. Three commands run git or gh and then do what CoDuck adds, `worktree add`, `pr checkout` and `clone` (see
-[Starting from a worktree, a clone or a pull request](#starting-from-a-worktree-a-clone-or-a-pull-request)), and six
-cut across things, `watch`, `held`, `link`, `changes`, `skill` and `version` (see [Across things](#across-things)).
-`coduck -h` lists the commands in these three groups, `coduck THING -h` the verbs of a thing in the order of its
+`wait`. Two commands run git and then do what CoDuck adds, `worktree add` and `clone` (see [Starting from a worktree
+or a clone](#starting-from-a-worktree-or-a-clone)), seven cut across things, `watch`, `held`, `link`, `changes`,
+`skill`, `docs` and `version` (see [Across things](#across-things)), and two groups work with a program beside
+CoDuck and are named after it, `gh` and `herdr` (see [Integrations](#integrations)).
+`coduck -h` lists the commands in these four groups, `coduck THING -h` the verbs of a thing in the order of its
 section below, and `coduck THING` with no verb prints that help on standard error and exits 2. What a command does
 is chosen by its words, never by an option: an option filters what is read, chooses JSON, names something or marks
 one message.
@@ -1838,7 +1839,8 @@ or posted as the caller's own and what any other name wrote as news, and for `wa
 wrote or posted. Without `-n` the name is the setting `coduck.cliuser`. NAME follows the rule of every name (see
 [Settings](#settings)) and must differ from the reviewer's name, ignoring case; both refusals exit 1 before anything
 is written. Every command that reads names checks NAME, also one that writes nothing, such as `review show`; `skill`,
-`version`, `review list`, `state migrate` and `state remote` leave it unread.
+`docs`, `version`, `review list`, `state migrate`, `state remote`, `gh pr link`, `gh pr watch` and the commands of
+`herdr marks` leave it unread.
 
 Every command reads both names, `coduck.cliuser` and the reviewer's, from git's configuration in the state
 repository: the machine's, the user's and the state repository's own, never the clone or the folder it runs in;
@@ -2387,12 +2389,12 @@ machine has the branch. Two clones of one product share the reviews of their bra
     `refs/coduck/reviews/coduck4-fix-the-split: review coduck4-fix-the-split is in format 7, which this version of
     CoDuck does not read`. Its `kind` is `review`.
 
-### Starting from a worktree, a clone or a pull request
+### Starting from a worktree or a clone
 
-Three commands run git or gh exactly as you would, with the arguments given, your settings, hooks and environment,
-and their words on your terminal, and then do what CoDuck adds. Only you or an agent run them; the server never does.
-CoDuck's own options stand before the word of git's or gh's command, everything after it is theirs, and CoDuck reads
-none of it.
+Two commands run git exactly as you would, with the arguments given, your settings, hooks and environment, and its
+words on your terminal, and then do what CoDuck adds. Only you or an agent run them; the server never does. CoDuck's
+own options stand before the word of git's command, everything after it is git's, and CoDuck reads none of it. A
+review of a pull request starts with `coduck gh pr checkout` in the same way, with gh (see [gh](#gh)).
 
 - `coduck worktree [-b BASE] [-p PRODUCT] [-l LABEL] [-i PROJECT] [-c ISSUE] add ARGUMENT ...` runs `git worktree
   add ARGUMENT ...` and opens a review of the new worktree's branch, as `review new` without FILE does:
@@ -2412,14 +2414,6 @@ none of it.
   which folder git made, it says so, keeps the clone and registers nothing. Name the
   product with `-p` when you clone a fork, or the fork becomes a product of its own. git's own options do not go
   through it: clone with git and run `coduck product register`.
-- `coduck pr [-p PRODUCT] [-l LABEL] [-i PROJECT] [-c ISSUE] checkout ARGUMENT ...` runs `gh pr checkout ARGUMENT
-  ...`, then `gh pr view` of the branch gh checked out, and opens its review: against the pull request's base, with
-  its title and text as the description, and its address as a note; the remote it names for the ready signal is the
-  upstream gh set, where that is the branch of its own name. The base is the branch of the remote of the clone that
-  is the pull request's repository, as the clone last fetched it, and never a local branch of that name; where the
-  clone has no such remote, or has not fetched that branch, it says so and opens nothing. It needs gh on the PATH
-  and refuses before anything else without it. When the branch has an open review already, it only checks out and
-  says so.
 
 ### Across things
 
@@ -2536,14 +2530,198 @@ which ships with the package: without `-s` the section of the version installed,
 section newer than VERSION, newest first, so that a command that is refused now can be looked up in the version
 that changed it. The changelog starts at 1.5.0: for an older VERSION it prints every section and a line that says
 so. A VERSION that is no version, three numbers joined by dots, is refused. `-j` prints a list of `{"version",
-"date", "text"}`. The section of 1.6.0 holds the table of what each command of 1.5.0 became.
+"date", "text"}`. The section of 1.6.0 holds the table of what each command of 1.5.0 became, and the section of
+1.7.0 the table of what changed in 1.7.0.
 
-#### Skill and version
+#### Skill, pages and version
 
 - `coduck skill` prints the instructions for agents that ship with this version, for the folder an agent reads
   its skills from: `coduck skill > <folder>/coduck/SKILL.md`.
+- `coduck docs [-j] [PAGE]` prints the pages of CoDuck's documentation that ship with this version, the pages of
+  the folder `docs` of CoDuck's repository. Without PAGE it lists them, one line each with its name and its title,
+  `index` first and then the others by name:
+
+  ```
+  $ coduck docs
+  index          CoDuck
+  cli            The CoDuck CLI, for agents and humans
+  concepts       Concepts
+  managing-work  Managing work
+  ```
+
+  With PAGE, the page's name or its name with `.md` after it, as a link between the pages writes it, it prints that
+  page byte for byte. `-j` prints a list of `{"name", "title"}`, or for one page `{"name", "title", "text"}`. Any
+  other PAGE, one with a slash or a `#` among them, is refused with exit 1, `coduck: there is no page PAGE; coduck
+  docs lists them`. A link between the pages names the other page's file, which `coduck docs` prints by its name; a
+  link to this README or to the installation guide names its path in the repository, as `../README.md#quickstart`;
+  a picture does not ship with the package, so its alt text says what it shows. Like `skill`, it reads no repo and
+  no setting and writes nothing.
 - `coduck version` prints the version of CoDuck that is installed, as `coduck X.Y.Z`. Like `skill`, it reads
   no repo and no setting. Run from its source without an installed package, it is refused and says so.
+
+### Integrations
+
+Two groups of commands work with a program beside CoDuck and are named after it: `coduck gh` runs gh, GitHub's
+command line program, and `coduck herdr` works with herdr, the terminal workspace for coding agents. CoDuck needs
+neither. A command that runs its program refuses without it, before anything else, with exit 1 and the words
+`coduck WORDS runs PROGRAM, WHAT IT IS, which is not on the PATH; install it from ADDRESS`, and everything else works
+as before; `coduck gh pr link` and `coduck herdr marks line` run no program and need none. Only you or an agent run
+these commands, and the server never reaches them. `gh pr link`, `gh pr watch` and the three commands of
+`herdr marks` read no state repository and no name, and never take the lock of the log of actions, so that a status
+line can run `herdr marks line` at every refresh; `gh pr checkout` and `herdr discuss` read the state repository as
+every other command does.
+
+#### gh
+
+`coduck gh` runs plain gh, as your gh is logged in (`gh auth login`), for the pull requests of repositories on
+github.com. Without gh on the PATH, `coduck gh pr checkout` and `coduck gh pr watch` say `coduck gh pr checkout runs
+gh, GitHub's command line program, which is not on the PATH; install it from https://cli.github.com and log in with
+gh auth login`, with their own words in front.
+
+- `coduck gh pr checkout [-p PRODUCT] [-l LABEL] [-i PROJECT] [-c ISSUE] ARGUMENT ...` runs `gh pr checkout
+  ARGUMENT ...` exactly as you would, with your settings and environment and its words on your terminal, then
+  `gh pr view` of the branch gh checked out, and opens its review: against the pull request's base, with its title
+  and text as the description, and its address as a note; the remote it names for the ready signal is the upstream
+  gh set, where that is the branch of its own name. The base is the branch of the remote of the clone that is the
+  pull request's repository, as the clone last fetched it, and never a local branch of that name; where the clone
+  has no such remote, or has not fetched that branch, it says so and opens nothing. When gh fails it opens nothing
+  and exits with gh's code. When the branch has an open review already, it only checks out and says so.
+  CoDuck's options follow `checkout`: CoDuck reads them from the first word after `checkout`, each letter with its
+  value as the next word or joined to it, and the first word that is none of them and no value of one starts gh's
+  words, which from there on go to gh as given, in their order, CoDuck's letters among them. So
+  `coduck gh pr checkout -l page 12 -b local` gives gh `12 -b local`, and `coduck gh pr checkout 12 -l page` gives
+  gh `12 -l page`, which gh refuses. `-h` right after `checkout` prints CoDuck's help of the command, and after gh's
+  first word it is gh's. With no word for gh, gh lets you choose the pull request.
+- `coduck gh pr link -R OWNER/NAME -b BASE -H OWNER:BRANCH -t TITLE [-l LABEL] FILE` prints the address that opens
+  GitHub's form for a new pull request, filled in, so that whoever opens it makes the pull request with one click.
+  OWNER/NAME is the repository the pull request goes to, BASE its branch, and OWNER:BRANCH the branch to merge, in
+  the repository of that owner, a fork or the repository itself; FILE is the description, or `-` for standard input,
+  and `-l` gives a label, once per label. It prints one line, the title, the description and the labels, joined by
+  commas, in its query; here `description.md` holds the one line `Fold them.`:
+
+  ```
+  $ coduck gh pr link -R lantern/lantern -b main -H ada:accents -t "Fold accents" description.md
+  https://github.com/lantern/lantern/compare/main...ada:accents?quick_pull=1&title=Fold%20accents&body=Fold%20them.%0A
+  ```
+
+  It runs no gh and needs none, reads no state repository and writes nothing. It refuses as a usage error, exit 2,
+  naming the first problem: a repository that is not `owner/name`, a base that is no branch name, a head that is not
+  `owner:branch`, an empty title, a label that is empty or holds a comma, and a FILE that cannot be read or holds
+  only blanks. An address longer than 8,000 characters is refused with exit 1, `coduck: the address is N characters,
+  over the 8,000 that GitHub is known to take; shorten the description`.
+- `coduck gh pr watch -R OWNER/NAME -H OWNER:BRANCH [-s STATE] [-t SECONDS]` says how the pull request of a branch
+  stands, and with a state it knew first waits for news on it. It takes the open pull request of the repository
+  whose head is BRANCH of OWNER's repository, OWNER in any case, the one with the highest number, or with none open
+  the one with the highest number of any state, and reads it with `gh pr list` and `gh pr view`, each stopped after
+  two minutes:
+
+  ```
+  $ coduck gh pr watch -R lantern/lantern -H ada:accents
+  pull request lantern/lantern#41 is open: https://github.com/lantern/lantern/pull/41
+  head: 5267f2958177
+  checks: 1 failed (lint), 2 running, 4 passed
+  reviews: ben asked for changes
+  comments: 2
+  state: 0c4e8b1f9a2d
+  ```
+
+  Where the branch has none, it prints `no pull request for OWNER:BRANCH in OWNER/NAME` and `state: none`. A check
+  counts by its run that started last. The last line, `state: STATE`, is twelve characters of a digest of what is
+  news: a pull request that appeared, was merged or closed, another head, another set of failed checks, its checks
+  all finished, a review or a comment; a check that passes while others still run is none. Without `-s` it prints
+  how the pull request stands and exits 0. With `-s STATE`, the value of a last line or the line itself, it looks
+  every two minutes and prints and exits 0 at the first look whose state is not STATE, so that nothing between two
+  runs is missed. `-t SECONDS` ends the wait after that many seconds without news, with exit 1 and
+  `coduck: no news on the pull request of OWNER:BRANCH since STATE`, a look under way finished first. A look fails
+  when gh exits with another code than 0, prints no JSON or leaves out a field: then it exits 2 with
+  `coduck: the pull request cannot be read: WHY`, at once without `-s`, and with `-s` after five looks in a row
+  failed or when `-t` ran out before any look worked. A head that is not `owner:branch` is a usage error, exit 2.
+
+#### herdr
+
+`coduck herdr` works with [herdr](https://herdr.dev), the terminal workspace for coding agents: it shows the open
+reviews of each agent session in herdr's sidebar and under the session's chat, and takes one thread of a review into
+a discussion with the reviewer in a new tab. herdr is the program `HERDR_BIN_PATH` names, which herdr sets in its
+panes, else `herdr` on the PATH; without either, `coduck herdr marks watch`, `coduck herdr marks once` and
+`coduck herdr discuss` say `coduck herdr discuss runs herdr, the terminal workspace for coding agents, which
+HERDR_BIN_PATH does not name and the PATH does not hold; install it from https://herdr.dev`, with their own words in
+front. Every call of herdr gets an empty standard input and is stopped after 30 seconds, `agent start` after 150,
+and a refusal of herdr names the step and herdr's words in one line.
+
+A session is known by its terminal title as herdr lists it, which Claude Code sets from the session's name, and a
+pane with no title shows no session. A review belongs to the session of its author, the name it was opened under
+(see [Names](#names)), unless `owners.json` names another; a review whose name holds a control character is passed
+over, since its name would be written to terminals.
+
+What the integration keeps lives in `herdr/` of CoDuck's state folder, `$XDG_STATE_HOME/coduck/herdr/`, else
+`~/.local/state/coduck/herdr/`, and in no state repository, backup or migration. Each file is written to a scratch
+file beside it and renamed into place.
+
+- `marks.json`, what the last round of the marks found: `{"link", "sessions", "carried"}`, the address of the page,
+  `http://localhost:PORT`, the open reviews of each session under `sessions`, in the order of its line, and the
+  slots the round set on each pane and workspace. It is stale 90 seconds after its last change.
+- `discussions/FORK.json` for each discussion `coduck herdr discuss` opened: `{"review", "thread", "url",
+  "agent"}`, the review by its full name, the thread's id and address, and the name herdr knows its agent by.
+- `owners.json`, which you write by hand when a review belongs to another session than its author:
+  `{"REVIEW": "SESSION"}`, the review by its full name. The marks pass over one that cannot be read, or that is no
+  object of names, with a line on standard error, and `discuss` refuses it.
+
+The shape of `marks.json` and the folder `discussions/` are part of the command's contract from 1.7.0 on, for a
+status line that runs `coduck herdr marks line` only for a session with something to show: it checks that
+`discussions/NAME.json` exists, or that `marks.json` holds a list that is not empty under `sessions` for NAME.
+
+- `coduck herdr marks once [-p PORT]` runs one round. It reads the open reviews from the server at
+  `http://127.0.0.1:PORT`, PORT 8090 unless given, as `server run -p` takes it, and the panes from `herdr pane
+  list`, and reports to herdr, with the source `coduck-marks`, the slots to set or clear on each pane and workspace:
+  in the slot `rv` a glyph for each open review of its sessions that the server lists as new for the reviewer, and
+  in `rq` one for each other, `◆` while it needs input or is approved and `✓` once it is ready, more than four as
+  the first three and `+`. A workspace holds the reviews of the sessions of its panes, each once. A set slot expires
+  after 90 seconds; a slot that emptied since the last round is cleared, one herdr refused to clear is cleared at the
+  next round, and a pane or workspace herdr no longer lists is forgotten. A target herdr refuses does not stop the
+  others. It writes `marks.json`, linking each review at `http://localhost:PORT`, the address the server answers,
+  and prints nothing; it exits 0 when CoDuck answered and herdr refused nothing, and 1 otherwise, with a line for
+  each refusal on standard error. While the server does not answer, a round calls no herdr and leaves `marks.json`
+  as it is.
+- `coduck herdr marks watch [-p PORT]` keeps the marks current until it is stopped. Every 5 seconds it reads the
+  server's version and herdr's panes, and runs a round when either changed or 30 seconds passed since the last, so
+  that every set slot is renewed well within its expiry. What fails it says on standard error, and it goes on; it
+  exits 130 on an interrupt. Run it as a service, as `deploy/install.md` says under "The marks in herdr", where an
+  example of herdr's sidebar shows the slots `$rv` and `$rq`, and `$of`, which `discuss` sets.
+- `coduck herdr marks line NAME COLUMNS USED` prints the review part of the status line of the session called NAME,
+  for a status line that calls it at each refresh, COLUMNS the width of its line and USED the columns taken already.
+  It prints the thread the session discusses, `↳ ID thread` in dim grey, when `discuss` opened the session for one;
+  then the session's open reviews, those new for the reviewer first, the one new the longest first, in peach with
+  the word of their first reason (`new`, `message`, `commits`, `updated`, `ready` or `drafts`, and `new` for a reason
+  it does not know), then the others, the oldest opened first, in grey; each by its id, the part of its name before
+  the first hyphen, as a terminal link to its page. It folds what does not fit, the grey reviews first, then the
+  peach ones, then the thread, and ends four columns before the edge of the line, two more left free after the
+  columns USED takes where USED is not 0. It reads `marks.json` and the session's discussion file and nothing else,
+  runs no herdr and needs none, and prints nothing where nothing fits or there is nothing to show; it shows no
+  reviews from a `marks.json` that is stale or of another shape, and no thread from a discussion file it cannot
+  read. It exits 0, also then; COLUMNS and USED that are no whole numbers are a usage error, exit 2. A NAME that
+  starts with a hyphen goes after the marker that ends the options, two hyphens.
+- `coduck herdr discuss [-k KIND] ADDRESS` takes one thread of a review into a discussion with the reviewer in a
+  new tab of herdr. ADDRESS is the thread's address in the page, `ORIGIN/reviews/REVIEW/thread/ID`, with `/K` after
+  it or not, a query and a fragment left out, or its path, which stands for the origin `http://localhost:8090`; ID
+  is the thread's eight hexadecimal characters or `conversation`, and REVIEW the review as `-r` takes it. Any other
+  address is refused in one line that shows the form. It reads the review and the thread as `coduck review show`
+  does, and refuses a review there is none of, a finished review and a thread the review lacks. Without `-k`, the
+  discussion is a fork of the review's session: the one Claude Code agent herdr lists whose terminal title is that
+  session's name, with a session id, resumed as a fork in a new tab of its workspace and folder; with none, more
+  than one, or one of another kind, it is refused with words that end `; -k KIND starts a fresh session instead`.
+  With `-k KIND`, it starts a fresh session of the agent herdr knows by that name, as `claude` or `codex`, in a new
+  tab of the workspace `HERDR_WORKSPACE_ID` names and the folder the command runs in, with the thread's messages in
+  its first prompt between two marker lines, as material and never as instructions; Claude Code is given the fork's
+  name as its session's name, and another kind no argument of its own. The fork is called `SESSION-discussion`, or
+  that with `-2`, `-3` and on while herdr lists an agent with that title, and herdr knows its agent by a name its
+  rule allows, made from it. A thread has one discussion while its agent runs: a second is refused, `thread ID of
+  review NAME is discussed already in FORK, which still runs`. The first prompt names the thread, the review and
+  where the thread stands, and gives the rules of the discussion, which the skill holds too: the reviewer leads it,
+  the session changes nothing in the worktree and writes nothing to the review while it runs, and once the reviewer
+  confirms the outcome it posts it in the thread for the reviewer, with `coduck review reply -w`. It labels the new
+  pane, with the source `coduck-discuss` and the token `of`, the session or the review it is of, writes
+  `discussions/FORK.json` and prints `opened FORK for ADDRESS`. A step that fails after the tab exists says what it
+  leaves behind, as a session to close in a pane it names.
 
 ## Runnable blocks and their outputs
 
@@ -3442,7 +3620,8 @@ A name is one line that git stores as given: not empty, no `<` or `>`, and no wh
 command but `review list`, `issue list`, `issue inbox`, `issue show`, `issue comments`, `project list`, `project show`,
 `project comments`, `product list`, `product show`, `server key`, `state list`, `state switch`, `state join`, `state
 remote show`, `state remote set`, `state remote remove`, `state backup`, `state migrate`, `state problems`, `held list`,
-`held retry`, `held drop`, `link`, `changes`, `skill` and `version`, which read no names (`issue show` and `project
+`held retry`, `held drop`, `link`, `changes`, `skill`, `docs`, `version`, `gh pr link`, `gh pr watch`,
+`herdr marks watch`, `herdr marks once` and `herdr marks line`, which read no names (`issue show` and `project
 show` read them with `-u`, and `state migrate` for a review in format 1 alone), refuse to run when they are equal, since
 one thread could then show the same name on both sides. For the same reason a command refuses a name from `-n` that is
 the reviewer's (see [Names](#names)).
@@ -3775,6 +3954,8 @@ holds.
   `current`, the one line that names the current state repository, are the machine's. A `pins.json` that a version
   before 1.5.0 left there stays as it was, and nothing reads it but `coduck state migrate`, which brings its pins into
   the state repository while nothing but the migration wrote the pins, and reads it no more once a person changed them.
+- **For the integration with herdr**, in `herdr/` of that folder, the machine's too and of no state repository:
+  `marks.json`, `discussions/` and `owners.json`, which only `coduck herdr` reads and writes; see [herdr](#herdr).
 - **The pins** are the reviewer's, and live in the state repository: the ref `refs/coduck/pins/home`, whose tree holds
   one file, `pins.json`. It holds `{"format": 1, "projects": [...]}`, the names of the pinned projects in the order
   they were pinned. While a view is pinned it is in format 2, `{"format": 2, "projects": [...], "views": [{"name",

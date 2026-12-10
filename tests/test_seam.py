@@ -732,13 +732,15 @@ def test_nothing_but_actions_reads_or_writes_the_log(apart):
 
 
 def test_the_server_never_reaches_what_runs_git_or_gh_as_typed():
-    """Rule 468: only a person or an agent runs the wrapper commands. The command reaches wrappers, which names both
-    git.passed and git.clone_passed; the server imports wrappers neither itself nor through any module it imports, and
-    no module it reaches names either, git.py outside the two functions among them."""
+    """Rules 468 and 548: only a person or an agent runs the wrapper commands and the integrations. The command reaches
+    wrappers, which names both git.passed and git.clone_passed, and the modules of the integrations, gh and herdr; the
+    server imports none of them, neither itself nor through any module it imports, and no module it reaches names
+    either of the two, git.py outside the two functions among them."""
     served = reached_modules("server")
+    commanded = reached_modules("cli")
 
-    assert "wrappers" in reached_modules("cli")
+    assert [module for module in ("wrappers", "gh", "herdr") if module not in commanded] == []
     assert named_as_typed("wrappers") == AS_TYPED
     assert "cli" not in served
-    assert "wrappers" not in served
+    assert [module for module in ("wrappers", "gh", "herdr") if module in served] == []
     assert {module: named for module in sorted(served) if (named := named_as_typed(module))} == {}

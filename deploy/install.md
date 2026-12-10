@@ -4,8 +4,9 @@ CoDuck runs on a Linux machine as one user service of systemd, or on a Mac as on
 server, which the reviewer reaches in a browser, beside the `coduck` command that the authors and agents run in their
 clones. The steps below are for Linux; "On macOS" below gives the agent in their place. These are the steps for the
 first install, for an upgrade, for the upgrade to 1.0.0 and its undo, for the upgrade from the version named
-redline, and for the backup and restore of the state repository, which holds the reviews, the products, projects and
-issues and the comments on them, with its remote. `README.md` describes what CoDuck does.
+redline, for the marks of the reviews in herdr, and for the backup and restore of the state repository, which holds
+the reviews, the products, projects and issues and the comments on them, with its remote. `README.md` describes what
+CoDuck does.
 
 ## What it needs
 
@@ -195,6 +196,14 @@ from `deploy/coduck.service` of 1.6.0, whose `ExecStart` line runs `coduck serve
 on a Mac write the plist again from `deploy/coduck.plist`, whose `ProgramArguments` are the command, `server` and `run`;
 and put the backup script of 1.6.0 in place of the one before, as under "Backing up the state repository", since it runs
 `coduck state backup DIR NAME`. Then write the skill again, as step 5 says.
+
+The upgrade to 1.7.0 changes one spelling of the command: the command that checks out a pull request and opens its
+review is now `coduck gh pr checkout`, with CoDuck's own options after `checkout`, and its older spelling is refused,
+so a script or the instructions of an agent that run it stop working. `coduck changes -s 1.6.1` prints what changed.
+Nothing stored changed, the unit of the server, the launch agent and the backup script stay as they are, and the
+migration of step 3 finds nothing to do.
+Write the skill of 1.7.0 where agents read it, as step 5 says. To show the open reviews of each agent session in
+herdr, install the unit of the marks, as under "The marks in herdr".
 
 1. Where the state repository has a remote, see in the page, under the cog's Remote, that the last push went
    through and refused no ref, so that the remote holds what the state repository holds. Then stop the server, so
@@ -411,7 +420,8 @@ characters git trims from a name (it keeps a `.`). The server and every command 
 inbox`, `issue show`, `issue comments`, `project list`, `project show`, `project comments`, `product list`, `product
 show`, `server key`, `state list`, `state switch`, `state join`, `state remote show`, `state remote set`, `state remote
 remove`, `state backup`, `state migrate`, `state problems`, `held list`, `held retry`, `held drop`, `link`, `changes`,
-`skill` and `version`, which read no names (`issue show` and `project show` read them with `-u`, and `state migrate` for
+`skill`, `docs`, `version`, `gh pr link`, `gh pr watch`, `herdr marks watch`, `herdr marks once` and
+`herdr marks line`, which read no names (`issue show` and `project show` read them with `-u`, and `state migrate` for
 a review in format 1 alone), refuse to run when the two names are equal, ignoring case, so `agent` and `AGENT` clash; a
 command refuses the same way a name from `-n` that is the web user's. CoDuck reads no environment variables of its own.
 
@@ -501,6 +511,75 @@ Claude Code reads `~/.claude/skills/coduck/SKILL.md` and Codex reads `~/.agents/
 Claude Code `SKILLS` is `~/.claude/skills`, and for Codex `~/.agents/skills`. An agent that runs in a sandbox which
 writes only inside its workspace cannot write the state repository under `~/.local/state/coduck`, where every
 command writes, so allow that folder to it.
+
+Two parts of the skill use the integrations of the command. The way from an approved review to a merged pull request
+runs `coduck gh pr link` and `coduck gh pr watch`, and the second needs gh where the agent runs, logged in with
+`gh auth login`; a discussion of one thread runs `coduck herdr discuss`, which needs herdr and writes its file under
+`~/.local/state/coduck/herdr/`. Where an agent has neither program, it follows the rest of the skill as before.
+
+## The marks in herdr
+
+`coduck herdr marks watch` shows in herdr's sidebar which agent sessions have open reviews and which of those wait on
+the reviewer, as `README.md` says under "herdr". It runs as a second user service of systemd beside the server. Write
+its unit as `~/.config/systemd/user/coduck-herdr-marks.service`. These are the lines of
+`deploy/coduck-herdr-marks.service` in CoDuck's repository; from a clone, copy that file:
+
+```ini
+[Unit]
+Description=coduck herdr marks: the open reviews of each agent session in herdr
+After=coduck.service
+
+[Service]
+ExecStart=%h/.local/bin/coduck herdr marks watch
+# Write your own PATH here: the user manager's lacks the folder of herdr wherever its installer put it.
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+```
+
+The unit's path is yours to write: write your own PATH in the one line that holds a path, with the folder of `herdr`,
+which `command -v herdr` prints, before the standard folders. Where the server listens on another port than 8090, add
+`-p PORT` to the `ExecStart` line. Then reload the user manager, enable the service and start it. The systemctl and
+journalctl lines pass the same long option as for the server, which has no short form, to reach your own service
+manager and its journal:
+
+```sh
+systemctl --user daemon-reload
+systemctl --user enable coduck-herdr-marks.service
+systemctl --user start coduck-herdr-marks.service
+journalctl --user -u coduck-herdr-marks.service
+```
+
+The marks are tokens that herdr's sidebar shows where its configuration names them: `$rv` holds a glyph for each open
+review of the session that is new for the reviewer, `$rq` one for each other open review, and `$of`, on the pane of a
+discussion that `coduck herdr discuss` opened, the session or the review it is of. A slot expires 90 seconds after
+the marks last set it, so the marks of a service that stopped fade by themselves. An example of the sidebar's rows in
+herdr's configuration, for the agents and for the workspaces, in the colours of `coduck herdr marks line`:
+
+```toml
+[ui.sidebar.agents]
+rows = [
+  [
+    "state_icon",
+    "terminal_title_stripped",
+    { token = "$rv", fg = "#fab387" },
+    { token = "$rq", fg = "#9399b2" },
+    { token = "$of", fg = "#6c7086" },
+  ],
+]
+
+[ui.sidebar.spaces]
+rows = [
+  ["state_icon", "workspace", { token = "$rv", fg = "#fab387" }, { token = "$rq", fg = "#9399b2" }],
+]
+```
+
+For a session's status line, `coduck herdr marks line NAME COLUMNS USED` prints the links to its reviews, as
+`README.md` says. On a Mac, run `coduck herdr marks watch` in a terminal of its own, or from a launch agent of your
+own made as the server's is.
 
 ## The remote of the state repository
 

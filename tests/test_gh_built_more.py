@@ -1,0 +1,211 @@
+"""What the build of coduck gh and coduck docs decides that the tests of rules 521 to 529 leave open. CoDuck's options
+of gh pr checkout joined to their letters are CoDuck's, -h among them is CoDuck's while no argument of gh came yet, and
+one without its value is a usage error before gh runs; a usage error of CoDuck's own comes before the refusal without
+gh. A watch whose look worked once ends with exit 1 when its time
+runs out among looks that fail, since the time ran out after a look worked; a field gh answers as a value of another
+kind fails a look as a missing one does; a gh that does not end is stopped after GH_SECONDS and fails the look; a
+watch splits its head at the first colon; and a pull request whose head has no owner is nobody's. A description that
+is not UTF-8 is one that cannot be read. A page is named by its name or its file's name alone. The gh of every test is
+the stand-in of tests/ghfixtures.py."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+import ghfixtures as gh
+import gitfixtures as g
+import statefixtures as sf
+from conftest import PRODUCT
+
+BRANCH = "split-height"
+NAME = f"{PRODUCT}:{BRANCH}"
+NUMBER = 12
+REPO = "pond/ducks"
+OWNER = "drake"
+HEAD = f"{OWNER}:keep-split-height"
+UNREAD = "coduck: the pull request cannot be read: "
+
+
+@pytest.fixture
+def stand_in(tmp_path: Path) -> gh.Gh:
+    return gh.stand_in(tmp_path / "gh")
+
+
+def pulled(repo: g.Repo) -> str:
+    """The head of a pull request of origin, a commit after main that the clone holds under origin's tracking branch
+    of the pull request's branch and on no local branch, with origin's main as the clone has it."""
+    g.create_branch(repo.root, "incoming", "main")
+    head = g.commit_on_main(repo, {"split.txt": "The split keeps its height.\n"}, "Keep the split as tall as its column", branch="incoming")
+    g.fetched(repo.root, f"origin/{BRANCH}", head)
+    g.fetched(repo.root, "origin/main", g.commit_of(repo.root, "main"))
+    g.delete_branch(repo.root, "incoming")
+    return head
+
+
+def played(stand_in: gh.Gh, head: str) -> None:
+    stand_in.play(gh.Checkout(BRANCH, head, "origin", f"refs/heads/{BRANCH}"), gh.View(gh.pull_request(NUMBER, "Keep the split", "", "main", head, BRANCH, g.ORIGIN)))
+
+
+def test_coducks_options_joined_to_their_letters_after_checkout_are_coducks(repo, coduck, isolated, stand_in):
+    played(stand_in, pulled(repo))
+
+    made = coduck(repo.root, "gh", "pr", "checkout", "-lpage", f"-p{PRODUCT}", str(NUMBER), env=stand_in.env())
+
+    assert made.status == 0, made.err
+    assert [start.args for start in stand_in.starts()][:1] == [["pr", "checkout", str(NUMBER)]]
+    assert g.read_review(sf.state_path(isolated), NAME).review.get("labels") == ["page"]
+
+
+def test_h_among_coducks_options_before_ghs_first_argument_is_coducks(repo, coduck, isolated, stand_in):
+    played(stand_in, pulled(repo))
+
+    helped = coduck(repo.root, "gh", "pr", "checkout", "-l", "page", "-h", env=stand_in.env())
+
+    assert (helped.status, helped.err, stand_in.starts()) == (0, "", [])
+    assert helped.out.startswith("usage: coduck gh pr checkout ")
+
+
+def test_coducks_option_without_its_value_is_a_usage_error_before_gh_runs(repo, coduck, isolated, stand_in):
+    played(stand_in, pulled(repo))
+
+    refused = coduck(repo.root, "gh", "pr", "checkout", "-l", env=stand_in.env())
+
+    assert (refused.status, refused.out, stand_in.starts()) == (2, "", [])
+    assert "-l" in refused.err and "Traceback" not in refused.err
+
+
+@pytest.mark.parametrize(
+    "args",
+    [("pr", "watch", "-R", REPO, "-H", "drake"), ("pr", "watch", "-R", REPO, "-H", HEAD, "-t", "-1"), ("pr", "checkout", "-l")],
+    ids=["a head that is not owner:branch", "a time that is no number of seconds", "an option of coduck without its value"],
+)
+def test_a_usage_error_comes_before_the_refusal_without_gh(coduck, isolated, tmp_path, args):
+    """Rule 519 for every command: where CoDuck finds a usage error of its own and gh is not on the PATH either, the
+    usage error is the one it says, exit 2."""
+    alone = gh.only_git(tmp_path / "git-alone")
+
+    refused = coduck(tmp_path, "gh", *args, env={"PATH": str(alone)})
+
+    assert (refused.status, refused.out, refused.err.startswith("usage: coduck gh pr "), "not on the PATH" in refused.err) == (2, "", True, False), refused.err
+
+
+def viewed(number: int, **changed: object) -> dict:
+    return {"number": number, "state": "OPEN", "url": f"https://github.com/{REPO}/pull/{number}", "headRefOid": "a" * 40, "statusCheckRollup": [], "reviews": [], "comments": []} | changed
+
+
+def listed(number: int, owner: object) -> gh.Reply:
+    return gh.Reply([{"number": number, "state": "OPEN", "headRepositoryOwner": owner}])
+
+
+def watched(coduck, stand_in: gh.Gh, cwd: Path, *args: str):
+    return coduck(cwd, "gh", "pr", "watch", "-R", REPO, "-H", HEAD, *args, env=stand_in.env())
+
+
+def test_a_watch_whose_look_worked_ends_with_exit_1_when_its_time_runs_out_among_looks_that_fail(coduck, isolated, stand_in, tmp_path):
+    """Rule 528: exit 2 at the end of the time is for a watch none of whose looks worked."""
+    stand_in.lists(listed(412, {"login": OWNER}))
+    stand_in.views(412, gh.Reply(viewed(412)))
+    seen = watched(coduck, stand_in, tmp_path).out.rstrip("\n").rsplit("\n", 1)[-1].removeprefix("state: ")
+    before = len(stand_in.starts())
+
+    watching = subprocess.Popen(gh.watching("gh", "pr", "watch", "-R", REPO, "-H", HEAD, "-s", seen, "-t", "4"), cwd=tmp_path, env=os.environ | stand_in.env(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        for _ in range(300):
+            if any(start.args[:2] == ["pr", "view"] for start in stand_in.starts()[before:]):
+                break
+            time.sleep(0.05)
+        stand_in.lists(gh.Reply("not json"))
+        out, err = watching.communicate(timeout=60)
+    finally:
+        if watching.poll() is None:
+            watching.kill()
+            watching.communicate(timeout=10)
+
+    lists = [start for start in stand_in.starts()[before:] if start.args[:2] == ["pr", "list"]]
+    assert (watching.returncode, out, err) == (1, "", f"coduck: no news on the pull request of {HEAD} since {seen}\n")
+    assert 2 <= len(lists) <= 5
+
+
+@pytest.mark.parametrize(
+    ("listing", "view"),
+    [
+        (gh.Reply([{"number": "412", "state": "OPEN", "headRepositoryOwner": {"login": OWNER}}]), viewed(412)),
+        (listed(412, {"login": OWNER}), viewed(412, state=7)),
+        (listed(412, {"login": OWNER}), viewed(412, reviews="none")),
+        (gh.Reply({"number": 412}), None),
+    ],
+    ids=["a number as a text", "a state as a number", "reviews as a text", "an object for the list"],
+)
+def test_a_value_of_another_kind_fails_a_look_as_a_missing_field_does(coduck, isolated, stand_in, tmp_path, listing, view):
+    stand_in.lists(listing)
+    if view is not None:
+        stand_in.views(412, gh.Reply(view))
+
+    done = watched(coduck, stand_in, tmp_path)
+
+    assert (done.status, done.out, done.err.startswith(UNREAD), "Traceback" in done.err) == (2, "", True, False), done.err
+
+
+def test_a_watch_splits_its_head_at_the_first_colon(coduck, isolated, stand_in, tmp_path):
+    """Rule 528, as the tool the command took over splits it: the branch is all after the first colon, which gh then
+    looks for, where gh pr link refuses such a head."""
+    stand_in.lists(gh.Reply([]))
+
+    done = coduck(tmp_path, "gh", "pr", "watch", "-R", REPO, "-H", f"{OWNER}:a:b", env=stand_in.env())
+
+    assert sf.outcome(done) == (0, f"no pull request for {OWNER}:a:b in {REPO}\nstate: none\n", "")
+    (start,) = stand_in.starts()
+    assert start.args[start.args.index("-" * 2 + "head") + 1] == "a:b"
+
+
+def test_a_pull_request_whose_head_has_no_owner_is_nobodys(coduck, isolated, stand_in, tmp_path):
+    stand_in.lists(listed(9, None))
+
+    done = watched(coduck, stand_in, tmp_path)
+
+    assert sf.outcome(done) == (0, f"no pull request for {HEAD} in {REPO}\nstate: none\n", "")
+    assert [start.args[:2] for start in stand_in.starts()] == [["pr", "list"]]
+
+
+# The command in a child Python whose looks stop each gh after one second.
+BOUNDED = "import sys\nfrom coduck import cli, gh\ngh.GH_SECONDS = 1\nsys.exit(cli.main(sys.argv[1:]))\n"
+
+
+def test_a_gh_that_does_not_end_is_stopped_after_gh_seconds_and_the_look_fails(coduck, isolated, stand_in, tmp_path):
+    """Rule 528: gh is never waited on without a bound. The stand-in's pr list reads its answer from a pipe that
+    nothing writes, so it waits for ever; the look stops it with its group and fails, and once the command has ended no
+    process holds the pipe open to read it."""
+    stand_in.listed.unlink(missing_ok=True)
+    os.mkfifo(stand_in.listed)
+    started = time.monotonic()
+
+    done = subprocess.run([sys.executable, "-c", BOUNDED, "gh", "pr", "watch", "-R", REPO, "-H", HEAD], cwd=tmp_path, env=os.environ | stand_in.env(), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60, check=False)
+
+    assert (done.returncode, done.stdout, done.stderr) == (2, "", f"{UNREAD}gh pr list could not run: it did not end within 1 seconds, so it was stopped\n")
+    assert time.monotonic() - started < 30
+    assert [start.args[:2] for start in stand_in.starts()] == [["pr", "list"]]
+    with pytest.raises(OSError):
+        os.open(stand_in.listed, os.O_WRONLY | os.O_NONBLOCK)
+
+
+def test_link_refuses_a_description_that_is_not_utf_8_as_one_it_cannot_read(coduck, stand_in, tmp_path):
+    description = tmp_path / "description.md"
+    description.write_bytes(b"Caf\xe9 au lait.\n")
+
+    done = coduck(tmp_path, "gh", "pr", "link", "-R", REPO, "-b", "main", "-H", HEAD, "-t", "Coffee", str(description), env=stand_in.env())
+
+    assert (done.status, done.out, "cannot be read" in done.err, "Traceback" in done.err) == (2, "", True, False), done.err
+    assert stand_in.starts() == []
+
+
+@pytest.mark.parametrize("page", ["concepts.md.md", "Concepts", ".md", "index/", "./index"])
+def test_a_page_is_named_by_its_name_or_its_files_name_alone(coduck, tmp_path, page):
+    refused = coduck(tmp_path, "docs", page)
+
+    assert sf.outcome(refused) == (1, "", f"coduck: there is no page {page}; coduck docs lists them\n")

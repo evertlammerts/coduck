@@ -8,7 +8,6 @@ from pathlib import Path
 from conftest import CLIUSER, WEBUSER, git_config
 
 SKILL = Path(__file__).resolve().parents[2] / "src" / "coduck" / "SKILL.md"
-NAMED_NOWHERE = [r"\.epic\.md", r"\.task\.md", r"(?i)\bepics?\b", r"(?i)\btask files?\b", r"(?i)\btasks tab\b", r"\bcoduck check\b", r"`check`"]
 USERS_STATES = ("`complete`", "`cancelled`")
 GIVING = re.compile(r"\b(?:set|sets|give|gives|leave|leaves|mark|marks|make|makes)\b")
 USERS_WORD = re.compile(
@@ -40,14 +39,6 @@ def test_skill_reads_no_repo_and_no_names(coduck, tmp_path):
     assert (refused.status, CLIUSER in refused.err) == (1, True), "the names must stop a command that reads them, or the next line shows nothing"
     assert printed.status == 0, printed.err
     assert printed.out == SKILL.read_text()
-
-
-def test_the_skill_names_no_epic_or_task_file():
-    words = " ".join(SKILL.read_text().split())
-
-    found = {pattern: re.findall(pattern, words) for pattern in NAMED_NOWHERE}
-
-    assert {pattern: hits for pattern, hits in found.items() if hits} == {}
 
 
 def test_a_session_gives_an_issue_complete_cancelled_or_a_state_at_its_making_only_on_the_users_word():

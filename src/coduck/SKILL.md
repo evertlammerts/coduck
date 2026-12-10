@@ -58,7 +58,7 @@ the folder `docs` of CoDuck's repository, https://github.com/evertlammerts/coduc
 
 What to make for what the user asks:
 
-- Work that falls into parts, whatever the user calls such work: an issue, with its parts as children
+- Work that falls into parts, which some tools call an epic and its tasks: an issue, with its parts as children
   (`coduck issue new -c ISSUE`). Where the work belongs to a project, the issue stands on its board.
 - Work that needs a brief and an order of its own: a project, with its larger steps as issues on its board
   (`coduck issue new -i PROJECT`) and their parts as children.

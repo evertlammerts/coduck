@@ -804,7 +804,8 @@ class Batch:
             if data[-1:] != b"\0":
                 raise Died
             return fields[0], fields[1], data[:-1]
-        if header.endswith((" missing", " ambiguous")):
+        # git 2.51 and later answer submodule, and earlier ones missing, for a submodule entry whose commit the repository lacks.
+        if header.endswith((" missing", " ambiguous", " submodule")):
             return None
         raise Died
 

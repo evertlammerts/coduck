@@ -1118,19 +1118,21 @@ Tests enforce these, except where a line says otherwise.
   `git.passed` and `git.clone_passed`, which run the user's own `git worktree add` and `git clone` as typed, with the
   user's hooks, settings, environment and terminal; read nothing from their output. Do not call git from another
   module.
-- The batch of a repository (`git.Batch`, rule 426) is given an object's full id, with a path after a colon or none,
-  and never a ref's name, which a git of its own reads, so that no reader sees a ref the batch holds an old copy of.
-  It answers for the repository as it is: it is ended and started anew when its folder was replaced or a pack it
-  may have opened is gone, as after a gc that pruned, since git keeps a pack it opened, while a pack added restarts
-  nothing; a request waits on it `git.READ_SECONDS` at most, by `git.CLOCK`, taken as the module loads, and then
-  fails as a git that timed out (`Stopped`); and a batch retired by the cap of `git.LIVE` starts no more, its reader
-  asking `git.batch` anew. A command's batches end when it ends, refused or failed, from `cli.main` and from
-  `atexit`, and the server's when it stops; ending them never waits on a stalled one, which is killed after `GRACE`.
-  A new reader of objects, trees and blobs reads through `read_objects`, `object_ids` or the readers built on them,
-  and a write writes its blobs in one `hash_blobs` and its trees in one `built_tree`, so that a commit costs four
-  starts (rule 427). Neither needs the system's temporary folder: the batch keeps no file, its git's words coming
-  through a pipe, and the files of a write's blobs stand in a folder of CoDuck's own in the git directory they are
-  written to, removed after, also when the write fails.
+- The batch of a repository (`git.Batch`, rule 426) is given an object's full id, with a path after a colon or none, and
+  never a ref's name, which a git of its own reads, so that no reader sees a ref the batch holds an old copy of. It
+  answers for the repository as it is: it is ended and started anew when its folder was replaced or a pack it may have
+  opened is gone, as after a gc that pruned, since git keeps a pack it opened, while a pack added restarts nothing; a
+  request waits on it `git.READ_SECONDS` at most, by `git.CLOCK`, taken as the module loads, and then fails as a git
+  that timed out (`Stopped`); and a batch retired by the cap of `git.LIVE` starts no more, its reader asking `git.batch`
+  anew. It reads git's answers `missing`, `ambiguous` and `submodule` as no object, the last being what git 2.51 and
+  later say of a submodule entry whose commit the repository lacks, and takes any other answer it cannot read for a
+  batch that died. A command's batches end when it ends, refused or failed, from `cli.main` and from `atexit`, and the
+  server's when it stops; ending them never waits on a stalled one, which is killed after `GRACE`. A new reader of
+  objects, trees and blobs reads through `read_objects`, `object_ids` or the readers built on them, and a write writes
+  its blobs in one `hash_blobs` and its trees in one `built_tree`, so that a commit costs four starts (rule 427).
+  Neither needs the system's temporary folder: the batch keeps no file, its git's words coming through a pipe, and the
+  files of a write's blobs stand in a folder of CoDuck's own in the git directory they are written to, removed after,
+  also when the write fails.
 - Within an operation (`git.operation`, which `cli.main` enters for every command and `server.py` for every request) the
   refs under `git.KNOWN` are listed once and followed by the operation's own writes through `update_ref` and
   `transaction`; a write that fails forgets them, so that a compare and swap reads them again, and so does the write

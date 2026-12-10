@@ -334,3 +334,33 @@ def test_blobs_are_written_in_a_repository_whose_path_holds_a_line_break(tmp_pat
     assert ids == [blob(odd, data) for data in (b"one\n", b"", b"two\n")]
     assert [path.name for path in odd.iterdir() if path.name.startswith("coduck-")] == []
     coduck_git.end_batches()
+
+
+def test_a_submodule_entry_whose_commit_the_repository_lacks_names_no_object_and_restarts_no_batch(objects):
+    """git answers `missing` for such an entry before 2.51 and `submodule` from it on; the batch reads both alike."""
+    kept = blob(objects, SECOND)
+    top = written(objects, "mktree", input=f"160000 commit {'1' * 40}\tduck\n100644 blob {kept}\tkept.txt\n".encode())
+    names = [f"{top}:duck", f"{top}:kept.txt"]
+    coduck_git.read_blobs(objects, [kept])
+    shared = coduck_git.batch(objects)
+    pid = shared.pid
+
+    ids = coduck_git.object_ids(objects, names)
+    contents = coduck_git.read_objects(objects, names)
+
+    assert ids == [None, (kept, "blob")]
+    assert contents == [None, ("blob", SECOND)]
+    assert shared.pid == pid
+
+
+@pytest.mark.parametrize("with_content", [False, True], ids=["info", "contents"])
+def test_the_answer_submodule_is_read_as_no_object_and_the_next_answer_in_step(objects, with_content):
+    """What git 2.51 and later answer for a submodule entry, fed to the reader as git writes it in the -Z mode."""
+    kept = blob(objects, SECOND)
+    one = coduck_git.Batch(objects)
+    one.held += f"{'1' * 40} submodule\0{kept} blob {len(SECOND)}\0".encode() + (SECOND + b"\0" if with_content else b"")
+
+    answers = [one.answer(with_content, time.monotonic() + 10, 10) for _ in range(2)]
+
+    assert answers == [None, (kept, "blob", SECOND if with_content else b"")]
+    assert bytes(one.held) == b""

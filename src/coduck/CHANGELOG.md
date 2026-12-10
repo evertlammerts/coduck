@@ -3,6 +3,11 @@
 What changed in each version for someone who runs the `coduck` command, newest first. `coduck changes` prints the
 section of the version installed, and `coduck changes -s X.Y.Z` every section after version X.Y.Z.
 
+## 1.6.1, 2026-12-10
+
+No command changed. Where git is 2.51 or later, the page of a review that changes a submodule answered an error
+that said git cat-file had ended. It now shows as it does with an earlier git.
+
 ## 1.6.0, 2026-12-09
 
 Every command now names its thing first and what it does second, as `coduck review show` and `coduck issue reply`.

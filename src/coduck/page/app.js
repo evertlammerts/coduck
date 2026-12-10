@@ -853,7 +853,7 @@ function followListing() {
 // Rule 116: an id or the words alone name the review in the address, which the page then names in full.
 async function startReview(at) {
   const app = document.getElementById("app");
-  // The feed reads the listing whatever the address names, a review of no such name too.
+  // The count of the Reviews tab reads the listing whatever the address names, a review of no such name too.
   followListing();
   loadListing().catch(() => {});
   const name = await resolve("review", at.params.name, app, at.tail);

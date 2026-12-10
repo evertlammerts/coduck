@@ -129,7 +129,7 @@ def test_a_name_hard_in_an_address_is_one_segment_on_every_way_through_the_page(
     dialog.locator(cd("dialog-ok")).click()
     expect(pf.view_pin(tab, "reviews")).to_have_text("Pinned")
     tab.goto(server.url("/"))
-    pf.feed_view(pf.open_feed(tab), VIEW).locator("a").click()
+    tab.locator(cd("home-list", name=VIEW)).locator(cd("list-open")).click()
 
     rp.expect_shown(rp.section(tab, "starred"), [name])
     rp.row(tab, name).locator("a.r-t").click()

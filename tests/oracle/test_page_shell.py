@@ -20,11 +20,11 @@ PAGES = {
     "/issues": "issues",
     "/issues/14-keep-the-pins-in-a-file": "issues",
     "/inbox": None,
-    "/products": None,
-    "/products/1-coduck": None,
+    "/products": "products",
+    "/products/1-coduck": "products",
     "/problems": None,
 }
-TABS = [("reviews", "Reviews", "/reviews"), ("projects", "Projects", "/projects"), ("issues", "Issues", "/issues")]
+TABS = [("reviews", "Reviews", "/reviews"), ("projects", "Projects", "/projects"), ("issues", "Issues", "/issues"), ("products", "Products", "/products")]
 ISSUES_KEYS = ["j k", "x", "Enter", "s", "/", "n"]
 EVERYWHERE_KEYS = ["?", "Escape"]
 OTHER_PAGES = ["home", "reviews", "projects", "project", "inbox"]
@@ -39,7 +39,7 @@ def test_every_page_has_the_bar_with_its_tab_on(address, server, example_state, 
     expect(bar).to_be_visible()
     expect(bar).to_have_attribute("data-cd", "appbar")
     assert bar.evaluate("(el) => el.tagName === 'HEADER' && !el.closest('#app') && !el.classList.contains('topbar')")
-    expect(bar.locator(cd("app-tab"))).to_have_count(3)
+    expect(bar.locator(cd("app-tab"))).to_have_count(4)
     assert bar.locator(cd("app-tab")).evaluate_all("(found) => found.map((el) => el.dataset.tab)") == [tab_id for tab_id, _, _ in TABS]
     for tab_id, words, href in TABS:
         link = bar.locator(cd("app-tab", tab=tab_id))
@@ -49,10 +49,11 @@ def test_every_page_has_the_bar_with_its_tab_on(address, server, example_state, 
             expect(link).to_have_attribute("aria-current", "page")
         else:
             expect(link).not_to_have_attribute("aria-current", "page")
-    for hook in ("menu", "brand", "search", "inbox", "settings"):
+    for hook in ("brand", "search", "inbox", "settings"):
         expect(bar.locator(cd(hook))).to_have_count(1)
+    expect(bar.locator(cd("menu"))).to_have_count(0)
     on_inbox = address == "/inbox"
-    on_settings = address.startswith(("/products", "/problems"))
+    on_settings = address.startswith("/problems")
     for hook, on in (("inbox", on_inbox), ("settings", on_settings)):
         if on:
             expect(bar.locator(cd(hook))).to_have_attribute("aria-current", "page")
@@ -74,7 +75,7 @@ def test_the_mark_goes_home(server, example_state, tab):
 
     tab.wait_for_url(server.url("/"))
     expect(tab.locator(cd("page-title"))).to_have_text("Home")
-    expect(pf.app_bar(tab).locator(cd("app-tab"))).to_have_count(3)
+    expect(pf.app_bar(tab).locator(cd("app-tab"))).to_have_count(4)
     expect(pf.app_bar(tab).locator(f'{cd("app-tab")}[aria-current="page"]')).to_have_count(0)
 
 
@@ -123,7 +124,7 @@ def test_the_settings_number_counts_problems_as_one(server, example_state, tab):
     expect(count).to_be_hidden()
 
 
-def test_the_settings_menu_holds_products_problems_and_shortcuts(server, example_state, tab):
+def test_the_settings_menu_holds_the_remote_problems_and_shortcuts(server, example_state, tab):
     cog = pf.app_bar(tab).locator(cd("settings"))
     settings = tab.locator(cd("settings-menu"))
     items = settings.locator(cd("settings-item"))
@@ -134,14 +135,9 @@ def test_the_settings_menu_holds_products_problems_and_shortcuts(server, example
 
     expect(settings).to_be_visible()
     expect(cog).to_have_attribute("aria-expanded", "true")
-    assert items.evaluate_all("(found) => found.map((el) => el.dataset.item)") == ["products", "remote", "held", "problems", "keys"]
-    products = settings.locator(cd("settings-item", item="products"))
+    assert items.evaluate_all("(found) => found.map((el) => el.dataset.item)") == ["remote", "held", "problems", "keys"]
     problems = settings.locator(cd("settings-item", item="problems"))
     keys = settings.locator(cd("settings-item", item="keys"))
-    expect(products).to_have_attribute("href", "/products")
-    expect(products).to_contain_text("Products")
-    expect(products).to_contain_text("3")
-    expect(products).to_contain_text("Look at the products, set them up, and add one")
     expect(problems).to_have_attribute("href", "/problems")
     expect(problems).to_contain_text("Problems")
     expect(problems).to_contain_text("4")
@@ -154,12 +150,6 @@ def test_the_settings_menu_holds_products_problems_and_shortcuts(server, example
 
     expect(settings).to_have_count(0)
     expect(pf.dialog(tab, "shortcuts")).to_be_visible()
-
-    pf.dialog(tab, "shortcuts").locator(cd("dialog-cancel")).click()
-    cog.click()
-    products.click()
-
-    tab.wait_for_url(server.url("/products"))
 
 
 def test_a_click_on_an_icons_number_is_a_click_on_the_icon(server, example_state, tab):
@@ -228,24 +218,17 @@ def test_question_mark_is_typed_in_a_field(server, example_state, tab):
 
 def test_escape_closes_the_topmost_menu_panel_or_dialog(server, example_state, tab):
     bar = pf.app_bar(tab)
-    panel = tab.locator(cd("menu-panel"))
     shortcuts = pf.dialog(tab, "shortcuts")
     sort = pf.menu(tab, "sort")
     tab.goto(server.url("/issues"))
+    expect(tab.locator(cd("page-title"))).to_have_text("Issues")
 
-    bar.locator(cd("menu")).click()
-    expect(panel).to_be_visible()
     tab.keyboard.press("?")
     expect(shortcuts).to_be_visible()
 
     tab.keyboard.press("Escape")
 
     expect(shortcuts).to_have_count(0)
-    expect(panel).to_be_visible()
-
-    tab.keyboard.press("Escape")
-
-    expect(panel).to_have_count(0)
 
     bar.locator(cd("settings")).click()
     expect(tab.locator(cd("settings-menu"))).to_be_visible()

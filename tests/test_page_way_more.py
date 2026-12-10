@@ -1,8 +1,8 @@
 """The way back of rules 192 to 199 in cases the oracle leaves open: Enter on a board, a row the board no longer shows
-on the way back, a link inside a row to another kind of thing, the review the page shows among the rows of the feed's
-part, a tab whose session storage refuses every write, a review's page that reads the listing once, and a line whose
-room stands from the first draw, so that its words arriving move nothing; through the data-cd hooks of part 4 of the
-1.2.0 design."""
+on the way back, a link inside a row to another kind of thing, a tab whose session storage refuses every write, a
+review's page that reads the listing once, and a line whose room stands from the first draw, so that its words
+arriving move nothing; through the data-cd hooks of part 4 of the 1.2.0 design. The own place stands alone, with no
+words beside it, rules 6.1 and 6.2 of 1.7.0."""
 
 from urllib.parse import urlsplit
 
@@ -18,7 +18,6 @@ from pagefixtures import cd
 FEED = "1-the-feed"
 BOARD = ["9-pin-from-the-keyboard", "12-fold-the-feed-sections", "13-count-the-folded-rows", "22-draw-the-board", "26-keys-for-the-board"]
 DRAW = "22-draw-the-board"
-NO_LIST = "No list was opened in this tab."
 # Every top the first line of a review or the head of an issue has had since it first stood in this load of the page,
 # frame by frame.
 TOPS = """(() => {
@@ -40,17 +39,14 @@ def way(page):
     return page.locator(cd("way-back"))
 
 
-def expect_line(page, label: str, at: int | None = None, of: int | None = None, note: str | None = None) -> None:
+def expect_line(page, label: str, at: int | None = None, of: int | None = None) -> None:
     expect(way(page).locator(cd("back"))).to_have_text(label)
     if at is None:
         expect(way(page).locator(cd("walk"))).to_have_count(0)
     else:
         expect(way(page).locator(cd("walk"))).to_have_attribute("data-at", str(at))
         expect(way(page).locator(cd("walk"))).to_have_attribute("data-of", str(of))
-    if note is None:
-        expect(way(page).locator(cd("way-note"))).to_have_count(0)
-    else:
-        expect(way(page).locator(cd("way-note"))).to_have_text(note)
+    expect(way(page).locator(cd("way-note"))).to_have_count(0)
 
 
 def open_board(page, server) -> None:
@@ -92,7 +88,7 @@ def test_a_link_inside_a_row_to_another_kind_of_thing_records_nothing(server, ex
     named_by.click()
 
     expect(tab).to_have_url(server.url("/issues/13-count-the-folded-rows"))
-    expect_line(tab, "The feed: board", note=NO_LIST)
+    expect_line(tab, "The feed: board")
 
 
 def test_a_tab_whose_storage_refuses_writes_shows_the_own_place(server, example_state, tab):
@@ -102,27 +98,8 @@ def test_a_tab_whose_storage_refuses_writes_shows_the_own_place(server, example_
     tab.locator(cd("board-row", name=DRAW)).locator(".ck-row-meta").click()
 
     expect(tab).to_have_url(server.url(f"/issues/{DRAW}"))
-    expect_line(tab, "The feed: board", note=NO_LIST)
+    expect_line(tab, "The feed: board")
     expect(way(tab).locator(cd("back"))).to_have_attribute("href", f"/projects/{FEED}")
-
-
-def test_the_review_the_page_shows_counts_among_the_rows_of_the_feeds_part(repo, coduck, note, server, isolated, tab):
-    first = rp.opened(coduck, repo.worktree, note)
-    second, _ = rp.branch_review(repo, coduck, note, "notes-tidy", "Tidy the notes")
-    tab.goto(rp.address(server, first))
-    expect_line(tab, "Reviews", note=NO_LIST)
-    panel = pf.open_feed(tab)
-    opened = panel.locator(cd("menu-group", group="open")).locator(cd("menu-row"))
-    expect(opened).to_have_count(2)
-    order = opened.evaluate_all(pf.NAMES)
-    expect(opened.locator(f'xpath=self::*[@data-name="{first}"]')).to_have_attribute("aria-current", "page")
-
-    panel.locator(cd("menu-row", name=second)).click()
-
-    tab.wait_for_url(rp.address(server, second))
-    expect_line(tab, "The feed: open reviews", order.index(second) + 1, 2)
-    neighbour = way(tab).locator(cd("walk-next" if order.index(second) == 0 else "walk-prev"))
-    expect(neighbour).to_have_attribute("href", f"/reviews/{first}")
 
 
 def test_a_reviews_page_reads_the_listing_once_with_and_without_an_origin(repo, coduck, note, server, isolated, tab):
@@ -132,17 +109,19 @@ def test_a_reviews_page_reads_the_listing_once_with_and_without_an_origin(repo, 
     tab.on("request", lambda r: asked.append(r.url) if r.method == "GET" and urlsplit(r.url).path == "/api/reviews" else None)
     tab.goto(rp.address(server, first))
 
-    expect_line(tab, "Reviews", note=NO_LIST)
+    expect_line(tab, "Reviews")
     tab.wait_for_timeout(1_000)
     assert len(asked) == 1
 
-    panel = pf.open_feed(tab)
-    order = panel.locator(cd("menu-group", group="open")).locator(cd("menu-row")).evaluate_all(pf.NAMES)
+    tab.goto(server.url("/reviews"))
+    shown = rp.section(tab, "rest").locator(cd("row"))
+    expect(shown).to_have_count(2)
+    order = shown.evaluate_all(pf.NAMES)
     asked.clear()
-    panel.locator(cd("menu-row", name=second)).click()
+    rp.row(tab, second).locator(f'a[href="/reviews/{second}"]').first.click()
 
     tab.wait_for_url(rp.address(server, second))
-    expect_line(tab, "The feed: open reviews", order.index(second) + 1, 2)
+    expect_line(tab, "Reviews", order.index(second) + 1, 2)
     neighbour = way(tab).locator(cd("walk-next" if order.index(second) == 0 else "walk-prev"))
     expect(neighbour).to_have_attribute("title", g.TITLE)
     tab.wait_for_timeout(1_000)
@@ -167,7 +146,7 @@ def test_a_reviews_page_reads_the_listing_once_with_and_without_an_origin(repo, 
         assert len(tried) == 1
         expect(way(late).locator(cd("back"))).to_have_count(0)
 
-        expect_line(late, "Reviews", note=NO_LIST)
+        expect_line(late, "Reviews")
         late.wait_for_timeout(1_000)
         assert len(tried) == 2
     finally:
@@ -202,14 +181,14 @@ def first_listing_fails(page) -> list[str]:
 
 def test_the_line_has_its_room_from_the_first_draw_and_filling_it_moves_nothing(repo, coduck, note, server, example_state, tab):
     first = rp.opened(coduck, repo.worktree, note)
-    second, _ = rp.branch_review(repo, coduck, note, "notes-tidy", "Tidy the notes")
+    rp.branch_review(repo, coduck, note, "notes-tidy", "Tidy the notes")
 
     page = watched(tab.context)
     tried = first_listing_fails(page)
     page.goto(rp.address(server, first))
     expect(rp.head(page)).to_be_visible()
     expect(way(page).locator(cd("back"))).to_have_count(0)
-    expect_line(page, "Reviews", note=NO_LIST)
+    expect_line(page, "Reviews")
     assert len(tried) == 2
     assert len(tops(page)) == 1, page.evaluate("window.tops")
     page.close()
@@ -217,13 +196,13 @@ def test_the_line_has_its_room_from_the_first_draw_and_filling_it_moves_nothing(
     for address in (rp.address(server, first), server.url(f"/issues/{DRAW}")):
         page = watched(tab.context)
         page.goto(address)
-        expect(way(page).locator(cd("way-note"))).to_have_text(NO_LIST)
+        expect(way(page).locator(cd("back"))).to_have_count(1)
         assert len(tops(page)) == 1, (address, page.evaluate("window.tops"))
         page.close()
 
     page = watched(tab.context)
-    page.goto(rp.address(server, second))
-    pf.open_feed(page).locator(cd("menu-row", name=first)).click()
+    page.goto(server.url("/reviews"))
+    rp.row(page, first).locator(f'a[href="/reviews/{first}"]').first.click()
     page.wait_for_url(rp.address(server, first))
     expect(way(page).locator(cd("walk"))).to_have_attribute("data-of", "2")
     expect(way(page).locator("a[data-cd^=walk-]")).to_have_attribute("title", "Tidy the notes")
@@ -241,19 +220,19 @@ def test_the_own_place_follows_the_issue_while_its_page_is_open(server, example_
     name = "4-the-cog-counts-twice"
     page = watched(tab.context)
     page.goto(server.url(f"/issues/{name}"))
-    expect_line(page, "The inbox", note=NO_LIST)
+    expect_line(page, "The inbox")
     expect(way(page).locator(cd("back"))).to_have_attribute("href", f"/inbox?issue={name}")
 
     page.locator(cd("head", kind="issue")).locator(cd("issue-state")).click()
     pf.choice(pf.menu(page, "issue-state"), "todo").click()
 
-    expect_line(page, "Issues", note=NO_LIST)
+    expect_line(page, "Issues")
     expect(way(page).locator(cd("back"))).to_have_attribute("href", "/issues")
 
     page.locator(cd("side", side="part")).locator(cd("add-project")).click()
     pf.choice(pf.menu(page, "project"), "5-an-empty-plan").click()
 
-    expect_line(page, "An empty plan: board", note=NO_LIST)
+    expect_line(page, "An empty plan: board")
     expect(way(page).locator(cd("back"))).to_have_attribute("href", "/projects/5-an-empty-plan")
     assert len(tops(page)) == 1, page.evaluate("window.tops")
     page.close()
@@ -263,11 +242,11 @@ def test_the_own_place_follows_the_review_while_its_page_is_open(repo, coduck, n
     rp.seeded(isolated, {"projects/2-the-review-page.md": sf.project("The review page")})
     name = rp.opened(coduck, repo.worktree, note)
     tab.goto(rp.address(server, name))
-    expect_line(tab, "Reviews", note=NO_LIST)
+    expect_line(tab, "Reviews")
 
     server.post("/api/projects/2-the-review-page/reviews", {"add": [name]}).expect_ok()
 
-    expect_line(tab, "The review page: reviews", note=NO_LIST)
+    expect_line(tab, "The review page: reviews")
     expect(way(tab).locator(cd("back"))).to_have_attribute("href", "/projects/2-the-review-page?tab=reviews")
 
 
@@ -275,8 +254,9 @@ def test_a_click_with_a_modifier_or_the_middle_button_keeps_this_tabs_origin(ser
     open_board(tab, server)
     tab.locator(cd("board-row", name=DRAW)).locator(".ck-row-meta").click()
     expect_line(tab, "The feed: board", 4, 5)
-    panel = pf.open_feed(tab)
-    others = panel.locator(cd("feed-issues")).locator(cd("feed-issue") + f":not([data-name='{DRAW}'])")
+    tab.goto(server.url("/issues"))
+    others = rp.section(tab, "rest").locator(cd("issue-row") + f":not([data-name='{DRAW}'])").locator(cd("row-title"))
+    expect(others.first).to_be_visible()
 
     clicks = (lambda row: row.click(modifiers=["ControlOrMeta"]), lambda row: row.click(button="middle"), lambda row: row.click(modifiers=["Shift"]))
     for i, click in enumerate(clicks):
@@ -284,7 +264,7 @@ def test_a_click_with_a_modifier_or_the_middle_button_keeps_this_tabs_origin(ser
             click(others.nth(i))
         opening.value.close()
 
-    tab.reload()
+    tab.goto(server.url(f"/issues/{DRAW}"))
     expect_line(tab, "The feed: board", 4, 5)
 
 
@@ -342,7 +322,7 @@ def test_an_origin_the_storage_refuses_takes_the_one_of_before_away(server, exam
     tab.locator(cd("open-issue")).click()
 
     expect(tab).to_have_url(server.url("/issues/4-the-cog-counts-twice"))
-    expect_line(tab, "The inbox", note=NO_LIST)
+    expect_line(tab, "The inbox")
 
 
 # The return as the next document finds it, before any module of the page reads and takes it away.
@@ -363,7 +343,7 @@ def test_the_return_carries_the_label_of_the_line_it_left(server, example_state,
     page = tab.context.new_page()
     page.add_init_script(SEEN_RETURN)
     page.goto(server.url("/issues/4-the-cog-counts-twice"))
-    expect_line(page, "The inbox", note=NO_LIST)
+    expect_line(page, "The inbox")
     way(page).locator(cd("back")).click()
     expect(page.locator(cd("inbox-row", name="4-the-cog-counts-twice"))).to_have_attribute("aria-current", "true")
     assert page.evaluate("window.seenReturn")["label"] == "The inbox"

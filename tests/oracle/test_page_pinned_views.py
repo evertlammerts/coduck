@@ -1,13 +1,15 @@
 """Rules 143 to 151 in the page: pinned views of the Issues list. While no row is checked, the bar ends with Pin this
-view, which pins the view as the address holds it under a name; a pinned view shows in the feed under Pinned views and
-opens Issues at its address, where the bar reads Pinned and unpins it; a view is renamed and unpinned from the feed; a
-second view of one name is refused and the dialog keeps what was typed; a view opens as its address does, whatever of
-it is gone; a pin in one tab shows in another without a reload; pins that cannot be read leave Issues and the feed
-drawn. Rules 151a to 151d: the Reviews list pins its views as Issues does, a view names its page, one name serves one
-view of either page, and the feed lists the views of both pages in the order pinned, each opening on its page. Rule
-234: a pinned project and a pinned view each have a pin of their own, drawn alike at every place. Driven through the
-data-cd hooks, on the table of the list bar for Issues."""
+view, which pins the view as the address holds it under a name; a pinned view has a list of its own on Home, whose
+Open the view opens Issues at its address, where the bar reads Pinned and unpins it; a view is renamed and unpinned on
+Home; a second view of one name is refused and the dialog keeps what was typed; a view opens as its address does,
+whatever of it is gone; a pin in one tab shows in another without a reload; pins that cannot be read leave Issues and
+Home drawn. Rules 151a to 151d: the Reviews list pins its views as Issues does, a view names its page, one name serves
+one view of either page, and Home lists the views of each page in the order pinned, each opening on its page. Rule
+234: a pinned project and a pinned view each have a pin of their own, drawn alike at every place. Rules 2.3, 2.10 and
+7.1 to 7.5 of 1.7.0: the views have their lists on Home, and an unpin's toast offers Undo. Driven through the data-cd
+hooks, on the table of the list bar for Issues."""
 
+import re
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect
@@ -27,9 +29,22 @@ PAUSED_QUERY = "q=pause"
 EVERY = [cases.H, cases.G, cases.F_, cases.B, cases.A]
 REVIEWS_VIEW = "Page reviews"
 REVIEWS_QUERY = f"product={rp.PRODUCT}&label=page"
-ICON = "(el) => { const icon = el.querySelector('svg'); return icon ? icon.innerHTML : null; }"
 # Pins in format 2 that this version cannot read: a view of the inbox, a page no view names.
 BROKEN = '{"format": 2, "projects": [], "views": [{"name": "Core issues", "page": "inbox", "query": "label=core"}]}'
+
+
+def home_view(page, name: str):
+    """The list of a pinned view on Home."""
+    return page.locator(cd("home-list", list="view", name=name))
+
+
+def home_views(page):
+    return page.locator(cd("home-list", list="view"))
+
+
+def unpinned(name: str):
+    """The words of an unpin's toast, which offers Undo."""
+    return re.compile(rf"^Unpinned the view {re.escape(name)}\.\s*Undo$")
 
 
 def path_and_query(url: str) -> str:
@@ -87,7 +102,7 @@ def test_the_bar_pins_the_view_as_the_address_holds_it(server, isolated, tab):
     field.fill(CORE)
     dialog.locator(cd("dialog-ok")).click()
 
-    expect(pf.toast(tab)).to_have_text(f"Pinned the view {CORE}: it shows in the feed.")
+    expect(pf.toast(tab)).to_have_text(f"Pinned the view {CORE}: it shows on Home.")
     expect(dialog).to_have_count(0)
     expect(pin).to_have_text("Pinned")
     expect(pin).to_have_attribute("aria-pressed", "true")
@@ -99,28 +114,23 @@ def test_the_bar_pins_the_view_as_the_address_holds_it(server, isolated, tab):
     pf.expect_names(rows(tab), [cases.B, cases.A])
 
 
-def test_a_pinned_view_shows_in_the_feed_and_opens_its_address(server, isolated, tab):
+def test_a_pinned_view_has_a_list_on_home_and_opens_its_address(server, isolated, tab):
     cases.seed(isolated)
-    tab.goto(server.url("/issues"))
-    pf.expect_names(rows(tab), EVERY)
-    panel = pf.open_feed(tab)
-    expect(panel.locator(cd("feed-views"))).to_have_count(0)
+    tab.goto(server.url("/"))
+    expect(tab.locator(cd("home-section"))).to_have_count(3)
+    expect(home_views(tab)).to_have_count(0)
     pf.pin_view(server, "issues", CORE, CORE_QUERY)
     server.put(f"/api/pins/{cases.PROJECT}", {}).expect_ok()
-    tab.goto(server.url("/issues"))
+    tab.goto(server.url("/"))
 
-    panel = pf.open_feed(tab)
+    head = home_view(tab, CORE).locator(cd("list-head"))
 
-    views = panel.locator(cd("feed-views"))
-    expect(views).to_have_attribute("data-n", "1")
-    expect(views).to_contain_text("Pinned views")
-    sections = panel.locator(f"{cd('feed-pins')}, {cd('feed-views')}, {cd('feed-reviews')}, {cd('feed-issues')}")
-    assert sections.evaluate_all("(found) => found.map((el) => el.dataset.cd)") == ["feed-pins", "feed-views", "feed-reviews", "feed-issues"]
-    row = pf.feed_view(panel, CORE)
-    link = row.locator(f'a[href="/issues?{CORE_QUERY}"]')
-    expect(link).to_contain_text(CORE)
-    expect(row.locator(cd("view-rename"))).to_have_count(1)
-    expect(row.locator(cd("view-unpin"))).to_have_count(1)
+    expect(home_views(tab)).to_have_count(1)
+    expect(head).to_contain_text(CORE)
+    link = head.locator(cd("list-open"))
+    expect(link).to_have_attribute("href", f"/issues?{CORE_QUERY}")
+    expect(head.locator(cd("view-rename"))).to_have_count(1)
+    expect(head.locator(cd("view-unpin"))).to_have_count(1)
 
     link.click()
 
@@ -131,19 +141,17 @@ def test_a_pinned_view_shows_in_the_feed_and_opens_its_address(server, isolated,
     expect(pf.view_pin(tab)).to_have_text("Pinned")
 
 
-def test_a_view_is_renamed_and_unpinned_from_the_feed(server, isolated, tab):
+def test_a_view_is_renamed_and_unpinned_on_home(server, isolated, tab):
     cases.seed(isolated)
     pf.pin_view(server, "issues", CORE, CORE_QUERY)
     pf.pin_view(server, "issues", PAUSED, PAUSED_QUERY)
     dialog = pf.dialog(tab, "view-rename")
     field = dialog.locator(cd("field", field="name"))
-    tab.goto(server.url("/issues"))
-    panel = pf.open_feed(tab)
-    pf.expect_names(panel.locator(cd("feed-view")), [CORE, PAUSED])
+    tab.goto(server.url("/"))
+    pf.expect_names(home_views(tab), [CORE, PAUSED])
 
-    pf.feed_view(panel, CORE).locator(cd("view-rename")).click()
+    home_view(tab, CORE).locator(cd("view-rename")).click()
 
-    expect(panel).to_have_count(0)
     expect(dialog).to_be_visible()
     expect(field).to_have_value(CORE)
     expect(dialog.locator(cd("dialog-ok"))).to_have_text("Rename the view")
@@ -155,22 +163,21 @@ def test_a_view_is_renamed_and_unpinned_from_the_feed(server, isolated, tab):
     expect(dialog).to_have_count(0)
     assert pf.views_of(server) == [{"name": "Core work", "page": "issues", "query": CORE_QUERY}, {"name": PAUSED, "page": "issues", "query": PAUSED_QUERY}]
 
-    panel = pf.open_feed(tab)
-    pf.expect_names(panel.locator(cd("feed-view")), ["Core work", PAUSED])
-    pf.feed_view(panel, "Core work").locator(cd("view-unpin")).click()
+    pf.expect_names(home_views(tab), ["Core work", PAUSED])
+    home_view(tab, "Core work").locator(cd("view-unpin")).click()
 
-    expect(pf.toast(tab)).to_have_text("Unpinned the view Core work.")
+    expect(pf.toast(tab)).to_have_text(unpinned("Core work"))
     pf.until(lambda: tab.evaluate("true") and pf.views_of(server) == [{"name": PAUSED, "page": "issues", "query": PAUSED_QUERY}], what="the view unpinned")
 
-    tab.goto(server.url("/issues"))
-    panel = pf.open_feed(tab)
-    pf.expect_names(panel.locator(cd("feed-view")), [PAUSED])
-    pf.feed_view(panel, PAUSED).locator(cd("view-unpin")).click()
+    tab.goto(server.url("/"))
+    pf.expect_names(home_views(tab), [PAUSED])
+    home_view(tab, PAUSED).locator(cd("view-unpin")).click()
 
-    expect(pf.toast(tab)).to_have_text(f"Unpinned the view {PAUSED}.")
+    expect(pf.toast(tab)).to_have_text(unpinned(PAUSED))
     pf.until(lambda: tab.evaluate("true") and pf.pins_held(isolated) == {"format": 1, "projects": []}, what="the pins file back in format 1")
-    tab.goto(server.url("/issues"))
-    expect(pf.open_feed(tab).locator(cd("feed-views"))).to_have_count(0)
+    tab.goto(server.url("/"))
+    expect(tab.locator(cd("home-section"))).to_have_count(3)
+    expect(home_views(tab)).to_have_count(0)
 
 
 def test_the_bar_reads_pinned_at_a_views_address_and_unpins(server, isolated, tab):
@@ -195,7 +202,7 @@ def test_the_bar_reads_pinned_at_a_views_address_and_unpins(server, isolated, ta
 
     pin.click()
 
-    expect(pf.toast(tab)).to_have_text(f"Unpinned the view {CORE}.")
+    expect(pf.toast(tab)).to_have_text(unpinned(CORE))
     expect(pin).to_have_text("Pin this view")
     expect(pin).to_have_attribute("aria-pressed", "false")
     assert pf.views_of(server) == []
@@ -224,7 +231,8 @@ def test_a_second_name_is_refused_and_the_name_typed_kept(server, isolated, tab)
     expect(pf.view_pin(tab)).to_have_text("Pinned")
     assert [view["name"] for view in pf.views_of(server)] == [CORE, PAUSED, "Issues marked p1"]
 
-    pf.feed_view(pf.open_feed(tab), PAUSED).locator(cd("view-rename")).click()
+    tab.goto(server.url("/"))
+    home_view(tab, PAUSED).locator(cd("view-rename")).click()
     renaming = pf.dialog(tab, "view-rename")
     renaming.locator(cd("field", field="name")).fill(CORE)
     renaming.locator(cd("dialog-ok")).click()
@@ -252,8 +260,8 @@ def test_a_view_whose_product_is_gone_opens_as_its_address_does(server, isolated
         ("A label nobody holds", "/issues?label=nothing-holds-it", [], "Pinned"),
         ("An odd state", "/issues", EVERY, "Pinned"),
     ):
-        tab.goto(server.url("/issues"))
-        pf.feed_view(pf.open_feed(tab), name).locator("a").click()
+        tab.goto(server.url("/"))
+        home_view(tab, name).locator(cd("list-open")).click()
 
         expect(tab).to_have_url(server.url(address))
         pf.expect_names(rows(tab), shown)
@@ -276,7 +284,6 @@ def test_a_pin_in_one_tab_shows_in_another_without_a_reload(server, isolated, ch
         expect(pf.view_pin(tab)).to_have_text("Pinned")
         expect(pf.view_pin(other)).to_have_text("Pinned")
         expect(pf.view_pin(other)).to_have_attribute("data-name", CORE)
-        expect(pf.feed_view(pf.open_feed(other), CORE)).to_be_visible()
         assert server.get("/api/state/version").expect_ok().json == version
         assert sf.main(sf.state_path(isolated)) == main
     finally:
@@ -284,7 +291,7 @@ def test_a_pin_in_one_tab_shows_in_another_without_a_reload(server, isolated, ch
     assert errors == []
 
 
-def test_an_unreadable_pins_file_leaves_issues_and_the_feed_drawn(server, isolated, tab):
+def test_an_unreadable_pins_file_leaves_issues_and_home_drawn(server, isolated, tab):
     cases.seed(isolated)
     pins.written_in(isolated, BROKEN)
     words = pins.UNREADABLE_WORDS
@@ -296,12 +303,12 @@ def test_an_unreadable_pins_file_leaves_issues_and_the_feed_drawn(server, isolat
     expect(pin).to_be_disabled()
     expect(pin).to_have_attribute("title", words)
 
-    panel = pf.open_feed(tab)
+    tab.goto(server.url("/"))
 
-    expect(panel.locator(cd("feed-pins")).locator(cd("pins-problem"))).to_have_text(words)
-    expect(panel.locator(cd("pins-problem"))).to_have_count(1)
-    expect(panel.locator(cd("feed-views"))).to_have_count(0)
-    expect(panel.locator(cd("feed-issues")).locator(cd("feed-issue"))).to_have_count(len(EVERY))
+    expect(tab.locator(cd("home-section", section="projects")).locator(cd("pins-problem"))).to_have_text(words)
+    expect(tab.locator(cd("pins-problem"))).to_have_count(1)
+    expect(home_views(tab)).to_have_count(0)
+    pf.expect_names(tab.locator(cd("home-list", list="others", kind="issue")).locator(cd("issue-row")), EVERY)
     assert pins.text(sf.state_path(isolated)) == BROKEN
 
 
@@ -334,7 +341,7 @@ def test_the_reviews_bar_pins_the_view_as_the_address_holds_it(repo, coduck, not
     field.fill(REVIEWS_VIEW)
     dialog.locator(cd("dialog-ok")).click()
 
-    expect(pf.toast(tab)).to_have_text(f"Pinned the view {REVIEWS_VIEW}: it shows in the feed.")
+    expect(pf.toast(tab)).to_have_text(f"Pinned the view {REVIEWS_VIEW}: it shows on Home.")
     expect(pin).to_have_text("Pinned")
     expect(pin).to_have_attribute("aria-pressed", "true")
     expect(pin).to_have_attribute("data-name", REVIEWS_VIEW)
@@ -345,32 +352,28 @@ def test_the_reviews_bar_pins_the_view_as_the_address_holds_it(repo, coduck, not
     rp.expect_shown(pf.section(tab, pf.REST), [first])
 
 
-def test_the_feed_lists_views_of_both_pages_and_opens_each_on_its_page(repo, coduck, note, server, isolated, tab):
+def test_home_lists_views_of_both_pages_and_opens_each_on_its_page(repo, coduck, note, server, isolated, tab):
     first, _ = two_reviews(repo, coduck, note, isolated)
     pf.pin_view(server, "issues", CORE, CORE_QUERY)
     pf.pin_view(server, "reviews", REVIEWS_VIEW, REVIEWS_QUERY)
     pf.pin_view(server, "issues", PAUSED, PAUSED_QUERY)
-    tab.goto(server.url("/reviews"))
+    tab.goto(server.url("/"))
 
-    panel = pf.open_feed(tab)
+    for section, kind, names in (("reviews", "review", [REVIEWS_VIEW]), ("issues", "issue", [CORE, PAUSED])):
+        shown = tab.locator(cd("home-section", section=section)).locator(cd("home-list", list="view"))
+        pf.expect_names(shown, names)
+        pf.expect_attrs(shown, "data-kind", [kind] * len(names))
+    for name, address in ((CORE, f"/issues?{CORE_QUERY}"), (REVIEWS_VIEW, f"/reviews?{REVIEWS_QUERY}"), (PAUSED, f"/issues?{PAUSED_QUERY}")):
+        expect(home_view(tab, name).locator(cd("list-open"))).to_have_attribute("href", address)
 
-    shown = panel.locator(cd("feed-view"))
-    pf.expect_names(shown, [CORE, REVIEWS_VIEW, PAUSED])
-    pf.expect_attrs(shown, "data-page", ["issues", "reviews", "issues"])
-    expect(panel.locator(cd("feed-views"))).to_have_attribute("data-n", "3")
-    for name, page, address in ((CORE, "issues", f"/issues?{CORE_QUERY}"), (REVIEWS_VIEW, "reviews", f"/reviews?{REVIEWS_QUERY}"), (PAUSED, "issues", f"/issues?{PAUSED_QUERY}")):
-        row = pf.feed_view(panel, name)
-        expect(row.locator(f'a[href="{address}"]')).to_contain_text(name)
-        icon = pf.app_bar(tab).locator(cd("app-tab", tab=page)).evaluate(ICON)
-        assert icon is not None and row.evaluate(ICON) == icon
-
-    pf.feed_view(panel, REVIEWS_VIEW).locator("a").click()
+    home_view(tab, REVIEWS_VIEW).locator(cd("list-open")).click()
 
     tab.wait_for_url(server.url(f"/reviews?{REVIEWS_QUERY}"))
     rp.expect_shown(pf.section(tab, pf.REST), [first])
     expect(pf.view_pin(tab, "reviews")).to_have_text("Pinned")
 
-    pf.feed_view(pf.open_feed(tab), CORE).locator("a").click()
+    tab.goto(server.url("/"))
+    home_view(tab, CORE).locator(cd("list-open")).click()
 
     tab.wait_for_url(server.url(f"/issues?{CORE_QUERY}"))
     expect(label_value(tab, "core")).to_have_attribute("aria-pressed", "true")
@@ -404,7 +407,7 @@ def test_the_reviews_bar_reads_pinned_at_a_views_address_and_unpins(repo, coduck
 
     pin.click()
 
-    expect(pf.toast(tab)).to_have_text(f"Unpinned the view {REVIEWS_VIEW}.")
+    expect(pf.toast(tab)).to_have_text(unpinned(REVIEWS_VIEW))
     expect(pin).to_have_text("Pin this view")
     assert pf.views_of(server) == [{"name": "Page issues", "page": "issues", "query": "label=page"}]
 
@@ -465,16 +468,6 @@ def test_a_pinned_project_and_a_pinned_view_each_have_their_own_pin(repo, coduck
         expect(pf.view_pin(tab, which)).to_have_text("Pinned")
         assert drawings(pf.view_pin(tab, which)) == [VIEW_PIN]
 
-    panel = pf.open_feed(tab)
-
-    assert drawings(panel.locator(cd("feed-pins")).locator("h2")) == [PIN]
-    assert drawings(panel.locator(cd("feed-views")).locator("h2")) == [VIEW_PIN]
-    # A view's row keeps the icon of its page, which tells Issues from the Reviews list.
-    of_issues, of_reviews = (drawings(pf.feed_view(panel, name)) for name in (CORE, REVIEWS_VIEW))
-    assert of_issues != of_reviews
-    assert [found for found in of_issues + of_reviews if found in (PIN, VIEW_PIN)] == []
-
-    tab.keyboard.press("Escape")
     tab.goto(server.url("/"))
     projects = tab.locator(cd("home-section", section="projects"))
 

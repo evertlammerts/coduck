@@ -1,15 +1,16 @@
 // The view Home, at /, rules 214 to 233: three sections that fold, Pinned projects, Reviews and Issues. A pinned
 // project's card lists its open issues and its open reviews; Reviews and Issues hold a segment for each pinned view of
 // their list, read by the list's own code, and last the open ones no other list of their kind holds. Every list shows
-// its starred items first, then the others, each the latest activity first, five at a time. The star is Home's one
-// control; a row that opens a thing records where it was opened from, and the way back lands on it again.
+// its starred items first, then the others, each the latest activity first, five at a time. A row's star sets and
+// takes away its star, and a view's head unpins and renames the view; a row that opens a thing records where it was
+// opened from, and the way back lands on it again.
 // Takes esc, plural, I, reviewUrl and fmtDate from state.js, the requests from things.js, the
-// pieces from ui.js, step from listbar.js, the views' rows from issues.js and list.js, the board's numbers from
-// projects.js and the origin of the way back from way.js. Offers mount, refresh, keys and key.
+// pieces from ui.js, step and the controls of a view from listbar.js, the views' rows from issues.js and list.js, the
+// board's numbers from projects.js and the origin of the way back from way.js. Offers mount, refresh, keys and key.
 import { esc, plural, I, reviewUrl, fmtDate } from "./state.js";
-import { rows, pins, views, stars, summary, viewHref, href, newest } from "./things.js";
+import { rows, pins, stars, summary, viewHref, href, newest } from "./things.js";
 import { IC, pill, chip, num, help, keepPlace, issueLine, star, starClicked, time, failedRead, readWorked, on } from "./ui.js";
-import { step } from "./listbar.js";
+import { step, pinnedViews, viewsOff, viewUnpin, viewPencil, viewRenameClicked } from "./listbar.js";
 import { keptBy as issuesKeptBy } from "./issues.js";
 import { keptBy as reviewsKeptBy, shortAge } from "./list.js";
 import { progressHtml, blockedHtml } from "./projects.js";
@@ -48,7 +49,7 @@ const reads = () =>
       (names) => ({ names, problem: null }),
       (err) => (err.status === 409 ? { names: [], problem: err } : Promise.reject(err)),
     ),
-    views().catch((err) => (err.status === 409 ? [] : Promise.reject(err))),
+    pinnedViews(),
     stars().catch((err) => (err.status === 409 ? { issues: [], reviews: [] } : Promise.reject(err))),
     summary().catch(() => null),
   ]);
@@ -71,7 +72,9 @@ async function load() {
       .map((n) => byName.get(n))
       .filter(Boolean)
       .sort((a, b) => at(b.activity) - at(a.activity) || order.get(a.name) - order.get(b.name)),
-    views: pinned.problem ? [] : viewed,
+    views: pinned.problem ? [] : viewed.views,
+    // Rule 7.7: a read of the views that failed keeps those read before, their pin and pencil off.
+    off: viewsOff(viewed),
     stars: { issue: new Set(pinned.problem ? [] : starred.issues), review: new Set(pinned.problem ? [] : starred.reviews) },
     talk: talk ? talk.issues || {} : {},
   };
@@ -95,6 +98,8 @@ async function mount(el) {
     shown.delete(b.dataset.list);
     redraw();
   });
+  on("view-unpin", (b, e) => (e.type === "click" ? unpin(b) : undefined));
+  on("view-rename", viewRenameClicked);
   opens(root, (a, t) => originOf(a.closest("[data-cd=home-list]"), t.kind));
   root.addEventListener("click", openRow);
   try {
@@ -246,7 +251,11 @@ function segmentsHtml(kind) {
     for (const r of got.rows) held.add(r.name);
     const sorted = starFirst(kind, got.rows);
     const word = STATE_WORD[got.f.state] || "";
-    const head = `<div class="home-seg-h" data-cd="list-head">${IC.viewPin}<b>${esc(v.name)}</b><span class="home-seg-n">${plural(sorted.list.length, `${word ? `${word} ` : ""}${noun}`)}${starWords(sorted)}</span><span class="grow"></span><a href="${esc(viewHref(v))}" data-cd="list-open" title="${kind === "issue" ? "Issues" : "The Reviews list"} at the view's address">Open the view</a></div>`;
+    // Rule 3.10: a view of New for you counts "18 reviews new for you".
+    const n = got.f.state === "new" ? `${plural(sorted.list.length, noun)} new for you` : plural(sorted.list.length, `${word ? `${word} ` : ""}${noun}`);
+    // Rule 7.1: the pin unpins at once, the pencil renames.
+    const pin = `<button type="button" class="icon-btn home-view-pin" data-do="view-unpin" data-cd="view-unpin" data-name="${esc(v.name)}" aria-pressed="true" title="${esc(d.off || `Unpin the view ${v.name}`)}" aria-label="Unpin the view ${esc(v.name)}"${d.off ? " disabled" : ""}>${IC.viewPin}</button>`;
+    const head = `<div class="home-seg-h" data-cd="list-head">${pin}<b>${esc(v.name)}</b>${viewPencil(v.name, d.off)}<span class="home-seg-n">${n}${starWords(sorted)}</span><span class="grow"></span><a href="${esc(viewHref(v))}" data-cd="list-open" title="${kind === "issue" ? "Issues" : "The Reviews list"} at the view's address">Open the view</a></div>`;
     return listHtml({ key: `view ${v.name}`, list: "view", kind, name: v.name, label: v.name, head, sorted, empty: `The view keeps no ${noun} now.` });
   });
   const open = kind === "issue" ? d.issues.filter(openIssue) : d.reviews.filter(openReview);
@@ -308,7 +317,7 @@ function draw() {
 function paint() {
   lists = new Map();
   const inbox = d.issues.filter((r) => r.state === "inbox").length;
-  const about = "What you keep close, in three parts that fold: the projects you pinned, each with its open issues and reviews; then a list for each view of the Reviews list and of Issues you pinned, and the open reviews and issues no list above holds. In every list the starred ones stand first, then the others, each the latest activity first. What happened last is in the feed, the three lines at the left of the bar.";
+  const about = "What you keep close, in three parts that fold: the projects you pinned, each with its open issues and reviews; then a list for each view of the Reviews list and of Issues you pinned, and the open reviews and issues no list above holds. In every list the starred ones stand first, then the others, each the latest activity first. The reviews with something new for you are counted on the Reviews tab of the bar.";
   const cards = d.problem
     ? `<p class="home-empty ck-bad" data-cd="pins-problem">${esc(d.problem.message)}</p>`
     : d.pinned.length
@@ -328,6 +337,21 @@ function paint() {
 function more(key, by) {
   shown.set(key, (shown.get(key) || CAP) + by);
   redraw();
+}
+
+// Rule 8.8: after an unpin the focus goes to the pin of the next view's head in the page's order, whichever section
+// it stands in, else to the Open link of the list that followed the view; after its Undo, back to the view's own pin.
+function unpin(b) {
+  const v = d.views.find((x) => x.name === b.dataset.name);
+  const all = [...root.querySelectorAll("[data-cd=home-list]")];
+  const at = all.indexOf(b.closest("[data-cd=home-list]"));
+  const next = all.slice(at + 1).find((x) => x.dataset.list === "view") || all[at + 1];
+  const listOf = (key) => [...root.querySelectorAll("[data-cd=home-list]")].find((x) => x.dataset.key === key);
+  return viewUnpin(v, (undone) => {
+    const list = listOf(undone ? `view ${v.name}` : next && next.dataset.key);
+    const to = list && list.querySelector("[data-cd=list-head] [data-cd=view-unpin], [data-cd=list-head] [data-cd=list-open]");
+    if (to) to.focus();
+  });
 }
 
 // ==== the way back

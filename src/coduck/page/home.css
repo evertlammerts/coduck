@@ -169,6 +169,21 @@ a.home-card-t:hover span {
   color: #46525f;
 }
 
+/* Rule 7.1: a view's pin is pressed, in the colour of Pinned on its list, and its pencil stands after the name. */
+.home-seg-h > .icon-btn {
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+
+.home-seg-h > .home-view-pin .ic {
+  color: #8250df;
+}
+
+.home-seg-h > .home-view-pin {
+  margin-left: -5px;
+}
+
 .home-seg-h > a {
   font-size: 12.5px;
 }

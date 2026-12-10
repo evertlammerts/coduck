@@ -1,6 +1,7 @@
 """The page's edits of files and the description, applied suggestions, the base, marking a review done, and finished
 reviews."""
 
+import re
 from pathlib import Path
 
 import pytest
@@ -503,6 +504,8 @@ def test_the_base_shows_short_and_changes_in_the_page_and_by_command(repo, coduc
     expect(base).to_have_attribute("data-remote", "false")
     page.locator("[data-cd=tab][data-tab=files]").click()
     expect(page.locator("[data-cd=file]")).to_have_count(3)
+    # Change base stands in About this review, in Overview's column.
+    page.locator("[data-cd=tab][data-tab=overview]").click()
 
     page.locator("[data-cd=change-base]").click()
     field = page.locator("[data-cd=base-input]")
@@ -516,6 +519,7 @@ def test_the_base_shows_short_and_changes_in_the_page_and_by_command(repo, coduc
 
     expect(page.locator("[data-cd=base-input]")).to_have_count(0)
     expect(base).to_have_text("feature")
+    page.locator("[data-cd=tab][data-tab=files]").click()
     expect(page.locator("[data-cd=file]")).to_have_count(1)
     expect(page.locator('[data-cd=file][data-path="notes.txt"]')).to_have_count(1)
     review = g.read_review(store, followup_name)
@@ -539,7 +543,9 @@ def test_a_remote_tracking_base_shows_as_one(repo, coduck, server, note, name, p
     second_name = coduck.opened(coduck(second, "review", "new", "-b", "origin/main", note("# Add an unrelated file\n")))
     page.goto(server.url(f"/reviews/{second_name}"))
 
-    expect(page.locator("[data-cd=review-branch] [data-cd=base]")).to_have_text("origin/main")
+    # The head names the base by the record's branch, its tooltip how the clone reads it; the rows by that ref.
+    expect(page.locator("[data-cd=review-branch] [data-cd=base]")).to_have_text("main")
+    expect(page.locator("[data-cd=review-branch] [data-cd=base]")).to_have_attribute("title", re.compile("read here as origin/main$"))
     expect(page.locator("[data-cd=review-branch] [data-cd=base]")).to_have_attribute("data-remote", "true")
     expect(page.locator("[data-cd=finish] [data-cd=done]")).to_be_enabled()
 

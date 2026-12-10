@@ -51,12 +51,14 @@ def test_products_with_origin_and_counts(server, example_state, tab):
             expect(shown.locator(cd("origin"))).to_contain_text(origin.removeprefix("https://"))
             expect(shown.locator(cd("no-origin"))).to_have_count(0)
         expect(shown.locator(cd("offers"))).to_have_text(offers)
-        assert shown.locator(cd("stat")).evaluate_all("(found) => found.map((el) => el.dataset.stat)") == ["inbox", "projects", "issues"]
+        assert shown.locator(cd("stat")).evaluate_all("(found) => found.map((el) => el.dataset.stat)") == ["inbox", "projects", "issues", "reviews"]
         for stat, n in (("inbox", inbox), ("projects", projects), ("issues", issues)):
             expect(shown.locator(cd("stat", stat=stat))).to_have_attribute("data-n", str(n))
             expect(shown.locator(cd("stat", stat=stat))).to_contain_text(STAT_WORDS[stat])
     expect(card(tab, "1-coduck").locator(cd("stat", stat="projects"))).to_contain_text("open projects")
-    expect(tab.locator(cd("stat", stat="reviews"))).to_have_count(0)
+    expect(tab.locator(cd("stat", stat="reviews"))).to_have_count(len(CARDS))
+    expect(card(tab, "1-coduck").locator(cd("stat", stat="reviews"))).to_have_attribute("data-n", "0")
+    expect(card(tab, "1-coduck").locator(cd("stat", stat="reviews"))).to_contain_text("open reviews")
 
     tab.goto(server.url("/products/1-coduck"))
 
@@ -65,8 +67,9 @@ def test_products_with_origin_and_counts(server, example_state, tab):
     expect(tab.locator(cd("origin"))).to_have_text(ORIGIN)
     expect(tab.locator(cd("text")).locator(cd("text-body"))).to_contain_text("Code reviews kept in git, and the page that shows them.")
     expect(tab.locator(cd("fact-name")).locator(cd("name-copy", name="1-coduck"))).to_have_count(1)
-    assert tab.locator(cd("view-tile")).evaluate_all("(found) => found.map((el) => el.dataset.view)") == ["inbox", "projects", "issues"]
-    expect(tab.locator(cd("view-tile", view="reviews"))).to_have_count(0)
+    assert tab.locator(cd("view-tile")).evaluate_all("(found) => found.map((el) => el.dataset.view)") == ["inbox", "projects", "issues", "reviews"]
+    expect(tab.locator(cd("view-tile", view="reviews"))).to_have_attribute("data-n", "0")
+    expect(tab.locator(cd("view-tile", view="reviews"))).to_contain_text("open, of 0")
     for view, n, words in (("inbox", 4, "issues that nobody has triaged yet"), ("projects", 2, "open, and 1 closed"), ("issues", 9, "open, in no project and not in the inbox")):
         tile = tab.locator(cd("view-tile", view=view))
         expect(tile).to_have_attribute("data-n", str(n))

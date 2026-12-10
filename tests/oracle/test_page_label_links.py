@@ -196,5 +196,3 @@ def test_a_chosen_label_and_the_more_count_are_no_links(repo, coduck, note, serv
         expect(tab.locator(shows).first).to_be_visible()
         expect(tab.locator(cd("label")).first).to_be_visible()
         expect(tab.locator(cd("label-link"))).to_have_count(0)
-    panel = pf.open_feed(tab)
-    expect(panel.locator(cd("label-link"))).to_have_count(0)

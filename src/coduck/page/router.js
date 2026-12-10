@@ -10,7 +10,7 @@ import { readFailed } from "./ui.js";
 export { route, resolve, nothingHtml };
 
 // view: the module that draws the page (reviews and review are the review list and a review, as before); nav: the
-// tab or icon of the app bar that is on; page: whose keys the shortcuts dialog shows first; kind: what a name in
+// tab or icon of the app bar that is on, the cog for Problems and Held back alone; page: whose keys the shortcuts dialog shows first; kind: what a name in
 // the path names; params: what the path says; tail: the part of the path after the name, kept when the name is
 // resolved.
 function route() {
@@ -30,8 +30,8 @@ function route() {
     if (word === "thread" && id && (number === undefined || /^\d{1,6}$/.test(number)) && !rest.length) return { ...at, params: { name, thread: { thread: id, message: number === undefined ? null : Number(number) }, blob: null } };
     if (word === "blob" && id) return { ...at, params: { name, thread: null, blob: more.slice(1).join("/") } };
   }
-  const lists = { projects: ["projects", "projects"], issues: ["issues", "issues"], inbox: ["inbox", "inbox"], products: ["products", "settings"], problems: ["problems", "settings"], held: ["held", "settings"], linked: ["linked", ""] };
-  const one = { projects: ["project", "projects", "project"], issues: ["issue", "issues", "issue"], products: ["products", "settings", "product"] };
+  const lists = { projects: ["projects", "projects"], issues: ["issues", "issues"], inbox: ["inbox", "inbox"], products: ["products", "products"], problems: ["problems", "settings"], held: ["held", "settings"], linked: ["linked", ""] };
+  const one = { projects: ["project", "projects", "project"], issues: ["issue", "issues", "issue"], products: ["products", "products", "product"] };
   if (lists[top] && name === undefined) return { view: lists[top][0], nav: lists[top][1], page: lists[top][0], params: {} };
   if (one[top] && name && !more.length) return { view: one[top][0], nav: one[top][1], page: one[top][2], kind: one[top][2], params: { name } };
   // The address of a thread of an issue or a project, and of one comment in it, as the server serves them.

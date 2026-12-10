@@ -1,12 +1,10 @@
-"""Rule 60: the reviews whose first project is one stand together as a group in the reviews menu's panel, and rule
-181: the list page draws no group, each of its rows keeps the chip of its project, in the order of activity; a project
-names a review by its file in the state repository. Driven through the page's data-cd test hooks."""
+"""Rule 181: the list page draws no group, each of its rows keeps the chip of its project, in the order of activity;
+a project names a review by its file in the state repository. Driven through the page's data-cd test hooks."""
 
 import re
 import time
 from datetime import UTC, datetime
 from pathlib import Path
-from urllib.parse import urlsplit
 
 import pytest
 from playwright.sync_api import expect, sync_playwright
@@ -28,8 +26,6 @@ expect.set_options(timeout=10_000)
 
 ROWS = "[data-cd=row]"
 GROUPS = "[data-cd=project-group]"
-MENU_ROWS = "[data-cd=menu-row]"
-MENU_GROUPS = "[data-cd=menu-project-group]"
 # The groups and the loose rows of a scope in their order: a group as its project and the reviews of its rows, a
 # loose row as its review.
 LAYOUT = """(found, [groups, rows]) => found
@@ -72,21 +68,8 @@ def row(page, review: str):
     return page.locator(f'[data-cd=row][data-review="{review}"]')
 
 
-def panel(page):
-    return page.locator("[data-cd=menu-panel]")
-
-
-def menu_section(page, name: str):
-    return panel(page).locator(f"[data-cd=menu-group][data-group={name}]")
-
-
-def menu_row(page, review: str):
-    return panel(page).locator(f'[data-cd=menu-row][data-review="{review}"]')
-
-
-def layout(scope, menu: bool = False) -> list:
-    groups, rows = (MENU_GROUPS, MENU_ROWS) if menu else (GROUPS, ROWS)
-    return scope.locator(f"{rows}, {groups}").evaluate_all(LAYOUT, [groups, rows])
+def layout(scope) -> list:
+    return scope.locator(f"{ROWS}, {GROUPS}").evaluate_all(LAYOUT, [GROUPS, ROWS])
 
 
 def unordered(items: list) -> list:
@@ -97,12 +80,12 @@ def ordered(items: list) -> list:
     return [[item[0], list(item[1])] if isinstance(item, list | tuple) else item for item in items]
 
 
-def expect_layout(scope, expected: list, menu: bool = False, in_order: bool = True) -> None:
+def expect_layout(scope, expected: list, in_order: bool = True) -> None:
     """Waits until the scope shows exactly the groups and loose rows expected, a group written as its project and its
     reviews; in their order unless in_order is false."""
     shape = ordered if in_order else unordered
     deadline = time.monotonic() + 10
-    while (found := shape(layout(scope, menu))) != shape(expected):
+    while (found := shape(layout(scope))) != shape(expected):
         if time.monotonic() > deadline:
             raise AssertionError(f"the layout is {found}, not {shape(expected)}")
         time.sleep(0.1)
@@ -395,55 +378,3 @@ def test_the_list_redraws_its_rows_in_the_order_of_activity(repo, coduck, server
     expect_layout(section(page, "rest"), [n[2], n[1], n[3]])
     expect(page.locator(GROUPS)).to_have_count(0)
 
-
-def test_the_menu_groups_a_projects_reviews(repo, coduck, server, note, page, isolated, tmp_path):
-    rp.seeded(isolated, PROJECTS)
-    other = g.make_repo(tmp_path / "elsewhere", name="other")
-    n: dict[int, str] = {}
-    for number, name, project in ((1, "first", DOCS), (2, "second", DOCS), (3, "plain", None), (4, "alone", LONE)):
-        n[number], _ = opened(repo, coduck, note, name, project)
-    ready = {}
-    for number, name, project in ((5, "listed", LIST), (6, "docs-ready", DOCS)):
-        n[number], ready[number] = opened(repo, coduck, note, name, project)
-    elsewhere = rp.opened(coduck, other.worktree, note, "# Change the other repo\n", "-i", LIST)
-    n[7], _ = opened(repo, coduck, note, "finished", DOCS)
-    for number, path in ready.items():
-        server.post_all(n[number], "approve").expect_ok()
-        g.pushed(path)
-        coduck.ok(path, "review", "ready")
-    server.post_all(elsewhere, "approve").expect_ok()
-    g.pushed(other.worktree)
-    coduck.ok(other.worktree, "review", "ready")
-    server.done(n[7]).expect_ok()
-    opening = [(DOCS, [n[1], n[2]]), n[3], n[4]]
-    readied = [(LIST, [n[5], elsewhere]), n[6]]
-
-    page.goto(server.url("/reviews"))
-    page.locator("[data-cd=menu]").click()
-
-    expect_layout(menu_section(page, "open"), opening, menu=True, in_order=False)
-    expect_layout(menu_section(page, "ready"), readied, menu=True, in_order=False)
-    for name, count in (("open", "4"), ("ready", "3")):
-        expect(menu_section(page, name).locator("[data-cd=menu-count]")).to_have_text(count)
-    heading = panel(page).locator(f'{MENU_GROUPS}[data-project="{LIST}"] [data-cd=menu-project-heading]')
-    expect(heading).to_have_text(LIST)
-    assert heading.evaluate("(el) => !el.closest('a, button, [data-act]')")
-    expect(panel(page).locator(MENU_GROUPS)).to_have_count(2)
-    assert box(menu_row(page, n[1]))["x"] > box(menu_row(page, n[3]))["x"]
-
-    coduck.ok(repo.worktree, "project", "add", DOCS, "reviews", n[4])
-
-    expect_layout(menu_section(page, "open"), [(DOCS, [n[1], n[2], n[4]]), n[3]], menu=True, in_order=False)
-    expect(panel(page)).to_be_visible()
-
-    menu_row(page, n[2]).click()
-
-    expect(rp.head(page).locator("[data-cd=top-title]")).to_contain_text("Add second")
-    assert urlsplit(page.url).path == f"/reviews/{n[2]}"
-    expect(panel(page)).to_have_count(0)
-
-    page.locator("[data-cd=menu]").click()
-
-    expect_layout(menu_section(page, "open"), [(DOCS, [n[1], n[2], n[4]]), n[3]], menu=True, in_order=False)
-    expect_layout(menu_section(page, "ready"), readied, menu=True, in_order=False)
-    expect(menu_row(page, n[2])).to_have_attribute("aria-current", "page")

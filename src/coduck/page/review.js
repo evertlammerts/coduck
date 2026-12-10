@@ -8,10 +8,10 @@ import { RUN, STOPPED_BY_SAVE, readerOwns, noteOwner, sweepRuns, abandonRuns, ot
 import { pickerHtml, specHtml, trustHtml, keyHtml } from "./picker.js";
 import { ACT } from "./actions.js";
 import { flash, switchTab, taking } from "./app.js";
-import { rows, stars, set, add, remove, watch, idOf, newest, held as heldEntries } from "./things.js";
-import { IC, RELATION_WORDS, relationWords, pill, chip, num, help, time, star, starClicked, sideHead, facts, labelsEditor, on, pick, closesOwn, wrote, failed, toast as tell, attachButton, uploadingIn } from "./ui.js";
+import { rows, stars, set, add, remove, watch, idOf, href, newest, held as heldEntries } from "./things.js";
+import { IC, RELATION_WORDS, relationWords, pill, chip, help, time, star, starClicked, sideHead, labelsEditor, on, pick, closesOwn, wrote, failed, toast as tell, attachButton, uploadingIn } from "./ui.js";
 
-export { TABS, wireReview, topHtml, cloneMissing, baseShown, syncNoteEditor, openNoteEditor, saveNote, removeNote, missingSpanHtml, renderOverview, renderNotes, canChangeBase, renderModal, changeBase, focusBaseInput, markDone, focusDone, renderChrome, fitTopbar, renderBody, renderReview, scroller, nameOf, panePoints, keepPanes, rerender, focusComposer, refreshPlace, renderFailure, shownOf, reload, queued, HELD, write, act, syncFinish, hidePush, showPushed };
+export { TABS, wireReview, whereEntries, topHtml, cloneMissing, baseShown, syncNoteEditor, openNoteEditor, saveNote, removeNote, missingSpanHtml, renderOverview, renderNotes, canChangeBase, renderModal, changeBase, focusBaseInput, markDone, focusDone, renderChrome, fitTopbar, renderBody, renderReview, scroller, nameOf, panePoints, keepPanes, rerender, focusComposer, refreshPlace, renderFailure, shownOf, reload, queued, HELD, write, act, syncFinish, hidePush, showPushed };
 
 // Rule 186: whether the reviewer starred the review, or the refusal of a pins file CoDuck cannot read; a read that
 // failed otherwise keeps what was read before. The reads of a reload and of the watch's pins share one reader, which
@@ -30,13 +30,13 @@ async function readStar() {
   return got;
 }
 
-// Rule 124: the first line of a review, which stays under the app bar while the body scrolls: its state, title and
-// id, its star, and the comment mode with Post all; a page without a review has none. It is the first line of the
-// review's bar, .topbar.
+// Rule 124: the first line of a review, which stays under the app bar while the body scrolls: its state, its title,
+// which holds no id, since the head and About name the review, its star, and the comment mode with Post all; a page
+// without a review has none. It is the first line of the review's bar, .topbar.
 function topbarHtml() {
   const rv = S.rv;
   if (!rv) return "";
-  const title = `<h1 class="rv-title"><span class="top-t" data-cd="top-title" title="${esc(rv.review.title)}">${esc(rv.review.title)}</span>${num(S.name)}</h1>${star("review", S.name, { on: starred.on, problem: starred.problem, words: true })}`;
+  const title = `<h1 class="rv-title"><span class="top-t" data-cd="top-title" title="${esc(rv.review.title)}">${esc(rv.review.title)}</span></h1>${star("review", S.name, { on: starred.on, problem: starred.problem, words: true })}`;
   const modeBtn = (m, label, title) => `<button type="button" class="${S.mode === m ? "on" : ""}" data-act="set-mode" data-val="${m}" data-mode="${m}" title="${title}">${label}</button>`;
   const mode = `<div class="mode" data-cd="mode"><span class="mode-l">Comments</span><div class="seg">${modeBtn("scratch", "Scratch", "Comments and edits are drafts until Post all")}${modeBtn("direct", "Direct", "Everything you do posts at once")}</div></div>`;
   const n = rv.drafts.length;
@@ -88,9 +88,114 @@ function relationHtml() {
   return `<span class="rv-rel${shown.nocode ? " nocode" : ""}" data-cd="review-relation" data-relation="${esc(shown.relation)}" data-branch="${esc(shown.branch || "")}" data-said="${said}" title="${said}">${I.branch}<span class="rv-rel-w">${esc(shown.words)}</span></span>`;
 }
 
-// The facts under the first line, which scroll with the body: the product, the author, the counts, the branch, the
-// name, and what keeps the review from showing its changes.
+// The head under the review's bar, which scrolls with the body: where the review belongs, where it lands and who
+// opened it, then the sentence of the relation and what keeps the review from showing its changes.
 function factsHtml() {
+  const missing = S.missing ? `<p class="notice addr-missing" data-cd="address-missing">${esc(S.missing)}</p>` : "";
+  return `<section class="rv-facts" data-cd="review-facts">${whereHtml()}${landsHtml()}${relationLineHtml()}${cloneHtml()}${heldLineHtml()}${doneDraftsHtml()}${missing}${othersHtml()}</section>`;
+}
+
+// What names the review, as the head shows it: each issue that names it, with its board where it stands on exactly
+// one, then each project that names it that no issue's entry shows as its board. A name that leads nowhere, or an
+// issue CoDuck cannot read, is no entry; About lists them.
+function whereEntries() {
+  const rv = S.rv;
+  const project = (n) => S.things.projects.get(n);
+  const entries = [];
+  for (const n of rv.partOf.issues) {
+    const r = S.things.issues.get(n);
+    if (!r || r.unreadable) continue;
+    const boards = (r.projects || []).filter(project);
+    entries.push({ kind: "issue", name: n, issue: r, boards, board: boards.length === 1 ? boards[0] : null });
+  }
+  const shown = new Set(entries.map((e) => e.board).filter(Boolean));
+  for (const n of rv.partOf.projects) if (project(n) && !shown.has(n)) entries.push({ kind: "project", name: n });
+  return entries;
+}
+
+const projectWords = (n) => S.things.projects.get(n).title;
+const boardWords = (list) => list.map(projectWords).join(list.length > 2 ? ", " : " and ").replace(/, ([^,]*)$/, " and $1");
+
+function entryHtml(e) {
+  if (e.kind === "project") return `<span class="rv-entry" role="listitem" data-cd="where-entry" data-kind="project" data-name="${esc(e.name)}">${chip.project({ name: e.name, title: projectWords(e.name) }, { cut: true, title: `Project ${projectWords(e.name)}: opens its board` })}</span>`;
+  const r = e.issue;
+  const id = idOf(e.name);
+  const boards = e.boards.length > 1 ? `. On the boards of ${boardWords(e.boards)}` : "";
+  const title = `Issue ${id}: ${r.title}${boards}`;
+  const label = e.board ? `Issue ${id}: ${r.title}, on the board of ${projectWords(e.board)}` : null;
+  const issue = chip.issue({ name: e.name, title: r.title, state: r.state }, { cut: true, title, label });
+  const board = e.board ? `${chip.project({ name: e.board, title: projectWords(e.board) }, { cut: true, title: `Project ${projectWords(e.board)}: opens its board` })} <span class="rv-crumb" data-cd="where-sep" aria-hidden="true">›</span> ` : "";
+  return `<span class="rv-entry" role="listitem" data-cd="where-entry" data-kind="issue" data-name="${esc(e.name)}"${e.board ? ` data-board="${esc(e.board)}"` : ""}>${board}${issue}</span>`;
+}
+
+// The words of the entries that "+N" stands for, in its tooltip.
+function entryWords(e) {
+  if (e.kind === "project") return `project ${projectWords(e.name)}`;
+  return `issue ${idOf(e.name)}: ${e.issue.title}${e.board ? `, on the board of ${projectWords(e.board)}` : ""}`;
+}
+
+function moreHtml(hidden) {
+  const n = hidden.length;
+  return `<button type="button" class="rv-more" data-do="part-more" data-cd="part-more" data-n="${n}" aria-label="${n} more: show all it is part of" title="${esc(`Also part of ${hidden.map(entryWords).join("; ")}. Shows Part of, in About this review`)}">+${n}</button>`;
+}
+
+// Line 1: the product, then the first two entries of what names the review and "+N" for the rest; a line that runs out
+// of room cuts its titles and folds its second entry into "+N" (fitWhere).
+let whereShown = [];
+function whereHtml() {
+  const p = S.rv.product;
+  const product =
+    p && p.title != null
+      ? `<span class="rv-wprod" data-cd="review-product"><a class="ck-product" href="${esc(href("product", p.name))}" data-cd="product-pill" data-name="${esc(p.name)}" title="${esc(`Product ${p.title}: opens its page`)}">${IC.product}${esc(p.title)}</a></span>`
+      : '<span class="rv-wprod rv-quiet" data-cd="review-product">under no product</span>';
+  whereShown = whereEntries();
+  const dot = '<span class="ck-hsep" aria-hidden="true"></span>';
+  const entries = whereShown.length ? whereShown.slice(0, 2).map(entryHtml).join(" ") + (whereShown.length > 2 ? ` ${moreHtml(whereShown.slice(2))}` : "") : '<span class="rv-quiet rv-none" data-cd="where-none">in no project and no issue</span>';
+  return `<div class="rv-belongs" role="list" aria-label="Where the review belongs" data-cd="review-where">${product} ${dot}${entries}</div>`;
+}
+
+// The last two segments of a repository's path, owner and name, whatever its host.
+function repoWords(url) {
+  const schemed = /^[A-Za-z][A-Za-z0-9+.-]*:\/\/[^/]*(.*)$/.exec(url);
+  const scp = !schemed && /^[^/:]+:(.*)$/.exec(url);
+  const path = (schemed ? schemed[1] : scp ? scp[1] : url).replace(/[?#].*$/, "").replace(/\/+$/, "").replace(/\.git$/, "").replace(/\/+$/, "");
+  return path.split("/").filter(Boolean).slice(-2).join("/") || url;
+}
+
+// The tooltip of the repository, which says where the view read it.
+const REPOSITORY_FROM = {
+  remote: (url) => `The remote the ready signal checked: ${url}`,
+  origin: (url) => `The repository the branch was pushed from when the review was opened: ${url}`,
+  found: (url) => `The remote whose address was the product's origin when the review was opened, ${url}`,
+  upstream: (url) => `The remote of the branch's upstream in the clone here, ${url}: the review recorded no repository`,
+  "clone-origin": (url) => `The remote origin of the clone here, ${url}: the review recorded no repository`,
+};
+
+function repoHtml() {
+  const repo = S.rv.repository;
+  if (!repo) return '<span class="rv-repo rv-quiet" data-cd="review-repo" data-source="none" title="Neither the review\'s record nor a clone of this machine names the repository of the branch">no repository recorded</span>';
+  if (repo.source === "folder") return `<span class="rv-repo" data-cd="review-repo" data-source="folder" title="${esc(`A clone of this machine with no remote: ${repo.path}`)}">${esc(baseName(repo.path))}</span>`;
+  const said = REPOSITORY_FROM[repo.source] || ((url) => url);
+  return `<span class="rv-repo" data-cd="review-repo" data-source="${esc(repo.source)}" title="${esc(said(repo.url))}">${esc(repoWords(repo.url))}</span>`;
+}
+
+// The base by its branch name, as the record holds it, never by a remote's name, with how the clone here reads it in
+// its tooltip; it is marked a remote's where the clone reads it from a remote tracking branch, as the lists mark it.
+function baseHtml() {
+  const rv = S.rv;
+  const base = rv.review.base;
+  const remote = rv.review.baseRemote;
+  const tracking = !!rv.baseRef && rv.baseRef.startsWith("refs/remotes/");
+  let title;
+  if (remote) title = `${base} of ${repoWords(remote)}${rv.baseRef ? `, read here as ${shortRef(rv.baseRef)}` : cloneMissing() ? "" : ", which no remote of the clone here holds"}`;
+  else title = `${base}, a local branch${rv.baseRef ? " of the clone here" : cloneMissing() ? "" : " the clone here does not hold"}`;
+  return `<code class="ref" data-cd="base" data-remote="${tracking}" title="${esc(title)}">${esc(base)}</code>`;
+}
+
+// Line 2: where the branch lands, its repository, the branch, "into", the base's repository where it is another, and
+// the base; then who opened the review, its commits and how a finished review ended. A line that runs out of room
+// cuts the branch, then puts who on a line of its own, then cuts the repositories (fitLands).
+function landsHtml() {
   const rv = S.rv;
   const menu =
     S.menu === "commits"
@@ -100,20 +205,24 @@ function factsHtml() {
         )}</div>`
       : "";
   const fresh = rv.commits.filter((c) => c.new).length;
-  const newc = fresh ? `<span class="newc" title="Commits new since you last looked">${fresh} new</span>` : "";
-  const open = openThreads().length;
-  const drafts = rv.drafts.length;
-  const line = [
-    `<span data-cd="review-product">${facts.product("review", { name: S.name, product: rv.product }, namedByBranch() ? `${KEEPS} ${productNote()}` : productNote(), { keeps: namedByBranch() })}</span>`,
-    `<span class="ck-hpart" data-cd="review-author"><span class="av av-agent xs" title="Agent">${I.bot}</span><b>${esc(rv.review.author)}</b><span>opened this review</span>${time(rv.review.opened)}</span>`,
-    `<span class="ck-hpart commits"><button type="button" class="link" data-act="toggle-commits" aria-expanded="${S.menu === "commits"}">${I.commit}${plural(rv.commits.length, "commit")}</button>${menu}${newc}</span>`,
-    `<span class="ck-hpart">${plural(rv.files.length, "file")} changed</span>`,
-    `<span class="ck-hpart mc"><b>${open}</b> open ${open === 1 ? "thread" : "threads"}</span>`,
-    drafts ? `<span class="ck-hpart mc has"><b>${drafts}</b> ${drafts === 1 ? "draft" : "drafts"}</span>` : "",
-    finished() && rv.review.finished ? `<span class="ck-hpart" data-cd="review-finished">${esc(rv.review.state)} ${time(rv.review.finished)}</span>` : "",
-  ].filter(Boolean);
-  const missing = S.missing ? `<p class="notice addr-missing" data-cd="address-missing">${esc(S.missing)}</p>` : "";
-  return `<section class="rv-facts ck-hmeta" data-cd="review-facts"><div class="ck-hline">${line.join(' <span class="ck-hsep" aria-hidden="true"></span> ')}</div>${branchHtml()}${nameHtml()}${cloneHtml()}${heldLineHtml()}${doneDraftsHtml()}${missing}${othersHtml()}</section>`;
+  const newc = fresh ? `<span class="newc" data-cd="commits-new" title="Commits new since you last looked">${fresh} new</span>` : "";
+  const baseRepo = rv.baseRepository ? `<span class="rv-repo" data-cd="base-repo" title="${esc(`The repository of the base: ${rv.baseRepository}`)}">${esc(repoWords(rv.baseRepository))}</span>` : "";
+  // The spaces between the parts are no room on the screen, where the flex boxes set it, but keep the words apart in
+  // the text that a copy and a screen reader take.
+  const where = `<span class="rv-lwhere" data-cd="lands-where">${REPO_ICON}${repoHtml()} <code class="ref" data-cd="branch" title="${esc(rv.review.branch)}">${esc(rv.review.branch)}</code> <span class="rv-into">into</span> ${baseRepo ? `${baseRepo} ` : ""}${baseHtml()}</span>`;
+  const ended = finished() && rv.review.finished ? ` <span class="ck-hsep" aria-hidden="true"></span><span class="ck-hpart" data-cd="review-finished">${esc(rv.review.state)} ${time(rv.review.finished)}</span>` : "";
+  const who = `<span class="rv-lwho" data-cd="lands-who"><span class="ck-hsep rv-ldot" data-cd="lands-dot" aria-hidden="true"></span><span class="ck-hpart" data-cd="review-author"><span class="av av-agent xs" title="Agent">${I.bot}</span><b>${esc(rv.review.author)}</b> <span>opened this review</span> ${time(rv.review.opened)}</span> <span class="ck-hsep" aria-hidden="true"></span><span class="ck-hpart commits"><button type="button" class="link" data-act="toggle-commits" data-cd="review-commits" aria-expanded="${S.menu === "commits"}">${I.commit}${plural(rv.commits.length, "commit")}</button>${menu}${newc ? ` ${newc}` : ""}</span>${ended}</span>`;
+  return `<div class="rv-lands" data-cd="review-branch">${where} ${who}</div>`;
+}
+
+// Rules 461 and 462: how the code here stands wherever the first line marks it, a line of its own, with Record this
+// head where the branch here parted from the recorded head.
+function relationLineHtml() {
+  const shown = relationShown();
+  if (!shown) return "";
+  const sending = S.recordingHead ? ' data-state="sending" disabled' : "";
+  const record = shown.relation === "diverged" ? `<button type="button" class="btn xs" data-act="record-head" data-cd="record-head"${sending} title="Record the branch's head here as the review's head: the review then reads it, which ends an approval of another head">${S.recordingHead ? "Sending" : "Record this head"}</button>` : "";
+  return `<p class="rv-relsent${shown.nocode ? " nocode" : ""}" data-cd="branch-relation" data-relation="${esc(shown.relation)}">${relationSentence(shown, true)}${record}</p>`;
 }
 
 // Rule 472: the entries held back whose thing is the review shown, with a link to the first of them.
@@ -131,8 +240,7 @@ function doneDraftsHtml() {
   return `<p class="notice drafts-on-done" data-cd="drafts-on-done">This review was marked done on another instance while you had ${plural(n, "draft")} here. They stay until you drop them, and a drafted reply can still be posted as a message.</p>`;
 }
 
-// Rule 465: the clone of this machine the review's code is read in, which the view names, or none.
-const clonePath = () => (S.rv.clone ? `the clone <code>${esc(S.rv.clone.path)}</code>` : "no clone of this machine");
+// Rule 465: whether this machine has a clone the review's code is read in, which the view names.
 const cloneMissing = () => !S.rv.clone;
 // Rule 356: the ref this machine's clone resolved the record's base to, else the branch name the record holds.
 const baseShown = () => S.rv.baseRef || S.rv.review.base;
@@ -141,27 +249,22 @@ const baseShown = () => S.rv.baseRef || S.rv.review.base;
 const namedByBranch = () => S.name.includes(":");
 const KEEPS = "The review is named by its product, which it keeps; a review of the branch for another product is opened with the command.";
 const eventsOf = (type) => (threadById(CONVERSATION) || { events: [] }).events.filter((e) => e.type === type);
+const REPO_ICON = '<svg class="ic" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 2.5h8.5v10H4.5a1 1 0 0 0-1 1z"/><path d="M3.5 13.5a1 1 0 0 0 1 1H12v-2"/><path d="M6 5.5h3.5"/></svg>';
 
 // How the product was found when the review was opened, by the address of the remote the record names, or that it was
-// changed since; the record names no clone, so the clone is the one this machine reads the code in.
+// changed since.
 function productNote() {
   const found = S.rv.review.found;
-  if (eventsOf("product").length) return `The product was changed since the review was opened, here or with <code>coduck review set product</code>. CoDuck reads its code in ${clonePath()}.`;
-  if (found) return `Found when the review was opened from a remote of its clone, whose address <code>${esc(found.url)}</code> is the origin of this product. CoDuck reads its code in ${clonePath()}.`;
-  return `Named when the review was opened. CoDuck reads its code in ${clonePath()}.`;
+  if (eventsOf("product").length) return "The product was changed since the review was opened, here or with <code>coduck review set product</code>.";
+  if (found) return `Found when the review was opened from a remote of its clone, whose address <code>${esc(found.url)}</code> is the origin of this product.`;
+  return "Named when the review was opened.";
 }
 
-// The branch into its base with Change base, and rules 461 and 462: how the code here stands wherever the first line
-// marks it, with Record this head where the branch here parted from the recorded head.
-function branchHtml() {
-  const rv = S.rv;
-  const change = finished() || cloneMissing() ? "" : `<button type="button" class="btn xs" data-act="open-base" data-cd="change-base" title="Review the branch against another base">Change base</button>`;
-  const about = help(`The branch under review and its base. CoDuck reads their commits in ${clonePath()}.`, "About the branch");
-  const shown = relationShown();
-  const sending = S.recordingHead ? ' data-state="sending" disabled' : "";
-  const record = shown && shown.relation === "diverged" ? `<button type="button" class="btn xs" data-act="record-head" data-cd="record-head"${sending} title="Record the branch's head here as the review's head: the review then reads it, which ends an approval of another head">${S.recordingHead ? "Sending" : "Record this head"}</button>` : "";
-  const said = shown ? `<span class="rv-relsent${shown.nocode ? " nocode" : ""}" data-cd="branch-relation" data-relation="${esc(shown.relation)}">${relationSentence(shown, true)}${record}</span>` : "";
-  return `<div class="ck-hline rv-branch" data-cd="review-branch"><span class="ck-hpart">${I.branch}<code class="ref" data-cd="branch" title="${esc(rv.review.branch)}">${esc(rv.review.branch)}</code> <span>into</span> ${baseRef(baseShown())}${change}${about}</span>${said}</div>`;
+// The name never changes; how the review is named, and where one made before 1.0.0 was made from.
+function nameNote() {
+  const was = S.rv.formerly || S.rv.review.formerly;
+  const how = namedByBranch() ? `Named by its product, its branch and its round; the first round has no number. ${KEEPS}` : "Named by an id and the words of the title it opened with, as CoDuck named reviews before 1.5.0.";
+  return [`The name never changes, so nothing that refers to the review has to; the title can.`, how, was ? `Made from the review <code>${esc(was)}</code>, as CoDuck named reviews before 1.0.0.` : ""].filter(Boolean).join(" ");
 }
 
 // Rule 236: the labels stand in the column of Overview alone, with Add label, which offers the product's labels.
@@ -171,38 +274,57 @@ function labelsHtml() {
   return `<section class="side-sec rv-labels" data-sec="labels">${sideHead("Labels", rv.labels.length, LABELS)}<div data-cd="review-labels" data-n="${rv.labels.length}">${labelsEditor("review", { name: S.name, labels: rv.labels, offered: rv.offered })}</div></section>`;
 }
 
-function nameHtml() {
-  const was = S.rv.formerly || S.rv.review.formerly;
-  const more = [namedByBranch() ? "Named by its product, its branch and its round; the first round has no number." : "", was ? `Made from the review <code>${esc(was)}</code>, as CoDuck named reviews before 1.0.0.` : ""].filter(Boolean).join(" ");
-  return `<div class="ck-hquiet rv-name" data-cd="review-name">${facts.name("review", { name: S.name }, more)}</div>`;
-}
-
 function cloneHtml() {
   if (!cloneMissing()) return "";
   return `<p class="notice rv-clone" data-cd="clone-missing">No clone of this machine holds the branch <code>${esc(S.rv.review.branch)}</code> or the review's recorded head, so the review shows no changes. Run <code>coduck product register</code> in a clone that has the branch to put it in the registry.</p>`;
 }
 
 // Rule 121: the issues and projects that name the review, each with a cross that takes it out of that file, and the
-// projects that hold such an issue without naming the review themselves, which have none.
+// projects that hold such an issue without naming the review themselves, which have none. It lists the entries the
+// head shows too, since it is the one place they are taken away.
 const PART_OF = "Read from the issues and projects that name this review. Adding it writes the file of that issue or project; the review itself names neither.";
 function partOfHtml() {
   const rv = S.rv;
   const issue = (n) => {
     const r = S.things.issues.get(n);
-    return chip.issue(r ? { name: n, title: r.title, state: r.state, unreadable: r.unreadable } : { name: n, missing: true }, { max: 40 });
+    return chip.issue(r ? { name: n, title: r.title, state: r.state, unreadable: r.unreadable } : { name: n, missing: true }, { cut: true });
   };
-  const project = (n) => chip.project({ name: n, title: S.things.projects.has(n) ? S.things.projects.get(n).title : n });
+  const project = (n) => chip.project({ name: n, title: S.things.projects.has(n) ? S.things.projects.get(n).title : n }, { cut: true });
   const cross = (kind, n) => `<button type="button" class="rv-x" data-do="unhold" data-cd="unhold" data-kind="${kind}" data-name="${esc(n)}" title="Take the review out of the reviews of ${esc(kind === "issue" ? "issues" : "projects")}/${esc(n)}.md">${IC.x}</button>`;
   const holder = (kind, n, body, through) => `<div class="rv-holder${through ? " through" : ""}" data-cd="holder" data-kind="${kind}" data-name="${esc(n)}"${through ? ` data-through="${esc(through.join(" "))}"` : ""} data-keep="holder:${kind}:${esc(n)}">${body}</div>`;
   const by = (t) => t.issues.map((n) => `<a href="/issues/${encodeURIComponent(n)}" title="${esc(n)}">${esc(idOf(n))}</a>`).join(", ");
   const list = [
     ...rv.partOf.issues.map((n) => holder("issue", n, issue(n) + cross("issue", n))),
     ...rv.partOf.projects.map((n) => holder("project", n, project(n) + cross("project", n))),
-    ...(rv.through || []).map((t) => holder("project", t.project, `${project(t.project)}<span class="muted-sm">through ${by(t)}</span>`, t.issues)),
+    ...(rv.through || []).map((t) => holder("project", t.project, `${project(t.project)}<span class="rv-through">through ${by(t)}</span>`, t.issues)),
   ];
   const counted = [rv.partOf.issues.length ? plural(rv.partOf.issues.length, "issue") : "", rv.partOf.projects.length ? plural(rv.partOf.projects.length, "project") : "", (rv.through || []).length ? `${plural(rv.through.length, "project")} through an issue` : ""].filter(Boolean).join(", ");
   const adds = `<button type="button" class="btn xs" data-do="hold-issue" data-cd="hold-issue" title="Name the review in the reviews of an issue">${IC.plus}Add to an issue</button><button type="button" class="btn xs" data-do="hold-project" data-cd="hold-project" title="Name the review in the reviews of a project">${IC.plus}Add to a project</button>`;
-  return `<section class="side-sec rv-part" data-sec="part"><div data-cd="part-of">${sideHead("Part of", counted, PART_OF)}<div class="rv-adds">${adds}</div><div class="rv-holders">${list.join("") || '<span class="muted-sm">No issue or project names this review.</span>'}</div></div></section>`;
+  const head = `<h4 class="rv-part-h" data-cd="part-of-head" tabindex="-1"><span class="rv-part-t">Part of</span>${counted ? `<span class="muted">${counted}</span>` : ""}${help(PART_OF, "About Part of")}</h4>`;
+  return `<div class="rv-part" data-cd="part-of">${head}<div class="rv-holders">${list.join("") || '<span class="muted-sm">No issue or project names this review.</span>'}</div><div class="rv-adds">${adds}</div></div>`;
+}
+
+// The clone of this machine the review's code is read in, its path cut at its start so that its end shows.
+function codeHereHtml() {
+  const clone = S.rv.clone;
+  const path = clone ? `<code class="rv-code-p" data-cd="code-path" title="${esc(clone.path)}"><bdi>${esc(clone.path)}</bdi></code>` : '<span class="muted-sm">No clone of this machine</span>';
+  return `<div class="rv-code" data-cd="code-here"><span class="rv-code-k">Code here</span>${path}</div>`;
+}
+
+// Change base, which a finished review and one with no clone here do not offer; Change the product, only where the
+// review does not keep its product (rule 479); and Copy name.
+function aboutButtonsHtml() {
+  const rv = S.rv;
+  const base = finished() || cloneMissing() ? "" : `<button type="button" class="btn xs" data-act="open-base" data-cd="change-base" title="Review the branch against another base">Change base</button>`;
+  const product = namedByBranch() ? "" : `<span class="rv-about-pair" data-cd="about-product"><button type="button" class="btn xs" data-do="product-change" data-cd="product-change" data-kind="review" data-name="${esc(S.name)}" data-from="${esc(rv.product ? rv.product.name : "")}" title="Give the review another product">${IC.pencil}Change the product</button>${help(productNote(), "About the product")}</span>`;
+  const name = `<span class="rv-about-pair" data-cd="about-name"><button type="button" class="btn xs" data-do="copy" data-cd="name-copy" data-name="${esc(S.name)}" data-text="${esc(S.name)}" title="${esc(S.name)}">${IC.copy}Copy name</button>${help(nameNote(), "About the name")}</span>`;
+  return `<div class="rv-about-btns" data-cd="about-buttons">${base}${product}${name}</div>`;
+}
+
+// About this review, in Overview's column in the place Part of had: Part of, the code here and the buttons. It never
+// folds.
+function aboutHtml() {
+  return `<section class="side-sec rv-about" data-sec="about" data-cd="review-about" aria-labelledby="rv-about-h"><h3 class="side-h" id="rv-about-h">About this review</h3>${partOfHtml()}${codeHereHtml()}${aboutButtonsHtml()}</section>`;
 }
 
 // The controls of the head and of Part of, which write the review's product and labels and the files that name the
@@ -246,6 +368,14 @@ function wireReview() {
   click("unhold", (el) => {
     const { kind, name } = el.dataset;
     return remove(kind, name, "reviews", [S.name]).then(() => wrote(kind, name, `reviews loses ${esc(S.name)}`), failed);
+  });
+  // "+N" shows Overview as o does, then brings Part of, which lists everything, into view with the focus on it.
+  click("part-more", () => {
+    switchTab("overview");
+    const head = document.querySelector("[data-cd=part-of-head]");
+    if (!head) return;
+    head.scrollIntoView({ block: "center" });
+    head.focus({ preventScroll: true });
   });
   // Rule 121: the issues and projects that name the review are read from main, so a change of main draws them again,
   // as does every write of this page; the review's own changes come with its poll.
@@ -482,8 +612,8 @@ function sideHtml() {
   const yours = finished()
     ? `<p class="side-p">The review is ${esc(rv.review.state)}: it takes only ${FINISHED_TAKES}, and they post at once.</p>`
     : `<p class="side-p">${modeText}</p><div class="side-row"><span class="mc${n ? " has" : ""}"><b>${n}</b> ${n === 1 ? "draft" : "drafts"} waiting</span><button type="button" class="btn sm" data-act="open-post">Post all</button></div>`;
-  // Rule 235: the changed files stand under Part of, above the two parts that grow.
-  return `${notesHtml()}<section class="side-sec" data-sec="yours"><h3 class="side-h">Your review</h3>${yours}</section>${labelsHtml()}${partOfHtml()}<section class="side-sec" data-sec="files"><h3 class="side-h">Files changed</h3><ul class="side-list">${files || '<li class="muted">None.</li>'}</ul></section><section class="side-sec" data-sec="threads"><h3 class="side-h">Open threads <span class="muted">${open.length} open${drafted.length ? `, ${drafted.length} ${drafted.length === 1 ? "draft" : "drafts"}` : ""}, ${resolved} resolved</span></h3><ul class="side-list">${threads + draftRows || '<li class="muted">None open.</li>'}</ul></section><section class="side-sec" data-sec="commits"><h3 class="side-h">Commits</h3><ul class="side-list" data-cd="commit-list">${commits || '<li class="muted">None.</li>'}</ul></section>`;
+  // Rule 235: the changed files stand under About this review, which holds Part of, above the two parts that grow.
+  return `${notesHtml()}<section class="side-sec" data-sec="yours"><h3 class="side-h">Your review</h3>${yours}</section>${labelsHtml()}${aboutHtml()}<section class="side-sec" data-sec="files"><h3 class="side-h">Files changed</h3><ul class="side-list">${files || '<li class="muted">None.</li>'}</ul></section><section class="side-sec" data-sec="threads"><h3 class="side-h">Open threads <span class="muted">${open.length} open${drafted.length ? `, ${drafted.length} ${drafted.length === 1 ? "draft" : "drafts"}` : ""}, ${resolved} resolved</span></h3><ul class="side-list">${threads + draftRows || '<li class="muted">None open.</li>'}</ul></section><section class="side-sec" data-sec="commits"><h3 class="side-h">Commits</h3><ul class="side-list" data-cd="commit-list">${commits || '<li class="muted">None.</li>'}</ul></section>`;
 }
 
 function notesHtml() {
@@ -614,8 +744,127 @@ function missingSpanHtml() {
   return `<p class="notice" data-cd="no-span">No changes to show: ${why}.</p>`;
 }
 
-// Rule 310: the facts, at the top of what scrolls on either tab, so that they scroll with the body under the bar.
-const topHtml = () => `<div class="rv-top" id="rv-top">${factsHtml()}</div>`;
+// Rule 310: the head, at the top of what scrolls on either tab, so that it scrolls with the body under the bar. The
+// views draw it into the page right after this returns, so the watch of its width starts once that is done.
+function topHtml() {
+  queueMicrotask(watchTop);
+  return `<div class="rv-top" id="rv-top">${factsHtml()}</div>`;
+}
+
+// The head's two lines are fitted again when its width changes, by the window or by the file tree beside it; a change
+// of its height alone, which a fit makes, fits nothing again.
+let topWatch = null;
+let topWidth = -1;
+function watchTop() {
+  const top = document.getElementById("rv-top");
+  if (!topWatch)
+    topWatch = new ResizeObserver(() => {
+      const now = document.getElementById("rv-top");
+      if (!now || now.clientWidth === topWidth) return;
+      topWidth = now.clientWidth;
+      fitHead();
+    });
+  topWatch.disconnect();
+  topWidth = -1;
+  if (top) topWatch.observe(top);
+}
+
+// The width of the first characters of an element's text in its own font, an ellipsis the last of them where the
+// text is longer, so that a cut keeps that many characters whatever the font.
+let measure = null;
+function charsWidth(el, chars) {
+  const text = el.textContent;
+  if (!measure) measure = document.createElement("canvas").getContext("2d");
+  const style = getComputedStyle(el);
+  measure.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  return Math.ceil(measure.measureText(text.length > chars ? `${text.slice(0, chars - 1)}…` : text).width) + 1;
+}
+
+// Takes up to `over` pixels from the widths of the elements, the last first, each down to the characters given or
+// its whole width where that is less, and answers what is left to take. Each width is set, so that the cut needs no
+// flex sizing of the boxes around it.
+function shave(elements, over, chars) {
+  for (const el of [...elements].reverse()) {
+    if (over <= 0) break;
+    const now = el.getBoundingClientRect().width;
+    const take = Math.min(over, Math.max(0, now - charsWidth(el, chars)));
+    el.style.maxWidth = `${now - take}px`;
+    over -= take;
+  }
+  return over;
+}
+
+// Each element back to its own width, or to the characters given at most.
+function unshaved(elements, most) {
+  for (const el of elements) el.style.maxWidth = most ? `${charsWidth(el, most)}px` : "";
+}
+
+// Line 1 never wraps: an issue's title shows 34 characters at most, and as room runs out the issue titles cut first,
+// down to 18 characters, then the project titles, down to 12, and then the second entry folds into "+N".
+function fitWhere(top) {
+  const line = top.querySelector("[data-cd=review-where]");
+  if (!line) return;
+  const entries = Array.from(line.querySelectorAll("[data-cd=where-entry]"));
+  const issues = line.querySelectorAll(".rv-entry > .ck-ref > [data-cd=chip-title]");
+  const projects = line.querySelectorAll(".rv-entry .pchip-t");
+  const again = () => {
+    unshaved(issues, 34);
+    unshaved(projects);
+  };
+  for (const entry of entries) entry.classList.remove("folded");
+  again();
+  moreAgain(line, whereShown.slice(2));
+  const over = () => line.scrollWidth - line.clientWidth;
+  if (over() <= 1 || shave(issues, over(), 18) <= 1 || shave(projects, over(), 12) <= 1 || entries.length < 2) return;
+  again();
+  entries[1].classList.add("folded");
+  moreAgain(line, whereShown.slice(1));
+  if (over() > 1 && shave(issues, over(), 18) > 1) shave(projects, over(), 12);
+}
+
+// "+N" for the entries given, made, changed in place, so that a focus on it stays, or taken away.
+function moreAgain(line, hidden) {
+  const was = line.querySelector("[data-cd=part-more]");
+  if (!hidden.length) {
+    if (was) was.remove();
+    return;
+  }
+  const made = document.createElement("template");
+  made.innerHTML = moreHtml(hidden);
+  const now = made.content.firstElementChild;
+  if (!was) {
+    line.appendChild(now);
+    return;
+  }
+  for (const name of ["data-n", "aria-label", "title"]) was.setAttribute(name, now.getAttribute(name));
+  was.textContent = now.textContent;
+}
+
+// Line 2: when it cannot hold both groups, the branch cuts first, down to 10 characters, then who opened the review
+// takes a line of its own, and then the repositories cut, down to 14 characters.
+function fitLands(top) {
+  const line = top.querySelector("[data-cd=review-branch]");
+  const where = line && line.querySelector("[data-cd=lands-where]");
+  const who = line && line.querySelector("[data-cd=lands-who]");
+  if (!where || !who) return;
+  const branch = where.querySelectorAll("[data-cd=branch]");
+  const repos = where.querySelectorAll(".rv-repo");
+  line.classList.remove("who-apart");
+  unshaved([...branch, ...repos]);
+  // Measured by the two groups' own widths, since the commits' menu, open under Who, runs past the line.
+  const over = () => where.scrollWidth + (line.classList.contains("who-apart") ? 0 : who.getBoundingClientRect().width) - line.clientWidth;
+  if (over() <= 1 || shave(branch, over(), 10) <= 1) return;
+  unshaved(branch);
+  line.classList.add("who-apart");
+  if (over() > 1 && shave(branch, over(), 10) > 1) shave(repos, over(), 14);
+}
+
+function fitHead() {
+  const top = document.getElementById("rv-top");
+  if (!top || !S.rv) return;
+  fitWhere(top);
+  fitLands(top);
+}
 
 function renderOverview() {
   const body = document.getElementById("body");
@@ -623,6 +872,7 @@ function renderOverview() {
   const desc = body.querySelector(".desc-inner");
   if (desc) mountMarkdown(desc, S.rv.description, null, null);
   measureNotes();
+  fitHead();
 }
 
 function renderNotes() {
@@ -818,6 +1068,7 @@ function renderChrome() {
   const top = document.getElementById("rv-top");
   if (top && S.rv) top.innerHTML = factsHtml();
   fitTopbar();
+  fitHead();
 }
 
 // Rules 57 and 460: as room runs out, the first line gives way in this order: the title down to 12 characters, the
@@ -833,8 +1084,8 @@ function fitTopbar() {
   const title = bar.querySelector(".top-t");
   if (title) title.style.minWidth = "";
   if (title) title.style.minWidth = `min(12ch, ${title.scrollWidth}px)`;
-  // The heading shrinks below its title at 12 characters and its id, which then run over what follows it; a pixel
-  // of rounding is no overflow.
+  // The heading shrinks below its title at 12 characters, which then runs over what follows it; a pixel of rounding
+  // is no overflow.
   const heading = bar.querySelector(".rv-title");
   for (const step of GIVE_WAY) {
     if (bar.scrollWidth <= bar.clientWidth && (!heading || heading.scrollWidth <= heading.clientWidth + 1)) return;
@@ -847,7 +1098,11 @@ function fitTopbar() {
 function renderBody() {
   release(document.getElementById("body"));
   if (S.tab === "overview") renderOverview();
-  else renderFiles();
+  else {
+    renderFiles();
+    // Fitted before anything measures the body, so that a redraw keeps the reader's place under a head of its height.
+    fitHead();
+  }
   drawingBody = true;
   try {
     renderModal();

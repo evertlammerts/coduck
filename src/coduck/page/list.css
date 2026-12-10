@@ -712,10 +712,6 @@
   margin: 0 2px;
 }
 
-.badge-slot {
-  display: contents;
-}
-
 .wait[hidden] {
   display: none;
 }

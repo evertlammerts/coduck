@@ -221,33 +221,48 @@ loads the page anew, so Back, a reload and a link in another tab work as they do
 
 Every page has the same bar at its top. From left to right:
 
-- **The feed button**, three lines, opens [the feed](#the-feed). A red number on it counts the reviews that are
-  [new for you](#what-is-new-for-you), and its tooltip says how many reviews have something new for you; while none
-  has, it shows no number.
-- **The mark**, the CoDuck logo with its name, goes to [Home](#home), its tooltip "Home".
-- **The tabs** Reviews, Projects and Issues go to the review list at `/reviews`, to [Projects](#projects) and to
-  [Issues](#issues). The tab of the page shown is marked: Reviews on the list and on a review, Projects on
-  Projects and on a project, Issues on Issues and on an issue; on Home none is.
+- **The mark**, the CoDuck logo with its name, goes to [Home](#home), its tooltip "Home". On Home it is marked as
+  the page shown, and looks as it does elsewhere.
+- **The tabs** Reviews, Projects, Issues and Products go to the review list at `/reviews`, to
+  [Projects](#projects), to [Issues](#issues) and to [Products](#products). The tab of the page shown is marked:
+  Reviews on the list and on a review, Projects on Projects and on a project, Issues on Issues and on an issue,
+  Products on Products and on a product; on Home none is.
+- **The count of what is new for you**, a red number beside the word Reviews, inside its tab, counts the reviews
+  that are [new for you](#what-is-new-for-you), of every product and every state, whatever page is shown: what New
+  for you on [the review list](#the-review-list) keeps with no other filter. It is a link of its own, to
+  `/reviews?state=new`, its tooltip as "18 reviews have something new for you. Opens the Reviews list at New for
+  you", while the word Reviews still goes to the list at Open. On the review list a plain click on it shows New for
+  you in place, at the first page of both sections, as a click on New for you in the list's bar does; a click with a
+  modifier key opens the address in another tab. It shows no number while no review is new for you and until the
+  page has read the reviews once, a read that failed leaves the number it showed, and above 99 it reads "99+", its
+  tooltip giving the number. A screen reader names it as "18 reviews new for you", and is told nothing as it
+  changes.
 - **The search** finds issues, projects, reviews and products by the words of their titles and names; see below.
 - **The inbox icon** goes to [the inbox](#the-inbox), and is marked there. Its number counts the issues in the
   inbox, and shows no number while the inbox is empty.
-- **The cog** opens the settings menu: Products, with how many there are, which goes to
-  [Products](#products); Remote, which names the state repository and says "not set up", "set up" with the remote's
-  URL and when the last push went through, or "failing" with "the last push failed; 2 changes wait" or with "the
-  last fetch failed", and opens the remote's dialog (see [The remote of the state
+- **The cog** opens the settings menu: Remote, which names the state repository and says "not set up", "set up"
+  with the remote's URL and when the last push went through, or "failing" with "the last push failed; 2 changes
+  wait" or with "the last fetch failed", and opens the remote's dialog (see [The remote of the state
   repository](#the-remote-of-the-state-repository)); Held back, with how many actions written here did not land, or
   "none", which goes to [Held back](#held-back); Problems, with how many there are, or "none", which goes to
   [Problems](#problems); and Keyboard shortcuts, which opens the dialog of [Help and keys](#help-and-keys). Its
-  number counts what needs attention: 1 while the state repository holds problems, 1 more while it has no remote, 1
-  more while the last push to its remote or the last fetch from it failed, and 1 more while any action is held
-  back, and its tooltip says what, as "2 actions held back"; while nothing needs attention, it shows no number.
-  While there is no state repository yet, the remote counts for nothing. The cog is marked on Products, on Problems
-  and on Held back.
+  tooltip is "Settings: the remote, held back actions, problems and keyboard shortcuts". Its number counts what
+  needs attention: 1 while the state repository holds problems, 1 more while it has no remote, 1 more while the
+  last push to its remote or the last fetch from it failed, and 1 more while any action is held back, and its
+  tooltip then says what, as ". Needs attention: 2 actions held back"; while nothing needs attention, it shows no
+  number. While there is no state repository yet, the remote counts for nothing. The cog is marked on Problems and
+  on Held back.
 
-A click on a number is a click on its icon. The numbers follow every change without a reload, also one a command
-made: while a page is in view it asks the server twice a second whether the state repository, the pins or its
-remote changed, and every three seconds while it is hidden, so a change made on this machine shows within a second,
-and one made on another instance as soon as the server's fetch brings it, within 10 seconds while a page is open.
+The bar holds all of it on one line in a window 1024 pixels wide or wider. In a narrower one the search field gives
+way first, from 220 pixels down to 160; the tabs never wrap and keep their words. The keyboard's Tab goes through
+the bar in its order, the mark first, then Reviews, its count while it shows, Projects, Issues, Products, the
+search, the inbox and the cog.
+
+A click on the number of the inbox or of the cog is a click on its icon. The numbers follow every change without a
+reload, also one a command made: while a page is in view it asks the server twice a second whether the state
+repository, the pins or its remote changed, and every three seconds while it is hidden, so a change made on this
+machine shows within a second, and one made on another instance as soon as the server's fetch brings it, within 10
+seconds while a page is open. The count of what is new for you follows the reviews in the same way, within a second.
 When the server has not answered for five seconds, the bar shows "Not following changes" left of the search, whose
 tooltip says since when the page has heard nothing; the page keeps what it shows and what you typed, asks every
 three seconds meanwhile, and reads everything again once the server answers.
@@ -292,7 +307,8 @@ name: at most six issues, then four projects, four reviews and three products. I
 then the newest made first. Each line names its kind, the state of an issue or a project, the title and the id, and
 a review is also found by its branch. A product, a project, an issue or a review that CoDuck cannot read is not
 found. The arrow keys move in the list, Enter opens the line marked, a click opens a
-line, and Escape closes the list; when nothing has the words, it says "Nothing matches."
+line, and Escape closes the list; when nothing has the words, it says "Nothing matches." A product found opens its
+page, under the Products tab.
 
 ### Held back
 
@@ -302,7 +318,7 @@ description changed. The server's sync fetched what the other instances wrote, m
 it, and kept back those that could not land; such an action is applied nowhere, here or at the remote, until it is
 tried again.
 
-Held back, at `/held`, from the notice under the bar, the settings, the remote's dialog and a review's facts,
+Held back, at `/held`, from the notice under the bar, the settings, the remote's dialog and a review's head,
 lists them newest first, a card each: its kind (Post all, Description, Reply, New thread, Resolve, Note and the
 like), its thing as a link to its page, when it was written and when it was held, why, in the server's words, and
 what it held, as text and never as Markdown, so that nothing in it runs or links: a message's text, a Post all's
@@ -324,43 +340,6 @@ open until its card leaves. With none held it says "Nothing is held back. Everyt
 to be pushed." A review's page names its own held actions in its facts, and a held description shows on its card,
 where it is mended (see [Editing files and the description](#editing-files-and-the-description)). `coduck held list`
 lists the same, `coduck held retry ID` tries one again and `coduck held drop ID` drops one.
-
-### The feed
-
-The feed button opens a panel over the left edge of the page, in these parts:
-
-- **Pinned projects**: a tile for each project you pinned, in the order you pinned them, with its title and its
-  product, which opens the project; see [Projects](#projects). A pin of a name that is no project, or of a project
-  CoDuck cannot read, is left out here and shows on Projects alone. With no pin, the part says "No project is
-  pinned. Pin one in Projects or on its page." When the pins cannot be read, the part says why in place of the
-  tiles, and the rest of the feed shows as ever.
-- **Pinned views**: while a view of [Issues](#issues) or of [the review list](#the-review-list) is pinned, the views
-  of both together, in the order you pinned them, each by its name after the icon of its page's tab, which opens
-  that page at the view's address, with a pencil that renames it and a cross that unpins it. None shows while the
-  pins cannot be read.
-- **Open and Ready**: the open reviews that need input or are approved, and those whose author said that nothing
-  more is in flight, each part the latest activity first. Each part says how many reviews it holds, or that it holds
-  none. Two or more reviews whose first project is one stand together in a part under that project's name in small
-  type, and two or more that belong to no project and are of one product stand together under that product's title
-  in the same way; a review whose product is gone, which the list's Product facet counts under no product, stays a
-  row. A row is one line: the mark of what is new for you, an "Approved" pill on an approved review, the title, and
-  the review's id, such as `12`, whose tooltip holds the whole name. A click on a row opens that review; the row of
-  the review the page shows is marked and does nothing. All reviews, under the parts, goes to the list.
-- **Latest issues**: how many issues are open outside the inbox (proposed, todo, in progress or paused), "open, not
-  in the inbox", and the ten of them with the newest latest activity, newest first: the last change of the issue's
-  file, the newest comment on it, by either side, or the newest file attached to it. They stand together as the reviews do, two or more of one first
-  project under its name, two or more in no project and of one product under the product's title. A row is a link to
-  the issue: "N waiting" while N threads of its comments wait on you, the dot of its state, its title, and its id
-  with the age of its latest activity. On an issue's page the row of that issue is marked. "All issues, N open" goes
-  to [Issues](#issues). With no such issue, the part says "No open issue outside the inbox." The inbox keeps its
-  count on its icon in the bar.
-
-The panel closes on Esc, on a click outside it, on a second click on the button, when the settings menu opens, and
-when the page goes to a row's review; a row opened in another tab, with the middle button or with Ctrl or Cmd,
-leaves it open. It shows the list the page already follows, and changes with it while it is open, its marks aging
-with the minute; until the page has read the list for the first time, it says "Loading the reviews". When the page
-could not read the pins and the latest issues at all, the panel says so in their place, with the server's words and
-Try again. The panel scrolls when its parts are more than the window holds.
 
 ### Home
 
@@ -386,18 +365,30 @@ projects and their product, and their labels too, so that a title has the room. 
 name that is no project, or of a project CoDuck cannot read, has no card and stays on Projects. With no card the
 section says "No project is pinned. Pin one on Projects or on its page."
 
-**Reviews** holds a list for each view of the review list you pinned, in the order you pinned them, and **Issues**
-one for each view of Issues: what the view keeps, read by the list's own code, its state among its filters, so that
-it holds what the list shows at the view's address. Its heading has the pin of a view, its name, how many it keeps,
-as "8 open reviews, 1 starred", and Open the view. Last comes "Other open reviews" or "Other open issues": the open
-items that no card and no view above holds, with Open the Reviews list or Open Issues, the whole list, the pinned
-ones among them. With nothing pinned Home is these two lists. An item stands in every list that holds it.
+**Reviews** holds a list for each view of the review list you pinned, in the order you pinned them, and **Issues** one
+for each view of Issues: what the view keeps, read by the list's own code, its state among its filters, so that it holds
+what the list shows at the view's address. Its heading has the pin of a view, pressed, its name, a pencil, how many it
+keeps, as "8 open reviews, 1 starred", or for a view of New for you "18 reviews new for you, 1 starred", and Open the
+view. A click on the pin, "Unpin the view NAME", unpins the view at once: its list leaves Home, its rows go to the other
+lists that hold them, and the toast "Unpinned the view NAME." offers Undo, which pins a view of that name, page and
+address again, last among the views, and is refused in the server's words where a view has that name or address by then.
+The focus goes to the pin of the next view's heading in the page's order, in Issues after the last view of Reviews, else
+to the Open link of the list that followed the view, and after Undo back to the view's pin. The pencil, "Rename the
+view", opens a dialog with the name selected in its field; Enter or Rename the view saves it, a name that is taken,
+empty, `.` or `..`, or longer than 80 characters is refused there in the server's words, keeping what you typed, and the
+toast reads "Renamed the view OLD to NEW."; after a rename or Cancel the focus is back on the pencil. An unpin or a
+rename acts once until the page shows it. While a read of the pinned views fails, Home keeps the views it read before,
+their pin and pencil off, their tooltip saying why. Last comes "Other open reviews" or "Other open issues": the open
+items that no card and no view above holds, with Open the Reviews list or Open Issues, the whole list, the pinned ones
+among them. With nothing pinned Home is these two lists. An item stands in every list that holds it, so a view of New
+for you holds the reviews of pinned projects too, and Other open reviews then holds the open reviews that are not new
+for you and that no card holds.
 
 An issue's row is that of [Issues](#issues) without its checkbox, its state a pill that opens no menu, and its
 labels no links. A review's row is one line: its star, its state, title, id, product and first project, what is new
 for you with how long it has been new, as "Not reviewed yet, 2h", else "waits on the author", or for a finished
 review its state and when, then the age of its latest activity. A click on a row, its title or its id opens the
-thing. The star is Home's one control: a click on it, or `s` on the row under the cursor, sets it or takes it away,
+thing. The star is a row's one control: a click on it, or `s` on the row under the cursor, sets it or takes it away,
 and every list that holds the item draws it in or out of its starred part, its rows marked for a moment. `j` and `k`
 move one cursor over the rows shown, `Enter` opens the row under it. An empty list says why, as "No open issue is on
 its board." or "The view keeps no review now."
@@ -416,11 +407,18 @@ reads. The head counts them, as "41 reviews", or names the pinned view the list 
 work".
 
 Above the rows stand the search field, "Filter by title, id, author, branch, product or project", which keeps the
-reviews that hold every word typed, and the bar: the states Open, which holds the ready reviews too, Done and All,
-each with how many reviews it holds through the other filters, and Pin this view. At the left stand the filters
-Product, Project and Labels, as facets (see [Lists](#lists)): Project keeps the reviews that a project names,
-directly or through one of its issues, and offers "Named by no issue or project" for the rest. The words reach
-finished reviews only under Done or All.
+reviews that hold every word typed, and the bar: the states New for you, Open, which holds the ready reviews too,
+Done and All, each with how many reviews it holds through the other filters, and Pin this view. Open is the state
+of `/reviews` alone. At the left stand the filters Product, Project and Labels, as facets (see [Lists](#lists)):
+Project keeps the reviews that a project names, directly or through one of its issues, and offers "Named by no
+issue or project" for the rest. The words, the facets and their counts reach the reviews the state keeps, so
+finished reviews only under New for you, Done or All.
+
+**New for you**, with the clock of the mark a row carries, keeps the reviews that are [new for
+you](#what-is-new-for-you), open or finished, whatever else they are: those you have not reviewed yet, those with
+new messages, commits, a new description or base, or your drafts, and those whose author said ready, with the reason
+"Said ready", until either side writes again; such a review keeps its Ready pill. With no other filter it holds as
+many as the count on the Reviews tab of the [top bar](#the-top-bar) says, and a click on that count opens it.
 
 Below the bar come two sections, both the latest activity first: **Starred**, the reviews you starred that the
 filters keep, ten to a page, and **Everything else**, the other reviews they keep, twenty five to a page. Each
@@ -430,7 +428,9 @@ star, a change by anyone and the reads that follow it keep the pages, and a page
 review's activity is the latest of its last write, its branch head's commit, the reviewer's newest draft and the
 newest file attached to it. An
 empty Starred says "No starred review is kept by the filters. A star on a row, or s on the row under the cursor,
-puts it here.", an empty Everything else "No other review is kept by the filters."
+puts it here.", an empty Everything else "No other review is kept by the filters.", or, at New for you with no other
+filter and both sections empty, "Nothing is new for you: every open review waits on its author or has nothing since
+your last word."
 
 A row shows its star, then the state's pill, "Needs input", "Approved" or "Ready", or how the review finished, then
 the title and the id; under them the product, the author (the name the review was opened under), the review's
@@ -444,40 +444,45 @@ you](#what-is-new-for-you) carries a mark with its first reason and how long it 
 when it was last updated, or when it finished, and "N new" for what arrived since this browser last showed the
 review. See [Stars](#stars) for the star.
 
-The filters live in the address, as `/reviews?state=done&product=1-coduck&label=page`, with `q` for the words,
-`project`, `none` for the reviews nothing names, and `spage` and `page` for the pages of Starred and Everything
-else, so a reload or a link keeps them; a state the list does not know reads as Open, and the `done` of 1.1.0, the
-period of its Done section, is no longer read. **Pin this view** pins the filters under a name, as on
-[Issues](#issues), and the view shows in the feed under Pinned views; the pages are no part of a view. While the
+The filters live in the address, as `/reviews?state=done&product=1-coduck&label=page`, with `state=new` for New for
+you, `q` for the words, `project`, `none` for the reviews nothing names, and `spage` and `page` for the pages of
+Starred and Everything else, so a reload or a link keeps them; a state the list does not know reads as Open, and the
+`done` of 1.1.0, the period of its Done section, is no longer read. A version before 1.7.0 reads `state=new` as
+Open. **Pin this view** pins the filters under a name, as on [Issues](#issues), New for you as `state=new` too, and
+the view has a list of its own on Home; the pages are no part of a view. While the
 filters are those of a view of the review list that you pinned, each read as the list reads an address, the control
-reads Pinned and a click unpins it, so a view pinned with 1.1.0 opens as pinned too. One name serves one view of
-either page, and the same address on Issues and here is two views.
+reads Pinned and a click unpins it at once, its toast offering Undo, while the focus stays on the control, which then
+reads Pin this view; so a view pinned with 1.1.0 opens as pinned too. The head's "the pinned view NAME" then carries
+a pencil that renames the view. One name serves one view of either page, and the same address on Issues and here is
+two views.
 
 A review ref that this version cannot read shows above the sections as "The review NAME cannot be read:" and why,
 and every other review is listed all the same; [Problems](#problems) lists it too.
 
 The list follows changes without a reload: it draws itself again in place, keeping the row at the top of the window,
-the focus and what you typed. The number on the feed button in the [top bar](#the-top-bar) of every page counts the
-reviews that are new for you, and so does the list's title.
+the focus and what you typed. The count on the Reviews tab in the [top bar](#the-top-bar) of every page counts the
+reviews that are new for you, and so does the list's title, as "(18) Reviews: CoDuck".
 
 Under the filters a line names the list's keys: `j` and `k` move a mark down and up the rows shown, Starred before
 Everything else, and turn no page; `Enter` opens the review marked, `s` sets its star or takes it away, and `/` goes
 to the search field. A row that opens a review, by a click or by Enter, is where its [way back](#the-way-back)
-leads.
+leads; from New for you its label is "Reviews (new for you)", or "Reviews: starred (new for you)" from Starred, as
+the other states and filters are named, and the name of the view where a pinned view is shown.
 
 ### A review
 
 Under the top bar a review has a bar of its own, the review bar, of two lines, which stays in place while the rest
 scrolls. Its first line holds the state's pill ("Needs input", "Approved" or "Ready" for an open review, and how it
-finished for one that is not), the title and the review's id, its [star](#stars), Star or Starred, and at the right
-the comment mode, under the word Comments, and Post all with the number of drafts; a finished review shows that its
-messages post at once in their place. The title's tooltip holds it whole. Right after the state's pill of an open
-review stands a mark wherever the code here is not the code the review records, or the remote branch keeps an
-approval from being made, as "Not the recorded head" (see [The state of a review](#the-state-of-a-review) for each of
-its words); its tooltip holds the sentence of the branch line, so that "Approved" never reads as an approval of the
-code on screen. In a narrow window the first line gives way in this order: the title down to 12 characters, cut with
-an ellipsis, the word Comments, the words of the mark, which keeps its icon and puts its words first in its tooltip,
-and then the rest of the title; the mode switch and Post all stay whole.
+finished for one that is not), the title, its [star](#stars), Star or Starred, and at the right the comment mode, under
+the word Comments, and Post all with the number of drafts; a finished review shows that its messages post at once in
+their place. The title's tooltip holds it whole. The bar names no id, of any review: the head under it says where the
+review belongs, and Copy name in About this review gives its name. Right after the state's pill of an open review stands
+a mark wherever the code here is not the code the review records, or the remote branch keeps an approval from being
+made, as "Not the recorded head" (see [The state of a review](#the-state-of-a-review) for each of its words); its
+tooltip holds the sentence of the line of the relation, so that "Approved" never reads as an approval of the code on
+screen. In a narrow window the first line gives way in this order: the title down to 12 characters, cut with an
+ellipsis, the word Comments, the words of the mark, which keeps its icon and puts its words first in its tooltip, and
+then the rest of the title; the mode switch and Post all stay whole.
 
 Its second line, the tab row, holds the two tabs, Overview and Files changed with the number of files changed, and
 at the right the steps, the same on both tabs: File tree, which shows the file tree again while it is hidden on Files
@@ -487,29 +492,42 @@ arrows of Change open Files changed and step there. Down to about 900 px wide th
 narrower window the steps take a line of their own under the tabs, at the right, and below about 700 px more than
 one.
 
-Below the bar, and scrolling with the page, come the review's facts:
+Below the bar, and scrolling with the page, comes the head of the review, in two lines, and under them the lines
+that are there only now and then:
 
-- **The first line**: the product, a pill that opens the product's page, with Change, which picks another product,
-  and a question mark that says how the product was found when the review opened (a remote of its clone whose
-  address is the product's origin), or that it was named then, or changed since, and names the clone of this machine
-  where CoDuck reads the review's code, or says that there is no clone of this machine; the author, with the robot,
-  "opened this review" and when; the commits, a button that lists them; the files changed; the open threads; the
-  drafts when there are any; and on a finished review when it finished. A review named by its product, its branch
-  and its round, as `1-coduck:feature`, keeps its product: it has no Change, and the question mark says that a review
-  of the branch for another product is opened with the command.
-- **The branch line**: the branch into its base, Change base, which a finished review and one with no clone on this
-  machine do not offer, and a question mark that names the clone where CoDuck reads the commits. Wherever the first
-  line has its mark, the branch line says the same in a sentence that names the commits by their first seven digits,
-  as "The branch here is at 9f8e7d6, which is neither the recorded head c3d4e5f nor after it, as after a rebase. The
-  review reads c3d4e5f.", or gives why an approval waits on the remote branch. Where the branch here parted from the
-  recorded head, and there alone, the sentence ends with Record this head, which records the branch's head here as
-  the review's head: the review then reads it, which ends an approval of another head, and the page says "The review
-  reads 9f8e7d6 now.". Where another head was recorded meanwhile, it is refused in the server's words, and the page
-  reads the review again either way. A branch that moved ahead needs no button, since the server records it within
-  seconds.
-- **The name** in small type, which a click copies, with a question mark that says it never changes; for a review
-  named by its branch, that it is named by its product, its branch and its round, the first round with no number,
-  and for a review made before 1.0.0, "Made from the review REPO/N".
+- **Where the review belongs**: the product, a chip that opens the product's page, or "under no product" where the
+  product is gone; then what names the review. Each issue that names it is an entry: "Project › Issue", the chip of
+  the project before the issue's, where the issue stands on the board of exactly one project, and the issue alone
+  where it stands on none or on several, its tooltip then naming them, as "Issue 67: TITLE. On the boards of A and
+  B". Then each project that names the review is an entry, unless an issue's entry shows it as its board. The issues
+  come first, in the order of Part of, then the projects. The first two entries show, then "+2" for the rest, a
+  button whose tooltip names them and which shows Overview, as `o` does, and brings Part of into view with the focus
+  on it. A review that nothing names reads "in no project and no issue". A name that leads nowhere, or an issue
+  CoDuck cannot read, is no entry; a closed issue is one, drawn closed. The line never wraps: an issue's title shows
+  34 characters at most, and as room runs out the issue titles are cut first, down to 18 characters, then the
+  project titles, down to 12, and then the second entry folds into "+N"; every chip keeps its id and its dot, and its
+  tooltip holds its title whole.
+- **Where it lands and who opened it**: the repository, by the last two parts of its path, owner and name, whatever
+  its host, so that `git@example.test-alias:acme/widgets.git` reads acme/widgets; the branch; "into"; the base's
+  repository, where it is another one than the branch's; and the base, by the branch name the review keeps, as
+  `main`, never by a remote's name, its tooltip saying how the clone here reads it, as "main of acme/widgets, read
+  here as upstream/main". Then the author, with the robot, "opened this review" and when; the commits, a button that
+  lists them, with "2 new" where some are new for you; and on a finished review how and when it finished, as "done 8
+  days ago". The repository is the first that is known of: the remote the ready signal checked, the origin of the
+  clone the review was opened in, the remote its product was found by, and in the clone of this machine the remote
+  of the branch's upstream, then its remote origin; else the folder of that clone, its tooltip "A clone of this
+  machine with no remote: PATH"; and else a muted "no repository recorded". The tooltip of the repository says which
+  it is and holds the address whole, without a password or a token. When the line has too little room,
+  the branch is cut at its end first, down to 10 characters, then who opened the review takes a line of its own, and
+  then the repositories are cut at their ends, down to 14 characters; their tooltips hold them whole.
+- Wherever the bar's first line has its mark, a line of its own says the same in a sentence that names the commits
+  by their first seven digits, as "The branch here is at 9f8e7d6, which is neither the recorded head c3d4e5f nor after
+  it, as after a rebase. The review reads c3d4e5f.", or gives why an approval waits on the remote branch. Where the
+  branch here parted from the recorded head, and there alone, the sentence ends with Record this head, which records
+  the branch's head here as the review's head: the review then reads it, which ends an approval of another head, and
+  the page says "The review reads 9f8e7d6 now.". Where another head was recorded meanwhile, it is refused in the
+  server's words, and the page reads the review again either way. A branch that moved ahead needs no button, since
+  the server records it within seconds.
 - While no clone of this machine holds the review's branch or its recorded head: "No clone of this machine holds the
   branch B or the review's recorded head, so the review shows no changes. Run coduck product register in a clone
   that has the branch to put it in the registry."
@@ -523,22 +541,45 @@ Below the bar, and scrolling with the page, come the review's facts:
   deletes the draft; where that delete fails, the draft stays with "Posted as a message; the draft stays until you
   delete it." in the place of Post as a message.
 
-Under the facts stands what the tab shown holds, of the two tabs of the bar's second line:
+The head counts no files, threads or drafts: the tab Files changed counts the files, Overview's column the threads,
+and Post all the drafts.
+
+Under the head stands what the tab shown holds, of the two tabs of the bar's second line:
 
 - **Overview**: the description, the general conversation and Done, with a side column that shows, in this order,
   the notes; Your review, which holds the mode and the number of drafts that wait with Post all; the labels, each a
   chip with a cross that takes it away, a label its product does not offer drawn dashed, and Add label, which offers
-  the product's labels and takes any other words as a label too; Part of (see [Product, labels and Part
-  of](#product-labels-and-part-of)); the changed files, in the order of the file tree; the open threads and under
-  them the threads you drafted, each marked Draft and, as an open thread is, "outdated" once its lines changed; and
-  the commits of the branch, oldest first. The labels stand there alone: neither the facts nor Files changed show
-  them.
+  the product's labels and takes any other words as a label too; About this review (below); the changed files, in
+  the order of the file tree; the open threads and under them the threads you drafted, each marked Draft and, as an
+  open thread is, "outdated" once its lines changed; and the commits of the branch, oldest first. The labels stand
+  there alone: neither the head nor Files changed show them.
 - **Files changed**: a file tree and one card per changed file, and one per file that holds a comment although the
   review does not change it (see [Threads](#threads)), in one list in the order of the file tree: in each folder its
   folders come first, then its files, each by the code points of their names, so that `src/review.py` comes before
   `src-old/notes.txt` and both before `README.md`. A card shows the diff as Unified or Side by side, with the changes
   only or the full file. A binary file is named and not shown. In the tree, a balloon beside a file holds the number
   of its open and drafted threads, those on the file as a whole among them.
+
+**About this review**, in Overview's column, never folds. It holds Part of (see [Product, labels and Part
+of](#product-labels-and-part-of)), every issue and project that names the review, the two the head shows among them,
+since it is where they are taken away and added; "Code here" and the path of the clone of this machine where CoDuck
+reads the review's code, cut at its start so that its end shows and whole in its tooltip, or "No clone of this
+machine"; and a row of buttons:
+
+- **Change base** (see [Base](#base)), which a finished review and one with no clone on this machine do not offer.
+- **Change the product**, for a review named before 1.5.0, with a question mark that says how the product was found
+  when the review was opened (a remote of its clone whose address is the product's origin), or that it was named
+  then, or changed since. A review named by its product, its branch and its round, as `1-coduck:feature`, keeps its
+  product and has no such button.
+- **Copy name**, which copies the review's name and says "Copied NAME", its tooltip the name, with a question mark
+  that says the name never changes; for a review named by its branch, that it is named by its product, its branch and
+  its round, the first round with no number, and that it keeps its product, a review of the branch for another
+  product being opened with the command; for one named before 1.5.0, that it is named by an id and the words of its
+  title; and for a review made before 1.0.0, "Made from the review REPO/N".
+
+The column is about 290 px wide in a window of 1024 px and 330 px from about 1200 px up, and no chip or button runs
+past it: a title is cut with an ellipsis, its id and its dot stay, and the cross and the words "through 67" stand
+inside the chip.
 
 A card's head, its bar, holds the arrow that folds the file, the letter of its status, its path, the counts of added
 and removed lines, the open threads and the edits waiting, and at the right the switches of the view, Edit, Comment
@@ -697,22 +738,21 @@ plain file, such as a link, at the thread's commit or at the head: such a thread
 under "On lines that have changed since". A place is not a position: a suggestion on an outdated thread cannot be
 applied, wherever the thread sits.
 
-A file at the head of the branch that the review does not change, whether it never did or no longer does, has a card
-of its own while it holds a thread, open or resolved, a drafted thread, a pending or drafted edit, or a drafted
-withdraw of an edit. Its card stands among the others in the order of the file tree, and in its folder in the tree,
-where it shows a plain file icon in place of the letter of its status; its head says "Not changed" in place of the counts, and it is not counted
-among the changed files, in the header, on the tab, in the Overview's list and in the title of the tree. The card
-shows the file in one column of line numbers: its threads sit on their lines, with three lines around each as around
-a change, the rest is folded, and the folds open as in a diff. A comment starts there on a line as anywhere else, and
-a Markdown file has its Rendered and Split views and its Edit button. A card without changed lines, as of a file
-whose mode alone changed, says "No lines changed." above the same rows, with its threads on their lines. A binary
-file lists its threads under "Threads on this file". The threads and edits of a file that is not at the head of the
-branch, such as one the branch removed or renamed, are listed at the end, under "Threads and edits on files that are
-not at the head of the branch", and so are a comment you are writing and a file editor you left open on a file that
-has no card. While the review has no changes to show, because its branch or its base is gone or the two share no
-history, no file has a card: every thread and edit on a file is listed at the end, under "Threads and edits, while
-there are no changes to show", and a thread there that is not outdated shows the lines it is on, numbered where they
-are now.
+A file at the head of the branch that the review does not change, whether it never did or no longer does, has a card of
+its own while it holds a thread, open or resolved, a drafted thread, a pending or drafted edit, or a drafted withdraw of
+an edit. Its card stands among the others in the order of the file tree, and in its folder in the tree, where it shows a
+plain file icon in place of the letter of its status; its head says "Not changed" in place of the counts, and it is not
+counted among the changed files, in the header, on the tab, in the Overview's list and in the title of the tree. The
+card shows the file in one column of line numbers: its threads sit on their lines, with three lines around each as
+around a change, the rest is folded, and the folds open as in a diff. A comment starts there on a line as anywhere else,
+and a Markdown file has its Rendered and Split views and its Edit button. A card without changed lines, as of a file
+whose mode alone changed, says "No lines changed." above the same rows, with its threads on their lines. A binary file
+lists its threads under "Threads on this file". The threads and edits of a file that is not at the head of the branch,
+such as one the branch removed or renamed, are listed at the end, under "Threads and edits on files that are not at the
+head of the branch", and so are a comment you are writing and a file editor you left open on a file that has no card.
+While the review has no changes to show, because its branch or its base is gone or the two share no history, no file has
+a card: every thread and edit on a file is listed at the end, under "Threads and edits, while there are no changes to
+show", and a thread there that is not outdated shows the lines it is on, numbered where they are now.
 
 **All files** at the head of the file tree shows every file of the head of the branch, not only those with a card.
 It is there while the review has its merge base and its branch head and its clone is on this machine; on a done
@@ -730,7 +770,7 @@ span or its clone is missing, such a file has no card and is not read, and the w
 changes to show stand in its place; its card comes back with the span or the clone. A link opens as a card of its
 target, a binary file as a card that takes a comment on the file as a whole, and a submodule is listed and opens
 nothing. When the branch moves, the open folders are read again, and a file opened from the tree that the new head
-lacks loses its card. The counts of the tab, the facts, the tree's title and the files viewed stay those of the
+lacks loses its card. The counts of the tab, the tree's title and the files viewed stay those of the
 changed files, and only a changed file has Viewed.
 
 A comment you are still writing sits where its thread would sit. When the branch, its base or the description
@@ -799,16 +839,17 @@ The description has an Edit button too. A change to it takes effect as soon as i
 is part of the review and not a file of the branch. While a save is on its way, the editor's button says Sending
 and is off, and the text stays open to typing.
 
-A change of the description is made over the text its editor opened on, and a drafted one keeps that text through
-every update of the draft. Where the description changed meanwhile, the two changes are merged by lines: where they
-touch other lines, the merged text is saved and shown at once; where they touch the same lines, nothing is saved,
-and the editor becomes the mending editor. Its text holds both changes between git's markers, your lines between
-`<<<<<<< this instance` and `=======` and the other change's between `=======` and `>>>>>>> the remote`, with the
-caret at the first marker; above it a strip says so, with Put back my text, which gives back the text as you saved
-it. What you type while the save is on its way stays: where the answer's markers were made from an older text than
-the editor holds by then, the page saves what it holds again, over the same text, before it shows any markers. Save waits until no line starts with `<<<<<<<` or `>>>>>>>` and a space, and the preview shows each conflict as a
-frame of its two sides, one above the other, each labelled as its marker is. Saving makes the mended text the
-description, made over the description as it is now, so that a third change meets it in the same way.
+A change of the description is made over the text its editor opened on, and a drafted one keeps that text through every
+update of the draft. Where the description changed meanwhile, the two changes are merged by lines: where they touch
+other lines, the merged text is saved and shown at once; where they touch the same lines, nothing is saved, and the
+editor becomes the mending editor. Its text holds both changes between git's markers, your lines between `<<<<<<< this
+instance` and `=======` and the other change's between `=======` and `>>>>>>> the remote`, with the caret at the first
+marker; above it a strip says so, with Put back my text, which gives back the text as you saved it. What you type while
+the save is on its way stays: where the answer's markers were made from an older text than the editor holds by then, the
+page saves what it holds again, over the same text, before it shows any markers. Save waits until no line starts with
+`<<<<<<<` or `>>>>>>>` and a space, and the preview shows each conflict as a frame of its two sides, one above the
+other, each labelled as its marker is. Saving makes the mended text the description, made over the description as it is
+now, so that a third change meets it in the same way.
 
 A change of the description written here that the sync held back, because a change at the remote touched the same
 lines (see [Held back](#held-back)), shows on the description's card for as long as it is held: "Your change of the
@@ -863,22 +904,24 @@ every commit and everything the author's side wrote in it as new, notes left out
 
 ### Base
 
-Change base, beside the branches on the branch line, reviews the branch against another base, for example `main`
-once the branch that this one was stacked on has landed. A review whose base no longer exists, or shares no history
+Change base, in About this review, reviews the branch against another base, for example `main` once the branch that
+this one was stacked on has landed. A review whose base no longer exists, or shares no history
 with the branch, shows its description and conversation and no changes until its base is changed.
 
 ### Product, labels and Part of
 
-A review is for one product of the state repository. Change, beside the product, picks another: the review is of
-that product from then on and keeps its labels. The labels of a review are any words, those its product offers and
-others; Add label offers the product's labels first, and the cross on a label takes it away. A change of the product
-or of the labels is one commit on the review, with a line in the conversation, such as "Ada changed the product from
-CoDuck to Docs", the products by their titles; it changes no state, is new for no one, wakes no waiting author and
+A review is for one product of the state repository, the first chip of its head. Change the product, in About this
+review, picks another for a review named before 1.5.0: the review is of that product from then on and keeps its labels.
+A review named by its product and its branch keeps its product. The labels of a review are any words, those its product
+offers and others; Add label offers the product's labels first, and the cross on a label takes it away. A change of the
+product or of the labels is one commit on the review, with a line in the conversation, such as "Ada changed the product
+from CoDuck to Docs", the products by their titles; it changes no state, is new for no one, wakes no waiting author and
 moves the review's last activity.
 
-**Part of**, in the Overview's side column, lists the issues and projects whose files name the review in their
-`reviews`, each with a cross that takes the review out of that file, and the projects that hold such an issue,
-"through" it, which have no cross: their own files do not name the review. Add to an issue and Add to a project pick
+**Part of**, in About this review in the Overview's side column, lists the issues and projects whose files name the
+review in their `reviews`, each with a cross that takes the review out of that file, and the projects that hold such
+an issue, "through" it, which have no cross: their own files do not name the review. The first line of the head
+shows the first two of them. Add to an issue and Add to a project pick
 an issue or a project that does not name the review yet and add it at the end of that file's `reviews`, one commit on
 `main` of the state repository; the review itself does not change. The review list groups reviews by these
 projects, and an issue's and a project's pages list their reviews (see [An issue](#an-issue) and [A
@@ -938,9 +981,9 @@ the state's pill says, for the first of these that holds:
 - **Behind the recorded head**: the branch here is at a commit before the recorded head, as when another machine
   recorded a newer one; fetch the branch to read it.
 - **Not the recorded head**: the branch here is at a commit that is neither the recorded head nor after it, as after
-  a rebase, and Record this head, on the branch line, makes it the review's head; or the branch here stands beside a
-  recorded head this machine does not have, as one another machine recorded and this clone has not fetched, and the
-  branch line says to fetch it.
+  a rebase, and Record this head, on the line of the relation under the head, makes it the review's head; or the
+  branch here stands beside a recorded head this machine does not have, as one another machine recorded and this
+  clone has not fetched, and that line says to fetch it.
 - **Head not recorded yet**: the branch here comes after the recorded head, or the review records no head yet; the
   server records it within seconds.
 - **Remote branch is ahead**: the branch here is the recorded head, but the remote branch holds commits it lacks, so
@@ -949,7 +992,7 @@ the state's pill says, for the first of these that holds:
   approval and Done wait until the branch is reconciled.
 
 Where none holds there is no mark, and a finished review has none, since it shows the span it recorded. The lists,
-the Reviews list, the feed, Home, an issue's and a project's reviews and the picker of reviews, carry the first four
+the Reviews list, Home, an issue's and a project's reviews and the picker of reviews, carry the first four
 after the word of an open review's state, in small type, as "Approved · not the recorded head"; how the remote branch
 stands is the review page's alone.
 
@@ -1068,7 +1111,7 @@ Issues, the review list, Projects and the board of a project list their things i
   of Issues and of the review list a label is a link to the list with that label added to the filters shown, at the
   first page of each section: a plain click adds it in place, with no load, and a click with Ctrl or Cmd or the
   middle button opens that address in another tab. A label chosen already, and "+N", is no link; the labels of Home,
-  a board, Projects, the inbox and the feed stay plain.
+  a board, Projects and the inbox stay plain.
 - **The bar** at the top of the list shows its states at the left with their counts, as Open and Closed, and a click
   on one shows its rows. At the right are its menus, as Product, Labels and Sort, and on a board the switch Only
   blocked with its count. On Issues and the review list, Product, Project and Labels are facets instead.
@@ -1159,7 +1202,9 @@ was (see [Comments on issues and projects](#comments-on-issues-and-projects)).
 
 Issues, the tab of the top bar at `/issues`, lists every issue that is not in the inbox and that CoDuck can read, in
 a project or in none; what nobody has triaged yet waits in [the inbox](#the-inbox). The head counts them, as "461
-issues", or names the pinned view the list shows, and holds The inbox, with its count, and New issue.
+issues", or names the pinned view the list shows, as "the pinned view Core issues", with the pencil "Rename the view"
+after the name, which opens the dialog of [Home](#home) that renames it; and it holds The inbox, with its count, and
+New issue.
 
 Above the rows stand the search field, "Search the issues by title or name", and the bar: the states Open, Closed
 and All with their counts, Sort, Latest activity or Created, newest first, and Pin this view. At the left stand the
@@ -1191,15 +1236,17 @@ page of its section.
 the search words, the state, the product, the project, the labels and the sort, and no page. It asks for a name, one
 line of up to 80 characters other than `.` and `..`; a name that another pinned view has already, of Issues or of
 the review list, or an address that another view of Issues has, is refused in words that name it, and the dialog
-keeps what you typed. A pinned view shows in the feed under Pinned views (see [The feed](#the-feed)). While the
+keeps what you typed. A pinned view has a list of its own on Home (see [Home](#home)). While the
 filters shown are those of a pinned view, each read as the list reads an address, the control reads Pinned, and a
-click unpins that view; so a view pinned with 1.1.0 reads Pinned when it opens, and shows the issues of projects
+click unpins that view, keeps the focus on the control, which then reads Pin this view, and offers Undo in its toast,
+as an unpin on Home does; so a view pinned with 1.1.0 reads Pinned when it opens, and shows the issues of projects
 too, which `project=none` leaves out. Opening a view does what opening its address does: a product that is gone is
 left out, a label no issue holds stays chosen, and the view itself stays as it was pinned. The pinned views are kept
 with the pins of projects in the pins ref of the state repository (see [Where things are kept](#where-things-are-kept));
 pinning, renaming and unpinning each make one commit there and move no version of `main` or of a review, and every
 open page follows them, on every instance of the state repository once the sync brought them. While the pins cannot
-be read, Pin this view is disabled, its tooltip saying why.
+be read, Pin this view is disabled, its tooltip saying why; while a read of the pinned views fails, the list keeps
+the view it read before, with Pinned and the pencil off, their tooltip saying why, as Home does.
 
 ### Stars
 
@@ -1336,16 +1383,16 @@ The address keeps the facets, the words, the grouping, the order and the issue s
 ### Projects
 
 Projects, the tab of the top bar at `/projects`, lists the projects of the state repository in one list, the latest
-activity first: the activity of a project is the newest change of its file or of an issue on its board, or the
-newest comment on the project or on one of those issues, or the newest file attached to one of them. The bar has Open and Closed, Product, Labels, and Sort:
-Latest activity or Created. A row shows the title and the id, its pin, the product and the labels, a bar of the
-issues on its board by state with how many are open and how many complete or cancelled, "N blocked", a link to its
-board showing only the blocked issues, or "none blocked", and when it was last active and by whom, a comment
-included. The projects CoDuck cannot read stand apart, under the open ones, as "Files CoDuck cannot read", each with
-its first problem.
+activity first: the activity of a project is the newest change of its file or of an issue on its board, or the newest
+comment on the project or on one of those issues, or the newest file attached to one of them. The bar has Open and
+Closed, Product, Labels, and Sort: Latest activity or Created. A row shows the title and the id, its pin, the product
+and the labels, a bar of the issues on its board by state with how many are open and how many complete or cancelled, "N
+blocked", a link to its board showing only the blocked issues, or "none blocked", and when it was last active and by
+whom, a comment included. The projects CoDuck cannot read stand apart, under the open ones, as "Files CoDuck cannot
+read", each with its first problem.
 
 **Pins.** The pin on a row pins the project, and a second click takes the pin away. Pinned projects stand as tiles
-at the top of Projects, in the order you pinned them, and in [the feed](#the-feed), and they stay in the list too.
+at the top of Projects, in the order you pinned them, and they stay in the list too.
 The pins are yours and kept in the state repository, in its pins ref (see [Where things are
 kept](#where-things-are-kept)), so that every browser and every instance of the state repository shows the same
 ones; a pin is one commit there and moves no version of `main`. A pin of a name that is no project, as of a project
@@ -1353,8 +1400,8 @@ whose file was taken away by hand, shows as a tile "not found" with a pin to tak
 CoDuck cannot read as "cannot be read". When the pins themselves cannot be read, as after a slip in a commit made by
 hand or pins a newer version wrote, Projects and a project's page still show every project; Projects says why in
 place of the tiles, and a pin says the same when pressed, until the pins ref is mended. A project's pin
-is a push pin drawn tilted; a pinned view has the same pin with a list at its foot, on Pin this view, before the
-feed's Pinned views and on the heads of Home's lists of views.
+is a push pin drawn tilted; a pinned view has the same pin with a list at its foot, on Pin this view, in the head of
+the Reviews list or Issues at a pinned view and on the heads of Home's lists of views.
 
 **New project** opens a dialog with the product, the title with the name it will get, and the brief, and makes the
 project open, with no issues yet.
@@ -1545,20 +1592,24 @@ stays, with them, and the threads come back without a reload once the ref can be
 
 ### Products
 
-Products, from the settings menu of the top bar at `/products`, holds a card for each product: its title and id, its
-origin as a link, or "No repository yet", how many labels it offers, and three counts, each a link to a list
-narrowed to the product: its issues in the inbox, its open projects, and its open issues in no project, which links
-to Issues with `project=none`. A product CoDuck cannot read is listed by the name of its file, with its problem. Add
-a product opens a dialog with the title, the name it will get, and the origin, and warns, without refusing, when
-another product has the same origin.
+Products, the fourth tab of the top bar, at `/products`, holds a card for each product: its title and id, its origin
+as a link, or "No repository yet", how many labels it offers, and four counts, each a link to a list narrowed to the
+product: its issues in the inbox, its open projects, its open issues in no project, which links to Issues with
+`project=none`, and its open reviews, as "2 open reviews", which links to the review list with `product=NAME`, its
+tooltip as "2 open of 3 reviews of this product"; a count of 0 is a link too. A product CoDuck cannot read is
+listed by the name of its file, with its problem. The counts of reviews are those of the review list's Product
+filter: a review CoDuck cannot read counts on no product, and so does one under no product. Add a product opens a
+dialog with the title, the name it will get, and the origin, and warns, without refusing, when another product has
+the same origin.
 
 `/products/NAME` shows one product:
 
 - its title with the id and the pencil, its name and its history;
 - its origin, a link when it starts with `http://` or `https://`, with Change, or Set the origin while it has none,
   and Remove the origin; saving an empty origin removes it too;
-- the tiles Inbox, Projects and Issues, each a link to the list narrowed to the product, and how many of its issues
-  are open, of all of them;
+- the tiles Inbox, Projects, Issues and Reviews, each a link to the list narrowed to the product; Reviews counts its
+  open reviews, "open, of 3", and opens the review list at Open. The four stand in one row, and two by two in a
+  window narrower than 900 pixels. Under them stands how many of its issues are open, of all of them;
 - its text, with Edit;
 - the labels it offers, each with how many of its issues and projects carry it and a cross that stops offering it,
   and Offer label; then "In use, not offered", the labels its issues and projects carry that it does not offer, each
@@ -1589,25 +1640,34 @@ and `/problems#loops` at the loops.
 On the page of an issue and of a review, a line under the top bar leads back to the view that opened it in this
 browser tab, as "← Issues: starred", with "3 of 12" and the previous and the next of that view's rows. A view opens a
 thing when one of its rows does, by a plain click on the row or its title, or by Enter, and then records its
-rows, all its pages: a section of Issues or of the Reviews list, the feed's
-Latest issues, Open or Ready, a project's board as it stands in its layout, folded children left out, or its tab
-Reviews, and the inbox. A click with a modifier key or the middle button opens the thing in another tab and records
-nothing, and this tab keeps the origin it had. The label is "Issues" or "Reviews", or the name of the pinned view the address is, with
-": starred" for Starred and, without a pinned view, what the filters keep, as "Issues (closed, labelled page)"; or
-"The feed: latest issues", "The feed: open reviews", "The feed: ready reviews", "TITLE: board", "TITLE: reviews" and
-"The inbox".
+rows, all its pages: a section of Issues or of the Reviews list, a list of [Home](#home), a project's board as it
+stands in its layout, folded children left out, or its tab Reviews, the inbox, and a section of the page of an issue:
+its Reviews, Children, Part of, where only its issues count, Blocked by and Blocks. A row that leads nowhere, a name
+that is not found or a review that is not here, is none of its rows. A click with a modifier key or the middle button
+opens the thing in another tab and records nothing, and this tab keeps the origin it had. The label is "Issues" or
+"Reviews", or the name of the pinned view the address is, with ": starred" for Starred and, without a pinned view,
+what the filters keep, as "Issues (closed, labelled page)" or "Reviews (new for you)"; or "Home: Core work" for a list
+of Home, "TITLE: board", "TITLE: reviews", "The inbox", and on an issue's page "Issue 67: reviews", "Issue 67:
+children", "Issue 67: part of", "Issue 67: blocked by" and "Issue 67: blocks". The chips of where a review belongs,
+under its title, and the links of About this review record nothing; the browser's Back leads back from them.
 
 The tab keeps that origin until a row of a view opens a thing again: a review's tabs, files and threads, the previous
 and the next, a link from one thing to another and a reload keep it. A thing that is not among its rows, as one the
-search led to, shows "Not one of its rows." and no count. With no origin the line leads to the thing's own place,
-with "No list was opened in this tab.": an issue's first project's board, else the inbox for an issue in the inbox,
-else Issues; a review's first project's tab Reviews, else Reviews.
+search led to, and a thing with no origin, show the thing's own place alone, with no count, and the origin stays for
+the next thing that is among its rows. An issue's own place is its first project's board, else the inbox for an issue
+in the inbox, else Issues. A review's own place follows the first of what names it, as the line under its title shows
+them: an issue that CoDuck reads comes before a project, and an issue on the board of exactly one project stands with
+that project. With a project it is that project's tab Reviews, "TITLE: reviews"; with an issue alone, on no board or
+on several, it is that issue's page, "Issue 67: reviews"; with neither it is Reviews.
 
 The way back loads the view's address and brings the row back: Issues and the Reviews list show the page that holds
-it now, with the row under the cursor; a board puts its cursor on it, the tab Reviews marks it and the inbox shows the
-issue. A row that is gone leaves the view as its address holds it. From the feed, the way back opens the feed over the
-page, the row of the thing marked and in sight. The browser's Back stays as it is. The origin is kept in the browser
-tab's session storage alone; where the storage is full or off, the line shows the thing's own place.
+it now, with the row under the cursor; a board puts its cursor on it, the tab Reviews marks it, the inbox shows the
+issue, and an issue's page marks the row in the section the label names and brings it into sight, as the review's row
+in Reviews on the way back from a review's own place. A row that is gone leaves the view as its address holds it.
+After the way back lands on an issue, the issue shows its own place, since the tab keeps one origin. The browser's
+Back stays as it is. The origin is kept in the browser tab's session storage alone; where the storage is full or off,
+the line shows the thing's own place. An origin kept by an older version in a shape this one does not read counts as
+none.
 
 ### Addresses
 
@@ -1699,17 +1759,17 @@ settings menu open the dialog "Keyboard shortcuts": the keys of the page shown f
 then those of the other pages. In a field, `?` is typed as it is.
 
 A key of a page acts while no field has the keyboard's focus and nothing stands over the page: a dialog, the large
-diagram, a menu, picker or panel that a control opened over the page, the feed or the settings menu. On a review
-the list of commits that the facts open is no such menu: a key acts while it is open, and a key that shows the other
-tab closes it. On the pages of products, projects and issues the checkbox of a row is no field, and `?` opens the
-shortcuts from it too. There, a key held down repeats only to move, `j`, `k` and the arrows, and every other key acts once for each press; `Enter`
-on a focused button, link, checkbox or field is that control's own, so that the row of the mark opens only while no
-control has the focus. On a review a key held down repeats, but `v`, which acts once for each press; on the review
+diagram, a menu, picker or panel that a control opened over the page, or the settings menu. On a review the list of
+commits that the head opens is no such menu: a key acts while it is open, and a key that shows the other tab closes it.
+On the pages of products, projects and issues the checkbox of a row is no field, and `?` opens the shortcuts from it
+too. There, a key held down repeats only to move, `j`, `k` and the arrows, and every other key acts once for each press;
+`Enter` on a focused button, link, checkbox or field is that control's own, so that the row of the mark opens only while
+no control has the focus. On a review a key held down repeats, but `v`, which acts once for each press; on the review
 list the keys act as they always did.
 
 - **Every page**: `?`, the keyboard shortcuts; `Escape` closes what is on top, one at a time: the words of a question
-  mark, a menu, the search's list, a dialog, the settings menu, the feed. A menu closed so gives the focus back to
-  the control that opened it.
+  mark, a menu, the search's list, a dialog, the settings menu. A menu closed so gives the focus back to the control
+  that opened it.
 - **A field, while the list of issues that `#` opened is shown** (see Linking an issue under [Comments on issues and
   projects](#comments-on-issues-and-projects)): the focus stays in the field; the arrows down and up, the next and the
   previous issue; `Enter` or `Tab`, put the issue marked in as a link; `Escape`, close the list alone, so that the
@@ -2056,12 +2116,12 @@ is the reviewer's is refused with `-w` as without it. The page never posts throu
 made, marks them taken, and commits nothing. Commit what it applied at once; only the commit puts the change on the
 branch. The convention is a commit message that starts with the editor's name in square brackets.
 
-Pull runs in a worktree of a clone of the review's product that has the review's branch checked out, so with `-r REVIEW` from
-another folder, point it at that worktree with `-C`; anywhere else, a folder in no repo and a worktree of another
-repo included, it is refused and says where it runs. Before the edit's change it writes the old text of the file
-into the clone's objects, so that git's three way merge finds it. It needs no uncommitted change to a tracked file,
-and no merge, cherry pick, revert or rebase in progress. It prints one line per edit and exits 0 when every edit was
-taken, 1 otherwise:
+Pull runs in a worktree of a clone of the review's product that has the review's branch checked out, so with `-r REVIEW`
+from another folder, point it at that worktree with `-C`; anywhere else, a folder in no repo and a worktree of another
+repo included, it is refused and says where it runs. Before the edit's change it writes the old text of the file into
+the clone's objects, so that git's three way merge finds it. It needs no uncommitted change to a tracked file, and no
+merge, cherry pick, revert or rebase in progress. It prints one line per edit and exits 0 when every edit was taken, 1
+otherwise:
 
 - An edit that clashes with the branch leaves git's conflict markers in the file, counts as taken and ends the
   pull. Resolve the markers, commit, and pull again for the edits after it.
@@ -2081,26 +2141,25 @@ An edit still pending when the review is marked done is never taken in.
 
 #### Saying it is ready
 
-`coduck review ready [-r REVIEW] [-o REMOTE]` gives the ready signal on an approved review: nothing more is in
-flight, and the approved commit is at a remote. It writes a `ready` event in the conversation, in one commit named
-`ready`, and prints `review NAME is ready`. It is given on a review that is approved, as
-[The state of a review](#the-state-of-a-review) has it, and whose approved commit, the head the approval saw, a
-remote branch of the clone it reads the code in holds, `refs/remotes/REMOTE/BRANCH` as your last push or fetch left it: CoDuck never
-pushes or fetches, so push the branch first; a plain `git push REMOTE BRANCH`, which sets no upstream, is enough. The
-remote it checks is the one `-o` names; else the one the review names, a remote of the clone that is the repository
-of the URL the review records; else the branch's upstream, where that is the branch of its own name on a remote; else
-the one remote whose branch of that name holds the approved commit. Where the review named none, or `-o` names
-another, the review names the remote it checked from then on, by its URL, in a commit `remote` just before the
-`ready`. It is refused, with exit 1, on any other review, so also after a message with the mark needs input until the
-reviewer approves again, and with `push the branch first: ...` where the remote branch lacks the approved commit, or
-names the remotes when two hold it and asks for `-o`; where the URL the review names, or the branch's upstream given
-as a URL, is no remote of the clone, it says so and asks for a remote of it or `-o`; a refused ready records no
-remote. As every write of the
-author's side, it records first a head the branch moved to, which ends the approval and stays when the ready is then
-refused. On a review that is ready already it writes nothing and exits 0, but with `-o` it records that remote where
-its branch holds the approved commit. It is news for the reviewer and ends nothing. After it, another head recorded
-for the branch, a new description or base, or a message with the mark needs input takes the review back to needs
-input; a message without the mark, by either side, leaves it ready.
+`coduck review ready [-r REVIEW] [-o REMOTE]` gives the ready signal on an approved review: nothing more is in flight,
+and the approved commit is at a remote. It writes a `ready` event in the conversation, in one commit named `ready`, and
+prints `review NAME is ready`. It is given on a review that is approved, as [The state of a
+review](#the-state-of-a-review) has it, and whose approved commit, the head the approval saw, a remote branch of the
+clone it reads the code in holds, `refs/remotes/REMOTE/BRANCH` as your last push or fetch left it: CoDuck never pushes
+or fetches, so push the branch first; a plain `git push REMOTE BRANCH`, which sets no upstream, is enough. The remote it
+checks is the one `-o` names; else the one the review names, a remote of the clone that is the repository of the URL the
+review records; else the branch's upstream, where that is the branch of its own name on a remote; else the one remote
+whose branch of that name holds the approved commit. Where the review named none, or `-o` names another, the review
+names the remote it checked from then on, by its URL, in a commit `remote` just before the `ready`. It is refused, with
+exit 1, on any other review, so also after a message with the mark needs input until the reviewer approves again, and
+with `push the branch first: ...` where the remote branch lacks the approved commit, or names the remotes when two hold
+it and asks for `-o`; where the URL the review names, or the branch's upstream given as a URL, is no remote of the
+clone, it says so and asks for a remote of it or `-o`; a refused ready records no remote. As every write of the author's
+side, it records first a head the branch moved to, which ends the approval and stays when the ready is then refused. On
+a review that is ready already it writes nothing and exits 0, but with `-o` it records that remote where its branch
+holds the approved commit. It is news for the reviewer and ends nothing. After it, another head recorded for the branch,
+a new description or base, or a message with the mark needs input takes the review back to needs input; a message
+without the mark, by either side, leaves it ready.
 
 #### Recording the head
 
@@ -2172,10 +2231,10 @@ repository](#the-commands-of-the-state-repository).
   below.
 - `coduck issue new [-p PRODUCT] [-s STATE] [-l LABEL] [-i PROJECT] [-c ISSUE] (-t TITLE [FILE] | FILE)` reports or
   writes an issue and prints `created issue 447-a-diff-of-1e5-lines-or-more-hangs-the-page, inbox`. A reported issue
-  goes to the inbox. One made with `-i`, an issue of PROJECT at the end of its board, once per project, or with `-c`, a part
-  of ISSUE at the end of its children, once per issue, is proposed, and the one commit that makes it changes those
-  files too. `-s` gives another state, any of the seven. Without `-p` the product is that of the first project or
-  parent whose product exists.
+  goes to the inbox. One made with `-i`, an issue of PROJECT at the end of its board, once per project, or with `-c`, a
+  part of ISSUE at the end of its children, once per issue, is proposed, and the one commit that makes it changes those
+  files too. `-s` gives another state, any of the seven. Without `-p` the product is that of the first project or parent
+  whose product exists.
 - `coduck issue set ISSUE FIELD VALUE ...` changes the `title`, the `state` or the `product`.
 - `coduck issue add [-b ITEM] ISSUE FIELD ITEM ...` adds `labels`, `children`, `blocked-by`, `pull-requests` or
   `reviews`, with `-b` among `children` or `reviews`; `coduck issue remove ISSUE FIELD ITEM ...` takes them out,
@@ -2354,12 +2413,11 @@ machine has the branch. Two clones of one product share the reviews of their bra
   repository](#the-remote-of-the-state-repository).
 - `coduck state backup DIR [NAME]` backs up the state repository NAME, by default the current one, into DIR as one
   moment's state, holding the lock every write takes while it runs: `state.bundle`, a git bundle of `main`, every ref
-  under `refs/coduck/`, the pins ref among them, and the copies of what the remote holds under `refs/fetched/`; the
-  log of actions `actions.log`, the drafts, the registry of clones and the letter of this instance, copied whole where the
+  under `refs/coduck/`, the pins ref among them, and the copies of what the remote holds under `refs/fetched/`; the log
+  of actions `actions.log`, the drafts, the registry of clones and the letter of this instance, copied whole where the
   state repository has them and taken out of DIR where it has none, as is the `pins.json` that a backup of a version
-  before 1.5.0 left, so that DIR holds that one state repository and nothing an earlier backup left there; and
-  `remote`, the remote's URL, empty where there is none. See
-  [Backup and restore](#backup-and-restore).
+  before 1.5.0 left, so that DIR holds that one state repository and nothing an earlier backup left there; and `remote`,
+  the remote's URL, empty where there is none. See [Backup and restore](#backup-and-restore).
 - `coduck state migrate [-m FILE]` brings into the state repository every review that a clone still keeps from a
   version before 1.0.0, then the reviews and the comments of the state repository to the formats this version reads,
   and last the pins and the stars of the pins file of a version before 1.5.0; see [Moving in from before
@@ -2656,16 +2714,16 @@ an output that ended otherwise than the first, by an exit status or a stop, wher
 noise. The view you choose, Table or Text, and an output shown in full stay while the page is open, for the few
 hundred blocks you chose on last, and blocks of the same text share them.
 
-Where an output is a table that DuckDB's command line program drew, the page reads it back into cells and shows a
-table: the column names, their types, the rows, NULL set apart, numbers to the right, the line of dots where DuckDB
-left rows out, the column of dots where it left columns out, and the lines it printed under the table, as
-`1000 rows (40 shown)`. Lines of dots are rows left out only when those lines say that fewer rows are shown than there
-are; otherwise, as for a value that is a dot, they are rows. Compared outputs mark the cells that differ: rows are
-paired by their text first, so that a row that came or went is marked whole and the rows after it are not. The diff
-compares a table row by row, cell by cell, so that a column that grew wider changes no line. Text shows the output as it is stored, and the copy button
-beside it copies it as stored. Text around a table, such as an error, stays text. A table of another program stays
-text too, and so does a table one of whose values holds the line DuckDB draws between cells. A value that DuckDB
-wrapped over several lines shows as several rows, one per line.
+Where an output is a table that DuckDB's command line program drew, the page reads it back into cells and shows a table:
+the column names, their types, the rows, NULL set apart, numbers to the right, the line of dots where DuckDB left rows
+out, the column of dots where it left columns out, and the lines it printed under the table, as `1000 rows (40 shown)`.
+Lines of dots are rows left out only when those lines say that fewer rows are shown than there are; otherwise, as for a
+value that is a dot, they are rows. Compared outputs mark the cells that differ: rows are paired by their text first, so
+that a row that came or went is marked whole and the rows after it are not. The diff compares a table row by row, cell
+by cell, so that a column that grew wider changes no line. Text shows the output as it is stored, and the copy button
+beside it copies it as stored. Text around a table, such as an error, stays text. A table of another program stays text
+too, and so does a table one of whose values holds the line DuckDB draws between cells. A value that DuckDB wrapped over
+several lines shows as several rows, one per line.
 
 An output of more than 30 lines is folded, and so is a diff of more than 30 lines, with Show all to open it; a folded
 output still scrolls sideways. The page builds only what a fold shows, so the browser's find does not see the folded
@@ -3848,35 +3906,42 @@ form into it. A name that is no review answers 404, a review this version cannot
 the code of a review whose clone is missing 409, in the words of the command. Every write is made as the web user, on
 the reviewer's side:
 
-- `GET /api/reviews` answers `{"reviews": [ENTRY, ...]}`, an entry for every review ref, in the order git lists them.
-  An entry holds `name`, `opening` (the version of the commit that opened the review, its action id, or that
-  commit's id for a review opened before 1.5.0), `version`, `head` (the head shown, see
-  [The head the review records](#the-head-the-review-records)), `title`, `branch`, `base`, `baseRef` (the full ref
-  the base resolves to in this machine's clone, null where it resolves to none), `recorded` (`{"head",
-  "mergeBase"}`, the recorded span), `relation` (`same`, `behind`, `ahead`, `diverged` or `none`: how the head shown
-  stands to the recorded head, none where this machine lacks one of them), `state`, `author`, `product` (`{"name", "title"}`, `title` null where the product's file is gone),
-  `labels`, `projects` (every project the review belongs to, by the order of names), `partOf` (`{"issues",
-  "projects"}`, those whose files name it), `clone` (`{"path", "missing"}`), `formerly` on a review a migration
-  brought in, `opened`, `finished`, `activity`, `openThreads`, `drafts`, `pendingEdits`, `status`, `new`,
+- `GET /api/reviews` answers `{"reviews": [ENTRY, ...]}`, an entry for every review ref, in the order git lists them. An
+  entry holds `name`, `opening` (the version of the commit that opened the review, its action id, or that commit's id
+  for a review opened before 1.5.0), `version`, `head` (the head shown, see [The head the review
+  records](#the-head-the-review-records)), `title`, `branch`, `base`, `baseRef` (the full ref the base resolves to in
+  this machine's clone, null where it resolves to none), `recorded` (`{"head", "mergeBase"}`, the recorded span),
+  `relation` (`same`, `behind`, `ahead`, `diverged` or `none`: how the head shown stands to the recorded head, none
+  where this machine lacks one of them), `state`, `author`, `product` (`{"name", "title"}`, `title` null where the
+  product's file is gone), `labels`, `projects` (every project the review belongs to, by the order of names), `partOf`
+  (`{"issues", "projects"}`, those whose files name it), `clone` (`{"path", "missing"}`), `formerly` on a review a
+  migration brought in, `opened`, `finished`, `activity`, `openThreads`, `drafts`, `pendingEdits`, `status`, `new`,
   `newSince`, `noteCount` and `newestNote`; a ref this version cannot read is an entry `{"name", "refused"}`.
 - `GET /api/version` answers `{"version"}`, sixteen hex digits that change with everything the listing is made of.
-- `GET /api/reviews/NAME` answers the view of one review: `opening`, `review`, the record, `name`, `product`,
-  `labels`, `projects`, `through` (`{"project", "issues"}` for each project it belongs to through its issues),
-  `partOf`, `clone`, `formerly` where there is one, `offered` (the labels its product offers), `status`,
-  `description`, `version`, `head` and `mergeBase` (the span shown), `baseRef`, `recorded` and `relation` (as in
-  the listing), `branch` (`{"relation", "remote"}`: how the branch in this machine's clone, or where no clone has it
-  the recorded head, stands to the clone's record of the remote branch the review names, `same`, `behind`, `ahead`
-  or `diverged`, and that remote branch as the clone names it, as `origin/feature`, null where the clone has none;
-  null where this machine has neither head), `refusals` (`{"approve", "done"}`, the words an approval and a done
-  would be refused with as the view reads the review, each null where nothing refuses), `descriptionBlob` (the id
-  git gives the description's text), `marks` (how many marks needs input the conversation holds), `reviewer`,
-  `draftsDigest`, `commits`, `files`, `unchangedFiles`, `notes`, `specs`, `threads`, `edits` and `drafts`. Each entry of `files` carries `blobs`,
-  `{"base", "head"}`: the id of the object git holds at the file's path in the merge base and in the head, null where
-  that commit holds nothing there, and for a submodule the commit it names; an entry of `unchangedFiles` has none.
-  `?seenVersion=` and `&seenHead=` name what the page last showed, for what is new since. `GET /api/reviews/NAME/version` answers `{"opening", "version", "head",
-  "mergeBase", "drafts", "remote"}`, `remote` sixteen hex digits that change when a fetch moves the clone's record of
-  the remote branch the review names, which changes what the page says of the branch and whether Approve and Done
-  wait, and `GET /api/reviews/NAME/news` the counts of what is new since what was seen,
+- `GET /api/reviews/NAME` answers the view of one review: `opening`, `review`, the record, `name`, `product`, `labels`,
+  `projects`, `through` (`{"project", "issues"}` for each project it belongs to through its issues), `partOf`, `clone`,
+  `formerly` where there is one, `offered` (the labels its product offers), `status`, `description`, `version`, `head`
+  and `mergeBase` (the span shown), `baseRef`, `recorded` and `relation` (as in the listing), `branch` (`{"relation",
+  "remote"}`: how the branch in this machine's clone, or where no clone has it the recorded head, stands to the clone's
+  record of the remote branch the review names, `same`, `behind`, `ahead` or `diverged`, and that remote branch as the
+  clone names it, as `origin/feature`, null where the clone has none; null where this machine has neither head),
+  `refusals` (`{"approve", "done"}`, the words an approval and a done would be refused with as the view reads the
+  review, each null where nothing refuses), `descriptionBlob` (the id git gives the description's text), `marks` (how
+  many marks needs input the conversation holds), `reviewer`, `draftsDigest`, `commits`, `files`, `unchangedFiles`,
+  `notes`, `specs`, `threads`, `edits`, `drafts`, `repository` and `baseRepository`. `repository` is the repository of
+  the review's branch with where it was read, the first that holds of `{"source": "remote", "url"}` (the record's
+  `remote.url`), `{"source": "origin", "url"}`, `{"source": "found", "url"}` (the record's `found.url`), and in this
+  machine's clone `{"source": "upstream", "url"}`, the remote of the branch's upstream, `{"source": "clone-origin",
+  "url"}`, its remote `origin`, and `{"source": "folder", "path"}`, the folder of a clone with neither; null where there
+  is no clone and the record names none. A URL of the clone is given without its credentials, and the clone's
+  configuration is read for it only where the record names none. `baseRepository` is the record's `baseRemote` where it
+  is not one repository with the branch's, else null. Each entry of `files` carries `blobs`, `{"base", "head"}`: the id
+  of the object git holds at the file's path in the merge base and in the head, null where that commit holds nothing
+  there, and for a submodule the commit it names; an entry of `unchangedFiles` has none. `?seenVersion=` and
+  `&seenHead=` name what the page last showed, for what is new since. `GET /api/reviews/NAME/version` answers
+  `{"opening", "version", "head", "mergeBase", "drafts", "remote"}`, `remote` sixteen hex digits that change when a
+  fetch moves the clone's record of the remote branch the review names, which changes what the page says of the branch
+  and whether Approve and Done wait, and `GET /api/reviews/NAME/news` the counts of what is new since what was seen,
   `{"commits", "actions"}`.
 - `GET /api/reviews/NAME/file?path=PATH`, with `&mergeBase=` and `&head=` for the state the page read, answers a
   file's diff, with `blobs` for a file the review changes, `GET /api/reviews/NAME/blob?path=PATH` a file of the head
@@ -4065,14 +4130,14 @@ names no web user, 409.
   replaced as what it was made over, which its entry in the log of actions is compared with on a replay. An `over`
   that is no text answers 400.
 - `POST /api/KIND/NAME/FIELD` changes a list, the `labels` of any kind, the `issues` of a project, the `children`,
-  `blocked-by` and `pull-requests` of an issue, and the `reviews` of a project or an issue, with `{"add": [ITEM,
-  ...]}`, `{"remove": [ITEM, ...]}` or `{"move": ITEM}`; `"before": ITEM` places what `add` or `move` gives before
-  an item of `issues`, `children` or `reviews`, and `move` is for those three alone. An item added to `reviews` is
-  the name in full of a review of the state repository. It may also carry `"over"`, the list it was made over, its
-  items in their order, as the view gave it: when the change would change the list and the list holds another
-  sequence by then, another order of the same items included, it writes nothing and answers 409, as "issue NAME has other labels
-  since they were read", with `value`, the list it holds. It answers `{"version", "was", "items"}`: the list as the
-  change found it, and the whole list after it.
+  `blocked-by` and `pull-requests` of an issue, and the `reviews` of a project or an issue, with `{"add": [ITEM, ...]}`,
+  `{"remove": [ITEM, ...]}` or `{"move": ITEM}`; `"before": ITEM` places what `add` or `move` gives before an item of
+  `issues`, `children` or `reviews`, and `move` is for those three alone. An item added to `reviews` is the name in full
+  of a review of the state repository. It may also carry `"over"`, the list it was made over, its items in their order,
+  as the view gave it: when the change would change the list and the list holds another sequence by then, another order
+  of the same items included, it writes nothing and answers 409, as "issue NAME has other labels since they were read",
+  with `value`, the list it holds. It answers `{"version", "was", "items"}`: the list as the change found it, and the
+  whole list after it.
 - `POST /api/changes` with `{"changes": [CHANGE, ...]}`, 1 to 500 of them, makes them in their order, each on what
   the ones before it made, as one commit on `main`, and answers `{"version", "results"}`, one result for each change
   in the order of the request. The page sends it for an action on the rows checked, a move or a drop on a board,
@@ -4175,15 +4240,15 @@ The routes of [attached files](#attached-files) upload a file and serve one:
 The page reads these besides, and keeps the pins, the views and the stars with the routes under `/api/pins`:
 
 - `GET /api/state/watch` answers `{"version", "comments", "reviews", "pins", "remote", "signal"}`: the version of
-  `main`, sixteen hex digits that change with every write to a comments ref of the state repository, sixteen that
-  change with every write to a review, the version of the pins ref, and sixteen that change with the remote's URL
-  and the outcome of the last push, each null while there is none; for pins this version cannot read the pins'
-  digest is `0000000000000000`; and the signal of a change as it read it, null while there is none. While the
-  signal holds the value of its last answer, and neither the remote's setting nor the outcome of a push changed, it
-  answers what it read from the refs again from memory, asking git nothing, for three seconds at most, so a ref
-  moved by hand shows within three seconds. Every page asks it twice a second while it is in view and every three seconds while it is
-  hidden, one request at a time, to know when to read again; a move of `remote` alone reads the remote again, and
-  no view, and a move of `signal` alone reads the version of the review shown and the listing's again, and no view.
+  `main`, sixteen hex digits that change with every write to a comments ref of the state repository, sixteen that change
+  with every write to a review, the version of the pins ref, and sixteen that change with the remote's URL and the
+  outcome of the last push, each null while there is none; for pins this version cannot read the pins' digest is
+  `0000000000000000`; and the signal of a change as it read it, null while there is none. While the signal holds the
+  value of its last answer, and neither the remote's setting nor the outcome of a push changed, it answers what it read
+  from the refs again from memory, asking git nothing, for three seconds at most, so a ref moved by hand shows within
+  three seconds. Every page asks it twice a second while it is in view and every three seconds while it is hidden, one
+  request at a time, to know when to read again; a move of `remote` alone reads the remote again, and no view, and a
+  move of `signal` alone reads the version of the review shown and the listing's again, and no view.
 - `GET /api/remote` answers the server's view of the remote, `{"url", "last", "pending", "fetched", "waiting",
   "held", "log", "problems"}`: `url` as the configuration holds it now, or null; `last` null before the first push
   for that setting, or `{"at", "ok", "sent", "refused", "error", "seconds"}`, when the push ended, whether every ref
@@ -4233,30 +4298,29 @@ The page reads these besides, and keeps the pins, the views and the stars with t
   "page", "query"}`, in the order they were pinned: `page` is `issues` or `reviews`, and the query what follows the
   `?` of the view's address on that page.
 - `POST /api/pins/views` with `{"name", "page", "query"}` pins a view at the end, `PUT /api/pins/views/NAME` with
-  `{"name"}` renames the view NAME in its place, and `DELETE /api/pins/views/NAME` unpins it; each answers
-  `{"views", "version"}`. NAME is one part of the address, its slashes encoded. A name is one line of 1 to 80 characters,
-  neither `.` nor `..`, which a browser drops from an address, kept without the white space at its ends, a page
-  `issues` or `reviews`, and a query one line of at most 2000 characters without `#`, kept as it is; others answer
-  400, and so does a body with another field. A name that another view has, of either page, answers 409, "a view
-  named NAME is pinned already", and so does a query that another view of the same page has, "this view is pinned
-  already, as NAME"; the same view pinned again, of its name, page and query, and a rename to the name it has
-  change nothing; a view that is not pinned answers 404. A pin of a project keeps the views and the stars, and a
-  pin of a view keeps the projects and the stars.
+  `{"name"}` renames the view NAME in its place, and `DELETE /api/pins/views/NAME` unpins it; each answers `{"views",
+  "version"}`. NAME is one part of the address, its slashes encoded. A name is one line of 1 to 80 characters, neither
+  `.` nor `..`, which a browser drops from an address, kept without the white space at its ends, a page `issues` or
+  `reviews`, and a query one line of at most 2000 characters without `#`, kept as it is; others answer 400, and so does
+  a body with another field. A name that another view has, of either page, answers 409, "a view named NAME is pinned
+  already", and so does a query that another view of the same page has, "this view is pinned already, as NAME"; the same
+  view pinned again, of its name, page and query, and a rename to the name it has change nothing; a view that is not
+  pinned answers 404. A pin of a project keeps the views and the stars, and a pin of a view keeps the projects and the
+  stars.
 - `GET /api/pins/stars` answers `{"stars": {"issues", "reviews"}}`, the full names of the issues and of the reviews
   starred, each in the order starred; two empty lists before the first star.
-- `PUT /api/pins/stars/issues/NAME` and `PUT /api/pins/stars/reviews/NAME` with `{}` star the issue or the review
-  NAME at the end, unless it is starred already, and `DELETE` on the same address takes the star away; each answers
-  `{"stars", "version"}`, and keeps the projects and the views. A PUT takes a name in full: an issue whose file is on `main`,
-  readable or not, and a review this version reads; another answers 404, "there is no issue NAME" or "there is no
-  review NAME". A PUT with a body other than `{}` answers 400, "a star takes nothing but the kind and the name of what
-  it marks, in its address"; a DELETE reads no body, as every DELETE of the pins does, and answers 404 for a star that
-  is not set, "issue NAME is not starred". A star on a name that no
-  longer names a thing stays until its DELETE. Any other kind than `issues` and `reviews` answers 404, as an address
-  of nothing does.
+- `PUT /api/pins/stars/issues/NAME` and `PUT /api/pins/stars/reviews/NAME` with `{}` star the issue or the review NAME
+  at the end, unless it is starred already, and `DELETE` on the same address takes the star away; each answers
+  `{"stars", "version"}`, and keeps the projects and the views. A PUT takes a name in full: an issue whose file is on
+  `main`, readable or not, and a review this version reads; another answers 404, "there is no issue NAME" or "there is
+  no review NAME". A PUT with a body other than `{}` answers 400, "a star takes nothing but the kind and the name of
+  what it marks, in its address"; a DELETE reads no body, as every DELETE of the pins does, and answers 404 for a star
+  that is not set, "issue NAME is not starred". A star on a name that no longer names a thing stays until its DELETE.
+  Any other kind than `issues` and `reviews` answers 404, as an address of nothing does.
 
 Pins this version cannot read, a pins ref whose tree holds anything but `pins.json` in a format it reads, answer 409
 on every route of pins, of views and of stars, in the words "the pins ref refs/coduck/pins/home holds what this
-version cannot read: upgrade CoDuck if a newer version wrote it, else mend it by hand"; the feed and the watch
+version cannot read: upgrade CoDuck if a newer version wrote it, else mend it by hand"; `GET /api/feed` and the watch
 answer all the same, as above. A pin or a star is one commit on the pins ref, an entry of the log of actions, and
 changes no version of `main`, of a review or of a comments ref; one that changes nothing writes nothing and answers
 the version the pins ref has.
@@ -4283,14 +4347,14 @@ A change to what a thing holds already writes nothing and answers the version th
   `product` where `here` is true, the name being a review of the state repository that this version reads), `partOf`
   with `{"name", "title", "state"}` for each holder, `problems` (the list) and `offered`, the labels its product
   offers.
-- **A project's row** holds `name`, `path`, `title`, `product`, `state`, `labels`, `counts` (how many distinct
-  issues of its board are in each of the seven states, `unreadable` and `missing`), `issueCount`, `blocked` (how
-  many distinct open issues of its board are blocked), `created`, `changed`, `active` (the newest change of the
-  project or of an issue on its board), `activity` (the newest of `active` and of the newest comments and attaches of
-  the project and of the issues on its board), `unreadable` and `problems`. **Its view** adds `fields`, `text` (the brief),
-  `raw`, `board` (null for one that cannot be read), `reviews`, as an issue's, `reviewsThrough` (each a review as in
-  `reviews` with `issues`: a review that issues of its board name, children included, with those issues, in the
-  order of the board, leaving out the reviews the project names itself), `problems` and `offered`.
+- **A project's row** holds `name`, `path`, `title`, `product`, `state`, `labels`, `counts` (how many distinct issues of
+  its board are in each of the seven states, `unreadable` and `missing`), `issueCount`, `blocked` (how many distinct
+  open issues of its board are blocked), `created`, `changed`, `active` (the newest change of the project or of an issue
+  on its board), `activity` (the newest of `active` and of the newest comments and attaches of the project and of the
+  issues on its board), `unreadable` and `problems`. **Its view** adds `fields`, `text` (the brief), `raw`, `board`
+  (null for one that cannot be read), `reviews`, as an issue's, `reviewsThrough` (each a review as in `reviews` with
+  `issues`: a review that issues of its board name, children included, with those issues, in the order of the board,
+  leaving out the reviews the project names itself), `problems` and `offered`.
 - **A row of a board** holds `name`, `title`, `state`, `open`, `blocked`, `labels`, `product`, `missing`,
   `unreadable`, `loop`, `repeat` and `children`, its own rows; one that is missing, unreadable, a loop or a repeat
   has none.

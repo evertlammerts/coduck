@@ -2,11 +2,11 @@
 back to the view one of whose rows opened the thing in this tab, under the view's label, and says N of M with links
 to the previous and the next row of that view, off at the ends. The views record the label, the address and the
 rows of the row's section, all its pages, when a row opens a thing by a plain click or by Enter: both sections of
-Issues and of the Reviews list, the feed's Latest issues, Open and Ready, a project's board in either layout and its
-tab Reviews, and the inbox. A click with a modifier or the middle button records nothing and opens the thing in
-another tab, which shows its own place. The origin is the tab's and changes only when a row opens a thing in it; a
-thing that is not among its rows says so, and with no origin the line leads to the thing's own place. The way back loads the view's address and brings its row back under the cursor and in sight, from
-the feed by opening the feed over the page; the browser's Back stays the browser's. Driven through the data-cd
+Issues and of the Reviews list, a project's board in either layout and its tab Reviews, and the inbox. A click with a
+modifier or the middle button records nothing and opens the thing in another tab, which shows its own place. The
+origin is the tab's and changes only when a row opens a thing in it; a thing that is not among its rows, and a thing
+with no origin, shows its own place alone, rules 6.1 and 6.2 of 1.7.0. The way back loads the view's address and
+brings its row back under the cursor and in sight; the browser's Back stays the browser's. Driven through the data-cd
 hooks."""
 
 import re
@@ -89,9 +89,9 @@ def way_note(page: Page) -> Locator:
     return way(page).locator(cd("way-note"))
 
 
-def expect_way(page: Page, kind: str, name: str, label: str, at: int | None = None, of: int | None = None, note: str | None = None) -> None:
-    """Waits until the page shows the way back of the thing under the label: with N of M when at is given, with the
-    note and no N of M when note is given."""
+def expect_way(page: Page, kind: str, name: str, label: str, at: int | None = None, of: int | None = None, own: bool = False) -> None:
+    """Waits until the page shows the way back of the thing under the label: with N of M when at is given, and as the
+    thing's own place, with no N of M and no words beside it, when own is."""
     expect(way(page)).to_have_attribute("data-kind", kind)
     expect(way(page)).to_have_attribute("data-name", name)
     expect(back(page)).to_have_text(label)
@@ -100,9 +100,11 @@ def expect_way(page: Page, kind: str, name: str, label: str, at: int | None = No
         expect(walk(page)).to_have_attribute("data-of", str(of))
         expect(walk(page)).to_contain_text(f"{at} of {of}")
         expect(way_note(page)).to_have_count(0)
-    if note is not None:
-        expect(way_note(page)).to_have_text(note)
+    if own:
+        expect(way_note(page)).to_have_count(0)
         expect(walk(page)).to_have_count(0)
+        expect(way(page)).not_to_contain_text(NOT_A_ROW)
+        expect(way(page)).not_to_contain_text(NO_LIST)
 
 
 def expect_step(link: Locator, href: str, title: str) -> None:
@@ -374,71 +376,7 @@ def test_a_pinned_views_name_and_the_filters_words_are_the_label(repo, coduck, n
     expect_way(tab, "review", done, "Reviews (done, named by no issue or project)")
 
 
-# ==== the feed, a board, the inbox
-
-
-FEED_ISSUES = [
-    ("1-fold-the-long-threads", "Fold the long threads"),
-    ("2-keep-the-cursor-after-a-reload", "Keep the cursor after a reload"),
-    ("3-say-why-a-write-failed", "Say why a write failed"),
-    ("4-tidy-the-feed-button", "Tidy the feed button"),
-]
-
-
-def test_from_the_feed_the_way_back_opens_the_feed_at_the_row(repo, coduck, note, server, isolated, tab):
-    state = rp.seeded(isolated)
-    newest = written(state, FEED_ISSUES)
-    titles = dict(FEED_ISSUES)
-    rp.opened(coduck, repo.worktree, note)
-    rp.branch_review(repo, coduck, note, "notes-tidy", "Tidy the notes")
-    ready, worktree = rp.branch_review(repo, coduck, note, "guide-links", "Link the guide")
-    server.post_all(ready, "approve").expect_ok()
-    g.pushed(worktree)
-    coduck.ok(worktree, "review", "ready")
-    tab.goto(server.url("/projects"))
-    panel = pf.open_feed(tab)
-    pf.expect_names(panel.locator(cd("feed-issues")).locator(cd("feed-issue")), newest)
-
-    follow(tab, panel.locator(cd("feed-issue", name=newest[1])), server.url(f"/issues/{newest[1]}"))
-
-    expect_way(tab, "issue", newest[1], "The feed: latest issues", 2, 4)
-    expect(back(tab)).to_have_attribute("data-feed", "issues")
-    assert back(tab).evaluate("(el) => el.tagName") == "BUTTON"
-    expect_step(walk_next(tab), f"/issues/{newest[2]}", titles[newest[2]])
-    follow(tab, walk_next(tab), server.url(f"/issues/{newest[2]}"))
-    expect_way(tab, "issue", newest[2], "The feed: latest issues", 3, 4)
-
-    back(tab).click()
-
-    row = panel.locator(cd("feed-issues")).locator(cd("feed-issue", name=newest[2]))
-    expect(row).to_have_attribute("aria-current", "page")
-    expect(row).to_be_in_viewport()
-    # The click on the way back must not count as a click outside the feed it opened.
-    tab.wait_for_timeout(500)
-    expect(panel).to_be_visible()
-    assert address(tab) == f"/issues/{newest[2]}"
-
-    opened = panel.locator(cd("menu-group", group="open")).locator(cd("menu-row"))
-    expect(opened).to_have_count(2)
-    order = opened.evaluate_all(pf.NAMES)
-
-    follow(tab, panel.locator(cd("menu-row", name=order[1])), rp.address(server, order[1]))
-
-    expect_way(tab, "review", order[1], "The feed: open reviews", 2, 2)
-    expect(back(tab)).to_have_attribute("data-feed", "open")
-
-    back(tab).click()
-
-    row = panel.locator(cd("menu-group", group="open")).locator(cd("menu-row", name=order[1]))
-    expect(row).to_have_attribute("aria-current", "page")
-    expect(row).to_be_in_viewport()
-    tab.wait_for_timeout(500)
-    expect(panel).to_be_visible()
-
-    follow(tab, panel.locator(cd("menu-group", group="ready")).locator(cd("menu-row", name=ready)), rp.address(server, ready))
-
-    expect_way(tab, "review", ready, "The feed: ready reviews")
-    expect(back(tab)).to_have_attribute("data-feed", "ready")
+# ==== a board, the inbox
 
 
 RELEASE = "1-release-work"
@@ -575,7 +513,7 @@ LINKED = [
 ]
 
 
-def test_a_link_to_another_thing_keeps_the_way_back_with_its_note(server, isolated, tab):
+def test_a_link_to_another_thing_shows_its_own_place_and_keeps_the_origin(server, isolated, tab):
     commits = [pf.Commit(PRODUCTS, message="Bring in the products\n"), *(pf.Commit({f"issues/{name}.md": text}, message=f"Write issue {name}\n") for name, text in LINKED)]
     pf.seed_history(isolated, commits)
     body = tab.locator(cd("text-body"))
@@ -586,8 +524,8 @@ def test_a_link_to_another_thing_keeps_the_way_back_with_its_note(server, isolat
 
     follow(tab, body.locator("a", has_text="the report"), server.url(f"/issues/{REPORT}"))
 
-    expect_way(tab, "issue", REPORT, "Issues", note=NOT_A_ROW)
-    expect(back(tab)).to_have_attribute("href", "/issues")
+    expect_way(tab, "issue", REPORT, "The inbox", own=True)
+    expect(back(tab)).to_have_attribute("href", f"/inbox?issue={REPORT}")
 
     follow(tab, body.locator("a", has_text="the cursor"), server.url(f"/issues/{KEEP}"))
 
@@ -621,7 +559,7 @@ def test_with_no_origin_the_line_leads_to_the_own_place(repo, coduck, note, serv
     ):
         tab.goto(server.url(address))
 
-        expect_way(tab, kind, name, label, note=NO_LIST)
+        expect_way(tab, kind, name, label, own=True)
         if to is None:
             pf.until(lambda: urlsplit(back(tab).get_attribute("href") or "").path == "/inbox", what="the way back to the inbox")
         else:
@@ -682,8 +620,14 @@ def test_two_tabs_keep_their_own_origin(server, isolated, tab):
         tab.goto(server.url(f"/issues/{rest[0]}"))
         second.goto(server.url(f"/issues/{starred[1]}"))
 
-        expect_way(tab, "issue", rest[0], "Issues: starred", note=NOT_A_ROW)
-        expect_way(second, "issue", starred[1], "Issues", note=NOT_A_ROW)
+        expect_way(tab, "issue", rest[0], "Issues", own=True)
+        expect_way(second, "issue", starred[1], "Issues", own=True)
+
+        tab.goto(server.url(f"/issues/{starred[0]}"))
+        second.goto(server.url(f"/issues/{rest[2]}"))
+
+        expect_way(tab, "issue", starred[0], "Issues: starred", 1, 2)
+        expect_way(second, "issue", rest[2], "Issues", 3, 3)
     finally:
         second.close()
     assert errors == []
@@ -747,7 +691,7 @@ def opened_elsewhere(page: Page, server, link: Locator, name: str, middle: bool)
     other = opening.value
     try:
         other.wait_for_url(server.url(f"/issues/{name}"))
-        expect_way(other, "issue", name, "Issues", note=NO_LIST)
+        expect_way(other, "issue", name, "Issues", own=True)
     finally:
         other.close()
     assert address(page) == stayed
@@ -769,7 +713,7 @@ def test_a_click_with_a_modifier_or_the_middle_button_records_nothing_and_this_t
 
     tab.goto(server.url(f"/issues/{names[1]}"))
 
-    expect_way(tab, "issue", names[1], "Issues", note=NO_LIST)
+    expect_way(tab, "issue", names[1], "Issues", own=True)
 
     tab.goto(server.url(f"/inbox?issue={reports[1]}"))
     pf.expect_names(tab.locator(cd("inbox-row")), reports)
@@ -780,14 +724,6 @@ def test_a_click_with_a_modifier_or_the_middle_button_records_nothing_and_this_t
     tab.goto(server.url("/issues"))
     pf.expect_names(rows(tab, "rest"), names)
     open_issue(tab, server, "rest", names[2])
-    expect_way(tab, "issue", names[2], "Issues", 3, 5)
-
-    for name, middle in ((names[0], False), (names[4], True)):
-        panel = tab.locator(cd("menu-panel"))
-        if not panel.is_visible():
-            panel = pf.open_feed(tab)
-        opened_elsewhere(tab, server, panel.locator(cd("feed-issues")).locator(cd("feed-issue", name=name)), name, middle)
-
     expect_way(tab, "issue", names[2], "Issues", 3, 5)
 
     tab.reload()

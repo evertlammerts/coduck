@@ -5,17 +5,19 @@
 // through the other filters; the line of key hints and the cursor of j and k. Rows can be checked: a box on each row
 // and one for every row the filters keep, and while a row is checked the bar says how many and offers the actions on
 // them in the place of its filters, each pick one commit with its Undo. The control at the end of a bar pins the view
-// of its page, rules 143 to 151d and 184.
+// of its page, rules 143 to 151d and 184; a pinned view is unpinned with its Undo and renamed in its dialog here, on
+// Home and at its list alike, rules 7.1 to 7.6.
 // Takes esc and plural from state.js, the pieces, the dispatcher, the commit of many changes and its turn from ui.js,
 // and change, below and the pinned views from things.js. Offers listSearch, listBar, listFacets, facetsFolded,
 // listSections, pageOf, PER, keysLine, readParams, queryOf, writeParams, pinnedViews, pinnedOf, viewPin,
-// viewPinClicked, passes, counts, step, NO_PRODUCT, NO_PROJECT, productKey, productChoices, rowCheck, selectAll,
-// checked, toggleCheck, clearChecks, openAction, stateAction, labelAction, projectAction, parentAction.
+// viewPinClicked, viewUnpin, viewPencil, viewRenameClicked, viewsOff, passes, counts, step, NO_PRODUCT, NO_PROJECT,
+// productKey, productChoices, rowCheck, selectAll, checked, toggleCheck, clearChecks, openAction, stateAction,
+// labelAction, projectAction, parentAction.
 import { esc, plural, cssEsc } from "./state.js";
-import { IC, MOST, ISSUE_STATES, MEANS, look, dot, num, isOpen, productWords, help, empty, menu, closeMenu, closesOwn, matchesWords, on, toast, dialog, formError, failed, commit, pending, inTurn } from "./ui.js";
-import { change, below, views, viewHref, pinView, unpinView, drawn } from "./things.js";
+import { IC, MOST, ISSUE_STATES, MEANS, look, dot, num, isOpen, productWords, help, empty, menu, closeMenu, closesOwn, matchesWords, on, toast, dialog, closeDialog, formError, failed, commit, pending, inTurn } from "./ui.js";
+import { change, below, views, viewHref, pinView, renameView, unpinView, drawn } from "./things.js";
 
-export { listSearch, listBar, listFacets, facetsFolded, listSections, pageOf, PER, keysLine, readParams, queryOf, writeParams, pinnedViews, pinnedOf, viewPin, viewPinClicked, passes, counts, step, NO_PRODUCT, NO_PROJECT, productKey, productChoices, rowCheck, selectAll, checked, toggleCheck, clearChecks, openAction, stateAction, labelAction, projectAction, parentAction };
+export { listSearch, listBar, listFacets, facetsFolded, listSections, pageOf, PER, keysLine, readParams, queryOf, writeParams, pinnedViews, pinnedOf, viewPin, viewPinClicked, viewUnpin, viewPencil, viewRenameClicked, viewsOff, passes, counts, step, NO_PRODUCT, NO_PROJECT, productKey, productChoices, rowCheck, selectAll, checked, toggleCheck, clearChecks, openAction, stateAction, labelAction, projectAction, parentAction };
 
 // The product a row is under, as the Product facet and menus count it: its name, or NO_PRODUCT, the value "none" of
 // the address, for a row whose product field is empty or names no product. No name of a thing can be "none".
@@ -506,12 +508,23 @@ function writeParams(f, defaults) {
   history.replaceState(history.state, "", `${location.pathname}${query ? `?${query}` : ""}${location.hash}`);
 }
 
-// Rules 143 to 151d: the views pinned, as {views, problem}, where problem is the refusal of a pins file this version
-// cannot read; null for a read that failed otherwise, after which a page keeps the views it read before.
+// Rules 143 to 151d: the views pinned, as {views, problem, off}, where problem is the refusal of a pins file this
+// version cannot read, which leaves no view, and off the failure of a read otherwise, which keeps the views read
+// before with their controls off, rule 7.7.
+let viewsBefore = [];
 const pinnedViews = () => views().then(
-  (v) => ({ views: v, problem: null }),
-  (err) => (err.status === 409 ? { views: [], problem: err } : null),
+  (v) => {
+    viewsBefore = v;
+    return { views: v, problem: null, off: null };
+  },
+  (err) => {
+    if (err.status !== 409) return { views: viewsBefore, problem: null, off: err };
+    viewsBefore = [];
+    return { views: [], problem: err, off: null };
+  },
 );
+// Rule 7.7: why the controls of a pinned view are off, or "" while they are on.
+const viewsOff = (held) => (held.problem ? held.problem.message : held.off ? `CoDuck could not read the pinned views: ${held.off.message}` : "");
 
 // Rule 184: the pinned view of a page whose filters equal those shown, f; read(query) reads a view's query as the
 // page reads an address, its pages no part of it.
@@ -529,24 +542,27 @@ function pinnedOf(page, held, f, read) {
 function viewPin(held, hit) {
   const button = (on, attrs, title, words) => `<button type="button" class="ck-lmenu ck-viewpin${on ? " on" : ""}" data-do="view-pin" data-cd="view-pin" aria-pressed="${on}"${attrs} title="${esc(title)}">${IC.viewPin}${words}</button>`;
   if (held.problem) return button(false, " disabled", held.problem.message, "Pin this view");
-  if (hit) return button(true, ` data-name="${esc(hit.name)}"`, `Pinned as ${hit.name}; a click unpins it`, "Pinned");
-  return button(false, "", "Pin the view as the address holds it, to open it from the feed", "Pin this view");
+  if (hit) return button(true, ` data-name="${esc(hit.name)}"${held.off ? " disabled" : ""}`, held.off ? viewsOff(held) : `Pinned as ${hit.name}; a click unpins it`, "Pinned");
+  return button(false, "", "Pin the view as the address holds it: it gets a list of its own on Home", "Pin this view");
 }
 
 // A view is pinned under a name, as the address holds it now; a refusal keeps the dialog with what was typed. Gives
-// the promise of an unpin, which ends once the page shows it, so that a second click meanwhile unpins nothing.
-function viewPinClicked(b, page, query) {
+// the promise of an unpin, which ends once the page shows it, so that a second click meanwhile unpins nothing; the
+// focus stays on the control, rule 8.9. held is the views as the page read them.
+function viewPinClicked(b, page, query, held) {
   if (b.getAttribute("aria-pressed") === "true") {
-    const name = b.dataset.name;
-    return unpinView(name)
-      .then(drawn)
-      .then(() => toast(`Unpinned the view ${esc(name)}.`), failed);
+    const v = held.views.find((x) => x.name === b.dataset.name);
+    const again = () => {
+      const now = document.querySelector("[data-cd=view-pin]");
+      if (now) now.focus();
+    };
+    return viewUnpin(v, again);
   }
   dialog({
     id: "view-pin",
     title: "Pin this view",
     ok: "Pin the view",
-    hint: "It shows in the feed, under Pinned views",
+    hint: `It shows on Home, under ${page === "issues" ? "Issues" : "Reviews"}`,
     body:
       `<label class="ck-field"><span>Name</span><input class="ck-input" data-cd="field" data-field="name" placeholder="A name for this view" autocomplete="off"></label>` +
       `<p class="ck-hint">The view is this address as it is now: <code>${esc(viewHref({ page, query }))}</code>.</p>` +
@@ -562,7 +578,62 @@ function viewPinClicked(b, page, query) {
         return formError(box, err.message);
       }
       await drawn();
-      toast(`Pinned the view ${esc(name)}: it shows in the feed.`);
+      toast(`Pinned the view ${esc(name)}: it shows on Home.`);
+      return true;
+    },
+  });
+}
+
+// Rules 7.2 and 7.6: a view unpinned at once, then a toast whose Undo pins a view of its name, page and query again,
+// last among the views, refused in the server's words where a view holds the name or the query by then. Each ends
+// once the page shows it, and then focus(undone) puts the focus where the page wants it. Gives the promise of the
+// unpin.
+function viewUnpin(v, focus) {
+  const undo = () =>
+    pinView(v.name, v.page, v.query)
+      .then(drawn)
+      .then(() => focus(true), failed);
+  return unpinView(v.name)
+    .then(drawn)
+    .then(() => {
+      focus(false);
+      toast(`Unpinned the view ${esc(v.name)}.`, { undo });
+    }, failed);
+}
+
+// Rule 7.4: the pencil that renames a view, on Home and in the head of a list at the view; off says why it is off,
+// rule 7.7.
+const viewPencil = (name, off) => `<button type="button" class="icon-btn ck-view-rename" data-do="view-rename" data-cd="view-rename" data-name="${esc(name)}" title="${esc(off || "Rename the view")}" aria-label="Rename the view ${esc(name)}"${off ? " disabled" : ""}>${IC.pencil}</button>`;
+
+// Rules 7.3 and 8.8: the dialog that renames a view, its name selected in the field; a refusal keeps the dialog with
+// the server's words and what was typed. The focus goes back to the pencil that opened it, which a rename draws anew
+// under the new name.
+function viewRenameClicked(b, e) {
+  if (e.type !== "click") return;
+  const name = b.dataset.name;
+  b.focus();
+  dialog({
+    id: "view-rename",
+    title: "Rename the view",
+    ok: "Rename the view",
+    body: `<label class="ck-field"><span>Name</span><input class="ck-input" data-cd="field" data-field="name" value="${esc(name)}" placeholder="A name for this view" autocomplete="off"></label><p class="ck-hint warn" data-cd="ck-error" hidden></p>`,
+    onOpen(box) {
+      const field = box.querySelector("[data-field=name]");
+      field.focus();
+      field.select();
+    },
+    async onOk(box) {
+      const to = box.querySelector("[data-field=name]").value.trim();
+      try {
+        await renameView(name, to);
+      } catch (err) {
+        return formError(box, err.message);
+      }
+      await drawn();
+      closeDialog();
+      const pencil = document.querySelector(`[data-cd=view-rename][data-name="${cssEsc(to)}"]`);
+      if (pencil) pencil.focus();
+      toast(`Renamed the view ${esc(name)} to ${esc(to)}.`);
       return true;
     },
   });

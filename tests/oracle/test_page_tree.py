@@ -552,7 +552,8 @@ def test_the_counts_stay_those_of_the_changes(repo, coduck, note, server, tab):
 
     def counted() -> None:
         expect(rp.tab_button(tab, "files").locator(".cnt")).to_have_text("4")
-        expect(rp.facts(tab)).to_contain_text("4 files changed")
+        # From 1.7.0 the head of a review counts no files: the tab does.
+        expect(rp.facts(tab)).not_to_contain_text("files changed")
         expect(rp.tree(tab).locator(".tree-title")).to_have_text("4 files")
 
     counted()

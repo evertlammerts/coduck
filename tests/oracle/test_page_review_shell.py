@@ -81,7 +81,7 @@ def test_the_review_keeps_its_head_below_the_app_bar(repo, coduck, note, server,
     expect(review_bar).to_have_attribute("data-cd", "review-head")
     for hook in ("base", "branch"):
         expect(tab.locator(cd("review-facts")).locator(cd("review-branch")).locator(cd(hook))).to_have_count(1)
-    for hook in ("menu", "new-badge", "brand", "app-tab", "search", "inbox", "settings"):
+    for hook in ("new-count", "brand", "app-tab", "search", "inbox", "settings"):
         expect(review_bar.locator(cd(hook))).to_have_count(0)
         expect(app_bar.locator(cd(hook)).first).to_be_attached()
     expect(app_bar.locator(cd("app-tab", tab="reviews"))).to_have_attribute("aria-current", "page")
@@ -283,11 +283,7 @@ def settings_open(page) -> None:
     pf.app_bar(page).locator(cd("settings")).click()
 
 
-def feed_open(page) -> None:
-    pf.app_bar(page).locator(cd("menu")).click()
-
-
-OVERLAYS = {"shortcuts": (shortcuts_open, cd("ck-dialog", dialog="shortcuts")), "settings": (settings_open, cd("settings-menu")), "feed": (feed_open, cd("menu-panel"))}
+OVERLAYS = {"shortcuts": (shortcuts_open, cd("ck-dialog", dialog="shortcuts")), "settings": (settings_open, cd("settings-menu"))}
 
 
 @pytest.mark.parametrize("overlay", sorted(OVERLAYS))

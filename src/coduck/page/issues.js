@@ -10,7 +10,7 @@
 import { esc, plural } from "./state.js";
 import { rows, stars, create, href, newest } from "./things.js";
 import { IC, ISSUE_STATES, MEANS, isOpen, issueLine, star, starClicked, help, keepPlace, failedRead, readWorked, nameHint, formError, labelsFieldHtml, labelsField, productField, matchesWords, on, dialog, wrote, failed } from "./ui.js";
-import { listSearch, listBar, listFacets, facetsFolded, listSections, pageOf, PER, readParams, queryOf, writeParams, pinnedViews, pinnedOf, viewPin, viewPinClicked, passes, counts, step, NO_PRODUCT, NO_PROJECT, productKey, rowCheck, toggleCheck, stateAction, labelAction, projectAction } from "./listbar.js";
+import { listSearch, listBar, listFacets, facetsFolded, listSections, pageOf, PER, readParams, queryOf, writeParams, pinnedViews, pinnedOf, viewPin, viewPinClicked, viewPencil, viewRenameClicked, viewsOff, passes, counts, step, NO_PRODUCT, NO_PROJECT, productKey, rowCheck, toggleCheck, stateAction, labelAction, projectAction } from "./listbar.js";
 import { readMarks } from "./comments.js";
 import { record, opens, taken } from "./way.js";
 
@@ -112,7 +112,8 @@ async function mount(el) {
   f = fix(readParams(DEFAULTS));
   landing = taken();
   on("new-issue", (b, e) => e.type === "click" && newIssue());
-  on("view-pin", (b, e) => (e.type === "click" ? viewPinClicked(b, "issues", queryOf(f, VIEW)) : undefined));
+  on("view-pin", (b, e) => (e.type === "click" ? viewPinClicked(b, "issues", queryOf(f, VIEW), pinned) : undefined));
+  on("view-rename", viewRenameClicked);
   on("star", starClicked);
   on("label-filter", labelFilter);
   opens(root, (a, t) => (t.kind === "issue" ? originOf(a.closest("[data-cd=section]")) : null));
@@ -230,7 +231,7 @@ function draw() {
   const view = pinnedOf("issues", pinned, f, readView);
   const about = `Every issue that is not in the inbox, in a project or in none; what nobody has triaged yet waits in <a href="${esc(href("inbox"))}">the inbox</a>. <b>Starred</b> holds those you starred, <b>Everything else</b> the others, both in one order. The search, the state and the filters at the left keep the same issues in both.`;
   root.querySelector("[data-f=head]").innerHTML =
-    `<h1 data-cd="page-title">Issues</h1>${help(about, "About issues")}<span class="muted" data-cd="page-count">${view ? `the pinned view ${esc(view.name)}` : esc(plural(all.length, "issue"))}</span><span class="grow"></span>` +
+    `<h1 data-cd="page-title">Issues</h1>${help(about, "About issues")}<span class="muted" data-cd="page-count">${view ? `the pinned view ${esc(view.name)}` : esc(plural(all.length, "issue"))}</span>${view ? viewPencil(view.name, viewsOff(pinned)) : ""}<span class="grow"></span>` +
     `<a class="btn issues-inbox" href="${esc(href("inbox"))}" data-cd="inbox-button" data-n="${inbox}" title="What nobody has triaged yet">${IC.inbox}The inbox<span class="cnt">${inbox}</span></a>` +
     `<button type="button" class="btn primary" data-do="new-issue" data-cd="new-issue" title="Write a new issue (n)">${IC.plus}New issue</button>`;
   if (starsRead) {

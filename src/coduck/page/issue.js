@@ -1,13 +1,15 @@
 // The view of one issue, at /issues/NAME and at the address of one of its threads: what does not fit in its file and
 // whether it is blocked, its head with its star, its text edited as Markdown beside a preview, the header as written,
 // the comments, and beside them what it names and what names it. Taking a name out of a section goes through a menu on its row,
-// never one click.
-// Takes esc and plural from state.js, the requests and names from things.js, the pieces and behaviours from ui.js
-// and the comments from comments.js. Offers mount, refresh and keys.
+// never one click. A row of a section that opens a thing records where it was opened from, and the way back marks
+// it again.
+// Takes esc and plural from state.js, the requests and names from things.js, the pieces and behaviours from ui.js,
+// the comments from comments.js and the origin of the way back from way.js. Offers mount, refresh and keys.
 import { esc, plural } from "./state.js";
 import { viewAt, rows, stars, loops, text, add, remove, move, create, href, pathOf, idOf, newest } from "./things.js";
 import { wrote, failed, IC, isOpen, pill, dot, chip, num, head, star, starClicked, facts, sideHead, problemBox, renderText, keepPlace, timeless, timesNow, failedRead, readWorked, nameHint, formError, productField, on, pick, dialog, editText, menu, closeMenu, closesOwn } from "./ui.js";
 import { commentsFor, wireComments } from "./comments.js";
+import { opens, taken } from "./way.js";
 
 export { mount, refresh, keys };
 
@@ -15,6 +17,8 @@ const keys = null;
 const KNOWN = new Set(["product", "state", "labels", "children", "reviews", "blocked-by", "pull-requests"]);
 const PRODUCT_NOTE = "Another product moves the issue: its file stays where it is, and it keeps its labels.";
 const PULL = /^([\w.-]+)\/([\w.-]+)#(\d+)$/;
+// Rule 6.5: the sections whose rows record an origin, with the kind of thing they open and the words of its label.
+const SIDES = { reviews: ["review", "reviews"], children: ["issue", "children"], part: ["issue", "part of"], "blocked-by": ["issue", "blocked by"], blocks: ["issue", "blocks"] };
 
 let root = null;
 let name = "";
@@ -33,6 +37,10 @@ let starred = { on: false, problem: null };
 // What the page shows, from what it read: a refresh that read the same draws nothing, so that the one after a post,
 // which drew its comment at once, keeps the selection and the controls under the reader.
 let shown = "";
+// Rule 6.3: the row the way back left, {kind, name, side}, marked while the page shows it and brought into sight once;
+// side is null until the first draw finds the first section of its kind that holds it.
+let marked = null;
+let landing = false;
 
 // The view is read before the redraw, which is one step; only the newest read draws. Answers whether this read is
 // the one to draw.
@@ -65,6 +73,13 @@ async function mount(el, params) {
       (err) => (err.status === 409 ? { on: false, problem: err } : null),
     );
   fetchView = newest(() => Promise.all([viewAt("issue", name), rows("issue"), loops().catch(() => ({ loops: [] })), talk.read(), rows("review").catch(() => []), marks()]));
+  const back = taken();
+  if (back) {
+    const side = Object.keys(SIDES).find((s) => SIDES[s][0] === back.kind && back.label === labelOf(s));
+    marked = { kind: back.kind, name: back.name, side: side || null };
+    landing = true;
+  }
+  opens(root, originOf);
   on("star", starClicked);
   wire();
   wireComments(() => v && keepPlace(root, draw));
@@ -110,6 +125,7 @@ const pageHtml = () => `<div class="ck-wrap issue-page">${problemBox(v)}${blocke
 
 function draw() {
   document.title = `${idOf(v.name)}: ${v.title}: CoDuck`;
+  if (marked && !marked.side) marked.side = Object.keys(SIDES).find((s) => SIDES[s][0] === marked.kind && sideNames(s).includes(marked.name)) || null;
   const html = pageHtml();
   root.innerHTML = html;
   const slot = root.querySelector("[data-f=text-body]");
@@ -118,7 +134,37 @@ function draw() {
   const details = root.querySelector("[data-cd=fields]");
   if (details) details.addEventListener("toggle", () => (fieldsOpen = details.open));
   shown = shownOf(html);
+  if (!landing) return;
+  landing = false;
+  const row = root.querySelector('[data-cd=side-row][aria-current="true"]');
+  if (row) row.scrollIntoView({ block: "center" });
 }
+
+// ==== the way back
+
+const labelOf = (side) => `Issue ${idOf(name)}: ${SIDES[side][1]}`;
+
+// Rule 6.5: the names of a section's rows in their order, those that open a thing.
+function sideNames(side) {
+  if (v.unreadable && side !== "part" && side !== "blocks") return [];
+  if (side === "reviews") return v.reviews.filter((r) => r.here).map((r) => r.name);
+  if (side === "children") return (v.board || []).filter((c) => !c.missing).map((c) => c.name);
+  if (side === "part") return v.partOf.issues.filter((i) => !i.missing).map((i) => i.name);
+  if (side === "blocked-by") return v.blockedBy.filter((b) => !b.missing).map((b) => b.name);
+  return v.blocks.filter((n) => !ref(n).missing);
+}
+
+// Rule 6.5: a row's own link records its section, by a plain click or Enter; what else the page links to records
+// nothing, rule 6.7.
+function originOf(link, thing) {
+  const sec = link.closest("[data-cd=side]");
+  const row = link.closest("[data-cd=side-row]");
+  const side = sec && SIDES[sec.dataset.side] ? sec.dataset.side : null;
+  if (!v || !side || !row || row.dataset.name !== thing.name || SIDES[side][0] !== thing.kind) return null;
+  return { label: labelOf(side), href: href("issue", name), kind: thing.kind, rows: sideNames(side) };
+}
+
+const isMarked = (side, n) => !!marked && marked.side === side && marked.name === n;
 
 // ==== the head, the notices, the text and the header
 
@@ -186,7 +232,7 @@ function fieldValue(key, value) {
 // listing.
 const reviewState = (r) => (listed.has(r.name) ? pill.review(r.state, listed.get(r.name).status, listed.get(r.name).relation, listed.get(r.name).head, (listed.get(r.name).recorded || {}).head) : pill.review(r.state, null));
 const titled = (to, r, meta) => `<div class="ck-tl"><a class="issue-r-t" href="${esc(to)}" title="${esc(r.title)}">${esc(r.title)}</a>${num(r.name)}</div>${meta ? `<div class="issue-r-m">${meta}</div>` : ""}`;
-const sideRow = (side, n, lead, body, tools) => `<div class="issue-r" data-cd="side-row" data-name="${esc(n)}" data-keep="row:${esc(side)}:${esc(n)}"><span class="issue-r-lead">${lead}</span><div class="issue-r-b">${body}</div><span class="issue-r-tools">${tools || ""}</span></div>`;
+const sideRow = (side, n, lead, body, tools) => `<div class="issue-r" data-cd="side-row" data-name="${esc(n)}" data-keep="row:${esc(side)}:${esc(n)}"${isMarked(side, n) ? ' aria-current="true"' : ""}><span class="issue-r-lead">${lead}</span><div class="issue-r-b">${body}</div><span class="issue-r-tools">${tools || ""}</span></div>`;
 const adder = (hook, label, title) => `<button type="button" class="btn xs" data-do="${hook}" data-cd="${hook}" title="${esc(title)}">${IC.plus}${esc(label)}</button>`;
 const tool = (hook, n, glyph, title, off) => `<button type="button" class="issue-tb" data-do="${hook}" data-cd="${hook}" data-name="${esc(n)}" title="${esc(title)}"${off ? " disabled" : ""}>${glyph}</button>`;
 const remover = (hook, n) => `<button type="button" class="issue-tb issue-rm" data-do="row-menu" data-cd="row-menu" data-remove="${hook}" data-name="${esc(n)}" title="More" aria-haspopup="menu">${IC.more}</button>`;

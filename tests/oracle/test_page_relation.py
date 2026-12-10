@@ -138,8 +138,8 @@ def test_a_finished_review_shows_no_mark(repo, coduck, note, server, tab):
     expect(mark).to_have_count(0)
 
 
-# A review whose first line, at 900 wide, has room for its title at 12 characters beside the mark's icon but not
-# beside its words: a branch name of 14 characters, its id, and an approval, whose pill is as wide as any.
+# A review whose first line, at 760 wide, has room for its title at 12 characters beside the mark's icon but not
+# beside its words: a long title and an approval, whose pill is as wide as any; from 1.7.0 the line holds no id.
 NARROW_BRANCH = "relation-marks"
 NARROW_TITLE = "Mark how the code here stands to the head the state of the review reads"
 
@@ -158,7 +158,7 @@ def test_the_mark_gives_way_after_comments_and_before_the_title(repo, coduck, no
     expect_shown_words(mark, "Not the recorded head")
     expect(comments).to_be_visible()
 
-    tab.set_viewport_size({"width": 900, "height": 900})
+    tab.set_viewport_size({"width": 760, "height": 900})
 
     expect_shown_words(mark, "")
     expect(mark).to_be_visible()
@@ -406,15 +406,9 @@ def listed(state: pf.State, names: list[str]) -> None:
 
 def places(page: Page, server):
     """Each list that draws a review's state, with a way to open it and the row of a review in it: the Reviews list,
-    the feed, Home, an issue's Reviews and a project's tab Reviews."""
-
-    def feed() -> None:
-        page.goto(server.url("/reviews"))
-        pf.app_bar(page).locator(cd("menu")).click()
-
+    Home, an issue's Reviews and a project's tab Reviews."""
     return {
         "reviews": (lambda: page.goto(server.url("/reviews")), lambda n: rp.row(page, n)),
-        "feed": (feed, lambda n: page.locator(cd("menu-panel")).locator(cd("menu-row", review=n))),
         "home": (lambda: page.goto(server.url("/")), lambda n: page.locator(cd("review-line", name=n))),
         "issue": (lambda: page.goto(server.url(f"/issues/{ISSUE}")), lambda n: page.locator(cd("side", side="reviews")).locator(cd("side-row", name=n))),
         "project": (lambda: page.goto(server.url(f"/projects/{PROJECT}?tab=reviews")), lambda n: page.locator(cd("review-row", name=n))),

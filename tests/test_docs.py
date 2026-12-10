@@ -43,7 +43,9 @@ def spelled_now(line: str) -> bool:
     words = tuple(said.split())
     fits = [one for one in cc.TREE if words[: len(one.words)] == one.words]
     if not fits:
-        return False
+        # A thing alone, as coduck held, and the help of a thing or of the command, as coduck issue -h.
+        group = tuple(word for word in words if word != "-h")
+        return group == words[: len(group)] and len(words) - len(group) <= 1 and any(one.words[: len(group)] == group for one in cc.TREE)
     usage = max(fits, key=lambda one: len(one.words)).usage
     return set(OPTION.findall(said)) <= set(OPTION.findall(usage)) | {"-h"}
 

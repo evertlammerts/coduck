@@ -15,8 +15,8 @@ application that keeps notes.
 
 `planner`, `scout` and `builder` are the names of agent sessions. A session gives its name with `-n`, so that every
 change shows who made it and each agent can tell what others wrote from what it wrote itself. A command without `-n`
-writes under one shared name, `agent`. The person at the page is Ada; the page writes under her name, and no command
-can.
+writes under one shared name, `agent`. The person at the page is Ada; the page writes under her name, which no
+command can take with `-n`.
 
 ## First, a product
 

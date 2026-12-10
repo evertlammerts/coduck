@@ -12,6 +12,8 @@ account. A remote of that repository, when you set one, carries the same work to
 - [Concepts](concepts.md): the four kinds of things CoDuck keeps, what each one is and how they relate.
 - [Managing work](managing-work.md): ways to use them, as a project, as an inbox to triage, or straight under a
   product, with the commands and what they print.
+- [The CoDuck CLI, for agents and humans](cli.md): the `coduck` command, and the ways of working with agents it
+  supports.
 
 To install CoDuck and open its page, follow the
 [Quickstart](https://github.com/evertlammerts/coduck/blob/main/README.md#quickstart). The
